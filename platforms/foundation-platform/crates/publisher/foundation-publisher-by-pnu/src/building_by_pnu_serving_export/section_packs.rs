@@ -37,6 +37,7 @@ mod read;
 mod retire;
 pub mod sections;
 mod takeover;
+pub use takeover::BasinReader;
 
 #[cfg(test)]
 mod latency_tests;
@@ -142,15 +143,16 @@ impl PackCommand {
             .find_map(|(spelled, command)| (spelled == name).then_some(command))
     }
 
-    /// Runs the command.
+    /// Runs the command; an export's takeover across catalogs reads the served Basin table's rows
+    /// with `basin`.
     ///
     /// # Errors
     /// Whatever the command refuses.
-    pub async fn run(self) -> anyhow::Result<()> {
+    pub async fn run(self, basin: std::sync::Arc<dyn BasinReader>) -> anyhow::Result<()> {
         let lane = self.lane;
         match self.kind {
             PackCommandKind::PlanShards => bake::plan_shards(lane).await,
-            PackCommandKind::Export => bake::run(lane).await,
+            PackCommandKind::Export => bake::run(lane, basin).await,
             PackCommandKind::VerifyEquality => equality::run(lane).await,
             PackCommandKind::ProbeLatency => latency::run(lane).await,
             PackCommandKind::Publish => publish::run(lane).await,

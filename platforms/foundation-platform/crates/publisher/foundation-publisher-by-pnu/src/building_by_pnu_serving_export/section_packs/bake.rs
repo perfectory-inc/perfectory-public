@@ -28,6 +28,7 @@
 use foundation_shared_kernel::settings;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{ensure, Context};
@@ -42,7 +43,7 @@ use super::super::{
 };
 use super::expansion::{self, ExpansionProbe, Probe};
 use super::sections::{self, PackDocument, PackProvenance, Renderer};
-use super::takeover::{BasinServed, Explained, Takeover, TakeoverCheck};
+use super::takeover::{BasinReader, BasinServed, Explained, Takeover, TakeoverCheck};
 use super::{gate, read};
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::by_pnu_pack::{self, Pack, PackIdentity, PackWriter};
@@ -380,7 +381,7 @@ pub async fn plan_shards(lane: ByPnuLane) -> anyhow::Result<()> {
 ///
 /// # Errors
 /// Refuses on any failed check; packs already written stay (create-only, same bytes on re-run).
-pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
+pub async fn run(lane: ByPnuLane, basin: Arc<dyn BasinReader>) -> anyhow::Result<()> {
     sections::check_contract_sections(lane)?;
     let mut config = BakeConfig::from_env(lane)?;
     let table = sections::gold_table(lane).table_name;
@@ -424,6 +425,7 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
                 matches!(lakehouse, TableReader::Vended(_)),
                 config.pnu_prefix.as_deref(),
                 &|row| renderer.key(row),
+                &basin,
             )
             .await?;
     }

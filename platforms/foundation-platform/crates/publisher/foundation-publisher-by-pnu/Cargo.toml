@@ -22,7 +22,6 @@ flate2 = { workspace = true, features = ["zlib-rs"] }
 foundation-contracts = { workspace = true }
 foundation-outbox = { workspace = true }
 foundation-publisher-core = { workspace = true }
-foundation-publisher-silver = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 futures-util = { workspace = true }
 lakehouse-domain = { workspace = true }
