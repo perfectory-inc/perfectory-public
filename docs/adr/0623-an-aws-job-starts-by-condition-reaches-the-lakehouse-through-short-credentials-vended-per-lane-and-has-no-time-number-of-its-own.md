@@ -351,3 +351,18 @@ Dagster 1.13.27 의 run 재시도에는 기다림 설정이 없다(`run_retries`
   - 옛 코드 run 이 도는 동안 새 코드로 평가하면 요청이 없다. run 이 끝난 다음 tick 에 한 번 요청하고, 그다음은 없다.
   - 코드 변경이 없으면 run 뒤에 아무것도 요청하지 않는다. 요청 바로 다음 tick 에 본 변경은 한 번 더 요청한다.
   - main 의 `definitions.py` 에서는 `[1, 0, 0, 0, 0, 0]` 으로 실패한다. 변경을 삼킨다.
+
+## 2026-12-10 덧붙임: 다 쓴 재시도 예산으로 멈춘 표는 릴리스가 바뀌면 한 번 다시 묻는다 (W134, 코디네이터 msg_63af7a6038b2)
+
+- **사고.** `industrial_complex_edge_export` 는 12-10 06:50~12:20Z 에 열 번 실패하고 재시도 예산을 다 썼다(`NOT_STOPPED` 실패).
+  고친 코드(#2252)가 그 뒤에 배포됐지만 레인은 다시 돌지 않았다. 레인 103개 가운데 78개는 게시자의 Rust 만 돌리고
+  `platform_files` 가 없다. 그래서 code version 이 없고, Rust 만 고친 배포는 "코드가 바뀜"으로 보이지 않는다. 입력이 바뀔 때까지
+  멈춘다.
+- **결정.** 센서 `spent_loads_on_new_release` 가 적재 레인의 표마다 마지막 `NOT_STOPPED` 판정을 본다. 다 쓴 예산으로 멈췄고
+  (메타데이터 `retry budget spent`), 그 run 의 릴리스가 지금과 다르면 그 표를 한 번 다시 묻는다. 릴리스는 코드 서버가 도는
+  이미지(`DAGSTER_CURRENT_IMAGE`)이고, ECS run launcher 가 run 마다 그 이미지를 띄운다(run 의 code origin 의
+  `container_image`). run key 는 레인과 릴리스이므로 한 릴리스가 한 표를 두 번 묻지 않는다. 다시 실패하면 예산을 다시 쓰고
+  다음 릴리스, 입력, 코드를 기다린다. 규칙으로 멈춘 표와 이번 릴리스에서 멈춘 표는 묻지 않는다.
+- **비용.** 고쳐지지 않은 레인은 릴리스마다 run 하나를 더 쓴다. 명령마다 code version 을 두면(정리 장부 W134 12-10 줄) 그 명령이
+  닿는 소스가 바뀐 릴리스에서만 묻게 된다.
+- 시험: `test_dagster_aws_collectors.WhatARunReports.test_a_load_stopped_on_a_spent_budget_is_asked_again_once_when_the_release_changes`.

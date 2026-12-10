@@ -472,6 +472,37 @@ class WhatARunReports(unittest.TestCase):
         self.assertEqual(counts, [[1], [2], [3]])
         self.assertEqual(attempts, [1, 0, 0])
 
+    def test_a_load_stopped_on_a_spent_budget_is_asked_again_once_when_the_release_changes(self):
+        # Coordinator 2026-12-10 (W134): industrial_complex_edge_export spent its budget at 12:20Z and the fix #2252
+        # deployed after it; the lane runs only the publisher's Rust, so no code version moved and nothing asked it again
+        # until an input would. A release asks once for a table a run of an earlier release stopped on a spent budget;
+        # the same release asks nothing, nor does a rule's stop.
+        module, collect_lane = load(hosted=set(), step_retry=RETRY_AT_ONCE)
+        self.JOB = "industrial_land_sale_notice_silver"
+        ask = module.defs.get_sensor_def(module.RELEASE_SENSOR)
+        keys = module.lane_keys(self.JOB, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())
+
+        def asked(instance, image, ran_in):
+            with mock.patch.object(module, "run_image", return_value=ran_in), \
+                    mock.patch.dict(os.environ, {module.CURRENT_IMAGE_ENV: image}):
+                result = ask.evaluate_tick(dagster.build_sensor_context(instance=instance, definitions=module.defs))
+            return [(request.run_key, request.job_name, sorted(request.asset_selection)) for request in result.run_requests]
+
+        stopped = {}
+        for name, report, runs in (("spent", None, 2), ("rule", collect_lane.Report(outcome=collect_lane.STOPPED), 1)):
+            def failed(*args, report=report, **kwargs):
+                raise collect_lane.RunFailed("publish-industrial-land-sale-notice exited 1 (failed)", report)
+
+            instance = dagster.DagsterInstance.ephemeral()
+            for _ in range(runs):
+                result, _ = self.run_lane(failed, instance=instance, step_retry=RETRY_AT_ONCE)
+            self.assertFalse(self.checks(result)["not_stopped"])
+            stopped[name] = instance
+        self.assertEqual(asked(stopped["spent"], "release-2", "release-1"),
+                         [(f"{self.JOB}@release-2", module.lane_job_name(self.JOB), sorted(keys))])
+        self.assertEqual(asked(stopped["spent"], "release-1", "release-1"), [], "the release it stopped in")
+        self.assertEqual(asked(stopped["rule"], "release-2", "release-1"), [], "a rule's stop")
+
     def test_a_failed_run_records_collected_failed_and_fails(self):
         _, collect_lane = load(hosted=set())
 
