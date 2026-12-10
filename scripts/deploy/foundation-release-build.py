@@ -42,6 +42,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "platforms" / "foundation-platform"
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(PLATFORM / "orchestration" / "dags"))
+from redact import redact  # noqa: E402
 SCHEMA = "foundation-platform.release_manifest.v1"
 # Compose files whose `build:` entries are images the runtime starts; an image two files build from
 # one Dockerfile (the publisher) is built once.
@@ -68,15 +71,16 @@ def admission():
 
 def run(*args: str, cwd: Path = PLATFORM, capture: bool = False, env: dict[str, str] | None = None,
         keep: bool = False) -> str:
-    """`keep` prints the output as it comes and keeps its end (both streams) on the CalledProcessError a failure
-    raises, as `output`, so the caller can tell one failure from another."""
+    """`keep` prints the output as it comes, redacted, and keeps its end (both streams) on the CalledProcessError a
+    failure raises, as `output`, so the caller can tell one failure from another."""
     if keep:
         tail: collections.deque[str] = collections.deque(maxlen=200)
         with subprocess.Popen(list(args), cwd=cwd, env=env, text=True, errors="replace", stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT) as process:
             for line in process.stdout:
-                sys.stdout.write(line)
-                tail.append(line)
+                shown = redact(line)
+                sys.stdout.write(shown)
+                tail.append(shown)
         sys.stdout.flush()
         if process.returncode:
             raise subprocess.CalledProcessError(process.returncode, list(args), output="".join(tail))
