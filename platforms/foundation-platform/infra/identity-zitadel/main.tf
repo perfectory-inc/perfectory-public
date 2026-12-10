@@ -101,6 +101,11 @@ variable "principal_policy" {
   type        = string
 }
 
+variable "access" {
+  description = "The contract's staff.access (aws-platform.contract.json), as JSON: Cloudflare Access's project, role, application and callback."
+  type        = string
+}
+
 variable "principal_kind_action" {
   description = "platforms/identity-platform/infra/zitadel/actions/principal-kind.js, as read."
   type        = string
@@ -178,6 +183,57 @@ resource "zitadel_application_oidc" "console" {
   auth_method_type          = "OIDC_AUTH_METHOD_TYPE_BASIC"
   access_token_type         = "OIDC_TOKEN_TYPE_JWT"
   dev_mode                  = false
+}
+
+# Cloudflare Access's sign-in (contract staff.access): a project of its own that refuses anyone without its role
+# (project_role_check, Zitadel's "Check authorization on Authentication"), the role, the owner's grant and Access's
+# client. Staff are added by a grant in Zitadel; Access allows this client's logins and copies no list.
+locals {
+  access = jsondecode(var.access)
+}
+
+resource "zitadel_project" "access" {
+  org_id                 = local.org_id
+  name                   = local.access.project
+  project_role_check     = true
+  project_role_assertion = false
+  has_project_check      = false
+}
+
+resource "zitadel_project_role" "access" {
+  org_id       = local.org_id
+  project_id   = zitadel_project.access.id
+  role_key     = local.access.role
+  display_name = local.access.role
+}
+
+resource "zitadel_user_grant" "access_owner" {
+  org_id     = local.org_id
+  project_id = zitadel_project.access.id
+  user_id    = one(data.zitadel_human_users.owner.user_ids)
+  role_keys  = [zitadel_project_role.access.role_key]
+}
+
+# Access reads the address from the ID token (its generic OIDC connector), so the token carries the user info.
+resource "zitadel_application_oidc" "access" {
+  org_id                      = local.org_id
+  project_id                  = zitadel_project.access.id
+  name                        = local.access.application
+  redirect_uris               = [local.access.callback]
+  response_types              = ["OIDC_RESPONSE_TYPE_CODE"]
+  grant_types                 = ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE"]
+  app_type                    = "OIDC_APP_TYPE_WEB"
+  auth_method_type            = "OIDC_AUTH_METHOD_TYPE_BASIC"
+  id_token_userinfo_assertion = true
+  dev_mode                    = false
+}
+
+output "access" {
+  sensitive = true
+  value = {
+    client_id     = zitadel_application_oidc.access.client_id
+    client_secret = zitadel_application_oidc.access.client_secret
+  }
 }
 
 # The five decisions are the policy file's; every other field is the v4.21.0 instance default as its admin API

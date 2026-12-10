@@ -31,11 +31,30 @@ class IdentityOnAws(unittest.TestCase):
             "resources": ["${aws_secretsmanager_secret.identity_tokens.arn}"]}})
         self.assertEqual(statements("data.aws_iam_policy_document.identity_config"), {"StoreTheResults": {
             "sid": "StoreTheResults", "actions": ["secretsmanager:PutSecretValue"],
-            "resources": ["${aws_secretsmanager_secret.identity_results.arn}"]}})
+            # W130c: Cloudflare Access's client apart, the one secret the Cloudflare apply reads (contract staff.access).
+            "resources": ["${aws_secretsmanager_secret.identity_results.arn}", "${aws_secretsmanager_secret.access_client.arn}"]}})
         writers = sorted(address for address, value in blocks() if "secretsmanager:PutSecretValue" in json.dumps(value))
         self.assertEqual(writers, ["data.aws_iam_policy_document.identity_config", "data.aws_iam_policy_document.identity_setup"])
-        for written in ("identity_tokens", "identity_results"):
+        for written in ("identity_tokens", "identity_results", "access_client"):
             self.assertNotIn(f"aws_secretsmanager_secret_version.{written}", dict(blocks()))
+
+    def test_access_signs_in_through_a_zitadel_project_that_refuses_anyone_without_its_role(self) -> None:
+        # W130c decision B: the list lives only in Zitadel; Access allows this client's logins (infra/identity-edge).
+        zitadel = aws_stack.STACK.parent / "identity-zitadel"
+        project = body("zitadel_project.access", zitadel)
+        self.assertIs(project["project_role_check"], True)
+        self.assertEqual(body("zitadel_project_role.access", zitadel)["role_key"], "${local.access.role}")
+        self.assertEqual(body("zitadel_user_grant.access_owner", zitadel)["role_keys"], ["${zitadel_project_role.access.role_key}"])
+        app = body("zitadel_application_oidc.access", zitadel)
+        self.assertEqual(app["redirect_uris"], ["${local.access.callback}"])
+        self.assertIs(app["id_token_userinfo_assertion"], True)
+        access = aws_stack.contract()["staff"]["access"]
+        self.assertRegex(access["callback"], r"^https://[a-z0-9-]+\.cloudflareaccess\.com/cdn-cgi/access/callback$")
+        self.assertIn({"name": "TF_VAR_access", "value": "${jsonencode(local.contract.staff.access)}"}, body("local.identity_config_inputs"))
+        self.assertEqual(body("aws_secretsmanager_secret.access_client")["name"], "${local.contract.staff.access.client_secret}")
+        store = body("aws_ecs_task_definition.identity_config")["container_definitions"]
+        self.assertIn("tofu output -json access > /results/access.json", store)
+        self.assertIn('--secret-id \\"$ACCESS_SECRET\\"', store)
 
     def test_the_config_state_passphrase_is_written_once(self) -> None:
         # A new passphrase cannot read the state the old one encrypted.
