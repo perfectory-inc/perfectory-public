@@ -49,6 +49,8 @@
       "pipeline_graph_edges": [
         "source-rt-molit-bulk-to-silver-real-transaction",
         "source-rt-molit-bulk-to-silver-real-transaction-rejected",
+        "source-real-transaction-open-api-to-silver-real-transaction",
+        "source-real-transaction-open-api-to-silver-real-transaction-rejected",
         "reference-legal-dong-code-change-to-silver-real-transaction",
         "reference-legal-dong-code-snapshot-to-silver-real-transaction",
         "silver-parcel-boundaries-to-silver-real-transaction"

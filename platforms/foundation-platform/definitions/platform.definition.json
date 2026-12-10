@@ -2064,6 +2064,8 @@
       "source-data-go-kr-onbid-to-silver-onbid-item-bid-info",
       "source-rt-molit-bulk-to-silver-real-transaction",
       "source-rt-molit-bulk-to-silver-real-transaction-rejected",
+      "source-real-transaction-open-api-to-silver-real-transaction",
+      "source-real-transaction-open-api-to-silver-real-transaction-rejected",
       "source-data-go-kr-file-data-to-silver-registered-factory",
       "source-courtauction-go-kr-to-silver-court-auction-item",
       "source-courtauction-go-kr-to-silver-court-auction-sale-result",
