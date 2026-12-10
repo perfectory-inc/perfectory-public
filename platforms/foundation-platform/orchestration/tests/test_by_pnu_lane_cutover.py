@@ -18,11 +18,16 @@ import unittest
 from test_by_pnu_pack_operator import CONTRACT, PLATFORM, OperatorHarness
 
 sys.path.insert(0, str(PLATFORM / "infra/lakehouse/spark/jobs"))
+sys.path.insert(0, str(PLATFORM / "orchestration/dags"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import platform_contracts  # noqa: E402
 import by_pnu_kinds  # noqa: E402
+import moved_off  # noqa: E402
 
 LANE = "unit-price"
-JOBS = json.loads((PLATFORM / "orchestration/jobs.v1.json").read_text(encoding="utf-8"))["jobs"]
+# The host's cutover reads its release's job list; its rules stand until the host-removal PR (moved_off).
+JOBS = moved_off.switched_on_again(
+    json.loads((PLATFORM / "orchestration/jobs.v1.json").read_text(encoding="utf-8")))["jobs"]
 
 
 def at(hour, minute=0):
@@ -75,6 +80,8 @@ print(f"ready {sys.argv[1]}: the 2 inputs its planner requires exist")
 class LaneCutover(OperatorHarness):
     def setUp(self):
         super().setUp()
+        listing = self.release / "orchestration/jobs.v1.json"
+        listing.write_text(json.dumps({**json.loads(listing.read_text(encoding="utf-8")), "jobs": JOBS}), encoding="utf-8")
         self.env["FOUNDATION_CUTOVER_POLL_SECONDS"] = "0"
         self.probe = self.root / "probe"
         self.probe.mkdir()
