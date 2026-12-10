@@ -140,6 +140,31 @@ class Inference(unittest.TestCase):
         self.edit(methods, contract(version=2))
         self.assertNotEqual(job_code_version.lane_version([methods], self.root), before)
 
+    def test_a_slice_counts_the_shared_files_and_its_own_entry_alone(self):
+        # Coordinator 2026-12-10 (root ADR-0646): a lane cut into slices gives each slice the version of the shared
+        # files and its own entry of the list, so a source added to the list, or another source changed, re-runs no
+        # other slice; a change to its own entry or to a shared file does.
+        (self.root / "infra/lakehouse/spark/jobs").mkdir(parents=True, exist_ok=True)
+        spark = ORCHESTRATION.parent / "infra" / "lakehouse" / "spark" / "jobs" / "gold_code_version.py"
+        self.edit("infra/lakehouse/spark/jobs/gold_code_version.py", spark.read_text(encoding="utf-8"))
+        self.edit("infra/lakehouse/contracts/gold-panel-rebuild.contract.json",
+                  json.dumps({"code_version": {"row_neutral": {"reason": "r", "keys": {"$comment": "c"}}}}))
+        methods = "infra/lakehouse/contracts/methods.contract.json"
+        one, two = {"source": "a", "table": "silver.a"}, {"source": "b", "table": "silver.b"}
+
+        def version(entries, entry, lines=1):
+            self.edit(methods, json.dumps({"lines": [{"method": "m", "version": lines}], "sources": entries}))
+            return job_code_version.lane_version([methods], self.root, (methods, "sources", entry))
+
+        before = version([one], one)
+        self.assertEqual(version([one, two], one), before)
+        self.assertEqual(version([one, {**two, "table": "silver.c"}], one), before)
+        self.assertNotEqual(version([{**one, "table": "silver.c"}], {**one, "table": "silver.c"}), before)
+        self.assertNotEqual(version([one], one, lines=2), before)
+        self.assertNotEqual(version([one, two], two), before)
+        with self.assertRaises(ValueError):
+            job_code_version.lane_version([methods], self.root, ("other.json", "sources", one))
+
     def test_a_template_instance_reaches_the_contracts_that_name_it(self):
         reached = job_code_version.files(EAST, self.root)
         self.assertIn("infra/lakehouse/contracts/lanes.contract.json", reached)

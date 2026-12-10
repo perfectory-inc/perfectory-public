@@ -868,6 +868,14 @@
           "METHODS_CONTRACT": "infra/lakehouse/contracts/parcel-lineage.contract.json",
           "BUILD_SOURCE": "services/foundation-outbox-publisher/src/place_link_versions_build.rs"
         },
+        "slices": {
+          "contract": "infra/lakehouse/contracts/parcel-lineage.contract.json",
+          "list": "place_sources",
+          "name": "source",
+          "input": "table",
+          "key_prefix": "place",
+          "reason": "Coordinator 2026-12-10 (root ADR-0646 §5): one lane, one asset a source of the method list's place_sources; each asset depends on its own source table and the shared bridge and registry, and counts the shared engine and its own entry as its code version, so Dagster asks for the slices whose own input or code changed and the build places only those (FOUNDATION_PLATFORM_GOLD_VERSIONS_SELECTED_SLICES); within a slice the build appends only the rows whose digest changed."
+        },
         "secrets": [],
         "environment": {
           "BUILD": "build-place-link-versions"

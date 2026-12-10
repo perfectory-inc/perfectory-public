@@ -157,6 +157,8 @@ pub fn link_methods() -> anyhow::Result<Vec<LinkMethod>> {
 pub const LINK_STAGE: &str = "link";
 /// The stage of a method line that places a source row (`place_link_stage`).
 pub const PLACE_STAGE: &str = "place";
+/// The stage of a step-1 recipe: how a source's own code becomes a PNU (root ADR-0646 §1.1).
+pub const PNU_STAGE: &str = "pnu";
 
 /// The methods a contract's `link_methods` puts in force for the lineage, in its order.
 ///
@@ -178,8 +180,10 @@ pub fn parse_link_methods(contract: &serde_json::Value) -> anyhow::Result<Vec<Li
             .context("a link method without a name")?;
         match entry["stage"].as_str() {
             Some(LINK_STAGE) => {}
-            Some(PLACE_STAGE) => continue,
-            stage => anyhow::bail!("{name} has no stage {LINK_STAGE} or {PLACE_STAGE}: {stage:?}"),
+            Some(PLACE_STAGE | PNU_STAGE) => continue,
+            stage => anyhow::bail!(
+                "{name} has no stage {LINK_STAGE}, {PLACE_STAGE} or {PNU_STAGE}: {stage:?}"
+            ),
         }
         let kind = method_kind(name)?;
         ensure!(

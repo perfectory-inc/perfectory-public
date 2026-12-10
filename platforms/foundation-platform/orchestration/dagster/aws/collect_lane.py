@@ -194,10 +194,30 @@ def started_by_inputs(lane):
     return lane.get("started_by") == INPUTS
 
 
-def code_version(lane):
+def code_version(lane, cut=None):
     """The lane's Dagster code version: the digest of its platform_files and the modules they import
-    (job_code_version.lane_version, root ADR-0635); None for a lane that runs no release file."""
-    return _dags("job_code_version").lane_version(sorted(lane.get("platform_files", {}).values()), PLATFORM_ROOT)
+    (job_code_version.lane_version, root ADR-0635); None for a lane that runs no release file. A slice's (`cut`, one of
+    `slices`): its contract counts without the list of slices and with the slice's own entry, so a change of one
+    source's entry re-runs that slice alone."""
+    files = sorted(lane.get("platform_files", {}).values())
+    if cut is None:
+        return _dags("job_code_version").lane_version(files, PLATFORM_ROOT)
+    declared = lane["slices"]
+    return _dags("job_code_version").lane_version(files, PLATFORM_ROOT,
+                                                  (declared["contract"], declared["list"], cut["entry"]))
+
+
+def slices(lane):
+    """The slices of a lane cut into them (contract collect.lanes.<id>.slices; coordinator 2026-12-10, root ADR-0646):
+    each entry of the list `list` of the contract `contract`, by its field `name`, which reads its own table (its field
+    `input`) besides the lane's shared inputs. Each slice is one asset of the lane's multi_asset: Dagster asks only for
+    the slices whose own inputs or own code changed, and the command runs only those it is given
+    (`<env_prefix>_SELECTED_SLICES`). Empty for a lane with none."""
+    declared = lane.get("slices")
+    if declared is None:
+        return []
+    listed = json.loads((PLATFORM_ROOT / declared["contract"]).read_text(encoding="utf-8"))[declared["list"]]
+    return [{"name": entry[declared["name"]], "input": entry[declared["input"]], "entry": entry} for entry in listed]
 
 
 # The run's list of tables (root ADR-0624 A1, W109g): its job's entry of the generated job-tables.v1.json (both ends of
