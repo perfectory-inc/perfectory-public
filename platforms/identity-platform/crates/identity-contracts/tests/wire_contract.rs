@@ -5,8 +5,9 @@ use identity_contracts::{
     AssignStaffRoleRequest, IdentityEventDeliveryV1, IdentityEventV1, PolicyDecisionRequest,
     PolicyDecisionResponse, PrincipalId, ResourceAction, ServiceCapabilityChangedV1,
     StaffExternalAccountChangedV1, StaffInvitedV1, StaffRoleAssignedV1, StaffRoleResponse,
-    StaffSessionRevokedV1, VerifyStaffSessionResponse, ASSIGN_STAFF_ROLE_ROUTE,
-    POLICY_DECISION_ROUTE, STAFF_EXTERNAL_ACCOUNTS_ROUTE, VERIFY_STAFF_SESSION_ROUTE,
+    StaffSessionRevokedV1, StaffSubjectRelinkedV1, VerifyStaffSessionResponse,
+    ASSIGN_STAFF_ROLE_ROUTE, POLICY_DECISION_ROUTE, STAFF_EXTERNAL_ACCOUNTS_ROUTE,
+    VERIFY_STAFF_SESSION_ROUTE,
 };
 use uuid::Uuid;
 
@@ -117,6 +118,14 @@ fn identity_events_use_identity_v1_names_and_preserve_payload_fields(
             timestamp,
             Some(timestamp),
         )),
+        IdentityEventV1::StaffSubjectRelinked(StaffSubjectRelinkedV1 {
+            schema_version: 1,
+            staff_id: principal_id,
+            previous_subject_class: "nil".to_owned(),
+            zitadel_subject: "999999999999999999".to_owned(),
+            relinked_at: timestamp,
+            reason: "ledger_move_correction".to_owned(),
+        }),
     ];
 
     let event_types = events
@@ -137,6 +146,7 @@ fn identity_events_use_identity_v1_names_and_preserve_payload_fields(
             "identity.service_principal.capability_revoked.v1".to_owned(),
             "identity.staff.external_account_linked.v1".to_owned(),
             "identity.staff.external_account_unlinked.v1".to_owned(),
+            "identity.staff.subject_relinked.v1".to_owned(),
         ])
     );
     Ok(())

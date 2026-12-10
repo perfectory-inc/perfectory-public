@@ -31,6 +31,9 @@ pub enum IdentityEventV1 {
     /// A source's account stopped belonging to a staff member (root ADR-0569).
     #[serde(rename = "identity.staff.external_account_unlinked.v1")]
     StaffExternalAccountUnlinked(StaffExternalAccountChangedV1),
+    /// A staff member's Zitadel subject was re-linked by the ledger move's correction (root ADR-0644).
+    #[serde(rename = "identity.staff.subject_relinked.v1")]
+    StaffSubjectRelinked(StaffSubjectRelinkedV1),
 }
 
 /// Event emitted when a staff account is invited.
@@ -93,6 +96,27 @@ pub struct ServiceCapabilityChangedV1 {
     pub changed_at: DateTime<Utc>,
     /// Lowercase hex SHA-256 of the compiled workload policy that caused the change.
     pub policy_sha256: String,
+}
+
+/// Event emitted when a staff member's Zitadel subject is re-linked.
+///
+/// The staff row keeps only the current subject; this event is the change's appended record. The ledger move's
+/// restore (2026-12-10) linked the one staff member to a subject that named no user (`<nil>`, an absent owner id as
+/// ECS renders it), and its correction links them to the owner's.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct StaffSubjectRelinkedV1 {
+    /// Payload schema version. Always `1` for this event type.
+    pub schema_version: u32,
+    /// Staff principal whose subject changed.
+    pub staff_id: PrincipalId,
+    /// The previous subject by class, never its value: `empty`, `null`, `nil`, `other` or `user`.
+    pub previous_subject_class: String,
+    /// The Zitadel user id the staff member is linked to now.
+    pub zitadel_subject: String,
+    /// UTC timestamp when the link changed.
+    pub relinked_at: DateTime<Utc>,
+    /// Why: `ledger_move_correction`.
+    pub reason: String,
 }
 
 /// Event emitted when an external-account link is appended: linked, or unlinked with `valid_to`.
