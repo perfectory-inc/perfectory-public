@@ -172,7 +172,7 @@ fn a_text_truncate_partition_gets_one_file_set_per_value_and_a_bucket_is_refused
         partitions,
         [one("a", "2098"), one("a", "2099"), one("b", "2099")]
     );
-    let refused = PassRows::open(&stage, contract("silver.building_register_floors")?, None);
+    let refused = PassRows::open(&stage, contract("silver.building_register_floor")?, None);
     assert!(refused.is_err(), "a bucket partition is not split here");
     Ok(())
 }

@@ -246,7 +246,7 @@ fn valid_building_register_floor_summary_value() -> Value {
     json!({
         "schema_version": "foundation-platform.spark_run_summary.v1",
         "job_name": "building_register_floor_handoff_to_silver",
-        "contract": "silver.building_register_floors",
+        "contract": "silver.building_register_floor",
         "created_at_utc": "2026-07-01T05:27:05Z",
         "input": {
             "kind": "silver_handoff_jsonl",
@@ -358,7 +358,7 @@ fn spark_run_summary_accepts_building_register_floor_contract_with_proposal_metr
 
     summary.validate_for_contract(&SILVER_BUILDING_REGISTER_FLOORS)?;
 
-    assert_eq!(summary.contract, "silver.building_register_floors");
+    assert_eq!(summary.contract, "silver.building_register_floor");
     assert_eq!(summary.input.kind, "silver_handoff_jsonl");
     Ok(())
 }
@@ -384,8 +384,8 @@ fn spark_run_summary_accepts_iceberg_smoke_target_for_overwrite() -> TestResult 
         "kind": "iceberg",
         "catalog": "r2",
         "namespace": "silver",
-        "table": "building_register_floors_smoke",
-        "qualified_table": "r2.silver.building_register_floors_smoke"
+        "table": "building_register_floor_smoke",
+        "qualified_table": "r2.silver.building_register_floor_smoke"
     });
     value["write_mode"] = json!("iceberg");
     value["write_disposition"] = json!("iceberg_overwrite");
@@ -410,8 +410,8 @@ fn spark_run_summary_rejects_iceberg_smoke_target_for_append() -> TestResult {
         "kind": "iceberg",
         "catalog": "r2",
         "namespace": "silver",
-        "table": "building_register_floors_smoke",
-        "qualified_table": "r2.silver.building_register_floors_smoke"
+        "table": "building_register_floor_smoke",
+        "qualified_table": "r2.silver.building_register_floor_smoke"
     });
     value["write_mode"] = json!("iceberg");
     value["write_disposition"] = json!("iceberg_append");

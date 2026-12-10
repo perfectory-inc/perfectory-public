@@ -95,11 +95,11 @@ class ReleaseChanges(unittest.TestCase):
             (copy / relative).parent.mkdir(parents=True, exist_ok=True)
             (shutil.copytree if (PLATFORM / relative).is_dir() else shutil.copy)(PLATFORM / relative, copy / relative)
         contracts = json.loads((copy / "infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json").read_text(encoding="utf-8"))
-        contracts["contracts"]["silver.building_register_floors"]["columns"].append(
+        contracts["contracts"]["silver.building_register_floor"]["columns"].append(
             {"name": "added", "logical_type": "string", "required": False})
         (copy / "infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json").write_text(json.dumps(contracts))
         lines = self.run_script(PLATFORM, copy)
-        self.assertEqual(lines[0], "lakehouse tables this release changes: silver.building_register_floors")
+        self.assertEqual(lines[0], "lakehouse tables this release changes: silver.building_register_floor")
         self.assertIn("building_register_floor", lines[2].split(": ", 1)[1].split(", "))
 
     def test_a_job_whose_orchestrator_changes_is_held(self):

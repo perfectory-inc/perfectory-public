@@ -104,6 +104,12 @@ pub(super) const SILVER_BUILDING_REGISTER_FLOORS_COLUMNS: &[LakehouseColumn] = &
         logical_type: "string",
         required: true,
     },
+    // `removed` on a removal marker (root ADR-0275, ADR-0318); null on every row the source holds.
+    LakehouseColumn {
+        name: "row_state",
+        logical_type: "string",
+        required: false,
+    },
 ];
 
 /// Columns of the 표제부 Silver table, measured off the July 2026 national snapshot

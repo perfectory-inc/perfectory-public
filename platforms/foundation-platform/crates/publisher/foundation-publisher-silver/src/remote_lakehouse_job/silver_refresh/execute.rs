@@ -63,7 +63,7 @@ pub(in crate::remote_lakehouse_job) fn export_environment(
         env.push((format!("{prefix}_{name}"), value));
     };
     match contract.kind {
-        ExportKind::Title | ExportKind::Unit | ExportKind::UnitArea => {
+        ExportKind::Title | ExportKind::Unit | ExportKind::UnitArea | ExportKind::Floor => {
             let (prefix, primary, handoff) = match contract.kind {
                 ExportKind::Title => (
                     "FOUNDATION_PLATFORM_BUILDING_REGISTER_TITLE_SILVER_HANDOFF",
@@ -73,6 +73,14 @@ pub(in crate::remote_lakehouse_job) fn export_environment(
                 ExportKind::Unit => (
                     "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF",
                     "unit",
+                    HANDOFF.to_owned(),
+                ),
+                // The export the host's floor cycle ran in its control container, here given the
+                // ledger's two ZIPs by name: no host ledger read, no history witness (root ADR-0635
+                // 2026-12-10 addendum).
+                ExportKind::Floor => (
+                    "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF",
+                    "floor",
                     HANDOFF.to_owned(),
                 ),
                 _ => (
@@ -112,16 +120,24 @@ pub(in crate::remote_lakehouse_job) fn export_environment(
                 set(prefix, "OUTPUT_FORMAT", "parquet".to_owned());
                 set(prefix, "CHUNK_ROWS", rows.to_string());
             }
+            // The ZIPs the export reads beside its own, by role: the unit's title and basis, the
+            // floor's title.
+            for role in contract
+                .kind
+                .roles()
+                .iter()
+                .filter(|role| **role != primary)
+            {
+                let parent = release.object(role)?;
+                let name = role.to_uppercase();
+                set(prefix, &format!("{name}_SOURCE_SLUG"), parent.slug.clone());
+                set(
+                    prefix,
+                    &format!("{name}_SOURCE_OBJECT"),
+                    parent.file_name().to_owned(),
+                );
+            }
             if contract.kind == ExportKind::Unit {
-                for (role, name) in [("title", "TITLE"), ("basis", "BASIS")] {
-                    let parent = release.object(role)?;
-                    set(prefix, &format!("{name}_SOURCE_SLUG"), parent.slug.clone());
-                    set(
-                        prefix,
-                        &format!("{name}_SOURCE_OBJECT"),
-                        parent.file_name().to_owned(),
-                    );
-                }
                 // Staff-approved unit overrides are part of the derivation (ADR-0125).
                 set(prefix, "APPLY_APPROVED_OVERRIDES", "1".to_owned());
             }

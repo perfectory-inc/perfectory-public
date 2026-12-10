@@ -109,7 +109,7 @@ fn preserves_proposal_required_rows_in_silver_handoff() -> TestResult {
 
     assert_eq!(
         handoff.contract_table_name,
-        "silver.building_register_floors"
+        "silver.building_register_floor"
     );
     assert_eq!(
         handoff.table_columns,
@@ -503,7 +503,7 @@ fn builds_silver_handoff_from_public_data_bronze_json_bytes() -> TestResult {
 
     assert_eq!(
         handoff.contract_table_name,
-        "silver.building_register_floors"
+        "silver.building_register_floor"
     );
     assert_eq!(handoff.quality_metrics["row_count"], 1);
     assert_eq!(handoff.quality_metrics["proposal_required_count"], 0);

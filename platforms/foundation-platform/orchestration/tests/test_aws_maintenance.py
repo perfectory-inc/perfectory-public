@@ -103,8 +103,10 @@ class ARunStartsTheSparkTaskThroughPipes(unittest.TestCase):
         self.assertEqual(plan["compaction"]["min-input-files"], str(CONTRACT["compaction"]["trigger_small_file_count"]))
         self.assertEqual(set(plan["retention"]), {"history.expire.max-snapshot-age-ms", "history.expire.min-snapshots-to-keep"})
         self.assertEqual(plan["orphan_cleanup"]["safety_days"], CONTRACT["orphan_cleanup"]["safety_days"])
-        floors = maintenance.plan(["silver.building_register_floors"], CONTRACT)
-        self.assertEqual(floors["skip"]["silver.building_register_floors"], ["compaction"])
+        # A table's skip travels with the plan (the floors skipped compaction until their move, root ADR-0635
+        # 2026-12-10 addendum; no table skips one now).
+        skipping = dict(CONTRACT, tables={"silver.synthetic": {"skip": ["compaction"], "reason": "synthetic"}})
+        self.assertEqual(maintenance.plan(["silver.synthetic"], skipping)["skip"]["silver.synthetic"], ["compaction"])
 
     def test_the_catalogs_r2_reads_are_every_lakehouse_jobs(self):
         sys.path.insert(0, str(PLATFORM / "infra" / "lakehouse" / "spark" / "jobs"))

@@ -74,7 +74,7 @@ customProperties:
       - "pnu"
   - property: "upstreamDatasets"
     value:
-      - "silver.building_register_floors"
+      - "silver.building_register_floor"
       - "silver.building_register_title"
       - "silver.building_register_unit"
       - "silver.building_register_unit_area"

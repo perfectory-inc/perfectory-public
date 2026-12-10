@@ -48,7 +48,7 @@ hub.go.kr 벌크 TXT는 같은 의미의 고정 컬럼 위치에서 읽습니다
 ## Silver 출력 형태
 
 Silver handoff는 원본값과 정규화값을 같이 보존합니다. 열 목록과 타입의 정본은
-[`silver.building_register_floors` ODCS 계약](../../contracts/data/silver.building_register_floors.odcs.yaml)이며,
+[`silver.building_register_floor` ODCS 계약](../../contracts/data/silver.building_register_floor.odcs.yaml)이며,
 아래는 규칙과 맞닿는 열의 의미만 적습니다.
 
 | 필드 | 의미 |

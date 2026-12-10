@@ -2,7 +2,7 @@
 # pipeline graph (root ADR-0123). Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "silver.building_register_floors"
+id: "silver.building_register_floor"
 name: "건물 층별 정보"
 version: "1.0.0"
 status: "active"
@@ -16,8 +16,8 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "silver.building_register_floors"
-    physicalName: "silver.building_register_floors"
+  - name: "silver.building_register_floor"
+    physicalName: "silver.building_register_floor"
     logicalType: "object"
     physicalType: "table"
     properties:
@@ -101,6 +101,10 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
+      - name: "row_state"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
     quality:
       - type: "text"
         description: "floor_row_id_not_null"

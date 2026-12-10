@@ -248,17 +248,22 @@ pub const SILVER_LAND_USE_ZONE_CODES: LakehouseTableContract = LakehouseTableCon
 
 /// Canonical Silver table for official building-register floor rows.
 pub const SILVER_BUILDING_REGISTER_FLOORS: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.building_register_floors",
+    table_name: "silver.building_register_floor",
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
-    row_versions: LakehouseRowVersions::Editions {
-        edition_column: "source_snapshot_id",
-        newest_first: &["ingested_at_utc"],
-        per: &[],
-        read: LakehouseEditionRead::Newest,
-    },
+    // Like the units: a monthly release appends only the floors of its changed registers and a
+    // removal marker per vanished register (root ADR-0275, ADR-0318); a register's version is every
+    // floor row of its newest release, the provider month (`valid_from_utc`), then the commit
+    // instant. It kept a whole national edition per run until its move to the AWS lane (root
+    // ADR-0635 2026-12-10 addendum, ADR-0286).
+    row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
+        key: &["mgm_bldrgst_pk"],
+        newest_first: &["valid_from_utc", "ingested_at_utc"],
+        removal_column: Some("row_state"),
+        keep_ties: true,
+    }),
     columns: SILVER_BUILDING_REGISTER_FLOORS_COLUMNS,
     partition_spec: &["bucket(16, mgm_bldrgst_pk)"],
     sort_order: &["mgm_bldrgst_pk", "floor_index", "floor_row_id"],

@@ -328,12 +328,23 @@ fn every_lane_parses_by_its_instance_name_and_its_contract_is_valid() -> anyhow:
     Ok(())
 }
 
-/// The job list starts `foundation-silver-refresh@<lane>.service`; this enum runs `<lane>`. A lane
-/// only one of them knows is a job the publisher refuses, or a lane nothing ever starts.
+/// The job list starts `foundation-silver-refresh@<lane>.service` on the host and the AWS contract's
+/// `run-silver-refresh` lanes start `LANE=<lane>`; this enum runs `<lane>`. A lane only one of them
+/// knows is a job the publisher refuses, or a lane nothing ever starts. The floors' lane has no host
+/// instance: its host job was the floor cycle (root ADR-0635 2026-12-10 addendum).
 #[test]
 fn the_lanes_are_the_silver_refresh_jobs_of_the_job_list() -> anyhow::Result<()> {
     let jobs: serde_json::Value =
         serde_json::from_str(include_str!("../../../../../../orchestration/jobs.v1.json"))?;
+    let aws: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../config/aws-platform.contract.json"
+    ))?;
+    let on_aws = aws["collect"]["lanes"]
+        .as_object()
+        .context("the AWS contract lists its lanes")?
+        .values()
+        .filter(|lane| lane["command"] == "run-silver-refresh")
+        .filter_map(|lane| lane["environment"]["LANE"].as_str());
     let scheduled: BTreeSet<&str> = jobs["jobs"]
         .as_array()
         .context("jobs.v1.json lists jobs")?
@@ -341,6 +352,7 @@ fn the_lanes_are_the_silver_refresh_jobs_of_the_job_list() -> anyhow::Result<()>
         .filter_map(|job| job["systemd_service"].as_str())
         .filter_map(|service| service.strip_prefix("foundation-silver-refresh@"))
         .map(|instance| instance.strip_suffix(".service").unwrap_or(instance))
+        .chain(on_aws)
         .collect();
     // A hand lane is its own instance; the HUB family lanes run in one (root ADR-0551).
     let known: BTreeSet<&str> = Lane::all()
@@ -351,7 +363,7 @@ fn the_lanes_are_the_silver_refresh_jobs_of_the_job_list() -> anyhow::Result<()>
         .collect();
     assert_eq!(
         scheduled, known,
-        "jobs.v1.json's silver refresh instances and the hand lanes with the family differ"
+        "the silver refresh instances and AWS lanes, and the hand lanes with the family, differ"
     );
     assert!(
         Lane::parse(FAMILY_INSTANCE).is_err(),
@@ -723,6 +735,46 @@ fn the_unit_export_reads_exactly_the_release_the_ledger_picked() -> anyhow::Resu
     assert_eq!(env[&key("CHUNK_ROWS")], "250000");
     assert_eq!(env[&key("APPLY_APPROVED_OVERRIDES")], "1");
     assert_eq!(Path::new(&env[&key("BRONZE_ROOT")]), work);
+    Ok(())
+}
+
+/// Root ADR-0635 2026-12-10 addendum: the floors are one run of the floor and title ZIPs the ledger
+/// picked, exported without the host's ledger read or history witness and compared like the units.
+#[test]
+fn the_floor_export_reads_the_floor_and_title_the_ledger_picked() -> anyhow::Result<()> {
+    const FLOOR: &str = "hubgokr__building_register_floor_overview";
+    let contract = Lane::Floors.contract()?;
+    assert_eq!(contract.kind, ExportKind::Floor);
+    assert!(contract.kind.loads_as_one_run());
+    assert_eq!(contract.table, "silver.building_register_floor");
+    assert!(!contract.compare_content.is_empty());
+    let release = release::select(
+        &roles(&[("floor", FLOOR), ("title", TITLE)]),
+        &[
+            object(FLOOR, "20990720", None)?,
+            object(TITLE, "20990720", None)?,
+        ],
+    )?;
+    let work = Path::new("/data/work");
+    let env = env_map(execute::export_environment(
+        &contract, &release, "id-4", work,
+    )?);
+    let key =
+        |name: &str| format!("FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_{name}");
+    assert_eq!(env[&key("SOURCE_SLUG")], FLOOR);
+    assert_eq!(env[&key("SOURCE_OBJECT")], "OPN20990720SYNTHETIC.zip");
+    assert_eq!(env[&key("TITLE_SOURCE_SLUG")], TITLE);
+    assert_eq!(env[&key("TITLE_SOURCE_OBJECT")], "OPN20990720SYNTHETIC.zip");
+    assert_eq!(env[&key("SOURCE_SNAPSHOT_ID")], "id-4");
+    assert_eq!(env[&key("VALID_FROM_UTC")], "2099-07-01T00:00:00Z");
+    assert_eq!(env[&key("OUTPUT_FORMAT")], "parquet");
+    assert_eq!(env[&key("CHUNK_ROWS")], "250000");
+    assert_eq!(Path::new(&env[&key("BRONZE_ROOT")]), work);
+    assert!(
+        env.keys()
+            .all(|name| !name.contains("VERIFY_BRONZE_LEDGER")),
+        "the ledger already chose the objects"
+    );
     Ok(())
 }
 

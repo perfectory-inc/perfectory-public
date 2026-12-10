@@ -163,10 +163,10 @@ class MovedReadersPickTheOldRuleRowsTest(unittest.TestCase):
         from platform_contracts import current_rows, load_lakehouse_contract
 
         # (table, the column ordering its editions): the complex boundaries' handoff and served Gold,
-        # the administrative boundaries' served Gold and handoff, the building panel's floors.
+        # the administrative boundaries' served Gold and handoff. The floors kept editions until their
+        # move to the AWS lane, where they keep the newest rows per register (root ADR-0635 2026-12-10).
         for table, order in (("silver.industrial_complex_boundary", "valid_from_utc"),
-                             ("silver.administrative_boundary", "ingested_at_utc"),
-                             ("silver.building_register_floors", "ingested_at_utc")):
+                             ("silver.administrative_boundary", "ingested_at_utc")):
             contract = load_lakehouse_contract(table)
             for size in range(1, len(EDITIONS) + 1):
                 for held in combinations(EDITIONS, size):

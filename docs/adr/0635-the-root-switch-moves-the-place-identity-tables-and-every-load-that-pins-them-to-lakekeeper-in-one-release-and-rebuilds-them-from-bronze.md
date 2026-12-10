@@ -491,3 +491,26 @@ id 집합, 키마다 그 id, 열마다 개수·해시). 그래서 `admin_boundar
   `by_pnu_serving_manifest_publish::gold_table` 도 그때 바뀐다. 판 표 → 섹션 묶음의 계획 간선이 그것을 적는다.
 - `gold_panel_rebuild`(Spark)는 바뀌지 않는다. 건물 패널이 제 판 빌드로 옮겨질 때 지운다(정리 원장).
 - 순서: 공매 PR 뒤 병합·적용 → 빌드 레인의 첫 run(스스로 선다) → T17 시도 하나.
+
+## 2026-12-10 덧붙임: Basin 이사 — 층별개요 Silver 를 최종 이름과 비교 적재로 (W121g, 코디네이터 결정)
+
+B2 가 남긴 층별 적재(`building_register_floor`)다. 호스트 작업은 2026-12-03 부터 돌지 않는다(호스트 범위가 수집뿐이다), 그래서
+`silver.building_register_floors` 는 Basin 에서 멈춰 있었다. 원천 둘(층별개요 `hubgokr__building_register_floor_overview`, 표제부
+`hubgokr__building_register_main`)은 이미 AWS 가 쓴다.
+
+- 표는 이름 등록부의 최종 이름 `silver.building_register_floor` 로 옮긴다(규칙 7, 호 두 표와 같다). 이름 바꾸기 목록의 줄을 지운다.
+  Basin 의 실물 모양 원장은 옛 이름 그대로다.
+- 새 표이므로 행 판의 모양도 함께 바꾼다: 판 통째(`editions`, 판마다 전국 2,100만 행을 붙였다, ADR-0286)에서 호와 같은
+  `latest_per_key`(키 `mgm_bldrgst_pk`, 같은 판의 층 행 모두가 그 대장의 판, 지움 열 `row_state`)로. 적재는 판을 현재 행과 대장마다
+  비교해 바뀐 대장의 층 행과 사라진 대장의 지움 표시만 붙인다(ADR-0275, ADR-0318). 비교 내용은 층 하나의 뜻 열이다
+  (`hub-building-register-floor-source-objects.json` 의 `compare`).
+- 적재는 silver-refresh 의 레인 `building-register-floor` 다(`ExportKind::Floor`, 역할 `floor`·`title`). 내보내기는 호스트 주기가
+  제어 컨테이너에서 돌리던 같은 명령이고, 장부가 고른 두 ZIP 을 이름으로 받는다: 호스트 DB 의 장부 읽기와 이력 증인(검증 방식)은
+  쓰지 않는다 — 장부 선택과 레인의 판 기록이 그 일을 한다. AWS 레인은 같은 id(`building_register_floor`, `run-silver-refresh`,
+  xlarge, handover none)이고 호스트 작업은 꺼진다. 표는 `catalog: lakekeeper` 다.
+- 장부의 완전한 판을 모두 오래된 것부터 싣는다(ADR-0169 2026-12-10 덧붙임): 첫 판은 전부가 바뀐 대장이고, 다음 판부터는 바뀐 것만이다.
+- 유지보수: 합치기 건너뛰기를 빼고, 호스트 증인 태그(`foundation-floor-history-witness`)는 어느 표에도 필수가 아니다(만료가
+  거슬러 걷지 않는다). 필수로 남겨 두면 AWS 유지보수가 그 태그 없는 Lakekeeper 표의 만료를 영영 건너뛴다(`reader_pin_missing`).
+- 호스트 주기의 코드(제어 컨테이너 주기·이력 관문과 증인·판 통째 적재 `floor_load`·내보내기의 검증 방식·유닛과 스크립트)는 꺼진 채
+  남고, 지우는 일은 정리 원장에 있다. `floor_load` 는 표의 지움 열을 NULL 로 채워 새 계약에서도 성립한다.
+- 이 표를 읽는 것은 Spark 패널(`gold_panel_rebuild`)뿐이고, 그 이전은 W136 의 몫이다.

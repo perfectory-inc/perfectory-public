@@ -32,7 +32,7 @@ use crate::duckdb_parquet_stage::{read_catalog_config, DuckDbParquetStage, Lakeh
 pub const OUTCOME_SCHEMA: &str = "foundation-platform.floor-history-check.v1";
 /// The exit code that tells the pipeline to run the export.
 pub const EXPORT_REQUIRED: i32 = 10;
-const TABLE: &str = "silver.building_register_floors";
+const TABLE: &str = "silver.building_register_floor";
 /// The reader pin of the witness snapshot (`lakehouse-maintenance.contract.json` `reader_pins`).
 pub const WITNESS_TAG: &str = "foundation-floor-history-witness";
 const MAX_RECEIPT_BYTES: u64 = 65_536;

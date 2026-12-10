@@ -508,7 +508,7 @@ class CurrentRowRuleTest(unittest.TestCase):
         factory's editions. A reader through the shared code-list reader passes.
         """
         tables = versioned_tables()
-        for table in ("silver.legal_dong_code", "silver.building_register_floors",
+        for table in ("silver.legal_dong_code", "silver.building_register_floor",
                       "silver.registered_factory", "silver.parcel_boundary"):
             self.assertIn(table, tables)
         graph = {"nodes": [], "edges": []}
@@ -619,7 +619,7 @@ class WriterAdmissionTest(unittest.TestCase):
             ("silver.map_edit_ledger", "append", {}),
             # A replacing load's batches stage on a branch; a smoke copy is the load's own.
             ("silver.land_transfer_history", "replace", {"branch": "load-1"}),
-            ("silver.building_register_floors", "replace", {"target": "c.silver.building_register_floors_smoke"}),
+            ("silver.building_register_floor", "replace", {"target": "c.silver.building_register_floor_smoke"}),
             # No row the declaration speaks about changes.
             ("silver.court_auction_item", "rewrite", {}),
             ("gold.parcel_panel", "record", {}),

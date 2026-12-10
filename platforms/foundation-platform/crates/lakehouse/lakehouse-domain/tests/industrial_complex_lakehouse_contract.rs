@@ -382,6 +382,7 @@ fn only_versioned_tables_define_a_current_row_rule() {
             || contract.table_name == SILVER_BUILDING_REGISTER_UNITS.table_name
             || contract.table_name == SILVER_BUILDING_REGISTER_UNIT_AREAS.table_name
             || contract.table_name == SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT.table_name
+            || contract.table_name == SILVER_BUILDING_REGISTER_FLOORS.table_name
             || HUB_APPENDING_LANES
                 .iter()
                 .any(|table| table.table_name == contract.table_name)

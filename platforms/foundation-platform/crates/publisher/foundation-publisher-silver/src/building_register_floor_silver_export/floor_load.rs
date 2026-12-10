@@ -1,6 +1,6 @@
 //! `load-building-register-floor-silver`: one FLOOR edition appended whole (root ADR-0559).
 //!
-//! The publisher appends it to `silver.building_register_floors` (root ADR-0599). It was
+//! The publisher appends it to `silver.building_register_floor` (root ADR-0599). It was
 //! `silver_scalar_handoff_to_lakehouse.py` (Spark), the script's last user.
 //!
 //! The native export left the edition as Parquet files (`parquet_row_writer`). `DuckDB` reads them
@@ -37,7 +37,7 @@ use crate::{
 };
 
 /// The table this load appends to.
-pub const TABLE: &str = "silver.building_register_floors";
+pub const TABLE: &str = "silver.building_register_floor";
 /// The run summary's schema (unchanged from the Spark load).
 const RUN_SUMMARY_SCHEMA: &str = "foundation-platform.spark_run_summary.v1";
 
@@ -81,13 +81,20 @@ fn contract_shape(contract: &LakehouseTableContract) -> anyhow::Result<TableShap
 }
 
 /// The handoff's rows in the table's types: the native writer keeps instants as UTC milliseconds
-/// without a zone, the table as microseconds with one.
+/// without a zone, the table as microseconds with one. A release removes nothing: the table's
+/// removal column, which only a compare's marker sets, is null on every row it holds.
 fn handoff_rows(contract: &LakehouseTableContract, handoff: &Path) -> anyhow::Result<String> {
     let root = sql_path(handoff)?;
+    let removal = contract
+        .current_row_latest()
+        .and_then(|latest| latest.removal_column);
     let columns = contract
         .columns
         .iter()
         .map(|column| match column.logical_type {
+            _ if Some(column.name) == removal => {
+                format!("CAST(NULL AS VARCHAR) AS {}", column.name)
+            }
             "timestamp" => format!("CAST({0} AS TIMESTAMPTZ) AS {0}", column.name),
             "int" => format!("CAST({0} AS INTEGER) AS {0}", column.name),
             "long" => format!("CAST({0} AS BIGINT) AS {0}", column.name),
@@ -447,7 +454,7 @@ mod tests {
             "output": {
                 "path": "target/lakehouse/floor-runs/run/handoff",
                 "format": "parquet",
-                "contract": "silver.building_register_floors",
+                "contract": "silver.building_register_floor",
                 "row_count": 7,
                 "source_snapshot_ids": [written],
             },

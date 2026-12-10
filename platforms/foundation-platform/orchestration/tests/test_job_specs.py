@@ -387,7 +387,10 @@ class TheRealJobList(unittest.TestCase):
     def test_floor_cycle_owns_one_complete_job_and_only_its_real_edge(self):
         jobs, _ = real_inputs()
         floor = next(job for job in jobs["jobs"] if job["id"] == "building_register_floor")
-        self.assertTrue(floor["enabled"])
+        # The load is the AWS lane of the same id since the Basin move (root ADR-0635 addendum, W121g); the
+        # host's unit stays switched off until its removal (the cleanup ledger).
+        self.assertFalse(floor["enabled"])
+        self.assertIn("AWS", floor["disabled_reason"])
         # Root ADR-0599, ADR-0605: no Spark; a run of the duckdb pool, admitted by its unit's memory.
         self.assertEqual(floor["pool"], "duckdb")
         self.assertNotIn("pool_slots", floor)
@@ -583,7 +586,8 @@ class WhatTheJobListMayNotSay(unittest.TestCase):
         self.refused(lambda jobs: switch_off(bake(jobs)))
 
     def test_an_enabled_job_that_still_carries_a_disabled_reason(self):
-        self.refused(lambda jobs: jobs["jobs"][0].update(disabled_reason="stale"))
+        self.refused(lambda jobs: next(entry for entry in jobs["jobs"] if entry["enabled"])
+                     .update(disabled_reason="stale"))
 
 
 def switch_off(entry, **fields):
@@ -676,7 +680,7 @@ class JobsStartedByTheirInputs(unittest.TestCase):
         self.assertNotIn("gold_panel_rebuild", gold.producers)
         # What the outside world or staff drive stays on the clock.
         for root in ["outbox_publish", "map_edit_fold_admin", "map_edit_fold_complex",
-                     "lineage_stewardship", "building_register_floor", "data_quality"]:
+                     "lineage_stewardship", "data_quality"]:
             self.assertEqual(specs[root].started_by, "schedule", root)
 
     def test_a_lane_is_off_only_until_its_supervised_first_run(self):

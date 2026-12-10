@@ -163,7 +163,7 @@ class AFailedObservabilityStepHoldsNoDag(unittest.TestCase):
         # 040dfe39 replayed: the step that brings the monitoring containers up fails, with a table
         # changed so the deploy holds its writers. It runs after the schedule is back, so the deploy
         # fails and alerts and no DAG stays paused for it.
-        self.commit_tells_what_it_changes("silver.building_register_floors")
+        self.commit_tells_what_it_changes("silver.building_register_floor")
         result = self.deploy(FIXTURE_FAIL_AT="observability")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.released()[-2:], ["status", "observability"], "the catalog is not reached")

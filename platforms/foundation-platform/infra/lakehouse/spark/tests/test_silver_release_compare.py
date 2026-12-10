@@ -52,6 +52,7 @@ class VersionOrderTest(unittest.TestCase):
             "silver.housing_permit_basis_outline": "vintage",
             "silver.building_register_unit_area": "valid_from_utc",
             "silver.building_register_unit": "valid_from_utc",
+            "silver.building_register_floor": "valid_from_utc",
             "silver.land_characteristic": "source_snapshot_id",
             "silver.land_forest_ledger": "source_snapshot_id",
             "silver.land_individual_price": "source_snapshot_id",

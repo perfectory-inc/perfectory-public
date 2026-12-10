@@ -1354,7 +1354,7 @@ async fn an_industrial_complex_export_is_the_first_append_into_the_empty_table(
 #[tokio::test(flavor = "multi_thread")]
 async fn a_floor_edition_is_the_first_append_into_the_empty_table() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
-    let table = contract("silver.building_register_floors")?;
+    let table = contract("silver.building_register_floor")?;
     let catalog = catalog_partitioned(
         &root.path().join("building_register_floors"),
         table,

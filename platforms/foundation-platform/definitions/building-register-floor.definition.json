@@ -6,18 +6,15 @@
     {
       "id": "building_register_floor",
       "dagster_group": "silver",
-      "scope": "full",
-      "full_reason": "A new FLOOR release is appended whole, not only the floors whose content changed; a run with no new release writes nothing (2026-10-29: persisted_row_count=0). The hub lanes compare since root ADR-0318; this lane does not yet.",
-      "full_cost": "measured 2026-10-29 from silver.building_register_floors$snapshots (read-only Trino): the 2026-10-20 release appended 21,189,570 rows, 1.065 GB in one commit, half of the table's 2.138 GB; one release a month.",
-      "full_tracked_by": "root ADR-0322 §3 and its progress notes (the FLOOR lane compares like the hub lanes, ordered by ADR-0328; natural row ids are done in #932); its tracking PR #952 was folded there",
+      "scope": "changed-keys",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "최신 complete Bronze FLOOR/title pair를 매일 재확인하고 FLOOR Silver 적재를 재시도한다. source_sweep의 신규 수집 건수와 독립적이다. 이력 검사와 적재는 Spark 없이 발행기 안의 DuckDB 가 한다: 이미 실린 판이면 검사에서 끝나고, 아니면 제어 컨테이너가 판을 내보내고 발행기가 판 전체를 한 커밋으로 덧붙인다(root ADR-0599). Spark 풀이 아니라 documents 풀에서 한 번에 하나씩, 자기 유닛의 memory_claim 으로 들어간다.",
+      "description": "층별개요 Silver 적재 레인 `building-register-floor`(root ADR-0169 §, root ADR-0635 2026-12-10 덧붙임): Bronze 장부에서 층별개요와 표제부가 함께 있는 완전한 판을 오래된 것부터 고르고, silver.building_register_floor 가 이미 그 판이나 더 새 판을 기록했으면 끝낸다(`unchanged`). 아니면 발행기가 두 ZIP 을 내보내고, DuckDB 에서 표의 현재 행과 표제부관리대장PK 묶음마다 비교해 바뀐 대장의 층 행과 사라진 대장의 지움 표시만 덧붙인다(ADR-0275, ADR-0318). AWS 레인으로 돌며, 호스트의 층별 주기(제어 컨테이너·이력 증인·판 통째 적재)는 꺼졌다.",
       "systemd_service": "foundation-building-register-floor.service",
       "systemd_timer": null,
       "state_paths": [],
       "schedule": "20 8 * * *",
-      "started_by": "schedule",
+      "started_by": "inputs",
       "stop_grace_minutes": 10,
       "wait_limit_minutes": 0,
       "time_limit_minutes": 240,
@@ -51,13 +48,13 @@
         "source-building-hub-bulk-to-silver-building-register-floors"
       ],
       "enabled": false,
-      "disabled_reason": "AWS lane pending, owner W121g (coordinator 2026-12-10, msg_c1207a4f4874): host_scope=collection took this derived job off the host and no AWS lane runs it yet, so it runs nowhere until its lane lands; that PR turns it on (collect_lane.runs_nowhere).",
       "enabled_since": null,
       "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, the gap root ADR-0616 §7 accepts, so no change is owed here meanwhile. Before the move: 1104 h (building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed 9 of 21 runs, the last on the 10-20 release.)"
-      }
+      },
+      "disabled_reason": "On AWS since the Basin move of the floor Silver (root ADR-0635 2026-12-10 addendum, W121g, coordinator 2026-12-10): its table, under its final name silver.building_register_floor, lives in the Lakekeeper catalog and its load runs as the silver-refresh AWS lane of the same id (config/aws-platform.contract.json collect.lanes, handover none), compared like the units; the host's floor cycle has no route to that catalog."
     }
   ],
   "assets": [
@@ -71,13 +68,14 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
       ],
-      "table_name": "silver.building_register_floors",
+      "table_name": "silver.building_register_floor",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "silver.building_register_floors"
+          "value": "silver.building_register_floor"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
@@ -87,12 +85,12 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/scripts/ops/building-register-floor-cycle.sh",
-        "run-building-register-floor-cycle",
-        "export-building-register-floor-silver-handoff"
+        "export-building-register-floor-silver-handoff",
+        "run-silver-refresh"
       ],
       "source_slugs": [
-        "hubgokr__building_register_floor_overview"
+        "hubgokr__building_register_floor_overview",
+        "hubgokr__building_register_main"
       ]
     }
   ]

@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "decision": "docs/adr/0169-silver-lanes-pick-their-source-release-from-the-ledger-and-refresh-themselves.md",
+  "purpose": "건축물대장 층별개요 Silver 적재(silver.building_register_floor, root ADR-0286)의 규칙. 원천 판을 여기 적지 않는다: Bronze 장부가 고르고, 적재가 읽는다.",
+  "source": "bronze/source=hubgokr__building_register_floor_overview",
+  "load_granularity": "national",
+  "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)의 제공자 월 중 층별개요·표제부가 모두 있는 월이다(snapshot_date 는 그 월의 1일). 장부의 완전한 월을 모두 오래된 것부터, 표가 기록한 가장 새 판보다 새 것만 싣는다(ADR-0169 2026-12-10 덧붙임). 한 역할의 객체가 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. 두 파일의 이름 OPN<YYYYMMDD> 는 같은 날이어야 한다: 층 번호의 판정은 같은 내보내기 날의 표제부 층수에서만 온다(root ADR-0169 §2).",
+  "silver_refresh": {
+    "$comment": "AWS 레인 building_register_floor(LANE=building-register-floor)의 실행 값(root ADR-0635 2026-12-10 덧붙임, W121g). 내보내기는 호스트 층별 주기가 제어 컨테이너에서 돌리던 같은 발행기 명령이고, 장부가 고른 두 ZIP 을 이름으로 받는다(호스트 DB·이력 증인 없이). 적재는 호와 같다: 판의 행을 main 의 현재 행과 표제부관리대장PK(mgm_bldrgst_pk) 묶음마다 비교해 바뀐 대장의 층 행과 사라진 대장의 지움 표시만 붙인다(ADR-0275, ADR-0318). content_columns 는 층 하나의 뜻이고, 행 id·Bronze 객체·줄 번호·판 식별·체크섬은 판마다 바뀌는 출처라 넣지 않는다.",
+    "table": "silver.building_register_floor",
+    "roles": {
+      "floor": "hubgokr__building_register_floor_overview",
+      "title": "hubgokr__building_register_main"
+    },
+    "export": "export-building-register-floor-silver-handoff",
+    "export_chunk_rows": 250000,
+    "compare": {
+      "content_columns": [
+        "floor_type_code_raw",
+        "floor_type_name_raw",
+        "floor_number_raw",
+        "floor_label_raw",
+        "floor_kind",
+        "floor_number",
+        "floor_index",
+        "floor_display_ko",
+        "normalization_status",
+        "normalization_reason"
+      ],
+      "bucket_prefix_length": 2
+    }
+  }
+}

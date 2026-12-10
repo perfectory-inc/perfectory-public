@@ -1630,7 +1630,6 @@
           "silver.building_permit_road_ledger": "silver.building_permit_road_register",
           "silver.building_permit_structure_ledger": "silver.building_permit_structure_register",
           "silver.building_register_apartment_price_versions": "silver.building_register_apartment_price",
-          "silver.building_register_floors": "silver.building_register_floor",
           "silver.building_register_master": "silver.building_register_recap_title",
           "silver.complex_parcel_memberships": "silver.industrial_complex_parcel_membership",
           "silver.land_forest_ledger": "silver.land_forest_register",

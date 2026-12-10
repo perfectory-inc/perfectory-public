@@ -787,7 +787,7 @@ class UndeclaredOverwriteTest(unittest.TestCase):
         self.assertFalse(frame.appended)
 
     def test_every_lane_contract_compares(self) -> None:
-        """레인 계약 서른두 개 모두 비교한다: 판을 통째로 쓰는 레인도, 그것을 변명하는 이유도 없다."""
+        """레인 계약 서른세 개 모두 비교한다: 판을 통째로 쓰는 레인도, 그것을 변명하는 이유도 없다."""
         import json
         from lakehouse_ingest import LANE_CONTRACTS_DIR
 
@@ -796,7 +796,7 @@ class UndeclaredOverwriteTest(unittest.TestCase):
             block = json.loads(path.read_text(encoding="utf-8")).get("silver_refresh")
             if block is not None:
                 lanes[block["table"]] = block
-        self.assertEqual(len(lanes), 32)
+        self.assertEqual(len(lanes), 33)
         for table, block in lanes.items():
             self.assertEqual(overwrite_declaration(table), COMPARE, table)
             self.assertNotIn("full_reason", block, table)

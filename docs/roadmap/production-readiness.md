@@ -244,7 +244,7 @@ last_reviewed: 2026-11-07
 | 건물 | 주택인허가 기본개요 (`silver.housing_permit_basis_outline`) | `parcel-building-permits` | — | 화면 |
 | 건물 | 건축물대장 공동주택가격 (`silver.building_register_apartment_price`) | `building (꺼짐)`<br>`unit-price (꺼짐)` | — | 길 있음·꺼짐 |
 | 건물 | 건축물대장 전유부 (`silver.building_register_exclusive_unit`) | `building (꺼짐)`<br>`unit-price (꺼짐)` | — | 길 있음·꺼짐 |
-| 건물 | 건물 층별 정보 (`silver.building_register_floors`) | `building (꺼짐)` | — | 길 있음·꺼짐 |
+| 건물 | 건물 층별 정보 (`silver.building_register_floor`) | `building (꺼짐)` | — | 길 있음·꺼짐 |
 | 건물 | 건물 호별 정보 (`silver.building_register_unit`) | `building (꺼짐)`<br>`unit-price (꺼짐)` | — | 길 있음·꺼짐 |
 | 건물 | 호별 전유·공용 면적 (`silver.building_register_unit_area`) | `building (꺼짐)` | — | 길 있음·꺼짐 |
 | 건물 | 세대별 기준일 공시가격 (`silver.unit_official_price`) | `building (꺼짐)`<br>`unit-price (꺼짐)` | — | 길 있음·꺼짐 |

@@ -42,7 +42,7 @@ REQUIRED_GOLD_COLUMNS = required_column_names(GOLD_CONTRACT)
 CONTENT_DIGEST_COLUMNS = tuple(c for c in GOLD_COLUMNS if c not in
                               {"row_digest", "source_snapshot_id", "published_at_utc"})
 TITLE_SOURCE = "silver.building_register_title"
-FLOOR_SOURCE = "silver.building_register_floors"
+FLOOR_SOURCE = "silver.building_register_floor"
 UNIT_SOURCE = "silver.building_register_unit"
 AREA_SOURCE = "silver.building_register_unit_area"
 PRICE_SOURCE = "silver.unit_official_price"
