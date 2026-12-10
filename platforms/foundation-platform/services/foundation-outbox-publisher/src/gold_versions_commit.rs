@@ -450,7 +450,7 @@ pub(crate) fn renumbered(
         "CAST([] AS VARCHAR[])".to_owned()
     } else {
         format!(
-            "list_filter([{}], name -> name IS NOT NULL)",
+            "list_filter([{}], lambda name: name IS NOT NULL)",
             others.join(", ")
         )
     };
