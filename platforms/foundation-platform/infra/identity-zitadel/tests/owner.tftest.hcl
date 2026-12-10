@@ -35,7 +35,8 @@ variables {
 
 # As the first instance stores the owner: at the org's domain, nobody under the bare name.
 run "the_owner_is_found_at_the_org_domain" {
-  command = apply
+  # A plan: an apply would run the test mail's call, which is the task's to make against a live Zitadel.
+  command = plan
   override_data {
     target = data.zitadel_human_users.owner
     values = { user_ids = [] }
