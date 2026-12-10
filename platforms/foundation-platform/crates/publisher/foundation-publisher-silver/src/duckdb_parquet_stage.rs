@@ -288,42 +288,104 @@ fn attach_lakehouse_vended(warehouse: &str, catalog_uri: &str) -> String {
 fn object_secret(
     objects: &foundation_outbox::object_storage::R2ObjectStorageConfig,
 ) -> anyhow::Result<String> {
-    let (key, secret, token) = match &objects.credential_process {
-        Some(command) => fresh_credentials(command)?,
-        None => (
-            objects.access_key_id.clone(),
-            objects.secret_access_key.clone(),
-            objects.session_token.clone(),
-        ),
-    };
-    let endpoint = objects
-        .endpoint
-        .trim_start_matches("https://")
-        .trim_end_matches('/')
-        .to_owned();
-    for value in [&key, &secret, &endpoint, &objects.bucket_name]
-        .into_iter()
-        .chain(token.as_ref())
-    {
-        ensure!(
-            !value.is_empty() && !value.contains(QUOTE),
-            "a lane object setting is empty or holds a quote"
-        );
-    }
-    let token = token.map_or_else(String::new, |token| format!(", SESSION_TOKEN '{token}'"));
+    let pair = ObjectPair::of(objects)?;
     // One secret per root the lanes' own prefixes live under, so none reaches `tables/`.
     let mut statements = String::new();
     for root in ["bronze", "work"] {
-        use std::fmt::Write as _;
-        write!(
-            statements,
-            "CREATE OR REPLACE SECRET lakehouse_objects_{root} (TYPE s3, KEY_ID '{key}', \
-             SECRET '{secret}'{token}, ENDPOINT '{endpoint}', URL_STYLE 'path', \
-             REGION 'auto', SCOPE 's3://{}/{root}');",
-            objects.bucket_name
-        )?;
+        statements.push_str(&pair.secret(
+            &format!("lakehouse_objects_{root}"),
+            &format!("s3://{}/{root}", objects.bucket_name),
+        )?);
     }
     Ok(statements)
+}
+
+/// The secret `name` a stage reads the objects under `scope` alone with, by the lane's read pair.
+///
+/// `scope` is an `s3://` prefix of the lane's bucket: also one no table or own root holds that the
+/// credential vendor gives the lane read on, such as the served Basin table a by-PNU switch explains
+/// its differences by (root ADR-0564 §6-5, 2026-12-10 addendum). Keys as [`object_secret`] asks them.
+///
+/// # Errors
+/// A setting is empty or holds a quote, the scope lies outside the lane's bucket, or the credential
+/// command fails.
+pub fn object_secret_under(
+    objects: &foundation_outbox::object_storage::R2ObjectStorageConfig,
+    name: &str,
+    scope: &str,
+) -> anyhow::Result<String> {
+    ensure!(
+        scope.starts_with(&format!("s3://{}/", objects.bucket_name)),
+        "a lane object secret is scoped outside the lane's bucket"
+    );
+    ObjectPair::of(objects)?.secret(name, scope)
+}
+
+/// The lane's read pair as one secret statement writes it.
+struct ObjectPair {
+    key: String,
+    secret: String,
+    token: Option<String>,
+    endpoint: String,
+}
+
+impl ObjectPair {
+    fn of(
+        objects: &foundation_outbox::object_storage::R2ObjectStorageConfig,
+    ) -> anyhow::Result<Self> {
+        let (key, secret, token) = match &objects.credential_process {
+            Some(command) => fresh_credentials(command)?,
+            None => (
+                objects.access_key_id.clone(),
+                objects.secret_access_key.clone(),
+                objects.session_token.clone(),
+            ),
+        };
+        let endpoint = objects
+            .endpoint
+            .trim_start_matches("https://")
+            .trim_end_matches('/')
+            .to_owned();
+        for value in [&key, &secret, &endpoint, &objects.bucket_name]
+            .into_iter()
+            .chain(token.as_ref())
+        {
+            ensure!(
+                !value.is_empty() && !value.contains(QUOTE),
+                "a lane object setting is empty or holds a quote"
+            );
+        }
+        Ok(Self {
+            key,
+            secret,
+            token,
+            endpoint,
+        })
+    }
+
+    fn secret(&self, name: &str, scope: &str) -> anyhow::Result<String> {
+        ensure!(
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
+                && !scope.contains(QUOTE),
+            "a lane object secret's name or scope is not plain"
+        );
+        let Self {
+            key,
+            secret,
+            token,
+            endpoint,
+        } = self;
+        let token = token
+            .as_ref()
+            .map_or_else(String::new, |token| format!(", SESSION_TOKEN '{token}'"));
+        Ok(format!(
+            "CREATE OR REPLACE SECRET {name} (TYPE s3, KEY_ID '{key}', SECRET '{secret}'{token}, \
+             ENDPOINT '{endpoint}', URL_STYLE 'path', REGION 'auto', SCOPE '{scope}');"
+        ))
+    }
 }
 
 /// The key, secret and session token an AWS `credential_process` command prints (its JSON:

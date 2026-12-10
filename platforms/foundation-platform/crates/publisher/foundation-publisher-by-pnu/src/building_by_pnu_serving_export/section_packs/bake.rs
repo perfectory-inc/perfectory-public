@@ -28,6 +28,7 @@
 use foundation_shared_kernel::settings;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{ensure, Context};
@@ -42,7 +43,7 @@ use super::super::{
 };
 use super::expansion::{self, ExpansionProbe, Probe};
 use super::sections::{self, PackDocument, PackProvenance, Renderer};
-use super::takeover::{Takeover, TakeoverCheck};
+use super::takeover::{BasinReader, BasinServed, Explained, Takeover, TakeoverCheck};
 use super::{gate, read};
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::by_pnu_pack::{self, Pack, PackIdentity, PackWriter};
@@ -380,7 +381,7 @@ pub async fn plan_shards(lane: ByPnuLane) -> anyhow::Result<()> {
 ///
 /// # Errors
 /// Refuses on any failed check; packs already written stay (create-only, same bytes on re-run).
-pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
+pub async fn run(lane: ByPnuLane, basin: Arc<dyn BasinReader>) -> anyhow::Result<()> {
     sections::check_contract_sections(lane)?;
     let mut config = BakeConfig::from_env(lane)?;
     let table = sections::gold_table(lane).table_name;
@@ -407,7 +408,7 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
         None => None,
     };
     // Packs baked from another table: this is a takeover's switch (root ADR-0564 §6).
-    let takeover = Takeover::needed(
+    let mut takeover = Takeover::needed(
         lane,
         table,
         served_state_if_any(lane, &store).await?,
@@ -415,6 +416,19 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
         &store,
     )
     .await?;
+    // Across catalogs, its differences are explained by the served Basin table's rows (2026-12-10
+    // addendum of §6-5).
+    if let Some(takeover) = takeover.as_mut() {
+        takeover
+            .read_basin(
+                BasinServed::from_env(lane)?,
+                matches!(lakehouse, TableReader::Vended(_)),
+                config.pnu_prefix.as_deref(),
+                &|row| renderer.key(row),
+                &basin,
+            )
+            .await?;
+    }
     let (rows, gold_record_count, shard_read) =
         scan(&config, &renderer, &lakehouse, &snapshot, probe.as_ref()).await?;
     let provenance = snapshot_provenance(&snapshot);
@@ -831,9 +845,10 @@ pub async fn bake(
     };
     let mut parts: BTreeMap<String, BTreeMap<String, u32>> = BTreeMap::new();
     let (mut paged_documents, mut withheld) = (0, Vec::new());
-    let mut takeover_compared = 0;
+    let (mut takeover_compared, mut takeover_explained) = (0, Explained::default());
     for (unit_packs, check, cut) in written {
         takeover_compared += check.takeover_compared;
+        takeover_explained += &check.takeover_explained;
         packs.extend(unit_packs);
         for (section, (dong, count)) in cut {
             parts.entry(section).or_default().insert(dong, count);
@@ -913,7 +928,7 @@ pub async fn bake(
         packs,
         equality,
         expansion_probe: None,
-        takeover: takeover.map(|takeover| takeover.record(takeover_compared)),
+        takeover: takeover.map(|takeover| takeover.record(takeover_compared, takeover_explained)),
         parts,
         paged_documents,
         withheld,
@@ -959,8 +974,10 @@ pub(super) struct UnitCheck {
     /// Documents of the dong served as pages, and the ones withheld (root ADR-0325).
     pub(super) paged: u64,
     pub(super) withheld: Vec<WithheldDocument>,
-    /// The switch of a takeover: documents held to their served answer, every one equal.
+    /// The switch of a takeover: documents held to their served answer, every one equal but those
+    /// whose Gold row moved across catalogs (`takeover_explained`).
     pub(super) takeover_compared: u64,
+    pub(super) takeover_explained: Explained,
 }
 
 impl UnitCheck {
@@ -1040,6 +1057,7 @@ async fn write_or_resume(
             paged: record.paged,
             withheld: record.withheld,
             takeover_compared: record.takeover_compared,
+            takeover_explained: record.takeover_explained,
         };
         let packs = record
             .packs
@@ -1062,6 +1080,7 @@ async fn write_or_resume(
         withheld: check.withheld.clone(),
         cut: cut.clone(),
         takeover_compared: check.takeover_compared,
+        takeover_explained: check.takeover_explained.clone(),
     };
     write_dong_record(progress, &path, &record)?;
     Ok((packs, check, cut))
@@ -1118,7 +1137,9 @@ async fn write_unit(
     )?;
     check.require_equal(dong)?;
     if let Some(takeover) = run.takeover {
-        check.takeover_compared = takeover.check_dong(run.store, dong, &documents).await?;
+        (check.takeover_compared, check.takeover_explained) = takeover
+            .check_dong(run.store, dong, &documents, rows)
+            .await?;
     }
     for document in &documents {
         check.paged += u64::from(!document.more_pages.is_empty());

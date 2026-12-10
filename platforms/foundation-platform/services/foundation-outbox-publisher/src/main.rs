@@ -89,6 +89,7 @@ mod industrial_complex_notice_collect;
 mod industrial_land_sale_notice_collect;
 mod lakehouse_object_listing;
 mod onbid_silver_load;
+mod served_basin_rows;
 mod silver_load_lane;
 mod silver_load_objects;
 #[cfg(test)]
@@ -901,7 +902,9 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(industrial_complex_gold_profile_export::run())
         }
         Command::ExportBuildingByPnuServing => Box::pin(building_by_pnu_serving_export::run()),
-        Command::SectionPacks(Table(command)) => Box::pin(command.run()),
+        Command::SectionPacks(Table(command)) => {
+            Box::pin(command.run(std::sync::Arc::new(served_basin_rows::ServedBasinRows)))
+        }
         Command::ExportParcelByPnuServing => Box::pin(parcel_by_pnu_serving_export::run()),
         Command::ShowParcelByPnuServingState => Box::pin(by_pnu_serving_state::run_parcel()),
         Command::ShowBuildingByPnuServingState => Box::pin(by_pnu_serving_state::run_building()),

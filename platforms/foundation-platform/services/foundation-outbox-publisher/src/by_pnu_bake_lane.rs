@@ -32,7 +32,10 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use foundation_publisher_by_pnu::by_pnu_serving_manifest_publish;
-use foundation_publisher_core::{by_pnu_gateway_contract::ByPnuLane, pipes};
+use foundation_publisher_core::{
+    by_pnu_gateway_contract::{ByPnuLane, BASIN_SETTINGS},
+    pipes,
+};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -275,6 +278,13 @@ impl Lane {
         let (plan_path, mut queue) = match mode {
             Mode::Full => {
                 export_env.push((self.env("PACK_GENERATION"), generation.to_string().into()));
+                // A takeover across catalogs explains its differences by the served Basin table
+                // the run names (root ADR-0564 §6-5, 2026-12-10 addendum).
+                for name in BASIN_SETTINGS {
+                    if let Some(value) = settings::one(&format!("{PREFIX}_{name}"))? {
+                        export_env.push((self.env(name), value.into()));
+                    }
+                }
                 let plan_path = self.state.join(SHARD_PLAN);
                 let queue = if plan_path.is_file() {
                     lines(&plan_path)?

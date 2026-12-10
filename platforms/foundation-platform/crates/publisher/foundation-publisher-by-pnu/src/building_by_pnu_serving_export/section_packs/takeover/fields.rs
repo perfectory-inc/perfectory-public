@@ -1,0 +1,354 @@
+// one-off: goes with its parent module (takeover.rs), when the last served Gold has moved.
+//! A switch across catalogs whose served Basin table is gone (root ADR-0564 §6-5, 2026-12-10
+//! addendum, coordinator option (a)): the served documents compared with the new ones field by
+//! field.
+//!
+//! The served rows are gone, so no difference can be explained by its Gold row. What the two
+//! document sets still say is their format and their values. A field's path (`a.b`, a list's items
+//! `a[]`) holds values of kinds (string, number, bool, an empty list or object). Where the served
+//! documents and the new documents do not hold a path in the same kinds (renamed, missing, added,
+//! another kind) the format changed: every such path is named, with what the addendum says of it,
+//! or the switch is refused. Everything else that differs is data, counted per path; its source
+//! rows are gone, so the counts claim nothing more. No share of documents decides either: a path
+//! is a format change by the kinds the two sets hold, however many documents show it.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use anyhow::ensure;
+use serde_json::Value as JsonValue;
+
+/// How many change shapes a path keeps as samples.
+const SAMPLES: usize = 3;
+
+/// The pseudo-path of documents whose every path holds the same values, in another order.
+const ORDER: &str = "(order)";
+
+/// The served Basin tables the 12-04 purge took while their lanes' packs still reflected them, so
+/// their switch compares documents field by field; each with its format changes: the path and what
+/// the 2026-12-10 addendum (a) of root ADR-0564 §6-5 says the served Spark Gold did and the
+/// `_versions` table does.
+pub(super) const FIELD_COMPARED: &[(&str, &[(&str, &str)])] = &[
+    ("gold.parcel_sub_parcels", &[]),
+    ("gold.parcel_building_permits", &[]),
+];
+
+/// The format changes a served table's switch declares, when it is compared field by field.
+pub(super) fn declared(served_table: &str) -> Option<&'static [(&'static str, &'static str)]> {
+    FIELD_COMPARED
+        .iter()
+        .find(|(table, _)| *table == served_table)
+        .map(|(_, formats)| *formats)
+}
+
+/// What the documents compared field by field hold and how they differ.
+#[derive(Clone, Debug, Default, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+pub struct Fields {
+    /// Every `path:kind` a served document holds.
+    pub served: BTreeSet<String>,
+    /// Every `path:kind` a new document holds.
+    pub new: BTreeSet<String>,
+    /// Per path: the documents whose values there differ.
+    pub changed: BTreeMap<String, Changed>,
+}
+
+/// The documents whose values at one path differ, and a few shapes of the change, each value
+/// written as its kind alone (`string -> absent`, `number×2 -> number×3`).
+#[derive(Clone, Debug, Default, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+pub struct Changed {
+    pub documents: u64,
+    pub samples: Vec<String>,
+}
+
+impl Fields {
+    pub(super) fn is_empty(&self) -> bool {
+        self.served.is_empty() && self.new.is_empty()
+    }
+
+    /// Adds both documents' paths to the two vocabularies and, where both exist and differ, counts
+    /// the document under each path whose values differ. Returns whether they differ.
+    pub(super) fn compare(&mut self, served: Option<&JsonValue>, new: Option<&JsonValue>) -> bool {
+        let (served_paths, new_paths) = (
+            served.map(flatten).unwrap_or_default(),
+            new.map(flatten).unwrap_or_default(),
+        );
+        for (paths, vocabulary) in [
+            (&served_paths, &mut self.served),
+            (&new_paths, &mut self.new),
+        ] {
+            for (path, values) in paths {
+                vocabulary.extend(values.iter().map(|value| format!("{path}:{}", kind(value))));
+            }
+        }
+        let (Some(served), Some(new)) = (served, new) else {
+            return served.is_some() != new.is_some();
+        };
+        if served == new {
+            return false;
+        }
+        let mut moved = false;
+        for path in served_paths
+            .keys()
+            .chain(new_paths.keys())
+            .collect::<BTreeSet<_>>()
+        {
+            let (before, after) = (
+                served_paths.get(path).map_or(&[][..], Vec::as_slice),
+                new_paths.get(path).map_or(&[][..], Vec::as_slice),
+            );
+            if sorted(before) != sorted(after) {
+                moved = true;
+                self.count(path, format!("{} -> {}", shape(before), shape(after)));
+            }
+        }
+        if !moved {
+            self.count(ORDER, "same values -> another order".to_owned());
+        }
+        true
+    }
+
+    fn count(&mut self, path: &str, sample: String) {
+        let changed = self.changed.entry(path.to_owned()).or_default();
+        changed.documents += 1;
+        if changed.samples.len() < SAMPLES && !changed.samples.contains(&sample) {
+            changed.samples.push(sample);
+        }
+    }
+
+    /// Each path whose kinds the served and the new documents do not share: (served, new) kinds.
+    pub(super) fn formats(&self) -> BTreeMap<&str, (BTreeSet<&str>, BTreeSet<&str>)> {
+        let mut kinds: BTreeMap<&str, (BTreeSet<&str>, BTreeSet<&str>)> = BTreeMap::new();
+        for (vocabulary, served) in [(&self.served, true), (&self.new, false)] {
+            for entry in vocabulary {
+                if let Some((path, kind)) = entry.rsplit_once(':') {
+                    let (before, after) = kinds.entry(path).or_default();
+                    if served { before } else { after }.insert(kind);
+                }
+            }
+        }
+        kinds.retain(|_, (before, after)| before != after);
+        kinds
+    }
+
+    /// The report: each format change, then each path whose data changed, with its documents and
+    /// samples.
+    pub(super) fn report(&self) -> Vec<String> {
+        let formats = self.formats();
+        let changed = |path: &str| {
+            self.changed.get(path).map_or_else(String::new, |changed| {
+                format!(
+                    "; {} documents: {}",
+                    changed.documents,
+                    changed.samples.join(", ")
+                )
+            })
+        };
+        let kinds = |kinds: &BTreeSet<&str>| {
+            if kinds.is_empty() {
+                "absent".to_owned()
+            } else {
+                kinds.iter().copied().collect::<Vec<_>>().join("|")
+            }
+        };
+        let mut lines = formats
+            .iter()
+            .map(|(path, (before, after))| {
+                format!(
+                    "format {path}: {} -> {}{}",
+                    kinds(before),
+                    kinds(after),
+                    changed(path)
+                )
+            })
+            .collect::<Vec<_>>();
+        lines.extend(
+            self.changed
+                .keys()
+                .filter(|path| !formats.contains_key(path.as_str()))
+                .map(|path| format!("data {path}{}", changed(path))),
+        );
+        lines
+    }
+
+    /// Refuses a format change no declaration names: the switch publishes only what the addendum
+    /// explains.
+    pub(super) fn verdict(
+        &self,
+        served_table: &str,
+        declared: &[(&str, &str)],
+    ) -> anyhow::Result<()> {
+        let undeclared = self
+            .formats()
+            .into_keys()
+            .filter(|path| !declared.iter().any(|(named, _)| named == path))
+            .collect::<Vec<_>>();
+        ensure!(
+            undeclared.is_empty(),
+            "the switch from {served_table}, compared field by field, changes the documents' format \
+             at {undeclared:?}, which no declaration names: each format change is named and explained \
+             (root ADR-0564 §6-5, 2026-12-10 addendum (a)). Nothing is published.\n{}",
+            self.report().join("\n")
+        );
+        Ok(())
+    }
+}
+
+impl std::ops::AddAssign<&Fields> for Fields {
+    fn add_assign(&mut self, other: &Fields) {
+        self.served.extend(other.served.iter().cloned());
+        self.new.extend(other.new.iter().cloned());
+        for (path, changed) in &other.changed {
+            let total = self.changed.entry(path.clone()).or_default();
+            total.documents += changed.documents;
+            for sample in &changed.samples {
+                if total.samples.len() < SAMPLES && !total.samples.contains(sample) {
+                    total.samples.push(sample.clone());
+                }
+            }
+        }
+    }
+}
+
+/// Each leaf path of a document and its values: an object's keys joined by `.`, a list's items
+/// under `[]`; an empty list or object is a value of its own kind.
+fn flatten(document: &JsonValue) -> BTreeMap<String, Vec<JsonValue>> {
+    fn walk(value: &JsonValue, path: String, paths: &mut BTreeMap<String, Vec<JsonValue>>) {
+        match value {
+            JsonValue::Object(fields) if !fields.is_empty() => {
+                for (key, inner) in fields {
+                    let path = if path.is_empty() {
+                        key.clone()
+                    } else {
+                        format!("{path}.{key}")
+                    };
+                    walk(inner, path, paths);
+                }
+            }
+            JsonValue::Array(items) if !items.is_empty() => {
+                for item in items {
+                    walk(item, format!("{path}[]"), paths);
+                }
+            }
+            leaf => paths.entry(path).or_default().push(leaf.clone()),
+        }
+    }
+    let mut paths = BTreeMap::new();
+    walk(document, String::new(), &mut paths);
+    paths
+}
+
+fn kind(value: &JsonValue) -> &'static str {
+    match value {
+        JsonValue::Null => "null",
+        JsonValue::Bool(_) => "bool",
+        JsonValue::Number(_) => "number",
+        JsonValue::String(_) => "string",
+        JsonValue::Array(_) => "array",
+        JsonValue::Object(_) => "object",
+    }
+}
+
+fn sorted(values: &[JsonValue]) -> Vec<String> {
+    let mut written = values.iter().map(JsonValue::to_string).collect::<Vec<_>>();
+    written.sort_unstable();
+    written
+}
+
+/// The values of a path as their kinds alone: `absent`, `string`, `number×3`.
+fn shape(values: &[JsonValue]) -> String {
+    if values.is_empty() {
+        return "absent".to_owned();
+    }
+    let mut counts = BTreeMap::<&str, usize>::new();
+    for value in values {
+        *counts.entry(kind(value)).or_default() += 1;
+    }
+    counts
+        .into_iter()
+        .map(|(kind, count)| {
+            if count == 1 {
+                kind.to_owned()
+            } else {
+                format!("{kind}×{count}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// A renamed key and a list of another kind are format changes the two vocabularies show in
+    /// any document; a value that moved within one kind is data, counted per path, its sample
+    /// written as kinds alone.
+    #[test]
+    fn a_format_change_is_a_path_the_two_sets_hold_in_other_kinds() {
+        let mut fields = Fields::default();
+        let pairs = [
+            (
+                json!({"pnu": "a", "ledger": {"name": "x", "count": 1}, "items": [{"no": "1"}]}),
+                json!({"pnu": "a", "ledger": {"title": "x", "count": 1}, "items": [{"no": 1}]}),
+            ),
+            (
+                json!({"pnu": "b", "ledger": {"name": "y", "count": 1}, "items": [{"no": "2"}]}),
+                json!({"pnu": "b", "ledger": {"title": "y", "count": 2}, "items": [{"no": 2}]}),
+            ),
+        ];
+        for (served, new) in &pairs {
+            assert!(fields.compare(Some(served), Some(new)));
+        }
+        let same = json!({"pnu": "c"});
+        assert!(!fields.compare(Some(&same), Some(&same)));
+        let formats = fields.formats();
+        assert_eq!(
+            formats.keys().copied().collect::<Vec<_>>(),
+            ["items[].no", "ledger.name", "ledger.title"]
+        );
+        assert_eq!(fields.changed["ledger.count"].documents, 1);
+        assert_eq!(fields.changed["ledger.count"].samples, ["number -> number"]);
+        assert_eq!(fields.changed["ledger.name"].samples, ["string -> absent"]);
+        let undeclared = fields
+            .verdict("gold.example", &[("ledger.name", "renamed")])
+            .expect_err("an undeclared format change passed");
+        let message = format!("{undeclared:#}");
+        assert!(
+            message.contains("\"items[].no\"") && message.contains("\"ledger.title\""),
+            "{message}"
+        );
+        assert!(
+            message.contains("data ledger.count; 1 documents"),
+            "{message}"
+        );
+        fields
+            .verdict(
+                "gold.example",
+                &[
+                    ("ledger.name", "renamed"),
+                    ("ledger.title", "renamed"),
+                    ("items[].no", "a number"),
+                ],
+            )
+            .expect("every format change is declared");
+    }
+
+    /// A document one side lacks adds its paths to that side alone; the same values in another
+    /// order differ under the order pseudo-path; counts and samples add up over dongs.
+    #[test]
+    fn documents_on_one_side_and_reordered_lists_are_counted_and_add_up() {
+        let mut dong = Fields::default();
+        let served = json!({"pnu": "p", "items": [{"no": 1}, {"no": 2}]});
+        let reordered = json!({"pnu": "p", "items": [{"no": 2}, {"no": 1}]});
+        assert!(dong.compare(Some(&served), None));
+        assert!(dong.compare(Some(&served), Some(&reordered)));
+        assert_eq!(dong.changed[ORDER].documents, 1);
+        assert!(dong.formats().is_empty());
+        let mut total = Fields::default();
+        total += &dong;
+        total += &dong;
+        assert_eq!(total.changed[ORDER].documents, 2);
+        assert_eq!(total.changed[ORDER].samples.len(), 1);
+        assert_eq!(total.served, dong.served);
+    }
+}
