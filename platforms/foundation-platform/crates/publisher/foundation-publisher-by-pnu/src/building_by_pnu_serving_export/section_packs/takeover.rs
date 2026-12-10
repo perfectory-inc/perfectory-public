@@ -143,8 +143,9 @@ impl std::ops::AddAssign<&Self> for Explained {
 }
 
 /// Refuses to publish a switch compared field by field whose documents changed format at a path
-/// its declaration does not name, and reports what moved (root ADR-0564 §6-5, 2026-12-10 addendum
-/// (a)). Every other switch passes: its dongs were held to their served answers as they were baked.
+/// its declaration does not name (root ADR-0564 §6-5, 2026-12-10 addendum
+/// (a)); what moved is the bake's report ([`takeover_report`]). Every other switch passes: its dongs
+/// were held to their served answers as they were baked.
 ///
 /// # Errors
 /// Refuses summaries of more than one served table, and an undeclared format change.
@@ -167,19 +168,52 @@ pub(super) fn field_verdict<'a>(
     if first.basin_snapshot.is_some() {
         return Ok(());
     }
+    total(&checks).fields.verdict(&first.served_table, declared)
+}
+
+/// What the switch of `checks` explained, summed over its shards.
+fn total(checks: &[&TakeoverCheck]) -> Explained {
     let mut total = Explained::default();
-    for check in &checks {
+    for check in checks {
         total += &check.explained;
     }
-    tracing::info!(
-        served_table = %first.served_table,
-        documents = total.documents,
-        added = total.added,
-        removed = total.removed,
-        report = %total.fields.report().join("\n"),
-        "the switch compared the documents field by field"
-    );
-    total.fields.verdict(&first.served_table, declared)
+    total
+}
+
+/// What the switch the shard summaries of one bake hold compared: the served table, the documents
+/// held to their served answer and what moved; for a switch compared field by field, each format
+/// change and each changed path with its documents and samples (each value written as its kind).
+/// `None` for a bake that is no switch.
+///
+/// The bake lane prints it and puts it in its outcome, which Dagster keeps with the run: a step's
+/// own log is in the run's scratch folder, and the publisher logs nothing below an error
+/// (2026-12-10: the field comparisons of two switches were nowhere to be read after the run).
+///
+/// # Errors
+/// A summary's switch that does not read as one.
+pub fn takeover_report<'a>(
+    summaries: impl IntoIterator<Item = &'a JsonValue>,
+) -> anyhow::Result<Option<JsonValue>> {
+    let checks = summaries
+        .into_iter()
+        .filter_map(|summary| summary.get("takeover").filter(|value| !value.is_null()))
+        .map(|takeover| serde_json::from_value::<TakeoverCheck>(takeover.clone()))
+        .collect::<Result<Vec<_>, _>>()
+        .context("a shard summary's switch does not read as one")?;
+    let Some(first) = checks.first() else {
+        return Ok(None);
+    };
+    let total = total(&checks.iter().collect::<Vec<_>>());
+    Ok(Some(serde_json::json!({
+        "served_table": first.served_table,
+        "compared": checks.iter().map(|check| check.compared).sum::<u64>(),
+        "basin_snapshot": first.basin_snapshot,
+        "documents": total.documents,
+        "added": total.added,
+        "removed": total.removed,
+        "columns": total.columns,
+        "report": total.fields.report(),
+    })))
 }
 
 /// The served Basin table a takeover across catalogs explains its differences by, as the run's
@@ -719,6 +753,62 @@ mod tests {
         field_verdict([&check(purged, Some("7"))]).expect("explained by Basin rows");
         field_verdict([&check("gold.building_panel", None)]).expect("not a purged served table");
         assert!(field_verdict([&check(purged, None), &check("gold.other", None)]).is_err());
+    }
+
+    /// 2026-12-10: two switches published and what they compared was nowhere to be read. The bake's
+    /// report sums the shards' switches into what the run keeps: the counts and each changed path.
+    #[test]
+    fn a_bake_reports_what_its_switch_compared_over_all_shards() -> anyhow::Result<()> {
+        let mut fields = Fields::default();
+        fields.compare(
+            Some(&serde_json::json!({"pnu": "p", "ledger": {"name": "x"}, "n": 1})),
+            Some(&serde_json::json!({"pnu": "p", "ledger": {"title": "x"}, "n": 2})),
+        );
+        let shard = serde_json::json!({"takeover": TakeoverCheck {
+            served_table: "gold.things".to_owned(),
+            compared: 3,
+            basin_snapshot: None,
+            explained: Explained { documents: 1, fields, ..Explained::default() },
+        }});
+        let summaries = [
+            shard.clone(),
+            shard,
+            serde_json::json!({"takeover": null}),
+            serde_json::json!({}),
+        ];
+        let report = takeover_report(&summaries)?.expect("a switch was baked");
+        assert_eq!(
+            (
+                &report["served_table"],
+                &report["compared"],
+                &report["documents"]
+            ),
+            (
+                &serde_json::json!("gold.things"),
+                &serde_json::json!(6),
+                &serde_json::json!(2)
+            )
+        );
+        let lines = report["report"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(JsonValue::as_str)
+            .collect::<Vec<_>>();
+        assert!(
+            lines.contains(&"format ledger.name: string -> absent; 2 documents: string -> absent"),
+            "{lines:?}"
+        );
+        assert!(
+            lines.contains(&"data n; 2 documents: number -> number"),
+            "{lines:?}"
+        );
+        assert_eq!(
+            takeover_report(&summaries[2..])?,
+            None,
+            "no switch, no report"
+        );
+        Ok(())
     }
 
     #[test]
