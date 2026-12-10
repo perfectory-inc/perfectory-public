@@ -313,10 +313,16 @@ pub fn read_registers(connection: &Connection, source: &Source<'_>) -> anyhow::R
     })
 }
 
-/// The price table's current rows at `source` (its contract's one rendering, root ADR-0564 §4): each
-/// (unit, reference date)'s price as the newest vintage composed it, none a vintage removed. The key
-/// forbids ties, and a tie leaves a (unit, date) twice, which every price part refuses
-/// (`PRICE_REFUSALS_SQL`), so this read does not check them itself.
+/// The price table's current rows at `source` (its contract's one rendering, root ADR-0564 §4).
+///
+/// Each (unit, reference date)'s price as the newest vintage composed it, none a vintage removed. The
+/// key forbids ties, and a tie leaves a (unit, date) twice, which every price part refuses
+/// (`PRICE_REFUSALS_SQL`), so this read does not check them itself. The building profile reads its
+/// prices here too (root ADR-0646 PR 4a).
+///
+/// # Errors
+/// Returns an error when the price table has no contract, keeps no versions per key, or is not
+/// pinned at `source`.
 pub(crate) fn current_prices(
     connection: &Connection,
     source: &Source<'_>,

@@ -46,7 +46,7 @@ use crate::kind_versions_stage::{
 };
 use crate::parcel_nearby_stage::Source;
 use crate::unit_price_stage::{
-    pnu_pattern, refuse_prices, register, PRICE_SOURCE, TITLE_SOURCE, UNIT_SOURCE,
+    current_prices, pnu_pattern, refuse_prices, register, PRICE_SOURCE, TITLE_SOURCE, UNIT_SOURCE,
 };
 
 /// The floors of a title: every floor of a register's newest version (its contract keeps the ties).
@@ -471,10 +471,9 @@ fn read_details(
     let at = Instant::now();
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE profile_price_rows AS {};",
-        current(
+        current_prices(
             connection,
             source,
-            PRICE_SOURCE,
             &["mgm_bldrgst_pk", "base_date", "price_won"]
         )?
     ))?;

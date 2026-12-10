@@ -289,7 +289,7 @@ ADR-0645 의 176,560 은 거의 전부 건축물대장 행이었다. 아래 건�
    (`building_profile_stage`)가 Spark `building_panel_silver_to_gold.py` 와 같은 문서를 짓고, AWS 레인
    `gold_building_profile_versions_build`(`build-building-profile-versions`)가 바뀐 PNU 만 붙인다. 모양은 필지 프로필과 같다
    (`Serves::Table`, 시도로 나눔, 그림자 아님). 호의 놓기는 공시가격 레인과 같은 규칙(`building_unit_placement`)이다.
-4. **차례.** 레인의 입력 중 층별개요(W121g #2242, `silver.building_register_floor`)와 공동주택가격(W121g #2256, 판 표)이
-   Lakekeeper 로 옮겨진 뒤에 첫 빌드가 돈다. 그다음 T17(시도 12 하나, Basin 의 Spark `gold.building_panel` 과 비교) → 건물 레인의
+4. **차례.** 레인의 입력 중 층별개요(W121g #2242, `silver.building_register_floor`)와 공동주택가격(W121g #2256, 판 표,
+   읽기는 공시가격 레인과 같은 `unit_price_stage::current_prices`)이 Lakekeeper 로 옮겨진 뒤라 배포 뒤 첫 빌드가 돈다. 그다음 T17(시도 12 하나, Basin 의 Spark `gold.building_panel` 과 비교) → 건물 레인의
    굽기 입력을 이 표로(W129) → Spark 건물 패널 빌드·`building_panel_silver_to_gold.py`·건축물대장 대응표 호출을 함께 지운다.
 5. **place_id 는 아직 없다.** 필지 프로필과 함께 E 에서 더한다(W136 합의).
