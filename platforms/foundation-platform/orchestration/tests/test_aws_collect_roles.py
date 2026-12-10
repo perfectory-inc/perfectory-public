@@ -153,6 +153,12 @@ def serving_root(gateway: str) -> str:
     return contract[gateway]["object_key"]["root"] + "/"
 
 
+def complex_index_prefix() -> str:
+    """The folder of the industrial-complex index and its history (root ADR-0456), as a write prefix."""
+    contract = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
+    return contract["industrial_complex_documents"]["index_history_dir"] + "/"
+
+
 def bake_prefix(lane: str) -> str:
     """The serving folder of a by-PNU kind lane: its host's object root's folder, then its kind (root ADR-0193 §4)."""
     contract = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
@@ -200,9 +206,10 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             # (root ADR-0193 §4), `serving/parcels/<kind>/` beside `.../by-pnu` and `.../packs`.
             if lane["command"] == "run-by-pnu-bake":
                 owned |= {bake_prefix(lane["environment"]["LANE"])}
-            # The industrial-complex profile export writes the profile gateway's objects only (W129).
+            # The industrial-complex profile export writes the profile gateway's objects and the complex index with its
+            # history only (W129; W134 2026-12-10: without the index folder every run's HEAD of the index was 403).
             if lane["command"] == "export-industrial-complex-gold-profiles":
-                owned |= {serving_root("profile_gateway")}
+                owned |= {serving_root("profile_gateway"), complex_index_prefix()}
             for prefix in lane["write_prefixes"]:
                 self.assertTrue(BRONZE.match(prefix) or prefix in MEDIA or prefix in deltas or prefix in accepts
                                 or prefix in owned, f"{name}: {prefix}")
