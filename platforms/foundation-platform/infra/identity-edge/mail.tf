@@ -47,3 +47,26 @@ resource "cloudflare_dns_record" "mail_from_spf" {
   ttl     = 1
   comment = "SES custom MAIL FROM of the identity provider's mail (contract identity.smtp)"
 }
+
+# The MAIL FROM subdomain's MX and SPF were already in the zone, identical (cloudflare-apply 48655526163, 2026-12-10:
+# "An identical record already exists"; DoH: 10 feedback-smtp.ap-northeast-2.amazonses.com, "v=spf1 include:amazonses.com
+# ~all", TTL 300), made by hand for SES before this stack: adopted as they are, by import, as #2226 adopted the console
+# edge. One-time: the blocks and their lookups go once the state holds them (cleanup ledger).
+data "cloudflare_dns_records" "mail_from" {
+  for_each = toset(["MX", "TXT"])
+  zone_id  = data.cloudflare_zone.issuer.zone_id
+  type     = each.key
+  name = {
+    exact = local.mail_from
+  }
+}
+
+import {
+  to = cloudflare_dns_record.mail_from_mx
+  id = "${data.cloudflare_zone.issuer.zone_id}/${one(data.cloudflare_dns_records.mail_from["MX"].result).id}"
+}
+
+import {
+  to = cloudflare_dns_record.mail_from_spf
+  id = "${data.cloudflare_zone.issuer.zone_id}/${one(data.cloudflare_dns_records.mail_from["TXT"].result).id}"
+}
