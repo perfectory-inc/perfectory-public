@@ -32,7 +32,8 @@
         "first_run": {
           "estimate_seconds": 1800,
           "estimated_from": "computed, not measured: the build reads the old table's metadata alone (seconds). Its verdict, bounded by the unit's TAKEOVER_SECONDS (1800), reads the batch's vintage of the price table at its pin (about 202 million rows, four of its columns), keeps the prices of 경기도's units (about a quarter: silver.unit_official_price holds 320.7M of its 1,207M rows in 41, #1626), resolves their notices, joins them to the units as of the vintage, reads Spark's rows of the batch in 41 (one partition) and compares the two by key. The Spark join of the whole nation took 2,569 s on 2026-11-22 (gold-panel-rebuild 15:14:36-15:57:25): about 1,800 s for one 시도 on DuckDB, most of it the price read."
-        }
+        },
+        "unmeasured_reason": "switched off on the host by host_scope=collection before its first measured run (root ADR-0625 2026-12-10 addendum): its runs will be its AWS lane's, which measures them; the pull request that lands the lane switches it on."
       },
       "pool": "duckdb",
       "memory_claim": {
@@ -45,9 +46,10 @@
       "pipeline_graph_edges": [
         "silver-unit-official-price-to-silver-unit-official-price-versions"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-23T00:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "disabled_reason": "AWS lane pending, owner W121g (coordinator 2026-12-10, msg_c1207a4f4874): host_scope=collection took this derived job off the host and no AWS lane runs it yet, so it runs nowhere until its lane lands; that PR turns it on (collect_lane.runs_nowhere).",
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "A shadow that writes nothing: every run is `unchanged`, and what it owes is a verdict of each new batch, which the takeover_equal check reports."

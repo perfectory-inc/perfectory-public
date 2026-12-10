@@ -28,6 +28,13 @@ sys.path.insert(0, str(PLATFORM / "scripts" / "deploy"))
 import dagster_writes  # noqa: E402
 import job_orchestrator  # noqa: E402
 import job_specs  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import moved_off  # noqa: E402
+
+
+def setUpModule():
+    # The host's rules about the jobs the AWS move switched off stand until the host-removal PR (moved_off).
+    moved_off.read_as_before_the_move()
 
 HAS_DAGSTER = importlib.util.find_spec("dagster_graphql") is not None
 NEEDS_DAGSTER = "requires dagster-graphql (the CI dagster-observe lane runs it)"
@@ -139,7 +146,7 @@ class TheJobsDagsterDecides(unittest.TestCase):
 
     def test_a_start_carries_the_tags_its_sensor_runs_carry(self):
         # Root ADR-0605: the class, and the decided-by tag, read from the real list.
-        jobs = json.loads((PLATFORM / "orchestration/jobs.v1.json").read_text(encoding="utf-8"))
+        jobs = json.loads(job_specs.JOBS.read_text(encoding="utf-8"))
         spec = next(spec for spec in job_specs.load_specs(jobs) if spec.job_id == "gold_panel_rebuild")
         tags = job_orchestrator.launch_tags(jobs, "gold_panel_rebuild", "triggered")
         self.assertEqual(tags, spec.dagster_tags("triggered"))
@@ -251,7 +258,7 @@ class TheJobsDagsterDecides(unittest.TestCase):
         # Nothing named asks Dagster nothing: a release with no such job never needs it to answer.
         self.assertEqual(self.run_main("pause", dagster=lambda *_: self.fail("asked"))[0], 0)
         # A start reads its tags from the release's whole list (launch_tags), so it names a real job.
-        real = json.loads((PLATFORM / "orchestration/jobs.v1.json").read_text(encoding="utf-8"))
+        real = json.loads(job_specs.JOBS.read_text(encoding="utf-8"))
         # A host whose host_scope leaves the job out holds no sensor of it and starts it nowhere (root ADR-0625).
         if real.get("host_scope", "all") != "all":
             self.assertEqual(self.run_main("start", "gold_panel_rebuild", dagster=dagster, listing=real)[0], 64)

@@ -24,6 +24,13 @@ from unittest import mock
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PLATFORM / "orchestration" / "dags"))
 sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import moved_off  # noqa: E402
+
+
+def setUpModule():
+    # The host's rules about the jobs the AWS move switched off stand until the host-removal PR (moved_off).
+    moved_off.read_as_before_the_move()
 
 HAS_DAGSTER = importlib.util.find_spec("dagster") is not None
 NEEDS_DAGSTER = "requires dagster (the CI dagster-observe lane runs it)"

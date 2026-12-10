@@ -921,6 +921,41 @@ class TheRootFileDataInOverlap(unittest.TestCase):
             self.assertIn(f"collector_state_publish {lane} ", text, script)
 
 
+class EveryEnabledJobRunsSomewhere(unittest.TestCase):
+    """W134, coordinator 2026-12-10: host_scope=collection took the derived jobs off the host and 17 of them had no AWS
+    lane yet, so they stopped with nothing failing. A job the list keeps on runs on the host or has a lane here; a
+    paused lane counts only with its reason."""
+
+    def test_no_enabled_job_runs_nowhere_and_every_job_kept_off_says_why(self):
+        self.assertEqual(collect_lane.runs_nowhere(), {})
+        off = collect_lane.switched_off()  # each says why: job_specs refuses one that does not
+        # Printed on every run, so a job switched off while its lane is pending is not forgotten.
+        print(f"\n{len(off)} jobs kept off that no lane runs:", *(f"  {job_id}: {reason[:160]}" for job_id, reason in sorted(off.items())),
+              sep="\n", file=sys.stderr)
+
+    def test_a_job_the_reconciler_skips_is_one_kept_off_with_its_reason(self):
+        # Coordinator 2026-12-10: the host's reconciler skips a job it names that the list keeps off (job_specs
+        # load_specs, as on_host skips one the scope leaves out). The skip hides nothing: each is printed above.
+        job_list = collect_lane.jobs()
+        collect_lane._job_specs().load_specs(job_list)
+        on = {job["id"] for job in job_list["jobs"] if job["enabled"]}
+        skipped = {name for job in job_list["jobs"] if job["enabled"] for name in job.get("reconciles", ()) if name not in on}
+        off = collect_lane.switched_off()
+        self.assertEqual(sorted(name for name in skipped if not off.get(name, "").strip()), [])
+
+    def test_a_job_with_neither_a_host_nor_a_lane_is_named_and_a_reasoned_pause_counts(self):
+        graph = {"nodes": [], "edges": []}
+        job_list = {"host_scope": "all", "jobs": [
+            {"id": "on_host", "enabled": True, "pipeline_graph_edges": []},
+            {"id": "off", "enabled": False, "pipeline_graph_edges": []}],
+            "aws_jobs": [{"id": job_id, "pipeline_graph_edges": []} for job_id in ("laned", "lost", "held", "hushed")]}
+        lanes = {"laned": {"handover": "none"},
+                 "held": {"handover": "none", "paused": True, "paused_reason": "the Bronze epoch (root ADR-0626)"},
+                 "hushed": {"handover": "none", "paused": True}}
+        nowhere = collect_lane.runs_nowhere({"collect": {"lanes": lanes}}, job_list, graph)
+        self.assertEqual(nowhere, {"lost": "no AWS lane", "hushed": "paused with no paused_reason"})
+
+
 class ProducersByBronze(unittest.TestCase):
     """W121 and W101c 2026-12-02: a load lane starts after the collector lanes that land the Bronze it reads, at a
     source group only where the slugs their edges name meet (job_specs.feeds_through, the host's own rule)."""

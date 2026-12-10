@@ -162,9 +162,10 @@ def run_spark(context, tables, platform, maintenance):
                       extras={"plan": plan(tables, maintenance)})
 
 
-def definitions(tables, platform=None, maintenance=None, spark=run_spark):
-    """The maintenance of `tables`: the Lakekeeper tables a lane of this location materializes (definitions.py), so no
-    maintenance asset waits on a table whose lane is not here."""
+def definitions(tables, platform=None, maintenance=None, spark=run_spark, materialized_by=None):
+    """The maintenance of `tables`: the Lakekeeper tables a lane of this location writes (definitions.py), so no
+    maintenance asset waits on a table whose lane is not here. Each waits on the assets that materialize its table
+    (`materialized_by`): the table's own, or the slices of a lane cut into slices, whose keys are not its tables'."""
     from dagster import (AssetSpec, AutomationCondition, AutomationConditionSensorDefinition, DefaultSensorStatus,
                          Definitions, Failure, multi_asset)
 
@@ -172,7 +173,9 @@ def definitions(tables, platform=None, maintenance=None, spark=run_spark):
     maintenance = maintenance or contract()
     beat = maintenance["aws"]["beat"]
     condition = AutomationCondition.on_cron(beat["cron"], cron_timezone=beat["timezone"])
-    specs = [AssetSpec(maintenance_key(table), deps=[table_key(table)], automation_condition=condition,
+    materialized_by = materialized_by or {}
+    specs = [AssetSpec(maintenance_key(table), deps=materialized_by.get(table, [table_key(table)]),
+                       automation_condition=condition,
                        group_name=KIND, skippable=True, metadata={"table": table},
                        description=f"Iceberg's own maintenance of {table}, the day it changed (root ADR-0632).")
              for table in sorted(tables)]

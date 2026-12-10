@@ -91,3 +91,39 @@
   - 레이크하우스 유지보수.
 - 2단계(레인마다 호스트에서 끄기)는 그 레인의 `enabled: false` 다. 이 스위치를 쓰지 않는다. 마지막 수집기가 떠나면 `host_scope` 에
   남길 작업이 없다. 그때 무엇을 할지는 이 ADR 이 정하지 않는다.
+
+## 2026-12-10 덧붙임: 켜진 작업은 어딘가에서 돈다 (W134, 코디네이터 msg_e5314dcc0af9·msg_c1207a4f4874)
+
+`host_scope=collection` 이 2026-11-13~27 사이 derived 작업을 모두 호스트에서 내렸다. 그중 AWS 레인이 아직 없던 17개는
+아무것도 실패하지 않은 채 멈췄다(W121g). 2026-12-10 에 재어 보니 켜진 작업 67개 가운데 32개가 어디에서도 돌지 않았다. 그중 7개는 같은 날 다른 PR 이 AWS 로 옮겼다(법원경매 3개 #2238, 실거래 3개 #2244, 규제 구역 타일 #2248). 이 덧붙임이 끄는 것은 나머지 25개다.
+
+- **계약 검사(CI).** 켜진 작업은 호스트가 돌리거나(`job_specs.runs_on_host`) 이 릴리스의 AWS 레인이 돌린다
+  (`collect_lane.lanes_here`). 계약이 멈춘 레인은 `paused_reason` 이 있을 때만 셈한다. 둘 다 아니면
+  `test_aws_collect_lane.EveryEnabledJobRunsSomewhere` 가 PR 을 거부한다(`collect_lane.runs_nowhere`).
+- **꺼진 목록은 매번 보인다.** 같은 시험이 레인 없이 꺼진 작업과 그 `disabled_reason` 을 매 실행 출력한다
+  (`collect_lane.switched_off`). 이유가 빈 것은 `job_specs` 가 이미 거부한다(꺼진 채 타이머가 없으면 `disabled_reason`
+  필수). 목록을 따로 두지 않는다.
+- **25개의 처리.** 레인이 필요한 것은 `enabled: false` 와 `disabled_reason` "AWS lane pending, owner W…" 를 받는다.
+  담당은 W136 9개, W129 4개, W121g 5개, W134 2개(shape_ledger_check, media_reconcile), W130c 1개
+  (parcel_edition_readiness)다. 레인이 생기면 그 PR 이 다시 켠다.
+  - `gold_kind_rebuild`·`by_pnu_serving_bake`: 여섯 종류 묶음과 패널 묶음을 내는 유일한 작업이다. "awaits panel on
+    Lakekeeper (W136)" 를 받는다. W136 의 패널이 Lakekeeper 에 올라오고 W129 가 옮길 때까지 기다리며, 은퇴가 아니다.
+  - AWS 가 이미 대신하는 것은 "retired: replaced by …" 를 받고 호스트 제거 PR 에서 지운다. `data_quality` 는 각 적재
+    레인의 계약 단계가 대신한다(`definitions.contract_definitions`, ADR-0609 §2). `lakehouse_maintenance` 는 AWS
+    maintenance 가 대신한다(ADR-0632 2026-12-10 덧붙임).
+  - `building_register_floor` 는 `systemd_timer` 를 비운다. 꺼진 작업에 타이머가 있으면 "systemd 가 돌린다" 는 뜻인데,
+    그 타이머는 배포되지 않는다.
+  - 배포가 한 번 띄우던 넷(`data_quality`, `shape_ledger_check`, `parcel_edition_readiness`, `media_reconcile`)은
+    `started_once_after_deploy: false` 로 바꾸고, `config/deploy-steps.contract.json` 의 `start-once.*` 단계도 지운다.
+    배포는 꺼진 작업을 띄우지 않는다.
+  - 측정된 실행이 없는 9개는 `per_run_cap.unmeasured_reason` 을 받는다. Basin 이전 B5 에서 끈 작업과 같은 방식이다.
+- **조정기는 남고, 꺼진 작업을 건너뛴다.** `asset_reconcile` 은 `collection_support` 등급이다. 호스트에 남은 수집
+  작업의 감시기라서 지우지 않는다. 놓친 일정 시작, 대기열 재시작, 실패 유닛, `dagster.prom`, 작업 결과,
+  `foundation_host_runs_derived_compute` 를 이것이 쓴다. 맞추는 목록(`reconciles`)이 꺼진 작업을 이름해도
+  `load_specs` 와 `dagster_order` 는 거부하지 않고 건너뛴다. 범위가 내린 작업을 `on_host` 가 이미 그렇게
+  건너뛰었다. 건너뛴 작업은 모두 꺼진 목록에 이유와 함께 있다
+  (`test_a_job_the_reconciler_skips_is_one_kept_off_with_its_reason`).
+- **호스트 시험은 옮기기 전 목록을 읽는다.** 그 작업들에 관한 호스트 규칙(조정기의 자산, 켜는 순서, 멈춘 독자가 놓친
+  사건, 묶음이 옮겨 가는 순서)은 호스트 제거 PR 까지 남는다. 그래서 그 시험들은 옮기면서 끈 작업만 다시 켠 목록을
+  읽는다(`orchestration/tests/moved_off.py`: 원래 켠 시각, 묶음이 가 있던 단계). 진짜 목록은 `load_specs`(생성기)와
+  `test_aws_collect_lane` 이 지킨다.

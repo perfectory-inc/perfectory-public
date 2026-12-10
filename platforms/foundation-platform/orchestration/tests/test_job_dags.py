@@ -25,6 +25,13 @@ sys.path.insert(0, str(DAGS))
 import job_specs  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "infra/lakehouse/spark/jobs"))
 import platform_contracts  # noqa: E402  (the contracts' pairing of a Gold with its versions table)
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import moved_off  # noqa: E402
+
+
+def setUpModule():
+    # The host's rules about the jobs the AWS move switched off stand until the host-removal PR (moved_off).
+    moved_off.read_as_before_the_move()
 
 OPERATOR_ARGUMENTS = {"task_id", "pool", "pool_slots", "priority_weight", "weight_rule", "retries", "retry_delay",
                       "execution_timeout", "inlets", "outlets", "do_xcom_push"}

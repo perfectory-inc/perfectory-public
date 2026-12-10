@@ -132,3 +132,18 @@
 - **R2 Data Catalog 의 관리형 정비.** 이 카탈로그는 Lakekeeper 다. 관리형 합치기는 자격을 저장하는 순간 모든 표에 켜진다(2026-11-12 측정).
 - **Lakekeeper Plus**(사지 않는다, ADR-0624 §5-4), **iceberg-rust 의 만료**(0.11 은 파일을 지우지 않는다).
 - **절차의 인자로 보존을 준다.** 표를 읽는 다른 엔진의 만료가 다른 값을 쓰게 된다. 상류는 표 속성을 권한다.
+
+## 2026-12-10 덧붙임: 레인이 쓰는 표는 모두, 그 표를 만드는 자산 뒤에 (W134)
+
+호스트의 `lakehouse_maintenance` 를 걷기 전에 덮는 표를 맞대어 보았다.
+
+- 계약 산출물의 표 187개 가운데 AWS 가 돌보지 않던 것은 60개였다.
+  - 48개는 Lakekeeper 에 없는 옛 카탈로그의 표이고 쓰는 작업이 없다.
+  - 9개는 계약이 멈춘 레인의 표다(토지 8, 등기 1, `paused_reason` 있음). 멈춘 동안은 아무도 쓰지 않는다.
+  - 3개(`gold.place_link`, `gold.place_land_panel`, `gold.place_building_panel`)는 조각으로 나뉜 레인
+    `gold_place_link_versions_build` 가 쓴다. 표 목록을 레인 자산 키 가운데 `iceberg/…` 에서 읽었으므로 조각 키만 가진 이
+    레인의 표는 빠졌다.
+- 결정: 돌보는 표는 이 릴리스 레인들의 쓰기 권한(Lakekeeper 선언, 표마다 쓰는 레인 하나)에서 읽는다. 각 표의 maintenance
+  자산은 그 표를 만드는 자산 뒤에 선다. 표 자신의 자산이 있으면 그것이고, 없으면 쓰는 레인의 자산(조각들)이다
+  (`maintenance.definitions` `materialized_by`). 이로써 돌보는 표는 127개에서 130개가 된다.
+- 시험: `test_aws_maintenance.EveryDeclaredTableHasItsMaintenance.test_a_table_a_sliced_lane_writes_waits_on_its_slices`

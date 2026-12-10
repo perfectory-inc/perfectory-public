@@ -46,9 +46,10 @@
         "silver-unit-official-price-to-gold-unit-price-panel",
         "gold-building-panel-to-gold-unit-price-panel"
       ],
-      "enabled": true,
-      "enabled_since": "2026-10-29T12:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "disabled_reason": "AWS lane pending, owner W136 (coordinator 2026-12-10, msg_c1207a4f4874): host_scope=collection took this derived job off the host and no AWS lane runs it yet, so it runs nowhere until its lane lands; that PR turns it on (collect_lane.runs_nowhere).",
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
@@ -83,7 +84,8 @@
         "first_run": {
           "estimate_seconds": 1500,
           "estimated_from": "computed, not measured: every run builds every row. It lists the price table's batch ids at its pin (one dictionary-encoded column of about 1.2 billion rows, Trino $files 2026-11-22), chooses each register's current rows (8,081,287 titles and 19,902,649 units) and places the units, copies the chosen batch (188,736,512 rows at the gold.unit_price build pin) joined to the placement into a local spool split by 시도, then folds and diffs one 시도 at a time into the 169,143 rows the Gold holds and appends them in one commit. The parcel-nearby build committed 39,861,511 rows from about as many read rows in 1,500 s (2026-11-19); this one reads about five times the rows but writes a quarter of a percent of them: about 1,500 s, inside the 60-minute limit. The Spark rebuild's longest run was 1,007 s (incremental)."
-        }
+        },
+        "unmeasured_reason": "switched off on the host by host_scope=collection before its first measured run (root ADR-0625 2026-12-10 addendum): its runs will be its AWS lane's, which measures them; the pull request that lands the lane switches it on."
       },
       "pool": "duckdb",
       "memory_claim": {
@@ -100,9 +102,10 @@
         "gold-building-panel-to-gold-unit-price-versions",
         "gold-unit-price-panel-to-gold-unit-price-versions"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-23T00:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "disabled_reason": "AWS lane pending, owner W136 (coordinator 2026-12-10, msg_c1207a4f4874): host_scope=collection took this derived job off the host and no AWS lane runs it yet, so it runs nowhere until its lane lands; that PR turns it on (collect_lane.runs_nowhere).",
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."

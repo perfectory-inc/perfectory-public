@@ -178,6 +178,8 @@ RULES = {
             "platforms/foundation-platform/scripts/deploy/job_orchestrator.py",
             "platforms/foundation-platform/orchestration/tests/test_dagster_writer_gate.py",
             "platforms/foundation-platform/orchestration/tests/test_dagster_job_orchestrator.py",
+            # The job list as it was before the AWS move, which the host's Dagster tests read (root ADR-0625).
+            "platforms/foundation-platform/orchestration/tests/moved_off.py",
             "scripts/verify/foundation-dagster-observe.sh",
         ],
         "prefixes": [

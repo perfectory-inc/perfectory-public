@@ -264,5 +264,15 @@ class EveryDeclaredTableHasItsMaintenance(unittest.TestCase):
                          [maintenance.maintenance_key(TABLES[0])], "the finished table is recorded")
 
 
+    def test_a_table_a_sliced_lane_writes_waits_on_its_slices(self):
+        # W134 2026-12-10: a lane cut into slices materializes slice keys, not its tables' keys.
+        slices = [dagster.AssetKey(["synthetic_slices", "a"]), dagster.AssetKey(["synthetic_slices", "b"])]
+        defs = maintenance.definitions(TABLES, materialized_by={TABLES[0]: slices})
+        specs = {spec.key: spec for spec in defs.resolve_all_asset_specs() if spec.key.path[0] == "maintenance"}
+        self.assertEqual([dep.asset_key for dep in specs[maintenance.maintenance_key(TABLES[0])].deps], slices)
+        self.assertEqual([dep.asset_key for dep in specs[maintenance.maintenance_key(TABLES[1])].deps],
+                         [maintenance.table_key(TABLES[1])])
+
+
 if __name__ == "__main__":
     unittest.main()
