@@ -490,9 +490,11 @@ class GoldPanelRebuild(unittest.TestCase):
         self.assertEqual(len(self.producer_calls(calls)), 2)
 
     def test_every_registered_job_of_this_script_ends_with_one_outcome_line(self):
-        # Root ADR-0260: a run without the line is failed. 2026-10-28: gold_public_auction_rebuild runs one
+        # Root ADR-0260: a run without the line is failed. 2026-10-28: gold_public_auction_rebuild ran one
         # table (`gold-panel-rebuild.sh parcel-public-auction`), which printed none, so every run that
-        # committed was still `failed no outcome reported` and never started the bake.
+        # committed was still `failed no outcome reported` and never started the bake. That job is off
+        # with no edge since B5 (root ADR-0635 addendum, W136); the one-table jobs still listed are read
+        # from the list, as the Basin move keeps switching them off.
         programs = {}
         for spec in job_specs.load_specs():
             if not (spec.enabled or spec.inputs or spec.outputs):
@@ -501,7 +503,7 @@ class GoldPanelRebuild(unittest.TestCase):
             for line in unit.splitlines():
                 if line.startswith("ExecStart=") and "/scripts/ops/gold-panel-rebuild.sh " in line:
                     programs[spec.job_id] = line.split("gold-panel-rebuild.sh ", 1)[1].split()
-        self.assertIn(["parcel-public-auction"], programs.values())
+        self.assertTrue([args for args in programs.values() if args not in (["all"], ["kinds"])], programs)
         self.assertEqual(programs.get("gold_unit_price_rebuild"), ["unit-price"])
         for job_id, args in programs.items():
             with self.subTest(job_id):

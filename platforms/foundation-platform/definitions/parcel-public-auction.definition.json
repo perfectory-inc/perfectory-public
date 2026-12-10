@@ -43,26 +43,14 @@
       "pool": "spark",
       "priority_weight": 20,
       "retries": 0,
-      "pipeline_graph_edges": [
-        "silver-onbid-real-estate-item-to-gold-parcel-public-auction",
-        "silver-onbid-real-estate-item-photo-to-gold-parcel-public-auction",
-        "silver-onbid-item-bid-result-to-gold-parcel-public-auction",
-        "silver-onbid-announcement-to-gold-parcel-public-auction",
-        "silver-onbid-announcement-bid-result-to-gold-parcel-public-auction",
-        "silver-onbid-announcement-detail-to-gold-parcel-public-auction",
-        "silver-onbid-real-estate-item-detail-to-gold-parcel-public-auction",
-        "silver-onbid-item-bid-info-to-gold-parcel-public-auction",
-        "reference-legal-dong-code-change-to-gold-parcel-public-auction",
-        "gold-place-id-bridge-to-gold-parcel-public-auction",
-        "gold-place-id-changelog-to-gold-parcel-public-auction"
-      ],
-      "enabled": true,
-      "enabled_since": "2026-10-20T16:12:59Z",
-      "dagster_stage": "dagster",
+      "pipeline_graph_edges": [],
+      "enabled": false,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": 54,
         "basis": "it rebuilds once a day from an hourly-changing collection; two daily turns. measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed 12 of 14 runs, longest gap 48.0 h."
-      }
+      },
+      "disabled_reason": "Off for good: the lane was taken over on AWS in B5 of the Basin move (root ADR-0635 addendum, ADR-0564 §6-4, W136; the verdict is the T17 compare) and gold_public_auction_versions_build is its producer of gold.parcel_public_auction. Nothing turns it on; the entry is deleted once a release that lists it off is live (the release activation refuses a candidate that drops an enabled job)."
     },
     {
       "id": "gold_public_auction_versions_build",
@@ -70,7 +58,7 @@
       "scope": "changed-keys",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "공매 kind Gold as a table of appended row versions (root ADR-0287, ADR-0340, ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-public-auction → publisher build-parcel-public-auction-versions): gold.parcel_public_auction_versions, the rounds open as of the build's instant on each PNU they are served under (auction_placement_stage: the located PNU carried to the current code, lineage successors, merges, the served edition's older code forms; a round no path leaves is counted, never served), soonest-closing first under the 256 KiB ceiling, with each named item's and announcement round's block once, in the form the schema registry's current revision describes (not Spark's bytes: the takeover verdict compares the documents as values and the switch re-bakes the lane once). Built whole from one read of its inputs on every run (root ADR-0326: time closes rounds with no input moving); only the PNUs whose digest changed are appended, each commit one version_seq and its instant (foundation.as-of). While the lane serves gold.parcel_public_auction it is that table's shadow: it reads the input pins its foundation-gold-build tag commit recorded and serves as of the instant that build did. Nothing reads it until the lane's takeover PR names it as the lane's gold_table.",
+      "description": "공매 kind Gold as a table of appended row versions (root ADR-0287, ADR-0340, ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-public-auction → publisher build-parcel-public-auction-versions): gold.parcel_public_auction_versions, the rounds open as of the build's instant on each PNU they are served under (auction_placement_stage: the located PNU carried to the current code, lineage successors, merges, the served edition's older code forms; a round no path leaves is counted, never served), soonest-closing first under the 256 KiB ceiling, with each named item's and announcement round's block once, in the form the schema registry's current revision describes (not Spark's bytes: the takeover verdict compares the documents as values and the switch re-bakes the lane once). Built whole from one read of its inputs on every run (root ADR-0326: time closes rounds with no input moving); only the PNUs whose digest changed are appended, each commit one version_seq and its instant (foundation.as-of). Since B5 of the Basin move (W136) it is gold.parcel_public_auction itself, built on AWS from its inputs' heads as of the run's instant; the lane's bake reads its current rows, and the takeover verdict is the T17 compare (one 시도) against the Spark table left in Basin.",
       "systemd_service": "foundation-gold-versions@parcel-public-auction.service",
       "systemd_timer": null,
       "state_paths": [],
@@ -93,7 +81,8 @@
         "first_run": {
           "estimate_seconds": 900,
           "estimated_from": "computed, not measured: every run reads the served parcel edition's PNUs (about 40 million, as gold_parcel_register_masters_versions_build, estimated 900 s), the Onbid Silver tables (79,246 items on 2026-10-20) and the parcel lineage whole once, places and renders the open rounds (a few thousand) and folds each 시도; about 900 s, inside the 60-minute limit."
-        }
+        },
+        "unmeasured_reason": "switched off on the host in B5 of the Basin move (root ADR-0635 addendum, W136): its runs are its AWS lane's, and the host measures nothing of them."
       },
       "pool": "duckdb",
       "memory_claim": {
@@ -116,16 +105,16 @@
         "silver-parcel-lineage-to-gold-parcel-public-auction-versions",
         "silver-parcel-lineage-run-to-gold-parcel-public-auction-versions",
         "reference-legal-dong-code-change-to-gold-parcel-public-auction-versions",
-        "gold-place-id-bridge-to-gold-parcel-public-auction-versions",
-        "gold-parcel-public-auction-to-gold-parcel-public-auction-versions"
+        "gold-place-id-bridge-to-gold-parcel-public-auction-versions"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-23T00:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": 54,
         "basis": "it rebuilds once a day from an hourly-changing collection; two daily turns. measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed 12 of 14 runs, longest gap 48.0 h."
-      }
+      },
+      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W136): its table lives in the Lakekeeper catalog and its build runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-gold-versions, handover none); the host has no route to that catalog."
     },
     {
       "id": "by_pnu_public_auction_bake",
@@ -177,42 +166,24 @@
       "priority_class": "publish",
       "retries": 0,
       "pipeline_graph_edges": [
-        "gold-parcel-public-auction-to-parcel-public-auction-by-pnu-section-packs"
+        "gold-parcel-public-auction-versions-to-parcel-public-auction-by-pnu-section-packs"
       ],
-      "enabled": true,
-      "enabled_since": "2026-10-28T00:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      }
+      },
+      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W136): its Gold lives in the Lakekeeper catalog and its bake runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake, handover none); the host has no route to that catalog."
     }
   ],
   "assets": [
     {
-      "id": "gold-parcel-public-auction",
-      "type": "gold_table",
-      "title": "필지 공매 by-PNU 표",
-      "description": "PNU마다 빌드 시각에 열려 있는 온비드 공매 회차를 마감이 이른 순서로 담는 데이터 종류 표(루트 ADR-0287). 계약의 종류 한 줄(parcel-public-auction)이 자기 생산자를 이름 짓고, 필지 패널이 아니라 온비드 Silver 에서 만든다. 폐지된 PNU 의 회차는 필지 이력과 합병을 따라 지금 필지에 더해진다.",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/config/r2-connections.contract.json",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_silver_to_gold.py"
-      ],
-      "table_name": "gold.parcel_public_auction",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.parcel_public_auction"
-        }
-      ]
-    },
-    {
       "id": "gold-parcel-public-auction-versions",
       "type": "gold_table",
       "title": "필지 공매 by-PNU 표(판을 쌓는 표)",
-      "description": "루트 ADR-0287 의 공매 by-PNU 표를 판을 쌓는 표로(루트 ADR-0564 §1·§2): gold.parcel_public_auction 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 빌드 시각에 열린 회차를 싣고, 커밋마다 그 시각을 적는다(foundation.as-of). 레인이 옛 표를 굽는 동안은 그 표의 그림자다(옛 표 빌드 태그의 입력 핀과 그 빌드의 시각으로 짓는다).",
+      "description": "루트 ADR-0287 의 공매 by-PNU 표를 판을 쌓는 표로(루트 ADR-0564 §1·§2): gold.parcel_public_auction 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 빌드 시각에 열린 회차를 싣고, 커밋마다 그 시각을 적는다(foundation.as-of). 레인이 옛 표를 넘겨받았다(루트 ADR-0564 §6-4, B5 W136): 입력의 머리와 빌드 시각으로 짓고, 굽기가 이 표의 현재 행을 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -220,13 +191,14 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_kind_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "table_name": "gold.parcel_public_auction_versions",
+      "table_name": "gold.parcel_public_auction",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "gold.parcel_public_auction_versions"
+          "value": "gold.parcel_public_auction"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "parcel-public-auction-by-pnu-section-packs",
@@ -243,93 +215,6 @@
     }
   ],
   "dependencies": [
-    {
-      "from": "silver-onbid-real-estate-item",
-      "to": "gold-parcel-public-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_silver_to_gold.py"
-      ],
-      "description": "자기 생산자를 가진 종류(루트 ADR-0287): 물건 이력 전체에서 회차마다 PNU 를 정하고, 열린 회차만 PNU 문서로 묶는다. 필지 패널에 고정되지 않고 늘 전량 생성한다."
-    },
-    {
-      "from": "silver-onbid-real-estate-item-photo",
-      "to": "gold-parcel-public-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_document.py"
-      ],
-      "description": "회차의 사진·감정평가서(photos[])와 물건의 위치도·지적도·360·동영상(items[].media[])을 내용해시로 싣는다."
-    },
-    {
-      "from": "silver-onbid-item-bid-result",
-      "to": "gold-parcel-public-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_document.py"
-      ],
-      "description": "같은 물건의 끝난 회차 결과(유찰·낙찰가·입찰자 수·개찰일시)를 items[].history[] 로 싣는다(루트 ADR-0340 §7)."
-    },
-    {
-      "from": "silver-onbid-announcement",
-      "to": "gold-parcel-public-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_document.py"
-      ],
-      "description": "회차가 이름 짓는 공고 회차의 공고명·기관·담당부점·공고일·개찰일시를 announcements[] 로 싣는다(루트 ADR-0340 §7)."
-    },
-    {
-      "from": "silver-onbid-announcement-bid-result",
-      "to": "gold-parcel-public-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_document.py"
-      ],
-      "description": "공고 회차의 개찰 집행상태를 announcements[] 에 더한다(루트 ADR-0340 §7)."
-    },
-    {
-      "from": "silver-onbid-announcement-detail",
-      "to": "gold-parcel-public-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_document.py"
-      ],
-      "description": "공고문 전문(상한 안)·첨부(내용해시)·참가자격·취소사유를 announcements[] 에 더한다(루트 ADR-0340 §7)."
-    },
-    {
-      "from": "silver-onbid-real-estate-item-detail",
-      "to": "gold-parcel-public-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_document.py"
-      ],
-      "description": "물건상세(부대조건·유의사항·공매재산명세서·임대차·점유·등기·배분요구·면적·정정·감정평가)를 items[].detail 로 싣는다(루트 ADR-0340 §7)."
-    },
-    {
-      "from": "silver-onbid-item-bid-info",
-      "to": "gold-parcel-public-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_document.py"
-      ],
-      "description": "입찰정보(입찰보증금·잔대금·제한·제출서류·평가·이전 회차·회차별 일정)를 items[].bid_info 로 싣는다(루트 ADR-0340 §7)."
-    },
     {
       "from": "silver-onbid-real-estate-item",
       "to": "gold-parcel-public-auction-versions",
@@ -461,67 +346,14 @@
       "description": "행마다 그 필지의 place_id(루트 ADR-0483)."
     },
     {
-      "from": "gold-parcel-public-auction",
-      "to": "gold-parcel-public-auction-versions",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_kind_stage.rs"
-      ],
-      "description": "그림자인 동안 옛 표의 foundation-gold-build 태그 커밋이 적은 입력 핀과 그 빌드의 시각(행들의 가장 늦은 published_at_utc)으로 짓는다(루트 ADR-0564 §6)."
-    },
-    {
-      "from": "gold-parcel-public-auction",
-      "to": "parcel-public-auction-by-pnu-section-packs",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/bake.rs"
-      ]
-    },
-    {
-      "from": "reference-legal-dong-code-change",
-      "to": "gold-parcel-public-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_identity_resolver.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_views.py"
-      ],
-      "description": "공매 회차의 PNU 를 짓기마다 정본 해석기의 쌍으로 현재 법정동 코드에 옮긴다. 이 표가 바뀌면 바뀐 코드(views.changed_codes) 아래 회차가 닿는 PNU 만 다시 만든다(루트 ADR-0383, ADR-0329 §3)."
-    },
-    {
-      "from": "gold-place-id-bridge",
-      "to": "gold-parcel-public-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_id_join.py"
-      ],
-      "description": "행마다 그 필지의 안정 place_id 를 싣는다(루트 ADR-0483, ADR-0288 §5): 다리의 필지 단위 열린 기간(없으면 마지막 기간)의 id. 짓는 PNU 의 다리 행만 읽는다."
-    },
-    {
-      "from": "gold-place-id-changelog",
-      "to": "gold-parcel-public-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_id_join.py"
-      ],
-      "description": "발행이 덧붙인 변경 이력 행의 코드(옛·새)만 다시 계산한다(루트 ADR-0483): 이력은 append-only 라 고정한 스냅숏 뒤에 붙은 행만 읽는다."
-    },
-    {
       "from": "gold-parcel-public-auction-versions",
       "to": "parcel-public-auction-by-pnu-section-packs",
       "relation": "feeds",
-      "status": "planned",
+      "status": "implemented",
       "via": [
         "docs/adr/0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md"
       ],
-      "description": "레인의 넘겨받기 PR 이 종류 줄의 gold_table 을 이 표로 바꾸면(판정 뒤, 루트 ADR-0564 §6) 레인의 굽기가 이 표의 현재 행을 읽는다. 그때까지 아무도 읽지 않는 그림자다."
+      "description": "레인의 굽기가 이 표의 현재 행을 읽는다(넘겨받기, 루트 ADR-0564 §6-4, B5 W136). 넘겨받은 뒤 첫 굽기는 전량 세대다."
     }
   ],
   "by_pnu_lanes": {
@@ -537,6 +369,8 @@
       ],
       "producer": "onbid_public_auction_silver_to_gold",
       "versions_table": true,
+      "versions_twin": "gold.parcel_public_auction",
+      "gold_table": "gold.parcel_public_auction",
       "decision": "docs/adr/0295-the-public-auction-kind-takes-its-official-english-name.md",
       "spark_held_test": "infra/lakehouse/spark/tests/test_onbid_public_auction_gold.py"
     }
@@ -1657,25 +1491,6 @@
             }
           ]
         }
-      ]
-    }
-  ],
-  "asset_checks": [
-    {
-      "asset": "gold-parcel-public-auction",
-      "check": "rounds_carry_their_media",
-      "blocking": true,
-      "reads": [
-        "silver-onbid-real-estate-item-photo"
-      ]
-    },
-    {
-      "asset": "gold-parcel-public-auction-versions",
-      "check": "takeover_equal",
-      "blocking": true,
-      "sido": "41",
-      "reads": [
-        "gold-parcel-public-auction"
       ]
     }
   ]

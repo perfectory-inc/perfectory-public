@@ -48,6 +48,11 @@ class Reconciler(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         jobs = json.loads(job_specs.JOBS.read_text(encoding="utf-8"))
+        # The Basin move took every by-PNU bake of a versions table the host reconciled to an AWS lane (W129; the public
+        # auction one the last, W136, 2026-12-10). The reconciler stays as the host's monitor until S5, so its tests'
+        # sample lane, the public auction bake, is replayed in the list as it was.
+        next(job for job in jobs["jobs"] if job.get("reconciles"))["reconciles"].append("by_pnu_public_auction_bake")
+        next(job for job in jobs["jobs"] if job["id"] == "by_pnu_public_auction_bake")["enabled"] = True
         graph = json.loads(job_specs.GRAPH.read_text(encoding="utf-8"))
         found = asset_reconcile.assets(jobs, graph, asset_reconcile.gold_rebuild.load_contract())
         # The panel bake serves several lanes, each its own asset; the other jobs make one each.
