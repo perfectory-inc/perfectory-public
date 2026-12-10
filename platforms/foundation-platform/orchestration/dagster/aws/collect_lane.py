@@ -194,17 +194,30 @@ def started_by_inputs(lane):
     return lane.get("started_by") == INPUTS
 
 
-def code_version(lane, cut=None):
+def code_version(lane, cut=None, rebuild=None):
     """The lane's Dagster code version: the digest of its platform_files and the modules they import
     (job_code_version.lane_version, root ADR-0635); None for a lane that runs no release file. A slice's (`cut`, one of
     `slices`): its contract counts without the list of slices and with the slice's own entry, so a change of one
-    source's entry re-runs that slice alone."""
+    source's entry re-runs that slice alone. A table's asset counts its declared rebuild (`rebuild`, its id in
+    rebuilds()): the apply that makes the table again, empty, gives its asset a new version, so Dagster runs the lane for
+    it, which loads it from Bronze (root ADR-0124, 2026-12-10 addendum)."""
     files = sorted(lane.get("platform_files", {}).values())
     if cut is None:
-        return _dags("job_code_version").lane_version(files, PLATFORM_ROOT)
-    declared = lane["slices"]
-    return _dags("job_code_version").lane_version(files, PLATFORM_ROOT,
-                                                  (declared["contract"], declared["list"], cut["entry"]))
+        version = _dags("job_code_version").lane_version(files, PLATFORM_ROOT)
+    else:
+        declared = lane["slices"]
+        version = _dags("job_code_version").lane_version(files, PLATFORM_ROOT,
+                                                         (declared["contract"], declared["list"], cut["entry"]))
+    if rebuild is None:
+        return version
+    return hashlib.sha256(f"{version or ''}\nrebuild {rebuild}".encode()).hexdigest()
+
+
+@functools.cache
+def rebuilds():
+    """{table: id} of the declared rebuilds (config/lakekeeper-prod.contract.json reconciler.rebuild): the reconciler
+    makes such a table again, empty, in the apply that declares it (lakehouse_catalog_reconcile.rs)."""
+    return json.loads(LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["reconciler"].get("rebuild", {})
 
 
 def slices(lane):

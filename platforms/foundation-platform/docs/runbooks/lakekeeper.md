@@ -266,6 +266,19 @@ AWS_PROFILE=perfectory-platform-prod-admin python rebuild-table.py <.env.local �
 3. aws-apply 를 디스패치하고 기다린다(디스패치된 적용은 조정기를 돌린다): 조정기가 표를 새 자리(`<표>-<uuid>`)에 다시 만든다.
 4. 선언이 그 표를 쓰게 한 레인의 마지막 run 을 Dagster 로 다시 실행한다(SSM 포트 포워딩, Session Manager 플러그인 필요).
 
+이 명령은 계약이 바뀌지 않는 재구성(적재가 틀린 행을 쌓았을 때)만 한다. 디스패치한 적용은 체크아웃이 아니라 그 적용이
+고른 릴리스로 표를 만든다. 그래서 그 릴리스가 체크아웃의 표 계약을 아직 갖지 않으면 아무것도 내리기 전에 거부한다
+(2026-12-10: 가격 표가 #2204 이전 모양으로 다시 만들어져 모든 적용이 멈췄다).
+
+**계약 변경이 부르는 재구성은 그 PR 이 선언한다**(root ADR-0124 2026-12-10 덧붙임).
+- 끝에 붙는 선택 칸은 조정기가 스스로 붙인다. 로그에 `{"made":"columns",...}` 가 찍힌다.
+- 그 밖의 칸 변경과 행 규칙(`row_versions`, latest_per_key 의 키·삭제 표시 칸) 변경은 같은 PR 이 선언한다.
+  `config/lakekeeper-prod.contract.json` 의 `reconciler.rebuild` 에 `{표: 새 id}` 를 적는다.
+- 그 적용의 조정기가 `{"rebuild": id, "dropped": …, "metadata_location": …}` 증거 줄을 찍고, 퍼지 없이 내리고(7 일 복원),
+  다시 만들고, 표 속성 `perfectory.rebuild` 에 id 를 적는다.
+- id 가 표 자산의 code_version 에 들어가므로 Dagster 가 레인을 다시 돌린다.
+- 선언이 빠지면 CI(`scripts/ci/lakekeeper-migration-check.py`)가 PR 에서 거부한다.
+
 ## 업그레이드 카나리아
 
 aws-apply 의 `lakekeeper-canary` 작업(루트 ADR-0633)이 prod 의 계획이 비지 않을 때 돈다. 무료 arm 러너(릴리스의 코드 위치 이미지가 arm64)에서:

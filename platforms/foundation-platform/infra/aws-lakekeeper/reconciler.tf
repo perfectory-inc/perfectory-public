@@ -39,6 +39,9 @@ locals {
     )
     operator = local.user_id[local.operator]
     drift    = local.reconciler.drift
+    # {table: id}: a declared table not made under its id is made again, empty, for its lane to load (root ADR-0124,
+    # 2026-12-10 addendum); dev declares none.
+    rebuild = try(local.reconciler.rebuild, {})
   }
 }
 

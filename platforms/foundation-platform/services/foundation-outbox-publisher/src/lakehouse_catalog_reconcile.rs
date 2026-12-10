@@ -11,7 +11,15 @@
 //!    ADR-0632);
 //! 5. registers each lane's principal and grants it what the declaration says on each table.
 //!
-//! It removes nothing. What it would have to remove or change is drift: a namespace, table or
+//! It brings a declared table to a changed contract in the deploy that carries the contract (root
+//! ADR-0124, 2026-12-10 addendum): it adds the optional columns the contract puts after the live
+//! ones (Iceberg schema evolution, no row rewritten), and it makes again, empty, a table whose
+//! declared rebuild (the environment contract's `reconciler.rebuild`) it was not made under,
+//! dropping the old one without purge. The lane that writes it loads it from Bronze: the rebuild's
+//! id is in its asset's code version (`collect_lane.code_version`). CI refuses any other change of
+//! a declared table's columns (`scripts/ci/lakekeeper-migration-check.py`).
+//!
+//! It removes nothing else. What it would have to remove or change is drift: a namespace, table or
 //! grant the declaration does not hold, a declared table whose schema is not its contract's or
 //! that holds a declared property at another value, a
 //! warehouse whose profile is not the declaration's (its key prefix cannot change). Drift fails
@@ -33,8 +41,9 @@ use foundation_publisher_core::{
 };
 use foundation_shared_kernel::settings;
 use iceberg::{
-    spec::Schema,
-    transaction::{ApplyTransactionAction, Transaction},
+    spec::{NestedFieldRef, Schema},
+    table::Table,
+    transaction::{AddColumn, ApplyTransactionAction, Transaction},
     Catalog, NamespaceIdent,
 };
 use lakehouse_domain::naming::naming_registry;
@@ -52,6 +61,8 @@ const DECLARATION_ENV: &str = "LAKEHOUSE_RECONCILE_DECLARATION";
 const R2_CREDENTIAL_ENV: &str = "LAKEHOUSE_RECONCILE_R2_CREDENTIAL";
 const MAINTENANCE_CONTRACT: &str =
     include_str!("../../../infra/lakehouse/contracts/lakehouse-maintenance.contract.json");
+/// The table property naming the declared rebuild a table was made under.
+const REBUILD_PROPERTY: &str = "perfectory.rebuild";
 
 /// What the catalog holds: the environment contract's warehouse and reconciler blocks, with the
 /// lanes named by their Lakekeeper user ids (`oidc~<client id>`).
@@ -62,6 +73,9 @@ struct Declaration {
     lanes: BTreeMap<String, BTreeMap<String, Vec<String>>>,
     operator: String,
     drift: DriftMode,
+    /// {table: id} of the declared rebuilds: a table not made under its id is made again.
+    #[serde(default)]
+    rebuild: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -168,6 +182,12 @@ fn validate(declaration: &Declaration) -> anyhow::Result<Vec<&'static LakehouseT
             .with_context(|| format!("{table}: the reconciler cannot lay the table out"))?;
         declared.push(contract);
     }
+    for table in declaration.rebuild.keys() {
+        ensure!(
+            declaration.tables.contains(table),
+            "a rebuild of {table}, which is not a declared table"
+        );
+    }
     for (lane, grants) in &declaration.lanes {
         for (privilege, tables) in grants {
             ensure!(
@@ -215,22 +235,104 @@ fn grant_changes(
     (missing, extra)
 }
 
-/// A live table's schema against its contract's: by column name, type and required, in order
-/// (field ids are the catalog's to assign).
+/// A schema's columns by name, type and required, in order (field ids are the catalog's to assign).
+fn shape(schema: &Schema) -> Vec<String> {
+    schema
+        .as_struct()
+        .fields()
+        .iter()
+        .map(|field| {
+            let required = if field.required { " required" } else { "" };
+            format!("{} {}{required}", field.name, field.field_type)
+        })
+        .collect()
+}
+
+/// A live table's schema against its contract's: by column name, type and required, in order.
 fn schema_drift(live: &Schema, declared: &Schema) -> Option<String> {
-    let shape = |schema: &Schema| -> Vec<String> {
-        schema
-            .as_struct()
-            .fields()
-            .iter()
-            .map(|field| {
-                let required = if field.required { " required" } else { "" };
-                format!("{} {}{required}", field.name, field.field_type)
-            })
-            .collect()
-    };
     let (live, declared) = (shape(live), shape(declared));
     (live != declared).then(|| format!("columns {live:?}, contract {declared:?}"))
+}
+
+/// The contract's columns the reconciler adds to a live table (root ADR-0124 §1): those after the
+/// live ones, when the live table holds the contract's leading columns as they are and every
+/// column it lacks is optional. Iceberg adds a column at the end of the schema without rewriting a
+/// row (a row written before reads it as null), so a column between two live ones, a required
+/// one, a changed type and a removed column are none: those take a declared rebuild. Empty when
+/// there is nothing to add or the change is not one.
+fn added_columns(live: &Schema, declared: &Schema) -> Vec<NestedFieldRef> {
+    let (held, wanted) = (shape(live), shape(declared));
+    let added = &declared.as_struct().fields()[held.len().min(wanted.len())..];
+    if held.len() < wanted.len()
+        && wanted.starts_with(&held)
+        && added.iter().all(|field| !field.required)
+    {
+        added.to_vec()
+    } else {
+        Vec::new()
+    }
+}
+
+/// A declared rebuild (root ADR-0124, 2026-12-10 addendum): `live` made again from its contract,
+/// empty, and marked with the rebuild's `id` so a later run leaves it. The old table is dropped
+/// without purge: Lakekeeper's soft deletion keeps it and its files until the warehouse's expiry,
+/// restorable (upstream concepts, v0.15.1), and where it was is printed first as the evidence. A
+/// table with no snapshot holds nothing to keep: it is only marked.
+async fn rebuild(
+    api: &Management,
+    warehouse_id: &str,
+    committer: &LakehouseDataCommitter,
+    catalog: &dyn Catalog,
+    contract: &LakehouseTableContract,
+    live: Table,
+    id: &str,
+) -> anyhow::Result<Table> {
+    let table = contract.table_name;
+    let ident = live.identifier().clone();
+    let live = if let Some(snapshot) = live.metadata().current_snapshot() {
+        let uuid = live.metadata().uuid().to_string();
+        println!(
+            "{}",
+            json!({"rebuild": id, "table": table, "dropped": uuid,
+                   "metadata_location": live.metadata_location(), "snapshot_id": snapshot.snapshot_id()})
+        );
+        catalog
+            .drop_table(&ident)
+            .await
+            .with_context(|| format!("failed to drop {table} for its rebuild"))?;
+        let deleted = api
+            .call(
+                Method::GET,
+                &format!("/management/v1/warehouse/{warehouse_id}/deleted-tabulars?pageSize=1000"),
+                None,
+                OK,
+            )
+            .await?;
+        ensure!(
+            deleted["tabulars"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|item| item["id"] == uuid.as_str()),
+            "{table}: dropped, but not waiting for the warehouse's expiry"
+        );
+        ensure!(
+            committer.create_table_if_absent(contract).await?,
+            "{table}: made again by another run during its rebuild"
+        );
+        println!("{}", json!({"made": "table", "name": table, "rebuild": id}));
+        catalog.load_table(&ident).await?
+    } else {
+        live
+    };
+    let transaction = Transaction::new(&live);
+    transaction
+        .update_table_properties()
+        .set(REBUILD_PROPERTY.to_owned(), id.to_owned())
+        .apply(transaction)?
+        .commit(catalog)
+        .await
+        .with_context(|| format!("failed to mark {table} with its rebuild"))
 }
 
 /// Every declared field of `declared` that the live object `live` does not hold as it is.
@@ -549,8 +651,43 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 drift.push(format!("table {table}: not declared"));
                 continue;
             };
-            let loaded = catalog.load_table(&ident).await?;
+            let mut loaded = catalog.load_table(&ident).await?;
+            if let Some(id) = declaration.rebuild.get(&table) {
+                if loaded.metadata().properties().get(REBUILD_PROPERTY) != Some(id) {
+                    loaded = rebuild(
+                        &api,
+                        &warehouse_id,
+                        &committer,
+                        catalog.as_ref(),
+                        contract,
+                        loaded,
+                        id,
+                    )
+                    .await?;
+                }
+            }
             let (schema, _, _) = contract_layout(contract)?;
+            let added = added_columns(loaded.metadata().current_schema(), &schema);
+            if !added.is_empty() {
+                let transaction = Transaction::new(&loaded);
+                loaded = added
+                    .iter()
+                    .fold(transaction.update_schema(), |action, field| {
+                        action.add_column(AddColumn::optional(
+                            &field.name,
+                            (*field.field_type).clone(),
+                        ))
+                    })
+                    .apply(transaction)?
+                    .commit(catalog.as_ref())
+                    .await
+                    .with_context(|| format!("failed to add the contract's columns to {table}"))?;
+                let names: Vec<&str> = added.iter().map(|field| field.name.as_str()).collect();
+                println!(
+                    "{}",
+                    json!({"made": "columns", "table": table, "columns": names})
+                );
+            }
             if let Some(found) = schema_drift(loaded.metadata().current_schema(), &schema) {
                 drift.push(format!("table {table}: {found}"));
             }

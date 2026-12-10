@@ -1031,5 +1031,25 @@ class TheCanonicalLoadFollowsItsGoldBuild(unittest.TestCase):
         self.assertFalse(collect_lane.emits_events("gold_complex_catalog_versions_build"))
 
 
+class ADeclaredRebuild(unittest.TestCase):
+    """Root ADR-0124, 2026-12-10 addendum: the reconciler makes a table again, empty, in the apply that declares its
+    rebuild; the id is in the code version of the table's asset, so Dagster runs its lane, which loads it again."""
+
+    def test_its_id_gives_the_table_s_asset_a_new_code_version(self):
+        bare = {"platform_files": {}}
+        self.assertIsNone(collect_lane.code_version(bare))
+        rebuilt = collect_lane.code_version(bare, rebuild="2099-01-01")
+        self.assertRegex(rebuilt, r"^[0-9a-f]{64}$")
+        self.assertNotEqual(rebuilt, collect_lane.code_version(bare, rebuild="2099-01-02"))
+        lane = collect_lane.contract()["collect"]["lanes"]["gold_parcel_ownership_versions_build"]
+        version = collect_lane.code_version(lane)
+        self.assertRegex(version, r"^[0-9a-f]{64}$")
+        self.assertNotIn(collect_lane.code_version(lane, rebuild="2099-01-01"), (version, rebuilt))
+
+    def test_the_rebuilds_are_the_prod_contract_s(self):
+        catalog = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))
+        self.assertEqual(collect_lane.rebuilds(), catalog["reconciler"]["rebuild"])
+
+
 if __name__ == "__main__":
     unittest.main()

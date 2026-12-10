@@ -202,7 +202,8 @@ INPUTS_CHANGED = AutomationCondition.any_deps_match(AutomationCondition.data_ver
 # What else starts a load: its own logic changed (coordinator 2026-12-03, root ADR-0635). A lane's code version is the
 # digest of the release files it runs (collect_lane.code_version: platform_files and their imports), so a release that
 # changes only the pairing rules re-pairs, as the host did when the rules' digest changed, and no other release does.
-# Dagster's standard "logic changed, recompute" (docs: declarative automation, code_version_changed()).
+# Dagster's standard "logic changed, recompute" (docs: declarative automation, code_version_changed()). A table the
+# reconciler made again, empty, by a declared rebuild is such a change of its asset (collect_lane.code_version).
 LOGIC_CHANGED = (INPUTS_CHANGED | AutomationCondition.code_version_changed()).with_label("inputs_or_code_changed")
 
 
@@ -623,7 +624,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                   else {"serving"} if load else {"bronze"},
                                   automation_condition=start_condition(lane, key if each == key else None,
                                                                        each if load and each != key else None),
-                                  code_version=collect_lane.code_version(lane, cuts.get(each)),
+                                  code_version=collect_lane.code_version(
+                                      lane, cuts.get(each), collect_lane.rebuilds().get(".".join(each.path[1:]))
+                                      if each.path[0] == "iceberg" else None),
                                   freshness_policy=freshness_policy(lane),
                                   metadata={"handover": lane["handover"], "command": lane["command"]})
                         for each in keys],

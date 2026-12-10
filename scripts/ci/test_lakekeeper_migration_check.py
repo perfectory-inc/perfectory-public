@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""CI refuses a declared table's column change the Lakekeeper reconciler cannot make (root ADR-0124, 2026-12-10
+addendum). Synthetic tables only."""
+
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import subprocess
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("lakekeeper_migration_check", ROOT / "scripts/ci/lakekeeper-migration-check.py")
+check = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(check)
+
+TABLE = "silver.synthetic_prices"
+
+
+def contract(*columns: tuple[str, bool], logical_type: str = "string") -> dict:
+    return {TABLE: {"columns": [{"name": name, "logical_type": logical_type, "required": required}
+                                for name, required in columns]}}
+
+
+BASE = contract(("key", True), ("price", False))
+
+
+def judge(head: dict, base_rebuild: dict | None = None, head_rebuild: dict | None = None,
+          migrated: set[str] | None = None) -> list[str]:
+    return check.refusals(BASE, head, base_rebuild or {}, head_rebuild or {}, {TABLE}, migrated or set())
+
+
+class TheReconcilersStep(unittest.TestCase):
+    def test_an_unchanged_table_and_optional_columns_after_the_live_ones_pass(self):
+        self.assertEqual(judge(BASE), [])
+        self.assertEqual(judge(contract(("key", True), ("price", False), ("row_state", False))), [])
+
+    def test_any_other_column_change_without_a_new_rebuild_id_is_refused(self):
+        changes = {
+            "between": contract(("key", True), ("row_state", False), ("price", False)),
+            "required": contract(("key", True), ("price", False), ("row_state", True)),
+            "removed": contract(("key", True)),
+            "renamed": contract(("key", True), ("amount", False)),
+            "retyped": contract(("key", True), ("price", False), logical_type="long"),
+            "now required": contract(("key", True), ("price", True)),
+        }
+        for name, head in changes.items():
+            with self.subTest(change=name):
+                self.assertEqual(len(judge(head)), 1)
+                self.assertEqual(len(judge(head, {TABLE: "2099-01-01"}, {TABLE: "2099-01-01"})), 1)
+                self.assertEqual(judge(head, {TABLE: "2099-01-01"}, {TABLE: "2099-01-02"}), [])
+                self.assertEqual(judge(head, {}, {TABLE: "2099-01-01"}), [])
+
+    def test_a_change_of_the_rule_its_rows_pile_up_under_takes_a_rebuild(self):
+        # #2204's step: an editions table became a latest-per-key one with a removal column; the rows it held were one
+        # full copy per edition, not versions.
+        head = contract(("key", True), ("price", False), ("row_state", False))
+        BASE[TABLE]["row_versions"] = {"kind": "editions", "edition_column": "edition", "per": [], "read": "newest"}
+        head[TABLE]["row_versions"] = {"kind": "latest_per_key"}
+        head[TABLE]["current_row_latest"] = {"key": ["key"], "newest_first": ["edition"], "removal_column": "row_state"}
+        try:
+            self.assertEqual(len(judge(head)), 1)
+            self.assertEqual(judge(head, {}, {TABLE: "2099-01-01"}), [])
+            reader = {**BASE[TABLE], "row_versions": {**BASE[TABLE]["row_versions"], "read": "all"}}
+            self.assertEqual(judge({TABLE: reader}), [])
+        finally:
+            del BASE[TABLE]["row_versions"]
+
+    def test_an_undeclared_table_is_not_judged_and_a_new_table_is_made_as_it_is(self):
+        moved = contract(("key", True))
+        self.assertEqual(check.refusals(BASE, moved, {}, {}, set(), set()), [])
+        self.assertEqual(check.refusals({}, moved, {}, {}, {TABLE}, set()), [])
+
+    def test_a_rebuild_names_a_declared_table_and_never_migrated_state(self):
+        self.assertEqual(len(check.refusals(BASE, BASE, {}, {"silver.not_declared": "2099-01-01"}, {TABLE}, set())), 1)
+        self.assertEqual(len(judge(BASE, {}, {TABLE: "2099-01-01"}, migrated={TABLE})), 1)
+
+
+class ThisTree(unittest.TestCase):
+    def test_with_no_base_nothing_is_judged(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(check.main(["--base", ""]), 0)
+            self.assertEqual(check.main(["--base", "0" * 40]), 0)
+        self.assertIn("nothing judged", out.getvalue())
+
+    @unittest.skipUnless((ROOT / check.DECLARATION).exists(), "the declaration is generated (generate-declared.sh)")
+    def test_this_tree_against_its_own_head_refuses_nothing(self):
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True,
+                              check=True).stdout.strip()
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(check.main(["--base", head]), 0)
+        self.assertIn("0 refused", out.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()
