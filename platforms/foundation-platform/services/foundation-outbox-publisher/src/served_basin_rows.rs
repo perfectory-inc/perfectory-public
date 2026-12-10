@@ -12,7 +12,9 @@ use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::
 use foundation_publisher_silver::duckdb_parquet_stage::{
     object_secret_under, scan_shaped_select, DuckDbParquetStage, LakehouseRead,
 };
-use lakehouse_domain::LakehouseTableContract;
+use lakehouse_domain::{
+    LakehouseTableContract, CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE,
+};
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
 /// The served Basin table's rows, read from the metadata file the resolver named, at the snapshot
@@ -46,10 +48,8 @@ impl BasinReader for ServedBasinRows {
             .connection()
             .execute_batch(&object_secret_under(&objects, "basin_table", &table_root)?)
             .map_err(|_| anyhow::anyhow!("DuckDB refused the served Basin table's read pair"))?;
-        let select = scan_shaped_select(
-            contract,
-            &format!("iceberg_scan('{metadata_location}', snapshot_from_id := {snapshot})"),
-        )?;
+        let select =
+            scan_shaped_select(contract, &relation(contract, metadata_location, snapshot))?;
         let query = match prefix {
             Some(prefix) => {
                 ensure!(
@@ -70,5 +70,51 @@ impl BasinReader for ServedBasinRows {
                     .context("DuckDB wrote a served Basin row that is no object")
             })
             .collect()
+    }
+}
+
+/// The served table at `snapshot`; a table of row versions as its current rows, by its contract's
+/// one rule (root ADR-0564 §4): the packs serve the current rows.
+fn relation(contract: &LakehouseTableContract, metadata_location: &str, snapshot: i64) -> String {
+    let scan = format!("iceberg_scan('{metadata_location}', snapshot_from_id := {snapshot})");
+    match contract.current_rows_sql_template() {
+        Some(template) => format!(
+            "({})",
+            template
+                .replace(CURRENT_ROWS_COLUMNS, "*")
+                .replace(CURRENT_ROWS_SOURCE, &scan)
+                .replace(CURRENT_ROWS_FILTER, "TRUE")
+        ),
+        None => scan,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::relation;
+
+    /// A served versions table is read as its current rows; a replaced table as its rows.
+    #[test]
+    fn a_served_versions_table_is_read_as_its_current_rows() {
+        let tables = lakehouse_domain::by_pnu_kind_tables();
+        let table = |name: &str| {
+            tables
+                .iter()
+                .find(|contract| contract.table_name == name)
+                .unwrap_or_else(|| panic!("{name} is a kind table"))
+        };
+        let location = "s3://lakehouse/tables/synthetic/metadata/00001.metadata.json";
+        let versions = relation(table("gold.parcel_energy_use"), location, 7);
+        assert!(versions.contains("rank() OVER (PARTITION BY"), "{versions}");
+        assert!(
+            versions.contains(&format!(
+                "iceberg_scan('{location}', snapshot_from_id := 7)"
+            )),
+            "{versions}"
+        );
+        assert_eq!(
+            relation(table("gold.parcel_energy"), location, 7),
+            format!("iceberg_scan('{location}', snapshot_from_id := 7)")
+        );
     }
 }
