@@ -17,8 +17,7 @@ use anyhow::{bail, ensure, Context};
 use foundation_outbox::{
     object_storage::R2ObjectStorageConfig,
     object_storage::{ObjectWriteMode, PutObjectRequest},
-    EvidenceByteReader, FileObjectStorage, ObjectStorageService, ObjectStorageStreamingService,
-    PublishError, R2ObjectStorage,
+    EvidenceByteReader, FileObjectStorage, ObjectStorageService, PublishError, R2ObjectStorage,
 };
 
 use crate::profile_gateway_contract::{complex_documents_policy, profile_gateway_policy};
@@ -166,23 +165,27 @@ impl ProfileObjectStore {
 impl ProfileObjectStore {
     /// The current industrial-complex index's bytes, or `None` before the first one (root ADR-0456).
     ///
-    /// Presence is asked of a probe whose `None` means only "no object": the checksum metadata
-    /// `read_object_sha256` reports is also missing from an index another tool wrote, and the
-    /// 2026-11-28 move wrote `current.json` without it. Read as "no index yet", that restarted the
-    /// generations at 1 against the moved history (2026-12-10, W135).
+    /// Presence is a HEAD's answer, not the checksum metadata: `read_object_sha256` is also `None` for an
+    /// index another tool wrote without it, as the 2026-11-28 move wrote `current.json`. Read as "no
+    /// index yet", that restarted the generations at 1 against the moved history (2026-12-10, W135).
     ///
     /// # Errors
     /// Returns an error when the provider rejects the probe or the read.
     pub async fn read_index(&self) -> anyhow::Result<Option<Vec<u8>>> {
         let key = complex_documents_policy()?.index_object.as_str();
-        let stored = match self {
-            Self::Local(storage) => storage.read_object_sha256_and_size_by_rehash(key).await,
-            Self::R2(storage, _) => storage.read_object_sha256_and_size_by_rehash(key).await,
+        let present = match self {
+            // The local adapter hashes the file it finds, so its `None` is an absence.
+            Self::Local(storage) => storage
+                .read_object_sha256(key)
+                .await
+                .map(|sha| sha.is_some()),
+            Self::R2(storage, _) => storage.object_exists(key).await,
         }
         .with_context(|| format!("failed to probe the complex index {key}"))?;
-        match stored {
-            None => Ok(None),
-            Some(_) => self.read_bytes(key).await.map(Some),
+        if present {
+            self.read_bytes(key).await.map(Some)
+        } else {
+            Ok(None)
         }
     }
 
