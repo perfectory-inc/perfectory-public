@@ -2,13 +2,14 @@
 # moves by dump and restore with its rows counted before and after, and the one staff member is re-linked to the new
 # Zitadel; root ADR-0644 2026-12-09 addendum, W130).
 #
-# The host job bronze_ledger_export writes the identity database's ledger once (scripts/ops/identity-ledger-export.sh):
+# The host job bronze_ledger_export writes the identity database's ledger once (scripts/ops/ledger-dump-export.sh,
+# config/ledger-dumps.contract.json `identity-ledger`):
 # a data-only pg_dump and its counts under control/evidence/ledger_move/. This one-off restores the export
 # `identity_ledger_export` names into the AWS identity database, after the migrations (the tables are there) and the
 # identity configuration (its results hold the owner's new subject):
 #
 # 1. `fetch` (the code location's image; the task's role invokes only the ledger import's alias of the credential
-#    vendor, read-only on the exports) copies the export into the task's volume (orchestration/dagster/aws/identity_ledger.py);
+#    vendor, read-only on the exports) copies the export into the task's volume (orchestration/dagster/aws/ledger_dump.py);
 # 2. `restore` (Postgres's image, as the identity migrator, which owns the tables) restores it in one transaction,
 #    re-links the staff member to the owner's subject and compares every table's rows with the export's counts
 #    (identity-ledger-restore.sql). Run again over its own restore it passes; over anything else it fails and rolls back.
@@ -37,7 +38,9 @@ resource "aws_iam_role" "identity_ledger" {
   permissions_boundary = local.workload_boundary
 }
 
-data "aws_iam_policy_document" "identity_ledger" {
+# The fetch of every ledger's export (ledger_dump.py): the ledger import's alias of the credential vendor, read-only on
+# the exports. The audit ledger's restore uses it too (audit-ledger.tf).
+data "aws_iam_policy_document" "ledger_dump_fetch" {
   statement {
     sid       = "AskTheVendorForTheExports"
     actions   = ["lambda:InvokeFunction"]
@@ -49,7 +52,7 @@ resource "aws_iam_role_policy" "identity_ledger" {
   count  = local.identity_runs ? 1 : 0
   name   = "identity-ledger"
   role   = aws_iam_role.identity_ledger[0].id
-  policy = data.aws_iam_policy_document.identity_ledger.json
+  policy = data.aws_iam_policy_document.ledger_dump_fetch.json
 }
 
 resource "aws_ecs_task_definition" "identity_ledger" {
@@ -75,7 +78,7 @@ resource "aws_ecs_task_definition" "identity_ledger" {
       essential = false
       # The task's volume belongs to root.
       user             = "0"
-      command          = ["python", "orchestration/dagster/aws/identity_ledger.py", "fetch", coalesce(local.identity_ledger_export, "unset"), coalesce(local.identity_ledger_sha256, "unset"), "/move"]
+      command          = ["python", "orchestration/dagster/aws/ledger_dump.py", "fetch", "identity-ledger", coalesce(local.identity_ledger_export, "unset"), coalesce(local.identity_ledger_sha256, "unset"), "/move"]
       environment      = [{ name = "AWS_REGION", value = local.contract.region }]
       mountPoints      = [{ sourceVolume = local.identity_ledger_volume, containerPath = "/move" }]
       logConfiguration = local.identity_logs

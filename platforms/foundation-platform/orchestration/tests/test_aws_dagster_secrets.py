@@ -37,7 +37,9 @@ ONE_OFF = ("aws_ecs_task_definition.database_bootstrap", "aws_ecs_task_definitio
            "local.migrator_password",
            # identity's migrate task (identity.tf) opens and finalizes its database as the master, as foundation's does.
            "aws_ecs_task_definition.identity_migrate", "data.aws_iam_policy_document.identity_execution",
-           "aws_iam_role_policy.identity_execution", "local.identity_execution_secrets")
+           "aws_iam_role_policy.identity_execution", "local.identity_execution_secrets",
+           # The audit chain's restore runs as the migrator, the tables' owner (audit-ledger.tf, W130 P3).
+           "aws_ecs_task_definition.audit_ledger")
 # dagster-aws 0.29.27 EcsRunLauncher.__init__: "Task definition prefix must be no more than 16 characters".
 # The release's image check builds the launcher from dagster.yaml with the library itself (aws-images-build.py).
 LAUNCHER_PREFIX_LIMIT = 16

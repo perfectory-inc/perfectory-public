@@ -95,3 +95,15 @@
   우리 손으로 안내를 만들지 않는다. 등록은 Zitadel 계정 화면에서 한다.
 - **되돌림:** 사람 직원 계정마다 2차 인증 수단이 하나 이상 생기면 `force_mfa` 를 다시 `true` 로 돌린다. 날짜 조건은 없다(정리 장부).
 - 옛 호스트 Zitadel 의 사람 계정 2개는 2차 인증 수단이 0개였다(12-10 실측, 종류별 개수만 셈). 그래서 이 선택은 지금 상태를 그대로 옮긴다.
+
+## 덧붙임 2026-12-10: 덤프로 옮기는 원장은 계약 하나, audit 체인이 두 번째 (W130c)
+
+- `config/ledger-dumps.contract.json` 이 덤프·복원으로 옮기는 원장을 한 곳에 적는다. 원장마다 DB(compose 서비스), 스키마, 표, 남기는 표, 고정 개수, 사실(SQL 값 하나), 창(`export`)을 적는다.
+  - 호스트: `scripts/ops/ledger-dump-export.sh <ledger>`. identity 전용 스크립트를 대신하며, `bronze-ledger-export.sh` 가 계약의 원장마다 부른다.
+  - AWS: `orchestration/dagster/aws/ledger_dump.py fetch <ledger>`. identity 전용 가져오기를 대신하며, 12-09 의 첫 형식 내보내기도 읽는다.
+- **audit 체인**(`audit-ledger`, W130 P3, W136 와 합의): `audit.event·digest·digest_witness·import_cursor` 를 옮긴다.
+  - `audit.source` 는 두 원장의 마이그레이션이 같은 값을 심으므로 남긴다.
+  - 사실 `event_rows_sha256` 을 덤프 앞뒤로 센다.
+  - 복원(`infra/aws/audit-ledger.tf`, `audit-ledger-restore.sql`)은 migrator 로 빈 체인에만, 표의 사용자 트리거를 끈 채 넣는다. 호스트 스냅숏은 호스트 클러스터의 것이기 때문이다.
+  - 넣은 뒤 개수와 해시를 비교하고, 마지막에 `audit.record_move`(W136 의 마이그레이션)로 호스트 epoch 를 닫는다.
+  - 창(`export` true)과 고정(`audit_ledger_export`·`sha256`)은 P3 에서 정한다. 그 전에 W136 의 마이그레이션이 RDS 에 올라가 있어야 하고, 호스트 audit 쓰기를 멈춘 뒤 마지막 digest 와 증인을 만들어야 한다.

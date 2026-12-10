@@ -1,0 +1,58 @@
+{
+  "$comment": "The ledgers that move to AWS by dump and restore, with their rows counted before and after (W130). The host job bronze_ledger_export dumps each one whose `export` is true, once (scripts/ops/ledger-dump-export.sh): a data-only pg_dump of its tables and its counts (and facts) under `prefix`, create-only. The AWS rollout fetches the export a stack pins by name and sha256 (orchestration/dagster/aws/ledger_dump.py) and restores it with the ledger's own SQL (infra/aws/<name>-restore.sql). The table groups of one schema that move row by row are config/table-moves.contract.json.",
+  "schema_version": "foundation-platform.ledger-dumps.v1",
+  "prefix": "control/evidence/ledger_move/",
+  "dumps": {
+    "identity-ledger": {
+      "decision": "owner D2 2026-12-08: a fresh Zitadel v4 on AWS, the identity ledger moved by dump and restore (root ADR-0644 2026-12-09 addendum)",
+      "database": {
+        "compose_project": "identity-platform-runtime",
+        "compose_service": "identity-db",
+        "name": null
+      },
+      "schema": "identity",
+      "tables": [
+        "staff",
+        "staff_role",
+        "service_principal",
+        "service_capability_grant_record",
+        "outbox_event"
+      ],
+      "left_behind": {
+        "staff_session": "the old Zitadel's sessions",
+        "revoked_jti": "the old Zitadel's token ids"
+      },
+      "exact_counts": {
+        "staff": 1
+      },
+      "exact_counts_reason": "The restore re-links exactly one staff member, the owner, to the new Zitadel (owner D2: one staff subject).",
+      "facts": {},
+      "export": true
+    },
+    "audit-ledger": {
+      "decision": "W136 and W130 2026-12-08: audit.* moves in W130's P3 window by dump and restore; W136 2026-12-10: the chain crosses clusters in epochs, the restore calls audit.record_move last (root ADR-0584)",
+      "database": {
+        "compose_project": "foundation-platform-runtime",
+        "compose_service": "postgres",
+        "name": "foundation"
+      },
+      "schema": "audit",
+      "tables": [
+        "event",
+        "digest",
+        "digest_witness",
+        "import_cursor"
+      ],
+      "left_behind": {
+        "source": "the migrations seed the same sources on both ledgers"
+      },
+      "exact_counts": {},
+      "exact_counts_reason": null,
+      "facts": {
+        "event_rows_sha256": "SELECT encode(audit.rows_sha256(ARRAY(SELECT e FROM audit.event e ORDER BY e.seq)), 'hex')"
+      },
+      "export": false,
+      "export_reason": "Only in the P3 window: after the host's audit writers stop and a last digest is made and witnessed (W136: an unwitnessed row fails audit.record_move). Once an export exists the host writes no other."
+    }
+  }
+}

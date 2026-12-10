@@ -1,7 +1,9 @@
-"""The identity ledger's move to AWS (owner D2 2026-12-08; root ADR-0644 2026-12-09 addendum): the host dumps the ledger
-once with its counts (scripts/ops/identity-ledger-export.sh), the AWS one-off fetches the export it names
-(identity_ledger.py) and restores it, re-linking the owner and comparing the counts (infra/aws/identity-ledger.tf,
-identity-ledger-restore.sql). Nothing runs before the staff console's window names an export."""
+"""The ledgers that move by dump and restore (config/ledger-dumps.contract.json, W130): the host dumps each once with its
+counts (scripts/ops/ledger-dump-export.sh), the AWS one-off fetches the export a stack names (ledger_dump.py) and
+restores it with the ledger's SQL: the identity ledger re-links the owner and compares the counts (owner D2 2026-12-08;
+root ADR-0644 2026-12-09 addendum; infra/aws/identity-ledger.tf), the audit chain closes the host's epoch and compares
+the counts and the events' hash (W130 P3 with W136; infra/aws/audit-ledger.tf). Nothing runs before a window names an
+export."""
 
 import hashlib
 import io
@@ -18,9 +20,11 @@ from aws_stack import body, references, statements
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
 import collect_lane  # noqa: E402
-import identity_ledger  # noqa: E402
+import ledger_dump  # noqa: E402
 
-EXPORT_SCRIPT = PLATFORM / "scripts" / "ops" / "identity-ledger-export.sh"
+EXPORT_SCRIPT = PLATFORM / "scripts" / "ops" / "ledger-dump-export.sh"
+BRONZE_EXPORT = PLATFORM / "scripts" / "ops" / "bronze-ledger-export.sh"
+TABLES = tuple(ledger_dump.ledgers()["identity-ledger"]["tables"])
 RESTORE_SQL = PLATFORM / "infra" / "aws" / "identity-ledger-restore.sql"
 MIGRATIONS = PLATFORM.parent / "identity-platform" / "migrations"
 NAME = "2026-12-09-identity-ledger"
@@ -56,11 +60,12 @@ class Vendor:
         return {"Payload": io.BytesIO(json.dumps(answer).encode())}
 
 
-def export(counts=None, dump=DUMP):
+def export(counts=None, dump=DUMP, first_form=False):
     prefix = collect_lane.LEDGER_EXPORTS
-    return {f"{prefix}{NAME}.counts.json": json.dumps({"schema": "foundation-platform.identity-ledger-export.v1",
-                                                       "tables": counts or COUNTS}).encode(),
-            f"{prefix}{NAME}.dump": dump}
+    counted = {"tables": counts or COUNTS, "facts": {}}
+    document = ({"schema": "foundation-platform.identity-ledger-export.v1", "tables": counts or COUNTS} if first_form
+                else {"schema": "foundation-platform.ledger-dump-export.v1", "ledger": "identity-ledger", "counted": counted})
+    return {f"{prefix}{NAME}.counts.json": json.dumps(document).encode(), f"{prefix}{NAME}.dump": dump}
 
 
 class TheFetch(unittest.TestCase):
@@ -75,7 +80,7 @@ class TheFetch(unittest.TestCase):
         with tempfile.TemporaryDirectory() as into:
             dump = objects.get(f"{collect_lane.LEDGER_EXPORTS}{NAME}.dump", b"")
             digest = digest or hashlib.sha256(dump).hexdigest()
-            counts = identity_ledger.fetch(name, digest, into, vendor, "run-1", store_factory=store_factory)
+            counts = ledger_dump.fetch("identity-ledger", name, digest, into, vendor, "run-1", store_factory=store_factory)
             files = {path.name: path.read_bytes() for path in pathlib.Path(into).iterdir()}
         return counts, files, store, vendor, seen
 
@@ -84,11 +89,17 @@ class TheFetch(unittest.TestCase):
         self.assertEqual(counts, COUNTS)
         self.assertEqual(json.loads(files["counts.json"]), COUNTS)
         self.assertEqual(files["identity-ledger.dump"], DUMP)
+        self.assertEqual(json.loads(files["facts.json"]), {})
         self.assertEqual(vendor.calls, [f"{collect_lane.vendor_function(collect_lane.contract())}:{collect_lane.LEDGER_IMPORT}"])
         self.assertEqual(seen, [{"access_key_id": "rk", "secret_access_key": "rs", "session_token": "rt"}])
         # The counts first: the host writes them last, so they mark a whole export.
         self.assertEqual([key for _, key in store.read],
                          [f"{collect_lane.LEDGER_EXPORTS}{NAME}.counts.json", f"{collect_lane.LEDGER_EXPORTS}{NAME}.dump"])
+
+    def test_the_first_form_of_the_identity_export_still_reads(self):
+        # The export of 2026-12-09 put the counts at the top (identity-ledger-export.sh, before the contract).
+        counts, files, *_ = self.fetch(export(first_form=True))
+        self.assertEqual(counts, COUNTS)
 
     def test_an_export_not_there_yet_fails_and_names_the_host_job(self):
         with self.assertRaises(collect_lane.RunFailed) as raised:
@@ -109,35 +120,47 @@ class TheFetch(unittest.TestCase):
         planted = b"PGDMP\x01\x0e" + b"GRANT"
         with tempfile.TemporaryDirectory() as into:
             with self.assertRaises(collect_lane.RunFailed) as raised:
-                identity_ledger.fetch(NAME, DIGEST, into, Vendor(), "run-1",
-                                      store_factory=lambda credentials: Store(export(dump=planted)))
+                ledger_dump.fetch("identity-ledger", NAME, DIGEST, into, Vendor(), "run-1",
+                                  store_factory=lambda credentials: Store(export(dump=planted)))
             self.assertEqual(list(pathlib.Path(into).iterdir()), [])
         self.assertIn(DIGEST, str(raised.exception))
 
     def test_a_name_or_digest_that_is_not_an_export_s_asks_nothing(self):
         for name, digest in (("unset", DIGEST), ("2026-12-09-industrial-complex", DIGEST),
                              ("../2026-12-09-identity-ledger", DIGEST), (f"{NAME}.dump", DIGEST), (NAME, "unset"),
-                             (NAME, DIGEST.upper()), (NAME, DIGEST[:63])):
+                             (NAME, DIGEST.upper()), (NAME, DIGEST[:63]), ("2026-12-09-audit-ledger", DIGEST)):
             with self.subTest(name=name, digest=digest), self.assertRaises(collect_lane.RunFailed):
-                identity_ledger.fetch(name, digest, ".", None, "run-1", store_factory=None)
+                ledger_dump.fetch("identity-ledger", name, digest, ".", None, "run-1", store_factory=None)
+        with self.assertRaises(collect_lane.RunFailed):
+            ledger_dump.fetch("staff-ledger", "2026-12-09-staff-ledger", DIGEST, ".", None, "run-1", store_factory=None)
 
 
 class OneListOfTables(unittest.TestCase):
     def test_the_host_the_fetch_and_the_restore_name_the_same_tables_and_leave_the_old_tokens(self):
-        script = EXPORT_SCRIPT.read_text(encoding="utf-8")
-        host = tuple(re.search(r"^tables=\(([^)]*)\)$", script, re.MULTILINE).group(1).split())
         sql = RESTORE_SQL.read_text(encoding="utf-8")
         restore = tuple(re.findall(r"'([a-z_]+)'", re.search(r"ARRAY\[([^\]]*)\]", sql).group(1)))
-        self.assertEqual(host, identity_ledger.TABLES)
-        self.assertEqual(restore, identity_ledger.TABLES)
+        self.assertEqual(restore, TABLES)
         # Every table the restore checks empty is one it restores.
-        self.assertEqual(tuple(re.findall(r"NOT EXISTS \(SELECT 1 FROM identity\.([a-z_]+)\)", sql)), identity_ledger.TABLES)
+        self.assertEqual(tuple(re.findall(r"NOT EXISTS \(SELECT 1 FROM identity\.([a-z_]+)\)", sql)), TABLES)
         created = set(re.findall(r"CREATE TABLE identity\.([a-z_]+)", "".join(
             path.read_text(encoding="utf-8") for path in MIGRATIONS.glob("*.sql"))))
-        self.assertLessEqual(set(identity_ledger.TABLES), created)
+        self.assertLessEqual(set(TABLES), created)
         # Sessions and revoked token ids name the old Zitadel's tokens: they stay behind.
         for old in ("staff_session", "revoked_jti"):
-            self.assertNotIn(old, identity_ledger.TABLES)
+            self.assertNotIn(old, TABLES)
+            self.assertIn(old, ledger_dump.ledgers()["identity-ledger"]["left_behind"])
+
+    def test_the_host_dumps_every_ledger_of_the_contract_and_only_in_its_window(self):
+        script = EXPORT_SCRIPT.read_text(encoding="utf-8")
+        self.assertIn('if [[ "${spec[1]}" != "true" ]]; then', script)
+        self.assertLess(script.index('!= "true"'), script.index('--data-only --format=custom "$@"'))
+        caller = BRONZE_EXPORT.read_text(encoding="utf-8")
+        self.assertIn('config/ledger-dumps.contract.json"); do', caller)
+        self.assertIn('ledger-dump-export.sh" "${ledger}"', caller)
+        steps = json.loads((PLATFORM / "config" / "deploy-steps.contract.json").read_text(encoding="utf-8"))
+        inputs = steps["steps"]["start-once.bronze_ledger_export"]["inputs"] if "steps" in steps else None
+        if inputs is not None:
+            self.assertLessEqual({"scripts/ops/ledger-dump-export.sh", "config/ledger-dumps.contract.json"}, set(inputs))
 
     def test_the_host_writes_create_only_and_the_counts_last(self):
         script = EXPORT_SCRIPT.read_text(encoding="utf-8")
@@ -161,7 +184,7 @@ class TheRestoreOnAws(unittest.TestCase):
                                        "local.identity_ledger_sha256 != null ? 1 : 0}")
         self.assertEqual(run["triggers_replace"], {"export": "${local.identity_ledger_export}",
                                                    "sha256": "${local.identity_ledger_sha256}"})
-        self.assertIn('"fetch", coalesce(local.identity_ledger_export, "unset"), coalesce(local.identity_ledger_sha256, "unset")',
+        self.assertIn('"fetch", "identity-ledger", coalesce(local.identity_ledger_export, "unset"), coalesce(local.identity_ledger_sha256, "unset")',
                       body("aws_ecs_task_definition.identity_ledger")["container_definitions"])
         for address in ("aws_ecs_task_definition.identity_ledger", "aws_iam_role.identity_ledger"):
             self.assertIn("local.identity_runs", references(body(address)), address)
@@ -172,7 +195,7 @@ class TheRestoreOnAws(unittest.TestCase):
             self.assertIn(step, depends)
 
     def test_its_role_reads_the_exports_alone_and_the_restore_runs_as_the_migrator(self):
-        self.assertEqual(statements("data.aws_iam_policy_document.identity_ledger"), {"AskTheVendorForTheExports": {
+        self.assertEqual(statements("data.aws_iam_policy_document.ledger_dump_fetch"), {"AskTheVendorForTheExports": {
             "sid": "AskTheVendorForTheExports", "actions": ["lambda:InvokeFunction"],
             "resources": ["${aws_lambda_alias.ledger_import.arn}"]}})
         self.assertEqual(body("local.identity_execution_secrets")["ledger"],
@@ -183,7 +206,7 @@ class TheRestoreOnAws(unittest.TestCase):
         self.assertIn('identity_results.arn}:owner_subject::', definitions)
         self.assertIn('{ containerName = "fetch", condition = "SUCCESS" }', definitions)
         self.assertIn("--single-transaction --set ON_ERROR_STOP=1", definitions)
-        self.assertIn('"orchestration/dagster/aws/identity_ledger.py", "fetch"', definitions)
+        self.assertIn('"orchestration/dagster/aws/ledger_dump.py", "fetch", "identity-ledger"', definitions)
 
     def test_the_restore_refuses_results_that_name_no_owner(self):
         # one() of no users is null: the staff member would be linked to an empty subject and the link check pass.
