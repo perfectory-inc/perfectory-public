@@ -24,6 +24,18 @@ pub const DERIVATION_ENV: &str = "FOUNDATION_PLATFORM_SILVER_LOAD_DERIVATION";
 /// why the versions were appended.
 pub const DERIVATION_SUMMARY: &str = "foundation.derivation";
 
+/// A Silver load's re-derivation setting (root ADR-0410 R1: a setting is a clap argument).
+#[derive(clap::Args, Clone, Debug, Default)]
+struct Derivation {
+    /// The code version this run re-derives under; unset for a load of what is new.
+    #[arg(id = "silver_load_derivation", long = "silver-load-derivation", env = DERIVATION_ENV, value_parser = code_version_setting)]
+    version: Option<String>,
+}
+
+fn code_version_setting(value: &str) -> Result<String, String> {
+    code_version(value.trim()).map_err(|error| error.to_string())
+}
+
 /// The code version this run re-derives under ([`DERIVATION_ENV`]), or `None` for a load of what is
 /// new.
 ///
@@ -31,11 +43,7 @@ pub const DERIVATION_SUMMARY: &str = "foundation.derivation";
 /// A value that is not a code version (64 lowercase hexadecimal digits): it is recorded after each
 /// object's key, which an `@` or a `,` would break (root ADR-0120 §1).
 pub fn derivation() -> anyhow::Result<Option<String>> {
-    match std::env::var(DERIVATION_ENV) {
-        Ok(version) if !version.trim().is_empty() => code_version(version.trim()).map(Some),
-        Ok(_) | Err(std::env::VarError::NotPresent) => Ok(None),
-        Err(error) => Err(error).with_context(|| format!("{DERIVATION_ENV} is not text")),
-    }
+    Ok(foundation_shared_kernel::settings::load::<Derivation>()?.version)
 }
 
 /// `version` when it is a code version (see [`derivation`]).
