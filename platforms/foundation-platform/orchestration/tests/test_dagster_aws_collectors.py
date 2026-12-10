@@ -153,6 +153,31 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         gold = graph.get(dagster.AssetKey(["iceberg", "gold", "industrial_complex_profile"]))
         self.assertIn("iceberg/silver/industrial_complex", {key.to_user_string() for key in gold.parent_keys})
 
+    def test_a_lane_cut_into_slices_asks_for_the_slices_whose_own_input_changed(self):
+        # Coordinator 2026-12-10 (root ADR-0646): the place link lane is one asset a source of the method list; each
+        # depends on its own source table and the shared bridge and registry, not on another source's table, and a
+        # run of some slices names them to the command and materializes the ones it placed.
+        module, collect_lane = load(hosted=set())
+        graph = module.defs.get_repository_def().asset_graph
+        lane = collect_lane.contract()["collect"]["lanes"]["gold_place_link_versions_build"]
+        cuts = collect_lane.slices(lane)
+        self.assertEqual(cuts[0]["name"], "building_register_title")
+        tables = {module.table_key(cut["input"]) for cut in cuts}
+        shared = {module.table_key(table) for table in ("gold.place_id_bridge", "gold.place_id_registry")}
+        for cut in cuts:
+            with self.subTest(slice=cut["name"]):
+                node = graph.get(dagster.AssetKey(["place", cut["name"]]))
+                self.assertEqual(node.group_name, "gold")
+                self.assertTrue(shared <= set(node.parent_keys))
+                self.assertEqual(set(node.parent_keys) & tables, {module.table_key(cut["input"])})
+        two = [dagster.AssetKey(["place", "a"]), dagster.AssetKey(["place", "b"])]
+        sliced = {**lane, "env_prefix": "P"}
+        self.assertEqual(module.selected_tables_environment(sliced, two, {two[1]}), {"P_SELECTED_SLICES": "b"})
+        self.assertEqual(module.selected_tables_environment(sliced, two, set(two)), {})
+        report = type("Report", (), {"summary": {"tables": ["gold.place_link"], "slices": ["a"]}})()
+        self.assertEqual(module.finished_keys(two, set(two), report), two[:1])
+        self.assertEqual(module.finished_keys(two, set(two), None), two)
+
     def test_a_load_starts_when_its_own_logic_changes_and_a_lane_carries_its_files_version(self):
         # Root ADR-0635 (coordinator 2026-12-03): a release that changes only the pairing rules re-pairs, as the host
         # did on the rules' digest. A load's condition ORs Dagster's code_version_changed() into its inputs' change,
@@ -176,8 +201,12 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
             with self.subTest(lane=job_id):
                 version = collect_lane.code_version(lane)
                 self.assertRegex(version, r"^[0-9a-f]{64}$")
+                # A slice carries the shared files' version with its own entry (collect_lane.slices).
+                cuts = {module.slice_key(lane, cut): cut for cut in collect_lane.slices(lane)}
                 for key in module.lane_keys(job_id, lane, declaration):
-                    self.assertEqual(graph.get(key).code_version, version)
+                    expected = collect_lane.code_version(lane, cuts[key]) if key in cuts else version
+                    self.assertRegex(expected, r"^[0-9a-f]{64}$")
+                    self.assertEqual(graph.get(key).code_version, expected)
 
     def test_each_sensor_and_each_lane_job_carry_its_lane_s_run_tags_and_its_op_its_lane_s_pool(self):
         # Root ADR-0630 §3: a person starts a lane by its job, which carries what the sensor's runs carry; the

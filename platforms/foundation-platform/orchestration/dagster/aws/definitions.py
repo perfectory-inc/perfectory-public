@@ -182,23 +182,32 @@ def inputs_changed(trigger=INPUTS_CHANGED):
 
 def selected_tables_environment(lane, keys, selected):
     """`<env_prefix>_SELECTED_TABLES` when Dagster asked for some of a load's tables: the command runs only what writes
-    them (the HUB family's members, W121g). Nothing when it asked for all of them, or for a lane that is no load."""
+    them (the HUB family's members, W121g); `<env_prefix>_SELECTED_SLICES` when it asked for some slices of a lane cut
+    into slices (collect_lane.slices). Nothing when it asked for all of them, or for a lane that is no load."""
     chosen = [each for each in keys if each in selected]
     if not collect_lane.started_by_inputs(lane) or len(chosen) == len(keys):
         return {}
+    if "slices" in lane:
+        return {f"{lane['env_prefix']}_SELECTED_SLICES": ",".join(each.path[-1] for each in chosen)}
     return {f"{lane['env_prefix']}_SELECTED_TABLES": ",".join(".".join(each.path[1:]) for each in chosen
                                                             if each.path[0] == "iceberg")}
 
 
 def finished_keys(keys, selected, report):
     """The tables a run materializes: those Dagster selected, and of them the ones the command says it finished when it
-    names them (`tables` in its outcome's summary: a family run stopped at its time limit, W121g)."""
+    names them (`tables` in its outcome's summary: a family run stopped at its time limit, W121g), and of a lane's
+    slices the ones it says it placed when it names them (`slices`)."""
     chosen = [each for each in keys if each in selected]
-    tables = None if report is None else (report.summary or {}).get("tables")
-    if tables is None:
-        return chosen
-    done = {table_key(table) for table in tables}
-    return [each for each in chosen if each in done]
+    summary = {} if report is None else (report.summary or {})
+    tables, placed = summary.get("tables"), summary.get("slices")
+    done = None if tables is None else {table_key(table) for table in tables}
+
+    def finished(each):
+        if each.path[0] == "iceberg":
+            return done is None or each in done
+        return placed is None or each.path[-1] in placed
+
+    return [each for each in chosen if finished(each)]
 
 
 def in_selection(results, context):
@@ -274,9 +283,12 @@ def step_retry_policy(platform):
 def lane_keys(job_id, lane, declaration):
     """The lane's assets: a collector's own key; a load's tables (its write grants in the Lakekeeper declaration); a lane
     started by its inputs that reads the catalog and writes serving objects, no table (a by-PNU bake, the profile
-    export, W129), its own key; a tile lane, its four (tile_lane.py, root ADR-0618 §2)."""
+    export, W129), its own key; a tile lane, its four (tile_lane.py, root ADR-0618 §2); a lane cut into slices, one key
+    a slice (collect_lane.slices)."""
     if "tiles" in lane:
         return tile_lane.keys(lane)
+    if "slices" in lane:
+        return [slice_key(lane, cut) for cut in collect_lane.slices(lane)]
     if not collect_lane.started_by_inputs(lane):
         return [asset_key(job_id)]
     grants = declaration["lanes"].get(job_id, {})
@@ -286,6 +298,23 @@ def lane_keys(job_id, lane, declaration):
         return [asset_key(job_id)]
     raise ValueError(f"{job_id}: a load lane neither writes nor reads a table of the Lakekeeper catalog "
                      "(lakekeeper-declaration)")
+
+
+def slice_key(lane, cut):
+    """The asset of one slice of a lane cut into slices: `<key_prefix>/<name>` (contract collect.lanes.<id>.slices)."""
+    return AssetKey([lane["slices"]["key_prefix"], cut["name"]])
+
+
+def slice_deps(lane, deps, reads):
+    """Each asset's own deps: a slice depends on the lane's shared inputs and its own table, not the other slices'
+    tables, so a change of one source asks for its slice alone and a change of a shared input (the bridge) for all
+    (coordinator 2026-12-10, root ADR-0646). The same deps for every asset of a lane cut into none."""
+    cuts = {slice_key(lane, cut): table_key(cut["input"]) for cut in collect_lane.slices(lane)}
+    unread = sorted(".".join(table.path[1:]) for table in cuts.values() if table not in reads)
+    if unread:
+        raise ValueError(f"a slice reads {unread}, which the lane's Lakekeeper grants do not select")
+    own = set(cuts.values())
+    return lambda each: deps if each not in cuts else [dep for dep in deps if dep not in own or dep == cuts[each]]
 
 
 def gate_specs(keys):
@@ -452,6 +481,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             if key.path[0] != "iceberg" or key in reads] if load else []
     # An observed source it reads (observed.py: a sensor records the store's head when it moves, W135).
     deps += [observed.key(name) for name in lane.get("observes", [])]
+    deps_of = slice_deps(lane, deps, reads)
+    cuts = {slice_key(lane, cut): cut for cut in collect_lane.slices(lane)}
     done = LOADED if load else COLLECTED
     unfetched_hours = collect_lane.unfetched_within_hours(lane)
     unfetched_specs = [AssetCheckSpec(UNFETCHED, asset=key, blocking=True, description=(
@@ -492,12 +523,13 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
 
     @multi_asset(name=job_id, pool=collect_lane.pool(job_id, lane, platform), can_subset=True,
                  retry_policy=step_retry_policy(platform),
-                 specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps,
+                 specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps_of(each),
                                   description=collect_lane.description(job_id, lane, job_list),
-                                  kinds={"iceberg"} if each.path[0] == "iceberg" else {"serving"} if load else {"bronze"},
+                                  kinds={"iceberg"} if each.path[0] == "iceberg" or each in cuts
+                                  else {"serving"} if load else {"bronze"},
                                   automation_condition=start_condition(lane, key if each == key else None,
                                                                        each if load and each != key else None),
-                                  code_version=collect_lane.code_version(lane),
+                                  code_version=collect_lane.code_version(lane, cuts.get(each)),
                                   freshness_policy=freshness_policy(lane),
                                   metadata={"handover": lane["handover"], "command": lane["command"]})
                         for each in keys],

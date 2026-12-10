@@ -6,9 +6,9 @@ use anyhow::Context;
 use duckdb::Connection;
 
 use super::{
-    ensure_no_pnu_column, link_counts, load_inputs, panel, parse_place_methods, place,
-    place_methods, rules_version, scopes, PlaceMethod, CODE_PAIR_METHOD, SOURCE, SOURCE_PNU_METHOD,
-    STEP_THREE_RELATIONS,
+    ensure_no_pnu_column, link_counts, load_shared, load_source, panel, parse_place_methods,
+    parse_place_sources, place, place_methods, place_sources, rules_version, scopes, PlaceMethod,
+    PlaceSource, CODE_PAIR_METHOD, SOURCE_PNU_METHOD, STEP_THREE_RELATIONS,
 };
 use crate::parcel_nearby_stage::Source;
 use crate::place_id_release_stage::PAIR_SOURCE;
@@ -128,13 +128,22 @@ fn methods() -> Vec<PlaceMethod> {
         .to_vec()
 }
 
+/// The building register, the method list's first place source.
+fn building() -> anyhow::Result<PlaceSource> {
+    place_sources()?
+        .into_iter()
+        .next()
+        .context("the method list names no place source")
+}
+
 /// Each title's (place id, method, reason).
 type Placed = BTreeMap<String, (Option<String>, Option<String>, Option<String>)>;
 
-fn placed(sido: Option<&str>) -> anyhow::Result<(Connection, Placed)> {
+fn placed_as(source: &PlaceSource, sido: Option<&str>) -> anyhow::Result<(Connection, Placed)> {
     let connection = connection()?;
-    load_inputs(&connection, &Source::Local, sido)?;
-    place(&connection, &methods())?;
+    load_shared(&connection, &Source::Local, sido)?;
+    load_source(&connection, &Source::Local, sido, source)?;
+    place(&connection, &methods(), source)?;
     let mut statement =
         connection.prepare("SELECT row_key, place_id, method, unresolved_reason FROM link_rows")?;
     let rows = statement
@@ -144,6 +153,10 @@ fn placed(sido: Option<&str>) -> anyhow::Result<(Connection, Placed)> {
         .collect::<Result<Placed, _>>()?;
     drop(statement);
     Ok((connection, rows))
+}
+
+fn placed(sido: Option<&str>) -> anyhow::Result<(Connection, Placed)> {
+    placed_as(&building()?, sido)
 }
 
 fn found(id: &str, method: &str) -> (Option<String>, Option<String>, Option<String>) {
@@ -211,12 +224,13 @@ fn a_link_line_names_the_source_its_own_code_its_date_and_the_rules() -> anyhow:
                 ))
             },
         )?;
-    assert_eq!(source, SOURCE);
+    assert_eq!(source, "building_register_title");
     // The hub's own code, as it is: no crosswalk rewrote it (root ADR-0646 §1.6).
     assert_eq!(pnu, "9999910200100080000");
     assert_eq!(date, "2099-09-01");
     assert_eq!((kind.as_str(), version), ("official", 1));
-    assert_eq!(rules, rules_version(&methods()));
+    assert_eq!(rules, rules_version(&methods(), &building()?.recipe));
+    assert!(rules.ends_with("+hub_register_key.1"), "{rules}");
     Ok(())
 }
 
@@ -232,16 +246,17 @@ fn one_sido_reads_only_its_titles_and_codes() -> anyhow::Result<()> {
         connection.query_row("SELECT count(*) FROM bridge_rows", [], |row| row.get(0))?;
     assert_eq!(bridge, 0);
     let connection = self::connection()?;
-    assert!(load_inputs(&connection, &Source::Local, Some("9")).is_err());
+    assert!(load_shared(&connection, &Source::Local, Some("9")).is_err());
+    assert!(load_source(&connection, &Source::Local, Some("9"), &building()?).is_err());
     Ok(())
 }
 
 #[test]
 fn the_panel_holds_each_ids_titles_and_reads_no_pnu() -> anyhow::Result<()> {
     let (connection, _) = placed(None)?;
-    panel(&connection)?;
+    panel(&connection, &building()?)?;
     let (count, json): (i64, String) = connection.query_row(
-        "SELECT title_count, buildings_json FROM panel_rows WHERE place_id = 'c'",
+        "SELECT row_count, documents_json FROM panel_rows WHERE place_id = 'c'",
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
@@ -262,7 +277,9 @@ fn the_panel_holds_each_ids_titles_and_reads_no_pnu() -> anyhow::Result<()> {
     assert_eq!(unplaced, 0);
     // A join on a PNU does not bind: no step-3 relation has one (root ADR-0646 §3.1).
     assert!(connection
-        .execute_batch("SELECT * FROM place_links l JOIN title_documents t ON l.source_pnu = t.pnu")
+        .execute_batch(
+            "SELECT * FROM place_links l JOIN source_documents t ON l.source_pnu = t.pnu"
+        )
         .is_err());
     ensure_no_pnu_column(&connection, &STEP_THREE_RELATIONS)?;
     assert!(ensure_no_pnu_column(&connection, &["link_rows"]).is_err());
@@ -300,6 +317,80 @@ fn the_methods_are_the_method_lists_place_lines() -> anyhow::Result<()> {
             {"method": "code_change_official", "kind": "official", "version": 1, "stage": "link"}]}),
     ] {
         assert!(parse_place_methods(&refused).is_err(), "{refused}");
+    }
+    Ok(())
+}
+
+/// A source's own date column is read as a date or as `YYYYMMDD` (§0), before the extraction day.
+#[test]
+fn a_row_with_a_date_of_its_own_is_placed_as_of_it() -> anyhow::Result<()> {
+    let mut dated = building()?;
+    dated.source = "dated".to_owned();
+    dated.vintage = Some("approval_date_raw".to_owned());
+    let (connection, _) = placed_as(&dated, None)?;
+    let (source, date): (String, String) = connection.query_row(
+        "SELECT source, CAST(vintage_date AS VARCHAR) FROM link_rows WHERE row_key = 't-seoul-day'",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert_eq!((source.as_str(), date.as_str()), ("dated", "2099-01-01"));
+    Ok(())
+}
+
+/// The contract's sources each name a known recipe the method list holds as an official pnu line;
+/// a source named twice, a name that is not plain, an unknown or misdeclared recipe, or an empty
+/// document is refused.
+#[test]
+fn the_sources_are_the_method_lists_place_sources() -> anyhow::Result<()> {
+    let first = building()?;
+    assert_eq!(first.table, "silver.building_register_title");
+    assert_eq!(first.recipe.name, "hub_register_key");
+    assert_eq!(first.vintage, None);
+    assert_eq!(
+        first.document[0],
+        ("mgm_bldrgst_pk".to_owned(), "mgm_bldrgst_pk".to_owned())
+    );
+    let line = serde_json::json!(
+        {"method": "hub_register_key", "kind": "official", "version": 1, "stage": "pnu"});
+    let entry = serde_json::json!({"source": "a", "table": "silver.a", "row_key": "k",
+        "code": "c", "recipe": "hub_register_key", "vintage": null, "panel": "gold.p",
+        "document": [["f", "c"]]});
+    let with = |line: serde_json::Value, entries: Vec<serde_json::Value>| serde_json::json!({"link_methods": [line], "place_sources": entries});
+    assert_eq!(
+        parse_place_sources(&with(line.clone(), vec![entry.clone()]))?.len(),
+        1
+    );
+    let changed = |field: &str, value: serde_json::Value| {
+        let mut changed = entry.clone();
+        changed[field] = value;
+        changed
+    };
+    for refused in [
+        with(line.clone(), vec![entry.clone(), entry.clone()]),
+        with(line.clone(), vec![changed("source", "a; drop".into())]),
+        with(line.clone(), vec![changed("table", "a".into())]),
+        with(line.clone(), vec![changed("recipe", "unknown".into())]),
+        with(
+            line.clone(),
+            vec![changed("document", serde_json::json!([]))],
+        ),
+        with(
+            line.clone(),
+            vec![changed("document", serde_json::json!([["f"]]))],
+        ),
+        with(
+            serde_json::json!({"method": "hub_register_key", "kind": "official", "version": 1,
+            "stage": "place"}),
+            vec![entry.clone()],
+        ),
+        with(
+            serde_json::json!({"method": "hub_register_key", "kind": "inferred", "version": 1,
+            "stage": "pnu"}),
+            vec![entry.clone()],
+        ),
+        with(line, vec![]),
+    ] {
+        assert!(parse_place_sources(&refused).is_err(), "{refused}");
     }
     Ok(())
 }

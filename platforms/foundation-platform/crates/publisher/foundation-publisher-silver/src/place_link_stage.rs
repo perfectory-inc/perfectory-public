@@ -1,19 +1,24 @@
-//! Placing the building register's titles, in the three steps of root ADR-0646: the first slice.
+//! Placing the rows of every source the method list names, in the three steps of root ADR-0646.
 //!
-//! 1. **The source's PNU** (§1): the hub's own codes (`register_parcel_key`: 시군구, 법정동,
-//!    대지구분, 본번, 부번) composed into the standard PNU as they are. No crosswalk rewrites them
-//!    toward the served edition: that is the bridge's work alone (§1.6). A key that composes no PNU
-//!    states why (`block_lot`, `no_legal_dong`, `no_lot`, `unparsed`).
-//! 2. **(PNU, date) → place id** (§2): the bridge read as of the row's date (§0: a title has no date
-//!    of its own, so the day its Bronze was extracted). The period that covers the date gives the id;
+//! The sources are the method list's `place_sources` (`parcel-lineage.contract.json`): each names
+//! its Silver table, its row key, the column of its own code, its step-1 recipe, the column of its
+//! own date and the panel its documents join. One engine places them all, one source at a time; no
+//! source has code of its own.
+//!
+//! 1. **The source's PNU** (§1): the source's own code made a PNU by its recipe (a `pnu` line of the
+//!    method list), as it is. No crosswalk rewrites it toward the served edition: that is the
+//!    bridge's work alone (§1.6). A code that makes no PNU states why (the building register's hub
+//!    key: `block_lot`, `no_legal_dong`, `no_lot`, `unparsed`).
+//! 2. **(PNU, date) → place id** (§2): the bridge read as of the row's date (§0: its own date column,
+//!    else the day its Bronze was extracted). The period that covers the date gives the id;
 //!    with none, the code's one id; a code only a code pair carries gives the pair's id (method
 //!    `code_change_official`); a redirected id is followed to its end. Every row leaves one line of
 //!    `gold.place_link`: an id and the method that placed it, or the reason none did.
-//! 3. **Joins on place id only** (§3): the panel reads the links and the titles through relations
-//!    that hold no PNU column ([`ensure_no_pnu_column`]), so a join on a PNU does not bind.
+//! 3. **Joins on place id only** (§3): the panel reads the links and the source's documents through
+//!    relations that hold no PNU column ([`ensure_no_pnu_column`]), so a join on a PNU does not bind.
 //!
-//! The methods are the place lines of the one method list (`parcel-lineage.contract.json`,
-//! §2.3), named here and never restated.
+//! The methods are the place and pnu lines of the one method list (§2.3), named here and never
+//! restated.
 
 use std::collections::BTreeMap;
 
@@ -25,10 +30,6 @@ use crate::parcel_nearby_stage::{current_rows, Source};
 pub use crate::place_id_join::BRIDGE_SOURCE;
 use crate::place_id_release_stage::PAIR_SOURCE;
 
-/// The source this slice places (the `source` column of `gold.place_link`).
-pub const SOURCE: &str = "building_register_title";
-/// The building register titles.
-pub const TITLE_SOURCE: &str = "silver.building_register_title";
 /// The place-id registry: where a redirected id leads.
 pub const REGISTRY_SOURCE: &str = "gold.place_id_registry";
 /// The method of a PNU the bridge holds a period of.
@@ -102,15 +103,172 @@ pub fn parse_place_methods(contract: &serde_json::Value) -> anyhow::Result<Vec<P
         .collect()
 }
 
-/// [`RULES_VERSION`], `+`, each method's name and version: a link line carries it, so a method's
-/// new version is seen on every line it placed.
+/// [`RULES_VERSION`], `+`, each method's name and version, `+`, the source's recipe's: a link line
+/// carries it, so a method's or a recipe's new version is seen on every line it placed.
 #[must_use]
-pub fn rules_version(methods: &[PlaceMethod]) -> String {
+pub fn rules_version(methods: &[PlaceMethod], recipe: &PlaceMethod) -> String {
     let listed = methods
         .iter()
         .map(|method| format!("{}.{}", method.name, method.version))
         .collect::<Vec<_>>();
-    format!("{RULES_VERSION}+{}", listed.join(","))
+    format!(
+        "{RULES_VERSION}+{}+{}.{}",
+        listed.join(","),
+        recipe.name,
+        recipe.version
+    )
+}
+
+/// The stage of a step-1 recipe line (`parcel_lineage_stage::PNU_STAGE`).
+const RECIPE_STAGE: &str = crate::parcel_lineage_stage::PNU_STAGE;
+
+/// The recipes this engine knows, each a PNU of the source's `code` column and the reason it makes
+/// none (`NULL` when it makes one): the building register's hub key (시군구, 법정동, 대지구분, 본번,
+/// 부번; 대지구분 `0` is a 일반 lot and `1` a 산 lot).
+const RECIPES: &[(&str, &str, &str)] = &[(
+    "hub_register_key",
+    "substr(code, 1, 10) || CASE substr(code, 11, 1) WHEN '0' THEN '1' ELSE '2' END \
+     || substr(code, 12, 8)",
+    "CASE WHEN NOT regexp_full_match(coalesce(code, ''), '[0-9]{19}') THEN 'unparsed' \
+       WHEN substr(code, 6, 5) = '00000' THEN 'no_legal_dong' \
+       WHEN substr(code, 11, 1) = '2' THEN 'block_lot' \
+       WHEN substr(code, 11, 1) NOT IN ('0', '1') THEN 'unparsed' \
+       WHEN substr(code, 12, 4) = '0000' THEN 'no_lot' END",
+)];
+
+/// A source the method list's `place_sources` names (root ADR-0646 §1.1).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PlaceSource {
+    /// Its name: the `source` column of `gold.place_link`, and its slice's asset.
+    pub source: String,
+    /// Its Silver table.
+    pub table: String,
+    /// The column of its row key.
+    pub row_key: String,
+    /// The column of its own code.
+    pub code: String,
+    /// Its step-1 recipe: a `pnu` line of the method list this engine knows.
+    pub recipe: PlaceMethod,
+    /// The column of its own date; `None`: the Seoul day its Bronze was extracted (§0).
+    pub vintage: Option<String>,
+    /// The Gold its documents join on place id (step 3).
+    pub panel: String,
+    /// A row's panel document: (field, column), in order.
+    pub document: Vec<(String, String)>,
+}
+
+/// The sources the contract's `place_sources` names, in its order.
+///
+/// # Errors
+/// As [`parse_place_sources`].
+pub fn place_sources() -> anyhow::Result<Vec<PlaceSource>> {
+    parse_place_sources(
+        &serde_json::from_str(METHODS_CONTRACT)
+            .context("parcel-lineage.contract.json is not JSON")?,
+    )
+}
+
+/// A plain name: lower-case letters, digits and `_`, optionally `<namespace>.<table>`.
+fn plain(name: &str, dotted: bool) -> bool {
+    let mut parts = name.split('.');
+    let ok = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+    };
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(one), None, None) => !dotted && ok(one),
+        (Some(namespace), Some(table), None) => dotted && ok(namespace) && ok(table),
+        _ => false,
+    }
+}
+
+/// `contract`'s `place_sources`.
+///
+/// # Errors
+/// The list is missing or empty, two entries share a source, a name is not plain, a recipe is no
+/// official `pnu` line of `link_methods` with a positive version or one this engine does not know,
+/// or a document is empty.
+pub fn parse_place_sources(contract: &serde_json::Value) -> anyhow::Result<Vec<PlaceSource>> {
+    let listed = contract["place_sources"]
+        .as_array()
+        .filter(|listed| !listed.is_empty())
+        .context("place_sources is no list of sources")?;
+    let lines = contract["link_methods"]
+        .as_array()
+        .context("link_methods is not a list")?;
+    let text = |entry: &serde_json::Value, field: &str, dotted: bool| -> anyhow::Result<String> {
+        let value = entry[field]
+            .as_str()
+            .with_context(|| format!("a place source has no {field}"))?;
+        ensure!(
+            plain(value, dotted),
+            "{field} {value:?} is not a plain name"
+        );
+        Ok(value.to_owned())
+    };
+    let mut sources: Vec<PlaceSource> = Vec::new();
+    for entry in listed {
+        let source = text(entry, "source", false)?;
+        ensure!(
+            sources.iter().all(|seen| seen.source != source),
+            "place_sources names {source} twice"
+        );
+        let name = text(entry, "recipe", false)?;
+        ensure!(
+            RECIPES.iter().any(|(known, _, _)| *known == name),
+            "{source}'s recipe {name} is none this engine knows"
+        );
+        let line = lines
+            .iter()
+            .find(|line| line["method"].as_str() == Some(name.as_str()))
+            .with_context(|| format!("the method list has no {name} line"))?;
+        ensure!(
+            line["stage"].as_str() == Some(RECIPE_STAGE)
+                && line["kind"].as_str() == Some("official"),
+            "{name} is no official {RECIPE_STAGE} line"
+        );
+        let version = line["version"]
+            .as_u64()
+            .filter(|version| *version > 0)
+            .and_then(|version| u32::try_from(version).ok())
+            .with_context(|| format!("{name} has no positive version"))?;
+        let vintage = match &entry["vintage"] {
+            serde_json::Value::Null => None,
+            _ => Some(text(entry, "vintage", false)?),
+        };
+        let document = entry["document"]
+            .as_array()
+            .filter(|fields| !fields.is_empty())
+            .with_context(|| format!("{source} has no document"))?
+            .iter()
+            .map(|pair| {
+                let (field, column) = (pair[0].as_str(), pair[1].as_str());
+                match (field, column) {
+                    (Some(field), Some(column)) if plain(field, false) && plain(column, false) => {
+                        Ok((field.to_owned(), column.to_owned()))
+                    }
+                    _ => anyhow::bail!("{source}'s document field {pair} is no [field, column]"),
+                }
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        sources.push(PlaceSource {
+            table: text(entry, "table", true)?,
+            row_key: text(entry, "row_key", false)?,
+            code: text(entry, "code", false)?,
+            recipe: PlaceMethod {
+                name,
+                kind: "official".to_owned(),
+                version,
+            },
+            vintage,
+            panel: text(entry, "panel", true)?,
+            document,
+            source,
+        });
+    }
+    Ok(sources)
 }
 
 /// The SHA-256 of the rules: this file and the method list.
@@ -125,84 +283,65 @@ pub fn code_version() -> String {
     format!("{:x}", hash.finalize())
 }
 
-/// The title columns step 3 may read: the row key and the document, no code.
-const TITLE_DOCUMENT_COLUMNS: [&str; 9] = [
-    "dong_name_raw",
-    "main_or_annex_kind",
-    "purpose_name_raw",
-    "building_area_m2",
-    "floor_area_m2",
-    "ground_floor_count",
-    "basement_floor_count",
-    "approval_date_raw",
-    "register_kind_name_raw",
-];
-
 /// Seoul's offset from UTC in microseconds: Korea keeps no daylight saving, so the Seoul day of an
 /// instant is the UTC day of the instant nine hours on (no time zone database needed).
 const SEOUL_OFFSET_US: i64 = 9 * 3_600 * 1_000_000;
 
-/// What [`load_inputs`] read.
+/// What [`load_shared`] read.
 #[derive(Clone, Debug, Default, serde::Serialize)]
-pub struct Loaded {
-    /// Current title rows read, before the 시도 filter.
-    pub title_rows: u64,
-    /// Title keys kept (one row each; a key's tied current rows count once).
-    pub titles: u64,
-    /// Title keys whose current rows tie (the contract keeps ties): the first by the hub key wins.
-    pub tied_keys: u64,
+pub struct Shared {
     /// Parcel rows of the bridge kept.
     pub bridge_rows: u64,
     /// Redirected ids of the registry.
     pub redirects: u64,
 }
 
-/// Reads the inputs at `source` into `titles`, `bridge_rows` and `redirects`; with `sido`, only the
-/// titles whose own code lies in that 시도 and the bridge codes of it (a title's PNU lies in its
-/// code's 시도).
-///
-/// A title's date (§0) is the Seoul day of `ingested_at_utc`, the extraction of its Bronze.
-///
-/// # Errors
-/// An input cannot be read, `sido` is not two digits, or `DuckDB` refuses a statement.
-pub fn load_inputs(
-    connection: &Connection,
-    source: &Source<'_>,
-    sido: Option<&str>,
-) -> anyhow::Result<Loaded> {
+/// What [`load_source`] read.
+#[derive(Clone, Debug, Default, serde::Serialize)]
+pub struct Loaded {
+    /// Current rows read, before the 시도 filter.
+    pub current_rows: u64,
+    /// Row keys kept (one row each; a key's tied current rows count once).
+    pub rows: u64,
+    /// Row keys whose current rows tie (a contract may keep ties): the first by its code wins.
+    pub tied_keys: u64,
+}
+
+/// `sido` checked: two digits.
+fn checked(sido: Option<&str>) -> anyhow::Result<()> {
     if let Some(sido) = sido {
         ensure!(
             sido.len() == 2 && sido.bytes().all(|byte| byte.is_ascii_digit()),
             "the 시도 {sido:?} is not two digits"
         );
     }
-    let in_sido = |column: &str| {
-        sido.map_or_else(
-            || "TRUE".to_owned(),
-            |sido| format!("substr({column}, 1, 2) = '{sido}'"),
-        )
-    };
-    let mut title_columns = vec!["mgm_bldrgst_pk", "register_parcel_key", "ingested_at_utc"];
-    title_columns.extend(TITLE_DOCUMENT_COLUMNS);
-    let titles = current_rows(
-        connection,
-        source,
-        TITLE_SOURCE,
-        &title_columns,
-        "title_current",
-    )?;
-    let documents = TITLE_DOCUMENT_COLUMNS.join(", ");
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE titles AS \
-         SELECT mgm_bldrgst_pk AS row_key, substr(register_parcel_key, 1, 2) AS scope, \
-           register_parcel_key, \
-           CAST(make_timestamp(epoch_us(ingested_at_utc) + {SEOUL_OFFSET_US}) AS DATE) AS vintage_date, {documents} \
-         FROM ({titles}) \
-         WHERE {} \
-         QUALIFY row_number() OVER (PARTITION BY mgm_bldrgst_pk \
-           ORDER BY register_parcel_key, ingested_at_utc DESC) = 1;",
-        in_sido("register_parcel_key")
-    ))?;
+    Ok(())
+}
+
+/// `column` lies in `sido`, or `TRUE` for the nation.
+fn in_sido(sido: Option<&str>, column: &str) -> String {
+    sido.map_or_else(
+        || "TRUE".to_owned(),
+        |sido| format!("substr({column}, 1, 2) = '{sido}'"),
+    )
+}
+
+fn count(connection: &Connection, sql: &str) -> anyhow::Result<u64> {
+    let value: i64 = connection.query_row(sql, [], |row| row.get(0))?;
+    Ok(u64::try_from(value)?)
+}
+
+/// Reads the shared inputs at `source` into `bridge_rows` and `redirects`, once a run; with `sido`,
+/// only the bridge codes of that 시도 (a row's PNU lies in its code's 시도).
+///
+/// # Errors
+/// An input cannot be read, `sido` is not two digits, or `DuckDB` refuses a statement.
+pub fn load_shared(
+    connection: &Connection,
+    source: &Source<'_>,
+    sido: Option<&str>,
+) -> anyhow::Result<Shared> {
+    checked(sido)?;
     let bridge = current_rows(
         connection,
         source,
@@ -214,7 +353,7 @@ pub fn load_inputs(
         "CREATE OR REPLACE TABLE bridge_rows AS \
          SELECT place_id, code, valid_from, valid_to FROM ({bridge}) \
          WHERE unit = 'parcel' AND {};",
-        in_sido("code")
+        in_sido(sido, "code")
     ))?;
     let registry = current_rows(
         connection,
@@ -228,39 +367,89 @@ pub fn load_inputs(
          SELECT place_id, redirect_to FROM ({registry}) \
          WHERE unit = 'parcel' AND status = 'redirected' AND redirect_to IS NOT NULL;"
     ))?;
-    let count = |sql: &str| -> anyhow::Result<u64> {
-        let value: i64 = connection.query_row(sql, [], |row| row.get(0))?;
-        Ok(u64::try_from(value)?)
+    let shared = Shared {
+        bridge_rows: count(connection, "SELECT count(*) FROM bridge_rows")?,
+        redirects: count(connection, "SELECT count(*) FROM redirects")?,
     };
+    connection.execute_batch("DROP TABLE bridge_current; DROP TABLE registry_current;")?;
+    Ok(shared)
+}
+
+/// Reads `place`'s current rows at `source` into `source_rows`, one row a key.
+///
+/// A row holds its key, its 시도 (the first two digits of its code), its code, its date and its
+/// document columns (`d0`, `d1`, … in the document's order); with `sido`, only the rows whose own
+/// code lies in that 시도.
+///
+/// A row's date (§0) is its own date column, read as a date or as `YYYYMMDD`, else the Seoul day of
+/// `ingested_at_utc`, the extraction of its Bronze.
+///
+/// # Errors
+/// The table cannot be read, `sido` is not two digits, or `DuckDB` refuses a statement.
+pub fn load_source(
+    connection: &Connection,
+    source: &Source<'_>,
+    sido: Option<&str>,
+    place: &PlaceSource,
+) -> anyhow::Result<Loaded> {
+    checked(sido)?;
+    let mut columns: Vec<&str> = vec![&place.row_key, &place.code, "ingested_at_utc"];
+    columns.extend(place.vintage.as_deref());
+    for (_, column) in &place.document {
+        columns.push(column);
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    columns.retain(|column| seen.insert(*column));
+    let current = current_rows(connection, source, &place.table, &columns, "source_current")?;
+    let extracted =
+        format!("CAST(make_timestamp(epoch_us(ingested_at_utc) + {SEOUL_OFFSET_US}) AS DATE)");
+    let vintage = place.vintage.as_deref().map_or_else(
+        || extracted.clone(),
+        |column| {
+            format!(
+                "coalesce(TRY_CAST({column} AS DATE), \
+                 CAST(try_strptime(CAST({column} AS VARCHAR), '%Y%m%d') AS DATE), {extracted})"
+            )
+        },
+    );
+    let documents = place
+        .document
+        .iter()
+        .enumerate()
+        .map(|(at, (_, column))| format!("{column} AS d{at}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let (key, code) = (&place.row_key, &place.code);
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TABLE source_rows AS \
+         SELECT {key} AS row_key, coalesce(substr({code}, 1, 2), '') AS scope, {code} AS code, \
+           {vintage} AS vintage_date, {documents} \
+         FROM ({current}) \
+         WHERE {} \
+         QUALIFY row_number() OVER (PARTITION BY {key} ORDER BY {code}, ingested_at_utc DESC) = 1;",
+        in_sido(sido, code)
+    ))?;
     let loaded = Loaded {
-        title_rows: count("SELECT count(*) FROM title_current")?,
-        titles: count("SELECT count(*) FROM titles")?,
+        current_rows: count(connection, "SELECT count(*) FROM source_current")?,
+        rows: count(connection, "SELECT count(*) FROM source_rows")?,
         tied_keys: count(
-            "SELECT count(*) FROM (SELECT mgm_bldrgst_pk FROM title_current \
-             GROUP BY ALL HAVING count(*) > 1)",
+            connection,
+            &format!(
+                "SELECT count(*) FROM (SELECT {key} FROM source_current \
+                 GROUP BY ALL HAVING count(*) > 1)"
+            ),
         )?,
-        bridge_rows: count("SELECT count(*) FROM bridge_rows")?,
-        redirects: count("SELECT count(*) FROM redirects")?,
     };
-    connection.execute_batch(
-        "DROP TABLE title_current; DROP TABLE bridge_current; DROP TABLE registry_current;",
-    )?;
+    connection.execute_batch("DROP TABLE source_current;")?;
     Ok(loaded)
 }
 
-/// Step 1 (§1): each title's PNU from the hub's own codes, or why it has none.
+/// Step 1 (§1): each row's PNU from its own code by its recipe (`@pnu@`, `@reason@`), or why it
+/// has none.
 const STEP_ONE_SQL: &str = "CREATE OR REPLACE TABLE step_one AS \
-    SELECT row_key, scope, vintage_date, \
-      CASE WHEN reason IS NULL THEN substr(k, 1, 10) || CASE substr(k, 11, 1) WHEN '0' THEN '1' \
-        ELSE '2' END || substr(k, 12, 8) END AS source_pnu, \
+    SELECT row_key, scope, vintage_date, CASE WHEN reason IS NULL THEN @pnu@ END AS source_pnu, \
       reason \
-    FROM (SELECT row_key, scope, vintage_date, register_parcel_key AS k, \
-      CASE WHEN NOT regexp_full_match(coalesce(register_parcel_key, ''), '[0-9]{19}') THEN 'unparsed' \
-        WHEN substr(register_parcel_key, 6, 5) = '00000' THEN 'no_legal_dong' \
-        WHEN substr(register_parcel_key, 11, 1) = '2' THEN 'block_lot' \
-        WHEN substr(register_parcel_key, 11, 1) NOT IN ('0', '1') THEN 'unparsed' \
-        WHEN substr(register_parcel_key, 12, 4) = '0000' THEN 'no_lot' \
-      END AS reason FROM titles);";
+    FROM (SELECT row_key, scope, vintage_date, code, @reason@ AS reason FROM source_rows);";
 
 /// Step 2 (§2.2): the bridge read as of each row's date, redirects followed, one line a row.
 ///
@@ -325,12 +514,21 @@ const STEP_TWO_SQL: &str = "CREATE OR REPLACE TABLE periods AS \
       LEFT JOIN redirect_final f ON f.place_id = p.found_id \
       LEFT JOIN place_methods m ON m.method = p.method;";
 
-/// Steps 1 and 2 over the loaded inputs: `link_rows`, one line a title, in `gold.place_link`'s
-/// content columns before its stamps.
+/// Steps 1 and 2 over the loaded rows of `source` ([`load_shared`], [`load_source`]): `link_rows`,
+/// one line a row, in `gold.place_link`'s content columns before its stamps.
 ///
 /// # Errors
-/// `DuckDB` refuses a statement, or a line holds both an id and a reason, or neither.
-pub fn place(connection: &Connection, methods: &[PlaceMethod]) -> anyhow::Result<()> {
+/// `source`'s recipe is none this engine knows, `DuckDB` refuses a statement, or a line holds both
+/// an id and a reason, or neither.
+pub fn place(
+    connection: &Connection,
+    methods: &[PlaceMethod],
+    source: &PlaceSource,
+) -> anyhow::Result<()> {
+    let (_, pnu, reason) = RECIPES
+        .iter()
+        .find(|(name, _, _)| *name == source.recipe.name)
+        .with_context(|| format!("no recipe {}", source.recipe.name))?;
     connection.execute_batch(
         "CREATE OR REPLACE TABLE place_methods (method VARCHAR, kind VARCHAR, version BIGINT);",
     )?;
@@ -340,14 +538,18 @@ pub fn place(connection: &Connection, methods: &[PlaceMethod]) -> anyhow::Result
             duckdb::params![method.name, method.kind, i64::from(method.version)],
         )?;
     }
-    connection.execute_batch(STEP_ONE_SQL)?;
+    connection.execute_batch(
+        &STEP_ONE_SQL
+            .replace("@pnu@", pnu)
+            .replace("@reason@", reason),
+    )?;
     connection.execute_batch(
         &STEP_TWO_SQL
             .replace("@pair@", PAIR_SOURCE)
             .replace("@source_pnu@", SOURCE_PNU_METHOD)
             .replace("@code_pair@", CODE_PAIR_METHOD)
-            .replace("@source@", SOURCE)
-            .replace("@rules@", &rules_version(methods)),
+            .replace("@source@", &source.source)
+            .replace("@rules@", &rules_version(methods, &source.recipe)),
     )?;
     let broken: i64 = connection.query_row(
         "SELECT count(*) FROM link_rows \
@@ -363,9 +565,9 @@ pub fn place(connection: &Connection, methods: &[PlaceMethod]) -> anyhow::Result
     Ok(())
 }
 
-/// The relations step 3 reads (§3.1): the links that placed a row, and the title documents. Neither
-/// has a PNU column.
-pub const STEP_THREE_RELATIONS: [&str; 2] = ["place_links", "title_documents"];
+/// The relations step 3 reads (§3.1): the links that placed a row, and the source's documents.
+/// Neither has a PNU column.
+pub const STEP_THREE_RELATIONS: [&str; 2] = ["place_links", "source_documents"];
 
 /// Refuses a relation among `relations` that has a column named `pnu` or ending in `_pnu`: after
 /// step 2 a Gold reads place ids, so a join of two sources on a PNU does not bind (root ADR-0646 §3.1).
@@ -392,33 +594,40 @@ pub fn ensure_no_pnu_column(connection: &Connection, relations: &[&str]) -> anyh
     Ok(())
 }
 
-/// Step 3's first Gold (§3): `panel_rows`, the titles of each place id, one line each in the order
-/// of their keys.
+/// Step 3 (§3): `panel_rows`, the documents of `source`'s rows on each place id.
+///
+/// One list a place id, in the order of the rows' keys, each document with the method that placed
+/// it (`scope`, `source`, `place_id`, `row_count`, `documents_json`).
 ///
 /// # Errors
 /// [`ensure_no_pnu_column`] refuses a relation, or `DuckDB` refuses a statement.
-pub fn panel(connection: &Connection) -> anyhow::Result<()> {
-    let documents = TITLE_DOCUMENT_COLUMNS.join(", ");
+pub fn panel(connection: &Connection, source: &PlaceSource) -> anyhow::Result<()> {
+    let columns = (0..source.document.len())
+        .map(|at| format!("d{at}"))
+        .collect::<Vec<_>>()
+        .join(", ");
     connection.execute_batch(&format!(
         "CREATE OR REPLACE VIEW place_links AS \
            SELECT source, scope, row_key, place_id, method, method_kind FROM link_rows \
            WHERE place_id IS NOT NULL; \
-         CREATE OR REPLACE VIEW title_documents AS SELECT row_key, {documents} FROM titles;"
+         CREATE OR REPLACE VIEW source_documents AS SELECT row_key, {columns} FROM source_rows;"
     ))?;
     ensure_no_pnu_column(connection, &STEP_THREE_RELATIONS)?;
-    connection.execute_batch(
+    let fields = source
+        .document
+        .iter()
+        .enumerate()
+        .map(|(at, (field, _))| format!("'{field}': t.d{at}, "))
+        .collect::<Vec<_>>()
+        .concat();
+    connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE panel_rows AS \
-         SELECT l.scope, l.place_id, count(*) AS title_count, \
-           to_json(list({'mgm_bldrgst_pk': t.row_key, 'dong_name': t.dong_name_raw, \
-             'register_kind': t.register_kind_name_raw, 'main_or_annex': t.main_or_annex_kind, \
-             'purpose': t.purpose_name_raw, 'building_area_m2': t.building_area_m2, \
-             'floor_area_m2': t.floor_area_m2, 'ground_floors': t.ground_floor_count, \
-             'basement_floors': t.basement_floor_count, 'approval_date': t.approval_date_raw, \
-             'method': l.method, 'method_kind': l.method_kind} ORDER BY t.row_key))::VARCHAR \
-             AS buildings_json \
-         FROM place_links l JOIN title_documents t USING (row_key) \
-         GROUP BY l.scope, l.place_id;",
-    )?;
+         SELECT l.scope, l.source, l.place_id, count(*) AS row_count, \
+           to_json(list({{{fields}'method': l.method, 'method_kind': l.method_kind}} \
+             ORDER BY t.row_key))::VARCHAR AS documents_json \
+         FROM place_links l JOIN source_documents t USING (row_key) \
+         GROUP BY l.scope, l.source, l.place_id;"
+    ))?;
     Ok(())
 }
 
