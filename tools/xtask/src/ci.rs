@@ -11,7 +11,8 @@
 //!   judged by OSV-Scanner's own PR mode instead (`scripts/ci/osv-scan.sh`, root ADR-0414 revision
 //!   2026-11-25, root ADR-0628).
 //! - `cargo-deny <workspace> [--locked] [check flags]` runs `cargo-deny check bans licenses sources` in
-//!   that workspace, in every event. cargo-deny cannot tell the advisories a change brings from those
+//!   that workspace, in every event, and then checks that every binary of it that reaches sqlx resolves it with a
+//!   TLS feature (`postgres_tls`). cargo-deny cannot tell the advisories a change brings from those
 //!   already on main, so advisories have two homes and this is neither: what a change brings is
 //!   OSV-Scanner's PR mode above (RustSec is in OSV), what main has is the daily check
 //!   (`scripts/ci/cargo-advisories.sh`, root ADR-0271), which pages #alerts and decides no deploy.
@@ -50,7 +51,10 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
                 Err("OSV findings that osv-scanner.toml does not allow (see above)".to_owned())
             }
         }
-        (Some("cargo-deny"), [workspace, rest @ ..]) => cargo_deny(root, workspace, rest),
+        (Some("cargo-deny"), [workspace, rest @ ..]) => {
+            cargo_deny(root, workspace, rest)?;
+            postgres_tls(root, workspace, rest.iter().any(|arg| arg == "--locked"))
+        }
         (Some("postgres-production-shape"), [url, base]) => {
             postgres_production_shape(root, url, base)
         }
@@ -265,6 +269,113 @@ fn cargo_deny(root: &Path, workspace: &str, rest: &[String]) -> Result<(), Strin
             .args(SECTIONS),
         "cargo-deny check",
     )
+}
+
+/// Every binary the workspace builds that reaches sqlx resolves it with a TLS feature (W130c, 2026-12-10).
+///
+/// The AWS databases require TLS (`sslmode=require`); a binary whose sqlx was built without it exits at its first
+/// connection ("TLS upgrade required by connect options but SQLx was built without TLS support enabled"), as
+/// Dawneer's console did: it reached sqlx only through tower-sessions-sqlx-store's `postgres` feature. A binary is a
+/// member with `src/main.rs`, `src/bin` or a `[[bin]]`; its features are those `cargo tree -p` resolves for it
+/// alone, as its own build does.
+fn postgres_tls(root: &Path, workspace: &str, locked: bool) -> Result<(), String> {
+    let dir = root.join(workspace);
+    let lock = fs::read_to_string(dir.join("Cargo.lock")).map_err(|error| error.to_string())?;
+    if !lock.contains("\nname = \"sqlx-core\"\n") {
+        println!("postgres-tls: {workspace} does not use sqlx");
+        return Ok(());
+    }
+    let members = cargo_tree(
+        &dir,
+        &[
+            "--workspace",
+            "--depth",
+            "0",
+            "--prefix",
+            "none",
+            "-e",
+            "normal",
+        ],
+        locked,
+    )?;
+    let mut binaries = std::collections::BTreeSet::new();
+    for line in members.lines() {
+        let Some((name, rest)) = line.split_once(' ') else {
+            continue;
+        };
+        let Some((_, path)) = rest.split_once(" (") else {
+            continue;
+        };
+        if is_binary(Path::new(path.trim_end_matches(')'))) {
+            binaries.insert(name.to_owned());
+        }
+    }
+    let mut without = Vec::new();
+    let mut checked = 0;
+    for name in &binaries {
+        let features = cargo_tree(
+            &dir,
+            &[
+                "-p",
+                name,
+                "-e",
+                "features,normal",
+                "-i",
+                "sqlx-core",
+                "--prefix",
+                "none",
+            ],
+            locked,
+        )?;
+        if features.trim().is_empty() {
+            continue;
+        }
+        checked += 1;
+        if !features
+            .lines()
+            .any(|line| line.starts_with("sqlx-core feature \"_tls-"))
+        {
+            without.push(name.as_str());
+        }
+    }
+    if without.is_empty() {
+        println!(
+            "postgres-tls: {workspace}: {checked} binaries reach sqlx, each with a TLS feature"
+        );
+        Ok(())
+    } else {
+        Err(format!(
+            "postgres-tls: {workspace}: sqlx without a TLS feature in {}: name sqlx with one (sqlx 0.9: \
+tls-rustls-ring-webpki) so Cargo unifies it in",
+            without.join(", ")
+        ))
+    }
+}
+
+fn is_binary(member: &Path) -> bool {
+    member.join("src/main.rs").is_file()
+        || member.join("src/bin").is_dir()
+        || fs::read_to_string(member.join("Cargo.toml"))
+            .is_ok_and(|manifest| manifest.contains("[[bin]]"))
+}
+
+fn cargo_tree(dir: &Path, args: &[&str], locked: bool) -> Result<String, String> {
+    let mut command = Command::new("cargo");
+    command.current_dir(dir).arg("tree").args(args);
+    if locked {
+        command.arg("--locked");
+    }
+    let output = command
+        .output()
+        .map_err(|error| format!("could not spawn cargo tree: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "cargo tree {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 fn postgres_production_shape(root: &Path, url: &str, base: &str) -> Result<(), String> {
