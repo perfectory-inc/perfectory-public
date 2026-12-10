@@ -26,7 +26,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
 use std::io::{Read as _, Write as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use base64::Engine as _;
@@ -43,8 +45,12 @@ const CONTEXT_ENV: &str = "DAGSTER_PIPES_CONTEXT";
 /// The bootstrap variables, which a run's child command must not see.
 ///
 /// Only the run reports: a child's outcome would close the run's session
-/// (`lineage_stewardship_lane`).
+/// (`lineage_stewardship_lane`). What a child judges of an acceptance gate goes to the run by
+/// [`GATE_RELAY_ENV`] instead ([`child_of_the_run`]).
 pub const BOOTSTRAP_ENV: [&str; 2] = [MESSAGES_ENV, CONTEXT_ENV];
+/// The variable naming the file a run's child appends its acceptance gates' verdicts to, one JSON
+/// line each, for the run to report ([`GateRelay`]): a child has no session (`BOOTSTRAP_ENV`).
+pub const GATE_RELAY_ENV: &str = "FOUNDATION_PIPES_GATE_RELAY";
 
 /// The outcome words that read the source or load to the end (the host's `job_specs.job_outcome`):
 /// the done check passes and the run materializes its assets.
@@ -157,12 +163,13 @@ pub fn gate_check(
     ))
 }
 
-/// Reports an acceptance gate's verdict on `table` ([`gate_check`]) where the gate is judged,
-/// passed or refused, before the refusal ends the run: under a session the code location shows it
-/// as the table's check, and a refusal fails that check. A run that judges the gate on the table
-/// more than once reports one result: its first refusal, at once, else its last pass, with the
-/// outcome ([`outcome`]). Without a session (the host) nothing is written, and the refusal's error
-/// names the gate.
+/// Records an acceptance gate's verdict on `table` ([`gate_check`]) where the gate is judged,
+/// passed or refused: under a session the code location shows it as the table's check, and a
+/// refusal fails that check. A run that judges the gate on the table more than once (a 시도 at a
+/// time, a file at a time) reports one result of them all ([`gate_result`]), with its outcome
+/// ([`outcome`]) or, for a run that ends on an error, from `main` ([`report_gates`]). A run's child
+/// ([`child_of_the_run`]) hands the verdict to the run ([`GATE_RELAY_ENV`]). Without either (the
+/// host) nothing is written, and a refusal's error names the gate.
 ///
 /// # Errors
 /// As [`gate_check`].
@@ -172,11 +179,140 @@ pub fn gate_verdict(
     passed: bool,
     entries: impl IntoIterator<Item = (String, Value)>,
 ) -> anyhow::Result<()> {
-    let message = gate_check(gate, table, passed, entries)?;
+    let entries: Map<String, Value> = entries.into_iter().collect();
+    gate_check(gate, table, passed, entries.clone())?;
+    let judged = Judgment { passed, entries };
     if let Some(session) = session() {
-        session.gate((gate.to_owned(), table.to_owned()), passed, message);
+        session.gate((gate.to_owned(), table.to_owned()), judged);
+    } else if let Some(relay) = settings::one(GATE_RELAY_ENV).ok().flatten() {
+        // As a session's write: a failed write is not the command's failure; the code location
+        // then says the check was not judged.
+        if let Ok(mut file) = OpenOptions::new().append(true).create(true).open(relay) {
+            let _ = writeln!(file, "{}", relayed(gate, table, &judged));
+        }
     }
     Ok(())
+}
+
+/// One verdict of a gate on a table ([`gate_verdict`]).
+#[derive(Debug, Clone, PartialEq)]
+struct Judgment {
+    passed: bool,
+    entries: Map<String, Value>,
+}
+
+/// The relay line of a verdict a run's child gave ([`GATE_RELAY_ENV`]).
+fn relayed(gate: &str, table: &str, judged: &Judgment) -> Value {
+    json!({"gate": gate, "table": table, "passed": judged.passed, "entries": judged.entries})
+}
+
+/// The one result of every verdict a run gave a gate on `table`: passed only when every verdict
+/// passed. Its metadata is the deciding verdict's (the first refusal, else the last pass); a gate
+/// judged more than once adds how many times (`judgments`) and every refusal's own metadata
+/// (`refusals`: the 시도 a refusal held, say, each with its numbers). None for a gate the list does
+/// not name for the table, which [`gate_verdict`] refused already.
+fn gate_result(gate: &str, table: &str, judgments: &[Judgment]) -> Option<Value> {
+    let refusals: Vec<&Map<String, Value>> = judgments
+        .iter()
+        .filter(|judged| !judged.passed)
+        .map(|judged| &judged.entries)
+        .collect();
+    let deciding = judgments
+        .iter()
+        .find(|judged| !judged.passed)
+        .or_else(|| judgments.last())?;
+    let mut entries = deciding.entries.clone();
+    if judgments.len() > 1 {
+        entries.insert("judgments".to_owned(), json!(judgments.len()));
+        entries.insert("refusals".to_owned(), json!(refusals));
+    }
+    gate_check(gate, table, refusals.is_empty(), entries).ok()
+}
+
+/// Readies `command`, a child of this run, to run without the run's session ([`BOOTSTRAP_ENV`])
+/// and to hand the acceptance gates it judges to the run ([`GATE_RELAY_ENV`]): once the child has
+/// ended, passed or failed, [`GateRelay::take`] records them as this run's own.
+#[must_use]
+pub fn child_of_the_run(command: &mut Command) -> GateRelay {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    for name in BOOTSTRAP_ENV {
+        command.env_remove(name);
+    }
+    let path = std::env::temp_dir().join(format!(
+        "foundation-pipes-gates-{}-{}.jsonl",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_file(&path);
+    command.env(GATE_RELAY_ENV, &path);
+    GateRelay { path }
+}
+
+/// The file a child of the run hands its acceptance gates' verdicts to ([`child_of_the_run`]).
+#[derive(Debug)]
+pub struct GateRelay {
+    path: PathBuf,
+}
+
+impl GateRelay {
+    /// The file's path.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Records what the child judged as this run's verdicts ([`gate_verdict`]); nothing for a
+    /// child that judged nothing.
+    ///
+    /// # Errors
+    /// The file is unreadable or holds a line that is no verdict, or a verdict names a gate the
+    /// list does not name for its table.
+    pub fn take(self) -> anyhow::Result<()> {
+        for (gate, table, judged) in self.verdicts()? {
+            gate_verdict(&gate, &table, judged.passed, judged.entries)?;
+        }
+        Ok(())
+    }
+
+    /// The verdicts the child handed over, in its order.
+    fn verdicts(&self) -> anyhow::Result<Vec<(String, String, Judgment)>> {
+        let text = match std::fs::read_to_string(&self.path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error.into()),
+        };
+        text.lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| {
+                let relayed: Value = serde_json::from_str(line)?;
+                match (
+                    relayed["gate"].as_str(),
+                    relayed["table"].as_str(),
+                    relayed["passed"].as_bool(),
+                    relayed["entries"].as_object(),
+                ) {
+                    (Some(gate), Some(table), Some(passed), Some(entries)) => Ok((
+                        gate.to_owned(),
+                        table.to_owned(),
+                        Judgment {
+                            passed,
+                            entries: entries.clone(),
+                        },
+                    )),
+                    _ => anyhow::bail!(
+                        "{} holds a line that is no gate verdict: {line}",
+                        self.path.display()
+                    ),
+                }
+            })
+            .collect()
+    }
+}
+
+impl Drop for GateRelay {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
 }
 
 /// The `report_asset_materialization` message of the asset `asset_key`, with `metadata`.
@@ -202,14 +338,15 @@ struct Session {
 }
 
 /// Dagster takes one result per check of a step, and a run may judge a gate on a table more than
-/// once (a 시도 at a time, a file at a time): the first refusal is the check's result, written at
-/// once since the run ends on it; else the last pass, written with the run's outcome.
+/// once (a 시도 at a time, a file at a time): every verdict is kept, and the check's one result
+/// ([`gate_result`]) is written with the run's outcome, or for a run that ends on an error, by
+/// `main` ([`report_gates`]).
 #[derive(Debug, Default)]
 struct GateVerdicts {
     /// The (gate, table) checks written.
     written: BTreeSet<(String, String)>,
-    /// The passes not yet written, by (gate, table).
-    passes: BTreeMap<(String, String), Value>,
+    /// The verdicts not yet written, by (gate, table), in the order they were given.
+    judged: BTreeMap<(String, String), Vec<Judgment>>,
 }
 
 /// `base64(zlib(json))`, the encoding of a bootstrap variable.
@@ -280,34 +417,26 @@ impl Session {
         self.write(&envelope("closed", json!({})));
     }
 
-    /// Writes a refusal of a (gate, table) not yet written; keeps a pass for the outcome.
-    fn gate(&self, key: (String, String), passed: bool, message: Value) {
-        let refused = {
-            let mut verdicts = self.gates.lock().unwrap_or_else(PoisonError::into_inner);
-            if verdicts.written.contains(&key) {
-                return;
-            }
-            if passed {
-                verdicts.passes.insert(key, message);
-                return;
-            }
-            verdicts.passes.remove(&key);
-            verdicts.written.insert(key);
-            message
-        };
-        self.write(&refused);
+    /// Keeps a verdict of a (gate, table) whose result is not written yet.
+    fn gate(&self, key: (String, String), judged: Judgment) {
+        let mut verdicts = self.gates.lock().unwrap_or_else(PoisonError::into_inner);
+        if !verdicts.written.contains(&key) {
+            verdicts.judged.entry(key).or_default().push(judged);
+        }
     }
 
-    /// Writes the passes no refusal replaced, each check's one result.
-    fn write_gate_passes(&self) {
-        let passes = {
+    /// Writes each kept check's one result ([`gate_result`]).
+    fn write_gates(&self) {
+        let judged = {
             let mut verdicts = self.gates.lock().unwrap_or_else(PoisonError::into_inner);
-            let passes = std::mem::take(&mut verdicts.passes);
-            verdicts.written.extend(passes.keys().cloned());
-            passes
+            let judged = std::mem::take(&mut verdicts.judged);
+            verdicts.written.extend(judged.keys().cloned());
+            judged
         };
-        for message in passes.into_values() {
-            self.write(&message);
+        for ((gate, table), judgments) in judged {
+            if let Some(message) = gate_result(&gate, &table, &judgments) {
+                self.write(&message);
+            }
         }
     }
 
@@ -376,7 +505,7 @@ pub fn outcome_warned(word: &str, summary: Option<&Value>, warning: Option<&str>
             .chain(warning.map(|warning| ("warning".to_owned(), json!(warning))))
     };
     let read_to_the_end = PASSING_OUTCOMES.contains(&word);
-    session.write_gate_passes();
+    session.write_gates();
     if let (Some(asset), Some(done), false) = (
         session.extra("check_asset_key"),
         session.extra("done_check"),
@@ -398,11 +527,11 @@ pub fn outcome_warned(word: &str, summary: Option<&Value>, warning: Option<&str>
     session.close();
 }
 
-/// Writes the acceptance gates' passes a run held for its outcome ([`gate_verdict`]), for a run that
-/// ends on an error and so reports no outcome; nothing without a session.
-pub fn report_gate_passes() {
+/// Writes the acceptance gates' results a run held for its outcome ([`gate_verdict`]), for a run
+/// that ends on an error and so reports no outcome; nothing without a session.
+pub fn report_gates() {
     if let Some(session) = session() {
-        session.write_gate_passes();
+        session.write_gates();
     }
 }
 

@@ -18,6 +18,24 @@ fn a_step_never_sees_the_pipes_bootstrap_so_only_the_run_reports() {
 }
 
 #[test]
+fn a_step_hands_the_run_the_acceptance_gates_it_judged() {
+    // The run takes each verdict as its own (`pipes::gate_verdict`), which refuses a gate the list
+    // does not name for the table: so the step's line reached the run.
+    let line = r#"{"gate":"data_go_kr_file_rows","table":"silver.legal_dong_code","passed":true,"entries":{}}"#;
+    let mut command = Command::new("sh");
+    command.arg("-c").arg(format!(
+        "printf '%s\\n' '{line}' >> \"${}\"",
+        foundation_publisher_core::pipes::GATE_RELAY_ENV
+    ));
+    let taken = child(command, "a step");
+    assert!(
+        taken.as_ref().is_err_and(|error| format!("{error:#}")
+            .contains("data_go_kr_file_rows judged silver.legal_dong_code")),
+        "{taken:?}"
+    );
+}
+
+#[test]
 fn only_the_parcel_files_are_removed() -> anyhow::Result<()> {
     let pair = tempfile::tempdir()?;
     for name in [

@@ -160,3 +160,27 @@
   대안). 규칙을 `DuckDB` 로 옮기면(`lineage_stewardship_lane.rs` 머리말의 후보) 이 판정도 `gate_verdict` 로 보낸다.
 - 행 손실 거부 메시지가 옛 자리(`gold-panel-rebuild.contract.json max_row_loss_fraction`) 대신 관문 `gold_row_loss` 를
   가리킨다.
+
+## 덧붙임 (2026-12-11, W121g): 자식이 판정한 관문도 보내고, 여러 번 판정한 관문은 한 결과로 모은다 (5b 변경)
+
+- **사고.** 2026-12-10 소유 versions 빌드 두 실행(006410b7, 33434dd2)에서 `gold_row_loss`·
+  `gold_versions_changed_key_share` 가 Dagster 에 "the run reported no verdict of it" 로 떴다. 시도 29·46 을 바뀐 키 몫
+  1.006 으로 보류한 진짜 빨강도 숫자 없이 보였다. 원인은 시도별 커밋이 아니었다. AWS 의 `run-gold-versions` 는 빌드
+  명령을 자식으로 돌리고, 자식에게서 Pipes 세션 변수를 지운다(자식의 결과 보고가 실행의 세션을 닫지 않게). 그래서
+  빌드가 `gate_verdict` 로 내린 판정이 하나도 Dagster 에 가지 않았다. 표 전체 커밋도 같았다.
+- **자식은 판정을 실행에 넘긴다.** 실행이 자식을 띄울 때(`pipes::child_of_the_run`) 세션 변수를 지우는 대신
+  `FOUNDATION_PIPES_GATE_RELAY` 에 파일 하나를 준다. 세션이 없는 자식은 판정마다 그 파일에 JSON 한 줄을 붙인다. 실행은
+  자식이 끝나면(성공이든 실패든) 그 줄들을 제 판정으로 받는다(`GateRelay::take`). 자식의 실패가 먼저 보고된다.
+- **한 검사에 한 결과, 모든 판정을 모아.** 5b 의 "처음 거부는 바로, 없으면 마지막 통과" 를 바꾼다. 실행은 (관문, 표)마다
+  판정을 모두 모았다가 결과(`outcome`) 때, 오류로 끝나면 `main` 에서(`report_gates`) 하나로 보낸다. 모두 통과해야
+  통과다. metadata 는 결정한 판정(처음 거부, 없으면 마지막 통과)의 것이고, 두 번 이상 판정했으면 횟수(`judgments`)와
+  거부마다의 metadata(`refusals`: 보류한 시도와 그 숫자)를 더한다. 거부를 바로 보내지 않아도 되는 까닭: 표 전체 거부는
+  오류로 끝나 `main` 이 보내고, 시도 거부는 실행이 다음 시도로 가므로 끝에서 모두 보낸다.
+- 법정동 짝짓기 규칙(Python 자식)은 여전히 이 파일을 쓰지 않는다. 위 5b 의 대안 그대로다.
+- **왜 자식에게 세션 변수를 그대로 주지 않나(코디네이터 확인 요청).** Dagster 의 메시지 처리기는 한 세션의 두 번째
+  `opened` 를 세기만 하고, 첫 `closed` 뒤의 메시지는 경고("unexpected message received after closed")와 함께 받는다
+  (dagster `_core/pipes/context.py` `PipesMessageHandler.handle_message`·`_handle_opened`·`_handle_closed`). 그러나 한 세션을
+  두 프로세스가 쓰는 것은 문서에 없는 쓰임이다. 여러 외부 프로세스에 대해 Dagster 가 정한 길은 쓰는 쪽마다 따로 목적지를 두는
+  `PipesCompositeMessageReader`(`@preview`)이고, 그 목적지는 실행 전에 정해야 하는데 자식은 명령이 실행 중에 띄운다. 또
+  자식이 세션을 쓰면 자식의 결과(done 검사·materialization·`closed`)가 실행의 것과 겹치고, 한 (관문, 표)에 한 결과로 모으는
+  일을 두 프로세스가 나눠 할 수 없다. 그래서 세션의 쓰는 쪽은 실행 하나로 두고, 자식은 판정만 실행에 넘긴다.
