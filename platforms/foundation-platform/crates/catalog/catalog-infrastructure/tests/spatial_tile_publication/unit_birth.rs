@@ -95,6 +95,17 @@ async fn a_unit_is_born_static_beside_the_units_it_carries_and_then_bakes_like_a
             lakehouse_made,
             [("complex".to_owned(), false), ("zoning".to_owned(), true)]
         );
+        // A unit first published another way (`born_from` NULL) whose release no build row names,
+        // as the AWS catalog's admin and complex releases were on 2026-12-10: not lakehouse-made,
+        // and never NULL (a NULL failed every bake of theirs decoding it, W135).
+        let unnamed: Option<bool> = sqlx::query_scalar(&format!(
+            "SELECT {RELEASE_IS_LAKEHOUSE_MADE_SQL}
+             FROM (SELECT NULL::text AS born_from) AS unit, (SELECT $1::uuid AS id) AS release"
+        ))
+        .bind(Uuid::now_v7())
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(unnamed, Some(false));
 
         // A retry with the same key answers with the same manifest and writes nothing.
         let replay = uow.register_lakehouse_tile_unit(command.clone()).await?;

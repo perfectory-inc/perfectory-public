@@ -32,11 +32,16 @@ use catalog_application::ports::{
 /// oven's and ran the first-release equivalence gate against it, which a generalized archive cannot
 /// pass (2026-11-12 00:08Z: 67 minutes of the whole spark pool, then "a sampled feature has no
 /// `zone_id`").
+///
+/// Never NULL. A unit first published another way has `born_from` NULL, and `=` against it was
+/// NULL. So for such a unit's release that no build names, the whole expression was NULL rather than
+/// false. On 2026-12-10 the AWS catalog's admin and complex releases were such releases, and every
+/// bake of theirs failed decoding it (W135).
 pub const RELEASE_IS_LAKEHOUSE_MADE_SQL: &str =
     "(EXISTS (SELECT 1 FROM catalog.vector_tile_build_job AS build
                          WHERE build.result_release_id = release.id
                            AND build.kind = 'lakehouse_bake')
-                 OR (unit.born_from = 'lakehouse_bake'
+                 OR (unit.born_from IS NOT DISTINCT FROM 'lakehouse_bake'
                      AND NOT EXISTS (SELECT 1 FROM catalog.vector_tile_build_job AS build
                                      WHERE build.result_release_id = release.id)))";
 
