@@ -17,7 +17,9 @@
         "silver-land-characteristic-to-gold-place-land-panel",
         "gold-place-link-to-gold-place-land-panel",
         "silver-land-forest-ledger-to-gold-place-link",
-        "silver-land-forest-ledger-to-gold-place-land-panel"
+        "silver-land-forest-ledger-to-gold-place-land-panel",
+        "silver-land-individual-price-to-gold-place-link",
+        "silver-land-individual-price-to-gold-place-land-panel"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -187,6 +189,26 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
       ],
       "description": "3단계: 임야대장 문서 칸(gold.parcel_panel 의 forest_ledger_json 과 같은 칸, PNU 칸 없음)을 원천 행 열쇠로 연결 표에 잇는다."
+    },
+    {
+      "from": "silver-land-individual-price",
+      "to": "gold-place-link",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "1단계: 개별공시지가의 pnu 를 그대로 PNU 로 쓰고(pnu_as_given), 기준 날짜는 data_reference_date, 없으면 Bronze 추출일(서울 날짜)이다."
+    },
+    {
+      "from": "silver-land-individual-price",
+      "to": "gold-place-land-panel",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "3단계: 개별공시지가 문서 칸(gold.parcel_panel 의 price_json 과 같은 칸, PNU 칸 없음)을 원천 행 열쇠로 연결 표에 잇는다."
     },
     {
       "from": "gold-place-building-panel",
