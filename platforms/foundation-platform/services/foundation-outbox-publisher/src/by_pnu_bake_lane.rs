@@ -107,13 +107,10 @@ impl Lane {
         let state_path = self.work.join("state.json");
         self.step(
             &format!("show-{}-by-pnu-serving-state", self.lane.name()),
-            &[
-                (
-                    "FOUNDATION_PLATFORM_BY_PNU_SERVING_STATE_PATH".to_owned(),
-                    state_path.clone().into(),
-                ),
-                (self.env("OUTPUT_STORAGE_DRIVER"), "r2".into()),
-            ],
+            &[(
+                "FOUNDATION_PLATFORM_BY_PNU_SERVING_STATE_PATH".to_owned(),
+                state_path.clone().into(),
+            )],
             "state",
         )?;
         let served = match plan::served(&read_json(&state_path)?)? {
@@ -505,18 +502,22 @@ impl Lane {
     fn retire(&self) -> anyhow::Result<()> {
         self.step(
             &format!("retire-{}-superseded-pack-generations", self.lane.name()),
-            &[
-                (self.env("OUTPUT_STORAGE_DRIVER"), "r2".into()),
-                (self.env("PACK_RETIRE_EXECUTE"), "true".into()),
-            ],
+            &[(self.env("PACK_RETIRE_EXECUTE"), "true".into())],
             "retire",
         )
     }
 
     /// A step that must succeed, its log in the run's folder and its tail in the run's output.
+    ///
+    /// Every step reads or writes the lane's packs in R2, as the host's bake exported for its whole
+    /// run (`by-pnu-serving-bake.sh`); unset, a step's store is the local driver, which refuses for
+    /// want of a root (2026-12-10: the first full bake on AWS, the court auction's, baked 55 977
+    /// documents and its publish refused).
     fn step(&self, subcommand: &str, env: &[(String, OsString)], name: &str) -> anyhow::Result<()> {
         let log = self.work.join(format!("{name}.log"));
-        let code = child(subcommand, env, &log)?;
+        let mut env = env.to_vec();
+        env.push((self.env("OUTPUT_STORAGE_DRIVER"), "r2".into()));
+        let code = child(subcommand, &env, &log)?;
         print_tail(&log, if code == 0 { 3 } else { 20 });
         ensure!(code == 0, "{subcommand} failed (exit {code})");
         Ok(())
