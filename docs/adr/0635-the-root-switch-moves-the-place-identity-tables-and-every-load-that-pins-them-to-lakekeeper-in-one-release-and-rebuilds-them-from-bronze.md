@@ -403,3 +403,25 @@ id 집합, 키마다 그 id, 열마다 개수·해시). 그래서 `admin_boundar
 - 변경 기록(`gold.place_id_changelog`)은 옮기지 않는다: 읽는 것은 그 Spark Gold 의 `place_id_join.py` 뿐이고, 그들과 함께 은퇴한다.
 - 크기는 xlarge(16 GB): 호스트 유닛의 8 GiB 한도가 잰 값이 아니어서(호스트 run 없음) ADR-0574 의 1.5 배로 잡았다. 첫 run 이
   최대 메모리를 잰다.
+
+## 2026-12-10 덧붙임: Basin 이사 B5 — 법원경매 레인 넘겨받기, 판 표가 옛 Gold 의 이름을 갖는다 (W136, 코디네이터 배정)
+
+`gold_court_auction_rebuild`·`gold_court_auction_versions_build`·`by_pnu_court_auction_bake` 는 호스트에서 11-25 이후 얼어 있었다.
+입력(법원경매 Silver 스물둘, `silver.parcel_boundary`·`silver.parcel_lineage`·`silver.parcel_lineage_run`, `silver.legal_dong_code_change`,
+`gold.place_id_bridge`)이 모두 Lakekeeper 에만 있어 호스트가 닿지 못하기 때문이다. B5b 토지 소유와 같은 꼴로 옮긴다.
+
+- 레인 줄 `parcel-court-auction`: `versions_twin`·`gold_table` = `gold.parcel_court_auction`. 옛 Spark Gold 는 계약 목록과 그래프에서 빠지고
+  (`not_recreated`·`renames` 항목도 지움), `takeover_equal` 검사와 옛 표에서 판 표로 가는 그림자 간선도 빠진다.
+- 빌드와 굽기는 B5a 의 두 레인 명령이다: `gold_court_auction_versions_build` → `run-gold-versions`(xlarge),
+  `by_pnu_court_auction_bake` → `run-by-pnu-bake`(large, 쓰기 `serving/parcels/court-auction/`). 둘 다 원장 DB 를 열지 않는다.
+  생성된 선언에서 빌드 레인은 제 표 write·입력 select, 굽기 레인은 select·pin(#2229)이다.
+- 시간에 따라 바뀌는 종류라 판 표는 run 의 시각으로 짓는다(그림자일 때처럼 옛 빌드의 시각이 아니다). 그래서 T17(`lake-compare
+  gold.parcel_court_auction gold.parcel_court_auction 41`)은 11-25 에 언 Basin 쪽과 행이 다를 수 있다: 그 사이 매각기일이 지난 물건이 빠지고
+  새 물건이 든다. 판정은 결과 검사(현재 행 수, 키 유일, 시도의 행이 문서 규칙을 지킴)와, 다른 키가 날짜로 설명되는지다.
+- `silver.court_auction_sale_notice` 는 이제 읽는 곳이 없다. 옛 Spark Gold 로 가던 간선은 실제로 읽지 않는 선언이었다(Spark 도 공고 줄만 읽었다).
+  판 표로 가는 간선은 `planned` 로 남기고, 회차 상세에 공고 머리를 실을지 적재를 멈출지는 정리 원장의 한 줄로 둔다.
+- `gold.parcel_court_auction` 는 Lakekeeper 에 없던 표다. 그래서 조정기는 판 계약으로 새로 만든다.
+  #2224 의 검사(`scripts/ci/lakekeeper-migration-check.py`)는 같은 이름의 옛 Basin 계약과 열을 견주어 거부했다.
+  이제 그 검사는 base 에서 카탈로그가 가졌던 표만 판정한다(`held_at`: 정의의 `catalog: lakekeeper` 표와 HUB 계열 표). 시험은 이 읽기가 생성된 선언과 같은지 본다.
+- Spark `gold_court_auction_rebuild` 는 영구히 끈다(간선 없음, 릴리스가 산 뒤 지움). Spark 생산 파일·시험의 삭제는 T17 뒤 별도 PR 이다.
+- 순서: 병합·적용 → 빌드 레인 사람의 run(전량) → T17 시도 하나 → 굽기 레인 전량 굽기 태그 run → 서빙 날짜 확인.

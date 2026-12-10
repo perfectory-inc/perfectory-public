@@ -73,6 +73,12 @@ class TheReconcilersStep(unittest.TestCase):
         self.assertEqual(check.refusals(BASE, moved, {}, {}, set(), set()), [])
         self.assertEqual(check.refusals({}, moved, {}, {}, {TABLE}, set()), [])
 
+    def test_a_table_the_catalog_did_not_hold_is_made_new_whatever_its_name_meant_before(self):
+        # A takeover: the versions table takes the Basin Gold's name, whose old contract had other columns.
+        moved = contract(("key", True))
+        self.assertEqual(check.refusals(BASE, moved, {}, {}, {TABLE}, set(), held=set()), [])
+        self.assertEqual(len(check.refusals(BASE, moved, {}, {}, {TABLE}, set(), held={TABLE})), 1)
+
     def test_a_rebuild_names_a_declared_table_and_never_migrated_state(self):
         self.assertEqual(len(check.refusals(BASE, BASE, {}, {"silver.not_declared": "2099-01-01"}, {TABLE}, set())), 1)
         self.assertEqual(len(judge(BASE, {}, {TABLE: "2099-01-01"}, migrated={TABLE})), 1)
@@ -84,6 +90,16 @@ class ThisTree(unittest.TestCase):
             self.assertEqual(check.main(["--base", ""]), 0)
             self.assertEqual(check.main(["--base", "0" * 40]), 0)
         self.assertIn("nothing judged", out.getvalue())
+
+    @unittest.skipUnless((ROOT / check.DECLARATION).exists(), "the declaration is generated (generate-declared.sh)")
+    def test_what_the_catalog_held_at_a_commit_is_its_declarations_tables(self):
+        # Read from the commit's definitions; HEAD's must be the generated declaration's, or the reading is wrong.
+        declared = set(__import__("json").loads((ROOT / check.DECLARATION).read_text(encoding="utf-8"))["tables"])
+        status = subprocess.run(["git", "status", "--porcelain", "--", check.DEFINITIONS], cwd=ROOT,
+                                capture_output=True, text=True, check=True).stdout
+        if status.strip():
+            self.skipTest("the definitions differ from HEAD")
+        self.assertEqual(check.held_at(ROOT, "HEAD"), declared)
 
     @unittest.skipUnless((ROOT / check.DECLARATION).exists(), "the declaration is generated (generate-declared.sh)")
     def test_this_tree_against_its_own_head_refuses_nothing(self):

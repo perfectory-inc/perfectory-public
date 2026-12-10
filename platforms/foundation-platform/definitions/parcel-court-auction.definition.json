@@ -14,7 +14,7 @@
       "systemd_timer": null,
       "state_paths": [],
       "schedule": "5 22 * * *",
-      "started_by": "inputs",
+      "started_by": "schedule",
       "stop_grace_minutes": 5,
       "wait_limit_minutes": 0,
       "time_limit_minutes": 65,
@@ -30,26 +30,20 @@
         "first_run": {
           "estimate_seconds": 1800,
           "estimated_from": "computed (root ADR-0457, ADR-0566): the same kind of build as gold_public_auction_rebuild (p90 541 s, max 543 s, 15 runs 2026-10-24..11-03), which reads one Silver lane; this one reads the item, sale-result, photo and the 물건상세 document tables, and its first run is whole (the new document inputs are not pinned by the current Gold, so gold_incremental refuses a merge): about three times the public-auction max, 1,800 s, inside the 3,510 s share of its 65-minute limit. It commits once at the end of a build (as_it_goes per build), retries 0."
-        }
+        },
+        "unmeasured_reason": "Not enabled and never to run again: the lane was taken over (root ADR-0564 §6-4), so no run of it is left to measure."
       },
       "pool": "spark",
       "priority_weight": 20,
       "retries": 0,
-      "pipeline_graph_edges": [
-        "silver-court-auction-item-to-gold-parcel-court-auction",
-        "silver-court-auction-sale-result-to-gold-parcel-court-auction",
-        "reference-legal-dong-code-change-to-gold-parcel-court-auction",
-        "silver-court-auction-item-photo-to-gold-parcel-court-auction",
-        "gold-place-id-bridge-to-gold-parcel-court-auction",
-        "gold-place-id-changelog-to-gold-parcel-court-auction"
-      ],
-      "enabled": true,
-      "enabled_since": "2026-11-18T12:00:00Z",
-      "dagster_stage": "dagster",
+      "pipeline_graph_edges": [],
+      "enabled": false,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      }
+      },
+      "disabled_reason": "Off for good: the lane was taken over on AWS in B5 of the Basin move (root ADR-0635 addendum, ADR-0564 §6-4, W136; the verdict is the T17 compare) and gold_court_auction_versions_build is its producer of gold.parcel_court_auction. Nothing turns it on; the entry is deleted once a release that lists it off is live (the release activation refuses a candidate that drops an enabled job)."
     },
     {
       "id": "by_pnu_court_auction_bake",
@@ -84,7 +78,8 @@
         "first_run": {
           "estimate_seconds": 900,
           "estimated_from": "computed (root ADR-0457): the same lane bake as by_pnu_public_auction_bake (p90 60 s, max 82 s, 42 runs 2026-10-28..11-03); its first run after the 1.4 revision is a new generation of about 44,000 small documents (gold.parcel_court_auction rows, 2026-11-18), about ten times the public-auction max: 900 s, inside the 6,210 s share of its 115-minute limit."
-        }
+        },
+        "unmeasured_reason": "switched off on the host in B5 of the Basin move (root ADR-0635 addendum, W136): its runs are its AWS lane's, and the host measures nothing of them."
       },
       "pool": "duckdb",
       "memory_claim": {
@@ -97,15 +92,16 @@
       "priority_class": "publish",
       "retries": 0,
       "pipeline_graph_edges": [
-        "gold-parcel-court-auction-to-parcel-court-auction-by-pnu-section-packs"
+        "gold-parcel-court-auction-versions-to-parcel-court-auction-by-pnu-section-packs"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-18T12:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      }
+      },
+      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W136): its Gold lives in the Lakekeeper catalog and its bake runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake, handover none); the host has no route to that catalog."
     },
     {
       "id": "gold_court_auction_versions_build",
@@ -113,7 +109,7 @@
       "scope": "changed-keys",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "경매 kind Gold as a table of appended row versions (root ADR-0287, ADR-0353, ADR-0540, ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-court-auction → publisher build-parcel-court-auction-versions, DuckDB inside the publisher, court_kind_stage): the items in progress as of the build's instant (the site's flag, a sale date on or after that day, not removed), soonest sale first, each with its case's photos and its detail (the 물건상세 and case documents, each code with the site's name), and each parcel's 매각결과 (newest first, at most 50 within 64 KiB, with their total), placed as the 공매 rounds are (auction_placement_stage). Built whole every run (root ADR-0326) and only the PNUs whose digest changed are appended. While it shadows gold.parcel_court_auction, nobody reads it: the takeover_equal check judges 시도 41 against the replaced table.",
+      "description": "경매 kind Gold as a table of appended row versions (root ADR-0287, ADR-0353, ADR-0540, ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-court-auction → publisher build-parcel-court-auction-versions, DuckDB inside the publisher, court_kind_stage): the items in progress as of the build's instant (the site's flag, a sale date on or after that day, not removed), soonest sale first, each with its case's photos and its detail (the 물건상세 and case documents, each code with the site's name), and each parcel's 매각결과 (newest first, at most 50 within 64 KiB, with their total), placed as the 공매 rounds are (auction_placement_stage). Built whole every run (root ADR-0326) and only the PNUs whose digest changed are appended. Since B5 of the Basin move (W136) it is gold.parcel_court_auction itself, built on AWS from its inputs' heads as of the run's instant; the lane's bake reads its current rows, and the takeover verdict is the T17 compare (one 시도) against the Spark table left in Basin.",
       "systemd_service": "foundation-gold-versions@parcel-court-auction.service",
       "systemd_timer": null,
       "state_paths": [],
@@ -136,7 +132,8 @@
         "first_run": {
           "estimate_seconds": 900,
           "estimated_from": "computed, not measured: every run reads the served parcel edition's PNUs (about 40 million, as gold_public_auction_versions_build, estimated 900 s), the court auction Silver tables (tens of thousands of items and results, the document tables per case) and the parcel lineage whole once, places and renders the items in progress and the results, and folds each 시도; about 900 s, inside the 60-minute limit."
-        }
+        },
+        "unmeasured_reason": "switched off on the host in B5 of the Basin move (root ADR-0635 addendum, W136): its runs are its AWS lane's, and the host measures nothing of them."
       },
       "pool": "duckdb",
       "memory_claim": {
@@ -173,38 +170,19 @@
         "silver-parcel-lineage-to-gold-parcel-court-auction-versions",
         "silver-parcel-lineage-run-to-gold-parcel-court-auction-versions",
         "reference-legal-dong-code-change-to-gold-parcel-court-auction-versions",
-        "gold-place-id-bridge-to-gold-parcel-court-auction-versions",
-        "gold-parcel-court-auction-to-gold-parcel-court-auction-versions"
+        "gold-place-id-bridge-to-gold-parcel-court-auction-versions"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-24T00:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": 54,
         "basis": "it rebuilds once a day from the nightly court collection; two daily turns, as gold_court_auction_rebuild."
-      }
+      },
+      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W136): its table lives in the Lakekeeper catalog and its build runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-gold-versions, handover none); the host has no route to that catalog."
     }
   ],
   "assets": [
-    {
-      "id": "gold-parcel-court-auction",
-      "type": "gold_table",
-      "title": "필지 법원경매 by-PNU 표",
-      "description": "PNU마다 빌드 시각에 진행 중인 법원경매 물건을 매각기일이 이른 순서로, 그 필지의 매각결과를 매각기일이 늦은 순서로 최대 50건 담는 데이터 종류 표(루트 ADR-0287, ADR-0353, ADR-0454). 계약의 종류 한 줄(parcel-court-auction)이 자기 생산자를 이름 짓고, 필지 패널이 아니라 법원경매 Silver 에서 만든다. 공매(parcel-public-auction)의 자리 정하기를 함께 쓰고, 바뀐 물건이 닿는 PNU 만 다시 만든다. 목록 검색에는 사진이 없어 사진 색인이 없다. 이 행을 보여 주는 화면은 출처(대한민국법원 법원경매정보)를 표시해야 한다(저작권법 제24조의2, 루트 ADR-0281 §6).",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/config/r2-connections.contract.json",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "table_name": "gold.parcel_court_auction",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.parcel_court_auction"
-        }
-      ]
-    },
     {
       "id": "parcel-court-auction-by-pnu-section-packs",
       "type": "serving_surface",
@@ -222,7 +200,7 @@
       "id": "gold-parcel-court-auction-versions",
       "type": "gold_table",
       "title": "필지 경매 by-PNU 표(판을 쌓는 표)",
-      "description": "루트 ADR-0353 의 경매 by-PNU 표를 판을 쌓는 표로(루트 ADR-0564 §1·§2): gold.parcel_court_auction 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 빌드 시각에 진행 중인 물건이 실리므로, 커밋마다 그 시각을 적는다(foundation.as-of). 전환할 때까지 옛 표의 그림자다(옛 표 빌드 태그의 입력 핀과 그 빌드의 시각으로 짓는다).",
+      "description": "루트 ADR-0353 의 경매 by-PNU 표를 판을 쌓는 표로(루트 ADR-0564 §1·§2): gold.parcel_court_auction 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 빌드 시각에 진행 중인 물건이 실리므로, 커밋마다 그 시각을 적는다(foundation.as-of). 레인이 옛 표를 넘겨받았다(루트 ADR-0564 §6-4, B5 W136): 입력의 머리와 빌드 시각으로 짓고, 굽기가 이 표의 현재 행을 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -230,291 +208,17 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/court_kind_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "table_name": "gold.parcel_court_auction_versions",
+      "table_name": "gold.parcel_court_auction",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "gold.parcel_court_auction_versions"
+          "value": "gold.parcel_court_auction"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
-    {
-      "from": "silver-court-auction-item",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "자기 생산자를 가진 종류(루트 ADR-0287, ADR-0353): 법원경매 물건 이력에서 PNU 를 정하고 진행 중인 물건만 PNU 문서로 묶는다. 바뀐 물건과 매각기일이 지난 물건이 닿는 PNU 만 다시 만들어 합친다(루트 ADR-0312 §2)."
-    },
-    {
-      "from": "silver-court-auction-sale-result",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_identity_resolver.py"
-      ],
-      "description": "매각결과의 현재 행을 물건과 같은 자리 정하기로 PNU 에 놓고, 짓기마다 PNU 를 현재 법정동 코드로 옮긴다. 결과 행이 바뀐 물건이 닿는 PNU(바뀌기 전과 뒤)만 다시 만든다(루트 ADR-0454)."
-    },
-    {
-      "from": "reference-legal-dong-code-change",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_identity_resolver.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_views.py"
-      ],
-      "description": "물건의 PNU 를 짓기마다 정본 해석기의 쌍으로 현재 법정동 코드에 옮긴다. 이 표가 바뀌면 바뀐 코드(views.changed_codes) 아래 물건이 닿는 PNU 만 다시 만든다(루트 ADR-0382, ADR-0329 §3)."
-    },
-    {
-      "from": "gold-parcel-court-auction",
-      "to": "parcel-court-auction-by-pnu-section-packs",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/bake.rs"
-      ],
-      "description": "법원경매 Gold 의 PNU 문서를 법정동 묶음으로 굽는다. 자기 굽기 작업이 Gold 커밋마다 바뀐 PNU 만 덧씌운다(루트 ADR-0303)."
-    },
-    {
-      "from": "silver-court-auction-item-photo",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "사건의 사진을 그 사건의 모든 물건 회차에 rounds[].photos 로 싣는다. 사진이 바뀐 사건의 PNU 만 다시 만든다(루트 ADR-0384)."
-    },
-    {
-      "from": "gold-place-id-bridge",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_id_join.py"
-      ],
-      "description": "행마다 그 필지의 안정 place_id 를 싣는다(루트 ADR-0483, ADR-0288 §5): 다리의 필지 단위 열린 기간(없으면 마지막 기간)의 id. 짓는 PNU 의 다리 행만 읽는다."
-    },
-    {
-      "from": "gold-place-id-changelog",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_id_join.py"
-      ],
-      "description": "발행이 덧붙인 변경 이력 행의 코드(옛·새)만 다시 계산한다(루트 ADR-0483): 이력은 append-only 라 고정한 스냅숏 뒤에 붙은 행만 읽는다."
-    },
-    {
-      "from": "silver-court-auction-case",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "진행 물건 회차의 detail(사건 기본·매각물건명세서 요약·기일내역·목록내역·제시외건물·감정요항표)로 싣는다. 레지스트리 개정 1.4, 바뀐 물건·사건의 PNU 만 다시 짓는다(루트 ADR-0540 §5)."
-    },
-    {
-      "from": "silver-court-auction-item-spec",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "진행 물건 회차의 detail(사건 기본·매각물건명세서 요약·기일내역·목록내역·제시외건물·감정요항표)로 싣는다. 레지스트리 개정 1.4, 바뀐 물건·사건의 PNU 만 다시 짓는다(루트 ADR-0540 §5)."
-    },
-    {
-      "from": "silver-court-auction-item-schedule",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "진행 물건 회차의 detail(사건 기본·매각물건명세서 요약·기일내역·목록내역·제시외건물·감정요항표)로 싣는다. 레지스트리 개정 1.4, 바뀐 물건·사건의 PNU 만 다시 짓는다(루트 ADR-0540 §5)."
-    },
-    {
-      "from": "silver-court-auction-item-object",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "진행 물건 회차의 detail(사건 기본·매각물건명세서 요약·기일내역·목록내역·제시외건물·감정요항표)로 싣는다. 레지스트리 개정 1.4, 바뀐 물건·사건의 PNU 만 다시 짓는다(루트 ADR-0540 §5)."
-    },
-    {
-      "from": "silver-court-auction-item-annex",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "진행 물건 회차의 detail(사건 기본·매각물건명세서 요약·기일내역·목록내역·제시외건물·감정요항표)로 싣는다. 레지스트리 개정 1.4, 바뀐 물건·사건의 PNU 만 다시 짓는다(루트 ADR-0540 §5)."
-    },
-    {
-      "from": "silver-court-auction-appraisal-point",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "진행 물건 회차의 detail(사건 기본·매각물건명세서 요약·기일내역·목록내역·제시외건물·감정요항표)로 싣는다. 레지스트리 개정 1.4, 바뀐 물건·사건의 PNU 만 다시 짓는다(루트 ADR-0540 §5)."
-    },
-    {
-      "from": "silver-court-auction-code",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "detail 의 코드 옆에 사이트가 붙이는 이름(기일결과 매각·유찰, 기일종류, 목록구분, 물건종류, 입찰구분, 감정요항표 항목)을 `*_name` 으로 싣는다. 계약 common_codes 의 names 가 어느 칸인지 정하고, 이름이 바뀐 코드를 쓰는 물건의 PNU 만 다시 짓는다(루트 ADR-0540 §5)."
-    },
-    {
-      "from": "silver-court-auction-case-related",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "진행 물건 회차의 detail 에 사건의 문서(관련사건·당사자 구분·목록별 종국결과·현황조사 최신 회차·감정평가 최신 회차)로 싣는다. 레지스트리 개정 1.6, 바뀐 사건의 PNU 만 다시 짓는다(루트 ADR-0540 §1)."
-    },
-    {
-      "from": "silver-court-auction-case-object",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "진행 물건 회차의 detail 에 사건의 문서(관련사건·당사자 구분·목록별 종국결과·현황조사 최신 회차·감정평가 최신 회차)로 싣는다. 레지스트리 개정 1.6, 바뀐 사건의 PNU 만 다시 짓는다(루트 ADR-0540 §1)."
-    },
-    {
-      "from": "silver-court-auction-case-party",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "진행 물건 회차의 detail 에 사건의 문서(관련사건·당사자 구분·목록별 종국결과·현황조사 최신 회차·감정평가 최신 회차)로 싣는다. 레지스트리 개정 1.6, 바뀐 사건의 PNU 만 다시 짓는다(루트 ADR-0540 §1)."
-    },
-    {
-      "from": "silver-court-auction-survey",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "진행 물건 회차의 detail 에 사건의 문서(관련사건·당사자 구분·목록별 종국결과·현황조사 최신 회차·감정평가 최신 회차)로 싣는다. 레지스트리 개정 1.6, 바뀐 사건의 PNU 만 다시 짓는다(루트 ADR-0540 §1)."
-    },
-    {
-      "from": "silver-court-auction-survey-object",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "진행 물건 회차의 detail 에 사건의 문서(관련사건·당사자 구분·목록별 종국결과·현황조사 최신 회차·감정평가 최신 회차)로 싣는다. 레지스트리 개정 1.6, 바뀐 사건의 PNU 만 다시 짓는다(루트 ADR-0540 §1)."
-    },
-    {
-      "from": "silver-court-auction-appraisal",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "진행 물건 회차의 detail 에 사건의 문서(관련사건·당사자 구분·목록별 종국결과·현황조사 최신 회차·감정평가 최신 회차)로 싣는다. 레지스트리 개정 1.6, 바뀐 사건의 PNU 만 다시 짓는다(루트 ADR-0540 §1)."
-    },
-    {
-      "from": "silver-court-auction-appraisal-report",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "진행 물건 회차의 detail.appraisal.report 로 최신 감정평가 회차의 감정평가서(내용 해시·형식·크기)를 싣는다. 화면은 경계가 내주는 media/display/sha256 주소로 연다. 레지스트리 개정 1.7, 바뀐 사건의 PNU 만(루트 ADR-0540 §1)."
-    },
-    {
-      "from": "silver-court-auction-case-filing",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "진행 물건 회차의 detail.filings 로 사건의 접수 문건(접수일·제출자 자격·문건 종류·처리·결과)을 싣는다. 사이트가 가린 이름은 싣지 않는다. 레지스트리 개정 1.8, 바뀐 사건의 PNU 만(루트 ADR-0575 §5)."
-    },
-    {
-      "from": "silver-court-auction-case-delivery",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "진행 물건 회차의 detail.deliveries 로 사건의 송달(등록일·도달일·결과·받는 사람 자격·종류·처리)을 싣는다. 사이트가 가린 이름은 싣지 않는다. 레지스트리 개정 1.8, 바뀐 사건의 PNU 만(루트 ADR-0575 §5)."
-    },
-    {
-      "from": "silver-court-auction-survey-tenant",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "진행 물건 회차의 detail.survey.tenants 로 최신 현황조사 회차의 임대차관계(점유 목록·용도·보증금·차임·전입일자·확정일자)를 싣는다. 이름은 싣지 않는다. 레지스트리 개정 1.9, 바뀐 사건의 PNU 만(루트 ADR-0575 §6)."
-    },
-    {
-      "from": "silver-court-auction-sale-notice",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "진행 물건 회차의 공고 목록(정정·취소 판을 고르는 공고의 현재)를 싣는다. 레지스트리 개정 1.10, 바뀐 공고의 PNU 만(루트 ADR-0575 §6)."
-    },
-    {
-      "from": "silver-court-auction-sale-notice-item",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "진행 물건 회차의 detail.notice_changes 로 그 물건의 정정공고·취소·변경공고(날짜·내용)를 싣는다. 레지스트리 개정 1.10, 바뀐 공고의 PNU 만(루트 ADR-0575 §6)."
-    },
-    {
-      "from": "silver-court-auction-dividend-notice",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py"
-      ],
-      "description": "진행 물건 회차의 detail.dividend_notice 로 그 사건의 배당요구종기공고(개시결정일·공고일·배당요구종기일)를 싣는다. 레지스트리 개정 1.11, 바뀐 사건의 PNU 만(루트 ADR-0575 §6)."
-    },
     {
       "from": "silver-court-auction-item",
       "to": "gold-parcel-court-auction-versions",
@@ -726,6 +430,16 @@
       "description": "상세의 정정·취소변경 공고(최신 판)."
     },
     {
+      "from": "silver-court-auction-sale-notice",
+      "to": "gold-parcel-court-auction-versions",
+      "relation": "feeds",
+      "status": "planned",
+      "via": [
+        "docs/adr/0575-court-auction-also-collects-the-sale-specification-pdf-per-version-and-the-filings-and-deliveries-per-changed-case.md"
+      ],
+      "description": "계획: 매각공고의 머리(장소·시각·담당계 전화)를 회차 상세에 싣는다(루트 ADR-0575 §6). 지금은 어느 빌드도 이 표를 읽지 않는다 — 옛 Spark Gold 도 공고 줄(sale_notice_item)만 읽었다. 싣거나 적재를 멈출지는 정리 원장의 한 줄이다(W136)."
+    },
+    {
       "from": "silver-court-auction-dividend-notice",
       "to": "gold-parcel-court-auction-versions",
       "relation": "feeds",
@@ -786,24 +500,14 @@
       "description": "행마다 그 필지의 place_id(루트 ADR-0483)."
     },
     {
-      "from": "gold-parcel-court-auction",
-      "to": "gold-parcel-court-auction-versions",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/court_kind_stage.rs"
-      ],
-      "description": "그림자인 동안 옛 표의 foundation-gold-build 태그 커밋이 적은 입력 핀과 그 빌드의 시각(행들의 가장 늦은 published_at_utc)으로 짓는다(루트 ADR-0564 §6)."
-    },
-    {
       "from": "gold-parcel-court-auction-versions",
       "to": "parcel-court-auction-by-pnu-section-packs",
       "relation": "feeds",
-      "status": "planned",
+      "status": "implemented",
       "via": [
         "docs/adr/0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md"
       ],
-      "description": "레인의 넘겨받기 PR 이 종류 줄의 gold_table 을 이 표로 바꾸면(판정 뒤, 루트 ADR-0564 §6) 레인의 굽기가 이 표의 현재 행을 읽는다. 그때까지 아무도 읽지 않는 그림자다."
+      "description": "레인의 굽기가 이 표의 현재 행을 읽는다(넘겨받기, 루트 ADR-0564 §6-4, B5 W136). 넘겨받은 뒤 첫 굽기는 전량 세대다."
     }
   ],
   "by_pnu_lanes": {
@@ -820,7 +524,9 @@
       "producer": "court_auction_silver_to_gold",
       "decision": "docs/adr/0353-court-auction-is-a-parcel-kind-built-partially-and-baked-in-its-own-job.md",
       "spark_held_test": "infra/lakehouse/spark/tests/test_court_auction_gold.py",
-      "versions_table": true
+      "versions_table": true,
+      "versions_twin": "gold.parcel_court_auction",
+      "gold_table": "gold.parcel_court_auction"
     }
   },
   "host_memory": {
@@ -1473,17 +1179,6 @@
           "reason": "the parcel Worker serves the document bytes as they are and reads none of its fields; it holds the manifest's record of the document schema to the subject's majors",
           "reads": []
         }
-      ]
-    }
-  ],
-  "asset_checks": [
-    {
-      "asset": "gold-parcel-court-auction-versions",
-      "check": "takeover_equal",
-      "blocking": true,
-      "sido": "41",
-      "reads": [
-        "gold-parcel-court-auction"
       ]
     }
   ]

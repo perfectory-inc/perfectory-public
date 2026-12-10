@@ -182,7 +182,7 @@ pub(crate) const UNIT_PRICE_BUILD: KindBuild = KindBuild {
 /// Lane 9: the 경매 items in progress and sale results (root ADR-0287, ADR-0353, ADR-0540), built as
 /// of an instant.
 pub(crate) const COURT_AUCTION_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_court_auction_versions",
+    table: "gold.parcel_court_auction",
     lane: Serves::ByPnuLane("parcel-court-auction"),
     replaced: "gold.parcel_court_auction",
     job: "build-parcel-court-auction-versions",
