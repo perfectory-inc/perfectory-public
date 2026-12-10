@@ -582,7 +582,7 @@ resource "aws_ecs_service" "identity" {
   # A new configuration's results (identity-config.tf) reach the task at its next start.
   triggers = {
     database_password = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
-    configuration     = terraform_data.identity_config[0].id
+    configuration     = local.identity_configuration
   }
   depends_on = [terraform_data.identity_setup, terraform_data.identity_migrate, terraform_data.identity_config, aws_iam_role_policy.identity_service]
 }
