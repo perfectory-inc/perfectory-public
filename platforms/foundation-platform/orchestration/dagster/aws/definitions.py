@@ -77,7 +77,8 @@ from dagster import (AssetCheckKey, AssetCheckResult, AssetSelection, AssetCheck
                      define_asset_job, multi_asset, multi_asset_check, open_pipes_session)
 # The tag a materialization carries its data version in; every materialization has one (dagster 1.13.27 exports the
 # name from no public module).
-from dagster._core.definitions.data_version import DATA_VERSION_TAG, extract_data_version_from_entry
+from dagster._core.definitions.data_version import (DATA_VERSION_TAG, extract_data_provenance_from_entry,
+                                                    extract_data_version_from_entry)
 from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -422,6 +423,14 @@ def data_version(instance, key, wrote, run_id):
     return DataVersion(run_id)
 
 
+def settled_code_version(instance, key):
+    """The code version of what asset `key` last settled (alerts.settled), None without it: a run that waited read
+    nothing under its code version, so a Silver load re-derives at its next run that reads (derivation_environment)."""
+    record = alerts.settled(instance, key)
+    provenance = extract_data_provenance_from_entry(record.event_log_entry) if record is not None else None
+    return provenance.code_version if provenance is not None else None
+
+
 def version_of(entry):
     """The data version of a materialization event; None without one."""
     materialization = entry.asset_materialization if entry else None
@@ -493,7 +502,7 @@ def step_results(report, defaults, facts, version=None, decided=False):
     of `defaults` (a declared check, a materialization) that the command did not report.
 
     A materialization is at `version(key)` (data_version); without `version` the run materializes nothing (it failed,
-    or a load that is not ready fails), and what the command reported of it is dropped. With `decided` (a run that
+    or it asked nothing before its command), and what the command reported of it is dropped. With `decided` (a run that
     failed) the step's own verdict on each of `defaults` stands over what the command reported of it, and what else the
     command reported stands beside it: a refused acceptance gate's check (root ADR-0647, addendum on stage 5)."""
     invocation = None if report is None else report.record
@@ -653,7 +662,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                      **collect_lane.attended_environment(lane, context.run.tags),
                      **collect_lane.derivation_environment(lane, [
                          (collect_lane.asset_code_version(lane, each, cuts.get(each)),
-                          getattr(context.get_asset_provenance(each), "code_version", None))
+                          settled_code_version(context.instance, each))
                          for each in keys if each in context.selected_asset_keys]),
                      **collect_lane.engine_log_environment(),
                      **selected_tables_environment(lane, keys, context.selected_asset_keys)}
@@ -666,13 +675,18 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                               lambda argv, env: launch(argv, {**env, **extra}))
         except collect_lane.NotReady as waiting:
             context.log.warning(f"{job_id}: not ready: {waiting}")
-            # A collector whose command ran and wrote nothing is materialized at its unchanged version, as every run
-            # whose command ran; a load that is not ready fails (below), and a lane that asked nothing before its
-            # command materializes nothing.
-            materializes = waiting.ran and not load
+            # A lane whose command ran and said it waits is materialized at its unchanged version, as every run whose
+            # command ran: under Dagster Pipes the step owes each selected asset (1.13.27 open_pipes_session sets
+            # requires_typed_event_stream, which makes a skippable output required; a versions build that waited for
+            # its Silver failed its run so, 2026-12-10, W129). Nothing downstream starts on the unchanged version, and
+            # what the asset last settled is the materialization before (alerts.settled). A lane that asked nothing
+            # before its command opened no session and materializes nothing.
+            materializes = waiting.ran
 
             def unchanged(each):
-                return data_version(context.instance, each, False, run_id)
+                # An asset with no version yet gets the waiting one: a run that read nothing is no run that wrote, so
+                # the contract checks (they judge a run whose id is its tables' version) leave the empty table be.
+                return data_version(context.instance, each, False, collect_lane.WAITING)
 
             # Dagster wants every declared check of the step: this run read nothing, which the readiness says.
             yield from in_selection(step_results(waiting.report, [
@@ -681,7 +695,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
                                  metadata={"not run": str(waiting)}),
                 *not_checked({"not run": str(waiting)}),
-                *(MaterializeResult(asset_key=each, metadata={"outcome": "waiting", "waits for": str(waiting)},
+                *(MaterializeResult(asset_key=each, metadata={"outcome": collect_lane.WAITING, "waits for": str(waiting)},
                                     data_version=unchanged(each)) for each in keys if materializes),
                 *reached(None, {"not run": str(waiting)}), *unstopped(True, {"not run": str(waiting)})],
                 {}, unchanged if materializes else None), context, unjudged=str(waiting))

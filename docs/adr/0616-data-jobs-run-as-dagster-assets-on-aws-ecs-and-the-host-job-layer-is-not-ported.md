@@ -878,3 +878,25 @@ Dagster 는 단계가 선언한 검사 가운데 그 run 이 고른 것마다 �
   실패는 아니었다(`multi_asset_check` 의 `can_subset`). 같은 규칙 하나로 맞춘 것이다.
 - 시험: `test_dagster_aws_gates`(관문을 보고하지 않은 run 은 성공하고 관문마다 판정 안 됨, 보고된 판정이 이김; 표를 바꾸지 않은 계약 run 은
   검사마다 판정 안 됨; 표를 바꾼 계약 run 은 검사마다 판정), `test_dagster_aws_collectors.TheContractHoldsTheLoad`.
+
+## 2026-12-10 덧붙임 (W129): 기다린 적재도 구체화하고, 정착한 구체화는 기다리지 않은 run 의 것이다
+
+**측정.** 12-10 15:34–15:36Z 에 판 빌드 셋(RT·place_link·철거)이 run 실패로 끝났다. 셋의 명령은 모두 "입력 Silver 에 스냅숏이 아직
+없다"(`not_ready`)고 보고했고, Dagster 는 `did not yield or return expected outputs` 로 끊었다. 위 §6 의 12-02 덧붙임은 "명령이 돈 run 은
+모두 구체화한다"고 정했지만, 코드는 기다린 **적재**만 구체화하지 않았다(`materializes = waiting.ran and not load`). 이는 Pipes 이전, 적재가
+기다리면 실패하던 때의 남은 규칙이다. 그래서 Pipes 세션이 연 스텝이 자산을 내지 않았고, 대기가 실패로 세어져 사건 경보(W134)를 울렸다.
+
+**결정.**
+1. 명령이 돌고 기다린다고 말한 run 은 수집기든 적재든 레인의 자산을 구체화한다. 메타데이터는 `outcome=waiting`(`collect_lane.WAITING`)이다.
+   `ready` 검사는 실패로 남고, 대기 cron 이 다시 묻는다(ADR-0623 의 waiting). 기다림은 run 실패가 아니다.
+2. 데이터 버전은 앞 버전 그대로다. 버전이 아직 없는 자산은 run 의 id 가 아니라 `waiting` 을 받는다. 읽은 것이 없는 run 은 쓴 run 이
+   아니므로, run 의 id 를 버전으로 보는 계약 검사(`<job>_contract`)가 빈 표를 판정하지 않는다.
+3. Dagster 는 이 구체화를 자산의 최신으로 본다. 그 출처(코드 버전·입력 버전)는 아무것도 읽지 않은 run 의 것이다. 그래서 "레인이 마지막으로
+   한 일"을 묻는 곳은 모두 공용 함수 하나 `alerts.settled` 를 읽는다. 이 함수는 `outcome` 이 `waiting` 이 아닌 가장 새 구체화를 준다.
+   - Silver 적재의 다시 파생 비교(`definitions.settled_code_version`)가 이것을 읽는다. 기다린 run 이 새 코드 버전을 "파생됨"으로 남기지 않는다.
+   - 뒤처짐 판정(`alerts.judge_behind`, W134 의 #2270 이 이 결정 위에서 붙인다)도 이것을 읽고, 최신 구체화가 `waiting` 인 적재를
+     뒤처진 것으로 센다. 며칠 기다린 적재가 따라잡은 것으로 보이지 않는다.
+4. 명령 전에 묻지 않은 run(창구 비활성, 열쇠·카탈로그 클라이언트 없음, 상태 없음)은 Pipes 세션을 열지 않았으므로 그대로 구체화하지 않는다.
+
+**증거.** `test_dagster_aws_pipes.UnderPipes.test_a_load_whose_command_waits_succeeds` 는 실제 Pipes 세션에서 기다리는 적재를 돌린다.
+옛 규칙에서는 같은 메시지(`did not yield or return expected outputs`)로 실패하고, 이 결정으로는 성공한다.
