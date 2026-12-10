@@ -5,7 +5,8 @@ use std::error::Error;
 use lakehouse_application::ports::LakehouseCatalog;
 use lakehouse_domain::SILVER_INDUSTRIAL_COMPLEXES;
 use lakehouse_infrastructure::{
-    IcebergRestCatalog, LakehouseCatalogConfig, LakehouseCatalogProvider,
+    manifest_list_of_metadata_file, IcebergRestCatalog, LakehouseCatalogConfig,
+    LakehouseCatalogProvider,
 };
 use uuid::Uuid;
 use wiremock::matchers::{header, method, path, query_param};
@@ -870,6 +871,46 @@ async fn a_pinned_snapshot_is_read_after_main_moved_and_an_expired_one_is_named(
         expired.to_string().contains("no longer holds snapshot"),
         "{expired}"
     );
+    Ok(())
+}
+
+/// Root ADR-0564 §6-5 (2026-12-10 addendum): a cross-catalog takeover reads the served Basin table
+/// by the one metadata file the resolver named, with no session on that catalog.
+#[test]
+fn a_snapshot_is_read_from_a_named_metadata_file_and_an_expired_one_is_named(
+) -> Result<(), Box<dyn Error>> {
+    let location = "s3://lakehouse/__r2_data_catalog/synthetic/metadata/00003.metadata.json";
+    let metadata = serde_json::to_vec(&serde_json::json!({
+        "current-snapshot-id": OTHER,
+        "snapshots": [
+            {"snapshot-id": TAGGED, "timestamp-ms": 1_777_777_000_000_i64,
+             "manifest-list": "s3://lakehouse/__r2_data_catalog/synthetic/metadata/snap-served.avro"},
+            {"snapshot-id": OTHER, "timestamp-ms": 1_777_777_777_000_i64,
+             "manifest-list": "s3://lakehouse/__r2_data_catalog/synthetic/metadata/snap-now.avro"}
+        ]
+    }))?;
+    let served = manifest_list_of_metadata_file("gold.parcel_panel", location, &metadata, TAGGED)?;
+    assert_eq!(
+        (served.snapshot_id, served.metadata_location.as_str()),
+        (TAGGED, location)
+    );
+    assert_eq!(
+        served.manifest_list_location,
+        "s3://lakehouse/__r2_data_catalog/synthetic/metadata/snap-served.avro"
+    );
+    let expired = manifest_list_of_metadata_file(
+        "gold.parcel_panel",
+        location,
+        &metadata,
+        999_990_000_000_000_009,
+    )
+    .err()
+    .ok_or("an expired snapshot was read")?;
+    assert!(
+        expired.to_string().contains("no longer holds snapshot"),
+        "{expired}"
+    );
+    assert!(manifest_list_of_metadata_file("gold.parcel_panel", location, b"[]", TAGGED).is_err());
     Ok(())
 }
 

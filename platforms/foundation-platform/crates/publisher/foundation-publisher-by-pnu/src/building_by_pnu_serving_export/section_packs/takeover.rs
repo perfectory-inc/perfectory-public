@@ -24,10 +24,27 @@
 //! table than the lane's runs it, and a patch over such packs is refused. It reads each served
 //! pack of a dong once (one GET per section and unit) and lists each section's served generation
 //! once per shard. A document served as pages is compared by its first page.
+//!
+//! **Across catalogs** (root ADR-0564 §6-5, 2026-12-10 addendum). When the packs were baked from a
+//! table of the frozen Basin catalog and the lane now bakes its table on Lakekeeper, no verdict-equal
+//! build pair exists: the new table was built later, from later Silver. Each document that differs
+//! is then explained by its Gold row: the served Basin table at the snapshot the packs reflect (the
+//! one table, snapshot and metadata file the run's environment names, `collect_lane.basin_environment`)
+//! beside the new table's current row. A row whose content moved explains its document, which is
+//! taken and counted (the dong, the PNUs, each column that moved); a row that did not move leaves a
+//! renderer or a current-row rule as the cause, and the dong is refused naming the PNU. No share
+//! of differences passes as a number: a renderer bug on a tenth of the documents would.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::ensure;
+use anyhow::{ensure, Context};
+use foundation_publisher_core::by_pnu_gateway_contract::{
+    pack_lane_content_column, BASIN_SETTINGS,
+};
+use foundation_publisher_core::json_values::canonical;
+use foundation_shared_kernel::settings;
+use lakehouse_domain::LakehouseRowVersions;
+use serde_json::{Map as JsonMap, Value as JsonValue};
 
 use super::expansion::{load_served_dong, same_content};
 use super::read::{self, PackView, Resolved};
@@ -35,6 +52,9 @@ use super::sections::PackDocument;
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::by_pnu_section_pack_manifest::SectionPacksState;
 use crate::by_pnu_serving_store::ByPnuServingStore;
+use crate::lakehouse_snapshot_scan::{
+    scan_snapshot_rows_kept, KeptPrefix, LakehouseByteReader, LakehouseObjectReader,
+};
 use crate::r2_layout::by_pnu_packs;
 
 /// How many differing PNUs a refusal names.
@@ -43,8 +63,12 @@ const MAX_DIFFERING: usize = 20;
 /// The switch's check: the served packs of the replaced table.
 pub(super) struct Takeover {
     pub(super) served_table: String,
+    /// The snapshot of `served_table` the served packs reflect.
+    served_snapshot: String,
     view: PackView,
     schemas: Vec<String>,
+    /// Across catalogs: the served Basin table's rows the differences are explained by.
+    basin: Option<BasinRows>,
 }
 
 /// What the check compared, recorded in the export summary.
@@ -52,8 +76,83 @@ pub(super) struct Takeover {
 pub struct TakeoverCheck {
     /// The table the served packs were baked from.
     pub served_table: String,
-    /// Documents of this run held to their served answer, every one equal.
+    /// Documents of this run held to their served answer.
     pub compared: u64,
+    /// Across catalogs: the Basin snapshot the differences were explained by, and what moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basin_snapshot: Option<String>,
+    #[serde(default, skip_serializing_if = "Explained::is_empty")]
+    pub explained: Explained,
+}
+
+/// The documents a takeover across catalogs took because their Gold row moved: how many, the keys
+/// the new table added or no longer holds, and for the rest each content column that moved.
+#[derive(Clone, Debug, Default, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+pub struct Explained {
+    pub documents: u64,
+    pub added: u64,
+    pub removed: u64,
+    pub columns: BTreeMap<String, u64>,
+}
+
+impl Explained {
+    fn is_empty(&self) -> bool {
+        self.documents == 0
+    }
+}
+
+impl std::ops::AddAssign<&Self> for Explained {
+    fn add_assign(&mut self, other: &Self) {
+        self.documents += other.documents;
+        self.added += other.added;
+        self.removed += other.removed;
+        for (column, count) in &other.columns {
+            *self.columns.entry(column.clone()).or_default() += count;
+        }
+    }
+}
+
+/// The served Basin table a takeover across catalogs explains its differences by, as the run's
+/// environment names it: the table, the snapshot the packs reflect and that table's metadata file,
+/// which the run's read-only pair reaches alone (root ADR-0564 §6-5, 2026-12-10 addendum).
+#[derive(Debug, Eq, PartialEq)]
+pub(super) struct BasinServed {
+    pub(super) table: String,
+    pub(super) snapshot: i64,
+    pub(super) metadata_location: String,
+}
+
+impl BasinServed {
+    /// The served Basin table the run's environment names; `None` when it names none.
+    ///
+    /// # Errors
+    /// Refuses some of the three settings without the others, and a snapshot that is no id.
+    pub(super) fn from_env(lane: ByPnuLane) -> anyhow::Result<Option<Self>> {
+        let names = BASIN_SETTINGS.map(|name| lane.env(name));
+        let [table, snapshot, metadata_location] = [
+            settings::one(&names[0])?,
+            settings::one(&names[1])?,
+            settings::one(&names[2])?,
+        ];
+        match (table, snapshot, metadata_location) {
+            (Some(table), Some(snapshot), Some(metadata_location)) => Ok(Some(Self {
+                snapshot: crate::by_pnu_serving_pins::parse_snapshot(&snapshot)?,
+                table,
+                metadata_location,
+            })),
+            (None, None, None) => Ok(None),
+            _ => anyhow::bail!(
+                "the run names some of {names:?} and not all: the served Basin table is named whole \
+                 or not at all (collect_lane.basin_environment)"
+            ),
+        }
+    }
+}
+
+/// The served Basin table's rows of the shard, by the key a document answers for.
+struct BasinRows {
+    snapshot: i64,
+    rows: BTreeMap<String, JsonMap<String, JsonValue>>,
 }
 
 impl Takeover {
@@ -80,9 +179,99 @@ impl Takeover {
         let servable = state.servable_document_schema_versions(lane);
         Ok(Some(Self {
             served_table: state.gold_table.clone(),
+            served_snapshot: state.reflected_gold_iceberg_snapshot_id.clone(),
             view: PackView::served(store, lane, &state).await?,
             schemas: servable.into_iter().collect(),
+            basin: None,
         }))
+    }
+
+    /// Across catalogs, reads the served Basin table's rows of the shard (`prefix`), each under the
+    /// key its document answers for (`key`), to explain the switch's differences by. A run on the
+    /// Lakekeeper catalog (`on_lakekeeper`) whose environment names no Basin table is refused: its
+    /// packs serve a table it cannot compare rows of, and every difference would stop the switch.
+    ///
+    /// # Errors
+    /// Refuses a named table or snapshot other than the served packs', a table no contract states,
+    /// an unreadable metadata file, and a scan that does not account for every row.
+    pub(super) async fn read_basin(
+        &mut self,
+        basin: Option<BasinServed>,
+        on_lakekeeper: bool,
+        prefix: Option<&str>,
+        key: &(dyn Fn(&JsonMap<String, JsonValue>) -> anyhow::Result<String> + Sync),
+    ) -> anyhow::Result<()> {
+        let Some(basin) = basin else {
+            ensure!(
+                !on_lakekeeper,
+                "the packs serve {} at snapshot {}, a table of another catalog, and the run names no \
+                 Basin table to explain the switch's differences by: the Lakekeeper stack's resolver \
+                 names it in the served-tables parameter (root ADR-0564 §6-5, 2026-12-10 addendum)",
+                self.served_table,
+                self.served_snapshot
+            );
+            return Ok(());
+        };
+        ensure!(
+            basin.table == self.served_table && basin.snapshot.to_string() == self.served_snapshot,
+            "the run names {} at snapshot {}, and the packs serve {} at snapshot {}: the resolver's \
+             parameter is stale; run it again before the switch",
+            basin.table,
+            basin.snapshot,
+            self.served_table,
+            self.served_snapshot
+        );
+        // The replaced shape: a versions table that took the served table's name (root ADR-0626
+        // rule 7) is listed beside it under that name.
+        let contract = lakehouse_domain::by_pnu_kind_tables()
+            .iter()
+            .find(|contract| {
+                contract.table_name == basin.table
+                    && matches!(contract.row_versions, LakehouseRowVersions::Replaced { .. })
+            })
+            .or_else(|| {
+                lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(&basin.table)
+            })
+            .with_context(|| format!("no lakehouse contract states {}", basin.table))?;
+        let reader = LakehouseObjectReader::from_env()?;
+        let metadata = reader.read(&basin.metadata_location).await?;
+        let snapshot = lakehouse_infrastructure::manifest_list_of_metadata_file(
+            &basin.table,
+            &basin.metadata_location,
+            &metadata,
+            basin.snapshot,
+        )?;
+        let scanned = scan_snapshot_rows_kept(
+            contract,
+            &reader,
+            &snapshot,
+            |_| true,
+            None,
+            prefix.map(KeptPrefix::pnu),
+        )
+        .await?;
+        scanned.ensure_complete()?;
+        let mut rows = BTreeMap::new();
+        for row in scanned.rows {
+            let key = key(&row)?;
+            ensure!(
+                !rows.contains_key(&key),
+                "{} holds two rows for {key}",
+                basin.table
+            );
+            rows.insert(key, row);
+        }
+        tracing::info!(
+            table = %basin.table,
+            snapshot = basin.snapshot,
+            rows = rows.len(),
+            "the switch explains its differences by the served Basin table"
+        );
+        self.basin = Some(BasinRows {
+            snapshot: basin.snapshot,
+            rows,
+        });
+        Ok(())
     }
 
     /// The dongs of the shard the served packs answer for: every one is checked, also those the
@@ -115,24 +304,28 @@ impl Takeover {
     }
 
     /// The summary record of the whole run.
-    pub(super) fn record(&self, compared: u64) -> TakeoverCheck {
+    pub(super) fn record(&self, compared: u64, explained: Explained) -> TakeoverCheck {
         TakeoverCheck {
             served_table: self.served_table.clone(),
             compared,
+            basin_snapshot: self.basin.as_ref().map(|basin| basin.snapshot.to_string()),
+            explained,
         }
     }
 
-    /// Holds one dong's documents to its served answers; returns how many were compared.
+    /// Holds one dong's documents (rendered from `rows`, one each) to its served answers; returns
+    /// how many were compared and, across catalogs, what the differences' moved rows explain.
     ///
     /// # Errors
     /// Refuses the dong when a document differs from its served one, or a served PNU has no
-    /// document now.
+    /// document now, unless across catalogs its Gold row moved.
     pub(super) async fn check_dong(
         &self,
         store: &ByPnuServingStore,
         dong: &str,
         documents: &[PackDocument],
-    ) -> anyhow::Result<u64> {
+        rows: &[&JsonMap<String, JsonValue>],
+    ) -> anyhow::Result<(u64, Explained)> {
         let packs = load_served_dong(store, &self.view, dong).await?;
         let schemas = self.schemas.iter().map(String::as_str).collect::<Vec<_>>();
         let mut differing = Vec::new();
@@ -170,6 +363,39 @@ impl Takeover {
                 differing.push(pnu.clone());
             }
         }
+        let compared = u64::try_from(documents.len())?;
+        if let Some(basin) = &self.basin {
+            let new = documents
+                .iter()
+                .zip(rows)
+                .map(|(document, row)| (document.pnu.as_str(), *row))
+                .collect::<BTreeMap<_, _>>();
+            let explained = explain(&differing, &basin.rows, &new).map_err(|unmoved| {
+                anyhow::anyhow!(
+                    "legal dong {dong}: {} PNUs answer otherwise than the {} packs serve them though \
+                     their Gold row did not move ({} at snapshot {} beside the new current row; \
+                     first: {:?}): a renderer or a current-row rule changes them. Nothing of this \
+                     dong is written and nothing is published (root ADR-0564 §6-5, 2026-12-10 \
+                     addendum)",
+                    unmoved.len(),
+                    self.served_table,
+                    self.served_table,
+                    basin.snapshot,
+                    unmoved.iter().take(MAX_DIFFERING).collect::<Vec<_>>()
+                )
+            })?;
+            if !explained.is_empty() {
+                tracing::info!(
+                    dong,
+                    documents = explained.documents,
+                    added = explained.added,
+                    removed = explained.removed,
+                    columns = ?explained.columns,
+                    "the switch took documents whose Gold row moved"
+                );
+            }
+            return Ok((compared, explained));
+        }
         let count = differing.len();
         differing.sort_unstable();
         differing.truncate(MAX_DIFFERING);
@@ -180,6 +406,154 @@ impl Takeover {
              Nothing of this dong is written and nothing is published (root ADR-0564 §6-5)",
             self.served_table
         );
-        Ok(u64::try_from(documents.len())?)
+        Ok((compared, Explained::default()))
+    }
+}
+
+/// What the Gold rows of the `differing` keys say: each served row (`basin`) beside its new current
+/// row (`new`). A key one side lacks was added or removed; a key on both whose content columns
+/// moved counts each such column. `Err` names the keys whose row did not move.
+fn explain(
+    differing: &[String],
+    basin: &BTreeMap<String, JsonMap<String, JsonValue>>,
+    new: &BTreeMap<&str, &JsonMap<String, JsonValue>>,
+) -> Result<Explained, Vec<String>> {
+    let mut explained = Explained::default();
+    let mut unmoved = Vec::new();
+    for key in differing {
+        match (basin.get(key), new.get(key.as_str())) {
+            (None, Some(_)) => explained.added += 1,
+            (Some(_), None) => explained.removed += 1,
+            (Some(served), Some(row)) => {
+                let moved = moved_columns(served, row);
+                if moved.is_empty() {
+                    unmoved.push(key.clone());
+                    continue;
+                }
+                for column in moved {
+                    *explained.columns.entry(column.to_owned()).or_default() += 1;
+                }
+            }
+            (None, None) => {
+                unmoved.push(key.clone());
+                continue;
+            }
+        }
+        explained.documents += 1;
+    }
+    if unmoved.is_empty() {
+        Ok(explained)
+    } else {
+        unmoved.sort_unstable();
+        Err(unmoved)
+    }
+}
+
+/// The content columns (a document's: `pack_lane_content_column`) whose values differ between two
+/// rows of one key, read as the switch's content check reads documents: a `*_json` cell as the
+/// values it says, a null as absent (`json_values::canonical`).
+fn moved_columns<'a>(
+    served: &'a JsonMap<String, JsonValue>,
+    row: &'a JsonMap<String, JsonValue>,
+) -> Vec<&'a str> {
+    let columns = served
+        .keys()
+        .chain(row.keys())
+        .map(String::as_str)
+        .filter(|column| pack_lane_content_column(column))
+        .collect::<BTreeSet<_>>();
+    columns
+        .into_iter()
+        .filter(|column| value(column, served.get(*column)) != value(column, row.get(*column)))
+        .collect()
+}
+
+fn value(column: &str, cell: Option<&JsonValue>) -> JsonValue {
+    let mut value = match cell {
+        Some(JsonValue::String(text)) if column.ends_with("_json") => {
+            serde_json::from_str(text).unwrap_or_else(|_| JsonValue::String(text.clone()))
+        }
+        Some(value) => value.clone(),
+        None => JsonValue::Null,
+    };
+    canonical(&mut value);
+    value
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MOVED: &str = "9999900000100000001";
+    const RESTAMPED: &str = "9999900000100000002";
+    const REMOVED: &str = "9999900000100000003";
+    const ADDED: &str = "9999900000100000004";
+    const NOWHERE: &str = "9999900000100000005";
+
+    fn row(pnu: &str, things: &str, stamp: &str) -> JsonMap<String, JsonValue> {
+        serde_json::json!({
+            "pnu": pnu, "things_json": things, "attached_via": "self",
+            "row_digest": stamp, "source_snapshot_id": stamp, "published_at_utc": stamp,
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default()
+    }
+
+    /// Root ADR-0564 §6-5, 2026-12-10 addendum: a document that differs across catalogs is taken
+    /// only where its Gold row moved; one whose row moved only in its stamps, or in how an engine
+    /// wrote the same JSON, names a renderer or a current-row rule and is refused.
+    #[test]
+    fn a_difference_across_catalogs_is_taken_only_where_its_gold_row_moved() {
+        let basin = BTreeMap::from([
+            (MOVED.to_owned(), row(MOVED, r#"{"n":1}"#, "basin")),
+            (
+                RESTAMPED.to_owned(),
+                row(RESTAMPED, r#"{"n":1,"note":null}"#, "basin"),
+            ),
+            (REMOVED.to_owned(), row(REMOVED, r#"{"n":1}"#, "basin")),
+        ]);
+        let mut restamped = row(RESTAMPED, r#"{ "n": 1.0 }"#, "lakekeeper");
+        restamped.insert("version_seq".to_owned(), 7.into());
+        restamped.insert("row_state".to_owned(), JsonValue::Null);
+        let (moved, added) = (
+            row(MOVED, r#"{"n":2}"#, "lakekeeper"),
+            row(ADDED, r#"{"n":1}"#, "lakekeeper"),
+        );
+        let new = BTreeMap::from([(MOVED, &moved), (RESTAMPED, &restamped), (ADDED, &added)]);
+        let keys = |keys: &[&str]| keys.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>();
+
+        let explained = explain(&keys(&[MOVED, REMOVED, ADDED]), &basin, &new);
+        assert_eq!(
+            explained,
+            Ok(Explained {
+                documents: 3,
+                added: 1,
+                removed: 1,
+                columns: BTreeMap::from([("things_json".to_owned(), 1)]),
+            })
+        );
+        assert_eq!(
+            explain(&keys(&[NOWHERE, MOVED, RESTAMPED]), &basin, &new),
+            Err(keys(&[RESTAMPED, NOWHERE]))
+        );
+        assert_eq!(explain(&[], &basin, &new), Ok(Explained::default()));
+    }
+
+    #[test]
+    fn what_moved_adds_up_over_dongs() {
+        let mut total = Explained::default();
+        for _ in 0..2 {
+            total += &Explained {
+                documents: 2,
+                added: 1,
+                removed: 0,
+                columns: BTreeMap::from([("things_json".to_owned(), 1)]),
+            };
+        }
+        assert_eq!(
+            (total.documents, total.added, total.columns["things_json"]),
+            (4, 2, 2)
+        );
     }
 }

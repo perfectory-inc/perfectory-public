@@ -3,7 +3,7 @@
 //! served PNU the new table no longer answers.
 
 use super::super::bake::DongProgress;
-use super::super::takeover::Takeover;
+use super::super::takeover::{BasinServed, Takeover};
 use super::*;
 
 /// The versions table the lane switches to; the cut-over baked `gold.building_panel`.
@@ -113,6 +113,38 @@ async fn the_switch_check_runs_for_another_table_and_refuses_a_patch() -> anyhow
     assert!(Takeover::needed(LANE, VERSIONS, None, false, &lane.store)
         .await?
         .is_none());
+    Ok(())
+}
+
+/// Root ADR-0564 §6-5, 2026-12-10 addendum: a run on the Lakekeeper catalog whose packs serve
+/// another catalog's table must be told that table, and only the one the packs serve.
+#[tokio::test]
+async fn a_switch_across_catalogs_needs_the_served_basin_table_named() -> anyhow::Result<()> {
+    let rows = vec![spark_row()?, empty_row(PNU_B)];
+    let lane = Lane::serving_objects("takeover-basin", &rows).await?;
+    lane.cut_over(&rows).await?;
+    let key = |_: &JsonMap<String, JsonValue>| anyhow::Ok(String::new());
+    let mut takeover = lane.takeover().await?;
+    let unnamed = takeover
+        .read_basin(None, true, None, &key)
+        .await
+        .expect_err("a run on Lakekeeper switched with no Basin table named");
+    assert!(
+        format!("{unnamed:#}").contains("names no Basin table"),
+        "{unnamed:#}"
+    );
+    // On the catalog its packs were baked from, the verdict-equal pair holds instead.
+    takeover.read_basin(None, false, None, &key).await?;
+    let other = BasinServed {
+        table: "gold.building_panel_elsewhere".to_owned(),
+        snapshot: 1,
+        metadata_location: "s3://lakehouse/__r2_data_catalog/synthetic.metadata.json".to_owned(),
+    };
+    let stale = takeover
+        .read_basin(Some(other), true, None, &key)
+        .await
+        .expect_err("a Basin table the packs do not serve was read");
+    assert!(format!("{stale:#}").contains("stale"), "{stale:#}");
     Ok(())
 }
 

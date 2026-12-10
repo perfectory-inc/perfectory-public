@@ -503,6 +503,16 @@ pub struct PackLane {
     gateway: ByPnuGatewayPolicy,
 }
 
+/// The settings naming the served Basin table a takeover across catalogs explains its differences
+/// by (root ADR-0564 §6-5, 2026-12-10 addendum), after a prefix: the AWS run gets them under the bake
+/// lane's (`collect_lane.basin_environment`), which passes them to its full bake under the lane's own
+/// ([`ByPnuLane::env`]).
+pub const BASIN_SETTINGS: [&str; 3] = [
+    "BASIN_TABLE",
+    "BASIN_SNAPSHOT_ID",
+    "BASIN_METADATA_LOCATION",
+];
+
 /// The Gold columns a pack lane's document does not carry: its key and its lineage.
 pub const PACK_LANE_NON_CONTENT_COLUMNS: [&str; 4] = [
     "pnu",
