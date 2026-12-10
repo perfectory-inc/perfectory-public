@@ -454,7 +454,7 @@ mod tests {
         let upserts: BTreeSet<String> = (0..60).map(|key| format!("{key:019}")).collect();
         let verdict_of = |recorded: Vec<String>, rest: u64| -> anyhow::Result<String> {
             finish(
-                "gold.parcel_nearby_versions",
+                "gold.parcel_nearby_facility",
                 &json!({}),
                 (&upserts, &BTreeSet::new(), 0),
                 100,

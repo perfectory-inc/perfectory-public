@@ -533,7 +533,7 @@ class LaneCutover(OperatorHarness):
         self.assertIn(f"bounded by {limit} min", gold[lanes[0]])
 
     def test_a_gold_the_publisher_builds_is_its_own_job_s_unit(self):
-        # Root ADR-0564, ADR-0567: parcel-nearby bakes gold.parcel_nearby_versions, which no Spark rebuild
+        # Root ADR-0564, ADR-0567: parcel-nearby bakes gold.parcel_nearby_facility, which no Spark rebuild
         # builds. Its gold step starts the lane's own job unit, bounded by that job's limit, and it has no
         # parity with a bundle Gold. 2026-11-12..13: the Spark build of it held the rebuild lock four times
         # for 160 minutes and never committed.

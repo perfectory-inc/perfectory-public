@@ -24,7 +24,7 @@ import iceberg_metadata  # noqa: E402
 class GoldInputReadiness(unittest.TestCase):
     def test_the_inputs_are_the_planners_required_and_unaccepted_optional_ones(self):
         # A table the publisher builds (root ADR-0564) waits for every table the graph feeds it from.
-        nearby = readiness.required_inputs("gold.parcel_nearby_versions")
+        nearby = readiness.required_inputs("gold.parcel_nearby_facility")
         self.assertIn("silver.parcel_boundary", nearby)
         self.assertIn("silver.airport", nearby)
         self.assertIn("silver.legal_dong_code_change", nearby)
@@ -72,7 +72,7 @@ class GoldInputReadiness(unittest.TestCase):
     def test_no_catalog_is_cannot_tell(self):
         environment = {key: value for key, value in os.environ.items()
                        if not key.startswith("FOUNDATION_PLATFORM_LAKEHOUSE_")}
-        result = subprocess.run([sys.executable, "-I", "-B", str(SCRIPT), "gold.parcel_nearby_versions"],
+        result = subprocess.run([sys.executable, "-I", "-B", str(SCRIPT), "gold.parcel_nearby_facility"],
                                 capture_output=True, text=True, env=environment, timeout=60)
         self.assertEqual(result.returncode, 65, result.stderr)
         self.assertIn("cannot tell", result.stderr)

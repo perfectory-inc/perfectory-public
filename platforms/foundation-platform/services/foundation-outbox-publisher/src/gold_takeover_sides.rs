@@ -583,7 +583,7 @@ mod tests {
     fn the_sides_share_the_replaced_columns_less_the_stamps() -> anyhow::Result<()> {
         let columns = compared_columns(
             contract("gold.parcel_nearby")?,
-            contract("gold.parcel_nearby_versions")?,
+            contract("gold.parcel_nearby_facility")?,
         );
         assert!(columns.contains(&"pnu"));
         for absent in [

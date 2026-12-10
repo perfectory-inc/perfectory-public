@@ -91,7 +91,7 @@ pub(crate) const OWNERSHIP_BUILD: KindBuild = KindBuild {
 
 /// Lane 7: the registered factories (root ADR-0449).
 pub(crate) const FACTORIES_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_factories_versions",
+    table: "gold.parcel_factory",
     lane: Serves::ByPnuLane("parcel-factories"),
     replaced: "gold.parcel_factories",
     job: "build-parcel-factories-versions",
@@ -137,7 +137,7 @@ pub(crate) const REAL_TRANSACTION_BUILD: KindBuild = KindBuild {
 /// list of each served parcel. A commit that only the stores moved records why (the stage's
 /// `change_explanation`, root ADR-0596). Committed whole: the explanation judges every 시도's diff.
 pub(crate) const NEARBY_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_nearby_versions",
+    table: "gold.parcel_nearby_facility",
     lane: Serves::ByPnuLane("parcel-nearby"),
     replaced: "gold.parcel_nearby",
     job: "build-parcel-nearby-versions",

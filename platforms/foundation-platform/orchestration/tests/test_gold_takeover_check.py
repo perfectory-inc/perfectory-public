@@ -80,7 +80,7 @@ class Declared(unittest.TestCase):
     def test_no_verdict_without_a_shadow_or_a_declared_check(self):
         self.assertEqual(check.declared(run(shadow_of=None), [DEFINITION], {}), [])
         self.assertEqual(check.declared(run(), [{"assets": DEFINITION["assets"]}], {}), [])
-        self.assertEqual(check.declared(run(table="gold.parcel_nearby_versions"), [DEFINITION], {}), [])
+        self.assertEqual(check.declared(run(table="gold.parcel_nearby_facility"), [DEFINITION], {}), [])
 
     def test_a_check_must_name_its_sido(self):
         definition = json.loads(json.dumps(DEFINITION))
@@ -97,7 +97,7 @@ class Declared(unittest.TestCase):
                 self.assertEqual(check.declared(run(table=table), definitions, {}), [(table, "41")])
         # A lane that took its table over shadows nothing and declares the check no more (root ADR-0564 §6-4).
         for table in ("gold.parcel_energy_use", "gold.parcel_register_master",
-                      "gold.parcel_demolition", "gold.parcel_factories_versions",
+                      "gold.parcel_demolition", "gold.parcel_factory",
                       "gold.parcel_sub_parcel", "gold.parcel_building_permit",
                       "gold.lineage_review_queue", "gold.industrial_complex_profile", "gold.parcel_boundary"):
             with self.subTest(taken_over=table):

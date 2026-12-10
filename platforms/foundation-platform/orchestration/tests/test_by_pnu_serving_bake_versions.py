@@ -1,7 +1,7 @@
 """A lane whose Gold is a table of appended row versions names its change set by version_seq
 (root ADR-0564 §5, ADR-0567), against the fake publisher of test_by_pnu_serving_bake.
 
-parcel-nearby bakes gold.parcel_nearby_versions. Its change set is the publisher's
+parcel-nearby bakes gold.parcel_nearby_facility. Its change set is the publisher's
 `export-gold-versions-change-set` (the keys whose version_seq lies between the reflected snapshot
 and the new one), not the Spark delta job, which would read every version of a key as a row; the
 command's verdict is the delta job's exit code. PNUs are synthetic (99999...).
@@ -63,7 +63,7 @@ class VersionsTableLane(unittest.TestCase):
         [change] = [call for call in calls if call["command"] == "versions-change-set"]
         env = change["env"]
         prefix = "FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_"
-        self.assertEqual(env[prefix + "TABLE"], "gold.parcel_nearby_versions")
+        self.assertEqual(env[prefix + "TABLE"], "gold.parcel_nearby_facility")
         self.assertEqual((env[prefix + "BASELINE_SNAPSHOT_ID"], env[prefix + "CURRENT_SNAPSHOT_ID"]), ("150", "202"))
         self.assertFalse([call for call in calls if call["command"] == "delta"], "the Spark delta job ran")
         [export] = [call for call in self.exports(calls) if call["command"].endswith("-section-packs")]

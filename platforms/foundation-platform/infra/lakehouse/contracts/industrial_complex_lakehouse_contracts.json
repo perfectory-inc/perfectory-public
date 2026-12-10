@@ -17144,8 +17144,8 @@
         "unit": "derived"
       }
     },
-    "gold.parcel_nearby_versions": {
-      "table_name": "gold.parcel_nearby_versions",
+    "gold.parcel_nearby_facility": {
+      "table_name": "gold.parcel_nearby_facility",
       "physical_format": "Parquet",
       "serving_role": "Projection",
       "current_row_predicate": null,
@@ -17460,8 +17460,8 @@
         "unit": "derived"
       }
     },
-    "gold.parcel_factories_versions": {
-      "table_name": "gold.parcel_factories_versions",
+    "gold.parcel_factory": {
+      "table_name": "gold.parcel_factory",
       "physical_format": "Parquet",
       "serving_role": "Projection",
       "current_row_predicate": null,

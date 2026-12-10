@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "draft"
 domain: "foundation-platform"
 description:
-  purpose: "gold.parcel_nearby_versions 가 칸을 물려받는 계약의 모양이다. 판을 쌓는 표는 옛 표 옆에 태어나지만(루트 ADR-0564 §1) 주변 표는 옛 표 없이 태어났으므로 이 표는 만들지 않는다: Spark 생산자는 한 번도 커밋하지 못하고(160 분 상한에 네 번) 지워졌다."
+  purpose: "gold.parcel_nearby_facility 가 칸을 물려받는 계약의 모양이다. 판을 쌓는 표는 옛 표 옆에 태어나지만(루트 ADR-0564 §1) 주변 표는 옛 표 없이 태어났으므로 이 표는 만들지 않는다: Spark 생산자는 한 번도 커밋하지 못하고(160 분 상한에 네 번) 지워졌다."
 team:
   name: "foundation-platform"
 servers:
