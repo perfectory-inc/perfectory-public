@@ -35,6 +35,7 @@ locals {
     { name = "TF_VAR_login_policy", value = file("${local.identity_platform}/config/staff-login-policy.v1.json") },
     { name = "TF_VAR_principal_policy", value = file("${local.identity_platform}/config/workload-principal-policy.v1.json") },
     { name = "TF_VAR_principal_kind_action", value = file("${local.identity_platform}/infra/zitadel/actions/principal-kind.js") },
+    { name = "TF_VAR_access", value = jsonencode(local.contract.staff.access) },
   ]
   identity_configuration = sha256(jsonencode(local.identity_config_inputs))
 }
@@ -62,6 +63,13 @@ resource "aws_secretsmanager_secret_version" "identity_config" {
 resource "aws_secretsmanager_secret" "identity_results" {
   name        = local.identity.secrets.results
   description = "The Zitadel configuration's results (project_id, consoles' clients, the workload principals' bindings), written by the identity config task."
+}
+
+# Cloudflare Access's client (contract staff.access): the config task writes it apart from the results, so the
+# Cloudflare apply reads this secret alone, none of the consoles' clients.
+resource "aws_secretsmanager_secret" "access_client" {
+  name        = local.contract.staff.access.client_secret
+  description = "Cloudflare Access's OIDC client at the Zitadel (client_id, client_secret), written by the identity config task."
 }
 
 resource "aws_security_group" "identity" {
@@ -94,7 +102,7 @@ data "aws_iam_policy_document" "identity_config" {
   statement {
     sid       = "StoreTheResults"
     actions   = ["secretsmanager:PutSecretValue"]
-    resources = [aws_secretsmanager_secret.identity_results.arn]
+    resources = [aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.access_client.arn]
   }
 }
 
@@ -145,7 +153,7 @@ resource "aws_ecs_task_definition" "identity_config" {
         "export PG_CONN_STR=\"postgres://$DATABASE_USER:$DATABASE_PASSWORD@$DATABASE_HOST:$DATABASE_PORT/$DATABASE_NAME?sslmode=require\";",
         "tofu init -input=false -no-color -lockfile=readonly;",
         "tofu apply -input=false -no-color -auto-approve;",
-        "tofu output -json results > /results/results.json",
+        "tofu output -json results > /results/results.json; tofu output -json access > /results/access.json",
       ])]
       environment = local.identity_config_inputs
       secrets = [
@@ -164,13 +172,15 @@ resource "aws_ecs_task_definition" "identity_config" {
       essential  = true
       entryPoint = ["/bin/sh", "-c"]
       command = [join(" ", [
-        "set -eu; test -s /results/results.json;",
+        "set -eu; test -s /results/results.json; test -s /results/access.json;",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$RESULTS_SECRET\" --secret-string file:///results/results.json --query VersionId --output text > /dev/null;",
-        "rm -f /results/results.json; echo 'identity config: stored the results'",
+        "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$ACCESS_SECRET\" --secret-string file:///results/access.json --query VersionId --output text > /dev/null;",
+        "rm -f /results/results.json /results/access.json; echo 'identity config: stored the results and the Access client'",
       ])]
       environment = [
         { name = "REGION", value = local.contract.region },
         { name = "RESULTS_SECRET", value = aws_secretsmanager_secret.identity_results.arn },
+        { name = "ACCESS_SECRET", value = aws_secretsmanager_secret.access_client.arn },
       ]
       dependsOn        = [{ containerName = "apply", condition = "SUCCESS" }]
       mountPoints      = [{ sourceVolume = "results", containerPath = "/results" }]

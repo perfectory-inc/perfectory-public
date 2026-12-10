@@ -115,3 +115,14 @@ Trust 켜기, Access 앱과 본인 메일, 터널 만들기)와 터널 토큰을
 ---
 
 2026-12-03 (W123): 원장 버킷과 서울 앞문은 GitHub Actions 가 적용한다. 호스트는 콘솔 엣지만 적용한다([ADR-0637](./0637-cloudflare-deploys-and-edge-applies-run-in-github-actions-under-narrow-account-tokens-and-the-edge-state-is-kms-encrypted.md)).
+
+## 덧붙임 2026-12-10: 콘솔 Access 의 로그인은 Zitadel 로 (W130c, 코디네이터 결정 B)
+
+- 사장이 콘솔 Access 의 일회용 PIN 을 받지 못했다(12-10). 조사해 보니 호스트 edge 적용(`foundation-edge-settings`)이 적어도 12-04 부터 계정 토큰 401 로 매번 실패하고 있었다. 직원 목록을 호스트 identity DB 에서 복사하는 방식은 그 뒤로 아무것도 고치지 못했다.
+- 그래서 목록을 복사하지 않는다. Access 의 IdP 를 AWS Zitadel(`id.perfectory.io`)의 OIDC 클라이언트로 바꾼다.
+  - Access 의 OIDC-claims 규칙은 최상위 클레임 값만 맞춘다. Zitadel 의 역할 클레임은 중첩 맵이라 맞출 수 없다.
+  - 그래서 표준인 "할당 필수" 모양을 쓴다. Zitadel 에 Access 전용 프로젝트(계약 `staff.access.project`)를 두고 "Check authorization on Authentication"(`project_role_check`)을 켠다. 역할(`staff`)이 없는 사람은 인증되지 않는다. Access 정책은 그 IdP 의 로그인을 허용한다.
+  - 직원 추가는 Zitadel 의 권한 부여(grant) 하나다. 사장의 권한은 구성이 만든다.
+- 이 덧붙임의 첫 조각은 Zitadel 쪽이다: 프로젝트, 역할, 사장 권한, OIDC 앱. 앱의 클라이언트는 결과 비밀과 따로 `perfectory-platform/access-oidc-client` 에 둔다. Cloudflare 적용이 읽는 것은 이 비밀 하나다.
+- 다음 조각은 Cloudflare 쪽이다. 호스트 스택의 일곱 자원(조직, IdP, 정책, 앱 `dawneer`, 터널, 터널 구성, DNS)을 CI `cloudflare-apply` 의 identity-edge 로 import 한다. 지우고 다시 만드는 plan 이 나오면 멈춘다. 그다음 IdP 를 OIDC 로 바꾸고(PIN 제거) 호스트 edge 적용을 은퇴시킨다. 순서는 사장 비밀번호·주소 이전 다음이다.
+- 비용(월, 계산): 비밀 하나 0.40 USD.
