@@ -37,11 +37,8 @@
     "test_section_coverage_spark.py": 6,
     "test_served_snapshot_pins_iceberg.py": 8,
     "test_silver_readback_batch_spark.py": 5,
-    "test_unit_price_batch_order_iceberg.py": 7,
     "test_unit_price_history_spark.py": 24,
     "test_unit_price_panel_iceberg.py": 96,
-    "test_vintage_versions_iceberg.py": 17,
-    "test_vintage_versions_spark.py": 25,
     "test_vworld_parcel_number_change_history.py": 6,
     "test_real_transaction_gold.py": 319
   }

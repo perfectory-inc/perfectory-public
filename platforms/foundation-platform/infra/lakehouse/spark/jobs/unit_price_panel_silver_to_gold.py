@@ -74,7 +74,6 @@ def parse_args(argv=None):
     parser.add_argument("--iceberg-snapshot-id", required=True,
                         help="Title-table Iceberg snapshot to read; local source identity in parquet mode.")
     parser.add_argument("--source-snapshots-path", help="JSON file mapping all Silver tables to pinned Iceberg snapshot IDs.")
-    parser.add_argument("--price-source-snapshot-id", help="Exact logical price batch within the pinned append-only Silver snapshot.")
     parser.add_argument("--published-at-utc")
     parser.add_argument("--allow-non-smoke-overwrite", action="store_true")
     parser.add_argument("--validate-only", action="store_true")
@@ -100,22 +99,18 @@ def validate_args(args):
     for name in ("expected_count", "minimum_count"):
         if getattr(args, name) is not None and getattr(args, name) < 0:
             raise ValueError(f"--{name.replace('_', '-')} must be non-negative")
-    if args.price_source_snapshot_id is not None and not args.price_source_snapshot_id.strip():
-        raise ValueError("--price-source-snapshot-id must be non-empty")
     if (args.write_mode == "iceberg" and args.iceberg_write_mode == "overwrite" and
             not args.validate_only and not args.target_iceberg_table.endswith("_smoke") and
             not args.allow_non_smoke_overwrite):
         raise ValueError("Refusing non-smoke overwrite without --allow-non-smoke-overwrite")
     if args.input_mode == "iceberg" or args.write_mode == "iceberg":
         assert_catalog_env(args.iceberg_catalog_name)
-    if incremental.validate_arguments(args, ALL_SOURCES) is not None and args.price_source_snapshot_id:
-        raise ValueError("--incremental-from-snapshots cannot compare a --price-source-snapshot-id batch")
     return load_source_snapshot_pins(args.input_mode, args.source_snapshots_path,
                                      ALL_SOURCES, TITLE_SOURCE, args.iceberg_snapshot_id)
 
 
 def read_inputs(spark, args, pins, snapshots=None):
-    """Every input at `pins` (the price table at its newest batch); `snapshots` collects batch ids."""
+    """Every input's current rows at `pins`; `snapshots` collects the newest batch id of each."""
     frames = {}
     for name in ALL_SOURCES:
         frame = panel.read_source(spark, args, name, pins)

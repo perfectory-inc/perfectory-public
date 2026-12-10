@@ -27,6 +27,11 @@ mod invocation_cleanup;
 pub use invocation_cleanup::{ONEOFF_LABEL, PROJECT_LABEL};
 mod silver_refresh;
 
+/// The compare append a lane's release takes, for a job that composes its release from other
+/// tables (root ADR-0317 2026-12-10: the unit prices).
+pub use silver_refresh::duckdb_release::{
+    append_release, CompareTarget, Release as CompareRelease, ReleaseAppend,
+};
 pub use silver_refresh::export_commands as silver_refresh_export_commands;
 
 const LAKEHOUSE_COMPOSE_COMMAND: &str = "docker compose -f compose.lakehouse.yml";
@@ -130,12 +135,6 @@ pub fn stop_lakehouse_maintenance() -> anyhow::Result<()> {
 /// or killed bake left behind (root ADR-0133 §7).
 pub fn stop_parcel_tile_bake() -> anyhow::Result<()> {
     invocation_cleanup::run(invocation_cleanup::Job::ParcelTileBake)
-}
-
-/// `ExecStopPost` of foundation-unit-price-versions-migrate.service: remove the Spark container a
-/// timed-out or killed run left behind (root ADR-0317 §5.2).
-pub fn stop_unit_price_versions() -> anyhow::Result<()> {
-    invocation_cleanup::run(invocation_cleanup::Job::UnitPriceVersions)
 }
 
 pub async fn run_floor_cycle() -> anyhow::Result<()> {

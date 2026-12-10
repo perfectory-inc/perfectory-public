@@ -607,9 +607,6 @@
    "SC2312": 16,
    "SC2329": 1
   },
-  "platforms/foundation-platform/scripts/ops/unit-price-versions-migrate.sh": {
-   "SC2312": 5
-  },
   "platforms/foundation-platform/scripts/ops/zoning-tile-bake.sh": {
    "SC2312": 5
   },

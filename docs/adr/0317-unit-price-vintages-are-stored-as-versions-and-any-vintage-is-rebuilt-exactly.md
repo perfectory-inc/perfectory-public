@@ -162,3 +162,25 @@
 - 읽는 쪽: `unit_official_price_stage` 가 가격을 판 기준으로 읽는다(§3: 판 이하의 버전 중 키마다 최신, 삭제 표시 제외,
   전유부와 같은 틀). 호스트의 Basin 가격 표는 전체 사본 그대로이고 호스트 가격 레인은 꺼져 있어 바뀌지 않는다. 호스트의
   조합(세대 가격 다시 만들기)은 가격 부품이 AWS 로 옮길 때 끈다(정리 원장).
+
+---
+
+2026-12-10 덧붙임, 세대 가격(W121g, 코디네이터 msg_6ad4427f2daf "쓰는 쪽·옛 조합과 이행의 은퇴·읽는 쪽의 현재 행을 한
+PR 로", msg_797acf2d4153): §5.3·§6 의 세대 가격(`silver.unit_official_price`)도 버전 모양이 그 이름을 가진다(루트 ADR-0626
+규칙 7). 쓰는 쪽은 발행기의 `build-unit-official-price-versions`(AWS 레인 `silver_unit_official_price_versions_build`,
+run-gold-versions)이고, 그림자가 아니라 쓴다.
+
+- 쓰기: 가격 표의 커밋이 기록한 판 가운데 이 표가 아직 없는 것을 오래된 것부터 하나씩, 두 HUB 표를 그 판의 모습으로(§3,
+  이 실행이 읽은 머리에서) DuckDB 로 조합한다(`unit_official_price_stage`, 옛 Spark 조합의 SQL 그대로). 조합은 전국 것이고,
+  Silver 레인의 공통 비교 append(`append_release`, 루트 ADR-0599)가 (mgm_bldrgst_pk, base_date) 마다 바뀐 키의 행과 사라진
+  키의 삭제 표시만 판 하나에 커밋 하나로 쌓는다. 표의 키마다 최신은 판, 같은 판이면 적재 시각 순이다(계약의
+  `current_row_latest`, `keep_ties` 거짓 — 한 (세대, 기준일) 에 두 행이면 읽는 쪽이 거부한다).
+- 기다림: 전유부가 그 판의 달이나 뒤의 판을 아직 갖지 않으면 그 판은 기다린다. 먼저 조합하면 옛 전유부로 굳고, 조합한 판은
+  다시 조합하지 않기 때문이다(쌓기만). 전유부의 어느 판보다 오래된 판은 그 모습으로 조합할 수 없어 건너뛰고 요약에 적는다.
+- 은퇴: Spark 조합(`unit_official_price.py`, gold_panel_rebuild 의 0단계)과 일회성 이행(`vintage_versions.py`,
+  `unit_price_versions_migration` 의 유닛·스크립트·정의·계약), 이행 대조(`export-unit-official-price-takeover-sides`,
+  takeover_equal)를 지운다. Basin 의 `silver.unit_official_price_versions` 계약은 Basin 이 꺼질 때까지 섬으로 남는다.
+- 읽는 쪽: 건물 패널(`building_panel_silver_to_gold.py`)·세대 가격 패널(`unit_price_panel_silver_to_gold.py`)·세대 가격
+  Gold(`unit_price_stage`)는 묶음 하나를 고르지 않고 계약의 현재 행을 읽는다(묶음 고르기 `--price-source-snapshot-id`·
+  `newest_batch`·`unit_price_stage::batch` 를 지운다). Gold 의 커밋은 여전히 가장 새 판의 조합 id 를 입력 묶음으로 적어,
+  새 판이 바꾼 키의 몫이 큰 커밋을 설명한다.

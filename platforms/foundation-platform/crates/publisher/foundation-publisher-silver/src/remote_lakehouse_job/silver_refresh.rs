@@ -28,7 +28,7 @@ use anyhow::{ensure, Context};
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde::Deserialize;
 
-mod duckdb_release;
+pub(in crate::remote_lakehouse_job) mod duckdb_release;
 mod execute;
 mod land;
 #[cfg(test)]
@@ -796,7 +796,8 @@ async fn append_on_duckdb(
     evidence_name: &str,
     mut evidence: Vec<String>,
 ) -> anyhow::Result<u64> {
-    let appended = duckdb_release::append_release(contract, catalog, release).await?;
+    let target = duckdb_release::CompareTarget::of_lane(contract)?;
+    let appended = duckdb_release::append_release(&target, catalog, release).await?;
     let summary = serde_json::to_string(&appended)?;
     println!(
         "silver-refresh {}: silver-release-append {summary}",

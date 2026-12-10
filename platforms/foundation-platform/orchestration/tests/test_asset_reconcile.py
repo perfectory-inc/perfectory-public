@@ -320,10 +320,11 @@ class Reconciler(unittest.TestCase):
         self.assertEqual((parcel.uri, building.uri), ("iceberg://gold.parcel_panel", "iceberg://gold.building_panel"))
         self.assertIn("silver.land_transfer_history", parcel.inputs)
         self.assertNotIn("silver.parcel_lineage", parcel.inputs, "held back from a real rebuild (unmeasured_inputs)")
-        # The unit price join is the job's own output: neither it nor its hub registers are an input the
-        # building panel's pins record, so they would leave the asset owed for ever.
+        # The unit prices are their own lane's (root ADR-0317 2026-12-10 addendum) and the building panel's
+        # pins record them; their hub registers are not the panel's input.
         self.assertEqual(building.inputs, ("silver.building_register_floor", "silver.building_register_title",
-                                           "silver.building_register_unit", "silver.building_register_unit_area"))
+                                           "silver.building_register_unit", "silver.building_register_unit_area",
+                                           "silver.unit_official_price"))
         pins = {name: "5" for name in parcel.inputs}
         self.catalog["gold.parcel_panel"] = table(snap("601", None, 0, operation="overwrite", pins=pins),
                                                   snap("602", "601", 5, operation="replace"))

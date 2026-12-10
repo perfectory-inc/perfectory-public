@@ -8,8 +8,8 @@
 //! (`foundation_publisher_silver::kind_versions_stage`, one stage per kind) and the publisher appends
 //! the keys that changed (`gold_versions_commit`). A new lane is a stage, a [`KindBuild`], a kind line
 //! and a job. What a lane needs beyond its SQL is declared, never a driver of its own (root ADR-0615
-//! §7): inputs pinned to another Gold's build (the rebuild contract's `pins_from`), an input read by
-//! one batch (`batch_input`), and checks of the whole build held before anything is appended
+//! §7): inputs pinned to another Gold's build (the rebuild contract's `pins_from`), an input whose
+//! newest batch every commit records (`batch_input`), and checks of the whole build held before anything is appended
 //! (`national_checks`).
 //!
 //! While a lane serves the Spark table its versions table replaces, the versions table is its shadow:
@@ -39,9 +39,8 @@ use foundation_publisher_silver::{
     factory_kind_stage::FACTORIES,
     industrial_complex_boundary_served_stage,
     kind_versions_stage::{
-        build_in_parts, ensure_no_commit_tables, leave_input_batch, load_ranged, load_region,
-        spool, spool_base, targets_from_spools, KindVersionsStage, NationalCheck, ResultCheck,
-        PARCEL_SOURCE,
+        build_in_parts, ensure_no_commit_tables, load_ranged, load_region, spool, spool_base,
+        targets_from_spools, KindVersionsStage, NationalCheck, ResultCheck, PARCEL_SOURCE,
     },
     land_ownership_stage::OWNERSHIP,
     onbid_kind_stage::PUBLIC_AUCTION,
@@ -434,13 +433,9 @@ async fn run_by_sido(
         catalog: LAKEHOUSE_CATALOG,
         pins: &new_pins,
     };
-    // The batch the lane reads, chosen at the pins and left for its read.
+    // The input's newest batch at the pins, which the commit records.
     let chosen_batch = match (batch_input, &ingest_log) {
-        (Some(batch), Some(log)) => {
-            let id = (batch.choose)(connection, &source, log)?;
-            leave_input_batch(connection, &id)?;
-            Some(id)
-        }
+        (Some(batch), Some(log)) => Some((batch.choose)(connection, &source, log)?),
         _ => None,
     };
     // A moved batch explains a change of any size too, as a moved code version does.

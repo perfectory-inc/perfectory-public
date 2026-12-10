@@ -1,26 +1,29 @@
 //! One vintage's unit prices in `DuckDB` (root ADR-0095, ADR-0182, ADR-0317 §6).
 //!
-//! It was the Spark join `unit_official_price.py`, which `gold-panel-rebuild.sh` runs before the
-//! building panel: the prices as they stood at the vintage (`silver.building_register_apartment_price`,
-//! its versions at or before the vintage, root ADR-0317 §5.3), each (management key, reference
-//! date)'s confirmed notice, joined to the exclusive units as they stood at the vintage
-//! (`silver.building_register_exclusive_unit`, the same read: the contract's current-row rule over
-//! the versions at or before the vintage, `platform_contracts.rows_as_of`) on a 19-digit PNU
+//! It was the Spark join `unit_official_price.py` (retired with the table's move to Lakekeeper, root
+//! ADR-0317 2026-12-10 addendum): the prices as they stood at the vintage
+//! (`silver.building_register_apartment_price`, its versions at or before the vintage, root ADR-0317
+//! §5.3), each (management key, reference date)'s confirmed notice, joined to the exclusive units
+//! as they stood at the vintage (`silver.building_register_exclusive_unit`, the same read: the
+//! contract's current-row rule over the versions at or before the vintage) on a 19-digit PNU
 //! (`compose.sql`). A management key that names two units is refused, over the whole dictionary,
-//! before any row is joined. A batch names its inputs (`price:<n>|exclusive:<n>|vintage:<yyyymm>`,
-//! [`BatchPins`]), so a composition of a batch reads exactly what that batch's join read.
+//! before any row is joined. A composition names its inputs
+//! (`price:<n>|exclusive:<n>|vintage:<yyyymm>`, [`BatchPins`]): its rows' `source_snapshot_id`.
 
 use anyhow::{bail, ensure, Context};
 use duckdb::Connection;
 use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
 };
+use sha2::{Digest, Sha256};
 
 use crate::duckdb_parquet_stage::{table_at, with_contract_columns};
-use crate::unit_price_stage::batch::batch_vintage;
 
-/// The table a batch's join appends to while the readers read it (root ADR-0182).
-pub const REPLACED: &str = "silver.unit_official_price";
+/// The table each vintage's composition is compared into (root ADR-0317 2026-12-10 addendum).
+pub const TABLE: &str = "silver.unit_official_price";
+/// What a composed unit price is besides its key `(mgm_bldrgst_pk, base_date)`: where it is served
+/// and its value (root ADR-0317 §4). The compare reads these; the load's columns are not content.
+pub const CONTENT: [&str; 5] = ["pnu", "dong_name", "ho_name", "price_won", "sido"];
 /// The prices, appended as each vintage's changed (management key, reference date) keys (root
 /// ADR-0317 §5.3, ADR-0311 2026-12-10).
 pub const PRICE_TABLE: &str = "silver.building_register_apartment_price";
@@ -31,6 +34,25 @@ const COMPOSE_SQL: &str = include_str!("unit_official_price_stage/compose.sql");
 const DICTIONARY_COLUMNS: &[&str] = &["mgmt_key", "pnu", "dong_name", "ho_name"];
 /// The prices' columns the join reads.
 const PRICE_COLUMNS: &[&str] = &["mgmt_key", "base_date", "notice_date", "price_won"];
+
+/// The composition's code version, which the build reports.
+///
+/// The digest of what composes a vintage: its SQL, the columns it reads and the content it
+/// compares. The lane's code version digests this file (root ADR-0635): a composition that changed
+/// composes the vintages after it, never one already in the table (append-only).
+#[must_use]
+pub fn code_version() -> String {
+    let mut hash = Sha256::new();
+    for text in std::iter::once(COMPOSE_SQL)
+        .chain(DICTIONARY_COLUMNS.iter().copied())
+        .chain(PRICE_COLUMNS.iter().copied())
+        .chain(CONTENT)
+    {
+        hash.update(text.as_bytes());
+        hash.update([0]);
+    }
+    format!("{:x}", hash.finalize())
+}
 
 /// The inputs one batch joined: the two hub snapshots and the vintage it names.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -49,13 +71,17 @@ impl BatchPins {
     /// # Errors
     /// The id is not one the join writes.
     pub fn parse(batch: &str) -> anyhow::Result<Self> {
-        let vintage = batch_vintage(batch)
-            .with_context(|| format!("{batch:?} is not a batch of {REPLACED}"))?;
-        // `batch_vintage` held the shape: digits between the three labels.
-        let (price, rest) = batch["price:".len()..]
-            .split_once("|exclusive:")
-            .context("a batch names its unit snapshot")?;
-        let exclusive = rest.split_once("|vintage:").map_or(rest, |(id, _)| id);
+        let refused = || format!("{batch:?} is not a composition of {TABLE}");
+        let digits =
+            |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+        let rest = batch.strip_prefix("price:").with_context(refused)?;
+        let (price, rest) = rest.split_once("|exclusive:").with_context(refused)?;
+        let (exclusive, vintage) = rest.split_once("|vintage:").with_context(refused)?;
+        ensure!(
+            digits(price) && digits(exclusive) && digits(vintage) && vintage.len() == 6,
+            "{}",
+            refused()
+        );
         let snapshot = |digits: &str| -> anyhow::Result<i64> {
             digits
                 .parse()

@@ -5,8 +5,9 @@
 //! One row per (PNU, building) holding the official price history of every priced unit placed there:
 //! a unit is placed under the PNU whose building document carries it (`building_unit_placement`, the
 //! building panel's rule), its building the title its evidenced link names (the nil UUID when none).
-//! A unit's history is every (reference date, price) of the price table's newest vintage batch, newest
-//! date first; a row's units are ordered by their catalog id. The register rows are their contracts'
+//! A unit's history is every (reference date, price) of the price table's current rows (each the
+//! newest vintage's, root ADR-0317 2026-12-10 addendum), newest date first; a row's units are ordered
+//! by their catalog id. The register rows are their contracts'
 //! current rows; a register row without a PNU is dropped and counted, one whose PNU breaks the
 //! cadastral grammar or whose key repeats is refused, and a price whose (unit, date) repeats or whose
 //! value is invalid is refused, priced unit or not, as the Spark job refuses them.
@@ -17,10 +18,9 @@
 //! new 법정동 codes a unit is still placed under the PNU its parcel is served by.
 //!
 //! What the lane gives the shared driver: the registers read and placed once, nationally
-//! ([`KindVersionsStage::prepare`]: narrow, a key and two PNUs per unit); the price table read by
-//! one batch ([`KindVersionsStage::batch_input`]: the newest vintage's, chosen by the table's ingest
-//! log); that batch joined to the placement and spooled by the 시도 of the PNU each unit is served
-//! under, by the shared split ([`KindVersionsStage::spool_more`]); a 시도 of it loaded
+//! ([`KindVersionsStage::prepare`]: narrow, a key and two PNUs per unit); the price table's current
+//! rows joined to the placement and spooled by the 시도 of the PNU each unit is served under, by the
+//! shared split ([`KindVersionsStage::spool_more`]); a 시도 of it loaded
 //! ([`KindVersionsStage::load_more`]) and built a 시군구 at a time by the shared build. The registers
 //! are pinned to the building Gold's build by the rebuild contract's `pins_from`, which the driver
 //! reads. Every run builds every row: any input moves every document, the reading is the cost, and a
@@ -30,11 +30,7 @@
 //! ([`KindVersionsStage::national_checks`]). The documents are written as `DuckDB` writes JSON; the
 //! takeover verdict compares them as values.
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::Path,
-    time::Instant,
-};
+use std::{collections::BTreeMap, path::Path, time::Instant};
 
 use anyhow::{ensure, Context};
 use duckdb::Connection;
@@ -44,25 +40,25 @@ use sha2::{Digest, Sha256};
 use crate::building_unit_placement::{self, catalog_digest_sql, catalog_id_sql};
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::kind_versions_stage::{
-    current_rows_query, elapsed, fill, input_batch, is_plain, renumbering_join, served_pnu,
-    spool_by_sido, BatchInput, KindVersionsStage, NationalCheck, ResultCheck, RowSet,
-    CODE_CHANGE_SOURCE, PARCEL_SOURCE, SHARED_SQL,
+    current_rows_query, elapsed, fill, is_plain, renumbering_join, served_pnu, spool_by_sido,
+    BatchInput, KindVersionsStage, NationalCheck, ResultCheck, RowSet, CODE_CHANGE_SOURCE,
+    PARCEL_SOURCE, SHARED_SQL,
 };
 use crate::parcel_nearby_stage::Source;
-
-pub mod batch;
 
 /// The register titles a building is.
 pub const TITLE_SOURCE: &str = "silver.building_register_title";
 /// The register units.
 pub const UNIT_SOURCE: &str = "silver.building_register_unit";
-/// The units' reference-date prices, one batch per vintage.
+/// The units' reference-date prices: a version per (unit, reference date), the newest vintage's
+/// current (`unit_official_price_versions_build`).
 pub const PRICE_SOURCE: &str = "silver.unit_official_price";
+/// The commit property that names the newest vintage's composition a commit read (root ADR-0564 §9
+/// 차례 4): a new vintage explains a change of any size.
+pub const PRICE_BATCH_PROPERTY: &str = "foundation.unit-price-batch";
 /// The building of a unit no evidenced link places in one.
 pub const UNLINKED_BUILDING_ID: &str = "00000000-0000-0000-0000-000000000000";
-/// The commit property that names the price batch a commit read (root ADR-0564 §9 차례 4).
-pub const PRICE_BATCH_PROPERTY: &str = "foundation.unit-price-batch";
-/// The spool, and a 시도's table, of the batch's prices joined to the placement.
+/// The spool, and a 시도's table, of the current prices joined to the placement.
 const PRICES: &str = "prices";
 /// What the read dropped, `(name, breaches, judged)`, for the checks that report it.
 const READ_COUNTS: &str = "unit_price_read";
@@ -92,13 +88,12 @@ const TITLES_SQL: &str = "\
 CREATE OR REPLACE TABLE titles AS \
 SELECT mgm_bldrgst_pk, pnu, @id@ AS id FROM (SELECT *, @digest@ AS d FROM title_rows);";
 
-/// The price batch joined to the placement, the rows of the [`PRICES`] spool: a price of no placed
+/// The current prices joined to the placement, the rows of the [`PRICES`] spool: a price of no placed
 /// unit has no PNU, and the shared split writes it under no 시도.
 const PRICE_QUERY: &str = "\
 SELECT p.mgm_bldrgst_pk, p.base_date, p.price_won, pl.serving_pnu AS pnu, \
   coalesce(pl.building_id, '@unlinked@') AS building_id, pl.unit_id \
-FROM (SELECT mgm_bldrgst_pk, base_date, price_won FROM @prices@ \
-      WHERE source_snapshot_id = '@batch@') p \
+FROM (@prices@) p \
 LEFT JOIN placed pl USING (mgm_bldrgst_pk)";
 
 /// A 시도 of the spool that holds no price.
@@ -318,47 +313,46 @@ pub fn read_registers(connection: &Connection, source: &Source<'_>) -> anyhow::R
     })
 }
 
-/// The price table at `source`, with every contract column.
-fn prices_relation(connection: &Connection, source: &Source<'_>) -> anyhow::Result<String> {
+/// The price table's current rows at `source` (its contract's one rendering, root ADR-0564 §4): each
+/// (unit, reference date)'s price as the newest vintage composed it, none a vintage removed. The key
+/// forbids ties, and a tie leaves a (unit, date) twice, which every price part refuses
+/// (`PRICE_REFUSALS_SQL`), so this read does not check them itself.
+fn current_prices(
+    connection: &Connection,
+    source: &Source<'_>,
+    columns: &[&str],
+) -> anyhow::Result<String> {
     let contract = lakehouse_domain::industrial_complex_lakehouse_contracts()
         .iter()
         .find(|contract| contract.table_name == PRICE_SOURCE)
         .with_context(|| format!("no lakehouse contract for {PRICE_SOURCE}"))?;
-    with_contract_columns(connection, contract, &source.of(PRICE_SOURCE)?)
+    let latest = contract
+        .current_row_latest()
+        .with_context(|| format!("{PRICE_SOURCE} keeps no versions per key"))?;
+    let read = with_contract_columns(connection, contract, &source.of(PRICE_SOURCE)?)?;
+    Ok(latest.current_rows_sql(&read, columns, "TRUE"))
 }
 
-/// The `source_snapshot_id`s the price table holds at `source`, the batches [`batch::chosen_batch`]
-/// chooses among.
+/// The newest vintage's composition among the price table's current rows at `source`
+/// ([`BatchInput::choose`]): its `source_snapshot_id`, which every commit records.
 ///
 /// # Errors
-/// Returns an error when the table cannot be read.
-pub fn batch_ids(connection: &Connection, source: &Source<'_>) -> anyhow::Result<BTreeSet<String>> {
-    let prices = prices_relation(connection, source)?;
-    let ids: BTreeSet<Option<String>> = connection
-        .prepare(&format!("SELECT DISTINCT source_snapshot_id FROM {prices}"))?
-        .query_map([], |row| row.get(0))?
-        .collect::<Result<_, _>>()?;
-    // A null id is no batch: as the empty one, it leaves the mix to be refused.
-    Ok(ids.into_iter().map(Option::unwrap_or_default).collect())
-}
-
-/// The batch the Gold reads ([`BatchInput::choose`]).
-///
-/// Of the ids the price table holds at `source`, the newest vintage's, its ties broken by the order
-/// the table's ingest `log` appended them.
-///
-/// # Errors
-/// Returns an error when the table cannot be read or its batches cannot be ordered.
-pub fn choose_batch(
+/// Returns an error when the table cannot be read or holds no current price.
+pub fn newest_composition(
     connection: &Connection,
     source: &Source<'_>,
-    log: &IngestCommitLog,
+    _log: &IngestCommitLog,
 ) -> anyhow::Result<String> {
-    let order = batch::order_batches(&log.ingested, log.head, &log.snapshots);
-    batch::chosen_batch(&batch_ids(connection, source)?, &order)
+    let prices = current_prices(connection, source, &["source_snapshot_id", "vintage"])?;
+    let newest: Option<String> = connection.query_row(
+        &format!("SELECT arg_max(source_snapshot_id, vintage) FROM ({prices})"),
+        [],
+        |row| row.get(0),
+    )?;
+    newest.with_context(|| format!("{PRICE_SOURCE} holds no current price"))
 }
 
-/// What a price part refuses, as the Spark job refuses the batch.
+/// What a price part refuses, as the Spark job refused a batch.
 fn refuse_prices(connection: &Connection, part: &str) -> anyhow::Result<()> {
     let (repeated, invalid, keyless): (i64, i64, i64) =
         connection.query_row(&fill(PRICE_REFUSALS_SQL, &[("part", part)]), [], |row| {
@@ -458,8 +452,8 @@ impl KindVersionsStage for UnitPrice {
         Ok(registers.read_millis)
     }
 
-    // The batch the driver chose, once, joined to the placement and split by the shared spool; its
-    // prices of no placed unit are refused as the placed ones are, and counted.
+    // The current prices, once, joined to the placement and split by the shared spool; the prices of
+    // no placed unit are refused as the placed ones are, and counted.
     fn spool_more(
         &self,
         connection: &Connection,
@@ -470,22 +464,16 @@ impl KindVersionsStage for UnitPrice {
     ) -> anyhow::Result<BTreeMap<String, u64>> {
         ensure!(suffix.is_empty(), "{WHOLE_RUNS}");
         let at = Instant::now();
-        let batch = input_batch(connection)?;
-        // Any id the table holds is read, as the Spark job reads it; only a quote could leave the SQL.
-        ensure!(
-            !batch.contains('\''),
-            "the price batch {batch:?} holds a quote"
-        );
-        let prices = prices_relation(connection, source)?;
+        let prices = current_prices(
+            connection,
+            source,
+            &["mgm_bldrgst_pk", "base_date", "price_won"],
+        )?;
         spool_by_sido(
             connection,
             &fill(
                 PRICE_QUERY,
-                &[
-                    ("prices", &prices),
-                    ("batch", &batch),
-                    ("unlinked", UNLINKED_BUILDING_ID),
-                ],
+                &[("prices", &prices), ("unlinked", UNLINKED_BUILDING_ID)],
             ),
             dir_text,
             PRICES,
@@ -607,7 +595,7 @@ impl KindVersionsStage for UnitPrice {
         Some(BatchInput {
             input: PRICE_SOURCE,
             property: PRICE_BATCH_PROPERTY,
-            choose: choose_batch,
+            choose: newest_composition,
         })
     }
 

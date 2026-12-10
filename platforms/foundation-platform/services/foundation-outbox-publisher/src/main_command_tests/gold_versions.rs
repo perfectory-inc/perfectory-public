@@ -58,10 +58,6 @@ fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
             Command::BuildUnitOfficialPriceVersions,
         ),
         (
-            "export-unit-official-price-takeover-sides",
-            Command::ExportUnitOfficialPriceTakeoverSides,
-        ),
-        (
             "build-parcel-court-auction-versions",
             Command::BuildParcelCourtAuctionVersions,
         ),

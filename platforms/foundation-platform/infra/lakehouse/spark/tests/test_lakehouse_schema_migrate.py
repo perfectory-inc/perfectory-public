@@ -60,9 +60,10 @@ class PlanTable(unittest.TestCase):
 
     def test_a_registered_optional_column_is_backfilled_and_an_unregistered_one_is_only_added(self) -> None:
         plan = migrate.plan_table(
-            contract(("pnu", True), ("vintage", False)), ("pnu",), True, "silver.unit_official_price"
+            contract(("pnu", True), ("source_region_code", False)), ("pnu",), True,
+            "silver.parcel_number_change_history"
         )
-        self.assertEqual((plan["add"], plan["backfill"]), (["vintage"], ["vintage"]))
+        self.assertEqual((plan["add"], plan["backfill"]), (["source_region_code"], ["source_region_code"]))
         plan = migrate.plan_table(contract(("a", True), ("b", False)), ("a",), True, "gold.t")
         self.assertEqual((plan["add"], plan["backfill"]), (["b"], []))
 

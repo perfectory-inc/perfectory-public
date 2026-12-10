@@ -73,10 +73,9 @@ OWN_WRITERS = {
                                         "test_the_first_snapshot_into_an_empty_table_is_one_commit",
     "silver.map_edit_ledger": "test_silver_first_load_iceberg.MapEditLedgerFirstLoadTest."
                               "test_the_first_edits_into_an_empty_ledger_are_appended_once",
-    "silver.building_register_apartment_price_versions": "test_vintage_versions_iceberg.VintageVersionsIcebergTest."
-                                                         "test_both_tables_migrate_with_parity_and_a_second_run_appends_nothing",
-    "silver.unit_official_price_versions": "test_vintage_versions_iceberg.VintageVersionsIcebergTest."
-                                           "test_both_tables_migrate_with_parity_and_a_second_run_appends_nothing",
+    # Each vintage's composition, compared into the table by the publisher (root ADR-0317 2026-12-10 addendum).
+    "silver.unit_official_price": ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
+                                   "a_unit_price_composition_is_the_first_append_into_the_empty_table"),
     # Written by the publisher's own Iceberg append, not by Spark (root ADR-0560): DuckDB stages the rows
     # and `lakehouse_data_commit` appends them. Its first append into the empty table is a Rust test on a
     # real Iceberg table of this contract, named as rust:<file under the platform>::<test function>.

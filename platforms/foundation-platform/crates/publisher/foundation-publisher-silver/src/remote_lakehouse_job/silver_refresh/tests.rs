@@ -328,7 +328,8 @@ fn the_run_identity_names_the_lane_month_and_exact_bytes() -> anyhow::Result<()>
 fn every_lane_is_one_the_duckdb_release_path_takes() -> anyhow::Result<()> {
     for lane in Lane::all() {
         let contract = lane.contract()?;
-        duckdb_release::fits(&contract).with_context(|| lane.id().to_owned())?;
+        duckdb_release::fits(&contract.table, &contract.compare_content)
+            .with_context(|| lane.id().to_owned())?;
     }
     Ok(())
 }

@@ -42,7 +42,7 @@ class NoStartIsRefusedForTheTimeOfDay(unittest.TestCase):
     scheduled window refused the parcel-ownership cut-over; capacity and priority decide instead."""
 
     def test_the_window_answers_are_gone_from_the_one_place_that_gave_them(self):
-        for command in (["operator-window", str(JOBS), "unit_price_versions_migration", "1793922360"],
+        for command in (["operator-window", str(JOBS), "lakehouse_maintenance", "1793922360"],
                         ["operator-start", str(JOBS), "1793936798", "202"]):
             with self.subTest(command=command[0]):
                 result = subprocess.run([sys.executable, "-I", "-B", str(JOB_UNITS), *command],
@@ -139,11 +139,13 @@ class CapacityGoesByPriorityNotByClock(unittest.TestCase):
     """Root ADR-0435: the spark pool is the resource; a waiting publish claim holds back every lower
     start and a later one of its class, and a running backfill yields at its next step boundary.
 
-    The 2026-11-06 replay: unit_price_versions_migration (a backfill) started at 23:46Z from a missed
-    tick; at 00:37Z the parcel-ownership cut-over waited 45 minutes for it and failed."""
+    The 2026-11-06 replay: the unit price versions migration (a backfill, retired since) started at
+    23:46Z from a missed tick; at 00:37Z the parcel-ownership cut-over waited 45 minutes for it and
+    failed. No job of the list is a backfill now: the replay runs a synthetic one beside them."""
 
     CUTOVER = "foundation-by-pnu-lane-cutover-g1.service"
-    MIGRATION = "foundation-unit-price-versions-migrate.service"
+    MIGRATION = "foundation-synthetic-backfill.service"
+    BACKFILL = "synthetic_backfill"
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="job-units-capacity-")
@@ -152,6 +154,11 @@ class CapacityGoesByPriorityNotByClock(unittest.TestCase):
         (self.root / "systemctl").write_text(FAKE_SYSTEMCTL)
         (self.root / "systemctl").chmod(0o755)
         self.claims = self.root / "capacity"
+        listing = json.loads(JOBS.read_text(encoding="utf-8"))
+        listing["jobs"].append({"id": self.BACKFILL, "systemd_service": self.MIGRATION, "pool": "spark",
+                                "priority_class": "backfill"})
+        self.jobs = self.root / "jobs.v1.json"
+        self.jobs.write_text(json.dumps(listing), encoding="utf-8")
 
     def job_units(self, *args, units=None, queue=None):
         return subprocess.run(
@@ -169,7 +176,6 @@ class CapacityGoesByPriorityNotByClock(unittest.TestCase):
         self.assertGreater(classes["first_publish"]["value"], classes["default"]["value"])
         self.assertGreater(classes["default"]["value"], classes["backfill"]["value"])
         by_id = {job["id"]: job for job in listing["jobs"]}
-        self.assertEqual(by_id["unit_price_versions_migration"]["priority_class"], "backfill")
         for job_id, job in by_id.items():
             if re.fullmatch(r"by_pnu_.*_bake", job_id):
                 self.assertEqual(job.get("priority_class"), "publish", job_id)
@@ -186,14 +192,14 @@ class CapacityGoesByPriorityNotByClock(unittest.TestCase):
         self.assertEqual(claimed.returncode, 0, claimed.stderr)
         # 00:37Z: the migration runs and the cut-over's unit waits with its claim.
         running = [self.MIGRATION, self.CUTOVER]
-        yielded = self.job_units("preempted", str(JOBS), "unit_price_versions_migration", units=running)
+        yielded = self.job_units("preempted", str(self.jobs), self.BACKFILL, units=running)
         self.assertEqual(yielded.returncode, 0, yielded.stderr)
         self.assertIn("yielded the spark pool to by_pnu_lane_cutover (first_publish)", yielded.stdout)
         # After the migration ended at its step boundary, no default or backfill start takes the pool
         # the cut-over waits for.
-        for job in ("unit_price_versions_migration", "rt_molit_real_transaction_silver"):
+        for job in (self.BACKFILL, "rt_molit_real_transaction_silver"):
             with self.subTest(job=job):
-                held = self.job_units("pool-full", str(JOBS), job, units=[self.CUTOVER])
+                held = self.job_units("pool-full", str(self.jobs), job, units=[self.CUTOVER])
                 self.assertEqual(held.returncode, 0, held.stderr)
                 self.assertIn("kept for claims queued before", held.stdout)
                 self.assertIn("by_pnu_lane_cutover", held.stdout)
@@ -212,9 +218,9 @@ class CapacityGoesByPriorityNotByClock(unittest.TestCase):
     def test_a_claim_whose_unit_stopped_holds_nothing_and_a_release_removes_it(self):
         self.assertEqual(self.job_units("claim", str(JOBS), "by_pnu_lane_cutover", self.CUTOVER).returncode, 0)
         # The cut-over's unit is gone (it ended, or crashed before it took the claim off).
-        for job in ("unit_price_versions_migration", "gold_panel_rebuild"):
-            self.assertEqual(self.job_units("pool-full", str(JOBS), job).stdout.strip(), "")
-        self.assertEqual(self.job_units("preempted", str(JOBS), "unit_price_versions_migration",
+        for job in (self.BACKFILL, "gold_panel_rebuild"):
+            self.assertEqual(self.job_units("pool-full", str(self.jobs), job).stdout.strip(), "")
+        self.assertEqual(self.job_units("preempted", str(self.jobs), self.BACKFILL,
                                         units=[self.MIGRATION]).stdout.strip(), "")
         self.assertEqual(self.job_units("release", "by_pnu_lane_cutover").returncode, 0)
         self.assertEqual(sorted(self.claims.iterdir()), [])

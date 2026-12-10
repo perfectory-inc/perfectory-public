@@ -119,5 +119,4 @@ customProperties:
       - "mgmt_key"
       - "base_date"
   - property: "upstreamDatasets"
-    value:
-      - "silver.building_register_apartment_price"
+    value: []

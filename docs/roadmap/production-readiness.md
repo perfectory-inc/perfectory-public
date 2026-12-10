@@ -96,7 +96,7 @@ last_reviewed: 2026-11-07
   - 아직 `full` 로 선언된 작업: 9개 / 45개(`orchestration/jobs.v1.json`, #956 으로 23 → 9). 각 주인은
     ADR-0314·0322.
   - 스냅숏 만료 #938(ADR-0338, 초안, 보류 — 운영 dry-run 먼저).
-  - 단가 vintage ADR-0317 3단계 #919(초안) — 운영자 2단계(`vintage_versions.py`, missing = extra = 0)가 먼저.
+  - 단가 vintage ADR-0317: 2026-12-10 덧붙임으로 끝(W121g) — 세대 가격은 AWS 레인이 판마다 바뀐 키만 쌓고, Spark 조합과 일회성 이행은 지웠다.
 
 ### 4. 구조 전환
 
