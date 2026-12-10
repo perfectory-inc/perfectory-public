@@ -79,6 +79,7 @@ data "aws_iam_policy_document" "ceiling" {
       # The mail stack's user and secret (infra/aws-mail-root, SSO only), by name.
       "arn:aws:iam::${local.account}:user/${local.contract.identity.smtp.user_name}",
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.identity.smtp.secret}-*",
+      "${local.state_bucket}/${dirname(local.contract.identity.smtp.state_key)}/*",
       "${local.state_bucket}/${dirname(local.ci.root.state_key)}/*",
     ]
   }

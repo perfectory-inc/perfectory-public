@@ -36,6 +36,9 @@ locals {
   # use: roles <name>-... and under the run path /<name>/, policies and instance profiles <name>-... (infra/aws-ci's
   # apply role is held to the same names). Never a user, a group or an identity provider, whatever its name.
   managed_iam = flatten([for name in local.ci.managed_names : [for form in ["role/${name}-*", "role/${name}/*", "policy/${name}-*", "instance-profile/${name}-*"] : "arn:aws:iam::${local.account}:${form}"]])
+  # Every machine role: the CI's, this layer's and the stacks' (the managed names' role forms). infra/aws-mail-root's
+  # key and secret refuse them (mail-state.tf; that stack says the same of its secret).
+  machine_roles = concat([local.ci_roles, local.root_roles], [for arn in local.managed_iam : arn if strcontains(arn, ":role/")])
   # The roles AWS services make for themselves (iam:CreateServiceLinkedRole).
   service_linked_roles = "arn:aws:iam::${local.account}:role/aws-service-role/*"
 }

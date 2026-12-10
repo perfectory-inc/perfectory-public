@@ -121,7 +121,7 @@ python3 scripts/deploy/aws-stack.py apply ci       # 같은 세션에서 곧바�
 - **0층을 적용하면 같은 SSO 세션에서 곧바로 `apply ci` 를 한다.** 0층을 바꾸는 PR 은 그것을 읽거나 쓰는 1층 권한을 함께 가져오고(예: plan 역할이 새 SSM 문서를
   읽는 권한), 그 1층은 aws-apply 의 `ci` 잡이 적용한다. 그 실행이 대기하거나 취소되면 그동안 `ci-root` 의 모든 plan 이 거부된다(2026-12-09, W133).
   `apply ci-root` 가 끝에 이 다음 단계를 출력한다. 1층에 바뀔 것이 없으면 `apply ci` 는 "nothing to apply" 로 끝난다.
-- **메일 스택(`mail-root`, W130c)**: SES SMTP 사용자의 키는 `infra/aws-mail-root` 에만 있다. 그 상태는 KMS 키 `alias/perfectory-mail-state` 로 암호화되고, 그 키는 SSO 역할만 쓴다(`infra/aws-ci-root` mail-state.tf). CI 는 이 스택을 계획하지도 적용하지도 않는다. 처음 한 번은 `apply ci-root`(키를 만든다) 뒤에 같은 세션에서 `python3 scripts/deploy/aws-stack.py apply mail-root` 를 한다. 키를 바꿀 때는 `aws_iam_access_key.smtp` 를 `-replace` 로 다시 적용한다. 그다음 identity 설정 작업이 돌면 Zitadel 이 새 비밀번호를 받는다.
+- **메일 스택(`mail-root`, W130c)**: SES SMTP 사용자의 키는 `infra/aws-mail-root` 에만 있다. 그 상태는 KMS 키 `alias/perfectory-mail-state` 로 암호화되고, 키 정책은 계정 root 에게 관리를 남긴다(잠김 방지). 사용은 기계 역할(CI·0층·관리 이름의 작업 역할) 모두에게 거부한다(`infra/aws-ci-root` mail-state.tf). 사람(admin 프로필의 OrganizationAccountAccessRole·SSO 역할)은 자기 IAM 권한으로 쓴다. CI 는 이 스택을 계획하지도 적용하지도 않고, 천장이 그 상태 쓰기를 막는다. 처음 한 번은 `apply ci-root`(키를 만든다) 뒤에 같은 세션에서 `python3 scripts/deploy/aws-stack.py apply mail-root` 를 한다. 키를 바꿀 때는 `aws_iam_access_key.smtp` 를 `-replace` 로 다시 적용한다. 그다음 identity 설정 작업이 돌면 Zitadel 이 새 비밀번호를 받는다.
 
 - **ADR-0640 의 첫 적용(한 번, 순서가 중요하다)**: 그 첫째 PR 이 병합되면, 한 SSO 세션에서 `apply ci-root` → `apply ci` 를 한다.
   - `ci-root` 의 `import` 가 공급자·일 경계·edge 키와 별칭·카나리아 칸과 그 정책·CI 역할 다섯을 그대로 데려오고, 천장과 IAM 파이프라인 역할을 만들고,

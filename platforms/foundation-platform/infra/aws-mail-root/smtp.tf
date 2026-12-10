@@ -2,19 +2,24 @@
 # SMTP interface takes an IAM user's key, from which the SMTP password is derived (SES developer guide, Obtaining SES
 # SMTP credentials; the provider's ses_smtp_password_v4). The ceiling refuses users and keys to every CI role, so only
 # the SSO profile applies this stack (scripts/deploy/aws-stack.py apply mail-root, after ci-root, which makes its state
-# key). The key and the password are in this stack's state: OpenTofu encrypts it with the mail state key, which only
-# the SSO roles may use, since every CI role may read the state bucket's objects. The user may send only as the
-# contract's sender from the verified domain; the secret holding the SMTP user and password is read only by the
-# identity config task's execution role (infra/aws identity.tf), which hands it to Zitadel (infra/identity-zitadel),
-# and by the SSO roles, whose refresh of the secret's version reads it.
+# key). The key and the password are in this stack's state: OpenTofu encrypts it with the mail state key, which no
+# machine role may use, since every CI role may read the state bucket's objects. The user may send only as the
+# contract's sender from the verified domain; of the machine roles only the identity config task's execution role reads
+# the secret holding the SMTP user and password (infra/aws identity.tf) and hands it to Zitadel (infra/identity-zitadel);
+# the person applying reads it too, as the refresh of the secret's version does.
 locals {
   contract           = jsondecode(file("${path.module}/../../config/aws-platform.contract.json"))
   account            = local.contract.account.id
   region             = local.contract.region
   smtp               = local.contract.identity.smtp
   smtp_config_reader = "arn:aws:iam::${local.account}:role/perfectory-platform-identity-config-execution"
-  smtp_sso_roles     = "arn:aws:iam::${local.account}:${local.smtp.sso_roles}"
-  smtp_identity      = "arn:aws:ses:${local.region}:${local.account}:identity/${local.smtp.domain}"
+  # The machine roles, as the fixed layer names them (infra/aws-ci-root main.tf machine_roles): the CI's, the fixed
+  # layer's and the managed names' roles.
+  machine_roles = concat(
+    ["arn:aws:iam::${local.account}:role${local.contract.ci.path}*", "arn:aws:iam::${local.account}:role${local.contract.ci.root.path}*"],
+    flatten([for name in local.contract.ci.managed_names : ["arn:aws:iam::${local.account}:role/${name}-*", "arn:aws:iam::${local.account}:role/${name}/*"]]),
+  )
+  smtp_identity = "arn:aws:ses:${local.region}:${local.account}:identity/${local.smtp.domain}"
 }
 
 resource "aws_iam_user" "smtp" {
@@ -66,9 +71,14 @@ data "aws_iam_policy_document" "smtp_secret" {
       identifiers = ["*"]
     }
     condition {
-      test     = "ArnNotLike"
+      test     = "ArnLike"
       variable = "aws:PrincipalArn"
-      values   = [local.smtp_config_reader, local.smtp_sso_roles]
+      values   = local.machine_roles
+    }
+    condition {
+      test     = "ArnNotEquals"
+      variable = "aws:PrincipalArn"
+      values   = [local.smtp_config_reader]
     }
   }
 }
