@@ -709,11 +709,13 @@ run_delta() {
   [[ "${schemas}" != expands ]] || revision="${served_schema} -> ${schema_now}"
   # So is another registry revision of the same name (root ADR-0336).
   [[ -n "${revision}" || "${packs_revisions:--}" == - ]] || revision="${schema_now} revision ${packs_revisions}"
+  # No revision is no setting at all: the publisher refuses a blank one (W137b's #2112), which failed
+  # every change set of a lane without one on 2026-12-10.
   mkdir -p "${work}"
   if python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import platform_contracts; sys.exit(platform_contracts.replaced_of(sys.argv[2]) is None)'     "${RELEASE_ROOT}/infra/lakehouse/spark/jobs" "${LANE_GOLD}"; then
     # A table of appended row versions (root ADR-0564 §5): the keys whose version_seq lies between the
     # two snapshots, read by the publisher's DuckDB; no Spark. Its verdict is the delta job's exit code.
-    FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_TABLE="${LANE_GOLD}"     FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_BASELINE_SNAPSHOT_ID="${reflected}"     FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_CURRENT_SNAPSHOT_ID="${gold}"     FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_MAX_DELTA_FRACTION="${max_delta_fraction}"     FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_DOCUMENT_SCHEMA_REVISION="${revision}"     FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_UPSERTS="${work}/upserts.txt"     FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_DELETES="${work}/deletes.txt"     FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_SUMMARY="${work}/change-set.json"       "${PUBLISHER_BIN}" export-gold-versions-change-set >"${work}/delta.log" 2>&1 || return 1
+    FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_TABLE="${LANE_GOLD}"     FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_BASELINE_SNAPSHOT_ID="${reflected}"     FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_CURRENT_SNAPSHOT_ID="${gold}"     FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_MAX_DELTA_FRACTION="${max_delta_fraction}"     FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_UPSERTS="${work}/upserts.txt"     FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_DELETES="${work}/deletes.txt"     FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_SUMMARY="${work}/change-set.json"       env ${revision:+"FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_DOCUMENT_SCHEMA_REVISION=${revision}"} "${PUBLISHER_BIN}" export-gold-versions-change-set >"${work}/delta.log" 2>&1 || return 1
     case "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["verdict"])' "${work}/change-set.json")" in
       delta) return 0 ;;
       comparison_gone) return 3 ;;

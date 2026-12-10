@@ -99,6 +99,24 @@ fn missing_grants_are_made_and_undeclared_ones_are_drift_but_the_operators_are_n
     Ok(())
 }
 
+/// A pin is granted as Lakekeeper's `write` (2026-12-10: six by-PNU bakes holding select alone were
+/// refused 403 on the tag that pins the Gold they serve), so a live write is no drift.
+#[test]
+fn a_pin_is_a_lakekeeper_write() -> anyhow::Result<()> {
+    let declared = declaration(&[TABLE], json!({LANE: {"select": [TABLE], "pin": [TABLE]}}))?;
+    assert!(validate(&declared).is_ok());
+    let grants = declared_grants(&declared, TABLE);
+    let expected: BTreeSet<Grant> = [
+        ("select".to_owned(), LANE.to_owned()),
+        ("write".to_owned(), LANE.to_owned()),
+    ]
+    .into();
+    assert_eq!(grants, expected);
+    let (missing, extra) = grant_changes(&expected, &grants, OPERATOR);
+    assert!(missing.is_empty() && extra.is_empty());
+    Ok(())
+}
+
 #[test]
 fn a_table_shaped_as_its_contract_has_no_schema_drift_and_another_shape_has() -> anyhow::Result<()>
 {
