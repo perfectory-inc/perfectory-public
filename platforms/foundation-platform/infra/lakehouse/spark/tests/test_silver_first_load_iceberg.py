@@ -181,7 +181,7 @@ def silver_refresh_lanes(contracts_dir=CONTRACTS):
             lanes[block["table"]] = block
     for path in sorted(contracts_dir.glob("hub-lane-family-*.v1.json")):
         family = json.loads(path.read_text(encoding="utf-8"))
-        for lane, entry in family["lanes"].items():
+        for lane in family["lanes"]:
             table = "silver." + lane.replace("-", "_")
             lanes[table] = {"table": table}
     return lanes

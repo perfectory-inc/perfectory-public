@@ -653,13 +653,11 @@ class JobsStartedByTheirInputs(unittest.TestCase):
         self.assertEqual(specs["by_pnu_public_auction_bake"].producers, ("gold_public_auction_rebuild",))
         self.assertEqual(specs["by_pnu_court_auction_bake"].producers, ("gold_court_auction_rebuild",))
         self.assertEqual(specs["gold_kind_rebuild"].producers, ("gold_panel_rebuild",))
-        # The Gold rebuild joins the unit prices itself from the hub price inputs (root ADR-0182), and
-        # the table it writes then reads does not start it again. The price lane writes the prices'
-        # versions since 2026-12 (root ADR-0317 §5.3), so the full copies the host join reads have no
-        # producer left; the exclusive units still start it.
+        # The Gold rebuild joins the unit prices itself from the two hub price lanes (root ADR-0182),
+        # and the table it writes then reads does not start it again.
         gold = specs["gold_panel_rebuild"]
-        self.assertIn("silver_refresh_building_register_exclusive_unit", gold.producers)
-        self.assertNotIn("silver_refresh_building_register_apartment_price", gold.producers)
+        self.assertLessEqual({"silver_refresh_building_register_apartment_price",
+                              "silver_refresh_building_register_exclusive_unit"}, set(gold.producers))
         unit_price = ("iceberg", "silver.unit_official_price")
         self.assertIn(unit_price, gold.inputs)
         self.assertIn(unit_price, gold.outputs)
