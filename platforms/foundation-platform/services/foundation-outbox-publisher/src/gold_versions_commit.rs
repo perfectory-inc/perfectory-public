@@ -1105,7 +1105,8 @@ pub(crate) struct Planned {
 
 /// [`Planned`] of `versions` whose lane serves `served`.
 /// An input the build reads holds no snapshot yet (its load's first commit comes first, root
-/// ADR-0635): the run waits for it rather than fails (`kind_versions_build::run`).
+/// ADR-0635): the run waits for it rather than fails (`kind_versions_build::run`). A table born
+/// empty (`lakehouse_domain::lakehouse::BORN_EMPTY_TABLES`) is no such input: it is read empty.
 #[derive(Debug)]
 pub(crate) struct InputNotReady(pub(crate) String);
 
@@ -1138,12 +1139,17 @@ pub(crate) async fn planned_inputs(
         .filter(|input| !pins.contains_key(*input))
         .collect();
     for input in unpinned {
-        let head = catalog
-            .load_main_snapshot_history(input)
-            .await?
-            .and_then(|history| history.first().map(|snapshot| snapshot.snapshot_id))
-            .ok_or_else(|| anyhow::Error::new(InputNotReady(input.to_owned())))?;
-        pins.insert(input.to_owned(), head);
+        let history = catalog.load_main_snapshot_history(input).await?;
+        match history.as_deref().and_then(<[_]>::first) {
+            Some(head) => {
+                pins.insert(input.to_owned(), head.snapshot_id);
+            }
+            // A table born empty that holds no snapshot holds no event yet: it is read empty and
+            // pinned from its first commit, which moves the build then.
+            None if history.is_some()
+                && lakehouse_domain::lakehouse::BORN_EMPTY_TABLES.contains(&input) => {}
+            None => return Err(anyhow::Error::new(InputNotReady(input.to_owned()))),
+        }
     }
     let served_edition = shadow
         .as_ref()

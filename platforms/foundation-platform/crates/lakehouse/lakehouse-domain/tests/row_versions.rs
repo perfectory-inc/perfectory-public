@@ -1,8 +1,8 @@
 //! Every contract says how its rows pile up, in terms of its own columns (root ADR-0286).
 
 use lakehouse_domain::{
-    industrial_complex_lakehouse_contracts, LakehouseRowKey, LakehouseRowVersions,
-    LakehouseTableContract,
+    industrial_complex_lakehouse_contract_by_table_name, industrial_complex_lakehouse_contracts,
+    LakehouseRowKey, LakehouseRowVersions, LakehouseTableContract,
 };
 
 /// The columns a declaration names, and the reasons it gives.
@@ -242,4 +242,17 @@ fn the_newest_edition_sql_is_rendered_only_for_editions_read_newest_first() {
          max(ingested_at_utc) OVER (PARTITION BY source_snapshot_id) AS foundation_edition_newest_1 FROM t)) \
          WHERE foundation_edition_rank = 1 AND (f)"
     );
+}
+
+/// A table born empty is one whose first commit is its first event: an events table.
+#[test]
+fn every_table_born_empty_is_an_events_table() {
+    for name in lakehouse_domain::lakehouse::BORN_EMPTY_TABLES {
+        assert!(
+            industrial_complex_lakehouse_contract_by_table_name(name).is_some_and(|contract| {
+                matches!(contract.row_versions, LakehouseRowVersions::Events { .. })
+            }),
+            "{name} is born empty but no declared events table"
+        );
+    }
 }

@@ -37,11 +37,24 @@ fn plain(text: &str) -> anyhow::Result<&str> {
     Ok(text)
 }
 
-/// Reads `unit`'s ledgered edits at `pin` into `edit_ledger`.
+/// Reads `unit`'s ledgered edits at `pin` into `edit_ledger`, empty with no pin.
+///
+/// Born empty (`lakehouse_domain::lakehouse::BORN_EMPTY_TABLES`), the ledger holds no edit while it
+/// holds no snapshot, and a build leaves it unpinned then.
 ///
 /// # Errors
 /// Returns an error when the ledger cannot be read or holds one change twice.
-pub fn load_ledger(connection: &Connection, unit: &str, pin: i64) -> anyhow::Result<()> {
+pub fn load_ledger(connection: &Connection, unit: &str, pin: Option<i64>) -> anyhow::Result<()> {
+    let Some(pin) = pin else {
+        return connection
+            .execute_batch(
+                "CREATE OR REPLACE TEMP TABLE edit_ledger (change_seq BIGINT, feature_id VARCHAR, \
+                 op VARCHAR, geometry_wkb BLOB, geometry_srid INTEGER, \
+                 geometry_checksum_sha256 VARCHAR, properties_json VARCHAR, \
+                 base_source_snapshot_id VARCHAR, base_geometry_checksum_sha256 VARCHAR);",
+            )
+            .with_context(|| format!("DuckDB failed to stage an empty {LEDGER_TABLE} for {unit}"));
+    };
     let ledger = table_at(LEDGER_TABLE, pin)?;
     connection
         .execute_batch(&format!(

@@ -119,7 +119,8 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
         other_crs == 0,
         "{other_crs} rows of {SILVER} are not EPSG:{GEOMETRY_SRID}"
     );
-    map_edit_fold_stage::load_ledger(connection, UNIT, pin(LEDGER_TABLE)?)
+    // Born empty, the ledger is unpinned while it holds no snapshot (`planned_inputs`).
+    map_edit_fold_stage::load_ledger(connection, UNIT, pins.get(LEDGER_TABLE).copied())
 }
 
 /// Builds `built` from what [`load`] left and returns its rows.
