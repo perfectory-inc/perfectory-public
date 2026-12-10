@@ -126,3 +126,18 @@ Trust 켜기, Access 앱과 본인 메일, 터널 만들기)와 터널 토큰을
 - 이 덧붙임의 첫 조각은 Zitadel 쪽이다: 프로젝트, 역할, 사장 권한, OIDC 앱. 앱의 클라이언트는 결과 비밀과 따로 `perfectory-platform/access-oidc-client` 에 둔다. Cloudflare 적용이 읽는 것은 이 비밀 하나다.
 - 다음 조각은 Cloudflare 쪽이다. 호스트 스택의 일곱 자원(조직, IdP, 정책, 앱 `dawneer`, 터널, 터널 구성, DNS)을 CI `cloudflare-apply` 의 identity-edge 로 import 한다. 지우고 다시 만드는 plan 이 나오면 멈춘다. 그다음 IdP 를 OIDC 로 바꾸고(PIN 제거) 호스트 edge 적용을 은퇴시킨다. 순서는 사장 비밀번호·주소 이전 다음이다.
 - 비용(월, 계산): 비밀 하나 0.40 USD.
+
+## 덧붙임 (2026-12-10, W130c: Access 가 AWS Zitadel 로 로그인)
+
+`infra/identity-edge` 가 콘솔의 Access 를 가져온 뒤(cloudflare-apply 48512170205), 직원 로그인을 AWS Zitadel 로 옮긴다. 코디네이터 결정 B 에 따라 명단은 Zitadel 에만 있다.
+
+- **식별 공급자**: Cloudflare 일반 OIDC 커넥터를 쓴다.
+  - 인가 코드 + PKCE(S256)이고, 클라이언트 비밀은 HTTP Basic 으로 보낸다. Zitadel 앱의 `OIDC_AUTH_METHOD_TYPE_BASIC` 과 맞다.
+  - 끝점은 Zitadel 의 `/oauth/v2/{authorize,token,keys}` 이다(신원 터널의 공개 경로).
+  - 클라이언트 id·비밀은 설정 작업이 쓴 `staff.access.client_secret` 에서 읽는다. 읽는 역할은 Cloudflare 역할 하나다(root ADR-0640 2026-12-10 덧붙임).
+- **정책**: include 를 그 공급자의 `login_method` 로 바꾼다.
+  - 역할 `staff` 가 없는 사람은 Zitadel 프로젝트의 역할 검사(`project_role_check`)가 이미 거부한다.
+  - 호스트의 이메일 명단은 없어진다.
+- **앱**: `allowed_idps` 를 그 공급자 하나로 둔다.
+  - 일회용 PIN 공급자는 `removed`(`destroy = false`)로 상태에서만 뺀다. 계정에는 남는다.
+- **가져오기 블록**: 지운다. 앱·터널·레코드를 지우거나 다시 만드는 계획은 여전히 멈춤이다.

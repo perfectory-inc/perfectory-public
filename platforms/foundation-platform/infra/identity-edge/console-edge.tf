@@ -1,10 +1,9 @@
 # The console's edge (root ADR-0436 2026-12-10 addendum, W130c, coordinator decision B): the Access organization, the
 # console's identity provider, policy and application, its tunnel, the tunnel's route and its DNS record. The host's
-# edge apply (infra/edge, edge_settings.py) made them and has failed every run since 2026-12-04 (its token answers
-# 401); this stack adopts them as they are, by import, so nothing is destroyed or re-created: each import block finds
-# its resource by what the host stack named it (the data sources below). A plan that destroys or replaces the
-# application, the tunnel or the record is a stop. The identity provider moves to the AWS Zitadel in the next change;
-# until then the policy's allowlist is the host's as it stands (ignore_changes: this stack never read that list).
+# edge apply (infra/edge, edge_settings.py) made them; this stack adopted them by import (cloudflare-apply 48512170205:
+# 7 imported, 0 destroyed), and the import blocks are gone since. A plan that destroys or replaces the application, the
+# tunnel or the record is a stop. Staff sign in at the AWS Zitadel: the one-time PIN and the host's e-mail allowlist
+# are gone from the console.
 
 locals {
   console_app    = one([for app in jsondecode(file("${path.module}/../../../identity-platform/config/staff-console-applications.v1.json")).applications : app if app.name == "dawneer"])
@@ -12,61 +11,17 @@ locals {
   console_origin = "http://${yamldecode(file("${path.module}/../../compose.console.yml")).services.dawneer.environment.DAWNEER_BIND}"
 }
 
-data "cloudflare_zero_trust_access_identity_providers" "account" {
-  account_id = var.account_id
+# Staff sign in at the AWS Zitadel (coordinator 2026-12-10, decision B, contract staff.access): the client the identity
+# config task made there (its project refuses anyone without the role staff) and stored in staff.access.client_secret,
+# which only the Cloudflare role reads (infra/aws-ci ReadTheAccessClient). The list of who may enter lives in Zitadel
+# alone: the policy below lets in whoever this provider signs in, nothing is copied here.
+data "aws_secretsmanager_secret_version" "access_client" {
+  secret_id = local.platform.staff.access.client_secret
 }
 
-data "cloudflare_zero_trust_access_policies" "account" {
-  account_id = var.account_id
-}
-
-data "cloudflare_zero_trust_access_applications" "console" {
-  account_id = var.account_id
-  domain     = local.console_host
-  exact      = true
-}
-
-data "cloudflare_dns_records" "console" {
-  zone_id = data.cloudflare_zone.issuer.zone_id
-  type    = "CNAME"
-  name = {
-    exact = local.console_host
-  }
-}
-
-import {
-  to = cloudflare_zero_trust_organization.console
-  id = var.account_id
-}
-
-import {
-  to = cloudflare_zero_trust_access_identity_provider.console_pin
-  id = "accounts/${var.account_id}/${one([for idp in data.cloudflare_zero_trust_access_identity_providers.account.result : idp.id if idp.type == "onetimepin"])}"
-}
-
-import {
-  to = cloudflare_zero_trust_access_policy.console
-  id = "${var.account_id}/${one([for policy in data.cloudflare_zero_trust_access_policies.account.result : policy.id if policy.name == "staff"])}"
-}
-
-import {
-  to = cloudflare_zero_trust_access_application.console
-  id = "accounts/${var.account_id}/${one(data.cloudflare_zero_trust_access_applications.console.result).id}"
-}
-
-import {
-  to = cloudflare_zero_trust_tunnel_cloudflared.console
-  id = "${var.account_id}/${data.cloudflare_zero_trust_tunnel_cloudflared.console.id}"
-}
-
-import {
-  to = cloudflare_zero_trust_tunnel_cloudflared_config.console
-  id = "${var.account_id}/${data.cloudflare_zero_trust_tunnel_cloudflared.console.id}"
-}
-
-import {
-  to = cloudflare_dns_record.console
-  id = "${data.cloudflare_zone.issuer.zone_id}/${one(data.cloudflare_dns_records.console.result).id}"
+locals {
+  access_client = jsondecode(data.aws_secretsmanager_secret_version.access_client.secret_string)
+  zitadel       = "https://${local.issuer.host}"
 }
 
 # Created through the API on 2026-11-07 (root ADR-0436 Context). The team domain Cloudflare generated is kept:
@@ -83,23 +38,42 @@ resource "cloudflare_zero_trust_organization" "console" {
   }
 }
 
-resource "cloudflare_zero_trust_access_identity_provider" "console_pin" {
+# Cloudflare's generic OIDC connector: the authorization code with PKCE (S256), the client's secret by HTTP Basic, which
+# is the client's auth method at the Zitadel (OIDC_AUTH_METHOD_TYPE_BASIC). The endpoints are Zitadel's own, public
+# through the identity tunnel (contract identity.public_paths /oauth/v2/). The email comes in the id token
+# (id_token_userinfo_assertion).
+resource "cloudflare_zero_trust_access_identity_provider" "console_zitadel" {
   account_id = var.account_id
-  name       = "One-time PIN"
-  type       = "onetimepin"
-  config     = {}
+  name       = "Zitadel"
+  type       = "oidc"
+  config = {
+    client_id        = local.access_client.client_id
+    client_secret    = local.access_client.client_secret
+    auth_url         = "${local.zitadel}/oauth/v2/authorize"
+    token_url        = "${local.zitadel}/oauth/v2/token"
+    certs_url        = "${local.zitadel}/oauth/v2/keys"
+    scopes           = ["openid", "email", "profile"]
+    pkce_enabled     = true
+    email_claim_name = "email"
+  }
+}
+
+# The account's one-time PIN provider leaves this stack's state and stays in the account: the console no longer allows it.
+removed {
+  from = cloudflare_zero_trust_access_identity_provider.console_pin
+  lifecycle {
+    destroy = false
+  }
 }
 
 resource "cloudflare_zero_trust_access_policy" "console" {
   account_id = var.account_id
   name       = "staff"
   decision   = "allow"
-  # Imported, so this is never sent: the host's allowlist stays as it is. Were the policy ever created from here, this
-  # include matches nobody (the reserved .invalid domain): it fails closed, never open.
-  include = [{ email_domain = { domain = "invalid" } }]
+  # Whoever the Zitadel provider signs in: its project's role check already refused everyone else (the host's
+  # e-mail allowlist goes with this change).
+  include = [{ login_method = { id = cloudflare_zero_trust_access_identity_provider.console_zitadel.id } }]
   lifecycle {
-    # The next change replaces the allowlist with the Zitadel provider's logins.
-    ignore_changes  = [include]
     prevent_destroy = true
   }
   depends_on = [cloudflare_zero_trust_organization.console]
@@ -112,7 +86,7 @@ resource "cloudflare_zero_trust_access_application" "console" {
   domain                    = local.console_host
   destinations              = [{ type = "public", uri = local.console_host }]
   session_duration          = "24h"
-  allowed_idps              = [cloudflare_zero_trust_access_identity_provider.console_pin.id]
+  allowed_idps              = [cloudflare_zero_trust_access_identity_provider.console_zitadel.id]
   auto_redirect_to_identity = true
   app_launcher_visible      = false
   policies                  = [{ id = cloudflare_zero_trust_access_policy.console.id, precedence = 1 }]
