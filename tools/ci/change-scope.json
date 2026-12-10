@@ -207,6 +207,7 @@
         "platforms/foundation-platform/infra/aws/**",
         "platforms/foundation-platform/infra/aws-ci/**",
         "platforms/foundation-platform/infra/aws-ci-root/**",
+        "platforms/foundation-platform/infra/aws-mail-root/**",
         "platforms/foundation-platform/infra/aws-lakekeeper/**",
         "platforms/foundation-platform/infra/cdn/**",
         "platforms/foundation-platform/infra/shape-ledger/**",

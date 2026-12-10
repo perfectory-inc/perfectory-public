@@ -286,7 +286,8 @@ class TheFixedLayer(unittest.TestCase):
         held = root["resources"]
         holders = {"aws_iam_openid_connect_provider": ["${local.oidc_provider}"], "aws_iam_policy": ["${local.root_policies}", "${local.workload_boundary}"],
                    "aws_iam_role": ["${local.root_roles}"], "aws_iam_role_policy_attachment": ["${local.root_roles}"],
-                   "aws_kms_key": ["${aws_kms_key.edge_state.arn}"], "aws_kms_alias": ["${aws_kms_alias.edge_state.arn}"],
+                   "aws_kms_key": ["${aws_kms_key.edge_state.arn}", "${aws_kms_key.mail_state.arn}"],
+                   "aws_kms_alias": ["${aws_kms_alias.edge_state.arn}", "${aws_kms_alias.mail_state.arn}"],
                    "aws_secretsmanager_secret": ["${aws_secretsmanager_secret.canary_r2.arn}"],
                    "aws_secretsmanager_secret_policy": ["${aws_secretsmanager_secret.canary_r2.arn}"]}
         made = aws_stack.stack(ROOT_STACK)["resource"]
@@ -311,8 +312,11 @@ class TheFixedLayer(unittest.TestCase):
         for call in ("iam:CreateRole", "iam:DeleteRole", "iam:PassRole", "iam:PutRolePermissionsBoundary", "iam:TagRole", "iam:UpdateRole"):
             self.assertIn(call, themselves["actions"])
         self.assertEqual(made["aws_iam_openid_connect_provider"]["github"]["url"], "https://${local.ci.oidc.issuer}")
-        self.assertEqual(set(made["aws_kms_key"]), {"edge_state"})
+        self.assertEqual(set(made["aws_kms_key"]), {"edge_state", "mail_state"})
         self.assertEqual(set(made["aws_secretsmanager_secret"]), {"canary_r2"})
+        # W130c: the mail stack's user and secret (infra/aws-mail-root, SSO only) are held by name.
+        self.assertIn("arn:aws:iam::${local.account}:user/${local.contract.identity.smtp.user_name}", held)
+        self.assertIn("arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.identity.smtp.secret}-*", held)
         self.assertEqual(ci()["root"]["state_key"].split("/")[0], "aws-ci-root")
         # It refuses everything but reading (and the uses the layer's things are for: the key's for the edge states, the
         # slot's value for the canary role, whose own policy alone lets it read; a plan reads the state).
@@ -1369,9 +1373,13 @@ class TheEdgeRoles(unittest.TestCase):
         access = statements["ReadTheAccessClient"]
         self.assertEqual(access["actions"], ["secretsmanager:GetSecretValue"])
         self.assertEqual(access["resources"], ceiling()["NoWorkloadData"]["not_resources"][1:])
+        # W130c: the identity provider's mail domain, this one SES identity only.
+        mail = statements["KeepTheMailDomain"]
+        self.assertEqual(mail["resources"], ["arn:aws:ses:${local.region}:${local.account}:identity/${local.contract.identity.smtp.domain}"])
+        self.assertTrue(all(action.startswith("ses:") and "*" not in action and "Send" not in action for action in mail["actions"]))
         self.assertEqual(set(statements), {"EncryptTheEdgeStacksState", "AskTheVendorForTheSmokesReadGrant", "TellTheAlarmTopic",
                                            "KeepTheTunnelSecrets", "ValidateThePlansPolicies", "MintTheSlotsItSets",
-                                           "ReadTheAccessClient"})
+                                           "ReadTheAccessClient", "KeepTheMailDomain"})
 
     def test_every_aws_cli_call_of_the_front_door_s_provisioners_is_in_its_apply_policy(self) -> None:
         """W119: the photo path's invalidation (infra/cdn/photos.tf) runs the AWS CLI inside the apply; a call the

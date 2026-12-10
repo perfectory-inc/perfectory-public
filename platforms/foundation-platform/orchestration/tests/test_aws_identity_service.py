@@ -52,6 +52,11 @@ class IdentityOnAws(unittest.TestCase):
         self.assertRegex(access["callback"], r"^https://[a-z0-9-]+\.cloudflareaccess\.com/cdn-cgi/access/callback$")
         self.assertIn({"name": "TF_VAR_access", "value": "${jsonencode(local.contract.staff.access)}"}, body("local.identity_config_inputs"))
         self.assertEqual(body("aws_secretsmanager_secret.access_client")["name"], "${local.contract.staff.access.client_secret}")
+        # W130c: Zitadel's SES SMTP: the fixed layer's secret by name, to the config task only, and 587 out.
+        self.assertIn({"name": "TF_VAR_smtp", "value": "${jsonencode(local.contract.identity.smtp)}"}, body("local.identity_config_inputs"))
+        self.assertIn("${local.identity_smtp_secret}-*", body("local.identity_execution_secrets")["config"])
+        egress = body("aws_vpc_security_group_egress_rule.identity_smtp")
+        self.assertEqual((egress["from_port"], egress["to_port"]), ("${local.contract.identity.smtp.port}", "${local.contract.identity.smtp.port}"))
         # W130c: the Cloudflare role (infra/aws-ci ReadTheAccessClient) is its one reader; the slot refuses the rest.
         only = statements("data.aws_iam_policy_document.access_client")["OnlyTheCloudflareRoleReads"]
         self.assertEqual((only["effect"], only["actions"], only["resources"]), ("Deny", ["secretsmanager:GetSecretValue"], ["*"]))

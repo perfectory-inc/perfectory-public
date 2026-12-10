@@ -106,6 +106,24 @@ variable "access" {
   type        = string
 }
 
+variable "smtp" {
+  description = "The contract's identity.smtp (aws-platform.contract.json), as JSON: SES's SMTP host and port, the sender."
+  type        = string
+}
+
+variable "smtp_user" {
+  description = "SES's SMTP user (the fixed layer's secret identity.smtp.secret, key user)."
+  type        = string
+  sensitive   = true
+}
+
+variable "smtp_password" {
+  description = "SES's SMTP password (the same secret, key password): only ever sent to the write-only password."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+}
+
 variable "principal_kind_action" {
   description = "platforms/identity-platform/infra/zitadel/actions/principal-kind.js, as read."
   type        = string
@@ -313,4 +331,48 @@ output "results" {
     { for name, app in zitadel_application_oidc.console : "${name}_client_id" => app.client_id },
     { for name, app in zitadel_application_oidc.console : "${name}_client_secret" => app.client_secret },
   )
+}
+
+# The instance's mail (contract identity.smtp, W130c, coordinator 2026-12-10): Amazon SES's SMTP interface, on 587 with
+# STARTTLS, as the contract's sender. Password reset and e-mail verification send through it. The password is
+# write-only: it never reaches the state.
+locals {
+  smtp = jsondecode(var.smtp)
+}
+
+resource "zitadel_email_provider_smtp" "ses" {
+  sender_address = local.smtp.sender_address
+  sender_name    = local.smtp.sender_name
+  host           = "${local.smtp.host}:${local.smtp.port}"
+  tls            = true
+  user           = var.smtp_user
+  password       = var.smtp_password
+  set_active     = true
+  description    = "Amazon SES (contract identity.smtp)"
+}
+
+data "zitadel_human_user" "owner" {
+  count   = length(local.owner_ids) == 1 ? 1 : 0
+  org_id  = local.org_id
+  user_id = local.owner_ids[0]
+}
+
+# One test mail to the owner each time the mail settings change (Zitadel's admin API TestEmailProviderSMTPById, the
+# console's "test" button). A failure is logged and does not stop the configuration: the settings are in place either
+# way, and the log line says why the mail did not go (an unverified domain at first, while SES checks its DNS).
+resource "terraform_data" "smtp_test" {
+  count            = length(data.zitadel_human_user.owner)
+  triggers_replace = [zitadel_email_provider_smtp.ses.id, zitadel_email_provider_smtp.ses.password_hash, var.smtp]
+  provisioner "local-exec" {
+    interpreter = ["/bin/sh", "-c"]
+    command     = "if wget -q -O /dev/null --header \"Authorization: Bearer $TOKEN\" --header \"x-zitadel-instance-host: $INSTANCE\" --header 'Content-Type: application/json' --post-data \"{\\\"receiverAddress\\\":\\\"$RECEIVER\\\"}\" \"http://$HOST:$PORT/admin/v1/email/smtp/$ID/_test\"; then echo 'identity config: SMTP test mail sent to the owner'; else echo 'identity config: the SMTP test mail failed (see SES identity verification); the settings are in place'; fi"
+    environment = {
+      TOKEN    = var.admin_token
+      INSTANCE = var.issuer_host
+      RECEIVER = data.zitadel_human_user.owner[0].email
+      HOST     = var.zitadel_host
+      PORT     = tostring(var.zitadel_port)
+      ID       = zitadel_email_provider_smtp.ses.id
+    }
+  }
 }

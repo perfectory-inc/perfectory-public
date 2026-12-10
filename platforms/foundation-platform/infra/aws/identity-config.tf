@@ -36,7 +36,10 @@ locals {
     { name = "TF_VAR_principal_policy", value = file("${local.identity_platform}/config/workload-principal-policy.v1.json") },
     { name = "TF_VAR_principal_kind_action", value = file("${local.identity_platform}/infra/zitadel/actions/principal-kind.js") },
     { name = "TF_VAR_access", value = jsonencode(local.contract.staff.access) },
+    { name = "TF_VAR_smtp", value = jsonencode(local.contract.identity.smtp) },
   ]
+  # The SMTP credentials the fixed layer keeps (infra/aws-ci-root smtp.tf), by name: this stack never makes or reads it.
+  identity_smtp_secret   = "arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret:${local.contract.identity.smtp.secret}"
   identity_configuration = sha256(jsonencode(local.identity_config_inputs))
 }
 
@@ -117,6 +120,16 @@ resource "aws_vpc_security_group_egress_rule" "identity_tunnel" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
+# Zitadel's mail goes to SES's SMTP endpoint on 587 with STARTTLS (contract identity.smtp; SES developer guide,
+# Connecting to an SES SMTP endpoint). SES's addresses are AWS's to change, so the port is the bound.
+resource "aws_vpc_security_group_egress_rule" "identity_smtp" {
+  security_group_id = aws_security_group.identity.id
+  ip_protocol       = "tcp"
+  from_port         = local.contract.identity.smtp.port
+  to_port           = local.contract.identity.smtp.port
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
 resource "aws_iam_role" "identity_config" {
   count                = local.identity_runs ? 1 : 0
   name                 = "perfectory-platform-identity-config"
@@ -186,6 +199,8 @@ resource "aws_ecs_task_definition" "identity_config" {
         { name = "TF_VAR_admin_token", valueFrom = "${aws_secretsmanager_secret.identity_tokens.arn}:admin::" },
         { name = "TF_VAR_state_passphrase", valueFrom = "${aws_secretsmanager_secret.identity_config.arn}:state_passphrase::" },
         { name = "DATABASE_PASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_config.arn}:database::" },
+        { name = "TF_VAR_smtp_user", valueFrom = "${local.identity_smtp_secret}:user::" },
+        { name = "TF_VAR_smtp_password", valueFrom = "${local.identity_smtp_secret}:password::" },
       ]
       dependsOn        = [{ containerName = "zitadel", condition = "HEALTHY" }]
       mountPoints      = [{ sourceVolume = "results", containerPath = "/results" }]

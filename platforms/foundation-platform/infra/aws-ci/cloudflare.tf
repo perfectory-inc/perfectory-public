@@ -85,6 +85,22 @@ data "aws_iam_policy_document" "cloudflare" {
     actions   = ["secretsmanager:GetSecretValue"]
     resources = ["arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.staff.access.client_secret}-*"]
   }
+  # The identity provider's mail domain (contract identity.smtp, W130c): infra/identity-edge keeps the SES domain identity
+  # beside the DNS records that verify it (Easy DKIM, custom MAIL FROM), this one identity only.
+  statement {
+    sid = "KeepTheMailDomain"
+    actions = [
+      "ses:CreateEmailIdentity",
+      "ses:DeleteEmailIdentity",
+      "ses:GetEmailIdentity",
+      "ses:ListTagsForResource",
+      "ses:PutEmailIdentityDkimAttributes",
+      "ses:PutEmailIdentityMailFromAttributes",
+      "ses:TagResource",
+      "ses:UntagResource",
+    ]
+    resources = ["arn:aws:ses:${local.region}:${local.account}:identity/${local.contract.identity.smtp.domain}"]
+  }
   # The edge stacks' plans validate their policy documents as every plan does (the plan role through ReadOnlyAccess).
   statement {
     sid       = "ValidateThePlansPolicies"

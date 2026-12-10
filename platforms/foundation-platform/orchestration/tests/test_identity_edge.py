@@ -119,6 +119,23 @@ class TheConsoleEdgeIsAdoptedByImport(unittest.TestCase):
         self.assertIs(organization["deny_unmatched_requests"], False)
 
 
+
+class TheIdentityProvidersMailDomain(unittest.TestCase):
+    """W130c (coordinator 2026-12-10): SES's domain identity and its verifying records in one stack, no hand step."""
+
+    def test_easy_dkim_and_the_mail_from_records_are_written_with_the_identity(self) -> None:
+        self.assertEqual(body("aws_sesv2_email_identity.mail", EDGE)["email_identity"], "${local.smtp.domain}")
+        dkim = body("cloudflare_dns_record.dkim", EDGE)
+        self.assertEqual((dkim["count"], dkim["type"], dkim["proxied"]), (3, "CNAME", False))
+        self.assertIn(".dkim.amazonses.com", dkim["content"])
+        self.assertEqual(body("cloudflare_dns_record.mail_from_mx", EDGE)["content"], "feedback-smtp.${local.platform.region}.amazonses.com")
+        self.assertIn("include:amazonses.com", body("cloudflare_dns_record.mail_from_spf", EDGE)["content"])
+        # The apex SPF and the DMARC record are the mailbox provider's: never written here.
+        mail = (EDGE / "mail.tf").read_text(encoding="utf-8")
+        self.assertNotIn("_dmarc", mail.split("locals {", 1)[1])
+        smtp = json.loads(CONTRACT.read_text(encoding="utf-8"))["identity"]["smtp"]
+        self.assertEqual((smtp["port"], smtp["sender_address"].split("@")[1]), (587, smtp["domain"]))
+
 if __name__ == "__main__":
     unittest.main()
 
