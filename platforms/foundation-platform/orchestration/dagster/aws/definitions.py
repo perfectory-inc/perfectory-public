@@ -624,9 +624,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                   else {"serving"} if load else {"bronze"},
                                   automation_condition=start_condition(lane, key if each == key else None,
                                                                        each if load and each != key else None),
-                                  code_version=collect_lane.code_version(
-                                      lane, cuts.get(each), collect_lane.rebuilds().get(".".join(each.path[1:]))
-                                      if each.path[0] == "iceberg" else None),
+                                  code_version=collect_lane.asset_code_version(lane, each, cuts.get(each)),
                                   freshness_policy=freshness_policy(lane),
                                   metadata={"handover": lane["handover"], "command": lane["command"]})
                         for each in keys],
@@ -654,7 +652,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             extra = {**task_lane.plan_environment(lane, context.run.tags),
                      **collect_lane.attended_environment(lane, context.run.tags),
                      **collect_lane.derivation_environment(lane, [
-                         (collect_lane.code_version(lane, cuts.get(each)),
+                         (collect_lane.asset_code_version(lane, each, cuts.get(each)),
                           getattr(context.get_asset_provenance(each), "code_version", None))
                          for each in keys if each in context.selected_asset_keys]),
                      **collect_lane.engine_log_environment(),
