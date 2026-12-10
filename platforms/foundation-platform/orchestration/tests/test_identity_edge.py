@@ -70,6 +70,26 @@ class TheTunnelOpensOnlyThePublicPaths(unittest.TestCase):
                      "/oauth/v2/%2F..%2Fadmin"):
             self.assertFalse(expression.match(path), path)
 
+class TheConsoleEdgeIsAdoptedByImport(unittest.TestCase):
+    """W130c (root ADR-0436 2026-12-10 addendum): the console's edge leaves the host's apply for this stack by import,
+    so nothing is destroyed or re-created."""
+
+    def test_every_resource_of_the_host_stack_is_imported_here(self) -> None:
+        host = (PLATFORM / "infra" / "edge" / "main.tf").read_text(encoding="utf-8")
+        here = (EDGE / "console-edge.tf").read_text(encoding="utf-8")
+        types = sorted(re.findall(r'^resource "([a-z_]+)" "[a-z_]+"', host, re.MULTILINE))
+        imported = sorted(re.findall(r"^  to = ([a-z_]+)\.[a-z_]+$", here, re.MULTILINE))
+        self.assertEqual(imported, types)
+
+    def test_the_application_and_the_tunnel_keep_their_names_and_the_policy_its_allowlist(self) -> None:
+        app = body("cloudflare_zero_trust_access_application.console", EDGE)
+        self.assertEqual((app["name"], app["domain"]), ("dawneer", "${local.console_host}"))
+        self.assertEqual(body("cloudflare_zero_trust_tunnel_cloudflared.console", EDGE)["name"],
+                         "${local.platform.staff.console_tunnel}")
+        self.assertEqual(body("cloudflare_zero_trust_access_policy.console", EDGE)["lifecycle"][0]["ignore_changes"], ["${include}"])
+        self.assertEqual(body("cloudflare_zero_trust_organization.console", EDGE)["lifecycle"][0]["ignore_changes"], ["${auth_domain}"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
