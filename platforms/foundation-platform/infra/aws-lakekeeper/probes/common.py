@@ -194,6 +194,45 @@ def step_lake_mints(count, workers="50", table="silver.w109_smoke"):
     check("every load answered 200 (no 429)", {"200": count}, statuses)
 
 
+def basin():
+    """Basin (the Cloudflare R2 Data Catalog of the warehouse's bucket) through the warehouse credential's token: an
+    Admin Read & Write token of the account, which Basin accepts (coordinator 2026-11-28, option b). Read only:
+    DuckDB attaches it READ_ONLY and the REST calls here are GETs."""
+    parts = os.environ.get("R2_CREDENTIAL", "").split(":")
+    if len(parts) != 4 or not all(parts):
+        check("R2 credential has its four parts", 4, sum(1 for part in parts if part))
+        sys.exit(1)
+    SECRETS.extend(part for part in parts if len(part) >= 8)
+    account, token = parts[0], parts[3]
+    if not token.replace("-", "").replace("_", "").isalnum():
+        check("the Basin token is one plain word", True, False)
+        sys.exit(1)
+    bucket = warehouse()["bucket"]
+    return f"https://catalog.cloudflarestorage.com/{account}/{bucket}", f"{account}_{bucket}", token
+
+
+def basin_get(uri, token, path):
+    request = urllib.request.Request(uri + path, headers={
+        "Authorization": f"Bearer {token}", "Accept": "application/json", "User-Agent": "iceberg-rest-client"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return json.load(response)
+
+
+def basin_load(source):
+    """Basin's load-table answer for `source` (namespace.table), its metadata and its metadata-location; None (and a
+    failed check) when Basin refuses it."""
+    namespace, name = source.split(".")
+    basin_uri, basin_warehouse, basin_token = basin()
+    try:
+        config = basin_get(basin_uri, basin_token, f"/v1/config?warehouse={urllib.parse.quote(basin_warehouse)}")
+        basin_prefix = {**(config.get("defaults") or {}), **(config.get("overrides") or {})}.get("prefix")
+        base = f"/v1/{basin_prefix}" if basin_prefix else "/v1"
+        return basin_get(basin_uri, basin_token, f"{base}/namespaces/{namespace}/tables/{name}")
+    except urllib.error.HTTPError as error:
+        check("Basin load-table", 200, error.code, table=source)
+        return None
+
+
 def run(steps, argv):
     """Runs the step argv names with its arguments: 0 when every check agreed, 1 when one did not, 2 on a usage error."""
     if not argv or argv[0] not in steps:

@@ -1,0 +1,134 @@
+"""A bake lane reads the one Basin table its packs still answer from, and nothing of Basin is left once it is off.
+
+Root ADR-0564 §6-5, 2026-12-10 addendum (coordinator option B, W129). A lane switching tables attributes each
+document its first whole generation changes to its Gold rows, so it reads its served Basin table at the snapshot its
+packs reflect. Basin's paths are its own ids, so the Lakekeeper stack's resolver (infra/aws-lakekeeper/basin.tf,
+probes/basin.py), which alone holds Basin's token, writes {lane: table, snapshot, prefix, metadata file} to one SSM
+parameter; the credential vendor (infra/aws/r2-vend) mints a lane marked `basin_reads` read-only on its own entry's
+prefix; collect_lane hands the run the table, snapshot and metadata file. At A9 (root ADR-0624) every piece goes, and
+this file fails while one is left.
+"""
+
+import contextlib
+import io
+import json
+import os
+import pathlib
+import sys
+import types
+import unittest
+import unittest.mock
+
+import aws_stack
+
+PLATFORM = pathlib.Path(__file__).resolve().parents[1].parent
+LAKEKEEPER = PLATFORM / "infra" / "aws-lakekeeper"
+NAMING = PLATFORM / "config" / "naming.contract.json"
+BUCKET = "foundation-platform-lakehouse-prod"
+sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
+import collect_lane  # noqa: E402
+
+
+def basin_on():
+    """Whether Basin is still on: the naming contract's r2_data_catalog area, live or retiring (A9 retires it)."""
+    area = json.loads(NAMING.read_text(encoding="utf-8"))["areas"].get("r2_data_catalog") or {}
+    return area.get("status") in ("live", "retiring")
+
+
+def leftovers():
+    """Every piece of the Basin read the tree still declares."""
+    found = []
+    if (LAKEKEEPER / "basin.tf").exists() or (LAKEKEEPER / "probes" / "basin.py").exists():
+        found.append("infra/aws-lakekeeper basin.tf / probes/basin.py")
+    for name, path in (("basin_reads", PLATFORM / "infra" / "aws" / "collect.tf"),
+                       ("BASIN_PARAMETER", PLATFORM / "infra" / "aws" / "collect.tf"),
+                       ("basin_tables", PLATFORM / "infra" / "aws" / "r2-vend" / "vend.py"),
+                       ("basin_environment", PLATFORM / "orchestration" / "dagster" / "aws" / "collect_lane.py")):
+        if name in path.read_text(encoding="utf-8"):
+            found.append(f"{path.relative_to(PLATFORM).as_posix()}: {name}")
+    return found
+
+
+def resolver():
+    """probes/basin.py as its task loads it: `common` first, from the probes' environment."""
+    probes = str(LAKEKEEPER / "probes")
+    env = {"CATALOG_URL": "https://catalog.invalid", "TOKEN_URL": "https://token.invalid", "SCOPE": "s",
+           "OTHER_SCOPE": "", "PRINCIPAL": "operator", "PRINCIPALS": "{}", "WAREHOUSE": json.dumps({"bucket": BUCKET})}
+    with unittest.mock.patch.dict(os.environ, env), unittest.mock.patch.dict(sys.modules, {"boto3": types.SimpleNamespace()}), \
+            unittest.mock.patch.object(sys, "path", [probes, *sys.path]):
+        sys.modules.pop("common", None)
+        sys.modules.pop("basin", None)
+        import basin
+        import common
+    return basin, common
+
+
+class TheResolverNamesALaneServingAnotherTableOnBasin(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.basin, cls.common = resolver()
+
+    def setUp(self):
+        self.common.FAILED.clear()
+        self.lane = {"manifest": "serving/parcels/example/by-pnu/manifest.json", "table": "gold.example"}
+        self.packs = {"gold_table": "gold.example_versions", "reflected_gold_iceberg_snapshot_id": 101}
+        self.loaded = {"metadata-location": f"s3://{BUCKET}/__r2_data_catalog/w-1/n-1/t-1/metadata/00003.metadata.json",
+                       "metadata": {"location": f"s3://{BUCKET}/__r2_data_catalog/w-1/n-1/t-1",
+                                    "snapshots": [{"snapshot-id": 100}, {"snapshot-id": 101}]}}
+
+    def served(self, packs=None, loaded=None):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return self.basin.served_basin_table("job", self.lane, packs or self.packs, BUCKET,
+                                                 load=lambda table: loaded or self.loaded)
+
+    def test_its_prefix_snapshot_and_metadata_file(self):
+        self.assertEqual(self.served(), {"table": "gold.example_versions", "snapshot": "101",
+                                         "prefix": "__r2_data_catalog/w-1/n-1/t-1/",
+                                         "metadata_location": self.loaded["metadata-location"]})
+        self.assertEqual(self.common.FAILED, [])
+
+    def test_a_lane_serving_its_own_table_is_not_named(self):
+        self.assertIsNone(self.served(packs={**self.packs, "gold_table": "gold.example"}))
+        self.assertEqual(self.common.FAILED, [])
+
+    def test_a_snapshot_basin_does_not_hold_or_a_table_outside_basin_fails(self):
+        self.assertIsNone(self.served(packs={**self.packs, "reflected_gold_iceberg_snapshot_id": 999}))
+        outside = {**self.loaded, "metadata": {**self.loaded["metadata"], "location": f"s3://{BUCKET}/tables/gold/x"}}
+        self.assertIsNone(self.served(loaded=outside))
+        self.assertEqual(len(self.common.FAILED), 2)
+
+
+class TheRunIsToldItsServedTable(unittest.TestCase):
+    def test_the_table_snapshot_and_metadata_file_under_the_lane_s_prefix(self):
+        basin = {"table": "gold.example_versions", "snapshot": "101", "metadata_location": "s3://b/m.json"}
+        self.assertEqual(collect_lane.basin_environment("FOUNDATION_PLATFORM_BY_PNU_BAKE", basin), {
+            "FOUNDATION_PLATFORM_BY_PNU_BAKE_BASIN_TABLE": "gold.example_versions",
+            "FOUNDATION_PLATFORM_BY_PNU_BAKE_BASIN_SNAPSHOT_ID": "101",
+            "FOUNDATION_PLATFORM_BY_PNU_BAKE_BASIN_METADATA_LOCATION": "s3://b/m.json"})
+        self.assertEqual(collect_lane.basin_environment("FOUNDATION_PLATFORM_BY_PNU_BAKE", None), {})
+
+
+class TheStacksAgreeOnTheParameterAndBasinOffLeavesNothing(unittest.TestCase):
+    def test_the_vendor_reads_the_parameter_the_resolver_writes_and_only_bake_lanes_are_marked(self):
+        if not basin_on():
+            self.skipTest("Basin is off")
+        lakekeeper = aws_stack.stack(LAKEKEEPER)
+        self.assertIn("basin_served_tables", lakekeeper["resource"]["aws_ssm_parameter"])
+        self.assertTrue(lakekeeper["locals"]["basin_parameter"].endswith("/basin/served_tables"))
+        platform = aws_stack.stack()
+        self.assertEqual(platform["locals"]["basin_parameter"], "/${local.lakekeeper_name}/basin/served_tables")
+        self.assertIn('basin_reads    = local.basin_on && lane.command == "run-by-pnu-bake"', platform["locals"]["vendor_lanes"])
+        # The resolver's task role writes that parameter and nothing else.
+        [statement] = aws_stack.body("data.aws_iam_policy_document.basin", LAKEKEEPER)["statement"]
+        self.assertEqual((statement["actions"], statement["resources"]),
+                         (["ssm:PutParameter"], ["${aws_ssm_parameter.basin_served_tables[0].arn}"]))
+
+    def test_nothing_of_the_basin_read_is_left_once_basin_is_off(self):
+        # A9 (root ADR-0624): Basin off, and every piece above goes in the same change.
+        self.assertTrue(leftovers(), "the guard sees the pieces while they exist")
+        if not basin_on():
+            self.assertEqual(leftovers(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

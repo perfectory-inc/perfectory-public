@@ -27,12 +27,12 @@ locals {
   # A probe's program comes in its environment, gzip-compressed and base64-encoded (OpenTofu's base64gzip): the shared
   # part PROBE_COMMON (probes/common.py), made the module `common`; prod's read-only measurements PROBE_MEASURE
   # (probes/measure.py), made the module `measure`; and the task's steps PROBE_STEPS (dev: probes/probe.py, prod:
-  # probes/acceptance.py), which import from them and run. One ECS container definition holds
+  # probes/acceptance.py and the Basin resolver probes/basin.py, basin.tf), which import from them and run. One ECS container definition holds
   # at most 64 KiB: dev's steps inline already took 63 KB of it, and with prod's steps added 77 KB was refused
   # (RegisterTaskDefinition, 2026-11-28). The loader is the entryPoint, which a run's overrides cannot replace, and it
   # pins each file's SHA-256: an environment overridden at run time (ecs:RunTask containerOverrides) is refused, so
   # the code a task runs is always its definition's.
-  probe_program = { for steps in ["probe.py", "acceptance.py"] : steps => join("\n", concat([
+  probe_program = { for steps in ["probe.py", "acceptance.py", "basin.py"] : steps => join("\n", concat([
     "import base64, gzip, hashlib, os, sys, types",
     "def source(name, pinned):",
     "    text = gzip.decompress(base64.b64decode(os.environ.pop(name)))",
