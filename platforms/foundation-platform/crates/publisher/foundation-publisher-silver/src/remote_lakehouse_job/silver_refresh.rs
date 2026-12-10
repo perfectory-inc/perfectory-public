@@ -9,8 +9,10 @@
 //!    it — the `foundation.ingest-batch-objects` record `append_batch_once` commits with the rows. If
 //!    it is, or a newer release of the lane is, that release is `unchanged` and nothing is read;
 //! 3. otherwise stages the release's Bronze (verified against the ledger's bytes), runs the lane's
-//!    export, and appends the release in one commit with the publisher's `DuckDB`
-//!    (`duckdb_release`, root ADR-0599), recording it: `changed`. So a rebuilt (empty) table replays
+//!    export into the task's own work directory, and appends the release's changes in one commit
+//!    with the publisher's `DuckDB` (`duckdb_release`, root ADR-0599), recording it: `changed`. The
+//!    export's handoff never leaves the task: a run that fails after its export exports again
+//!    (W121g, coordinator 2026-12-10). So a rebuilt (empty) table replays
 //!    every release the ledger holds, oldest first, and a held one takes the months after its newest
 //!    (append-only for all data, coordinator 2026-12-04, W121g).
 //!
@@ -22,11 +24,11 @@
 //! (`land.rs`). Steps 2 and 3 are the same: the table's own record, the lane's existing export,
 //! the same load.
 use foundation_shared_kernel::settings;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Mutex, PoisonError};
 
 use anyhow::{ensure, Context};
 use lakehouse_infrastructure::IcebergRestCatalog;
-use serde::Deserialize;
 
 mod duckdb_release;
 mod execute;
@@ -80,10 +82,8 @@ const LARGEST_BUCKET_MINUTES: i64 = 40;
 pub(super) enum Decision {
     /// The table already reflects this release (or a newer one): nothing to do.
     Unchanged(&'static str),
-    /// The release has no handoff yet: export it, then load it.
+    /// The table lacks the release: export it on the task's own disk, then load it.
     ExportAndLoad,
-    /// A part lane's complete handoff exists in R2 and some of its parts are not in the table.
-    LoadOnly,
 }
 
 /// `ExecStopPost`: remove any container of this invocation's Compose project a killed run left
@@ -97,6 +97,13 @@ pub(super) fn stop() -> anyhow::Result<()> {
 /// pool slot once for the family, not once per lane.
 pub(super) const FAMILY_INSTANCE: &str = "hub-lane-family";
 
+/// The bytes this process's commits wrote to the lakehouse bucket, by table: the data files of each
+/// release's changes (`ReleaseAppend::staged_bytes`). Every other byte of a run stays on the task's
+/// disk (the staged Bronze, the export's handoff, the `DuckDB` stage); Iceberg's manifests and
+/// metadata, kilobytes a commit, are not counted. Reported on each table's materialization as
+/// `r2_bytes_written` (coordinator 2026-12-10, W121g).
+static R2_BYTES_WRITTEN: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+
 pub(super) async fn run() -> anyhow::Result<()> {
     let mut lookup = |name: &str| settings::one(name).ok().flatten();
     let instance = super::required_lookup(&mut lookup, LANE_ENV)?;
@@ -105,10 +112,9 @@ pub(super) async fn run() -> anyhow::Result<()> {
     if instance == FAMILY_INSTANCE {
         return run_family(&mut lookup, plan, started).await;
     }
-    let line = run_lane(Lane::parse(&instance)?, &mut lookup, plan)
-        .await?
-        .0;
-    finish(&line, plan, None);
+    let lane = Lane::parse(&instance)?;
+    let line = run_lane(lane, &mut lookup, plan).await?.0;
+    finish(&line, plan, None, &[lane.table()]);
     Ok(())
 }
 
@@ -117,7 +123,9 @@ pub(super) async fn run() -> anyhow::Result<()> {
 /// and its tables' materializations (root ADR-0635, W101d).
 /// `tables`, when given, are the tables the run finished: a family run that stopped at its time limit names only the
 /// members it ran, so Dagster materializes those and asks for the others again (definitions.py, W121g).
-fn finish(line: &str, plan: bool, tables: Option<&[String]>) {
+/// Each of `measured`'s materializations carries the bytes the run wrote to that table (`R2_BYTES_WRITTEN`, 0 for a
+/// table it did not write), the summary their sum.
+fn finish(line: &str, plan: bool, tables: Option<&[String]>, measured: &[String]) {
     if plan {
         println!("{}", as_plan(line));
         return;
@@ -128,11 +136,32 @@ fn finish(line: &str, plan: bool, tables: Option<&[String]>) {
     } else {
         "unchanged"
     };
+    let written = R2_BYTES_WRITTEN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let bytes = |table: &String| written.get(table).copied().unwrap_or(0);
+    let total: u64 = measured.iter().map(bytes).sum();
+    println!("silver-refresh r2_bytes_written={total}");
     let summary = match tables {
-        Some(tables) => serde_json::json!({ "line": line, "tables": tables }),
-        None => serde_json::json!({ "line": line }),
+        Some(tables) => {
+            serde_json::json!({ "line": line, "tables": tables, "r2_bytes_written": total })
+        }
+        None => serde_json::json!({ "line": line, "r2_bytes_written": total }),
     };
-    foundation_publisher_core::pipes::outcome(word, Some(&summary));
+    let per_table = measured
+        .iter()
+        .map(|table| {
+            (
+                foundation_publisher_core::pipes::asset_key(table),
+                serde_json::Map::from_iter([(
+                    "r2_bytes_written".to_owned(),
+                    serde_json::json!(bytes(table)),
+                )]),
+            )
+        })
+        .collect();
+    foundation_publisher_core::pipes::outcome_measured(word, Some(&summary), &per_table);
 }
 
 /// The family lanes of `selected` (comma-separated tables), all of them when nothing is selected.
@@ -183,7 +212,7 @@ async fn run_family(
         );
         match decision {
             Decision::Unchanged(_) => {}
-            Decision::ExportAndLoad | Decision::LoadOnly => changed.push(lane.id()),
+            Decision::ExportAndLoad => changed.push(lane.id()),
         }
         finished.push(lane.table());
     }
@@ -197,7 +226,7 @@ async fn run_family(
         if changed.is_empty() { "-".to_owned() } else { changed.join(",") },
         resumes.unwrap_or("-")
     );
-    finish(&line, plan, Some(&finished));
+    finish(&line, plan, Some(&finished), &finished);
     Ok(())
 }
 
@@ -254,28 +283,18 @@ async fn run_lane(
             .load_ingested_batch_objects(&contract.table)
             .await?
             .unwrap_or_default();
-        // Older than the newest the table holds: never loaded, and nothing of it is read (a part lane's manifest);
-        // the newest release always decides, so the run says why it loads nothing.
+        // Older than the newest the table holds: never loaded; the newest release always decides, so the run says
+        // why it loads nothing.
         let newest_held = ingested
             .iter()
-            .filter_map(|record| {
-                release::run_identity_month(lane.id(), record).or_else(|| {
-                    contract
-                        .handoff_prefix
-                        .as_deref()
-                        .and_then(|prefix| part_month(prefix, record))
-                })
-            })
+            .filter_map(|record| recorded_month(lane, record))
             .max();
         let last = std::ptr::eq(release, releases.last().unwrap_or(release));
         if !last && newest_held.is_some_and(|newest| release.vintage() < newest) {
             continue;
         }
-        let (decision, identity, rows) = if contract.kind.loads_as_one_run() {
-            refresh_run(&contract, release, &runtime, &catalog, &ingested, plan).await?
-        } else {
-            refresh_parts(&contract, release, &runtime, &catalog, &ingested, plan).await?
-        };
+        let (decision, identity, rows) =
+            refresh_release(&contract, release, &runtime, &catalog, &ingested, plan).await?;
         let line = outcome_line(lane, &release.vintage(), &decision, &identity, rows);
         let loads = !matches!(decision, Decision::Unchanged(_));
         if loads && plan {
@@ -390,7 +409,6 @@ pub(super) fn outcome_line(
     let (outcome, reason) = match decision {
         Decision::Unchanged(reason) => ("unchanged", *reason),
         Decision::ExportAndLoad => ("changed", "exported_and_loaded"),
-        Decision::LoadOnly => ("changed", "loaded_existing_handoff"),
     };
     format!(
         "silver-refresh-outcome lane={} outcome={outcome} reason={reason} release={release} identity={identity} rows={}",
@@ -399,23 +417,43 @@ pub(super) fn outcome_line(
     )
 }
 
-/// A one-run lane: its release is in the table when the table records its run identity.
-pub(super) fn decide_run(lane: Lane, release: &Release, ingested: &BTreeSet<String>) -> Decision {
-    if ingested.contains(&release.run_identity(lane.id())) {
+/// The provider month of a record a load of `lane` wrote: its run identity, or a part key of the R2
+/// handoff the part lanes wrote before their handoff moved to the task's disk
+/// (`release::legacy_part_month`).
+pub(super) fn recorded_month(lane: Lane, record: &str) -> Option<String> {
+    release::run_identity_month(lane.id(), record).or_else(|| release::legacy_part_month(record))
+}
+
+/// A release is in the table when the table records its run identity, or the R2 parts a load of it
+/// recorded before the handoff moved to the task's disk; a newer release recorded holds it too,
+/// except in a lane whose objects are releases (root ADR-0396: a later ledger month may publish an
+/// earlier usage month again).
+pub(super) fn decide(
+    contract: &LaneContract,
+    release: &Release,
+    ingested: &BTreeSet<String>,
+) -> Decision {
+    if ingested.contains(&release.run_identity(contract.lane.id()))
+        || release.loaded_as_parts(ingested)
+    {
         return Decision::Unchanged("already_loaded");
     }
     let vintage = release.vintage();
-    if ingested
-        .iter()
-        .filter_map(|identity| release::run_identity_month(lane.id(), identity))
-        .any(|month| month > vintage)
+    if !contract.releases_each_object
+        && ingested
+            .iter()
+            .filter_map(|record| recorded_month(contract.lane, record))
+            .any(|month| month > vintage)
     {
         return Decision::Unchanged("newer_release_loaded");
     }
     Decision::ExportAndLoad
 }
 
-async fn refresh_run(
+/// One release the table lacks: its Bronze staged where the export reads it from disk, the export
+/// run into the task's work directory, and its handoff appended from there in one commit (root
+/// ADR-0599). Nothing of the handoff is written anywhere else (W121g).
+async fn refresh_release(
     contract: &LaneContract,
     release: &Release,
     runtime: &Runtime,
@@ -424,11 +462,10 @@ async fn refresh_run(
     plan: bool,
 ) -> anyhow::Result<(Decision, String, Option<u64>)> {
     let identity = release.run_identity(contract.lane.id());
-    let decision = decide_run(contract.lane, release, ingested);
+    let decision = decide(contract, release, ingested);
     if decision != Decision::ExportAndLoad || plan {
         return Ok((decision, identity, None));
     }
-    // Root ADR-0599: the export's local handoff is read where it is, no branch and no Spark.
     println!(
         "silver-refresh lane={} release={} identity={identity}: exporting",
         contract.lane.id(),
@@ -436,10 +473,14 @@ async fn refresh_run(
     );
     runtime.reset_work()?;
     let work = runtime.work();
-    execute::stage(release, &work).await?;
+    // A HUB part export streams its ZIP from R2; the register exports read theirs from disk (the
+    // unit areas twice, root ADR-0331).
+    if !matches!(contract.kind, ExportKind::HubParts { .. }) {
+        execute::stage(release, &work).await?;
+    }
     let environment = execute::export_environment(contract, release, &identity, &work)?;
     execute::export(runtime, contract, &environment)?;
-    let handoffs = local_handoffs(&work.join(execute::HANDOFF), contract.kind)?;
+    let (handoffs, expected_rows) = execute::handoffs(contract, release, &identity, &work)?;
     let objects = vec![identity.clone()];
     let rows = append_on_duckdb(
         contract,
@@ -449,7 +490,7 @@ async fn refresh_run(
             identity: &identity,
             objects: &objects,
             handoffs: &handoffs,
-            expected_rows: None,
+            expected_rows,
         },
         &identity,
         Vec::new(),
@@ -459,107 +500,9 @@ async fn refresh_run(
     Ok((decision, identity, Some(rows)))
 }
 
-/// The R2 manifest the hub export publishes after its last part (root ADR-0092).
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
-pub(super) struct HubManifest {
-    pub schema_version: u32,
-    pub status: String,
-    pub input_object_key: String,
-    pub output_object_prefix: String,
-    pub vintage: String,
-    pub rows_per_part: u64,
-    pub rows_read: u64,
-    pub rows_emitted: u64,
-    pub rejected_rows: u64,
-    pub pnu_ok: u64,
-    pub pnu_bad: u64,
-    pub parts: Vec<HubPart>,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
-pub(super) struct HubPart {
-    pub object_key: String,
-    pub rows: u64,
-    pub bytes: u64,
-}
-
-/// Where the hub export puts a release's manifest.
-pub(super) fn manifest_key(prefix: &str, release: &Release) -> anyhow::Result<String> {
-    let file = release.sole_object()?.file_name();
-    let stem = file.strip_suffix(".zip").context("a hub source is a ZIP")?;
-    Ok(format!("{prefix}/{stem}/manifest.json"))
-}
-
-/// What a manifest must be before its parts are loaded: this release, this prefix, complete, and
-/// parts that add up, every part full but the last (root ADR-0092; moved here from
-/// `source_handoff_inputs.py`, the hand planner root ADR-0169 step 3 retired).
-pub(super) fn validate_manifest(
-    manifest: &HubManifest,
-    prefix: &str,
-    release: &Release,
-) -> anyhow::Result<()> {
-    let object = release.sole_object()?;
-    ensure!(
-        manifest.schema_version == 1 && manifest.status == "complete",
-        "the hub handoff manifest is not complete"
-    );
-    ensure!(
-        manifest.input_object_key == object.object_key
-            && manifest.vintage == release.vintage()
-            && manifest.output_object_prefix == prefix,
-        "the hub handoff manifest belongs to another release or prefix"
-    );
-    ensure!(
-        manifest.rows_read == manifest.rows_emitted + manifest.rejected_rows
-            && manifest.pnu_ok + manifest.pnu_bad == manifest.rows_emitted
-            && manifest.rows_emitted > 0
-            && manifest.rows_per_part > 0
-            && manifest.parts.iter().map(|part| part.rows).sum::<u64>() == manifest.rows_emitted,
-        "the hub handoff manifest's row accounting disagrees"
-    );
-    let stem = object
-        .file_name()
-        .strip_suffix(".zip")
-        .context("a hub source is a ZIP")?;
-    let base = format!("{prefix}/{stem}/run=");
-    let mut attempt = None;
-    for (index, part) in manifest.parts.iter().enumerate() {
-        let rest = part
-            .object_key
-            .strip_prefix(&base)
-            .context("a manifest part lies outside its release's handoff")?;
-        let (this_attempt, name) = rest
-            .split_once('/')
-            .context("a manifest part has no attempt")?;
-        ensure!(
-            name == format!("part-{:04}.jsonl.gz", index + 1)
-                && !this_attempt.is_empty()
-                && *attempt.get_or_insert(this_attempt) == this_attempt
-                && part.rows > 0
-                && part.bytes > 0
-                && part.rows <= manifest.rows_per_part
-                && (part.rows == manifest.rows_per_part || index + 1 == manifest.parts.len()),
-            "the manifest's parts are out of sequence, mixed or empty"
-        );
-    }
-    Ok(())
-}
-
-/// The provider month of a recorded part key under `prefix`, from its ZIP's `OPN` date.
-pub(super) fn part_month(prefix: &str, key: &str) -> Option<String> {
-    let stem = key
-        .strip_prefix(prefix)?
-        .strip_prefix('/')?
-        .split('/')
-        .next()?;
-    crate::hub_provider_release::ProviderMonth::of_file(&format!("{stem}.zip"))
-        .ok()
-        .map(|month| month.vintage())
-}
-
 /// A lane whose objects are releases (root ADR-0396): one run loads the first object, oldest first,
-/// whose parts are not all in the table, and reports it. That one release is the run's cap: a month
-/// is 1.46M rows, the size of a hub part lane's monthly load. Every object already loaded: `unchanged`.
+/// the table does not record, and reports it. That one release is the run's cap: a month is 1.46M
+/// rows. Every object already loaded: `unchanged`.
 async fn refresh_each_object(
     contract: &LaneContract,
     ledger: &[release::LedgerObject],
@@ -575,7 +518,7 @@ async fn refresh_each_object(
     let mut last = None;
     for release in &releases {
         let (decision, identity, rows) =
-            refresh_parts(contract, release, runtime, &catalog, &ingested, plan).await?;
+            refresh_release(contract, release, runtime, &catalog, &ingested, plan).await?;
         let line = outcome_line(
             contract.lane,
             &release.vintage(),
@@ -591,171 +534,11 @@ async fn refresh_each_object(
     last.context("a lane whose objects are releases has at least one")
 }
 
-/// A part lane: its release is in the table when every part of its manifest is recorded.
-pub(super) fn decide_parts(
-    prefix: &str,
-    release: &Release,
-    manifest: Option<&HubManifest>,
-    ingested: &BTreeSet<String>,
-) -> Decision {
-    if let Some(manifest) = manifest {
-        return if manifest
-            .parts
-            .iter()
-            .all(|part| ingested.contains(&part.object_key))
-        {
-            Decision::Unchanged("already_loaded")
-        } else {
-            Decision::LoadOnly
-        };
-    }
-    let vintage = release.vintage();
-    if ingested
-        .iter()
-        .filter_map(|key| part_month(prefix, key))
-        .any(|month| month > vintage)
-    {
-        return Decision::Unchanged("newer_release_loaded");
-    }
-    Decision::ExportAndLoad
-}
-
-async fn read_manifest(
-    storage: &foundation_outbox::R2ObjectStorage,
-    key: &str,
-) -> anyhow::Result<Option<HubManifest>> {
-    if !storage.object_exists(key).await? {
-        return Ok(None);
-    }
-    let bytes = storage.get_object_bytes(key).await?;
-    Ok(Some(
-        serde_json::from_slice(&bytes).with_context(|| format!("{key} is not a hub manifest"))?,
-    ))
-}
-
-async fn refresh_parts(
-    contract: &LaneContract,
-    release: &Release,
-    runtime: &Runtime,
-    catalog: &IcebergRestCatalog,
-    ingested: &BTreeSet<String>,
-    plan: bool,
-) -> anyhow::Result<(Decision, String, Option<u64>)> {
-    let prefix = contract
-        .handoff_prefix
-        .as_deref()
-        .context("a part lane has a handoff prefix")?;
-    let key = manifest_key(prefix, release)?;
-    let storage = foundation_outbox::R2ObjectStorage::from_env().context("a part lane reads R2")?;
-    let mut manifest = read_manifest(&storage, &key).await?;
-    if let Some(manifest) = &manifest {
-        validate_manifest(manifest, prefix, release)?;
-    }
-    let mut decision = match &manifest {
-        // An object is its own release: a newer one loaded first says nothing about it (ADR-0396).
-        None if contract.releases_each_object => Decision::ExportAndLoad,
-        _ => decide_parts(prefix, release, manifest.as_ref(), ingested),
-    };
-    // The unit areas loaded a release as one run until 2026-11 (root ADR-0391 addendum): a month a
-    // run identity records is held, whatever its parts would be called.
-    if contract.kind == ExportKind::UnitArea {
-        if let Decision::Unchanged(reason) = decide_run(contract.lane, release, ingested) {
-            decision = Decision::Unchanged(reason);
-        }
-    }
-    if matches!(decision, Decision::Unchanged(_)) || plan {
-        return Ok((decision, key, None));
-    }
-    runtime.reset_work()?;
-    if decision == Decision::ExportAndLoad {
-        println!(
-            "silver-refresh lane={} release={}: exporting to {key}",
-            contract.lane.id(),
-            release.vintage()
-        );
-        let identity = release.run_identity(contract.lane.id());
-        if contract.kind == ExportKind::UnitArea {
-            // The unit-area export reads its ZIP from the work directory, twice (root ADR-0331).
-            execute::stage(release, &runtime.work()).await?;
-        }
-        let environment =
-            execute::export_environment(contract, release, &identity, &runtime.work())?;
-        execute::export(runtime, contract, &environment)?;
-        let published = read_manifest(&storage, &key)
-            .await?
-            .context("the hub export finished without publishing its manifest")?;
-        validate_manifest(&published, prefix, release)?;
-        manifest = Some(published);
-    }
-    let manifest = manifest.context("a part load has a manifest")?;
-    let bucket = super::required_lookup(
-        &mut |name: &str| settings::one(name).ok().flatten(),
-        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
-    )?;
-    let evidence_name = release.run_identity(contract.lane.id());
-    let urls: Vec<String> = manifest
-        .parts
-        .iter()
-        .map(|part| format!("s3://{bucket}/{}", part.object_key))
-        .collect();
-    let objects: Vec<String> = manifest
-        .parts
-        .iter()
-        .map(|part| part.object_key.clone())
-        .collect();
-    let rows = append_on_duckdb(
-        contract,
-        runtime,
-        catalog,
-        &duckdb_release::Release {
-            identity: &evidence_name,
-            objects: &objects,
-            handoffs: &urls,
-            expected_rows: Some(manifest.parts.iter().map(|part| part.rows).sum()),
-        },
-        &evidence_name,
-        Vec::new(),
-    )
-    .await?;
-    runtime.reset_work()?;
-    Ok((decision, key, Some(rows)))
-}
-
-/// The files a one-run export left in `handoff`: the titles' `rows.jsonl`, or every Parquet part of
-/// the units, in name order.
-fn local_handoffs(handoff: &std::path::Path, kind: ExportKind) -> anyhow::Result<Vec<String>> {
-    let text = |path: std::path::PathBuf| {
-        path.to_str()
-            .map(str::to_owned)
-            .with_context(|| format!("{} is not UTF-8", path.display()))
-    };
-    if kind == ExportKind::Title {
-        return Ok(vec![text(handoff.join("rows.jsonl"))?]);
-    }
-    let mut parts = std::fs::read_dir(handoff)
-        .with_context(|| format!("the export left no {}", handoff.display()))?
-        .map(|entry| Ok(entry?.path()))
-        .filter(|path: &anyhow::Result<std::path::PathBuf>| {
-            path.as_ref().map_or(true, |path| {
-                path.extension().is_some_and(|e| e == "parquet")
-            })
-        })
-        .map(|path| text(path?))
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    ensure!(
-        !parts.is_empty(),
-        "the export left no Parquet part in {}",
-        handoff.display()
-    );
-    parts.sort();
-    Ok(parts)
-}
-
 /// What the DuckDB append of a release did, kept as the run's evidence (root ADR-0599).
 const DUCKDB_SUMMARY: &str = "silver-release-append.json";
 
 /// Appends `release` on DuckDB (root ADR-0599): no load branch and no Spark, the handoffs read
-/// where they are, the release compared from a local copy, its changes one commit. Prints and
+/// from the task's disk, the release compared from a local copy, its changes one commit. Prints and
 /// keeps the summary with `evidence`, and drops the branches a Spark run of the release left
 /// (`main` moved past them). Returns the release's row count.
 async fn append_on_duckdb(
@@ -767,6 +550,11 @@ async fn append_on_duckdb(
     mut evidence: Vec<String>,
 ) -> anyhow::Result<u64> {
     let appended = duckdb_release::append_release(contract, catalog, release).await?;
+    *R2_BYTES_WRITTEN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(contract.table.clone())
+        .or_default() += appended.staged_bytes;
     let summary = serde_json::to_string(&appended)?;
     println!(
         "silver-refresh {}: silver-release-append {summary}",

@@ -24,36 +24,36 @@ VWorld 토지 레인의 판은 장부 옆 ZIP 안 이름(`catalog.bronze_object_
 
 | 레인 (유닛 인스턴스) | Silver 표 | 원천 | 쓰기 |
 | --- | --- | --- | --- |
-| `building-register-titles` | `silver.building_register_title` | 표제부 | load branch 에 한 묶음 overwrite, 바뀐 대장만 main 에 (`compare`, ADR-0318) |
-| `building-register-units` | `silver.building_register_unit` | 전유부 + 같은 날 표제부·기본개요 | load branch 에 한 묶음 overwrite, 바뀐 대장만 main 에 (`compare`) |
-| `building-register-unit-areas` | `silver.building_register_unit_area` | 전유공용면적 | R2 에 100만 행 부분 + manifest, 부분 20개씩 load branch 에 append, 바뀐 대장만 main 에 (`compare`, 묶음 = PK 앞 세 자리, 루트 ADR-0391 덧붙임) |
-| `building-register-apartment-price` | `silver.building_register_apartment_price` | 공동주택가격 | 부분 4개씩 append |
-| `building-register-exclusive-unit` | `silver.building_register_exclusive_unit` | 전유부(다리) | 부분 4개씩 append |
-| `building-register-master` | `silver.building_register_master` | 총괄표제부 `mart_djy_02` (루트 ADR-0357) | 부분을 load branch 에 쌓고 바뀐 대지만 main 에 (`compare`, 묶음 = 관리번호 앞 두 자리) |
-| `building-permit-parking` | `silver.building_permit_parking` | 건축인허가 주차장 `mart_kcy_10` (루트 ADR-0402) | 부분을 load branch 에 쌓고 바뀐 허가만 main 에 (`compare`, 묶음 = 관리번호 앞 두 자리) |
-| `building-permit-annex-parking` | `silver.building_permit_annex_parking` | 건축인허가 부설주차장 `mart_kcy_11` (루트 ADR-0402) | 부분을 load branch 에 쌓고 새 행·사라진 행만 main 에 (`compare`, 키 = 행 SHA-256, 한 묶음) |
-| `building-permit-demolition-loss` | `silver.building_permit_demolition_loss` | 철거멸실관리대장 `mart_kcy_07` (루트 ADR-0397) | 부분을 load branch 에 쌓고 새 행·사라진 행만 main 에 (`compare`, 키 = 행 SHA-256, 한 묶음) |
+| `building-register-titles` | `silver.building_register_title` | 표제부 | 바뀐 대장만 main 에 (`compare`, ADR-0318) |
+| `building-register-units` | `silver.building_register_unit` | 전유부 + 같은 날 표제부·기본개요 | 바뀐 대장만 main 에 (`compare`) |
+| `building-register-unit-areas` | `silver.building_register_unit_area` | 전유공용면적 | 100만 행 Parquet 부분, 바뀐 대장만 main 에 (`compare`, 묶음 = PK 앞 세 자리) |
+| `building-register-apartment-price` | `silver.building_register_apartment_price_versions` | 공동주택가격 | (관리번호, 기준일)마다 바뀐 가격만 버전 표에 (`compare`, 루트 ADR-0317 §5.3) |
+| `building-register-exclusive-unit` | `silver.building_register_exclusive_unit` | 전유부(다리) | 바뀐 키만 main 에 (`compare`) |
+| `building-register-master` | `silver.building_register_master` | 총괄표제부 `mart_djy_02` (루트 ADR-0357) | 바뀐 대지만 main 에 (`compare`, 묶음 = 관리번호 앞 두 자리) |
+| `building-permit-parking` | `silver.building_permit_parking` | 건축인허가 주차장 `mart_kcy_10` (루트 ADR-0402) | 바뀐 허가만 main 에 (`compare`, 묶음 = 관리번호 앞 두 자리) |
+| `building-permit-annex-parking` | `silver.building_permit_annex_parking` | 건축인허가 부설주차장 `mart_kcy_11` (루트 ADR-0402) | 새 행·사라진 행만 main 에 (`compare`, 키 = 행 SHA-256, 한 묶음) |
+| `building-permit-demolition-loss` | `silver.building_permit_demolition_loss` | 철거멸실관리대장 `mart_kcy_07` (루트 ADR-0397) | 새 행·사라진 행만 main 에 (`compare`, 키 = 행 SHA-256, 한 묶음) |
 | `building-energy-monthly-electricity` | `silver.building_energy_monthly_electricity` | 월별 전기 `eais_elcty_YYYYMM` (루트 ADR-0396) | 객체 하나가 사용 월 하나: 오래된 것부터 run 마다 하나, 그 달 묶음만 비교해 바뀐 지번만 main 에 (`release_unit` object, `bucket_scope` release) |
 | `building-energy-monthly-gas` | `silver.building_energy_monthly_gas` | 월별 가스 `eais_gas_YYYYMM` (루트 ADR-0396) | 전기와 같다 |
-| `building-register-sub-parcel` | `silver.building_register_sub_parcel` | 부속지번 `mart_djy_05` (루트 ADR-0395) | 부분을 load branch 에 쌓고 부속지번 묶음이 바뀐 대장만 main 에 (`compare`, 묶음 = 관리번호 앞 두 자리) |
-| `building-permit-building-outline` | `silver.building_permit_building_outline` | 건축인허가 동별개요 `mart_kcy_02` (루트 ADR-0402) | 부분을 load branch 에 쌓고 바뀐 동만 main 에 (`compare`, 묶음 = 관리동별개요PK 앞 두 자리) |
-| `building-permit-major-repair` | `silver.building_permit_major_repair` | 대수선 `mart_kcy_05` (루트 ADR-0402) | 부분을 load branch 에 쌓고 새 행·사라진 행만 main 에 (`compare`, 키 = 행 SHA-256, 한 묶음) |
-| `building-permit-structure-ledger` | `silver.building_permit_structure_ledger` | 공작물관리대장 `mart_kcy_06` (루트 ADR-0402) | 부분을 load branch 에 쌓고 새 행·사라진 행만 main 에 (`compare`, 키 = 행 SHA-256, 한 묶음) |
-| `building-permit-floor-overview` | `silver.building_permit_floor_overview` | 건축인허가 층별개요 `mart_kcy_03` (루트 ADR-0402) | 부분을 load branch 에 쌓고 바뀐 층만 main 에 (`compare`, 묶음 = 관리층별개요PK 앞 두 자리) |
-| `building-permit-temporary-building` | `silver.building_permit_temporary_building` | 가설건축물 `mart_kcy_08` (루트 ADR-0402) | 부분을 load branch 에 쌓고 새 행·사라진 행만 main 에 (`compare`, 키 = 행 SHA-256, 한 묶음) |
-| `building-permit-site-location` | `silver.building_permit_site_location` | 건축인허가 대지위치 `mart_kcy_16` (루트 ADR-0402) | 부분을 load branch 에 쌓고 바뀐 대지 행만 main 에 (`compare`, 묶음 = 관리대지위치관리번호 앞 두 자리) |
-| `building-maintenance-regular-inspection-history` | `silver.building_maintenance_regular_inspection_history` | 건축물 정기점검이력 `mart_ll_02` (루트 ADR-0402) | 부분을 load branch 에 쌓고 새 행·사라진 행만 main 에 (`compare`, 키 = 행 SHA-256, 한 묶음; pnu 없음 — 표제부로 잇는다, 루트 ADR-0404) |
-| `housing-permit-basis-outline` | `silver.housing_permit_basis_outline` | 주택인허가 기본개요 `mart_jty_01` (루트 ADR-0511) | 부분을 load branch 에 쌓고 바뀐 승인 행만 main 에 (`compare`, 키 = 관리주택대장PK, 한 묶음) |
-| `building-permit-basis-outline` | `silver.building_permit_basis_outline` | 건축인허가 기본개요 `mart_kcy_01` (루트 ADR-0356) | 부분을 load branch 에 쌓고 바뀐 허가만 main 에 (`compare`, 묶음 = 관리번호 앞 두 자리) |
-| `land-characteristic` | `silver.land_characteristic` | 토지특성 `AL_D195` 시도 전부 | 같은 묶음을 load branch 에 올린 뒤 바뀐 키만 main 에 append(ADR-0275, ADR-0311) |
+| `building-register-sub-parcel` | `silver.building_register_sub_parcel` | 부속지번 `mart_djy_05` (루트 ADR-0395) | 부속지번 묶음이 바뀐 대장만 main 에 (`compare`, 묶음 = 관리번호 앞 두 자리) |
+| `building-permit-building-outline` | `silver.building_permit_building_outline` | 건축인허가 동별개요 `mart_kcy_02` (루트 ADR-0402) | 바뀐 동만 main 에 (`compare`, 묶음 = 관리동별개요PK 앞 두 자리) |
+| `building-permit-major-repair` | `silver.building_permit_major_repair` | 대수선 `mart_kcy_05` (루트 ADR-0402) | 새 행·사라진 행만 main 에 (`compare`, 키 = 행 SHA-256, 한 묶음) |
+| `building-permit-structure-ledger` | `silver.building_permit_structure_ledger` | 공작물관리대장 `mart_kcy_06` (루트 ADR-0402) | 새 행·사라진 행만 main 에 (`compare`, 키 = 행 SHA-256, 한 묶음) |
+| `building-permit-floor-overview` | `silver.building_permit_floor_overview` | 건축인허가 층별개요 `mart_kcy_03` (루트 ADR-0402) | 바뀐 층만 main 에 (`compare`, 묶음 = 관리층별개요PK 앞 두 자리) |
+| `building-permit-temporary-building` | `silver.building_permit_temporary_building` | 가설건축물 `mart_kcy_08` (루트 ADR-0402) | 새 행·사라진 행만 main 에 (`compare`, 키 = 행 SHA-256, 한 묶음) |
+| `building-permit-site-location` | `silver.building_permit_site_location` | 건축인허가 대지위치 `mart_kcy_16` (루트 ADR-0402) | 바뀐 대지 행만 main 에 (`compare`, 묶음 = 관리대지위치관리번호 앞 두 자리) |
+| `building-maintenance-regular-inspection-history` | `silver.building_maintenance_regular_inspection_history` | 건축물 정기점검이력 `mart_ll_02` (루트 ADR-0402) | 새 행·사라진 행만 main 에 (`compare`, 키 = 행 SHA-256, 한 묶음; pnu 없음 — 표제부로 잇는다, 루트 ADR-0404) |
+| `housing-permit-basis-outline` | `silver.housing_permit_basis_outline` | 주택인허가 기본개요 `mart_jty_01` (루트 ADR-0511) | 바뀐 승인 행만 main 에 (`compare`, 키 = 관리주택대장PK, 한 묶음) |
+| `building-permit-basis-outline` | `silver.building_permit_basis_outline` | 건축인허가 기본개요 `mart_kcy_01` (루트 ADR-0356) | 바뀐 허가만 main 에 (`compare`, 묶음 = 관리번호 앞 두 자리) |
+| `land-characteristic` | `silver.land_characteristic` | 토지특성 `AL_D195` 시도 전부 | 바뀐 키만 main 에 (`compare`, 묶음 = 시도, ADR-0275, ADR-0311) |
 | `land-forest-ledger` | `silver.land_forest_ledger` | 임야대장 `AL_D003` 시도 전부 | 같음 |
 | `land-individual-price` | `silver.land_individual_price` | 개별공시지가 `AL_D151` 시도 전부 | 같음 |
 | `land-right-registration` | `silver.land_right_registration` | 대지권등록 `AL_D006` 시도 전부 | 같음 |
 | `land-transfer-history` | `silver.land_transfer_history` | 토지이동이력 `AL_D157` 시도 전부 | 같음 |
-| `land-use-plan` | `silver.land_use_plan` | 토지이용계획 `AL_D155` 시도 전부 | load branch 에 첫 4 객체 overwrite, 나머지 4개씩 append; 비교는 시도마다 (`compare`, ADR-0318) |
-| `land-use-zone-code` | `silver.land_use_zone_code` | 용도지역 코드표 `LART_LMISZONE` 전국 1 | load branch 에 한 객체 overwrite, 바뀐 코드만 main 에 (`compare`) |
-| `real-estate-broker-office` | `silver.real_estate_broker_office` | 중개사무소 등록 `AL_D171` 전국 1, 매일 (루트 ADR-0511 §4) | load branch 에 한 객체 overwrite, 바뀐 사무소만 main 에 (`compare`, 키 = 시군구·등록번호, 묶음 = 시군구 앞 두 자리) |
-| `real-estate-broker-member` | `silver.real_estate_broker_member` | 중개사무소 소속 인원 `AL_D172` 전국 1, 매일 (루트 ADR-0511 §4) | load branch 에 한 객체 overwrite, 명단이 바뀐 사무소의 행 전부만 main 에 (`compare`, 키 = 시군구·등록번호, 묶음 = 시군구 앞 두 자리) |
+| `land-use-plan` | `silver.land_use_plan` | 토지이용계획 `AL_D155` 시도 전부 | 바뀐 키만 main 에 (`compare`, 묶음 = 시도, ADR-0318) |
+| `land-use-zone-code` | `silver.land_use_zone_code` | 용도지역 코드표 `LART_LMISZONE` 전국 1 | 바뀐 코드만 main 에 (`compare`) |
+| `real-estate-broker-office` | `silver.real_estate_broker_office` | 중개사무소 등록 `AL_D171` 전국 1, 매일 (루트 ADR-0511 §4) | 바뀐 사무소만 main 에 (`compare`, 키 = 시군구·등록번호, 묶음 = 시군구 앞 두 자리) |
+| `real-estate-broker-member` | `silver.real_estate_broker_member` | 중개사무소 소속 인원 `AL_D172` 전국 1, 매일 (루트 ADR-0511 §4) | 명단이 바뀐 사무소의 행 전부만 main 에 (`compare`, 키 = 시군구·등록번호, 묶음 = 시군구 앞 두 자리) |
 
 ## 1. 한 번의 실행
 
@@ -199,11 +199,10 @@ INVOCATION_ID=<찍힌 값> /opt/foundation-platform/current/scripts/ops/silver-r
 `already_loaded`, 더 새 판의 객체가 하나라도 있으면 `newer_release_loaded` 다. 그래서 손 적재로 들어간 판도 같은 판이면
 `unchanged` 다. 첫 감독 실행은 장부에 더 새 완전한 판이 있을 때만 `changed` 다.
 
-**적재.** 객체마다 레인의 기존 내보내기가 R2 에서 R2 로 핸드오프 하나(`<handoff_prefix>/<객체 이름>.jsonl.gz`)를
-쓴다. 이미 있으면 내보내기가 건너뛴다. 그다음 시도 순서로 4 개씩 Spark 적재를 돌린다. 첫 묶음이 `overwrite`(앞 판을
-바꿔 쓴다), 나머지는 `append` 다. gold.parcel_panel 이 표마다 `source_snapshot_id` 하나(`vworldkr-<원천>:<판>`)만
-읽기 때문이다. 중간에 끊기면 다음 실행이 기록에 없는 첫 묶음부터 잇는다. 그 사이 표는 판의 일부만 갖는다. Gold
-재생성은 같은 `spark` 풀이라 레인과 겹치지 않고, 잃는 행이 많은 Gold 는 거부한다.
+**적재.** 객체마다 레인의 기존 내보내기가 Bronze ZIP 을 R2 에서 읽어 태스크의 작업 폴더에 넘김 하나
+(`work/handoff/<객체 이름>.jsonl.gz`)를 쓴다. 판의 지역들은 코어 수만큼 나란히 내보낸다. 그다음 판 전체를 한 번에
+비교해 바뀐 키만 한 커밋으로 붙인다(아래 절). 넘김은 태스크 밖으로 나가지 않는다(R2 `work/` 넘김은 2026-12 에
+지웠다, W121g): 내보낸 뒤 실패한 run 의 다음 run 은 다시 내보낸다.
 
 **바뀐 키만 쌓는 레인(ADR-0275, ADR-0318, ADR-0599).** 계약에 `compare` 가 있는 레인은 판을 통째로 싣지 않는다.
 퍼블리셔 안의 DuckDB 가 판의 로컬 사본을 main 의 현재 행과 키마다 비교해, 바뀌거나 새로 생긴 키의 행 전부와 사라진
@@ -233,13 +232,13 @@ main 의 행은 고치지도 지우지도 않는다. 아래 "DuckDB 로 싣는 �
 
 | 단계 | 무엇 | 로그의 줄 |
 |---|---|---|
-| 내보내기 | 전과 같다 (R2 의 gzip JSONL 넘김) | `region=… exporting` |
+| 내보내기 | 레인의 내보내기가 태스크의 작업 폴더(`work/handoff/`)에 넘김을 쓴다: 표제부 JSONL 하나, 전유부·면적 Parquet 부분, HUB 부분(gzip JSONL, 목록은 `export-summary.json`), 토지 지역마다 gzip JSONL. R2 에는 쓰지 않는다 | `exporting` |
 | 사본 | 넘김을 한 번 읽어 SSD 의 `/var/lib/foundation-platform/silver-refresh-duckdb/<레인>/release-copy/release.parquet` 로 쓴다(임시 파일과 준비 파일도 그 폴더 아래다. `/data` 는 느린 디스크다). 완료 표지 `release.json` 이 같은 판이면 다시 만들지 않는다 | `the release copy … is whole` |
 | 검사 | 필수 열의 null·빈 값, 판 식별자, 기대 행 수, 판의 순서. 실패하면 아무것도 커밋하지 않는다 | 실패의 문장 그대로 |
 | 비교 | `main` 의 한 스냅숏과 묶음(시도)마다 | `bucket "41": N changed keys and M removal markers` |
 | 커밋 | 한 번. 판의 객체·변경 기록·판 기록이 그 커밋에 함께 간다 | `silver-release-append {json}` |
 
-`silver-release-append` 의 `outcome` 은 `appended` 이고, `changed_key_rows`·`removed_keys`·`copy_seconds`·`compare_seconds`·`commit_seconds`·`staged_bytes` 가 그 run 의 실측이다. 같은 요약이 증거 폴더에 `silver-release-append.json` 으로 남는다.
+`silver-release-append` 의 `outcome` 은 `appended` 이고, `changed_key_rows`·`removed_keys`·`copy_seconds`·`compare_seconds`·`commit_seconds`·`staged_bytes` 가 그 run 의 실측이다. 같은 요약이 증거 폴더에 `silver-release-append.json` 으로 남는다. run 이 R2 에 쓰는 것은 그 커밋들의 데이터 파일뿐이다: 표마다 그 합(`staged_bytes`)을 `r2_bytes_written` 으로 Dagster 실체화 메타데이터에 남기고(쓰지 않은 표는 0, Dagster 가 run 마다 그린다), 마지막에 `silver-refresh r2_bytes_written=<합>` 줄을 남긴다. Iceberg 의 manifest·metadata(커밋마다 KB 단위)는 세지 않는다.
 
 - **`main` 이 비교 중에 움직였다**(`… moved from snapshot … since its rows were computed: nothing was appended`): 그 run 은 실패로 끝나고 올린 파일은 지워진다. 다음 run 이 남아 있는 사본으로 다시 비교한다. 손댈 것이 없다.
 - **검사 실패**: 사본은 남는다. 원인은 내보내기나 원천이다. 고친 뒤 `release-copy/` 를 지우고 다시 돌린다(사본이 낡은 넘김의 것일 수 있다).

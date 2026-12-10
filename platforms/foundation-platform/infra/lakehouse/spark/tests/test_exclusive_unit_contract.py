@@ -27,7 +27,6 @@ class ExclusiveUnitContractTest(unittest.TestCase):
         assert not {"selected_vintage", "objects", "granularity_counts"} & set(source)
         assert source["silver_refresh"]["table"] == "silver.building_register_exclusive_unit"
         assert source["silver_refresh"]["roles"] == {"source": "hubgokr__building_register_exclusive_unit"}
-        assert source["handoff_layout"] == "manifest_parts"
         contract = load_lakehouse_contract("silver.building_register_exclusive_unit")
         columns = {c["name"]: c for c in contract["columns"]}
         assert set(columns) == set(source["columns"]) | {

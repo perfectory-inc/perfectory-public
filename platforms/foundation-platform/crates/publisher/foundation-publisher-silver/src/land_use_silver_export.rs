@@ -28,7 +28,6 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use chrono::Utc;
 use flate2::{write::GzEncoder, Compression as GzipCompression};
-use foundation_outbox::R2ObjectStorage;
 use foundation_shared_kernel::Pnu;
 use lakehouse_domain::{
     LakehouseColumn, LakehouseTableContract, SILVER_LAND_CHARACTERISTIC, SILVER_LAND_FOREST_LEDGER,
@@ -40,9 +39,8 @@ use serde_json::json;
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 use crate::provider_csv;
 use crate::silver_handoff_io::{
-    already_exported, bronze_reader, one_of_path_or_key, open_sink, open_source,
-    refuse_existing_outputs, HandoffSink, InputSource, OutputSink, PathOrKey, SeekableSource,
-    GZIP_LEVEL,
+    bronze_reader, one_of_path_or_key, open_sink, open_source, refuse_existing_outputs,
+    HandoffSink, InputSource, OutputSink, PathOrKey, SeekableSource, GZIP_LEVEL,
 };
 use foundation_shared_kernel::settings::{self, setting};
 
@@ -53,7 +51,6 @@ const MEMBER_GZIP_LEVEL: u32 = 1;
 /// with its own count (`field_count_<n>`, up to this many).
 const READ_WIDTH: usize = 128;
 const OUTCOME_CONVERTED: &str = "converted";
-const OUTCOME_ALREADY_PRESENT: &str = "already_present";
 const SUMMARY_SCHEMA_VERSION: &str = "foundation-platform.land_use_silver_handoff_export.v1";
 
 /// Lineage columns every lane appends after its CSV-mapped columns. Exists for the test that
@@ -619,16 +616,6 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
 async fn run_lane(lane: &'static Lane) -> anyhow::Result<()> {
     let config = ExportConfig::from_env(lane)?;
 
-    if already_exported(&config.output).await? {
-        write_already_present_summary(&config, lane)?;
-        tracing::info!(
-            output = %config.output.describe(),
-            table = lane.contract.table_name,
-            "land-use Silver handoff already exists; nothing to do"
-        );
-        return Ok(());
-    }
-
     let report = export_handoff(&config, lane).await?;
     tracing::info!(
         input_row_count = report.input_row_count,
@@ -661,23 +648,19 @@ impl ExportConfig {
                 "INPUT_PATH",
                 "INPUT_OBJECT_KEY",
                 "OUTPUT_PATH",
-                "OUTPUT_OBJECT_KEY",
                 "SOURCE_SNAPSHOT_ID",
                 "SUMMARY_PATH",
             ]
             .map(|suffix| setting(&name(suffix))),
         )?;
         let input = one_of_path_or_key(&given, &name("INPUT_PATH"), &name("INPUT_OBJECT_KEY"))?;
-        let output = one_of_path_or_key(&given, &name("OUTPUT_PATH"), &name("OUTPUT_OBJECT_KEY"))?;
         Ok(Self {
             input: match input {
                 PathOrKey::Path(path) => InputSource::LocalPath(path),
                 PathOrKey::Key(key) => InputSource::R2Object(key),
             },
-            output: match output {
-                PathOrKey::Path(path) => OutputSink::LocalPath(path),
-                PathOrKey::Key(key) => OutputSink::R2Object(key),
-            },
+            // The handoff stays on the task's disk, where the Silver refresh loads it (W121g).
+            output: OutputSink::LocalPath(PathBuf::from(given.required(&name("OUTPUT_PATH"))?)),
             summary_path: given.optional(&name("SUMMARY_PATH")).map(PathBuf::from),
             source_snapshot_id: given.required(&name("SOURCE_SNAPSHOT_ID"))?,
         })
@@ -691,10 +674,6 @@ impl ExportConfig {
             InputSource::LocalPath(path) => path.display().to_string(),
         }
     }
-
-    const fn uses_r2(&self) -> bool {
-        self.input.is_r2() || self.output.is_r2()
-    }
 }
 
 async fn export_handoff(
@@ -703,22 +682,17 @@ async fn export_handoff(
 ) -> anyhow::Result<ExportReport> {
     refuse_existing_outputs(&config.output, config.summary_path.as_deref())?;
 
-    let storage = if config.uses_r2() {
-        Some(R2ObjectStorage::from_env().context("failed to configure R2 for a streamed handoff")?)
-    } else {
-        None
-    };
     let reader = if config.input.is_r2() {
         Some(bronze_reader()?)
     } else {
         None
     };
     let source = open_source(&config.input, reader.as_ref()).await?;
-    let sink = open_sink(&config.output, storage.as_ref()).await?;
+    let sink = open_sink(&config.output, None).await?;
 
     let owned = config.clone();
-    // Both R2 handles block their calling thread by design; a Tokio worker must not be
-    // blocked that way, so the conversion runs on the blocking pool.
+    // The R2 reader blocks its calling thread by design; a Tokio worker must not be blocked
+    // that way, so the conversion runs on the blocking pool.
     tokio::task::spawn_blocking(move || convert(source, sink, &owned, lane))
         .await
         .context("failed to join the land-use Silver handoff conversion")?
@@ -1054,46 +1028,14 @@ fn write_summary(
     write_summary_json(summary_path, &summary)
 }
 
-fn write_already_present_summary(config: &ExportConfig, lane: &Lane) -> anyhow::Result<()> {
-    let Some(summary_path) = &config.summary_path else {
-        return Ok(());
-    };
-    if summary_path.exists() {
-        bail!("refusing to overwrite an existing land-use summary output");
-    }
-    let summary = json!({
-        "schema_version": SUMMARY_SCHEMA_VERSION,
-        "outcome": OUTCOME_ALREADY_PRESENT,
-        "status": "ready",
-        "completion_claim_allowed": false,
-        "production_cutover_allowed": false,
-        "national_rollout_allowed": false,
-        "source": {
-            "input": config.input.describe(),
-            "source_record_id": config.source_record_id(),
-            "source_snapshot_id": config.source_snapshot_id,
-        },
-        "output": {
-            "destination": config.output.describe(),
-            "contract": lane.contract.table_name,
-        },
-        "measurements_absent_because":
-            "the handoff already exists in the bucket and this run did not rebuild it",
-        "evidence_limitations": summary_limitations(config),
-    });
-    write_summary_json(summary_path, &summary)
-}
-
 fn summary_limitations(config: &ExportConfig) -> Vec<&'static str> {
     let mut limitations = vec![
         "does_not_write_iceberg_table",
         "does_not_approve_national_rollout",
+        "does_not_write_r2",
     ];
     if !config.input.is_r2() {
         limitations.push("read_a_local_file_not_a_collected_object");
-    }
-    if !config.output.is_r2() {
-        limitations.push("does_not_write_r2");
     }
     limitations
 }

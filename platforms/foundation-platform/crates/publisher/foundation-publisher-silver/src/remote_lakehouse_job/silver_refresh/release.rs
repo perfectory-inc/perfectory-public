@@ -87,6 +87,24 @@ impl Release {
 
     /// The one object of a release of a one-source lane, whatever the contract names its role:
     /// the part lanes' manifest is keyed by it (`unit_area` and `source` both, root ADR-0391).
+    /// Whether the table records the parts a load of this release wrote before the handoff moved to
+    /// the task's disk ([`legacy_part_stem`]): a part lane's release then was its one ZIP's parts,
+    /// committed together since root ADR-0599.
+    pub(in crate::remote_lakehouse_job) fn loaded_as_parts(
+        &self,
+        ingested: &BTreeSet<String>,
+    ) -> bool {
+        let stems: BTreeSet<&str> = self
+            .objects
+            .values()
+            .filter_map(|object| object.file_name().strip_suffix(".zip"))
+            .collect();
+        ingested
+            .iter()
+            .filter_map(|record| legacy_part_stem(record))
+            .any(|stem| stems.contains(stem))
+    }
+
     pub(in crate::remote_lakehouse_job) fn sole_object(&self) -> anyhow::Result<&LedgerObject> {
         match self.objects.values().collect::<Vec<_>>().as_slice() {
             [only] => Ok(only),
@@ -98,6 +116,31 @@ impl Release {
 /// What every run identity of `lane` starts with; the month follows it.
 pub(in crate::remote_lakehouse_job) fn run_identity_prefix(lane: &str) -> String {
     format!("silver-refresh-{lane}-")
+}
+
+/// The ZIP file stem of a part key a HUB or unit-area load recorded while the exports wrote their
+/// handoff to R2 (`work/<source>/<stem>/run=<attempt>/part-NNNN.jsonl.gz`, until W121g): the tables
+/// loaded then record those keys, so a release of theirs is still found.
+pub(in crate::remote_lakehouse_job) fn legacy_part_stem(record: &str) -> Option<&str> {
+    match record.split('/').collect::<Vec<_>>().as_slice() {
+        ["work", source, stem, attempt, part]
+            if !source.is_empty()
+                && !stem.is_empty()
+                && attempt.starts_with("run=")
+                && part.starts_with("part-") =>
+        {
+            Some(stem)
+        }
+        _ => None,
+    }
+}
+
+/// The provider month of a part key [`legacy_part_stem`] reads, from its ZIP's `OPN` date.
+pub(in crate::remote_lakehouse_job) fn legacy_part_month(record: &str) -> Option<String> {
+    let stem = legacy_part_stem(record)?;
+    crate::hub_provider_release::ProviderMonth::of_file(&format!("{stem}.zip"))
+        .ok()
+        .map(|month| month.vintage())
 }
 
 /// The provider month a recorded identity names, when it is one this refresh wrote for `lane`.

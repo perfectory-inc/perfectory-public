@@ -11,7 +11,8 @@ use std::{
     process::{Command, Stdio},
 };
 
-use anyhow::{ensure, Context};
+use anyhow::{bail, ensure, Context};
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use super::{
@@ -89,26 +90,7 @@ pub(in crate::remote_lakehouse_job) fn export_environment(
             set(prefix, "SUMMARY_PATH", path(EXPORT_SUMMARY));
             set(prefix, "SOURCE_SNAPSHOT_ID", identity.to_owned());
             set(prefix, "VALID_FROM_UTC", release.valid_from_utc());
-            if contract.kind == ExportKind::UnitArea {
-                // Parts under an R2 manifest, loaded part by part (root ADR-0391 addendum).
-                set(prefix, "OUTPUT_FORMAT", "r2-parts".to_owned());
-                set(
-                    prefix,
-                    "OUTPUT_OBJECT_PREFIX",
-                    contract
-                        .handoff_prefix
-                        .clone()
-                        .context("the unit-area lane has a handoff prefix")?,
-                );
-                set(
-                    prefix,
-                    "CHUNK_ROWS",
-                    contract
-                        .export_chunk_rows
-                        .context("the unit-area lane names its part size")?
-                        .to_string(),
-                );
-            } else if let Some(rows) = contract.export_chunk_rows {
+            if let Some(rows) = contract.export_chunk_rows {
                 set(prefix, "OUTPUT_FORMAT", "parquet".to_owned());
                 set(prefix, "CHUNK_ROWS", rows.to_string());
             }
@@ -134,14 +116,7 @@ pub(in crate::remote_lakehouse_job) fn export_environment(
                 "INPUT_OBJECT_BYTES",
                 object.size_bytes.to_string(),
             );
-            set(
-                env_prefix,
-                "OUTPUT_OBJECT_PREFIX",
-                contract
-                    .handoff_prefix
-                    .clone()
-                    .context("a part lane has a handoff prefix")?,
-            );
+            set(env_prefix, "OUTPUT_PATH", path(HANDOFF));
             set(env_prefix, "SOURCE_SNAPSHOT_ID", identity.to_owned());
             set(env_prefix, "SUMMARY_PATH", path(EXPORT_SUMMARY));
         }
@@ -150,6 +125,131 @@ pub(in crate::remote_lakehouse_job) fn export_environment(
         }
     }
     Ok(env)
+}
+
+/// What a HUB part export reports in its summary (`hub_register_silver_export`): the parts it
+/// wrote in the handoff directory, in order, and the release's row accounting.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+pub(in crate::remote_lakehouse_job) struct HubExport {
+    pub schema_version: u32,
+    pub status: String,
+    pub input_object_key: String,
+    pub source_snapshot_id: String,
+    pub vintage: String,
+    pub rows_per_part: u64,
+    pub rows_read: u64,
+    pub rows_emitted: u64,
+    pub rejected_rows: u64,
+    pub pnu_ok: u64,
+    pub pnu_bad: u64,
+    pub parts: Vec<HubExportPart>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+pub(in crate::remote_lakehouse_job) struct HubExportPart {
+    /// The part's file name in the handoff directory.
+    pub file: String,
+    pub rows: u64,
+    pub bytes: u64,
+}
+
+/// What a HUB export's summary must be before its parts are loaded: this release's object, month
+/// and identity, complete, and parts that add up, in order, every part full but the last (root
+/// ADR-0092).
+pub(in crate::remote_lakehouse_job) fn validate_hub_export(
+    export: &HubExport,
+    release: &Release,
+    identity: &str,
+) -> anyhow::Result<()> {
+    let object = release.sole_object()?;
+    ensure!(
+        export.schema_version == 1 && export.status == "complete",
+        "the HUB export is not complete"
+    );
+    ensure!(
+        export.input_object_key == object.object_key
+            && export.vintage == release.vintage()
+            && export.source_snapshot_id == identity,
+        "the HUB export summary belongs to another release"
+    );
+    ensure!(
+        export.rows_read == export.rows_emitted + export.rejected_rows
+            && export.pnu_ok + export.pnu_bad == export.rows_emitted
+            && export.rows_emitted > 0
+            && export.rows_per_part > 0
+            && export.parts.iter().map(|part| part.rows).sum::<u64>() == export.rows_emitted,
+        "the HUB export's row accounting disagrees"
+    );
+    for (index, part) in export.parts.iter().enumerate() {
+        ensure!(
+            part.file.starts_with(&format!("part-{:04}.", index + 1))
+                && !part.file.contains(['/', '\\'])
+                && part.rows > 0
+                && part.bytes > 0
+                && part.rows <= export.rows_per_part
+                && (part.rows == export.rows_per_part || index + 1 == export.parts.len()),
+            "the HUB export's parts are out of sequence or empty"
+        );
+    }
+    Ok(())
+}
+
+/// The handoff files the export left in the work directory, in load order, and the rows they hold
+/// when the export counted them: the titles' `rows.jsonl`; every Parquet part of the units and the
+/// unit areas; the parts a HUB export's summary lists, checked against the release.
+pub(in crate::remote_lakehouse_job) fn handoffs(
+    contract: &LaneContract,
+    release: &Release,
+    identity: &str,
+    work: &Path,
+) -> anyhow::Result<(Vec<String>, Option<u64>)> {
+    let handoff = work.join(HANDOFF);
+    match contract.kind {
+        ExportKind::Title => Ok((vec![utf8(handoff.join("rows.jsonl"))?], None)),
+        ExportKind::Unit | ExportKind::UnitArea => Ok((parquet_parts(&handoff)?, None)),
+        ExportKind::HubParts { .. } => {
+            let summary = work.join(EXPORT_SUMMARY);
+            let raw = fs::read(&summary)
+                .with_context(|| format!("the HUB export left no {}", summary.display()))?;
+            let export: HubExport = serde_json::from_slice(&raw)
+                .with_context(|| format!("{} is not a HUB export summary", summary.display()))?;
+            validate_hub_export(&export, release, identity)?;
+            let files = export
+                .parts
+                .iter()
+                .map(|part| utf8(handoff.join(&part.file)))
+                .collect::<anyhow::Result<Vec<_>>>()?;
+            Ok((files, Some(export.parts.iter().map(|part| part.rows).sum())))
+        }
+        ExportKind::Land { .. } => bail!("a land release exports object by object (land::load)"),
+    }
+}
+
+fn utf8(path: PathBuf) -> anyhow::Result<String> {
+    path.to_str()
+        .map(str::to_owned)
+        .with_context(|| format!("{} is not UTF-8", path.display()))
+}
+
+/// Every Parquet part in `handoff`, in name order.
+fn parquet_parts(handoff: &Path) -> anyhow::Result<Vec<String>> {
+    let mut parts = fs::read_dir(handoff)
+        .with_context(|| format!("the export left no {}", handoff.display()))?
+        .map(|entry| Ok(entry?.path()))
+        .filter(|path: &anyhow::Result<PathBuf>| {
+            path.as_ref().map_or(true, |path| {
+                path.extension().is_some_and(|e| e == "parquet")
+            })
+        })
+        .map(|path| utf8(path?))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    ensure!(
+        !parts.is_empty(),
+        "the export left no Parquet part in {}",
+        handoff.display()
+    );
+    parts.sort();
+    Ok(parts)
 }
 
 /// Copies the release's ZIPs out of R2 into `work/<object key>`, the layout the local exports

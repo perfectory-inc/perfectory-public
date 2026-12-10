@@ -134,3 +134,8 @@ ref 전체를 (source_snapshot_id, ingested_at_utc) 쌍으로 걸러 읽었다. 
 - 병합 뒤 첫 배포의 `migrate` 가 위 backfill 로 1–1.5시간(계산) 길어진다. 그 배포는 굽기가 쉬는 창에 하는 것이 좋다.
 
 2026-11-08: `scripts/guard/every-table-declares-its-load.sh`(생성된 계약 JSON 을 파이썬으로 다시 읽음)와 자기 시험 → 지움. 선언이 있고 단위가 셋 중 하나라는 조건은 이미 Rust 타입 `LakehouseLoadUnit`(필수 enum)이 표현 불가능하게 만들고, 생성물은 `lakehouse_contract_artifact.rs` 가 Rust 와 대조한다. 남은 두 조건(그 칸이 표에 있고 필수)은 같은 시험 파일의 `every_load_identity_column_is_a_required_column_of_its_table` 이 Rust 정본에서 직접 확인한다(ADR-0027 §4 "예방 가능한 자리에서는 탐지를 만들지 않는다"). 결정은 그대로다.
+
+---
+
+2026-12-10 덧붙임(W121g): 2026-11-04 덧붙임의 R2 부분과 manifest 는 지웠다. 전유공용면적은 태스크의 디스크에 Parquet 부분을
+쓰고 판 하나를 한 커밋으로 싣는다([ADR-0599](./0599-a-silver-release-is-compared-by-duckdb-from-a-local-copy-and-appended-in-one-commit-so-the-lanes-need-no-branch-and-no-spark.md) 2026-12-10 덧붙임).

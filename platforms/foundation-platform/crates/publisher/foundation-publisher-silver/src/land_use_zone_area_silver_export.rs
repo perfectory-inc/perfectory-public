@@ -19,7 +19,6 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use chrono::Utc;
 use flate2::{write::GzEncoder, Compression as GzipCompression};
-use foundation_outbox::R2ObjectStorage;
 use foundation_shapefile::{SequentialShapefileReader, ShapefileFeature};
 use lakehouse_application::{
     geometry_bounding_box, geometry_to_wkb, parse_geojson_polygonal_geometry,
@@ -30,9 +29,8 @@ use serde_json::json;
 use sha2::{Digest as _, Sha256};
 
 use crate::silver_handoff_io::{
-    already_exported, bronze_reader, one_of_path_or_key, open_sink, open_source,
-    refuse_existing_outputs, HandoffSink, InputSource, OutputSink, PathOrKey, SeekableSource,
-    GZIP_LEVEL,
+    bronze_reader, one_of_path_or_key, open_sink, open_source, refuse_existing_outputs,
+    HandoffSink, InputSource, OutputSink, PathOrKey, SeekableSource, GZIP_LEVEL,
 };
 use foundation_shared_kernel::settings::{self, setting};
 
@@ -60,11 +58,6 @@ pub fn converts_member(name: &str) -> bool {
 /// Refuses a ZIP that is not one full-release layer, an unreadable shapefile, and failed IO.
 pub async fn run() -> anyhow::Result<()> {
     let config = ExportConfig::from_env()?;
-    if already_exported(&config.output).await? {
-        write_summary(&config, None)?;
-        tracing::info!(output = %config.output.describe(), "zone-area handoff already exists; nothing to do");
-        return Ok(());
-    }
     let report = export_handoff(&config).await?;
     tracing::info!(
         layer = %report.layer_code,
@@ -93,7 +86,6 @@ impl ExportConfig {
                 "INPUT_PATH",
                 "INPUT_OBJECT_KEY",
                 "OUTPUT_PATH",
-                "OUTPUT_OBJECT_KEY",
                 "SOURCE_SNAPSHOT_ID",
                 "SUMMARY_PATH",
             ]
@@ -104,14 +96,10 @@ impl ExportConfig {
                 PathOrKey::Path(path) => InputSource::LocalPath(path),
                 PathOrKey::Key(key) => InputSource::R2Object(key),
             };
-        let output =
-            match one_of_path_or_key(&given, &name("OUTPUT_PATH"), &name("OUTPUT_OBJECT_KEY"))? {
-                PathOrKey::Path(path) => OutputSink::LocalPath(path),
-                PathOrKey::Key(key) => OutputSink::R2Object(key),
-            };
         Ok(Self {
             input,
-            output,
+            // The handoff stays on the task's disk, where the Silver refresh loads it (W121g).
+            output: OutputSink::LocalPath(PathBuf::from(given.required(&name("OUTPUT_PATH"))?)),
             summary_path: given.optional(&name("SUMMARY_PATH")).map(PathBuf::from),
             source_snapshot_id: given.required(&name("SOURCE_SNAPSHOT_ID"))?,
         })
@@ -139,11 +127,6 @@ struct ExportReport {
 
 async fn export_handoff(config: &ExportConfig) -> anyhow::Result<ExportReport> {
     refuse_existing_outputs(&config.output, config.summary_path.as_deref())?;
-    let storage = if config.input.is_r2() || config.output.is_r2() {
-        Some(R2ObjectStorage::from_env().context("failed to configure R2 for a streamed handoff")?)
-    } else {
-        None
-    };
     // Two readers of the one object: the SHP and DBF members stream side by side.
     let reader = if config.input.is_r2() {
         Some(bronze_reader()?)
@@ -152,12 +135,12 @@ async fn export_handoff(config: &ExportConfig) -> anyhow::Result<ExportReport> {
     };
     let shapes = open_source(&config.input, reader.as_ref()).await?;
     let attributes = open_source(&config.input, reader.as_ref()).await?;
-    let sink = open_sink(&config.output, storage.as_ref()).await?;
+    let sink = open_sink(&config.output, None).await?;
     let owned = config.clone();
     let report = tokio::task::spawn_blocking(move || convert(shapes, attributes, sink, &owned))
         .await
         .context("failed to join the zone-area conversion")??;
-    write_summary(config, Some(&report))?;
+    write_summary(config, &report)?;
     Ok(report)
 }
 
@@ -333,12 +316,11 @@ fn area_row(
 }
 
 /// The summary `land::export_rows` reads: the outcome, the snapshot id and the rows.
-fn write_summary(config: &ExportConfig, report: Option<&ExportReport>) -> anyhow::Result<()> {
+fn write_summary(config: &ExportConfig, report: &ExportReport) -> anyhow::Result<()> {
     let Some(path) = &config.summary_path else {
         return Ok(());
     };
-    let summary = match report {
-        Some(report) => json!({
+    let summary = json!({
             "schema_version": SUMMARY_SCHEMA_VERSION,
             "outcome": "converted",
             "status": "ready",
@@ -359,23 +341,7 @@ fn write_summary(config: &ExportConfig, report: Option<&ExportReport>) -> anyhow
             "rejected_row_count": report.rejected_row_reasons.values().sum::<u64>(),
             "rejected_row_reasons": report.rejected_row_reasons,
             "performance": { "elapsed_milliseconds": report.elapsed_milliseconds },
-        }),
-        None => json!({
-            "schema_version": SUMMARY_SCHEMA_VERSION,
-            "outcome": "already_present",
-            "status": "ready",
-            "source": {
-                "input": config.input.describe(),
-                "source_record_id": config.source_record_id(),
-                "source_snapshot_id": config.source_snapshot_id,
-            },
-            "output": {
-                "destination": config.output.describe(),
-                "contract": SILVER_LAND_USE_ZONE_AREA.table_name,
-            },
-            "measurements_absent_because": "the handoff already exists and this run did not rebuild it",
-        }),
-    };
+    });
     write_json(path, &summary)
 }
 

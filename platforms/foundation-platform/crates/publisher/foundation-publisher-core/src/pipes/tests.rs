@@ -1,8 +1,10 @@
+use std::collections::BTreeMap;
+
 use serde_json::json;
 
 use super::{
-    asset_check, asset_key, decode_param, done_check, gate_check, materialization, Session,
-    Severity,
+    asset_check, asset_key, decode_param, done_check, gate_check, materialization,
+    measured_materialization, Session, Severity,
 };
 
 #[test]
@@ -137,6 +139,28 @@ fn a_materialization_names_a_null_data_version() {
             },
         })
     );
+}
+
+#[test]
+fn what_a_run_measured_of_a_table_is_on_that_tables_materialization_alone() {
+    let measured = BTreeMap::from([(
+        asset_key("silver.written"),
+        serde_json::Map::from_iter([("r2_bytes_written".to_owned(), json!(4096))]),
+    )]);
+    let outcome = || [("outcome".to_owned(), json!("changed"))];
+    let written = measured_materialization("iceberg/silver/written", outcome(), &measured);
+    let other = measured_materialization("iceberg/silver/other", outcome(), &measured);
+    assert_eq!(
+        written["params"]["metadata"]["r2_bytes_written"],
+        json!({"raw_value": 4096, "type": "__infer__"})
+    );
+    assert_eq!(
+        written["params"]["metadata"]["outcome"]["raw_value"],
+        "changed"
+    );
+    assert!(other["params"]["metadata"]
+        .get("r2_bytes_written")
+        .is_none());
 }
 
 #[test]

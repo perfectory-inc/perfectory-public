@@ -47,7 +47,6 @@ use std::{
 use anyhow::{ensure, Context};
 use chrono::Utc;
 use flate2::{write::GzEncoder, Compression, Crc};
-use foundation_outbox::R2ObjectStorage;
 use foundation_shared_kernel::{
     pnu::{standard_pnu_from_hub_register_codes_via, SigunguCrosswalk},
     Pnu,
@@ -55,7 +54,6 @@ use foundation_shared_kernel::{
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::Digest;
-use uuid::Uuid;
 
 use crate::silver_handoff_io::{
     bronze_reader, open_sink, open_source, refuse_existing_outputs, HandoffSink, InputSource,
@@ -80,24 +78,16 @@ struct Config {
     input_object_key: String,
     /// The provider month of the input, from its name (`Layout::vintage_of`).
     vintage: String,
-    output_prefix: OutputSink,
+    /// The directory on the task's disk the parts go to (W121g: a handoff never leaves the task).
+    output_directory: PathBuf,
     source_snapshot_id: String,
-    summary_path: Option<PathBuf>,
+    /// Where the report goes once every part is written: the one list of the parts.
+    summary_path: PathBuf,
 }
 
 impl Config {
-    fn output(&self, suffix: &str) -> OutputSink {
-        match &self.output_prefix {
-            OutputSink::R2Object(prefix) => OutputSink::R2Object(format!("{prefix}/{suffix}")),
-            OutputSink::LocalPath(prefix) => OutputSink::LocalPath(prefix.join(suffix)),
-        }
-    }
-
-    fn prefix_name(&self) -> String {
-        match &self.output_prefix {
-            OutputSink::R2Object(prefix) => prefix.clone(),
-            OutputSink::LocalPath(prefix) => prefix.to_string_lossy().into_owned(),
-        }
+    fn output(&self, file: &str) -> OutputSink {
+        OutputSink::LocalPath(self.output_directory.join(file))
     }
 
     fn object_stem(&self) -> anyhow::Result<&str> {
@@ -110,16 +100,10 @@ impl Config {
     }
 }
 
-fn output_name(output: &OutputSink) -> String {
-    match output {
-        OutputSink::R2Object(key) => key.clone(),
-        OutputSink::LocalPath(path) => path.to_string_lossy().into_owned(),
-    }
-}
-
 #[derive(Debug, Serialize)]
 struct Part {
-    object_key: String,
+    /// The part's file name in the output directory.
+    file: String,
     rows: u64,
     bytes: u64,
 }
@@ -130,7 +114,6 @@ struct Report {
     status: &'static str,
     input_object_key: String,
     source_snapshot_id: String,
-    output_object_prefix: String,
     vintage: String,
     rows_per_part: u64,
     rows_read: u64,
@@ -158,7 +141,6 @@ impl Report {
             status: "complete",
             input_object_key: config.input_object_key.clone(),
             source_snapshot_id: config.source_snapshot_id.clone(),
-            output_object_prefix: config.prefix_name(),
             vintage: config.vintage.clone(),
             rows_per_part: layout.rows_per_part,
             rows_read: 0,
@@ -177,26 +159,17 @@ impl Report {
         }
     }
 
-    fn publish(
-        self,
-        config: &Config,
-        open: &mut impl FnMut(&OutputSink) -> anyhow::Result<HandoffSink>,
-    ) -> anyhow::Result<Self> {
+    /// Writes the report after the last part: a summary there is a complete handoff (root ADR-0092).
+    fn publish(self, config: &Config) -> anyhow::Result<Self> {
         ensure!(
             self.rows_read == self.rows_emitted + self.rejected_rows
                 && self.rows_emitted == self.pnu_ok + self.pnu_bad
                 && self.rows_emitted == self.parts.iter().map(|part| part.rows).sum::<u64>(),
             "HUB handoff row accounting differs"
         );
-        let manifest = config.output(&format!("{}/manifest.json", config.object_stem()?));
-        let mut sink = open(&manifest)?;
-        serde_json::to_writer(&mut sink, &self)?;
-        sink.finish()?;
-        if let Some(path) = &config.summary_path {
-            let mut pending = PendingOutput::create(path)?;
-            serde_json::to_writer_pretty(pending.file_mut()?, &self)?;
-            pending.sync_and_commit(path)?;
-        }
+        let mut pending = PendingOutput::create(&config.summary_path)?;
+        serde_json::to_writer_pretty(pending.file_mut()?, &self)?;
+        pending.sync_and_commit(&config.summary_path)?;
         Ok(self)
     }
 }
@@ -221,7 +194,7 @@ pub async fn run(env: &str, layout: Layout) -> anyhow::Result<()> {
         [
             "INPUT_OBJECT_KEY",
             "INPUT_OBJECT_BYTES",
-            "OUTPUT_OBJECT_PREFIX",
+            "OUTPUT_PATH",
             "SOURCE_SNAPSHOT_ID",
             "SUMMARY_PATH",
         ]
@@ -237,30 +210,19 @@ pub async fn run(env: &str, layout: Layout) -> anyhow::Result<()> {
         expected_bytes > 0,
         "{env}_INPUT_OBJECT_BYTES must be positive"
     );
-    let prefix = given.required(&name("OUTPUT_OBJECT_PREFIX"))?;
-    ensure!(
-        prefix.starts_with("work/")
-            && !prefix.ends_with('/')
-            && !prefix.contains([',', '\n', '\r', '\t', '\\'])
-            && prefix
-                .split('/')
-                .all(|part| !part.is_empty() && part != "." && part != ".."),
-        "output prefix must be a canonical work/ key"
-    );
     let config = Config {
         input_object_key: key.clone(),
         vintage,
-        output_prefix: OutputSink::R2Object(prefix),
+        output_directory: PathBuf::from(given.required(&name("OUTPUT_PATH"))?),
         source_snapshot_id: given.required(&name("SOURCE_SNAPSHOT_ID"))?,
-        summary_path: given.optional(&name("SUMMARY_PATH")).map(PathBuf::from),
+        summary_path: PathBuf::from(given.required(&name("SUMMARY_PATH"))?),
     };
-    let manifest = config.output(&format!("{}/manifest.json", config.object_stem()?));
-    refuse_existing_outputs(&manifest, config.summary_path.as_deref())?;
-    let storage = R2ObjectStorage::from_env()?;
-    ensure!(
-        !storage.object_exists(&output_name(&manifest)).await?,
-        "completed handoff manifest already exists; use it for loading"
-    );
+    refuse_existing_outputs(
+        &OutputSink::LocalPath(config.output_directory.clone()),
+        Some(&config.summary_path),
+    )?;
+    std::fs::create_dir_all(&config.output_directory)
+        .with_context(|| format!("cannot create {}", config.output_directory.display()))?;
     let source = open_source(&InputSource::R2Object(key), Some(&bronze_reader()?)).await?;
     if let SeekableSource::R2(reader) = &source {
         ensure!(
@@ -273,7 +235,7 @@ pub async fn run(env: &str, layout: Layout) -> anyhow::Result<()> {
     let runtime = tokio::runtime::Handle::current();
     let report = tokio::task::spawn_blocking(move || {
         convert(source, &config, &layout, &sigungu_crosswalk, |output| {
-            runtime.block_on(open_sink(output, Some(&storage)))
+            runtime.block_on(open_sink(output, None))
         })
     })
     .await
@@ -291,16 +253,12 @@ pub async fn run(env: &str, layout: Layout) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn finish_part(writer: GzEncoder<HandoffSink>, key: String, rows: u64) -> anyhow::Result<Part> {
+fn finish_part(writer: GzEncoder<HandoffSink>, file: String, rows: u64) -> anyhow::Result<Part> {
     let bytes = writer
         .finish()
         .context("failed to finish handoff gzip")?
         .finish()?;
-    Ok(Part {
-        object_key: key,
-        rows,
-        bytes,
-    })
+    Ok(Part { file, rows, bytes })
 }
 
 /// The rows of one handoff part, as the reader cut them from the ZIP member.
@@ -320,7 +278,7 @@ struct Written {
     extra_pnu_ok: BTreeMap<String, u64>,
 }
 
-/// Workers that encode and upload parts beside the reader, sized from the cores and the memory
+/// Workers that encode and write parts beside the reader, sized from the cores and the memory
 /// this process may use and the first chunk the reader cut (`workers`).
 fn export_workers(layout: &Layout, first: Option<&Chunk>) -> usize {
     let Some(first) = first else {
@@ -356,7 +314,7 @@ fn convert<R: Read + Seek>(
     let member = zip_stream::open(source, |name| layout.accepts_member(name))?;
     let mut report = Report::new(config, layout);
     report.sigungu_crosswalk = sigungu_crosswalk.provenance().clone();
-    let attempt = format!("{}/run={}", config.object_stem()?, Uuid::new_v4());
+    let stem = config.object_stem()?;
     // To the second and `Z`, as every other export writes it: the load refuses any other form
     // (2026-11-21: nine lanes failed on `...829434156+00:00`).
     let ingested_at = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
@@ -372,7 +330,7 @@ fn convert<R: Read + Seek>(
             config,
             layout,
             sigungu_crosswalk,
-            &attempt,
+            stem,
             &ingested_at,
             &open,
         )
@@ -427,7 +385,7 @@ fn convert<R: Read + Seek>(
         report.rows_read > 0 && report.rows_emitted > 0,
         "HUB ZIP has no emitted rows"
     );
-    report.publish(config, &mut |output| open(output))
+    report.publish(config)
 }
 
 /// Cuts the member's lines into chunks of `rows_per_part` well-formed rows, in order; counts every
@@ -587,16 +545,16 @@ fn write_part(
     config: &Config,
     layout: &Layout,
     sigungu_crosswalk: &SigunguCrosswalk,
-    attempt: &str,
+    stem: &str,
     ingested_at: &str,
     open: &impl Fn(&OutputSink) -> anyhow::Result<HandoffSink>,
 ) -> anyhow::Result<Written> {
-    let output = config.output(&format!(
-        "{attempt}/part-{:04}{}",
-        chunk.part_number, layout.handoff_suffix
-    ));
-    let part_key = output_name(&output);
-    let mut writer = GzEncoder::new(open(&output)?, Compression::new(GZIP_LEVEL));
+    let part = format!("part-{:04}", chunk.part_number);
+    let file = format!("{part}{}", layout.handoff_suffix);
+    // The row's `source_part_id`: its part of the release's ZIP, the same name in every run of the
+    // release and wherever the part was written.
+    let part_key = format!("{stem}/{part}");
+    let mut writer = GzEncoder::new(open(&config.output(&file))?, Compression::new(GZIP_LEVEL));
     let mut pnu_ok = 0;
     let mut extra_pnu_ok = BTreeMap::<String, u64>::new();
     let mut start = 0;
@@ -623,7 +581,7 @@ fn write_part(
     let rows = u64::try_from(chunk.rows.len())?;
     Ok(Written {
         part_number: chunk.part_number,
-        part: finish_part(writer, part_key, rows)?,
+        part: finish_part(writer, file, rows)?,
         pnu_ok,
         extra_pnu_ok,
     })
@@ -666,7 +624,7 @@ fn make_row<'l>(
     ingested_at: &str,
 ) -> anyhow::Result<(Value, bool, Vec<&'l str>)> {
     // A linked layout composes no PNU (root ADR-0404): every row counts as `pnu_bad`, so the
-    // manifest's row accounting holds unchanged.
+    // summary's row accounting holds unchanged.
     let pnu = match layout.parcel_link {
         Some(_) => None,
         None => compose_pnu(layout, sigungu_crosswalk, fields, PRIMARY_PNU)?,

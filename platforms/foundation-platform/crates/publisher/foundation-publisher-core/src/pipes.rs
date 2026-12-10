@@ -190,6 +190,20 @@ pub fn materialization(
     )
 }
 
+/// The materialization of `key` with the run's `entries`, then what the run measured of `key` alone.
+fn measured_materialization(
+    key: &str,
+    entries: impl IntoIterator<Item = (String, Value)>,
+    measured: &BTreeMap<String, Map<String, Value>>,
+) -> Value {
+    let own = measured
+        .get(key)
+        .into_iter()
+        .flatten()
+        .map(|(name, value)| (name.clone(), value.clone()));
+    materialization(key, entries.into_iter().chain(own))
+}
+
 /// A Pipes session: the messages file, and the run's asset keys and extras.
 #[derive(Debug)]
 struct Session {
@@ -352,6 +366,27 @@ pub fn outcome(word: &str, summary: Option<&Value>) {
 /// session the done check fails with severity WARN and names `warning` ([`done_check`]), which
 /// Dagster shows and alerts on as any warning. Without a session the warning is only in `summary`.
 pub fn outcome_warned(word: &str, summary: Option<&Value>, warning: Option<&str>) {
+    report_outcome(word, summary, warning, &BTreeMap::new());
+}
+
+/// [`outcome`], with what the run measured of each asset it materializes, on that asset's
+/// materialization alone: `measured` maps an asset key ([`asset_key`]) to its entries. A number
+/// there is one Dagster plots run by run: the bytes a Silver refresh wrote to each table
+/// (`r2_bytes_written`, W121g).
+pub fn outcome_measured(
+    word: &str,
+    summary: Option<&Value>,
+    measured: &BTreeMap<String, Map<String, Value>>,
+) {
+    report_outcome(word, summary, None, measured);
+}
+
+fn report_outcome(
+    word: &str,
+    summary: Option<&Value>,
+    warning: Option<&str>,
+    measured: &BTreeMap<String, Map<String, Value>>,
+) {
     println!("foundation-job-outcome {word}");
     let Some(session) = session() else {
         return;
@@ -378,7 +413,7 @@ pub fn outcome_warned(word: &str, summary: Option<&Value>, warning: Option<&str>
     }
     if read_to_the_end {
         for key in &session.asset_keys {
-            session.write(&materialization(key, entries()));
+            session.write(&measured_materialization(key, entries(), measured));
         }
     }
     session.close();

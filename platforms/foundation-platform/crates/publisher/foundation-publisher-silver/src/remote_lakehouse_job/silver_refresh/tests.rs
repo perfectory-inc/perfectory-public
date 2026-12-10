@@ -79,12 +79,11 @@ fn an_empty_table_replays_every_release_and_a_held_one_takes_only_the_later_ones
     let releases = release::select_all(&title, &ledger)?;
     let vintages = releases.iter().map(Release::vintage).collect::<Vec<_>>();
     assert_eq!(vintages, ["209906", "209907", "209908"]);
+    let titles = Lane::Titles.contract()?;
     let loads = |ingested: &BTreeSet<String>| {
         releases
             .iter()
-            .filter(|release| {
-                decide_run(Lane::Titles, release, ingested) == Decision::ExportAndLoad
-            })
+            .filter(|release| decide(&titles, release, ingested) == Decision::ExportAndLoad)
             .map(Release::vintage)
             .collect::<Vec<_>>()
     };
@@ -379,7 +378,7 @@ fn the_lane_contracts_say_how_each_lane_runs() -> anyhow::Result<()> {
     assert_eq!(units.kind, ExportKind::Unit);
     assert_eq!(units.roles, unit_roles());
     let price = Lane::ApartmentPrice.contract()?;
-    assert!(!price.kind.loads_as_one_run());
+    assert!(matches!(price.kind, ExportKind::HubParts { .. }));
     // Root ADR-0317 §5.3: the prices compare by unit and reference date into their table, which has
     // the versions shape under the entity's name (root ADR-0626 rule 7).
     assert_eq!(price.table, "silver.building_register_apartment_price");
@@ -387,10 +386,6 @@ fn the_lane_contracts_say_how_each_lane_runs() -> anyhow::Result<()> {
         .compare_content
         .iter()
         .any(|column| column == "price_won"));
-    assert_eq!(
-        price.handoff_prefix.as_deref(),
-        Some("work/hubgokr__building_register_apartment_price")
-    );
     Ok(())
 }
 
@@ -459,10 +454,16 @@ fn a_contract_that_would_misload_its_lane_is_refused() -> anyhow::Result<()> {
             Lane::ApartmentPrice,
             Box::new(|v| v["objects"] = serde_json::json!([])),
         ),
-        // a part lane without its handoff prefix
+        // an R2 handoff a load would read from: the handoff stays on the task's disk (W121g)
         (
             Lane::ApartmentPrice,
-            Box::new(|v| v["handoff_prefix"] = serde_json::Value::Null),
+            Box::new(|v| {
+                v["handoff_prefix"] = "work/hubgokr__building_register_apartment_price".into()
+            }),
+        ),
+        (
+            Lane::UnitAreas,
+            Box::new(|v| v["handoff_prefix"] = "work/elsewhere".into()),
         ),
     ];
     for (lane, edit) in refused {
@@ -529,7 +530,7 @@ fn a_release_the_table_already_records_is_unchanged() -> anyhow::Result<()> {
     let ingested: BTreeSet<String> =
         [identity.clone(), "remote-manual-load-20990101".to_owned()].into();
     assert_eq!(
-        decide_run(Lane::Titles, &release, &ingested),
+        decide(&Lane::Titles.contract()?, &release, &ingested),
         Decision::Unchanged("already_loaded")
     );
     assert_eq!(
@@ -545,13 +546,13 @@ fn a_newer_release_in_the_table_is_never_replaced_by_an_older_one() -> anyhow::R
     let older = title_release("20990720")?;
     let ingested: BTreeSet<String> = [newer.run_identity(Lane::Titles.id())].into();
     assert_eq!(
-        decide_run(Lane::Titles, &older, &ingested),
+        decide(&Lane::Titles.contract()?, &older, &ingested),
         Decision::Unchanged("newer_release_loaded")
     );
     // Another lane's identity is not this lane's release.
     let other: BTreeSet<String> = [newer.run_identity(Lane::Units.id())].into();
     assert_eq!(
-        decide_run(Lane::Titles, &older, &other),
+        decide(&Lane::Titles.contract()?, &older, &other),
         Decision::ExportAndLoad
     );
     Ok(())
@@ -562,7 +563,7 @@ fn a_release_the_table_lacks_is_exported_and_loaded() -> anyhow::Result<()> {
     let older = title_release("20990620")?;
     let release = title_release("20990720")?;
     let ingested: BTreeSet<String> = [older.run_identity(Lane::Titles.id())].into();
-    let decision = decide_run(Lane::Titles, &release, &ingested);
+    let decision = decide(&Lane::Titles.contract()?, &release, &ingested);
     assert_eq!(decision, Decision::ExportAndLoad);
     let line = outcome_line(Lane::Titles, &release.vintage(), &decision, "x", Some(7));
     assert!(line.starts_with("silver-refresh-outcome "));
@@ -582,24 +583,78 @@ fn a_release_the_table_lacks_is_exported_and_loaded() -> anyhow::Result<()> {
 }
 
 const PRICE: &str = "hubgokr__building_register_apartment_price";
-const PRICE_PREFIX: &str = "work/hubgokr__building_register_apartment_price";
 
 fn price_release(day: &str) -> anyhow::Result<Release> {
     release::select(&roles(&[("source", PRICE)]), &[object(PRICE, day, None)?])
 }
 
-fn hub_manifest(release: &Release, parts: &[u64]) -> anyhow::Result<HubManifest> {
+/// A part key a load recorded while the HUB exports wrote their handoff to R2 (until W121g).
+fn legacy_part(release: &Release, part: usize) -> anyhow::Result<String> {
     let stem = release
         .object("source")?
         .file_name()
         .trim_end_matches(".zip")
         .to_owned();
+    Ok(format!(
+        "work/{PRICE}/{stem}/run=synthetic/part-{part:04}.jsonl.gz"
+    ))
+}
+
+#[test]
+fn a_part_lane_records_its_run_and_still_finds_the_parts_its_r2_handoff_recorded(
+) -> anyhow::Result<()> {
+    let price = Lane::ApartmentPrice.contract()?;
+    let release = price_release("20990720")?;
+    let identity: BTreeSet<String> = [release.run_identity(price.lane.id())].into();
+    assert_eq!(
+        decide(&price, &release, &identity),
+        Decision::Unchanged("already_loaded")
+    );
+    // A table loaded from the R2 parts holds this release and every older one...
+    let parts: BTreeSet<String> = [legacy_part(&release, 1)?, legacy_part(&release, 2)?].into();
+    assert_eq!(
+        release::legacy_part_month(&legacy_part(&release, 1)?).as_deref(),
+        Some("209907")
+    );
+    assert_eq!(
+        decide(&price, &release, &parts),
+        Decision::Unchanged("already_loaded")
+    );
+    assert_eq!(
+        decide(&price, &price_release("20990620")?, &parts),
+        Decision::Unchanged("newer_release_loaded")
+    );
+    // ...and loads a newer one, recorded by its run from then on.
+    assert_eq!(
+        decide(&price, &price_release("20990820")?, &parts),
+        Decision::ExportAndLoad
+    );
+    assert_eq!(
+        decide(&price, &release, &BTreeSet::new()),
+        Decision::ExportAndLoad
+    );
+    // Neither a run identity nor a key of another layout reads as a part.
+    for other in [
+        release.run_identity(price.lane.id()),
+        "bronze/source=x/OPN20990720SYNTHETIC.zip".to_owned(),
+        "work/x/OPN20990720SYNTHETIC/manifest.json".to_owned(),
+    ] {
+        assert_eq!(release::legacy_part_stem(&other), None, "{other}");
+    }
+    Ok(())
+}
+
+fn hub_export(
+    release: &Release,
+    identity: &str,
+    parts: &[u64],
+) -> anyhow::Result<execute::HubExport> {
     let emitted = parts.iter().sum();
-    Ok(HubManifest {
+    Ok(execute::HubExport {
         schema_version: 1,
         status: "complete".to_owned(),
         input_object_key: release.object("source")?.object_key.clone(),
-        output_object_prefix: PRICE_PREFIX.to_owned(),
+        source_snapshot_id: identity.to_owned(),
         vintage: release.vintage(),
         rows_per_part: 10,
         rows_read: emitted + 1,
@@ -610,11 +665,8 @@ fn hub_manifest(release: &Release, parts: &[u64]) -> anyhow::Result<HubManifest>
         parts: parts
             .iter()
             .enumerate()
-            .map(|(index, rows)| HubPart {
-                object_key: format!(
-                    "{PRICE_PREFIX}/{stem}/run=synthetic/part-{:04}.jsonl.gz",
-                    index + 1
-                ),
+            .map(|(index, rows)| execute::HubExportPart {
+                file: format!("part-{:04}.jsonl.gz", index + 1),
                 rows: *rows,
                 bytes: 123,
             })
@@ -623,56 +675,19 @@ fn hub_manifest(release: &Release, parts: &[u64]) -> anyhow::Result<HubManifest>
 }
 
 #[test]
-fn a_part_lane_is_unchanged_only_when_every_part_is_recorded() -> anyhow::Result<()> {
+fn a_hub_export_of_another_release_or_with_broken_parts_is_refused() -> anyhow::Result<()> {
     let release = price_release("20990720")?;
-    let manifest = hub_manifest(&release, &[10, 10, 3])?;
-    validate_manifest(&manifest, PRICE_PREFIX, &release)?;
-    assert_eq!(
-        manifest_key(PRICE_PREFIX, &release)?,
-        format!("{PRICE_PREFIX}/OPN20990720SYNTHETIC/manifest.json")
-    );
-    let all: BTreeSet<String> = manifest
-        .parts
-        .iter()
-        .map(|p| p.object_key.clone())
-        .collect();
-    assert_eq!(
-        decide_parts(PRICE_PREFIX, &release, Some(&manifest), &all),
-        Decision::Unchanged("already_loaded")
-    );
-    let mut some = all.clone();
-    some.pop_last();
-    assert_eq!(
-        decide_parts(PRICE_PREFIX, &release, Some(&manifest), &some),
-        Decision::LoadOnly
-    );
-    assert_eq!(
-        decide_parts(PRICE_PREFIX, &release, None, &BTreeSet::new()),
-        Decision::ExportAndLoad
-    );
-    // Without a manifest for this month, a newer month's parts in the table hold it back.
-    let newer = hub_manifest(&price_release("20990820")?, &[5])?;
-    let held: BTreeSet<String> = newer.parts.iter().map(|p| p.object_key.clone()).collect();
-    assert_eq!(
-        decide_parts(PRICE_PREFIX, &release, None, &held),
-        Decision::Unchanged("newer_release_loaded")
-    );
-    Ok(())
-}
-
-#[test]
-fn a_manifest_of_another_release_or_with_broken_parts_is_refused() -> anyhow::Result<()> {
-    let release = price_release("20990720")?;
-    let good = hub_manifest(&release, &[10, 3])?;
-    let breaks: Vec<Box<dyn Fn(&mut HubManifest)>> = vec![
+    let identity = release.run_identity(Lane::ApartmentPrice.id());
+    let good = hub_export(&release, &identity, &[10, 3])?;
+    execute::validate_hub_export(&good, &release, &identity)?;
+    let breaks: Vec<Box<dyn Fn(&mut execute::HubExport)>> = vec![
         Box::new(|m| m.status = "partial".to_owned()),
         Box::new(|m| m.vintage = "209906".to_owned()),
-        Box::new(|m| m.output_object_prefix = "work/other".to_owned()),
+        Box::new(|m| m.source_snapshot_id = "another-run".to_owned()),
+        Box::new(|m| m.input_object_key = "bronze/source=x/other.zip".to_owned()),
         Box::new(|m| m.rows_emitted += 1),
         Box::new(|m| m.parts.swap(0, 1)),
-        Box::new(|m| {
-            m.parts[1].object_key = m.parts[1].object_key.replace("run=synthetic", "run=other")
-        }),
+        Box::new(|m| m.parts[1].file = "../part-0002.jsonl.gz".to_owned()),
         Box::new(|m| m.parts[0].rows = 11),
         Box::new(|m| m.pnu_bad += 1),
         Box::new(|m| m.parts[0].bytes = 0),
@@ -685,8 +700,40 @@ fn a_manifest_of_another_release_or_with_broken_parts_is_refused() -> anyhow::Re
     for planted in breaks {
         let mut broken = good.clone();
         planted(&mut broken);
-        assert!(validate_manifest(&broken, PRICE_PREFIX, &release).is_err());
+        assert!(execute::validate_hub_export(&broken, &release, &identity).is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn a_hub_export_is_loaded_from_the_parts_its_summary_lists_on_the_tasks_disk() -> anyhow::Result<()>
+{
+    let price = Lane::ApartmentPrice.contract()?;
+    let release = price_release("20990720")?;
+    let identity = release.run_identity(price.lane.id());
+    let work = std::env::temp_dir().join(format!("silver-refresh-hub-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&work)?;
+    let summary = serde_json::to_string(&serde_json::json!({
+        "schema_version": 1, "status": "complete",
+        "input_object_key": release.object("source")?.object_key,
+        "source_snapshot_id": identity, "vintage": "209907", "rows_per_part": 10,
+        "rows_read": 14, "rows_emitted": 13, "rejected_rows": 1, "pnu_ok": 12, "pnu_bad": 1,
+        "parts": [{"file": "part-0001.jsonl.gz", "rows": 10, "bytes": 5},
+                  {"file": "part-0002.jsonl.gz", "rows": 3, "bytes": 5}],
+    }))?;
+    std::fs::write(work.join("export-summary.json"), summary)?;
+    let loaded = execute::handoffs(&price, &release, &identity, &work);
+    std::fs::remove_dir_all(&work)?;
+    let (files, rows) = loaded?;
+    assert_eq!(rows, Some(13));
+    assert_eq!(
+        files,
+        ["part-0001.jsonl.gz", "part-0002.jsonl.gz"].map(|file| work
+            .join(execute::HANDOFF)
+            .join(file)
+            .to_string_lossy()
+            .into_owned())
+    );
     Ok(())
 }
 
@@ -729,19 +776,13 @@ fn the_unit_export_reads_exactly_the_release_the_ledger_picked() -> anyhow::Resu
 /// Root ADR-0391 addendum: the unit areas load part by part, the way ADR-0357's part lanes do, so
 /// no step of theirs is the 7,246s one-run load of 2026-10-20.
 #[test]
-fn the_unit_areas_load_part_by_part() -> anyhow::Result<()> {
+fn the_unit_areas_export_parquet_parts_on_the_tasks_disk() -> anyhow::Result<()> {
     let contract = Lane::UnitAreas.contract()?;
     assert_eq!(contract.kind, ExportKind::UnitArea);
-    assert!(!contract.kind.loads_as_one_run());
-    assert_eq!(
-        contract.handoff_prefix.as_deref(),
-        Some("work/hubgokr__building_register_exclusive_common_area")
-    );
     assert!(
         contract.export_chunk_rows.is_some(),
         "the unit areas name their part size"
     );
-
     let release = release::select(
         &roles(&[(
             "unit_area",
@@ -762,50 +803,37 @@ fn the_unit_areas_load_part_by_part() -> anyhow::Result<()> {
     let key = |name: &str| {
         format!("FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_AREA_SILVER_HANDOFF_{name}")
     };
-    assert_eq!(env[&key("OUTPUT_FORMAT")], "r2-parts");
-    assert_eq!(
-        env[&key("OUTPUT_OBJECT_PREFIX")],
-        "work/hubgokr__building_register_exclusive_common_area"
-    );
+    assert_eq!(env[&key("OUTPUT_FORMAT")], "parquet");
     assert_eq!(env[&key("CHUNK_ROWS")], "1000000");
-    // 2026-11-07 07:00: the part path named its object by the role `source`, which this lane
-    // calls `unit_area`, and every run stopped at "the release has no source object".
     assert_eq!(
-        manifest_key(
-            contract.handoff_prefix.as_deref().context("prefix")?,
-            &release
-        )?,
-        "work/hubgokr__building_register_exclusive_common_area/OPN20990720SYNTHETIC/manifest.json"
+        Path::new(&env[&key("OUTPUT_PATH")]),
+        Path::new("/w").join(execute::HANDOFF)
     );
+    // 2026-11-07 07:00: the export named its object by the role `source`, which this lane calls
+    // `unit_area`, and every run stopped at "the release has no source object".
+    assert_eq!(env[&key("SOURCE_OBJECT")], "OPN20990720SYNTHETIC.zip");
+    // Nothing of the export goes anywhere but the work directory.
+    assert!(env.values().all(|value| !value.starts_with("work/")));
     Ok(())
 }
 
 #[test]
-fn a_unit_area_contract_that_loads_the_release_whole_is_refused() -> anyhow::Result<()> {
-    // Synthetic: a part lane with no part size, or none of its parts' place; either would bring back
-    // the one-run step of 2026-10 the unit could not hold.
-    let refused: Vec<Box<dyn FnOnce(&mut serde_json::Value)>> = vec![
-        Box::new(|v| {
+fn a_register_contract_without_its_part_size_is_refused() -> anyhow::Result<()> {
+    // Synthetic: a register export with no part size would write the release as one file, the
+    // one-run step of 2026-10 the unit could not hold.
+    for lane in [Lane::UnitAreas, Lane::Units] {
+        let text = planted(lane, |v| {
             v["silver_refresh"]
                 .as_object_mut()
                 .map(|block| block.remove("export_chunk_rows"));
-        }),
-        Box::new(|v| {
-            v.as_object_mut().map(|doc| doc.remove("handoff_prefix"));
-        }),
-    ];
-    for edit in refused {
-        let text = planted(Lane::UnitAreas, edit)?;
-        assert!(
-            LaneContract::parse(Lane::UnitAreas, &text).is_err(),
-            "accepted {text}"
-        );
+        })?;
+        assert!(LaneContract::parse(lane, &text).is_err(), "accepted {text}");
     }
     Ok(())
 }
 
 #[test]
-fn the_hub_export_gets_the_ledger_size_and_the_contract_prefix() -> anyhow::Result<()> {
+fn the_hub_export_gets_the_ledger_size_and_writes_to_the_work_directory() -> anyhow::Result<()> {
     let contract = Lane::ApartmentPrice.contract()?;
     let release = price_release("20990720")?;
     let env = env_map(execute::export_environment(
@@ -823,9 +851,10 @@ fn the_hub_export_gets_the_ledger_size_and_the_contract_prefix() -> anyhow::Resu
         "1024"
     );
     assert_eq!(
-        env["FOUNDATION_PLATFORM_APARTMENT_PRICE_OUTPUT_OBJECT_PREFIX"],
-        PRICE_PREFIX
+        Path::new(&env["FOUNDATION_PLATFORM_APARTMENT_PRICE_OUTPUT_PATH"]),
+        Path::new("/w").join(execute::HANDOFF)
     );
+    assert!(!env.keys().any(|name| name.contains("OBJECT_PREFIX")));
     Ok(())
 }
 
