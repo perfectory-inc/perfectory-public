@@ -6550,7 +6550,8 @@
         "kind": "replaced",
         "key": [
           "pnu"
-        ]
+        ],
+        "twin": "gold.parcel_profile"
       },
       "columns": [
         {
@@ -17997,8 +17998,8 @@
         "unit": "derived"
       }
     },
-    "gold.parcel_panel_versions": {
-      "table_name": "gold.parcel_panel_versions",
+    "gold.parcel_profile": {
+      "table_name": "gold.parcel_profile",
       "physical_format": "Parquet",
       "serving_role": "Projection",
       "current_row_predicate": null,

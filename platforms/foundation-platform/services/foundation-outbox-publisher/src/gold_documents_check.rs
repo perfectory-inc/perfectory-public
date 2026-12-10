@@ -206,7 +206,7 @@ mod tests {
 
     fn provenance() -> PackProvenance {
         PackProvenance {
-            table: "gold.parcel_panel_versions".to_owned(),
+            table: "gold.parcel_profile".to_owned(),
             iceberg_snapshot_id: "1".to_owned(),
             metadata_location: "s3://lakehouse/metadata/1.json".to_owned(),
             manifest_list_location: "s3://lakehouse/metadata/snap-1.avro".to_owned(),
@@ -301,7 +301,7 @@ mod tests {
                 NULL, 2, 'removed', 'removed');",
         )?;
         let found =
-            rules.changed_documents_hold_their_schema(&connection, "gold.parcel_panel_versions")?;
+            rules.changed_documents_hold_their_schema(&connection, "gold.parcel_profile")?;
         assert_eq!((found.lane.as_str(), found.rendered), ("parcel", 2));
         assert_eq!(found.refused, 1, "{:?}", found.samples);
         assert!(

@@ -244,6 +244,87 @@ UNION ALL SELECT pnu FROM read_parquet('@dir@/served/*/*.parquet', hive_partitio
 UNION ALL SELECT pnu FROM read_parquet('@dir@/served_old/*/*.parquet', hive_partitioning = false) \
   WHERE substr(pnu, 1, 10) IN (SELECT code FROM moved_names)";
 
+/// The six land sections' row sets: 용도지역, 공시지가, 토지특성, 임야대장, 토지이동이력, 대지권.
+///
+/// Each is a Silver's current rows re-keyed to the served PNU. The parcel profile reads them through
+/// this one function, and so does each section's own kind build (coordinator 12-10: no second copy
+/// of a section's rows); when those kinds' tables are live, the profile reads them instead.
+#[must_use]
+pub fn land_section_row_sets() -> Vec<RowSet> {
+    vec![
+        row_set(
+            "zonings",
+            ZONING_SOURCE,
+            &["inclusion_code", "zone_code", "zone_name"],
+            true,
+        ),
+        row_set(
+            "prices",
+            PRICE_SOURCE,
+            &["base_year", "base_month", "price_per_m2", "announced_date"],
+            true,
+        ),
+        // Not distinct: two equal rows of a parcel are two rows, and the build refuses them.
+        row_set(
+            "characteristics",
+            CHARACTERISTIC_SOURCE,
+            &[
+                "land_category",
+                "area_m2",
+                "land_use_situation",
+                "terrain_height",
+                "terrain_shape",
+                "road_contact",
+            ],
+            false,
+        ),
+        row_set(
+            "forests",
+            FOREST_SOURCE,
+            &[
+                "land_category",
+                "area_m2",
+                "ownership_kind_code",
+                "ownership_kind_name",
+                "co_owner_count",
+            ],
+            false,
+        ),
+        row_set(
+            "transfers",
+            TRANSFER_SOURCE,
+            &[
+                "transfer_history_seq",
+                "parcel_history_seq",
+                "reason_code",
+                "reason",
+                "moved_at",
+                "erased_at",
+                "land_category",
+                "area_m2",
+                "closure_seq",
+            ],
+            true,
+        ),
+        row_set(
+            "land_rights",
+            LAND_RIGHT_SOURCE,
+            &[
+                "right_serial_no",
+                "building_name",
+                "dong_name",
+                "floor_name",
+                "ho_name",
+                "room_name",
+                "right_ratio",
+                "closure_kind_name",
+                "closure_kind_code",
+            ],
+            true,
+        ),
+    ]
+}
+
 /// One row set of the panel: its table, its Silver and the columns it keeps, each as it is.
 fn row_set(
     name: &'static str,
@@ -360,78 +441,7 @@ impl KindVersionsStage for ParcelPanel {
     }
 
     fn row_sets(&self) -> Vec<RowSet> {
-        vec![
-            row_set(
-                "zonings",
-                ZONING_SOURCE,
-                &["inclusion_code", "zone_code", "zone_name"],
-                true,
-            ),
-            row_set(
-                "prices",
-                PRICE_SOURCE,
-                &["base_year", "base_month", "price_per_m2", "announced_date"],
-                true,
-            ),
-            // Not distinct: two equal rows of a parcel are two rows, and the build refuses them.
-            row_set(
-                "characteristics",
-                CHARACTERISTIC_SOURCE,
-                &[
-                    "land_category",
-                    "area_m2",
-                    "land_use_situation",
-                    "terrain_height",
-                    "terrain_shape",
-                    "road_contact",
-                ],
-                false,
-            ),
-            row_set(
-                "forests",
-                FOREST_SOURCE,
-                &[
-                    "land_category",
-                    "area_m2",
-                    "ownership_kind_code",
-                    "ownership_kind_name",
-                    "co_owner_count",
-                ],
-                false,
-            ),
-            row_set(
-                "transfers",
-                TRANSFER_SOURCE,
-                &[
-                    "transfer_history_seq",
-                    "parcel_history_seq",
-                    "reason_code",
-                    "reason",
-                    "moved_at",
-                    "erased_at",
-                    "land_category",
-                    "area_m2",
-                    "closure_seq",
-                ],
-                true,
-            ),
-            row_set(
-                "land_rights",
-                LAND_RIGHT_SOURCE,
-                &[
-                    "right_serial_no",
-                    "building_name",
-                    "dong_name",
-                    "floor_name",
-                    "ho_name",
-                    "room_name",
-                    "right_ratio",
-                    "closure_kind_name",
-                    "closure_kind_code",
-                ],
-                true,
-            ),
-        ]
+        land_section_row_sets()
     }
 
     fn prepare(

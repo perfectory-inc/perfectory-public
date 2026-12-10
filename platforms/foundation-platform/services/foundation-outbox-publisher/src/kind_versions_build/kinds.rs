@@ -63,12 +63,13 @@ pub(crate) const BUILDING_PERMITS_BUILD: KindBuild = KindBuild {
     },
 };
 
-/// The parcel lane's host panel (root ADR-0096, ADR-0564 §9 차례 5): its lane is the host lane, whose
-/// Gold is the panel's constant (`by_pnu_serving_manifest_publish::gold_table`), so while that lane
-/// bakes `gold.parcel_panel` this table is its shadow.
+/// The parcel panel's versions table, the parcel profile (root ADR-0096, ADR-0564 §9 차례 5):
+/// built on AWS from its inputs' heads since B5 of the Basin move (root ADR-0635 addendum, W136).
+/// Its readers read it (`Serves::Table`), so no run is a shadow; the host lane's bake still names
+/// the Spark `gold.parcel_panel` left in Basin until it moves.
 pub(crate) const PARCEL_PANEL_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_panel_versions",
-    lane: Serves::ByPnuLane("parcel"),
+    table: "gold.parcel_profile",
+    lane: Serves::Table("gold.parcel_profile"),
     replaced: "gold.parcel_panel",
     job: "build-parcel-panel-versions",
     partitioning: Partitioning::Sido {
