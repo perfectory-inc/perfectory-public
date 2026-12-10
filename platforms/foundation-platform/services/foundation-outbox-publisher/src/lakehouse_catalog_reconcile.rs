@@ -12,8 +12,9 @@
 //! 5. registers each lane's principal and grants it what the declaration says on each table.
 //!
 //! It brings a declared table to a changed contract in the deploy that carries the contract (root
-//! ADR-0124, 2026-12-10 addendum): it adds the optional columns the contract puts after the live
-//! ones (Iceberg schema evolution, no row rewritten), and it makes again, empty, a table whose
+//! ADR-0124, 2026-12-10 addenda): it adds the optional columns the contract declares, each at its
+//! declared place (Iceberg schema evolution: a new schema of the same field ids and new ones for
+//! the added columns, no row rewritten), and it makes again, empty, a table whose
 //! declared rebuild (the environment contract's `reconciler.rebuild`) it was not made under,
 //! dropping the old one without purge. The lane that writes it loads it from Bronze: the rebuild's
 //! id is in its asset's code version (`collect_lane.code_version`). CI refuses any other change of
@@ -36,18 +37,23 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use foundation_publisher_core::{
+    lakehouse_catalog::CatalogSettings,
     lakehouse_data_commit::{contract_layout, LakehouseDataCommitter},
     lakehouse_rest_catalog,
 };
 use foundation_shared_kernel::settings;
 use iceberg::{
-    spec::{NestedFieldRef, Schema},
+    spec::{NestedField, NestedFieldRef, Schema},
     table::Table,
-    transaction::{AddColumn, ApplyTransactionAction, Transaction},
+    transaction::{ApplyTransactionAction, Transaction},
     Catalog, NamespaceIdent,
 };
 use lakehouse_domain::naming::naming_registry;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
+use lakehouse_infrastructure::{
+    AllowedTables, IcebergRestCatalog, LakehouseCatalogClient, LakehouseCatalogConfig,
+    LakehouseCatalogProvider,
+};
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -235,16 +241,19 @@ fn grant_changes(
     (missing, extra)
 }
 
-/// A schema's columns by name, type and required, in order (field ids are the catalog's to assign).
+/// A column by name, type and required (its field id is the catalog's to assign).
+fn column_shape(field: &NestedField) -> String {
+    let required = if field.required { " required" } else { "" };
+    format!("{} {}{required}", field.name, field.field_type)
+}
+
+/// A schema's columns by name, type and required, in order.
 fn shape(schema: &Schema) -> Vec<String> {
     schema
         .as_struct()
         .fields()
         .iter()
-        .map(|field| {
-            let required = if field.required { " required" } else { "" };
-            format!("{} {}{required}", field.name, field.field_type)
-        })
+        .map(|field| column_shape(field))
         .collect()
 }
 
@@ -254,23 +263,68 @@ fn schema_drift(live: &Schema, declared: &Schema) -> Option<String> {
     (live != declared).then(|| format!("columns {live:?}, contract {declared:?}"))
 }
 
-/// The contract's columns the reconciler adds to a live table (root ADR-0124 §1): those after the
-/// live ones, when the live table holds the contract's leading columns as they are and every
-/// column it lacks is optional. Iceberg adds a column at the end of the schema without rewriting a
-/// row (a row written before reads it as null), so a column between two live ones, a required
-/// one, a changed type and a removed column are none: those take a declared rebuild. Empty when
-/// there is nothing to add or the change is not one.
-fn added_columns(live: &Schema, declared: &Schema) -> Vec<NestedFieldRef> {
-    let (held, wanted) = (shape(live), shape(declared));
-    let added = &declared.as_struct().fields()[held.len().min(wanted.len())..];
-    if held.len() < wanted.len()
-        && wanted.starts_with(&held)
-        && added.iter().all(|field| !field.required)
-    {
-        added.to_vec()
-    } else {
-        Vec::new()
+/// The schema the reconciler gives a live table to bring it to its contract (root ADR-0124 §1, the
+/// 2026-12-10 addenda), and the names of the columns it adds: the contract's columns in order, each
+/// live one as it is (its field id kept) and each one the live table lacks as a new optional
+/// primitive column under the next field id after `last_column_id`. It is one when the live
+/// columns are the contract's in the contract's order and every column they lack is optional and
+/// primitive, wherever the contract places it. Iceberg's schema evolution adds a column at any
+/// place without rewriting a row: a file written before holds no column of the new id and reads it
+/// as null (spec, "Schema Evolution"). A required column, a removed or reordered one and a changed
+/// type are none: those take a declared rebuild. None when there is nothing to add or the change is
+/// not one.
+fn evolved_schema(
+    live: &Schema,
+    declared: &Schema,
+    last_column_id: i32,
+) -> anyhow::Result<Option<(Schema, Vec<String>)>> {
+    let mut held = live.as_struct().fields().iter().peekable();
+    let mut fields: Vec<NestedFieldRef> = Vec::new();
+    let mut added = Vec::new();
+    let mut next_id = last_column_id;
+    for wanted in declared.as_struct().fields() {
+        if held
+            .peek()
+            .is_some_and(|field| column_shape(field) == column_shape(wanted))
+        {
+            fields.extend(held.next().cloned());
+        } else if !wanted.required && wanted.field_type.is_primitive() {
+            next_id += 1;
+            fields.push(Arc::new(NestedField::optional(
+                next_id,
+                wanted.name.clone(),
+                (*wanted.field_type).clone(),
+            )));
+            added.push(wanted.name.clone());
+        } else {
+            return Ok(None);
+        }
     }
+    if added.is_empty() || held.next().is_some() {
+        return Ok(None);
+    }
+    let schema = Schema::builder()
+        .with_fields(fields)
+        .with_identifier_field_ids(live.identifier_field_ids())
+        .build()?;
+    Ok(Some((schema, added)))
+}
+
+/// Commits `schema` as `table`'s current schema through the one REST path for what iceberg-rust
+/// lacks (`IcebergRestCatalog::set_current_schema`), which Lakekeeper applies through Iceberg's
+/// metadata builder as it is (v0.15.1 `commit_tables::apply_commit`).
+async fn commit_schema(
+    rest: &IcebergRestCatalog,
+    table: &Table,
+    schema: Schema,
+) -> anyhow::Result<()> {
+    rest.set_current_schema(
+        &table.identifier().to_string(),
+        table.metadata().current_schema_id(),
+        serde_json::to_value(schema)?,
+    )
+    .await?;
+    Ok(())
 }
 
 /// A declared rebuild (root ADR-0124, 2026-12-10 addendum): `live` made again from its contract,
@@ -496,6 +550,27 @@ impl Settings {
         .collect()
     }
 
+    /// The catalog's commits (`IcebergRestCatalog`, the one REST module for what iceberg-rust lacks),
+    /// opened from these settings with the reconciler's own client, as every run opens it.
+    async fn rest_catalog(&self, warehouse: &str) -> anyhow::Result<IcebergRestCatalog> {
+        CatalogSettings {
+            config: LakehouseCatalogConfig {
+                provider: LakehouseCatalogProvider::IcebergRest,
+                catalog_uri: format!("{}/catalog", self.catalog_url),
+                warehouse: warehouse.to_owned(),
+                catalog_token: None,
+            },
+            client: Some(LakehouseCatalogClient {
+                client_id: self.client_id.clone(),
+                client_secret: self.client_secret.clone(),
+                token_uri: self.token_uri.clone(),
+                scope: self.scope.clone(),
+            }),
+        }
+        .rest_catalog()
+        .await
+    }
+
     async fn token(&self, http: &reqwest::Client) -> anyhow::Result<String> {
         let response = http
             .post(&self.token_uri)
@@ -634,6 +709,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     }
 
     let properties = declared_properties()?;
+    let rest = settings
+        .rest_catalog(&warehouse.bucket)
+        .await?
+        .with_allowed_tables(AllowedTables::default());
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
     for contract in &contracts {
         if committer.create_table_if_absent(contract).await? {
@@ -667,22 +746,15 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 }
             }
             let (schema, _, _) = contract_layout(contract)?;
-            let added = added_columns(loaded.metadata().current_schema(), &schema);
-            if !added.is_empty() {
-                let transaction = Transaction::new(&loaded);
-                loaded = added
-                    .iter()
-                    .fold(transaction.update_schema(), |action, field| {
-                        action.add_column(AddColumn::optional(
-                            &field.name,
-                            (*field.field_type).clone(),
-                        ))
-                    })
-                    .apply(transaction)?
-                    .commit(catalog.as_ref())
+            if let Some((evolved, names)) = evolved_schema(
+                loaded.metadata().current_schema(),
+                &schema,
+                loaded.metadata().last_column_id(),
+            )? {
+                commit_schema(&rest, &loaded, evolved)
                     .await
                     .with_context(|| format!("failed to add the contract's columns to {table}"))?;
-                let names: Vec<&str> = added.iter().map(|field| field.name.as_str()).collect();
+                loaded = catalog.load_table(loaded.identifier()).await?;
                 println!(
                     "{}",
                     json!({"made": "columns", "table": table, "columns": names})

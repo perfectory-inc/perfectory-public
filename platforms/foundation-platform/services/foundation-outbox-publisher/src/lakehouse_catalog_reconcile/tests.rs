@@ -153,26 +153,71 @@ fn columns(fields: &[(&str, bool)]) -> anyhow::Result<Schema> {
     Ok(Schema::builder().with_fields(fields).build()?)
 }
 
-fn names(fields: &[NestedFieldRef]) -> Vec<&str> {
-    fields.iter().map(|field| field.name.as_str()).collect()
+/// Each column of `schema`: (field id, name).
+fn ids(schema: &Schema) -> Vec<(i32, &str)> {
+    schema
+        .as_struct()
+        .fields()
+        .iter()
+        .map(|field| (field.id, field.name.as_str()))
+        .collect()
 }
 
-/// Root ADR-0124 §1 on Lakekeeper (2026-12-10): optional columns after the live ones are added by
-/// the reconciler; a column between two, a required one, a removed one or a changed type is not.
+/// Root ADR-0124 §1 on Lakekeeper (2026-12-10 addenda): the reconciler adds each optional
+/// primitive column at the contract's place, the live columns keeping their field ids and the
+/// added ones taking ids after the table's last; a required, nested, removed, reordered or
+/// retyped column is a rebuild's (W138: the bridge's `method` sits between two live columns).
 #[test]
-fn the_reconciler_adds_only_optional_columns_after_the_live_ones() -> anyhow::Result<()> {
+fn the_reconciler_adds_optional_columns_at_their_declared_place() -> anyhow::Result<()> {
     let live = columns(&[("key", true), ("value", false)])?;
     let appended = columns(&[("key", true), ("value", false), ("row_state", false)])?;
-    assert_eq!(names(&added_columns(&live, &appended)), ["row_state"]);
-    assert!(added_columns(&live, &live).is_empty());
-    let between = columns(&[("key", true), ("row_state", false), ("value", false)])?;
-    assert!(added_columns(&live, &between).is_empty());
+    let (schema, added) = evolved_schema(&live, &appended, 7)?.context("an appended column")?;
+    assert_eq!(added, ["row_state"]);
+    assert_eq!(ids(&schema), [(1, "key"), (2, "value"), (8, "row_state")]);
+    let between = columns(&[
+        ("key", true),
+        ("method", false),
+        ("value", false),
+        ("row_state", false),
+    ])?;
+    let (schema, added) = evolved_schema(&live, &between, 2)?.context("columns between")?;
+    assert_eq!(added, ["method", "row_state"]);
+    assert_eq!(
+        ids(&schema),
+        [(1, "key"), (3, "method"), (2, "value"), (4, "row_state")]
+    );
+    assert_eq!(schema_drift(&schema, &between), None);
+    assert!(evolved_schema(&live, &live, 2)?.is_none());
     let required = columns(&[("key", true), ("value", false), ("row_state", true)])?;
-    assert!(added_columns(&live, &required).is_empty());
+    assert!(evolved_schema(&live, &required, 2)?.is_none());
     let removed = columns(&[("key", true)])?;
-    assert!(added_columns(&live, &removed).is_empty());
+    assert!(evolved_schema(&live, &removed, 2)?.is_none());
+    let reordered = columns(&[("value", false), ("key", true)])?;
+    assert!(evolved_schema(&live, &reordered, 2)?.is_none());
     let retyped = columns(&[("key", true), ("value", true), ("row_state", false)])?;
-    assert!(added_columns(&live, &retyped).is_empty());
+    assert!(evolved_schema(&live, &retyped, 2)?.is_none());
+    let nested = Schema::builder()
+        .with_fields(vec![
+            Arc::new(NestedField::required(
+                1,
+                "key",
+                Type::Primitive(PrimitiveType::String),
+            )),
+            Arc::new(NestedField::optional(
+                3,
+                "codes",
+                Type::List(iceberg::spec::ListType::new(Arc::new(
+                    NestedField::list_element(4, Type::Primitive(PrimitiveType::String), false),
+                ))),
+            )),
+            Arc::new(NestedField::optional(
+                2,
+                "value",
+                Type::Primitive(PrimitiveType::String),
+            )),
+        ])
+        .build()?;
+    assert!(evolved_schema(&live, &nested, 2)?.is_none());
     Ok(())
 }
 
