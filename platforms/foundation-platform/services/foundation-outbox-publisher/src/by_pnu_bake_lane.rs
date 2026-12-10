@@ -31,6 +31,7 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
+use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::takeover_report;
 use foundation_publisher_by_pnu::by_pnu_serving_manifest_publish;
 use foundation_publisher_core::{
     by_pnu_gateway_contract::{ByPnuLane, BASIN_SETTINGS},
@@ -99,10 +100,15 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
         driver: (lane.env("OUTPUT_STORAGE_DRIVER"), STORAGE_DRIVER.into()),
     };
     let mut findings = pipes::Findings::default();
-    let word = bake.run(&mut findings)?;
+    let mut takeover = None;
+    let word = bake.run(&mut findings, &mut takeover)?;
     // The Gold head it read and what the served packs reflect at its end: the shared check
     // served_current fails when a run left them apart (orchestration/dagster/aws/findings.py, W134).
-    pipes::outcome(word, Some(&serde_json::json!({ "findings": findings })));
+    // A takeover's switch: what it compared, kept with the run (root ADR-0564 §6-5).
+    pipes::outcome(
+        word,
+        Some(&serde_json::json!({ "findings": findings, "takeover": takeover })),
+    );
     Ok(())
 }
 
@@ -128,7 +134,11 @@ impl Lane {
 
     /// The run, to its word: `changed` when it published, `unchanged` when there was nothing to.
     /// `findings` gets the Gold head it read and the snapshot the served packs reflect at its end.
-    fn run(&self, findings: &mut pipes::Findings) -> anyhow::Result<&'static str> {
+    fn run(
+        &self,
+        findings: &mut pipes::Findings,
+        takeover: &mut Option<Value>,
+    ) -> anyhow::Result<&'static str> {
         let state_path = self.work.join("state.json");
         self.step(
             &format!("show-{}-by-pnu-serving-state", self.lane.name()),
@@ -388,6 +398,21 @@ impl Lane {
         ];
         if mode != Mode::Full {
             publish_env.extend(change_paths(&run));
+        }
+        // Before the publish, whose verdict may refuse the switch: what it compared is read either way.
+        *takeover = takeover_report(shards.iter().map(|(_, summary)| summary))?;
+        if let Some(report) = takeover.as_ref() {
+            self.log(&format!(
+                "the switch from {} compared {} documents; {} moved ({} added, {} removed)",
+                report["served_table"].as_str().unwrap_or_default(),
+                report["compared"],
+                report["documents"],
+                report["added"],
+                report["removed"]
+            ));
+            for line in report["report"].as_array().into_iter().flatten() {
+                self.log(&format!("  {}", line.as_str().unwrap_or_default()));
+            }
         }
         self.log(&format!(
             "complete: {documents} documents and {tombstones} tombstones; publishing"

@@ -37,7 +37,7 @@ mod read;
 mod retire;
 pub mod sections;
 mod takeover;
-pub use takeover::BasinReader;
+pub use takeover::{takeover_report, BasinReader};
 
 #[cfg(test)]
 mod latency_tests;
