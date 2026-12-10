@@ -49,7 +49,6 @@ pub async fn open_with_session(
             customized_credential_load: None,
         }))
         .with_auth_manager(KeptSession {
-            manager: OAuth2Manager::new(String::new()),
             kept: Arc::clone(&kept),
         })
         .load("lakehouse", properties)
@@ -66,8 +65,8 @@ pub async fn open_with_session(
 
 /// The catalog's own authentication session.
 ///
-/// Its token is obtained and cached once, for the catalog's calls and for the ones this repository
-/// makes itself (refs, the catalog's prefix).
+/// It attaches the process's token of the catalog's client ([`TOKENS`]), for the catalog's calls and
+/// for the ones this repository makes itself (refs, the catalog's prefix).
 #[derive(Clone, Debug)]
 pub struct CatalogSession {
     kept: Arc<OnceLock<Arc<dyn AuthSession>>>,
@@ -103,10 +102,9 @@ impl CatalogSession {
     }
 }
 
-/// iceberg-catalog-rest's `OAuth2` manager, keeping the catalog session it builds.
+/// iceberg-catalog-rest's sessions of a catalog, both [`SharedSession`]s, keeping the catalog one.
 #[derive(Debug)]
 struct KeptSession {
-    manager: OAuth2Manager,
     kept: Arc<OnceLock<Arc<dyn AuthSession>>>,
 }
 
@@ -117,7 +115,7 @@ impl AuthManager for KeptSession {
         client: &HttpClient,
         props: &HashMap<String, String>,
     ) -> iceberg::Result<Box<dyn AuthSession>> {
-        self.manager.init_session(client, props).await
+        Ok(Box::new(SharedSession::new(client, props)))
     }
 
     async fn catalog_session(
@@ -125,64 +123,94 @@ impl AuthManager for KeptSession {
         client: &HttpClient,
         props: &HashMap<String, String>,
     ) -> iceberg::Result<Arc<dyn AuthSession>> {
-        let session: Arc<dyn AuthSession> = Arc::new(RenewedSession {
-            client: client.clone(),
-            props: props.clone(),
-            current: tokio::sync::Mutex::new(None),
-        });
+        let session: Arc<dyn AuthSession> = Arc::new(SharedSession::new(client, props));
         let _ = self.kept.set(Arc::clone(&session));
         Ok(session)
     }
 }
 
-/// Seconds before its token's `exp` that a session is renewed.
+/// Seconds before its token's `exp` that a client's token is exchanged again.
 const RENEW_BEFORE_EXPIRY_SECONDS: i64 = 120;
 
-/// The catalog session, renewed before its token expires.
+/// The process's token of each client (its token endpoint, client id and scope): the `Authorization`
+/// header and the token's `exp`. Every catalog the process opens, and both sessions of each, attach
+/// it until [`RENEW_BEFORE_EXPIRY_SECONDS`] before it expires, then one of them exchanges the
+/// credential again.
 ///
-/// iceberg-catalog-rest 0.11's `OAuth2`
-/// session keeps its first token for good ("TODO: Support automatic token refreshing",
-/// `auth/oauth2.rs`) and a lane's token lives 60 minutes (`lakekeeper-prod.contract.json`
-/// `lane_access_token_minutes`): a load longer than that failed its commit with 401 (W121e,
-/// `parcel_boundaries_silver` 2026-12-03, after 61 minutes). A new manager holds no token, so its
-/// session exchanges the credential again; a token that is no JWT (a static one) is never renewed.
-struct RenewedSession {
+/// Cognito bills every client-credentials token (about 0.00225 USD each). iceberg-catalog-rest 0.11
+/// exchanges the credential in each session its `OAuth2` manager builds, and a catalog builds two
+/// (the init and the catalog session); a lane that opened a catalog per table asked for two tokens
+/// per table: 2,100 on 2026-12-09, 254 of them by the HUB family lane (`CloudTrail` `Token_POST`,
+/// W121g). Its session also keeps its first token for good ("TODO: Support automatic token
+/// refreshing", `auth/oauth2.rs`), and a lane's token lives 60 minutes
+/// (`lakekeeper-prod.contract.json` `lane_access_token_minutes`): a load longer than that failed its
+/// commit with 401 (W121e, `parcel_boundaries_silver` 2026-12-03, after 61 minutes). A token that is
+/// no JWT (a static one) has no `exp` and is kept.
+static TOKENS: std::sync::LazyLock<
+    tokio::sync::Mutex<HashMap<String, (reqwest::header::HeaderValue, Option<i64>)>>,
+> = std::sync::LazyLock::new(|| tokio::sync::Mutex::new(HashMap::new()));
+
+/// A catalog session attaching its client's token from [`TOKENS`].
+struct SharedSession {
     client: HttpClient,
     props: HashMap<String, String>,
-    /// The session in use and its token's `exp` (Unix seconds), once its first call has read it.
-    current: tokio::sync::Mutex<Option<(Arc<dyn AuthSession>, Option<i64>)>>,
+    /// The client's key in [`TOKENS`]; `None` for a catalog opened with a static token or none,
+    /// which iceberg-catalog-rest's session attaches as it is.
+    client_key: Option<String>,
 }
 
-impl std::fmt::Debug for RenewedSession {
+impl SharedSession {
+    fn new(client: &HttpClient, props: &HashMap<String, String>) -> Self {
+        let client_key = props.get("credential").map(|credential| {
+            let named = |key: &str| props.get(key).map_or("", String::as_str);
+            let id = credential.split_once(':').map_or("", |(id, _)| id);
+            format!("{}\n{id}\n{}", named("oauth2-server-uri"), named("scope"))
+        });
+        Self {
+            client: client.clone(),
+            props: props.clone(),
+            client_key,
+        }
+    }
+
+    async fn exchanged(&self) -> iceberg::Result<Arc<dyn AuthSession>> {
+        OAuth2Manager::new(String::new())
+            .catalog_session(&self.client, &self.props)
+            .await
+    }
+}
+
+impl std::fmt::Debug for SharedSession {
     // The properties carry the client's credential: never printed.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("RenewedSession")
+        f.write_str("SharedSession")
     }
 }
 
 #[async_trait]
-impl AuthSession for RenewedSession {
+impl AuthSession for SharedSession {
     async fn authenticate(&self, request: &mut HttpRequest) -> iceberg::Result<()> {
-        let mut current = self.current.lock().await;
-        let now = chrono::Utc::now().timestamp();
-        if current
-            .as_ref()
-            .is_none_or(|(_, exp)| exp.is_some_and(|exp| now >= exp - RENEW_BEFORE_EXPIRY_SECONDS))
-        {
-            let session = OAuth2Manager::new(String::new())
-                .catalog_session(&self.client, &self.props)
-                .await?;
-            *current = Some((session, None));
-        }
-        let Some((session, exp)) = current.as_mut() else {
-            unreachable!("set above");
+        let Some(client_key) = &self.client_key else {
+            return self.exchanged().await?.authenticate(request).await;
         };
-        session.authenticate(request).await?;
-        if exp.is_none() {
-            *exp = request
-                .headers()
-                .get(reqwest::header::AUTHORIZATION)
-                .and_then(token_expiry);
+        // The lock is held across an exchange: the process's other calls wait and reuse its token.
+        let mut tokens = TOKENS.lock().await;
+        let now = chrono::Utc::now().timestamp();
+        let kept = tokens
+            .get(client_key)
+            .filter(|(_, exp)| exp.is_none_or(|exp| now < exp - RENEW_BEFORE_EXPIRY_SECONDS));
+        if let Some((authorization, _)) = kept {
+            request
+                .headers_mut()
+                .insert(reqwest::header::AUTHORIZATION, authorization.clone());
+            return Ok(());
+        }
+        self.exchanged().await?.authenticate(request).await?;
+        if let Some(authorization) = request.headers().get(reqwest::header::AUTHORIZATION) {
+            tokens.insert(
+                client_key.clone(),
+                (authorization.clone(), token_expiry(authorization)),
+            );
         }
         Ok(())
     }
