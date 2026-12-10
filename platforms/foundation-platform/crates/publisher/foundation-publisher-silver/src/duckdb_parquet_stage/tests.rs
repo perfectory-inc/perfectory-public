@@ -697,47 +697,18 @@ async fn rows_of_a_hash_partitioned_table_are_staged_one_bucket_a_file() -> anyh
 }
 
 #[test]
-fn a_stage_opens_only_where_its_jobs_declared_disk_fits() {
-    const GIB: u64 = 1 << 30;
-    // 54 GiB free, a third of it the spill ceiling: a job that declares 30 GiB fits, 40 do not.
-    let ceiling = super::disk_share(54 * GIB);
-    assert_eq!(ceiling, 18 * GIB);
-    assert!(super::leaves_room(54 * GIB, ceiling, 30 * GIB));
-    assert!(!super::leaves_room(54 * GIB, ceiling, 40 * GIB));
-    // A disk already under the spill ceiling fits nothing more.
-    assert!(!super::leaves_room(10 * GIB, 18 * GIB, 1));
-}
-
-#[test]
 fn a_task_that_owns_its_disk_spills_into_what_its_declared_files_leave() {
     const GIB: u64 = 1 << 30;
     // Run b7130359 (2026-12-10): a 50 GiB task disk, a third the ceiling, the national stage full at
     // it. The task's own disk, its job declaring 8 GiB: the rest is the spill's, and the declared
     // files still fit.
-    let ceiling = super::ceiling_of(48 * GIB, true, Some(8 * GIB));
-    assert_eq!(ceiling, 40 * GIB);
-    assert!(super::leaves_room(48 * GIB, ceiling, 8 * GIB));
+    assert_eq!(super::ceiling_of(48 * GIB, true, Some(8 * GIB)), 40 * GIB);
     // A shared disk, or a job that declares nothing: a third, as before.
     assert_eq!(super::ceiling_of(48 * GIB, false, Some(8 * GIB)), 16 * GIB);
     assert_eq!(super::ceiling_of(48 * GIB, true, None), 16 * GIB);
-    // A task disk smaller than the declared files: no spill, and the open check refuses it.
-    let ceiling = super::ceiling_of(4 * GIB, true, Some(8 * GIB));
-    assert_eq!(ceiling, 0);
-    assert!(!super::leaves_room(4 * GIB, ceiling, 8 * GIB));
-}
-
-/// Run 6db916b9 (2026-12-10): the ownership bake's change set on its task's own disk, declaring
-/// 4 GiB. The ceiling leaves exactly the declared room of the bytes it was made of, so the open
-/// check judges those bytes; the same check on the disk a block later (4 KiB written between two
-/// measures) refused every retry.
-#[test]
-fn the_open_check_judges_the_bytes_the_ceiling_was_made_of() {
-    const DECLARED: u64 = 4 << 30;
-    let free = 19_138_236_416;
-    let ceiling = super::ceiling_of(free, true, Some(DECLARED));
-    assert_eq!(ceiling, 14_843_269_120);
-    assert!(super::leaves_room(free, ceiling, DECLARED));
-    assert!(!super::leaves_room(free - 4096, ceiling, DECLARED));
+    // A task disk smaller than the declared files: no spill (the contract's test keeps every
+    // lane's disk above what its job declares).
+    assert_eq!(super::ceiling_of(4 * GIB, true, Some(8 * GIB)), 0);
 }
 
 /// The 차세대 온비드 Silver load's first object into each of its eight empty tables (root

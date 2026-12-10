@@ -594,6 +594,21 @@ class TheLaneAsDeclared(unittest.TestCase):
                  "duckdb_parquet_stage.rs").read_text(encoding="utf-8")
         self.assertIn(f'pub const DISK_MAX_ENV: &str = "{collect_lane.DISK_MAX_ENV}";', stage)
 
+    def test_a_lanes_task_disk_holds_what_its_job_declares(self):
+        # Root ADR-0622 2026-12-10 addendum: on the task's own disk DuckDB spills into what is free past the files its
+        # job declares (disk_max) and bounds the spill itself (max_temp_directory_size). That the disk holds those files
+        # is decided here, from the lane's size and its job, not measured again when the stage opens: a second measure
+        # raced the first (run 6db916b9, 2026-12-10). Fargate's own disk is 20 GiB unless the size says more.
+        fargate_default_gib = 20
+        short = {}
+        for job_id, lane in LANES.items():
+            declared = collect_lane.disk_environment(job_id).get(collect_lane.DISK_MAX_ENV)
+            size = CONTRACT["collect"]["size_classes"][lane["size"]]
+            disk = size.get("ephemeral_storage_gib", fargate_default_gib) << 30
+            if declared is not None and int(declared) >= disk:
+                short[job_id] = (lane["size"], disk, int(declared))
+        self.assertEqual(short, {})
+
     def test_a_handoff_lane_runs_here_only_while_its_job_is_off_on_the_host(self):
         jobs = collect_lane.jobs()
         hosted = collect_lane.on_host(jobs)
