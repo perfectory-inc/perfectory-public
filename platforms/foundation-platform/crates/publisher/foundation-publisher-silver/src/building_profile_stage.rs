@@ -1,6 +1,7 @@
-//! The twin of `building_panel_silver_to_gold.py` as the shared Gold versions driver builds it: the
-//! building profile, `gold.building_profile` (root ADR-0100, ADR-0646 PR 4a; owner 2026-12-10: the profile, not
-//! the panel).
+//! The twin of `building_panel_silver_to_gold.py` (root ADR-0100, ADR-0646 PR 4a).
+//!
+//! The shared Gold versions driver builds it as the building profile, `gold.building_profile`
+//! (owner 2026-12-10: the profile, not the panel).
 //!
 //! One row per PNU a title or a unit names, each holding two JSON documents shaped as the Spark job
 //! writes them:
@@ -427,6 +428,61 @@ fn refuse_keys(connection: &Connection, table: &str, key: &str, name: &str) -> a
     Ok(())
 }
 
+/// Reads the floors, the unit areas and the prices at `source`.
+///
+/// Each is read by its contract's current rows into `profile_floor_rows`, `profile_area_rows` and
+/// `profile_price_rows`, refusing what the Spark job refuses; each input's read time goes into
+/// `read_millis`.
+fn read_details(
+    connection: &Connection,
+    source: &Source<'_>,
+    read_millis: &mut BTreeMap<String, u64>,
+) -> anyhow::Result<()> {
+    let at = Instant::now();
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TABLE profile_floor_rows AS {};",
+        current(connection, source, FLOOR_SOURCE, &FLOOR_COLUMNS)?
+    ))?;
+    read_millis.insert(FLOOR_SOURCE.to_owned(), elapsed(at));
+    refuse_keys(
+        connection,
+        "profile_floor_rows",
+        "floor_row_id",
+        FLOOR_SOURCE,
+    )?;
+
+    let at = Instant::now();
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TABLE profile_area_rows AS {};",
+        current(connection, source, AREA_SOURCE, &AREA_COLUMNS)?
+    ))?;
+    read_millis.insert(AREA_SOURCE.to_owned(), elapsed(at));
+    refuse_keys(connection, "profile_area_rows", "area_row_id", AREA_SOURCE)?;
+    let bad_areas = count(
+        connection,
+        "SELECT count(*) FROM profile_area_rows WHERE isnan(CAST(area_m2 AS DOUBLE)) \
+         OR isinf(CAST(area_m2 AS DOUBLE)) OR area_m2 < 0",
+    )?;
+    ensure!(
+        bad_areas == 0,
+        "area_m2 must be finite and non-negative ({bad_areas} areas)"
+    );
+
+    let at = Instant::now();
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TABLE profile_price_rows AS {};",
+        current(
+            connection,
+            source,
+            PRICE_SOURCE,
+            &["mgm_bldrgst_pk", "base_date", "price_won"]
+        )?
+    ))?;
+    read_millis.insert(PRICE_SOURCE.to_owned(), elapsed(at));
+    refuse_prices(connection, "profile_price_rows")?;
+    Ok(())
+}
+
 /// Reads every input at `source` and spools the build's tables into `dir_text`; returns each input's
 /// read time.
 ///
@@ -484,48 +540,7 @@ pub fn spool(
         "profile_placed",
     )?;
 
-    let at = Instant::now();
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE profile_floor_rows AS {};",
-        current(connection, source, FLOOR_SOURCE, &FLOOR_COLUMNS)?
-    ))?;
-    read_millis.insert(FLOOR_SOURCE.to_owned(), elapsed(at));
-    refuse_keys(
-        connection,
-        "profile_floor_rows",
-        "floor_row_id",
-        FLOOR_SOURCE,
-    )?;
-
-    let at = Instant::now();
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE profile_area_rows AS {};",
-        current(connection, source, AREA_SOURCE, &AREA_COLUMNS)?
-    ))?;
-    read_millis.insert(AREA_SOURCE.to_owned(), elapsed(at));
-    refuse_keys(connection, "profile_area_rows", "area_row_id", AREA_SOURCE)?;
-    let bad_areas = count(
-        connection,
-        "SELECT count(*) FROM profile_area_rows WHERE isnan(CAST(area_m2 AS DOUBLE)) \
-         OR isinf(CAST(area_m2 AS DOUBLE)) OR area_m2 < 0",
-    )?;
-    ensure!(
-        bad_areas == 0,
-        "area_m2 must be finite and non-negative ({bad_areas} areas)"
-    );
-
-    let at = Instant::now();
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE profile_price_rows AS {};",
-        current(
-            connection,
-            source,
-            PRICE_SOURCE,
-            &["mgm_bldrgst_pk", "base_date", "price_won"]
-        )?
-    ))?;
-    read_millis.insert(PRICE_SOURCE.to_owned(), elapsed(at));
-    refuse_prices(connection, "profile_price_rows")?;
+    read_details(connection, source, &mut read_millis)?;
 
     connection.execute_batch(&format!("{unit_areas_sql}\n{roofs_sql}\n{histories_sql}"))?;
     spool_by_sido(connection, &buildings_query, dir_text, BUILDINGS)?;
@@ -657,10 +672,10 @@ impl KindVersionsStage for BuildingProfile {
         ensure!(suffix.is_empty(), "{WHOLE_RUNS}");
         let mut rows = 0;
         for (name, columns) in EMPTY_TABLES {
-            let body = match read(name) {
-                Some(held) => format!("CREATE OR REPLACE TABLE {name} AS SELECT * FROM {held};"),
-                None => format!("CREATE OR REPLACE TABLE {name} ({columns});"),
-            };
+            let body = read(name).map_or_else(
+                || format!("CREATE OR REPLACE TABLE {name} ({columns});"),
+                |held| format!("CREATE OR REPLACE TABLE {name} AS SELECT * FROM {held};"),
+            );
             connection.execute_batch(&body)?;
             rows += count(connection, &format!("SELECT count(*) FROM {name}"))?;
         }
