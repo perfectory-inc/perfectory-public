@@ -74,7 +74,7 @@ pub struct BuildingRegisterFloorSourceRow {
     pub source_line_number: Option<u64>,
 }
 
-/// Silver `silver.building_register_floors` row prepared from one source row.
+/// Silver `silver.building_register_floor` row prepared from one source row.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BuildingRegisterFloorSilverRow {
     /// Stable Silver row id: the row's natural key, not its file position (root ADR-0331).
@@ -119,7 +119,7 @@ pub struct BuildingRegisterFloorSilverRow {
     pub row_checksum_sha256: String,
 }
 
-/// Writer-neutral JSONL handoff for `silver.building_register_floors`.
+/// Writer-neutral JSONL handoff for `silver.building_register_floor`.
 ///
 /// This is transient transport for writers and tests. The canonical lakehouse table storage remains
 /// the `LakehouseTableContract` physical format, currently `Parquet`.

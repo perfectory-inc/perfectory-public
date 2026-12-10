@@ -322,7 +322,7 @@ class Reconciler(unittest.TestCase):
         self.assertNotIn("silver.parcel_lineage", parcel.inputs, "held back from a real rebuild (unmeasured_inputs)")
         # The unit price join is the job's own output: neither it nor its hub registers are an input the
         # building panel's pins record, so they would leave the asset owed for ever.
-        self.assertEqual(building.inputs, ("silver.building_register_floors", "silver.building_register_title",
+        self.assertEqual(building.inputs, ("silver.building_register_floor", "silver.building_register_title",
                                            "silver.building_register_unit", "silver.building_register_unit_area"))
         pins = {name: "5" for name in parcel.inputs}
         self.catalog["gold.parcel_panel"] = table(snap("601", None, 0, operation="overwrite", pins=pins),

@@ -1404,6 +1404,28 @@
           "bronze/source=hubgokr__building_register_main/"
         ]
       },
+      "building_register_floor": {
+        "$comment": "The floor Silver's load (root ADR-0635 2026-12-10 addendum, W121g): run-silver-refresh for the lane building-register-floor, the floor and title ZIPs of one ledger release exported in the run and compared like the units; the host's floor cycle is off.",
+        "role": "silver-building-register-floor",
+        "command": "run-silver-refresh",
+        "env_prefix": "FOUNDATION_PLATFORM_SILVER_REFRESH",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "building-register-floor"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ],
+        "write_prefixes": [],
+        "read_prefixes": [
+          "bronze/source=hubgokr__building_register_floor_overview/",
+          "bronze/source=hubgokr__building_register_main/"
+        ]
+      },
       "silver_refresh_building_register_unit_areas": {
         "role": "silver-building-register-unit-areas",
         "command": "run-silver-refresh",

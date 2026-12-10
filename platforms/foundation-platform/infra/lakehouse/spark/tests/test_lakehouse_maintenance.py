@@ -330,8 +330,6 @@ class ReaderPinTest(unittest.TestCase):
                          ["foundation-gold-build"])
         self.assertEqual(missing_reader_pins("gold.parcel_panel", gold, 2,
                                              {"main": branch(2), "foundation-gold-build": tag(1)}, expiry), [])
-        self.assertEqual(missing_reader_pins("silver.building_register_floors", plain, 2, {"main": branch(2)}, expiry),
-                         ["foundation-floor-history-witness"])
         self.assertEqual(missing_reader_pins("silver.land_use_plan", plain, 2, {"main": branch(2)}, expiry), [])
 
     def test_a_tag_keeps_its_snapshot_and_a_tag_past_its_age_does_not(self) -> None:

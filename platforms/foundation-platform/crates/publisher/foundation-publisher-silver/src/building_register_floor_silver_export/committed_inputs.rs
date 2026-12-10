@@ -372,7 +372,7 @@ impl HistoricalBinding {
         let binding = self;
         ensure!(
             binding.schema_version == 1
-                && binding.table_name == "silver.building_register_floors"
+                && binding.table_name == "silver.building_register_floor"
                 && !binding.table_uuid.is_nil()
                 && binding
                     .snapshot_id

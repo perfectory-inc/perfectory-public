@@ -71,10 +71,8 @@
           "reader": "gold_rebuild.recorded_pins and head_build_pins walk main from the head back to the newest commit that records the Silver pins; only compactions lie between"
         },
         "foundation-floor-history-witness": {
-          "walks_main_back_to_it": true,
-          "required_on": ["silver.building_register_floors"],
-          "made_by": "history_gate_run::pin_witness (the FLOOR history gate in the publisher, root ADR-0599), once the gate has authenticated the witness snapshot; a tag that already names it is left as it is",
-          "released_by": "by hand, with the FLOOR history witness itself; the check reads it on every FLOOR run",
+          "made_by": "history_gate_run::pin_witness (the host FLOOR history gate in the publisher, root ADR-0599), once the gate has authenticated the witness snapshot; the gate's job is off since the AWS lane building_register_floor appends the table by compare (root ADR-0635 2026-12-10 addendum), so no table requires it and expiry walks to it on none",
+          "released_by": "by hand, with the FLOOR history witness itself",
           "reader": "history_gate::verify_append_descendant walks main from the head back to the witness through append commits only"
         }
       },
@@ -83,7 +81,7 @@
         {"path": "infra/lakehouse/spark/jobs/lakehouse_snapshot_pins.py", "reads": 1, "kept_by": "foundation-gold-input-", "reason": "read_pinned_iceberg: the current pins (heads this run) and the previous pins an incremental rebuild compares against"},
         {"path": "infra/lakehouse/spark/jobs/gold_incremental.py", "reads": 2, "kept_by": "foundation-gold-input-", "reason": "read_appended: the appends from the previous pin to the head; a chain with a gap is not an append span and the run compares the two snapshots instead"},
         {"path": "infra/lakehouse/spark/jobs/by_pnu_panel_delta.py", "reads": 1, "kept_by": "served-", "reason": "snapshot_frame: the reflected snapshot and the current one; a missing one refuses the change set (exit 3)"},
-        {"path": "crates/publisher/foundation-publisher-silver/src/building_register_floor_silver_export/history_gate_run.rs", "reads": 1, "kept_by": "foundation-floor-history-witness", "reason": "lineage_at, the gate's DuckDB read: the witness snapshot, a recorded append and its parent, and the head, all on main between the head and the witness, which the witness tag keeps (walks_main_back_to_it)"},
+        {"path": "crates/publisher/foundation-publisher-silver/src/building_register_floor_silver_export/history_gate_run.rs", "reads": 1, "kept_by": "foundation-floor-history-witness", "reason": "lineage_at, the host FLOOR gate's DuckDB read: the witness snapshot, a recorded append and its parent, and the head; the gate is off with its job (root ADR-0635 2026-12-10 addendum)"},
         {"path": "infra/lakehouse/spark/jobs/lakehouse_ingest.py", "reads": 3, "kept_by": null, "reason": "read_recorded_append: a retry authenticates the append it recorded; the FLOOR chain keeps the FLOOR's, and any other expired one is refused (\"recorded append snapshot is unavailable\", root ADR-0332), never re-appended"},
         {"path": "infra/lakehouse/spark/jobs/by_pnu_kind_silver_to_gold.py", "reads": 1, "kept_by": "head", "reason": "the host panel's head, which the plan named in this run"},
         {"path": "infra/lakehouse/spark/jobs/by_pnu_kind_sizes.py", "reads": 1, "kept_by": "head", "reason": "main's head, read in the same run"},
@@ -147,12 +145,7 @@
     "spark": {"master": "local[8,8]", "driver_memory": "16g"},
     "reason": "The scheduled job (`lakehouse_maintenance` in orchestration/jobs.v1.json) runs compaction and expiry on every lakehouse contract table, the least recently maintained first. It starts no table after `deadline_minutes`, which stays under the unit's TimeoutStartSec (160m) and Airflow's 165 so a table in flight can finish; a table it does not reach is first at the next run. Orphan cleanup lists a table's whole location and has not been run against R2 from the server; it stays an operator's step until it has. The Spark size is the batch load's (16g driver under the compose `spark` service's 20g cap); the master carries task retries, `local[8,8]`, as every lakehouse job's does (root ADR-0102): plain local[N] ignores spark.task.maxFailures and one R2 connection reset aborted silver.parcel_boundary on 2026-10-15."
   },
-  "tables": {
-    "silver.building_register_floors": {
-      "skip": ["compaction"],
-      "reason": "The FLOOR job authenticates its history by walking from the head back to a witness snapshot through `append` commits only (the publisher's FLOOR history gate, `history_gate::verify_append_descendant`); a compaction commits a `replace` and the next FLOOR run would refuse. Expiry keeps that chain by the `foundation-floor-history-witness` tag (snapshot_expiry.reader_pins, root ADR-0338)."
-    }
-  },
+  "tables": {},
   "aws": {
     "beat": {"cron": "30 4 * * *", "timezone": "Asia/Seoul"},
     "steps": ["compaction", "manifests", "month_end_tag", "input_pins", "snapshot_expiry", "orphan_cleanup"],

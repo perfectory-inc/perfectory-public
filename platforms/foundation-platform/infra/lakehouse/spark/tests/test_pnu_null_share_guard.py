@@ -103,7 +103,7 @@ class ContractTest(unittest.TestCase):
             self.assertLess(bounds.increase, BAD_2026_09_27.share, table)
 
     def test_tables_without_the_gate_declare_none(self) -> None:
-        contract = load_lakehouse_contract("silver.building_register_floors")
+        contract = load_lakehouse_contract("silver.building_register_floor")
         self.assertIsNone(declared_ordinary_land_pnu_null_share_bounds(contract))
 
     def test_a_malformed_partial_or_repeated_gate_is_refused(self) -> None:

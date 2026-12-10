@@ -44,7 +44,7 @@ pub(super) fn prepare(
             "output": {
                 "path": config.output_path.display().to_string(),
                 "format": config.output_format.wire_name(),
-                "contract": "silver.building_register_floors",
+                "contract": "silver.building_register_floor",
                 "row_count": report.row_count,
                 "proposal_required_count": report.proposal_required_count,
                 "floor_entity_context_pack_input": floor_entity_context_pack_input,

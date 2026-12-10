@@ -909,9 +909,9 @@ class TheWholeDeploy(unittest.TestCase):
         self.assertLess(result.stdout.index("2b. the schedule comes back"), result.stdout.index("4. activate"))
 
     def test_a_changed_table_holds_its_writers_and_the_jobs_the_graph_cannot_place(self):
-        # silver.building_register_floors: its writer is not on this fixture host; media_reconcile and
+        # silver.building_register_floor: its writer is not on this fixture host; media_reconcile and
         # outbox_publish name no table in the graph, so they are held; the fold writes another table.
-        self.commit_tells_what_it_changes("silver.building_register_floors")
+        self.commit_tells_what_it_changes("silver.building_register_floor")
         result = self.deploy(FIXTURE_FAIL_AT="migrate", FIXTURE_FAIL_STATUS="77")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.dags(), {"map_edit_fold_admin": "unpause", "media_reconcile": "pause",
@@ -921,7 +921,7 @@ class TheWholeDeploy(unittest.TestCase):
         # Root ADR-0441: a run keeps the release it started with, so a release that holds nothing deploys
         # beside an operator's cut-over (2026-11-07 07:46Z..10:05Z the host waited for two and the SEV1
         # fix did not deploy); one that holds jobs (a migration) waits for it and is asked again.
-        self.commit_tells_what_it_changes("silver.building_register_floors")
+        self.commit_tells_what_it_changes("silver.building_register_floor")
         held = self.deploy(FIXTURE_OPERATOR_UNIT=self.OPERATOR)
         self.assertEqual(held.returncode, 75, held.stdout + held.stderr)
         self.assertIn(f"waiting for the operator's {self.OPERATOR} (root ADR-0441)", held.stderr)
@@ -934,7 +934,7 @@ class TheWholeDeploy(unittest.TestCase):
         # every release that changed a table it never writes. Its unit declares the jobs whose assets it
         # writes (FOUNDATION_RUN_WRITES); the deploy waits for it only when one of them is held. Pulled
         # from the registry, as on the host: a release the host builds holds every job.
-        self.commit_tells_what_it_changes("silver.building_register_floors", artifacts_from="registry")
+        self.commit_tells_what_it_changes("silver.building_register_floor", artifacts_from="registry")
         writes = "by_pnu_parcel_real_transaction_bake,gold_parcel_real_transaction_versions_build"
         free = self.deploy(FIXTURE_OPERATOR_UNIT=self.OPERATOR, FIXTURE_OPERATOR_WRITES=writes)
         self.assertNotEqual(free.returncode, 75, free.stdout + free.stderr)
@@ -943,7 +943,7 @@ class TheWholeDeploy(unittest.TestCase):
 
     def test_an_operators_unit_that_writes_a_held_job_still_holds_the_deploy(self):
         # media_reconcile names no table in the graph, so every table change holds it.
-        self.commit_tells_what_it_changes("silver.building_register_floors", artifacts_from="registry")
+        self.commit_tells_what_it_changes("silver.building_register_floor", artifacts_from="registry")
         held = self.deploy(FIXTURE_OPERATOR_UNIT=self.OPERATOR, FIXTURE_OPERATOR_WRITES="media_reconcile")
         self.assertEqual(held.returncode, 75, held.stdout + held.stderr)
         self.assertIn(f"waiting for the operator's {self.OPERATOR} (root ADR-0441)", held.stderr)
@@ -956,7 +956,7 @@ class TheWholeDeploy(unittest.TestCase):
         self.assertNotIn("waiting for the operator's", free.stderr)
 
     def test_the_held_jobs_get_their_schedule_back_once_the_release_is_live(self):
-        self.commit_tells_what_it_changes("silver.building_register_floors")
+        self.commit_tells_what_it_changes("silver.building_register_floor")
         result = self.deploy()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("unpaused 1 DAGs; held until the release is live: ", result.stdout)
@@ -965,7 +965,7 @@ class TheWholeDeploy(unittest.TestCase):
 
     def test_the_deploy_holds_every_job_while_it_builds_then_only_what_it_holds_and_then_nothing(self):
         # Proposal 1: the operator's starts read this; it names the deploy's pid first.
-        self.commit_tells_what_it_changes("silver.building_register_floors")
+        self.commit_tells_what_it_changes("silver.building_register_floor")
         result = self.deploy()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         building = (self.root / "hold-at-prepare").read_text().splitlines()
@@ -1001,7 +1001,7 @@ class TheWholeDeploy(unittest.TestCase):
     def test_a_registry_release_pauses_only_what_it_holds_and_never_waits_for_another_job(self):
         # media_reconcile and outbox_publish are held (the graph cannot place them); the fold is not,
         # and its run goes on through the whole deploy.
-        self.commit_tells_what_it_changes("silver.building_register_floors", artifacts_from="registry")
+        self.commit_tells_what_it_changes("silver.building_register_floor", artifacts_from="registry")
         result = self.deploy(FIXTURE_BUSY_ANSWERS="1000", FIXTURE_BUSY_UNIT="foundation-map_edit_fold_admin.service")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(sorted(self.airflow_told("pause")), ["media_reconcile", "outbox_publish"])
@@ -1012,7 +1012,7 @@ class TheWholeDeploy(unittest.TestCase):
         self.assertNotIn("dags pause foundation_vworld_parcel_edition", (self.root / "airflow.log").read_text())
 
     def test_a_held_job_that_is_not_interruptible_is_waited_for(self):
-        self.commit_tells_what_it_changes("silver.building_register_floors", artifacts_from="registry")
+        self.commit_tells_what_it_changes("silver.building_register_floor", artifacts_from="registry")
         result = self.deploy(FIXTURE_BUSY_ANSWERS="2", FIXTURE_BUSY_UNIT="foundation-outbox_publish.service")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((self.root / "sleep.log").read_text().split(), ["10", "10"])
@@ -1064,7 +1064,7 @@ class TheWholeDeploy(unittest.TestCase):
 
     def test_a_release_that_does_not_hold_a_dagster_job_does_not_stop_its_sensor(self):
         self.dagster_decides("map_edit_fold_admin")
-        self.commit_tells_what_it_changes("silver.building_register_floors", artifacts_from="registry")
+        self.commit_tells_what_it_changes("silver.building_register_floor", artifacts_from="registry")
         result = self.deploy(FIXTURE_UNLISTED=self.no_dag)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         # Step 7 still asks that every job Dagster decides has its sensor running (one question): a
@@ -1101,7 +1101,7 @@ class TheWholeDeploy(unittest.TestCase):
 
     def test_a_held_interruptible_job_is_stopped_once_not_waited_for_for_hours(self):
         # Root ADR-0301 §2: 2026-10-26 an operator stopped the bake by hand after the drain had waited 1.5 h.
-        self.commit_tells_what_it_changes("silver.building_register_floors", artifacts_from="registry")
+        self.commit_tells_what_it_changes("silver.building_register_floor", artifacts_from="registry")
         owed = self.owed_runs_are_recorded()
         result = self.deploy(FIXTURE_BUSY_ANSWERS="3", FOUNDATION_SCHEDULED_DEFERRED_DIR=str(owed))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -1196,7 +1196,7 @@ class TheWholeDeploy(unittest.TestCase):
 
     def test_the_metrics_say_the_phase_and_what_is_paused_and_a_finished_deploy_says_nothing(self):
         # Root ADR-0321 §5: 2026-10-26 step 0 waited 1.5h with every DAG paused and no one was told.
-        self.commit_tells_what_it_changes("silver.building_register_floors")
+        self.commit_tells_what_it_changes("silver.building_register_floor")
         result = self.deploy()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         paused_all = 'foundation_deploy_dags_paused_since_timestamp_seconds{scope="all"}'
@@ -1212,13 +1212,13 @@ class TheWholeDeploy(unittest.TestCase):
         self.assertEqual(self.series("metrics/deploy.prom"), {})
 
     def test_dags_a_deploy_that_fails_during_the_switch_leaves_paused_keep_their_series(self):
-        self.commit_tells_what_it_changes("silver.building_register_floors")
+        self.commit_tells_what_it_changes("silver.building_register_floor")
         self.assertNotEqual(self.deploy(FIXTURE_FAIL_AT="migrate", FIXTURE_FAIL_STATUS="77").returncode, 0)
         self.assertEqual(list(self.series("metrics/deploy.prom")),
                          ['foundation_deploy_dags_paused_since_timestamp_seconds{scope="held"}'])
 
     def test_a_deploy_that_fails_before_the_switch_unpauses_and_its_series_go(self):
-        self.commit_tells_what_it_changes("silver.building_register_floors")
+        self.commit_tells_what_it_changes("silver.building_register_floor")
         self.assertNotEqual(self.deploy(FIXTURE_FAIL_AT="prepare").returncode, 0)
         self.assertEqual(self.series("metrics/deploy.prom"), {}, "before the switch every DAG is unpaused again")
 
@@ -1434,7 +1434,7 @@ class TheWholeDeploy(unittest.TestCase):
 
     def test_a_retry_holds_what_the_first_attempt_held_after_the_release_link_moved(self):
         # The link names the new release after step 4 moved it; the replaced one is the progress's.
-        self.commit_tells_what_it_changes("silver.building_register_floors")
+        self.commit_tells_what_it_changes("silver.building_register_floor")
         self.assertNotEqual(self.deploy(FIXTURE_FAIL_AT="migrate", FIXTURE_FAIL_STATUS="77").returncode, 0)
         progress = (self.root / "deploy-progress" / HEAD).read_text().splitlines()
         self.assertEqual(progress[0], "old " + "c" * 40)

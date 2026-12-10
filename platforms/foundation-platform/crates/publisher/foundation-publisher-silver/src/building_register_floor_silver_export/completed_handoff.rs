@@ -310,7 +310,7 @@ pub(super) fn reuse(
             && summary["valid_from_utc"] == json!(config.valid_from_utc)
             && output["path"] == config.output_path.display().to_string()
             && output["format"] == config.output_format.wire_name()
-            && output["contract"] == "silver.building_register_floors",
+            && output["contract"] == "silver.building_register_floor",
         "completed FLOOR summary bindings differ"
     );
     validate_counts(config, output, &report)?;

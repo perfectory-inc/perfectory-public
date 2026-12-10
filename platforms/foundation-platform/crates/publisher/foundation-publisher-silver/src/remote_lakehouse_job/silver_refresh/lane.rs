@@ -23,6 +23,7 @@ pub(in crate::remote_lakehouse_job) enum Lane {
     Titles,
     Units,
     UnitAreas,
+    Floors,
     ApartmentPrice,
     ExclusiveUnit,
     PermitBasisOutline,
@@ -73,6 +74,7 @@ impl Lane {
         Self::Titles,
         Self::Units,
         Self::UnitAreas,
+        Self::Floors,
         Self::ApartmentPrice,
         Self::ExclusiveUnit,
         Self::PermitBasisOutline,
@@ -112,6 +114,7 @@ impl Lane {
             Self::Titles => "building-register-titles",
             Self::Units => "building-register-units",
             Self::UnitAreas => "building-register-unit-areas",
+            Self::Floors => "building-register-floor",
             Self::ApartmentPrice => "building-register-apartment-price",
             Self::ExclusiveUnit => "building-register-exclusive-unit",
             Self::PermitBasisOutline => "building-permit-basis-outline",
@@ -189,6 +192,10 @@ impl Lane {
             Self::UnitAreas => (
                 "hub-building-register-unit-area-source-objects.json",
                 include_str!("../../../../../../infra/lakehouse/contracts/hub-building-register-unit-area-source-objects.json"),
+            ),
+            Self::Floors => (
+                "hub-building-register-floor-source-objects.json",
+                include_str!("../../../../../../infra/lakehouse/contracts/hub-building-register-floor-source-objects.json"),
             ),
             Self::ApartmentPrice => (
                 "hub-building-register-apartment-price-source-objects.json",
@@ -336,6 +343,9 @@ pub(in crate::remote_lakehouse_job) enum ExportKind {
     Title,
     /// 전유부: local Parquet parts from the unit, title and basis ZIPs of one export day.
     Unit,
+    /// 층별개요: local Parquet parts from the floor and title ZIPs of one release (the title's floor
+    /// counts judge the floor numbers), compared like the units.
+    Floor,
     /// 전유공용면적: gzip JSONL parts under an R2 manifest from one staged ZIP, loaded part by part
     /// like the hub part lanes (root ADR-0391 addendum).
     UnitArea,
@@ -357,6 +367,7 @@ impl ExportKind {
             "export-building-register-title-silver-handoff" => Self::Title,
             "export-building-register-unit-silver-handoff" => Self::Unit,
             "export-building-register-unit-area-silver-handoff" => Self::UnitArea,
+            "export-building-register-floor-silver-handoff" => Self::Floor,
             "export-building-register-apartment-price-silver-handoff" => Self::HubParts {
                 env_prefix: "FOUNDATION_PLATFORM_APARTMENT_PRICE",
             },
@@ -429,6 +440,7 @@ impl ExportKind {
             Self::Title => &["title"],
             Self::Unit => &["basis", "title", "unit"],
             Self::UnitArea => &["unit_area"],
+            Self::Floor => &["floor", "title"],
             Self::HubParts { .. } => &["source"],
             Self::Land { .. } => &[],
         }
@@ -436,7 +448,7 @@ impl ExportKind {
 
     /// Whether one load is one `source_snapshot_id` (a run) rather than one handoff part.
     pub(in crate::remote_lakehouse_job) const fn loads_as_one_run(self) -> bool {
-        matches!(self, Self::Title | Self::Unit)
+        matches!(self, Self::Title | Self::Unit | Self::Floor)
     }
 }
 
