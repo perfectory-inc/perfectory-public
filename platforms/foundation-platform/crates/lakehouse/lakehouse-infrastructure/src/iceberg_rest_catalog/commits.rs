@@ -149,13 +149,43 @@ impl IcebergRestCatalog {
         tag_name: &str,
         snapshot_id: i64,
     ) -> Result<(), LakehouseError> {
+        self.create_ref(table_name, tag_name, "tag", snapshot_id)
+            .await
+    }
+
+    /// Commits one branch `branch` on `snapshot_id` of `table_name`, as [`Self::create_tag`]
+    /// commits a tag: only where no reference of that name exists yet. The lanes' load branches come
+    /// from the engine that loads them; this is the writes check's.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::create_tag`].
+    pub async fn create_branch(
+        &self,
+        table_name: &str,
+        branch: &str,
+        snapshot_id: i64,
+    ) -> Result<(), LakehouseError> {
+        self.create_ref(table_name, branch, "branch", snapshot_id)
+            .await
+    }
+
+    /// One reference `name` of `kind` (`tag` or `branch`) on `snapshot_id`, made where none of
+    /// that name exists; the same one already there is a re-run, another is refused, never moved.
+    async fn create_ref(
+        &self,
+        table_name: &str,
+        name: &str,
+        kind: &str,
+        snapshot_id: i64,
+    ) -> Result<(), LakehouseError> {
         let refs = self.require_refs(table_name).await?;
-        if let Some(existing) = refs.refs.get(tag_name) {
-            return if existing.kind == "tag" && existing.snapshot_id == snapshot_id {
+        if let Some(existing) = refs.refs.get(name) {
+            return if existing.kind == kind && existing.snapshot_id == snapshot_id {
                 Ok(())
             } else {
                 Err(LakehouseError::Upstream(format!(
-                    "{table_name} already has a {} named {tag_name} on snapshot {}; a pin is \
+                    "{table_name} already has a {} named {name} on snapshot {}; a reference is \
                      never moved",
                     existing.kind, existing.snapshot_id
                 )))
@@ -163,7 +193,7 @@ impl IcebergRestCatalog {
         }
         if !refs.snapshot_ids.contains(&snapshot_id) {
             return Err(LakehouseError::Upstream(format!(
-                "{table_name} no longer holds snapshot {snapshot_id}; it cannot be tagged"
+                "{table_name} no longer holds snapshot {snapshot_id}; no {kind} can name it"
             )));
         }
         let outcome = self
@@ -171,13 +201,13 @@ impl IcebergRestCatalog {
                 table_name,
                 serde_json::json!({
                     "requirements": [
-                        {"type": "assert-ref-snapshot-id", "ref": tag_name, "snapshot-id": null}
+                        {"type": "assert-ref-snapshot-id", "ref": name, "snapshot-id": null}
                     ],
                     "updates": [
                         {
                             "action": "set-snapshot-ref",
-                            "ref-name": tag_name,
-                            "type": "tag",
+                            "ref-name": name,
+                            "type": kind,
                             "snapshot-id": snapshot_id
                         }
                     ]
@@ -189,8 +219,8 @@ impl IcebergRestCatalog {
             let after = self.require_refs(table_name).await?;
             if after
                 .refs
-                .get(tag_name)
-                .is_some_and(|tag| tag.kind == "tag" && tag.snapshot_id == snapshot_id)
+                .get(name)
+                .is_some_and(|found| found.kind == kind && found.snapshot_id == snapshot_id)
             {
                 return Ok(());
             }
