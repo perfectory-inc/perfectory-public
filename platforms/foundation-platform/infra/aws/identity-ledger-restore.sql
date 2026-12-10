@@ -12,6 +12,16 @@
 SELECT set_config('identity_ledger.counts', :'counts', true) IS NOT NULL AS configured,
        set_config('identity_ledger.owner_subject', :'owner_subject', true) IS NOT NULL AS subject_set \gset
 
+-- The configuration's output takes one() of the owner's users, which is null when Zitadel has no such user; the staff
+-- member would then be linked to an empty subject and the check below would pass for it.
+DO $subject$
+BEGIN
+    IF coalesce(current_setting('identity_ledger.owner_subject'), '') IN ('', 'null') THEN
+        RAISE EXCEPTION 'identity-ledger: the configuration''s results name no owner subject';
+    END IF;
+END
+$subject$;
+
 SELECT NOT EXISTS (SELECT 1 FROM identity.staff)
    AND NOT EXISTS (SELECT 1 FROM identity.staff_role)
    AND NOT EXISTS (SELECT 1 FROM identity.service_principal)

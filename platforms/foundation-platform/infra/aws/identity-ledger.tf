@@ -19,11 +19,14 @@
 #
 # It runs when the name or digest changes, not on a new image or definition: after the restore identity-api writes the
 # ledger, so a later run would find more rows than the export. Until the staff console's window (the staff plane's move)
-# both are null and nothing runs; the task's definition is there from the start, so the window's apply only runs it.
+# both were null and nothing ran; the task's definition was there from the start, so the window's apply only runs it.
 locals {
   # The host export to restore, `<date>-identity-ledger`, and its dump's sha256; set in the staff console's window.
-  identity_ledger_export = null
-  identity_ledger_sha256 = null
+  # 2026-12-10 (W130c): the host's export of 2026-12-09 09:44Z (staff 1, staff_role 1, service_principal 4,
+  # service_capability_grant_record 4, outbox_event 1; the host's ledger counted the same on 2026-12-10 00:21Z), its
+  # dump's sha256 read from the export with the laptop's lakehouse reader key.
+  identity_ledger_export = "2026-12-09-identity-ledger"
+  identity_ledger_sha256 = "495f2d58fa8705b2a0e1d2059ebc91efd329b923e9658c0ded9b438b9d5233c5"
   identity_ledger_volume = "move"
 }
 
