@@ -652,6 +652,25 @@ class ThePullRequestAndTheAlarm(unittest.TestCase):
             self.assertEqual(module.main(["pull-request"]), 0)
         validate.assert_called_once()
 
+    def test_the_roots_no_stack_names_are_validated_and_their_tests_run(self) -> None:
+        module = load()
+        roots = module.task_roots()
+        self.assertIn("infra/identity-zitadel", roots)
+        self.assertFalse({stack["dir"] for stack in module.stacks(module.contract()).values()} & set(roots))
+        self.assertTrue(list((module.PLATFORM / "infra" / "identity-zitadel" / "tests").glob("*.tftest.hcl")))
+        calls = []
+
+        def tofu(directory, env, command, *args, inputs, stdout=None):
+            calls.append((str(directory.relative_to(module.PLATFORM)).replace("\\", "/"), command))
+            return 0
+
+        with mock.patch.object(module, "tofu", side_effect=tofu), mock.patch.object(module, "work_root", return_value=pathlib.Path(tempfile.mkdtemp())), \
+                redirect_stdout(io.StringIO()):
+            self.assertTrue(module.validate_every_stack(edge_only=True))
+        self.assertIn(("infra/identity-zitadel", "validate"), calls)
+        self.assertIn(("infra/identity-zitadel", "test"), calls)
+        self.assertNotIn(("infra/aws", "validate"), calls)
+
     def test_a_pull_request_without_the_plan_role_is_refused(self) -> None:
         module = load()
         with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "pull_request"}), self.assertRaises(SystemExit) as raised:
@@ -763,7 +782,8 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
             built.setdefault(command.value, set()).add(ast.unparse(inputs))
         self.assertEqual(built, {"init": {"inputs", "None"}, "state rm": {"inputs"}, "plan": {"inputs"},
                                  "force-unlock": {"inputs"}, "show": {"inputs"}, "apply": {"inputs"},
-                                 "state list": {"inputs"}, "output": {"inputs"}, "validate": {"None"}})
+                                 "state list": {"inputs"}, "output": {"inputs"}, "validate": {"None"},
+                                 "test": {"None"}})
         binary = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Call)
                   and isinstance(node.func, ast.Name) and node.func.id == "tofu_binary"]
         args_def = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "tofu_args")

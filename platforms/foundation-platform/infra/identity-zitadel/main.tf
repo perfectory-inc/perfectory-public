@@ -158,10 +158,9 @@ data "zitadel_human_users" "owner_at_domain" {
 
 locals {
   owner_ids = distinct(concat(data.zitadel_human_users.owner.user_ids, data.zitadel_human_users.owner_at_domain.user_ids))
-  owner_found = (
-    "the owner's user name matches ${length(data.zitadel_human_users.owner.user_ids)} users bare and "
-    + "${length(data.zitadel_human_users.owner_at_domain.user_ids)} at the org's primary domain, not exactly one"
-  )
+  # One template: HCL's + is numeric (aws-apply 48532733225 failed on "string" + "string", which validate passed
+  # because the operands are unknown there; tests/owner.tftest.hcl evaluates it with mocked lookups).
+  owner_found = "the owner's user name matches ${length(data.zitadel_human_users.owner.user_ids)} users bare and ${length(data.zitadel_human_users.owner_at_domain.user_ids)} at the org's primary domain, not exactly one"
 }
 
 resource "zitadel_project" "platform" {
