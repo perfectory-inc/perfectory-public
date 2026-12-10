@@ -205,7 +205,7 @@ resource "zitadel_login_policy" "staff" {
 
 output "results" {
   sensitive = true
-  value = {
+  value = merge({
     project_id    = zitadel_project.platform.id
     owner_subject = one(data.zitadel_human_users.owner.user_ids)
     consoles = { for name, app in zitadel_application_oidc.console : name => {
@@ -220,5 +220,10 @@ output "results" {
         zitadel_subject = zitadel_machine_user.principal[slug].id
       }]
     }
-  }
+    },
+    # Each console's client again at the top level, <name>_client_id and <name>_client_secret: an ECS task takes a
+    # secret's key by its top-level name only (valueFrom json-key), as the staff plane's console does (infra/aws staff.tf).
+    { for name, app in zitadel_application_oidc.console : "${name}_client_id" => app.client_id },
+    { for name, app in zitadel_application_oidc.console : "${name}_client_secret" => app.client_secret },
+  )
 }

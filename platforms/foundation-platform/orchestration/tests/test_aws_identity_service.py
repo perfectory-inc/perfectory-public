@@ -51,8 +51,15 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn("identity_tokens.arn}:admin::", definitions)
         ingress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
                    and "aws_security_group.identity" in json.dumps(value)]
-        self.assertEqual(ingress, [])
-        self.assertNotIn("service_registries", body("aws_ecs_service.identity"))
+        # The one way in: identity-api's port, from the staff plane's group (staff.tf); never Zitadel's.
+        self.assertEqual(ingress, ["aws_vpc_security_group_ingress_rule.identity_api_from_staff"])
+        rule = body("aws_vpc_security_group_ingress_rule.identity_api_from_staff")
+        self.assertEqual((rule["from_port"], rule["to_port"]), ("${local.identity_service.api_port}",) * 2)
+        self.assertEqual(rule["referenced_security_group_id"], "${aws_security_group.staff.id}")
+        # identity-api's private name for the staff plane: the service registers its task under it.
+        self.assertEqual(body("aws_ecs_service.identity")["service_registries"],
+                         [{"registry_arn": "${aws_service_discovery_service.identity.arn}"}])
+        self.assertEqual(body("aws_service_discovery_service.identity")["name"], "${local.contract.staff.identity_api_name}")
 
     def test_the_tunnel_reaches_cloudflare_s_edge_from_the_identity_task_alone(self) -> None:
         # 2026-12-08: the tasks' group lets out 443 only; cloudflared's edge port is 7844 (QUIC, then HTTP/2) and the

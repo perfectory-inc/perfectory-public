@@ -150,6 +150,7 @@ locals {
       aws_secretsmanager_secret.foundation_audit_importer.arn,
       aws_secretsmanager_secret.identity_database.arn,
       aws_secretsmanager_secret.identity_config.arn,
+      aws_secretsmanager_secret.staff_session.arn,
     ]
     migrate = [
       aws_db_instance.platform.master_user_secret[0].secret_arn,
@@ -228,6 +229,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
       { name = "RUNTIME_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_runtime.arn}:password::" },
       { name = "PUBLISHER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_publisher.arn}:password::" },
       { name = "AUDIT_IMPORTER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_audit_importer.arn}:password::" },
+      { name = "DAWNEER_SESSION_PASSWORD", valueFrom = "${aws_secretsmanager_secret.staff_session.arn}:password::" },
       ], [
       for key, name in local.identity_database_passwords : { name = name, valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:${key}::" }
       ], [
@@ -245,6 +247,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
     aws_secretsmanager_secret_version.foundation_audit_importer,
     aws_secretsmanager_secret_version.identity_database,
     aws_secretsmanager_secret_version.identity_config,
+    aws_secretsmanager_secret_version.staff_session,
   ]
 }
 
@@ -331,6 +334,7 @@ resource "terraform_data" "database_bootstrap" {
     audit_password     = aws_secretsmanager_secret_version.foundation_audit_importer.secret_string_wo_version
     identity_password  = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
     config_password    = aws_secretsmanager_secret_version.identity_config.secret_string_wo_version
+    session_password   = aws_secretsmanager_secret_version.staff_session.secret_string_wo_version
   }
   provisioner "local-exec" {
     interpreter = ["bash"]
