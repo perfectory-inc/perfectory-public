@@ -49,6 +49,10 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "method"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "release_id"
         physicalType: "string"
         logicalType: "string"

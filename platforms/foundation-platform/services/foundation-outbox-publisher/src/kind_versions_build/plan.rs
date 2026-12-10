@@ -34,6 +34,7 @@ pub(super) fn whole_table_bounds(
     base: Option<&versions::Base>,
     (current_records, keys_changed): (u64, u64),
     max_loss: f64,
+    renumbered: Option<&versions::Renumbered>,
     explain: impl FnOnce() -> anyhow::Result<Option<String>>,
 ) -> anyhow::Result<Option<String>> {
     let Some(base) = base else {
@@ -44,6 +45,7 @@ pub(super) fn whole_table_bounds(
         None,
         (base.current_records, current_records, keys_changed),
         max_loss,
+        renumbered,
         explain,
     )
 }

@@ -683,3 +683,97 @@ fn a_version_moves_with_a_pin_the_code_the_edition_or_the_instant() {
     assert_ne!(version, data_version(&edition, None));
     assert_ne!(version, data_version(&from, Some("2099-03-01T00:00:00Z")));
 }
+
+#[test]
+fn a_renumbered_key_whose_document_differs_only_in_its_reissued_fields_is_counted_apart(
+) -> anyhow::Result<()> {
+    // Root ADR-0564 §3-4, 2026-12-10 addendum: 광주·전남's provider re-issued every row of a renumbered
+    // 동·리 with its new release's dates. Synthetic PNUs: 99999101 is renumbered into the served code,
+    // 99999201 is not.
+    let versions = industrial_complex_lakehouse_contracts()
+        .iter()
+        .find(|contract| contract.table_name == "gold.parcel_ownership")
+        .context("the ownership versions table")?;
+    let content: Vec<&'static str> = versions
+        .columns
+        .iter()
+        .map(|column| column.name)
+        .filter(|name| !["version_seq", "row_state"].contains(name))
+        .collect();
+    let commit = Commit {
+        table: "gold.parcel_ownership",
+        versions,
+        content_columns: content,
+        head: None,
+        base: None,
+        version_seq: 2,
+        source_snapshot_id: "s2".to_owned(),
+        published_at_utc: "t2".to_owned(),
+    };
+    let connection = foundation_publisher_silver::duckdb::Connection::open_in_memory()?;
+    let document = |owners: &str, month: &str| {
+        format!(
+            r#"{{"owners":[{{"co_owner_serial_no":"{owners}"}}],"unit_owner_total":0,"unit_owner_kinds":[],"latest_changed_on":"20200101","base_year_month":"{month}","data_reference_date":"{month}01"}}"#
+        )
+    };
+    let columns = "pnu VARCHAR, ownership_json VARCHAR, owner_total BIGINT, attached_via VARCHAR, \
+                   row_digest VARCHAR, source_snapshot_id VARCHAR, published_at_utc VARCHAR";
+    connection.execute_batch(&format!(
+        "CREATE TABLE current_rows ({columns}); \
+         CREATE TABLE appended ({columns}, version_seq BIGINT, row_state VARCHAR, change VARCHAR); \
+         CREATE TEMP TABLE renumbering AS SELECT '9999930100' AS src, '9999910100' AS dst;"
+    ))?;
+    let old = document("1", "202609");
+    for (pnu, total) in [
+        ("9999910100100010000", 1),
+        ("9999910100100020000", 1),
+        ("9999910100100030000", 1),
+        ("9999920100100010000", 1),
+    ] {
+        connection.execute(
+            "INSERT INTO current_rows VALUES (?, ?, ?, NULL, 'd', 's1', 't1')",
+            foundation_publisher_silver::duckdb::params![pnu, old, total],
+        )?;
+    }
+    for (pnu, json, total, change) in [
+        // The dates alone: re-issued.
+        ("9999910100100010000", document("1", "202610"), 1, "changed"),
+        // An owner too: counted.
+        ("9999910100100020000", document("2", "202610"), 1, "changed"),
+        // The dates and another column: counted.
+        ("9999910100100030000", document("1", "202610"), 2, "changed"),
+        // No renumbered code: not this measure's.
+        ("9999920100100010000", document("1", "202610"), 1, "changed"),
+        // New to the table: not changed.
+        ("9999910100100040000", document("1", "202610"), 1, "added"),
+    ] {
+        connection.execute(
+            "INSERT INTO appended VALUES (?, ?, ?, NULL, 'e', 's2', 't2', 2, NULL, ?)",
+            foundation_publisher_silver::duckdb::params![pnu, json, total, change],
+        )?;
+    }
+    keep_renumbered_codes(&connection)?;
+    let found = renumbered(
+        &connection,
+        &commit,
+        "ownership_json",
+        &["base_year_month", "data_reference_date"],
+    )?
+    .context("the kind declares re-issued fields")?;
+    assert_eq!((found.changed, found.reissued), (3, 1));
+    assert_eq!(
+        found.columns,
+        BTreeMap::from([
+            ("owner_total".to_owned(), 1),
+            ("ownership_json.base_year_month".to_owned(), 3),
+            ("ownership_json.data_reference_date".to_owned(), 3),
+            ("ownership_json.owners".to_owned(), 1),
+        ])
+    );
+    // A kind that declares none is not measured.
+    assert_eq!(
+        renumbered(&connection, &commit, "ownership_json", &[])?,
+        None
+    );
+    Ok(())
+}

@@ -9,6 +9,8 @@ use foundation_publisher_core::{
     pipes,
 };
 use foundation_publisher_silver::vworld_parcel_source_contract;
+
+use crate::gold_versions_commit::Renumbered;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use serde_json::{json, Value};
 
@@ -47,9 +49,10 @@ pub(crate) fn judge_commit(
     sido: Option<&str>,
     counts: (u64, u64, u64),
     max_loss: f64,
+    renumbered: Option<&Renumbered>,
     explain: impl FnOnce() -> anyhow::Result<Option<String>>,
 ) -> anyhow::Result<Option<String>> {
-    match judge(table, sido, counts, max_loss, explain)? {
+    match judge(table, sido, counts, max_loss, renumbered, explain)? {
         Verdict::Admitted(explained) => Ok(explained),
         Verdict::Refused(why) => anyhow::bail!(why),
     }
@@ -58,8 +61,10 @@ pub(crate) fn judge_commit(
 /// The bounds of root ADR-0564 §3-4 on a commit of `table`, or of its 시도 `sido`, against the
 /// `rows_before` current rows it starts from: it may not hold fewer than `max_loss` allows, nor change
 /// more keys than [`changed_key_share`] admits unless `explain` (asked once the rows are kept) says
-/// why. Each verdict is reported as the table's check of its gate (`pipes::gate_verdict`, root
-/// ADR-0647 addendum on stage 5).
+/// why. A changed key a renumbering only re-issued (`renumbered`, [`Renumbered`]) is not counted;
+/// the gate records how many and in which columns the renumbered keys differ (root ADR-0564 §3-4,
+/// 2026-12-10 addendum). Each verdict is reported as the table's check of its gate
+/// (`pipes::gate_verdict`, root ADR-0647 addendum on stage 5).
 ///
 /// # Errors
 /// The gate's bound is unreadable, its verdict is not reported, or `explain` fails; a refusal is a
@@ -70,6 +75,7 @@ pub(crate) fn judge(
     sido: Option<&str>,
     (rows_before, rows_after, keys_changed): (u64, u64, u64),
     max_loss: f64,
+    renumbered: Option<&Renumbered>,
     explain: impl FnOnce() -> anyhow::Result<Option<String>>,
 ) -> anyhow::Result<Verdict> {
     let of = sido.map_or_else(
@@ -96,7 +102,9 @@ pub(crate) fn judge(
              was appended"
         )));
     }
-    let fraction = keys_changed as f64 / rows_before.max(1) as f64;
+    let reissued = renumbered.map_or(0, |renumbered| renumbered.reissued);
+    let counted = keys_changed.saturating_sub(reissued);
+    let fraction = counted as f64 / rows_before.max(1) as f64;
     let bound = changed_key_share()?;
     let explained = explain()?;
     let admitted = explained.is_some() || bound.admits(fraction);
@@ -107,6 +115,8 @@ pub(crate) fn judge(
         [
             ("sido".to_owned(), json!(sido)),
             ("keys_changed".to_owned(), json!(keys_changed)),
+            ("keys_counted".to_owned(), json!(counted)),
+            ("renumbered".to_owned(), json!(renumbered)),
             ("rows_before".to_owned(), json!(rows_before)),
             ("changed_key_share".to_owned(), json!(fraction)),
             ("explained".to_owned(), json!(explained)),
@@ -115,10 +125,10 @@ pub(crate) fn judge(
     )?;
     if !admitted {
         return Ok(Verdict::Refused(format!(
-            "{keys_changed} of {of}'s {rows_before} current rows changed ({fraction:.3}; the \
-             acceptance gate {CHANGED_KEY_SHARE_GATE} admits {bound}) with neither the code nor the \
-             served edition moved and nothing the kind declares explaining it: nothing of it was \
-             appended (root ADR-0564 §3.4)"
+            "{counted} of {of}'s {rows_before} current rows changed ({fraction:.3}; the \
+             acceptance gate {CHANGED_KEY_SHARE_GATE} admits {bound}; {reissued} more a renumbering \
+             only re-issued) with neither the code nor the served edition moved and nothing the \
+             kind declares explaining it: nothing of it was appended (root ADR-0564 §3.4)"
         )));
     }
     Ok(Verdict::Admitted(explained))

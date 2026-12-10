@@ -441,3 +441,35 @@ id 집합, 키마다 그 id, 열마다 개수·해시). 그래서 `admin_boundar
   - 그때까지 묶음은 호스트가 마지막으로 구운 것(11-23 거래까지)이다.
 - **권한:** #2229 의 `pin` 권한과 리비전 고침이 이 굽기에도 그대로 적용된다.
 - **재구성 id 는 없다:** Lakekeeper 에는 이 이름의 표가 아직 없다(main 의 선언에 없고, 조정기 drift 도 []). 조정기가 계약에서 처음 만든다. #2238 뒤의 `lakekeeper-migration-check` 는 기준에 Lakekeeper 가 가진 표만 판정하므로, 0 refused 다.
+
+## 2026-12-10 덧붙임: Basin 이사 B5 — 공장·주변시설 판 빌드와 굽기를 AWS 레인으로 (W129, 코디네이터 결정)
+
+- 두 판 빌드의 입력이 이제 모두 Lakekeeper 에 있다.
+  - 공장: `silver.registered_factory`, 필지 경계, 법정동 변환, `gold.place_id_bridge`.
+  - 주변시설: 공항·역·지하철·학교·대학·상권·IC Silver 일곱, 필지 경계, 법정동 변환, `gold.place_id_bridge`.
+- 그래서 B5a(1)(#2021)과 같은 모양으로 옮긴다.
+  - 판 표는 규칙 7(root ADR-0626)의 최종 이름을 갖는다: `gold.parcel_factories_versions` → `gold.parcel_factory`, `gold.parcel_nearby_versions` → `gold.parcel_nearby_facility`. `renames` 의 두 항목을 지우고, 레인 줄에 `versions_twin` 을 둔다.
+  - 판 빌드 둘(`gold_parcel_factories_versions_build`, `gold_parcel_nearby_rebuild`)은 `run-gold-versions` AWS 레인으로 간다.
+  - 굽기 둘은 `run-by-pnu-bake` AWS 레인으로 가되, 새 표의 첫 빌드를 Basin 표와 비교(T17, 시도 하나)할 때까지 `paused` 로 둔다. 서빙된 Gold 가 옛 이름을 가리키므로, 푸는 PR 뒤의 첫 실행은 넘겨받기로서 묶음 전부를 한 번 굽는다.
+  - 호스트 작업 넷은 끄고, 자산 조정기 `reconciles` 에서 뺀다.
+- 새 이름은 Lakekeeper 에 처음 생기는 표라서 재구성 id 가 필요 없다. `lakekeeper-migration-check` 의 결과는 0 refused 다.
+
+## 2026-12-10 덧붙임: Basin 이사 B5 — 공매 레인 넘겨받기 (W136, 코디네이터 배정)
+
+법원경매와 같은 꼴이다. `gold_public_auction_rebuild`(Spark)·`gold_public_auction_versions_build`·`by_pnu_public_auction_bake` 는
+호스트에서 얼어 있었다. 입력(온비드 Silver 여덟, `silver.parcel_boundary`·`silver.parcel_lineage`·`silver.parcel_lineage_run`,
+`silver.legal_dong_code_change`, `gold.place_id_bridge`)이 모두 Lakekeeper 에만 있기 때문이다.
+
+- 레인 줄 `parcel-public-auction`: `versions_twin`·`gold_table` = `gold.parcel_public_auction`. 옛 Spark Gold 는 계약 목록, 그래프,
+  `platform.definition.json` 의 순서 목록, `not_recreated`·`renames` 에서 빠진다.
+- 빌드 `gold_public_auction_versions_build` → `run-gold-versions`(xlarge, 단계 `onbid_kind_stage.rs`). 굽기 `by_pnu_public_auction_bake` →
+  `run-by-pnu-bake`(large, 쓰기 `serving/parcels/public-auction/`). 원장 DB 를 열지 않는다. 생성된 선언에서 빌드는 입력 열셋 select 와
+  제 표 write, 굽기는 select·pin 이다.
+- ADR-0432 의 Trino 공개 검사 `rounds_carry_their_media` 는 옛 Spark 표에 붙어 있었다. 표와 함께 지운다. 같은 규칙은 이미 생산자의
+  결과 검사다(`onbid_kind_stage.rs`, #1692, ADR-0564 2026-11-24 개정 §3). `publish_checks.py` 에는 `current_key_unique` 하나가 남는다.
+- 호스트 자산 조정기와 작업 목록의 시험은 공매 굽기를 본보기로 썼다. 판 표를 굽는 호스트 굽기는 이제 없다(실거래·공장·주변시설도 AWS, W129).
+  조정기 시험은 공매 굽기를 작업 목록에 옛 모습대로 되살려 쓰고(W129 의 주변시설 재생과 같은 방식), DAG 시험은 호스트에 남은 세대 가격 굽기를 쓴다.
+  조정기는 S5 에서 지운다.
+- 공매도 시간에 따라 바뀐다(빌드 시각에 열린 회차). T17(`lake-compare gold.parcel_public_auction gold.parcel_public_auction 41`)의
+  판정은 법원경매와 같다.
+- 순서: 법원경매 PR 뒤 병합·적용 → 빌드 레인 사람의 run → T17 시도 하나 → 굽기 레인 전량 굽기 태그 run → 서빙 날짜 확인.

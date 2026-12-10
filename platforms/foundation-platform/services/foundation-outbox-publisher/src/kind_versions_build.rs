@@ -455,6 +455,7 @@ async fn run_by_sido(
         })
     });
     let read = spool(stage, connection, &source, &edition, "", spool_dir.path())?;
+    versions::keep_renumbered_codes(connection)?;
     let mut sidos = read.sidos.clone();
     // What finding the changed keys took: once, nationally (root ADR-0615 §7).
     let mut targets_millis = 0_u64;
@@ -511,6 +512,8 @@ async fn run_by_sido(
     };
     let run = versions::run_id(table, &pins, &code, &edition);
     let (mut diff, mut digests, mut files) = (Diff::default(), Digests::default(), Vec::new());
+    // The changed keys under a renumbered code, when the kind declares what a renumbering re-issues.
+    let mut renumbered: Option<versions::Renumbered> = None;
     let (mut rows, mut targets) = (0, (!every_pnu).then_some(0));
     // Of a table that commits a 시도 at a time: the 시도 this run committed, the ones it found at
     // the wanted version, the newest commit, and whether a 시도 with nothing to append still waits
@@ -620,7 +623,7 @@ async fn run_by_sido(
             }
             continue;
         }
-        let (sido_diff, sido_digests, sido_files) = {
+        let (sido_diff, sido_renumbered, sido_digests, sido_files) = {
             let connection = duck.connection();
             let at = Instant::now();
             // One 시군구 at a time (rules.txt "per-sigungu is the shared default"): no statement holds a 시도.
@@ -653,6 +656,12 @@ async fn run_by_sido(
                 ),
             };
             let sido_diff = versions::diff(connection, &commit, &range)?;
+            let sido_renumbered = versions::renumbered(
+                connection,
+                &commit,
+                stage.section_column(),
+                stage.renumbering_reissues(),
+            )?;
             let sido_digests = versions::digests(connection, &commit)?;
             phases.add("diff", at);
             let at = Instant::now();
@@ -718,10 +727,13 @@ async fn run_by_sido(
                 )?,
             };
             phases.add("stage", at);
-            (sido_diff, sido_digests, sido_files)
+            (sido_diff, sido_renumbered, sido_digests, sido_files)
         };
         if let (Some(total), Some(count)) = (targets.as_mut(), named) {
             *total += count;
+        }
+        if let Some(sido_renumbered) = &sido_renumbered {
+            *renumbered.get_or_insert_with(Default::default) += sido_renumbered.clone();
         }
         if rehearsal.is_some() {
             diff += sido_diff;
@@ -772,6 +784,7 @@ async fn run_by_sido(
                 Some(sido.as_str()),
                 (rows_before, rows_after, sido_diff.keys()),
                 max_loss,
+                sido_renumbered.as_ref(),
                 || Ok(explained.clone()),
             )? {
                 held.push(hold(table, sido, why));
@@ -955,7 +968,7 @@ async fn run_by_sido(
                 "every_pnu": every_pnu, "targets": targets,
                 "served_parcels": read.served_parcels, "rows": rows, "read_millis": read.read_millis,
             "phase_millis": phases.0, "checks": checks,
-                "sidos": sidos, "diff": diff, "tags": tags,
+                "sidos": sidos, "diff": diff, "renumbered": renumbered, "tags": tags,
                 "duckdb_memory_limit_bytes": memory_limit,
                 "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
                 "seconds": started.elapsed().as_secs_f64(),
@@ -993,6 +1006,7 @@ async fn run_by_sido(
         base.as_ref(),
         (current_records, diff.keys()),
         max_loss,
+        renumbered.as_ref(),
         || {
             Ok(match (&moved_code_or_edition, &explaining) {
                 (Some(why), _) => Some(why.clone()),
@@ -1052,7 +1066,7 @@ async fn run_by_sido(
             "served_parcels": read.served_parcels, "rows": rows, "read_millis": read.read_millis,
             "phase_millis": phases.0, "checks": checks,
             "sidos": sidos,
-            "diff": diff, "current_records": current_records,
+            "diff": diff, "renumbered": renumbered, "current_records": current_records,
             "content_fingerprint": versions::fingerprint_text(fingerprint),
             "files": files.len(), "tags": tags, "duckdb_memory_limit_bytes": memory_limit,
             "memory_peak_bytes": process_memory::cgroup_peak_bytes(),

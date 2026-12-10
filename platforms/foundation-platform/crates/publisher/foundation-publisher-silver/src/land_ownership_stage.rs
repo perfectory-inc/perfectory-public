@@ -55,6 +55,12 @@ const ROW_FIELDS: [&str; 3] = [
     "base_year_month",
     "data_reference_date",
 ];
+/// The document's fields a renumbering re-issues ([`KindVersionsStage::renumbering_reissues`]).
+///
+/// The provider re-issues every row of a renumbered 동·리 with its new release's dates (광주·전남 on
+/// 2026-10-25, measured 2026-12-10: 94-96% of the re-keyed keys differ in nothing else). The code
+/// itself is the PNU, the key, so the document carries no code field.
+pub const REISSUED_FIELDS: [&str; 2] = ["base_year_month", "data_reference_date"];
 /// What the rules are; part of the build's code version.
 pub const RULES_VERSION: &str = "parcel-ownership-duckdb-v1";
 
@@ -145,6 +151,10 @@ pub const OWNERSHIP: OwnershipKind = OwnershipKind;
 impl KindVersionsStage for OwnershipKind {
     fn section_column(&self) -> &'static str {
         "ownership_json"
+    }
+
+    fn renumbering_reissues(&self) -> &'static [&'static str] {
+        &REISSUED_FIELDS
     }
 
     fn inputs(&self) -> Vec<&'static str> {

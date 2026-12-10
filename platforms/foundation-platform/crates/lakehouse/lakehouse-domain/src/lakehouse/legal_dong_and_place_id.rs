@@ -649,6 +649,14 @@ pub(super) const GOLD_PLACE_ID_BRIDGE_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: false,
     },
+    // The method that made the line (`parcel-lineage.contract.json` `link_methods`): a code
+    // change's line names `code_change_official`; a period the registry gave names none (root
+    // ADR-0646 §2.2, PR 3).
+    LakehouseColumn {
+        name: "method",
+        logical_type: "string",
+        required: false,
+    },
     LakehouseColumn {
         name: "release_id",
         logical_type: "string",

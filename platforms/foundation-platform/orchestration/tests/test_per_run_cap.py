@@ -245,13 +245,15 @@ class TheGuardRefuses(unittest.TestCase):
 
     def test_a_reader_left_off_behind_a_first_run(self):
         # 2026-11-09: data_go_kr_file_data on to load unattended, gold_parcel_nearby_rebuild off. The loader is off
-        # on the host since the root switch (root ADR-0635), so the replay turns it on as it was.
+        # on the host since the root switch (root ADR-0635), so the replay turns it on as it was. The nearby Gold runs
+        # on AWS since B5 of the Basin move (W129, 2026-12-10), so no host job reads those Silver tables any more: the
+        # replay gives the retired factories Spark rebuild (off, no AWS lane) one of the nearby Gold's edges.
         jobs = copy.deepcopy(real_jobs())
-        gold = next(job for job in jobs["jobs"] if job["id"] == "gold_parcel_nearby_rebuild")
-        gold.update(enabled=False)
+        gold = next(job for job in jobs["jobs"] if job["id"] == "gold_parcel_factories_rebuild")
+        gold.update(enabled=False, pipeline_graph_edges=["silver-airport-to-gold-parcel-nearby-versions"])
         next(job for job in jobs["jobs"] if job["id"] == "data_go_kr_file_data").update(enabled=True)
         not_held = {name: why for name, why in HELD_OFF.items() if name != gold["id"]}
-        self.assertIn("gold_parcel_nearby_rebuild: off, but it reads what data_go_kr_file_data takes its first run to make",
+        self.assertIn("gold_parcel_factories_rebuild: off, but it reads what data_go_kr_file_data takes its first run to make",
                       idle_readers(jobs, real_graph(), not_held))
 
     def test_a_reader_left_off_behind_a_measured_loader(self):

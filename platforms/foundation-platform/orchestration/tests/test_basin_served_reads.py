@@ -19,6 +19,7 @@ import sys
 import types
 import unittest
 import unittest.mock
+import urllib.error
 
 import aws_stack
 
@@ -104,6 +105,41 @@ class TheResolverNamesALaneServingAnotherTableOnBasin(unittest.TestCase):
         self.assertIsNone(self.served(loaded=outside))
         self.assertEqual(len(self.common.FAILED), 2)
 
+
+    def test_a_table_basin_no_longer_holds_leaves_its_lane_out_and_fails_nothing(self):
+        # 2026-12-10: the sub-parcels and building-permits packs were baked from Spark tables Basin had dropped, and
+        # the resolver's failed check failed the whole lakekeeper-prod apply. A 404 leaves that lane out (its takeover
+        # stops at its own bake); any other refusal still fails.
+        def refusing(code):
+            def get(uri, token, path):
+                if "/tables/" not in path:
+                    return {}
+                raise urllib.error.HTTPError(uri + path, code, "refused", None, None)
+            return get
+
+        with unittest.mock.patch.object(self.common, "basin", lambda: ("https://basin.invalid", "w", "t")), \
+                unittest.mock.patch.object(self.common, "basin_get", refusing(404)), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            entry = self.basin.served_basin_table("job", self.lane, self.packs, BUCKET)
+        self.assertIsNone(entry)
+        self.assertEqual(self.common.FAILED, [])
+        self.assertIn("left out", out.getvalue())
+        for code in (403, 500):
+            with self.subTest(code=code), unittest.mock.patch.object(
+                    self.common, "basin", lambda: ("https://basin.invalid", "w", "t")), \
+                    unittest.mock.patch.object(self.common, "basin_get", refusing(code)), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                self.common.FAILED.clear()
+                self.assertIsNone(self.basin.served_basin_table("job", self.lane, self.packs, BUCKET))
+                self.assertEqual(self.common.FAILED, ["Basin load-table"])
+                self.assertNotIn("left out", out.getvalue())
+        # The acceptance's T17 keeps failing on any refusal, 404 included.
+        self.common.FAILED.clear()
+        with unittest.mock.patch.object(self.common, "basin", lambda: ("https://basin.invalid", "w", "t")), \
+                unittest.mock.patch.object(self.common, "basin_get", refusing(404)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(self.common.basin_load("gold.example"))
+        self.assertEqual(self.common.FAILED, ["Basin load-table"])
 
     def test_a_name_that_is_no_gold_table_s_is_never_loaded(self):
         for table in ("silver.example", "gold.example/../x", "gold.Example", 7):

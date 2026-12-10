@@ -321,7 +321,7 @@
       "worker_connections": 2,
       "maintenance_connections": 2,
       "concurrent_lanes": { "vworld_parcel_edition": 4, "building_register_titles_collect": 8, "building_hub_bulk_sweep": 8, "parcel_number_change_history": 4, "vworld_dataset_sweep": 8 },
-      "ledgerless_lanes": ["by_pnu_court_auction_bake", "by_pnu_parcel_building_permits_bake", "by_pnu_parcel_demolitions_bake", "by_pnu_parcel_energy_bake", "by_pnu_parcel_ownership_bake", "by_pnu_parcel_real_transaction_bake", "by_pnu_parcel_register_masters_bake", "by_pnu_parcel_sub_parcels_bake", "gold_administrative_boundary_versions_build", "gold_complex_catalog_versions_build", "gold_court_auction_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_building_permits_versions_build", "gold_parcel_demolitions_versions_build", "gold_parcel_energy_versions_build", "gold_parcel_ownership_versions_build", "gold_parcel_real_transaction_versions_build", "gold_parcel_register_masters_versions_build", "gold_parcel_sub_parcels_versions_build", "gold_place_id_versions_build", "gold_place_link_versions_build", "industrial_complex_edge_export", "parcel_boundaries_silver", "parcel_registry"],
+      "ledgerless_lanes": ["by_pnu_court_auction_bake", "by_pnu_parcel_building_permits_bake", "by_pnu_parcel_demolitions_bake", "by_pnu_parcel_energy_bake", "by_pnu_parcel_factories_bake", "by_pnu_parcel_nearby_bake", "by_pnu_parcel_ownership_bake", "by_pnu_parcel_real_transaction_bake", "by_pnu_parcel_register_masters_bake", "by_pnu_parcel_sub_parcels_bake", "by_pnu_public_auction_bake", "gold_administrative_boundary_versions_build", "gold_complex_catalog_versions_build", "gold_court_auction_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_building_permits_versions_build", "gold_parcel_demolitions_versions_build", "gold_parcel_energy_versions_build", "gold_parcel_factories_versions_build", "gold_parcel_nearby_rebuild", "gold_parcel_ownership_versions_build", "gold_parcel_real_transaction_versions_build", "gold_parcel_register_masters_versions_build", "gold_parcel_sub_parcels_versions_build", "gold_place_id_versions_build", "gold_place_link_versions_build", "gold_public_auction_versions_build", "industrial_complex_edge_export", "parcel_boundaries_silver", "parcel_registry"],
       "reason": "What every lane's run at once holds of the database (root ADR-0630 §4-§5 and its 2026-12-02 W120 note): each run of a lane, one at a time by its pool, holds its Dagster worker's worker_connections (dagster-postgres 0.29.27, NullPool: one or two at a time) and its command's pool, sized by config/ledger-database.contract.json: publisher_pool.sequential, or for a lane named in concurrent_lanes its width plus one up to publisher_pool.concurrent_max (a vworld file ingest, 4 at a time; a member measurement, 8: the building-hub lanes and the vworld sweep), or none for a lane named in ledgerless_lanes (its command opens no ledger pool). What each lane's command opens is what its code calls (orchestration/tests/test_publisher_pool.py holds each declaration to the code). The lakehouse maintenance run (root ADR-0632) holds maintenance_connections (its Spark task talks to the catalog, not to this database). service_connections is what Dagster's services held with no run (CloudWatch, 2026-12-02 10:56-11:19Z after the dev rig went: at most 3) with room for the webserver's queries, as before 7. max_concurrent_runs in orchestration/dagster/aws/dagster.yaml is the most runs whose worst case (the costliest lanes' runs, the maintenance among them) fits, with database.reserved_connections and service_connections, under alarms.database.connections_percent of database.max_connections; a further run waits in the queue (root ADR-0630, 2026-12-03 note: 32 lanes after the root switch, 20 runs at once). orchestration/tests/test_dagster_aws_collectors.py derives the number from these declarations and fails when dagster.yaml says another."
     },
     "reason": "Owner approval 2026-11-25 (root ADR-0616 A1): Dagster always on, on Fargate ARM; first the webserver and the daemon in one task of 0.5 vCPU and 2 GB, since 2026-11-27 each its own service (services). Their image is the release's Dagster image by digest (root ADR-0620), given at apply time; the workspace is the AWS code locations, which hold no job until A2 moves collectors one at a time. Runs are tasks of their own (EcsRunLauncher), sized per run. No inbound rule and no public address of its own beyond the task's IPv4 for egress; the UI is reached by SSM port forwarding (ECS Exec). EcsRunLauncher registers every run's task definition in the family <run_task_definition_prefix>_<hashes> (dagster-aws get_task_definition_family; dagster-aws 0.29.27 refuses a prefix over 16 characters when it builds the launcher), and Dagster's role may start only that family: never the database bootstrap, which carries the master user's secret."
@@ -423,7 +423,7 @@
       "client_secret": "perfectory-platform/access-oidc-client"
     },
     "access_reason": "The console's Cloudflare Access signs staff in through Zitadel (coordinator 2026-12-10, decision B: the list lives only in Zitadel, nothing is copied). Access's OIDC-claims rule matches a root claim's value and Zitadel's role claim is a nested map, so the standard 'assignment required' shape: a Zitadel project of its own whose 'Check authorization on Authentication' (project_role_check) refuses anyone without its role, the role staff granted in Zitadel, and the Access policy allowing that identity provider's logins. callback is Access's (the team domain, as the console's login redirect names it); the client's id and secret go to client_secret alone, the one secret the Cloudflare apply reads.",
-    "console_cutover": false,
+    "console_cutover": true,
     "console_cutover_reason": "The console's move to AWS in one release (W130c): the staff task's cloudflared joins the console tunnel (perfectory-console, its token in tunnel_secret, infra/identity-edge) and its foundation-api writes map edits with its own token (map_edit_write_slot, minted by the Workers deploy and bound to the gateway's write_token_binding, which takes it from the host's foundation-api), and the host's deploy stops its console (dawneer, console-tunnel; scripts/deploy/foundation-release.sh). The flip also adds the slot's minted entry (collect.minted_source_secrets). Before it: the owner's password on the AWS Zitadel (config/owner-password-move.contract.json), staff.serving true and its task steady.",
     "map_edit_write_slot": "map-edit-staff-write-token",
     "map_edit_write_slot_reason": "foundation-api's own map-edit writer token (the gateway's write_token_binding; each caller its own, coordinator 2026-12-09). The console cutover mints it into this source slot (collect.minted_source_secrets), which takes the binding over from the host's foundation-api; the cloudflare role may put it from before then.",
@@ -497,6 +497,11 @@
         "length": 48,
         "gateway": "map_edit_gateway",
         "binding": "lane_observe_token_binding"
+      },
+      "FOUNDATION_PLATFORM_MAP_EDIT_STAFF_WRITE_TOKEN": {
+        "length": 48,
+        "gateway": "map_edit_gateway",
+        "binding": "write_token_binding"
       }
     },
     "minted_source_secrets_reason": "A source slot whose value we make, not a provider's (W135, coordinator 2026-12-09), for a Worker that checks it: the Workers deploy (scripts/deploy/worker_autodeploy.py ci, as ci.cloudflare.role) makes a value of length characters, puts it in the slot and sets it as the Worker secret the gateway block's binding field names, before it uploads the version that carries it, and marks that version with the slot's version id. A later deploy reads only that id (DescribeSecret) and mints again when the slot has none or the serving version's mark differs; no CI role reads a value (the ceiling's NoWorkloadData), as the identity tunnel secret is written and never read back. Read by the lanes that name it (secrets). Nobody places it.",
@@ -556,6 +561,23 @@
         ],
         "read_prefixes": []
       },
+      "by_pnu_public_auction_bake": {
+        "role": "by-pnu-public-auction-bake",
+        "command": "run-by-pnu-bake",
+        "env_prefix": "FOUNDATION_PLATFORM_BY_PNU_BAKE",
+        "started_by": "inputs",
+        "size": "large",
+        "handover": "none",
+        "secrets": [],
+        "environment": {
+          "LANE": "parcel-public-auction"
+        },
+        "work_dirs": [],
+        "write_prefixes": [
+          "serving/parcels/public-auction/"
+        ],
+        "read_prefixes": []
+      },
       "gold_court_auction_versions_build": {
         "role": "gold-parcel-court-auction",
         "command": "run-gold-versions",
@@ -571,6 +593,26 @@
         "secrets": [],
         "environment": {
           "BUILD": "build-parcel-court-auction-versions"
+        },
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": []
+      },
+      "gold_public_auction_versions_build": {
+        "role": "gold-parcel-public-auction",
+        "command": "run-gold-versions",
+        "env_prefix": "FOUNDATION_PLATFORM_GOLD_VERSIONS",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "platform_files": {
+          "STAGE_SOURCE": "crates/publisher/foundation-publisher-silver/src/onbid_kind_stage.rs",
+          "SHARED_SOURCE": "crates/publisher/foundation-publisher-silver/src/kind_versions_stage.rs"
+        },
+        "secrets": [],
+        "environment": {
+          "BUILD": "build-parcel-public-auction-versions"
         },
         "work_dirs": [],
         "write_prefixes": [],
@@ -1053,6 +1095,44 @@
         ],
         "read_prefixes": []
       },
+      "by_pnu_parcel_factories_bake": {
+        "role": "by-pnu-parcel-factories-bake",
+        "command": "run-by-pnu-bake",
+        "env_prefix": "FOUNDATION_PLATFORM_BY_PNU_BAKE",
+        "started_by": "inputs",
+        "size": "large",
+        "handover": "none",
+        "paused": true,
+        "paused_reason": "The new table's first build is from empty on the Lakekeeper catalog (root ADR-0635 addendum, W129, 2026-12-10): the packs stay the host's last bake until that build is compared with the Basin table (T17, one 시도); the PR that records the verdict unpauses this lane, whose first run is a takeover (the served Gold names the old table), so it bakes every pack once.",
+        "secrets": [],
+        "environment": {
+          "LANE": "parcel-factories"
+        },
+        "work_dirs": [],
+        "write_prefixes": [
+          "serving/parcels/factories/"
+        ],
+        "read_prefixes": []
+      },
+      "by_pnu_parcel_nearby_bake": {
+        "role": "by-pnu-parcel-nearby-bake",
+        "command": "run-by-pnu-bake",
+        "env_prefix": "FOUNDATION_PLATFORM_BY_PNU_BAKE",
+        "started_by": "inputs",
+        "size": "large",
+        "handover": "none",
+        "paused": true,
+        "paused_reason": "The new table's first build is from empty on the Lakekeeper catalog (root ADR-0635 addendum, W129, 2026-12-10): the packs stay the host's last bake until that build is compared with the Basin table (T17, one 시도); the PR that records the verdict unpauses this lane, whose first run is a takeover (the served Gold names the old table), so it bakes every pack once.",
+        "secrets": [],
+        "environment": {
+          "LANE": "parcel-nearby"
+        },
+        "work_dirs": [],
+        "write_prefixes": [
+          "serving/parcels/nearby/"
+        ],
+        "read_prefixes": []
+      },
       "by_pnu_parcel_energy_bake": {
         "role": "by-pnu-parcel-energy-bake",
         "command": "run-by-pnu-bake",
@@ -1178,6 +1258,46 @@
         "secrets": [],
         "environment": {
           "BUILD": "build-parcel-demolitions-versions"
+        },
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": []
+      },
+      "gold_parcel_factories_versions_build": {
+        "role": "gold-parcel-factories-versions",
+        "command": "run-gold-versions",
+        "env_prefix": "FOUNDATION_PLATFORM_GOLD_VERSIONS",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "platform_files": {
+          "STAGE_SOURCE": "crates/publisher/foundation-publisher-silver/src/factory_kind_stage.rs",
+          "SHARED_SOURCE": "crates/publisher/foundation-publisher-silver/src/kind_versions_stage.rs"
+        },
+        "secrets": [],
+        "environment": {
+          "BUILD": "build-parcel-factories-versions"
+        },
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": []
+      },
+      "gold_parcel_nearby_rebuild": {
+        "role": "gold-parcel-nearby-versions",
+        "command": "run-gold-versions",
+        "env_prefix": "FOUNDATION_PLATFORM_GOLD_VERSIONS",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "platform_files": {
+          "STAGE_SOURCE": "crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs",
+          "SHARED_SOURCE": "crates/publisher/foundation-publisher-silver/src/kind_versions_stage.rs"
+        },
+        "secrets": [],
+        "environment": {
+          "BUILD": "build-parcel-nearby-versions"
         },
         "work_dirs": [],
         "write_prefixes": [],

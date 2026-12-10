@@ -16,9 +16,9 @@ kind: they come from the pipeline graph, the lakehouse contract and the producer
 The checks, each one an incident of 2026-11-04:
 - `current_key_unique` on silver.land_use_zone_area: one current row per (layer_code, zone_feature_id).
   Duplicated current keys reached the zoning tiles and the parcel zoning kind.
-- `rounds_carry_their_media` on gold.parcel_public_auction: every served round whose item has current
-  media rows in silver.onbid_real_estate_item_photo carries a non-empty `photos`. The photo Silver had
-  rows while the served rounds showed none.
+- `rounds_carry_their_media` on gold.parcel_public_auction (the photo Silver had rows while the served rounds showed
+  none) read the Spark table; since the lane's takeover (B5 of the Basin move, W136) it is the producer's own
+  result check over the media it read (onbid_kind_stage.rs), not one here.
 """
 
 import json
@@ -34,7 +34,6 @@ JOBS_DIRECTORY = observe_assets.job_specs.PLATFORM_ROOT / "infra" / "lakehouse" 
 if str(JOBS_DIRECTORY) not in sys.path:
     sys.path.insert(0, str(JOBS_DIRECTORY))
 
-import onbid_public_auction_document as onbid_document  # noqa: E402
 import platform_contracts  # noqa: E402
 
 # The examples a failing check records, so the failure names what to fix without a second query.
@@ -101,39 +100,6 @@ def key_unique_result(table, row, severity=AssetCheckSeverity.ERROR):
     )
 
 
-def media_sql(gold_table, photo_table=onbid_document.PHOTO_SOURCE):
-    """(served rounds, rounds whose item has current media, those carrying none, up to SAMPLE_LIMIT items).
-
-    A round of the served document (`public_auction_json` `rounds[]`) names its item and carries the
-    item's media in `photos` (onbid_public_auction_silver_to_gold.document_rows); the media kinds a
-    round carries are the producer's (onbid_public_auction_document.ROUND_MEDIA_KINDS).
-    """
-    item = _sql_name(onbid_document.ITEM)
-    kinds = ", ".join(f"'{kind}'" for kind in onbid_document.ROUND_MEDIA_KINDS)
-    media = current_rows_sql(photo_table, [item, "media_kind"])
-    return (
-        f"WITH media AS (SELECT DISTINCT {item} FROM ({media}) WHERE media_kind IN ({kinds})), "
-        f"served AS (SELECT json_extract_scalar(served_round, '$.{item}') AS {item}, "
-        "coalesce(json_array_length(json_extract(served_round, '$.photos')), 0) AS photos "
-        f"FROM {_qualified(gold_table)} CROSS JOIN UNNEST(CAST(json_extract(public_auction_json, '$.rounds') "
-        "AS array(json))) AS served_rounds(served_round)) "
-        f"SELECT count(*), count(media.{item}), count_if(media.{item} IS NOT NULL AND served.photos = 0), "
-        f"json_format(CAST(slice(array_agg(DISTINCT served.{item}) FILTER "
-        f"(WHERE media.{item} IS NOT NULL AND served.photos = 0), 1, {SAMPLE_LIMIT}) AS JSON)) "
-        f"FROM served LEFT JOIN media ON served.{item} = media.{item}"
-    )
-
-
-def media_result(gold_table, row, severity=AssetCheckSeverity.ERROR):
-    rounds, with_media, missing, sample = (int(row[0] or 0), int(row[1] or 0), int(row[2] or 0), row[3])
-    return AssetCheckResult(
-        passed=missing == 0,
-        severity=severity,
-        metadata={"table": gold_table, "served_rounds": rounds, "rounds_with_media": with_media,
-                  "rounds_missing_media": missing, "items_missing_media_sample": MetadataValue.json(_json(sample))},
-    )
-
-
 def _json(text):
     return json.loads(text) if text else []
 
@@ -144,17 +110,6 @@ def current_key_unique(context, check):
     return key_unique_result(table, row, check.severity)
 
 
-def rounds_carry_their_media(context, check):
-    (photos,) = check.reads
-    if photos["table_name"] != onbid_document.PHOTO_SOURCE:
-        raise ValueError(f"{photos['table_name']} is not the photo source the producer reads ({onbid_document.PHOTO_SOURCE})")
-    table = check.node["table_name"]
-    (row,) = unit_price_checks.trino_rows(media_sql(table, photos["table_name"]))
-    return media_result(table, row, check.severity)
-
-
 KINDS = {
     "current_key_unique": Kind("One current row per current-row key of the lakehouse contract.", current_key_unique),
-    "rounds_carry_their_media": Kind("Every served round whose item has current media rows carries its photos.",
-                                     rounds_carry_their_media),
 }

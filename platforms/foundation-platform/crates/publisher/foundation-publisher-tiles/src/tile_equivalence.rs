@@ -9,6 +9,10 @@
 //! - (a) every feature id in the active tile is in the new tile — except, for a unit baked from a
 //!   new edition (`edition_change`, ADR-0251), an id the new edition holds nowhere: it left the
 //!   edition, counted as `left` or, when its whole dong is gone, `left_renumbered`, each bounded;
+//!   and, for any unit, an id the new tileset still serves (the maxzoom id gate's set) whose part
+//!   inside the active tile is at most `tiny_max_area_tile_units` (`missing_inside.tiny`) or nothing
+//!   inside the tile's own square (`missing_inside.buffer`): a sliver one oven keeps and the other
+//!   drops, symmetric with (b) (ADR-0135 addendum 2026-12-10);
 //! - (b) an id only the new tile has is classified (ADR-0135 §2), and only these features' geometry
 //!   is decoded: `buffer` (outside the tile's own `0..extent` square — a neighbour tippecanoe keeps
 //!   in the tile buffer), `tiny` (the area of its part inside the tile is at most
@@ -608,6 +612,16 @@ pub struct ExtraInside {
     pub unexplained: Breakdown,
 }
 
+/// The active ids a new tile lacks while the new tileset still serves them, by how much of the
+/// active tile they held (ADR-0135 addendum 2026-12-10, symmetric with [`ExtraInside`]).
+#[derive(Debug, Default, Clone, Serialize)]
+pub struct MissingInside {
+    /// Its part inside the active tile has an area of at most `tiny_max_area_tile_units`. Allowed.
+    pub tiny: Breakdown,
+    /// Nothing of it lies inside the active tile's own square: it was only in the buffer. Allowed.
+    pub buffer: Breakdown,
+}
+
 /// ADR-0251: the active ids the new edition no longer holds, and the additions in renumbered dongs.
 #[derive(Debug, Default, Clone, Serialize)]
 pub struct EditionTally {
@@ -636,6 +650,11 @@ pub struct Equivalence {
     /// Features in the sampled active tiles, the base the other counts are a share of.
     pub active_ids: u64,
     pub missing: Tally,
+    /// Each refused missing id as `id@z/x/y inside_area=<tile units²> served=<bool>`, up to the
+    /// example limit: whether a sliver of the tile left it or a feature the tileset no longer serves.
+    pub missing_shapes: Vec<String>,
+    /// Missing ids the new tileset still serves that were a sliver of the active tile: allowed.
+    pub missing_inside: MissingInside,
     pub extra_inside: ExtraInside,
     pub changed: Tally,
     pub type_changed: Tally,
@@ -703,7 +722,15 @@ impl Equivalence {
             "tiles": self.tiles,
             "tiles_passed": self.tiles_passed,
             "active_ids": self.active_ids,
-            "missing": {"count": self.missing.count, "ids": ids(&self.missing.examples)},
+            "missing": {
+                "count": self.missing.count,
+                "ids": ids(&self.missing.examples),
+                "shapes": self.missing_shapes,
+            },
+            "missing_inside": {
+                "tiny": {"count": self.missing_inside.tiny.count, "by_zoom": self.missing_inside.tiny.by_zoom},
+                "buffer": {"count": self.missing_inside.buffer.count, "by_zoom": self.missing_inside.buffer.by_zoom},
+            },
             "changed": {"count": self.changed.count, "ids": ids(&self.changed.examples)},
             "extra_inside": {
                 "tiny": {"count": inside.tiny.count, "by_zoom": inside.tiny.by_zoom},
@@ -763,6 +790,8 @@ pub struct Compare<'a> {
     pub tiny_max_area_tile_units: f64,
     pub region_chars: Option<usize>,
     pub limit: usize,
+    /// Every id the new tileset serves: the set its maxzoom id gate proved it carries.
+    pub served: &'a ServedIds,
     pub edition: Option<EditionCompare<'a>>,
 }
 
@@ -806,6 +835,29 @@ fn maxzoom_tile_under(
     tile_id(max_zoom, at(x, px)?, at(y, py)?)
 }
 
+/// The part of a feature's bounding box inside the tile's own `0..extent` square, or `None` when
+/// the feature lies wholly in the buffer around it.
+fn clipped_bounds(points: &[(i64, i64)], extent: i64) -> Option<(i64, i64, i64, i64)> {
+    points
+        .iter()
+        .fold(None, |bounds: Option<(i64, i64, i64, i64)>, (px, py)| {
+            Some(bounds.map_or((*px, *py, *px, *py), |(a, b, c, d)| {
+                (a.min(*px), b.min(*py), c.max(*px), d.max(*py))
+            }))
+        })
+        .filter(|(min_x, min_y, max_x, max_y)| {
+            *max_x > 0 && *max_y > 0 && *min_x < extent && *min_y < extent
+        })
+        .map(|(min_x, min_y, max_x, max_y)| {
+            (
+                min_x.max(0),
+                min_y.max(0),
+                max_x.min(extent),
+                max_y.min(extent),
+            )
+        })
+}
+
 /// Compares one tile of each archive, adding to `outcome`. `active_maxzoom` returns the ids of the
 /// active archive's maxzoom tile with the given id. Returns whether the tile passed.
 pub fn compare_tile(
@@ -819,9 +871,9 @@ pub fn compare_tile(
     let (zoom, x, y) = tile_zxy(tile)?;
     let at = |id: &str| format!("{id}@{zoom}/{x}/{y}");
     let limit = compare.limit;
-    let (active, _) = features_by_id(active, compare.layer, compare.id_property)?;
+    let (active, active_extent) = features_by_id(active, compare.layer, compare.id_property)?;
     let (new, extent) = features_by_id(new, compare.layer, compare.id_property)?;
-    let extent = i64::from(extent);
+    let (active_extent, extent) = (i64::from(active_extent), i64::from(extent));
     outcome.active_ids += u64::try_from(active.len())?;
     let mut passed = true;
     for (id, before) in &active {
@@ -841,8 +893,33 @@ pub fn compare_tile(
                     class.add(at(id), zoom, compare.region(id), limit);
                 }
                 None => {
-                    outcome.missing.add(at(id), limit);
-                    passed = false;
+                    // ADR-0135 addendum 2026-12-10: still served, and only a sliver of this tile.
+                    let in_buffer =
+                        clipped_bounds(&geometry_points(&before.geometry)?, active_extent)
+                            .is_none();
+                    let inside = if in_buffer {
+                        0.0
+                    } else {
+                        area_inside(&geometry_rings(&before.geometry)?, active_extent)
+                    };
+                    let served = compare.served.contains(id);
+                    if served && (in_buffer || inside <= compare.tiny_max_area_tile_units) {
+                        let class = if in_buffer {
+                            &mut outcome.missing_inside.buffer
+                        } else {
+                            &mut outcome.missing_inside.tiny
+                        };
+                        class.add(at(id), zoom, compare.region(id), limit);
+                    } else {
+                        outcome.missing.add(at(id), limit);
+                        if outcome.missing_shapes.len() < limit {
+                            outcome.missing_shapes.push(format!(
+                                "{} inside_area={inside:.1} served={served}",
+                                at(id)
+                            ));
+                        }
+                        passed = false;
+                    }
                 }
             }
             continue;
@@ -866,25 +943,7 @@ pub fn compare_tile(
     }
     for (id, view) in new.iter().filter(|(id, _)| !active.contains_key(*id)) {
         let points = geometry_points(&view.geometry)?;
-        let clipped = points
-            .iter()
-            .fold(None, |bounds: Option<(i64, i64, i64, i64)>, (px, py)| {
-                Some(bounds.map_or((*px, *py, *px, *py), |(a, b, c, d)| {
-                    (a.min(*px), b.min(*py), c.max(*px), d.max(*py))
-                }))
-            })
-            .filter(|(min_x, min_y, max_x, max_y)| {
-                *max_x > 0 && *max_y > 0 && *min_x < extent && *min_y < extent
-            })
-            .map(|(min_x, min_y, max_x, max_y)| {
-                (
-                    min_x.max(0),
-                    min_y.max(0),
-                    max_x.min(extent),
-                    max_y.min(extent),
-                )
-            });
-        let Some(clipped) = clipped else {
+        let Some(clipped) = clipped_bounds(&points, extent) else {
             outcome.extra_in_buffer += 1;
             continue;
         };
@@ -1028,6 +1087,7 @@ pub fn first_release_gate<A: Read + Seek + Send, B: Read + Seek + Send>(
             tiny_max_area_tile_units: contract.tiny_max_area_tile_units,
             region_chars: collector.prefix_chars,
             limit: contract.example_ids,
+            served,
             edition: collector
                 .edition
                 .as_ref()

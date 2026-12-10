@@ -19,7 +19,7 @@ use std::{
     fs::File,
     path::Path,
     sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{bail, ensure, Context};
@@ -192,26 +192,22 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         "{held:?} set: this check runs with the vended credential only"
     );
     let settings = Settings::from_env()?;
-    let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()?;
     let mut checks = Checks::default();
     let run_id = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let staging = tempfile::tempdir()?;
     let table = settings.table.as_str();
 
-    let (committer, session) =
-        match lakehouse_rest_catalog::open_with_session(settings.vended()).await {
-            Ok((catalog, session)) => (LakehouseDataCommitter::new(catalog), session),
-            Err(error) => {
-                checks.record(
-                    "open the catalog with client credentials and no storage key",
-                    false,
-                    json!(told(&error)),
-                );
-                bail!("the catalog did not open");
-            }
-        };
+    let committer = match lakehouse_rest_catalog::open(settings.vended()).await {
+        Ok(catalog) => LakehouseDataCommitter::new(catalog),
+        Err(error) => {
+            checks.record(
+                "open the catalog with client credentials and no storage key",
+                false,
+                json!(told(&error)),
+            );
+            bail!("the catalog did not open");
+        }
+    };
     let created = committer.create_table_if_absent_named(&SMOKE, table).await;
     checks.record(
         "create the table (or find it)",
@@ -251,10 +247,6 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     )?
     .rest_catalog()
     .await?;
-    let authorization = session
-        .authorization()
-        .await?
-        .context("the catalog session attaches no authorization")?;
 
     let tagged = rest.create_tag(table, TAG, first).await;
     checks.record(
@@ -269,8 +261,12 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         json!(refs),
     );
 
-    let status = set_branch(&http, &settings, &authorization, STALE_BRANCH, first).await?;
-    checks.record("make a branch (raw REST)", status == 200, json!(status));
+    let made = rest.create_branch(table, STALE_BRANCH, first).await;
+    checks.record(
+        "create_branch",
+        made.is_ok(),
+        json!(made.as_ref().map_err(ToString::to_string)),
+    );
     let second = append(
         &committer,
         staging.path(),
@@ -290,11 +286,11 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         json!(removed.as_ref().map_err(ToString::to_string)),
     );
 
-    let status = set_branch(&http, &settings, &authorization, LOAD_BRANCH, second).await?;
+    let made = rest.create_branch(table, LOAD_BRANCH, second).await;
     checks.record(
-        "make a load branch (raw REST)",
-        status == 200,
-        json!(status),
+        "create_branch: a load branch",
+        made.is_ok(),
+        json!(made.as_ref().map_err(ToString::to_string)),
     );
     let published = rest.publish_branch(table, LOAD_BRANCH).await;
     checks.record(
@@ -443,46 +439,6 @@ async fn refs_of(
         .into_iter()
         .map(|(name, reference)| (name, (reference.snapshot_id, reference.kind)))
         .collect())
-}
-
-/// Makes `branch` at `snapshot` with one REST commit: iceberg-rust 0.11 has no public call for refs
-/// (its `TableCommit` builder is crate-private), and the lanes' branches come from the engine that
-/// loads them. Returns the catalog's status.
-async fn set_branch(
-    http: &reqwest::Client,
-    settings: &Settings,
-    authorization: &reqwest::header::HeaderValue,
-    branch: &str,
-    snapshot: i64,
-) -> anyhow::Result<u16> {
-    let base = settings.catalog_uri.trim_end_matches('/');
-    let config: Value = http
-        .get(format!("{base}/v1/config"))
-        .query(&[("warehouse", settings.warehouse.as_str())])
-        .header(reqwest::header::AUTHORIZATION, authorization.clone())
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
-    let prefix = config["overrides"]["prefix"]
-        .as_str()
-        .or_else(|| config["defaults"]["prefix"].as_str())
-        .context("the catalog's config names no prefix")?;
-    let (namespace, name) = settings
-        .table
-        .split_once('.')
-        .context("the table is namespace.name")?;
-    let response = http
-        .post(format!("{base}/v1/{prefix}/namespaces/{namespace}/tables/{name}"))
-        .header(reqwest::header::AUTHORIZATION, authorization.clone())
-        .json(&json!({
-            "requirements": [{"type": "assert-ref-snapshot-id", "ref": branch, "snapshot-id": null}],
-            "updates": [{"action": "set-snapshot-ref", "ref-name": branch, "type": "branch", "snapshot-id": snapshot}]
-        }))
-        .send()
-        .await?;
-    Ok(response.status().as_u16())
 }
 
 #[cfg(test)]

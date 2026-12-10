@@ -269,6 +269,10 @@ class AnEventAPausedReaderMissedIsOwed(unittest.TestCase):
     def setUpClass(cls):
         cls.specs = [dataclasses.replace(spec, dagster_stage="shadow") if spec.dagster_stage == "dagster" else spec
                      for spec in job_specs.load_specs()]
+        # The incident's bake runs on AWS since B5 of the Basin move (W136, 2026-12-10), as every bake of a versions
+        # table does (W129): it is replayed in the list as it was, switched on 2026-10-28.
+        cls.specs = [dataclasses.replace(spec, enabled=True, enabled_since="2026-10-28T00:00:00Z")
+                     if spec.job_id == "by_pnu_public_auction_bake" else spec for spec in cls.specs]
         cls.by_id = {spec.job_id: spec for spec in cls.specs}
         # An event after every job was switched on: a job switched on later (enabled_since, the time
         # its pull request merged) is owed nothing for an earlier change, which a later test pins.
@@ -650,7 +654,7 @@ class JobsStartedByTheirInputs(unittest.TestCase):
         self.assertEqual(specs["by_pnu_parcel_demolitions_bake"].producers, ("gold_parcel_demolitions_versions_build",))
         self.assertEqual(specs["by_pnu_parcel_real_transaction_bake"].producers,
                          ("gold_parcel_real_transaction_versions_build",))
-        self.assertEqual(specs["by_pnu_public_auction_bake"].producers, ("gold_public_auction_rebuild",))
+        self.assertEqual(specs["by_pnu_public_auction_bake"].producers, ("gold_public_auction_versions_build",))
         self.assertEqual(specs["by_pnu_court_auction_bake"].producers, ("gold_court_auction_versions_build",))
         self.assertEqual(specs["gold_kind_rebuild"].producers, ("gold_panel_rebuild",))
         # The Gold rebuild joins the unit prices itself from the two hub price lanes (root ADR-0182),

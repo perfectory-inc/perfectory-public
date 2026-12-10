@@ -66,6 +66,13 @@ class TheFourAssets(unittest.TestCase):
         # Observed by its schedule's one run, not by a condition judged per partition (none before the first one).
         self.assertIsNone(inputs.automation_condition)
         self.assertEqual(partitions.automation_condition.get_label(), "eager_or_failed_retry")
+        # W135: a failed merge or release asks again at the lane's cron once every prefix is there; eager alone waited
+        # for a prefix to move.
+        for part in ("merged", "release"):
+            condition = self.graph.get(self.key(part)).automation_condition
+            self.assertEqual(condition.get_label(), "eager_or_failed_retry_deps_ready")
+            labels = {child.get_label() for child in condition.children}
+            self.assertIn("failed_and_cron_ticked_deps_ready", labels)
 
     def test_the_merge_takes_every_prefix_and_its_gate_blocks_the_release(self):
         merged = self.graph.get(self.key("merged"))

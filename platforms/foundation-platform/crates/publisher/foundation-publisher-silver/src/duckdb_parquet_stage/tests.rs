@@ -708,6 +708,24 @@ fn a_stage_opens_only_where_its_jobs_declared_disk_fits() {
     assert!(!super::leaves_room(10 * GIB, 18 * GIB, 1));
 }
 
+#[test]
+fn a_task_that_owns_its_disk_spills_into_what_its_declared_files_leave() {
+    const GIB: u64 = 1 << 30;
+    // Run b7130359 (2026-12-10): a 50 GiB task disk, a third the ceiling, the national stage full at
+    // it. The task's own disk, its job declaring 8 GiB: the rest is the spill's, and the declared
+    // files still fit.
+    let ceiling = super::ceiling_of(48 * GIB, true, Some(8 * GIB));
+    assert_eq!(ceiling, 40 * GIB);
+    assert!(super::leaves_room(48 * GIB, ceiling, 8 * GIB));
+    // A shared disk, or a job that declares nothing: a third, as before.
+    assert_eq!(super::ceiling_of(48 * GIB, false, Some(8 * GIB)), 16 * GIB);
+    assert_eq!(super::ceiling_of(48 * GIB, true, None), 16 * GIB);
+    // A task disk smaller than the declared files: no spill, and the open check refuses it.
+    let ceiling = super::ceiling_of(4 * GIB, true, Some(8 * GIB));
+    assert_eq!(ceiling, 0);
+    assert!(!super::leaves_room(4 * GIB, ceiling, 8 * GIB));
+}
+
 /// The 차세대 온비드 Silver load's first object into each of its eight empty tables (root
 /// ADR-0389), as `load-data-go-kr-onbid-silver` appends it.
 #[tokio::test(flavor = "multi_thread")]

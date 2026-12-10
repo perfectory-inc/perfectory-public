@@ -34,11 +34,15 @@ pub const MEMORY_SHARE: (u64, u64) = (3, 5);
 /// What a `DuckDB` may spill, as a share of what the filesystem of its spill directory has free
 /// when it opens.
 ///
-/// `numerator / denominator`: the one value every `DuckDB` of the publisher uses. A third, so two
-/// stages that open on one disk and both reach their caps still leave a third of it: on ai-server
-/// the stages' disk is the runtime Postgres's (`/`, the Bronze ledger beside the collectors). On
-/// AWS the disk is the task's own ephemeral storage. `DuckDB`'s own default would be 90%
-/// (v2.0.0 `TemporaryFileManager::GetDefaultMax`).
+/// `numerator / denominator`: the one value every `DuckDB` of the publisher uses on a shared disk. A
+/// third, so two stages that open on one disk and both reach their caps still leave a third of it:
+/// on ai-server the stages' disk is the runtime Postgres's (`/`, the Bronze ledger beside the
+/// collectors). `DuckDB`'s own default would be 90% (v2.0.0 `TemporaryFileManager::GetDefaultMax`).
+///
+/// An ECS task's disk is its own ephemeral storage, which nothing else writes: there the spill takes
+/// what is free past the files the job declares it holds ([`DISK_MAX_ENV`], root ADR-0622
+/// 2026-12-10 addendum). On 2026-12-10 the ownership build's national stage hit a third of a 50 GiB
+/// task disk (16.52 GB, run b7130359, attempts 1-2) with two thirds of it unused.
 pub const DISK_SHARE: (u64, u64) = (1, 3);
 
 /// What a `DuckDB` of the publisher holds per thread: it runs at most one thread per this many
@@ -114,13 +118,9 @@ pub const DISK_MAX_ENV: &str = "FOUNDATION_PLATFORM_DUCKDB_DISK_MAX_BYTES";
 /// job declares it holds (`DISK_MAX_ENV`). Nothing is checked where no job declares it (a test, a
 /// command run by hand): every job's unit does (`declared_definitions.py` refuses a job without it).
 fn require_declared_room(spill: &Path, ceiling: u64) -> anyhow::Result<()> {
-    let Some(declared) = settings::one(DISK_MAX_ENV)? else {
+    let Some(declared) = declared_disk()? else {
         return Ok(());
     };
-    let declared: u64 = declared
-        .parse()
-        .ok()
-        .with_context(|| format!("{DISK_MAX_ENV} is not a byte count"))?;
     let measured = existing_ancestor(spill)?;
     let free = foundation_publisher_core::free_space::free_bytes(measured)?;
     ensure!(
@@ -187,16 +187,38 @@ const fn memory_limit(available: Option<u64>) -> Option<u64> {
     }
 }
 
-/// [`DISK_SHARE`] of what the filesystem of `spill` has free; the directory need not exist yet
-/// (`DuckDB` makes it at its first spill), so its nearest existing parent is measured. `None` where
-/// free space is not measured (not Unix), which keeps `DuckDB`'s own default.
+/// What `DuckDB` may spill of what the filesystem of `spill` has free ([`ceiling_of`]); the directory
+/// need not exist yet (`DuckDB` makes it at its first spill), so its nearest existing parent is
+/// measured. `None` where free space is not measured (not Unix), which keeps `DuckDB`'s own default.
 fn spill_ceiling(spill: &Path) -> anyhow::Result<Option<u64>> {
     if !cfg!(unix) {
         return Ok(None);
     }
-    Ok(Some(disk_share(
-        foundation_publisher_core::free_space::free_bytes(existing_ancestor(spill)?)?,
-    )))
+    let free = foundation_publisher_core::free_space::free_bytes(existing_ancestor(spill)?)?;
+    let own_disk = settings::one(crate::process_memory::ECS_METADATA_ENV)?.is_some();
+    Ok(Some(ceiling_of(free, own_disk, declared_disk()?)))
+}
+
+/// The bytes the job declares its stage holds on disk ([`DISK_MAX_ENV`]), if it declares them.
+fn declared_disk() -> anyhow::Result<Option<u64>> {
+    settings::one(DISK_MAX_ENV)?
+        .map(|declared| {
+            declared
+                .parse()
+                .ok()
+                .with_context(|| format!("{DISK_MAX_ENV} is not a byte count"))
+        })
+        .transpose()
+}
+
+/// The spill ceiling of `free` bytes: on a disk the process's task owns (`own_disk`, an ECS task's
+/// ephemeral storage) whose job declares what it holds, what is free past that; else
+/// [`DISK_SHARE`] of it.
+const fn ceiling_of(free: u64, own_disk: bool, declared: Option<u64>) -> u64 {
+    match (own_disk, declared) {
+        (true, Some(declared)) => free.saturating_sub(declared),
+        _ => disk_share(free),
+    }
 }
 
 /// [`DISK_SHARE`] of `free` bytes.

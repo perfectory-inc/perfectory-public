@@ -62,6 +62,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import shlex
 import subprocess
 import sys
@@ -146,6 +147,25 @@ def all_jobs(job_list=None):
 def job(job_id, job_list=None):
     """The job list's entry for `job_id`, host or AWS-only."""
     return next(entry for entry in all_jobs(job_list) if entry["id"] == job_id)
+
+
+# What a job's DuckDB stage holds on disk (its definition's disk_max, root ADR-0622), as the host's unit passes it
+# (scripts/ci/unit_memory.py): systemd's sizes.
+DISK_MAX_ENV = "FOUNDATION_PLATFORM_DUCKDB_DISK_MAX_BYTES"
+DISK_SIZE = re.compile(r"([0-9]+)([KMG])")
+DISK_UNITS = {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30}
+
+
+def disk_environment(job_id, job_list=None):
+    """The disk the job declares its DuckDB stage holds, in bytes: on the task's own disk the stage spills into what is
+    free past it (duckdb_parquet_stage::DISK_SHARE, root ADR-0622 2026-12-10 addendum). None when it declares none."""
+    declared = job(job_id, job_list).get("disk_max")
+    if declared is None:
+        return {}
+    size = DISK_SIZE.fullmatch(declared)
+    if size is None:
+        raise ValueError(f"{job_id}'s disk_max {declared!r} is not a size like 512M or 4G")
+    return {DISK_MAX_ENV: str(int(size.group(1)) * DISK_UNITS[size.group(2)])}
 
 
 def description(job_id, lane, job_list=None):
@@ -1010,6 +1030,7 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
                    **tile_environment(lane, credentials,
                                       {role: credential_process(job_id, run_id, role) for role in TILE_ROLES}),
                    **map_edit_environment(lane),
+                   **disk_environment(job_id),
                    ALLOWED_TABLES_ENV: tables_setting(job_id)}
             if files is not None:
                 env[f"{lane['env_prefix']}_FILE_IDS"] = ",".join(files)

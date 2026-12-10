@@ -39,7 +39,11 @@ use foundation_publisher_core::{
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::{gold_versions_support::PARCEL_SOURCE_CONTRACT, lineage_stewardship_lane::read_json};
+use crate::{
+    gold_versions_support::PARCEL_SOURCE_CONTRACT,
+    industrial_complex_gold_profile_store::{ProfileObjectStore, ProfileStoreConfig},
+    lineage_stewardship_lane::read_json,
+};
 use foundation_shared_kernel::settings;
 
 mod plan;
@@ -54,6 +58,11 @@ const MAX_CONCURRENCY: &str = "128";
 const EXPORT_REFUSED: i32 = 65;
 const PROGRESS: &str = "in-progress-packs.json";
 const SHARD_PLAN: &str = "shard-plan.txt";
+/// The store of the lane's packs: the lakehouse bucket. Decided once for the run, given to every step
+/// by [`Lane::child`], and opened before anything is baked, so a run that cannot reach its bucket stops
+/// at its start (2026-12-10: the first full bake on AWS, the court auction's, baked 55 977 documents
+/// and only its publish, which had been given no driver, refused the local one).
+const STORAGE_DRIVER: &str = "r2";
 
 fn lane_env(name: &str) -> anyhow::Result<String> {
     Ok(settings::required(&format!("{PREFIX}_{name}"))?)
@@ -71,6 +80,12 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
         lane.pack_lane().is_some(),
         "{name} is the host's: only a lane that serves section packs bakes here"
     );
+    let store = ProfileObjectStore::open(&ProfileStoreConfig::parse(STORAGE_DRIVER, None)?)
+        .with_context(|| format!("{name}: the lane's packs are in the lakehouse bucket"))?;
+    println!(
+        "by-pnu-bake {name}: packs in bucket {}",
+        store.bucket().unwrap_or_default()
+    );
     let gold_table = by_pnu_serving_manifest_publish::gold_table(lane);
     ensure!(
         lakehouse_domain::replaced_of(gold_table).is_some(),
@@ -81,6 +96,7 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
         work: PathBuf::from(lane_env("OUTPUT_DIR")?),
         state: PathBuf::from(lane_env("STATE_DIR")?),
         forced: settings::one(&format!("{PREFIX}_FORCE_FULL_REASON"))?,
+        driver: (lane.env("OUTPUT_STORAGE_DRIVER"), STORAGE_DRIVER.into()),
     };
     let word = bake.run()?;
     pipes::outcome(word, None);
@@ -94,6 +110,8 @@ struct Lane {
     /// What a cut run leaves to resume: kept as the lane's state object.
     state: PathBuf,
     forced: Option<String>,
+    /// [`STORAGE_DRIVER`] under the lane's name for it, set on every step.
+    driver: (String, OsString),
 }
 
 impl Lane {
@@ -110,13 +128,10 @@ impl Lane {
         let state_path = self.work.join("state.json");
         self.step(
             &format!("show-{}-by-pnu-serving-state", self.lane.name()),
-            &[
-                (
-                    "FOUNDATION_PLATFORM_BY_PNU_SERVING_STATE_PATH".to_owned(),
-                    state_path.clone().into(),
-                ),
-                (self.env("OUTPUT_STORAGE_DRIVER"), "r2".into()),
-            ],
+            &[(
+                "FOUNDATION_PLATFORM_BY_PNU_SERVING_STATE_PATH".to_owned(),
+                state_path.clone().into(),
+            )],
             "state",
         )?;
         let served = match plan::served(&read_json(&state_path)?)? {
@@ -247,7 +262,6 @@ impl Lane {
                 gold.clone().into(),
             ),
             (self.env("MAX_CONCURRENCY"), MAX_CONCURRENCY.into()),
-            (self.env("OUTPUT_STORAGE_DRIVER"), "r2".into()),
             (self.env("RESUME_FROM_LISTING"), "true".into()),
             (self.env("PACK_PROGRESS_DIR"), run.join("dongs").into()),
             (self.env("PACK_PROGRESS_BUILD"), own_build()?.into()),
@@ -465,7 +479,7 @@ impl Lane {
             env.push((self.env("FRESH_GENERATION"), shard_fresh.to_string().into()));
             env.push((self.env("FRESH_CHECK_MARKER_PATH"), checked.clone().into()));
             env.push((self.env("PACK_SUMMARY_PATH"), partial.clone().into()));
-            let code = child(
+            let code = self.child(
                 &format!("export-{}-by-pnu-section-packs", self.lane.name()),
                 &env,
                 &log,
@@ -515,10 +529,7 @@ impl Lane {
     fn retire(&self) -> anyhow::Result<()> {
         self.step(
             &format!("retire-{}-superseded-pack-generations", self.lane.name()),
-            &[
-                (self.env("OUTPUT_STORAGE_DRIVER"), "r2".into()),
-                (self.env("PACK_RETIRE_EXECUTE"), "true".into()),
-            ],
+            &[(self.env("PACK_RETIRE_EXECUTE"), "true".into())],
             "retire",
         )
     }
@@ -526,37 +537,44 @@ impl Lane {
     /// A step that must succeed, its log in the run's folder and its tail in the run's output.
     fn step(&self, subcommand: &str, env: &[(String, OsString)], name: &str) -> anyhow::Result<()> {
         let log = self.work.join(format!("{name}.log"));
-        let code = child(subcommand, env, &log)?;
+        let code = self.child(subcommand, env, &log)?;
         print_tail(&log, if code == 0 { 3 } else { 20 });
         ensure!(code == 0, "{subcommand} failed (exit {code})");
         Ok(())
+    }
+
+    /// The running publisher's `subcommand` with `env` over this run's environment and the lane's
+    /// store driver, its output into `log`: its exit code. Every step starts here, so none runs
+    /// without the driver. A step sees no Pipes bootstrap: only this command reports to Dagster.
+    fn child(
+        &self,
+        subcommand: &str,
+        env: &[(String, OsString)],
+        log: &Path,
+    ) -> anyhow::Result<i32> {
+        let file = File::create(log).with_context(|| format!("cannot write {}", log.display()))?;
+        let mut command =
+            Command::new(std::env::current_exe().context("cannot locate the running publisher")?);
+        command
+            .arg(subcommand)
+            .envs(env.iter().map(|(name, value)| (name, value)))
+            .env(&self.driver.0, &self.driver.1)
+            .stdin(Stdio::null())
+            .stdout(file.try_clone()?)
+            .stderr(file);
+        for name in pipes::BOOTSTRAP_ENV {
+            command.env_remove(name);
+        }
+        let status = command
+            .status()
+            .with_context(|| format!("cannot start {subcommand}"))?;
+        Ok(status.code().unwrap_or(-1))
     }
 }
 
 enum Shard {
     Baked,
     Split(Vec<String>),
-}
-
-/// The running publisher's `subcommand` with `env` over this run's environment, its output into
-/// `log`: its exit code. A step sees no Pipes bootstrap: only this command reports to Dagster.
-fn child(subcommand: &str, env: &[(String, OsString)], log: &Path) -> anyhow::Result<i32> {
-    let file = File::create(log).with_context(|| format!("cannot write {}", log.display()))?;
-    let mut command =
-        Command::new(std::env::current_exe().context("cannot locate the running publisher")?);
-    command
-        .arg(subcommand)
-        .envs(env.iter().map(|(name, value)| (name, value)))
-        .stdin(Stdio::null())
-        .stdout(file.try_clone()?)
-        .stderr(file);
-    for name in pipes::BOOTSTRAP_ENV {
-        command.env_remove(name);
-    }
-    let status = command
-        .status()
-        .with_context(|| format!("cannot start {subcommand}"))?;
-    Ok(status.code().unwrap_or(-1))
 }
 
 fn print_tail(log: &Path, lines: usize) {

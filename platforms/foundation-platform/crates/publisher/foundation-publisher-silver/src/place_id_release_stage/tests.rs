@@ -226,18 +226,17 @@ fn parcel_release(
     rows: &[RegistryRow],
     pairs: &[(&str, &str)],
 ) -> anyhow::Result<(Registry, Bridge)> {
-    let connection = connection(rows, pairs)?;
-    load_remap(&connection, &Source::Local)?;
-    create_built(&connection)?;
+    release_of(&connection(rows, pairs)?)
+}
+
+/// The parcel unit's release over the inputs `connection` holds.
+fn release_of(connection: &Connection) -> anyhow::Result<(Registry, Bridge)> {
+    load_remap(connection, &Source::Local)?;
+    create_built(connection)?;
     let dir = tempfile::tempdir()?;
-    let regions = load_parcel_rows(
-        &connection,
-        &Source::Local,
-        &[SERVED.to_owned()],
-        dir.path(),
-    )?;
+    let regions = load_parcel_rows(connection, &Source::Local, &[SERVED.to_owned()], dir.path())?;
     for scope in regions.keys() {
-        build_parcel_scope(&connection, scope)?;
+        build_parcel_scope(connection, scope)?;
     }
     let registry = connection
         .prepare("SELECT place_id, scope, status, current_code, redirect_to FROM built_registry WHERE unit = 'parcel'")?
@@ -261,7 +260,7 @@ fn parcel_release(
 
 #[test]
 fn the_registry_is_each_ids_newest_row_of_the_served_editions() -> anyhow::Result<()> {
-    let (registry, _) = parcel_release(ROWS, PAIRS)?;
+    let (registry, _) = parcel_release(ROWS, &[])?;
     assert_eq!(
         registry["b"],
         (
@@ -311,15 +310,29 @@ fn the_bridge_closes_a_period_and_carries_an_open_pnu_under_its_current_code() -
         bridge[&pair("b", "9999910200100080000")],
         (Some("2099-06-01".to_owned()), Some("2099-09-01".to_owned()))
     );
+    // The open PNU under a superseded code closes on the day the change took effect, and its
+    // current code opens that day under the same id (root ADR-0646 §2.2, PR 3).
     assert_eq!(
-        bridge[&pair("b", "9999910200100090000")],
-        (Some("2099-09-01".to_owned()), None)
+        bridge[&pair("a", "9999910200100070000")],
+        (Some("2099-06-01".to_owned()), Some("2099-07-01".to_owned()))
     );
     assert_eq!(
         bridge[&pair("a", "9999920200100070000")],
-        (Some(PAIR_SOURCE.to_owned()), Some(PAIR_SOURCE.to_owned()))
+        (Some("2099-07-01".to_owned()), None)
     );
-    assert!(bridge.contains_key(&pair("b", "9999920200100090000")));
+    // A period opened after the change closes the day it opened: the current code holds it from
+    // then (the day a period closes is the day the next opens).
+    assert_eq!(
+        bridge[&pair("b", "9999910200100090000")],
+        (Some("2099-09-01".to_owned()), Some("2099-09-01".to_owned()))
+    );
+    assert_eq!(
+        bridge[&pair("b", "9999920200100090000")],
+        (Some("2099-09-01".to_owned()), None)
+    );
+    assert!(bridge
+        .values()
+        .all(|(from, _)| from.as_deref() != Some(PAIR_SOURCE)));
     // A closed period is not carried.
     assert!(!bridge.contains_key(&pair("b", "9999920200100080000")));
     // Two merged old dongs with the same lot would give one new code two ids: neither is bridged.
@@ -329,6 +342,60 @@ fn the_bridge_closes_a_period_and_carries_an_open_pnu_under_its_current_code() -
         bridge[&pair("e", "9999910500100010000")],
         (Some("2099-06-01".to_owned()), Some("2099-09-01".to_owned()))
     );
+    Ok(())
+}
+
+/// Each parcel bridge line's method, by (id, code).
+fn methods(connection: &Connection) -> anyhow::Result<BTreeMap<(String, String), Option<String>>> {
+    Ok(connection
+        .prepare("SELECT place_id, code, method FROM built_bridge WHERE unit = 'parcel'")?
+        .query_map([], |row| Ok(((row.get(0)?, row.get(1)?), row.get(2)?)))?
+        .collect::<Result<_, _>>()?)
+}
+
+#[test]
+fn a_carried_line_names_the_code_change_and_the_id_holds_its_official_code() -> anyhow::Result<()> {
+    let connection = connection(ROWS, PAIRS)?;
+    let (registry, _) = release_of(&connection)?;
+    let methods = methods(&connection)?;
+    let line = |id: &str, code: &str| methods[&(id.to_owned(), code.to_owned())].clone();
+    assert_eq!(
+        line("a", "9999920200100070000"),
+        Some(CODE_CHANGE_METHOD.to_owned())
+    );
+    assert_eq!(line("a", "9999910200100070000"), None);
+    assert_eq!(registry["a"].2.as_deref(), Some("9999920200100070000"));
+    assert_eq!(registry["b"].2.as_deref(), Some("9999920200100090000"));
+    // A merge's code two ids would take carries neither: they keep their own codes.
+    assert_eq!(registry["c"].2.as_deref(), Some("9999910300100070000"));
+    Ok(())
+}
+
+#[test]
+fn a_change_in_yyyymmdd_and_one_without_a_day_are_read_as_recorded() -> anyhow::Result<()> {
+    let connection = connection(ROWS, &[])?;
+    connection.execute_batch(
+        "ALTER TABLE silver_legal_dong_code_change ALTER effective_date TYPE VARCHAR; \
+         INSERT INTO silver_legal_dong_code_change VALUES \
+           ('pair', '9999910200', '9999920200', 'dong', '20990701', 'synthetic'), \
+           ('pair', '9999910700', '9999920700', 'dong', NULL, 'synthetic');",
+    )?;
+    let (registry, bridge) = release_of(&connection)?;
+    let pair = |id: &str, code: &str| (id.to_owned(), code.to_owned());
+    assert_eq!(
+        bridge[&pair("a", "9999920200100070000")],
+        (Some("2099-07-01".to_owned()), None)
+    );
+    // No day: the line opens with the superseded period, which stays open; the id keeps its code.
+    assert_eq!(
+        bridge[&pair("n", "9999920700100010000")],
+        (Some("2099-06-01".to_owned()), None)
+    );
+    assert_eq!(
+        bridge[&pair("n", "9999910700100010000")],
+        (Some("2099-06-01".to_owned()), None)
+    );
+    assert_eq!(registry["n"].2.as_deref(), Some("9999910700100010000"));
     Ok(())
 }
 

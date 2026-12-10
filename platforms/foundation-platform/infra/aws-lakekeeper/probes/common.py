@@ -21,6 +21,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from http import HTTPStatus
 
 CATALOG = os.environ["CATALOG_URL"].rstrip("/")
 TOKEN_URL = os.environ["TOKEN_URL"]
@@ -218,9 +219,10 @@ def basin_get(uri, token, path):
         return json.load(response)
 
 
-def basin_load(source):
+def basin_load(source, absent_ok=False):
     """Basin's load-table answer for `source` (namespace.table), its metadata and its metadata-location; None (and a
-    failed check) when Basin refuses it."""
+    failed check) when Basin refuses it. With `absent_ok`, a table Basin does not hold (404) is None with a note and no
+    failed check: the caller says what its absence costs (the served-tables resolver, probes/basin.py)."""
     namespace, name = source.split(".")
     basin_uri, basin_warehouse, basin_token = basin()
     try:
@@ -230,6 +232,9 @@ def basin_load(source):
         return basin_get(basin_uri, basin_token, f"{base}/namespaces/{urllib.parse.quote(namespace, safe='')}"
                                                  f"/tables/{urllib.parse.quote(name, safe='')}")
     except urllib.error.HTTPError as error:
+        if absent_ok and error.code == HTTPStatus.NOT_FOUND:
+            emit(note="Basin holds no such table", table=source)
+            return None
         check("Basin load-table", 200, error.code, table=source)
         return None
 
