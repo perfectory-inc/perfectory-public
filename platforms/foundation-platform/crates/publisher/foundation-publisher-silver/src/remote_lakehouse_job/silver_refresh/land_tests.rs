@@ -364,6 +364,57 @@ fn a_harvest_under_merged_codes_is_a_release_when_the_recorded_pairs_carry_it() 
 }
 
 #[test]
+fn a_sido_filed_again_under_its_new_code_is_read_from_the_later_filing() -> anyhow::Result<()> {
+    // Root ADR-0372, 2026-12-10 addendum. VWorld filed its 토지소유정보 harvest of 2026-10-25 under
+    // the ended 29 and 46 (updated 10-27), and on 11-18 again under 12. The vintage held 12 under its
+    // own code and carried onto, so every run from 12-04 skipped it and served the 2025-08-31 one.
+    let pairs = [
+        pair_row("pair", "98", "96", "20990601", "derived"),
+        pair_row("pair", "99", "96", "20990601", "derived"),
+    ];
+    let calendar = merger()?.with_pairs(&pairs);
+    let harvest = |new: Option<u32>, old: Option<u32>| -> anyhow::Result<LandRelease> {
+        let measured = [
+            price("SYNTHETIC-01", "97", "20990701", Some(1))?,
+            price("SYNTHETIC-02", "96", "20990701", Some(1))?,
+            price("SYNTHETIC-03", "97", "20990801", Some(2))?,
+            price("SYNTHETIC-04", "98", "20990801", old)?,
+            price("SYNTHETIC-05", "99", "20990801", old)?,
+            price("SYNTHETIC-06", "96", "20990801", new)?,
+        ];
+        let candidates = land::candidates(&rule(), &measured, converts_price)?;
+        land::select(&rule(), &candidates.found, Some(&calendar))
+    };
+    // Filed again later under the new code: the new filing is the 시도, the old ones are left out.
+    let release = harvest(Some(18), Some(10))?;
+    assert_eq!(
+        (release.vintage.as_str(), regions(&release)),
+        ("20990801", vec!["96", "97"])
+    );
+    assert_eq!(
+        release.superseded,
+        ["20990801 region=98", "20990801 region=99"]
+    );
+    assert!(release.skipped_incomplete.is_empty());
+    // The old codes updated later: they are the 시도, carried by the pairs as before.
+    let release = harvest(Some(10), Some(18))?;
+    assert_eq!(regions(&release), ["97", "98", "99"]);
+    assert_eq!(release.superseded, ["20990801 region=96"]);
+    // The same day, or a side with none: the dates do not say which, so the vintage is no release.
+    for (new, old) in [(Some(10), Some(10)), (None, Some(10)), (Some(18), None)] {
+        let release = harvest(new, old)?;
+        assert_eq!(release.vintage, "20990701", "{new:?} {old:?}");
+        assert!(
+            release.skipped_incomplete[0]
+                .contains("시도 96 is filed under 96 and again under 98,99"),
+            "{:?}",
+            release.skipped_incomplete
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn an_object_not_yet_measured_refuses_the_run_and_names_the_command() -> anyhow::Result<()> {
     let measured = [
         price("SYNTHETIC-01", "97", "20990101", None)?,
