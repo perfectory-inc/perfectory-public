@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import json
+import os
 import pathlib
 import subprocess
 import tempfile
@@ -71,10 +73,20 @@ class ThePush(unittest.TestCase):
             self.push(DIGEST, unknown_reads=10)
         self.assertIn("not readable", str(failed.exception))
 
-    def test_the_delays_are_release_push_s(self) -> None:
+    def test_both_pushes_read_their_delays_from_the_release_contract_alone(self) -> None:
+        # One place (tools/release-build.contract.json registry.read_delays_seconds): release-push.sh and this push read
+        # it, and neither writes a delay of its own.
+        delays = json.loads((ROOT / "tools" / "release-build.contract.json").read_text(encoding="utf-8"))["registry"]["read_delays_seconds"]
+        self.assertTrue(delays and all(isinstance(each, int) and each > 0 for each in delays))
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("RELEASE_PUSH_READ_DELAYS", None)
+            self.assertEqual(load().READ_DELAYS, tuple(delays))
         script = (ROOT / "scripts" / "ci" / "release-push.sh").read_text(encoding="utf-8")
-        self.assertIn('RELEASE_PUSH_READ_DELAYS:-1 2 4 8 16 32', script)
-        self.assertEqual(self.module.READ_DELAYS, (1, 2, 4, 8, 16, 32))
+        self.assertIn('["registry"]["read_delays_seconds"]', script)
+        self.assertIn('${RELEASE_PUSH_READ_DELAYS:-$contract_delays}', script)
+        spelled = " ".join(str(each) for each in delays)
+        for path in (ROOT / "scripts" / "ci" / "release-push.sh", ROOT / "scripts" / "deploy" / "aws-images-record.py"):
+            self.assertNotIn(spelled, path.read_text(encoding="utf-8"), path.name)
 
 
 if __name__ == "__main__":

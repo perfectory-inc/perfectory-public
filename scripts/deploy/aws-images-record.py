@@ -59,11 +59,13 @@ def manifest_image():
     return module
 
 
-# GHCR answers a read of a manifest it has just taken with "manifest unknown" for a while (eventual consistency:
-# release 9ceef878 on 2026-12-02, scripts/ci/release-push.sh; e3a551ed9's aws-images on 2026-12-10, a tag read a second
-# after its push). skopeo's --retry-times does not retry that answer (containers/common pkg/retry IsErrorRetryable:
-# ErrorCodeManifestUnknown is final), so the read waits as release-push.sh's does, after each of the same delays.
-READ_DELAYS = tuple(int(each) for each in os.environ.get("RELEASE_PUSH_READ_DELAYS", "1 2 4 8 16 32").split())
+# GHCR answers a read of a manifest it has just taken with "manifest unknown" for a while, and skopeo's --retry-times
+# does not retry that answer: the read waits after each of the release contract's delays, as release-push.sh's does
+# (tools/release-build.contract.json registry.read_delays_seconds and its reason; RELEASE_PUSH_READ_DELAYS overrides
+# them for a self-test).
+RELEASE_CONTRACT = ROOT / "tools" / "release-build.contract.json"
+READ_DELAYS = tuple(int(each) for each in os.environ["RELEASE_PUSH_READ_DELAYS"].split()) if "RELEASE_PUSH_READ_DELAYS" in os.environ else \
+    tuple(json.loads(RELEASE_CONTRACT.read_text(encoding="utf-8"))["registry"]["read_delays_seconds"])
 
 
 def readable(reference: str, digest: str) -> bool:

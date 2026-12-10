@@ -18,8 +18,9 @@
 # (--digestfile), which must be the signed one. Then the registry is read back by that digest, not by
 # the tag: GHCR answers a read of something just pushed with "manifest unknown" for a while (eventual
 # consistency; 2026-12-02 run 46795321286 failed the 9ceef878 release on a tag it had pushed a second
-# before, and the tag was there minutes later). The read is retried after each of
-# RELEASE_PUSH_READ_DELAYS (seconds, about a minute in all); still unreadable after the last, the run fails.
+# before, and the tag was there minutes later). The read is retried after each of the contract's
+# registry.read_delays_seconds (about a minute in all; RELEASE_PUSH_READ_DELAYS overrides them for the self-test);
+# still unreadable after the last, the run fails.
 set -euo pipefail
 
 release="${1:?usage: release-push.sh <release-dir> <owner>}"
@@ -39,7 +40,8 @@ bash "$(dirname "$0")/ghcr-login.sh" skopeo >/dev/null
 
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
-read -r -a delays <<<"${RELEASE_PUSH_READ_DELAYS:-1 2 4 8 16 32}"
+contract_delays="$(python3 -c 'import json, sys; print(" ".join(str(each) for each in json.load(open(sys.argv[1], encoding="utf-8"))["registry"]["read_delays_seconds"]))' "$contract" | tr -d '\r')"
+read -r -a delays <<<"${RELEASE_PUSH_READ_DELAYS:-$contract_delays}"
 
 # The raw manifest the registry serves at <ref> hashes to <digest>; retried after each delay while GHCR
 # catches up with a push.
