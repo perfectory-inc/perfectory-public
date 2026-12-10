@@ -175,15 +175,17 @@ class OneListOfTables(unittest.TestCase):
 
 
 class TheRestoreOnAws(unittest.TestCase):
-    def test_it_runs_once_the_window_pins_an_export_and_then_only_when_the_pin_changes(self):
+    def test_it_runs_once_the_window_pins_an_export_and_then_rechecks_after_each_configuration_run(self):
         # The window (2026-12-10) pinned the host's export by its name and its dump's sha256; null leaves nothing to run.
         self.assertRegex(body("local.identity_ledger_export"), r"^\d{4}-\d{2}-\d{2}-identity-ledger$")
         self.assertRegex(body("local.identity_ledger_sha256"), r"^[0-9a-f]{64}$")
         run = body("terraform_data.identity_ledger")
         self.assertEqual(run["count"], "${local.identity_runs && local.identity_ledger_export != null && "
                                        "local.identity_ledger_sha256 != null ? 1 : 0}")
+        # A configuration run may change the owner's subject: the restored ledger's check branch runs again, writing nothing.
         self.assertEqual(run["triggers_replace"], {"export": "${local.identity_ledger_export}",
-                                                   "sha256": "${local.identity_ledger_sha256}"})
+                                                   "sha256": "${local.identity_ledger_sha256}",
+                                                   "config": "${terraform_data.identity_config[0].id}"})
         self.assertIn('"fetch", "identity-ledger", coalesce(local.identity_ledger_export, "unset"), coalesce(local.identity_ledger_sha256, "unset")',
                       body("aws_ecs_task_definition.identity_ledger")["container_definitions"])
         for address in ("aws_ecs_task_definition.identity_ledger", "aws_iam_role.identity_ledger"):
@@ -218,14 +220,19 @@ class TheRestoreOnAws(unittest.TestCase):
     def test_the_configuration_names_the_owner_it_re_links_to(self):
         zitadel = aws_stack.stack(PLATFORM / "infra" / "identity-zitadel")
         owner = zitadel["data"]["zitadel_human_users"]["owner"]
-        # Zitadel's setup stores the first human at the org's primary domain (cmd/setup/03.go): a bare name matches nobody.
-        self.assertEqual(owner["user_name"], '${strcontains(var.owner_username, "@") ? var.owner_username : '
-                                             '"${var.owner_username}@${data.zitadel_org.staff.primary_domain}"}')
-        self.assertEqual(owner["user_name_method"], "TEXT_QUERY_METHOD_EQUALS")
-        self.assertEqual(owner["lifecycle"][0]["postcondition"][0]["condition"], "${length(self.user_ids) == 1}")
+        # Either form Zitadel stores the owner's name in, each matched exactly (cmd/setup/03.go), and exactly one in all.
+        at_domain = zitadel["data"]["zitadel_human_users"]["owner_at_domain"]
+        self.assertEqual(owner["user_name"], "${var.owner_username}")
+        self.assertEqual(at_domain["user_name"], "${var.owner_username}@${data.zitadel_org.staff.primary_domain}")
+        for lookup in (owner, at_domain):
+            self.assertEqual(lookup["user_name_method"], "TEXT_QUERY_METHOD_EQUALS")
         self.assertEqual(zitadel["data"]["zitadel_org"]["staff"]["id"], "${local.org_id}")
+        exactly_one = "${length(local.owner_ids) == 1}"
+        self.assertEqual(zitadel["output"]["results"]["precondition"][0]["condition"], exactly_one)
+        grant = zitadel["resource"]["zitadel_user_grant"]["access_owner"]
+        self.assertEqual(grant["lifecycle"][0]["precondition"][0]["condition"], exactly_one)
         results = zitadel["output"]["results"]["value"]
-        self.assertIn("owner_subject = one(data.zitadel_human_users.owner.user_ids)", results)
+        self.assertIn("owner_subject = one(local.owner_ids)", results)
         self.assertIn({"name": "TF_VAR_owner_username", "value": "${local.zitadel.owner_username}"},
                       body("local.identity_config_inputs"))
 

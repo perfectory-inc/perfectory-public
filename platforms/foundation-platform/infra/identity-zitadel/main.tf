@@ -135,25 +135,33 @@ locals {
   org_id = one(data.zitadel_orgs.staff.ids)
 }
 
-# The owner the setup task made. Zitadel's setup stores the first human as `<username>@<the org's IAM domain>` when the
-# instance does not require login domains and the name has no `@` (cmd/setup/03.go, FirstInstance); that domain is the
-# org's primary one. A bare `owner` matched nobody and `one` of the empty list was null, which left the identity
-# results' owner_subject empty and failed the Access grant (aws-apply 48512170290, 2026-12-10). Exactly one or the plan
-# stops here.
+# The owner the setup task made, found by its exact user name in either form Zitadel stores it: bare, or
+# `<name>@<the org's IAM domain>` (the org's primary domain), which Zitadel's setup writes when the instance does not
+# require login domains and the name has no `@` (zitadel cmd/setup/03.go, FirstInstance). The two together must name
+# exactly one user: the identity results' owner_subject, the Access grant and the owner-password move all hang on it,
+# and `one` of an empty list is a silent null (aws-apply 48512170290, 2026-12-10: the bare name matched nobody).
 data "zitadel_org" "staff" {
   id = local.org_id
 }
 
 data "zitadel_human_users" "owner" {
   org_id           = local.org_id
-  user_name        = strcontains(var.owner_username, "@") ? var.owner_username : "${var.owner_username}@${data.zitadel_org.staff.primary_domain}"
+  user_name        = var.owner_username
   user_name_method = "TEXT_QUERY_METHOD_EQUALS"
-  lifecycle {
-    postcondition {
-      condition     = length(self.user_ids) == 1
-      error_message = "The owner's user name (var.owner_username at the org's primary domain) matches ${length(self.user_ids)} users, not exactly one."
-    }
-  }
+}
+
+data "zitadel_human_users" "owner_at_domain" {
+  org_id           = local.org_id
+  user_name        = "${var.owner_username}@${data.zitadel_org.staff.primary_domain}"
+  user_name_method = "TEXT_QUERY_METHOD_EQUALS"
+}
+
+locals {
+  owner_ids = distinct(concat(data.zitadel_human_users.owner.user_ids, data.zitadel_human_users.owner_at_domain.user_ids))
+  owner_found = (
+    "the owner's user name matches ${length(data.zitadel_human_users.owner.user_ids)} users bare and "
+    + "${length(data.zitadel_human_users.owner_at_domain.user_ids)} at the org's primary domain, not exactly one"
+  )
 }
 
 resource "zitadel_project" "platform" {
@@ -224,8 +232,14 @@ resource "zitadel_project_role" "access" {
 resource "zitadel_user_grant" "access_owner" {
   org_id     = local.org_id
   project_id = zitadel_project.access.id
-  user_id    = one(data.zitadel_human_users.owner.user_ids)
+  user_id    = one(local.owner_ids)
   role_keys  = [zitadel_project_role.access.role_key]
+  lifecycle {
+    precondition {
+      condition     = length(local.owner_ids) == 1
+      error_message = local.owner_found
+    }
+  }
 }
 
 # Access reads the address from the ID token (its generic OIDC connector), so the token carries the user info.
@@ -275,9 +289,13 @@ resource "zitadel_login_policy" "staff" {
 
 output "results" {
   sensitive = true
+  precondition {
+    condition     = length(local.owner_ids) == 1
+    error_message = local.owner_found
+  }
   value = merge({
     project_id    = zitadel_project.platform.id
-    owner_subject = one(data.zitadel_human_users.owner.user_ids)
+    owner_subject = one(local.owner_ids)
     consoles = { for name, app in zitadel_application_oidc.console : name => {
       client_id     = app.client_id
       client_secret = app.client_secret

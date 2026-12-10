@@ -111,9 +111,12 @@ resource "aws_ecs_task_definition" "identity_ledger" {
 
 resource "terraform_data" "identity_ledger" {
   count = local.identity_runs && local.identity_ledger_export != null && local.identity_ledger_sha256 != null ? 1 : 0
+  # Every configuration run too: the results' owner_subject may change with it, and a ledger already restored takes the
+  # restore's check branch, which writes nothing and fails unless the staff member is linked to the current subject.
   triggers_replace = {
     export = local.identity_ledger_export
     sha256 = local.identity_ledger_sha256
+    config = terraform_data.identity_config[0].id
   }
   provisioner "local-exec" {
     interpreter = ["bash"]
