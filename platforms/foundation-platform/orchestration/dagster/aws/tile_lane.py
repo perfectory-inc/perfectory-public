@@ -4,8 +4,8 @@
 
 - `tiles/<unit>/inputs`, an observable source asset partitioned by the unit's prefixes (a dynamic partition per
   시도, added as the served table's head holds them): each prefix's input version, the rows and digest sum its 시도
-  has at the served table's head. Observed at the lane's `tiles.inputs_cron`, in the run's own task (the step reads
-  catalog metadata only).
+  has at the served table's head. Observed at the lane's `tiles.inputs_cron` by one run of every prefix (the
+  schedule `<id>_inputs`), in the run's own task (the step reads catalog metadata only).
 - `tiles/<unit>/partitions`, partitioned the same way: one prefix's archive, baked in the lane's tiles task (GDAL and
   tippecanoe, task_lane.run) unless R2 holds the archive of its rows; started when its input version moves
   (eager), or again at the cron's tick after a failed run (§4).
@@ -25,8 +25,8 @@ import subprocess
 
 from dagster import (AllPartitionMapping, AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetDep, AssetKey,
                      AssetRecordsFilter, AutomationCondition, AutomationConditionSensorDefinition, DataVersion,
-                     DataVersionsByPartition, DefaultSensorStatus, DynamicPartitionsDefinition, Failure,
-                     MaterializeResult, asset, define_asset_job, observable_source_asset)
+                     DataVersionsByPartition, DefaultScheduleStatus, DefaultSensorStatus, DynamicPartitionsDefinition,
+                     Failure, MaterializeResult, ScheduleDefinition, asset, define_asset_job, observable_source_asset)
 
 import collect_lane
 import task_lane
@@ -144,9 +144,7 @@ def definitions(job_id, lane, platform, job_list):
         return answer["outcome"], answer["report"].summary or {}
 
     @observable_source_asset(key=inputs_key, partitions_def=partitions_def, group_name=GROUP,
-                             description=f"Each prefix's input version at the served head ({description}).",
-                             automation_condition=AutomationCondition.cron_tick_passed(
-                                 lane["tiles"]["inputs_cron"], cron_timezone="UTC").with_label("inputs_cron"))
+                             description=f"Each prefix's input version at the served head ({description}).")
     def inputs(context):
         import boto3
 
@@ -216,10 +214,20 @@ def definitions(job_id, lane, platform, job_list):
 
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)
     sensor = AutomationConditionSensorDefinition(
-        f"{job_id}_automation", target=keys(lane), run_tags=tags, default_status=DefaultSensorStatus.RUNNING,
+        f"{job_id}_automation", target=[partitions_key, merged_key, release_key], run_tags=tags,
+        default_status=DefaultSensorStatus.RUNNING,
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
-        description=f"Observes, bakes, merges and releases {unit(lane)} with the lane's run tags.")
+        description=f"Bakes, merges and releases {unit(lane)} with the lane's run tags.")
     # Named as every lane's job (definitions.lane_job_name).
     job = define_asset_job(f"{job_id}_job", selection=[merged_key, release_key], run_tags=tags,
                            description=f"Merges and releases {unit(lane)} by hand with the lane's run tags.")
-    return [inputs, partitions, merged, release], sensor, job
+    # The inputs are observed by one run at the cron's tick, never by a condition of the asset: a condition is judged per
+    # partition, and the prefixes are the dynamic partitions the observation itself adds, so before the first one there
+    # is none to start it (W135 2026-12-10: the three lanes' sensors judged every tick and started nothing), and after
+    # it there would be one observation run per prefix. One run observes every prefix (DataVersionsByPartition).
+    observe = define_asset_job(f"{job_id}_inputs", selection=[inputs_key], run_tags=tags,
+                               description=f"Observes every prefix's input version of {unit(lane)}.")
+    schedule = ScheduleDefinition(name=f"{job_id}_inputs", job=observe, cron_schedule=lane["tiles"]["inputs_cron"],
+                                  execution_timezone="UTC", default_status=DefaultScheduleStatus.RUNNING,
+                                  description=f"Observes {unit(lane)}'s inputs at the lane's tiles.inputs_cron.")
+    return [inputs, partitions, merged, release], sensor, [job, observe], schedule
