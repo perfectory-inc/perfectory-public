@@ -373,6 +373,37 @@ class WhatARunReports(unittest.TestCase):
         self.assertEqual(self.checks(result), {"ready": False, "collected": False})
         self.assertEqual(self.versions(result), {f"collect/{self.JOB}": wrote.run_id})
 
+    def test_a_load_whose_command_waits_materializes_at_its_version_and_settles_nothing(self):
+        # 2026-12-10 (W129): a versions build whose command said its Silver held no snapshot yet materialized nothing,
+        # and under Dagster Pipes that failed its run (UnderPipes.test_a_load_whose_command_waits_succeeds). It
+        # materializes at the version it had, the first time at the waiting one, and what it last settled stays the run
+        # that read: a load that waits for days is not fresh, and its code version is not taken as derived.
+        module, collect_lane = load(hosted=set())
+        self.JOB = "industrial_land_sale_notice_silver"
+        keys = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
+                    and definition.node_def.name == self.JOB).keys
+        what = "silver.t holds no snapshot yet"
+
+        def waits(*args, **kwargs):
+            raise collect_lane.NotReady(what, collect_lane.Report(waiting=what))
+
+        instance = dagster.DagsterInstance.ephemeral()
+        first, _ = self.run_lane(waits, instance)
+        self.assertTrue(first.success)
+        self.assertEqual(set(self.versions(first).values()), {collect_lane.WAITING},
+                         "no version yet: the waiting one, which names no run that wrote")
+        self.assertEqual({module.alerts.settled(instance, each) for each in keys}, {None})
+        wrote, _ = self.run_lane(lambda *a, **k: ran("changed"), instance)
+        result, _ = self.run_lane(waits, instance)
+        self.assertTrue(result.success)
+        self.assertFalse(self.checks(result)["ready"])
+        self.assertEqual(set(self.versions(result).values()), {wrote.run_id}, "nothing downstream starts")
+        self.assertEqual({module.alerts.settled(instance, each).run_id for each in keys}, {wrote.run_id})
+        written = {each: instance.fetch_materializations(each, limit=2).records[-1] for each in keys}
+        self.assertEqual({each: module.settled_code_version(instance, each) for each in keys},
+                         {each: record.asset_materialization.tags.get("dagster/code_version")
+                          for each, record in written.items()})
+
     def test_a_load_not_ready_waits_without_failing(self):
         # W109g: 2026-12-01 21:24Z ILIS's new load found its catalog slot empty. Since W131 a Lakekeeper apply that
         # fails no longer holds the platform's back, so a load may meet a missing slot for hours: it waits (its ready
@@ -756,7 +787,7 @@ class UnderPipes(unittest.TestCase):
 
     JOB = "onbid_public_auction_collect"
 
-    def run_lane(self, word, exit_code=0, instance=None, store=None, step_retry=None):
+    def run_lane(self, word, exit_code=0, instance=None, store=None, step_retry=None, catalog=None):
         import test_aws_collect_lane as plain
 
         module, collect_lane = load(hosted=set(), step_retry=step_retry or ONE_ATTEMPT)
@@ -772,7 +803,8 @@ class UnderPipes(unittest.TestCase):
             fake.write_text(PIPES_PUBLISHER, encoding="utf-8")
 
             def collect(job_id, run_id, secrets, parameters, vendor, log, launch):
-                return real(job_id, run_id, plain.secrets_for(*lane["secrets"]), plain.Parameters({}), plain.Vendor(), log, launch,
+                return real(job_id, run_id, plain.secrets_for(*lane["secrets"]), plain.Parameters(catalog or {}),
+                            plain.Vendor(), log, launch,
                             program=[sys.executable, str(fake)], store_factory=lambda credentials: store)
 
             env = {"FAKE_PREFIX": lane["env_prefix"], "FAKE_WORD": word, "FAKE_EXIT": str(exit_code)}
@@ -825,9 +857,28 @@ class UnderPipes(unittest.TestCase):
         self.assertEqual({name: check.passed for name, check in checks.items()}, {"ready": False, "collected": False})
         self.assertEqual(checks["ready"].metadata["waits for"].value, "the source's first release")
         self.assertEqual(checks["collected"].severity, dagster.AssetCheckSeverity.WARN)
-        self.assertEqual(self.versions(result), {f"collect/{self.JOB}": result.run_id},
-                         "its command ran: materialized, at a first version here (the asset had none)")
+        self.assertEqual(self.versions(result), {f"collect/{self.JOB}": "waiting"},
+                         "its command ran: materialized, at the waiting version here (the asset had none)")
         self.assertEqual(len(store.puts), 1, "its state goes back all the same")
+
+    def test_a_load_whose_command_waits_succeeds(self):
+        # 2026-12-10 15:34-15:36Z: three versions builds whose Silver the reconciler had made again, empty, said they
+        # wait, and each run failed: "did not yield or return expected outputs" (Dagster 1.13.27 open_pipes_session
+        # makes every selected output required, skippable or not). A wait is no failure: the run succeeds, its ready
+        # check fails, and the waiting cron asks again (start_condition).
+        import test_aws_collect_lane as plain
+
+        _, collect_lane = load(hosted=set())
+        self.JOB = "industrial_land_sale_notice_silver"
+        name = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["name"]
+        client = {**{f"/{name}/principal/{self.JOB}/{field}": plain.CLIENT[field] for field in ("client_id", "client_secret")},
+                  **{f"/{name}/catalog/{field}": plain.CLIENT[field]
+                     for field in ("token_uri", "scope", "catalog_uri", "warehouse")}}
+        result, _ = self.run_lane("not-ready", catalog=client)
+        self.assertTrue(result.success)
+        self.assertFalse(self.checks(result)["ready"].passed)
+        self.assertTrue(self.versions(result), "every table of the load is materialized")
+        self.assertEqual(set(self.versions(result).values()), {collect_lane.WAITING})
 
     def test_a_command_that_exits_non_zero_fails_after_saving_its_state(self):
         result, store = self.run_lane("changed", exit_code=3)

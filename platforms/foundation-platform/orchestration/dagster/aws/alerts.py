@@ -203,6 +203,29 @@ def asset_lane(instance, key):
     return (run.tags.get(collect_lane.LANE_TAG) if run is not None else None) or key.to_user_string()
 
 
+def settled(instance, key):
+    """The newest materialization record of `key` whose run did not wait (outcome collect_lane.WAITING), None without
+    one: what the asset last settled. A run that waits for an input materializes the asset at its unchanged data version
+    (definitions.collector; Dagster Pipes wants every selected asset of a step that opened a session), and Dagster then
+    takes it as the asset's latest, with the code version and input versions of a run that read nothing (coordinator
+    2026-12-10, W129). Whatever asks what a lane last did, not when it last ran, reads this one: the re-derive
+    comparison (definitions.collector) and the freshness and behind judges."""
+    cursor = None
+    while True:
+        page = instance.fetch_materializations(key, limit=SETTLED_PAGE, cursor=cursor)
+        for record in page.records:
+            outcome = (record.asset_materialization.metadata or {}).get("outcome")
+            if outcome is None or outcome.value != collect_lane.WAITING:
+                return record
+        if not page.has_more:
+            return None
+        cursor = page.cursor
+
+
+# The materializations read at a time while looking past a lane's waiting ones (a page, not a bound).
+SETTLED_PAGE = 50
+
+
 @sensor(name="alarm_on_lane_incidents", default_status=DefaultSensorStatus.RUNNING, minimum_interval_seconds=60)
 def alarm_on_lane_incidents(context: SensorEvaluationContext):
     instance = context.instance

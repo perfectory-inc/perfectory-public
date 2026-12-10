@@ -94,7 +94,9 @@ MATERIALIZES = "changed"
 # A rule ended the run (a provider's block or refusal, or every planned API parked until its quota's reset;
 # foundation_publisher_core::provider_outcome::STOPPED): the step marks its run not to be retried (definitions.py).
 STOPPED = "stopped"
-QUIET = ("unchanged", "waiting", "skipped")
+# An input of the run is not there yet: it asked nothing (foundation_publisher_core::pipes::not_ready).
+WAITING = "waiting"
+QUIET = ("unchanged", WAITING, "skipped")
 # Labels of a run (the UI filters by them); the run queue limits by neither (root ADR-0630 §4).
 KIND_TAG = "perfectory-platform/kind"
 LANE_TAG = "perfectory-platform/lane"
