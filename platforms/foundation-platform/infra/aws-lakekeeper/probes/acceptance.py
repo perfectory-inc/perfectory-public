@@ -505,6 +505,123 @@ def json_canonical(text):
     return json.dumps(canonical(value), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
+JSON_KINDS = {dict: "object", list: "array", str: "string", bool: "boolean", int: "number", float: "number",
+              type(None): "null"}
+# A member that names its array element (a round's 공매조건번호, an item's 관리번호, a file's sha256): the element's
+# identity, by which the two sides' elements of one array are paired.
+ELEMENT_KEY = re.compile(r"(_no|_nsq|_id|_number|_seq|sha256)$")
+PATHS_SHOWN = 60
+
+
+def json_leaves(value, path, into):
+    """A document as its paths, each with what it holds: (kind, value) of every node at the path, arrays collapsed to
+    `[]` (the method of #2264's (a), takeover/fields.rs: a path and the kind of its value). A container's value is
+    None, so only its kind and its leaves count."""
+    kind = JSON_KINDS[type(value)]
+    if isinstance(value, dict):
+        into.setdefault(path, []).append((kind, None))
+        for name, field in value.items():
+            json_leaves(field, f"{path}.{name}", into)
+    elif isinstance(value, list):
+        into.setdefault(path, []).append((kind, None))
+        for item in value:
+            json_leaves(item, f"{path}[]", into)
+    else:
+        into.setdefault(path, []).append((kind, json.dumps(value, ensure_ascii=False)))
+    return into
+
+
+def json_elements(value, path, into):
+    """Each array's object elements by identity (their ELEMENT_KEY members); an identity two elements of one array
+    share, or none, pairs nothing."""
+    if isinstance(value, dict):
+        for name, field in value.items():
+            json_elements(field, f"{path}.{name}", into)
+    elif isinstance(value, list):
+        for item in value:
+            if isinstance(item, dict):
+                identity = json.dumps({name: field for name, field in item.items()
+                                       if ELEMENT_KEY.search(name) and not isinstance(field, (dict, list))},
+                                      sort_keys=True, ensure_ascii=False)
+                held = into.setdefault(f"{path}[]", {})
+                held[identity] = None if identity == "{}" or identity in held else item
+            json_elements(item, f"{path}[]", into)
+    return into
+
+
+class PathDifferences:
+    """What the differing documents of a takeover differ in, by path (coordinator 12-10, W136): per path, the rows
+    whose values there differ, the rows whose kinds there differ, the rows only one side holds it in, and, among the
+    array elements both sides hold under one identity, how many differ there. A path every row differs in while
+    its elements, paired, agree is the data moving (rounds closed and opened); one paired elements differ in, or
+    whose kinds differ, is the form. Kinds only, never a value (documents carry parcels and names)."""
+
+    def __init__(self):
+        self.rows = 0
+        self.rows_same_elements = 0
+        self.rows_order_only = 0
+        self.paired = {}
+        self.paths = {}
+
+    def entry(self, path):
+        return self.paths.setdefault(path, {"rows_differ": 0, "kinds_differ": 0, "old_only": 0, "new_only": 0,
+                                            "paired_differ": 0, "samples": []})
+
+    def add(self, before, after):
+        old, new = json.loads(before), json.loads(after)
+        self.rows += 1
+        old_leaves, new_leaves = json_leaves(old, "$", {}), json_leaves(new, "$", {})
+        differed = False
+        for path in old_leaves.keys() | new_leaves.keys():
+            left, right = old_leaves.get(path), new_leaves.get(path)
+            entry = None
+            if left is None or right is None:
+                entry = self.entry(path)
+                entry["old_only" if right is None else "new_only"] += 1
+            elif sorted(left, key=repr) != sorted(right, key=repr):
+                entry = self.entry(path)
+                entry["rows_differ"] += 1
+                if {kind for kind, _ in left} != {kind for kind, _ in right}:
+                    entry["kinds_differ"] += 1
+            if entry is None:
+                continue
+            differed = True
+            if len(entry["samples"]) < 3 and (left is None or right is None
+                                               or {kind for kind, _ in left} != {kind for kind, _ in right}):
+                entry["samples"].append({"old": sorted({kind for kind, _ in left or []}),
+                                         "new": sorted({kind for kind, _ in right or []})})
+        if not differed:
+            self.rows_order_only += 1
+        old_elements, new_elements = json_elements(old, "$", {}), json_elements(new, "$", {})
+        same = old_elements.keys() == new_elements.keys()
+        for array in old_elements.keys() | new_elements.keys():
+            left, right = old_elements.get(array, {}), new_elements.get(array, {})
+            same = same and left.keys() == right.keys()
+            counted = self.paired.setdefault(array, {"old": 0, "new": 0, "paired": 0, "paired_differ": 0})
+            counted["old"] += len(left)
+            counted["new"] += len(right)
+            for identity in left.keys() & right.keys():
+                if left[identity] is None or right[identity] is None:
+                    continue
+                counted["paired"] += 1
+                if left[identity] == right[identity]:
+                    continue
+                counted["paired_differ"] += 1
+                inner_old = json_leaves(left[identity], array, {})
+                inner_new = json_leaves(right[identity], array, {})
+                for path in inner_old.keys() | inner_new.keys():
+                    if sorted(inner_old.get(path, []), key=repr) != sorted(inner_new.get(path, []), key=repr):
+                        self.entry(path)["paired_differ"] += 1
+        self.rows_same_elements += same
+
+    def emit(self, column):
+        shown = sorted(self.paths.items(), key=lambda item: (-max(item[1]["rows_differ"], item[1]["old_only"],
+                                                                   item[1]["new_only"]), item[0]))
+        emit(note="T17 takeover, the paths the differing documents differ in", column=column, rows=self.rows,
+             rows_same_elements=self.rows_same_elements, rows_order_only=self.rows_order_only, paired=self.paired,
+             paths=len(self.paths), shown=[{"path": path, **entry} for path, entry in shown[:PATHS_SHOWN]])
+
+
 def instant(text):
     """An RFC 3339 instant in UTC as chrono's AutoSi writes it; any other text as it is."""
     match = RFC3339.fullmatch(text)
@@ -593,6 +710,7 @@ def step_lake_takeover(old, new, contract, sido, run):
     selected = ", ".join([*key, *compared])
     found = {"keys_old_only": 0, "keys_new_only": 0, "rows_equal": 0, "rows_differ": 0}
     differ = {column: 0 for column in compared}
+    paths = {column: PathDifferences() for column in compared if column.endswith("_json")}
     for code, rows_in_part in sorted(parts, key=lambda row: row[0] or ""):
         if code is None:
             check("T17 every row of the 시도 has its part", "a code", code)
@@ -618,8 +736,13 @@ def step_lake_takeover(old, new, contract, sido, run):
                 found["rows_differ"] += 1
                 for column, before, after in zip(compared, old_rows[item], new_rows[item], strict=True):
                     differ[column] += before != after
+                    if before != after and column in paths and isinstance(before, str) and isinstance(after, str):
+                        paths[column].add(before, after)
     emit(note="T17 takeover, the 시도 by key", parts=len(parts), **found,
          differ={column: count for column, count in differ.items() if count})
+    for column, measured in paths.items():
+        if measured.rows:
+            measured.emit(column)
     check("T17 every key of the 시도 on both sides", 0, found["keys_old_only"] + found["keys_new_only"])
     check("T17 every value of the 시도 equal", 0, found["rows_differ"], rows_equal=found["rows_equal"])
 
