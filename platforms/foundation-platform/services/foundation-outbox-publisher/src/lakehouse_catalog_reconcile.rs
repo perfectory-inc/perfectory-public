@@ -45,10 +45,13 @@ use iceberg::{
     spec::{NestedField, NestedFieldRef, Schema},
     table::Table,
     transaction::{ApplyTransactionAction, Transaction},
-    Catalog, NamespaceIdent, TableRequirement, TableUpdate,
+    Catalog, NamespaceIdent,
 };
 use lakehouse_domain::naming::naming_registry;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
+use lakehouse_infrastructure::{
+    AllowedTables, IcebergRestCatalog, LakehouseCatalogConfig, LakehouseCatalogProvider,
+};
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -305,60 +308,18 @@ fn evolved_schema(
     Ok(Some((schema, added)))
 }
 
-/// The catalog's REST prefix of the warehouse (Iceberg REST `GET /v1/config`, its `prefix`).
-async fn catalog_prefix(api: &Management, warehouse: &str) -> anyhow::Result<String> {
-    let config = api
-        .call(
-            Method::GET,
-            &format!("/catalog/v1/config?warehouse={warehouse}"),
-            None,
-            OK,
-        )
-        .await?;
-    config["overrides"]["prefix"]
-        .as_str()
-        .or_else(|| config["defaults"]["prefix"].as_str())
-        .map(str::to_owned)
-        .context("the catalog's config names no prefix")
-}
-
-/// Commits `schema` as `table`'s current schema in one REST commit of the Iceberg REST spec
-/// (`add-schema`, `set-current-schema` -1, under `assert-current-schema-id`), which Lakekeeper
-/// applies through Iceberg's metadata builder as it is (v0.15.1 `commit_tables::apply_commit`).
-/// iceberg-rust has no public way to commit it: its newest release (0.11.0, and main on 2026-12-10)
-/// adds a column only at the end of a schema and keeps `TableCommit` and `TransactionAction`
-/// crate-private. The wire format is the spec's, built from iceberg-rust's own types.
+/// Commits `schema` as `table`'s current schema through the one REST path for what iceberg-rust
+/// lacks (`IcebergRestCatalog::set_current_schema`), which Lakekeeper applies through Iceberg's
+/// metadata builder as it is (v0.15.1 `commit_tables::apply_commit`).
 async fn commit_schema(
-    api: &Management,
-    prefix: &str,
+    rest: &IcebergRestCatalog,
     table: &Table,
     schema: Schema,
 ) -> anyhow::Result<()> {
-    let ident = table.identifier();
-    let namespace = ident.namespace().as_ref();
-    ensure!(
-        namespace.len() == 1,
-        "the table {ident} is not under a namespace of one level"
-    );
-    let body = json!({
-        "identifier": {"namespace": namespace, "name": ident.name()},
-        "requirements": [serde_json::to_value(TableRequirement::CurrentSchemaIdMatch {
-            current_schema_id: table.metadata().current_schema_id(),
-        })?],
-        "updates": [
-            serde_json::to_value(TableUpdate::AddSchema { schema })?,
-            serde_json::to_value(TableUpdate::SetCurrentSchema { schema_id: -1 })?,
-        ],
-    });
-    api.call(
-        Method::POST,
-        &format!(
-            "/catalog/v1/{prefix}/namespaces/{}/tables/{}",
-            namespace[0],
-            ident.name()
-        ),
-        Some(&body),
-        OK,
+    rest.set_current_schema(
+        &table.identifier().to_string(),
+        table.metadata().current_schema_id(),
+        serde_json::to_value(schema)?,
     )
     .await?;
     Ok(())
@@ -725,7 +686,13 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     }
 
     let properties = declared_properties()?;
-    let prefix = catalog_prefix(&api, &warehouse.bucket).await?;
+    let rest = IcebergRestCatalog::new(LakehouseCatalogConfig {
+        provider: LakehouseCatalogProvider::IcebergRest,
+        catalog_uri: format!("{}/catalog", settings.catalog_url),
+        warehouse: warehouse.bucket.clone(),
+        catalog_token: Some(api.jwt.clone()),
+    })?
+    .with_allowed_tables(AllowedTables::default());
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
     for contract in &contracts {
         if committer.create_table_if_absent(contract).await? {
@@ -764,7 +731,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 &schema,
                 loaded.metadata().last_column_id(),
             )? {
-                commit_schema(&api, &prefix, &loaded, evolved)
+                commit_schema(&rest, &loaded, evolved)
                     .await
                     .with_context(|| format!("failed to add the contract's columns to {table}"))?;
                 loaded = catalog.load_table(loaded.identifier()).await?;

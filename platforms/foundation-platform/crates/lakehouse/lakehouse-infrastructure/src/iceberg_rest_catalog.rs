@@ -1001,6 +1001,40 @@ impl IcebergRestCatalog {
         outcome
     }
 
+    /// Makes `schema` (the Iceberg REST spec's JSON of a schema, its field ids assigned) the current
+    /// schema of `table_name` while its current schema is `current_schema_id`: one commit of
+    /// `add-schema` and `set-current-schema` -1 under `assert-current-schema-id` (Iceberg REST spec,
+    /// `open-api/rest-catalog-open-api.yaml`). iceberg-rust's newest release (0.11.0, and its main on
+    /// 2026-12-10) adds a column only at a schema's end and keeps a positioned commit crate-private,
+    /// so a column the contract places between two (root ADR-0124, second 2026-12-10 addendum) is
+    /// committed here, the one REST path this repository keeps for what iceberg-rust lacks.
+    ///
+    /// # Errors
+    ///
+    /// Returns `LakehouseError` when the run may not touch the table or the catalog refuses the
+    /// commit (a conflict when the current schema moved meanwhile).
+    pub async fn set_current_schema(
+        &self,
+        table_name: &str,
+        current_schema_id: i32,
+        schema: serde_json::Value,
+    ) -> Result<(), LakehouseError> {
+        self.allowed.check(table_name)?;
+        self.commit_table(
+            table_name,
+            serde_json::json!({
+                "requirements": [
+                    {"type": "assert-current-schema-id", "current-schema-id": current_schema_id}
+                ],
+                "updates": [
+                    {"action": "add-schema", "schema": schema},
+                    {"action": "set-current-schema", "schema-id": -1}
+                ]
+            }),
+        )
+        .await
+    }
+
     /// Removes tag `tag_name` of `table_name`, only while it still names `snapshot_id`
     /// (requirement `assert-ref-snapshot-id`). An absent tag is already removed. Never removes a
     /// branch.
