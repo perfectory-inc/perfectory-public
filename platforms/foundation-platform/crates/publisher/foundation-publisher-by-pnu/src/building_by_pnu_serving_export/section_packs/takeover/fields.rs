@@ -11,6 +11,14 @@
 //! or the switch is refused. Everything else that differs is data, counted per path; its source
 //! rows are gone, so the counts claim nothing more. No share of documents decides either: a path
 //! is a format change by the kinds the two sets hold, however many documents show it.
+//!
+//! A list's values are compared as one collection per path, so in a kind that changes with time (an
+//! auction's rounds) nearly every path of the list differs once its elements are replaced. What
+//! tells a replaced element from a changed one is the pairing (W136's T17 rule, one implementation
+//! with the probe's): the list's object elements of both sides are paired by their identity members
+//! (a name ending in one of [`IDENTITY_SUFFIXES`], a plain value), and the paths a pair differs in
+//! are counted apart. An identity two elements of a document share, or none, pairs nothing. The
+//! pairing is evidence alone: the verdict stays the kinds'.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::BufRead;
@@ -23,6 +31,10 @@ const SAMPLES: usize = 3;
 
 /// The pseudo-path of documents whose every path holds the same values, in another order.
 const ORDER: &str = "(order)";
+
+/// The endings of a list element's members that name it (a round's 공매조건번호 `*_no`, an item's
+/// 관리번호, a file's `sha256`): its identity, by which the two sides' elements are paired.
+const IDENTITY_SUFFIXES: &[&str] = &["_no", "_nsq", "_id", "_number", "_seq", "sha256"];
 
 /// The served Basin tables the 12-04 purge took while their lanes' packs still reflected them, so
 /// their switch compares documents field by field; each with its format changes: the path and what
@@ -51,6 +63,19 @@ pub struct Fields {
     pub new: BTreeSet<String>,
     /// Per path: the documents whose values there differ.
     pub changed: BTreeMap<String, Changed>,
+    /// Per list path (`a[]`): its object elements on both sides and their pairs by identity.
+    #[serde(default)]
+    pub paired: BTreeMap<String, Paired>,
+}
+
+/// A list path's object elements, in the documents that differ: how many each side holds, how many
+/// pairs one identity makes, and how many of those pairs differ.
+#[derive(Clone, Debug, Default, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+pub struct Paired {
+    pub served: u64,
+    pub new: u64,
+    pub pairs: u64,
+    pub differ: u64,
 }
 
 /// The documents whose values at one path differ, and a few shapes of the change, each value
@@ -59,6 +84,9 @@ pub struct Fields {
 pub struct Changed {
     pub documents: u64,
     pub samples: Vec<String>,
+    /// The pairs of list elements under one identity whose values here differ.
+    #[serde(default)]
+    pub paired_differ: u64,
 }
 
 impl Fields {
@@ -105,7 +133,56 @@ impl Fields {
         if !moved {
             self.count(ORDER, "same values -> another order".to_owned());
         }
+        self.pair(served, new);
         true
+    }
+
+    /// Pairs the two documents' list elements by identity and counts, per path, the pairs that
+    /// differ there.
+    fn pair(&mut self, served: &JsonValue, new: &JsonValue) {
+        let (served_lists, new_lists) = (elements(served), elements(new));
+        for list in served_lists
+            .keys()
+            .chain(new_lists.keys())
+            .collect::<BTreeSet<_>>()
+        {
+            let (before, after) = (served_lists.get(list), new_lists.get(list));
+            let paired = self.paired.entry(list.clone()).or_default();
+            paired.served += before.map_or(0, |held| held.elements);
+            paired.new += after.map_or(0, |held| held.elements);
+            let (Some(before), Some(after)) = (before, after) else {
+                continue;
+            };
+            for (identity, served_element) in &before.by_identity {
+                let (Some(served_element), Some(Some(new_element))) =
+                    (served_element, after.by_identity.get(identity))
+                else {
+                    continue;
+                };
+                paired.pairs += 1;
+                if served_element == new_element {
+                    continue;
+                }
+                paired.differ += 1;
+                let (inner_before, inner_after) = (
+                    flatten_at(served_element, list.clone()),
+                    flatten_at(new_element, list.clone()),
+                );
+                for path in inner_before
+                    .keys()
+                    .chain(inner_after.keys())
+                    .collect::<BTreeSet<_>>()
+                {
+                    let (one, other) = (
+                        inner_before.get(path).map_or(&[][..], Vec::as_slice),
+                        inner_after.get(path).map_or(&[][..], Vec::as_slice),
+                    );
+                    if sorted(one) != sorted(other) {
+                        self.changed.entry(path.clone()).or_default().paired_differ += 1;
+                    }
+                }
+            }
+        }
     }
 
     fn count(&mut self, path: &str, sample: String) {
@@ -137,11 +214,17 @@ impl Fields {
         let formats = self.formats();
         let changed = |path: &str| {
             self.changed.get(path).map_or_else(String::new, |changed| {
-                format!(
-                    "; {} documents: {}",
-                    changed.documents,
-                    changed.samples.join(", ")
-                )
+                let paired = if changed.paired_differ == 0 {
+                    String::new()
+                } else {
+                    format!(" ({} paired elements differ here)", changed.paired_differ)
+                };
+                let samples = if changed.samples.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", changed.samples.join(", "))
+                };
+                format!("; {} documents{paired}{samples}", changed.documents)
             })
         };
         let kinds = |kinds: &BTreeSet<&str>| {
@@ -168,6 +251,12 @@ impl Fields {
                 .filter(|path| !formats.contains_key(path.as_str()))
                 .map(|path| format!("data {path}{}", changed(path))),
         );
+        lines.extend(self.paired.iter().map(|(list, paired)| {
+            format!(
+                "elements {list}: {} served, {} new, {} pairs by identity, {} of them differ",
+                paired.served, paired.new, paired.pairs, paired.differ
+            )
+        }));
         lines
     }
 
@@ -243,6 +332,7 @@ pub fn compare_documents(lines: impl BufRead) -> anyhow::Result<JsonValue> {
         "differ": differ,
         "formats": formats,
         "changed": fields.changed,
+        "paired": fields.paired,
         "report": fields.report(),
     }))
 }
@@ -251,9 +341,17 @@ impl std::ops::AddAssign<&Fields> for Fields {
     fn add_assign(&mut self, other: &Fields) {
         self.served.extend(other.served.iter().cloned());
         self.new.extend(other.new.iter().cloned());
+        for (list, paired) in &other.paired {
+            let total = self.paired.entry(list.clone()).or_default();
+            total.served += paired.served;
+            total.new += paired.new;
+            total.pairs += paired.pairs;
+            total.differ += paired.differ;
+        }
         for (path, changed) in &other.changed {
             let total = self.changed.entry(path.clone()).or_default();
             total.documents += changed.documents;
+            total.paired_differ += changed.paired_differ;
             for sample in &changed.samples {
                 if total.samples.len() < SAMPLES && !total.samples.contains(sample) {
                     total.samples.push(sample.clone());
@@ -266,16 +364,16 @@ impl std::ops::AddAssign<&Fields> for Fields {
 /// Each leaf path of a document and its values: an object's keys joined by `.`, a list's items
 /// under `[]`; an empty list or object is a value of its own kind.
 fn flatten(document: &JsonValue) -> BTreeMap<String, Vec<JsonValue>> {
+    flatten_at(document, String::new())
+}
+
+/// [`flatten`] of a value found at `at` (a list element under its list's path).
+fn flatten_at(value: &JsonValue, at: String) -> BTreeMap<String, Vec<JsonValue>> {
     fn walk(value: &JsonValue, path: String, paths: &mut BTreeMap<String, Vec<JsonValue>>) {
         match value {
             JsonValue::Object(fields) if !fields.is_empty() => {
                 for (key, inner) in fields {
-                    let path = if path.is_empty() {
-                        key.clone()
-                    } else {
-                        format!("{path}.{key}")
-                    };
-                    walk(inner, path, paths);
+                    walk(inner, member(&path, key), paths);
                 }
             }
             JsonValue::Array(items) if !items.is_empty() => {
@@ -287,8 +385,75 @@ fn flatten(document: &JsonValue) -> BTreeMap<String, Vec<JsonValue>> {
         }
     }
     let mut paths = BTreeMap::new();
-    walk(document, String::new(), &mut paths);
+    walk(value, at, &mut paths);
     paths
+}
+
+/// The path of `key` in the object at `path`.
+fn member(path: &str, key: &str) -> String {
+    if path.is_empty() {
+        key.to_owned()
+    } else {
+        format!("{path}.{key}")
+    }
+}
+
+/// A list path's object elements in one document, and those of them an identity names alone.
+#[derive(Default)]
+struct Held<'a> {
+    elements: u64,
+    /// Per identity (its members, written in name order): the element, or `None` when two share it.
+    by_identity: BTreeMap<String, Option<&'a JsonValue>>,
+}
+
+/// Each list path's object elements of a document, by identity (see [`IDENTITY_SUFFIXES`]); the
+/// lists of every element of one list are gathered under one path, as [`flatten`] gathers values.
+fn elements(document: &JsonValue) -> BTreeMap<String, Held<'_>> {
+    fn walk<'a>(value: &'a JsonValue, path: &str, lists: &mut BTreeMap<String, Held<'a>>) {
+        match value {
+            JsonValue::Object(fields) => {
+                for (key, inner) in fields {
+                    walk(inner, &member(path, key), lists);
+                }
+            }
+            JsonValue::Array(items) => {
+                let path = format!("{path}[]");
+                for item in items {
+                    if let JsonValue::Object(members) = item {
+                        let identity = members
+                            .iter()
+                            .filter(|(name, value)| {
+                                IDENTITY_SUFFIXES
+                                    .iter()
+                                    .any(|suffix| name.ends_with(suffix))
+                                    && !value.is_object()
+                                    && !value.is_array()
+                            })
+                            .map(|(name, value)| (name.as_str(), value.to_string()))
+                            .collect::<BTreeMap<_, _>>();
+                        let held = lists.entry(path.clone()).or_default();
+                        held.elements += 1;
+                        if !identity.is_empty() {
+                            let named = identity
+                                .iter()
+                                .map(|(name, value)| format!("{name}={value}"))
+                                .collect::<Vec<_>>()
+                                .join(",");
+                            held.by_identity
+                                .entry(named)
+                                .and_modify(|shared| *shared = None)
+                                .or_insert(Some(item));
+                        }
+                    }
+                    walk(item, &path, lists);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut lists = BTreeMap::new();
+    walk(document, "", &mut lists);
+    lists
 }
 
 fn kind(value: &JsonValue) -> &'static str {
@@ -407,6 +572,55 @@ mod tests {
         assert_eq!(total.served, dong.served);
     }
 
+    /// A list whose elements were replaced differs at every path, its pairs at none; a pair that
+    /// changed counts the paths it changed in; an identity two elements share pairs nothing.
+    #[test]
+    fn list_elements_pair_by_identity_and_count_what_a_pair_changed() {
+        let mut fields = Fields::default();
+        let served = json!({"rounds": [
+            {"round_no": 1, "price": 10, "result": "fail"},
+            {"round_no": 2, "price": 9, "result": "open"},
+            {"dup_id": "x", "v": 1}, {"dup_id": "x", "v": 2},
+            {"note": "no identity"},
+        ]});
+        let new = json!({"rounds": [
+            {"round_no": 2, "price": 9, "result": "fail"},
+            {"round_no": 3, "price": 8, "result": "open"},
+            {"dup_id": "x", "v": 1}, {"dup_id": "x", "v": 3},
+            {"note": "no identity"},
+        ]});
+        assert!(fields.compare(Some(&served), Some(&new)));
+        assert_eq!(
+            fields.paired["rounds[]"],
+            Paired {
+                served: 5,
+                new: 5,
+                pairs: 1,
+                differ: 1
+            }
+        );
+        // The served and the new results are the same two values: compared as one collection the
+        // path holds no change; paired, round 2 changed its result.
+        assert_eq!(fields.changed["rounds[].result"].documents, 0);
+        assert_eq!(fields.changed["rounds[].result"].paired_differ, 1);
+        assert_eq!(fields.changed["rounds[].price"].paired_differ, 0);
+        assert_eq!(fields.changed["rounds[].round_no"].documents, 1);
+        assert!(fields.formats().is_empty());
+        let report = fields.report().join("\n");
+        assert!(
+            report.contains("data rounds[].result; 0 documents (1 paired elements differ here)")
+                && report.contains(
+                    "elements rounds[]: 5 served, 5 new, 1 pairs by identity, 1 of them differ"
+                ),
+            "{report}"
+        );
+        let mut total = Fields::default();
+        total += &fields;
+        total += &fields;
+        assert_eq!(total.paired["rounds[]"].pairs, 2);
+        assert_eq!(total.changed["rounds[].result"].paired_differ, 2);
+    }
+
     /// The command's comparison reads pairs a line each, a missing or null side as no document,
     /// and writes what the switch's comparison holds.
     #[test]
@@ -434,6 +648,7 @@ mod tests {
             compared["changed"]["n"]["samples"],
             json!(["string -> number"])
         );
+        assert_eq!(compared["changed"]["n"]["paired_differ"], 0);
         let refused = compare_documents("[1]\n".as_bytes()).expect_err("a list was read as a pair");
         assert!(format!("{refused:#}").contains("line 1"), "{refused:#}");
         Ok(())
