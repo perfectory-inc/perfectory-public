@@ -353,6 +353,16 @@ def gate_specs(keys):
             for gate in acceptance_gates.on_table(".".join(key.path[1:]))]
 
 
+def unjudged_gates(keys, why):
+    """Each of gate_specs(keys) as not judged (WARN, alerts.NOT_JUDGED, as `done` is when nothing ran): the default of
+    a run the command reported no verdict of, since Dagster wants every declared check of the step. A commit judges
+    its gates against the version before it, and a table's first version has none (W135 2026-12-10: the two boundary
+    builds committed their first versions, then failed on the gates' missing results)."""
+    return [AssetCheckResult(check_name=spec.name, asset_key=spec.asset_key, passed=False,
+                             severity=AssetCheckSeverity.WARN, metadata={alerts.NOT_JUDGED: why})
+            for spec in gate_specs(keys)]
+
+
 def data_version(instance, key, wrote, run_id):
     """The data version a run whose command ran gives asset `key` (ADR-0616 §6, 2026-12-02 addendum): the run's id when
     it wrote something new or the asset has none yet; otherwise the asset's previous one, so nothing downstream starts.
@@ -616,7 +626,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 *not_checked({"not run": str(waiting)}),
                 *(MaterializeResult(asset_key=each, metadata={"outcome": "waiting", "waits for": str(waiting)},
                                     data_version=unchanged(each)) for each in keys if materializes),
-                *reached(None, {"not run": str(waiting)}), *unstopped(True, {"not run": str(waiting)})],
+                *reached(None, {"not run": str(waiting)}), *unstopped(True, {"not run": str(waiting)}),
+                *unjudged_gates(keys, str(waiting))],
                 {}, unchanged if materializes else None), context)
             # A load waits too: its failed ready check starts it again at the waiting cron's tick (start_condition,
             # contract collect.waiting_load_cron_reason); a collector waits for its beat.
@@ -677,7 +688,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                              or word in ("waiting", "skipped"), metadata=metadata),
             *(MaterializeResult(asset_key=each, metadata=metadata, data_version=version(each)) for each in finished),
             *reached(set(finished), {"outcome": word}), *unstopped(True, {"outcome": word}),
-            *unfetched, *summary_results(result["report"].summary)], facts, version), context)
+            *unfetched, *summary_results(result["report"].summary),
+            *unjudged_gates(keys, f"the run judged no commit ({word}): a first version has none before it")],
+            facts, version), context)
         context.log.info(f"{job_id}: {word}")
 
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)
