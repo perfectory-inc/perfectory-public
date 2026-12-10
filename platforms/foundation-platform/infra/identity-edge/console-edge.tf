@@ -90,10 +90,13 @@ resource "cloudflare_zero_trust_access_policy" "console" {
   account_id = var.account_id
   name       = "staff"
   decision   = "allow"
-  include    = [{ login_method = { id = cloudflare_zero_trust_access_identity_provider.console_pin.id } }]
+  # Imported, so this is never sent: the host's allowlist stays as it is. Were the policy ever created from here, this
+  # include matches nobody (the reserved .invalid domain): it fails closed, never open.
+  include = [{ email_domain = { domain = "invalid" } }]
   lifecycle {
-    # The host's allowlist as it stands; the next change replaces it with the Zitadel provider's logins.
-    ignore_changes = [include]
+    # The next change replaces the allowlist with the Zitadel provider's logins.
+    ignore_changes  = [include]
+    prevent_destroy = true
   }
   depends_on = [cloudflare_zero_trust_organization.console]
 }
@@ -109,6 +112,9 @@ resource "cloudflare_zero_trust_access_application" "console" {
   auto_redirect_to_identity = true
   app_launcher_visible      = false
   policies                  = [{ id = cloudflare_zero_trust_access_policy.console.id, precedence = 1 }]
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "cloudflare_zero_trust_tunnel_cloudflared" "console" {

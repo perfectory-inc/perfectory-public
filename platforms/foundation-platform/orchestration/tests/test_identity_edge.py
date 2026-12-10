@@ -86,7 +86,12 @@ class TheConsoleEdgeIsAdoptedByImport(unittest.TestCase):
         self.assertEqual((app["name"], app["domain"]), ("dawneer", "${local.console_host}"))
         self.assertEqual(body("cloudflare_zero_trust_tunnel_cloudflared.console", EDGE)["name"],
                          "${local.platform.staff.console_tunnel}")
-        self.assertEqual(body("cloudflare_zero_trust_access_policy.console", EDGE)["lifecycle"][0]["ignore_changes"], ["${include}"])
+        policy = body("cloudflare_zero_trust_access_policy.console", EDGE)
+        self.assertEqual(policy["lifecycle"][0]["ignore_changes"], ["${include}"])
+        # Fails closed if ever created from here (never "any login"); neither it nor the application is destroyed.
+        self.assertEqual(policy["include"], [{"email_domain": {"domain": "invalid"}}])
+        self.assertIs(policy["lifecycle"][0]["prevent_destroy"], True)
+        self.assertIs(app["lifecycle"][0]["prevent_destroy"], True)
         self.assertEqual(body("cloudflare_zero_trust_organization.console", EDGE)["lifecycle"][0]["ignore_changes"], ["${auth_domain}"])
 
 
