@@ -272,6 +272,9 @@ pub(in crate::remote_lakehouse_job) struct LandRelease {
     pub objects: Vec<(String, LedgerObject)>,
     /// Newer vintages that did not cover the regions, for the log; they are not loaded.
     pub skipped_incomplete: Vec<String>,
+    /// Regions of the release left out because the provider filed their 시도 again under another
+    /// code and updated that later ([`SidoCalendar::restated`]), for the log.
+    pub superseded: Vec<String>,
 }
 
 impl LandRelease {
@@ -336,6 +339,23 @@ pub(in crate::remote_lakehouse_job) fn select(
                 .or_default()
                 .push(&candidate.object);
         }
+        // Root ADR-0372, 2026-12-10 addendum: a 시도 the provider filed again under another code is
+        // read from the side it updated later.
+        let mut superseded = Vec::new();
+        if let Some(sido) = sido {
+            match sido.restated(&by_region, vintage) {
+                Ok(dropped) => {
+                    for region in dropped {
+                        by_region.remove(region);
+                        superseded.push(format!("{vintage} region={region}"));
+                    }
+                }
+                Err(why) => {
+                    skipped_incomplete.push(format!("{vintage} {why}"));
+                    continue;
+                }
+            }
+        }
         let held: BTreeSet<&str> = by_region.keys().copied().collect();
         let complete = match (rule.completeness, sido) {
             (Completeness::Listed, _) => held.iter().copied().eq(rule
@@ -366,6 +386,7 @@ pub(in crate::remote_lakehouse_job) fn select(
             vintage: vintage.to_owned(),
             objects,
             skipped_incomplete,
+            superseded,
         });
     }
     bail!(
@@ -547,24 +568,87 @@ impl SidoCalendar {
                 direct.insert((*region).to_owned());
                 continue;
             }
-            let successors: Vec<&String> = self
-                .pairs
-                .get(*region)?
-                .iter()
-                .filter(|(code, effective)| {
-                    !effective.is_empty() && effective.as_str() <= day && current.contains(code)
-                })
-                .map(|(code, _)| code)
-                .collect();
-            let [successor] = successors.as_slice() else {
-                return None;
-            };
-            via_pair.insert((*successor).clone());
+            via_pair.insert(self.successor(region, day, &current)?);
         }
         if !direct.is_disjoint(&via_pair) {
             return None;
         }
         Some(direct.union(&via_pair).cloned().collect())
+    }
+
+    /// The one code in force on `day` that a recorded pair in effect by `day` carries the ended
+    /// code `region` to; `None` when no pair does, or more than one code is reached.
+    fn successor(&self, region: &str, day: &str, current: &BTreeSet<String>) -> Option<String> {
+        let successors: Vec<&String> = self
+            .pairs
+            .get(region)?
+            .iter()
+            .filter(|(code, effective)| {
+                !effective.is_empty() && effective.as_str() <= day && current.contains(code)
+            })
+            .map(|(code, _)| code)
+            .collect();
+        let [successor] = successors.as_slice() else {
+            return None;
+        };
+        Some((*successor).clone())
+    }
+
+    /// The regions of a vintage `by_region` that a re-issue supersedes (root ADR-0372, 2026-12-10
+    /// addendum).
+    ///
+    /// A 시도 held under its code on `day` and carried onto from ended codes too is one 시도 filed
+    /// twice: the provider filed it under the old codes and later again under the new one (VWorld's
+    /// 토지소유정보 of 2026-10-25: 29 and 46 updated on 10-27, 12 on 11-18). Loading both would load
+    /// its parcels twice. The side whose every object the provider updated after every object of the
+    /// other stays, as for two objects of one region (`release::newest`); the other side is left
+    /// out. `Err` names a 시도 whose two sides the update days do not order (the same day, days
+    /// that overlap, or a side without one): the vintage is not a release then.
+    pub(in crate::remote_lakehouse_job) fn restated<'a>(
+        &self,
+        by_region: &BTreeMap<&'a str, Vec<&LedgerObject>>,
+        day: &str,
+    ) -> Result<BTreeSet<&'a str>, String> {
+        let current = self.on(day);
+        let mut filed_again: BTreeMap<&'a str, Vec<&'a str>> = BTreeMap::new();
+        for region in by_region
+            .keys()
+            .filter(|region| !current.contains(**region))
+        {
+            let Some(successor) = self.successor(region, day, &current) else {
+                continue;
+            };
+            if let Some((own, _)) = by_region.get_key_value(successor.as_str()) {
+                filed_again.entry(*own).or_default().push(*region);
+            }
+        }
+        let updated = |regions: &[&str]| -> Option<(NaiveDate, NaiveDate)> {
+            let days: Option<Vec<NaiveDate>> = regions
+                .iter()
+                .flat_map(|region| by_region.get(region).into_iter().flatten())
+                .map(|object| object.provider_updated_at)
+                .collect();
+            let days = days?;
+            Some((*days.iter().min()?, *days.iter().max()?))
+        };
+        let mut dropped = BTreeSet::new();
+        for (own, old) in filed_again {
+            match (updated(&[own]), updated(&old)) {
+                (Some((own_first, _)), Some((_, old_last))) if old_last < own_first => {
+                    dropped.extend(old);
+                }
+                (Some((_, own_last)), Some((old_first, _))) if own_last < old_first => {
+                    dropped.insert(own);
+                }
+                _ => {
+                    return Err(format!(
+                        "시도 {own} is filed under {own} and again under {}, and the provider's update days do not say which is later",
+                        old.join(",")
+                    ))
+                }
+            }
+        }
+        Ok(dropped)
     }
 
     /// The 시도 codes in force on `day` (`YYYYMMDD`), in code order.

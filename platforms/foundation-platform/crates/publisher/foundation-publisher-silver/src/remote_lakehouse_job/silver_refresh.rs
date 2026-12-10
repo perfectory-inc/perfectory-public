@@ -327,6 +327,9 @@ async fn refresh_land(
     for skipped in &release.skipped_incomplete {
         println!("silver-refresh lane={lane} skipped_incomplete_release={skipped}");
     }
+    for region in &release.superseded {
+        println!("silver-refresh lane={lane} superseded_by_a_later_filing={region}");
+    }
     for (region, object) in &release.objects {
         println!(
             "silver-refresh lane={lane} release={} region={region} object={}",
