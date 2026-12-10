@@ -57,6 +57,24 @@ class TheJob(unittest.TestCase):
         self.assertNotIn("export-industrial-complex-gold-profiles", cycle)
 
 
+class TheAwsLane(unittest.TestCase):
+    """On AWS the export's R2 credential is minted on its lane's write_prefixes (config/aws-platform.contract.json),
+    and the export probes and replaces the index outside the profiles' prefix: every run's HEAD of
+    serving/industrial_complex/index/current.json was refused 403 (W134, 2026-12-10). The prefixes cover every key it
+    reads or writes, as the R2 connection contract names them (industrial_complex_documents, profile_gateway)."""
+
+    def test_its_prefixes_cover_the_index_its_history_and_the_profiles(self):
+        platform = json.loads((PLATFORM / "config/aws-platform.contract.json").read_text(encoding="utf-8"))
+        lane = platform["collect"]["lanes"]["industrial_complex_edge_export"]
+        r2 = json.loads((PLATFORM / "config/r2-connections.contract.json").read_text(encoding="utf-8"))
+        documents = r2["industrial_complex_documents"]
+        keys = [documents["index_object"], f"{documents['index_history_dir']}/1.json",
+                f"{r2['profile_gateway']['object_key']['root']}/00000000-0000-0000-0000-000000000000.json"]
+        for key in keys:
+            self.assertTrue(any(key.startswith(prefix) for prefix in lane["write_prefixes"]),
+                            f"{key} is outside {lane['write_prefixes']}")
+
+
 class TheRun(unittest.TestCase):
     def run_script(self, summary):
         with tempfile.TemporaryDirectory(prefix="complex-edge-") as directory:

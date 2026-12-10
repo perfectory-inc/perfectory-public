@@ -534,6 +534,7 @@
         },
         "work_dirs": [],
         "write_prefixes": [
+          "serving/industrial_complex/index/",
           "serving/industrial_complex/profile/"
         ],
         "read_prefixes": []
