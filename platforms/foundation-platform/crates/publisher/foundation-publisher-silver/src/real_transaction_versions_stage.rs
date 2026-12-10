@@ -241,7 +241,6 @@ impl RealTransactionKind {
         let (remap, ambiguous) =
             placement::crosswalk_tables_from(connection, CODE_CHANGES, CODE_NAMES)?;
         placement::address_code_table_from(connection, CODE_NAMES, &remap, &ambiguous)?;
-        connection.execute_batch(placement::ADDRESS_KEY_MACRO)?;
         Ok(())
     }
 
