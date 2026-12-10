@@ -88,7 +88,8 @@ pub fn open_engine(database: Option<&Path>, spill: Option<&Path>) -> anyhow::Res
         })?,
     );
     connection.execute("SET threads = ?", [threads])?;
-    let ceiling = spill.map(spill_ceiling).transpose()?.flatten();
+    let room = spill.map(spill_room).transpose()?.flatten();
+    let ceiling = room.as_ref().map(|room| room.ceiling);
     if let Some(bytes) = ceiling {
         connection.execute("SET max_temp_directory_size = ?", [format!("{bytes}B")])?;
     }
@@ -101,8 +102,8 @@ pub fn open_engine(database: Option<&Path>, spill: Option<&Path>) -> anyhow::Res
         ecs_task_headroom_bytes = ?crate::process_memory::ecs_task_headroom(),
         "duckdb engine opened"
     );
-    if let (Some(spill), Some(ceiling)) = (spill, ceiling) {
-        require_declared_room(spill, ceiling)?;
+    if let Some(room) = &room {
+        require_declared_room(room)?;
     }
     Ok(connection)
 }
@@ -114,17 +115,21 @@ pub fn open_engine(database: Option<&Path>, spill: Option<&Path>) -> anyhow::Res
 /// memory lines.
 pub const DISK_MAX_ENV: &str = "FOUNDATION_PLATFORM_DUCKDB_DISK_MAX_BYTES";
 
-/// Refuses to open when the filesystem of `spill`, less the spill `ceiling`, has less free than the
-/// job declares it holds (`DISK_MAX_ENV`). Nothing is checked where no job declares it (a test, a
-/// command run by hand): every job's unit does (`declared_definitions.py` refuses a job without it).
-fn require_declared_room(spill: &Path, ceiling: u64) -> anyhow::Result<()> {
+/// Refuses to open when the filesystem of the spill, less the spill ceiling, had less free than the
+/// job declares it holds (`DISK_MAX_ENV`), judged on the bytes the ceiling was made of
+/// ([`SpillRoom`]). Nothing is checked where no job declares it (a test, a command run by hand):
+/// every job's unit does (`declared_definitions.py` refuses a job without it).
+fn require_declared_room(room: &SpillRoom<'_>) -> anyhow::Result<()> {
     let Some(declared) = declared_disk()? else {
         return Ok(());
     };
-    let measured = existing_ancestor(spill)?;
-    let free = foundation_publisher_core::free_space::free_bytes(measured)?;
+    let SpillRoom {
+        measured,
+        free,
+        ceiling,
+    } = room;
     ensure!(
-        leaves_room(free, ceiling, declared),
+        leaves_room(*free, *ceiling, declared),
         "the disk of {} has {free} bytes free; this stage may spill {ceiling} and its job declares it holds {declared} more (definition disk_max), which does not fit. Free space, or give the job a larger disk",
         measured.display()
     );
@@ -187,16 +192,37 @@ const fn memory_limit(available: Option<u64>) -> Option<u64> {
     }
 }
 
-/// What `DuckDB` may spill of what the filesystem of `spill` has free ([`ceiling_of`]); the directory
-/// need not exist yet (`DuckDB` makes it at its first spill), so its nearest existing parent is
-/// measured. `None` where free space is not measured (not Unix), which keeps `DuckDB`'s own default.
-fn spill_ceiling(spill: &Path) -> anyhow::Result<Option<u64>> {
+/// What the filesystem of a stage's spill had free when the stage opened, and the spill ceiling made
+/// of it.
+///
+/// One measure serves both the ceiling and the open check ([`require_declared_room`]). On a task's
+/// own disk the ceiling leaves exactly the declared room, so a second measure taken after anything
+/// wrote to that disk refuses. The parcel-ownership bake's change set was refused five times so
+/// (run 6db916b9, 2026-12-10): the engine's opening line, logged to the same disk between two
+/// measures, took one 4 KiB block.
+struct SpillRoom<'a> {
+    /// The nearest existing part of the spill directory: what was measured.
+    measured: &'a Path,
+    free: u64,
+    ceiling: u64,
+}
+
+/// The [`SpillRoom`] of `spill`: what `DuckDB` may spill of what its filesystem has free
+/// ([`ceiling_of`]). The directory need not exist yet (`DuckDB` makes it at its first spill), so its
+/// nearest existing parent is measured. `None` where free space is not measured (not Unix), which
+/// keeps `DuckDB`'s own default.
+fn spill_room(spill: &Path) -> anyhow::Result<Option<SpillRoom<'_>>> {
     if !cfg!(unix) {
         return Ok(None);
     }
-    let free = foundation_publisher_core::free_space::free_bytes(existing_ancestor(spill)?)?;
+    let measured = existing_ancestor(spill)?;
+    let free = foundation_publisher_core::free_space::free_bytes(measured)?;
     let own_disk = settings::one(crate::process_memory::ECS_METADATA_ENV)?.is_some();
-    Ok(Some(ceiling_of(free, own_disk, declared_disk()?)))
+    Ok(Some(SpillRoom {
+        measured,
+        free,
+        ceiling: ceiling_of(free, own_disk, declared_disk()?),
+    }))
 }
 
 /// The bytes the job declares its stage holds on disk ([`DISK_MAX_ENV`]), if it declares them.

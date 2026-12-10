@@ -726,6 +726,20 @@ fn a_task_that_owns_its_disk_spills_into_what_its_declared_files_leave() {
     assert!(!super::leaves_room(4 * GIB, ceiling, 8 * GIB));
 }
 
+/// Run 6db916b9 (2026-12-10): the ownership bake's change set on its task's own disk, declaring
+/// 4 GiB. The ceiling leaves exactly the declared room of the bytes it was made of, so the open
+/// check judges those bytes; the same check on the disk a block later (4 KiB written between two
+/// measures) refused every retry.
+#[test]
+fn the_open_check_judges_the_bytes_the_ceiling_was_made_of() {
+    const DECLARED: u64 = 4 << 30;
+    let free = 19_138_236_416;
+    let ceiling = super::ceiling_of(free, true, Some(DECLARED));
+    assert_eq!(ceiling, 14_843_269_120);
+    assert!(super::leaves_room(free, ceiling, DECLARED));
+    assert!(!super::leaves_room(free - 4096, ceiling, DECLARED));
+}
+
 /// The 차세대 온비드 Silver load's first object into each of its eight empty tables (root
 /// ADR-0389), as `load-data-go-kr-onbid-silver` appends it.
 #[tokio::test(flavor = "multi_thread")]
