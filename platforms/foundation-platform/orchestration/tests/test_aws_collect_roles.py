@@ -32,22 +32,6 @@ MEDIA = tuple(sorted(form.split("sha256/")[0] for form in json.loads(
     if "/sha256/" in form))
 
 
-def handoff_prefixes():
-    """{Silver table: its load's handoff prefix} from the source contracts that declare one (the export writes each
-    object's converted handoff there and the load reads it where it is, root ADR-0599)."""
-    found = {}
-    for path in sorted((PLATFORM / "infra" / "lakehouse" / "contracts").glob("*-source-objects.json")):
-        document = json.loads(path.read_text(encoding="utf-8"))
-        table = (document.get("silver_refresh") or {}).get("table")
-        if table and document.get("handoff_prefix"):
-            found[table] = document["handoff_prefix"] + "/"
-    # The HUB family lanes' source contracts are derived in Rust (lakehouse-domain hub_lane_family.rs source_document).
-    for path in sorted((PLATFORM / "infra" / "lakehouse" / "contracts").glob("hub-lane-family-*.v1.json")):
-        for lane in json.loads(path.read_text(encoding="utf-8"))["lanes"]:
-            found["silver." + lane.replace("-", "_")] = "work/hubgokr__" + lane.replace("-", "_") + "/"
-    return found
-
-
 def lanes():
     return aws_stack.contract()["collect"]["lanes"]
 
@@ -180,9 +164,7 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
         # catalog also writes the index's key deltas for the host's media reconciler (coordinator 2026-11-28). The
         # parcel source contract's accepted editions are written by the one lane that contract names (W101c,
         # coordinator 2026-12-02: an edition accepted by the contract's rule, no pull request). A Silver refresh load
-        # writes and reads the handoff prefix its table's source contract declares, that one only (coordinator
-        # 2026-12-03, W121d option a: derived from the contract, never listed here).
-        handoffs = handoff_prefixes()
+        # writes no object: its export's handoff stays on the task's disk (W121g, coordinator 2026-12-10).
         declaration = json.loads((PLATFORM / "config" / "lakekeeper-declaration.v1.json").read_text(encoding="utf-8"))
         parcel = json.loads((PLATFORM / "infra" / "lakehouse" / "contracts" / "vworld-parcel-source-objects.json")
                             .read_text(encoding="utf-8"))["accepted_editions"]
@@ -194,8 +176,7 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             deltas = {f"control/media_index/{table.replace('.', '/')}/"
                       for table in declaration["lanes"].get(name, {}).get("write", [])}
             accepts = {parcel["prefix"]} if name == parcel["writer_lane"] else set()
-            owned = ({handoffs[table] for table in declaration["lanes"].get(name, {}).get("write", []) if table in handoffs}
-                     if lane["command"] == "run-silver-refresh" else set())
+            owned = set()
             # A by-PNU bake writes its kind's serving objects only (W129): the host's roots with the kind inserted
             # (root ADR-0193 §4), `serving/parcels/<kind>/` beside `.../by-pnu` and `.../packs`.
             if lane["command"] == "run-by-pnu-bake":

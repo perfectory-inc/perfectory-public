@@ -1,5 +1,6 @@
 use super::*;
 use std::io::{Cursor, SeekFrom, Write};
+use uuid::Uuid;
 
 struct Fragmented(Cursor<Vec<u8>>);
 
@@ -36,19 +37,16 @@ pub(super) fn convert_fixture_via(
     sigungu_crosswalk: &SigunguCrosswalk,
 ) -> anyhow::Result<Value> {
     let temp = std::env::temp_dir().join(format!("hub-price-{}", Uuid::new_v4()));
-    std::fs::create_dir_all(&temp)?;
+    std::fs::create_dir_all(temp.join("handoff"))?;
     let result = (|| {
         layout.rows_per_part = rows_per_part;
         let input_object_key = format!("{}/{SYNTHETIC_ZIP}", layout.source);
         let config = Config {
             vintage: layout.vintage_of(&input_object_key)?,
             input_object_key,
-            output_prefix: OutputSink::R2Object(format!(
-                "work/{}",
-                layout.source.trim_start_matches("bronze/source=")
-            )),
+            output_directory: temp.join("handoff"),
             source_snapshot_id: "SYNTHETIC-test".into(),
-            summary_path: Some(temp.join("summary.json")),
+            summary_path: temp.join("summary.json"),
         };
         let runtime = tokio::runtime::Builder::new_current_thread().build()?;
         let result = convert(
@@ -56,18 +54,9 @@ pub(super) fn convert_fixture_via(
             &config,
             &layout,
             sigungu_crosswalk,
-            |output| {
-                runtime.block_on(open_sink(
-                    &OutputSink::LocalPath(temp.join(output_name(output))),
-                    None,
-                ))
-            },
+            |output| runtime.block_on(open_sink(output, None)),
         );
-        let manifest = temp.join(output_name(
-            &config.output(&format!("{}/manifest.json", config.object_stem()?)),
-        ));
         if result.is_err() {
-            assert!(!manifest.exists(), "failed conversion published a manifest");
             assert!(
                 !temp.join("summary.json").exists(),
                 "failed conversion published summary"
@@ -75,15 +64,13 @@ pub(super) fn convert_fixture_via(
         }
         let report = result?;
         let mut value = serde_json::to_value(&report)?;
-        let persisted: Value = serde_json::from_slice(&std::fs::read(manifest)?)?;
-        assert_eq!(persisted, value);
         assert_eq!(
             serde_json::from_slice::<Value>(&std::fs::read(temp.join("summary.json"))?)?,
             value
         );
         let mut rows = Vec::<Value>::new();
         for part in &report.parts {
-            let file = std::fs::File::open(temp.join(&part.object_key))?;
+            let file = std::fs::File::open(config.output_directory.join(&part.file))?;
             let mut text = String::new();
             flate2::read::GzDecoder::new(file).read_to_string(&mut text)?;
             let decoded = text

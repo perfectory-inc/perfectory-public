@@ -77,7 +77,9 @@ def execs_a_reporting_command(text):
     """Whether a program ends by exec'ing a publisher command whose module reports through pipes::outcome."""
     for command, module in PUBLISHER_REPORTS.items():
         if re.search(rf'^\s*exec "\$\{{PUBLISHER_BIN\}}" {re.escape(command)}\s*$', text, flags=re.MULTILINE):
-            return "pipes::outcome(" in (job_specs.PLATFORM_ROOT / module).read_text(encoding="utf-8")
+            # pipes::outcome, or a form of it with what the run measured (outcome_measured, W121g).
+            return re.search(r"pipes::outcome(_measured|_warned)?\(",
+                             (job_specs.PLATFORM_ROOT / module).read_text(encoding="utf-8")) is not None
     return False
 
 

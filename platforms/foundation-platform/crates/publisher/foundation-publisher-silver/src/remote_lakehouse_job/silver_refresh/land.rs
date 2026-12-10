@@ -13,12 +13,10 @@
 //! lists on the vintage's day ([`SidoCalendar`]). A count written in the contract stopped being
 //! true on 2026-07-01, when two 시도 merged into one.
 //!
-//! A release replaces the table (gold.parcel_panel reads one `source_snapshot_id` per land table):
-//! each object is exported to its own handoff by the lane's existing export, then the handoffs are
-//! loaded in batches, the first overwriting and the rest appending. The table's ingest record
-//! names each Bronze object (`source_record_id`), so a run that stopped part way resumes at the
-//! first batch it does not hold, and a run of a loaded release writes nothing.
-use foundation_shared_kernel::settings;
+//! Each object of a release is exported to its own handoff on the task's disk by the lane's
+//! existing export; the release is compared with the table's current rows and its changes are
+//! appended in one commit (root ADR-0599). The table's ingest record names each Bronze object
+//! (`source_record_id`), so a run of a loaded release writes nothing.
 use std::{
     collections::{btree_map::Entry, BTreeMap, BTreeSet},
     path::Path,
@@ -77,7 +75,6 @@ pub(in crate::remote_lakehouse_job) struct LandRule {
     /// `source_snapshot_id` is this label, `:` and the release: the source slug in hyphens, the
     /// label the hand loads wrote (`lane.rs` derives it).
     pub snapshot_label: String,
-    pub handoff_prefix: String,
     pub handoff_suffix: String,
 }
 
@@ -104,9 +101,9 @@ impl LandRule {
         Ok(regex)
     }
 
-    /// Where the export puts one object's handoff: the prefix, the object's file stem and the
-    /// suffix (the names the hand loads used, so a handoff already there is found).
-    pub(in crate::remote_lakehouse_job) fn handoff_key(
+    /// The file one object's export writes in the task's handoff directory: the object's file stem
+    /// and the suffix.
+    pub(in crate::remote_lakehouse_job) fn handoff_name(
         &self,
         object: &LedgerObject,
     ) -> anyhow::Result<String> {
@@ -114,10 +111,7 @@ impl LandRule {
             .file_name()
             .strip_suffix(".zip")
             .with_context(|| format!("{} is not a ZIP", object.object_key))?;
-        Ok(format!(
-            "{}/{stem}{}",
-            self.handoff_prefix, self.handoff_suffix
-        ))
+        Ok(format!("{stem}{}", self.handoff_suffix))
     }
 }
 
@@ -691,17 +685,18 @@ pub(in crate::remote_lakehouse_job) fn decide(
     Decision::ExportAndLoad
 }
 
-/// The environment of one object's export (`land_use_silver_export`'s `<prefix>_*` names).
+/// The environment of one object's export (`land_use_silver_export`'s `<prefix>_*` names): it reads
+/// the object from R2 and writes its handoff to `handoff` on the task's disk.
 pub(in crate::remote_lakehouse_job) fn export_environment(
     env_prefix: &str,
     object: &LedgerObject,
-    handoff_key: &str,
+    handoff: &Path,
     source_snapshot_id: &str,
     summary_path: &Path,
 ) -> Vec<(String, String)> {
     [
         ("INPUT_OBJECT_KEY", object.object_key.clone()),
-        ("OUTPUT_OBJECT_KEY", handoff_key.to_owned()),
+        ("OUTPUT_PATH", handoff.to_string_lossy().into_owned()),
         ("SOURCE_SNAPSHOT_ID", source_snapshot_id.to_owned()),
         ("SUMMARY_PATH", summary_path.to_string_lossy().into_owned()),
     ]
@@ -710,12 +705,12 @@ pub(in crate::remote_lakehouse_job) fn export_environment(
     .collect()
 }
 
-/// The rows one export reports: `Some` for a conversion, `None` when the handoff was already in
-/// the bucket (the summary then has no counts). Refuses a summary of another snapshot id.
+/// The rows one export converted. Refuses a summary of another snapshot id or of anything but a
+/// conversion.
 pub(in crate::remote_lakehouse_job) fn export_rows(
     raw: &str,
     source_snapshot_id: &str,
-) -> anyhow::Result<Option<u64>> {
+) -> anyhow::Result<u64> {
     let summary: serde_json::Value =
         serde_json::from_str(raw).context("the export summary is not JSON")?;
     ensure!(
@@ -723,12 +718,9 @@ pub(in crate::remote_lakehouse_job) fn export_rows(
         "the export summary names another source_snapshot_id"
     );
     match summary["outcome"].as_str() {
-        Some("converted") => Ok(Some(
-            summary["output"]["row_count"]
-                .as_u64()
-                .context("a conversion summary counts its rows")?,
-        )),
-        Some("already_present") => Ok(None),
+        Some("converted") => summary["output"]["row_count"]
+            .as_u64()
+            .context("a conversion summary counts its rows"),
         other => bail!("the export summary's outcome is {other:?}"),
     }
 }
@@ -871,13 +863,18 @@ pub(in crate::remote_lakehouse_job) async fn load(
     let lane = contract.lane.id();
     runtime.reset_work()?;
     let work = runtime.work();
+    let handoff_directory = work.join(execute::HANDOFF);
+    std::fs::create_dir_all(&handoff_directory)
+        .with_context(|| format!("cannot create {}", handoff_directory.display()))?;
     let export_region =
-        |(region, object): &(String, LedgerObject)| -> anyhow::Result<(String, Option<u64>)> {
-            let handoff = rule.handoff_key(object)?;
+        |(region, object): &(String, LedgerObject)| -> anyhow::Result<(String, u64)> {
+            let handoff = handoff_directory.join(rule.handoff_name(object)?);
             let summary = work.join(format!("export-summary-{region}.json"));
             println!(
-                "silver-refresh lane={lane} release={} region={region}: exporting {} to {handoff}",
-                release.vintage, object.object_key
+                "silver-refresh lane={lane} release={} region={region}: exporting {} to {}",
+                release.vintage,
+                object.object_key,
+                handoff.display()
             );
             execute::export(
                 runtime,
@@ -886,20 +883,17 @@ pub(in crate::remote_lakehouse_job) async fn load(
             )?;
             let raw = std::fs::read_to_string(&summary)
                 .with_context(|| format!("the export left no {}", summary.display()))?;
+            let handoff = handoff
+                .to_str()
+                .with_context(|| format!("{} is not UTF-8", handoff.display()))?
+                .to_owned();
             Ok((handoff, export_rows(&raw, &identity)?))
         };
     let handoffs = export_side_by_side(&release.objects, lane, export_region)?;
-    let bucket = super::super::required_lookup(
-        &mut |name: &str| settings::one(name).ok().flatten(),
-        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
-    )?;
     let evidence_name = format!("{lane}-{}", release.vintage);
-    // Root ADR-0599: no load branch and no Spark. The handoffs are read where they are, the
+    // Root ADR-0599: no load branch and no Spark. The handoffs are read from the task's disk, the
     // release is compared from a local copy, and its changes are one commit.
-    let urls: Vec<String> = handoffs
-        .iter()
-        .map(|(key, _)| format!("s3://{bucket}/{key}"))
-        .collect();
+    let paths: Vec<String> = handoffs.iter().map(|(path, _)| path.clone()).collect();
     let objects = release.object_keys();
     let evidence: Vec<String> = release
         .objects
@@ -913,9 +907,8 @@ pub(in crate::remote_lakehouse_job) async fn load(
         &duckdb_release::Release {
             identity: &identity,
             objects: &objects,
-            handoffs: &urls,
-            // Known only when every handoff was converted by this run.
-            expected_rows: handoffs.iter().map(|(_, converted)| *converted).sum(),
+            handoffs: &paths,
+            expected_rows: Some(handoffs.iter().map(|(_, converted)| converted).sum()),
         },
         &evidence_name,
         evidence,

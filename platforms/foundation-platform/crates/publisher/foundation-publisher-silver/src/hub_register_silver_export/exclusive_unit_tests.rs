@@ -66,7 +66,16 @@ fn exclusive_unit_stream_preserves_labels_raw_fields_and_invalid_pnus() -> anyho
         assert_eq!(emitted["floor_no"], "6");
         assert_eq!(emitted["source_line_number"], index + 1);
         assert_eq!(emitted["source_record_id"], report["input_object_key"]);
-        assert_eq!(emitted["source_part_id"], parts[index / 2]["object_key"]);
+        // The same name in every run of the release: its part of the release's ZIP.
+        assert_eq!(
+            emitted["source_part_id"],
+            format!(
+                "{}/part-{:04}",
+                test_support::SYNTHETIC_ZIP.trim_end_matches(".zip"),
+                index / 2 + 1
+            )
+        );
+        assert!(parts[index / 2]["file"].is_string());
         assert_eq!(emitted["source_snapshot_id"], "SYNTHETIC-test");
         // The one form the load takes (`release_compare_stage::typed`).
         assert!(chrono::NaiveDateTime::parse_from_str(
@@ -158,7 +167,7 @@ fn exclusive_unit_layout_cannot_drop_labels_or_consume_price_fields() -> anyhow:
 }
 
 #[test]
-fn exclusive_unit_integrity_failure_never_publishes_a_completed_manifest() -> anyhow::Result<()> {
+fn exclusive_unit_integrity_failure_never_publishes_a_completed_summary() -> anyhow::Result<()> {
     let layout = crate::building_register_exclusive_unit_silver_export::layout()?;
     let mut zip =
         test_support::fixture_named(&format!("{}\n{}", row("0"), row("1")), &layout.inner_file)?;

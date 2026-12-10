@@ -29,7 +29,7 @@ fn an_inspection_row_keeps_its_register_key_and_composes_no_pnu() -> anyhow::Res
     let text = [row("123", "99999-1"), row("123", "99999-2")].join("\n");
     let report = convert_text(&text)?;
     assert_eq!(report["rows_emitted"], 2);
-    // No row carries a PNU: every row counts as pnu_bad, so the manifest accounting holds.
+    // No row carries a PNU: every row counts as pnu_bad, so the summary's accounting holds.
     assert_eq!(
         (report["pnu_ok"].clone(), report["pnu_bad"].clone()),
         (json!(0), json!(2))

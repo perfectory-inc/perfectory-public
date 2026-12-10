@@ -39,7 +39,6 @@ fn rule() -> LandRule {
         completeness: Completeness::Sido,
         listed_regions: Vec::new(),
         snapshot_label: "vworldkr-land-individual-price".to_owned(),
-        handoff_prefix: format!("work/{PRICE}"),
         handoff_suffix: ".jsonl.gz".to_owned(),
     }
 }
@@ -51,7 +50,6 @@ fn zone_rule() -> LandRule {
         completeness: Completeness::National,
         listed_regions: Vec::new(),
         snapshot_label: "vworldkr-land-use-zone-code".to_owned(),
-        handoff_prefix: format!("work/{ZONE}"),
         handoff_suffix: ".jsonl.gz".to_owned(),
     }
 }
@@ -552,12 +550,6 @@ fn every_land_contract_is_a_land_lane_of_its_export() -> anyhow::Result<()> {
         );
         assert!(contract.roles.is_empty());
         assert_eq!(
-            rule.handoff_prefix,
-            format!("work/{}", rule.source),
-            "{}",
-            lane.id()
-        );
-        assert_eq!(
             rule.snapshot_label,
             rule.source.replace("__", "-").replace('_', "-")
         );
@@ -745,9 +737,10 @@ fn a_land_contract_that_names_a_release_or_would_misload_is_refused() -> anyhow:
             Lane::LandUsePlan,
             Box::new(|v| v["handoff_suffix"] = ".jsonl".into()),
         ),
+        // an R2 handoff a load would read from: the handoff stays on the task's disk (W121g)
         (
             Lane::LandUsePlan,
-            Box::new(|v| v["handoff_prefix"] = "bronze/elsewhere".into()),
+            Box::new(|v| v["handoff_prefix"] = "work/vworldkr__land_use_plan".into()),
         ),
     ];
     for (lane, edit) in refused {
@@ -769,12 +762,13 @@ fn a_land_contract_that_names_a_release_or_would_misload_is_refused() -> anyhow:
 // ---- what a changed run starts -------------------------------------------------------------
 
 #[test]
-fn each_object_is_exported_to_its_own_handoff_under_the_release_id() -> anyhow::Result<()> {
+fn each_object_is_exported_to_its_own_handoff_on_the_tasks_disk_under_the_release_id(
+) -> anyhow::Result<()> {
     let contract = Lane::LandIndividualPrice.contract()?;
     let rule = contract.land.clone().context("a land rule")?;
     let object = ledger(PRICE, "SYNTHETIC-01", 1, None)?;
-    let handoff = rule.handoff_key(&object)?;
-    assert_eq!(handoff, format!("work/{PRICE}/SYNTHETIC-01.jsonl.gz"));
+    assert_eq!(rule.handoff_name(&object)?, "SYNTHETIC-01.jsonl.gz");
+    let handoff = Path::new("/w/handoff").join(rule.handoff_name(&object)?);
     let ExportKind::Land { env_prefix } = contract.kind else {
         anyhow::bail!("a land kind");
     };
@@ -792,7 +786,7 @@ fn each_object_is_exported_to_its_own_handoff_under_the_release_id() -> anyhow::
         object.object_key
     );
     assert_eq!(
-        env["FOUNDATION_PLATFORM_LAND_INDIVIDUAL_PRICE_OUTPUT_OBJECT_KEY"],
+        Path::new(&env["FOUNDATION_PLATFORM_LAND_INDIVIDUAL_PRICE_OUTPUT_PATH"]),
         handoff
     );
     assert_eq!(
@@ -804,15 +798,16 @@ fn each_object_is_exported_to_its_own_handoff_under_the_release_id() -> anyhow::
 }
 
 #[test]
-fn an_export_summary_says_its_rows_or_that_the_handoff_was_there() -> anyhow::Result<()> {
+fn an_export_summary_says_the_rows_it_converted() -> anyhow::Result<()> {
     let id = "vworldkr-land-individual-price:20991231";
     let converted = serde_json::json!({
         "outcome": "converted", "source": {"source_snapshot_id": id}, "output": {"row_count": 42}
     });
-    assert_eq!(land::export_rows(&converted.to_string(), id)?, Some(42));
+    assert_eq!(land::export_rows(&converted.to_string(), id)?, 42);
+    // A handoff found already written is no outcome any more: the task's disk starts empty.
     let present =
         serde_json::json!({"outcome": "already_present", "source": {"source_snapshot_id": id}});
-    assert_eq!(land::export_rows(&present.to_string(), id)?, None);
+    assert!(land::export_rows(&present.to_string(), id).is_err());
     assert!(land::export_rows(
         &converted.to_string(),
         "vworldkr-land-individual-price:20990101"

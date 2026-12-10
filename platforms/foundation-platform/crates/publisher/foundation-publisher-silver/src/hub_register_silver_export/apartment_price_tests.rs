@@ -19,7 +19,7 @@ fn row(san: &str) -> String {
 
 #[test]
 fn parts_written_by_parallel_workers_keep_the_source_order_and_count() -> anyhow::Result<()> {
-    // The workers finish parts out of order; the manifest lists them by number, each holds the
+    // The workers finish parts out of order; the summary lists them by number, each holds the
     // next rows_per_part rows of the member, and a rejected row only moves a boundary.
     let mut text = String::new();
     for line in 1..=101 {
@@ -37,8 +37,8 @@ fn parts_written_by_parallel_workers_keep_the_source_order_and_count() -> anyhow
     let parts = result["parts"].as_array().context("expected JSON array")?;
     assert_eq!(parts.len(), 34);
     for (index, part) in parts.iter().enumerate() {
-        let name = part["object_key"].as_str().context("expected key")?;
-        assert!(name.contains(&format!("/part-{:04}", index + 1)), "{name}");
+        let name = part["file"].as_str().context("expected file")?;
+        assert_eq!(name, format!("part-{:04}.jsonl.gz", index + 1));
         assert_eq!(part["rows"], if index == 33 { 1 } else { 3 });
     }
     let rows = result["decoded_rows"]
@@ -155,7 +155,7 @@ fn rejects_later_bad_width_without_losing_pnu_bad_rows() -> anyhow::Result<()> {
 }
 
 #[test]
-fn crc_failure_after_rotation_does_not_publish_manifest() -> anyhow::Result<()> {
+fn crc_failure_after_rotation_does_not_publish_its_summary() -> anyhow::Result<()> {
     let mut zip = fixture(&format!("{}\n{}\n{}\n", row("0"), row("0"), row("1")))?;
     let central = zip
         .windows(4)

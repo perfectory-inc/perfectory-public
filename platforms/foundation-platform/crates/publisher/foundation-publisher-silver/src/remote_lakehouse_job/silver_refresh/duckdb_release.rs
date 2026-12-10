@@ -1,7 +1,7 @@
 //! A release appended to `main` as its changes without Spark and without a branch (root ADR-0599).
 //!
-//! The lane's export left the release as gzip JSON Lines handoffs on R2. `DuckDB` inside the
-//! publisher copies them once into a local Parquet file in the lane's state directory, checks the
+//! The lane's export left the release as handoffs on the task's disk (gzip JSON Lines or Parquet,
+//! W121g). `DuckDB` inside the publisher copies them once into a local Parquet file in the lane's state directory, checks the
 //! rows, compares the copy with the current rows of `main` at one pinned snapshot bucket by
 //! bucket (`release_compare_stage`), and the publisher appends every bucket's changed rows in one
 //! commit that records the release's objects, its change record and its edition. A reader never
@@ -81,7 +81,7 @@ pub(in crate::remote_lakehouse_job) struct Release<'a> {
     pub identity: &'a str,
     /// The Bronze objects of the release: what `main` records as loaded.
     pub objects: &'a [String],
-    /// The gzip JSON Lines handoffs, as objects the stage's keys read (`s3://bucket/key`).
+    /// The export's handoffs on the task's disk: gzip JSON Lines or Parquet files.
     pub handoffs: &'a [String],
     /// The rows the exports said they wrote, when every export of this run said so.
     pub expected_rows: Option<u64>,

@@ -433,18 +433,15 @@ impl ExportKind {
             Self::Land { .. } => &[],
         }
     }
-
-    /// Whether one load is one `source_snapshot_id` (a run) rather than one handoff part.
-    pub(in crate::remote_lakehouse_job) const fn loads_as_one_run(self) -> bool {
-        matches!(self, Self::Title | Self::Unit)
-    }
 }
 
 #[derive(Deserialize)]
 struct Document {
     schema_version: u32,
+    /// The R2 prefix the exports wrote their handoff under until it moved to the task's own disk
+    /// (W121g, coordinator 2026-12-10): present, it would read as a place a load reads from.
     #[serde(default)]
-    handoff_prefix: Option<String>,
+    handoff_prefix: Option<serde::de::IgnoredAny>,
     #[serde(default)]
     handoff_suffix: Option<String>,
     /// The hand-measured release a lane contract no longer carries (root ADR-0169 §2): present,
@@ -548,8 +545,6 @@ pub(in crate::remote_lakehouse_job) struct LaneContract {
     pub export: String,
     pub kind: ExportKind,
     pub export_chunk_rows: Option<u32>,
-    /// The R2 prefix of the hub handoff parts (the layout's `handoff_prefix`), for part lanes.
-    pub handoff_prefix: Option<String>,
     /// How a land lane finds its release in the ledger and names its handoffs.
     pub land: Option<LandRule>,
     /// The columns the compare reads as a row's content (root ADR-0275).
@@ -563,15 +558,6 @@ pub(in crate::remote_lakehouse_job) struct LaneContract {
     pub compare_geometry_tolerance: Option<String>,
     /// Every Bronze object is its own release, loaded oldest first (`Block::release_unit`).
     pub releases_each_object: bool,
-}
-
-fn checked_prefix(prefix: Option<String>) -> anyhow::Result<String> {
-    let prefix = prefix.context("the lane's contract states handoff_prefix")?;
-    ensure!(
-        prefix.starts_with("work/") && !prefix.ends_with('/') && !prefix.contains([',', '@']),
-        "handoff_prefix must be a work/ key prefix"
-    );
-    Ok(prefix)
 }
 
 fn checked_slug(slug: &str, provider: &str) -> anyhow::Result<()> {
@@ -595,6 +581,10 @@ impl LaneContract {
                 && document.objects.is_none()
                 && document.granularity_counts.is_none(),
             "a lane contract names no release (selected_vintage, objects, granularity_counts): the Bronze ledger does"
+        );
+        ensure!(
+            document.handoff_prefix.is_none(),
+            "a lane contract names no handoff_prefix: the export's handoff stays on the task's disk"
         );
         let block = document.silver_refresh;
         let kind = ExportKind::parse(&block.export)?;
@@ -674,7 +664,6 @@ impl LaneContract {
                 completeness,
                 listed_regions,
                 snapshot_label: label,
-                handoff_prefix: checked_prefix(document.handoff_prefix)?,
                 handoff_suffix,
             };
             rule.member_regex()?;
@@ -695,7 +684,6 @@ impl LaneContract {
                 export: block.export,
                 kind,
                 export_chunk_rows: None,
-                handoff_prefix: Some(rule.handoff_prefix.clone()),
                 land: Some(rule),
                 compare_content,
                 compare_bucket_prefix_length,
@@ -740,21 +728,13 @@ impl LaneContract {
         for slug in block_roles.values() {
             checked_slug(slug, "hubgokr__")?;
         }
-        let handoff_prefix = if kind.loads_as_one_run() {
-            ensure!(
-                block.export_chunk_rows.is_some() == (kind != ExportKind::Title),
-                "export_chunk_rows is for the Parquet exports and only them"
-            );
-            None
-        } else {
-            // The unit-area export cuts its own parts (`export_chunk_rows` rows each); a hub part
-            // lane's engine reads its part size from the layout.
-            ensure!(
-                block.export_chunk_rows.is_some() == (kind == ExportKind::UnitArea),
-                "only the unit-area export names its part size (export_chunk_rows)"
-            );
-            Some(checked_prefix(document.handoff_prefix)?)
-        };
+        // The register exports write Parquet parts of `export_chunk_rows` rows; the titles write one
+        // file and a HUB part export reads its part size from its layout.
+        ensure!(
+            block.export_chunk_rows.is_some()
+                == matches!(kind, ExportKind::Unit | ExportKind::UnitArea),
+            "export_chunk_rows is for the Parquet exports and only them"
+        );
         Ok(Self {
             lane,
             table: block.table,
@@ -762,7 +742,6 @@ impl LaneContract {
             export: block.export,
             kind,
             export_chunk_rows: block.export_chunk_rows,
-            handoff_prefix,
             land: None,
             compare_content,
             compare_bucket_prefix_length,
