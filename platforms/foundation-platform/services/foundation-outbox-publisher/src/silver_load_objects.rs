@@ -26,7 +26,7 @@
 //! otherwise fail every run that loads history.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
 
@@ -34,7 +34,7 @@ use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Duration, Utc};
 use foundation_outbox::object_storage::R2ObjectStorageConfig;
 use foundation_outbox::R2ObjectStorage;
-use foundation_publisher_silver::silver_load_plan::PLAN_SCHEMA;
+use foundation_publisher_silver::silver_load_plan::{derivation, PLAN_SCHEMA};
 use lakehouse_infrastructure::IngestCommitLog;
 use serde::Serialize;
 use serde_json::{json, Value as JsonValue};
@@ -61,6 +61,10 @@ pub(crate) struct Selection {
     pub(crate) late: Vec<String>,
     /// Objects older than the horizon, whose record may have expired: neither compared nor loaded.
     pub(crate) beyond_horizon: usize,
+    /// Under a re-derivation, the uploads of a provider file older than its newest.
+    pub(crate) superseded: usize,
+    /// Under a re-derivation, the newest uploads no commit records under the lane's code version.
+    pub(crate) rederived: usize,
 }
 
 /// The snapshot retention the window must stay under.
@@ -119,6 +123,65 @@ pub(crate) fn select(
         selection.owed.push(object.key.clone());
     }
     selection
+}
+
+/// What a re-derivation owes (root ADR-0120, 2026-12-10 addendum): what `new` owes (`select`'s
+/// answer without its bound: the objects no commit records at all), and the newest upload of each
+/// provider file ([`LedgerObject::file`]) that no commit records under the lane's code version
+/// `version`, oldest first, at most `max_objects` of them.
+///
+/// The new objects stay in: one loaded under the version alone counts as loaded for every later
+/// plain plan, and an older upload of a file loaded after its newest would append its stale rows.
+/// An older upload already loaded is superseded, not read again: compared after the newest, it
+/// would append its stale rows and remove them again. A file's newest upload is owed however old,
+/// since the version's records are the re-derivation's own.
+pub(crate) fn select_derived(
+    listed: &[LedgerObject],
+    recorded: &BTreeSet<String>,
+    version: &str,
+    new: Selection,
+    max_objects: usize,
+) -> Selection {
+    let mut newest: BTreeMap<(&str, String), &LedgerObject> = BTreeMap::new();
+    for object in listed {
+        let held = newest
+            .entry((object.source_slug.as_str(), object.file()))
+            .or_insert(object);
+        if (object.landed_at, &object.key) > (held.landed_at, &held.key) {
+            *held = object;
+        }
+    }
+    let rederived: BTreeSet<&str> = newest
+        .values()
+        .filter(|object| !object.is_recorded_under(recorded, version))
+        .map(|object| object.key.as_str())
+        .collect();
+    let fresh: BTreeSet<&str> = new.owed.iter().map(String::as_str).collect();
+    let mut owed: Vec<&LedgerObject> = listed
+        .iter()
+        .filter(|object| {
+            fresh.contains(object.key.as_str()) || rederived.contains(object.key.as_str())
+        })
+        .collect();
+    owed.sort_by(|a, b| (a.landed_at, &a.key).cmp(&(b.landed_at, &b.key)));
+    owed.dedup_by(|a, b| a.key == b.key);
+    let taken: Vec<String> = owed
+        .iter()
+        .take(max_objects)
+        .map(|object| object.key.clone())
+        .collect();
+    Selection {
+        late: new
+            .late
+            .into_iter()
+            .filter(|key| taken.contains(key))
+            .collect(),
+        beyond_bound: owed.len().saturating_sub(max_objects),
+        owed: taken,
+        superseded: listed.len() - newest.len(),
+        rederived: rederived.len(),
+        ..new
+    }
 }
 
 /// `main`'s lineage back to the oldest snapshot the table still keeps.
@@ -287,15 +350,24 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
     } else {
         horizon_days
     };
-    let selection = select(
-        &listed,
-        &recorded,
-        now,
-        window_days,
-        horizon_days,
-        max_objects,
-        born_at,
-    );
+    // The lane's code version while no run of it succeeded under it (root ADR-0120, 2026-12-10
+    // addendum; Dagster gives it, collect_lane.derivation_environment).
+    let derivation = derivation()?;
+    let new = |bound| {
+        select(
+            &listed,
+            &recorded,
+            now,
+            window_days,
+            horizon_days,
+            bound,
+            born_at,
+        )
+    };
+    let selection = match derivation.as_deref() {
+        Some(version) => select_derived(&listed, &recorded, version, new(usize::MAX), max_objects),
+        None => new(max_objects),
+    };
 
     let mut objects = Vec::new();
     for key in &selection.owed {
@@ -336,6 +408,7 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
         "table": table,
         "window_days": window_days,
         "horizon_days": horizon_days,
+        "derivation": derivation,
         "selection": selection,
         "objects": objects,
     });
@@ -344,7 +417,9 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
         "silver-load-plan {}",
         json!({"table": plan["table"], "owed": objects.len(), "listed": selection.listed,
                "recorded": selection.recorded, "beyond_bound": selection.beyond_bound,
-               "late": selection.late.len(), "beyond_horizon": selection.beyond_horizon})
+               "late": selection.late.len(), "beyond_horizon": selection.beyond_horizon,
+               "derivation": plan["derivation"], "superseded": selection.superseded,
+               "rederived": selection.rederived})
     );
     Ok(Planned {
         owed: objects.len(),
@@ -355,7 +430,9 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
 
 #[cfg(test)]
 mod tests {
-    use super::{kept_lineage, plan_entry, select, snapshot_retain_days, source_of};
+    use super::{
+        kept_lineage, plan_entry, select, select_derived, snapshot_retain_days, source_of,
+    };
     use crate::bronze_ledger_objects::LedgerObject;
     use chrono::{DateTime, Utc};
     use std::collections::BTreeSet;
@@ -397,6 +474,58 @@ mod tests {
             provider_file_id: None,
             provider_updated_at: None,
         }
+    }
+
+    /// A re-derivation (root ADR-0120, 2026-12-10 addendum; the 실거래 address key, W121g) reads the
+    /// newest upload of each provider file once under the lane's code version, however old, beside
+    /// what is new: a plain record does not count, an older upload loaded before is superseded, and
+    /// the version's own record ends it. A new object is owed once, its file's older new upload first.
+    #[test]
+    fn a_re_derivation_owes_each_file_s_newest_upload_once_under_the_code_version() {
+        let hash = |digit: char| digit.to_string().repeat(64);
+        let upload = |file: &str, digit: char, when: &str| {
+            object(&format!("{file}--sha256-{}.gz", hash(digit)), when)
+        };
+        let listed = [
+            upload("m-209901", 'a', "2098-01-01T00:00:00Z"),
+            upload("m-209901", 'b', "2099-01-05T00:00:00Z"),
+            upload("m-209902", 'c', "2098-02-01T00:00:00Z"),
+            upload("m-209903", 'd', "2098-03-01T00:00:00Z"),
+            upload("m-209904", 'e', "2099-01-08T00:00:00Z"),
+            upload("m-209904", 'f', "2099-01-09T00:00:00Z"),
+        ];
+        let recorded: BTreeSet<String> = listed[..4]
+            .iter()
+            .map(|object| object.key.clone())
+            .collect();
+        let now = at("2099-01-10T06:00:00Z");
+        let born = Some(at("2098-01-01T00:00:00Z"));
+        let derived = |recorded: &BTreeSet<String>, bound| {
+            let new = select(&listed, recorded, now, 7, 28, usize::MAX, born);
+            select_derived(&listed, recorded, "c0de", new, bound)
+        };
+        let selection = derived(&recorded, 10);
+        let keys = |indices: &[usize]| -> Vec<String> {
+            indices
+                .iter()
+                .map(|index| listed[*index].key.clone())
+                .collect()
+        };
+        assert_eq!(
+            selection.owed,
+            keys(&[2, 3, 1, 4, 5]),
+            "each file's newest, oldest first, and both new uploads of the fourth file"
+        );
+        assert_eq!((selection.superseded, selection.rederived), (2, 4));
+        let mut recorded = recorded;
+        recorded.insert(format!("{}@c0de", listed[3].key));
+        let selection = derived(&recorded, 2);
+        assert_eq!(selection.owed, keys(&[2, 1]));
+        assert_eq!(selection.beyond_bound, 2);
+        // What the version's commits recorded counts as loaded for every later plain plan.
+        recorded.extend([4, 5].map(|index| format!("{}@c0de", listed[index].key)));
+        let plain = select(&listed, &recorded, now, 7, 28, 10, born);
+        assert!(plain.owed.is_empty(), "{:?}", plain.owed);
     }
 
     /// 2026-11-28 (root ADR-0626 §8 N2): the Bronze epoch re-keyed 4,384 objects in place. A copy

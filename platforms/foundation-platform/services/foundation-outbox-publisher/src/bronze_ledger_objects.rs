@@ -14,6 +14,8 @@ use std::collections::BTreeSet;
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
+use collection_domain::{bronze_content_object_key_checksum, BRONZE_CONTENT_KEY_SEPARATOR};
+use foundation_publisher_silver::silver_load_plan::recorded_as;
 use foundation_shared_kernel::settings;
 use sqlx::{PgPool, Row as _};
 
@@ -37,9 +39,40 @@ pub(crate) struct LedgerObject {
 
 impl LedgerObject {
     /// Whether a table that records `recorded` has loaded this object: under its key, or under a
-    /// key it had before with the same bytes.
+    /// key it had before with the same bytes, as itself or under a re-derivation's code version
+    /// (`{key}@{version}`, `silver_load_plan::recorded_as`).
     pub(crate) fn is_recorded_in(&self, recorded: &BTreeSet<String>) -> bool {
-        recorded.contains(&self.key) || self.former_keys.iter().any(|key| recorded.contains(key))
+        self.keys().any(|key| {
+            recorded.contains(key)
+                || recorded
+                    .range(format!("{key}@")..)
+                    .next()
+                    .is_some_and(|found| found.starts_with(&format!("{key}@")))
+        })
+    }
+
+    /// Whether a table that records `recorded` has loaded this object under the code version
+    /// `version` (root ADR-0120, 2026-12-10 addendum).
+    pub(crate) fn is_recorded_under(&self, recorded: &BTreeSet<String>, version: &str) -> bool {
+        self.keys()
+            .any(|key| recorded.contains(&recorded_as(key, Some(version))))
+    }
+
+    /// The provider file the object is an upload of: its key less its payload's checksum
+    /// (`<stem>.<ext>`). Two uploads of one file (a month asked again, a file the provider
+    /// updated) are one file; a re-derivation reads only the newest of them.
+    pub(crate) fn file(&self) -> String {
+        bronze_content_object_key_checksum(&self.key).map_or_else(
+            || self.key.clone(),
+            |checksum| {
+                self.key
+                    .replacen(&format!("{BRONZE_CONTENT_KEY_SEPARATOR}{checksum}"), "", 1)
+            },
+        )
+    }
+
+    fn keys(&self) -> impl Iterator<Item = &String> {
+        std::iter::once(&self.key).chain(&self.former_keys)
     }
 }
 

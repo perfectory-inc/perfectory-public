@@ -2142,6 +2142,17 @@
         "size": "xlarge",
         "handover": "handoff",
         "state": "table",
+        "platform_files": {
+          "STAGE_SOURCE": "crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs",
+          "API_PAGES_SOURCE": "crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage/api_pages.rs",
+          "COLUMNS_SQL": "crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage/columns.sql",
+          "LOTS_SQL": "crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage/lots.sql",
+          "NAMES_SQL": "crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage/names.sql",
+          "PLACEMENT_SOURCE": "crates/publisher/foundation-publisher-silver/src/real_transaction_placement_stage.rs",
+          "RESOLVE_SQL": "crates/publisher/foundation-publisher-silver/src/real_transaction_placement_stage/resolve.sql",
+          "SOURCE_CONTRACT": "infra/lakehouse/contracts/rt-molit-real-transaction.contract.json",
+          "API_CONTRACT": "infra/lakehouse/contracts/data-go-kr-rtms.contract.json"
+        },
         "secrets": [],
         "environment": {},
         "work_dirs": [],

@@ -355,7 +355,8 @@ def lane_version(platform_files: list[str], platform: pathlib.Path = PLATFORM, s
     changes only those (the pairing rules, or a module of theirs) is a new version, and Dagster's
     code_version_changed() starts the lane's load. A gold-versions lane lists its build's own sources and the
     contracts they read (coordinator 2026-12-10, root ADR-0646), so a release that changes one build re-runs that
-    lane alone; a contract counts without its row-neutral fields (`_lane_digest`). A slice of a lane cut into slices
+    lane alone; a Silver load lists the texts it derives rows with, and re-derives under the new version (root ADR-0120
+    2026-12-10 addendum); a contract counts without its row-neutral fields (`_lane_digest`). A slice of a lane cut into slices
     (`slice_of`: the contract that lists them, the list's field, the slice's own entry; collect_lane.slices) counts
     that contract without the list and its own entry instead, so a source added to the list or changed in it re-runs
     that slice alone (coordinator 2026-12-10, root ADR-0646). Imports only, not the names a job's version follows: the pairing

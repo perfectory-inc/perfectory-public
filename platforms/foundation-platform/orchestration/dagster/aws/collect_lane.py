@@ -805,6 +805,28 @@ def attended_environment(lane, tags):
     return {f"{lane['env_prefix']}_FORCE_FULL_REASON": reason} if reason else {}
 
 
+# A Silver load's re-derivation (root ADR-0120, 2026-12-10 addendum; owner 10-31: all data follows code changes). A
+# lane's code version is the digest of the texts its run derives rows with (platform_files, code_version above), so a
+# release that changes one starts the lane (definitions.LOGIC_CHANGED: Dagster's code_version_changed()), and Dagster
+# records it on each materialization (`dagster/code_version`). Until a run of the lane succeeds under its current
+# version, its runs give that version to the shared plan (silver_load_plan::DERIVATION_ENV), which owes the newest
+# upload of each provider file that no commit records under it besides what is new; the shared commit
+# (silver_load_lane.TablePass) records each object as `{key}@{version}` and names the version in its summary. A run's
+# success ends it: the plan's records of the version expire with their snapshots, and Dagster's do not.
+DERIVATION_ENV = "FOUNDATION_PLATFORM_SILVER_LOAD_DERIVATION"
+
+
+def derivation_environment(lane, versions):
+    """The code version a Silver load lane's run re-derives under: `versions` are (the code version, the code version
+    of its last materialization or None for none) of each asset the run selected. The lane's current version when one
+    asset was materialized under another one; nothing for a lane that is no Silver load or has no code version, or
+    whose assets were never materialized (its first load reads everything anyway)."""
+    if not (lane.get("role") or "").startswith("silver-") or not started_by_inputs(lane):
+        return {}
+    changed = sorted({now for now, before in versions if now is not None and before is not None and before != now})
+    return {DERIVATION_ENV: changed[0]} if changed else {}
+
+
 # The one line of the publisher's DuckDB setup that says what each engine was given (its memory limit, read from the
 # ECS task metadata endpoint on Fargate, its threads and spill ceiling): the evidence of a run killed for memory (W129).
 ENGINE_LOG_FILTER = "foundation_publisher_silver::duckdb_parquet_stage=info"

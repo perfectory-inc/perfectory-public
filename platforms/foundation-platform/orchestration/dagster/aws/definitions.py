@@ -600,10 +600,16 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         launch = pipes_launcher(context, platform, key, done)
         try:
             # An attended plan run's limit of the files its task takes (task_lane.MAX_TASK_FILES_TAG), an attended
-            # bake's reason for a full generation (collect_lane.FULL_BAKE_REASON_TAG), and the log filter of the
-            # publisher's DuckDB engine line (collect_lane.engine_log_environment).
+            # bake's reason for a full generation (collect_lane.FULL_BAKE_REASON_TAG), a Silver load's code version
+            # while it re-derives (collect_lane.derivation_environment: the selected assets' code versions against
+            # their last materialization's, Dagster's provenance), and the log filter of the publisher's DuckDB engine
+            # line (collect_lane.engine_log_environment).
             extra = {**task_lane.plan_environment(lane, context.run.tags),
                      **collect_lane.attended_environment(lane, context.run.tags),
+                     **collect_lane.derivation_environment(lane, [
+                         (collect_lane.code_version(lane, cuts.get(each)),
+                          getattr(context.get_asset_provenance(each), "code_version", None))
+                         for each in keys if each in context.selected_asset_keys]),
                      **collect_lane.engine_log_environment(),
                      **selected_tables_environment(lane, keys, context.selected_asset_keys)}
             if "task" in lane:
