@@ -118,7 +118,7 @@ pub(crate) const PUBLIC_AUCTION_BUILD: KindBuild = KindBuild {
 /// commit: the first build is longer than one run of its unit, and the table keeps the 시도 a run
 /// committed.
 pub(crate) const REAL_TRANSACTION_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_real_transaction_versions",
+    table: "gold.parcel_real_transaction",
     lane: Serves::ByPnuLane("parcel-real-transaction"),
     replaced: "gold.parcel_real_transaction",
     job: "build-parcel-real-transaction-versions",

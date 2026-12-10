@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use lakehouse_domain::{gold_versions_table, industrial_complex_lakehouse_contracts};
+use lakehouse_domain::industrial_complex_lakehouse_contracts;
 use lakehouse_infrastructure::IcebergSnapshotSummary;
 
 use super::*;
@@ -66,12 +66,18 @@ fn digest(n: u32) -> String {
 
 #[test]
 fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow::Result<()> {
-    let replaced = industrial_complex_lakehouse_contracts()
+    // The 실거래 versions table took the name of the Gold it replaced (root ADR-0626 rule 7): its
+    // contract is the one listed, and its content is every column but the two it adds.
+    let versions = industrial_complex_lakehouse_contracts()
         .iter()
         .find(|contract| contract.table_name == "gold.parcel_real_transaction")
-        .context("a by-PNU Gold")?;
-    let versions = gold_versions_table(replaced).map_err(anyhow::Error::msg)?;
-    let content: Vec<&'static str> = replaced.columns.iter().map(|column| column.name).collect();
+        .context("a by-PNU versions table")?;
+    let content: Vec<&'static str> = versions
+        .columns
+        .iter()
+        .map(|column| column.name)
+        .filter(|name| !["version_seq", "row_state"].contains(name))
+        .collect();
     let connection = foundation_publisher_silver::duckdb::Connection::open_in_memory()?;
     let columns = content
         .iter()
@@ -109,8 +115,8 @@ fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow:
         row("9999910100100040000", 4),
     ))?;
     let mut commit = Commit {
-        table: "gold.parcel_real_transaction_versions",
-        versions: &versions,
+        table: "gold.parcel_real_transaction",
+        versions,
         content_columns: content.clone(),
         head: None,
         base: None,
@@ -439,12 +445,18 @@ fn a_recorded_reorganization_moves_pnus_without_a_loss() {
 /// two ranges and added up: the rows to append and the fingerprint after are the whole diff's.
 #[test]
 fn a_build_diffed_range_by_range_appends_and_counts_what_one_diff_does() -> anyhow::Result<()> {
-    let replaced = industrial_complex_lakehouse_contracts()
+    // The 실거래 versions table took the name of the Gold it replaced (root ADR-0626 rule 7): its
+    // contract is the one listed, and its content is every column but the two it adds.
+    let versions = industrial_complex_lakehouse_contracts()
         .iter()
         .find(|contract| contract.table_name == "gold.parcel_real_transaction")
-        .context("a by-PNU Gold")?;
-    let versions = gold_versions_table(replaced).map_err(anyhow::Error::msg)?;
-    let content: Vec<&'static str> = replaced.columns.iter().map(|column| column.name).collect();
+        .context("a by-PNU versions table")?;
+    let content: Vec<&'static str> = versions
+        .columns
+        .iter()
+        .map(|column| column.name)
+        .filter(|name| !["version_seq", "row_state"].contains(name))
+        .collect();
     let connection = foundation_publisher_silver::duckdb::Connection::open_in_memory()?;
     let columns = content
         .iter()
@@ -474,8 +486,8 @@ fn a_build_diffed_range_by_range_appends_and_counts_what_one_diff_does() -> anyh
         format!("({values})")
     };
     let commit = Commit {
-        table: "gold.parcel_real_transaction_versions",
-        versions: &versions,
+        table: "gold.parcel_real_transaction",
+        versions,
         content_columns: content.clone(),
         head: Some(1),
         base: Some(Base {

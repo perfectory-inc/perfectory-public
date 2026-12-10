@@ -110,6 +110,4 @@ customProperties:
       - "region_code"
       - "period"
   - property: "upstreamDatasets"
-    value:
-      - "silver.legal_dong_code_change"
-      - "silver.real_transaction"
+    value: []
