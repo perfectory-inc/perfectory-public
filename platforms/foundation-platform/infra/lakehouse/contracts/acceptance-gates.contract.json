@@ -123,7 +123,7 @@
           "gold.parcel_ownership",
           "gold.parcel_panel_versions",
           "gold.parcel_public_auction_versions",
-          "gold.parcel_real_transaction_versions",
+          "gold.parcel_real_transaction",
           "gold.parcel_register_master",
           "gold.parcel_sub_parcel",
           "gold.unit_price_versions"
@@ -255,7 +255,7 @@
           "gold.parcel_ownership",
           "gold.parcel_panel_versions",
           "gold.parcel_public_auction_versions",
-          "gold.parcel_real_transaction_versions",
+          "gold.parcel_real_transaction",
           "gold.parcel_register_master",
           "gold.parcel_sub_parcel",
           "gold.unit_price_versions"
@@ -370,7 +370,7 @@
           "gold.parcel_ownership",
           "gold.parcel_panel_versions",
           "gold.parcel_public_auction_versions",
-          "gold.parcel_real_transaction_versions",
+          "gold.parcel_real_transaction",
           "gold.parcel_register_master",
           "gold.parcel_sub_parcel",
           "gold.unit_price_versions"

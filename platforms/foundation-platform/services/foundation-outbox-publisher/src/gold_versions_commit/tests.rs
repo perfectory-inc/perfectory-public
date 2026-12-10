@@ -109,7 +109,7 @@ fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow:
         row("9999910100100040000", 4),
     ))?;
     let mut commit = Commit {
-        table: "gold.parcel_real_transaction_versions",
+        table: "gold.parcel_real_transaction",
         versions: &versions,
         content_columns: content.clone(),
         head: None,
@@ -474,7 +474,7 @@ fn a_build_diffed_range_by_range_appends_and_counts_what_one_diff_does() -> anyh
         format!("({values})")
     };
     let commit = Commit {
-        table: "gold.parcel_real_transaction_versions",
+        table: "gold.parcel_real_transaction",
         versions: &versions,
         content_columns: content.clone(),
         head: Some(1),

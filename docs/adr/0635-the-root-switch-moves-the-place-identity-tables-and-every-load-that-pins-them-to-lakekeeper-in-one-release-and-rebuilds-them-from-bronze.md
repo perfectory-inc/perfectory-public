@@ -425,3 +425,18 @@ id 집합, 키마다 그 id, 열마다 개수·해시). 그래서 `admin_boundar
   이제 그 검사는 base 에서 카탈로그가 가졌던 표만 판정한다(`held_at`: 정의의 `catalog: lakekeeper` 표와 HUB 계열 표). 시험은 이 읽기가 생성된 선언과 같은지 본다.
 - Spark `gold_court_auction_rebuild` 는 영구히 끈다(간선 없음, 릴리스가 산 뒤 지움). Spark 생산 파일·시험의 삭제는 T17 뒤 별도 PR 이다.
 - 순서: 병합·적용 → 빌드 레인 사람의 run(전량) → T17 시도 하나 → 굽기 레인 전량 굽기 태그 run → 서빙 날짜 확인.
+
+## 2026-12-10 덧붙임: Basin 이사 B5 — 실거래 판 빌드와 굽기를 AWS 레인으로, 판 표가 옛 Gold 의 이름을 갖는다 (W129, 코디네이터 결정)
+
+- **측정(W121g):** 화면의 실거래가 11-23 거래에서 멈췄다.
+  - 호스트 `gold_parcel_real_transaction_rebuild`(Spark)는 Basin 의 `silver.real_transaction` 을 읽는다. 이 Silver 는 호스트 실거래 Silver 가 꺼진 11-27 에 멈췄다.
+  - AWS 의 `silver.real_transaction` 은 최신이다(거래일 12-08). 그러나 이것을 Gold 로 만드는 것이 없었다.
+- **판 빌드:** `gold_parcel_real_transaction_versions_build` 를 AWS 레인으로 옮긴다(`run-gold-versions`, 공유 판 빌드와 `real_transaction_versions_stage`).
+  - 토지소유(B5b)와 같은 이름 규칙을 따른다. 판 표가 `gold.parcel_real_transaction` 이라는 이름을 갖고, 옛 Spark Gold 는 그 표의 모양으로만 남는다.
+  - Spark 재빌드는 영구히 끈다. 그 재빌드가 함께 짓던 `gold.real_transaction_region_stats` 는 읽는 곳이 옛 Gold 뿐이었으므로 같이 멈춘다. 판 빌드가 문서 안에서 지역 통계를 스스로 계산한다.
+- **그림자:** 레인 계약의 `PARTITIONS` 가 시도 하나(대전)만 짓게 한다. 판정 뒤 그 줄을 지워 전국으로 넓힌다.
+- **굽기:** `by_pnu_parcel_real_transaction_bake` 를 AWS 레인(`run-by-pnu-bake`)으로 두되 `paused` 로 둔다.
+  - 서빙 상태가 가리키는 판은 Basin 표의 스냅샷이고, 새 표에는 그 스냅샷이 없다. 그래서 무인 실행은 `no_comparison_snapshot` 에서 멈춘다.
+  - 넘겨받기는 전국 판정 뒤의 일이다. full-bake 사유 태그를 단 실행 하나가 전부를 굽고, 그 PR 이 `paused` 를 푼다.
+  - 그때까지 묶음은 호스트가 마지막으로 구운 것(11-23 거래까지)이다.
+- **권한:** #2229 의 `pin` 권한과 리비전 고침이 이 굽기에도 그대로 적용된다.

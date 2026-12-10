@@ -613,6 +613,28 @@
         "write_prefixes": [],
         "read_prefixes": []
       },
+      "gold_parcel_real_transaction_versions_build": {
+        "$comment": "B5 of the Basin move for the 실거래 kind (root ADR-0635 addendum, W129; coordinator 2026-12-10: the screen's deals stopped at 11-23 because the host build read Basin, whose Silver froze on 11-27). PARTITIONS is the shadow's one 시도 (대전, no 시군구 of it linked to another 시도): every run builds that 시도 alone until its verdict; the national step removes it.",
+        "role": "gold-parcel-real-transaction",
+        "command": "run-gold-versions",
+        "env_prefix": "FOUNDATION_PLATFORM_GOLD_VERSIONS",
+        "started_by": "inputs",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "platform_files": {
+          "STAGE_SOURCE": "crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
+          "SHARED_SOURCE": "crates/publisher/foundation-publisher-silver/src/kind_versions_stage.rs"
+        },
+        "secrets": [],
+        "environment": {
+          "BUILD": "build-parcel-real-transaction-versions",
+          "PARTITIONS": "30"
+        },
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": []
+      },
       "parcel_tile_bake": {
         "$comment": "Root ADR-0618 §2 (W135 T4c): the parcel tile bake as four assets (orchestration/dagster/aws/tile_lane.py), every run of them this lane's: tiles/parcels/inputs observed in the run's own task (the served head's 시도 states, no data read), and each prefix's bake, the merge with its gates and the release in the lane's tiles task (GDAL and tippecanoe; task_lane.run). One command, run-tile-step, does the step its run names (FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP). Its runs connect as the publisher (the release writes publication revisions, root ADR-0618 addendum 2). Paused until the polygon edit-folding switch moves the map edits' ledger (coordinator 2026-12-09 option 1): the parcel release folds the edits it carries; its enabling PR unpauses it and backfills every prefix once (§4).",
         "role": "parcel-tiles",
@@ -965,6 +987,25 @@
         "work_dirs": [],
         "write_prefixes": [
           "serving/parcels/demolitions/"
+        ],
+        "read_prefixes": []
+      },
+      "by_pnu_parcel_real_transaction_bake": {
+        "role": "by-pnu-parcel-real-transaction-bake",
+        "command": "run-by-pnu-bake",
+        "env_prefix": "FOUNDATION_PLATFORM_BY_PNU_BAKE",
+        "started_by": "inputs",
+        "size": "large",
+        "handover": "none",
+        "paused": true,
+        "paused_reason": "The 실거래 Gold is in its shadow on the Lakekeeper catalog (one 시도, then the nation; coordinator 2026-12-10): the packs stay the host's last bake until that verdict, and the takeover is the attended full bake that unpauses this lane (its served state names the Basin table's snapshot, which the new table does not hold, so an unattended run would stop at no_comparison_snapshot).",
+        "secrets": [],
+        "environment": {
+          "LANE": "parcel-real-transaction"
+        },
+        "work_dirs": [],
+        "write_prefixes": [
+          "serving/parcels/real-transaction/"
         ],
         "read_prefixes": []
       },

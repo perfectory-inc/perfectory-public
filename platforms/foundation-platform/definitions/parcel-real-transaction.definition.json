@@ -38,33 +38,23 @@
         "open_exception": {
           "why": "The first full build did not fit one unit and its growth will not either. Measured 2026-11-12 (12,094,440 rows from 13.5 million Silver deals): 17 시도 shards 8,309 s (the longest 963 s) after 233 s of inputs, then the commit 2,447 s (overwrite-diff 1,180 s, overwrite 1,268 s): about 11,000 s against the 9,000 s limit. The run of 10:23Z staged every shard and was stopped at 9,008 s in its commit; the next (13:01Z, the cut-over's gold step) read the stages back in 406 s and committed at 14:00:40Z. The build is staged by its plan (Stages, root ADR-0440), so a stopped run loses only the step in flight; but after the lane's first publish nothing starts the second unit before the next day's schedule (a retry would hold the whole spark pool twice in every other job's wait bound, job_specs.pool_starvation) (root ADR-0605 removed that bound; the limit stays), and the first unit ends as a timeout. The four earlier runs (1,921 s to 2,994 s) failed on driver memory before #1346 and #1361. No changed-keys run has been measured yet: the first is the schedule's of 2026-11-13 09:50Z.",
           "tracked_by": "docs/roadmap/production-readiness.md (수집 run 당 상한): the build ends at a stage boundary by itself (a deadline pointer, as ADR-0391's Silver refresh) or leaves Spark with the Gold that moves to DuckDB (root ADR-0559); measure the changed-keys run after 2026-11-13 09:50Z and state it here"
-        }
+        },
+        "unmeasured_reason": "Not enabled and never to run again: the lane was taken over (root ADR-0564 §6-4), so no run of it is left to measure."
       },
       "pool": "spark",
       "priority_weight": 20,
       "retries": 0,
       "pipeline_graph_edges": [
-        "silver-real-transaction-to-gold-parcel-real-transaction",
-        "reference-legal-dong-code-change-to-gold-parcel-real-transaction",
-        "reference-legal-dong-code-snapshot-to-gold-parcel-real-transaction",
-        "silver-land-characteristic-to-gold-parcel-real-transaction",
-        "silver-building-register-titles-to-gold-parcel-real-transaction",
-        "silver-land-ownership-to-gold-parcel-real-transaction",
-        "silver-parcel-lineage-to-gold-parcel-real-transaction",
-        "silver-parcel-lineage-run-to-gold-parcel-real-transaction",
         "silver-real-transaction-to-gold-real-transaction-region-stats",
-        "reference-legal-dong-code-change-to-gold-real-transaction-region-stats",
-        "gold-real-transaction-region-stats-to-gold-parcel-real-transaction",
-        "gold-place-id-bridge-to-gold-parcel-real-transaction",
-        "gold-place-id-changelog-to-gold-parcel-real-transaction"
+        "reference-legal-dong-code-change-to-gold-real-transaction-region-stats"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-10T18:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      }
+      },
+      "disabled_reason": "Off for good: the lane was taken over on AWS in B5 of the Basin move (root ADR-0635 addendum, ADR-0564 §6-4, W129; coordinator 2026-12-10) and gold_parcel_real_transaction_versions_build is its producer of gold.parcel_real_transaction, which reads the AWS Silver. This Spark build read Basin's silver.real_transaction, frozen since 2026-11-27."
     },
     {
       "id": "gold_parcel_real_transaction_versions_build",
@@ -72,7 +62,7 @@
       "scope": "changed-keys",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "실거래 kind Gold as a table of appended row versions (root ADR-0350, ADR-0371, ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-real-transaction → publisher build-parcel-real-transaction-versions): gold.parcel_real_transaction_versions, computed by DuckDB inside the publisher and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. It is a stage of the shared versions build (kind_versions_build, root ADR-0615 §7): a deal has no PNU before it is placed, so the stage reads its inputs itself, each row once under its own 시군구 and once under every other 시군구 a code pair, a served form or the lineage links it to (the linked group; 72 시군구 in 32 groups, measured 2026-11-24), and the shared build shows it one 시군구 at a time; it keeps the documents whose PNU lies there (real_transaction_versions_stage). A 시도 is its own commit. While the lane serves gold.parcel_real_transaction it is that table's shadow: it reads the input pins and served edition its foundation-gold-build tag commit recorded, so the takeover check compares the two engines over one set of inputs; its first build holds every key. Nothing to do when its inputs, the served parcel edition and its code (with the build month every document names) are the base commit's; otherwise only the 시군구 whose rows moved (and the ones that read them) are rebuilt, and only the changed keys are appended. It starts on its inputs, as every versions build does: while it shadows, what it builds moves with the replaced table's build pins, and that build's commit (gold_parcel_real_transaction_rebuild, 09:50) is one of its inputs. Its fallback schedule, every two hours from 00:40, starts it even when no input moved: a first build longer than one run keeps the 시도 it committed (the table says which), and the next run builds the rest. Nothing reads it until the lane's takeover PR names it as the lane's gold_table.",
+      "description": "실거래 kind Gold as a table of appended row versions (root ADR-0350, ADR-0371, ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-real-transaction → publisher build-parcel-real-transaction-versions): gold.parcel_real_transaction, computed by DuckDB inside the publisher and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. It is a stage of the shared versions build (kind_versions_build, root ADR-0615 §7): a deal has no PNU before it is placed, so the stage reads its inputs itself, each row once under its own 시군구 and once under every other 시군구 a code pair, a served form or the lineage links it to (the linked group; 72 시군구 in 32 groups, measured 2026-11-24), and the shared build shows it one 시군구 at a time; it keeps the documents whose PNU lies there (real_transaction_versions_stage). A 시도 is its own commit. While the lane serves gold.parcel_real_transaction it is that table's shadow: it reads the input pins and served edition its foundation-gold-build tag commit recorded, so the takeover check compares the two engines over one set of inputs; its first build holds every key. Nothing to do when its inputs, the served parcel edition and its code (with the build month every document names) are the base commit's; otherwise only the 시군구 whose rows moved (and the ones that read them) are rebuilt, and only the changed keys are appended. It starts on its inputs, as every versions build does: while it shadows, what it builds moves with the replaced table's build pins, and that build's commit (gold_parcel_real_transaction_rebuild, 09:50) is one of its inputs. Its fallback schedule, every two hours from 00:40, starts it even when no input moved: a first build longer than one run keeps the 시도 it committed (the table says which), and the next run builds the rest. Nothing reads it until the lane's takeover PR names it as the lane's gold_table.",
       "systemd_service": "foundation-gold-versions@parcel-real-transaction.service",
       "systemd_timer": null,
       "state_paths": [],
@@ -95,7 +85,8 @@
         "first_run": {
           "estimate_seconds": 1500,
           "estimated_from": "computed, not measured: the first shadow build is whole, about 9,500 s of placing and writing (W81c's 2026-11-21 4-thread verdict: 세종·대전·울산·제주·대구, 1,570,597 deals, 769,542 rows in 750 s, scaled by deals to the nation's 19,936,743) plus the spool's one read of each input. It goes on across runs: each 시도 is its own commit, a run the unit's hour ends keeps the 시도 it committed and the next run builds the rest, from the replaced build's 09:50 commit at least one run every two hours (its fallback schedule; an input's change starts one sooner). Not measured on the shared build yet. Later runs build only the 시군구 whose rows moved."
-        }
+        },
+        "unmeasured_reason": "switched off on the host in B5 of the Basin move (root ADR-0635 addendum, W129): its runs are its AWS lane's, and the host measures nothing of them."
       },
       "pool": "duckdb",
       "memory_claim": {
@@ -115,16 +106,16 @@
         "silver-parcel-lineage-run-to-gold-parcel-real-transaction-versions",
         "reference-legal-dong-code-change-to-gold-parcel-real-transaction-versions",
         "reference-legal-dong-code-snapshot-to-gold-parcel-real-transaction-versions",
-        "gold-place-id-bridge-to-gold-parcel-real-transaction-versions",
-        "gold-parcel-real-transaction-to-gold-parcel-real-transaction-versions"
+        "gold-place-id-bridge-to-gold-parcel-real-transaction-versions"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-24T00:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved or a new build month began. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      }
+      },
+      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W129; coordinator 2026-12-10: the screen's 실거래 stopped at 11-23 deals because this build read Basin, whose Silver froze on 11-27): its table lives in the Lakekeeper catalog and its build runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-gold-versions, handover none); the host has no route to that catalog."
     },
     {
       "id": "by_pnu_parcel_real_transaction_bake",
@@ -159,7 +150,8 @@
         "first_run": {
           "estimate_seconds": 1500,
           "estimated_from": "computed from the parcel-ownership bake, the same by-pnu-serving-bake.sh: 636 s for 39,396,906 documents (2026-11-05, its cut-over's bake step); the lane bakes at most one document per served parcel (39,861,511), so 1,500 s, more than twice it; before the lane's first publish, which waits for whole history (root ADR-0350 §6), a run is `nothing to do: not cut over yet`"
-        }
+        },
+        "unmeasured_reason": "switched off on the host in B5 of the Basin move (root ADR-0635 addendum, W129): its runs are its AWS lane's, and the host measures nothing of them."
       },
       "pool": "duckdb",
       "memory_claim": {
@@ -172,37 +164,19 @@
       "priority_class": "publish",
       "retries": 0,
       "pipeline_graph_edges": [
-        "gold-parcel-real-transaction-to-parcel-real-transaction-by-pnu-section-packs"
+        "gold-parcel-real-transaction-versions-to-parcel-real-transaction-by-pnu-section-packs"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-10T18:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      }
+      },
+      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W129; coordinator 2026-12-10: the screen's 실거래 stopped at 11-23 deals because this build read Basin, whose Silver froze on 11-27): its Gold lives in the Lakekeeper catalog and its bake runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake, handover none); the host has no route to that catalog."
     }
   ],
   "assets": [
-    {
-      "id": "gold-parcel-real-transaction",
-      "type": "gold_table",
-      "title": "필지 실거래 by-PNU 표",
-      "description": "PNU마다 그 필지로 이어진 실거래(12종, 해제 포함)와, 공장용지·창고용지 필지면 같은 법정동의 공장창고 거래 새 20건, 법정동의 12개월 건수·m²당 금액 사분위를 담는 데이터 종류 표(루트 ADR-0350, ADR-0371). 매 빌드 원천 주소·지번에서 정본 해석기로 다시 잇고, 바뀐 법정동만 다시 계산한다.",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/config/r2-connections.contract.json",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/real_transaction_silver_to_gold.py"
-      ],
-      "table_name": "gold.parcel_real_transaction",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.parcel_real_transaction"
-        }
-      ]
-    },
     {
       "id": "parcel-real-transaction-by-pnu-section-packs",
       "type": "serving_surface",
@@ -247,13 +221,14 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "table_name": "gold.parcel_real_transaction_versions",
+      "table_name": "gold.parcel_real_transaction",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "gold.parcel_real_transaction_versions"
+          "value": "gold.parcel_real_transaction"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "gold-real-transaction-region-stats-versions",
@@ -278,104 +253,6 @@
   "dependencies": [
     {
       "from": "silver-real-transaction",
-      "to": "gold-parcel-real-transaction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/real_transaction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_identity_resolver.py"
-      ],
-      "description": "자기 생산자를 가진 종류(루트 ADR-0287 9항, ADR-0371): 현재 거래 행을 주소·지번에서 매 빌드 다시 이어 PNU 문서로 묶는다. Silver 의 pnu·법정동은 읽지 않는다. 적재가 덧붙인 행의 법정동만 다시 계산한다."
-    },
-    {
-      "from": "reference-legal-dong-code-change",
-      "to": "gold-parcel-real-transaction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/real_transaction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_identity_resolver.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_views.py"
-      ],
-      "description": "코드 쌍으로 옛 코드의 거래를 현재 코드로 옮긴다. 바뀐 쌍의 두 코드 아래 법정동만 다시 계산한다(views.changed_codes, 루트 ADR-0329 3항)."
-    },
-    {
-      "from": "reference-legal-dong-code-snapshot",
-      "to": "gold-parcel-real-transaction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/real_transaction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_identity_resolver.py"
-      ],
-      "description": "거래의 시군구 주소를 가장 새 스냅숏의 법정동 이름으로 코드에 잇는다. 이름이 바뀐 코드의 법정동만 다시 계산한다."
-    },
-    {
-      "from": "silver-land-characteristic",
-      "to": "gold-parcel-real-transaction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/real_transaction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_identity_resolver.py"
-      ],
-      "description": "비교 거래를 싣는 지목(공장용지·창고용지)과 가린 지번 추정의 면적·용도지역을 읽는다(루트 ADR-0351)."
-    },
-    {
-      "from": "silver-building-register-titles",
-      "to": "gold-parcel-real-transaction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/real_transaction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_identity_resolver.py"
-      ],
-      "description": "가린 지번 추정의 사용승인 연도·연면적을 읽는다(루트 ADR-0351)."
-    },
-    {
-      "from": "silver-land-ownership",
-      "to": "gold-parcel-real-transaction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/real_transaction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_identity_resolver.py"
-      ],
-      "description": "가린 지번 추정의 소유권 변동을 읽는다(루트 ADR-0351, ADR-0370)."
-    },
-    {
-      "from": "silver-parcel-lineage",
-      "to": "gold-parcel-real-transaction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/real_transaction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_identity_resolver.py"
-      ],
-      "description": "계약 뒤 분할·합병된 필지의 거래를 계보로 현재 필지에 옮긴다(공매와 같은 placed)."
-    },
-    {
-      "from": "silver-parcel-lineage-run",
-      "to": "gold-parcel-real-transaction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/real_transaction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_identity_resolver.py"
-      ],
-      "description": "계보의 도출 실행 표지: 묶음마다 가장 새 표지의 실행이 내놓은 행만 읽는다(parcel_lineage_stage::current_lineage, 루트 ADR-0645 2026-12-09 덧붙임)."
-    },
-    {
-      "from": "gold-parcel-real-transaction",
-      "to": "parcel-real-transaction-by-pnu-section-packs",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/bake.rs"
-      ]
-    },
-    {
-      "from": "silver-real-transaction",
       "to": "gold-real-transaction-region-stats",
       "relation": "feeds",
       "status": "implemented",
@@ -394,38 +271,6 @@
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_views.py"
       ],
       "description": "코드 쌍으로 옛 코드의 거래를 현재 코드의 통계로 옮긴다. 바뀐 쌍의 두 코드가 걸친 시군구만 다시 계산한다(views.changed_codes)."
-    },
-    {
-      "from": "gold-real-transaction-region-stats",
-      "to": "gold-parcel-real-transaction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/real_transaction_silver_to_gold.py"
-      ],
-      "description": "문서의 region 은 그 법정동의 앞 12개월 통계 행이다(같은 실행의 같은 계산)."
-    },
-    {
-      "from": "gold-place-id-bridge",
-      "to": "gold-parcel-real-transaction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/real_transaction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_id_join.py"
-      ],
-      "description": "행마다 그 필지의 안정 place_id 를 싣는다(루트 ADR-0483, ADR-0288 §5): 다리의 필지 단위 열린 기간(없으면 마지막 기간)의 id. 짓는 PNU 의 다리 행만 읽는다. 본번 묶음으로 이은 행은 묶음 필지들의 place_id 를 main_lot_group_place_ids 로 싣는다(루트 ADR-0405)."
-    },
-    {
-      "from": "gold-place-id-changelog",
-      "to": "gold-parcel-real-transaction",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/real_transaction_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_id_join.py"
-      ],
-      "description": "발행이 덧붙인 변경 이력 행의 코드(옛·새)만 다시 계산한다(루트 ADR-0483): 이력은 append-only 라 고정한 스냅숏 뒤에 붙은 행만 읽는다."
     },
     {
       "from": "silver-real-transaction",
@@ -538,21 +383,10 @@
       "description": "each parcel's place id through the one reader place_id_join::place_ids_sql"
     },
     {
-      "from": "gold-parcel-real-transaction",
-      "to": "gold-parcel-real-transaction-versions",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
-      ],
-      "description": "the replaced table: while the lane serves it, the shadow is built at the pins its build tag recorded (root ADR-0564 §6)"
-    },
-    {
       "from": "gold-parcel-real-transaction-versions",
       "to": "parcel-real-transaction-by-pnu-section-packs",
       "relation": "feeds",
-      "status": "planned",
+      "status": "implemented",
       "via": [
         "docs/adr/0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md"
       ],
@@ -574,6 +408,8 @@
       ],
       "producer": "real_transaction_silver_to_gold",
       "versions_table": true,
+      "versions_twin": "gold.parcel_real_transaction",
+      "gold_table": "gold.parcel_real_transaction",
       "decision": "docs/adr/0479-the-real-transaction-history-fills-every-category-s-recent-years-first-and-the-lane-publishes-before-it-is-whole-saying-from-when.md",
       "spark_held_test": "infra/lakehouse/spark/tests/test_real_transaction_gold.py",
       "first_publish_waits_for_history": [
@@ -828,17 +664,6 @@
             }
           ]
         }
-      ]
-    }
-  ],
-  "asset_checks": [
-    {
-      "asset": "gold-parcel-real-transaction-versions",
-      "check": "takeover_equal",
-      "blocking": true,
-      "sido": "26",
-      "reads": [
-        "gold-parcel-real-transaction"
       ]
     }
   ]

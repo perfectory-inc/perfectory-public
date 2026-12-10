@@ -1,5 +1,6 @@
 //! The 실거래 kind's Gold rows (root ADR-0350, ADR-0371) as a stage of the shared versions build
-//! (root ADR-0564 §6, ADR-0615 §7), for `gold.parcel_real_transaction_versions`.
+//! (root ADR-0564 §6, ADR-0615 §7), for `gold.parcel_real_transaction`
+//! (the versions table took the replaced Gold's own name on the Lakekeeper catalog, root ADR-0626 rule 7).
 //!
 //! A deal has no PNU until it is placed, and a placement may leave the deal's own 시군구: a code pair
 //! of the crosswalk, an earlier served form of a code and a lineage row each link the 시군구 of

@@ -649,7 +649,7 @@ class JobsStartedByTheirInputs(unittest.TestCase):
         self.assertEqual(specs["by_pnu_parcel_nearby_bake"].producers, ("gold_parcel_nearby_rebuild",))
         self.assertEqual(specs["by_pnu_parcel_demolitions_bake"].producers, ("gold_parcel_demolitions_versions_build",))
         self.assertEqual(specs["by_pnu_parcel_real_transaction_bake"].producers,
-                         ("gold_parcel_real_transaction_rebuild",))
+                         ("gold_parcel_real_transaction_versions_build",))
         self.assertEqual(specs["by_pnu_public_auction_bake"].producers, ("gold_public_auction_rebuild",))
         self.assertEqual(specs["by_pnu_court_auction_bake"].producers, ("gold_court_auction_versions_build",))
         self.assertEqual(specs["gold_kind_rebuild"].producers, ("gold_panel_rebuild",))

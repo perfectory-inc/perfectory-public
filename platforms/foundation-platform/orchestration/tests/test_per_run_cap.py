@@ -257,11 +257,12 @@ class TheGuardRefuses(unittest.TestCase):
     def test_a_reader_left_off_behind_a_measured_loader(self):
         # 2026-11-10: silver_refresh_land_ownership loads on schedule, its Gold reader off, so the published lane
         # kept its first publish (root ADR-0468, revised 2026-11-10). The loader is off on the host since B1 of the
-        # Basin move (root ADR-0635 addendum, W121d), so the replay turns it on as it was; the ownership Gold was taken
-        # over on AWS (W129), so the reader is the real-transaction Gold, which reads the same Silver.
+        # Basin move (root ADR-0635 addendum, W121d), so the replay turns it on as it was. Every Gold that read that
+        # Silver was taken over on AWS (W129: ownership 2026-12-04, the 실거래 kind 2026-12-10), so no host job reads it
+        # any more: the replay gives the retired 실거래 Spark rebuild one edge of it back as the reader.
         jobs = copy.deepcopy(real_jobs())
         gold = next(job for job in jobs["jobs"] if job["id"] == "gold_parcel_real_transaction_rebuild")
-        gold.update(enabled=False)
+        gold.update(enabled=False, pipeline_graph_edges=["silver-land-ownership-to-gold-parcel-real-transaction-versions"])
         next(job for job in jobs["jobs"] if job["id"] == "silver_refresh_land_ownership").update(enabled=True)
         self.assertIn("gold_parcel_real_transaction_rebuild: off, but it reads what silver_refresh_land_ownership makes",
                       idle_readers(jobs, real_graph()))
