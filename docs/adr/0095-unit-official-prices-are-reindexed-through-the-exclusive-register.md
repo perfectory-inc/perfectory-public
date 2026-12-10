@@ -133,3 +133,13 @@ foundation-outbox-publisher load-unit-official-price-projection
 파이프라인 내부 정합성은 유지된다. 이에 따라 투영 로더의 완전성 검사는 상수 17 대신
 **고정된 price Silver 스냅숏의 실제 시도 집합**과 대조하도록 고쳤다(행정구역 개편에도 옳게
 작동). source_snapshot_id 에 박힌 `price:<n>` 계보로 그 스냅숏을 특정한다.
+
+## 2026-12-10 덧붙임: 투영 적재 명령을 지운다 (W136)
+
+- `load-unit-official-price-projection` 이 채우던 `catalog.unit_official_price`·`catalog.unit_official_price_publication` 를 읽는 코드는 없다.
+  세대 가격의 정본은 Lakehouse 판 표이고, 화면은 R2 묶음으로 서빙된다(ADR-0108).
+- ADR-0646 PR 4a 는 광주·전남 가격 행의 PNU 앞자리를 29/46 에서 12 로 바꾼다(W138). 이 투영은 Silver 의 PNU 를 그대로 옮기므로,
+  남겨 두면 읽는 곳 없는 표에 옛 키 체계가 남는다. 그래서 4a 전에 명령·모듈·시험을 지운다.
+- 표와 데이터는 그대로 둔다. 쓰는 곳 없는 표로 그래프에 남고(`serving-unit-official-price`, 간선 없음),
+  호스트 정리 S4(pg_dump 를 R2 에 만들기 전용으로 올리고 복원 시험한 뒤 DROP)에서 함께 지운다.
+- 위 "실행과 복구"의 명령은 더 이상 없다.

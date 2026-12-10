@@ -111,18 +111,6 @@ fn lakehouse_tile_bake_command_is_explicit_and_accepts_no_arguments() {
 }
 
 #[test]
-fn unit_official_price_projection_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "load-unit-official-price-projection"
-        ])?,
-        Command::LoadUnitOfficialPriceProjection
-    );
-    Ok(())
-}
-
-#[test]
 fn real_estate_broker_lookup_load_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
