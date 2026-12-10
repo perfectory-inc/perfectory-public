@@ -177,3 +177,10 @@
   거부마다의 metadata(`refusals`: 보류한 시도와 그 숫자)를 더한다. 거부를 바로 보내지 않아도 되는 까닭: 표 전체 거부는
   오류로 끝나 `main` 이 보내고, 시도 거부는 실행이 다음 시도로 가므로 끝에서 모두 보낸다.
 - 법정동 짝짓기 규칙(Python 자식)은 여전히 이 파일을 쓰지 않는다. 위 5b 의 대안 그대로다.
+- **왜 자식에게 세션 변수를 그대로 주지 않나(코디네이터 확인 요청).** Dagster 의 메시지 처리기는 한 세션의 두 번째
+  `opened` 를 세기만 하고, 첫 `closed` 뒤의 메시지는 경고("unexpected message received after closed")와 함께 받는다
+  (dagster `_core/pipes/context.py` `PipesMessageHandler.handle_message`·`_handle_opened`·`_handle_closed`). 그러나 한 세션을
+  두 프로세스가 쓰는 것은 문서에 없는 쓰임이다. 여러 외부 프로세스에 대해 Dagster 가 정한 길은 쓰는 쪽마다 따로 목적지를 두는
+  `PipesCompositeMessageReader`(`@preview`)이고, 그 목적지는 실행 전에 정해야 하는데 자식은 명령이 실행 중에 띄운다. 또
+  자식이 세션을 쓰면 자식의 결과(done 검사·materialization·`closed`)가 실행의 것과 겹치고, 한 (관문, 표)에 한 결과로 모으는
+  일을 두 프로세스가 나눠 할 수 없다. 그래서 세션의 쓰는 쪽은 실행 하나로 두고, 자식은 판정만 실행에 넘긴다.
