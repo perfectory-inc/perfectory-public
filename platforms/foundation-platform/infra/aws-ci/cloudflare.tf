@@ -42,10 +42,11 @@ data "aws_iam_policy_document" "cloudflare" {
     actions   = ["sns:Publish"]
     resources = [local.alarm_topic]
   }
-  # infra/identity-edge keeps the identity tunnel's token in this one secret (W130, contract identity.tunnel_secret):
-  # it makes the secret and puts its value, write-only; it never reads a value back (no GetSecretValue).
+  # infra/identity-edge keeps each tunnel's token in its one secret (W130, contract identity.tunnel_secret and
+  # staff.tunnel_secret: the identity task's tunnel and the console tunnel the staff task joins): it makes the secret
+  # and puts its value, write-only; it never reads a value back (no GetSecretValue).
   statement {
-    sid = "KeepTheIdentityTunnelSecret"
+    sid = "KeepTheTunnelSecrets"
     actions = [
       "secretsmanager:CreateSecret",
       "secretsmanager:DeleteSecret",
@@ -58,7 +59,10 @@ data "aws_iam_policy_document" "cloudflare" {
       "secretsmanager:UpdateSecret",
       "secretsmanager:UpdateSecretVersionStage",
     ]
-    resources = ["arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.identity.tunnel_secret}-*"]
+    resources = [
+      "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.identity.tunnel_secret}-*",
+      "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.staff.tunnel_secret}-*",
+    ]
   }
   # The source slots the Workers job mints (contract collect.minted_source_secrets; W135: the map-edit gateway's lane
   # writer token): it makes a value, puts it there and sets it on the Worker that checks it, and after that reads only

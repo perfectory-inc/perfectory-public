@@ -1345,10 +1345,12 @@ class TheEdgeRoles(unittest.TestCase):
         self.assertEqual(statements["TellTheAlarmTopic"]["actions"], ["sns:Publish"])
         self.assertEqual((statements["ValidateThePlansPolicies"]["actions"], statements["ValidateThePlansPolicies"]["resources"]),
                          (["access-analyzer:ValidatePolicy"], ["*"]))
-        # W130: the identity tunnel's token, one secret by name, written and never read back.
-        secret = statements["KeepTheIdentityTunnelSecret"]
+        # W130: each tunnel's token (the identity task's, the console tunnel the staff task joins), one secret by name
+        # each, written and never read back.
+        secret = statements["KeepTheTunnelSecrets"]
         self.assertEqual(secret["resources"],
-                         ["arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.identity.tunnel_secret}-*"])
+                         [f"arn:aws:secretsmanager:${{local.region}}:${{local.account}}:secret:${{local.contract.{plane}.tunnel_secret}}-*"
+                          for plane in ("identity", "staff")])
         self.assertNotIn("secretsmanager:GetSecretValue", secret["actions"])
         self.assertTrue(all(action.startswith("secretsmanager:") and "*" not in action for action in secret["actions"]))
         # W135: the source slots the Workers deploy mints, made and put, never read back (the ceiling's NoWorkloadData).
@@ -1356,7 +1358,7 @@ class TheEdgeRoles(unittest.TestCase):
         self.assertEqual(sorted(minted["actions"]), ["secretsmanager:DescribeSecret", "secretsmanager:PutSecretValue"])
         self.assertEqual(minted["resources"], "${local.minted_slots}")
         self.assertEqual(set(statements), {"EncryptTheEdgeStacksState", "AskTheVendorForTheSmokesReadGrant", "TellTheAlarmTopic",
-                                           "KeepTheIdentityTunnelSecret", "ValidateThePlansPolicies", "MintTheSlotsItSets"})
+                                           "KeepTheTunnelSecrets", "ValidateThePlansPolicies", "MintTheSlotsItSets"})
 
     def test_every_aws_cli_call_of_the_front_door_s_provisioners_is_in_its_apply_policy(self) -> None:
         """W119: the photo path's invalidation (infra/cdn/photos.tf) runs the AWS CLI inside the apply; a call the
