@@ -65,6 +65,11 @@ pub trait ObjectStorageService: Send + Sync {
     /// `x-amz-meta-sha256` user metadata via `head_object`; the local adapter rehashes the existing
     /// file bytes. Returns `Ok(None)` when the object exists but carries no checksum metadata.
     ///
+    /// Not an existence probe: an object another tool wrote or copied without the metadata answers
+    /// `None` too. A decision that depends on presence asks a HEAD (`R2ObjectStorage::object_exists`);
+    /// taking this `None` for "no index yet" restarted the industrial-complex index at generation 1
+    /// (2026-12-10, W135).
+    ///
     /// # Errors
     ///
     /// Returns `PublishError` when the provider rejects the read or cannot be reached.

@@ -165,68 +165,96 @@ impl ProfileObjectStore {
 impl ProfileObjectStore {
     /// The current industrial-complex index's bytes, or `None` before the first one (root ADR-0456).
     ///
+    /// Presence is a HEAD's answer, not the checksum metadata: `read_object_sha256` is also `None` for an
+    /// index another tool wrote without it, as the 2026-11-28 move wrote `current.json`. Read as "no
+    /// index yet", that restarted the generations at 1 against the moved history (2026-12-10, W135).
+    ///
     /// # Errors
     /// Returns an error when the provider rejects the probe or the read.
     pub async fn read_index(&self) -> anyhow::Result<Option<Vec<u8>>> {
         let key = complex_documents_policy()?.index_object.as_str();
-        let stored = match self {
-            Self::Local(storage) => storage.read_object_sha256(key).await,
-            Self::R2(storage, _) => storage.read_object_sha256(key).await,
+        let present = match self {
+            // The local adapter hashes the file it finds, so its `None` is an absence.
+            Self::Local(storage) => storage
+                .read_object_sha256(key)
+                .await
+                .map(|sha| sha.is_some()),
+            Self::R2(storage, _) => storage.object_exists(key).await,
         }
         .with_context(|| format!("failed to probe the complex index {key}"))?;
-        match stored {
-            None => Ok(None),
-            Some(_) => self.read_bytes(key).await.map(Some),
+        if present {
+            self.read_bytes(key).await.map(Some)
+        } else {
+            Ok(None)
         }
     }
 
-    /// Publishes one index generation: its history object create-only first, then the index it
-    /// replaces. A run that dies between the two leaves the old index served and the history ahead,
-    /// which the next run's same generation reuses byte for byte.
+    /// Publishes one index generation, its history object create-only first and then the index it
+    /// replaces, and returns the generation written. A generation names one document for good: when
+    /// the history of `first` holds other bytes (a run that died after its history write while
+    /// Gold moved on, or a history this export did not write), `render` makes the document again at
+    /// the next generation, up to the first one not taken. The same bytes are an idempotent re-run.
     ///
     /// # Errors
-    /// Returns an error when either write is refused or the history object holds other bytes.
+    /// Returns an error when rendering fails, a write is refused or a history cannot be read back.
     pub async fn publish_index(
         &self,
-        generation: u64,
-        body: &[u8],
-        sha256: &str,
-    ) -> anyhow::Result<()> {
+        first: u64,
+        mut render: impl FnMut(u64) -> anyhow::Result<(Vec<u8>, String)> + Send,
+    ) -> anyhow::Result<u64> {
         let policy = complex_documents_policy()?;
-        let history = format!("{}/{generation}.json", policy.index_history_dir);
-        for (key, write_mode) in [
-            (history.as_str(), ObjectWriteMode::CreateOnly),
-            (
-                policy.index_object.as_str(),
-                ObjectWriteMode::OverwriteAllowed,
-            ),
-        ] {
-            let request = PutObjectRequest {
-                key: key.to_owned(),
-                body: body.to_vec(),
-                content_type: profile_gateway_policy()?.content_type.clone(),
-                cache_control: policy.index_cache_control.clone(),
-                write_mode,
-                sha256: Some(sha256.to_owned()),
-            };
-            let outcome = match self {
-                Self::Local(storage) => storage.put_object(request).await,
-                Self::R2(storage, _) => storage.put_object(request).await,
-            };
-            match outcome {
+        let content_type = &profile_gateway_policy()?.content_type;
+        let request = |key: &str, body: &[u8], sha256: &str, write_mode| PutObjectRequest {
+            key: key.to_owned(),
+            body: body.to_vec(),
+            content_type: content_type.clone(),
+            cache_control: policy.index_cache_control.clone(),
+            write_mode,
+            sha256: Some(sha256.to_owned()),
+        };
+        let mut generation = first;
+        loop {
+            let (body, sha256) = render(generation)?;
+            let history = format!("{}/{generation}.json", policy.index_history_dir);
+            match self
+                .put(request(
+                    &history,
+                    &body,
+                    &sha256,
+                    ObjectWriteMode::CreateOnly,
+                ))
+                .await
+            {
                 Ok(()) => {}
-                Err(PublishError::ObjectAlreadyExists { key: existing }) if existing == key => {
-                    ensure!(
-                        self.read_bytes(key).await? == body,
-                        "complex index history {key} already exists with different bytes"
-                    );
+                Err(PublishError::ObjectAlreadyExists { key }) if key == history => {
+                    if self.read_bytes(&history).await? != body {
+                        generation = generation
+                            .checked_add(1)
+                            .context("the complex index generation overflowed")?;
+                        continue;
+                    }
                 }
                 Err(error) => {
-                    return Err(error).with_context(|| format!("failed to write {key}"));
+                    return Err(error).with_context(|| format!("failed to write {history}"));
                 }
             }
+            self.put(request(
+                &policy.index_object,
+                &body,
+                &sha256,
+                ObjectWriteMode::OverwriteAllowed,
+            ))
+            .await
+            .with_context(|| format!("failed to write {}", policy.index_object))?;
+            return Ok(generation);
         }
-        Ok(())
+    }
+
+    async fn put(&self, request: PutObjectRequest) -> Result<(), PublishError> {
+        match self {
+            Self::Local(storage) => storage.put_object(request).await,
+            Self::R2(storage, _) => storage.put_object(request).await,
+        }
     }
 }
 
@@ -313,66 +341,51 @@ mod tests {
     }
 
     /// Root ADR-0456: each generation stays in the history, create-only, and only the index is
-    /// replaced; a re-run of the same generation with other bytes is refused.
+    /// replaced. A re-run of a generation with its bytes reuses it; other bytes never replace a
+    /// generation's history but take the next generation not yet taken.
     #[tokio::test]
     async fn an_index_generation_is_kept_in_the_history_and_replaces_the_index(
     ) -> anyhow::Result<()> {
         let root = temporary_root("index");
         let store = ProfileObjectStore::open(&ProfileStoreConfig::Local { root: root.clone() })?;
         let policy = complex_documents_policy()?;
+        let rendered = |name: &'static str| {
+            move |generation: u64| -> anyhow::Result<(Vec<u8>, String)> {
+                Ok((
+                    format!("{name} {generation}\n").into_bytes(),
+                    format!("{generation}").repeat(64),
+                ))
+            }
+        };
+        let history = |generation: u64| {
+            std::fs::read(root.join(format!("{}/{generation}.json", policy.index_history_dir)))
+        };
         let before = store.read_index().await?;
-        store
-            .publish_index(
-                1,
-                b"one
-",
-                &"1".repeat(64),
-            )
-            .await?;
-        store
-            .publish_index(
-                2,
-                b"two
-",
-                &"2".repeat(64),
-            )
-            .await?;
-        let again = store
-            .publish_index(
-                2,
-                b"two
-",
-                &"2".repeat(64),
-            )
-            .await;
-        let other = store
-            .publish_index(
-                1,
-                b"other
-",
-                &"3".repeat(64),
-            )
-            .await;
+        let one = store.publish_index(1, rendered("one")).await?;
+        let two = store.publish_index(2, rendered("two")).await?;
+        let again = store.publish_index(2, rendered("two")).await?;
+        let other = store.publish_index(1, rendered("other")).await?;
         let index = store.read_index().await?;
-        let first = std::fs::read(root.join(format!("{}/1.json", policy.index_history_dir)))?;
+        let histories = (history(1)?, history(2)?, history(3)?);
         std::fs::remove_dir_all(&root)?;
         assert_eq!(before, None);
-        assert!(
-            again.is_ok(),
+        assert_eq!((one, two), (1, 2));
+        assert_eq!(
+            again, 2,
             "the same generation's bytes are an idempotent re-run"
         );
-        assert!(other.is_err(), "a generation's history never changes");
         assert_eq!(
-            index.as_deref(),
-            Some(
-                &b"two
-"[..]
-            )
+            other, 3,
+            "other bytes skip every generation already taken, never reuse one"
         );
+        assert_eq!(index.as_deref(), Some(&b"other 3\n"[..]));
         assert_eq!(
-            first,
-            b"one
-"
+            histories,
+            (
+                b"one 1\n".to_vec(),
+                b"two 2\n".to_vec(),
+                b"other 3\n".to_vec()
+            )
         );
         Ok(())
     }

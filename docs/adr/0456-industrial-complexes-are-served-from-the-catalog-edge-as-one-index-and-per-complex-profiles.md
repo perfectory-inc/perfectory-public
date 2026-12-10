@@ -79,3 +79,4 @@
 ## 개정 기록
 
 - 2026-11-13: §5 의 일정(계보 순환의 한 단계)은 [ADR-0563](./0563-the-model-claims-the-memory-it-takes-not-the-spark-pool-and-a-complex-s-profile-is-exported-when-its-facts-or-its-row-change.md) §3 이 갈았다. 내보내기는 자기 작업 `industrial_complex_edge_export` 이고, `gold.complex_catalog` 나 `gold.complex_document_facts` 가 바뀌면 시작한다. Spark 를 쓰지 않는 명령이 spark 3칸짜리 순환 뒤에서 하루를 기다렸다.
+- 2026-12-10: 세대 번호는 문서 하나에만 붙는다. 내보내기는 지난 세대 + 1 부터 이력에 비어 있는 첫 세대를 쓰고(같은 바이트가 이미 있으면 그 세대를 다시 쓴 것으로 본다), 다른 바이트가 있는 세대는 건너뛴다. 현재 목록이 있는지는 체크섬 메타데이터가 아니라 객체가 있는지로 본다. 11-28 이동 도구(`scripts/ops/r2_move.py rewrite`)가 메타데이터 없이 쓴 `current.json`(세대 10)을 '목록 없음' 으로 읽어 세대 1 을 다시 만들었고, 옮겨 온 이력 `1.json` 과 부딪혀 AWS 레인의 내보내기가 매번 멈췄다(W135).
