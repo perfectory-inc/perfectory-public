@@ -36,13 +36,14 @@ fn a_run_is_asked_for_sido_by_their_two_digits_or_for_none() -> anyhow::Result<(
 }
 
 /// Every lane on the shared driver.
-const LANES: [&KindBuild; 14] = [
+const LANES: [&KindBuild; 15] = [
     &REGISTER_MASTERS_BUILD,
     &DEMOLITIONS_BUILD,
     &ENERGY_BUILD,
     &SUB_PARCELS_BUILD,
     &BUILDING_PERMITS_BUILD,
     &PARCEL_PANEL_BUILD,
+    &BUILDING_PROFILE_BUILD,
     &OWNERSHIP_BUILD,
     &FACTORIES_BUILD,
     &PUBLIC_AUCTION_BUILD,

@@ -45,7 +45,9 @@ pub const GOLD_BUILDING_PANEL: LakehouseTableContract = LakehouseTableContract {
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["pnu"]),
-        twin: None,
+        // Root ADR-0626 rule 7: its versions table, built on AWS by the publisher's DuckDB (root
+        // ADR-0646 PR 4a, W138), the building profile, the word of the parcel profile (owner 12-10).
+        twin: Some("gold.building_profile"),
     },
     columns: COLUMNS,
     partition_spec: &["source_snapshot_id"],

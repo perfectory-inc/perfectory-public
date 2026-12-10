@@ -500,6 +500,8 @@ enum Command {
     BuildPlaceLinkVersions,
     #[command(name = "build-parcel-panel-versions")]
     BuildParcelPanelVersions,
+    #[command(name = "build-building-profile-versions")]
+    BuildBuildingProfileVersions,
     #[command(name = "build-parcel-ownership-versions")]
     BuildParcelOwnershipVersions,
     #[command(name = "build-parcel-factories-versions")]
@@ -1120,6 +1122,9 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::BuildPlaceLinkVersions => Box::pin(place_link_versions_build::run()),
         Command::BuildParcelPanelVersions => Box::pin(kind_versions_build::run(
             &kind_versions_build::PARCEL_PANEL_BUILD,
+        )),
+        Command::BuildBuildingProfileVersions => Box::pin(kind_versions_build::run(
+            &kind_versions_build::BUILDING_PROFILE_BUILD,
         )),
         Command::BuildParcelOwnershipVersions => {
             Box::pin(kind_versions_build::run(&kind_versions_build::OWNERSHIP_BUILD))

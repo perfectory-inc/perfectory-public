@@ -2,6 +2,7 @@
 //! ADR-0564 §3, §6): `build-parcel-register-masters-versions`, `build-parcel-demolitions-versions`,
 //! `build-parcel-energy-versions`, `build-parcel-sub-parcels-versions`,
 //! `build-parcel-building-permits-versions`, `build-parcel-panel-versions`,
+//! `build-building-profile-versions`,
 //! `build-parcel-ownership-versions`, `build-parcel-factories-versions`,
 //! `build-parcel-public-auction-versions`, `build-parcel-real-transaction-versions`,
 //! `build-unit-price-versions`. `DuckDB` inside the publisher computes the kind
@@ -32,6 +33,7 @@ use foundation_publisher_silver::{
     administrative_boundary_served_stage,
     building_energy_stage::ENERGY,
     building_permit_stage::BUILDING_PERMITS,
+    building_profile_stage::BUILDING_PROFILE,
     building_sub_parcel_stage::SUB_PARCELS,
     complex_catalog_stage,
     court_kind_stage::COURT_AUCTION,

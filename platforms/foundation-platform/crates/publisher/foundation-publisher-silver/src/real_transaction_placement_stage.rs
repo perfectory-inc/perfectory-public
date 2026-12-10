@@ -294,7 +294,8 @@ fn check(name: &str, rules: &InferenceRules) -> String {
 /// It reads the tables the
 /// caller holds: `masked` (masked.sql, this dataset's rows), `land_parcels` (`pnu`, `land_category`,
 /// `area_m2`, `zone_name_1`: the land register of the served parcels), `titles` (`pnu`,
-/// `approval_year`, `floor_area_m2`: the main buildings), `ownership` (`pnu`, `ownership_changed_on`,
+/// `approval_year`, `floor_area_m2`: the main buildings, under the PNU the register gives, put under each
+/// served form of its code by `served_forms` as a candidate is: root ADR-0646 PR 4a), `ownership` (`pnu`, `ownership_changed_on`,
 /// `ownership_change_reason`), `crosswalk` and `group_parcels` (`pnu`).
 ///
 /// Returns `row_id`, `pnu`, `pnu_group` (the sorted current parcels of a 본번 group; `pnu` is then
@@ -360,8 +361,10 @@ fn evidence_sql(sql: &mut String, asked: &[&str], rules: &InferenceRules) {
         .any(|e| *e == "building_year" || *e == "floor_area")
     {
         sql.push_str(
-            "buildings AS (\n  SELECT pnu, list(DISTINCT approval_year) AS _years, list(floor_area_m2) AS _floors,\n         \
-             sum(floor_area_m2) AS _floor_sum FROM titles GROUP BY pnu\n),\n\
+            "buildings AS (\n  SELECT coalesce(f._form10 || substr(t.pnu, 11), t.pnu) AS pnu, \
+             list(DISTINCT t.approval_year) AS _years, list(t.floor_area_m2) AS _floors,\n         \
+             sum(t.floor_area_m2) AS _floor_sum\n  FROM titles t LEFT JOIN served_forms f ON f._code10 = substr(t.pnu, 1, 10)\n  \
+             GROUP BY 1\n),\n\
              with_buildings AS (\n  SELECT j.*, b._years, b._floors, b._floor_sum FROM joined j \
              LEFT JOIN buildings b ON b.pnu = j.candidate\n),\n",
         );

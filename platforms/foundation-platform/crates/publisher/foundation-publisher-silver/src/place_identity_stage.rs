@@ -162,6 +162,10 @@ pub struct ParcelsRead {
 
 /// Reads the served parcels among `place_asked` and the register titles on the roads offered.
 ///
+/// A title names the PNU the register gives (root ADR-0646 §1, PR 4a: a merged 시도's code, not the
+/// superseded one); one the served edition does not hold is put under the served form of its code,
+/// the lowest rank first (`place_forms`, as an asked PNU is), so a road address names a served parcel.
+///
 /// The titles are those of every building that ever stood on a road `place_roads` names, current
 /// rows only (root ADR-0390: the whole register is not carried past the scan), by the titles'
 /// contract-rendered current-row query (`title_contract`).
@@ -210,9 +214,23 @@ fn read_served_from(
         .replace("{filter}", &keys);
     connection
         .execute_batch(&format!(
-            "CREATE OR REPLACE TEMP TABLE place_parcels AS SELECT DISTINCT pnu FROM {parcels} \
-             WHERE source_snapshot_id = '{served_snapshot_id}' AND valid_to_utc IS NULL AND pnu IN (SELECT pnu FROM place_asked);\n\
-             CREATE OR REPLACE TEMP TABLE place_titles AS {title_rows};"
+            "CREATE OR REPLACE TEMP TABLE place_titles_read AS {title_rows};\n\
+             CREATE OR REPLACE TEMP TABLE place_title_forms AS \
+               SELECT t.pnu, f.form10 || substr(t.pnu, 11) AS form, f.rank \
+               FROM (SELECT DISTINCT pnu FROM place_titles_read WHERE pnu IS NOT NULL) t \
+               JOIN place_forms f ON f.code10 = left(t.pnu, 10);\n\
+             CREATE OR REPLACE TEMP TABLE place_served_read AS SELECT DISTINCT pnu FROM {parcels} \
+             WHERE source_snapshot_id = '{served_snapshot_id}' AND valid_to_utc IS NULL \
+               AND (pnu IN (SELECT pnu FROM place_asked) OR pnu IN (SELECT pnu FROM place_titles_read) \
+                    OR pnu IN (SELECT form FROM place_title_forms));\n\
+             CREATE OR REPLACE TEMP TABLE place_parcels AS \
+               SELECT pnu FROM place_served_read WHERE pnu IN (SELECT pnu FROM place_asked);\n\
+             CREATE OR REPLACE TEMP TABLE place_titles AS \
+               SELECT CASE WHEN t.pnu IN (SELECT pnu FROM place_served_read) THEN t.pnu \
+                 ELSE coalesce(h.form, t.pnu) END AS pnu, t.road_address_raw \
+               FROM place_titles_read t LEFT JOIN ( \
+                 SELECT pnu, arg_min(form, (rank, form)) AS form FROM place_title_forms \
+                 WHERE form IN (SELECT pnu FROM place_served_read) GROUP BY pnu) h ON h.pnu = t.pnu;"
         ))
         .context("DuckDB failed to read the served parcels and the register titles")?;
     let count = |table: &str| -> anyhow::Result<u64> {

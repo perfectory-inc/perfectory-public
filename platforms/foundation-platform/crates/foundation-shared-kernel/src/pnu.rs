@@ -335,16 +335,18 @@ fn is_sido_level(code: &str) -> bool {
     code.len() == 5 && code.bytes().all(|b| b.is_ascii_digit()) && code.ends_with("000")
 }
 
-/// Composes a standard PNU from hub register codes, normalizing the 시군구
-/// code through `crosswalk` first (see [`SigunguCrosswalk::resolve`]).
+/// Composes a standard PNU from hub register codes as the hub gives them.
 ///
-/// Behaves exactly like [`standard_pnu_from_hub_register_codes`] for every
-/// 시군구 code outside a governed 시도 that is not a placeholder. Never
-/// fabricates a PNU: placeholders, block (`2`) and unknown 대지구분 codes yield
-/// `None` (ADR 0023, ADR-0142).
+/// The source's PNU is the one as of its own date (root ADR-0646 §1, PR 4a). A merged 시도's code (12) is not written back to the
+/// superseded one (29/46): the bridge alone carries a code change, as a dated line of the official
+/// change table (§2.2). `crosswalk` names the hub's placeholders, which compose no PNU; its
+/// mappings stay for the 시도 tally until the crosswalk is retired (after the 시도 12 verdict).
+///
+/// Never fabricates a PNU: placeholders, block (`2`) and unknown 대지구분 codes yield `None`
+/// (ADR 0023, ADR-0142).
 ///
 /// # Errors
-/// Fails when the 시군구 code starts with a governed 시도 and has no mapping or is not 5 digits.
+/// Fails when a code of a governed 시도 is not 5 digits: zero-padding it would compose an orphan PNU.
 pub fn standard_pnu_from_hub_register_codes_via(
     crosswalk: &SigunguCrosswalk,
     sigungu: &str,
@@ -356,12 +358,19 @@ pub fn standard_pnu_from_hub_register_codes_via(
     if crosswalk.is_placeholder(sigungu) {
         return Ok(None);
     }
+    let trimmed = sigungu.trim();
+    let five_digits = trimmed.len() == 5 && trimmed.bytes().all(|b| b.is_ascii_digit());
+    if !five_digits
+        && trimmed
+            .get(..2)
+            .is_some_and(|sido| crosswalk.governs_sido(sido))
+    {
+        return Err(SigunguCrosswalkError::MalformedGovernedSigungu(
+            trimmed.to_owned(),
+        ));
+    }
     Ok(standard_pnu_from_hub_register_codes(
-        crosswalk.resolve(sigungu)?,
-        bjdong,
-        daeji_kind,
-        bon,
-        bu,
+        trimmed, bjdong, daeji_kind, bon, bu,
     ))
 }
 
@@ -464,28 +473,23 @@ mod tests {
     }
 
     #[test]
-    fn crosswalk_maps_merged_sigungu_to_superseded_cadastral_code(
-    ) -> Result<(), SigunguCrosswalkError> {
+    fn the_crosswalk_no_longer_rewrites_a_merged_code() -> Result<(), SigunguCrosswalkError> {
+        // 짝은 시도 집계를 위해 남지만(len), 조립은 원천 코드 그대로다(root ADR-0646 PR 4a).
         let crosswalk = seed_crosswalk()?;
         assert_eq!(crosswalk.len(), 2);
-        // 통합 현행 99240 → 지적도 99999: 크로스워크 경유가 99999 직접 조립과 동일
-        assert_eq!(
-            standard_pnu_from_hub_register_codes_via(
-                &crosswalk, "99240", "01101", "0", "0001", "0000"
-            ),
-            Ok(standard_pnu_from_hub_register_codes(
-                "99999", "01101", "0", "0001", "0000"
-            )),
-        );
-        // 비산술 사례: 99190 → 99991
-        assert_eq!(
-            standard_pnu_from_hub_register_codes_via(
-                &crosswalk, "99190", "01201", "1", "0002", "0003"
-            ),
-            Ok(standard_pnu_from_hub_register_codes(
-                "99991", "01201", "1", "0002", "0003"
-            )),
-        );
+        assert_eq!(crosswalk.resolve("99240"), Ok("99999"));
+        for (code, bjdong, daeji, bon, bu) in [
+            ("99240", "01101", "0", "0001", "0000"),
+            ("99190", "01201", "1", "0002", "0003"),
+        ] {
+            assert_eq!(
+                standard_pnu_from_hub_register_codes_via(&crosswalk, code, bjdong, daeji, bon, bu),
+                Ok(standard_pnu_from_hub_register_codes(
+                    code, bjdong, daeji, bon, bu
+                )),
+                "code={code}"
+            );
+        }
         Ok(())
     }
 
@@ -504,9 +508,9 @@ mod tests {
     }
 
     #[test]
-    fn an_unmapped_code_inside_a_merged_sido_is_refused_not_passed_through(
-    ) -> Result<(), SigunguCrosswalkError> {
-        // 심은 위반: 통합 시도 99 를 다스린다고 선언했지만 99990 의 짝이 없다.
+    fn a_merged_sido_code_composes_as_the_source_gives_it() -> Result<(), SigunguCrosswalkError> {
+        // root ADR-0646 §1 (PR 4a): 원천 PNU 는 그 날짜의 것 그대로다. 짝이 있는 코드(99110)도 없는
+        // 코드(99990)도 대응표로 옛 코드에 되돌리지 않는다. 코드 변경은 다리만 싣는다.
         let crosswalk = SigunguCrosswalk::new(
             HashMap::from([("99110".to_owned(), "99999".to_owned())]),
             ["99".to_owned()],
@@ -515,20 +519,29 @@ mod tests {
             standard_pnu_from_hub_register_codes_via(
                 &crosswalk, "99110", "00101", "0", "0001", "0000"
             ),
-            Ok(Some("9999900101100010000".to_owned()))
+            Ok(standard_pnu_from_hub_register_codes(
+                "99110", "00101", "0", "0001", "0000"
+            ))
         );
-        // 대지(0)든 산(1)이든 블록(2)이든 같은 거부: 시도 하나가 통째로 NULL 이 되는 길이 없다.
         for daeji in ["0", "1", "2"] {
+            let composed = standard_pnu_from_hub_register_codes_via(
+                &crosswalk, "99990", "00101", daeji, "0001", "0000",
+            );
             assert_eq!(
-                standard_pnu_from_hub_register_codes_via(
-                    &crosswalk, "99990", "00101", daeji, "0001", "0000"
-                ),
-                Err(SigunguCrosswalkError::UnmappedGovernedSigungu(
-                    "99990".to_owned()
+                composed,
+                Ok(standard_pnu_from_hub_register_codes(
+                    "99990", "00101", daeji, "0001", "0000"
                 )),
                 "daeji={daeji}"
             );
+            // 블록(2)만 PNU 가 없다: 시도 하나가 통째로 NULL 이 되는 길이 없다.
+            assert_eq!(
+                composed.ok().flatten().is_none(),
+                daeji == "2",
+                "daeji={daeji}"
+            );
         }
+        // 대응표의 거부는 시도 집계가 읽는 resolve 에 남는다(대응표 은퇴 전까지).
         let refusal = crosswalk
             .resolve("99990")
             .err()

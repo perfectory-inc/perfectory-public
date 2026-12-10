@@ -78,6 +78,22 @@ pub(crate) const PARCEL_PANEL_BUILD: KindBuild = KindBuild {
     },
 };
 
+/// The building panel's versions table, the building profile (root ADR-0100, ADR-0646 PR 4a, W138):
+/// the parcel profile's shape (B5 of the Basin move, W136), built on AWS from its inputs' heads.
+/// Its readers read it (`Serves::Table`), so no run is a shadow; the building lane's bake still
+/// names the Spark `gold.building_panel` left in Basin until it moves (W129), and the verdict is the
+/// T17 compare of one 시도 against it.
+pub(crate) const BUILDING_PROFILE_BUILD: KindBuild = KindBuild {
+    table: "gold.building_profile",
+    lane: Serves::Table("gold.building_profile"),
+    replaced: "gold.building_panel",
+    job: "build-building-profile-versions",
+    partitioning: Partitioning::Sido {
+        stage: &BUILDING_PROFILE,
+        per_sido_commits: false,
+    },
+};
+
 /// Lane 6: the owners (root ADR-0361).
 pub(crate) const OWNERSHIP_BUILD: KindBuild = KindBuild {
     table: "gold.parcel_ownership",
@@ -235,13 +251,14 @@ pub(crate) const COMPLEX_BOUNDARY_BUILD: KindBuild = KindBuild {
 };
 
 /// Every lane the driver builds, by its command (`describe-checks` answers for them).
-pub(crate) const KIND_BUILDS: [&KindBuild; 17] = [
+pub(crate) const KIND_BUILDS: [&KindBuild; 18] = [
     &REGISTER_MASTERS_BUILD,
     &DEMOLITIONS_BUILD,
     &ENERGY_BUILD,
     &SUB_PARCELS_BUILD,
     &BUILDING_PERMITS_BUILD,
     &PARCEL_PANEL_BUILD,
+    &BUILDING_PROFILE_BUILD,
     &OWNERSHIP_BUILD,
     &FACTORIES_BUILD,
     &PUBLIC_AUCTION_BUILD,

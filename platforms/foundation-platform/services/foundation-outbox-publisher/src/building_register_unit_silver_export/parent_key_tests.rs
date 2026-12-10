@@ -655,23 +655,16 @@ fn missing_child_basis_cannot_link_a_unit_to_itself_by_name() -> anyhow::Result<
 }
 
 #[test]
-fn an_unmapped_merged_code_is_refused_before_any_output_exists() -> anyhow::Result<()> {
-    // 심은 위반: 통합 시도 99 를 다스리는 크로스워크에 99999 의 짝이 없다. 사전 검증이 실물
-    // 크로스워크로 돌므로, 거부는 출력 파일이 생기거나 비워지기 전에 난다.
+fn a_merged_sido_code_without_a_pair_composes_as_the_source_gives_it() -> anyhow::Result<()> {
+    // 통합 시도 99 를 다스리는 크로스워크에 99999 의 짝이 없어도, 조립은 원천 코드 그대로다
+    // (root ADR-0646 §1, PR 4a): 코드 변경은 다리만 싣고 Silver 는 되돌리지 않는다.
     let config = fixture("foundation-unit-unmapped-merged", valid_basis())?;
     let crosswalk = foundation_shared_kernel::pnu::SigunguCrosswalk::new(
         std::collections::HashMap::new(),
         ["99".to_owned()],
     )?;
-    let error = export_handoff_via(&config, &crosswalk)
-        .err()
-        .context("an unmapped merged code must stop the export")?;
-    assert!(format!("{error:#}").contains("99999"), "{error:#}");
-    assert!(!config.output_path.exists(), "the refusal left a handoff");
-    assert!(
-        !config.summary_path.as_ref().context("summary")?.exists(),
-        "the refusal left a summary"
-    );
+    export_handoff_via(&config, &crosswalk)?;
+    assert!(config.output_path.exists(), "the export left no handoff");
     fs::remove_dir_all(config.bronze_local_object_root)?;
     Ok(())
 }

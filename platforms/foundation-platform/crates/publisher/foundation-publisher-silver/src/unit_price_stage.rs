@@ -219,7 +219,7 @@ fn count(connection: &Connection, sql: &str) -> anyhow::Result<u64> {
 /// Leaves `name` of `table`'s current rows (`columns`) with a present PNU, refuses a PNU off the
 /// grammar and a repeated or absent key (`building_panel.valid_pnus`, `assert_unique`), and returns
 /// how many rows had no PNU and how many were read.
-fn register(
+pub(crate) fn register(
     connection: &Connection,
     source: &Source<'_>,
     table: &str,
@@ -313,11 +313,17 @@ pub fn read_registers(connection: &Connection, source: &Source<'_>) -> anyhow::R
     })
 }
 
-/// The price table's current rows at `source` (its contract's one rendering, root ADR-0564 §4): each
-/// (unit, reference date)'s price as the newest vintage composed it, none a vintage removed. The key
-/// forbids ties, and a tie leaves a (unit, date) twice, which every price part refuses
-/// (`PRICE_REFUSALS_SQL`), so this read does not check them itself.
-fn current_prices(
+/// The price table's current rows at `source` (its contract's one rendering, root ADR-0564 §4).
+///
+/// Each (unit, reference date)'s price as the newest vintage composed it, none a vintage removed. The
+/// key forbids ties, and a tie leaves a (unit, date) twice, which every price part refuses
+/// (`PRICE_REFUSALS_SQL`), so this read does not check them itself. The building profile reads its
+/// prices here too (root ADR-0646 PR 4a).
+///
+/// # Errors
+/// Returns an error when the price table has no contract, keeps no versions per key, or is not
+/// pinned at `source`.
+pub(crate) fn current_prices(
     connection: &Connection,
     source: &Source<'_>,
     columns: &[&str],
@@ -353,7 +359,7 @@ pub fn newest_composition(
 }
 
 /// What a price part refuses, as the Spark job refused a batch.
-fn refuse_prices(connection: &Connection, part: &str) -> anyhow::Result<()> {
+pub(crate) fn refuse_prices(connection: &Connection, part: &str) -> anyhow::Result<()> {
     let (repeated, invalid, keyless): (i64, i64, i64) =
         connection.query_row(&fill(PRICE_REFUSALS_SQL, &[("part", part)]), [], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))
