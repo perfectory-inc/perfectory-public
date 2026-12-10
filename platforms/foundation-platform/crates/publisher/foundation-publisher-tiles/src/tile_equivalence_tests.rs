@@ -219,9 +219,13 @@ fn compare() -> Compare<'static> {
         tiny_max_area_tile_units: 64.0,
         region_chars: Some(7),
         limit: 20,
+        served: &NOTHING_SERVED,
         edition: None,
     }
 }
+
+/// A new tileset that serves nothing, for comparisons that do not ask what it serves.
+static NOTHING_SERVED: std::sync::LazyLock<ServedIds> = std::sync::LazyLock::new(|| served(&[]));
 
 /// The active archive's maxzoom tiles answer nothing: every inside extra that is not tiny is an
 /// addition.
@@ -978,5 +982,102 @@ fn a_new_archive_cut_a_zoom_deeper_is_compared_at_the_zooms_both_carry() -> anyh
             "{evidence}"
         );
     }
+    Ok(())
+}
+
+/// ADR-0135 addendum 2026-12-10: an active id the new tile lacks is a sliver only when the new
+/// tileset still serves it and its part inside the active tile is at most the tiny bound, or nothing
+/// of it is inside the tile's own square. Anything else is still refused, with its shape shown.
+#[test]
+fn a_missing_sliver_the_new_tileset_still_serves_is_allowed_and_counted() -> anyhow::Result<()> {
+    let feature = |id, geometry| Synthetic {
+        id,
+        kind: text("land"),
+        geometry,
+    };
+    let active = decompressed(&mvt(&[
+        inside("9999911111"),
+        // 1 x 64: exactly the tiny bound inside the tile.
+        feature("9999922222", rect(100, 100, 1, 64)),
+        // Wholly left of the tile's square: only in its buffer.
+        feature("9999933333", rect(-40, 100, 20, 20)),
+        // 10 x 10: 100 square units, above the bound.
+        feature("9999944444", rect(300, 300, 10, 10)),
+    ]))?;
+    let new = decompressed(&mvt(&[inside("9999911111")]))?;
+    let judge = |served: &ServedIds| -> anyhow::Result<(bool, Equivalence)> {
+        let mut outcome = Equivalence::default();
+        let passed = compare_tile(
+            Some(&active),
+            Some(&new),
+            &Compare {
+                served,
+                ..compare()
+            },
+            5,
+            &mut no_active_maxzoom,
+            &mut outcome,
+        )?;
+        Ok((passed, outcome))
+    };
+
+    let every = served(&["9999911111", "9999922222", "9999933333", "9999944444"]);
+    let (passed, outcome) = judge(&every)?;
+    assert!(
+        !passed,
+        "a served feature above the tiny bound is still missing"
+    );
+    assert_eq!(outcome.missing_inside.tiny.examples, ["9999922222@2/0/0"]);
+    assert_eq!(outcome.missing_inside.buffer.examples, ["9999933333@2/0/0"]);
+    assert_eq!(outcome.missing.examples, ["9999944444@2/0/0"]);
+    assert_eq!(
+        outcome.missing_shapes,
+        ["9999944444@2/0/0 inside_area=100.0 served=true"]
+    );
+
+    // The same slivers, gone from the tileset altogether, are a data change: refused.
+    let (passed, outcome) = judge(&served(&["9999911111", "9999944444"]))?;
+    assert!(!passed);
+    assert_eq!(
+        outcome.missing_inside.tiny.count + outcome.missing_inside.buffer.count,
+        0
+    );
+    assert_eq!(outcome.missing.count, 3);
+    assert!(
+        outcome
+            .missing_shapes
+            .contains(&"9999922222@2/0/0 inside_area=64.0 served=false".to_owned()),
+        "{:?}",
+        outcome.missing_shapes
+    );
+    let refusal = verdict(&outcome, "synthetic.json")
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert!(
+        refusal.contains("\"shapes\":[\"9999922222@2/0/0 inside_area=64.0 served=false\""),
+        "{refusal}"
+    );
+
+    // Slivers alone pass the tile and the gate.
+    let slivers = decompressed(&mvt(&[
+        inside("9999911111"),
+        feature("9999922222", rect(100, 100, 1, 64)),
+    ]))?;
+    let mut outcome = Equivalence::default();
+    assert!(compare_tile(
+        Some(&slivers),
+        Some(&new),
+        &Compare {
+            served: &every,
+            ..compare()
+        },
+        5,
+        &mut no_active_maxzoom,
+        &mut outcome,
+    )?);
+    assert!(outcome.passed());
+    let evidence = verdict(&outcome, "synthetic.json")?;
+    assert_eq!(evidence["missing_inside"]["tiny"]["count"], 1);
     Ok(())
 }
