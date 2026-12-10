@@ -192,6 +192,10 @@ pub mod record_kind_stage;
 pub mod unit_official_price_stage;
 /// The unit price Gold in `DuckDB` (root ADR-0190, ADR-0564 §9 차례 4).
 pub mod unit_price_stage;
+
+/// The building profile Gold in `DuckDB`, the twin of the Spark building panel (root ADR-0100,
+/// ADR-0646 PR 4a).
+pub mod building_profile_stage;
 /// What a whole-table lane gives the shared versions build (root ADR-0615, revision 2026-11-26).
 pub mod whole_table_stage;
 
