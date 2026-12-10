@@ -339,13 +339,14 @@ async fn export(
         iceberg_snapshot_id: provenance.iceberg_snapshot_id.clone(),
     };
     let index_generation = match IndexDocument::next(previous.as_ref(), source, index_entries)? {
-        Some(index) => {
-            let (body, sha256) = index.body()?;
+        Some(mut index) => Some(
             output
-                .publish_index(index.generation, &body, &sha256)
-                .await?;
-            Some(index.generation)
-        }
+                .publish_index(index.generation, |generation| {
+                    index.generation = generation;
+                    index.body()
+                })
+                .await?,
+        ),
         None => None,
     };
 
