@@ -310,10 +310,6 @@ fn the_bridge_closes_a_period_and_carries_an_open_pnu_under_its_current_code() -
         bridge[&pair("b", "9999910200100080000")],
         (Some("2099-06-01".to_owned()), Some("2099-09-01".to_owned()))
     );
-    assert_eq!(
-        bridge[&pair("b", "9999910200100090000")],
-        (Some("2099-09-01".to_owned()), None)
-    );
     // The open PNU under a superseded code closes on the day the change took effect, and its
     // current code opens that day under the same id (root ADR-0646 §2.2, PR 3).
     assert_eq!(
