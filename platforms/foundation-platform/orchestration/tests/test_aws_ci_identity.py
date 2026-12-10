@@ -287,8 +287,12 @@ class TheFixedLayer(unittest.TestCase):
         holders = {"aws_iam_openid_connect_provider": ["${local.oidc_provider}"], "aws_iam_policy": ["${local.root_policies}", "${local.workload_boundary}"],
                    "aws_iam_role": ["${local.root_roles}"], "aws_iam_role_policy_attachment": ["${local.root_roles}"],
                    "aws_kms_key": ["${aws_kms_key.edge_state.arn}"], "aws_kms_alias": ["${aws_kms_alias.edge_state.arn}"],
-                   "aws_secretsmanager_secret": ["${aws_secretsmanager_secret.canary_r2.arn}"],
-                   "aws_secretsmanager_secret_policy": ["${aws_secretsmanager_secret.canary_r2.arn}"]}
+                   "aws_secretsmanager_secret": ["${aws_secretsmanager_secret.canary_r2.arn}", "${aws_secretsmanager_secret.smtp.arn}"],
+                   "aws_secretsmanager_secret_policy": ["${aws_secretsmanager_secret.canary_r2.arn}", "${aws_secretsmanager_secret.smtp.arn}"],
+                   # W130c: the identity provider's SES SMTP user, its key and the secret holding them (smtp.tf).
+                   "aws_iam_user": ["${aws_iam_user.smtp.arn}"], "aws_iam_user_policy": ["${aws_iam_user.smtp.arn}"],
+                   "aws_iam_access_key": ["${aws_iam_user.smtp.arn}"],
+                   "aws_secretsmanager_secret_version": ["${aws_secretsmanager_secret.smtp.arn}"]}
         made = aws_stack.stack(ROOT_STACK)["resource"]
         # The AI node's document is held by the guard every CI role carries (no document is ever written) and its role,
         # policy and attachment by IamWritesOnlyOnTheManagedNames (its path is outside them): TheAiNode.
@@ -312,7 +316,7 @@ class TheFixedLayer(unittest.TestCase):
             self.assertIn(call, themselves["actions"])
         self.assertEqual(made["aws_iam_openid_connect_provider"]["github"]["url"], "https://${local.ci.oidc.issuer}")
         self.assertEqual(set(made["aws_kms_key"]), {"edge_state"})
-        self.assertEqual(set(made["aws_secretsmanager_secret"]), {"canary_r2"})
+        self.assertEqual(set(made["aws_secretsmanager_secret"]), {"canary_r2", "smtp"})
         self.assertEqual(ci()["root"]["state_key"].split("/")[0], "aws-ci-root")
         # It refuses everything but reading (and the uses the layer's things are for: the key's for the edge states, the
         # slot's value for the canary role, whose own policy alone lets it read; a plan reads the state).
@@ -327,6 +331,19 @@ class TheFixedLayer(unittest.TestCase):
         self.assertTrue(fnmatch.fnmatchcase(iam_role, root_roles))
         self.assertFalse(fnmatch.fnmatchcase(iam_role, ci_roles))
         self.assertFalse(ci()["root"]["path"].startswith(ci()["path"]))
+
+    def test_the_smtp_user_sends_only_as_the_sender_and_only_the_identity_config_reads_its_secret(self) -> None:
+        # W130c: SES's SMTP needs an IAM user's key, which only this layer may make.
+        send = {each["sid"]: each for each in body("data.aws_iam_policy_document.smtp", ROOT_STACK)["statement"]}["SendAsTheSenderOnly"]
+        self.assertEqual((send["actions"], send["resources"]), (["ses:SendRawEmail"], ["${local.smtp_identity}"]))
+        self.assertEqual(send["condition"], [{"test": "StringEquals", "variable": "ses:FromAddress", "values": ["${local.smtp.sender_address}"]}])
+        only = {each["sid"]: each for each in body("data.aws_iam_policy_document.smtp_secret", ROOT_STACK)["statement"]}["OnlyTheIdentityConfigReads"]
+        self.assertEqual((only["effect"], only["actions"]), ("Deny", ["secretsmanager:GetSecretValue"]))
+        self.assertEqual(only["condition"][0]["values"], ["${local.smtp_config_reader}"])
+        self.assertTrue(body("aws_secretsmanager_secret_policy.smtp", ROOT_STACK)["block_public_policy"])
+        version = body("aws_secretsmanager_secret_version.smtp", ROOT_STACK)
+        self.assertIn("ses_smtp_password_v4", version["secret_string_wo"])
+        self.assertNotIn("secret_string", version)
 
     def test_only_the_iam_pipeline_changes_the_ci_s_policies_and_state(self) -> None:
         only = ceiling()["OnlyTheIamPipelineChangesTheCi"]
@@ -1369,9 +1386,13 @@ class TheEdgeRoles(unittest.TestCase):
         access = statements["ReadTheAccessClient"]
         self.assertEqual(access["actions"], ["secretsmanager:GetSecretValue"])
         self.assertEqual(access["resources"], ceiling()["NoWorkloadData"]["not_resources"][1:])
+        # W130c: the identity provider's mail domain, this one SES identity only.
+        mail = statements["KeepTheMailDomain"]
+        self.assertEqual(mail["resources"], ["arn:aws:ses:${local.region}:${local.account}:identity/${local.contract.identity.smtp.domain}"])
+        self.assertTrue(all(action.startswith("ses:") and "*" not in action and "Send" not in action for action in mail["actions"]))
         self.assertEqual(set(statements), {"EncryptTheEdgeStacksState", "AskTheVendorForTheSmokesReadGrant", "TellTheAlarmTopic",
                                            "KeepTheTunnelSecrets", "ValidateThePlansPolicies", "MintTheSlotsItSets",
-                                           "ReadTheAccessClient"})
+                                           "ReadTheAccessClient", "KeepTheMailDomain"})
 
     def test_every_aws_cli_call_of_the_front_door_s_provisioners_is_in_its_apply_policy(self) -> None:
         """W119: the photo path's invalidation (infra/cdn/photos.tf) runs the AWS CLI inside the apply; a call the

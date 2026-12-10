@@ -9,6 +9,9 @@ mock_provider "zitadel" {
   mock_data "zitadel_org" {
     defaults = { primary_domain = "perfectory.id.example.test" }
   }
+  mock_data "zitadel_human_user" {
+    defaults = { email = "owner@example.test" }
+  }
 }
 
 variables {
@@ -25,6 +28,9 @@ variables {
   principal_policy      = file("../../../identity-platform/config/workload-principal-policy.v1.json")
   principal_kind_action = file("../../../identity-platform/infra/zitadel/actions/principal-kind.js")
   access                = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).staff.access)
+  smtp                  = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.smtp)
+  smtp_user             = "synthetic"
+  smtp_password         = "synthetic" # gitleaks:allow (a synthetic test value, not a credential)
 }
 
 # As the first instance stores the owner: at the org's domain, nobody under the bare name.
@@ -37,6 +43,14 @@ run "the_owner_is_found_at_the_org_domain" {
   override_data {
     target = data.zitadel_human_users.owner_at_domain
     values = { user_ids = ["999999999999999999"] }
+  }
+  assert {
+    condition     = zitadel_email_provider_smtp.ses.host == "email-smtp.ap-northeast-2.amazonaws.com:587" && zitadel_email_provider_smtp.ses.tls && zitadel_email_provider_smtp.ses.sender_address == "no-reply@perfectory.io"
+    error_message = "Zitadel's mail goes to SES's SMTP endpoint on 587 with STARTTLS, as the contract's sender"
+  }
+  assert {
+    condition     = length(terraform_data.smtp_test) == 1
+    error_message = "one test mail goes to the owner when the mail settings change"
   }
   assert {
     condition     = local.owner_ids == tolist(["999999999999999999"])

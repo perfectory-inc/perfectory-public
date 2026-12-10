@@ -74,6 +74,8 @@ data "aws_iam_policy_document" "ceiling" {
       aws_kms_key.edge_state.arn,
       aws_kms_alias.edge_state.arn,
       aws_secretsmanager_secret.canary_r2.arn,
+      aws_iam_user.smtp.arn,
+      aws_secretsmanager_secret.smtp.arn,
       "${local.state_bucket}/${dirname(local.ci.root.state_key)}/*",
     ]
   }
