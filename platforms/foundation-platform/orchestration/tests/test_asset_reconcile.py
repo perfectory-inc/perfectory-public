@@ -144,10 +144,17 @@ class Reconciler(unittest.TestCase):
     def test_a_lane_no_cut_over_has_published_is_not_owed_its_bake(self):
         # Root ADR-0468: the building-permit and nearby bakes, switched on before the auto-promotion published
         # their lanes, say `not cut over yet` and record no read. Owed every tick, a `publish` job's asset would
-        # hold back every lane's first publish (by-pnu-auto-promote.sh), theirs too. The bake is read from the list:
-        # the Basin move takes the bakes to AWS lanes one batch at a time (W129 moved the one this named).
-        job, lane = next((job, asset.lane) for job, asset in sorted(self.assets.items())
-                         if job.startswith("by_pnu_parcel_") and asset.lane in self.reads)
+        # hold back every lane's first publish (by-pnu-auto-promote.sh), theirs too. The Basin move took every by-PNU
+        # bake the host reconciled to an AWS lane (W129, the factories and nearby ones the last, 2026-12-10), so the
+        # nearby bake is replayed in the list as it was.
+        jobs = json.loads(json.dumps(self.jobs))
+        next(job for job in jobs["jobs"] if job.get("reconciles"))["reconciles"].append("by_pnu_parcel_nearby_bake")
+        next(job for job in jobs["jobs"] if job["id"] == "by_pnu_parcel_nearby_bake")["enabled"] = True
+        graph = json.loads(job_specs.GRAPH.read_text(encoding="utf-8"))
+        replayed = next(asset for asset in asset_reconcile.assets(jobs, graph, asset_reconcile.gold_rebuild.load_contract())
+                        if asset.job == "by_pnu_parcel_nearby_bake")
+        self.assets = {**self.assets, replayed.job: replayed}
+        job, lane = replayed.job, replayed.lane
         del self.reads[lane]
         self.unpublished = {lane}
         owed, metrics, _, errors = self.tick()
