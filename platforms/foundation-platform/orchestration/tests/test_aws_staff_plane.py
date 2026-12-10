@@ -96,6 +96,20 @@ class TheConsoleCutover(unittest.TestCase):
         self.assertIn('{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.staff_tunnel[0].arn }', definitions)
         self.assertIn("aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn", definitions)
 
+    def test_the_task_names_its_token_only_once_the_workers_deploy_minted_it(self) -> None:
+        # Coordinator 2026-12-10: the mint (cloudflare-apply) and this apply start from the same release build; the
+        # order is explicit, not a race: the task definition waits for the slot's current version.
+        wait = body("terraform_data.staff_token_minted")
+        self.assertEqual(wait["count"], "${local.staff_cutover ? 1 : 0}")
+        exec_ = wait["provisioner"]["local-exec"][0]
+        self.assertEqual(exec_["command"], "${path.module}/wait-for-minted-slot.sh")
+        self.assertEqual(exec_["environment"]["SECRET"], "${aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn}")
+        self.assertIn("${terraform_data.staff_token_minted}", body("aws_ecs_task_definition.staff")["depends_on"])
+        script = (PLATFORM / "infra" / "aws" / "wait-for-minted-slot.sh").read_text(encoding="utf-8")
+        self.assertIn("describe-secret", script)
+        self.assertNotIn("get-secret-value", script)
+        self.assertIn('"AWSCURRENT"', script)
+
     def test_its_token_slot_is_the_contract_s_and_only_the_staff_execution_role_reads_it(self) -> None:
         collect = aws_stack.contract()["collect"]
         self.assertEqual(collect["source_secrets"][body("local.staff_map_edit_slot")], aws_stack.contract()["staff"]["map_edit_write_slot"])
