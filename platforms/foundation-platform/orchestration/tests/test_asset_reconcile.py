@@ -81,13 +81,13 @@ class Reconciler(unittest.TestCase):
             "silver.legal_dong_code_change": table(snap("61", None, 0)),
             # The building-permit and nearby lanes (root ADR-0468), caught up.
             "gold.parcel_building_permit": table(snap("501", None, 0)),
-            "gold.parcel_nearby_versions": table(snap("601", None, 0)),
+            "gold.parcel_nearby_facility": table(snap("601", None, 0)),
             # The lanes switched on behind the loaders that fill them (root ADR-0468, revised 2026-11-10), caught up.
             "gold.parcel_ownership": table(snap("701", None, 0)),
             "gold.parcel_sub_parcel": table(snap("702", None, 0)),
             "gold.parcel_energy_use": table(snap("703", None, 0)),
             "gold.parcel_demolition": table(snap("704", None, 0)),
-            "gold.parcel_factories_versions": table(snap("705", None, 0)),
+            "gold.parcel_factory": table(snap("705", None, 0)),
             "gold.parcel_register_master": table(snap("706", None, 0)),
             "gold.parcel_real_transaction": table(snap("707", None, 0)),
         }
@@ -144,10 +144,17 @@ class Reconciler(unittest.TestCase):
     def test_a_lane_no_cut_over_has_published_is_not_owed_its_bake(self):
         # Root ADR-0468: the building-permit and nearby bakes, switched on before the auto-promotion published
         # their lanes, say `not cut over yet` and record no read. Owed every tick, a `publish` job's asset would
-        # hold back every lane's first publish (by-pnu-auto-promote.sh), theirs too. The bake is read from the list:
-        # the Basin move takes the bakes to AWS lanes one batch at a time (W129 moved the one this named).
-        job, lane = next((job, asset.lane) for job, asset in sorted(self.assets.items())
-                         if job.startswith("by_pnu_parcel_") and asset.lane in self.reads)
+        # hold back every lane's first publish (by-pnu-auto-promote.sh), theirs too. The Basin move took every by-PNU
+        # bake the host reconciled to an AWS lane (W129, the factories and nearby ones the last, 2026-12-10), so the
+        # nearby bake is replayed in the list as it was.
+        jobs = json.loads(json.dumps(self.jobs))
+        next(job for job in jobs["jobs"] if job.get("reconciles"))["reconciles"].append("by_pnu_parcel_nearby_bake")
+        next(job for job in jobs["jobs"] if job["id"] == "by_pnu_parcel_nearby_bake")["enabled"] = True
+        graph = json.loads(job_specs.GRAPH.read_text(encoding="utf-8"))
+        replayed = next(asset for asset in asset_reconcile.assets(jobs, graph, asset_reconcile.gold_rebuild.load_contract())
+                        if asset.job == "by_pnu_parcel_nearby_bake")
+        self.assets = {**self.assets, replayed.job: replayed}
+        job, lane = replayed.job, replayed.lane
         del self.reads[lane]
         self.unpublished = {lane}
         owed, metrics, _, errors = self.tick()
@@ -178,13 +185,23 @@ class Reconciler(unittest.TestCase):
         # 15:36Z the 총괄표제부 lane's switch served its shadow commit, built from the pins of the Spark build
         # it replaced, while its Silver had moved on 11-21 23:16Z; the shadow's own runs had covered that
         # event, and no build at the head ran for 9.4 hours. By state the first tick owes it, once. The lane is
-        # read from the list: the Basin move takes the lanes to AWS one batch at a time (W129 moved the one this
-        # named).
-        job, gold, silver = next((job, asset.gold, min(name for name in asset.inputs if name.startswith("silver.")))
-                                 for job, asset in sorted(self.assets.items())
-                                 if asset.gold and platform_contracts.replaced_of(asset.gold) is not None
-                                 and any(name.startswith("silver.") for name in asset.inputs))
-        lane = gold.removeprefix("gold.").removesuffix("_versions").replace("_", "-")
+        # replayed as it was: the Basin move took every versions build the host reconciled to an AWS lane (W129, the
+        # factories and nearby Golds the last, 2026-12-10), so the replay names the factories one in the list again.
+        jobs = json.loads(json.dumps(self.jobs))
+        next(job for job in jobs["jobs"] if job.get("reconciles"))["reconciles"].append("gold_parcel_factories_versions_build")
+        next(job for job in jobs["jobs"] if job["id"] == "gold_parcel_factories_versions_build")["enabled"] = True
+        graph = json.loads(job_specs.GRAPH.read_text(encoding="utf-8"))
+        replayed = next(asset for asset in asset_reconcile.assets(jobs, graph, asset_reconcile.gold_rebuild.load_contract())
+                        if asset.job == "gold_parcel_factories_versions_build")
+        self.assets = {**self.assets, replayed.job: replayed}
+        job, gold, lane = replayed.job, replayed.gold, "parcel-factories"
+        # Caught up as setUp makes every versions Gold: its head records the heads of its inputs.
+        for name in replayed.inputs:
+            self.catalog.setdefault(name, table(snap(f"9{len(self.catalog):02}", None, 0)))
+        self.catalog[gold] = table(snap(self.catalog[gold]["head"], None, 0, pins={
+            name: self.catalog[name]["head"] for name in replayed.inputs}))
+        self.assertIsNotNone(platform_contracts.replaced_of(gold))
+        silver = min(name for name in replayed.inputs if name.startswith("silver."))
         owed = lambda: [line for line in self.tick()[0] if line.split()[1] == job]  # noqa: E731
         self.assertEqual(owed(), [], "caught up: nothing owed")
         read = self.catalog[silver]["head"]
@@ -206,7 +223,8 @@ class Reconciler(unittest.TestCase):
         (reconciler,) = [job for job in self.jobs["jobs"] if job.get("reconciles")]
         self.assertEqual(set(self.assets), set(reconciler["reconciles"]) - {
             "by_pnu_serving_bake", "gold_panel_rebuild", "gold_kind_rebuild"})
-        self.assertIn("gold_parcel_nearby_rebuild", self.assets, "the parcel-nearby Gold is reconciled (root ADR-0567)")
+        # The parcel-nearby Gold (root ADR-0567) runs on AWS since B5 of the Basin move (W129): Dagster starts it.
+        self.assertNotIn("gold_parcel_nearby_rebuild", self.assets)
         # Every lane the panel bake serves is an asset of its own, fed from its one Gold table; inside
         # the one unit the kinds follow the parcel lane by run order, so none follows across jobs.
         self.assertEqual({lane: (asset.lane_table, asset.follows, asset.uri) for lane, asset in self.lanes.items()},

@@ -441,3 +441,15 @@ id 집합, 키마다 그 id, 열마다 개수·해시). 그래서 `admin_boundar
   - 그때까지 묶음은 호스트가 마지막으로 구운 것(11-23 거래까지)이다.
 - **권한:** #2229 의 `pin` 권한과 리비전 고침이 이 굽기에도 그대로 적용된다.
 - **재구성 id 는 없다:** Lakekeeper 에는 이 이름의 표가 아직 없다(main 의 선언에 없고, 조정기 drift 도 []). 조정기가 계약에서 처음 만든다. #2238 뒤의 `lakekeeper-migration-check` 는 기준에 Lakekeeper 가 가진 표만 판정하므로, 0 refused 다.
+
+## 2026-12-10 덧붙임: Basin 이사 B5 — 공장·주변시설 판 빌드와 굽기를 AWS 레인으로 (W129, 코디네이터 결정)
+
+- 두 판 빌드의 입력이 이제 모두 Lakekeeper 에 있다.
+  - 공장: `silver.registered_factory`, 필지 경계, 법정동 변환, `gold.place_id_bridge`.
+  - 주변시설: 공항·역·지하철·학교·대학·상권·IC Silver 일곱, 필지 경계, 법정동 변환, `gold.place_id_bridge`.
+- 그래서 B5a(1)(#2021)과 같은 모양으로 옮긴다.
+  - 판 표는 규칙 7(root ADR-0626)의 최종 이름을 갖는다: `gold.parcel_factories_versions` → `gold.parcel_factory`, `gold.parcel_nearby_versions` → `gold.parcel_nearby_facility`. `renames` 의 두 항목을 지우고, 레인 줄에 `versions_twin` 을 둔다.
+  - 판 빌드 둘(`gold_parcel_factories_versions_build`, `gold_parcel_nearby_rebuild`)은 `run-gold-versions` AWS 레인으로 간다.
+  - 굽기 둘은 `run-by-pnu-bake` AWS 레인으로 가되, 새 표의 첫 빌드를 Basin 표와 비교(T17, 시도 하나)할 때까지 `paused` 로 둔다. 서빙된 Gold 가 옛 이름을 가리키므로, 푸는 PR 뒤의 첫 실행은 넘겨받기로서 묶음 전부를 한 번 굽는다.
+  - 호스트 작업 넷은 끄고, 자산 조정기 `reconciles` 에서 뺀다.
+- 새 이름은 Lakekeeper 에 처음 생기는 표라서 재구성 id 가 필요 없다. `lakekeeper-migration-check` 의 결과는 0 refused 다.

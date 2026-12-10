@@ -352,8 +352,8 @@ class LaneCutover(OperatorHarness):
 
         held = {lane for lane in CONTRACT["by_pnu_lanes"] if own_gold(lane) in off}
         self.assertIn("parcel-regulation-zones", held)
-        # parcel-nearby's Gold moved to the publisher, and its job is on again.
-        self.assertNotIn("parcel-nearby", held)
+        # parcel-nearby's Gold build moved to AWS with its bake (root ADR-0635 2026-12-10 addendum): its host job is off.
+        self.assertIn("parcel-nearby", held)
         result, _ = self.runner("lanes", "--pending")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.split(), [lane for lane in CONTRACT["by_pnu_lanes"] if lane not in held])
@@ -382,9 +382,18 @@ class LaneCutover(OperatorHarness):
             own = (gold not in rebuild and platform_contracts.replaced_of(gold) is not None
                    and f"foundation-gold-versions@{lane}.service" in services)
             self.assertEqual(takes, "no" if own else "yes", lane)
-        self.assertEqual(answers.get("parcel-nearby"), "no")
         self.assertIn("yes", answers.values())
         self.assertFalse([call for call in calls if call["tool"] in ("systemd-run", "curl")])
+        # Every Gold the publisher builds now builds on AWS (root ADR-0635 2026-12-10 addendum), its host job off. With
+        # parcel-nearby's host job on again, as before the move, the lane is pending and its gold step takes no lock.
+        self.assertNotIn("parcel-nearby", answers)
+        path = self.release / "orchestration/jobs.v1.json"
+        jobs = json.loads(path.read_text(encoding="utf-8"))
+        next(job for job in jobs["jobs"] if job["id"] == "gold_parcel_nearby_rebuild")["enabled"] = True
+        path.write_text(json.dumps(jobs), encoding="utf-8")
+        result, _ = self.runner("lanes", "--pending-gold-lock")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(dict(line.split() for line in result.stdout.splitlines()).get("parcel-nearby"), "no")
 
     def test_the_automatic_cut_over_is_root_without_sudo_one_pending_lane_and_pages_on_failure(self):
         # Root ADR-0435: the auto-promotion's start needs no terminal and no request time.
@@ -533,7 +542,7 @@ class LaneCutover(OperatorHarness):
         self.assertIn(f"bounded by {limit} min", gold[lanes[0]])
 
     def test_a_gold_the_publisher_builds_is_its_own_job_s_unit(self):
-        # Root ADR-0564, ADR-0567: parcel-nearby bakes gold.parcel_nearby_versions, which no Spark rebuild
+        # Root ADR-0564, ADR-0567: parcel-nearby bakes gold.parcel_nearby_facility, which no Spark rebuild
         # builds. Its gold step starts the lane's own job unit, bounded by that job's limit, and it has no
         # parity with a bundle Gold. 2026-11-12..13: the Spark build of it held the rebuild lock four times
         # for 160 minutes and never committed.

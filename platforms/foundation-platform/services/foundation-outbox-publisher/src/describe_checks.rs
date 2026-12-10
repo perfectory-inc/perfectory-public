@@ -132,13 +132,12 @@ mod tests {
     #[test]
     fn a_check_the_answer_does_not_hold_is_not_reported() -> anyhow::Result<()> {
         let declared = kind_versions_build::declared(&kind_versions_build::FACTORIES_BUILD)?;
-        let record = json!({"table": "gold.parcel_factories_versions", "check": "not_declared",
+        let record = json!({"table": "gold.parcel_factory", "check": "not_declared",
                             "passed": true});
-        let refused =
-            kind_versions_build::report("gold.parcel_factories_versions", &declared, &record);
+        let refused = kind_versions_build::report("gold.parcel_factory", &declared, &record);
         assert!(refused.is_err());
-        let counts = json!({"table": "gold.parcel_factories_versions", "check": "rows_and_keys",
+        let counts = json!({"table": "gold.parcel_factory", "check": "rows_and_keys",
                             "passed": true, "sido": "99", "rows": 1});
-        kind_versions_build::report("gold.parcel_factories_versions", &declared, &counts)
+        kind_versions_build::report("gold.parcel_factory", &declared, &counts)
     }
 }
