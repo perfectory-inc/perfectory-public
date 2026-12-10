@@ -6,7 +6,8 @@ The host's job bronze_ledger_export encrypts the staff ledger's one person's bcr
 one-off task infra/aws/owner-password.tf runs beside its own Zitadel, takes the export the stack names by name and
 sha256 (the prefix is written with the host's lakehouse writer key, which other host jobs hold too, so other bytes fail
 here), decrypts it with kms:Decrypt (the key's policy lets this task's role alone), checks it is a bcrypt hash, sets it
-as the AWS owner's password (Zitadel v2 UpdateHumanUser, hashed_password; Zitadel verifies bcrypt), and then deletes the
+as the AWS owner's password (Zitadel v2 UpdateHumanUser, hashed_password; Zitadel verifies bcrypt) with the owner's
+address (the contract's email_secret, set verified), and then deletes the
 ciphertext through its own alias of the credential vendor, whose grant is the move's prefix alone. The hash never reaches
 a log, an error or a disk: every message here names the export, never the value.
 """
@@ -26,6 +27,8 @@ NAME = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}-owner-password$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 SUBJECT = re.compile(r"^[0-9]+$")
 BCRYPT = re.compile(r"^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$")
+# One address, no spaces; Zitadel checks the rest.
+EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]+$")
 
 
 def move():
@@ -46,10 +49,12 @@ def decrypted(ciphertext, kms_client, spec):
     return text
 
 
-def set_hash(zitadel_url, issuer_host, token, subject, encoded, urlopen=urllib.request.urlopen):
-    """Sets `encoded` as user `subject`'s password, no change required. Zitadel finds its instance by the issuer's
-    host, as Login V2 calls it in the service's task (CUSTOM_REQUEST_HEADERS)."""
-    body = json.dumps({"password": {"hashedPassword": {"hash": encoded, "changeRequired": False}}}).encode()
+def set_owner(zitadel_url, issuer_host, token, subject, encoded, email, urlopen=urllib.request.urlopen):
+    """Sets `encoded` as user `subject`'s password, no change required, and `email` as its address, verified (no
+    code is sent). Zitadel finds its instance by the issuer's host, as Login V2 calls it in the service's task
+    (CUSTOM_REQUEST_HEADERS)."""
+    body = json.dumps({"email": {"email": email, "isVerified": True},
+                       "password": {"hashedPassword": {"hash": encoded, "changeRequired": False}}}).encode()
     request = urllib.request.Request(f"{zitadel_url}/v2/users/human/{subject}", data=body, method="PUT",
                                      headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json",
                                               "Host": issuer_host, "X-Forwarded-Proto": "https"})
@@ -58,7 +63,7 @@ def set_hash(zitadel_url, issuer_host, token, subject, encoded, urlopen=urllib.r
             response.read()
     except urllib.error.HTTPError as error:
         # Not the body: a validation error may quote the request.
-        raise RunFailed(f"Zitadel refused the owner's password: HTTP {error.code}") from None
+        raise RunFailed(f"Zitadel refused the owner's password and address: HTTP {error.code}") from None
 
 
 def run(name, sha256, env, lambda_client, kms_client, run_id, store_factory=object_store, urlopen=urllib.request.urlopen):
@@ -69,6 +74,8 @@ def run(name, sha256, env, lambda_client, kms_client, run_id, store_factory=obje
         raise RunFailed(f"{sha256!r} is not a sha256 digest: the stack pins the export's digest beside its name")
     if not SUBJECT.match(env["OWNER_SUBJECT"]):
         raise RunFailed("the identity results' owner_subject is not a Zitadel user id")
+    if not EMAIL.match(env.get("OWNER_EMAIL", "")):
+        raise RunFailed("the owner's address (contract email_secret) is empty or not one address: nothing set")
     spec = move()
     credentials = vended(lambda_client, vendor_function(contract()), spec["vend_alias"], run_id)
     if not credentials.get("writer"):
@@ -85,7 +92,8 @@ def run(name, sha256, env, lambda_client, kms_client, run_id, store_factory=obje
     if digest != sha256:
         raise RunFailed(f"{key} has sha256 {digest}, not the pinned {sha256}: nothing set")
     encoded = decrypted(ciphertext, kms_client, spec)
-    set_hash(env["ZITADEL_URL"], env["ISSUER_HOST"], env["ADMIN_TOKEN"], env["OWNER_SUBJECT"], encoded, urlopen)
+    set_owner(env["ZITADEL_URL"], env["ISSUER_HOST"], env["ADMIN_TOKEN"], env["OWNER_SUBJECT"], encoded, env["OWNER_EMAIL"],
+              urlopen)
     store.delete_object(Bucket=bucket, Key=key)
     return key
 
