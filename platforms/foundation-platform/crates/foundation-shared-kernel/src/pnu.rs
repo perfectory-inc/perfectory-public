@@ -335,16 +335,17 @@ fn is_sido_level(code: &str) -> bool {
     code.len() == 5 && code.bytes().all(|b| b.is_ascii_digit()) && code.ends_with("000")
 }
 
-/// Composes a standard PNU from hub register codes, normalizing the 시군구
-/// code through `crosswalk` first (see [`SigunguCrosswalk::resolve`]).
+/// Composes a standard PNU from hub register codes as the hub gives them: the source's PNU as of
+/// its own date (root ADR-0646 §1, PR 4a). A merged 시도's code (12) is not written back to the
+/// superseded one (29/46): the bridge alone carries a code change, as a dated line of the official
+/// change table (§2.2). `crosswalk` names the hub's placeholders, which compose no PNU; its
+/// mappings stay for the 시도 tally until the crosswalk is retired (after the 시도 12 verdict).
 ///
-/// Behaves exactly like [`standard_pnu_from_hub_register_codes`] for every
-/// 시군구 code outside a governed 시도 that is not a placeholder. Never
-/// fabricates a PNU: placeholders, block (`2`) and unknown 대지구분 codes yield
-/// `None` (ADR 0023, ADR-0142).
+/// Never fabricates a PNU: placeholders, block (`2`) and unknown 대지구분 codes yield `None`
+/// (ADR 0023, ADR-0142).
 ///
 /// # Errors
-/// Fails when the 시군구 code starts with a governed 시도 and has no mapping or is not 5 digits.
+/// None today; the result type is kept for the callers until the crosswalk is retired.
 pub fn standard_pnu_from_hub_register_codes_via(
     crosswalk: &SigunguCrosswalk,
     sigungu: &str,
@@ -357,11 +358,7 @@ pub fn standard_pnu_from_hub_register_codes_via(
         return Ok(None);
     }
     Ok(standard_pnu_from_hub_register_codes(
-        crosswalk.resolve(sigungu)?,
-        bjdong,
-        daeji_kind,
-        bon,
-        bu,
+        sigungu, bjdong, daeji_kind, bon, bu,
     ))
 }
 
