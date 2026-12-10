@@ -928,11 +928,11 @@ class LoadsAfterLoads(unittest.TestCase):
                                  "c_load": {"select": ["gold.b", "silver.a"], "write": ["gold.c"]}}}
         return {"collect": {"lanes": lanes}}, job_list, declaration
 
-    def producers(self, job_id, world):
+    def producers(self, job_id, world, graph=None):
         platform, job_list, declaration = world
         with tempfile.TemporaryDirectory() as scratch:
             path = pathlib.Path(scratch) / "graph.json"
-            path.write_text(json.dumps({"nodes": [], "edges": []}), encoding="utf-8")
+            path.write_text(json.dumps(graph or {"nodes": [], "edges": []}), encoding="utf-8")
             with mock.patch.object(collect_lane, "GRAPH", path):
                 return (collect_lane.producers(job_id, platform, job_list, declaration),
                         collect_lane.load_cycle(platform, job_list, declaration))
@@ -944,6 +944,28 @@ class LoadsAfterLoads(unittest.TestCase):
         pinned = {"gold.c": "reads the snapshot its rows were made over"}
         self.assertEqual(self.producers("a_load", self.world(pinned)), ([], None))
         self.assertEqual(self.producers("c_load", self.world(pinned))[0], ["a_load", "b_load"])
+
+    def test_a_table_only_a_check_reads_is_not_an_input_and_breaks_the_cycle(self):
+        # W134, coordinator 2026-12-10: the boundary load's region rule reads the code tables the pairing writes, and
+        # the pairing reads the boundaries. A table the lane reads only along a `validates` edge is granted (its
+        # check reads it) but is no input; a disabled edge is not carried at all.
+        platform, job_list, declaration = self.world()
+        job_list["aws_jobs"][0]["pipeline_graph_edges"] = ["gold-c-to-silver-a"]
+        graph = {"nodes": [{"id": "gold-c", "type": "gold_table", "table_name": "gold.c"},
+                           {"id": "silver-a", "type": "silver_table", "table_name": "silver.a"}],
+                 "edges": [{"id": "gold-c-to-silver-a", "from": "gold-c", "to": "silver-a", "relation": "validates",
+                            "status": "implemented"}]}
+        self.assertEqual(self.producers("a_load", (platform, job_list, declaration), graph), ([], None))
+        graph["edges"][0].update(relation="feeds")
+        self.assertEqual(self.producers("a_load", (platform, job_list, declaration), graph),
+                         (["c_load"], ["a_load", "c_load", "a_load"]))
+
+    def test_the_real_boundary_load_is_granted_the_code_tables_its_check_reads_but_does_not_wait_for_them(self):
+        declaration = collect_lane.lakekeeper_declaration()
+        lane = collect_lane.contract()["collect"]["lanes"]["parcel_boundaries_silver"]
+        codes = {"silver.legal_dong_code", "silver.legal_dong_code_change"}
+        self.assertLessEqual(codes, set(declaration["lanes"]["parcel_boundaries_silver"]["select"]))
+        self.assertFalse(codes & set(collect_lane.input_tables("parcel_boundaries_silver", lane, declaration)))
 
     def test_the_real_lanes_have_no_cycle_and_a_gold_build_follows_its_silver_loads(self):
         self.assertIsNone(collect_lane.load_cycle())

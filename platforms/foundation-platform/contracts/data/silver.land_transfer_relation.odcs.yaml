@@ -102,3 +102,5 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "silver.land_transfer_history"
+      - "silver.legal_dong_code"
+      - "silver.legal_dong_code_change"

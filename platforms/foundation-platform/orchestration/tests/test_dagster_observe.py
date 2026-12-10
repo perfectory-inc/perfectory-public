@@ -455,6 +455,15 @@ class CodeLocationTest(unittest.TestCase):
         pins = {"id": "served-to-ledger", "from": "served", "to": "ledger", "relation": "anchors"}
         self.assertEqual(observe_assets.feedback_edges({"nodes": nodes, "edges": [folds, pins]}), {"served-to-ledger"})
 
+    def test_a_table_only_a_check_reads_validates_and_does_not_feed(self):
+        import observe_assets
+
+        # W134: the code change table is made from the boundaries; the boundaries' region rule reads it.
+        nodes = [{"id": "boundary", "type": "silver_table"}, {"id": "change", "type": "reference_table"}]
+        feeds = {"id": "boundary-to-change", "from": "boundary", "to": "change", "relation": "feeds"}
+        judges = {"id": "change-to-boundary", "from": "change", "to": "boundary", "relation": "validates"}
+        self.assertEqual(observe_assets.feedback_edges({"nodes": nodes, "edges": [feeds, judges]}), {"change-to-boundary"})
+
     def test_the_declared_checks_attach_and_the_unit_price_ones_only_report(self):
         import asset_checks
         import observe_assets

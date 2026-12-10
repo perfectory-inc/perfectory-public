@@ -540,6 +540,18 @@ def reads_only(job):
     return job.get("commits") == COMMITS_NOTHING
 
 
+# An edge the graph has switched off (its `status`): its code does not run, so it grants nothing, feeds nothing and
+# names no table a run may touch (coordinator 2026-12-10, W134: lineage_stewardship's disabled overlap edge gave it
+# select on silver.parcel_boundary, so the boundary load could not read the code tables without a cycle of lanes).
+DISABLED = "disabled"
+
+
+def carried_edges(job, edges):
+    """The edges `job` carries that run: those the graph has, but not one it switched off (DISABLED)."""
+    return [edges[edge] for edge in job["pipeline_graph_edges"]
+            if edge in edges and edges[edge].get("status") != DISABLED]
+
+
 def aws_jobs_checked(root, documents, aws):
     """Refuses an AWS-only job that is not one (root ADR-0623 note 2026-12-02): a field of the host's, a host unit
     left for it, an edge the graph lacks, an id the host list also holds, or no lane of its own; and a lane with no
@@ -623,7 +635,7 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
     lanes_of = (aws.get("collect") or {}).get("lanes") or {}
     lanes, ledger = {}, {}
     for job in jobs:
-        carried = [edges[e] for e in job["pipeline_graph_edges"] if e in edges]
+        carried = carried_edges(job, edges)
         writer = job.get("dagster_group") in TABLE_WRITER_GROUPS and not reads_only(job)
         grants = {
             "select": sorted({held[e["from"]] for e in carried if e["from"] in held}),
@@ -662,8 +674,8 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
 
 
 def job_tables(documents):
-    """Per job, the lakehouse tables its edges name (both ends that are tables): the one list its run may touch (root
-    ADR-0624 A1). A read only its code named (W109f found 124: the place-identity inputs, the 시군구 crosswalk's code
+    """Per job, the lakehouse tables its running edges name (both ends that are tables, `carried_edges`): the one list
+    its run may touch (root ADR-0624 A1). A read only its code named (W109f found 124: the place-identity inputs, the 시군구 crosswalk's code
     change table, the land lanes' 시도 list) becomes an edge, or the run that makes it fails."""
     graph, jobs = documents[GRAPH], all_jobs(documents)
     tables = {node["id"]: node["table_name"] for node in graph["nodes"] if node.get("table_name")}
@@ -674,8 +686,8 @@ def job_tables(documents):
 
     return {"schema_version": JOB_TABLES_SCHEMA,
             "generated_by": "scripts/catalog/declared_definitions.py (root ADR-0418); never edited, never committed",
-            "jobs": {job["id"]: sorted({tables[end] for edge in job["pipeline_graph_edges"] if edge in edges
-                                          for end in ends(job, edges[edge]) if end in tables})
+            "jobs": {job["id"]: sorted({tables[end] for edge in carried_edges(job, edges)
+                                          for end in ends(job, edge) if end in tables})
                      for job in jobs}}
 
 
