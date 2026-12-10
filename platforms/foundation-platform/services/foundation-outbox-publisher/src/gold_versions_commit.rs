@@ -355,6 +355,154 @@ impl Diff {
     }
 }
 
+/// What a diff holds of changed keys under a renumbered 동·리 code.
+///
+/// Root ADR-0564 §3-4, 2026-12-10 addendum (W129).
+/// The provider re-issues every row of a renumbered code with its new release's dates (광주·전남 on
+/// 2026-10-25: every re-keyed ownership key changed its dates, 94-96% nothing else), so each such
+/// key's document changes though its content may not. A key whose document differs only in the
+/// fields its kind declares a renumbering re-issues ([`KindVersionsStage::renumbering_reissues`]),
+/// and in no other content column, does not count against the bound on changed keys; any other
+/// difference does, as on every other key.
+///
+/// [`KindVersionsStage::renumbering_reissues`]: foundation_publisher_silver::kind_versions_stage::KindVersionsStage::renumbering_reissues
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
+pub(crate) struct Renumbered {
+    /// Changed keys under a renumbered code.
+    pub changed: u64,
+    /// Of them, those whose document differs only in the re-issued fields.
+    pub reissued: u64,
+    /// For each document field (`<section>.<field>`) and each other content column, how many of
+    /// `changed` differ in it: the gate's evidence.
+    pub columns: BTreeMap<String, u64>,
+}
+
+impl std::ops::AddAssign for Renumbered {
+    fn add_assign(&mut self, other: Self) {
+        self.changed += other.changed;
+        self.reissued += other.reissued;
+        for (column, count) in other.columns {
+            *self.columns.entry(column).or_default() += count;
+        }
+    }
+}
+
+/// The served codes the new side's renumbering translated into ([`renumbered`] reads them).
+const RENUMBERED_CODES: &str = "renumbered_codes";
+
+/// Keeps the served codes the new side's `renumbering` translated into.
+///
+/// Before a base spool replaces that table with the base's.
+///
+/// # Errors
+/// Returns an error when `DuckDB` refuses the statement: the spool left no `renumbering`.
+pub(crate) fn keep_renumbered_codes(connection: &Connection) -> anyhow::Result<()> {
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE {RENUMBERED_CODES} AS SELECT DISTINCT dst AS code FROM renumbering;"
+    ))?;
+    Ok(())
+}
+
+/// What the range [`diff`] last left holds of changed keys under a renumbered code.
+///
+/// Read from `appended` and `current_rows`, when the kind declares the fields a renumbering
+/// re-issues of its `section` document (`reissued`); `None` when it declares none.
+///
+/// # Errors
+/// Refuses a declaration on a table not keyed by `pnu` alone and a name that is no plain
+/// identifier; returns an error when `DuckDB` refuses a statement.
+pub(crate) fn renumbered(
+    connection: &Connection,
+    commit: &Commit<'_>,
+    section: &str,
+    reissued: &[&str],
+) -> anyhow::Result<Option<Renumbered>> {
+    if reissued.is_empty() {
+        return Ok(None);
+    }
+    ensure!(
+        commit.key()? == ["pnu"],
+        "{} declares the fields a renumbering re-issues, but a renumbering moves a PNU and its key is not the PNU alone",
+        commit.table
+    );
+    let plain = |name: &str| {
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+    };
+    ensure!(
+        plain(section) && reissued.iter().all(|field| plain(field)),
+        "the document {section:?} or a re-issued field of {reissued:?} is no plain name"
+    );
+    let others = commit
+        .content_columns
+        .iter()
+        .filter(|column| {
+            !["pnu", "row_digest", section].contains(*column)
+                && !PER_COMMIT_STAMPS.contains(*column)
+        })
+        .map(|column| {
+            format!("CASE WHEN a.{column} IS DISTINCT FROM c.{column} THEN '{column}' END")
+        })
+        .collect::<Vec<_>>();
+    let other_columns = if others.is_empty() {
+        "CAST([] AS VARCHAR[])".to_owned()
+    } else {
+        format!(
+            "list_filter([{}], name -> name IS NOT NULL)",
+            others.join(", ")
+        )
+    };
+    // RFC 7386: a field the patch sets to null is left out.
+    let patch = format!(
+        "'{{{}}}'::JSON",
+        reissued
+            .iter()
+            .map(|field| format!("\"{field}\":null"))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE renumbered_changes AS \
+         SELECT CAST(c.{section} AS JSON) AS old_document, CAST(a.{section} AS JSON) AS new_document, \
+                {other_columns} AS other_columns \
+         FROM appended a JOIN current_rows c ON c.pnu = a.pnu \
+         WHERE a.change = 'changed' AND substr(a.pnu, 1, 10) IN (SELECT code FROM {RENUMBERED_CODES});"
+    ))?;
+    let (changed, only_reissued): (i64, i64) = connection.query_row(
+        &format!(
+            "SELECT count(*), count(*) FILTER (WHERE len(other_columns) = 0 \
+               AND json_merge_patch(old_document, {patch}) = json_merge_patch(new_document, {patch})) \
+             FROM renumbered_changes"
+        ),
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let columns = connection
+        .prepare(&format!(
+            "SELECT name, count(*) FROM ( \
+               SELECT '{section}.' || field AS name \
+               FROM renumbered_changes, \
+                 unnest(list_distinct(list_concat(json_keys(old_document), json_keys(new_document)))) AS fields(field) \
+               WHERE json_extract(old_document, '$.\"' || field || '\"') \
+                 IS DISTINCT FROM json_extract(new_document, '$.\"' || field || '\"') \
+               UNION ALL SELECT unnest(other_columns) AS name FROM renumbered_changes) \
+             GROUP BY name ORDER BY name"
+        ))?
+        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))?
+        .map(|row| {
+            let (name, count) = row?;
+            Ok((name, u64::try_from(count)?))
+        })
+        .collect::<anyhow::Result<BTreeMap<_, _>>>()?;
+    Ok(Some(Renumbered {
+        changed: u64::try_from(changed)?,
+        reissued: u64::try_from(only_reissued)?,
+        columns,
+    }))
+}
+
 /// How a run's rows reach the table.
 pub(crate) struct Commit<'a> {
     pub table: &'a str,

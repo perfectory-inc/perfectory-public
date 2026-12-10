@@ -290,6 +290,14 @@ pub fn input_batch(connection: &Connection) -> anyhow::Result<String> {
 pub trait KindVersionsStage: Sync {
     /// The column that holds the document.
     fn section_column(&self) -> &'static str;
+    /// The fields of the document (a JSON object in [`Self::section_column`]) a renumbering
+    /// re-issues: the code-change fields it carries and its issuance fields. A changed key under a
+    /// renumbered 동·리 code whose document differs in these alone, and in no other content column,
+    /// does not count against the bound on changed keys; any other difference does (root ADR-0564
+    /// §3-4, 2026-12-10 addendum). None by default.
+    fn renumbering_reissues(&self) -> &'static [&'static str] {
+        &[]
+    }
     /// Every input, in the order the summary names them.
     fn inputs(&self) -> Vec<&'static str>;
     /// The inputs whose change may move any parcel's document.

@@ -144,6 +144,7 @@ pub(super) async fn run(
         base.as_ref(),
         (current_records, diff.keys()),
         max_loss,
+        None,
         || {
             Ok(base
                 .as_ref()
