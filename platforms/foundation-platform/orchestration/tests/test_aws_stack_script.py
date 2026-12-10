@@ -145,6 +145,53 @@ class APlanHoldsEveryPolicyUnderItsLimit(unittest.TestCase):
         self.assertLess(source.index("oversized(plan)"), source.index("changes(plan)"))
 
 
+def change(address: str, actions: tuple, before: dict | None, after: dict | None = None) -> dict:
+    return {"address": address, "type": address.split(".")[0], "change": {"actions": list(actions), "before": before, "after": after}}
+
+
+class NoDeleteOfWhatRunningTasksHold(unittest.TestCase):
+    """aws-apply 2026-12-10, three in a row: identity's ECS service took its Cloud Map registration off in the apply that
+    deleted the name, its old tasks were still registered, and DeleteService failed with ResourceInUse."""
+
+    NAME = "arn:aws:servicediscovery:region:000000000000:service/srv-example"
+
+    def test_today_s_apply_is_refused_by_both_addresses_and_no_value(self) -> None:
+        module = load()
+        plan = {"resource_changes": [
+            change("aws_service_discovery_service.identity", ("delete",), {"arn": self.NAME}),
+            change("aws_ecs_service.identity[0]", ("update",), {"service_registries": [{"registry_arn": self.NAME}]},
+                   {"service_registries": []}),
+            change("aws_ecs_service.staff[0]", ("delete", "create"), {"service_registries": []}),
+        ]}
+        [found] = module.still_held(plan)
+        self.assertIn("aws_service_discovery_service.identity", found)
+        self.assertIn("aws_ecs_service.identity[0]", found)
+        self.assertNotIn(self.NAME, found)
+        replaced = {"resource_changes": [dict(plan["resource_changes"][0], change={**plan["resource_changes"][0]["change"],
+                                                                                   "actions": ["delete", "create"]}),
+                                         *plan["resource_changes"][1:]]}
+        self.assertEqual(len(module.still_held(replaced)), 1)
+
+    def test_the_next_change_after_the_hold_came_off_and_a_holder_deleted_with_it_pass(self) -> None:
+        module = load()
+        self.assertEqual(module.still_held({"resource_changes": [
+            change("aws_service_discovery_service.identity", ("delete",), {"arn": self.NAME}),
+            change("aws_ecs_service.identity[0]", ("no-op",), {"service_registries": []}, {"service_registries": []}),
+        ]}), [])
+        self.assertEqual(module.still_held({"resource_changes": [
+            change("aws_service_discovery_service.identity", ("delete",), {"arn": self.NAME}),
+            change("aws_ecs_service.identity[0]", ("delete",), {"service_registries": [{"registry_arn": self.NAME}]}),
+        ]}), [])
+        self.assertEqual(module.still_held({"resource_changes": [
+            change("aws_ecs_service.identity[0]", ("update",), {"service_registries": [{"registry_arn": self.NAME}]},
+                   {"service_registries": [{"registry_arn": self.NAME}]}),
+        ]}), [])
+
+    def test_every_plan_is_checked_before_anything_is_printed_or_applied(self) -> None:
+        source = inspect.getsource(load().run)
+        self.assertLess(source.index("still_held(plan)"), source.index("changes(plan)"))
+
+
 class IamValidatesWhatThePlanSends(unittest.TestCase):
     """W131: every plan sends each policy document it creates or updates to IAM's own validator (Access Analyzer
     ValidatePolicy) and stops on an ERROR, the one generic check that replaces a guard per incident."""

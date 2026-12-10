@@ -23,7 +23,8 @@ end. In GitHub Actions each value read back is masked before anything else runs.
 
 Every plan is validated before anything is printed or applied, the same in a pull request's plan and an apply's (W131):
 each policy document it renders is held under its size limit (oversized) and checked by IAM's own validator, Access
-Analyzer ValidatePolicy, which stops the plan on an ERROR finding (invalid).
+Analyzer ValidatePolicy, which stops the plan on an ERROR finding (invalid); and no delete may take what a resource the plan
+keeps still holds while it runs (still_held), which no plan can order and the API refuses.
 `--no-lock` (a pull request's plan): the plan role reads the state and writes nothing, not even the lock.
 `--require-no-changes`: exit 3 when the plan is not empty (CI's check of the stack only SSO applies).
 `--github-output`: write `changes=true|false` and `changed=<JSON list of the addresses that change>` to GITHUB_OUTPUT
@@ -459,6 +460,35 @@ def invalid(plan: dict, region: str) -> list[str]:
         return [error for found in pool.map(errors, sent_policies(plan)) for error in found]
 
 
+# What a resource holds while it runs, which the API frees only once its running tasks stop, so no plan can order a delete
+# of it after the holder's update: each is (the deleted type, the holder's type, the holder's block and its attribute
+# naming the deleted object's ARN). aws-apply 48494756904, 48498917849 and 48500656364 (2026-12-10): identity's ECS
+# service took its Cloud Map registration off in the same apply that deleted the name, its old tasks stayed registered
+# until the new ones replaced them, and DeleteService failed with ResourceInUse ("Service contains registered
+# instances") three applies in a row.
+RUNTIME_HOLDS = (
+    ("aws_service_discovery_service", "aws_ecs_service", "service_registries", "registry_arn"),
+)
+
+
+def still_held(plan: dict) -> list[str]:
+    """Each delete (or replace) of what a resource the plan keeps held before it, by both addresses, never a value.
+    A holder the plan deletes or replaces is no hold: its old service is deleted first and waits for its tasks."""
+    every = plan.get("resource_changes", [])
+    found = []
+    for deleted, holder, block, attribute in RUNTIME_HOLDS:
+        gone = {(change["change"].get("before") or {}).get("arn"): change["address"] for change in every
+                if change.get("type") == deleted and "delete" in change["change"]["actions"]}
+        gone.pop(None, None)
+        for change in every:
+            if change.get("type") != holder or "delete" in change["change"]["actions"]:
+                continue
+            for entry in (change["change"].get("before") or {}).get(block) or []:
+                if entry.get(attribute) in gone:
+                    found.append(f"{gone[entry[attribute]]} while {change['address']}'s running tasks are still registered in it")
+    return found
+
+
 def outputs_changing(plan: dict) -> list[str]:
     return sorted(name for name, change in plan.get("output_changes", {}).items() if change["actions"] != ["no-op"])
 
@@ -625,6 +655,10 @@ def run(arguments: argparse.Namespace) -> int:
         wrong = invalid(plan, c["region"])
         if wrong:
             raise fail(f"{arguments.stack}: IAM's policy validation refuses what the apply would send: {'; '.join(wrong)}")
+        holds = still_held(plan)
+        if holds:
+            raise fail(f"{arguments.stack}: the apply would delete what running tasks still hold, which the API refuses: "
+                       f"{'; '.join(holds)}. Take the hold off in one change and delete in the next, once its apply has run")
         found, outputs = changes(plan), outputs_changing(plan)
         summary = render(arguments.stack, found, outputs)
         print(summary, flush=True)
