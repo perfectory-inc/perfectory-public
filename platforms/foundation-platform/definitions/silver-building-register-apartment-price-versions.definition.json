@@ -34,6 +34,16 @@
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/vintage_versions.py"
       ],
       "description": "일회성 이행: 옛 표의 판을 오래된 것부터 바뀐 키만 버전 표에 쓰고, 판마다 재구성과 전체 사본을 양방향 비교한다(루트 ADR-0317)."
+    },
+    {
+      "from": "silver-building-register-apartment-price-versions",
+      "to": "silver-unit-official-price",
+      "relation": "feeds",
+      "status": "planned",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_official_price_stage.rs"
+      ],
+      "description": "세대 가격 조합이 AWS 로 옮길 때 판 V 의 가격을 rows_as_of(버전 표, V) 로 읽는다(루트 ADR-0317 §3·§5.3). 그때까지 AWS 에는 가격을 읽는 레인이 없다."
     }
   ]
 }
