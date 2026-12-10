@@ -10,8 +10,14 @@
 //! - **Registry**: an id's newest row (a current row wins a tie of the same instant).
 //! - **Bridge**: one period per (id, PNU), from the first current row to the last historic one,
 //!   open while the pair's newest row is current; an open PNU under a superseded code is bridged
-//!   again under its current code (`valid_from = valid_to =` [`PAIR_SOURCE`]) unless a period holds
-//!   that code already or two ids would take it.
+//!   again under its current code unless a period holds that code already or two ids would take
+//!   it (root ADR-0646 §2.2, PR 3). That line is a period too: it opens on the day the official
+//!   code change took effect (`silver.legal_dong_code_change` `effective_date`, the last change of
+//!   the code's chain), and the superseded PNU's period closes on that day, so a PNU is read as of
+//!   its own date and the id's open period holds its current, official code. The line names its
+//!   method, [`CODE_CHANGE_METHOD`]; a period the registry gave names none. A change with no day
+//!   opens the line with the superseded period and closes nothing. The id's current code in the
+//!   registry is its dated line's code.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -35,8 +41,11 @@ pub const PARCEL_UNIT: &str = "parcel";
 pub const ADMIN_UNIT: &str = "admin";
 /// The admin unit's one region.
 pub const ADMIN_SCOPE: &str = "national";
-/// The bridge's word for a row a code pair carried, not a period (`parcel_place_id_release`).
+/// The admin unit's word for a bridge row a code pair carried, not a period
+/// (`place_id_release.admin_release`); the parcel unit dates its lines (root ADR-0646 §2.2).
 pub const PAIR_SOURCE: &str = "legal-dong-code-change";
+/// The method of a bridge line a code pair carried (`parcel-lineage.contract.json` `link_methods`).
+pub const CODE_CHANGE_METHOD: &str = "code_change_official";
 /// An id's status.
 const CURRENT: &str = "current";
 const HISTORIC: &str = "historic";
@@ -46,7 +55,32 @@ const REDIRECTED: &str = "redirected";
 const BUILT_SQL: &str = "CREATE OR REPLACE TABLE built_registry (unit VARCHAR, scope VARCHAR, \
     place_id VARCHAR, status VARCHAR, current_code VARCHAR, redirect_to VARCHAR); \
     CREATE OR REPLACE TABLE built_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, code VARCHAR, \
-    valid_from VARCHAR, valid_to VARCHAR);";
+    valid_from VARCHAR, valid_to VARCHAR, method VARCHAR);";
+
+/// `place_carry_days(old_code, day)`: the day each superseded code's chain reached its current code
+/// (`place_remap`), the `effective_date` of the chain's last pair in force (the earliest a pair
+/// names); none when the record names none. A day is `YYYYMMDD` or a date.
+const CARRY_DAYS_SQL: &str = "\
+CREATE OR REPLACE TEMP MACRO place_change_day(d) AS \
+  CASE WHEN regexp_full_match(CAST(d AS VARCHAR), '[0-9]{8}') \
+    THEN CAST(strptime(CAST(d AS VARCHAR), '%Y%m%d') AS DATE) \
+    ELSE TRY_CAST(CAST(d AS VARCHAR) AS DATE) END; \
+CREATE OR REPLACE TEMP TABLE place_pair_days AS \
+SELECT p.old_code, p.new_code, min(place_change_day(c.effective_date)) AS day \
+FROM place_pairs p LEFT JOIN place_code_changes c \
+  ON c.kind = 'pair' AND c.old_code = p.old_code AND c.new_code = p.new_code \
+GROUP BY p.old_code, p.new_code; \
+CREATE OR REPLACE TEMP TABLE place_carry_days AS \
+WITH RECURSIVE hop(start, node, day, hops) AS ( \
+  SELECT old_code, old_code, CAST(NULL AS DATE), 0 FROM place_remap \
+  UNION ALL \
+  SELECT h.start, n.successor, d.day, h.hops + 1 \
+  FROM hop h JOIN place_remap r ON r.old_code = h.start AND h.node <> r.current_code \
+  JOIN place_next n ON n.node = h.node \
+  LEFT JOIN place_pair_days d ON d.old_code = h.node AND d.new_code = n.successor \
+  WHERE h.hops < 32) \
+SELECT h.start AS old_code, h.day FROM hop h \
+JOIN place_remap r ON r.old_code = h.start AND h.node = r.current_code AND h.hops > 0;";
 
 /// `registry_rows`: the registry rows of the served edition and the editions before it, of the
 /// chain a reader takes (`parcel_registry_stage::read_rules_version`), each with its id's region, spooled under `@dir@` so a region reads only its own rows (`ORDER BY scope`: the
@@ -86,16 +120,35 @@ FROM (SELECT scope, parcel_id, pnu, \
         arg_max(status, recorded_at_utc) AS newest \
       FROM registry_rows WHERE scope = '@scope@' GROUP BY scope, parcel_id, pnu) \
 WHERE opened IS NOT NULL; \
-INSERT INTO built_bridge SELECT '@unit@', scope, place_id, code, valid_from, valid_to FROM scope_periods; \
-INSERT INTO built_bridge \
+CREATE OR REPLACE TEMP TABLE scope_carried AS \
 WITH carried AS ( \
-  SELECT p.scope, p.place_id, r.current_code || substr(p.code, 11, 9) AS code \
+  SELECT p.scope, p.place_id, p.code AS old_pnu, p.valid_from AS old_from, \
+    r.current_code || substr(p.code, 11, 9) AS code, strftime(d.day, '%Y-%m-%d') AS day \
   FROM scope_periods p JOIN place_remap r ON substr(p.code, 1, 10) = r.old_code \
+  LEFT JOIN place_carry_days d ON d.old_code = r.old_code \
   WHERE p.valid_to IS NULL), \
 fresh AS (SELECT * FROM carried c WHERE NOT EXISTS (SELECT 1 FROM scope_periods p WHERE p.code = c.code)), \
 alone AS (SELECT code FROM fresh GROUP BY code HAVING count(DISTINCT place_id) = 1) \
-SELECT DISTINCT '@unit@', scope, place_id, code, '@pair@', '@pair@' FROM fresh WHERE code IN (SELECT code FROM alone); \
-DROP TABLE scope_periods;";
+SELECT scope, place_id, old_pnu, code, \
+  CASE WHEN day IS NULL THEN old_from ELSE greatest(day, old_from) END AS valid_from, \
+  day IS NOT NULL AS dated \
+FROM fresh WHERE code IN (SELECT code FROM alone); \
+INSERT INTO built_bridge \
+SELECT '@unit@', p.scope, p.place_id, p.code, p.valid_from, coalesce(p.valid_to, c.closes), \
+  CAST(NULL AS VARCHAR) \
+FROM scope_periods p LEFT JOIN ( \
+    SELECT place_id, old_pnu, min(valid_from) AS closes FROM scope_carried WHERE dated \
+    GROUP BY place_id, old_pnu) c \
+  ON p.valid_to IS NULL AND c.place_id = p.place_id AND c.old_pnu = p.code; \
+INSERT INTO built_bridge \
+SELECT '@unit@', scope, place_id, code, min(valid_from), CAST(NULL AS VARCHAR), '@method@' \
+FROM scope_carried GROUP BY scope, place_id, code; \
+UPDATE built_registry SET current_code = c.code \
+FROM (SELECT place_id, min(code) AS code FROM scope_carried WHERE dated \
+      GROUP BY place_id HAVING count(DISTINCT code) = 1) c \
+WHERE built_registry.unit = '@unit@' AND built_registry.scope = '@scope@' \
+  AND built_registry.place_id = c.place_id AND built_registry.status = '@current@'; \
+DROP TABLE scope_periods; DROP TABLE scope_carried;";
 
 /// `template` with each `@name@` in it replaced by its value.
 fn fill(template: &str, values: &[(&str, &str)]) -> String {
@@ -128,7 +181,8 @@ pub fn load_remap(connection: &Connection, source: &Source<'_>) -> anyhow::Resul
            (region_cd VARCHAR, full_name VARCHAR, status VARCHAR);",
         source.of(CODE_CHANGE_SOURCE)?
     ))?;
-    crate::place_identity_stage::reference_from_loaded(connection)
+    crate::place_identity_stage::reference_from_loaded(connection)?;
+    Ok(connection.execute_batch(CARRY_DAYS_SQL)?)
 }
 
 /// Creates the built tables empty, for one region or unit at a time.
@@ -208,7 +262,7 @@ pub fn build_parcel_scope(connection: &Connection, scope: &str) -> anyhow::Resul
             ("scope", scope),
             ("current", CURRENT),
             ("redirected", REDIRECTED),
-            ("pair", PAIR_SOURCE),
+            ("method", CODE_CHANGE_METHOD),
         ],
     ))?;
     Ok(())
@@ -379,7 +433,16 @@ pub fn insert_admin(
     appender.flush()?;
     let mut appender = connection.appender("built_bridge")?;
     for [id, code, from, to] in bridge {
-        appender.append_row(duckdb::params![ADMIN_UNIT, ADMIN_SCOPE, id, code, from, to])?;
+        let method = (from.as_deref() == Some(PAIR_SOURCE)).then_some(CODE_CHANGE_METHOD);
+        appender.append_row(duckdb::params![
+            ADMIN_UNIT,
+            ADMIN_SCOPE,
+            id,
+            code,
+            from,
+            to,
+            method
+        ])?;
     }
     appender.flush()?;
     Ok(())

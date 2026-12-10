@@ -78,12 +78,17 @@ const REGISTRY_BUILT_SQL: &str = "CREATE OR REPLACE TABLE built AS \
         'current_code': current_code, 'redirect_to': redirect_to})::VARCHAR) AS row_digest \
     FROM built_registry;";
 
-/// `built` from the bridge rows of one region or unit, as [`REGISTRY_BUILT_SQL`].
+/// `built` from the bridge rows of one region or unit, as [`REGISTRY_BUILT_SQL`]. A line with no
+/// method (a period the registry gave) digests as it did before the column (root ADR-0646 PR 3), so
+/// only the lines a code change touched are new versions.
 const BRIDGE_BUILT_SQL: &str = "CREATE OR REPLACE TABLE built AS \
-    SELECT unit, scope, place_id, code, valid_from, valid_to, \
+    SELECT unit, scope, place_id, code, valid_from, valid_to, method, \
       unit || '-@release@' AS release_id, CAST('@published_at_utc@' AS TIMESTAMPTZ) AS published_at_utc, \
-      sha256(to_json({'unit': unit, 'scope': scope, 'place_id': place_id, 'code': code, \
-        'valid_from': valid_from, 'valid_to': valid_to})::VARCHAR) AS row_digest \
+      CASE WHEN method IS NULL THEN \
+        sha256(to_json({'unit': unit, 'scope': scope, 'place_id': place_id, 'code': code, \
+          'valid_from': valid_from, 'valid_to': valid_to})::VARCHAR) \
+      ELSE sha256(to_json({'unit': unit, 'scope': scope, 'place_id': place_id, 'code': code, \
+          'valid_from': valid_from, 'valid_to': valid_to, 'method': method})::VARCHAR) END AS row_digest \
     FROM built_bridge;";
 
 /// The registry rows that break the replaced table's gates: a status it has not, or a redirect on an
