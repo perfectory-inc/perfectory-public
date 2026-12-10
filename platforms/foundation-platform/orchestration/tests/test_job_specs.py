@@ -269,6 +269,10 @@ class AnEventAPausedReaderMissedIsOwed(unittest.TestCase):
     def setUpClass(cls):
         cls.specs = [dataclasses.replace(spec, dagster_stage="shadow") if spec.dagster_stage == "dagster" else spec
                      for spec in job_specs.load_specs()]
+        # The incident's bake runs on AWS since B5 of the Basin move (W136, 2026-12-10), as every bake of a versions
+        # table does (W129): it is replayed in the list as it was, switched on 2026-10-28.
+        cls.specs = [dataclasses.replace(spec, enabled=True, enabled_since="2026-10-28T00:00:00Z")
+                     if spec.job_id == "by_pnu_public_auction_bake" else spec for spec in cls.specs]
         cls.by_id = {spec.job_id: spec for spec in cls.specs}
         # An event after every job was switched on: a job switched on later (enabled_since, the time
         # its pull request merged) is owed nothing for an earlier change, which a later test pins.
@@ -276,14 +280,12 @@ class AnEventAPausedReaderMissedIsOwed(unittest.TestCase):
         cls.CHANGE = max(cls.EVENT, switched_on + datetime.timedelta(minutes=1))
 
     def test_the_incident_replayed(self):
-        # The public-auction bake runs on AWS since B5 of the Basin move (W136): a lane bake the host still starts
-        # by its Gold replays the incident, its change after every job was switched on.
-        bake = self.by_id["by_pnu_parcel_nearby_bake"]
-        events = {"iceberg://gold.parcel_nearby_versions": self.CHANGE}
+        bake = self.by_id["by_pnu_public_auction_bake"]
+        events = {"iceberg://gold.parcel_public_auction": self.EVENT}
         self.assertEqual(job_specs.owed_by_inputs(self.specs, events, {bake.dag_id: self.LAST_RUN}, set()),
-                         ["by_pnu_parcel_nearby_bake"])
+                         ["by_pnu_public_auction_bake"])
         # Started after the change (its fallback, an operator, the event itself), or queued: nothing owed.
-        later = self.CHANGE + datetime.timedelta(hours=13)
+        later = job_specs._instant("2026-10-29T10:45:00Z")
         self.assertEqual(job_specs.owed_by_inputs(self.specs, events, {bake.dag_id: later}, set()), [])
         self.assertEqual(job_specs.owed_by_inputs(self.specs, events, {bake.dag_id: self.LAST_RUN}, {bake.dag_id}), [])
 
@@ -304,11 +306,11 @@ class AnEventAPausedReaderMissedIsOwed(unittest.TestCase):
         self.assertGreater(pairs, 0)
 
     def test_a_reader_never_run_is_owed_only_for_a_change_after_it_was_switched_on(self):
-        bake = self.by_id["by_pnu_parcel_nearby_bake"]
-        events = {"iceberg://gold.parcel_nearby_versions": job_specs._instant(bake.enabled_since)}
+        bake = self.by_id["by_pnu_public_auction_bake"]
+        events = {"iceberg://gold.parcel_public_auction": job_specs._instant(bake.enabled_since)}
         self.assertEqual(job_specs.owed_by_inputs(self.specs, events, {}, set()), [], "not after enabled_since")
-        events = {"iceberg://gold.parcel_nearby_versions": self.CHANGE}
-        self.assertEqual(job_specs.owed_by_inputs(self.specs, events, {}, set()), ["by_pnu_parcel_nearby_bake"])
+        events = {"iceberg://gold.parcel_public_auction": self.EVENT}
+        self.assertEqual(job_specs.owed_by_inputs(self.specs, events, {}, set()), ["by_pnu_public_auction_bake"])
 
     def test_its_own_output_a_scheduled_job_or_a_switched_off_one_is_owed_nothing(self):
         everything = {job_specs.asset_uri(dataset): self.CHANGE for spec in self.specs for dataset in spec.inputs}

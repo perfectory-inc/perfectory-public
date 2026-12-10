@@ -350,7 +350,7 @@ class TheReconcilerStartsWhatIsOwed(unittest.TestCase):
         run.output = (b"asset iceberg://gold.unit_price: owed\n"
                       b"foundation-asset-owed gold_unit_price_rebuild 0123456789abcdef\n"
                       b"foundation-asset-owed outbox_publish 0123456789abcdef\n"
-                      b"foundation-asset-owed by_pnu_parcel_nearby_bake fedcba9876543210\n"
+                      b"foundation-asset-owed by_pnu_unit_price_bake fedcba9876543210\n"
                       b"foundation-asset-owed building_register_floor 00112233aabbccdd\n"
                       b"foundation-job-outcome unchanged\n")
         ti = mock.Mock()
@@ -358,23 +358,23 @@ class TheReconcilerStartsWhatIsOwed(unittest.TestCase):
         ti.xcom_push.assert_any_call(key="outcome", value="unchanged")
         # A spark-pool job is owed a start again from the start queue (root ADR-0462); a default_pool job is not.
         ti.xcom_push.assert_any_call(key="owed", value=[["gold_unit_price_rebuild", "0123456789abcdef"],
-                                                       ["by_pnu_parcel_nearby_bake", "fedcba9876543210"],
+                                                       ["by_pnu_unit_price_bake", "fedcba9876543210"],
                                                        ["building_register_floor", "00112233aabbccdd"]])
 
     def test_select_starts_a_job_once_per_key_unless_a_run_of_it_is_queued_or_running(self):
         select = self.tasks["select"]
         ti = mock.Mock()
         ti.xcom_pull.return_value = [["gold_unit_price_rebuild", "0123456789abcdef"],
-                                     ["by_pnu_parcel_nearby_bake", "fedcba9876543210"]]
-        counts = {"foundation_gold_unit_price_rebuild": 1, "foundation_by_pnu_parcel_nearby_bake": 0}
+                                     ["by_pnu_unit_price_bake", "fedcba9876543210"]]
+        counts = {"foundation_gold_unit_price_rebuild": 1, "foundation_by_pnu_unit_price_bake": 0}
         runtime = types.ModuleType("airflow.sdk.execution_time.task_runner")
         runtime.RuntimeTaskInstance = mock.Mock()
         runtime.RuntimeTaskInstance.get_dr_count.side_effect = lambda dag_id, states: counts[dag_id]
         with mock.patch.dict(sys.modules, {"airflow.sdk.execution_time.task_runner": runtime}):
             starts = select.execute({"ti": ti})
         ti.xcom_pull.assert_called_once_with(task_ids="run", key="owed")
-        self.assertEqual(starts, [{"trigger_dag_id": "foundation_by_pnu_parcel_nearby_bake",
-                                   "trigger_run_id": "reconcile__by_pnu_parcel_nearby_bake__fedcba9876543210"}])
+        self.assertEqual(starts, [{"trigger_dag_id": "foundation_by_pnu_unit_price_bake",
+                                   "trigger_run_id": "reconcile__by_pnu_unit_price_bake__fedcba9876543210"}])
         runtime.RuntimeTaskInstance.get_dr_count.assert_any_call(
             dag_id="foundation_gold_unit_price_rebuild", states=["queued", "running"])
 
@@ -386,13 +386,13 @@ class TheReconcilerStartsWhatIsOwed(unittest.TestCase):
         select.decided_by_dagster = frozenset({"gold_unit_price_rebuild"})
         ti = mock.Mock()
         ti.xcom_pull.return_value = [["gold_unit_price_rebuild", "0123456789abcdef"],
-                                     ["by_pnu_parcel_nearby_bake", "fedcba9876543210"]]
+                                     ["by_pnu_unit_price_bake", "fedcba9876543210"]]
         runtime = types.ModuleType("airflow.sdk.execution_time.task_runner")
         runtime.RuntimeTaskInstance = mock.Mock()
         runtime.RuntimeTaskInstance.get_dr_count.return_value = 0
         with mock.patch.dict(sys.modules, {"airflow.sdk.execution_time.task_runner": runtime}):
             starts = select.execute({"ti": ti})
-        self.assertEqual([start["trigger_dag_id"] for start in starts], ["foundation_by_pnu_parcel_nearby_bake"])
+        self.assertEqual([start["trigger_dag_id"] for start in starts], ["foundation_by_pnu_unit_price_bake"])
         runtime.RuntimeTaskInstance.get_dr_count.assert_called_once()
 
 
