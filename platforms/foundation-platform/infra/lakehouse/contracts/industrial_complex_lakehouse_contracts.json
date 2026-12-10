@@ -17087,7 +17087,8 @@
         "kind": "replaced",
         "key": [
           "pnu"
-        ]
+        ],
+        "twin": "gold.parcel_nearby_facility"
       },
       "columns": [
         {
@@ -17398,7 +17399,8 @@
         "kind": "replaced",
         "key": [
           "pnu"
-        ]
+        ],
+        "twin": "gold.parcel_factory"
       },
       "columns": [
         {
