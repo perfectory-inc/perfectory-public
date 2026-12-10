@@ -18,10 +18,6 @@
       "count": 1
     },
     "export": "export-land-use-zone-code-silver-handoff",
-    "load": {
-      "write_mode": "overwrite",
-      "input_file_batch_size": 1
-    },
     "compare": {
       "content_columns": [
         "uname",

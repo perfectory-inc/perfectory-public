@@ -18,10 +18,6 @@
       "regions_from": "silver.legal_dong_code"
     },
     "export": "export-land-transfer-history-silver-handoff",
-    "load": {
-      "write_mode": "overwrite",
-      "input_file_batch_size": 4
-    },
     "compare": {
       "content_columns": [
         "legal_dong_code",

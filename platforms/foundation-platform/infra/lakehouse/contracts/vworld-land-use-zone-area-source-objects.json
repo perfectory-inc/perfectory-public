@@ -23,10 +23,6 @@
       "regions": ["032", "036", "124", "126", "127", "142", "143", "144", "145", "146", "147", "148", "327", "335", "336"]
     },
     "export": "export-land-use-zone-area-silver-handoff",
-    "load": {
-      "write_mode": "overwrite",
-      "input_file_batch_size": 4
-    },
     "compare": {
       "content_columns": [
         "layer_name",

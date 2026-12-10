@@ -5,7 +5,7 @@ use anyhow::Context;
 use chrono::NaiveDate;
 
 use super::execute;
-use super::lane::{ExportKind, Lane, LaneContract, WriteMode};
+use super::lane::{ExportKind, Lane, LaneContract};
 use super::release::{self, LedgerObject, Release};
 use super::*;
 
@@ -378,11 +378,17 @@ fn the_lane_contracts_say_how_each_lane_runs() -> anyhow::Result<()> {
     let units = Lane::Units.contract()?;
     assert_eq!(units.kind, ExportKind::Unit);
     assert_eq!(units.roles, unit_roles());
-    assert_eq!(units.load.write_mode, WriteMode::Overwrite);
-    assert_eq!(units.load.input_file_batch_size, 0);
     let price = Lane::ApartmentPrice.contract()?;
     assert!(!price.kind.loads_as_one_run());
-    assert_eq!(price.load.write_mode, WriteMode::Append);
+    // Root ADR-0317 §5.3: the prices compare into their versions table, keyed by unit and reference date.
+    assert_eq!(
+        price.table,
+        "silver.building_register_apartment_price_versions"
+    );
+    assert!(price
+        .compare_content
+        .iter()
+        .any(|column| column == "price_won"));
     assert_eq!(
         price.handoff_prefix.as_deref(),
         Some("work/hubgokr__building_register_apartment_price")
@@ -410,15 +416,13 @@ fn a_contract_that_would_misload_its_lane_is_refused() -> anyhow::Result<()> {
             Lane::Titles,
             Box::new(|v| v["silver_refresh"]["roles"] = serde_json::json!({"unit": TITLE})),
         ),
-        // a one-run load split into batches writes only its first batch
+        // the write mode and input batches the lanes named until every lane compared (2026-12)
         (
             Lane::Titles,
-            Box::new(|v| v["silver_refresh"]["load"]["input_file_batch_size"] = 4.into()),
-        ),
-        // appending a second release beside the first breaks gold.building_panel
-        (
-            Lane::Titles,
-            Box::new(|v| v["silver_refresh"]["load"]["write_mode"] = "append".into()),
+            Box::new(|v| {
+                v["silver_refresh"]["load"] =
+                    serde_json::json!({"write_mode": "overwrite", "input_file_batch_size": 0});
+            }),
         ),
         // the Spark block the lanes carried before their load left Spark (root ADR-0599)
         (
@@ -457,11 +461,6 @@ fn a_contract_that_would_misload_its_lane_is_refused() -> anyhow::Result<()> {
             Lane::ApartmentPrice,
             Box::new(|v| v["objects"] = serde_json::json!([])),
         ),
-        // a part lane overwriting its append-only table
-        (
-            Lane::ApartmentPrice,
-            Box::new(|v| v["silver_refresh"]["load"]["write_mode"] = "overwrite".into()),
-        ),
         // a part lane without its handoff prefix
         (
             Lane::ApartmentPrice,
@@ -479,96 +478,41 @@ fn a_contract_that_would_misload_its_lane_is_refused() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Every lane compares its release with the table and appends only what changed: no lane appends or
+/// overwrites a release whole, and no reason excuses one. `silver.land_forest_ledger` rewrote 39.9M
+/// rows a week for about 5K changes (root ADR-0311), and the prices appended a whole national file
+/// of about 202M rows each month until 2026-12 (root ADR-0317, W121g).
 #[test]
-fn an_overwrite_nobody_declared_is_refused() -> anyhow::Result<()> {
-    // silver.land_forest_ledger rewrote 39.9M rows a week for about 5K changes while its contract
-    // said nothing about it (root ADR-0311): an overwriting lane names compare or a priced reason.
-    let undeclared: Vec<(Lane, Box<dyn FnOnce(&mut serde_json::Value)>)> = vec![
-        (
-            Lane::LandForestLedger,
-            Box::new(|v| {
-                if let Some(block) = v["silver_refresh"].as_object_mut() {
-                    block.remove("compare");
-                }
-            }),
-        ),
-        (
-            Lane::Titles,
-            Box::new(|v| {
-                if let Some(block) = v["silver_refresh"].as_object_mut() {
-                    block.remove("compare");
-                }
-            }),
-        ),
-        // a reason with no measured cost is not an exception anybody priced
-        (
-            Lane::Titles,
-            Box::new(|v| {
-                if let Some(block) = v["silver_refresh"].as_object_mut() {
-                    block.remove("compare");
-                    block.insert(
-                        "full_reason".to_owned(),
-                        serde_json::json!({"reason": "r", "measured_cost": " "}),
-                    );
-                }
-            }),
-        ),
-        // a comparing part lane has no full write to excuse (root ADR-0318)
-        (
-            Lane::ExclusiveUnit,
-            Box::new(|v| {
-                v["silver_refresh"]["full_reason"] =
-                    serde_json::json!({"reason": "r", "measured_cost": "c"});
-            }),
-        ),
-        // both: a lane does one of them
-        (
-            Lane::LandForestLedger,
-            Box::new(|v| {
-                v["silver_refresh"]["full_reason"] =
-                    serde_json::json!({"reason": "r", "measured_cost": "c"});
-            }),
-        ),
-        // an appending lane has nothing to excuse
-        (
-            Lane::ApartmentPrice,
-            Box::new(|v| {
-                v["silver_refresh"]["full_reason"] =
-                    serde_json::json!({"reason": "r", "measured_cost": "c"});
-            }),
-        ),
-    ];
-    for (lane, edit) in undeclared {
-        let text = planted(lane, edit)?;
-        assert!(LaneContract::parse(lane, &text).is_err(), "accepted {text}");
-    }
-    // A priced reason is still an exception a lane may declare instead of comparing.
-    let priced = planted(Lane::Titles, |v| {
-        if let Some(block) = v["silver_refresh"].as_object_mut() {
-            block.remove("compare");
-            block.insert(
-                "full_reason".to_owned(),
-                serde_json::json!({"reason": "r", "measured_cost": "c"}),
-            );
-        }
-    })?;
-    assert!(LaneContract::parse(Lane::Titles, &priced)?
-        .compare_content
-        .is_none());
+fn every_lane_compares_and_no_lane_writes_its_release_whole() -> anyhow::Result<()> {
     for lane in Lane::all() {
-        let (_, text) = lane.contract_source();
-        let value: serde_json::Value = serde_json::from_str(text)?;
-        let block = &value["silver_refresh"];
-        let overwrites = block["load"]["write_mode"] == "overwrite";
-        let declared = block.get("compare").is_some() != block.get("full_reason").is_some();
-        // An appending lane may compare (root ADR-0318) but never names a full write.
         assert!(
-            if overwrites {
-                declared
-            } else {
-                block.get("full_reason").is_none()
-            },
-            "{lane:?}"
+            !lane.contract()?.compare_content.is_empty(),
+            "{} compares",
+            lane.id()
+        );
+        let without = planted(lane, |v| {
+            if let Some(block) = v["silver_refresh"].as_object_mut() {
+                block.remove("compare");
+            }
+        })?;
+        assert!(
+            LaneContract::parse(lane, &without).is_err(),
+            "{} parsed with no compare",
+            lane.id()
+        );
+        let excused = planted(lane, |v| {
+            if let Some(block) = v["silver_refresh"].as_object_mut() {
+                block.remove("compare");
+                block.insert(
+                    "full_reason".to_owned(),
+                    serde_json::json!({"reason": "r", "measured_cost": "c"}),
+                );
+            }
+        })?;
+        assert!(
+            LaneContract::parse(lane, &excused).is_err(),
+            "{} parsed with a full_reason",
+            lane.id()
         );
     }
     Ok(())
@@ -791,7 +735,6 @@ fn the_unit_areas_load_part_by_part() -> anyhow::Result<()> {
     let contract = Lane::UnitAreas.contract()?;
     assert_eq!(contract.kind, ExportKind::UnitArea);
     assert!(!contract.kind.loads_as_one_run());
-    assert_eq!(contract.load.write_mode, WriteMode::Append);
     assert_eq!(
         contract.handoff_prefix.as_deref(),
         Some("work/hubgokr__building_register_exclusive_common_area")
@@ -800,7 +743,6 @@ fn the_unit_areas_load_part_by_part() -> anyhow::Result<()> {
         contract.export_chunk_rows.is_some(),
         "the unit areas name their part size"
     );
-    assert!(contract.load.input_file_batch_size > 0);
 
     let release = release::select(
         &roles(&[(
@@ -842,13 +784,9 @@ fn the_unit_areas_load_part_by_part() -> anyhow::Result<()> {
 
 #[test]
 fn a_unit_area_contract_that_loads_the_release_whole_is_refused() -> anyhow::Result<()> {
-    // Synthetic: the one-run shape of 2026-10 (overwrite in one input batch) and a part lane with
-    // no part size; either would bring back a step the unit cannot hold.
+    // Synthetic: a part lane with no part size, or none of its parts' place; either would bring back
+    // the one-run step of 2026-10 the unit could not hold.
     let refused: Vec<Box<dyn FnOnce(&mut serde_json::Value)>> = vec![
-        Box::new(|v| {
-            v["silver_refresh"]["load"]["write_mode"] = "overwrite".into();
-            v["silver_refresh"]["load"]["input_file_batch_size"] = 0.into();
-        }),
         Box::new(|v| {
             v["silver_refresh"]
                 .as_object_mut()

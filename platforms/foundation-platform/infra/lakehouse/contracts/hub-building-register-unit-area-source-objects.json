@@ -12,7 +12,6 @@
     "roles": {"unit_area": "hubgokr__building_register_exclusive_common_area"},
     "export": "export-building-register-unit-area-silver-handoff",
     "export_chunk_rows": 1000000,
-    "load": {"write_mode": "append", "input_file_batch_size": 20},
     "compare": {"content_columns": ["register_kind_name_raw", "register_type_name_raw", "pnu", "register_parcel_key", "dong_name_raw", "unit_name_raw", "unit_designation", "floor_kind", "floor_index", "floor_number", "floor_label_raw", "area_kind", "area_kind_name_raw", "main_or_annex_name_raw", "structure_name_raw", "usage_code_raw", "usage_name_raw", "usage_detail_raw", "area_m2", "area_m2_raw", "created_date_raw", "normalization_status", "normalization_reason"], "bucket_prefix_length": 3}
   }
 }

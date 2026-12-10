@@ -117,10 +117,6 @@
       "source": "hubgokr__building_permit_structure_ledger"
     },
     "export": "export-building-permit-structure-ledger-silver-handoff",
-    "load": {
-      "write_mode": "append",
-      "input_file_batch_size": 40
-    },
     "compare": {
       "content_columns": [
         "permit_mgmt_key",

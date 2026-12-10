@@ -3,7 +3,7 @@
 //! The list of lanes is this enum and the HUB family files: a hand lane needs its export's
 //! environment, which is code; a family lane is an entry of a family file, with nothing in code
 //! (root ADR-0551). Everything else a lane runs with (its Silver table, the Bronze sources that make one release, the export
-//! command, how the release is written) is the `silver_refresh` block of the lane's source
+//! command, the columns its compare reads) is the `silver_refresh` block of the lane's source
 //! contract, compiled in from the same release (root ADR-0169 §2–3). A VWorld land lane's block
 //! also holds the rule that reads its region and vintage from a ZIP member name and how many
 //! regions make a release (step 3, `land.rs`).
@@ -169,6 +169,8 @@ impl Lane {
             Self::Titles => "silver.building_register_title".to_owned(),
             Self::Units => "silver.building_register_unit".to_owned(),
             Self::UnitAreas => "silver.building_register_unit_area".to_owned(),
+            // The prices' versions beside the full copies the lane wrote until 2026-12 (root ADR-0317 §5.3).
+            Self::ApartmentPrice => "silver.building_register_apartment_price_versions".to_owned(),
             _ => format!("silver.{}", self.id().replace('-', "_")),
         }
     }
@@ -440,24 +442,6 @@ impl ExportKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub(in crate::remote_lakehouse_job) enum WriteMode {
-    Append,
-    Overwrite,
-}
-
-/// How a lane's release is written (`silver_refresh.load`): what makes the lane a one-run load, a
-/// part lane or a land lane (`LaneContract::parse`).
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub(in crate::remote_lakehouse_job) struct LoadBlock {
-    /// `overwrite`: a release replaces the table's edition; `append`: it adds to it.
-    pub write_mode: WriteMode,
-    /// Handoff files per input batch; 0 is one batch, the whole release.
-    pub input_file_batch_size: u32,
-}
-
 #[derive(Deserialize)]
 struct Document {
     schema_version: u32,
@@ -497,26 +481,15 @@ struct Block {
     export: String,
     #[serde(default)]
     export_chunk_rows: Option<u32>,
-    load: LoadBlock,
-    /// Land lanes that append a release's changes instead of publishing it whole (root ADR-0275).
-    #[serde(default)]
-    compare: Option<CompareBlock>,
-    /// Why an overwriting lane still writes its release whole, and what that costs (root ADR-0311).
-    #[serde(default)]
-    full_reason: Option<FullReasonBlock>,
+    /// What a row's content is: every lane compares its release with the table's current rows and
+    /// appends only the changed keys and the vanished keys' removal markers (root ADR-0275, ADR-0318;
+    /// the last lane that appended its release whole, the prices, compares since 2026-12, ADR-0317).
+    compare: CompareBlock,
     /// `object`: every Bronze object is a release of its own (월별 에너지: one usage month each,
     /// a later ledger month may publish an earlier usage month again, root ADR-0396). Absent:
     /// the newest complete provider month is the release (ADR-0169 §2).
     #[serde(default)]
     release_unit: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct FullReasonBlock {
-    reason: String,
-    /// Rows and bytes one load writes, measured: an exception nobody priced is not one.
-    measured_cost: String,
 }
 
 #[derive(Deserialize)]
@@ -581,11 +554,9 @@ pub(in crate::remote_lakehouse_job) struct LaneContract {
     pub handoff_prefix: Option<String>,
     /// How a land lane finds its release in the ledger and names its handoffs.
     pub land: Option<LandRule>,
-    pub load: LoadBlock,
-    /// A land lane that appends a release's changes to `main` rather than publishing its staged
-    /// branch (root ADR-0275): the columns compared. `None` publishes the release whole.
-    pub compare_content: Option<Vec<String>>,
-    /// The compare's bucket width (`CompareBlock::bucket_prefix_length`); 0 without a compare.
+    /// The columns the compare reads as a row's content (root ADR-0275).
+    pub compare_content: Vec<String>,
+    /// The compare's bucket width (`CompareBlock::bucket_prefix_length`); 0 compares in one piece.
     pub compare_bucket_prefix_length: u32,
     /// The compare reads only the buckets the release holds (`CompareBlock::bucket_scope`).
     pub compare_release_buckets_only: bool,
@@ -636,13 +607,6 @@ impl LaneContract {
             lane.id(),
             lane.table()
         );
-        let load = block.load;
-        checked_full_reason(
-            &block.table,
-            load.write_mode,
-            block.compare.is_some(),
-            block.full_reason.as_ref(),
-        )?;
         if let ExportKind::Land { .. } = kind {
             let export = crate::land_use_silver_export::export_command(&block.export)
                 .context("a land lane runs a land export")?;
@@ -656,13 +620,6 @@ impl LaneContract {
             ensure!(
                 block.roles.is_none() && block.export_chunk_rows.is_none(),
                 "a land lane names one source and no roles or chunk size"
-            );
-            // gold.parcel_panel reads one source_snapshot_id per land table, so a new release
-            // replaces the table: its first load batch overwrites and the rest append to it.
-            ensure!(
-                load.write_mode == WriteMode::Overwrite && load.input_file_batch_size > 0,
-                "{} holds one release for gold.parcel_panel: a land lane overwrites in batches of load.input_file_batch_size",
-                block.table
             );
             let source = block.source.context("a land lane states its source")?;
             checked_slug(&source, "vworldkr__")?;
@@ -742,7 +699,6 @@ impl LaneContract {
                 export_chunk_rows: None,
                 handoff_prefix: Some(rule.handoff_prefix.clone()),
                 land: Some(rule),
-                load,
                 compare_content,
                 compare_bucket_prefix_length,
                 compare_release_buckets_only,
@@ -787,16 +743,6 @@ impl LaneContract {
             checked_slug(slug, "hubgokr__")?;
         }
         let handoff_prefix = if kind.loads_as_one_run() {
-            // One run is one load identity; a split input would write only its first batch.
-            ensure!(
-                load.input_file_batch_size == 0,
-                "a one-run load must be one input batch (load.input_file_batch_size 0)"
-            );
-            ensure!(
-                load.write_mode == WriteMode::Overwrite,
-                "{} holds one source_snapshot_id for gold.building_panel, so a new release replaces it (overwrite)",
-                block.table
-            );
             ensure!(
                 block.export_chunk_rows.is_some() == (kind != ExportKind::Title),
                 "export_chunk_rows is for the Parquet exports and only them"
@@ -806,11 +752,8 @@ impl LaneContract {
             // The unit-area export cuts its own parts (`export_chunk_rows` rows each); a hub part
             // lane's engine reads its part size from the layout.
             ensure!(
-                load.input_file_batch_size > 0
-                    && load.write_mode == WriteMode::Append
-                    && block.export_chunk_rows.is_some() == (kind == ExportKind::UnitArea),
-                "a part lane appends its parts in batches of load.input_file_batch_size; only the \
-                 unit-area export names its part size (export_chunk_rows)"
+                block.export_chunk_rows.is_some() == (kind == ExportKind::UnitArea),
+                "only the unit-area export names its part size (export_chunk_rows)"
             );
             Some(checked_prefix(document.handoff_prefix)?)
         };
@@ -823,7 +766,6 @@ impl LaneContract {
             export_chunk_rows: block.export_chunk_rows,
             handoff_prefix,
             land: None,
-            load,
             compare_content,
             compare_bucket_prefix_length,
             compare_release_buckets_only,
@@ -833,48 +775,9 @@ impl LaneContract {
     }
 }
 
-/// An overwriting lane names how it avoids rewriting the table (`compare`) or why it cannot yet
-/// (`full_reason` with a measured cost): `silver.land_forest_ledger` rewrote 39.9M rows a week for
-/// about 5K changes, and nothing in its contract said so (root ADR-0311). An appending lane has
-/// nothing to excuse; it may compare (its parts stage on the load branch and only the changed keys
-/// reach main, root ADR-0318), and names no `full_reason`.
-fn checked_full_reason(
-    table: &str,
-    mode: WriteMode,
-    compares: bool,
-    full: Option<&FullReasonBlock>,
-) -> anyhow::Result<()> {
-    if let Some(full) = full {
-        ensure!(
-            !full.reason.trim().is_empty() && !full.measured_cost.trim().is_empty(),
-            "{table}: full_reason states a reason and a measured_cost"
-        );
-    }
-    match (mode, compares, full.is_some()) {
-        (WriteMode::Overwrite, true, false) | (WriteMode::Overwrite, false, true) => Ok(()),
-        (WriteMode::Append, _, false) => Ok(()),
-        (WriteMode::Overwrite, false, false) => bail!(
-            "{table} overwrites its release: name compare.content_columns to append only the \
-             changed keys (root ADR-0275), or a full_reason with its measured cost (root ADR-0311)"
-        ),
-        (WriteMode::Overwrite, true, true) => {
-            bail!("{table} names both compare and full_reason; a lane does one of them")
-        }
-        (WriteMode::Append, _, true) => {
-            bail!("{table} appends; full_reason is for a lane that overwrites")
-        }
-    }
-}
+type CheckedCompare = (Vec<String>, u32, bool, Option<String>);
 
-type CheckedCompare = (Option<Vec<String>>, u32, bool, Option<String>);
-
-fn checked_compare_block(
-    table: &str,
-    compare: Option<CompareBlock>,
-) -> anyhow::Result<CheckedCompare> {
-    let Some(compare) = compare else {
-        return Ok((None, 0, false, None));
-    };
+fn checked_compare_block(table: &str, compare: CompareBlock) -> anyhow::Result<CheckedCompare> {
     let release_buckets_only = match compare.bucket_scope.as_deref() {
         None => false,
         Some("release") => true,
@@ -892,7 +795,7 @@ fn checked_compare_block(
         .map(|tolerance| checked_tolerance(table, &content, &tolerance))
         .transpose()?;
     Ok((
-        Some(content),
+        content,
         compare.bucket_prefix_length,
         release_buckets_only,
         tolerance,

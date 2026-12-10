@@ -11,7 +11,7 @@ use super::land::{
     self, Candidate, Completeness, LandRelease, LandRule, MeasuredObject, Reading, SidoCalendar,
     MEASURE_COMMAND,
 };
-use super::lane::{ExportKind, Lane, LaneContract, WriteMode};
+use super::lane::{ExportKind, Lane, LaneContract};
 use super::release::LedgerObject;
 use super::*;
 
@@ -551,8 +551,6 @@ fn every_land_contract_is_a_land_lane_of_its_export() -> anyhow::Result<()> {
             matches!(contract.kind, ExportKind::Land { env_prefix } if env_prefix == export.env_prefix)
         );
         assert!(contract.roles.is_empty());
-        assert_eq!(contract.load.write_mode, WriteMode::Overwrite);
-        assert!(contract.load.input_file_batch_size > 0);
         assert_eq!(
             rule.handoff_prefix,
             format!("work/{}", rule.source),
@@ -677,15 +675,6 @@ fn a_land_contract_that_names_a_release_or_would_misload_is_refused() -> anyhow:
             Box::new(|v| {
                 v["silver_refresh"]["export"] = "export-land-individual-price-silver-handoff".into()
             }),
-        ),
-        // appending a second release beside the first breaks gold.parcel_panel
-        (
-            Lane::LandUsePlan,
-            Box::new(|v| v["silver_refresh"]["load"]["write_mode"] = "append".into()),
-        ),
-        (
-            Lane::LandUsePlan,
-            Box::new(|v| v["silver_refresh"]["load"]["input_file_batch_size"] = 0.into()),
         ),
         // a rule that cannot say the region or the vintage, or is not anchored
         (
@@ -873,48 +862,25 @@ fn a_failed_region_export_fails_the_release() {
 
 // ---- a lane that appends a release's changes (root ADR-0275) --------------------------------
 
-/// The land lanes whose table marks vanished keys append each release's changes (root ADR-0275,
-/// ADR-0311); the other two state why they still write whole.
-const COMPARING_LANES: [Lane; 11] = [
-    Lane::LandCharacteristic,
-    Lane::LandForestLedger,
-    Lane::LandIndividualPrice,
-    Lane::LandOwnership,
-    Lane::LandRightRegistration,
-    Lane::LandTransferHistory,
-    Lane::LandUsePlan,
-    Lane::LandUseZoneArea,
-    Lane::LandUseZoneCode,
-    Lane::RealEstateBrokerOffice,
-    Lane::RealEstateBrokerMember,
-];
-
 #[test]
-fn the_comparing_land_lanes_never_compare_their_key_or_load_columns() -> anyhow::Result<()> {
+fn the_land_lanes_never_compare_their_key_or_load_columns() -> anyhow::Result<()> {
     for lane in LAND_LANES {
         let contract = lane.contract()?;
-        let compared = contract.compare_content;
-        if COMPARING_LANES.contains(&lane) {
-            let content = compared.with_context(|| format!("{lane:?} appends its changes"))?;
-            let latest = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(
-                &contract.table,
-            )
-            .and_then(|table| table.current_row_latest())
-            .with_context(|| format!("{lane:?} declares its current rows"))?;
-            for column in latest.key.iter().copied().chain([
-                "data_reference_date",
-                "source_record_id",
-                "source_snapshot_id",
-                "ingested_at_utc",
-                "row_state",
-            ]) {
-                assert!(
-                    !content.iter().any(|c| c == column),
-                    "{lane:?} compares {column}"
-                );
-            }
-        } else {
-            assert_eq!(compared, None, "{lane:?} publishes its release whole");
+        let latest =
+            lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(&contract.table)
+                .and_then(|table| table.current_row_latest())
+                .with_context(|| format!("{lane:?} declares its current rows"))?;
+        for column in latest.key.iter().copied().chain([
+            "data_reference_date",
+            "source_record_id",
+            "source_snapshot_id",
+            "ingested_at_utc",
+            "row_state",
+        ]) {
+            assert!(
+                !contract.compare_content.iter().any(|c| c == column),
+                "{lane:?} compares {column}"
+            );
         }
     }
     Ok(())
@@ -938,9 +904,8 @@ fn a_compare_the_table_cannot_answer_is_refused() -> anyhow::Result<()> {
             compare(serde_json::json!(["no_such_column"])),
         ),
         (Lane::LandTransferHistory, compare(serde_json::json!([]))),
-        // a table that does not mark vanished keys (and a lane naming compare beside full_reason)
+        // the key, on another lane, and a compare with no bucket width
         (Lane::LandUsePlan, compare(serde_json::json!(["pnu"]))),
-        // a hub lane publishes whole
         (Lane::Titles, compare(serde_json::json!(["pnu"]))),
     ];
     for (lane, edit) in refused {
@@ -1002,7 +967,7 @@ fn a_sido_lane_compares_by_the_pnus_sido_and_a_national_lane_in_one_piece() -> a
     // ADR-0318: a 시도 lane's buckets are the PNU's 시도, its first two digits.
     for lane in Lane::all() {
         let contract = lane.contract()?;
-        let (Some(rule), Some(_)) = (&contract.land, &contract.compare_content) else {
+        let Some(rule) = &contract.land else {
             continue;
         };
         let latest =

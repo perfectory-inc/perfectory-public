@@ -24,10 +24,6 @@ class ApartmentPriceContractTest(unittest.TestCase):
         })
         self.assertTrue(all(v["meaning"] for v in c["columns"].values()))
         self.assertEqual(c["handoff_suffix"], ".jsonl.gz")
-        # A load batch holds what the measured hand load held (4 parts of 10M rows); the parts are
-        # smaller so the export writes them on several workers (hub_register_silver_export.rs).
-        load = c["silver_refresh"]["load"]
-        self.assertLessEqual(c["rows_per_part"] * load["input_file_batch_size"], 40_000_000)
 
     def test_the_release_is_the_ledgers_not_the_contracts(self):
         # Root ADR-0169 §2: the contract keeps rules; which month loads is the Bronze ledger's.
@@ -35,9 +31,12 @@ class ApartmentPriceContractTest(unittest.TestCase):
         for hand_picked in ("selected_vintage", "objects", "granularity_counts"):
             self.assertNotIn(hand_picked, c)
         lane = c["silver_refresh"]
-        self.assertEqual(lane["table"], "silver.building_register_apartment_price")
+        # Root ADR-0317 §5.3: the lane compares into the versions table by (mgmt_key, base_date).
+        self.assertEqual(lane["table"], "silver.building_register_apartment_price_versions")
         self.assertEqual(lane["roles"], {"source": c["source"].removeprefix("bronze/source=")})
-        self.assertEqual(lane["load"]["write_mode"], "append")
+        self.assertNotIn("load", lane)
+        self.assertEqual(lane["compare"]["content_columns"], ["sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon",
+                                                             "price_won", "notice_date", "pnu", "raw_columns"])
 
     def test_silver_retains_raw_array_and_loads_each_part_once(self):
         c = load_lakehouse_contract("silver.building_register_apartment_price")

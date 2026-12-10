@@ -31,7 +31,6 @@ class PermitBasisOutlineContractTest(unittest.TestCase):
         self.assertNotIn(2, {column["index"] for column in source["columns"].values()})
         block = source["silver_refresh"]
         self.assertEqual((block["table"], block["roles"]), (TABLE, {"source": "hubgokr__building_permit_basis_outline"}))
-        self.assertLessEqual(source["rows_per_part"] * block["load"]["input_file_batch_size"], 40_000_000)
         contract = load_lakehouse_contract(TABLE)
         columns = {c["name"]: c for c in contract["columns"]}
         self.assertEqual(set(columns), set(source["columns"]) | {

@@ -100,10 +100,6 @@
       "source": "hubgokr__building_permit_floor_overview"
     },
     "export": "export-building-permit-floor-overview-silver-handoff",
-    "load": {
-      "write_mode": "append",
-      "input_file_batch_size": 40
-    },
     "compare": {
       "content_columns": [
         "building_mgmt_key",

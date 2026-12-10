@@ -97,10 +97,6 @@
       "source": "hubgokr__building_permit_temporary_building"
     },
     "export": "export-building-permit-temporary-building-silver-handoff",
-    "load": {
-      "write_mode": "append",
-      "input_file_batch_size": 40
-    },
     "compare": {
       "content_columns": [
         "permit_mgmt_key",

@@ -89,10 +89,6 @@
       "source": "hubgokr__building_register_sub_parcel"
     },
     "export": "export-building-register-sub-parcel-silver-handoff",
-    "load": {
-      "write_mode": "append",
-      "input_file_batch_size": 40
-    },
     "compare": {
       "content_columns": [
         "register_kind_code",

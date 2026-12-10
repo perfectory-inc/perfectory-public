@@ -137,3 +137,21 @@
 ---
 
 2026-10-29 각주: §2 의 판 기록(`foundation.edition` 스냅숏 요약)은 만료되므로 [ADR-0328](./0328-a-compared-silver-table-orders-versions-by-edition-then-commit-instant.md) 이 발행 커밋의 표 속성 `foundation.edition.<판>` 과 행의 최댓값을 더했다. `commit_stamp` 는 이제 모든 비교 레인에 판과 커밋 시각을 찍는다(토지 레인 포함).
+
+---
+
+2026-12-10 덧붙임(W121g, 코디네이터 msg_41a27cd212c4 "모드를 지우고 깃발은 더하지 않는다"): §5.3 의 쓰는 쪽을 옮긴다.
+AWS 가격 레인(`building-register-apartment-price`)은 판마다 `silver.building_register_apartment_price_versions` 에
+(mgmt_key, base_date) 마다 비교해 바뀐 키의 행과 사라진 키의 삭제 표시만 한 커밋으로 쌓는다(공통 경로 `run-silver-refresh`
+의 DuckDB 비교, 루트 ADR-0599). 내용 열은 레인 계약의 `compare.content_columns` 가 정본이다(§4 의 목록 그대로).
+
+- 왜: Lakekeeper 의 옛 전체 사본 표는 12-08 19Z~12-09 03Z 에 판 여섯 개(202606~202611)를 판마다 약 2억 행·6 GB 씩
+  통째로 쌓아 11.9억 행이 됐다(lake-snapshot, 판마다 source_snapshot_id 하나 — 같은 판 두 번은 없다). 레인 계약에
+  `compare` 가 없는 레인은 이 하나뿐이었고, 그 모드(비교 없이 판 전체 append)와 덮어쓰기 이유 칸(`full_reason`),
+  Spark 적재의 쓰기 방식 칸(`load.write_mode`·`input_file_batch_size`)을 함께 지운다. 이제 레인 계약은 `compare` 없이는
+  읽히지 않는다.
+- 첫 실행: 버전 표는 비어 태어나므로 레인이 장부의 판을 오래된 것부터 다시 싣는다(루트 ADR-0169 §3): 첫 판은 전부,
+  그 뒤는 바뀐 키만. 이 판들로 어느 판이든 §4 대로 다시 만든다.
+- 옛 표: Lakekeeper 선언에서 빠지고(`unscheduled: replaced`, 루트 ADR-0564 §6-4, 이름 계약의 `not_recreated`) 쓰지 않는다.
+  지울지는 §5.4 대로 사장이 정한다. 호스트의 Basin 옛 표와 그 독자(조합 그림자·이행 잡)는 그대로다.
+- 읽는 쪽: AWS 에는 가격을 읽는 레인이 아직 없다. 세대 가격 조합이 AWS 로 옮길 때 `rows_as_of(버전 표, V)` 로 읽는다(§3).
