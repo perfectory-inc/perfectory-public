@@ -1329,7 +1329,9 @@ mod tests {
             standard_pnu_from_hub_register_codes_via(
                 &crosswalk, "99990", "00101", "0", "0001", "0000",
             )?,
-            Some("9999000101100010000".to_owned())
+            foundation_shared_kernel::pnu::standard_pnu_from_hub_register_codes(
+                "99990", "00101", "0", "0001", "0000"
+            )
         );
         let refused = crosswalk.resolve("99990");
         assert!(

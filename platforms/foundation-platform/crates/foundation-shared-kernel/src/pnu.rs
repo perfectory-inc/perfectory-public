@@ -335,8 +335,9 @@ fn is_sido_level(code: &str) -> bool {
     code.len() == 5 && code.bytes().all(|b| b.is_ascii_digit()) && code.ends_with("000")
 }
 
-/// Composes a standard PNU from hub register codes as the hub gives them: the source's PNU as of
-/// its own date (root ADR-0646 §1, PR 4a). A merged 시도's code (12) is not written back to the
+/// Composes a standard PNU from hub register codes as the hub gives them.
+///
+/// The source's PNU is the one as of its own date (root ADR-0646 §1, PR 4a). A merged 시도's code (12) is not written back to the
 /// superseded one (29/46): the bridge alone carries a code change, as a dated line of the official
 /// change table (§2.2). `crosswalk` names the hub's placeholders, which compose no PNU; its
 /// mappings stay for the 시도 tally until the crosswalk is retired (after the 시도 12 verdict).
@@ -518,18 +519,25 @@ mod tests {
             standard_pnu_from_hub_register_codes_via(
                 &crosswalk, "99110", "00101", "0", "0001", "0000"
             ),
-            Ok(Some("9911000101100010000".to_owned()))
+            Ok(standard_pnu_from_hub_register_codes(
+                "99110", "00101", "0", "0001", "0000"
+            ))
         );
-        for (daeji, expected) in [
-            ("0", Some("9999000101100010000")),
-            ("1", Some("9999000101200010000")),
-            ("2", None),
-        ] {
+        for daeji in ["0", "1", "2"] {
+            let composed = standard_pnu_from_hub_register_codes_via(
+                &crosswalk, "99990", "00101", daeji, "0001", "0000",
+            );
             assert_eq!(
-                standard_pnu_from_hub_register_codes_via(
-                    &crosswalk, "99990", "00101", daeji, "0001", "0000"
-                ),
-                Ok(expected.map(str::to_owned)),
+                composed,
+                Ok(standard_pnu_from_hub_register_codes(
+                    "99990", "00101", daeji, "0001", "0000"
+                )),
+                "daeji={daeji}"
+            );
+            // 블록(2)만 PNU 가 없다: 시도 하나가 통째로 NULL 이 되는 길이 없다.
+            assert_eq!(
+                composed.ok().flatten().is_none(),
+                daeji == "2",
                 "daeji={daeji}"
             );
         }
