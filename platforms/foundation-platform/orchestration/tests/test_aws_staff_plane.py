@@ -21,7 +21,7 @@ class StaffPlaneOnAws(unittest.TestCase):
     def test_it_runs_once_both_images_exist_and_the_issuer_serves(self) -> None:
         # Dawneer reads the issuer's discovery document when it starts and stops without it.
         self.assertEqual(body("local.staff_runs"),
-                         "${var.runtime_image != null && var.console_image != null && local.identity_runs && local.identity.serving}")
+                         "${var.runtime_image != null && var.console_image != null && local.identity_runs && local.identity.serving && local.staff.serving}")
         for address in ("aws_ecs_task_definition.staff", "aws_ecs_service.staff", "aws_iam_role.staff", "aws_iam_role.staff_execution"):
             self.assertIn("local.staff_runs", references(body(address)), address)
 

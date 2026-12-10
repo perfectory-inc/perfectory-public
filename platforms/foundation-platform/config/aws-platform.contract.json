@@ -411,6 +411,8 @@
     "service": {"name": "perfectory-platform-staff", "size": {"cpu": 256, "memory": 1024}, "api_port": 8080, "console_port": 3120, "log_prefix": "staff"},
     "identity_api_name": "identity",
     "session_secret": "perfectory-platform/staff-session",
+    "serving": false,
+    "serving_reason": "The staff task starts only once the public issuer answers its discovery document from AWS (identity.serving, a release before; its DNS is the cloudflare apply's, which may run after the platform apply): Dawneer reads it at start and exits without it. Until the console cutover it serves no one: no tunnel, staff reach it through ECS Exec port forwarding.",
     "session_username": "dawneer_session",
     "console_name": "dawneer",
     "public_base_url": "https://console.perfectory.io",
@@ -423,7 +425,7 @@
     "database": {"name": "identity", "migrator": "identity_migrator", "api": "identity_api", "policy_worker": "identity_policy_worker", "provisioner": "identity_provisioner"},
     "secrets": {"masterkey": "perfectory-platform/identity-masterkey", "database": "perfectory-platform/identity-database", "owner": "perfectory-platform/identity-owner", "tokens": "perfectory-platform/identity-tokens", "config": "perfectory-platform/identity-config", "results": "perfectory-platform/identity-zitadel"},
     "sidecar_images": {"cloudflared": "cloudflare/cloudflared:2026.10.7", "aws_cli": "public.ecr.aws/aws-cli/aws-cli:2.34.39", "opentofu": "ghcr.io/opentofu/opentofu:1.13.11"},
-    "serving": false,
+    "serving": true,
     "public_paths": ["/oauth/v2/", "/oidc/v1/", "/.well-known/", "/ui/login", "/ui/v2/login", "/assets/v1/", "/idps/"],
     "rate_limit": {"paths": ["/oauth/v2/", "/ui/login"], "requests_per_period": 30, "period_seconds": 10, "mitigation_timeout_seconds": 10},
     "reason": "Identity as its own service (owner 2026-12-04: gongzzang members log in; coordinator D1, D3: https://id.perfectory.io, 0.25 vCPU/0.5 GB ARM). The public issuer is platforms/identity-platform/config/identity-runtime-endpoints.contract.json public_issuer. infra/identity-edge (CI, the edge apply token with account Cloudflare Tunnel Edit, coordinator option A) makes the remotely managed tunnel and its route to Zitadel's port in the identity task, makes tunnel_secret and writes the tunnel's token into it write-only (the cloudflare role's apply policy reaches that one secret only; the identity service reads it by name), and adds the DNS record only once serving is true, so the name never answers before the service does. One rate-limiting rule guards the login and token paths: the Free plan allows one rule, a 10 s period and timeout, per IP, and the path field only (Cloudflare WAF rate limiting rules, availability), so it names paths, which no other perfectory.io host serves. Through the tunnel go only the path prefixes of public_paths (the browser login V1 and V2, OIDC and OAuth with its keys, discovery, the login's assets and external identity providers' callbacks); every other path, the management, admin and system APIs and the Zitadel console among them, answers 404 at the edge (W130 security review); the gRPC admin API and the Terraform zitadel provider go through SSM port forwarding (Zitadel docs: cloudflared does not force HTTP/2 to the origin)."
