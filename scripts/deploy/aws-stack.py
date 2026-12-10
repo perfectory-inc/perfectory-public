@@ -107,7 +107,7 @@ EDGE_SECRETS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PERFECTORY_CI_
 CLOUDFLARE_API = "https://api.cloudflare.com/client/v4"
 EDGE_WORKFLOW = ".github/workflows/cloudflare-apply.yml"
 # Who applies a stack in CI: `ci` the apply role, `iam` the IAM pipeline role (infra/aws-ci, root ADR-0640). `sso` is the
-# laptop's only (infra/aws-ci-root).
+# laptop's only (infra/aws-ci-root, infra/aws-mail-root).
 APPLIED_IN_CI = ("ci", "iam")
 # OpenTofu names a lock's holder `<user>@<hostname>`; a GitHub-hosted runner's user is `runner`.
 LOCK_INFO = re.compile(r"Lock Info:\s*\n\s*ID:\s+(\S+).*?\n\s*Who:\s+([^@\s]+)@(\S+)", re.DOTALL)
@@ -121,7 +121,10 @@ def stacks(c: dict) -> dict[str, dict]:
     """Every stack this script plans or applies: the AWS stacks (`ci.stacks`), the CI identity's fixed layer
     (`ci.root`, ci-root: only the SSO profile applies it, root ADR-0640) and the edge stacks (`ci.cloudflare.stacks`,
     marked `edge`), which CI applies with the role perfectory-ci-cloudflare."""
-    root = {"ci-root": {"dir": c["ci"]["root"]["dir"], "applied_by": "sso", "variables": []}}
+    root = {"ci-root": {"dir": c["ci"]["root"]["dir"], "applied_by": "sso", "variables": []},
+            # The SES SMTP user's key (contract identity.smtp, W130c): SSO only, its state encrypted with a key only
+            # the SSO roles use; no CI job plans it.
+            "mail-root": {"dir": c["identity"]["smtp"]["dir"], "applied_by": "sso", "variables": [], "unplanned_by_ci": True}}
     edge = {name: {**stack, "edge": True, "applied_by": "ci"} for name, stack in c["ci"]["cloudflare"]["stacks"].items()}
     return {**c["ci"]["stacks"], **root, **edge}
 
@@ -891,7 +894,7 @@ def plan_every_stack(commit: str) -> tuple[str, bool]:
     parts = [f"Images of `{commit[:12]}`, the newest release on main. Names only: the full plan is the laptop's "
              "(`docs/runbooks/aws-platform.md`).", ""]
     ok = True
-    for name in [name for name, stack in stacks(contract()).items() if not stack.get("edge")]:
+    for name in [name for name, stack in stacks(contract()).items() if not stack.get("edge") and not stack.get("unplanned_by_ci")]:
         summary = work_root() / f"{name}.summary.md"
         summary.parent.mkdir(parents=True, exist_ok=True)
         summary.unlink(missing_ok=True)

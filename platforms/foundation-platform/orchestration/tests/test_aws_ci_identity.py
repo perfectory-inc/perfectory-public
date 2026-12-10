@@ -286,13 +286,10 @@ class TheFixedLayer(unittest.TestCase):
         held = root["resources"]
         holders = {"aws_iam_openid_connect_provider": ["${local.oidc_provider}"], "aws_iam_policy": ["${local.root_policies}", "${local.workload_boundary}"],
                    "aws_iam_role": ["${local.root_roles}"], "aws_iam_role_policy_attachment": ["${local.root_roles}"],
-                   "aws_kms_key": ["${aws_kms_key.edge_state.arn}"], "aws_kms_alias": ["${aws_kms_alias.edge_state.arn}"],
-                   "aws_secretsmanager_secret": ["${aws_secretsmanager_secret.canary_r2.arn}", "${aws_secretsmanager_secret.smtp.arn}"],
-                   "aws_secretsmanager_secret_policy": ["${aws_secretsmanager_secret.canary_r2.arn}", "${aws_secretsmanager_secret.smtp.arn}"],
-                   # W130c: the identity provider's SES SMTP user, its key and the secret holding them (smtp.tf).
-                   "aws_iam_user": ["${aws_iam_user.smtp.arn}"], "aws_iam_user_policy": ["${aws_iam_user.smtp.arn}"],
-                   "aws_iam_access_key": ["${aws_iam_user.smtp.arn}"],
-                   "aws_secretsmanager_secret_version": ["${aws_secretsmanager_secret.smtp.arn}"]}
+                   "aws_kms_key": ["${aws_kms_key.edge_state.arn}", "${aws_kms_key.mail_state.arn}"],
+                   "aws_kms_alias": ["${aws_kms_alias.edge_state.arn}", "${aws_kms_alias.mail_state.arn}"],
+                   "aws_secretsmanager_secret": ["${aws_secretsmanager_secret.canary_r2.arn}"],
+                   "aws_secretsmanager_secret_policy": ["${aws_secretsmanager_secret.canary_r2.arn}"]}
         made = aws_stack.stack(ROOT_STACK)["resource"]
         # The AI node's document is held by the guard every CI role carries (no document is ever written) and its role,
         # policy and attachment by IamWritesOnlyOnTheManagedNames (its path is outside them): TheAiNode.
@@ -315,8 +312,11 @@ class TheFixedLayer(unittest.TestCase):
         for call in ("iam:CreateRole", "iam:DeleteRole", "iam:PassRole", "iam:PutRolePermissionsBoundary", "iam:TagRole", "iam:UpdateRole"):
             self.assertIn(call, themselves["actions"])
         self.assertEqual(made["aws_iam_openid_connect_provider"]["github"]["url"], "https://${local.ci.oidc.issuer}")
-        self.assertEqual(set(made["aws_kms_key"]), {"edge_state"})
-        self.assertEqual(set(made["aws_secretsmanager_secret"]), {"canary_r2", "smtp"})
+        self.assertEqual(set(made["aws_kms_key"]), {"edge_state", "mail_state"})
+        self.assertEqual(set(made["aws_secretsmanager_secret"]), {"canary_r2"})
+        # W130c: the mail stack's user and secret (infra/aws-mail-root, SSO only) are held by name.
+        self.assertIn("arn:aws:iam::${local.account}:user/${local.contract.identity.smtp.user_name}", held)
+        self.assertIn("arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.identity.smtp.secret}-*", held)
         self.assertEqual(ci()["root"]["state_key"].split("/")[0], "aws-ci-root")
         # It refuses everything but reading (and the uses the layer's things are for: the key's for the edge states, the
         # slot's value for the canary role, whose own policy alone lets it read; a plan reads the state).
@@ -332,16 +332,31 @@ class TheFixedLayer(unittest.TestCase):
         self.assertFalse(fnmatch.fnmatchcase(iam_role, ci_roles))
         self.assertFalse(ci()["root"]["path"].startswith(ci()["path"]))
 
-    def test_the_smtp_user_sends_only_as_the_sender_and_only_the_identity_config_reads_its_secret(self) -> None:
-        # W130c: SES's SMTP needs an IAM user's key, which only this layer may make.
-        send = {each["sid"]: each for each in body("data.aws_iam_policy_document.smtp", ROOT_STACK)["statement"]}["SendAsTheSenderOnly"]
+    def test_the_smtp_user_sends_only_as_the_sender_and_its_key_lives_in_a_state_only_sso_decrypts(self) -> None:
+        # W130c: SES's SMTP needs an IAM user's key, which only an SSO apply may make, and whose secret is in the
+        # state: the mail stack's state is encrypted with a key only the SSO roles may use (every CI role reads the
+        # state bucket's objects).
+        mail = PLATFORM / contract()["identity"]["smtp"]["dir"]
+        made = aws_stack.stack(mail)
+        self.assertEqual(set(made["resource"]["aws_iam_access_key"]), {"smtp"})
+        main = (mail / "main.tf").read_text(encoding="utf-8")
+        self.assertIn('key_provider "aws_kms" "mail"', main)
+        self.assertIn("kms_key_id = local.contract.identity.smtp.state_key_alias", main)
+        self.assertEqual(main.count("enforced = true"), 2)
+        key = {each["sid"]: each for each in body("data.aws_iam_policy_document.mail_state_key", ROOT_STACK)["statement"]}
+        only = key["OnlyTheSsoRolesUseTheKey"]
+        self.assertEqual(only["effect"], "Deny")
+        self.assertIn("kms:Decrypt", only["actions"])
+        self.assertEqual(only["condition"], [{"test": "ArnNotLike", "variable": "aws:PrincipalArn",
+                                             "values": ["arn:aws:iam::${local.account}:${local.contract.identity.smtp.sso_roles}"]}])
+        policies = {name: block for name, block in made["data"]["aws_iam_policy_document"].items()}
+        send = {each["sid"]: each for each in policies["smtp"]["statement"]}["SendAsTheSenderOnly"]
         self.assertEqual((send["actions"], send["resources"]), (["ses:SendRawEmail"], ["${local.smtp_identity}"]))
         self.assertEqual(send["condition"], [{"test": "StringEquals", "variable": "ses:FromAddress", "values": ["${local.smtp.sender_address}"]}])
-        only = {each["sid"]: each for each in body("data.aws_iam_policy_document.smtp_secret", ROOT_STACK)["statement"]}["OnlyTheIdentityConfigReads"]
-        self.assertEqual((only["effect"], only["actions"]), ("Deny", ["secretsmanager:GetSecretValue"]))
-        self.assertEqual(only["condition"][0]["values"], ["${local.smtp_config_reader}"])
-        self.assertTrue(body("aws_secretsmanager_secret_policy.smtp", ROOT_STACK)["block_public_policy"])
-        version = body("aws_secretsmanager_secret_version.smtp", ROOT_STACK)
+        reads = {each["sid"]: each for each in policies["smtp_secret"]["statement"]}["OnlyTheIdentityConfigReads"]
+        self.assertEqual((reads["effect"], reads["actions"]), ("Deny", ["secretsmanager:GetSecretValue"]))
+        self.assertEqual(reads["condition"][0]["values"], ["${local.smtp_config_reader}", "${local.smtp_sso_roles}"])
+        version = made["resource"]["aws_secretsmanager_secret_version"]["smtp"]
         self.assertIn("ses_smtp_password_v4", version["secret_string_wo"])
         self.assertNotIn("secret_string", version)
 

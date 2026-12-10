@@ -1,12 +1,19 @@
 # The identity provider's SMTP credentials (contract identity.smtp, W130c, coordinator 2026-12-10, owner approved): SES's
 # SMTP interface takes an IAM user's key, from which the SMTP password is derived (SES developer guide, Obtaining SES
-# SMTP credentials; the provider's ses_smtp_password_v4). The ceiling refuses users and keys to every CI role, so the
-# fixed layer, applied by SSO, makes them, as it holds the canary's slot: the user may send only as the contract's
-# sender from the verified domain, and the secret holding the SMTP user and password is read only by the identity
-# config task's execution role (infra/aws identity.tf), which hands it to Zitadel's SMTP provider (infra/identity-zitadel).
+# SMTP credentials; the provider's ses_smtp_password_v4). The ceiling refuses users and keys to every CI role, so only
+# the SSO profile applies this stack (scripts/deploy/aws-stack.py apply mail-root, after ci-root, which makes its state
+# key). The key and the password are in this stack's state: OpenTofu encrypts it with the mail state key, which only
+# the SSO roles may use, since every CI role may read the state bucket's objects. The user may send only as the
+# contract's sender from the verified domain; the secret holding the SMTP user and password is read only by the
+# identity config task's execution role (infra/aws identity.tf), which hands it to Zitadel (infra/identity-zitadel),
+# and by the SSO roles, whose refresh of the secret's version reads it.
 locals {
+  contract           = jsondecode(file("${path.module}/../../config/aws-platform.contract.json"))
+  account            = local.contract.account.id
+  region             = local.contract.region
   smtp               = local.contract.identity.smtp
   smtp_config_reader = "arn:aws:iam::${local.account}:role/perfectory-platform-identity-config-execution"
+  smtp_sso_roles     = "arn:aws:iam::${local.account}:${local.smtp.sso_roles}"
   smtp_identity      = "arn:aws:ses:${local.region}:${local.account}:identity/${local.smtp.domain}"
 }
 
@@ -59,9 +66,9 @@ data "aws_iam_policy_document" "smtp_secret" {
       identifiers = ["*"]
     }
     condition {
-      test     = "ArnNotEquals"
+      test     = "ArnNotLike"
       variable = "aws:PrincipalArn"
-      values   = [local.smtp_config_reader]
+      values   = [local.smtp_config_reader, local.smtp_sso_roles]
     }
   }
 }

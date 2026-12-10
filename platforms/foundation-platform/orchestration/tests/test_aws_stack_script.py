@@ -535,8 +535,11 @@ class RefusalsAndTheNewestRelease(unittest.TestCase):
         # The CI identity's fixed layer (ci.root, root ADR-0640) alone.
         module = load()
         sso = [name for name, stack in module.stacks(module.contract()).items() if stack["applied_by"] == "sso"]
-        self.assertEqual(sso, ["ci-root"])
+        self.assertEqual(sso, ["ci-root", "mail-root"])
         self.assertEqual(module.stacks(module.contract())["ci-root"]["dir"], module.contract()["ci"]["root"]["dir"])
+        # W130c: the SES SMTP user's key, in a state only the SSO roles decrypt: no CI role plans it either.
+        self.assertEqual(module.stacks(module.contract())["mail-root"]["dir"], module.contract()["identity"]["smtp"]["dir"])
+        self.assertTrue(module.stacks(module.contract())["mail-root"]["unplanned_by_ci"])
         for name in sso:
             with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), self.assertRaises(SystemExit) as raised:
                 module.main(["apply", name])
