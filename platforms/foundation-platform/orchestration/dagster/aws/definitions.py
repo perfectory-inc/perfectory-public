@@ -434,12 +434,26 @@ def gate_specs(keys):
     """The acceptance gates' checks of a lane's tables (root ADR-0647, addendum 2026-12-09 on stage 5): each gate the
     gate list names one of `keys`' tables for, on that table, blocking when the gate's severity is an error, with the
     gate's numbers and their reasons as metadata. The command reports each verdict where it judges the gate
-    (foundation_publisher_core::pipes::gate_verdict); none is written here."""
+    (foundation_publisher_core::pipes::gate_verdict); none is written here. A gate no command judges is no lane's
+    check (`commanded`): no run of a lane could give it a verdict (root ADR-0647, addendum 2026-12-11)."""
     return [AssetCheckSpec(gate, asset=key, blocking=acceptance_gates.blocking(gate),
                            description=acceptance_gates.gate(gate)["description"],
                            metadata=acceptance_gates.check_metadata(gate))
             for key in keys if key.path[0] == "iceberg"
-            for gate in acceptance_gates.on_table(".".join(key.path[1:]))]
+            for gate in acceptance_gates.on_table(".".join(key.path[1:])) if commanded(gate)]
+
+
+# The Dagster check modules (the acceptance gates' guard, rule 3): a gate only they judge is no lane run's.
+CHECK_MODULES = "platforms/foundation-platform/orchestration/dagster/"
+
+
+def commanded(gate):
+    """Whether a lane's run judges `gate`: the gate list names, among the code that reads it
+    (`implementation.evaluatedBy`), code a lane's command runs: the publisher, or a module it starts as its child, which
+    hands the verdict over (pipes::child_of_the_run, acceptance_gates.relay_verdict). test_dagster_aws_gates holds that
+    code to report it. A gate only a Dagster check judges (parcel_source_resolution, place_identity_checks.py's Trino
+    query on the host) is not."""
+    return any(not path.startswith(CHECK_MODULES) for path in acceptance_gates.gate(gate)["implementation"]["evaluatedBy"])
 
 
 def data_version(instance, key, wrote, run_id):
@@ -675,7 +689,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                   "The run read its source to the end (changed or unchanged) and saved its state.")),
                               *unfetched_specs, *time_limit_specs, *stop_specs, *summary_specs, *gate_specs(keys),
                               # Whether a serving run left the service behind its Gold (findings.py, W134).
-                              *findings.specs(key)])
+                              *findings.specs(key, lane["command"])])
     def collector(context):
         import boto3
 

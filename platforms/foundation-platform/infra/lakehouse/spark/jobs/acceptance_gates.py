@@ -14,6 +14,7 @@ from __future__ import annotations
 import functools
 import json
 import operator
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -100,6 +101,24 @@ def tables(gate_id: str) -> tuple[str, ...]:
 def on_table(table: str) -> list[str]:
     """The gates whose check `table` carries, in the list's order."""
     return [gate_id for gate_id in gates() if table in tables(gate_id)]
+
+
+# The file a run's child hands the verdicts it judged to: the command that started it reports them as its own
+# (foundation_publisher_core::pipes::GATE_RELAY_ENV and child_of_the_run, root ADR-0647 addendum 2026-12-11).
+RELAY_ENV = "FOUNDATION_PIPES_GATE_RELAY"
+
+
+def relay_verdict(gate_id: str, table: str, passed: bool, entries: dict[str, Any]) -> None:
+    """Hands a verdict of `gate_id` on `table` to the command that started this process, the line
+    foundation_publisher_core::pipes::gate_verdict writes in a child of the run; nothing where no command waits for one
+    (RELAY_ENV unset: the host). A table the list does not name for the gate is an error, as there."""
+    if table not in tables(gate_id):
+        raise ValueError(f"the acceptance gate {gate_id} judged {table}, which {PATH.name} does not name for it")
+    relay = os.environ.get(RELAY_ENV)
+    if relay:
+        with open(relay, "a", encoding="utf-8") as lines:
+            lines.write(json.dumps({"gate": gate_id, "table": table, "passed": passed, "entries": entries},
+                                   ensure_ascii=False, sort_keys=True) + "\n")
 
 
 def blocking(gate_id: str) -> bool:

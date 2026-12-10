@@ -539,9 +539,9 @@ class TheRulesReadThePublishersExportTest(unittest.TestCase):
     """Root ADR-0559: no Spark. The publisher's DuckDB writes the lakehouse rows into the run's folder and the
     rules read them there; what they pair must be what they paired reading the table themselves."""
 
-    def evidence(self, directory: Path, source: dict, skipped: dict[str, int] | None = None):
+    def evidence(self, directory: Path, source: dict, counts: dict[str, dict[str, int]] | None = None):
         lenient = acceptance_gates.Bound(pairs_job.POLYGON_GATE, "non_polygon_share", "mustBeLessOrEqualTo", 0.5)
-        read = functools.partial(pairs_job.exported_parcels, directory, lenient, {} if skipped is None else skipped)
+        read = functools.partial(pairs_job.exported_parcels, directory, lenient, {} if counts is None else counts)
         return pairs_job.edition_evidence(two_changes(), source, read)
 
     def test_the_exported_parcels_pair_what_the_table_read_paired(self):
@@ -553,13 +553,13 @@ class TheRulesReadThePublishersExportTest(unittest.TestCase):
             requests = publisher_export(Path(tmp), two_changes(), source, ("209902", "209906", "209910"), extra)
             self.assertEqual([(r["edition"], r["lots_of"]) for r in requests],
                              [("209902", None), ("209906", 0), ("209906", None), ("209910", 2)])
-            skipped: dict[str, int] = {}
-            jibun = self.evidence(Path(tmp), source, skipped)
+            counts: dict[str, dict[str, int]] = {}
+            jibun = self.evidence(Path(tmp), source, counts)
         expected, direct = pair_with(source, "209902", "209906", "209910")
         got = cg.pair_changes(two_changes(), jibun=jibun, min_share=MIN_SHARE)
         self.assertEqual(got.pairs, expected.pairs)
         self.assertEqual(got.review, expected.review)
-        self.assertEqual(skipped, {"209906": 1})
+        self.assertEqual(pairs_job.skipped_of(counts), {"209906": 1})
         after = jibun.by_code["9711010100"].after["9711010300"]
         self.assertEqual(set(after), set(direct.by_code["9711010100"].after["9711010300"]), "lot 900 is not read")
         self.assertEqual({land[0] for land in after.values()}, {"대"})
@@ -596,7 +596,15 @@ class TheRulesReadThePublishersExportTest(unittest.TestCase):
             size = mock.patch.object(cg, "check_table_size")
             size.start()
             self.addCleanup(size.stop)
-            self.assertEqual(pairs_job.main([*base, "--jibun-evidence", "editions"]), 0)
+            relay = inputs / "gates.jsonl"
+            with mock.patch.dict(os.environ, {acceptance_gates.RELAY_ENV: str(relay)}):
+                self.assertEqual(pairs_job.main([*base, "--jibun-evidence", "editions"]), 0)
+            # The rules judged the acceptance gate on every edition they read and hand it to the command that started
+            # them, the line a Rust child of the run writes (pipes::child_of_the_run): the command reports it.
+            (judged,) = [json.loads(line) for line in relay.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual((judged["gate"], judged["table"], judged["passed"], sorted(judged["entries"]["editions"])),
+                             (pairs_job.POLYGON_GATE, "silver.legal_dong_code_change", True, ["209902", "209906", "209910"]))
+            self.assertFalse(any(counts["skipped"] for counts in judged["entries"]["editions"].values()))
             lines = [json.loads(line) for line in (inputs / pairs_job.APPEND_FILE).read_text(encoding="utf-8").splitlines()]
             self.assertEqual({(line["old_code"], line["new_code"]) for line in lines},
                              {("9711010100", "9711010300"), ("9811010100", "9811010300")})
@@ -620,6 +628,29 @@ class TheRulesReadThePublishersExportTest(unittest.TestCase):
             with mock.patch.object(pairs_job.views, "sigungu_crosswalk_view", return_value=({"sido": {"x": "y"}, "sigungu": {}}, [])), \
                     self.assertRaisesRegex(ValueError, "another writer"):
                 pairs_job.main([*base, *outputs])
+
+    def test_a_read_past_the_polygon_gate_refuses_the_run_and_hands_its_verdict_to_the_command(self):
+        """W134 2026-12-10: the rules run as a child without the Pipes session, so a refusal they keep reaches Dagster
+        as no verdict at all (lineage_stewardship's runs of 12-09 failed on the missing check); they relay it."""
+        rows = two_changes()
+        source = contract("209902", "209906", "209910")
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(editions, "load", return_value=source), \
+                mock.patch.object(cg, "check_table_size"):
+            inputs = Path(tmp)
+            # 심은 위반: 209906 의 경계 하나가 점이다 — 몇 줄 읽은 판에서 그 몫은 목록의 문턱을 넘는다.
+            publisher_export(inputs, rows, source, ("209902", "209906", "209910"),
+                             {"209906": [(pnu("9711010300", 1), POINT_WKB)]})
+            (inputs / pairs_job.RECORDED_FILE).write_text("[]", encoding="utf-8")
+            relay = inputs / "gates.jsonl"
+            with mock.patch.dict(os.environ, {acceptance_gates.RELAY_ENV: str(relay)}), \
+                    self.assertRaisesRegex(pairs_job.PolygonsRefused, pairs_job.POLYGON_GATE):
+                pairs_job.main(["--snapshot-date", "2099-11-01", "--table-source-record-id", "k", "--inputs", tmp,
+                                "--jibun-evidence", "editions"])
+            (judged,) = [json.loads(line) for line in relay.read_text(encoding="utf-8").splitlines()]
+        self.assertFalse(judged["passed"])
+        self.assertEqual(judged["entries"]["editions"]["209906"]["skipped"], 1)
+        self.assertEqual(judged["entries"]["bound"],
+                         str(acceptance_gates.threshold(pairs_job.POLYGON_GATE, "non_polygon_share")))
 
 
 if __name__ == "__main__":

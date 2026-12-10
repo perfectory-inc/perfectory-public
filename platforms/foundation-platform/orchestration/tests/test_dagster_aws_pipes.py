@@ -132,8 +132,7 @@ class UnderPipes(unittest.TestCase):
 
     def checks(self, result):
         return {event.asset_check_evaluation_data.check_name: event.asset_check_evaluation_data
-                for event in result.all_events if event.event_type_value == "ASSET_CHECK_EVALUATION"
-                and event.asset_check_evaluation_data.check_name not in collectors().shared_findings()}
+                for event in result.all_events if event.event_type_value == "ASSET_CHECK_EVALUATION"}
 
     def versions(self, result):
         return {event.asset_key.to_user_string(): (event.materialization.tags or {}).get("dagster/data_version")

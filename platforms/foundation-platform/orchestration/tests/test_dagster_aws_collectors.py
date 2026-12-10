@@ -52,15 +52,6 @@ def switched(collect_lane, lanes):
             or granted.get(job_id, {}).get("select")}
 
 
-def shared_findings():
-    """The check every lane carries of whether a serving run left the service behind its Gold (findings.py):
-    test_dagster_aws_findings judges it; a run here reports no Gold head, so it is not judged."""
-    sys.path.insert(0, str(AWS))
-    import findings
-
-    return findings.CHECKS
-
-
 # A failing step here runs once: the lanes' retry waits minutes (collect.step_retry); a test of the retry asks for it.
 ONE_ATTEMPT = {"max_retries": 0, "delay_seconds": 0, "backoff": "EXPONENTIAL", "jitter": "PLUS_MINUS"}
 RETRY_AT_ONCE = {"max_retries": 1, "delay_seconds": 0, "backoff": "EXPONENTIAL", "jitter": "PLUS_MINUS"}
@@ -296,8 +287,7 @@ class WhatARunReports(unittest.TestCase):
 
     def checks(self, result):
         return {event.asset_check_evaluation_data.check_name: event.asset_check_evaluation_data.passed
-                for event in result.all_events if event.event_type_value == "ASSET_CHECK_EVALUATION"
-                and event.asset_check_evaluation_data.check_name not in shared_findings()}
+                for event in result.all_events if event.event_type_value == "ASSET_CHECK_EVALUATION"}
 
     def materialized(self, result):
         return {event.asset_key.to_user_string() for event in result.get_asset_materialization_events()}

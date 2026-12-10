@@ -795,11 +795,12 @@ class OfficialParcelHistoryTest(unittest.TestCase):
         self.assertIsNone(parcel_land.polygon_area_m2(point))
         bound = acceptance_gates.threshold(pairs_job.POLYGON_GATE, "non_polygon_share")
         read = [(pnu("9999910100", n), "대", 100.0) for n in range(1, 2001)] + [(pnu("9999910100", 3000), "대", None)]
-        skipped: dict[str, int] = {}
-        kept = pairs_job.drop_non_polygons(read, "209906", bound, skipped)
-        self.assertEqual((len(kept), skipped), (2000, {"209906": 1}))
+        counts: dict[str, dict[str, int]] = {}
+        kept = pairs_job.drop_non_polygons(read, "209906", bound, counts)
+        self.assertEqual((len(kept), counts), (2000, {"209906": {"rows": 2001, "skipped": 1}}))
+        self.assertEqual(pairs_job.skipped_of(counts), {"209906": 1})
         planted = [(pnu("9999910100", 1), "대", 100.0), (pnu("9999910100", 2), "대", None)]
-        with self.assertRaisesRegex(ValueError, "not polygons"):
+        with self.assertRaisesRegex(pairs_job.PolygonsRefused, "not polygons"):
             pairs_job.drop_non_polygons(planted, "209906", bound, {})
 
     def test_one_dong_level_row_settles_a_renumbered_dong(self):

@@ -587,21 +587,40 @@ def evidence_label(jibun: cg.JibunEvidence | cg.EditionEvidence | None) -> str:
 POLYGON_GATE = "legal_dong_pairing_land_polygons"
 
 
+class PolygonsRefused(ValueError):
+    """A read of an edition whose boundaries are not polygons past the acceptance gate's bound."""
+
+
 def drop_non_polygons(parcels: Sequence[tuple[str, str, float | None]], edition: str, bound: acceptance_gates.Bound,
-                      skipped: dict[str, int]) -> list[Parcel]:
-    """The parcels with an area; those whose boundary is not a polygon (area None) are skipped and
-    counted in `skipped[edition]`: they cannot count as the same land. A share of the edition's rows
-    read past `bound` (the acceptance gate legal_dong_pairing_land_polygons) refuses the run, since then
-    the column, not a few rows, is wrong."""
+                      read: dict[str, dict[str, int]]) -> list[Parcel]:
+    """The parcels with an area; those whose boundary is not a polygon (area None) are skipped: they
+    cannot count as the same land. `read[edition]` counts the rows read and skipped, the measure of the
+    acceptance gate legal_dong_pairing_land_polygons; a read whose share skipped is past `bound` refuses
+    the run, since then the column, not a few rows, is wrong."""
 
     kept = [(pnu, jimok, area) for pnu, jimok, area in parcels if area is not None]
     dropped = len(parcels) - len(kept)
-    if dropped:
-        skipped[edition] = skipped.get(edition, 0) + dropped
-        if not bound.admits(dropped / len(parcels)):
-            raise ValueError(f"{edition}: {dropped} of {len(parcels)} parcel boundaries read are not polygons; the "
-                             f"acceptance gate {POLYGON_GATE} admits {bound}")
+    counted = read.setdefault(edition, {"rows": 0, "skipped": 0})
+    counted["rows"] += len(parcels)
+    counted["skipped"] += dropped
+    if dropped and not bound.admits(dropped / len(parcels)):
+        raise PolygonsRefused(f"{edition}: {dropped} of {len(parcels)} parcel boundaries read are not polygons; the "
+                              f"acceptance gate {POLYGON_GATE} admits {bound}")
     return kept
+
+
+def skipped_of(read: Mapping[str, Mapping[str, int]]) -> dict[str, int]:
+    """The boundaries skipped by edition, of the editions that had any (the run's summary)."""
+    return {name: counts["skipped"] for name, counts in sorted(read.items()) if counts["skipped"]}
+
+
+def relay_polygons(read: Mapping[str, Mapping[str, int]], bound: acceptance_gates.Bound, passed: bool) -> None:
+    """The gate's verdict on the editions read, handed to the command that started the rules: they run as its child
+    without the Dagster Pipes session (run-lineage-stewardship's `child`, pipes::child_of_the_run), which reports it on
+    the table the list names for the gate."""
+    (table,) = acceptance_gates.tables(POLYGON_GATE)
+    acceptance_gates.relay_verdict(POLYGON_GATE, table, passed, {
+        "editions": {name: dict(counts) for name, counts in sorted(read.items())}, "bound": str(bound)})
 
 
 def _read_link_file(path: str) -> list[tuple[str, str, str]]:
@@ -682,7 +701,7 @@ def parcel_requests(rows: Sequence[Mapping[str, str]], parcel_source: Mapping[st
     return requests
 
 
-def exported_parcels(inputs: Path, bound: acceptance_gates.Bound, skipped: dict[str, int],
+def exported_parcels(inputs: Path, bound: acceptance_gates.Bound, read_counts: dict[str, dict[str, int]],
                      name: str, codes: set[str], lots: set[str] | None) -> list[Parcel] | None:
     """One edition's parcels as `edition_evidence` asks for them, from the publisher's answer to the
     request of the same edition and codes: None when the parcel table holds no row of that edition (an
@@ -709,7 +728,7 @@ def exported_parcels(inputs: Path, bound: acceptance_gates.Bound, skipped: dict[
             if pnu[:10] in codes and (lots is None or (cg.pl.PNU_PATTERN.fullmatch(pnu) and cg.pl.lot(pnu) in lots)):
                 read.append((pnu, sys.intern(parcel_land.jimok_of(row["jibun"])),
                              parcel_land.polygon_area_m2(base64.b64decode(row["wkb"]))))
-    return drop_non_polygons(read, name, bound, skipped)
+    return drop_non_polygons(read, name, bound, read_counts)
 
 
 def append_lines(steward: Sequence[Mapping[str, Any]], changes: Sequence[Mapping[str, Any]]) -> list[str]:
@@ -842,15 +861,21 @@ def main(argv: list[str] | None = None) -> int:
         return _emit_appended(args, inputs, cadastral)
     rows = exported_snapshot(inputs, args.snapshot_date, args.table_source_record_id, contract)
     jibun = None
-    skipped: dict[str, int] = {}
+    polygons: dict[str, dict[str, int]] = {}
     if args.jibun_evidence == "editions":
         bound = acceptance_gates.threshold(POLYGON_GATE, "non_polygon_share")
-        jibun = edition_evidence(rows, parcel_source, functools.partial(exported_parcels, inputs, bound, skipped))
+        try:
+            jibun = edition_evidence(rows, parcel_source, functools.partial(exported_parcels, inputs, bound, polygons))
+        except PolygonsRefused:
+            relay_polygons(polygons, bound, passed=False)
+            raise
+        if polygons:
+            relay_polygons(polygons, bound, passed=True)
     official = _read_link_file(str(inputs / LINKS_FILE)) if args.official_history_table else None
     recorded = _load(inputs / RECORDED_FILE)
     plan = plan_derivation(rows, recorded, contract, cadastral, run_id, now, jibun, official)
     evidence_read = {"official_parcel_links": len(official) if official is not None else "off",
-                     "non_polygon_parcels_skipped": skipped}
+                     "non_polygon_parcels_skipped": skipped_of(polygons)}
     # Steward decisions are judged against the list as it stands before them, then recorded,
     # then the pairing runs again so today's projection already carries them.
     steward, verdicts = fold_steward_decisions(decisions, plan["review"], {row["region_cd"] for row in rows}, now)
