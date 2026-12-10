@@ -510,7 +510,8 @@ JSON_KINDS = {dict: "object", list: "array", str: "string", bool: "boolean", int
 # A member that names its array element (a round's 공매조건번호, an item's 관리번호, a file's sha256): the element's
 # identity, by which the two sides' elements of one array are paired.
 ELEMENT_KEY = re.compile(r"(_no|_nsq|_id|_number|_seq|sha256)$")
-PATHS_SHOWN = 60
+# Every path: a document's paths are its schema's, a few hundred at most (the 공매 kind's 262, W136 12-10).
+PATHS_SHOWN = 1000
 
 
 def json_leaves(value, path, into):
@@ -615,8 +616,10 @@ class PathDifferences:
         self.rows_same_elements += same
 
     def emit(self, column):
-        shown = sorted(self.paths.items(), key=lambda item: (-max(item[1]["rows_differ"], item[1]["old_only"],
-                                                                   item[1]["new_only"]), item[0]))
+        # The form first: a path paired elements differ in, whose kinds differ or that one side lacks; then the data.
+        shown = sorted(self.paths.items(), key=lambda item: (
+            -(item[1]["paired_differ"] + item[1]["kinds_differ"] + item[1]["old_only"] + item[1]["new_only"]),
+            -item[1]["rows_differ"], item[0]))
         emit(note="T17 takeover, the paths the differing documents differ in", column=column, rows=self.rows,
              rows_same_elements=self.rows_same_elements, rows_order_only=self.rows_order_only, paired=self.paired,
              paths=len(self.paths), shown=[{"path": path, **entry} for path, entry in shown[:PATHS_SHOWN]])
