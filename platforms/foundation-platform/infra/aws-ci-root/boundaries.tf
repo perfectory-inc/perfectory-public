@@ -194,12 +194,15 @@ data "aws_iam_policy_document" "ceiling" {
       values   = ["true"]
     }
   }
-  # No CI role reads a workload's secret or opens a shell in a task: the canary role reads its one slot, nothing else.
+  # No CI role reads a workload's secret or opens a shell in a task: the canary role reads its one slot, and the
+  # Cloudflare role the console's Access client at the Zitadel (contract staff.access.client_secret, W130c: the
+  # identity-edge stack sets it on Access's OIDC identity provider), nothing else. Each slot's own policy refuses every
+  # other reader (the canary's here, the Access client's in infra/aws identity-config.tf).
   statement {
     sid           = "NoWorkloadData"
     effect        = "Deny"
     actions       = ["ecs:ExecuteCommand", "secretsmanager:BatchGetSecretValue", "secretsmanager:GetSecretValue"]
-    not_resources = [aws_secretsmanager_secret.canary_r2.arn]
+    not_resources = [aws_secretsmanager_secret.canary_r2.arn, "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.staff.access.client_secret}-*"]
   }
 }
 

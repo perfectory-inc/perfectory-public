@@ -72,6 +72,32 @@ resource "aws_secretsmanager_secret" "access_client" {
   description = "Cloudflare Access's OIDC client at the Zitadel (client_id, client_secret), written by the identity config task."
 }
 
+# Only the Cloudflare role reads it (infra/aws-ci cloudflare.tf, ReadTheAccessClient): the slot's own policy refuses
+# every other reader, the config task that writes it and this stack's applier included.
+data "aws_iam_policy_document" "access_client" {
+  statement {
+    sid       = "OnlyTheCloudflareRoleReads"
+    effect    = "Deny"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = ["*"]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "ArnNotEquals"
+      variable = "aws:PrincipalArn"
+      values   = ["arn:aws:iam::${local.contract.account.id}:role${local.contract.ci.path}${local.contract.ci.cloudflare.role}"]
+    }
+  }
+}
+
+resource "aws_secretsmanager_secret_policy" "access_client" {
+  secret_arn          = aws_secretsmanager_secret.access_client.arn
+  policy              = data.aws_iam_policy_document.access_client.json
+  block_public_policy = true
+}
+
 resource "aws_security_group" "identity" {
   name        = "perfectory-platform-identity"
   description = "The identity task: no inbound; out to the Cloudflare tunnel edge"

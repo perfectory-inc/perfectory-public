@@ -393,7 +393,8 @@ class TheFixedLayer(unittest.TestCase):
         data = cap["NoWorkloadData"]
         self.assertEqual((data["actions"], data["not_resources"]),
                          (["ecs:ExecuteCommand", "secretsmanager:BatchGetSecretValue", "secretsmanager:GetSecretValue"],
-                          ["${aws_secretsmanager_secret.canary_r2.arn}"]))
+                          ["${aws_secretsmanager_secret.canary_r2.arn}",
+                           "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.staff.access.client_secret}-*"]))
         for sid, statement in cap.items():
             if sid != "TheRolesOwnPoliciesDecide":
                 self.assertEqual(statement["effect"], "Deny", sid)
@@ -1364,8 +1365,13 @@ class TheEdgeRoles(unittest.TestCase):
         minted = statements["MintTheSlotsItSets"]
         self.assertEqual(sorted(minted["actions"]), ["secretsmanager:DescribeSecret", "secretsmanager:PutSecretValue"])
         self.assertEqual(minted["resources"], "${local.minted_slots}")
+        # W130c: the one value it reads, the console's Access client, the very slot the ceiling excepts.
+        access = statements["ReadTheAccessClient"]
+        self.assertEqual(access["actions"], ["secretsmanager:GetSecretValue"])
+        self.assertEqual(access["resources"], ceiling()["NoWorkloadData"]["not_resources"][1:])
         self.assertEqual(set(statements), {"EncryptTheEdgeStacksState", "AskTheVendorForTheSmokesReadGrant", "TellTheAlarmTopic",
-                                           "KeepTheTunnelSecrets", "ValidateThePlansPolicies", "MintTheSlotsItSets"})
+                                           "KeepTheTunnelSecrets", "ValidateThePlansPolicies", "MintTheSlotsItSets",
+                                           "ReadTheAccessClient"})
 
     def test_every_aws_cli_call_of_the_front_door_s_provisioners_is_in_its_apply_policy(self) -> None:
         """W119: the photo path's invalidation (infra/cdn/photos.tf) runs the AWS CLI inside the apply; a call the

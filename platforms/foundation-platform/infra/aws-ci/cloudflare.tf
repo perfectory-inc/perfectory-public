@@ -77,6 +77,14 @@ data "aws_iam_policy_document" "cloudflare" {
     actions   = ["secretsmanager:DescribeSecret", "secretsmanager:PutSecretValue"]
     resources = local.minted_slots
   }
+  # The console's Access signs staff in through the Zitadel (contract staff.access, W130c): infra/identity-edge reads
+  # the Access client the identity config task stores and sets it on Access's OIDC identity provider. The one value this
+  # role reads; the ceiling's NoWorkloadData excepts this slot alone, and the slot's own policy lets only this role read.
+  statement {
+    sid       = "ReadTheAccessClient"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = ["arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.staff.access.client_secret}-*"]
+  }
   # The edge stacks' plans validate their policy documents as every plan does (the plan role through ReadOnlyAccess).
   statement {
     sid       = "ValidateThePlansPolicies"

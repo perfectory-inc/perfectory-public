@@ -198,3 +198,14 @@ PR 의 시험이 모든 신뢰를 이 저장소의 주체와 main 전용 환경�
   - 백엔드와 공급자가 계약의 계정에 묶여 있다.
   - 두 스택이 한 키를 나눠 쓰지 않는다.
 - 되돌리기가 같은 run 의 `ci` 적용 뒤에 다른 run 의 적용과 엇갈리지 않는 것은 워크플로 단위 동시성(main 에서 한 번에 한 run)이 지킨다. 시험이 그것을 고정한다.
+
+## 덧붙임 (2026-12-10, W130c: Access 클라이언트 읽기)
+
+콘솔의 Cloudflare Access 가 AWS Zitadel 로 직원을 로그인시킨다(root ADR-0436 2026-12-10 덧붙임, 코디네이터 결정 B).
+그러려면 `infra/identity-edge` 가 Access 의 OIDC 식별 공급자에 클라이언트 id·비밀을 넣어야 한다.
+그 값은 identity 설정 작업이 `perfectory-platform/access-oidc-client`(계약 `staff.access.client_secret`)에 쓴다.
+
+- 천장 `NoWorkloadData` 의 예외가 둘이 된다: 카나리아 칸, 그리고 이 칸 하나. 다른 워크로드 비밀은 그대로 어떤 CI 역할도 못 읽는다.
+- `perfectory-ci-cloudflare` 의 정책 `ReadTheAccessClient` 가 이 칸의 `GetSecretValue` 하나만 준다. 시험이 그 자원이 천장 예외와 같음을 지킨다.
+- 칸 자신의 정책(`infra/aws` `identity-config.tf`)이 Cloudflare 역할 밖의 모든 읽기를 거부한다. 쓰는 설정 작업과 적용자도 포함이다.
+- 이 바뀜은 0층이므로 SSO 적용이다. 적용 전에는 천장이 여전히 막으므로 `ci`·`aws` 쪽이 먼저 적용돼도 아무것도 열리지 않는다.
