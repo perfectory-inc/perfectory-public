@@ -137,3 +137,55 @@ aws-apply 가 `Apply lakekeeper-prod` 에서 멈췄다. 손으로 한 다시 짓
 
 **막는 사고.** 버전 표에 내용 칸 하나를 더하려고 표를 재구성해 판 이력을 잃고, 재구성과 첫 빌드 사이의 빈 표를 읽은 레인이 빈 결과를
 내는 일.
+
+
+## 2026-12-10 덧붙임 3: 재구성은 Iceberg 진화가 못 하는 것만, 그리고 빈 틈 없이 브랜치에서 짓고 한 번에 넘긴다 (W121g, 코디네이터)
+
+**사고.** #2232 가 토지 8표와 철거멸실의 판 이력을 바로잡으려고 재구성을 선언했다(덧붙임 1 의 결정 2). 토지 레인은 장부의 가장
+새 판만 실었고, 철거멸실은 202611 을 202610 보다 먼저 실었다. 바뀐 키만 쌓는 표에 옛 판을 새 판 뒤에 붙이면 비교가 새 판과
+견주어 현재 행이 틀린다. 12-10 13:11Z 적용에서 조정기는 아홉 표를 퍼지 없이 내리고 빈 표로 다시 만들었다. 다시 싣는 레인은
+저절로 돌지 않았다. 토지 8 의 센서는 Dagster 인스턴스에 STOPPED 로 남아 있었고, 철거멸실의 센서는 돌았지만 실행을 내지 않았다.
+16:0xZ 에 손으로 재실행할 때까지 place_link·실거래·철거멸실 판 빌드가 빈 표를 읽었다. 재구성의 이유는 규칙에 맞았지만, 덧붙임 1 의
+"빈 표로 다시 만든다"가 그 틈을 열었다.
+
+**확인한 것.**
+
+- 스키마 진화는 칸의 추가·삭제·이름 바꾸기·순서 바꾸기와 타입 승격이다. "Schemas may be evolved by type promotion or adding,
+  deleting, renaming, or reordering fields in structs". 승격은 `int`→`long`, `float`→`double`, `decimal(P,S)`→`decimal(P',S)`
+  (P'>P), v3 의 `date`→`timestamp`·`timestamp_ns` 이다. 필수 칸은 null 이 아닌 기본값과 함께 더한다. "When a required field is
+  added, both defaults must be set to a non-null value". 옛 행은 `initial-default` 로 읽힌다
+  (https://iceberg.apache.org/spec/#schema-evolution, https://iceberg.apache.org/spec/#default-values). 같은 절은 선택·필수 사이의
+  바꿈을 다루지 않고, 이미 쌓인 스냅숏의 순서나 행을 바꾸는 길도 없다.
+- 브랜치는 표의 스냅숏을 가리키는 이름 붙은 참조이고 수명이 따로다. write-audit-publish 는 감사 브랜치에 쓰고, 검증 뒤 main 을
+  그 머리로 fast-forward 한다(https://iceberg.apache.org/docs/latest/branching/). fast-forward 는 main 이 대상의 조상일 때만
+  된다. "Performs a fast-forward of from up to the to snapshot if from is an ancestor of to"
+  (https://iceberg.apache.org/javadoc/latest/org/apache/iceberg/ManageSnapshots.html `fastForwardBranch`).
+- REST 커밋에서 참조를 옮기는 것은 `set-snapshot-ref` 갱신 하나와 요구 `assert-ref-snapshot-id`(그 참조가 지금 가리키는
+  스냅숏)이다. 규격은 조상 관계를 검사하지 않는다. 그래서 커밋하는 쪽이 확인한다
+  (https://github.com/apache/iceberg/blob/main/open-api/rest-catalog-open-api.yaml).
+- 만료는 각 브랜치가 가리키는 스냅숏과 그 조상을 남기고, main 은 만료되지 않는다(https://iceberg.apache.org/spec/, Snapshot
+  Retention Policy). fast-forward 뒤의 main 은 옛 스냅숏을 조상으로 갖는다. 그래서 옛 이력은 만료 규칙 그대로 시간 여행에 남는다.
+  새 표를 만들어 이름을 바꿔 끼우면 표의 정체(uuid)와 이력이 끊긴다.
+
+**결정.** 덧붙임 1 의 결정 2·4 와 덧붙임 2 의 결정 2 를 다음으로 바꾼다.
+
+1. **칸 변경은 진화로만 한다.** 위 규격이 허락하는 변경(추가·삭제·이름·순서·승격, 기본값을 가진 필수 칸)은 조정기가 진화로 하고,
+   재구성의 사유가 아니다. 지금 조정기는 선택 원시 칸의 추가와 자리만 한다(덧붙임 1·2). 삭제·이름·승격·기본값 있는 필수 칸이
+   필요한 계약 변경은 조정기가 그 진화를 갖춘 뒤에 들어온다. 규격이 허락하지 않는 칸 변경(타입 좁히기, 선택에서 필수로)은
+   진화가 되는 모양으로 계약을 고친다. 예를 들어 새 선택 칸을 더하고 옛 칸을 지운다.
+2. **재구성은 진화가 못 하는 것만 선언한다.** 행 규칙의 변경(`row_versions` 의 종류·edition 칸·묶음, latest_per_key 의 키와 삭제
+   표시 칸, root ADR-0286)과, 이미 쌓인 판 이력의 순서나 행을 바로잡는 일이다. 선언하는 PR 은 그것이 진화로 안 되는 이유를 적는다.
+3. **재구성은 살아 있는 표를 비우지 않는다(write-audit-publish).**
+   - 조정기가 main 의 지금 머리에서 브랜치 `rebuild-<id>` 를 만들고, 그 브랜치에 모든 행을 지우는 커밋을 하나 낸다. main 은
+     그대로다.
+   - 레인이 그 브랜치에 장부의 판을 오래된 것부터 싣는다. 비교 적재는 브랜치의 머리와 견준다. 읽는 쪽은 main 만 읽으므로,
+     그동안 옛 행을 읽는다.
+   - 마지막 판 뒤의 검사(판 목록이 장부와 같음, 행 수)가 통과하면 main 을 브랜치 머리로 fast-forward 한다. 커밋은 `set-snapshot-ref`
+     main 하나이고, 요구는 main 의 옛 머리다. 그 사이 main 에 다른 커밋이 들어왔으면 요구가 거부하므로, 그 판까지 브랜치에
+     실은 뒤 다시 넘긴다. 넘긴 뒤 브랜치를 지운다.
+   - 검사가 실패하면 브랜치만 지우고 main 은 건드리지 않는다.
+   - 계약이 그대로인 재구성(적재가 틀린 행을 쌓았을 때, `rebuild-table.py`)도 같은 길로 한다.
+4. **구현 전까지 재구성을 선언하지 않는다**(코디네이터 2026-12-10). 조정기와 레인이 브랜치에 쓰고 넘기는 구현이 다음 PR 이다. 그
+   PR 이 `lakekeeper-migration-check` 를 이 규칙으로 바꾸고, 12-10 에 철거멸실 레인이 code_version 변화에도 돌지 않은 원인을 찾는다.
+
+**막는 사고.** 재구성한 표를 다시 채우기 전에 읽는 쪽이 빈 표를 읽는 일. 진화로 될 칸 변경 때문에 판 이력을 버리는 일.
