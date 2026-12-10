@@ -127,6 +127,18 @@ def partition_condition(lane):
     return (AutomationCondition.eager() | retry).with_label("eager_or_failed_retry")
 
 
+def downstream_condition(lane):
+    """The merge and the release: eager, and again after a failed run once the lane's cron has ticked and no prefix is
+    missing or in progress (W135, 2026-12-10: eager asks again only when a prefix moves, so the parcels' first AWS
+    merge, refused by a gate its next release changed, stayed failed while every prefix held still)."""
+    retry = (AutomationCondition.execution_failed()
+             & AutomationCondition.cron_tick_passed(lane["tiles"]["inputs_cron"], cron_timezone="UTC").since_last_handled()
+             & ~AutomationCondition.in_progress()
+             & ~AutomationCondition.any_deps_missing()
+             & ~AutomationCondition.any_deps_in_progress()).with_label("failed_and_cron_ticked_deps_ready")
+    return (AutomationCondition.eager() | retry).with_label("eager_or_failed_retry_deps_ready")
+
+
 def definitions(job_id, lane, platform, job_list):
     """The four assets of tile lane `job_id`, its automation sensor and its job: [assets], sensor, job."""
     partitions_def = prefixes(job_id)
@@ -178,7 +190,7 @@ def definitions(job_id, lane, platform, job_list):
 
     @asset(key=merged_key, group_name=GROUP, pool=collect_lane.pool(job_id, lane, platform), kinds={"pmtiles"},
            deps=[AssetDep(partitions_key, partition_mapping=AllPartitionMapping())],
-           automation_condition=AutomationCondition.eager(),
+           automation_condition=downstream_condition(lane),
            check_specs=[AssetCheckSpec(GATED, asset=merged_key, blocking=True, description=(
                "Every gate of a release passed over the merge, and every prefix was baked at the served head's "
                "version (root ADR-0618 §2)."))],
@@ -200,7 +212,7 @@ def definitions(job_id, lane, platform, job_list):
                                     metadata={"refusal": refusal} if refusal else {})])
 
     @asset(key=release_key, group_name=GROUP, pool=collect_lane.pool(job_id, lane, platform), deps=[merged_key],
-           kinds={"pmtiles"}, automation_condition=AutomationCondition.eager(),
+           kinds={"pmtiles"}, automation_condition=downstream_condition(lane),
            description="The gated merge published as the unit's release (root ADR-0618 §2).")
     def release(context):
         records = context.instance.fetch_materializations(merged_key, limit=1).records
