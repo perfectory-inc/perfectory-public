@@ -52,6 +52,16 @@ fn the_served_packs_are_read_as_the_host_script_read_them() {
     assert!(!served.takeover());
 }
 
+/// A lane whose document schema neither grew nor was revised gives its change set no revision at
+/// all: the export refuses a blank setting (W137b's #2112), which failed six bakes on 2026-12-10.
+#[test]
+fn a_change_set_without_a_revision_is_given_none() {
+    let mut served = lane();
+    assert_eq!(served.document_schema_revision(), None);
+    served.schemas = Schemas::Expands;
+    assert!(served.document_schema_revision().is_some());
+}
+
 #[test]
 fn a_lane_not_cut_over_and_an_objects_lane_are_not_baked_here() {
     let mut waiting = state();

@@ -206,16 +206,16 @@ impl Served {
             .is_some_and(|served| served != &self.lane_gold_table)
     }
 
-    /// The revision the change set records for a document whose schema grew or was revised.
-    pub(super) fn document_schema_revision(&self) -> String {
+    /// The revision the change set records for a document whose schema grew or was revised; none
+    /// for another, whose export is then given no revision: a setting is set or absent, never blank
+    /// (`settings::setting`'s `non_blank`, which refused the blank one from W137b's #2112 on).
+    pub(super) fn document_schema_revision(&self) -> Option<String> {
         if self.schemas == Schemas::Expands {
-            return format!("{} -> {}", self.served_schemas, self.schema_now);
+            return Some(format!("{} -> {}", self.served_schemas, self.schema_now));
         }
         self.revisions
             .as_ref()
-            .map_or_else(String::new, |revisions| {
-                format!("{} revision {revisions}", self.schema_now)
-            })
+            .map(|revisions| format!("{} revision {revisions}", self.schema_now))
     }
 }
 

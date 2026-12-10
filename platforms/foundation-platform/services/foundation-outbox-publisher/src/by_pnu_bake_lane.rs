@@ -411,29 +411,25 @@ impl Lane {
 
     fn change_set(&self, served: &Served, gold: &str, delta: &Path) -> anyhow::Result<()> {
         let set = |name: &str| format!("FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_{name}");
-        self.step(
-            "export-gold-versions-change-set",
-            &[
-                (set("TABLE"), served.lane_gold_table.clone().into()),
-                (
-                    set("BASELINE_SNAPSHOT_ID"),
-                    served.reflected.clone().unwrap_or_default().into(),
-                ),
-                (set("CURRENT_SNAPSHOT_ID"), gold.into()),
-                (
-                    set("MAX_DELTA_FRACTION"),
-                    served.max_delta_fraction.to_string().into(),
-                ),
-                (
-                    set("DOCUMENT_SCHEMA_REVISION"),
-                    served.document_schema_revision().into(),
-                ),
-                (set("SUMMARY"), delta.join("change-set.json").into()),
-                (set("UPSERTS"), delta.join("upserts.txt").into()),
-                (set("DELETES"), delta.join("deletes.txt").into()),
-            ],
-            "change-set",
-        )
+        let mut env = vec![
+            (set("TABLE"), served.lane_gold_table.clone().into()),
+            (
+                set("BASELINE_SNAPSHOT_ID"),
+                served.reflected.clone().unwrap_or_default().into(),
+            ),
+            (set("CURRENT_SNAPSHOT_ID"), gold.into()),
+            (
+                set("MAX_DELTA_FRACTION"),
+                served.max_delta_fraction.to_string().into(),
+            ),
+            (set("SUMMARY"), delta.join("change-set.json").into()),
+            (set("UPSERTS"), delta.join("upserts.txt").into()),
+            (set("DELETES"), delta.join("deletes.txt").into()),
+        ];
+        if let Some(revision) = served.document_schema_revision() {
+            env.push((set("DOCUMENT_SCHEMA_REVISION"), revision.into()));
+        }
+        self.step("export-gold-versions-change-set", &env, "change-set")
     }
 
     /// One shard to its summary, with the host's retries: a shard over the row cap splits, an

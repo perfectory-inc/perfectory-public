@@ -604,7 +604,11 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
     - tables: the table nodes whose definition says `catalog: lakekeeper` (their component has switched);
     - lanes: per AWS lane (config/aws-platform.contract.json collect.lanes, its job's id), `select` on every
       such table one of its job's edges starts from, `write` on every such table its edges feed when the job
-      is a table writer (dagster_group silver or gold); a lane with neither holds no client;
+      is a table writer (dagster_group silver or gold): `write` names the table's load, one lane a table; and
+      `pin` on every such table it bakes into a by-PNU lane's serving nodes (`lane_index`) when it commits: a bake
+      pins the snapshot it serves with a tag (root ADR-0146 §2, ADR-0338), a tag is a table commit, and the
+      reconciler grants a pin as Lakekeeper's `write` (2026-12-10, W129: six bakes holding select alone were
+      refused 403 on their pin); a lane with neither holds no client;
     - ledger_sources: per lane with a grant, the Bronze sources it writes (its `bronze/source=<id>/` write
       prefixes) and, for a lane that writes a table, the ones it reads (its read prefixes: its load plans from
       their ledger rows, ADR-0626 §4, whether or not their collector holds a grant), whose host ledger rows move
@@ -633,6 +637,7 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
             raise DefinitionError(f"{node['id']}: only a Silver or Gold table lives in the Lakekeeper catalog")
     held = {node["id"]: node["table_name"] for node in marked}
     lanes_of = (aws.get("collect") or {}).get("lanes") or {}
+    baked = {node for lane in lane_index(documents)["lanes"] for node in lane["serving_nodes"]}
     lanes, ledger = {}, {}
     for job in jobs:
         carried = carried_edges(job, edges)
@@ -640,6 +645,8 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
         grants = {
             "select": sorted({held[e["from"]] for e in carried if e["from"] in held}),
             "write": sorted({held[e["to"]] for e in carried if e["to"] in held and e["relation"] == "feeds" and writer}),
+            "pin": sorted({held[e["from"]] for e in carried
+                           if e["from"] in held and e["to"] in baked and not reads_only(job)}),
         }
         # A collector's edge into a table is the lineage of the load that reads its Bronze: it opens no catalog, so
         # only what its grants would be couples it (W121f B3: the rt.molit collector stays on the host, the provider
