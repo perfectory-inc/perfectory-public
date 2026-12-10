@@ -414,6 +414,8 @@
     "serving": false,
     "serving_reason": "The staff task starts only once the public issuer answers its discovery document from AWS (identity.serving, a release before; its DNS is the cloudflare apply's, which may run after the platform apply): Dawneer reads it at start and exits without it. Until the console cutover it serves no one: no tunnel, staff reach it through ECS Exec port forwarding.",
     "tunnel_secret": "perfectory-platform/staff-tunnel",
+    "console_tunnel": "perfectory-console",
+    "console_tunnel_reason": "The console's remotely managed tunnel, which infra/edge (the host's edge stack) makes and routes console.perfectory.io through to Dawneer on 127.0.0.1:3120. The staff task joins it as a second connector at the console cutover (its Dawneer listens on the same loopback port), so the name, the DNS record and Access stay as they are; infra/identity-edge reads the tunnel by this name and keeps its token in tunnel_secret.",
     "map_edit_write_slot": "map-edit-staff-write-token",
     "map_edit_write_slot_reason": "foundation-api's own map-edit writer token (the gateway's write_token_binding; each caller its own, coordinator 2026-12-09). The console cutover mints it into this source slot (collect.minted_source_secrets), which takes the binding over from the host's foundation-api; the cloudflare role may put it from before then.",
     "session_username": "dawneer_session",
