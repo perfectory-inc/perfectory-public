@@ -127,7 +127,8 @@ aws-apply 가 `Apply lakekeeper-prod` 에서 멈췄다. 손으로 한 다시 짓
 1. 덧붙임 1 의 결정 1 을 넓힌다. 살아 있는 칸이 계약 칸의 순서를 지킨 부분열이고, 모자란 칸이 모두 선택이며 원시 타입(목록·맵·구조체가
    아님)이면, 조정기가 계약 순서의 새 스키마를 만든다. 살아 있는 칸은 필드 id 를 그대로 두고, 붙는 칸은 표의 마지막 id 다음 id 를 받는다.
    커밋은 REST 규격의 그 세 줄 하나이고, 이 저장소가 iceberg-rust 에 없는 REST 커밋을 두는 한 곳
-   (`lakehouse-infrastructure` `IcebergRestCatalog::set_current_schema`, 태그·브랜치 커밋과 같은 모듈)으로 낸다. 끝에 붙이는
+   (`lakehouse-infrastructure` `IcebergRestCatalog::set_current_schema`, 태그·브랜치 커밋과 같은 모듈)으로 낸다. 그 카탈로그는
+   모든 실행처럼 설정에서 연다(`CatalogSettings::rest_catalog`, 조정기 자신의 OAuth 클라이언트, root ADR-0624 P6). 끝에 붙이는
    경우도 같은 길로 한다(길 하나). 행은 다시 쓰지 않는다. 그 id 가 없는 옛 파일은 null 로
    읽힌다.
 2. 필수 칸, 중첩 타입 칸, 지우거나 이름·순서·타입·필수 여부를 바꾼 칸, 행 규칙 변경은 여전히 재구성이다(덧붙임 1 의 결정 2).

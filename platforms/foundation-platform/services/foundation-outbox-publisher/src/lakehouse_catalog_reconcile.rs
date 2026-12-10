@@ -37,6 +37,7 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use foundation_publisher_core::{
+    lakehouse_catalog::CatalogSettings,
     lakehouse_data_commit::{contract_layout, LakehouseDataCommitter},
     lakehouse_rest_catalog,
 };
@@ -50,7 +51,8 @@ use iceberg::{
 use lakehouse_domain::naming::naming_registry;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use lakehouse_infrastructure::{
-    AllowedTables, IcebergRestCatalog, LakehouseCatalogConfig, LakehouseCatalogProvider,
+    AllowedTables, IcebergRestCatalog, LakehouseCatalogClient, LakehouseCatalogConfig,
+    LakehouseCatalogProvider,
 };
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
@@ -548,6 +550,27 @@ impl Settings {
         .collect()
     }
 
+    /// The catalog's commits (`IcebergRestCatalog`, the one REST module for what iceberg-rust lacks),
+    /// opened from these settings with the reconciler's own client, as every run opens it.
+    async fn rest_catalog(&self, warehouse: &str) -> anyhow::Result<IcebergRestCatalog> {
+        CatalogSettings {
+            config: LakehouseCatalogConfig {
+                provider: LakehouseCatalogProvider::IcebergRest,
+                catalog_uri: format!("{}/catalog", self.catalog_url),
+                warehouse: warehouse.to_owned(),
+                catalog_token: None,
+            },
+            client: Some(LakehouseCatalogClient {
+                client_id: self.client_id.clone(),
+                client_secret: self.client_secret.clone(),
+                token_uri: self.token_uri.clone(),
+                scope: self.scope.clone(),
+            }),
+        }
+        .rest_catalog()
+        .await
+    }
+
     async fn token(&self, http: &reqwest::Client) -> anyhow::Result<String> {
         let response = http
             .post(&self.token_uri)
@@ -686,13 +709,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     }
 
     let properties = declared_properties()?;
-    let rest = IcebergRestCatalog::new(LakehouseCatalogConfig {
-        provider: LakehouseCatalogProvider::IcebergRest,
-        catalog_uri: format!("{}/catalog", settings.catalog_url),
-        warehouse: warehouse.bucket.clone(),
-        catalog_token: Some(api.jwt.clone()),
-    })?
-    .with_allowed_tables(AllowedTables::default());
+    let rest = settings
+        .rest_catalog(&warehouse.bucket)
+        .await?
+        .with_allowed_tables(AllowedTables::default());
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
     for contract in &contracts {
         if committer.create_table_if_absent(contract).await? {
