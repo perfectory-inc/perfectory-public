@@ -218,8 +218,12 @@ class TheRestoreOnAws(unittest.TestCase):
     def test_the_configuration_names_the_owner_it_re_links_to(self):
         zitadel = aws_stack.stack(PLATFORM / "infra" / "identity-zitadel")
         owner = zitadel["data"]["zitadel_human_users"]["owner"]
-        self.assertEqual(owner["user_name"], "${var.owner_username}")
+        # Zitadel's setup stores the first human at the org's primary domain (cmd/setup/03.go): a bare name matches nobody.
+        self.assertEqual(owner["user_name"], '${strcontains(var.owner_username, "@") ? var.owner_username : '
+                                             '"${var.owner_username}@${data.zitadel_org.staff.primary_domain}"}')
         self.assertEqual(owner["user_name_method"], "TEXT_QUERY_METHOD_EQUALS")
+        self.assertEqual(owner["lifecycle"][0]["postcondition"][0]["condition"], "${length(self.user_ids) == 1}")
+        self.assertEqual(zitadel["data"]["zitadel_org"]["staff"]["id"], "${local.org_id}")
         results = zitadel["output"]["results"]["value"]
         self.assertIn("owner_subject = one(data.zitadel_human_users.owner.user_ids)", results)
         self.assertIn({"name": "TF_VAR_owner_username", "value": "${local.zitadel.owner_username}"},

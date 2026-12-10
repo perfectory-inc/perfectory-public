@@ -135,11 +135,25 @@ locals {
   org_id = one(data.zitadel_orgs.staff.ids)
 }
 
-# The owner the setup task made; `one` fails the plan when the name matches none or several.
+# The owner the setup task made. Zitadel's setup stores the first human as `<username>@<the org's IAM domain>` when the
+# instance does not require login domains and the name has no `@` (cmd/setup/03.go, FirstInstance); that domain is the
+# org's primary one. A bare `owner` matched nobody and `one` of the empty list was null, which left the identity
+# results' owner_subject empty and failed the Access grant (aws-apply 48512170290, 2026-12-10). Exactly one or the plan
+# stops here.
+data "zitadel_org" "staff" {
+  id = local.org_id
+}
+
 data "zitadel_human_users" "owner" {
   org_id           = local.org_id
-  user_name        = var.owner_username
+  user_name        = strcontains(var.owner_username, "@") ? var.owner_username : "${var.owner_username}@${data.zitadel_org.staff.primary_domain}"
   user_name_method = "TEXT_QUERY_METHOD_EQUALS"
+  lifecycle {
+    postcondition {
+      condition     = length(self.user_ids) == 1
+      error_message = "The owner's user name (var.owner_username at the org's primary domain) matches ${length(self.user_ids)} users, not exactly one."
+    }
+  }
 }
 
 resource "zitadel_project" "platform" {
