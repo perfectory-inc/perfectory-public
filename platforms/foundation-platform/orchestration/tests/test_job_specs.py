@@ -586,7 +586,8 @@ class WhatTheJobListMayNotSay(unittest.TestCase):
         self.refused(lambda jobs: switch_off(bake(jobs)))
 
     def test_an_enabled_job_that_still_carries_a_disabled_reason(self):
-        self.refused(lambda jobs: jobs["jobs"][0].update(disabled_reason="stale"))
+        self.refused(lambda jobs: next(entry for entry in jobs["jobs"] if entry["enabled"])
+                     .update(disabled_reason="stale"))
 
 
 def switch_off(entry, **fields):
@@ -679,7 +680,7 @@ class JobsStartedByTheirInputs(unittest.TestCase):
         self.assertNotIn("gold_panel_rebuild", gold.producers)
         # What the outside world or staff drive stays on the clock.
         for root in ["outbox_publish", "map_edit_fold_admin", "map_edit_fold_complex",
-                     "lineage_stewardship", "building_register_floor", "data_quality"]:
+                     "lineage_stewardship", "data_quality"]:
             self.assertEqual(specs[root].started_by, "schedule", root)
 
     def test_a_lane_is_off_only_until_its_supervised_first_run(self):

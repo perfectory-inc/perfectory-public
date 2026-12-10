@@ -384,8 +384,8 @@ fn spark_run_summary_accepts_iceberg_smoke_target_for_overwrite() -> TestResult 
         "kind": "iceberg",
         "catalog": "r2",
         "namespace": "silver",
-        "table": "building_register_floors_smoke",
-        "qualified_table": "r2.silver.building_register_floors_smoke"
+        "table": "building_register_floor_smoke",
+        "qualified_table": "r2.silver.building_register_floor_smoke"
     });
     value["write_mode"] = json!("iceberg");
     value["write_disposition"] = json!("iceberg_overwrite");
@@ -410,8 +410,8 @@ fn spark_run_summary_rejects_iceberg_smoke_target_for_append() -> TestResult {
         "kind": "iceberg",
         "catalog": "r2",
         "namespace": "silver",
-        "table": "building_register_floors_smoke",
-        "qualified_table": "r2.silver.building_register_floors_smoke"
+        "table": "building_register_floor_smoke",
+        "qualified_table": "r2.silver.building_register_floor_smoke"
     });
     value["write_mode"] = json!("iceberg");
     value["write_disposition"] = json!("iceberg_append");

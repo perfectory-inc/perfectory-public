@@ -33,6 +33,20 @@ def unit_lines(key):
     return re.findall(rf"^{key}=(.*)$", UNIT.read_text(encoding="utf-8"), re.MULTILINE)
 
 
+def on_the_template(job):
+    """Whether the job runs on the Silver refresh unit template (root ADR-0171)."""
+    return (job.get("systemd_service") or "").startswith("foundation-silver-refresh@")
+
+
+def source_writers():
+    """Each table a job writes from a source (an edge from a node with no table) -> that job: a lane's job."""
+    graph = json.loads(GRAPH.read_text(encoding="utf-8"))
+    tables = {node["id"]: node.get("table_name") for node in graph["nodes"]}
+    edges = {edge["id"]: edge for edge in graph["edges"]}
+    return {tables[edges[edge]["to"]]: job for job in json.loads(job_specs.JOBS.read_text(encoding="utf-8"))["jobs"]
+            for edge in job["pipeline_graph_edges"] if edge in edges and not tables.get(edges[edge]["from"])}
+
+
 def lane_contracts():
     """Every lane's contract: a hand lane's file, then each HUB family entry's `silver_refresh` block as
     lakehouse-domain `hub_lane_family` derives it (root ADR-0551), named `hub-family-<lane>`."""
@@ -83,8 +97,10 @@ class TheUnit(unittest.TestCase):
         self.assertIn('install_release_admission "${service}"', release)
         services = [job["systemd_service"] for job in json.loads(job_specs.JOBS.read_text(encoding="utf-8"))["jobs"]]
         lanes = [service for service in services if service.startswith("foundation-silver-refresh@")]
-        # One instance per hand lane, and one for the HUB family's lanes (root ADR-0551).
-        hand = [name for name, _ in lane_contracts() if not name.startswith("hub-family-")]
+        # One instance per hand lane the template runs, and one for the HUB family's lanes (root ADR-0551).
+        writers = source_writers()
+        hand = [name for name, document in lane_contracts() if not name.startswith("hub-family-")
+                and on_the_template(writers[document["silver_refresh"]["table"]])]
         self.assertEqual(len(lanes), len(hand) + 1)
         self.assertEqual({job_specs.service_unit_file(service) for service in lanes}, {UNIT})
 
@@ -97,12 +113,23 @@ class TheLanes(unittest.TestCase):
         tables = {node["id"]: node.get("table_name") for node in graph["nodes"]}
         edges = {edge["id"]: edge for edge in graph["edges"]}
         jobs = [job for job in json.loads(job_specs.JOBS.read_text(encoding="utf-8"))["jobs"]
-                if job["systemd_service"].startswith("foundation-silver-refresh@")]
+                if on_the_template(job)]
         # The edge from its source; its reads of the code tables (W109g) end at the same table.
         written = sorted(tables[edges[edge]["to"]] for job in jobs for edge in job["pipeline_graph_edges"]
                          if not tables.get(edges[edge]["from"]))
-        self.assertEqual(written, sorted(document["silver_refresh"]["table"] for _, document in lane_contracts()))
+        writers = source_writers()
+        lanes = [document["silver_refresh"]["table"] for _, document in lane_contracts()]
+        self.assertEqual(written, sorted(table for table in lanes if on_the_template(writers[table])))
         specs = {spec.job_id: spec for spec in job_specs.load_specs()}
+        # A lane whose job keeps a unit of its own (the floors, root ADR-0635 2026-12-10 addendum) runs only as
+        # its AWS lane: the host unit is off until its removal (the cleanup ledger), and its inputs start it.
+        for table in lanes:
+            job = writers[table]
+            if not on_the_template(job):
+                with self.subTest(own_unit=job["id"]):
+                    self.assertFalse(job["enabled"])
+                    self.assertIn("AWS", job["disabled_reason"])
+                    self.assertEqual(specs[job["id"]].started_by, "inputs")
         for job in jobs:
             with self.subTest(job["id"]):
                 self.assertEqual(specs[job["id"]].started_by, "inputs")
@@ -119,7 +146,8 @@ class TheLanes(unittest.TestCase):
         # the nine VWorld land lanes of step 3 (토지소유 root ADR-0360, 용도지역지구 root ADR-0362).
         # The HUB family lanes (root ADR-0551) are entries, not files: they are not counted here.
         hand = [name for name, _ in found if not name.startswith("hub-family-")]
-        self.assertEqual(sorted(name.split("-")[0] for name in hand), ["hub"] * 21 + ["vworld"] * 11)
+        self.assertEqual(sorted(name.split("-")[0] for name in hand), ["hub"] * 22 + ["vworld"] * 11)
+        writers = source_writers()
         for name, document in found:
             with self.subTest(contract=name):
                 lane = document["silver_refresh"]
@@ -131,7 +159,8 @@ class TheLanes(unittest.TestCase):
                 self.assertEqual(len(edges), 1, f"{lane['table']} has one source edge")
                 via = edges[0]["via"]
                 self.assertIn(lane["export"], via)
-                self.assertIn(SCRIPT_VIA, via)
+                # The template's host script, or the AWS lane's command for a lane of its own unit.
+                self.assertIn(SCRIPT_VIA if on_the_template(writers[lane["table"]]) else "run-silver-refresh", via)
                 self.assertNotIn("platforms/foundation-platform/scripts/load/land-use-batch-load.sh", via)
                 self.assertLessEqual(set(edges[0].get("source_slugs", [])), slugs)
                 self.assertTrue(edges[0].get("source_slugs"), "the edge names the slugs it reads")
