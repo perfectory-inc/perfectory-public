@@ -70,7 +70,7 @@
         "silver-parcel-lineage-to-gold-parcel-panel"
       ],
       "enabled": false,
-      "disabled_reason": "AWS lane pending, owner W136 (coordinator 2026-12-10, msg_c1207a4f4874): host_scope=collection took this derived job off the host and no AWS lane runs it yet, so it runs nowhere until its lane lands; that PR turns it on (collect_lane.runs_nowhere).",
+      "disabled_reason": "awaits panel on Lakekeeper (W138; ADR-0646 PR 4a, coordinator-approved, W138 msg_b5e6301ebc05): host_scope=collection took this host Spark job (building_panel_silver_to_gold.py) off the host, and it retires by this path rather than moving: AWS kind_versions gold.building_profile shadow, then the 12-sido T17 compare, then W129 switches the bake input, then the Spark job and the sigungu mapping table are deleted together; the parcel side is W136 #2251. It runs nowhere until then (collect_lane.runs_nowhere).",
       "enabled_since": null,
       "dagster_stage": "airflow",
       "expected_outcome": {
