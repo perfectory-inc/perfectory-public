@@ -252,6 +252,7 @@ const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::lakehouse::GOLD_COMPLEX_CATALOG,
     &crate::place_link::GOLD_PLACE_LINK,
     &crate::place_link::GOLD_PLACE_BUILDING_PANEL,
+    &crate::place_link::GOLD_PLACE_LAND_PANEL,
     &crate::lakehouse::GOLD_ADMINISTRATIVE_BOUNDARY_SERVED,
     &crate::lakehouse::GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED,
 ];
