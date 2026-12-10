@@ -58,6 +58,11 @@ subtle = "2"
 tower-sessions-core = { version = "0.15", features = ["deletion-task"] }
 tower-sessions-memory-store = "0.15"
 tower-sessions-sqlx-store = { version = "0.16", features = ["postgres"] }
+# The session store's sqlx has no TLS of its own (tower-sessions-sqlx-store's postgres feature only), and the AWS
+# database requires it (sslmode=require): without this the console exits at start with "TLS upgrade required by connect
+# options but SQLx was built without TLS support enabled" (staff task, 2026-12-10). Named here only for the feature,
+# which Cargo unifies into the store's sqlx; ring, as reqwest's rustls already is (sqlx 0.9 features).
+sqlx = { version = "0.9", default-features = false, features = ["tls-rustls-ring-webpki"] }
 time = "0.3"
 thiserror = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "signal", "net"] }
