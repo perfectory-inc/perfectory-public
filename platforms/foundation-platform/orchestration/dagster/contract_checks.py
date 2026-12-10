@@ -92,8 +92,9 @@ KINDS = {
     ),
     REGION_CODES_PAIRED: Kind(
         description=("Is every row's PNU under a 법정동 code that is current, or abolished with a pair in the "
-                     "change table? An abolished code with no pair reaches no served parcel. Reported by the "
-                     "quality job (data-quality-check.py); run alone, it re-states the newest report."),
+                     "change table? A row under an abolished code with no pair is the bridge's to place "
+                     "(registry_pending, root ADR-0646 §1-6): reported at WARN, never stopping a load. Reported by "
+                     "the quality job (data-quality-check.py); run alone, it re-states the newest report."),
         evaluate=restate,
     ),
 }

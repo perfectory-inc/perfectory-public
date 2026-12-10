@@ -1111,12 +1111,12 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None):
     """[(table, check, passed, severity, metadata)] of the data contracts of `tables` (the Lakekeeper tables lane
     `job_id` writes): the quality job's own evaluation, read through the lane's catalog client by the publisher's
     `lakehouse-query`. Enforced from the first run (ERROR on a failure), since the host judged these contracts
-    before their switch. `latest` gives each check's newest evaluation, so a table whose snapshot and rules are
+    before their switch; the region rule only reports (WARN, root ADR-0609 2026-12-10 addendum). `latest` gives each check's newest evaluation, so a table whose snapshot and rules are
     those of its last count is not counted again."""
     module = quality()
     paths = [CONTRACTS / f"{table}.odcs.yaml" for table in tables]
     ids = [module.contract_of(path)[0]["id"] for path in paths]
-    first_checked = {key: 0 for contract_id in ids for key in (contract_id, module.region_first_checked_key(contract_id))}
+    first_checked = {contract_id: 0 for contract_id in ids}
     client = catalog_client(parameters_client, job_id)
     program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
     argv = [*program, "lakehouse-query"] if isinstance(program, (list, tuple)) else [program, "lakehouse-query"]

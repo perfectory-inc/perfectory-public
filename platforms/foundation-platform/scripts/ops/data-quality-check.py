@@ -16,8 +16,12 @@ and the read-only key pair, root ADR-0565), each table read at its `main` snapsh
   any such row fails the rule. A Gold reader translates a code only through a pair, so such a row
   reaches no served parcel: 전북's demolitions (45, abolished 2024-01) were in Silver and in no Gold
   while the change table held the changes of 2026 only (measured 2026-11-25). It is judged at the 동·리
-  code, not the 시군구: a split 시군구 has no pair of its own and is covered by its 동's. The rule is
-  report-only for its own first REPORT_ONLY_DAYS, whatever the contract's age.
+  code, not the 시군구: a split 시군구 has no pair of its own and is covered by its 동's. The rule only
+  reports (WARN), at any age (root ADR-0609 2026-12-10 addendum, superseded by root ADR-0646 §1-6):
+  Silver keeps the source's PNU as of its own date, and a row under a code no pair carries is the
+  bridge's to place, unplaced while the registry does not know its code (`registry_pending`). So the
+  count is reported under that reason, and a history source (demolitions back to 2003) does not stop
+  its own load.
 
 Each result is one Dagster Pipes `report_asset_check` line on stdout, the unit's journal; the op that
 ran the unit logs it as the evaluation of the check contract_checks.py declares from the same file
@@ -256,15 +260,16 @@ def region_sql(codes):
             f"WHERE substr({PNU}, 1, 10) IN ({', '.join(quote(code) for code in sorted(codes))}) GROUP BY 1")
 
 
-def region_first_checked_key(contract_id):
-    """The rule's own first check (first-checked.json), apart from its contract's."""
-    return f"{contract_id}#{REGION_CODES_PAIRED}"
+# What the bridge says of a row under a code no pair carries (root ADR-0646 §2 `unresolved_reason`): the registry does
+# not know its code yet. The region rule reports its rows under this reason.
+UNPLACED_REASON = "registry_pending"
 
 
 def check_region_codes(paths, totals, read=lakehouse, first_checked=None, now=None, latest=last_evaluations,
                        publish=report):
     """The region rule of every Silver contract keyed by `pnu`: its table counted at its `main`
-    snapshot unless the newest evaluation counted that snapshot against the same codes."""
+    snapshot unless the newest evaluation counted that snapshot against the same codes. It only reports
+    (WARN): its rows are the bridge's unplaced rows (`UNPLACED_REASON`), not a reason to stop a load."""
     first_checked = {} if first_checked is None else first_checked
     now = time.time() if now is None else now
     ruled = [(contract, physical) for contract, table, physical in map(contract_of, paths) if has_region_rule(table)]
@@ -290,7 +295,7 @@ def check_region_codes(paths, totals, read=lakehouse, first_checked=None, now=No
             continue
         if answer.get("error"):
             raise RuntimeError(f"{physical} could not be described: {answer['error']}")
-        enforce = enforced(region_first_checked_key(contract["id"]), first_checked, now, lambda _key: False)
+        enforce = False
         snapshot = answer["snapshot_id"]
         previous = previous_of.get((physical, REGION_CODES_PAIRED))
         if (snapshot is not None and previous is not None and previous[1].get("snapshot_id") == str(snapshot)
@@ -315,7 +320,8 @@ def check_region_codes(paths, totals, read=lakehouse, first_checked=None, now=No
             rows = sum(n for n, _ in found)
             named = ",".join(f"{code}({codes[code] or '-'}):{n}" for n, code in found[:REGION_CODES_NAMED])
             publish(physical, REGION_CODES_PAIRED, not found, severity_of(enforce),
-                    {"contract": contract["id"], "unpaired_rows": rows, "unpaired_codes": len(found),
+                    {"contract": contract["id"], "unplaced_reason": UNPLACED_REASON,
+                     "unpaired_rows": rows, "unpaired_codes": len(found),
                      "codes": named or "none", "snapshot_id": "none" if snapshot is None else str(snapshot),
                      "rules": rules})
             outcome(totals, not found, enforce,
