@@ -124,3 +124,20 @@ AWS 스택은 이미 GitHub Actions 에서 OIDC 로 적용한다(ADR-0627). 호�
 - 터널로는 계약 `identity.public_paths` 의 경로(로그인 V1·V2, OIDC·OAuth 와 그 키, 발견 문서, 로그인 자산, 외부 IdP 콜백)만 간다.
   나머지 경로(관리·admin·system API, Zitadel 콘솔)는 가장자리에서 404 다(보안 검토). 그리고 cloudflared 는 원점으로 HTTP/2 를 강제하지 못하므로(Zitadel 문서) gRPC 관리 API 와
   Zitadel Terraform 공급자는 SSM 포트 포워딩으로 간다.
+
+## 덧붙임 2026-12-10: 엣지 적용 토큰의 실제 권한 (W130c)
+
+위 결정 2 의 `perfectory-ci-edge-apply` 권한 목록은 낡았다. 코디네이터가 2026-12-10 16:33 KST 에 사장 대시보드에서 확인한 실물 권한을 아래에 적는다. 토큰 값은 바뀌지 않았다.
+- 계정 권한
+  - Workers R2 Storage Write
+  - Cloudflare Tunnel Write
+  - Access: Service Tokens Write
+  - Workers Scripts Read
+  - Account Settings Read
+  - Access: Apps and Policies Write: 그 전부터 있었다.
+  - Access: Organizations, Identity Providers, and Groups Write: 이날 더했다. 콘솔 엣지를 호스트에서 이 스택으로 import 하고 IdP 를 Zitadel 로 바꾸는 데 쓴다(root ADR-0436 2026-12-10 덧붙임).
+- perfectory.io 존 권한
+  - Zone WAF Write
+  - Zone Settings Write
+  - Zone Read
+  - DNS Write
