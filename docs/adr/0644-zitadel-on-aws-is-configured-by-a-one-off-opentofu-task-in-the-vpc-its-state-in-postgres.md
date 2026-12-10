@@ -83,3 +83,15 @@
   | **합계** | **약 0** |
 
 - **정리:** 호스트 단계는 정리 장부에 있다. 지우는 조건은 둘이다: AWS 복원의 개수가 맞았다는 것을 확인하고, 호스트 identity 가 은퇴한다.
+
+## 덧붙임 2026-12-10: 2차 인증은 사장이 원할 때 등록한다 (W130c, 사장 선택)
+
+- **사장 선택(2026-12-10):** "2차 인증은 나중에 하겠다." DNS 를 옮긴 뒤에도 사장은 등록 없이 로그인할 수 있어야 한다.
+- 조직 로그인 정책의 `force_mfa` 를 `false` 로 둔다(`platforms/identity-platform/config/staff-login-policy.v1.json`, 정본 한 곳).
+  AWS 구성 태스크(`infra/identity-zitadel`)와 호스트 `configure-zitadel.sh` 가 같은 파일을 읽는다.
+- **안내 화면은 없다.** Zitadel v4.21.0 의 로그인 앱(`apps/login/src/lib/server/mfa-helper.ts`)에서 '건너뛸 수 있는 등록 안내'
+  분기(`mfaInitSkipLifetime`)는 `shouldEnforceMFA` 가 참일 때만 닿는데, 그 앞 분기가 같은 조건으로 강제 등록을 먼저 띄운다.
+  upstream 주석도 이 분기를 "unreachable" 이라고 적었다. 그래서 강제하지 않는 정책에서는 안내 없이 로그인된다.
+  우리 손으로 안내를 만들지 않는다. 등록은 Zitadel 계정 화면에서 한다.
+- **되돌림:** 사람 직원 계정마다 2차 인증 수단이 하나 이상 생기면 `force_mfa` 를 다시 `true` 로 돌린다. 날짜 조건은 없다(정리 장부).
+- 옛 호스트 Zitadel 의 사람 계정 2개는 2차 인증 수단이 0개였다(12-10 실측, 종류별 개수만 셈). 그래서 이 선택은 지금 상태를 그대로 옮긴다.
