@@ -49,8 +49,8 @@ use crate::unit_price_stage::{
     pnu_pattern, refuse_prices, register, PRICE_SOURCE, TITLE_SOURCE, UNIT_SOURCE,
 };
 
-/// The floors of a title.
-pub const FLOOR_SOURCE: &str = "silver.building_register_floors";
+/// The floors of a title: every floor of a register's newest version (its contract keeps the ties).
+pub const FLOOR_SOURCE: &str = "silver.building_register_floor";
 /// The areas of a unit or a title.
 pub const AREA_SOURCE: &str = "silver.building_register_unit_area";
 
