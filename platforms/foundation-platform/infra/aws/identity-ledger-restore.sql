@@ -69,14 +69,37 @@ ORDER BY principal.updated_at, principal.id;
 \else
 \echo 'identity-ledger: the ledger already holds rows; checking they are the export, re-linked'
 -- A staff member linked to no user (a subject that is not a Zitadel user id: the 01:05Z restore's `<nil>`) takes the
--- owner's subject, as the restore links it (the link is the staff row's versioned zitadel_subject; no ledger keeps
--- its history). One linked to another user id is left alone and fails the check below.
-UPDATE identity.staff
-   SET zitadel_subject = current_setting('identity_ledger.owner_subject'),
-       updated_at = now(),
-       version = version + 1
- WHERE zitadel_subject !~ '^[0-9]{6,32}$'
-RETURNING 'identity-ledger: corrected staff ' || id || ' from a subject that is no user to the owner''s' AS corrected;
+-- owner's subject, as the restore links it: the link is the staff row's versioned zitadel_subject, which keeps no
+-- history, so the same statement appends the change to the outbox (identity.staff.subject_relinked.v1, the previous
+-- subject by class only). One linked to another user id is left alone and fails the check below.
+WITH corrected AS (
+    UPDATE identity.staff AS staff
+       SET zitadel_subject = current_setting('identity_ledger.owner_subject'),
+           updated_at = now(),
+           version = staff.version + 1
+      FROM identity.staff AS previous
+     WHERE previous.id = staff.id
+       AND previous.zitadel_subject !~ '^[0-9]{6,32}$'
+    RETURNING staff.id, previous.zitadel_subject AS previous_subject, staff.zitadel_subject, staff.updated_at
+), recorded AS (
+    INSERT INTO identity.outbox_event (event_id, type, payload, occurred_at)
+    SELECT gen_random_uuid(), 'identity.staff.subject_relinked.v1',
+           jsonb_build_object(
+               'type', 'identity.staff.subject_relinked.v1',
+               'schema_version', 1,
+               'staff_id', corrected.id,
+               'previous_subject_class', CASE corrected.previous_subject
+                   WHEN '' THEN 'empty' WHEN 'null' THEN 'null' WHEN '<nil>' THEN 'nil' ELSE 'other' END,
+               'zitadel_subject', corrected.zitadel_subject,
+               'relinked_at', corrected.updated_at,
+               'reason', 'ledger_move_correction'),
+           corrected.updated_at
+      FROM corrected
+    RETURNING payload ->> 'staff_id' AS staff_id
+)
+SELECT 'identity-ledger: corrected staff ' || staff_id || ' to the owner''s subject; appended identity.staff.subject_relinked.v1'
+       AS corrected
+  FROM recorded;
 \endif
 
 -- The export's script quiets notices (client_min_messages = warning); the counts below are the log's before and after.
@@ -90,7 +113,10 @@ DECLARE
 BEGIN
     FOREACH ledger_table IN ARRAY ARRAY['staff', 'staff_role', 'service_principal', 'service_capability_grant_record',
                                         'outbox_event'] LOOP
-        EXECUTE format('SELECT count(*) FROM identity.%I', ledger_table) INTO held;
+        -- The export's rows: the correction's own outbox events are not the export's.
+        EXECUTE format('SELECT count(*) FROM identity.%I', ledger_table)
+            || CASE WHEN ledger_table = 'outbox_event' THEN ' WHERE type <> ''identity.staff.subject_relinked.v1''' ELSE '' END
+            INTO held;
         IF NOT expected ? ledger_table OR held <> (expected ->> ledger_table)::bigint THEN
             RAISE EXCEPTION 'identity-ledger: % holds % rows, the export counted %', ledger_table, held,
                 coalesce(expected ->> ledger_table, 'none');

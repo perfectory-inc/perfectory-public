@@ -15,7 +15,7 @@ pub mod http;
 pub use delivery::IdentityEventDeliveryV1;
 pub use events::{
     IdentityEventV1, ServiceCapabilityChangedV1, StaffExternalAccountChangedV1, StaffInvitedV1,
-    StaffRoleAssignedV1, StaffSessionRevokedV1,
+    StaffRoleAssignedV1, StaffSessionRevokedV1, StaffSubjectRelinkedV1,
 };
 pub use http::{
     AssignStaffRoleRequest, ExternalAccountChange, PolicyDecisionRequest, PolicyDecisionResponse,

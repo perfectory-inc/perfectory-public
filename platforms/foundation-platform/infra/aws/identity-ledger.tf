@@ -28,7 +28,9 @@ locals {
   # dump's sha256 read from the export with the laptop's lakehouse reader key.
   identity_ledger_export = "2026-12-09-identity-ledger"
   identity_ledger_sha256 = "495f2d58fa8705b2a0e1d2059ebc91efd329b923e9658c0ded9b438b9d5233c5"
-  identity_ledger_volume = "move"
+  # 2026-12-10: the 01:05Z restore linked the staff member to `<nil>` (the owner's id was absent; W130c).
+  identity_ledger_correction = "2026-12-10-owner-subject"
+  identity_ledger_volume     = "move"
 }
 
 resource "aws_iam_role" "identity_ledger" {
@@ -111,12 +113,13 @@ resource "aws_ecs_task_definition" "identity_ledger" {
 
 resource "terraform_data" "identity_ledger" {
   count = local.identity_runs && local.identity_ledger_export != null && local.identity_ledger_sha256 != null ? 1 : 0
-  # Every configuration run too: the results' owner_subject may change with it, and a ledger already restored takes the
-  # restore's check branch, which writes nothing and fails unless the staff member is linked to the current subject.
+  # And once more for a pinned correction: a ledger already restored takes the restore's check branch, which re-links
+  # only a staff member linked to no user and appends that change to the outbox. Not every configuration run: the
+  # service's own rows grow after the move, and the check counts the export's.
   triggers_replace = {
-    export = local.identity_ledger_export
-    sha256 = local.identity_ledger_sha256
-    config = terraform_data.identity_config[0].id
+    export     = local.identity_ledger_export
+    sha256     = local.identity_ledger_sha256
+    correction = local.identity_ledger_correction
   }
   provisioner "local-exec" {
     interpreter = ["bash"]

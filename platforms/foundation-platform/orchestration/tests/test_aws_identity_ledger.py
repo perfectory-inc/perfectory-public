@@ -182,11 +182,11 @@ class TheRestoreOnAws(unittest.TestCase):
         run = body("terraform_data.identity_ledger")
         self.assertEqual(run["count"], "${local.identity_runs && local.identity_ledger_export != null && "
                                        "local.identity_ledger_sha256 != null ? 1 : 0}")
-        # A configuration run may change the owner's subject: the restored ledger's check branch runs again (it corrects
-        # only a link to no user, and fails on any other mismatch).
+        # Once more for the pinned correction (2026-12-10), never per configuration run: the service's rows grow.
+        self.assertEqual(body("local.identity_ledger_correction"), "2026-12-10-owner-subject")
         self.assertEqual(run["triggers_replace"], {"export": "${local.identity_ledger_export}",
                                                    "sha256": "${local.identity_ledger_sha256}",
-                                                   "config": "${terraform_data.identity_config[0].id}"})
+                                                   "correction": "${local.identity_ledger_correction}"})
         self.assertIn('"fetch", "identity-ledger", coalesce(local.identity_ledger_export, "unset"), coalesce(local.identity_ledger_sha256, "unset")',
                       body("aws_ecs_task_definition.identity_ledger")["container_definitions"])
         for address in ("aws_ecs_task_definition.identity_ledger", "aws_iam_role.identity_ledger"):
@@ -221,8 +221,14 @@ class TheRestoreOnAws(unittest.TestCase):
         self.assertLess(restore.index("staff subjects empty=% null=% nil=%"), refusal)
         # The check branch corrects a link to no user (the 01:05Z restore's `<nil>`) and nothing else.
         check = restore[restore.index("\\else"):restore.index("\\endif")]
-        self.assertIn("WHERE zitadel_subject !~ '^[0-9]{6,32}$'", check)
-        self.assertIn("version = version + 1", check)
+        self.assertIn("AND previous.zitadel_subject !~ '^[0-9]{6,32}$'", check)
+        self.assertIn("version = staff.version + 1", check)
+        # ... and appends the change in the same statement, the previous subject by class only.
+        self.assertIn("INSERT INTO identity.outbox_event (event_id, type, payload, occurred_at)", check)
+        self.assertEqual(check.count("'identity.staff.subject_relinked.v1'"), 2)
+        self.assertNotIn("'previous_subject', ", check)
+        # The check counts the export's outbox rows, not the correction's.
+        self.assertIn("WHERE type <> ''identity.staff.subject_relinked.v1''", restore)
 
     def test_the_configuration_stores_no_results_without_the_owner_s_user_id(self):
         store = (PLATFORM / "infra" / "aws" / "identity-config.tf").read_text(encoding="utf-8")

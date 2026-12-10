@@ -133,3 +133,21 @@
 - 주소는 개인정보이고 이 저장소는 공개다. 그래서 값은 Secrets Manager `perfectory-platform/identity-owner-email`(계약 `email_secret`)에만 둔다. 스택은 빈 비밀만 만들고, 코디네이터가 SSO 로 한 번 쓴다. 읽는 것은 이전 태스크의 실행 역할뿐이다. 비어 있거나 주소 하나가 아니면 아무것도 바꾸지 않는다. 오류 문장에 주소를 넣지 않는다.
 - 회사 공용 관리 계정은 나중에 2FA 를 건 비상용 계정으로 둔다(정리 원장 행). 이번 전환에는 넣지 않는다.
 - 비용(월, 계산): 비밀 하나 0.40 USD.
+
+## 덧붙임 (4) 2026-12-10: 원장 복원이 직원을 `<nil>` 에 연결했다 — 바로잡기와 그 기록 (W130c)
+
+- 무엇이 일어났나
+  - identity 설정의 소유자 조회(`zitadel_human_users`, `owner` 정확 일치)는 사람을 찾지 못했다. Zitadel 첫 인스턴스는 `owner@<조직 IAM 도메인>` 으로 저장한다(`cmd/setup/03.go`).
+  - 그래서 결과 비밀의 `owner_subject` 는 처음부터 JSON null 이었다.
+  - ECS 는 비밀 JSON 키 값을 `fmt.Sprintf("%v")` 로 넣는다(amazon-ecs-agent `agent/asm/asm.go`). null 은 `<nil>` 이 된다.
+  - 12-10 01:05Z 복원의 빈 값 거부(`''`, `'null'`)는 이를 지나쳤다. 그 결과 직원 한 명이 `<nil>` 에 연결됐다.
+- 고친 것
+  - 조회는 두 형태를 정확 일치로 찾는다. 합쳐 정확히 1명이 아니면 plan 이 멈춘다.
+  - 설정 store 는 숫자 id 가 아닌 결과를 저장하지 않는다.
+  - 복원 SQL 은 숫자 id 만 받는다.
+- 바로잡기
+  - `identity_ledger_correction` 고정값으로 복원 작업을 한 번 더 돌린다.
+  - 이미 복원된 원장에서는 사용자가 아닌 subject 에 연결된 직원만 소유자 subject 로 다시 연결한다(version+1).
+  - 같은 문장으로 outbox 에 새 이벤트 `identity.staff.subject_relinked.v1` 을 남긴다. 이전 subject 는 부류만 남기고 값은 남기지 않는다.
+  - 직원 행은 현재 subject 만 갖고 이력 표가 없다. 그래서 이 이벤트가 변경의 추가 기록이다(코디네이터 조건).
+  - 검사는 이 이벤트를 뺀 outbox 개수로 내보내기와 맞춘다.
