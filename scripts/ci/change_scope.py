@@ -785,6 +785,8 @@ def suites_main(args: argparse.Namespace) -> int:
     `all <why>` or `some <why>`, then `test <path>` and `node <directory>` lines (none: nothing runs)."""
     event = os.environ.get("CHANGE_SCOPE_EVENT", "")
     changed = git_changed_paths(ROOT, os.environ.get("CHANGE_SCOPE_BASE", ""), os.environ.get("CHANGE_SCOPE_HEAD", ""))
+    if changed is not None:
+        changed -= set(args.without)
     workspace = args.workspace.strip("/")
     members = workspace_members(ROOT, workspace)
     reads: set[str] = set()
@@ -856,6 +858,8 @@ def main(argv: list[str] | None = None) -> int:
     crates.add_argument("--includes", help="exit 0 when this member is verified, 3 when it is not")
     suites = sub.add_parser("suites", help="whether a pull request runs a workspace's Python and Node suites")
     suites.add_argument("--workspace", required=True, help="the Cargo workspace directory, from the repository root")
+    suites.add_argument("--without", action="append", default=[],
+                        help="a changed path the caller selects for by itself (foundation_spark_shards.py: the contract artifact)")
     select = sub.add_parser("select", help="write affected=true|false for one workflow to $GITHUB_OUTPUT")
     select.add_argument("--workflow", required=True)
     paths = sub.add_parser("paths", help="print one scoped workflow's input globs")
