@@ -140,7 +140,8 @@ class TheSet(unittest.TestCase):
 class TheHostHalf(unittest.TestCase):
     def test_nothing_is_exported_before_the_contract_holds_the_public_key(self):
         script = EXPORT_SCRIPT.read_text(encoding="utf-8")
-        self.assertIsNone(SPEC["public_key"])
+        # The key's public half, committed once the apply made the key (null before: the host exported nothing).
+        self.assertRegex(SPEC["public_key"], r"^-----BEGIN PUBLIC KEY-----\n[A-Za-z0-9+/=\n]+-----END PUBLIC KEY-----\n$")
         self.assertLess(script.index("not in its window"), script.index("lakehouse s3api"))
 
     def test_the_hash_goes_from_psql_into_openssl_alone_and_only_the_ciphertext_is_written(self):
