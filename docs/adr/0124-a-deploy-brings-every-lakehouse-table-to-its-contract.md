@@ -56,3 +56,46 @@
 - 필지 패널 전용 백필 작업은 이 단계의 등록 백필로 바뀐다.
 - 정적 계획 검사는 Spark 없이 실행한다. 실제 메타데이터 변경·백필·롤백·동시 쓰기는 자격증명 없는 로컬 Iceberg
   통합 테스트로 검증한다.
+
+## 2026-12-10 덧붙임: Lakekeeper 에서는 조정기가 맞춘다, 맞출 수 없는 변경은 재구성을 선언한다 (W121g, 코디네이터)
+
+**사고.** #2204 가 `silver.building_register_apartment_price` 의 계약에 선택 열 `row_state` 를 붙이고 행이 쌓이는 규칙을
+editions 에서 latest_per_key 로 바꿨다. Lakekeeper 조정기(`reconcile-lakehouse-catalog`, root ADR-0624 A6)는 살아 있는 표가
+계약과 다르면 적용을 멈출 뿐, 이 ADR 의 결정 1(빠진 칸을 붙인다)을 하지 않았다. 그래서 그 계약을 가진 릴리스부터 모든
+aws-apply 가 `Apply lakekeeper-prod` 에서 멈췄다. 손으로 한 다시 짓기(`rebuild-table.py`)도 같은 함정에 걸렸다. 그 스크립트가
+디스패치한 적용은 #2204 가 없는 이전 릴리스를 골랐고, 그 릴리스로 표를 옛 모양으로 다시 만들었다. 운영자 스크립트로는
+"계약을 가진 릴리스가 표를 만들기 전에 옛 표를 내린다"는 순서를 지킬 수 없다.
+
+**결정.**
+
+1. **조정기가 이 ADR 의 결정 1 을 Lakekeeper 에서 한다.** 선언된 표가 계약의 앞쪽 칸을 그대로 갖고 있고 모자란 칸이 모두
+   선택(optional)이면, 조정기가 그 칸들을 끝에 붙인다(Iceberg 스키마 진화, iceberg-rust `UpdateSchemaAction::add_column`,
+   행은 다시 쓰지 않고 옛 행은 null 로 읽힌다). 결과는 `{"made":"columns",...}` 한 줄로 찍는다. iceberg-rust 0.11 은 칸을
+   옮기지 못한다(`TableCommit` 빌더가 crate 안에만 열려 있다). 그래서 두 칸 사이에 끼는 칸, 필수 칸, 타입·필수 여부 변경,
+   지워지거나 이름이 바뀐 칸은 여기에 들지 않는다.
+2. **그 밖의 변경과 행 규칙의 변경은 같은 PR 이 재구성을 선언한다.** 행 규칙은 `row_versions` 의 종류·edition 칸·묶음, 그리고
+   latest_per_key 의 키와 삭제 표시 칸이다(root ADR-0286). 다른 규칙으로 쌓인 행은 새 규칙의 행이 아니다.
+   선언은 `config/lakekeeper-prod.contract.json` 의 `reconciler.rebuild` 에 `{표: id}` 로 적는다. 그 적용 안에서 조정기가 다음을
+   차례로 한다.
+   - 표가 그 id 로 만들어지지 않았으면(표 속성 `perfectory.rebuild`) 지금 자리와 스냅숏을 증거 줄로 찍는다.
+   - 퍼지 없이 내린다(창고의 7일 만료까지 `deleted-tabulars` 에서 되살릴 수 있음을 확인한다).
+   - 계약으로 빈 표를 다시 만들고 id 를 표 속성으로 적는다. 다음 적용은 그 표를 건드리지 않는다.
+   - 스냅숏이 없는 표는 내리지 않고 표시만 한다.
+
+   그 id 는 표 자산의 Dagster code_version 에 들어간다(`collect_lane.code_version`). 그래서 적용 뒤 Dagster 가
+   `code_version_changed()` 로 그 레인을 돌리고, 레인이 Bronze 에서 다시 싣는다. 적용에서 `platform` 은 `lakekeeper-prod` 뒤에
+   돌므로, 새 레인 코드는 다시 만든 표에만 쓴다. 이관된 상태(`migrated_state`)는 재구성하지 않는다.
+3. **CI 가 배포보다 먼저 거부한다.** `scripts/ci/lakekeeper-migration-check.py` 가 모든 실행(Foundation CI 의 scope 작업)에서
+   기준 커밋(PR·merge group·push 의 base)과 이 트리의 계약을 맞대 본다. 대상은 선언된 표다. 1 도 아니고 새 재구성 id 도 없는
+   변경, 그리고 선언되지 않은 표나 이관된 상태의 재구성을 거부한다.
+   - ADR-0259 는 git 이력의 계약으로 운영 모양을 짐작하는 대안을 기각했다. Basin 의 표는 계약과 어긋날 수 있었기
+     때문이다. Lakekeeper 에서는 사정이 다르다. 조정기가 매 적용에서 어긋남을 실패로 막으므로, 살아 있는 표는
+     마지막으로 적용된 계약 그대로다. main 에 쌓인 계약 단계 하나하나를 조정기가 할 수 있으면, 그 단계들을 한 번의
+     적용에 모아도 할 수 있다.
+   - 다시 대 보기: #2204 의 단계는 행 규칙 변경으로 거부된다.
+4. **`rebuild-table.py` 는 계약이 바뀌지 않는 재구성만 한다**(적재가 틀린 행을 쌓았을 때 등). 디스패치할 적용이 고를
+   릴리스(`aws-stack.py target`)가 체크아웃의 그 표 계약을 아직 갖지 않으면, 아무것도 내리기 전에 거부한다.
+
+**결과.** 계약이 살아 있는 표의 칸이나 행 규칙을 바꿔도 배포가 멈추지 않는다. 바꾼 PR 이 어떻게 맞출지(덧붙이기 또는
+재구성)를 갖고 들어오고, 그 적용이 실행한다. 운영자 손이 필요 없다. 남는 어긋남(누가 표를 손으로 바꾼 경우)은 지금처럼
+적용을 멈춘다.

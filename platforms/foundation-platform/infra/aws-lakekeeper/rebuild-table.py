@@ -16,6 +16,12 @@ lane that writes them is re-executed once (a lane writing several, the HUB famil
 
 No ECS task is launched by hand: the drop is the acceptance task's step, the reconciler runs inside aws-apply, the
 lane is a Dagster run. Prints one line per step.
+
+This is the rebuild of a table whose contract does not change (a load that piled up wrong rows). A rebuild a contract
+change needs is declared in that change (config/lakekeeper-prod.contract.json reconciler.rebuild, root ADR-0124
+2026-12-10 addendum): the apply that brings the contract makes the table again, which this cannot, since the apply it
+dispatches makes the table from the release it chooses, not from this checkout. It refuses a table whose contract that
+release does not carry yet (refuse_unreleased_contract).
 """
 
 import datetime
@@ -34,7 +40,9 @@ from redact import redact  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 PLATFORM = HERE.parents[1]
+REPO = PLATFORM.parents[1]
 DECLARATION = PLATFORM / "config" / "lakekeeper-declaration.v1.json"
+TABLE_CONTRACTS = PLATFORM / "infra" / "lakehouse" / "contracts" / "industrial_complex_lakehouse_contracts.json"
 PROD_CONTRACT = PLATFORM / "config" / "lakekeeper-prod.contract.json"
 EVIDENCE = "control/evidence/lakekeeper_rebuild"
 CLUSTER = "perfectory-platform"
@@ -54,6 +62,29 @@ def refuse_migrated_state(table: str, contract: dict) -> None:
     if table in contract.get("migrated_state", {}).get("tables", []):
         raise SystemExit(f"{table} is migrated state (config/lakekeeper-prod.contract.json migrated_state): "
                          "a rebuild from Bronze would change the ids that are served; it is not rebuilt")
+
+
+def unreleased(tables: list[str], released: dict, here: dict) -> list[str]:
+    """The tables whose contract in this checkout (`here`) the release (`released`) does not carry."""
+    return [table for table in tables if released.get(table) != here.get(table)]
+
+
+def refuse_unreleased_contract(tables: list[str]) -> None:
+    """The dispatched apply makes each table again from the release it chooses (scripts/deploy/aws-stack.py target),
+    not from this checkout: a table whose contract that release does not carry yet would be made in its old shape, and
+    the release that carries it would stop every apply on the drift (2026-12-10: silver.building_register_apartment_price
+    made again in its shape before #2204, the release build of #2204 not done yet)."""
+    run(["git", "fetch", "-q", "origin", "main"], cwd=REPO)
+    release = run([sys.executable, str(REPO / "scripts" / "deploy" / "aws-stack.py"), "target", "--ref", "origin/main",
+                   "--workflow", ".github/workflows/aws-apply.yml"], cwd=REPO).split()[-1]
+    path = TABLE_CONTRACTS.relative_to(REPO).as_posix()
+    behind = unreleased(tables, json.loads(run(["git", "show", f"{release}:{path}"], cwd=REPO))["contracts"],
+                        json.loads(TABLE_CONTRACTS.read_text(encoding="utf-8"))["contracts"])
+    if behind:
+        raise SystemExit(f"{behind}: the release an apply makes them from ({release[:9]}) does not carry this checkout's "
+                         "contract for them; a contract change declares its rebuild (config/lakekeeper-prod.contract.json "
+                         "reconciler.rebuild), else wait for the release build or bring the checkout to the release")
+    print(json.dumps({"step": "release", "commit": release}), flush=True)
 
 
 def drop_evidence(output: str) -> dict:
@@ -207,6 +238,7 @@ def main(argv: list[str]) -> int:
     env_path, *tables = argv
     lanes = lanes_of(tables, json.loads(PROD_CONTRACT.read_text(encoding="utf-8")),
                      json.loads(DECLARATION.read_text(encoding="utf-8")))
+    refuse_unreleased_contract(tables)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     for table in tables:
         # The bash on PATH: on Windows a bare "bash" is System32's WSL launcher, not the shell the operator runs.

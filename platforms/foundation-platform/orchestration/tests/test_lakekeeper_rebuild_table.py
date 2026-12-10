@@ -75,6 +75,13 @@ class RebuildTable(unittest.TestCase):
         with self.assertRaises(SystemExit):
             rebuild_table.newest_run([])
 
+    def test_a_table_whose_contract_the_release_does_not_carry_yet_is_named(self) -> None:
+        # 2026-12-10: the apply made silver.building_register_apartment_price again from the release before #2204.
+        here = {"silver.x": {"columns": ["key", "row_state"]}, "silver.y": {"columns": ["key"]}}
+        released = {"silver.x": {"columns": ["key"]}, "silver.y": {"columns": ["key"]}}
+        self.assertEqual(rebuild_table.unreleased(["silver.x", "silver.y"], released, here), ["silver.x"])
+        self.assertEqual(rebuild_table.unreleased(["silver.y"], released, here), [])
+
 
 if __name__ == "__main__":
     unittest.main()

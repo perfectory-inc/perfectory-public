@@ -64,6 +64,13 @@ jobs:
       - name: Generate the declared artifacts (root ADR-0418)
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      # Root ADR-0124, 2026-12-10 addendum: a declared table's change the Lakekeeper reconciler cannot make in the apply
+      # (#2204 stopped every apply on 2026-12-10) fails here, in every run, not at the deploy.
+      - name: Judge the declared tables' changes against what the reconciler makes
+        working-directory: .
+        env:
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: python3 scripts/ci/lakekeeper-migration-check.py
       - name: Select
         id: select
         working-directory: .
@@ -91,6 +98,7 @@ jobs:
             python3 scripts/ci/test_foundation_postgres_production_shape.py
             python3 scripts/ci/test_production_shape_fetch.py
             python3 scripts/ci/test_parcel_promotions_check.py
+            python3 scripts/ci/test_lakekeeper_migration_check.py
           fi
           python3 scripts/ci/foundation_ci_scope.py --skipped-jobs --affected "$AFFECTED" \
             --event-name "$CHANGE_SCOPE_EVENT" --base "$CHANGE_SCOPE_BASE" --head "$CHANGE_SCOPE_HEAD" \

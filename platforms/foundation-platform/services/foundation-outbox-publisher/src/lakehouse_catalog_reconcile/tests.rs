@@ -119,6 +119,60 @@ fn a_table_shaped_as_its_contract_has_no_schema_drift_and_another_shape_has() ->
     Ok(())
 }
 
+fn columns(fields: &[(&str, bool)]) -> anyhow::Result<Schema> {
+    let fields: Vec<NestedFieldRef> = fields
+        .iter()
+        .zip(1_i32..)
+        .map(|((name, required), id)| {
+            Arc::new(NestedField::new(
+                id,
+                *name,
+                Type::Primitive(PrimitiveType::String),
+                *required,
+            ))
+        })
+        .collect();
+    Ok(Schema::builder().with_fields(fields).build()?)
+}
+
+fn names(fields: &[NestedFieldRef]) -> Vec<&str> {
+    fields.iter().map(|field| field.name.as_str()).collect()
+}
+
+/// Root ADR-0124 §1 on Lakekeeper (2026-12-10): optional columns after the live ones are added by
+/// the reconciler; a column between two, a required one, a removed one or a changed type is not.
+#[test]
+fn the_reconciler_adds_only_optional_columns_after_the_live_ones() -> anyhow::Result<()> {
+    let live = columns(&[("key", true), ("value", false)])?;
+    let appended = columns(&[("key", true), ("value", false), ("row_state", false)])?;
+    assert_eq!(names(&added_columns(&live, &appended)), ["row_state"]);
+    assert!(added_columns(&live, &live).is_empty());
+    let between = columns(&[("key", true), ("row_state", false), ("value", false)])?;
+    assert!(added_columns(&live, &between).is_empty());
+    let required = columns(&[("key", true), ("value", false), ("row_state", true)])?;
+    assert!(added_columns(&live, &required).is_empty());
+    let removed = columns(&[("key", true)])?;
+    assert!(added_columns(&live, &removed).is_empty());
+    let retyped = columns(&[("key", true), ("value", true), ("row_state", false)])?;
+    assert!(added_columns(&live, &retyped).is_empty());
+    Ok(())
+}
+
+/// A rebuild names a declared table.
+#[test]
+fn a_rebuild_of_a_table_the_declaration_does_not_hold_is_refused() -> anyhow::Result<()> {
+    let mut declared = declaration(&[TABLE], json!({LANE: {"write": [TABLE]}}))?;
+    declared
+        .rebuild
+        .insert(TABLE.to_owned(), "2099-01-01".to_owned());
+    validate(&declared)?;
+    declared
+        .rebuild
+        .insert("gold.not_declared".to_owned(), "2099-01-01".to_owned());
+    assert!(validate(&declared).is_err());
+    Ok(())
+}
+
 #[test]
 fn a_warehouse_as_declared_has_no_drift_and_another_key_prefix_has() -> anyhow::Result<()> {
     let declared = declaration(&[], json!({}))?;
