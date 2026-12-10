@@ -48,8 +48,7 @@ CREATE FUNCTION audit.epoch_rows(p_epoch bigint) RETURNS SETOF audit.event
 LANGUAGE sql STABLE PARALLEL SAFE AS $$
     SELECT e.* FROM audit.event AS e
     WHERE e.seq > coalesce((SELECT m.last_seq FROM audit.chain_move AS m WHERE m.move_no = p_epoch), 0)
-      AND e.seq <= coalesce((SELECT m.last_seq FROM audit.chain_move AS m WHERE m.move_no = p_epoch + 1),
-                            9223372036854775807)
+      AND NOT EXISTS (SELECT FROM audit.chain_move AS m WHERE m.move_no = p_epoch + 1 AND e.seq > m.last_seq)
 $$;
 
 CREATE FUNCTION audit.rows_between(p_from pg_snapshot, p_to pg_snapshot, p_epoch bigint)
