@@ -47,9 +47,8 @@
         "silver-land-use-zone-area-to-gold-land-use-zone-area-by-tile",
         "gold-land-use-zone-area-by-tile-to-zoning-overlay-tiles"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-04T00:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "disabled_reason": "Off on the host for good (W135): the zones bake from silver.land_use_zone_area in the Lakekeeper catalog, which the host cannot reach and the AWS Silver lane loads, as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes.zoning_tile_bake, the four assets of root ADR-0618 §2 with one prefix per layer, addendum 7). Nothing is lost while it is off: the tiles keep serving the active release until the AWS lane's first release replaces it.",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
