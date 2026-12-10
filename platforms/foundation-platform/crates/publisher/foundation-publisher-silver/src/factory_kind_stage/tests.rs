@@ -51,13 +51,12 @@ fn load(connection: &Connection, factories: &[Factory<'_>]) -> anyhow::Result<()
     bridge(connection, &[("P-OPEN", SITE_PNU, "2099-01-01", None)])
 }
 
-/// The bridge's parcel rows: (place id, code, valid from, valid to), and a code-pair line the build
-/// must not read.
+/// The bridge's parcel rows: (place id, code, valid from, valid to).
 fn bridge(
     connection: &Connection,
     periods: &[(&str, &str, &str, Option<&str>)],
 ) -> anyhow::Result<()> {
-    let mut rows: Vec<String> = periods
+    let rows: Vec<String> = periods
         .iter()
         .map(|(id, code, from, to)| {
             format!(
@@ -66,10 +65,6 @@ fn bridge(
             )
         })
         .collect();
-    rows.push(format!(
-        "('parcel', '99', 'P-PAIR', '{SITE_PNU}', 'legal-dong-code-change', NULL, 'synthetic-release', \
-         TIMESTAMP '2099-01-01')"
-    ));
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, \
            code VARCHAR, valid_from VARCHAR, valid_to VARCHAR, release_id VARCHAR, \
@@ -177,7 +172,7 @@ fn a_document_is_spark_s_bytes_by_name_with_blanks_null_and_the_place_id() -> an
         &mut written,
     );
     assert_eq!(written, recorded);
-    // The open period's id, not the closed one's or the code-pair line's.
+    // The open period's id.
     assert_eq!(place_id.as_deref(), Some("P-OPEN"));
     // Spark's row_digest: to_json of the content columns, the null attached_via left out.
     let content = format!(

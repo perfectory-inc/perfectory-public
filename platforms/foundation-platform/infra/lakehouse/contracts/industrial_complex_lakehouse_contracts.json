@@ -15822,6 +15822,11 @@
           "required": false
         },
         {
+          "name": "method",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "release_id",
           "logical_type": "string",
           "required": true

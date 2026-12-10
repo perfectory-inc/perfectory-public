@@ -11,8 +11,9 @@
 //!    key: `block_lot`, `no_legal_dong`, `no_lot`, `unparsed`).
 //! 2. **(PNU, date) → place id** (§2): the bridge read as of the row's date (§0: its own date column,
 //!    else the day its Bronze was extracted). The period that covers the date gives the id;
-//!    with none, the code's one id; a code only a code pair carries gives the pair's id (method
-//!    `code_change_official`); a redirected id is followed to its end. Every row leaves one line of
+//!    with none, the code's one id; a redirected id is followed to its end. The method is the
+//!    line's: a code change's line, dated from the day the change took effect, names
+//!    `code_change_official`; a period the registry gave names none, the source's PNU. Every row leaves one line of
 //!    `gold.place_link`: an id and the method that placed it, or the reason none did.
 //! 3. **Joins on place id only** (§3): the panel reads the links and the source's documents through
 //!    relations that hold no PNU column ([`ensure_no_pnu_column`]), so a join on a PNU does not bind.
@@ -28,14 +29,14 @@ use duckdb::Connection;
 use crate::parcel_lineage_stage::PLACE_STAGE;
 use crate::parcel_nearby_stage::{current_rows, Source};
 pub use crate::place_id_join::BRIDGE_SOURCE;
-use crate::place_id_release_stage::PAIR_SOURCE;
 
 /// The place-id registry: where a redirected id leads.
 pub const REGISTRY_SOURCE: &str = "gold.place_id_registry";
 /// The method of a PNU the bridge holds a period of.
 pub const SOURCE_PNU_METHOD: &str = "source_pnu";
-/// The method of a code only a bridge code pair carries (the official code change table's).
-pub const CODE_PAIR_METHOD: &str = "code_change_official";
+/// The method of a bridge line a code pair carried (the official code change table's): the line
+/// names it (`gold.place_id_bridge` `method`, root ADR-0646 §2.2, PR 3).
+pub use crate::place_id_release_stage::CODE_CHANGE_METHOD as CODE_PAIR_METHOD;
 /// The version of this stage's rules, before each method's.
 pub const RULES_VERSION: &str = "place-link.v1";
 
@@ -407,12 +408,29 @@ pub fn load_shared(
         connection,
         source,
         BRIDGE_SOURCE,
-        &["unit", "place_id", "code", "valid_from", "valid_to"],
+        &[
+            "unit",
+            "place_id",
+            "code",
+            "valid_from",
+            "valid_to",
+            "method",
+        ],
         "bridge_current",
     )?;
+    // An empty bridge places nothing and would leave every row a reason: a run reads none.
+    let held: i64 = connection.query_row(
+        "SELECT count(*) FROM bridge_current WHERE unit = 'parcel'",
+        [],
+        |row| row.get(0),
+    )?;
+    ensure!(
+        held > 0,
+        "{BRIDGE_SOURCE} holds no parcel line: nothing can be placed"
+    );
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE bridge_rows AS \
-         SELECT place_id, code, valid_from, valid_to FROM ({bridge}) \
+         SELECT place_id, code, valid_from, valid_to, method FROM ({bridge}) \
          WHERE unit = 'parcel' AND {};",
         in_sido(sido, "code")
     ))?;
@@ -594,24 +612,24 @@ const STEP_ONE_SQL: &str = "CREATE OR REPLACE TABLE step_one AS \
       reason \
     FROM (SELECT row_key, scope, vintage_date, code, @reason@ AS reason FROM source_rows);";
 
-/// Step 2 (§2.2): the bridge read as of each row's date, redirects followed, one line a row.
+/// Step 2 (§2.2): the bridge read as of each row's date, redirects followed, one line a row. The
+/// method is the line's (a code change's line names `code_change_official`), else the source's PNU.
 ///
 /// The reasons, first that holds (§2.1): step 1's; `vintage_ambiguous` (no period covers the date
 /// and the code has two ids or more, or two periods do); `registry_pending` (no bridge code of the
 /// row's 법정동); `lot_absent` (the 본번 has codes, the lot none); `retired_without_history`.
 const STEP_TWO_SQL: &str = "CREATE OR REPLACE TABLE periods AS \
       SELECT code, place_id, TRY_CAST(valid_from AS DATE) AS from_date, \
-        TRY_CAST(valid_to AS DATE) AS to_date \
-      FROM bridge_rows WHERE valid_from <> '@pair@'; \
+        TRY_CAST(valid_to AS DATE) AS to_date, method \
+      FROM bridge_rows; \
     CREATE OR REPLACE TABLE code_ids AS \
-      SELECT code, count(DISTINCT place_id) AS ids, min(place_id) AS place_id FROM periods GROUP BY code; \
-    CREATE OR REPLACE TABLE pair_ids AS \
-      SELECT code, count(DISTINCT place_id) AS ids, min(place_id) AS place_id FROM bridge_rows \
-      WHERE valid_from = '@pair@' GROUP BY code; \
+      SELECT code, count(DISTINCT place_id) AS ids, min(place_id) AS place_id, max(method) AS method \
+      FROM periods GROUP BY code; \
     CREATE OR REPLACE TABLE known_dongs AS SELECT DISTINCT substr(code, 1, 10) AS dong FROM bridge_rows; \
     CREATE OR REPLACE TABLE known_lots AS SELECT DISTINCT substr(code, 1, 15) AS lot FROM bridge_rows; \
     CREATE OR REPLACE TABLE covering AS \
-      SELECT s.row_key, count(DISTINCT p.place_id) AS ids, min(p.place_id) AS place_id \
+      SELECT s.row_key, count(DISTINCT p.place_id) AS ids, min(p.place_id) AS place_id, \
+        max(p.method) AS method \
       FROM step_one s JOIN periods p ON p.code = s.source_pnu \
         AND p.from_date <= s.vintage_date AND (p.to_date IS NULL OR s.vintage_date < p.to_date) \
       GROUP BY s.row_key; \
@@ -629,21 +647,16 @@ const STEP_TWO_SQL: &str = "CREATE OR REPLACE TABLE periods AS \
           WHEN c.ids > 1 THEN 'vintage_ambiguous' \
           WHEN k.ids = 1 THEN NULL \
           WHEN k.ids > 1 THEN 'vintage_ambiguous' \
-          WHEN q.ids = 1 THEN NULL \
-          WHEN q.ids > 1 THEN 'vintage_ambiguous' \
           WHEN d.dong IS NULL THEN 'registry_pending' \
           WHEN l.lot IS NOT NULL THEN 'lot_absent' \
           ELSE 'retired_without_history' END AS reason, \
         CASE WHEN s.reason IS NOT NULL THEN NULL WHEN c.ids = 1 THEN c.place_id \
-          WHEN c.ids IS NULL AND k.ids = 1 THEN k.place_id \
-          WHEN c.ids IS NULL AND k.ids IS NULL AND q.ids = 1 THEN q.place_id END AS found_id, \
-        CASE WHEN s.reason IS NOT NULL THEN NULL WHEN c.ids = 1 THEN '@source_pnu@' \
-          WHEN c.ids IS NULL AND k.ids = 1 THEN '@source_pnu@' \
-          WHEN c.ids IS NULL AND k.ids IS NULL AND q.ids = 1 THEN '@code_pair@' END AS method \
+          WHEN c.ids IS NULL AND k.ids = 1 THEN k.place_id END AS found_id, \
+        CASE WHEN s.reason IS NOT NULL THEN NULL WHEN c.ids = 1 THEN coalesce(c.method, '@source_pnu@') \
+          WHEN c.ids IS NULL AND k.ids = 1 THEN coalesce(k.method, '@source_pnu@') END AS method \
       FROM step_one s \
       LEFT JOIN covering c ON c.row_key = s.row_key \
       LEFT JOIN code_ids k ON k.code = s.source_pnu \
-      LEFT JOIN pair_ids q ON q.code = s.source_pnu \
       LEFT JOIN known_dongs d ON d.dong = substr(s.source_pnu, 1, 10) \
       LEFT JOIN known_lots l ON l.lot = substr(s.source_pnu, 1, 15); \
     CREATE OR REPLACE TABLE link_rows AS \
@@ -688,9 +701,7 @@ pub fn place(
     )?;
     connection.execute_batch(
         &STEP_TWO_SQL
-            .replace("@pair@", PAIR_SOURCE)
             .replace("@source_pnu@", SOURCE_PNU_METHOD)
-            .replace("@code_pair@", CODE_PAIR_METHOD)
             .replace("@source@", &source.source)
             .replace("@rules@", &rules_version(methods, &source.recipe)),
     )?;

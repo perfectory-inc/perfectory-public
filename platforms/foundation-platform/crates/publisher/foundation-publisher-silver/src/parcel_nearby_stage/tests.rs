@@ -177,8 +177,7 @@ fn load(connection: &Connection) -> anyhow::Result<()> {
          CREATE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, code VARCHAR, valid_from VARCHAR, valid_to VARCHAR); \
          INSERT INTO gold_place_id_bridge VALUES \
            ('parcel', '99', 'p-old', '9999910100100010000', '2099-01-01', '2099-02-01'), \
-           ('parcel', '99', 'p-open', '9999910100100010000', '2099-02-01', NULL), \
-           ('parcel', '99', 'p-pair', '9999910100100020000', 'legal-dong-code-change', NULL);",
+           ('parcel', '99', 'p-open', '9999910100100010000', '2099-02-01', NULL);",
     )?;
     Ok(())
 }
@@ -304,7 +303,10 @@ fn every_served_parcel_gets_its_nearest_facilities_stores_and_highways() -> anyh
     };
     assert_eq!(digest, &spark_digest(pnu, &text, Some("p-open"))?);
     let (pnu, _, place_id, digest) = &rows[1];
-    assert_eq!(place_id, &None, "a code-pair line is no period of the PNU");
+    assert_eq!(
+        place_id, &None,
+        "a PNU the bridge holds no period of has no id"
+    );
     let text: String = connection.query_row(
         "SELECT nearby_json FROM built WHERE pnu = ?",
         [pnu],
