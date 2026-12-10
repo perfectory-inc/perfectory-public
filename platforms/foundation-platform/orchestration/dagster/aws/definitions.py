@@ -77,7 +77,7 @@ from dagster import (AssetCheckKey, AssetCheckResult, AssetSelection, AssetCheck
                      define_asset_job, multi_asset, multi_asset_check, open_pipes_session)
 # The tag a materialization carries its data version in; every materialization has one (dagster 1.13.27 exports the
 # name from no public module).
-from dagster._core.definitions.data_version import DATA_VERSION_TAG
+from dagster._core.definitions.data_version import DATA_VERSION_TAG, extract_data_version_from_entry
 from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -107,6 +107,14 @@ UNFETCHED = "unfetched"
 # A load's table whose run did not end on a rule (a deterministic stop, contract collect.step_retry_reason): failed only
 # when one did, so failed_again() never asks again for what a retry would only meet again.
 NOT_STOPPED = "not_stopped"
+# A failure that comes back with nothing changed is treated as a rule's stop (coordinator 2026-12-10, W134): once a
+# table's runs failed past the lanes' one retry budget (contract collect.step_retry max_retries, the runs after the
+# first, as alerts.py counts them) while its code version and its inputs' data versions stayed (versions_seen), its
+# NOT_STOPPED fails and failed_again() asks no more until one of them moves, which starts it anyway (LOGIC_CHANGED)
+# with a new count. The count and the versions ride on the failed run's NOT_STOPPED metadata: Dagster's check history
+# holds the streak, no ledger of ours.
+FAILED_RUNS = "failed runs"
+SEEN = "versions seen"
 
 
 # What handles a start: a request or a materialization. Dagster 1.13.27's since_last_handled() also counts the asset's
@@ -125,7 +133,8 @@ WITHIN_TIME_LIMIT = "within_time_limit"
 
 def failed_again(key):
     """A load's table whose latest run failed with no rule ending it (its NOT_STOPPED check did not fail): asked for
-    again at each tick of the waiting cron, until a run of it succeeds (coordinator 2026-12-10, W134). The step's own
+    again at each tick of the waiting cron, until a run of it succeeds or its failures spend the retry budget with its
+    code and inputs unchanged (FAILED_RUNS) (coordinator 2026-12-10, W134). The step's own
     retry (collect.step_retry, about 26 minutes) covers a short cut; an outage longer than that (the catalog's 503s,
     2026-12-09 15Z to 21Z, and the 20 HUB lanes on 12-04) left the load stale until its inputs changed. Dagster's own
     pieces: execution_failed() is true while the latest run that planned the table failed without materializing it
@@ -137,6 +146,38 @@ def failed_again(key):
             .allow(AssetSelection.checks(AssetCheckKey(key, NOT_STOPPED)))
             & AutomationCondition.cron_tick_passed(platform["collect"]["waiting_load_cron"], cron_timezone="UTC")
             ).with_label("failed_again")
+
+
+def versions_seen(instance, assets_def, tables):
+    """What could change a failed run's outcome, per table: a digest of its code version and its inputs' latest data
+    versions (what Dagster records as a materialization's provenance, dagster/code_version and
+    dagster/input_data_version)."""
+    seen = {}
+    for each in tables:
+        inputs = {}
+        for upstream in sorted(assets_def.asset_deps.get(each, ()), key=AssetKey.to_user_string):
+            record = instance.get_latest_data_version_record(upstream)
+            version = extract_data_version_from_entry(record.event_log_entry) if record else None
+            inputs[upstream.to_user_string()] = version.value if version else None
+        text = json.dumps({"code": assets_def.code_versions_by_key.get(each), "inputs": inputs}, sort_keys=True)
+        seen[each] = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return seen
+
+
+def failed_runs(instance, run_id, seen):
+    """This run's place in its tables' streak of failed runs with nothing changed (FAILED_RUNS): one more than a table's
+    previous failed run counted when that run saw the same versions (`seen`, versions_seen), the count an earlier
+    attempt of this run gave, else 1. A run that waited or succeeded ends a streak: its NOT_STOPPED carries no count."""
+    count = 1
+    for each, versions in seen.items():
+        for record in instance.event_log_storage.get_asset_check_execution_history(
+                AssetCheckKey(each, NOT_STOPPED), limit=1, status=COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES):
+            event = record.event.dagster_event if record.event else None
+            evaluation = event.event_specific_data if event else None
+            metadata = {name: value.value for name, value in ((evaluation.metadata or {}) if evaluation else {}).items()}
+            if FAILED_RUNS in metadata and metadata.get(SEEN) == versions:
+                count = max(count, int(metadata[FAILED_RUNS]) + (record.run_id != run_id))
+    return count
 
 
 def cut_off(key):
@@ -540,15 +581,18 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         return [AssetCheckResult(check_name=WITHIN_TIME_LIMIT, asset_key=each, passed=finished is None or each in finished,
                                  severity=AssetCheckSeverity.WARN, metadata=why) for each in keys] if load else []
 
-    # Every table of a load: whether its run ended on a rule (NOT_STOPPED, failed_again).
+    # Every table of a load: whether its run ended on a rule or spent the retry budget (NOT_STOPPED, failed_again).
     stop_specs = [AssetCheckSpec(NOT_STOPPED, asset=each, description=(
-        "The run did not end on a rule (a deterministic stop). A table whose run failed otherwise is asked for again "
-        "at the waiting cron's tick until a run of it succeeds.")) for each in keys] if load else []
+        "The run did not end on a rule (a deterministic stop), nor fail past the lanes' retry budget with its code and "
+        "inputs unchanged. A table whose run failed otherwise is asked for again at the waiting cron's tick until a run "
+        "of it succeeds.")) for each in keys] if load else []
 
-    def unstopped(passed, why):
-        """NOT_STOPPED of every table: failed only when a rule ended the run."""
+    def unstopped(passed, why, seen=None):
+        """NOT_STOPPED of every table: failed when a rule ended the run or its failures spent the retry budget; a failed
+        run's carries the versions it saw (FAILED_RUNS)."""
         return [AssetCheckResult(check_name=NOT_STOPPED, asset_key=each, passed=passed, severity=AssetCheckSeverity.WARN,
-                                 metadata=why) for each in keys] if load else []
+                                 metadata={**why, **({SEEN: seen[each]} if seen and each in seen else {})})
+                for each in keys] if load else []
 
     # The lane's own findings in its run's summary (contract collect.lanes.<id>.summary_checks): each check passes
     # while its summary field is 0; a failure reaches the alarm channel through the shared check route (alerts.py).
@@ -645,17 +689,26 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             return
         except collect_lane.RunFailed as error:
             stopped = error.report is not None and error.report.outcome == collect_lane.STOPPED
+            # A load's failure that came back past the retry budget with nothing changed stops as a rule's (FAILED_RUNS).
+            seen = versions_seen(context.instance, context.assets_def,
+                                 [each for each in keys if each in context.selected_asset_keys]) if load else {}
+            count = failed_runs(context.instance, run_id, seen) if load else 1
+            spent = load and not stopped and count > collect_lane.step_retry(platform)["max_retries"]
             if stopped:
                 # A rule ended the run (contract collect.step_retry_reason): a retry would only meet it again.
                 context.log.info(f"{job_id}: stopped by a rule; this step is not retried")
+            elif spent:
+                context.log.info(f"{job_id}: run {count} to fail with its code and inputs unchanged, past the retry "
+                                 "budget; this step is not retried, and the lane is asked for again when they change")
             yield from in_selection(step_results(error.report, [
                 AssetCheckResult(check_name=READY, asset_key=key, passed=True),
                 AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
                                  metadata={"failed": str(error)}),
                 *not_checked({"not run": str(error)}), *reached(None, {"failed": str(error)}),
-                *unstopped(not stopped, {"failed": str(error)})], {}, decided=True), context)
+                *unstopped(not (stopped or spent), {"failed": str(error), FAILED_RUNS: count}, seen)], {},
+                decided=True), context)
             # Dagster's RetryPolicy passes over a Failure that allows no retry (1.13.27 plan/utils.py).
-            raise Failure(str(error), allow_retries=not stopped) from None
+            raise Failure(str(error), allow_retries=not (stopped or spent)) from None
         word = result["outcome"]
         if result["report"].outcome is None:
             context.log.warning(f"{job_id}: the command reported no outcome; it counts as {word}, as on the host")

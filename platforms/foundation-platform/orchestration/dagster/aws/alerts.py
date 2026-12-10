@@ -6,9 +6,11 @@ that is not fresh:
 
 - a failed run that nothing starts again: no retry of Dagster's follows it (`dagster/will_retry`), and, for a load,
   its condition asks for none of its tables again (definitions.failed_again: a table the run planned, did not
-  materialize and no rule stopped, `not_stopped`). A collector waits for its beat and a run of no lane for a person, so
-  their failure is one. A load whose runs keep failing though asked again is one once its streak has used the lanes'
-  one retry budget (contract `collect.step_retry` `max_retries` runs after the first): the condition keeps asking;
+  materialize and no rule stopped, `not_stopped`; a failure past the lanes' one retry budget with its code and inputs
+  unchanged stops as a rule's, definitions.FAILED_RUNS). A collector waits for its beat and a run of no lane for a
+  person, so their failure is one. A load whose runs keep failing though asked again is one once its streak has used
+  that budget (contract `collect.step_retry` `max_retries` runs after the first), which also covers a failure the step
+  did not judge (its NOT_STOPPED unreported);
 - an asset whose freshness state turned FAIL (a collector's `FreshnessPolicy`, `get_freshness_state_records`).
 
 The incident is named by its lane (the run's `perfectory-platform/lane`; for an asset, the lane of the run that last
@@ -133,7 +135,7 @@ def retry_budget():
 
 def asked_again(instance, run):
     """Whether the failed load's condition asks for one of its tables again (definitions.failed_again): one the run
-    planned, did not materialize and no rule stopped."""
+    planned, did not materialize and no rule (nor a spent retry budget, definitions.FAILED_RUNS) stopped."""
     done = set()
     for record in instance.all_logs(run.run_id, of_type={DagsterEventType.ASSET_MATERIALIZATION,
                                                          DagsterEventType.ASSET_CHECK_EVALUATION}):

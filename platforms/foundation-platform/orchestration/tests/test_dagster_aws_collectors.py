@@ -275,8 +275,8 @@ def ran(word, state_read=None, state_written=None):
 class WhatARunReports(unittest.TestCase):
     JOB = "onbid_public_auction_collect"
 
-    def run_lane(self, collect, instance=None):
-        module, collect_lane = load(hosted=set())
+    def run_lane(self, collect, instance=None, step_retry=ONE_ATTEMPT):
+        module, collect_lane = load(hosted=set(), step_retry=step_retry)
         asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                      and definition.node_def.name == self.JOB)
         with mock.patch.object(collect_lane, "collect", collect), mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
@@ -393,7 +393,8 @@ class WhatARunReports(unittest.TestCase):
 
     def test_a_failed_load_records_whether_a_rule_stopped_it(self):
         # A table whose run failed is asked again at the waiting tick (definitions.failed_again) unless a rule ended
-        # the run: NOT_STOPPED holds which, per table.
+        # the run: NOT_STOPPED holds which, per table. (A retry budget of one run after the first: with none, a first
+        # failure spends it.)
         _, collect_lane = load(hosted=set())
         self.JOB = "industrial_land_sale_notice_silver"
         verdicts = []
@@ -401,10 +402,35 @@ class WhatARunReports(unittest.TestCase):
             def failed(*args, report=report, **kwargs):
                 raise collect_lane.RunFailed("publish-industrial-land-sale-notice exited 1 (failed)", report)
 
-            result, _ = self.run_lane(failed)
+            result, _ = self.run_lane(failed, step_retry=RETRY_AT_ONCE)
             self.assertFalse(result.success)
             verdicts.append(self.checks(result)["not_stopped"])
         self.assertEqual(verdicts, [True, False])
+
+    def test_a_load_failing_again_with_nothing_changed_stops_past_the_retry_budget_and_counts_its_runs(self):
+        # Coordinator 2026-12-10 (W134): a failure that comes back with the lane's code and inputs unchanged is treated
+        # as a rule's stop once the lanes' one retry budget (collect.step_retry max_retries, the runs after the first)
+        # is spent; its step is no longer retried. The retries of one run count as that run.
+        _, collect_lane = load(hosted=set())
+        self.JOB = "industrial_land_sale_notice_silver"
+
+        def failed(*args, **kwargs):
+            raise collect_lane.RunFailed("publish-industrial-land-sale-notice exited 1 (failed)")
+
+        instance, verdicts, counts, attempts = dagster.DagsterInstance.ephemeral(), [], [], []
+        for _ in range(3):
+            result, _ = self.run_lane(failed, instance=instance, step_retry=RETRY_AT_ONCE)
+            self.assertFalse(result.success)
+            verdicts.append(self.checks(result)["not_stopped"])
+            stops = [event.asset_check_evaluation_data for event in result.all_events
+                     if event.event_type_value == "ASSET_CHECK_EVALUATION"
+                     and event.asset_check_evaluation_data.check_name == "not_stopped"]
+            counts.append(sorted({each.metadata["failed runs"].value for each in stops}))
+            attempts.append(sum(event.event_type_value == "STEP_RESTARTED" for event in result.all_events))
+        # Budget 1: the run after the first spends it, and from then on a step is not retried.
+        self.assertEqual(verdicts, [True, False, False])
+        self.assertEqual(counts, [[1], [2], [3]])
+        self.assertEqual(attempts, [1, 0, 0])
 
     def test_a_failed_run_records_collected_failed_and_fails(self):
         _, collect_lane = load(hosted=set())
@@ -506,7 +532,7 @@ class TheConditionStartsIt(unittest.TestCase):
         # 15Z, longer than the step's retry; after the fix their conditions never asked again, and W121g re-executed
         # them by hand. While a table's latest run failed, each tick of the waiting cron asks for it once; a run a rule
         # ended (its NOT_STOPPED check failed) is not asked for again.
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load(hosted=set(), step_retry=RETRY_AT_ONCE)
         job = "industrial_land_sale_notice_silver"
         key = module.lane_keys(job, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())[0]
         asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
@@ -530,6 +556,36 @@ class TheConditionStartsIt(unittest.TestCase):
 
         # 00:01 new; 00:06 waits for the tick; 00:16 and 00:31 the ticks ask again; 00:46 and 01:01: stopped, none.
         self.assertEqual(self.requests(module, key, times, run), [1, 0, 1, 0, 1, 0, 0])
+
+    def test_a_load_failing_with_nothing_changed_is_asked_again_up_to_its_budget_and_again_once_its_inputs_change(self):
+        # Coordinator 2026-12-10 (W134): after #2200, seven lanes that failed on an R2 403 and on a refused argument were
+        # asked again at every waiting tick, each run holding a task for its step's retries. Past the retry budget with
+        # the lane's code and inputs unchanged, no tick asks; a change of an input asks for it and starts a new count.
+        module, collect_lane = load(hosted=set(), step_retry=RETRY_AT_ONCE)
+        job = "industrial_land_sale_notice_silver"
+        key = module.lane_keys(job, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())[0]
+        asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
+                     and definition.node_def.name == job)
+        upstream = sorted(asset.asset_deps[key], key=dagster.AssetKey.to_user_string)[0]
+        start = datetime.datetime(2026, 11, 27, 0, 1, tzinfo=datetime.timezone.utc)
+        times = [start + datetime.timedelta(minutes=minutes) for minutes in (0, 5, 15, 20, 30, 45, 50, 55, 60, 65, 75)]
+
+        def failed(*args, **kwargs):
+            raise collect_lane.RunFailed("publish-industrial-land-sale-notice exited 1 (failed)")
+
+        def run(index, instance):
+            # The runs asked at 00:01 and 00:16 fail (the second spends the budget of one); an input moves before
+            # 00:51, and the run it asked fails before 00:56 as the first of a new count.
+            if index == 6:
+                instance.report_runless_asset_event(dagster.AssetMaterialization(
+                    asset_key=upstream, tags={"dagster/data_version": "moved"}))
+            if index in (1, 3, 7):
+                with mock.patch.object(collect_lane, "collect", failed), \
+                        mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+                    self.assertFalse(dagster.materialize([asset], instance=instance, raise_on_error=False).success)
+
+        # 00:01 new; 00:16 the tick; 00:31 and 00:46: spent, none; 00:51 the input moved; 01:01 and 01:16 the ticks.
+        self.assertEqual(self.requests(module, key, times, run), [1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1])
 
     def test_a_family_run_stopped_at_its_time_limit_is_asked_again_for_only_the_tables_it_did_not_reach(self):
         # W121g, 2026-12-08: the HUB family's run ends at its time limit ("the next run starts there"), and no next run
