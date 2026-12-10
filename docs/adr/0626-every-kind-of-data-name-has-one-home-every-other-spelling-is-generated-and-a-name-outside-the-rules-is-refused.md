@@ -431,3 +431,9 @@ ADR-0624 가 Silver·Gold 를 Lakekeeper 로 옮긴다. 표의 R2 경로는 만�
   거부한다. 두 곳의 전환 전 형태와 표시 분류 하나만 표지를 단다.
 - 이 덧붙임은 행동을 바꾸지 않는다: 어느 계약도 아직 `twin` 을 말하지 않는다. 각 구성 요소의 전환 PR 이 `twin` 을 정하고,
   ODCS 파일과 독자를 새 이름으로 옮기고, `renames` 의 제 항목을 지운다(B5·B4).
+
+## 2026-12-10 덧붙임: 필지 패널의 판 표는 `gold.parcel_profile` 이다 (W136, 사장 결정)
+
+위 표의 `gold.parcel_panel_versions` → `gold.parcel_panel` 줄을 바꾼다. 판 표는 화면 부품(패널)이 아니라 산업단지 프로필
+(`gold.industrial_complex_profile`)과 같은 말 `gold.parcel_profile`(필지 프로필)을 갖는다. 바꾸기는 그 빌드를 AWS 로 옮기는 PR 안에서 한다
+(ADR-0635 같은 날 덧붙임). 읽는 쪽의 경로(gongzzang-api, 게이트웨이)는 그대로다. 건물 패널의 판 표는 그 빌드가 옮겨질 때 `gold.building_profile`(건물 프로필)이다.

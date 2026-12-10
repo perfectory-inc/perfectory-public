@@ -84,7 +84,7 @@
       "scope": "changed-keys",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "Parcel panel Gold as a table of appended row versions (root ADR-0096, ADR-0564 §9 차례 5; scripts/ops/gold-versions-build.sh parcel → publisher build-parcel-panel-versions): gold.parcel_panel_versions, computed by DuckDB inside the publisher (parcel_panel_stage::PANEL, one 시도 at a time, each row set's current rows chosen per 시도) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. While the parcel lane bakes gold.parcel_panel it is that table's shadow: it reads the input pins and served edition its foundation-gold-build tag commit recorded, so the takeover verdict compares the two engines over one set of inputs; its first build holds every key. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows, zone anchors, 법정동 names or served parcels changed (ParcelPanel::changed_pnus). It reads no lineage, as the Spark build it shadows does not (gold-panel-rebuild.contract.json unmeasured_inputs). It starts no Spark session, so it queues in the duckdb pool on its own unit's memory_claim, not in the spark pool, and at weight 3, under the land Silver lanes it reads (4) and the hourly document jobs (10): a shadow serves nothing, so it waits behind them. Nothing reads it until the parcel lane's takeover PR names it as the lane's Gold.",
+      "description": "Parcel panel Gold as a table of appended row versions (root ADR-0096, ADR-0564 §9 차례 5; scripts/ops/gold-versions-build.sh parcel → publisher build-parcel-panel-versions): gold.parcel_profile (the parcel profile, owner 12-10: the word of the industrial complex profile), computed by DuckDB inside the publisher (parcel_panel_stage::PANEL, one 시도 at a time, each row set's current rows chosen per 시도) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. Since B5 of the Basin move (W136) it is built on AWS from its inputs' heads, never a shadow (its readers read it, Serves::Table); its first build there holds every key, and the verdict is the T17 compare (one 시도) against the Spark gold.parcel_panel left in Basin. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows, zone anchors, 법정동 names or served parcels changed (ParcelPanel::changed_pnus). It reads no lineage, as the Spark build it shadows does not (gold-panel-rebuild.contract.json unmeasured_inputs). It starts no Spark session. The six kinds and the parcel lane's bake still read the Spark table until they move (W129).",
       "systemd_service": "foundation-gold-versions@parcel.service",
       "systemd_timer": null,
       "state_paths": [],
@@ -108,7 +108,7 @@
           "estimate_seconds": 2400,
           "estimated_from": "computed, not measured: the first shadow build holds every key. It copies every version of the six row sets into a local spool split by 시도 with no sort (402,659,127 land use, 131,850,695 transfer, 39,966,526 forest, 35,888,121 characteristic, 35,887,377 price and 28,498,072 land right rows, Trino $files 2026-11-22) and the 39,861,511 served PNUs, then chooses each set's current rows and folds the documents one 시도 at a time and appends them in one commit. The same path committed 39,861,511 parcel-nearby rows in 1,500 s (2026-11-19); the panel reads about five times those rows, mostly copied rather than sorted: about 2,400 s, inside the 3,240 s share of the 60-minute limit the unit's other builds share. The Spark build took 5,555 s for the whole table (root ADR-0440 §4). Later runs rebuild the changed PNUs only."
         },
-        "unmeasured_reason": "switched off on the host by host_scope=collection before its first measured run (root ADR-0625 2026-12-10 addendum): its runs will be its AWS lane's, which measures them; the pull request that lands the lane switches it on."
+        "unmeasured_reason": "switched off on the host in B5 of the Basin move (root ADR-0635 addendum, W136): its runs are its AWS lane's, and the host measures nothing of them."
       },
       "pool": "duckdb",
       "memory_claim": {
@@ -119,26 +119,25 @@
       "priority_weight": 3,
       "retries": 0,
       "pipeline_graph_edges": [
-        "silver-parcel-boundaries-to-gold-parcel-panel-versions",
-        "silver-land-use-plan-to-gold-parcel-panel-versions",
-        "silver-land-use-zone-code-to-gold-parcel-panel-versions",
-        "silver-land-individual-price-to-gold-parcel-panel-versions",
-        "silver-land-characteristic-to-gold-parcel-panel-versions",
-        "silver-land-forest-ledger-to-gold-parcel-panel-versions",
-        "silver-land-transfer-history-to-gold-parcel-panel-versions",
-        "silver-land-right-registration-to-gold-parcel-panel-versions",
-        "reference-legal-dong-code-change-to-gold-parcel-panel-versions",
-        "reference-legal-dong-code-snapshot-to-gold-parcel-panel-versions",
-        "gold-parcel-panel-to-gold-parcel-panel-versions"
+        "silver-parcel-boundaries-to-gold-parcel-profile",
+        "silver-land-use-plan-to-gold-parcel-profile",
+        "silver-land-use-zone-code-to-gold-parcel-profile",
+        "silver-land-individual-price-to-gold-parcel-profile",
+        "silver-land-characteristic-to-gold-parcel-profile",
+        "silver-land-forest-ledger-to-gold-parcel-profile",
+        "silver-land-transfer-history-to-gold-parcel-profile",
+        "silver-land-right-registration-to-gold-parcel-profile",
+        "reference-legal-dong-code-change-to-gold-parcel-profile",
+        "reference-legal-dong-code-snapshot-to-gold-parcel-profile"
       ],
       "enabled": false,
-      "disabled_reason": "AWS lane pending, owner W136 (coordinator 2026-12-10, msg_c1207a4f4874): host_scope=collection took this derived job off the host and no AWS lane runs it yet, so it runs nowhere until its lane lands; that PR turns it on (collect_lane.runs_nowhere).",
       "enabled_since": null,
       "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      }
+      },
+      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W136): its table gold.parcel_profile lives in the Lakekeeper catalog and its build runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-gold-versions, handover none); the host has no route to that catalog."
     }
   ],
   "assets": [
@@ -200,23 +199,24 @@
       ]
     },
     {
-      "id": "gold-parcel-panel-versions",
+      "id": "gold-parcel-profile",
       "type": "gold_table",
-      "title": "필지 패널 by-PNU 표(판을 쌓는 표)",
-      "description": "필지마다 용도지역·공시지가·토지특성·임야대장·토지이동이력·대지권·법정동 이름을 담는 필지 패널(루트 ADR-0096)을 판을 쌓는 표로(루트 ADR-0564 §1·§2): gold.parcel_panel 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB 가 시도마다 계산하고 발행기가 추가 커밋으로 붙인다. 필지 레인이 옛 표를 굽는 동안은 그 표의 그림자다(옛 표 빌드 태그의 입력 핀으로 짓는다, 루트 ADR-0564 §6).",
+      "title": "필지 프로필(판을 쌓는 표)",
+      "description": "필지마다 용도지역·공시지가·토지특성·임야대장·토지이동이력·대지권·법정동 이름을 담는 필지 패널(루트 ADR-0096)을 판을 쌓는 표로(루트 ADR-0564 §1·§2): gold.parcel_panel 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB 가 시도마다 계산하고 발행기가 추가 커밋으로 붙인다. 이름은 필지 프로필이다(사장 12-10, 산업단지 프로필과 같은 말). AWS 에서 입력의 머리로 짓고(B5 W136), 여섯 종류와 필지 레인의 굽기는 옮겨질 때 이 표를 읽는다(W129). 그때까지 그들은 Basin 에 남은 Spark 표 gold.parcel_panel 을 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "table_name": "gold.parcel_panel_versions",
+      "table_name": "gold.parcel_profile",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "gold.parcel_panel_versions"
+          "value": "gold.parcel_profile"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
@@ -399,7 +399,7 @@
     },
     {
       "from": "silver-parcel-boundaries",
-      "to": "gold-parcel-panel-versions",
+      "to": "gold-parcel-profile",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -409,7 +409,7 @@
     },
     {
       "from": "silver-land-use-plan",
-      "to": "gold-parcel-panel-versions",
+      "to": "gold-parcel-profile",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -419,7 +419,7 @@
     },
     {
       "from": "silver-land-use-zone-code",
-      "to": "gold-parcel-panel-versions",
+      "to": "gold-parcel-profile",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -429,7 +429,7 @@
     },
     {
       "from": "silver-land-individual-price",
-      "to": "gold-parcel-panel-versions",
+      "to": "gold-parcel-profile",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -439,7 +439,7 @@
     },
     {
       "from": "silver-land-characteristic",
-      "to": "gold-parcel-panel-versions",
+      "to": "gold-parcel-profile",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -449,7 +449,7 @@
     },
     {
       "from": "silver-land-forest-ledger",
-      "to": "gold-parcel-panel-versions",
+      "to": "gold-parcel-profile",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -459,7 +459,7 @@
     },
     {
       "from": "silver-land-transfer-history",
-      "to": "gold-parcel-panel-versions",
+      "to": "gold-parcel-profile",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -469,7 +469,7 @@
     },
     {
       "from": "silver-land-right-registration",
-      "to": "gold-parcel-panel-versions",
+      "to": "gold-parcel-profile",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -479,7 +479,7 @@
     },
     {
       "from": "reference-legal-dong-code-change",
-      "to": "gold-parcel-panel-versions",
+      "to": "gold-parcel-profile",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -489,7 +489,7 @@
     },
     {
       "from": "reference-legal-dong-code-snapshot",
-      "to": "gold-parcel-panel-versions",
+      "to": "gold-parcel-profile",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -498,24 +498,14 @@
       "description": "가장 새 법정동 목록이 존재로 적은 이름과 최하위 이름을 필지에 단다. 이름이 바뀐 코드의 필지만 다시 짓는다."
     },
     {
-      "from": "gold-parcel-panel",
-      "to": "gold-parcel-panel-versions",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs"
-      ],
-      "description": "그림자인 동안 옛 표의 foundation-gold-build 태그 커밋이 적은 입력 핀과 서빙 에디션으로 짓는다(루트 ADR-0564 §6): 옛 표의 데이터가 아니라 그 빌드의 핀을 읽는다."
-    },
-    {
-      "from": "gold-parcel-panel-versions",
+      "from": "gold-parcel-profile",
       "to": "parcel-by-pnu-section-packs",
       "relation": "feeds",
       "status": "planned",
       "via": [
         "docs/adr/0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md"
       ],
-      "description": "필지 레인의 넘겨받기 PR 이 레인의 Gold 를 이 표로 바꾸면(판정 equal 뒤, 루트 ADR-0564 §6) 레인의 굽기가 이 표의 현재 행을 읽는다. 그때까지 아무도 읽지 않는 그림자다."
+      "description": "필지 레인의 굽기가 AWS 로 옮겨지면(W129) 이 표의 현재 행을 읽는다. 그때까지 굽기는 Basin 의 Spark 표 gold.parcel_panel 을 읽고, 이 표는 아무도 읽지 않는다."
     }
   ],
   "host_memory": {
@@ -555,17 +545,6 @@
         }
       ],
       "consumers": []
-    }
-  ],
-  "asset_checks": [
-    {
-      "asset": "gold-parcel-panel-versions",
-      "check": "takeover_equal",
-      "blocking": true,
-      "sido": "41",
-      "reads": [
-        "gold-parcel-panel"
-      ]
     }
   ]
 }

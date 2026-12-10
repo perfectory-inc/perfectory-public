@@ -1619,7 +1619,7 @@
           "gold.map_edit_stale": "gold.stale_map_edit",
           "gold.parcel_characteristics": "gold.parcel_characteristic",
           "gold.parcel_land_rights": "gold.parcel_land_right",
-          "gold.parcel_panel_versions": "gold.parcel_panel",
+          "gold.parcel_panel_versions": "gold.parcel_profile",
           "gold.parcel_regulation_zones": "gold.parcel_regulation_zone",
           "gold.real_transaction_region_stats_versions": "gold.real_transaction_region_statistics",
           "gold.unit_price_versions": "gold.unit_official_price",

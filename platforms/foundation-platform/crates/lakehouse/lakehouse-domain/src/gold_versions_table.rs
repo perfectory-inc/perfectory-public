@@ -401,7 +401,7 @@ mod tests {
     fn the_lane_golds_have_their_versions_tables() -> Result<(), String> {
         for (name, key, replaced) in [
             (
-                "gold.parcel_panel_versions",
+                "gold.parcel_profile",
                 ["pnu"].as_slice(),
                 &crate::parcel_panel::GOLD_PARCEL_PANEL,
             ),

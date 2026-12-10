@@ -473,3 +473,21 @@ id 집합, 키마다 그 id, 열마다 개수·해시). 그래서 `admin_boundar
 - 공매도 시간에 따라 바뀐다(빌드 시각에 열린 회차). T17(`lake-compare gold.parcel_public_auction gold.parcel_public_auction 41`)의
   판정은 법원경매와 같다.
 - 순서: 법원경매 PR 뒤 병합·적용 → 빌드 레인 사람의 run → T17 시도 하나 → 굽기 레인 전량 굽기 태그 run → 서빙 날짜 확인.
+
+## 2026-12-10 덧붙임: Basin 이사 B5 — 필지 패널 판 빌드를 AWS 로, 판 표 이름은 `gold.parcel_profile` (W136, 코디네이터 배정)
+
+필지 패널은 레인 줄의 종류가 아니다(`VERSIONED_OUTSIDE_THE_LANES`). 그래서 판 표 이름은 Rust 계약이 정한다.
+`GOLD_PARCEL_PANEL` 의 `Replaced { twin: Some("gold.parcel_profile") }` 이다. 이름은 화면 부품(패널)이 아니라 산업단지 프로필과 같은
+말, 필지 프로필이다(사장 12-10, ADR-0626 같은 날 덧붙임). 필지 경계(`gold.parcel_boundary_served` → `gold.parcel_boundary`)처럼 짝의 이름이
+다르다. 그래서 옛 Spark 표 `gold.parcel_panel` 은 Basin 의 표로 계약 목록과 그래프에 남는다(`not_recreated`).
+
+- 빌드 `gold_parcel_panel_versions_build` → `run-gold-versions`(xlarge, 단계 `parcel_panel_stage.rs`, 명령
+  `build-parcel-panel-versions`). 원장 DB 를 열지 않는다. 생성된 선언은 입력 열 select 와 제 표 write 다.
+- 빌드는 `Serves::Table("gold.parcel_profile")` 이다. 읽는 쪽이 이 표를 읽으므로 그림자가 아니고 입력의 머리로 짓는다.
+  그림자 간선(옛 표 → 판 표)과 `takeover_equal`(시도 41)은 지운다. 판정은 T17
+  `lake-compare gold.parcel_panel gold.parcel_profile 41` 이다.
+- 여섯 종류(`gold_kind_rebuild`)와 필지 레인의 굽기(`by_pnu_serving_bake`)는 그대로 옛 표를 읽는다. 그들의 코드가 그 이름을 읽고,
+  호스트 범위 `collection` 밖이라 어디서도 돌지 않는다. 그들이 옮겨질 때(W129) 이 표를 읽고, 굽기의
+  `by_pnu_serving_manifest_publish::gold_table` 도 그때 바뀐다. 판 표 → 섹션 묶음의 계획 간선이 그것을 적는다.
+- `gold_panel_rebuild`(Spark)는 바뀌지 않는다. 건물 패널이 제 판 빌드로 옮겨질 때 지운다(정리 원장).
+- 순서: 공매 PR 뒤 병합·적용 → 빌드 레인의 첫 run(스스로 선다) → T17 시도 하나.

@@ -118,7 +118,10 @@ pub const GOLD_PARCEL_PANEL: LakehouseTableContract = LakehouseTableContract {
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["pnu"]),
-        twin: None,
+        // Root ADR-0626 rule 7: its versions table since its build moved to AWS (root ADR-0635
+        // addendum, B5 W136), the parcel profile, the word of the industrial complex profile
+        // (owner 12-10).
+        twin: Some("gold.parcel_profile"),
     },
     columns: GOLD_PARCEL_PANEL_COLUMNS,
     // Follows the canonical parcel table it projects: the snapshot the rows were built from.
