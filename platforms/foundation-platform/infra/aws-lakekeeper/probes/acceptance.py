@@ -826,7 +826,7 @@ def lane_content_columns():
     found, directory = {}, os.path.dirname(TABLE_CONTRACTS)
     for name in sorted(name for name in os.listdir(directory) if name.endswith(".json")):
         with open(os.path.join(directory, name), encoding="utf-8") as file:
-            stack = [json.load(file)]
+            stack = [document := json.load(file)]
         while stack:
             item = stack.pop()
             if isinstance(item, dict):
@@ -836,6 +836,9 @@ def lane_content_columns():
                 stack.extend(item.values())
             elif isinstance(item, list):
                 stack.extend(item)
+        if name.startswith("hub-lane-family-"):  # a family entry's are derived: its named columns, pnu, raw_columns
+            for lane, entry in document["lanes"].items():  # (hub_lane_family.rs source_document)
+                found[f"silver.{lane.replace('-', '_')}"] = [*(c for c in entry["columns"] if c != "mgmt_key"), "pnu", "raw_columns"]
     return found
 
 
@@ -848,9 +851,10 @@ class T17Unreadable(Exception):
 
 
 def t17_one(run, contract, table, declared, limit):
-    """One row of the batch result: both sides' current rows at the newest release both hold, by key and row hash
-    (the content columns: the lane's, else every column both hold but the key, version, removal and the load's and
-    the build's own), and up to `limit` keys of each side's rows the other does not hold."""
+    """One row of the batch result: both sides' current rows at the newest release both hold (if none, as when one lane
+    is a release behind, each side's current rows "across releases"), by key and row hash (the content columns: the lane's,
+    else every column both hold but the key, version, removal and the load's and the build's own), and up to `limit`
+    keys of each side's rows the other does not hold."""
     row = {**dict.fromkeys(T17_BATCH_COLUMNS), "table": table}
 
     def ask(sql, what):
@@ -862,8 +866,7 @@ def t17_one(run, contract, table, declared, limit):
     try:
         if contract is None:
             raise T17Unreadable("no contract")
-        held = {side: [item[0] for item in ask(f"DESCRIBE {catalog}.{table}", f"{side} side unreadable")]
-                for side, catalog in (("old", "basin"), ("new", "lk"))}
+        held = {s: [i[0] for i in ask(f"DESCRIBE {c}.{table}", f"{s} side unreadable")] for s, c in (("old", "basin"), ("new", "lk"))}
         latest = contract.get("current_row_latest") or {}
         key, newest = latest.get("key") or [], latest.get("newest_first") or []
         own = {*key, *newest, latest.get("removal_column"), *BUILD_WRITTEN, *LOAD_WRITTEN}
@@ -873,26 +876,29 @@ def t17_one(run, contract, table, declared, limit):
             raise T17Unreadable(f"columns not on both sides: {', '.join(missing)}")
         condition = "TRUE"
         if contract.get("current_rows_sql") and newest and newest[0] not in BUILD_WRITTEN:
-            heads = [ask(f"SELECT max({newest[0]})::VARCHAR FROM {catalog}.{table}", f"newest of {catalog}")[0][0]
-                     for catalog in ("basin", "lk")]
+            heads = [ask(f"SELECT max({newest[0]})::VARCHAR FROM {c}.{table}", f"newest of {c}")[0][0] for c in ("basin", "lk")]
             if None in heads:
-                raise T17Unreadable("a side is empty")
+                raise T17Unreadable(f"{'old' if heads[0] is None else 'new'} side is empty")
             row["upto"] = min(heads)
             condition = f"{newest[0]} <= '{row['upto'].replace(chr(39), chr(39) * 2)}'"
-        for side, catalog in (("old", "basin"), ("new", "lk")):
-            sql, listed = current_hashed(contract, f"{catalog}.{table}", names, condition)
-            ask(f"CREATE OR REPLACE TEMP TABLE t17_{side} AS SELECT {', '.join(listed)} FROM ({sql})", f"{side} side's current rows")
-        only = {"old_only": "(SELECT * FROM t17_old EXCEPT ALL SELECT * FROM t17_new)",
-                "new_only": "(SELECT * FROM t17_new EXCEPT ALL SELECT * FROM t17_old)"}
-        counts = {"old_rows": "t17_old", "new_rows": "t17_new", "rows_old_only": only["old_only"], "rows_new_only": only["new_only"]}
-        keyed = bool(key) and "foundation_row_hash" in listed
-        if keyed:
-            k = ", ".join(key)
-            counts.update(keys_old_only=f"(SELECT {k} FROM t17_old EXCEPT SELECT {k} FROM t17_new)",
-                          keys_new_only=f"(SELECT {k} FROM t17_new EXCEPT SELECT {k} FROM t17_old)",
-                          shared_keys_hash_differs=f"(SELECT DISTINCT {k} FROM {only['old_only']} INTERSECT SELECT {k} FROM t17_new)")
-        for name, relation in counts.items():
-            row[name] = ask(f"SELECT count(*) FROM {relation}", name)[0][0]
+        for _attempt in ("at the common release", "current against current"):
+            for side, catalog in (("old", "basin"), ("new", "lk")):  # a side keeping no versions (Basin gold) is its rows
+                rule = contract if not newest or newest[0] in held[side] else {**contract, "current_rows_sql": None}
+                sql, listed = current_hashed(rule, f"{catalog}.{table}", names, condition)
+                ask(f"CREATE OR REPLACE TEMP TABLE t17_{side} AS SELECT {', '.join(listed)} FROM ({sql})", f"{side} side's current rows")
+            only = {f"{a}_only": f"(SELECT * FROM t17_{a} EXCEPT ALL SELECT * FROM t17_{b})" for a, b in (("old", "new"), ("new", "old"))}
+            counts = {"old_rows": "t17_old", "new_rows": "t17_new", "rows_old_only": only["old_only"], "rows_new_only": only["new_only"]}
+            keyed = bool(key) and "foundation_row_hash" in listed
+            if keyed:
+                k = ", ".join(key)
+                counts.update(keys_old_only=f"(SELECT {k} FROM t17_old EXCEPT SELECT {k} FROM t17_new)",
+                              keys_new_only=f"(SELECT {k} FROM t17_new EXCEPT SELECT {k} FROM t17_old)",
+                              shared_keys_hash_differs=f"(SELECT DISTINCT {k} FROM {only['old_only']} INTERSECT SELECT {k} FROM t17_new)")
+            for name, relation in counts.items():
+                row[name] = ask(f"SELECT count(*) FROM {relation}", name)[0][0]
+            if row["upto"] is None or row["upto"].startswith("no common") or 0 not in (row["old_rows"], row["new_rows"]):
+                break
+            row["upto"], condition = f"no common release: old {heads[0]}, new {heads[1]}", "TRUE"
         for side, relation in only.items():
             if row[f"rows_{side}"]:
                 rows = ask(f"SELECT DISTINCT {k if keyed else '*'} FROM {relation} ORDER BY ALL LIMIT {int(limit)}", side)
@@ -902,8 +908,8 @@ def t17_one(run, contract, table, declared, limit):
         return row
     finally:
         run("DROP TABLE IF EXISTS t17_old; DROP TABLE IF EXISTS t17_new")
-    no_common = row["upto"] is not None and 0 in (row["old_rows"], row["new_rows"])
-    row["verdict"] = "PASS" if not (row["rows_old_only"] or row["rows_new_only"]) else "no common release" if no_common else "DIFF"
+    across = " across releases" if str(row["upto"]).startswith("no common") else ""
+    row["verdict"] = ("DIFF" if row["rows_old_only"] or row["rows_new_only"] else "PASS") + across
     return row
 
 
@@ -911,12 +917,9 @@ def step_lake_diff_batch(tables="moved", skip="", limit="5"):
     """T17 of every remaining moved table in one task (coordinator, 2026-12-10; lake-diff-rows and lake-diff-current
     folded in): `tables` is `moved` (both catalogs hold it) or a comma-separated list, less `skip`, each compared by
     t17_one at the lesser head of its first newest_first column. A line per table as it ends, then one result table."""
-    if not all(re.fullmatch(r"[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*", name) for name in
-               [*([] if tables == "moved" else tables.split(",")), *filter(None, skip.split(","))]):
-        check("tables are namespace.table names", "plain names", [tables, skip])
-        return
-    if not limit.isdigit():
-        check("the limit is a number", "digits", limit)
+    plain = [*([] if tables == "moved" else tables.split(",")), *filter(None, skip.split(","))]
+    if not limit.isdigit() or not all(re.fullmatch(r"[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*", name) for name in plain):
+        check("tables are namespace.table names and the limit a number", "plain names, digits", [tables, skip, limit])
         return
     with open(TABLE_CONTRACTS, encoding="utf-8") as file:
         contracts = json.load(file)["contracts"]
@@ -941,9 +944,8 @@ def step_lake_diff_batch(tables="moved", skip="", limit="5"):
         row = t17_one(run, contracts.get(name), name, declared.get(name), limit)
         emit(note="T17 batch row", seconds=round(time.monotonic() - started), **row)
         result.append(row)
-    emit(note="T17 batch result", columns=list(T17_BATCH_COLUMNS),
-         rows=[[row.get(column) for column in T17_BATCH_COLUMNS] for row in result])
-    failing = [row["table"] for row in result if row["verdict"] != "PASS"]
+    emit(note="T17 batch result", columns=list(T17_BATCH_COLUMNS), rows=[[row.get(c) for c in T17_BATCH_COLUMNS] for row in result])
+    failing = [row["table"] for row in result if not row["verdict"].startswith("PASS")]
     check("T17 batch: every table PASS", 0, len(failing), failing=failing)
 
 
