@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import datetime as dt
 import importlib.util
+import io
 import json
 import pathlib
 import shutil
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("r2_move", ROOT / "scripts" / "ops" / "r2_move.py")
@@ -137,8 +139,60 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ServedBucket:
+    """A bucket's `serving/` folders and objects, as the tool's S3 client lists and reads them."""
+
+    class exceptions:
+        class NoSuchKey(Exception):
+            pass
+
+    def __init__(self, objects: dict[str, bytes]):
+        self.objects = objects
+
+    def get_paginator(self, _operation):
+        bucket = self
+
+        class Pages:
+            def paginate(self, Bucket, Prefix, Delimiter):
+                folders = sorted({Prefix + key[len(Prefix):].split(Delimiter)[0] + Delimiter
+                                  for key in bucket.objects if key.startswith(Prefix) and Delimiter in key[len(Prefix):]})
+                return [{"CommonPrefixes": [{"Prefix": folder} for folder in folders]}]
+
+        return Pages()
+
+    def get_object(self, Bucket, Key):
+        if Key not in self.objects:
+            raise self.exceptions.NoSuchKey(Key)
+        return {"Body": io.BytesIO(self.objects[Key])}
+
+
 class BasinTables(unittest.TestCase):
     """W121e: a Basin table's files are deleted under its own location only, never Bronze or the warehouse."""
+
+    def test_a_table_served_packs_reflect_is_neither_dropped_nor_purged(self):
+        # 2026-12-10: the 12-04 purge took two Gold tables with no writer whose lanes' served packs still reflected
+        # them, so their switch could not be explained (root ADR-0564 §6-5).
+        served = json.dumps({"section_packs": {"gold_table": "gold.example_served", "generation": 3}}).encode()
+        bucket = ServedBucket({
+            "serving/parcels/example/by-pnu/manifest.json": served,
+            "serving/parcels/example/by-pnu/v3/00/pack.bin": b"",
+            "serving/parcels/by-pnu/manifest.json": json.dumps({"gold_table": "gold.example_panel"}).encode(),
+            "serving/parcels/other/by-pnu/v1/00/pack.bin": b"",
+            "serving/tiles/z/0.pbf": b""})
+        with unittest.mock.patch.object(r2_move, "s3", lambda role="READER": bucket):
+            self.assertEqual(r2_move.served_manifests("b"), ["serving/parcels/by-pnu/manifest.json",
+                                                             "serving/parcels/example/by-pnu/manifest.json",
+                                                             "serving/parcels/other/by-pnu/manifest.json"])
+            for table in ("gold.example_served", "gold.example_panel"):
+                with self.subTest(table=table), self.assertRaisesRegex(r2_move.MoveError, "served packs"):
+                    r2_move.refuse_served("b", table)
+            r2_move.refuse_served("b", "gold.example_unserved")
+            with unittest.mock.patch.object(r2_move, "bucket", lambda: "b"), \
+                    unittest.mock.patch.object(r2_move, "basin_table_path", lambda table: table), \
+                    unittest.mock.patch.object(r2_move, "basin", lambda method, path, role="READER": (
+                        {"metadata": {}, "metadata-location": "m"} if method == "GET" else self.fail("dropped"))):
+                with self.assertRaisesRegex(r2_move.MoveError, "served packs"):
+                    r2_move.cmd_basin_drop("gold.example_served", dry_run=False)
 
     WAREHOUSE, TABLE = "01a0107d-153a-7320-9608-1b684ec96414", "01a1c03b-1bbf-7663-b62a-59308dc486a3"
 
