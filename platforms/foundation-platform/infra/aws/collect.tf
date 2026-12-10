@@ -32,6 +32,11 @@ locals {
       write_prefixes = []
       read_prefixes  = ["control/by-pnu-gate-sample/"]
     }
+    # The owner's password's move (owner-password.tf): reads its ciphertext and deletes it, on its prefix alone.
+    (local.owner_password_move.vend_alias) = {
+      write_prefixes = [local.owner_password_move.prefix]
+      read_prefixes  = []
+    }
   })
   # Its caller is infra/aws-ci's role perfectory-ci-cloudflare, which may invoke this alias alone.
   by_pnu_smoke = local.contract.ci.cloudflare.vend_alias

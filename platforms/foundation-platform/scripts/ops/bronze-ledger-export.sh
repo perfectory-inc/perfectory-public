@@ -36,3 +36,7 @@ for ledger in $(python3 -c 'import json, sys; print(" ".join(json.load(open(sys.
     "${RELEASE_ROOT}/config/ledger-dumps.contract.json"); do
   "$(dirname "${BASH_SOURCE[0]}")/ledger-dump-export.sh" "${ledger}"
 done
+
+# The owner's password follows the identity ledger, once and only in its window (config/owner-password-move.contract.json,
+# W130c, root ADR-0644 2026-12-10 addendum 2): encrypted to the AWS key, never in the clear.
+"$(dirname "${BASH_SOURCE[0]}")/owner-password-export.sh"
