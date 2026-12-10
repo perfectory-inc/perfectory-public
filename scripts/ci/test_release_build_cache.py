@@ -180,8 +180,61 @@ class CompilerCache(Buildx):
                 self.assertIn('"$RUSTC_WRAPPER" --start-server || unset RUSTC_WRAPPER; fi', line, dockerfile)
 
 
+class CacheRefused(unittest.TestCase):
+    """2026-12-10 15:49Z the release build 48579365714 failed after compiling the publisher: ghcr.io refused the job's
+    token for the cached layers the final stage counted on. A cache that cannot be read costs a full build (root
+    ADR-0276 §14): the build runs once more without it, and any other failure is the build's own."""
+
+    REFUSED = ("#44 ERROR: failed to copy: httpReadSeeker: failed open: failed to authorize: "
+               "failed to fetch oauth token: denied: denied\n")
+
+    def builds(self, imported: str | None, failure: str) -> list[list[str]]:
+        builds: list[list[str]] = []
+
+        class Built(Exception):
+            pass
+
+        def run(*args, **_):
+            if args[:3] == ("docker", "buildx", "build"):
+                builds.append(list(args))
+                if len(builds) == 1:
+                    raise subprocess.CalledProcessError(1, list(args), output=failure)
+                raise Built
+            return ""
+
+        release = mock.Mock(BUILDKIT_IMAGE="moby/buildkit:v0@sha256:" + "0" * 64)
+        with tempfile.TemporaryDirectory() as scratch, mock.patch.object(build, "run", run), \
+                mock.patch.object(build, "signed_cache", return_value=imported), redirect_stdout(io.StringIO()):
+            (Path(scratch) / "Dockerfile").write_text("FROM rust\n", encoding="utf-8")
+            with self.assertRaises((Built, subprocess.CalledProcessError)):
+                build.build_image(release, "publisher", str(Path(scratch) / "Dockerfile"), ".", {}, Path(scratch),
+                                  Path(scratch), CACHE_REF, True)
+        return builds
+
+    def test_a_refused_cache_is_built_again_without_it(self) -> None:
+        first, second = self.builds(f"{CACHE_REF}@{DIGEST}", self.REFUSED)
+        self.assertIn("--cache-from", first)
+        self.assertNotIn("--cache-from", second)
+
+    def test_a_failure_of_the_build_itself_is_not_built_again(self) -> None:
+        self.assertEqual(len(self.builds(f"{CACHE_REF}@{DIGEST}", "error[E0425]: cannot find value\n")), 1)
+
+    def test_a_cold_build_the_registry_refuses_is_not_built_again(self) -> None:
+        self.assertEqual(len(self.builds(None, self.REFUSED)), 1)
+
+    def test_a_kept_run_streams_its_output_and_keeps_it_on_failure(self) -> None:
+        printed = io.StringIO()
+        with redirect_stdout(printed), self.assertRaises(subprocess.CalledProcessError) as failed:
+            build.run(sys.executable, "-c", "import sys; print('denied'); sys.stderr.write('refused\\n'); sys.exit(3)",
+                      keep=True)
+        self.assertEqual(failed.exception.returncode, 3)
+        self.assertIn("denied", printed.getvalue())
+        self.assertIn("denied", failed.exception.output)
+        self.assertIn("refused", failed.exception.output)
+
+
 class PushCache(unittest.TestCase):
-    def push(self, pushed_digest: str, index: bool = True) -> tuple[str, Path]:
+    def push(self, pushed_digest: str, index: bool = True, refused: bool = False) -> tuple[str, Path]:
         with tempfile.TemporaryDirectory() as scratch:
             exported = Path(scratch) / "cache-publisher"
             exported.mkdir()
@@ -190,6 +243,8 @@ class PushCache(unittest.TestCase):
             subjects = Path(scratch) / "buildcache.sha256"
 
             def run(*args, **_):
+                if refused:
+                    raise subprocess.CalledProcessError(1, list(args))
                 Path(args[args.index("--digestfile") + 1]).write_text(pushed_digest + "\n", encoding="utf-8")
                 return ""
 
@@ -207,6 +262,10 @@ class PushCache(unittest.TestCase):
 
     def test_a_failed_export_attests_nothing(self) -> None:
         recorded, _ = self.push(DIGEST, index=False)
+        self.assertEqual(recorded, "")
+
+    def test_a_refused_push_attests_nothing_and_the_release_goes_on(self) -> None:
+        recorded, _ = self.push(DIGEST, refused=True)
         self.assertEqual(recorded, "")
 
 

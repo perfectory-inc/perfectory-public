@@ -35,7 +35,7 @@ commit="$(json 'print(m["source_commit"])')"
 [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "FAIL release-push: the manifest names no commit" >&2; exit 1; }
 [ -s "$release/manifest.sigstore.json" ] || { echo "FAIL release-push: $release has no manifest.sigstore.json" >&2; exit 1; }
 
-printf '%s' "$GITHUB_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io >/dev/null
+bash "$(dirname "$0")/ghcr-login.sh" skopeo >/dev/null
 
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT

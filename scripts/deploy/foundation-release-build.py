@@ -25,6 +25,7 @@ Sigstore keyless SLSA provenance attestation; the server will verify it before i
 from __future__ import annotations
 
 import argparse
+import collections
 import hashlib
 import importlib.util
 import json
@@ -41,6 +42,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "platforms" / "foundation-platform"
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(PLATFORM / "orchestration" / "dags"))
+from redact import redact  # noqa: E402
 SCHEMA = "foundation-platform.release_manifest.v1"
 # Compose files whose `build:` entries are images the runtime starts; an image two files build from
 # one Dockerfile (the publisher) is built once.
@@ -65,7 +69,22 @@ def admission():
     return module
 
 
-def run(*args: str, cwd: Path = PLATFORM, capture: bool = False, env: dict[str, str] | None = None) -> str:
+def run(*args: str, cwd: Path = PLATFORM, capture: bool = False, env: dict[str, str] | None = None,
+        keep: bool = False) -> str:
+    """`keep` prints the output as it comes, redacted, and keeps its end (both streams) on the CalledProcessError a
+    failure raises, as `output`, so the caller can tell one failure from another."""
+    if keep:
+        tail: collections.deque[str] = collections.deque(maxlen=200)
+        with subprocess.Popen(list(args), cwd=cwd, env=env, text=True, errors="replace", stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT) as process:
+            for line in process.stdout:
+                shown = redact(line)
+                sys.stdout.write(shown)
+                tail.append(shown)
+        sys.stdout.flush()
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, list(args), output="".join(tail))
+        return ""
     result = subprocess.run(list(args), cwd=cwd, check=True, text=True, env=env,
                             stdout=subprocess.PIPE if capture else None)
     return result.stdout if capture else ""
@@ -190,8 +209,12 @@ def push_cache(cache_ref: str, name: str, exported: Path, subjects: Path) -> Non
     if len(manifests) != 1:
         raise ValueError(f"{name}: expected one cache manifest, the export has {len(manifests)}")
     pushed = exported.parent / f"{exported.name}.pushed"
-    run("skopeo", "copy", "--quiet", "--retry-times", "3", "--preserve-digests", "--digestfile", str(pushed),
-        f"oci:{exported}", f"docker://{cache_ref}:buildcache-{name}")
+    try:
+        run("skopeo", "copy", "--quiet", "--retry-times", "3", "--preserve-digests", "--digestfile", str(pushed),
+            f"oci:{exported}", f"docker://{cache_ref}:buildcache-{name}")
+    except subprocess.CalledProcessError:  # a cache that cannot be written costs the next build its cache, not this one
+        print(f"::warning::release-build {name}: buildcache-{name} was not pushed; the next build is cold", flush=True)
+        return
     digest = pushed.read_text(encoding="utf-8").strip()
     if digest != manifests[0]["digest"]:
         raise ValueError(f"{name}: the cache went up as {digest}, not the exported {manifests[0]['digest']}")
@@ -248,6 +271,15 @@ def sccache_settings(writes: bool) -> str | None:
     return "".join(f"export {name}={shlex.quote(value)}\n" for name, value in settings.items())
 
 
+# What BuildKit prints when the registry refuses a layer of the imported cache it already counted on. The
+# importer reads the cache's manifest at the start and fetches a cached layer only when a step needs it, so a
+# refusal then fails the build instead of costing it the cache. 2026-12-10 15:49Z the release build 48579365714
+# had compiled the publisher when ghcr.io refused the job's token for the final image's cached layers:
+#   failed to copy: httpReadSeeker: failed open: failed to authorize: failed to fetch oauth token: denied: denied
+# (containerd's registry resolver: https://github.com/containerd/containerd/blob/main/core/remotes/docker/authorizer.go).
+CACHE_REFUSED = re.compile(r"failed to authorize|failed to fetch (?:oauth|anonymous) token")
+
+
 def build_image(release, name: str, dockerfile: str, context: str, args: dict, work: Path, blobs: Path,
                 cache_ref: str | None = None, cache_read_only: bool = False, *, platform: str | None = None,
                 contexts: dict[str, str] | None = None, cache_subjects: Path | None = None) -> tuple[dict, dict]:
@@ -277,7 +309,8 @@ def build_image(release, name: str, dockerfile: str, context: str, args: dict, w
     run("docker", "buildx", "create", "--name", builder, "--driver", "docker-container",
         "--driver-opt", f"image={release.BUILDKIT_IMAGE}")
     started = time.monotonic()
-    try:
+
+    def buildx(cache: str | None) -> None:
         run("docker", "buildx", "build", "--builder", builder, "--pull", "--provenance=false", "--sbom=false",
             *(arg for key, value in args.items() for arg in ("--build-arg", f"{key}={value}")),
             *(("--platform", platform) if platform else ()),
@@ -285,14 +318,26 @@ def build_image(release, name: str, dockerfile: str, context: str, args: dict, w
             *secrets,
             # Every layer of every stage (mode=max), so cargo-chef's dependency layer survives the run;
             # a cache that cannot be read or written only costs a full build (root ADR-0276 §14).
-            *(("--cache-from", f"type=registry,ref={imported}") if imported else ()),
+            *(("--cache-from", f"type=registry,ref={cache}") if cache else ()),
             # A pull request's dry run, and any ref but main, reads main's cache and never writes it (root
             # ADR-0345): what another ref built must not become a layer a signed release on main is made of.
             *(("--cache-to", f"type=local,dest={exported},mode=max,image-manifest=true,oci-mediatypes=true,"
                "ignore-error=true") if writes else ()),
             # The docker exporter writes the OCI layout (index.json, blobs/sha256) and Docker's
             # manifest.json in one archive: `docker load` reads it, and the blobs are the OCI ones.
-            "--output", f"type=docker,dest={archive}", "-f", dockerfile, context, env=environment)
+            "--output", f"type=docker,dest={archive}", "-f", dockerfile, context, env=environment, keep=True)
+
+    try:
+        try:
+            buildx(imported)
+        except subprocess.CalledProcessError as failed:
+            # A cache that cannot be read only costs a full build (root ADR-0276 §14), also when the registry refuses
+            # its layers after the build counted on them: once more, without it. Any other failure is the build's own.
+            if imported is None or not CACHE_REFUSED.search(failed.output or ""):
+                raise
+            print(f"::warning::release-build {name}: the registry refused the layers of {imported}; "
+                  "built again without the cache", flush=True)
+            buildx(None)
         seconds = round(time.monotonic() - started)
         memory = peak_memory(builder)
     finally:
