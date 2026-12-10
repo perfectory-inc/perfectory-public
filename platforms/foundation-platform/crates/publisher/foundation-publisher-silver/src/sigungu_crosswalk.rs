@@ -1320,12 +1320,18 @@ mod tests {
     }
 
     #[test]
-    fn a_governed_code_missing_from_the_crosswalk_stops_composition() -> anyhow::Result<()> {
-        // 심은 위반: 시도 99 를 통합으로 선언하고 짝은 99110 하나만 둔다.
+    fn a_governed_code_missing_from_the_crosswalk_is_refused_by_the_tally_not_by_composition(
+    ) -> anyhow::Result<()> {
+        // 시도 99 를 통합으로 선언하고 짝은 99110 하나만 둔다. 조립은 원천 코드 그대로(root ADR-0646
+        // PR 4a), 대응표의 거부는 시도 집계가 읽는 resolve 에 남아 고칠 파일을 이름으로 댄다.
         let crosswalk = parse_crosswalk(BASELINE, HUB_FEED)?;
-        let refused = standard_pnu_from_hub_register_codes_via(
-            &crosswalk, "99990", "00101", "0", "0001", "0000",
+        assert_eq!(
+            standard_pnu_from_hub_register_codes_via(
+                &crosswalk, "99990", "00101", "0", "0001", "0000",
+            )?,
+            Some("9999000101100010000".to_owned())
         );
+        let refused = crosswalk.resolve("99990");
         assert!(
             refused.as_ref().is_err_and(|error| {
                 let message = error.to_string();
