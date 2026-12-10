@@ -1,6 +1,6 @@
 //! The plan, the diff and the fingerprint of a versions table's commit, on `DuckDB` tables.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
 use lakehouse_infrastructure::IcebergSnapshotSummary;
@@ -776,4 +776,41 @@ fn a_renumbered_key_whose_document_differs_only_in_its_reissued_fields_is_counte
         None
     );
     Ok(())
+}
+
+#[test]
+fn a_moved_input_whose_base_pin_was_expired_is_lost_and_only_that_one() {
+    // W129 2026-12-10: the land table no longer held the 실거래 build's pin; the code table moved
+    // and still held its own, and the deal table did not move at all.
+    let base = Base {
+        snapshot_id: 1,
+        version_seq: 1,
+        pins: BTreeMap::from([
+            ("silver.land".to_owned(), 796),
+            ("silver.codes".to_owned(), 10),
+            ("silver.deals".to_owned(), 20),
+        ]),
+        code_version: "c".to_owned(),
+        served_edition: None,
+        current_records: 3,
+        fingerprint: (3, 6),
+        as_of: None,
+    };
+    let pins = BTreeMap::from([
+        ("silver.land".to_owned(), 3573),
+        ("silver.codes".to_owned(), 11),
+        ("silver.deals".to_owned(), 20),
+        ("silver.new".to_owned(), 5),
+    ]);
+    let moved = moved(&base, &pins);
+    let held = BTreeMap::from([
+        ("silver.land".to_owned(), BTreeSet::from([3573])),
+        ("silver.codes".to_owned(), BTreeSet::from([10, 11])),
+    ]);
+    assert_eq!(
+        lost(&base, &moved, &held),
+        BTreeMap::from([("silver.land".to_owned(), 796)])
+    );
+    // An input the base never pinned has no base side to lose.
+    assert!(!lost(&base, &moved, &held).contains_key("silver.new"));
 }

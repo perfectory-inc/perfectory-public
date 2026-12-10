@@ -359,8 +359,19 @@ async fn run_by_sido(
         println!("gold-versions {table} nothing to do: its inputs, edition and code are the base commit's");
         return Ok(());
     }
+    // A moved input whose base pin its table no longer holds has no base side to read.
+    let lost = match &base {
+        Some(base) if rehearsal.is_none() => versions::lost_pins(&catalog, base, &moved).await?,
+        _ => BTreeMap::new(),
+    };
+    if !lost.is_empty() {
+        println!(
+            "gold-versions {table} builds every key: its inputs no longer hold the base's pins {lost:?}"
+        );
+    }
     // A rehearsal builds every row of its candidate.
     let every_pnu = rehearsal.is_some()
+        || !lost.is_empty()
         || base.as_ref().is_none_or(|base| {
             base.code_version != code
             || base.served_edition.as_deref() != Some(edition.as_str())
@@ -964,7 +975,7 @@ async fn run_by_sido(
                 "current_records": commit.base.as_ref().map(|base| base.current_records),
                 "content_fingerprint": commit.base.as_ref().map(|base| versions::fingerprint_text(base.fingerprint)),
                 "partitions": {"built": built_sidos, "found_current": current_sidos, "requested": requested},
-                "held": held,
+                "held": held, "lost_base_pins": lost,
                 "every_pnu": every_pnu, "targets": targets,
                 "served_parcels": read.served_parcels, "rows": rows, "read_millis": read.read_millis,
             "phase_millis": phases.0, "checks": checks,
@@ -1061,7 +1072,7 @@ async fn run_by_sido(
             "created_table": created, "snapshot_id": snapshot, "parent_snapshot_id": head,
             "version_seq": version_seq, "run": run, "pins": pins, "moved": moved,
             "served_edition": edition, "shadow_of": shadow_build, "code_version": code, "as_of": as_of,
-            "input_batch": chosen_batch,
+            "input_batch": chosen_batch, "lost_base_pins": lost,
             "every_pnu": every_pnu, "targets": targets, "recorded_explanation": recorded_explanation,
             "served_parcels": read.served_parcels, "rows": rows, "read_millis": read.read_millis,
             "phase_millis": phases.0, "checks": checks,

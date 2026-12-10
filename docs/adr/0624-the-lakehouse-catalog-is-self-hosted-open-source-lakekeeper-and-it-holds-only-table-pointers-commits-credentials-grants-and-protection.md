@@ -406,3 +406,15 @@ AWS 에서 계보 도출(`lineage_derive`, b7f652cd)의 계약 단계가 지역 
 - 시험: `test_lakekeeper_declaration.test_a_disabled_edge_grants_nothing_and_names_no_table`,
   `test_aws_collect_lane.LoadsAfterLoads`(검사의 읽기는 입력이 아니고 고리를 끊는다, 실제 경계 적재는 코드 표 권한을 받지만 기다리지 않는다, 실제 레인에 고리 없음),
   `test_dagster_observe.test_a_table_only_a_check_reads_validates_and_does_not_feed`.
+
+## 덧붙임 (2026-12-10, W129: 정비가 지키기 전에 잃은 고정은 그 판을 통째 빌드로 돌린다)
+
+**측정.**
+- 실거래 판 빌드(실행 2d989556)의 다섯 시도가 모두 같은 줄에서 끝났다. 시도마다 약 27 분이 걸렸다. 그 줄은 기준 쪽 읽기 `silver.land_characteristic AT (VERSION => 796296496214147836)` 이고, 오류는 "Could not find snapshot" 이었다.
+- 같은 날 18:51Z 정비의 `input_pins` 가 네 소비자 모두에 같은 말을 남겼다. 네 소비자는 `gold.parcel_real_transaction`·`gold.place_building_panel`·`gold.place_land_panel`·`gold.place_link` 이고, 말은 "the consumer records a snapshot this table does not hold" 다.
+- 그 고정은 정비가 태그를 달기 전에 이미 표에 없었다. 어디서 잃었는지는 아직 모른다(열린 질문).
+
+**결정.**
+- 판 빌드는 계획 뒤에, 움직인 입력마다 기준 커밋의 고정을 그 표가 아직 쥐는지 본다(`gold_versions_commit::lost_pins`, 표 메타데이터의 스냅숏 목록).
+- 하나라도 잃었으면 그 실행은 통째 빌드(`every_pnu`)다. 통째 빌드는 기준 쪽을 읽지 않고, 다이제스트가 바뀐 열쇠만 덧붙인다.
+- 요약의 `lost_base_pins` 가 잃은 입력과 고정을 적는다. 거부하지 않는다. 고정을 잃은 것은 판의 내용이 아니라 바뀐 열쇠를 찾는 지름길만 없앤다.

@@ -1318,5 +1318,48 @@ pub(crate) fn moved(base: &Base, pins: &BTreeMap<String, i64>) -> BTreeSet<Strin
         .collect()
 }
 
+/// The `moved` inputs whose `base` pin their table no longer holds (`held`: the snapshots each
+/// input's metadata holds), with that pin.
+///
+/// A partial run reads each moved input again at its base pin, to find the keys it changes. A pin
+/// the table expired before the maintenance job kept it under the input tag cannot be read, so the
+/// run builds every key instead, which reads no base side and appends only the keys whose digest
+/// changed (W129 2026-12-10: `silver.land_characteristic` no longer held the 실거래 build's pin;
+/// five partial attempts of 27 minutes each failed on that one read).
+pub(crate) fn lost(
+    base: &Base,
+    moved: &BTreeSet<String>,
+    held: &BTreeMap<String, BTreeSet<i64>>,
+) -> BTreeMap<String, i64> {
+    moved
+        .iter()
+        .filter_map(|input| {
+            let pin = *base.pins.get(input)?;
+            let kept = held.get(input).is_some_and(|ids| ids.contains(&pin));
+            (!kept).then(|| (input.clone(), pin))
+        })
+        .collect()
+}
+
+/// [`lost`], reading the snapshots each moved input that `base` pins still holds.
+///
+/// # Errors
+/// The catalog does not answer, or a moved input no longer exists.
+pub(crate) async fn lost_pins(
+    catalog: &IcebergRestCatalog,
+    base: &Base,
+    moved: &BTreeSet<String>,
+) -> anyhow::Result<BTreeMap<String, i64>> {
+    let mut held = BTreeMap::new();
+    for input in moved.iter().filter(|input| base.pins.contains_key(*input)) {
+        let refs = catalog
+            .load_snapshot_refs(input)
+            .await?
+            .with_context(|| format!("{input} does not exist"))?;
+        held.insert(input.clone(), refs.snapshot_ids.into_iter().collect());
+    }
+    Ok(lost(base, moved, &held))
+}
+
 #[cfg(test)]
 mod tests;
