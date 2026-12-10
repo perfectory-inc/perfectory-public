@@ -845,26 +845,44 @@ def lane_content_columns():
 
 T17_BATCH_COLUMNS = ("table", "releases_old_only", "releases_new_only", "upto", "old_rows", "new_rows", "keys_old_only",
                      "keys_new_only", "rows_old_only", "rows_new_only", "shared_keys_hash_differs", "verdict")
-# What names a release of a table: a vintage, or the load's source snapshot (a land release
-# `vworldkr-land-ownership:20261025`, an object's collection). T17 compares rows only where both catalogs hold the same
-# releases (coordinator 2026-12-10, msg_044ffaa665e8): Lakekeeper's silver.land_ownership held 20250831 alone while
-# Basin held 20261025 too, and the batch reported a Gold DIFF that was a missing load.
+# What names a release of a table: its vintage, or for a release lane's table (a lane contract's silver_refresh: the
+# hub months, the land vintages) the load's source snapshot (`vworldkr-land-ownership:20261025`). T17 compares rows only
+# where both catalogs hold the same releases (coordinator 2026-12-10, msg_044ffaa665e8): Lakekeeper's
+# silver.land_ownership held 20250831 alone while Basin held 20261025 too, and the batch reported a Gold DIFF that was
+# a missing load. Elsewhere source_snapshot_id names no release: a flow table's collection or load batch (Basin's
+# Spark loads wrote `20261019T050328Z+c1`) or a Gold build's Silver snapshot, which differ by catalog; those tables are
+# compared by Bronze object (lake-compare), not here.
 RELEASE_COLUMNS = ("vintage", "source_snapshot_id")
+LANE_CONTRACTS = "/opt/foundation-platform/current/infra/lakehouse/contracts"
 
 
-def release_column(contract, held):
-    """The column naming `held`'s table's releases on both sides: the contract's first newest_first column when it is
-    one of RELEASE_COLUMNS, else source_snapshot_id; None for a table without one (a Gold build's own version)."""
+def release_lane_tables(directory=LANE_CONTRACTS):
+    """The tables a release lane writes: every lane contract's silver_refresh table."""
+    tables = set()
+    for name in sorted(os.listdir(directory)):
+        if name.endswith("-source-objects.json"):
+            with open(os.path.join(directory, name), encoding="utf-8") as file:
+                refresh = json.load(file).get("silver_refresh")
+            if refresh:
+                tables.add(refresh["table"])
+    return frozenset(tables)
+
+
+def release_column(contract, held, table, lanes):
+    """The column naming `table`'s releases on both sides: its vintage (the contract's first newest_first column),
+    else source_snapshot_id when a release lane writes it (`lanes`, release_lane_tables); None for any other table."""
     newest = ((contract or {}).get("current_row_latest") or {}).get("newest_first") or []
-    return next((column for column in (*newest[:1], "source_snapshot_id")
-                 if column in RELEASE_COLUMNS and column in held["old"] and column in held["new"]), None)
+    named = [*newest[:1], *(["source_snapshot_id"] if table in lanes else [])]
+    return next((column for column in named
+                 if column in RELEASE_COLUMNS and (column == "vintage" or table in lanes)
+                 and column in held["old"] and column in held["new"]), None)
 
 
-def release_gap(ask, contract, table, held):
+def release_gap(ask, contract, table, held, lanes):
     """(the release column, the releases Basin holds and Lakekeeper does not, the releases only Lakekeeper holds), or
     None for a table without a release column. A release only Lakekeeper holds is a lane that kept loading after the
     move; one only Basin holds is a load Lakekeeper missed."""
-    column = release_column(contract, held)
+    column = release_column(contract, held, table, lanes)
     if column is None:
         return None
     releases = {side: {item[0] for item in ask(f"SELECT DISTINCT {column}::VARCHAR FROM {catalog}.{table}",
@@ -896,7 +914,7 @@ def t17_one(run, contract, table, declared, limit):
             raise T17Unreadable("no contract")
         held = {s: [i[0] for i in ask(f"DESCRIBE {c}.{table}", f"{s} side unreadable")] for s, c in (("old", "basin"), ("new", "lk"))}
         # The releases first: rows compared across a release one side lacks would report a missed load as a DIFF.
-        gap = release_gap(ask, contract, table, held)
+        gap = release_gap(ask, contract, table, held, release_lane_tables())
         if gap is not None:
             column, missing, ahead = gap
             row["releases_old_only"], row["releases_new_only"] = len(missing), len(ahead)
@@ -964,8 +982,9 @@ def listed_tables(run, tables, skip):
 
 def step_lake_release_sets(tables="moved", skip=""):
     """T17's release check alone, over every moved table (coordinator 2026-12-10, msg_044ffaa665e8): per table, the
-    releases Basin holds that Lakekeeper lacks and those only Lakekeeper holds (release_gap). A line per table, then
-    one result table; it fails while Lakekeeper lacks a release of any table."""
+    releases Basin holds that Lakekeeper lacks and those only Lakekeeper holds (release_gap). A table with no release
+    column (release_column: a flow table, a Gold build) has none and is compared by object (lake-compare). A line per
+    table, then one result table; it fails while Lakekeeper lacks a release of any table."""
     plain = [*([] if tables == "moved" else tables.split(",")), *filter(None, skip.split(","))]
     if not all(re.fullmatch(r"[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*", name) for name in plain):
         check("tables are namespace.table names", "plain names", [tables, skip])
@@ -979,6 +998,7 @@ def step_lake_release_sets(tables="moved", skip=""):
     names = listed_tables(run, tables, skip)
     if names is None:
         return
+    lanes = release_lane_tables()
     result = []
     for name in names:
         row = {"table": name, "column": None, "old_only": None, "new_only": None, "missing": None}
@@ -996,7 +1016,7 @@ def step_lake_release_sets(tables="moved", skip=""):
                     raise T17Unreadable(f"{what}: {status}")
                 return rows
 
-            gap = release_gap(ask, contracts.get(name), name, held)
+            gap = release_gap(ask, contracts.get(name), name, held, lanes)
             if gap is not None:
                 row["column"], missing, ahead = gap
                 row.update(old_only=len(missing), new_only=len(ahead), missing=[str(item) for item in missing[:10]])
