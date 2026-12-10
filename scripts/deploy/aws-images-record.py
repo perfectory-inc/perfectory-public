@@ -19,10 +19,12 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -57,12 +59,37 @@ def manifest_image():
     return module
 
 
+# GHCR answers a read of a manifest it has just taken with "manifest unknown" for a while, and skopeo's --retry-times
+# does not retry that answer: the read waits after each of the release contract's delays, as release-push.sh's does
+# (tools/release-build.contract.json registry.read_delays_seconds and its reason; RELEASE_PUSH_READ_DELAYS overrides
+# them for a self-test).
+RELEASE_CONTRACT = ROOT / "tools" / "release-build.contract.json"
+READ_DELAYS = tuple(int(each) for each in os.environ["RELEASE_PUSH_READ_DELAYS"].split()) if "RELEASE_PUSH_READ_DELAYS" in os.environ else \
+    tuple(json.loads(RELEASE_CONTRACT.read_text(encoding="utf-8"))["registry"]["read_delays_seconds"])
+
+
+def readable(reference: str, digest: str) -> bool:
+    """The raw manifest the registry serves at `reference` hashes to `digest`, read again after each delay."""
+    for delay in (0, *READ_DELAYS):
+        time.sleep(delay)
+        found = subprocess.run(["skopeo", "inspect", "--raw", f"docker://{reference}"], cwd=PLATFORM_TREE, capture_output=True, check=False)
+        if found.returncode == 0 and "sha256:" + hashlib.sha256(found.stdout).hexdigest() == digest:
+            return True
+    return False
+
+
 def push(layout: Path, name: str, digest: str, reference: str) -> None:
-    """One manifest of the layout, byte for byte, read back by digest."""
-    run("skopeo", "copy", "--quiet", "--retry-times", "3", "--preserve-digests", f"oci:{layout}:{name}", f"docker://{reference}")
-    stored = "sha256:" + hashlib.sha256(run("skopeo", "inspect", "--raw", f"docker://{reference}", capture=True).encode()).hexdigest()
-    if stored != digest:
-        raise SystemExit(f"FAIL aws-images: {reference} is {stored} in the registry, not {digest}")
+    """One manifest of the layout, byte for byte: the push's own answer (--digestfile) is the first check, then the
+    registry is read back by that digest (release-push.sh's two checks)."""
+    with tempfile.TemporaryDirectory(prefix="aws-images-push-") as temporary:
+        answer = Path(temporary) / "pushed"
+        run("skopeo", "copy", "--quiet", "--retry-times", "3", "--preserve-digests", "--digestfile", str(answer),
+            f"oci:{layout}:{name}", f"docker://{reference}")
+        pushed = answer.read_text(encoding="utf-8").strip()
+    if pushed != digest:
+        raise SystemExit(f"FAIL aws-images: {reference} went up as {pushed}, not {digest}")
+    if not readable(f"{reference.rsplit(':', 1)[0]}@{digest}", digest):
+        raise SystemExit(f"FAIL aws-images: {reference} is not readable as {digest} after {sum(READ_DELAYS)}s")
 
 
 def index_digest(reference: str) -> str:

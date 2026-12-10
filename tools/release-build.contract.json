@@ -30,6 +30,8 @@
   "artifacts_from_means": "Where release admission takes a release's executable, jars and images (root ADR-0276 §4, §10). server-build: it builds them, as before. registry: it pulls the release CI built and signed from GitHub's container registry by digest and verifies it offline before it installs anything (stage R3, once verify-registry has passed on ten releases, stage R2). Switching back is the rollback.",
   "registry": {
     "package": "foundation-release",
+    "read_delays_seconds": [1, 2, 4, 8, 16, 32],
+    "read_delays_reason": "GHCR answers a read of a manifest it has just taken with manifest unknown for a while (eventual consistency: the 9ceef878 release on 2026-12-02, e3a551ed9's AWS images on 2026-12-10), and skopeo's --retry-times does not retry that answer (containers/common pkg/retry: ErrorCodeManifestUnknown is final). Every push that reads its manifest back (scripts/ci/release-push.sh, scripts/deploy/aws-images-record.py) reads again after each of these delays, about a minute in all, and fails after the last. RELEASE_PUSH_READ_DELAYS overrides them for a self-test only.",
     "check_run": "Build and attest the release",
     "workflow": ".github/workflows/foundation-release-build.yml",
     "ref": "refs/heads/main",
