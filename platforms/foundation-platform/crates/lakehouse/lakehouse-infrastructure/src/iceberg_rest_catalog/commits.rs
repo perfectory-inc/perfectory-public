@@ -9,7 +9,9 @@ use reqwest::StatusCode;
 use lakehouse_domain::LakehouseError;
 use outbound_http_infrastructure::redact_transport_error;
 
-use super::{IcebergRestCatalog, IcebergSnapshotRefs};
+use super::{
+    branch_head, lineage, main_head, unrecorded_editions, IcebergRestCatalog, IcebergSnapshotRefs,
+};
 
 impl IcebergRestCatalog {
     /// Publishes branch `branch` of `table_name` as `main` in one catalog commit and removes the
