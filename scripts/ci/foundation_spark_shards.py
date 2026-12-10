@@ -8,6 +8,9 @@ Prints the shard's targets on one line (nothing: this shard has none) and the wh
 1. Which files: a pull request and the merge queue run the runtime-gated files their change reaches,
    by the suites' own dependency walk (`change_scope.py suites`, root ADR-0313); every other event,
    an unknown comparison, a run-all input, or a change to the runtime or this selection runs all.
+   A change to the lakehouse contract artifact every job reads (foundation_ci_scope.SPARK_CONTRACTS) runs
+   the files that name a table whose contract it altered, in their own source or a job or test module they
+   import; the walk would reach every file through the artifact's loader.
 2. Which shard: longest first onto the least loaded shard, by the durations the job's log measured
    (foundation-spark-runtime-durations.json). A file longer than one slot's even share is split into
    its test classes, or its test methods when it has one class, so it is not the tail by itself; a
@@ -45,24 +48,105 @@ MIN_SPLIT_SECONDS = 60
 TEST_CASE_BASES = frozenset({"unittest.TestCase", "TestCase"})
 
 
-def selected_files(gated: list[str], changed: set[str] | None, suites_answer: Callable[[], str]) -> tuple[list[str], str]:
-    """(the gated files to run, why). `changed` is None when the event does not narrow."""
+CONTRACTS = foundation_ci_scope.SPARK_CONTRACTS
+SOURCES = (TESTS, f"{WORKSPACE}/infra/lakehouse/spark/jobs")
+
+
+def selected_files(
+    gated: list[str],
+    changed: set[str] | None,
+    suites_answer: Callable[[], str],
+    contract_tables: Callable[[], set[str] | None] = lambda: None,
+    names: Callable[[str, set[str]], set[str]] = lambda name, tables: set(),
+) -> tuple[list[str], str]:
+    """(the gated files to run, why). `changed` is None when the event does not narrow. `suites_answer` is the walk
+    of every changed path but the contract artifact; `contract_tables` the tables whose contract the change altered
+    (None: not comparable), `names` the ones of them a file names."""
     if changed is None:
         return list(gated), "every file: this event or comparison does not narrow (root ADR-0313)"
-    runtime = set(foundation_ci_scope.RULES["spark-runtime"]["exact"])
+    runtime = set(foundation_ci_scope.RULES["spark-runtime"]["exact"]) - {CONTRACTS}
     for path in sorted(changed):
         if foundation_ci_scope._runs_all(path) or path in runtime:
             return list(gated), f"every file: {path} changes the runtime or the selection"
-    lines = suites_answer().splitlines()
-    if not lines or lines[0].split("\t", 1)[0] != "some":
-        return list(gated), f"every file: suite selection says {lines[0] if lines else 'nothing (unreadable)'}"
-    reached = {
-        PurePosixPath(line.split("\t", 1)[1]).name
-        for line in lines[1:]
-        if line.startswith("test\t") and str(PurePosixPath(line.split("\t", 1)[1]).parent) == TESTS
-    }
-    chosen = [name for name in gated if name in reached]
-    return chosen, f"{len(chosen)} of {len(gated)} files reach the change ({lines[0].split(chr(9), 1)[-1]})"
+    chosen: set[str] = set()
+    why: list[str] = []
+    if CONTRACTS in changed:
+        tables = contract_tables()
+        if tables is None:
+            return list(gated), f"every file: {CONTRACTS} changed and its two sides could not be compared"
+        naming = {name for name in gated if names(name, tables)}
+        chosen |= naming
+        why.append(f"{len(naming)} name a table whose contract changed ({', '.join(sorted(tables)) or 'none'})")
+    if changed - {CONTRACTS}:
+        lines = suites_answer().splitlines()
+        if not lines or lines[0].split("\t", 1)[0] != "some":
+            return list(gated), f"every file: suite selection says {lines[0] if lines else 'nothing (unreadable)'}"
+        reached = {
+            PurePosixPath(line.split("\t", 1)[1]).name
+            for line in lines[1:]
+            if line.startswith("test\t") and str(PurePosixPath(line.split("\t", 1)[1]).parent) == TESTS
+        }
+        chosen |= reached
+        why.append(f"{len(reached & set(gated))} reach the change ({lines[0].split(chr(9), 1)[-1]})")
+    files = [name for name in gated if name in chosen]
+    return files, f"{len(files)} of {len(gated)} files: " + "; ".join(why)
+
+
+def changed_tables(old: dict | None, new: dict | None) -> set[str]:
+    """The tables a contract artifact's change adds, removes or alters (`None`: the side has no artifact)."""
+    before, after = (old or {}).get("contracts", {}), (new or {}).get("contracts", {})
+    return {table for table in set(before) | set(after)
+            if json.dumps(before.get(table), sort_keys=True) != json.dumps(after.get(table), sort_keys=True)}
+
+
+def contract_tables(base: str, head: str) -> set[str] | None:
+    """`changed_tables` of the artifact at the two commits; None when either side cannot be read."""
+    sides = []
+    for commit in (base, head):
+        shown = subprocess.run(["git", "cat-file", "-e", f"{commit}:{CONTRACTS}"], cwd=ROOT, capture_output=True,
+                               check=False)
+        if shown.returncode != 0:
+            sides.append(None)  # the side has no artifact: every table on the other side changed
+            continue
+        try:
+            text = subprocess.run(["git", "show", f"{commit}:{CONTRACTS}"], cwd=ROOT, check=True,
+                                  capture_output=True).stdout.decode("utf-8")
+            sides.append(json.loads(text))
+        except (OSError, subprocess.CalledProcessError, ValueError):
+            return None
+    return changed_tables(*sides)
+
+
+def named_tables(name: str, tables: set[str], source: Callable[[str], str | None]) -> set[str]:
+    """The tables among `tables` a gated file names as a string: in its own source or in a job or test module it
+    imports, at any depth. `source(module)` is a module's text from SOURCES, or None for any other module."""
+    found: set[str] = set()
+    seen: set[str] = set()
+    stack = [name.removesuffix(".py")]
+    while stack:
+        module = stack.pop()
+        if module in seen:
+            continue
+        seen.add(module)
+        text = source(module)
+        if text is None:
+            continue
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in tables:
+                found.add(node.value)
+            elif isinstance(node, ast.Import):
+                stack += [alias.name.split(".", 1)[0] for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                stack.append(node.module.split(".", 1)[0])
+    return found
+
+
+def module_source(module: str) -> str | None:
+    for directory in SOURCES:
+        path = ROOT / directory / f"{module}.py"
+        if path.is_file():
+            return path.read_text(encoding="utf-8")
+    return None
 
 
 def pieces(name: str, seconds: float, source: str) -> list[tuple[str, float]]:
@@ -127,7 +211,7 @@ def changed_paths() -> set[str] | None:
 def suites_answer() -> str:
     try:
         return subprocess.run(
-            [sys.executable, str(HERE / "change_scope.py"), "suites", "--workspace", WORKSPACE],
+            [sys.executable, str(HERE / "change_scope.py"), "suites", "--workspace", WORKSPACE, "--without", CONTRACTS],
             check=True, capture_output=True, text=True,
         ).stdout
     except (OSError, subprocess.CalledProcessError) as error:
@@ -147,7 +231,11 @@ def main(argv: list[str] | None = None) -> int:
     if not gated:
         print("foundation-spark-shards: no runtime-gated test file found", file=sys.stderr)
         return 1
-    files, why = selected_files(gated, changed_paths(), suites_answer)
+    files, why = selected_files(
+        gated, changed_paths(), suites_answer,
+        lambda: contract_tables(os.environ["CHANGE_SCOPE_BASE"], os.environ["CHANGE_SCOPE_HEAD"]),
+        lambda name, tables: named_tables(name, tables, module_source),
+    )
     durations = json.loads(DURATIONS.read_text(encoding="utf-8"))["seconds"]
     shards = plan(files, durations, args.shards, lambda name: (tests / name).read_text(encoding="utf-8"))
     print(f"foundation-spark-shards: {why}", file=sys.stderr)

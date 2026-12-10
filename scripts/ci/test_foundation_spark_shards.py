@@ -63,6 +63,56 @@ class SelectedFilesTest(unittest.TestCase):
         self.assertEqual(files, [])
 
 
+class ContractChangeTest(unittest.TestCase):
+    """2026-12-10: #2245 gave gold.parcel_public_auction the row-versions shape in the contract artifact the Spark jobs
+    read; the gate was skipped, and main's Spark tests failed from its merge on. The artifact selects the gate, and
+    the files that name a table whose contract changed run, not every file its loader reaches."""
+
+    ARTIFACT = {"contracts": {"gold.a": {"columns": ["pnu"]}, "gold.b": {"columns": ["pnu"]}}}
+
+    def test_the_artifact_is_the_one_the_spark_jobs_read(self):
+        sys.path.insert(0, str(shards.ROOT / shards.WORKSPACE / "infra/lakehouse/spark/jobs"))
+        import platform_contracts
+
+        self.assertEqual(platform_contracts.DEFAULT_CONTRACTS_PATH.resolve().relative_to(shards.ROOT).as_posix(),
+                         shards.CONTRACTS)
+        self.assertIn(shards.CONTRACTS, shards.foundation_ci_scope.RULES["spark-runtime"]["exact"])
+
+    def test_a_contract_change_runs_the_files_naming_a_changed_table(self):
+        named = {"test_a_spark.py": {"gold.a"}, "test_b_iceberg.py": set(), "test_c_spark.py": {"gold.a", "gold.c"}}
+        files, why = shards.selected_files(GATED, {shards.CONTRACTS}, lambda: self.fail("asked the suites"),
+                                           lambda: {"gold.a"}, lambda name, tables: named[name] & tables)
+        self.assertEqual(files, ["test_a_spark.py", "test_c_spark.py"])
+        self.assertIn("gold.a", why)
+
+    def test_a_contract_change_that_cannot_be_compared_runs_every_file(self):
+        files, _ = shards.selected_files(GATED, {shards.CONTRACTS}, lambda: answer(), lambda: None)
+        self.assertEqual(files, GATED)
+
+    def test_the_other_changed_paths_still_run_what_they_reach(self):
+        files, _ = shards.selected_files(
+            GATED, {shards.CONTRACTS, "platforms/foundation-platform/x.py"}, lambda: answer(f"{TESTS}/test_b_iceberg.py"),
+            lambda: {"gold.a"}, lambda name, tables: {"gold.a"} if name == "test_a_spark.py" else set())
+        self.assertEqual(files, ["test_a_spark.py", "test_b_iceberg.py"])
+
+    def test_the_changed_tables_are_the_added_removed_and_altered_ones(self):
+        new = {"contracts": {"gold.a": {"columns": ["pnu", "version_seq"]}, "gold.b": {"columns": ["pnu"]},
+                             "gold.c": {"columns": []}}}
+        self.assertEqual(shards.changed_tables(self.ARTIFACT, new), {"gold.a", "gold.c"})
+        self.assertEqual(shards.changed_tables(None, self.ARTIFACT), {"gold.a", "gold.b"})
+        self.assertEqual(shards.changed_tables(self.ARTIFACT, self.ARTIFACT), set())
+
+    def test_a_table_is_named_by_the_file_or_a_module_it_imports_at_any_depth(self):
+        sources = {
+            "test_x": "import job_x\nfrom job_y import f\n",
+            "job_x": "import helper\nTABLE = 'gold.a'\n",
+            "job_y": "def f(): return 'silver.unrelated'\n",
+            "helper": "SOURCE = 'gold.b'\n",
+        }
+        self.assertEqual(shards.named_tables("test_x.py", {"gold.a", "gold.b", "gold.c"}, sources.get), {"gold.a", "gold.b"})
+        self.assertEqual(shards.named_tables("test_x.py", {"gold.c"}, sources.get), set())
+
+
 class PiecesTest(unittest.TestCase):
     def test_one_class_splits_into_its_test_methods(self):
         self.assertEqual(shards.pieces("test_x.py", 100, ONE_CLASS), [("test_x.T.test_one", 50), ("test_x.T.test_two", 50)])

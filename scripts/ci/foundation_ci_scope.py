@@ -46,6 +46,11 @@ GATES = (
 # this workflow) still leaves them to the merge group. 2026-12-03: S #1854 first failed a Spark test in the merge
 # group and lost an hour and a queue cycle.
 PULL_REQUEST_GATES = frozenset({"spark-runtime"})
+# The lakehouse contract artifact the Spark jobs read every table's shape from (platform_contracts.DEFAULT_CONTRACTS_PATH,
+# held equal by test_foundation_spark_shards.py). A change to it selects the Spark gate, and foundation_spark_shards.py
+# runs the files that name a table whose contract the change altered. 2026-12-10: #2245 gave gold.parcel_public_auction
+# the row-versions shape here; the gate was skipped, and main's Spark tests failed from its merge on.
+SPARK_CONTRACTS = "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
 MERGE_QUEUE_ONLY = frozenset(GATES) - PULL_REQUEST_GATES
 # Jobs that are not path-selected gates and a pull request leaves to the merge queue all the same.
 PULL_REQUEST_LEAVES = ("postgres-integration",)
@@ -111,6 +116,9 @@ RULES = {
     "spark-runtime": {
         "exact": [
             "platforms/foundation-platform/compose.lakehouse.yml",
+            # The contract every Spark job reads its tables' shapes from; foundation_spark_shards.py runs only the
+            # files naming a table whose contract changed (SPARK_CONTRACTS below).
+            "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
             "platforms/foundation-platform/infra/lakehouse/contracts/lakehouse-engine.contract.json",
             # Which files each shard runs (root ADR-0365): a change here runs them all.
             "scripts/ci/foundation-spark-runtime-durations.json",
