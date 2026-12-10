@@ -102,6 +102,37 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
                 sent.append((run.tags.get(self.alerts.WILL_RETRY_TAG), len(self.topic.messages)))
         self.assertEqual(sent, [("true", 0), ("false", 1)])
 
+    def test_a_lane_that_fails_again_is_sent_once_until_a_run_of_it_succeeds(self):
+        # W134, coordinator 2026-12-10: a load whose run failed is asked for again at each waiting tick until one
+        # succeeds (definitions.failed_again), so a six-hour outage fails a run every tick. The first failure of the
+        # lane is sent and the rest of the streak is not; a success starts a new streak; another lane is its own.
+        from dagster import DagsterEventType, build_run_status_sensor_context, job, op
+
+        fails = {"now": True}
+
+        @op
+        def load():
+            if fails["now"]:
+                raise RuntimeError("the catalog answered 503")
+
+        @job
+        def lane():
+            load()
+
+        sent = []
+        for name, failing in (("a", True), ("a", True), ("b", True), ("a", False), ("a", True), ("a", True)):
+            fails["now"] = failing
+            result = lane.execute_in_process(instance=self.instance, raise_on_error=False,
+                                             tags={self.alerts.LANE_TAG: name})
+            if failing:
+                failure = next(event for event in result.all_events if event.event_type == DagsterEventType.RUN_FAILURE)
+                context = build_run_status_sensor_context(
+                    sensor_name="alarm_on_run_failure", dagster_event=failure, dagster_instance=self.instance,
+                    dagster_run=self.instance.get_run_by_id(result.run_id))
+                self.alerts.alarm_on_run_failure(context.for_run_failure())
+            sent.append(len(self.topic.messages))
+        self.assertEqual(sent, [1, 1, 2, 2, 3, 3])
+
     def change(self, key, new, previous):
         from dagster._core.definitions.freshness import FreshnessStateChange
 
