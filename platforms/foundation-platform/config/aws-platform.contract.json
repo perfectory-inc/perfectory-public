@@ -1710,8 +1710,6 @@
         "started_by": "inputs",
         "size": "xlarge",
         "handover": "none",
-        "paused": true,
-        "paused_reason": "Held (coordinator 2026-12-10, msg_e67ed63b062d) until its table is rebuilt: the lane loaded only the newest complete release, so the table lacks the older releases Basin holds (lake-release-sets 2026-12-10), and a release appended now would stack on that, not replay the history. Lifted by the change that declares the table's rebuild (config/lakekeeper-prod.contract.json reconciler.rebuild, root ADR-0124 2026-12-10 addendum) on a release whose land lanes load every complete release oldest first (root ADR-0169 2026-12-10 addendum): that change removes this pause, and the lane replays the ledger's releases into the rebuilt table.",
         "state": "table",
         "secrets": [],
         "environment": {
@@ -1735,8 +1733,6 @@
         "started_by": "inputs",
         "size": "xlarge",
         "handover": "none",
-        "paused": true,
-        "paused_reason": "Held (coordinator 2026-12-10, msg_e67ed63b062d) until its table is rebuilt: the lane loaded only the newest complete release, so the table lacks the older releases Basin holds (lake-release-sets 2026-12-10), and a release appended now would stack on that, not replay the history. Lifted by the change that declares the table's rebuild (config/lakekeeper-prod.contract.json reconciler.rebuild, root ADR-0124 2026-12-10 addendum) on a release whose land lanes load every complete release oldest first (root ADR-0169 2026-12-10 addendum): that change removes this pause, and the lane replays the ledger's releases into the rebuilt table.",
         "state": "table",
         "secrets": [],
         "environment": {
@@ -1760,8 +1756,6 @@
         "started_by": "inputs",
         "size": "xlarge",
         "handover": "none",
-        "paused": true,
-        "paused_reason": "Held (coordinator 2026-12-10, msg_e67ed63b062d) until its table is rebuilt: the lane loaded only the newest complete release, so the table lacks the older releases Basin holds (lake-release-sets 2026-12-10), and a release appended now would stack on that, not replay the history. Lifted by the change that declares the table's rebuild (config/lakekeeper-prod.contract.json reconciler.rebuild, root ADR-0124 2026-12-10 addendum) on a release whose land lanes load every complete release oldest first (root ADR-0169 2026-12-10 addendum): that change removes this pause, and the lane replays the ledger's releases into the rebuilt table.",
         "state": "table",
         "secrets": [],
         "environment": {
@@ -1808,8 +1802,6 @@
         "started_by": "inputs",
         "size": "xlarge",
         "handover": "none",
-        "paused": true,
-        "paused_reason": "Held (coordinator 2026-12-10, msg_e67ed63b062d) until its table is rebuilt: the lane loaded only the newest complete release, so the table lacks the older releases Basin holds (lake-release-sets 2026-12-10), and a release appended now would stack on that, not replay the history. Lifted by the change that declares the table's rebuild (config/lakekeeper-prod.contract.json reconciler.rebuild, root ADR-0124 2026-12-10 addendum) on a release whose land lanes load every complete release oldest first (root ADR-0169 2026-12-10 addendum): that change removes this pause, and the lane replays the ledger's releases into the rebuilt table.",
         "state": "table",
         "secrets": [],
         "environment": {
@@ -1833,8 +1825,6 @@
         "started_by": "inputs",
         "size": "xlarge",
         "handover": "none",
-        "paused": true,
-        "paused_reason": "Held (coordinator 2026-12-10, msg_e67ed63b062d) until its table is rebuilt: the lane loaded only the newest complete release, so the table lacks the older releases Basin holds (lake-release-sets 2026-12-10), and a release appended now would stack on that, not replay the history. Lifted by the change that declares the table's rebuild (config/lakekeeper-prod.contract.json reconciler.rebuild, root ADR-0124 2026-12-10 addendum) on a release whose land lanes load every complete release oldest first (root ADR-0169 2026-12-10 addendum): that change removes this pause, and the lane replays the ledger's releases into the rebuilt table.",
         "state": "table",
         "secrets": [],
         "environment": {
@@ -1858,8 +1848,6 @@
         "started_by": "inputs",
         "size": "xlarge",
         "handover": "none",
-        "paused": true,
-        "paused_reason": "Held (coordinator 2026-12-10, msg_e67ed63b062d) until its table is rebuilt: the lane loaded only the newest complete release, so the table lacks the older releases Basin holds (lake-release-sets 2026-12-10), and a release appended now would stack on that, not replay the history. Lifted by the change that declares the table's rebuild (config/lakekeeper-prod.contract.json reconciler.rebuild, root ADR-0124 2026-12-10 addendum) on a release whose land lanes load every complete release oldest first (root ADR-0169 2026-12-10 addendum): that change removes this pause, and the lane replays the ledger's releases into the rebuilt table.",
         "state": "table",
         "secrets": [],
         "environment": {
@@ -1883,8 +1871,6 @@
         "started_by": "inputs",
         "size": "xlarge",
         "handover": "none",
-        "paused": true,
-        "paused_reason": "Held (coordinator 2026-12-10, msg_e67ed63b062d) until its table is rebuilt: the lane loaded only the newest complete release, so the table lacks the older releases Basin holds (lake-release-sets 2026-12-10), and a release appended now would stack on that, not replay the history. Lifted by the change that declares the table's rebuild (config/lakekeeper-prod.contract.json reconciler.rebuild, root ADR-0124 2026-12-10 addendum) on a release whose land lanes load every complete release oldest first (root ADR-0169 2026-12-10 addendum): that change removes this pause, and the lane replays the ledger's releases into the rebuilt table.",
         "state": "table",
         "secrets": [],
         "environment": {
@@ -1908,8 +1894,6 @@
         "started_by": "inputs",
         "size": "xlarge",
         "handover": "none",
-        "paused": true,
-        "paused_reason": "Held (coordinator 2026-12-10, msg_e67ed63b062d) until its table is rebuilt: the lane loaded only the newest complete release, so the table lacks the older releases Basin holds (lake-release-sets 2026-12-10), and a release appended now would stack on that, not replay the history. Lifted by the change that declares the table's rebuild (config/lakekeeper-prod.contract.json reconciler.rebuild, root ADR-0124 2026-12-10 addendum) on a release whose land lanes load every complete release oldest first (root ADR-0169 2026-12-10 addendum): that change removes this pause, and the lane replays the ledger's releases into the rebuilt table.",
         "state": "table",
         "secrets": [],
         "environment": {
