@@ -26,6 +26,29 @@ locals {
   staff_database = "${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}"
   # identity-api by the identity service's name in the platform's private namespace (identity.tf registers it).
   staff_identity_api = "http://${local.staff.identity_api_name}.${aws_service_discovery_private_dns_namespace.platform.name}:${local.identity_service.api_port}"
+  # The console's cutover (contract staff.console_cutover, W130c): the task joins the console tunnel and writes map edits
+  # with its own token; the host's deploy stops its console in the same release.
+  staff_cutover         = local.staff_runs && local.staff.console_cutover
+  staff_tunnel_metrics  = "127.0.0.1:20241"
+  staff_map_edit_slot   = "FOUNDATION_PLATFORM_MAP_EDIT_STAFF_WRITE_TOKEN"
+  staff_map_edit_url    = "https://${jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).map_edit_gateway.public_hostname}"
+  staff_cutover_secrets = local.staff_cutover ? [data.aws_secretsmanager_secret.staff_tunnel[0].arn, aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn] : []
+}
+
+# The console tunnel's token: infra/identity-edge owns the secret and writes it.
+data "aws_secretsmanager_secret" "staff_tunnel" {
+  count = local.staff_cutover ? 1 : 0
+  name  = local.staff.tunnel_secret
+}
+
+# cloudflared's connections to Cloudflare's edge (identity-config.tf says why the port is the bound).
+resource "aws_vpc_security_group_egress_rule" "staff_tunnel" {
+  for_each          = toset(local.staff_cutover ? ["tcp", "udp"] : [])
+  security_group_id = aws_security_group.staff.id
+  ip_protocol       = each.key
+  from_port         = 7844
+  to_port           = 7844
+  cidr_ipv4         = "0.0.0.0/0"
 }
 
 resource "aws_cloudwatch_log_group" "staff" {
@@ -93,7 +116,7 @@ data "aws_iam_policy_document" "staff_execution" {
   statement {
     sid       = "InjectItsSecrets"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.foundation_runtime.arn, aws_secretsmanager_secret.staff_session.arn, aws_secretsmanager_secret.identity_results.arn]
+    resources = concat([aws_secretsmanager_secret.foundation_runtime.arn, aws_secretsmanager_secret.staff_session.arn, aws_secretsmanager_secret.identity_results.arn], local.staff_cutover_secrets)
   }
 }
 
@@ -144,7 +167,7 @@ resource "aws_ecs_task_definition" "staff" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
-  container_definitions = jsonencode([
+  container_definitions = jsonencode(concat([
     {
       # The host's foundation-api settings (docker-compose.yml), on the task's loopback: only the console calls it. Its
       # password reaches sqlx as PGPASSWORD (the URL names none). Without the host's switch directory an operator
@@ -152,18 +175,23 @@ resource "aws_ecs_task_definition" "staff" {
       name      = "api"
       image     = var.runtime_image
       essential = true
-      environment = [
+      environment = concat([
         { name = "MALLOC_ARENA_MAX", value = "2" },
         { name = "DATABASE_URL", value = "postgres://${local.foundation.runtime_username}@${local.staff_database}?sslmode=require&application_name=foundation-api" },
         { name = "FOUNDATION_PLATFORM_API_BIND_ADDR", value = "127.0.0.1:${local.staff_service.api_port}" },
         { name = "IDENTITY_API_BASE_URL", value = local.staff_identity_api },
         { name = "ZITADEL_ISSUER_URL", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
         { name = "RUST_LOG", value = "info" },
-      ]
-      secrets = [
+        ], local.staff_cutover ? [
+        # The map-edit gateway, with this caller's own token (contract staff.map_edit_write_slot).
+        { name = "FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL", value = local.staff_map_edit_url },
+      ] : [])
+      secrets = concat([
         { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_runtime.arn}:password::" },
         { name = "FOUNDATION_PLATFORM_ZITADEL_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
-      ]
+        ], local.staff_cutover ? [
+        { name = "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN", valueFrom = aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn },
+      ] : [])
       linuxParameters  = { initProcessEnabled = true }
       healthCheck      = { command = ["CMD", "/usr/local/bin/foundation-api", "--healthcheck"], interval = 15, timeout = 5, retries = 4, startPeriod = 30 }
       logConfiguration = local.staff_logs
@@ -192,7 +220,21 @@ resource "aws_ecs_task_definition" "staff" {
       linuxParameters  = { initProcessEnabled = true }
       logConfiguration = local.staff_logs
     },
-  ])
+    ], local.staff_cutover ? [
+    {
+      # The console tunnel's second connector (infra/edge routes console.perfectory.io to 127.0.0.1:3120, where this
+      # task's Dawneer listens as the host's did); healthy only while a connection to the edge is registered.
+      name             = "cloudflared"
+      image            = local.identity_images.cloudflared
+      essential        = true
+      command          = ["tunnel", "--no-autoupdate", "run"]
+      environment      = [{ name = "TUNNEL_METRICS", value = local.staff_tunnel_metrics }]
+      secrets          = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.staff_tunnel[0].arn }]
+      dependsOn        = [{ containerName = "api", condition = "HEALTHY" }]
+      healthCheck      = { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.staff_tunnel_metrics, "ready"], interval = 15, timeout = 5, retries = 4, startPeriod = 30 }
+      logConfiguration = local.staff_logs
+    },
+  ] : []))
 }
 
 resource "aws_ecs_service" "staff" {

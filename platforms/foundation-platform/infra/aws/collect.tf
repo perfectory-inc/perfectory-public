@@ -118,6 +118,8 @@ data "aws_iam_policy_document" "source_secret" {
         [for id in each.value.lanes : aws_iam_role.lane[id].arn],
         [for id in each.value.lanes : aws_iam_role.task_lane[id].arn if contains(keys(local.task_lanes), id)],
         each.value.code_server ? [aws_iam_role.code_server.arn] : [],
+        # The staff task's own map-edit writer token (contract staff.map_edit_write_slot): its execution role injects it.
+        each.value.slot == local.contract.staff.map_edit_write_slot ? ["arn:aws:iam::${local.contract.account.id}:role/perfectory-platform-staff-execution"] : [],
       )
     }
   }

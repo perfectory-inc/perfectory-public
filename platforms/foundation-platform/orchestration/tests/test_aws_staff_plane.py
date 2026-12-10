@@ -31,7 +31,8 @@ class StaffPlaneOnAws(unittest.TestCase):
         self.assertEqual(ingress, [])
         egress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_egress_rule.")
                   and value.get("security_group_id") == "${aws_security_group.staff.id}"]
-        self.assertEqual(egress, ["aws_vpc_security_group_egress_rule.staff_identity_api"])
+        # The console tunnel's edge port, at the cutover only (TheConsoleCutover).
+        self.assertEqual(egress, ["aws_vpc_security_group_egress_rule.staff_identity_api", "aws_vpc_security_group_egress_rule.staff_tunnel"])
         network = body("aws_ecs_service.staff")["network_configuration"][0]
         self.assertFalse(network["assign_public_ip"])
         self.assertEqual(network["security_groups"], ["${aws_security_group.tasks.id}", "${aws_security_group.staff.id}"])
@@ -76,3 +77,32 @@ class StaffPlaneOnAws(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheConsoleCutover(unittest.TestCase):
+    # W130c: one contract flag moves the console: the staff task joins the console tunnel and writes map edits with its
+    # own token, and the host's deploy stops its console. Off until the window.
+    def test_it_is_off_until_the_window_and_one_flag_turns_every_part_on(self) -> None:
+        self.assertFalse(aws_stack.contract()["staff"]["console_cutover"])
+        self.assertEqual(body("local.staff_cutover"), "${local.staff_runs && local.staff.console_cutover}")
+        for address in ("data.aws_secretsmanager_secret.staff_tunnel", "aws_vpc_security_group_egress_rule.staff_tunnel"):
+            self.assertIn("local.staff_cutover", references(body(address)), address)
+        definitions = body("aws_ecs_task_definition.staff")["container_definitions"]
+        self.assertIn("local.staff_cutover ? [", definitions)
+        self.assertIn('{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.staff_tunnel[0].arn }', definitions)
+        self.assertIn("aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn", definitions)
+
+    def test_its_token_slot_is_the_contract_s_and_only_the_staff_execution_role_reads_it(self) -> None:
+        collect = aws_stack.contract()["collect"]
+        self.assertEqual(collect["source_secrets"][body("local.staff_map_edit_slot")], aws_stack.contract()["staff"]["map_edit_write_slot"])
+        self.assertIn("perfectory-platform-staff-execution", json.dumps(body("data.aws_iam_policy_document.source_secret")))
+        # Minted (and so bound to the gateway's write_token_binding, taking it from the host) only by the flip.
+        self.assertNotIn(body("local.staff_map_edit_slot"), collect.get("minted_source_secrets", {}))
+
+    def test_the_host_stops_its_console_when_the_flag_is_on(self) -> None:
+        release = (PLATFORM / "scripts" / "deploy" / "foundation-release.sh").read_text(encoding="utf-8")
+        start = release.index("start_console() {")
+        cutover = release.index('console-on-aws.sh" "${runtime}" && return 0', start)
+        self.assertLess(cutover, release.index("--profile console up", start))
+        stop = (PLATFORM / "scripts" / "deploy" / "console-on-aws.sh").read_text(encoding="utf-8")
+        self.assertLess(stop.index('["staff"]["console_cutover"]'), stop.index("--profile console rm --stop --force dawneer console-tunnel"))

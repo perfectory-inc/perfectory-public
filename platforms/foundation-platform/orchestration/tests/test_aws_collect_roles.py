@@ -247,7 +247,9 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
         declared = aws_stack.contract()["collect"]["source_secrets"]
         # W135: an observed source's token is the code server's (its sensor reads the store's head), no lane's.
         observed = {entry["token_secret"] for entry in aws_stack.contract()["collect"].get("observed_sources", {}).values()}
-        named = {name for lane in lanes().values() for name in lane["secrets"]} | observed
+        # W130c: the staff task's own map-edit writer token (contract staff.map_edit_write_slot) is its own, no lane's.
+        staff = {name for name, slot in declared.items() if slot == aws_stack.contract()["staff"]["map_edit_write_slot"]}
+        named = {name for lane in lanes().values() for name in lane["secrets"]} | observed | staff
         self.assertEqual(named, set(declared), "a key no lane reads, or a lane reading an undeclared key")
 
 
