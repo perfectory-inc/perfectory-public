@@ -1,7 +1,9 @@
 # The staff plane on AWS (owner 2026-12-04 Q1: its own service, apart from identity; W127 plan §2.2-2.3; contract
 # `staff`): one task of foundation-api and the Dawneer console on the task's loopback, as compose.console.yml runs them
 # on the data host. foundation-api reads and writes the platform instance's foundation database as its runtime role and
-# asks identity-api (the identity service, by its private name) for the staff's sessions and decisions; Dawneer keeps its
+# asks identity-api for the staff's sessions and decisions: identity-api runs in this task too, on the loopback, because
+# foundation-api takes an identity address only over HTTPS or on the loopback (identity_token_verifier.rs
+# parse_secure_endpoint_url; 2026-12-10 a private name over plain HTTP stopped every start). Dawneer keeps its
 # sessions in the same database under its own login and signs the staff in at the public issuer.
 #
 # It runs once the release carries both images and the issuer serves (contract identity.serving), a release after that
@@ -24,8 +26,8 @@ locals {
     }
   }
   staff_database = "${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}"
-  # identity-api by the identity service's name in the platform's private namespace (identity.tf registers it).
-  staff_identity_api = "http://${local.staff.identity_api_name}.${aws_service_discovery_private_dns_namespace.platform.name}:${local.identity_service.api_port}"
+  # identity-api on the task's loopback (the container "identity" below).
+  staff_identity_api = "http://127.0.0.1:${local.identity_service.api_port}"
   # The console's cutover (contract staff.console_cutover, W130c): the task joins the console tunnel and writes map edits
   # with its own token; the host's deploy stops its console in the same release.
   staff_cutover         = local.staff_runs && local.staff.console_cutover
@@ -77,28 +79,12 @@ resource "aws_secretsmanager_secret_version" "staff_session" {
 # The staff task: nothing comes in; out through the tasks' group (TLS, the database) and to identity-api's port.
 resource "aws_security_group" "staff" {
   name        = "perfectory-platform-staff"
-  description = "The staff plane task: no inbound; out to identity-api"
+  description = "The staff plane task: no inbound; out to the console tunnel edge at the cutover"
   vpc_id      = aws_vpc.platform.id
 }
 
-resource "aws_vpc_security_group_egress_rule" "staff_identity_api" {
-  security_group_id            = aws_security_group.staff.id
-  ip_protocol                  = "tcp"
-  from_port                    = local.identity_service.api_port
-  to_port                      = local.identity_service.api_port
-  referenced_security_group_id = aws_security_group.identity.id
-}
-
-resource "aws_vpc_security_group_ingress_rule" "identity_api_from_staff" {
-  security_group_id            = aws_security_group.identity.id
-  ip_protocol                  = "tcp"
-  from_port                    = local.identity_service.api_port
-  to_port                      = local.identity_service.api_port
-  referenced_security_group_id = aws_security_group.staff.id
-}
-
-# Execution: pull, write the logs, inject the secrets (the runtime role's and the session login's passwords; the
-# configuration's project id and the console's client). The task's own role opens ECS Exec, the way in until the window.
+# Execution: pull, write the logs, inject the secrets (the runtime role's, the session login's and identity-api's
+# passwords; the configuration's project id and the console's client). The task's own role opens ECS Exec, the way in until the window.
 resource "aws_iam_role" "staff_execution" {
   count                = local.staff_runs ? 1 : 0
   name                 = "perfectory-platform-staff-execution"
@@ -116,7 +102,7 @@ data "aws_iam_policy_document" "staff_execution" {
   statement {
     sid       = "InjectItsSecrets"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = concat([aws_secretsmanager_secret.foundation_runtime.arn, aws_secretsmanager_secret.staff_session.arn, aws_secretsmanager_secret.identity_results.arn], local.staff_cutover_secrets)
+    resources = concat([aws_secretsmanager_secret.foundation_runtime.arn, aws_secretsmanager_secret.staff_session.arn, aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.identity_database.arn], local.staff_cutover_secrets)
   }
 }
 
@@ -169,6 +155,28 @@ resource "aws_ecs_task_definition" "staff" {
   }
   container_definitions = jsonencode(concat([
     {
+      # identity-api, as the identity service ran it (identity ADR-0641) but on the loopback beside its one caller:
+      # it verifies Zitadel's access tokens for the configuration's project with the issuer's published keys and
+      # answers foundation-api's session and policy questions over the identity ledger. Its database password reaches
+      # sqlx as PGPASSWORD (sqlx-postgres 0.8.6 takes it when the URL names none). Ready = its database and its
+      # verifier configuration, never the issuer.
+      name      = "identity"
+      image     = var.identity_image
+      essential = true
+      environment = [
+        { name = "IDENTITY_API_BIND_ADDR", value = "127.0.0.1:${local.identity_service.api_port}" },
+        { name = "IDENTITY_DATABASE_URL", value = "postgres://${local.identity.database.api}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.identity.database.name}?sslmode=require" },
+        { name = "IDENTITY_ZITADEL_ISSUER_URL", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
+      ]
+      secrets = [
+        { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:api::" },
+        { name = "IDENTITY_API_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
+      ]
+      linuxParameters  = { initProcessEnabled = true }
+      healthCheck      = { command = ["CMD", "/usr/local/bin/identity-api", "--healthcheck"], interval = 15, timeout = 5, retries = 4, startPeriod = 30 }
+      logConfiguration = local.staff_logs
+    },
+    {
       # The host's foundation-api settings (docker-compose.yml), on the task's loopback: only the console calls it. Its
       # password reaches sqlx as PGPASSWORD (the URL names none). Without the host's switch directory an operator
       # switch is refused before the ledger records it (state.rs, root ADR-0282 §3) until the window's Dagster path.
@@ -192,6 +200,7 @@ resource "aws_ecs_task_definition" "staff" {
         ], local.staff_cutover ? [
         { name = "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN", valueFrom = aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn },
       ] : [])
+      dependsOn        = [{ containerName = "identity", condition = "HEALTHY" }]
       linuxParameters  = { initProcessEnabled = true }
       healthCheck      = { command = ["CMD", "/usr/local/bin/foundation-api", "--healthcheck"], interval = 15, timeout = 5, retries = 4, startPeriod = 30 }
       logConfiguration = local.staff_logs
@@ -262,8 +271,9 @@ resource "aws_ecs_service" "staff" {
   wait_for_steady_state = true
   # A new session password or identity configuration reaches the task at its next start.
   triggers = {
-    session_password = aws_secretsmanager_secret_version.staff_session.secret_string_wo_version
-    configuration    = local.identity_configuration
+    session_password  = aws_secretsmanager_secret_version.staff_session.secret_string_wo_version
+    database_password = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
+    configuration     = local.identity_configuration
   }
   depends_on = [terraform_data.database_bootstrap, terraform_data.database_migrate, aws_ecs_service.identity, aws_iam_role_policy.staff_execution]
 }
