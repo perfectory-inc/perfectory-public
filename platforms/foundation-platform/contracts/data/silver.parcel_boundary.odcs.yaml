@@ -130,4 +130,6 @@ customProperties:
       - "valid_from_utc"
   - property: "upstreamDatasets"
     value:
+      - "silver.legal_dong_code"
+      - "silver.legal_dong_code_change"
       - "source-vworld-dataset"
