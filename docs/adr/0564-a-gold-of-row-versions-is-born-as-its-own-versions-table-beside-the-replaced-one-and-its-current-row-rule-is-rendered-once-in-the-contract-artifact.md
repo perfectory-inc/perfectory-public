@@ -729,3 +729,26 @@ non-null 수가 같았다. 빌드는 20 초, 메모리 최고점 153 MB, 단계�
 3. **A9 와 함께 사라진다.** naming.contract.json 의 `r2_data_catalog` 가 live·retiring 이 아니게 되면 `orchestration/tests/test_basin_served_reads.py` 가 남은 조각마다 실패한다. 정리 장부의 한 줄이 이것을 추적한다.
 
 **차례.** 이 PR 은 읽기 경로(해석기·파라미터·발급·환경)를 놓는다. 굽기의 설명 단계(Basin 행과 판 표 행의 PNU 별 비교, 내용 검사의 받기와 실패)는 다음 PR 이고, 그 PR 이 위 1 을 코드로 만든다.
+
+## Revision 2026-12-10 (둘째): 재번호된 키는 선언된 다시 발급 칸만 빼고 센다 (결정 3-4, 코디네이터 결정, W129)
+
+**측정**(W121g, Lakekeeper `silver.land_ownership`, 20261025 전후, 표본 아닌 키 전수):
+- 광주(29)·전남(46)의 원천이 20261025 판에서 법정동 코드를 바꿔 모든 행을 다시 냈다. 재번호를 거친 키는 29 = 385,240, 46 = 5,898,631 이다.
+- 그 가운데 94.2% / 95.8% 는 코드·발급 열(`legal_dong_code`·`legal_dong_name`·`source_sigungu_code`·`base_year_month`·`data_reference_date`)만 다르다. 소유·지분 열이나 행 수가 다른 키는 5.8% / 4.1% 다.
+- 코드가 바뀌지 않은 시도의 같은 기간 기준선은 11 = 17.1%, 26 = 8.3% 다. 재키가 소유 내용을 흔든 흔적은 없다.
+- 그런데 소유 Gold 문서는 키마다 발급 날짜를 싣는다. 그래서 두 시도는 키 전부가 바뀐 것으로 세어져 관문 `gold_versions_changed_key_share`(0.5)가 거부했다.
+
+**결정.**
+1. 종류는 문서에서 재번호가 다시 발급하는 칸을 선언한다(`KindVersionsStage::renumbering_reissues`).
+   - 소유는 `base_year_month`, `data_reference_date` 다(`land_ownership_stage::REISSUED_FIELDS`).
+   - 코드는 PNU(키)에 있어 문서에는 코드 칸이 없다.
+   - 선언은 문서를 만드는 SQL 옆에 둔다. 표 계약은 열을 말하고 문서 안의 칸을 말하지 않기 때문이다. 스키마 레지스트리는 Gold 문서가 아니라 굽기가 렌더한 문서를 말한다.
+   - 선언하지 않은 종류는 바뀌지 않는다.
+2. 새 쪽 재번호(`renumbering`)가 서빙 코드로 옮긴 동·리 코드 아래에서 바뀐 키 하나하나를 본다.
+   - 문서가 선언된 칸만 다르고 다른 내용 열(`row_digest`·실행 도장 제외)이 같으면 바뀐 키 한도에 세지 않는다.
+   - 다른 차이는 다른 키와 똑같이 센다. 그래서 실제 소유 변경은 관문에 그대로 보인다.
+   - "설명"(어떤 크기든 받음)이 아니다. 숫자 한도는 그대로이고 세는 키만 줄어든다.
+3. 증거:
+   - 관문 판정은 `keys_changed`(실제), `keys_counted`(한도에 센 것), `renumbered` 를 기록한다. `renumbered` 에는 재번호 아래 바뀐 키 수, 다시 발급만 된 키 수, 문서 칸·열마다 다른 키 수가 들어간다.
+   - 실행 요약도 같은 `renumbered` 를 싣는다.
+   - 커밋의 `keys_changed` 속성은 실제 수 그대로다.
