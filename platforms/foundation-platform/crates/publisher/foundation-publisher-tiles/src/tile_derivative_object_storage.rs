@@ -86,8 +86,18 @@ impl TileDerivativeR2Config {
         let writer_secret_key = required(&mut lookup, WRITE_SECRET_KEY)?;
         let martin_read_access_key_id = required(&mut lookup, READ_ACCESS_KEY)?;
         let martin_read_secret_access_key = required(&mut lookup, READ_SECRET_KEY)?;
+        let writer_session_token = lookup(WRITE_SESSION_TOKEN);
+        let martin_read_session_token = lookup(READ_SESSION_TOKEN);
+        // Two API-token pairs differ by their access keys. Two R2 temporary credentials minted from
+        // one token share the token's id as their access key and differ by their session tokens: on
+        // AWS both pairs are the vendor's (ADR-0618 addendum 5; W135 2026-12-10, every AWS bake was
+        // refused here).
         ensure!(
-            writer_access_key != martin_read_access_key_id,
+            writer_access_key != martin_read_access_key_id
+                || matches!(
+                    (&writer_session_token, &martin_read_session_token),
+                    (Some(writer), Some(reader)) if writer != reader
+                ),
             "writer and Martin read credentials must be distinct"
         );
         let object_prefix = lookup(PREFIX).unwrap_or_else(|| DEFAULT_PREFIX.to_owned());
@@ -103,7 +113,7 @@ impl TileDerivativeR2Config {
                 region: lookup(REGION).unwrap_or_else(|| "auto".to_owned()),
                 access_key_id: writer_access_key,
                 secret_access_key: writer_secret_key,
-                session_token: lookup(WRITE_SESSION_TOKEN),
+                session_token: writer_session_token,
                 credential_process: lookup(WRITE_CREDENTIAL_PROCESS),
                 namespace: R2KeyNamespace::from_settings(
                     lookup(RUNTIME_ENVIRONMENT_ENV).as_deref(),
@@ -112,7 +122,7 @@ impl TileDerivativeR2Config {
             },
             martin_read_access_key_id,
             martin_read_secret_access_key,
-            martin_read_session_token: lookup(READ_SESSION_TOKEN),
+            martin_read_session_token,
             martin_read_credential_process: lookup(READ_CREDENTIAL_PROCESS),
             object_prefix,
         })
@@ -307,6 +317,25 @@ mod tests {
             config.writer.session_token.is_none()
                 && config.reader_config().credential_process.is_none()
         );
+    }
+
+    #[test]
+    fn two_short_pairs_from_one_token_differ_by_their_session_tokens() {
+        // R2 temporary credentials carry their parent token's id as their access key (the AWS tile
+        // lanes' writer and reader pairs, W135 2026-12-10): their session tokens tell them apart, and
+        // the same session token is the same credential.
+        let mut values = valid();
+        values.insert(
+            "FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_ACCESS_KEY_ID",
+            "writer".to_owned(),
+        );
+        values.insert(WRITE_SESSION_TOKEN, "writer-session".to_owned());
+        values.insert(READ_SESSION_TOKEN, "reader-session".to_owned());
+        assert!(TileDerivativeR2Config::from_lookup(|name| values.get(name).cloned()).is_ok());
+        values.insert(READ_SESSION_TOKEN, "writer-session".to_owned());
+        assert!(TileDerivativeR2Config::from_lookup(|name| values.get(name).cloned()).is_err());
+        values.remove(READ_SESSION_TOKEN);
+        assert!(TileDerivativeR2Config::from_lookup(|name| values.get(name).cloned()).is_err());
     }
 
     #[test]
