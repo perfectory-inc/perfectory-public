@@ -129,7 +129,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
                              {f"collect/industrial_land_sale_notice_{source}_collect" for source in ("factoryon", "ilis", "kicox")})
             # The lane's first table holds its ready check; every other one is also asked for when a run did not reach
             # it before its time limit (cut_off, W121g).
-            self.assertIn(node.automation_condition.get_label(), {"inputs_changed", "inputs_changed_or_cut_off"})
+            self.assertIn(node.automation_condition.get_label(), {"inputs_or_code_changed", "inputs_changed_or_cut_off"})
         sensors = {sensor.name: sensor for sensor in module.defs.get_repository_def().sensor_defs}
         self.assertEqual(sensors["industrial_land_sale_notice_silver_automation"].run_tags[collect_lane.KIND_TAG], "silver")
         node = graph.get(dagster.AssetKey(["iceberg", "silver", "industrial_land_sale_notice_attachment"]))
@@ -145,7 +145,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         canonical = dagster.AssetKey(["collect", "industrial_complex_canonical_load"])
         node = graph.get(canonical)
         self.assertEqual({key.to_user_string() for key in node.parent_keys}, {"iceberg/gold/industrial_complex_profile"})
-        self.assertEqual(node.automation_condition.get_label(), "inputs_changed")
+        self.assertEqual(node.automation_condition.get_label(), "inputs_or_code_changed")
         self.assertIn(canonical, graph.get(dagster.AssetKey(["outbox", "catalog"])).parent_keys)
         # A Gold build starts on its Silver loads' tables.
         gold = graph.get(dagster.AssetKey(["iceberg", "gold", "industrial_complex_profile"]))
@@ -178,8 +178,9 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
 
     def test_a_load_starts_when_its_own_logic_changes_and_a_lane_carries_its_files_version(self):
         # Root ADR-0635 (coordinator 2026-12-03): a release that changes only the pairing rules re-pairs, as the host
-        # did on the rules' digest. A load's condition ORs Dagster's code_version_changed() into its inputs' change,
-        # and a lane's assets carry the version of the release files it runs (platform_files and their imports).
+        # did on the rules' digest. A load's condition holds Dagster's code_version_changed() until its sensor asks
+        # (definitions.CODE_CHANGED), and a lane's assets carry the version of the release files it runs (platform_files
+        # and their imports).
         module, collect_lane = load(hosted=set())
 
         def operands(condition):
@@ -645,6 +646,55 @@ class TheConditionStartsIt(unittest.TestCase):
             asked.append({each for each in keys if result.get_num_requested(each)})
         # New tables start at once; then only what the run did not reach; then nothing; a waiting or failed run: nothing.
         self.assertEqual(asked, [set(keys), set(rest), set(), set()])
+
+    def test_a_code_change_while_a_run_of_the_old_code_is_in_progress_starts_the_load_once_that_run_ends(self):
+        # W129, 2026-12-10 (coordinator, W134): the ownership load's run of 15:35-15:56Z was in progress when its code
+        # changed; code_version_changed() was true on that one tick only, the run's materialization handled it, and the
+        # new code never ran. The change now holds until the lane's sensor asks: the tick after the run ends, once.
+        module, _ = load(hosted=set())
+        key, source = dagster.AssetKey(["iceberg", "silver", "x_table"]), dagster.AssetKey(["collect", "x_collect"])
+        start = datetime.datetime(2026, 11, 27, tzinfo=datetime.timezone.utc)
+        state = {}
+
+        def lane(version, during=None):
+            @dagster.asset(key=key, deps=[source], code_version=version,
+                           automation_condition=module.start_condition({"started_by": "inputs"}))
+            def table():
+                if during:
+                    during()
+
+            return [dagster.AssetSpec(source), table]
+
+        def ask(version, minute):
+            result = dagster.evaluate_automation_conditions(
+                defs=dagster.Definitions(assets=lane(version)), instance=state["instance"], cursor=state.get("cursor"),
+                asset_selection=dagster.AssetSelection.assets(key), evaluation_time=start + datetime.timedelta(minutes=minute))
+            state["cursor"] = result.cursor
+            return result.total_requested
+
+        def fresh():
+            state.clear()
+            state["instance"] = dagster.DagsterInstance.ephemeral()
+
+        fresh()
+        asked = [ask("a", 0), ask("a", 1)]
+        # The old code's run is in progress when the new code is first evaluated.
+        run = dagster.materialize(lane("a", during=lambda: asked.append(ask("b", 2))), instance=state["instance"],
+                                  selection=[key])
+        self.assertTrue(run.success)
+        asked += [ask("b", 3), ask("b", 4), ask("b", 5)]
+        # 00:00 new; 00:02 in progress: none; 00:03 the old run ended: asks once; then none.
+        self.assertEqual(asked, [1, 0, 0, 1, 0, 0])
+
+        # The same old run with no code change asks nothing after it.
+        fresh()
+        asked = [ask("a", 0), ask("a", 1)]
+        self.assertTrue(dagster.materialize(lane("a"), instance=state["instance"], selection=[key]).success)
+        self.assertEqual(asked + [ask("a", 3), ask("a", 4)], [1, 0, 0, 0])
+
+        # A change seen on the tick after a request asks once more: that request's run may have run the old code.
+        fresh()
+        self.assertEqual([ask("a", 0), ask("b", 1), ask("b", 2)], [1, 1, 0])
 
     def test_every_lane_has_the_one_condition(self):
         module, collect_lane = load(hosted=set())

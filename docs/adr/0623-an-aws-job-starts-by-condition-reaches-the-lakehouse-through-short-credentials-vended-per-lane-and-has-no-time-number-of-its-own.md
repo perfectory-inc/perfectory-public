@@ -330,3 +330,24 @@ Dagster 1.13.27 의 run 재시도에는 기다림 설정이 없다(`run_retries`
 - 시험:
   - `test_dagster_aws_collectors.test_a_load_failing_again_with_nothing_changed_stops_past_the_retry_budget_and_counts_its_runs`
   - `test_dagster_aws_collectors.test_a_load_failing_with_nothing_changed_is_asked_again_up_to_its_budget_and_again_once_its_inputs_change`
+
+## 2026-12-10 덧붙임: 코드 변경은 그 레인이 다음에 요청할 때까지 남는다 (W134, 코디네이터 msg_0fd5c77292a2)
+
+- **측정.** 소유 적재의 옛 코드 run 이 15:35–15:56Z 에 돌고 있을 때 코드가 바뀌었다(W129, 2026-12-10).
+  `code_version_changed()` 는 한 tick 만 참인 사건이다. 그 tick 에는 run 이 돌고 있어서 `eager()` 가 요청하지 않았다.
+  run 이 끝나 구체화하자 그 구체화가 "처리됨"이 되었다. 그래서 새 코드 53903972 는 한 번도 돌지 않았다.
+  ADR-0635 의 "코드가 바뀌면 적재가 다시 돈다"가 모든 적재 레인에서 깨져 있었다.
+- **결정.** 공통 `start_condition` 한 곳(`definitions.CODE_CHANGED`)에서 고친다. 코드 변경은 그 레인의 센서가 다음에 요청할 때까지
+  남는 상태다(`code_version_changed().since(newly_requested())`). 사건 둘로 상태를 만드는 Dagster 의 문서화된 방법이다
+  (declarative automation, status vs events).
+  - 그 적재나 입력의 run 이 하나도 돌지 않는 첫 tick 에 한 번 요청한다. 변경 전에 요청된 옛 코드 run 은 이 상태를 끝내지 못한다.
+  - 변경을 본 그 tick 의 요청은 상태를 끝내지 않는다. 그 run 이 옛 코드로 돌았을 수 있으므로 한 번 더 요청한다.
+  - 요청한 run 이 실패하면 다시 묻지 않는다. 실패는 `failed_again` 의 몫이다(위 덧붙임). 그래서 실패가 tick 마다 되풀이되지 않는다.
+- **Dagster 기본 기능을 먼저 찾았다.** Dagster 1.13.27 과 upstream main(2026-12-10)에는 "아직 구체화되지 않은 코드 버전" 같은 상태
+  피연산자가 없다. `code_version_changed()` 는 커서만 두는 사건이다. UI 의 Unsynced(stale 원인 CODE)는 자동화 조건이 아니다.
+  임의 Python 조건은 센서를 사용자 코드 서버에서 돌려야 한다(`use_user_code_server`, Preview). 그래서 기본 피연산자 둘을 엮었다.
+- 수집기는 그대로다. 수집기의 코드 버전은 아무것도 시작하지 않는다.
+- 시험: `test_dagster_aws_collectors.TheConditionStartsIt.test_a_code_change_while_a_run_of_the_old_code_is_in_progress_starts_the_load_once_that_run_ends`.
+  - 옛 코드 run 이 도는 동안 새 코드로 평가하면 요청이 없다. run 이 끝난 다음 tick 에 한 번 요청하고, 그다음은 없다.
+  - 코드 변경이 없으면 run 뒤에 아무것도 요청하지 않는다. 요청 바로 다음 tick 에 본 변경은 한 번 더 요청한다.
+  - main 의 `definitions.py` 에서는 `[1, 0, 0, 0, 0, 0]` 으로 실패한다. 변경을 삼킨다.

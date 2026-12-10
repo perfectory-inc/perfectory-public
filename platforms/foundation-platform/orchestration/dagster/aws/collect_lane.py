@@ -851,7 +851,8 @@ def attended_environment(lane, tags):
 
 # A Silver load's re-derivation (root ADR-0120, 2026-12-10 addendum; owner 10-31: all data follows code changes). A
 # lane's code version is the digest of the texts its run derives rows with (platform_files, code_version above), so a
-# release that changes one starts the lane (definitions.LOGIC_CHANGED: Dagster's code_version_changed()), and Dagster
+# release that changes one starts the lane (definitions.CODE_CHANGED: Dagster's code_version_changed(), until the
+# lane's sensor asks), and Dagster
 # records it on each materialization (`dagster/code_version`). Until a run of the lane succeeds under its current
 # version, its runs give that version to the shared plan (silver_load_plan::DERIVATION_ENV), which owes the newest
 # upload of each provider file that no commit records under it besides what is new; the shared commit
