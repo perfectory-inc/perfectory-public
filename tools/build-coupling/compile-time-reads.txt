@@ -177,7 +177,6 @@ platforms/foundation-platform/services/foundation-outbox-publisher/tests/industr
 platforms/foundation-platform/services/foundation-outbox-publisher/tests/lakehouse_quality_cli.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/tests/parcel_boundary_publication.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/tests/parcel_publication_source_evidence.rs:1
-platforms/foundation-platform/services/foundation-outbox-publisher/tests/unit_official_price_publication.rs:3
 platforms/identity-platform/crates/authorization/authorization-domain/tests/route_policy_contract.rs:1
 platforms/identity-platform/crates/authorization/authorization-infrastructure/tests/role_grant_postgres.rs:2
 platforms/identity-platform/crates/staff-identity/staff-identity-infrastructure/src/postgres/session_uow.rs:1

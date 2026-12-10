@@ -198,7 +198,6 @@ mod parcel_registry_load;
 mod real_estate_broker_lookup_load;
 mod registered_factory_silver_load;
 mod rt_molit_silver_load;
-mod unit_official_price_projection_load;
 mod unit_official_price_versions_build;
 use foundation_publisher_collection::vworld_cadastral_silver_shard_export;
 use foundation_publisher_collection::vworld_dataset_collection_plan;
@@ -441,8 +440,6 @@ enum Command {
     /// Root ADR-0618 §2: a tile lane's asset step (`tile_assets`).
     #[command(name = "run-tile-step")]
     RunTileStep,
-    #[command(name = "load-unit-official-price-projection")]
-    LoadUnitOfficialPriceProjection,
     #[command(name = "load-real-estate-broker-lookup")]
     LoadRealEstateBrokerLookup,
     #[command(name = "import-audit-events")]
@@ -1062,9 +1059,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunTileStep => Box::pin(tile_assets::run_step()),
         Command::PublishParcelBoundaryStaticRelease => {
             Box::pin(parcel_boundary_static_release_publish::run())
-        }
-        Command::LoadUnitOfficialPriceProjection => {
-            Box::pin(unit_official_price_projection_load::run())
         }
         Command::LoadRealEstateBrokerLookup => Box::pin(real_estate_broker_lookup_load::run()),
         Command::ImportAuditEvents => Box::pin(audit_import::run()),
