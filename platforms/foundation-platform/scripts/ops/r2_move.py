@@ -25,7 +25,10 @@ key is checked against that. The one exception is explicit, a Basin table's own 
 W121e): `basin-drop` measures a table of the Basin catalog, writes its evidence (its metadata file, so it can be
 registered again) and drops the catalog entry, which keeps the files ("DROP TABLE removes table from catalog but
 keeps data files", Cloudflare's deleting-data page); `basin-purge`, after the rollback window, deletes the files
-under exactly `__r2_data_catalog/<warehouse>/<table uuid>/` and nothing else. Credentials are the lakehouse
+under exactly `__r2_data_catalog/<warehouse>/<table uuid>/` and nothing else. Both refuse a table a by-PNU lane's
+served packs still reflect (its manifest's `gold_table`): a table with no writer can still be what the gateways
+answer from, and a lane switching tables reads it to explain its first bake (root ADR-0564 §6-5; 2026-12-10, the
+purge of 12-04 took gold.parcel_sub_parcels and gold.parcel_building_permits while their lanes still served them). Credentials are the lakehouse
 connection's reader and writer pairs and the Basin catalog's tokens from the environment, never printed; no command
 here writes the bucket's lifecycle itself.
 """
@@ -557,6 +560,54 @@ def table_prefix(metadata: dict) -> str:
     return key
 
 
+# A by-PNU lane's served state lies at `serving/<area>/[<kind>/]by-pnu/manifest.json` (BY_PNU_GENERATION's layout):
+# listed folder by folder, never into a lane's packs.
+SERVING_ROOT = "serving/"
+SERVED_DEPTH = 3
+
+
+def served_manifests(name: str) -> list[str]:
+    """Every by-PNU lane's served manifest key under SERVING_ROOT."""
+    found, level = [], [SERVING_ROOT]
+    for _ in range(SERVED_DEPTH):
+        below = []
+        for prefix in level:
+            for page in s3().get_paginator("list_objects_v2").paginate(Bucket=name, Prefix=prefix, Delimiter="/"):
+                for common in page.get("CommonPrefixes", []):
+                    folder = common["Prefix"]
+                    (found if folder.endswith("/by-pnu/") else below).append(folder)
+        level = below
+    return sorted(folder + "manifest.json" for folder in found)
+
+
+def gold_tables(value) -> Iterator[str]:
+    """Every `gold_table` a served manifest names, at any depth (section packs, a panel's own block)."""
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            if key == "gold_table" and isinstance(inner, str):
+                yield inner
+            else:
+                yield from gold_tables(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from gold_tables(inner)
+
+
+def refuse_served(name: str, table: str) -> None:
+    """Refuses a table a lane's served packs reflect: it stays until that lane bakes from another table."""
+    serving = []
+    for key in served_manifests(name):
+        try:
+            body = s3().get_object(Bucket=name, Key=key)["Body"].read()
+        except s3().exceptions.NoSuchKey:
+            continue
+        if table in set(gold_tables(json.loads(body))):
+            serving.append(key)
+    if serving:
+        raise MoveError(f"{table}: the served packs of {', '.join(serving)} reflect it; it stays until they are baked "
+                        "from another table")
+
+
 def measure(name: str, prefix: str) -> tuple[int, int]:
     count = size = 0
     for page in s3().get_paginator("list_objects_v2").paginate(Bucket=name, Prefix=prefix):
@@ -570,6 +621,7 @@ def cmd_basin_drop(table: str, dry_run: bool) -> dict:
     loaded = basin("GET", path)
     if loaded is None:
         raise MoveError(f"{table}: not in the Basin catalog")
+    refuse_served(name, table)
     prefix = table_prefix(loaded["metadata"])
     objects, size = measure(name, prefix)
     evidence = {"table": table, "metadata_location": loaded["metadata-location"], "prefix": prefix,
@@ -589,6 +641,8 @@ def cmd_basin_purge(table: str, window: dt.timedelta) -> dict:
     evidence = json.loads(s3().get_object(Bucket=name, Key=f"{BASIN_EVIDENCE}/{table}.json")["Body"].read())
     if basin("GET", basin_table_path(table)) is not None:
         raise MoveError(f"{table}: in the Basin catalog again; its files stay")
+    # Served since its drop (or the drop came before this check): register it again from its evidence instead.
+    refuse_served(name, table)
     dropped = dt.datetime.fromisoformat(evidence["dropped_at"].replace("Z", "+00:00"))
     if dt.datetime.now(dt.timezone.utc) - dropped < window:
         raise MoveError(f"{table}: dropped at {evidence['dropped_at']}; its rollback window is not over")
