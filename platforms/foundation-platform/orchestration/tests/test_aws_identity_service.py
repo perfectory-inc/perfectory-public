@@ -52,6 +52,12 @@ class IdentityOnAws(unittest.TestCase):
         self.assertRegex(access["callback"], r"^https://[a-z0-9-]+\.cloudflareaccess\.com/cdn-cgi/access/callback$")
         self.assertIn({"name": "TF_VAR_access", "value": "${jsonencode(local.contract.staff.access)}"}, body("local.identity_config_inputs"))
         self.assertEqual(body("aws_secretsmanager_secret.access_client")["name"], "${local.contract.staff.access.client_secret}")
+        # W130c: the Cloudflare role (infra/aws-ci ReadTheAccessClient) is its one reader; the slot refuses the rest.
+        only = statements("data.aws_iam_policy_document.access_client")["OnlyTheCloudflareRoleReads"]
+        self.assertEqual((only["effect"], only["actions"], only["resources"]), ("Deny", ["secretsmanager:GetSecretValue"], ["*"]))
+        self.assertEqual(only["condition"], [{"test": "ArnNotEquals", "variable": "aws:PrincipalArn", "values": [
+            "arn:aws:iam::${local.contract.account.id}:role${local.contract.ci.path}${local.contract.ci.cloudflare.role}"]}])
+        self.assertTrue(body("aws_secretsmanager_secret_policy.access_client")["block_public_policy"])
         store = body("aws_ecs_task_definition.identity_config")["container_definitions"]
         self.assertIn("tofu output -json access > /results/access.json", store)
         self.assertIn('--secret-id \\"$ACCESS_SECRET\\"', store)
