@@ -164,8 +164,12 @@ class TheHostHalf(unittest.TestCase):
 
 class TheSetOnAws(unittest.TestCase):
     def test_it_runs_once_the_window_pins_an_export_and_only_when_the_pin_changes(self):
-        self.assertIsNone(body("local.owner_password_export"))
-        self.assertIsNone(body("local.owner_password_sha256"))
+        # Both pinned or neither (2026-12-10: the window's one export).
+        export, digest = body("local.owner_password_export"), body("local.owner_password_sha256")
+        self.assertEqual(export is None, digest is None)
+        if export is not None:
+            self.assertRegex(export, owner_password.NAME.pattern)
+            self.assertRegex(digest, owner_password.SHA256.pattern)
         run = body("terraform_data.owner_password")
         self.assertEqual(run["count"], "${local.identity_runs && local.owner_password_export != null && "
                                        "local.owner_password_sha256 != null ? 1 : 0}")

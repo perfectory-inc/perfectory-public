@@ -15,9 +15,9 @@
 locals {
   owner_password_move = jsondecode(file("${path.module}/../../config/owner-password-move.contract.json"))
   # The window's export (`<date>-owner-password`) and its ciphertext's sha256, read from the host job's log line, both
-  # or neither. Null: nothing runs.
-  owner_password_export = null
-  owner_password_sha256 = null
+  # or neither. Null: nothing runs. 2026-12-10: the host's bronze_ledger_export at 08:33:03Z (journal, W130c window).
+  owner_password_export = "2026-12-10-owner-password"
+  owner_password_sha256 = "40abd2f7b2935c375da84fbb9f76c2f69a15f4977dc3dc4e77aa9cad2f9f5352" # gitleaks:allow (the ciphertext's sha256, not a secret)
   owner_password_role   = "perfectory-platform-identity-owner-password"
 }
 
