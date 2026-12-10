@@ -318,8 +318,8 @@ impl LandRelease {
 /// A vintage whose objects do not name exactly its regions (for a 시도 lane the 시도 `sido` lists on the vintage's
 /// day, for a national lane one) is incomplete; the incomplete vintages newer than the last complete one are named in
 /// its `skipped_incomplete`. In a complete vintage, a region with two objects keeps the one the provider updated
-/// later; two with the same or no update date are refused (`release::newest`, the hub lanes' rule), never decided by
-/// key order.
+/// later; two with the same or no update date are refused unless they hold the same bytes (`release::newest`, the hub
+/// lanes' rule), never decided by key order.
 ///
 /// # Errors
 /// No vintage is complete, or a complete vintage's objects are ambiguous.

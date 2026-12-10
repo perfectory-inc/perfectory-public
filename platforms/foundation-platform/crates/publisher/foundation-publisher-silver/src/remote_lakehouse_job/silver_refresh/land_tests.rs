@@ -539,8 +539,11 @@ fn a_national_lane_loads_its_one_newest_object() -> anyhow::Result<()> {
         release.source_snapshot_id(&zone_rule())?,
         "vworldkr-land-use-zone-code:SYNTHETIC-3"
     );
-    // Two objects of one ledger day are a tie unless the provider dates them apart.
-    let tied = [code_table("SYNTHETIC-1", 3)?, code_table("SYNTHETIC-3", 3)?];
+    // Two objects of one ledger day are a tie unless the provider dates them apart, or they hold the
+    // same bytes.
+    let mut other = code_table("SYNTHETIC-3", 3)?;
+    other.object.checksum_sha256 = "d".repeat(64);
+    let tied = [code_table("SYNTHETIC-1", 3)?, other];
     let candidates = land::candidates(&zone_rule(), &tied, |n| n == "LART_LMISZONE.csv")?;
     assert!(land::select(&zone_rule(), &candidates.found, None).is_err());
     Ok(())

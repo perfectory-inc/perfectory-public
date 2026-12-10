@@ -244,8 +244,8 @@ pub(in crate::remote_lakehouse_job) fn select_each(
 /// The object of `candidates` (one region or role of one release) with the latest provider update
 /// date. Two at that date are refused, since nothing says which the provider meant, unless they
 /// hold the same bytes (the ledger's size and SHA-256): one file the provider listed under two
-/// names is one object, and the first key is loaded (2026-12-10: land_use_plan region 50 of
-/// 2026-04-09, `20171128DS00148-1406.zip` and `-1407.zip`; root ADR-0169 2026-12-11 addendum).
+/// names is one object, and the first key is loaded (2026-12-10: two objects of land_use_plan region
+/// 50 of 2026-04-09; root ADR-0169 2026-12-11 addendum).
 ///
 /// # Errors
 /// Refuses a tie of different bytes.
