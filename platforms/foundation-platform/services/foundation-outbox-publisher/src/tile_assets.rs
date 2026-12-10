@@ -6,6 +6,9 @@
 //!
 //! A polygon unit (`admin`, `complex`, root ADR-0618 addendum 6) is one prefix, `all`: its input version is
 //! its served versions table's content fingerprint, its handoff the v1 file of that table's current rows.
+//! The regulation zones (`zoning`, root ADR-0618 addendum 7) are one prefix per layer of
+//! `silver.land_use_zone_area`, which the tiles show as is (root ADR-0373): a layer's input version is
+//! its current rows' count and digest sum, its handoff the v1 file of its current zones.
 //!
 //! - `inputs`: each 시도's input version at the served table's head (root ADR-0618 §2 "입력의 버전"):
 //!   its current rows and digest sum as the head's partition states record them, or its build
@@ -33,6 +36,7 @@ use crate::kind_versions_build::BOUNDARY_SERVED_BUILD;
 use crate::parcel_boundary_handoff_export::{self, Request};
 use crate::polygon_handoff_export::{self, polygon_unit};
 use crate::public_data_control_support::required_env_value;
+use crate::zoning_handoff_export;
 
 /// The bake's own settings' prefix (`lakehouse_tile_bake`): a tile lane's `env_prefix`, so its
 /// contract environment sets the bake's settings and the step's alike.
@@ -87,16 +91,32 @@ fn input_versions(states: &PartitionStates) -> BTreeMap<String, String> {
 /// The one prefix of a polygon unit baked whole (root ADR-0618 addendum 6).
 const WHOLE_PREFIX: &str = "all";
 
-/// The served table the lane's unit bakes: the parcels' by 시도, a polygon unit's whole.
+/// The served table the lane's unit bakes: the parcels' by 시도, a polygon unit's whole, the zones'
+/// Silver by layer.
 fn served_table() -> anyhow::Result<&'static str> {
-    Ok(
-        polygon_unit(&setting("UNIT")?)
-            .map_or(BOUNDARY_SERVED_BUILD.table, |unit| unit.build.table),
-    )
+    let unit = setting("UNIT")?;
+    if unit == zoning_handoff_export::UNIT {
+        return Ok(zoning_handoff_export::TABLE);
+    }
+    Ok(polygon_unit(&unit).map_or(BOUNDARY_SERVED_BUILD.table, |unit| unit.build.table))
+}
+
+/// A fresh directory under the lane's work root for `label`'s scratch files.
+fn scratch(label: &str) -> anyhow::Result<PathBuf> {
+    let work = PathBuf::from(setting("WORK_ROOT")?).join(format!("{label}-{}", Uuid::now_v7()));
+    std::fs::create_dir_all(&work)?;
+    Ok(work)
+}
+
+fn remove(work: &PathBuf) {
+    if let Err(error) = std::fs::remove_dir_all(work) {
+        tracing::warn!(path = %work.display(), error = %error, "failed to remove a scratch directory");
+    }
 }
 
 /// The served table's head: its snapshot and each prefix's input version there: each 시도's for the
-/// parcels, the whole table's content fingerprint for a polygon unit (its one prefix).
+/// parcels, the whole table's content fingerprint for a polygon unit (its one prefix), each layer's
+/// current rows' count and digest sum for the zones.
 async fn head() -> anyhow::Result<Head> {
     let table = served_table()?;
     let history = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
@@ -108,7 +128,13 @@ async fn head() -> anyhow::Result<Head> {
         .first()
         .with_context(|| format!("{table} holds no snapshot"))?
         .snapshot_id;
-    let versions = if polygon_unit(&setting("UNIT")?).is_some() {
+    let unit = setting("UNIT")?;
+    let versions = if unit == zoning_handoff_export::UNIT {
+        let work = scratch("versions")?;
+        let versions = zoning_handoff_export::layer_versions(snapshot, &work);
+        remove(&work);
+        versions?
+    } else if polygon_unit(&unit).is_some() {
         let built = base(&history)?.with_context(|| format!("{table} records no build"))?;
         BTreeMap::from([(WHOLE_PREFIX.to_owned(), fingerprint_text(built.fingerprint))])
     } else {
@@ -146,10 +172,13 @@ async fn bake_partition() -> anyhow::Result<()> {
         .versions
         .get(&prefix)
         .with_context(|| format!("the head {} holds no row of {prefix}", head.snapshot))?;
-    let work =
-        PathBuf::from(setting("WORK_ROOT")?).join(format!("handoff-{prefix}-{}", Uuid::now_v7()));
-    std::fs::create_dir_all(&work)?;
-    let (output, summary) = if let Some(unit) = polygon_unit(&setting("UNIT")?) {
+    let work = scratch(&format!("handoff-{prefix}"))?;
+    let unit = setting("UNIT")?;
+    let (output, summary) = if unit == zoning_handoff_export::UNIT {
+        let (output, summary) = (work.join("served.jsonl"), work.join("summary.json"));
+        zoning_handoff_export::export(&prefix, head.snapshot.parse()?, &output, &summary)?;
+        (output, summary)
+    } else if let Some(unit) = polygon_unit(&unit) {
         ensure!(
             prefix == WHOLE_PREFIX,
             "{} is baked whole, not by prefix {prefix}",
@@ -172,9 +201,7 @@ async fn bake_partition() -> anyhow::Result<()> {
         (output, summary)
     };
     let baked = assets::bake_partition((&prefix, version), (output, summary), &run_id).await;
-    if let Err(error) = std::fs::remove_dir_all(&work) {
-        tracing::warn!(path = %work.display(), error = %error, "failed to remove the prefix handoff");
-    }
+    remove(&work);
     let partition = baked?;
     pipes::outcome(
         if partition.baked {

@@ -129,14 +129,18 @@ class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
         self.assertIn(f'pub const STATIC_RELEASE_OBJECT_ROOT: &str = "{self.collect_lane.TILE_RELEASE_ROOT}";', domain)
         self.assertIn('format!("{}-{release_id}", unit_key.trim())', domain)
         self.assertIn('const CACHE_ROOT: &str = "tiles";', assets)
+        edited = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))[
+            "map_edit_gateway"]["units"]
         for job_id, lane in CONTRACT["collect"]["lanes"].items():
             if "tiles" in lane:
                 unit = lane["tiles"]["unit"]
                 with self.subTest(lane=job_id):
                     self.assertEqual(lane["tiles"]["r2_prefixes"],
                                      [f"{self.collect_lane.TILE_RELEASE_ROOT}/{unit}-", f"tiles/{unit}/"])
-                    # The gateway's lane token, minted by OpenTofu (collect.minted_source_secrets): nothing a person places.
-                    self.assertEqual(lane["secrets"], [self.collect_lane.MAP_EDIT_WRITE_TOKEN])
+                    # The gateway's lane token for a unit the gateway takes edits of (map_edit_gateway.units), minted
+                    # by OpenTofu (collect.minted_source_secrets): nothing a person places. A unit nobody edits (the
+                    # regulation zones, root ADR-0373) holds none, so its release records no fold.
+                    self.assertEqual(lane["secrets"], [self.collect_lane.MAP_EDIT_WRITE_TOKEN] if unit in edited else [])
                     self.assertIn(self.collect_lane.MAP_EDIT_WRITE_TOKEN, CONTRACT["collect"]["minted_source_secrets"])
 
     def test_the_run_gets_both_pairs_with_their_renewal_the_gateways_and_the_actor(self):

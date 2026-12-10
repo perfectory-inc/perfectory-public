@@ -181,6 +181,7 @@ mod shapefile_polygon_reader;
 mod staging_namespace;
 mod table_move;
 mod tile_assets;
+mod zoning_handoff_export;
 use foundation_publisher_tiles::static_release_readdress;
 use foundation_publisher_tiles::static_release_toolchain;
 use foundation_publisher_tiles::tile_derivative_object_storage;

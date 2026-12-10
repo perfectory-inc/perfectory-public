@@ -827,6 +827,50 @@
           "inputs_cron_reason": "Hourly, at 20 past: an edit reaches the ledger within minutes (map_edit_ledger observes the store) and its versions build eagerly after it, so an edit saved before 5 past is on the map within the hour, as the host's hourly fold did. An observation reads only the head's metadata; an unchanged fingerprint starts nothing."
         }
       },
+      "zoning_tile_bake": {
+        "$comment": "Root ADR-0618 addendum 7 (W135): the regulation-zone tiles (root ADR-0373) as the four tile assets of §2 (orchestration/dagster/aws/tile_lane.py), one prefix per layer of silver.land_use_zone_area, which the tiles show as is (no Gold copy): a layer's input version is its current rows' count and digest sum at the head, so a month's change bakes only the layers it touched; its bake reads that layer's current zones as the v1 handoff (zoning_handoff_export.rs), the merge gates the layers' archives and the release publishes them. No edits: it holds no map-edit token.",
+        "role": "zoning-tiles",
+        "command": "run-tile-step",
+        "env_prefix": "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE",
+        "started_by": "inputs",
+        "size": "small",
+        "handover": "none",
+        "state": "table",
+        "database": "publisher",
+        "secrets": [],
+        "environment": {
+          "CONFIRM": "1",
+          "UNIT": "zoning",
+          "TOOL_TIMEOUT_SECONDS": "3600"
+        },
+        "work_dirs": [
+          "WORK_ROOT"
+        ],
+        "write_prefixes": [],
+        "read_prefixes": [],
+        "task": {
+          "family": "perfectory-platform-zoning-tiles",
+          "container": "tiles",
+          "image": "tiles",
+          "python": "/usr/bin/python3",
+          "cpu_architecture": "ARM64",
+          "architecture_reason": "Graviton, as every AWS task (root ADR-0619 §7): the tiles image is built for linux/arm64 (Dockerfile.aws-tiles, GDAL and tippecanoe from source), and nothing in the bake needs another architecture.",
+          "cpu": 4096,
+          "cpu_reason": "4 vCPU and 16 GiB: tippecanoe uses every core while it tiles one layer, the host's whole-unit bake peaked at 3,175M (zoning_tile_bake memory_measured), and each step first reads the layers' versions from the Silver current rows in DuckDB (the small columns of about 1.6 GB, never a geometry). 40 GiB of task storage holds the largest layer's handoff (its geometries as hex text), GDAL's sequence, tippecanoe's spill and the layers' archives the merge joins.",
+          "memory": 16384,
+          "ephemeral_storage_gib": 40
+        },
+        "tiles": {
+          "unit": "zoning",
+          "r2_prefixes": [
+            "gold/vector-tiles/releases/zoning-",
+            "tiles/zoning/"
+          ],
+          "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them (root ADR-0618 2026-12-09 addendum 5): its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and its prefix cache (lakehouse_tile_bake_assets.rs CACHE_ROOT/<unit>/). No other unit's release is in reach.",
+          "inputs_cron": "20 10 * * *",
+          "inputs_cron_reason": "Daily, at 10:20 UTC, the host unit's hour: the zones change with a monthly edition the Silver lane loads; an observation reads the layers' small columns once (one task for a few minutes) and a layer whose version did not move starts nothing."
+        }
+      },
       "gold_parcel_boundary_served_versions_build": {
         "role": "gold-parcel-boundary",
         "command": "run-gold-versions",
