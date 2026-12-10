@@ -1,102 +1,30 @@
 //! Unit-indexed reference-date prices derived from the two HUB registers.
 
 use crate::lakehouse::{
-    LakehouseColumn, LakehouseCurrentRowLatest, LakehouseEditionRead, LakehouseLayer,
-    LakehouseLoadUnit, LakehousePhysicalFormat, LakehouseRowVersions, LakehouseServingRole,
-    LakehouseTableContract, LakehouseWriteDistribution,
+    LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
+    LakehousePhysicalFormat, LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract,
+    LakehouseWriteDistribution,
 };
 
-/// Append-only province batches retaining every assessment reference date.
+/// The unit prices stored as versions under the entity's name.
+///
+/// Root ADR-0317 §5.3; ADR-0626 rule 7: no table name says `versions`. The publisher composes each
+/// vintage in `DuckDB` (`build-unit-official-price-versions`, `unit_official_price_stage`) and
+/// compares it into this table (root ADR-0317 2026-12-10 addendum): the first vintage is stored
+/// whole, then per vintage only the rows of the `(mgm_bldrgst_pk, base_date)` keys whose row
+/// changed and a removal marker per vanished key. Any vintage is the newest version of every key at
+/// or before it. Basin's table of this name holds the retired Spark join's batches, and its
+/// versions are [`SILVER_UNIT_OFFICIAL_PRICE_VERSIONS`], until Basin is switched off.
 pub const SILVER_UNIT_OFFICIAL_PRICE: LakehouseTableContract = LakehouseTableContract {
     table_name: "silver.unit_official_price",
-    layer: LakehouseLayer::Silver,
-    physical_format: LakehousePhysicalFormat::Parquet,
-    serving_role: LakehouseServingRole::Canonical,
-    current_row_predicate: None,
-    row_versions: LakehouseRowVersions::Editions {
-        edition_column: "source_snapshot_id",
-        newest_first: &["vintage"],
-        per: &[],
-        read: LakehouseEditionRead::Newest,
-    },
-    columns: &[
-        LakehouseColumn {
-            name: "mgm_bldrgst_pk",
-            logical_type: "string",
-            required: true,
-        },
-        LakehouseColumn {
-            name: "pnu",
-            logical_type: "string",
-            required: true,
-        },
-        LakehouseColumn {
-            name: "dong_name",
-            logical_type: "string",
-            required: true,
-        },
-        LakehouseColumn {
-            name: "ho_name",
-            logical_type: "string",
-            required: true,
-        },
-        LakehouseColumn {
-            name: "base_date",
-            logical_type: "string",
-            required: true,
-        },
-        LakehouseColumn {
-            name: "price_won",
-            logical_type: "long",
-            required: true,
-        },
-        LakehouseColumn {
-            name: "sido",
-            logical_type: "string",
-            required: true,
-        },
-        LakehouseColumn {
-            name: "source_snapshot_id",
-            logical_type: "string",
-            required: true,
-        },
-        // The vintage the batch joined: what orders the batches, so a reader takes the newest
-        // without parsing the batch id (root ADR-0286 stage 1c). The job always fills it and the
-        // deploy backfills the batches appended before it (lakehouse_schema_migrate.BACKFILLS).
-        // Not required: the scan reads data files of the earlier 9-column shape, which Iceberg
-        // serves with the column null (root ADR-0259 section 3).
-        LakehouseColumn {
-            name: "vintage",
-            logical_type: "string",
-            required: false,
-        },
-        LakehouseColumn {
-            name: "source_record_id",
-            logical_type: "string",
-            required: true,
-        },
-    ],
-    partition_spec: &["sido"],
-    sort_order: &["pnu", "dong_name", "ho_name", "base_date"],
-    write_distribution: LakehouseWriteDistribution::Hash,
-    quality_gates: &[
-        "append_only",
-        "pnu_not_null",
-        "source_snapshot_id_not_null",
-        "source_record_id_not_null",
-    ],
-    load: LakehouseLoadUnit::Object {
-        column: "source_record_id",
-        object_prefix: None,
-        object_suffix_separator: None,
-    },
+    ..SILVER_UNIT_OFFICIAL_PRICE_VERSIONS
 };
 
-/// The unit prices stored as versions (root ADR-0317).
+/// Basin's unit price versions beside the Spark join's batches (root ADR-0317 §5.2).
 ///
-/// A vintage's join appends only the rows of the `(mgm_bldrgst_pk, base_date)` keys whose row
-/// changed and a removal marker per vanished key. Any vintage is the newest version of every key at or before it (`platform_contracts.rows_as_of`),
-/// equal on every column but the load's to the batch `silver.unit_official_price` holds for it.
+/// The host's one-time migration wrote it, equal per vintage on every column but the load's to the
+/// batch Basin's `silver.unit_official_price` holds for it. Lakekeeper holds this shape under the
+/// entity's name, [`SILVER_UNIT_OFFICIAL_PRICE`].
 pub const SILVER_UNIT_OFFICIAL_PRICE_VERSIONS: LakehouseTableContract = LakehouseTableContract {
     table_name: "silver.unit_official_price_versions",
     layer: LakehouseLayer::Silver,

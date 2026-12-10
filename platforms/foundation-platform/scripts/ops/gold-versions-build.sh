@@ -23,8 +23,8 @@
 # unit-price → build-unit-price-versions (root ADR-0190·0204, ADR-0564 §9 차례 4: 호 공시가격 레인의 Gold, 같은 그림자 길).
 # place-id → build-place-id-versions (root ADR-0113 §8·0481, 레인 밖 표 둘: 발행 ID 목록·ID↔코드 연결표,
 # 옛 표의 마지막 발행이 읽은 입력으로; ADR-0564 §6-9).
-# unit-official-price → build-unit-official-price-versions (root ADR-0317 §6: Spark 조합 unit_official_price.py 의
-# 그림자 — 표는 이행이 쓰므로 아무것도 쓰지 않고, 판정이 가장 새 배치를 그 배치의 핀으로 다시 조합해 Spark 의 행과 맞춘다).
+# unit-official-price → build-unit-official-price-versions (root ADR-0317 2026-12-10 덧붙임: 판마다 세대 가격을 DuckDB 로
+# 조합해 silver.unit_official_price 에 바뀐 키만 쌓는다; Spark 조합과 일회성 이행을 대신했다. 운영은 AWS 레인).
 # complex-catalog → build-complex-catalog-versions (root ADR-0426: 산업단지 목록, 1,442행이라 시도 고리 없이 한 번에;
 # 손으로 지은 옛 표라 태그가 없어 같은 길로 가장 새 커밋과 그 시각의 입력을 따른다).
 # 그림자 커밋 뒤에는(그리고 그 머리의 판정이 끝까지 돌 때까지 다음 실행마다) 같은 유닛이 넘겨받기 판정

@@ -277,17 +277,22 @@ class IncrementalGoldIcebergTest(unittest.TestCase):
         self.assertIn("parity sample", stale["rebuild"]["full_reason"])
         self.assertEqual(self.content("building_panel", job), self.content("building_panel_full", job))
 
-    def test_an_appended_price_batch_is_its_own_change_set(self):
-        """Root ADR-0189: appends are read as the change set; a switched batch maps the row difference
-        of the two batches (root ADR-0326)."""
+    def test_an_appended_price_vintage_reaches_only_the_keys_it_changes(self):
+        """Root ADR-0189: appends are read as the change set; a versioned input (the unit prices, root
+        ADR-0317 2026-12-10 addendum) is read by the difference of its current rows (root ADR-0180)."""
         import building_panel_silver_to_gold as job
 
         names = self.building_tables()
         for name in names.values():
             self.create(name)
         data = self.building_v1()
-        batch_a, batch_b = "price:1|exclusive:2|vintage:202501", "price:3|exclusive:4|vintage:202601"
-        prices_a = [{**row, "source_snapshot_id": batch_a} for row in data["prices"]]
+        # Each vintage appends the (unit, reference date) keys it changes and a removal marker for each
+        # key it lost; a key's newest vintage is its current row (the contract's `current_row_latest`).
+        vintage_a = {"source_snapshot_id": "price:1|exclusive:2|vintage:202501", "vintage": "202501",
+                     "ingested_at_utc": datetime(2098, 1, 1)}
+        vintage_b = {"source_snapshot_id": "price:3|exclusive:4|vintage:202601", "vintage": "202601",
+                     "ingested_at_utc": datetime(2099, 1, 1)}
+        prices_a = [{**row, **vintage_a} for row in data["prices"]]
         # Floor batches are ordered by their ingest instant (the floors contract's `newest_first`).
         floors_a = [{**row, "ingested_at_utc": datetime(2098, 1, 1)} for row in data["floors"]]
         data = {**data, "prices": prices_a, "floors": floors_a}
@@ -296,33 +301,34 @@ class IncrementalGoldIcebergTest(unittest.TestCase):
         price = names["prices"]
         phases = ("affected", "restrict", "build", "parity", "merge")
 
-        # A new vintage, appended in two snapshots: its history drops U1 (PNU 1 loses its price,
-        # a row only the old batch held), adds a date to U5 and corrects U7; the rest repeat.
-        prices_b = [{**row, "source_snapshot_id": batch_b, "price_won": 1 if row["mgm_bldrgst_pk"] == "U7"
-                     else row["price_won"]} for row in prices_a if row["mgm_bldrgst_pk"] != "U1"]
-        prices_b.append({**prices_b[1], "base_date": "20260101", "price_won": 5})
-        self.append(price, prices_b[:5])
-        pins2 = {**pins1, price: self.append(price, prices_b[5:])}
+        # A new vintage, appended in two snapshots: U1 is removed (PNU 1 loses its price), U5 gains a
+        # date and U7 is corrected; no other key is in it.
+        by_unit = {row["mgm_bldrgst_pk"]: row for row in prices_a}
+        self.append(price, [{**by_unit["U1"], **vintage_b, "row_state": "removed"}])
+        pins2 = {**pins1, price: self.append(price, [
+            {**by_unit["U7"], **vintage_b, "price_won": 1},
+            {**by_unit["U5"], **vintage_b, "base_date": "20260101", "price_won": 5}])}
         switched = self.run_job(job, pins2, "building_append", "2099-02-01T00:00:00Z", previous=pins1)
-        self.assertEqual(switched["rebuild"]["mode"], "incremental", switched["rebuild"])
-        self.assertEqual(switched["rebuild"]["appended_inputs"], [price])
-        # The rows that differ between the batches, not every priced PNU: U1 left (PNU 1), U5 gained
-        # a date (PNU 5), U7 was corrected (PNU 7).
+        self.assertEqual((switched["rebuild"]["mode"], switched["rebuild"]["appended_inputs"]), ("incremental", []),
+                         switched["rebuild"])
+        # The keys whose current rows differ, not every priced PNU: U1 left (PNU 1), U5 gained a date
+        # (PNU 5), U7 was corrected (PNU 7).
         self.assertEqual(switched["rebuild"]["counts"]["affected_pnus"], 3, switched["rebuild"])
         for phase in phases:
             self.assertIn(f"gold-incremental-phase {phase} seconds=", self.log)
         self.run_job(job, pins2, "building_append_full", "2099-02-01T00:00:00Z")
         self.assertEqual(self.content("building_append", job), self.content("building_append_full", job))
 
-        # More rows of the batch already read: the change set is those rows, one unit's PNU.
-        pins3 = {**pins2, price: self.append(price, [{**prices_b[4], "base_date": "20270101", "price_won": 9}])}
+        # One more key of the same vintage: the change is that key, one unit's PNU.
+        pins3 = {**pins2, price: self.append(price, [{**by_unit["U9"], **vintage_b, "base_date": "20270101",
+                                                      "price_won": 9}])}
         same = self.run_job(job, pins3, "building_append", "2099-03-01T00:00:00Z", previous=pins2)
-        self.assertEqual((same["rebuild"]["mode"], same["rebuild"]["appended_inputs"]), ("incremental", [price]))
+        self.assertEqual((same["rebuild"]["mode"], same["rebuild"]["appended_inputs"]), ("incremental", []))
         self.assertEqual(same["rebuild"]["counts"]["affected_pnus"], 1, same["rebuild"])
         self.run_job(job, pins3, "building_append_full", "2099-03-01T00:00:00Z")
         self.assertEqual(self.content("building_append", job), self.content("building_append_full", job))
 
-        # A delete in between: not an append span, so the two snapshots are compared as before.
+        # A delete in between: the two snapshots' current rows are compared as before.
         self.spark.sql(f"DELETE FROM proof.{price} WHERE mgm_bldrgst_pk = 'U11'")
         pins4 = {**pins3, price: self.head(f"proof.{price}")}
         diffed = self.run_job(job, pins4, "building_append", "2099-04-01T00:00:00Z", previous=pins3)

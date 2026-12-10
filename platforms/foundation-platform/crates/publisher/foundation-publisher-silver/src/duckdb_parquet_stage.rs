@@ -1229,7 +1229,10 @@ pub(crate) fn contract_table(
 mod tests;
 
 /// A path as `DuckDB` SQL text: forward slashes, and no quote that would end the literal.
-pub(crate) fn sql_path(path: &Path) -> anyhow::Result<String> {
+///
+/// # Errors
+/// Returns an error when the path is not UTF-8 or holds a quote.
+pub fn sql_path(path: &Path) -> anyhow::Result<String> {
     let text = path
         .to_str()
         .context("the stage path must be UTF-8")?

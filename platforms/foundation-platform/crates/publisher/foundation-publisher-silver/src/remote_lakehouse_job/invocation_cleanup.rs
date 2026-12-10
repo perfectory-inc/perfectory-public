@@ -31,8 +31,6 @@ pub(super) enum Job {
     SilverRefresh,
     /// `parcel-tile-bake.sh`, which passes `-p` with the same prefix (root ADR-0133 §7).
     ParcelTileBake,
-    /// `unit-price-versions-migrate.sh`, which passes `-p` with the same prefix (root ADR-0317 §5.2).
-    UnitPriceVersions,
 }
 
 impl Job {
@@ -43,7 +41,6 @@ impl Job {
             Self::LakehouseMaintenance => "foundation-lakehouse-maintenance",
             Self::SilverRefresh => "foundation-silver-refresh",
             Self::ParcelTileBake => "foundation-parcel-tile-bake",
-            Self::UnitPriceVersions => "foundation-unit-price-versions",
         }
     }
 }
@@ -259,10 +256,6 @@ mod tests {
         assert_eq!(
             project_id(Job::ParcelTileBake, &mut |_| Some(id.clone()))?,
             format!("foundation-parcel-tile-bake-{id}")
-        );
-        assert_eq!(
-            project_id(Job::UnitPriceVersions, &mut |_| Some(id.clone()))?,
-            format!("foundation-unit-price-versions-{id}")
         );
         for invalid in ["", "../other", "ABCDEF", &"A".repeat(32), &"a".repeat(33)] {
             assert!(project_id(Job::Floor, &mut |_| Some(invalid.into())).is_err());

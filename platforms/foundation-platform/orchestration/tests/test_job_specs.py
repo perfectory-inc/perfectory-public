@@ -324,12 +324,16 @@ class AnEventAPausedReaderMissedIsOwed(unittest.TestCase):
         runs = {spec.dag_id: self.LAST_RUN for spec in self.specs}
         owed = set(job_specs.owed_by_inputs(self.specs, everything, runs, set()))
         self.assertEqual(owed, {spec.job_id for spec in self.specs if spec.enabled and spec.started_by == "inputs"})
-        # gold_panel_rebuild writes an input it reads (root ADR-0182): its own event alone owes it nothing.
-        panel = self.by_id["gold_panel_rebuild"]
-        own = set(panel.inputs) & set(panel.outputs)
+        # A job that writes an input it reads (root ADR-0182) is owed nothing by its own event alone, and is owed
+        # a run by any other input. The ones in the list are switched off, so one is switched on here.
+        writer = dataclasses.replace(self.by_id["admin_boundary_release"], enabled=True, enabled_since=None)
+        own = set(writer.inputs) & set(writer.outputs)
         self.assertTrue(own)
         events = {job_specs.asset_uri(dataset): self.CHANGE for dataset in own}
-        self.assertNotIn("gold_panel_rebuild", job_specs.owed_by_inputs(self.specs, events, runs, set()))
+        self.assertEqual(job_specs.owed_by_inputs([writer], events, runs, set()), [])
+        other = next(dataset for dataset in writer.inputs if dataset not in own)
+        events[job_specs.asset_uri(other)] = self.CHANGE
+        self.assertEqual(job_specs.owed_by_inputs([writer], events, runs, set()), ["admin_boundary_release"])
 
     def test_a_reader_dagster_decides_is_owed_nothing_by_the_deploy(self):
         everything = {job_specs.asset_uri(dataset): self.CHANGE for spec in self.specs for dataset in spec.inputs}
@@ -668,15 +672,13 @@ class JobsStartedByTheirInputs(unittest.TestCase):
         self.assertEqual(specs["by_pnu_public_auction_bake"].producers, ("gold_public_auction_versions_build",))
         self.assertEqual(specs["by_pnu_court_auction_bake"].producers, ("gold_court_auction_versions_build",))
         self.assertEqual(specs["gold_kind_rebuild"].producers, ("gold_panel_rebuild",))
-        # The Gold rebuild joins the unit prices itself from the two hub price lanes (root ADR-0182),
-        # and the table it writes then reads does not start it again.
+        # The unit prices are their own lane's (root ADR-0317 2026-12-10 addendum): the Gold rebuild
+        # only reads them, and a new vintage starts it.
         gold = specs["gold_panel_rebuild"]
-        self.assertLessEqual({"silver_refresh_building_register_apartment_price",
-                              "silver_refresh_building_register_exclusive_unit"}, set(gold.producers))
         unit_price = ("iceberg", "silver.unit_official_price")
-        self.assertIn(unit_price, gold.inputs)
-        self.assertIn(unit_price, gold.outputs)
-        self.assertNotIn(unit_price, gold.starting_inputs)
+        self.assertIn(unit_price, gold.starting_inputs)
+        self.assertNotIn(unit_price, gold.outputs)
+        self.assertIn("silver_unit_official_price_versions_build", gold.producers)
         self.assertNotIn("gold_panel_rebuild", gold.producers)
         # What the outside world or staff drive stays on the clock.
         for root in ["outbox_publish", "map_edit_fold_admin", "map_edit_fold_complex",

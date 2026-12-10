@@ -316,8 +316,6 @@ enum Command {
     StopSilverRefresh,
     #[command(name = "stop-parcel-tile-bake")]
     StopParcelTileBake,
-    #[command(name = "stop-unit-price-versions")]
-    StopUnitPriceVersions,
     #[command(name = "export-building-register-apartment-price-silver-handoff")]
     ExportBuildingRegisterApartmentPriceSilverHandoff,
     #[command(name = "export-building-register-exclusive-unit-silver-handoff")]
@@ -518,8 +516,6 @@ enum Command {
     BuildUnitPriceVersions,
     #[command(name = "build-unit-official-price-versions")]
     BuildUnitOfficialPriceVersions,
-    #[command(name = "export-unit-official-price-takeover-sides")]
-    ExportUnitOfficialPriceTakeoverSides,
     #[command(name = "build-parcel-court-auction-versions")]
     BuildParcelCourtAuctionVersions,
     #[command(name = "export-gold-versions-change-set")]
@@ -1039,9 +1035,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::StopParcelTileBake => {
             Box::pin(async { remote_lakehouse_job::stop_parcel_tile_bake() })
         }
-        Command::StopUnitPriceVersions => {
-            Box::pin(async { remote_lakehouse_job::stop_unit_price_versions() })
-        }
         Command::PublishAdministrativeBoundaryPostgis => {
             Box::pin(administrative_boundary_postgis_publish::run())
         }
@@ -1151,9 +1144,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         )),
         Command::BuildUnitOfficialPriceVersions => {
             Box::pin(unit_official_price_versions_build::run())
-        }
-        Command::ExportUnitOfficialPriceTakeoverSides => {
-            Box::pin(unit_official_price_versions_build::export_sides())
         }
         Command::BuildParcelCourtAuctionVersions => Box::pin(kind_versions_build::run(
             &kind_versions_build::COURT_AUCTION_BUILD,

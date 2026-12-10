@@ -9,7 +9,7 @@
       "scope": "changed-keys",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "The unit prices composed by DuckDB inside the publisher beside the Spark join they replace (root ADR-0317 §6, ADR-0564 §6; scripts/ops/gold-versions-build.sh unit-official-price → publisher build-unit-official-price-versions; unit_official_price_stage). While gold_panel_rebuild joins each vintage with Spark (unit_official_price.py) into silver.unit_official_price and unit_price_versions_migration carries each batch into silver.unit_official_price_versions, it is that join's shadow and writes nothing: it names the batch the readers read (the newest, unit_price_stage::batch), and its verdict (takeover_equal on 41) composes that batch's vintage at the pins its id names (price:<snapshot>|exclusive:<snapshot>|vintage:<yyyymm>) and compares the 시도's rows, as values, with the rows Spark wrote (export-unit-official-price-takeover-sides, engine_equality.py). A new batch is judged once; a verdict that did not run to its end runs again. It starts no Spark session, so it queues in the duckdb pool on its own unit's memory_claim, at weight 3: a shadow serves nothing. The switch makes it the writer of the versions table (each vintage's changed keys) and deletes the Spark join.",
+      "description": "The unit prices composed by DuckDB inside the publisher (root ADR-0317 §6 and its 2026-12-10 addendum, ADR-0564 §6; run-gold-versions with BUILD build-unit-official-price-versions; unit_official_price_stage). For each vintage the price table records that this table does not, oldest first, it composes the nation's unit prices as the two HUB tables stood at that vintage and compares them into silver.unit_official_price: only the (unit, reference date) keys whose row changed and a removal marker per vanished key (append_release, root ADR-0599). It replaced the Spark join (unit_official_price.py, in gold_panel_rebuild) and the one-time migration (unit_price_versions_migration). A vintage whose exclusive units have not arrived waits.",
       "systemd_service": "foundation-gold-versions@unit-official-price.service",
       "systemd_timer": null,
       "state_paths": [],
@@ -31,9 +31,9 @@
         "measured_run_seconds": null,
         "first_run": {
           "estimate_seconds": 1800,
-          "estimated_from": "computed, not measured: the build reads the old table's metadata alone (seconds). Its verdict, bounded by the unit's TAKEOVER_SECONDS (1800), reads the batch's vintage of the price table at its pin (about 202 million rows, four of its columns), keeps the prices of 경기도's units (about a quarter: silver.unit_official_price holds 320.7M of its 1,207M rows in 41, #1626), resolves their notices, joins them to the units as of the vintage, reads Spark's rows of the batch in 41 (one partition) and compares the two by key. The Spark join of the whole nation took 2,569 s on 2026-11-22 (gold-panel-rebuild 15:14:36-15:57:25): about 1,800 s for one 시도 on DuckDB, most of it the price read."
+          "estimated_from": "computed, not measured: each vintage composes the nation's unit prices once (the Spark join of the whole nation took 2,569 s on 2026-11-22, gold-panel-rebuild 15:14:36-15:57:25) and compares them by bucket of the management key."
         },
-        "unmeasured_reason": "switched off on the host by host_scope=collection before its first measured run (root ADR-0625 2026-12-10 addendum): its runs will be its AWS lane's, which measures them; the pull request that lands the lane switches it on."
+        "unmeasured_reason": "switched off on the host in the Basin move of the unit prices (root ADR-0317 2026-12-10 addendum, W121g): its runs are its AWS lane's, and the host never measured one."
       },
       "pool": "duckdb",
       "memory_claim": {
@@ -44,30 +44,51 @@
       "priority_weight": 3,
       "retries": 0,
       "pipeline_graph_edges": [
-        "silver-unit-official-price-to-silver-unit-official-price-versions"
+        "silver-building-register-apartment-price-to-silver-unit-official-price",
+        "silver-building-register-exclusive-unit-to-silver-unit-official-price"
       ],
       "enabled": false,
-      "disabled_reason": "AWS lane pending, owner W121g (coordinator 2026-12-10, msg_c1207a4f4874): host_scope=collection took this derived job off the host and no AWS lane runs it yet, so it runs nowhere until its lane lands; that PR turns it on (collect_lane.runs_nowhere).",
-      "enabled_since": null,
       "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "A shadow that writes nothing: every run is `unchanged`, and what it owes is a verdict of each new batch, which the takeover_equal check reports."
-      }
+        "no_change_bound_reason": "A run changes the table only when the price table records a vintage this table does not; between vintages (about one a month) every run is `unchanged`."
+      },
+      "disabled_reason": "On AWS since the Basin move of the unit prices (root ADR-0635 addendum, ADR-0317 2026-12-10 addendum, W121g): its table lives in the Lakekeeper catalog and its build runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-gold-versions, handover none); the host has no route to that catalog."
     }
   ],
   "assets": [
     {
+      "id": "silver-unit-official-price",
+      "type": "silver_table",
+      "title": "세대별 기준일 공시가격",
+      "description": "세대(전유부)마다 기준일별 공시가격을 판(vintage)의 버전으로 쌓는다. 판마다 공동주택가격과 전유부를 그 판의 모습으로 조합해 바뀐 (관리번호, 기준일) 키의 행과 사라진 키의 삭제 표시만 더하며, 어느 판이든 그 판 이하의 버전에서 키마다 가장 새 행으로 다시 만든다(루트 ADR-0101, ADR-0317 2026-12-10 덧붙임). 건물 패널과 세대 가격 패널은 계약의 현재 행을 읽는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "docs/adr/0101-unit-prices-preserve-every-reference-date.md",
+        "docs/adr/0317-unit-price-vintages-are-stored-as-versions-and-any-vintage-is-rebuilt-exactly.md",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_official_price_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/unit_official_price_versions_build.rs"
+      ],
+      "table_name": "silver.unit_official_price",
+      "runtime_bindings": [
+        {
+          "kind": "lakehouse_contract",
+          "value": "silver.unit_official_price"
+        }
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
       "id": "silver-unit-official-price-versions",
       "type": "silver_table",
       "title": "세대별 기준일 공시가격 판 버전",
-      "description": "세대 가격 조합의 판마다 바뀐 (관리번호, 기준일) 키의 행과 사라진 키의 삭제 표시만 쌓는다. 어느 판이든 그 판 이하의 버전에서 키마다 가장 새 행으로 다시 만들며, 패널이 읽던 그 판의 묶음과 같다(루트 ADR-0317). 일회성 이행 잡이 옛 표에서 채우고, 독자 전환 전까지 읽는 소비자가 없어 섬으로 둔다. Spark 조합(unit_official_price.py)의 그림자 빌드(build-unit-official-price-versions)가 표에 아무것도 쓰지 않고, 가장 새 배치를 그 배치의 핀으로 발행기 안의 DuckDB 가 다시 조합해 Spark 의 행과 값으로 맞춘다(takeover_equal, 시도 41; 루트 ADR-0317 §6, ADR-0564 §6).",
+      "description": "Basin 의 세대 가격 판 버전 표. 옛 일회성 이행이 Spark 조합의 묶음에서 채웠고, 표가 Lakekeeper 로 옮겨 silver.unit_official_price 가 이 모양을 그 이름으로 가진 뒤로는 쓰는 잡도 읽는 소비자도 없다. Basin 을 끌 때 함께 사라진다(루트 ADR-0317 2026-12-10 덧붙임, ADR-0635 덧붙임).",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "docs/adr/0317-unit-price-vintages-are-stored-as-versions-and-any-vintage-is-rebuilt-exactly.md",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/unit_official_price_versions_build.rs"
+        "docs/adr/0317-unit-price-vintages-are-stored-as-versions-and-any-vintage-is-rebuilt-exactly.md"
       ],
       "table_name": "silver.unit_official_price_versions",
       "runtime_bindings": [
@@ -80,25 +101,26 @@
   ],
   "dependencies": [
     {
-      "from": "silver-unit-official-price",
-      "to": "silver-unit-official-price-versions",
+      "from": "silver-building-register-apartment-price",
+      "to": "silver-unit-official-price",
       "relation": "feeds",
-      "status": "partial",
+      "status": "implemented",
       "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/vintage_versions.py"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_official_price_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/unit_official_price_versions_build.rs"
       ],
-      "description": "일회성 이행: 판마다 패널이 읽던 마지막 묶음을 바뀐 키만 버전 표에 쓰고, 판마다 재구성과 그 묶음을 양방향 비교한다(루트 ADR-0317)."
-    }
-  ],
-  "asset_checks": [
+      "description": "판마다 발행기 안의 DuckDB 가 두 HUB 표를 그 판의 모습으로 조합하고, 바뀐 (관리번호, 기준일) 키와 사라진 키의 삭제 표시만 쌓는다(루트 ADR-0317 2026-12-10 덧붙임)."
+    },
     {
-      "asset": "silver-unit-official-price-versions",
-      "check": "takeover_equal",
-      "blocking": true,
-      "sido": "41",
-      "reads": [
-        "silver-unit-official-price"
-      ]
+      "from": "silver-building-register-exclusive-unit",
+      "to": "silver-unit-official-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_official_price_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/unit_official_price_versions_build.rs"
+      ],
+      "description": "판마다 발행기 안의 DuckDB 가 두 HUB 표를 그 판의 모습으로 조합하고, 바뀐 (관리번호, 기준일) 키와 사라진 키의 삭제 표시만 쌓는다(루트 ADR-0317 2026-12-10 덧붙임)."
     }
   ]
 }

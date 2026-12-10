@@ -156,9 +156,10 @@ Spark 단계의 측정이었고, 레인의 적재가 발행기 안의 DuckDB 한
    (ADR-0122 §4). 마지막 줄 `foundation-job-outcome changed|unchanged` 가 `silver-refresh-outcome` 바로 뒤에
    찍혔는지도 본다.
 
-공동주택가격 조합(`unit_official_price.py`)은 손으로 돌리지 않는다: Gold 재생성의 건물 단계가 계획 전에 두 표가 함께
-가진 가장 새 월을 전국 한 묶음으로 조합하고, 그 월을 이미 가지면 아무것도 쓰지 않는다. 건물 패널은 가장 새 월의 묶음을
-읽는다(루트 ADR-0182). 그 줄은 Gold 재생성 journal 의 `unit prices: vintage … appended|already held` 다.
+세대 공시가격(`silver.unit_official_price`)은 손으로 돌리지 않는다: AWS 레인 `silver_unit_official_price_versions_build`
+(run-gold-versions, `build-unit-official-price-versions`)가 공동주택가격이 기록한 판 가운데 표가 아직 없는 것을 오래된
+것부터, 그 판의 전유부와 DuckDB 로 조합해 바뀐 (관리번호, 기준일) 키와 사라진 키의 삭제 표시만 쌓는다. 전유부가 아직 그
+판에 이르지 않았으면 기다린다. 건물 패널과 세대 가격 패널은 계약의 현재 행을 읽는다(루트 ADR-0317 2026-12-10 덧붙임).
 
 ## 4. 거부와 고치는 법
 

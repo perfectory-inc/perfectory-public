@@ -16,29 +16,24 @@ class UnitPriceHistorySparkTest(unittest.TestCase):
     def setUpClass(cls):
         from pyspark.sql import SparkSession, functions as F
         import building_panel_silver_to_gold as gold
-        import unit_official_price as silver
         cls.F, cls.gold = F, gold
         cls.spark = (SparkSession.builder.master("local[2]").appName("unit-reference-date-fixture")
                      .config("spark.sql.shuffle.partitions", "2")
                      .config("spark.ui.enabled", "false").getOrCreate())
         cls.spark.sparkContext.setLogLevel("ERROR")
         cls.pnu = "9999900000100000000"
-        cls.spark.createDataFrame([
-            ("UNIT-1", cls.pnu, "101동", "101호"), ("UNIT-2", cls.pnu, "101동", "102호"),
-        ], "mgmt_key string,pnu string,dong_name string,ho_name string").createOrReplaceTempView("exclusive_source")
-        cls.spark.sql(silver.DICTIONARY_SQL).createOrReplaceTempView("unit_dictionary")
-        cls.spark.createDataFrame([
-            ("UNIT-1", " 20100101 ", "20100430", "37000000"),
-            ("UNIT-1", "20100101", "20100531", "36000000"),
-            ("UNIT-1", "20100601", "20100930", "35000000"),
-            ("UNIT-2", "20100601", "20100930", "20"),
-            ("UNIT-2", "20100601", "20100930", "100"),
-        ], "mgmt_key string,base_date string,notice_date string,price_won string").createOrReplaceTempView("price_source")
-        cls.spark.sql(silver.PRICES_SQL).createOrReplaceTempView("reference_prices")
-        cls.prices = (cls.spark.sql(silver.JOIN_SQL).withColumn("sido", F.lit("99"))
-                      .withColumn("source_snapshot_id", F.lit("synthetic-source-a"))
-                      .withColumn("vintage", F.lit("209906"))
-                      .withColumn("source_record_id", F.lit("unit-official-price/base-date-v2/99/fixture")))
+        # The composed prices (root ADR-0317 2026-12-10 addendum, `unit_official_price_stage`): each
+        # (unit, reference date)'s confirmed notice under its exclusive unit's PNU, one vintage.
+        cls.prices = cls.spark.createDataFrame([
+            ("UNIT-1", cls.pnu, "101동", "101호", "20100101", 36000000),
+            ("UNIT-1", cls.pnu, "101동", "101호", "20100601", 35000000),
+            ("UNIT-2", cls.pnu, "101동", "102호", "20100601", 100),
+        ], "mgm_bldrgst_pk string,pnu string,dong_name string,ho_name string,base_date string,price_won long") \
+            .withColumn("sido", F.lit("99")).withColumn("vintage", F.lit("209906")) \
+            .withColumn("source_snapshot_id", F.lit("synthetic-source-a")) \
+            .withColumn("source_record_id", F.lit("unit-official-price/base-date-v2/99/fixture")) \
+            .withColumn("ingested_at_utc", F.lit("2099-06-02 00:00:00").cast("timestamp")) \
+            .withColumn("row_state", F.lit(None).cast("string"))
         cls.units = cls.spark.createDataFrame([
             (cls.pnu, "UNIT-1", "BLDG-1", "", "101동", "101호", "101호", 1, "above_ground"),
             (cls.pnu, "UNIT-2", None, "", "101동", "102호", "102호", 1, "above_ground"),
@@ -77,16 +72,16 @@ class UnitPriceHistorySparkTest(unittest.TestCase):
         for column in contract["columns"]:
             self.assertEqual(actual_types[column["name"]], spark_sql_type(column["logical_type"]).lower())
         with tempfile.TemporaryDirectory() as temp:
-            older = self.prices.withColumn("source_snapshot_id", self.F.lit("older-source"))
+            # An older vintage's versions of the same (unit, date)s stay in the table; they are not current.
+            older = (self.prices.withColumn("source_snapshot_id", self.F.lit("older-source"))
+                     .withColumn("vintage", self.F.lit("209905"))
+                     .withColumn("ingested_at_utc", self.F.lit("2099-05-02 00:00:00").cast("timestamp"))
+                     .withColumn("price_won", self.F.col("price_won") + 7))
             self.prices.unionByName(older).write.parquet(temp + "/unit_official_price")
-            args = SimpleNamespace(input_mode="parquet", input_root=temp, price_source_snapshot_id=None)
-            mixed = self.gold.read_source(self.spark, args, self.gold.PRICE_SOURCE, {})
-            with self.assertRaisesRegex(ValueError, "exactly one"):
-                self.gold.assert_single_snapshot(mixed, self.gold.PRICE_SOURCE)
-            args.price_source_snapshot_id = "synthetic-source-a"
+            args = SimpleNamespace(input_mode="parquet", input_root=temp)
             prices = self.gold.read_source(self.spark, args, self.gold.PRICE_SOURCE, {})
             self.assertEqual(self.gold.assert_single_snapshot(prices, self.gold.PRICE_SOURCE), "synthetic-source-a")
-            self.assertEqual(mixed.count(), 6, "older Silver rows remain available")
+            self.assertEqual(prices.count(), 3, "each (unit, date) once, its newest vintage")
             frames = {self.gold.PRICE_SOURCE: prices, self.gold.UNIT_SOURCE: self.units,
                       self.gold.TITLE_SOURCE: self.titles, self.gold.AREA_SOURCE: self.areas,
                       self.gold.FLOOR_SOURCE: self.floors}
@@ -120,29 +115,25 @@ class UnitPriceHistorySparkTest(unittest.TestCase):
         self.assertEqual((building["purpose_code"], building["purpose_name"]), ("03000", "공장"))
         self.assertEqual((building["structure_code"], building["structure_name"]), ("21", "철근콘크리트구조"))
 
-    def test_the_panel_reads_the_newest_vintages_batch_of_the_append_only_table(self):
-        # Root ADR-0182: every vintage stays in the table; the panel serves the newest one.
-        import unit_official_price as silver
-        older = silver.batch_source_snapshot_id(1, 2, "209907")
-        newer = silver.batch_source_snapshot_id(3, 4, "209908")
+    def test_the_panel_reads_each_unit_dates_newest_vintage(self):
+        # Root ADR-0317 2026-12-10 addendum: a vintage appends only the (unit, date)s it changed and
+        # a removal marker for each it no longer holds; the panel reads the current rows.
+        newer = (self.prices.withColumn("source_snapshot_id", self.F.lit("synthetic-source-b"))
+                 .withColumn("vintage", self.F.lit("209907"))
+                 .withColumn("ingested_at_utc", self.F.lit("2099-07-02 00:00:00").cast("timestamp")))
+        changed = newer.where("mgm_bldrgst_pk = 'UNIT-1' AND base_date = '20100601'") \
+            .withColumn("price_won", self.F.col("price_won") + 1)
+        removed = newer.where("mgm_bldrgst_pk = 'UNIT-2'").withColumn("price_won", self.F.lit(None).cast("long")) \
+            .withColumn("row_state", self.F.lit("removed"))
         with tempfile.TemporaryDirectory() as temp:
-            # Each batch carries the vintage of its id, as the job and the deploy's backfill write it.
-            (self.prices.withColumn("source_snapshot_id", self.F.lit(older))
-             .withColumn("vintage", silver.vintage_column())
-             .unionByName(self.prices.withColumn("source_snapshot_id", self.F.lit(newer))
-                          .withColumn("vintage", silver.vintage_column())
-                          .withColumn("price_won", self.F.col("price_won") + 1))
-             .write.parquet(temp + "/unit_official_price"))
-            args = SimpleNamespace(input_mode="parquet", input_root=temp, price_source_snapshot_id=None)
+            self.prices.unionByName(changed).unionByName(removed).write.parquet(temp + "/unit_official_price")
+            args = SimpleNamespace(input_mode="parquet", input_root=temp)
             prices = self.gold.read_source(self.spark, args, self.gold.PRICE_SOURCE, {})
-            self.assertEqual(self.gold.assert_single_snapshot(prices, self.gold.PRICE_SOURCE), newer)
-            self.assertEqual({r.vintage for r in prices.select("vintage").distinct().collect()}, {"209908"})
-            self.assertEqual(sorted(r.price_won for r in prices.collect()),
-                             sorted(r.price_won + 1 for r in self.prices.collect()))
-            # A named batch still wins: an operator can serve an older vintage on purpose.
-            args.price_source_snapshot_id = older
-            prices = self.gold.read_source(self.spark, args, self.gold.PRICE_SOURCE, {})
-            self.assertEqual(self.gold.assert_single_snapshot(prices, self.gold.PRICE_SOURCE), older)
+            self.assertEqual(sorted((r.mgm_bldrgst_pk, r.base_date, r.price_won, r.vintage) for r in prices.collect()), [
+                ("UNIT-1", "20100101", 36000000, "209906"),
+                ("UNIT-1", "20100601", 35000001, "209907"),
+            ])
+            self.assertEqual(self.gold.assert_single_snapshot(prices, self.gold.PRICE_SOURCE), "synthetic-source-b")
 
     def test_duplicate_dates_invalid_dates_and_negative_values_fail_closed(self):
         titles = self.titles.withColumn("id", self.gold.canonical_id("building", self.F.col("mgm_bldrgst_pk")))

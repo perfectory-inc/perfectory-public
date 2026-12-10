@@ -239,18 +239,18 @@ class PackOperator(OperatorHarness):
         self.assertTrue(any(c["tool"] == "journalctl" and
                             "foundation-silver-refresh@building-register-titles.service" in c["args"] for c in calls))
 
-    def test_the_unit_price_versions_migration_is_a_job_that_holds_the_spark_pool(self):
-        # 2026-11-04: as a unit beside the job list it ran beside the Spark jobs the pool did not know
-        # it shared with and was killed at 8 h. As the scheduled job it is, Airflow starts it, and
-        # while it runs the pool counts it for every other start this script makes.
+    def test_a_running_spark_pool_job_holds_the_pool(self):
+        # 2026-11-04: a unit beside the job list ran beside the Spark jobs the pool did not know it
+        # shared with and was killed at 8 h. A job of the pool, while it runs, counts for every other
+        # start this script makes.
         result, _ = self.run_operator("parcel-tiles", "rehearse", "bake", *fresh(),
-                                      activating=["foundation-unit-price-versions-migrate.service"])
+                                      activating=["foundation-lakehouse-maintenance.service"])
         self.assertEqual(result.returncode, 75, result.stderr)
 
     def test_a_job_or_a_lane_is_started_from_the_console_not_here(self):
         # Root ADR-0282 stage f: a shell can start them at any time; a console request expires.
         self.switch_off("legal_dong_code_changes")
-        for args in (("job", "start", "legal_dong_code_changes"), ("job", "start", "unit_price_versions_migration"),
+        for args in (("job", "start", "legal_dong_code_changes"), ("job", "start", "lakehouse_maintenance"),
                      ("silver", "start", "land-characteristic")):
             for flags in (True, False):
                 with self.subTest(args=args, flags=flags):

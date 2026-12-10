@@ -152,7 +152,7 @@ class RulesTest(unittest.TestCase):
     def test_a_tick_whose_job_came_free_within_the_lag_of_the_read_is_not_compared_yet(self):
         import dual_run
 
-        # unit_price_versions_migration 2026-11-09: the check read Airflow 18 s after the holding run ended.
+        # The unit price migration (retired since) 2026-11-09: the check read Airflow 18 s after the holding run ended.
         hourly = self.spec(schedule="0 * * * *")
         held = [dual_run.Run("scheduled__1970-01-01T00:00:00+00:00", "scheduled", 2.0, 60.0),
                 dual_run.Run("reconcile__x", "operator_triggered", 0.5 * HOUR, 3 * HOUR + 50 * 60)]

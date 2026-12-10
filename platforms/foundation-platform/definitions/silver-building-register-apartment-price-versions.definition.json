@@ -22,17 +22,5 @@
         }
       ]
     }
-  ],
-  "dependencies": [
-    {
-      "from": "silver-building-register-apartment-price",
-      "to": "silver-building-register-apartment-price-versions",
-      "relation": "feeds",
-      "status": "partial",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/vintage_versions.py"
-      ],
-      "description": "일회성 이행: 옛 표의 판을 오래된 것부터 바뀐 키만 버전 표에 쓰고, 판마다 재구성과 전체 사본을 양방향 비교한다(루트 ADR-0317)."
-    }
   ]
 }

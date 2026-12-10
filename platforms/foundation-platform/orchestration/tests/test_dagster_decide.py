@@ -86,13 +86,14 @@ def replay(spec, start, end, run_seconds, held=(), down=(), events=()):
 @unittest.skipUnless(HAS_DAGSTER, NEEDS_DAGSTER)
 class TheDecisionsTest(unittest.TestCase):
     def test_the_first_look_never_runs_a_past_tick_2026_11_05(self):
-        # 11-05 23:46:32 the deploy unpaused the new migration DAG and Airflow ran that day's 18:45 tick at
-        # once; it held the Spark pool into the owner's cut-over (root ADR-0425). Dagster's sensor first
-        # looks at that moment: nothing runs until the next day's 18:45.
-        spec = spec_of("unit_price_versions_migration")
-        runs = replay(spec, at("2026-11-05T23:46:32"), at("2026-11-06T19:00:00"), 3600)
-        self.assertEqual([key for _, _, key in runs], ["tick:2026-11-06T18:45:00+00:00"])
-        self.assertGreaterEqual(runs[0][0], at("2026-11-06T18:45:00"))
+        # 11-05 23:46:32 the deploy unpaused a new DAG (the unit price migration's, retired since) and
+        # Airflow ran that day's past tick at once; it held the Spark pool into the owner's cut-over (root
+        # ADR-0425). Dagster's sensor first looks at that moment: nothing runs until the next tick (here
+        # the maintenance's, 04:30).
+        spec = spec_of("lakehouse_maintenance")
+        runs = replay(spec, at("2026-11-05T23:46:32"), at("2026-11-06T05:00:00"), 3600)
+        self.assertEqual([key for _, _, key in runs], ["tick:2026-11-06T04:30:00+00:00"])
+        self.assertGreaterEqual(runs[0][0], at("2026-11-06T04:30:00"))
 
     def test_ticks_while_a_run_is_open_fold_into_the_latest_as_airflow_did(self):
         # The recorded day (2026-10-28): onbid Silver's 17:50 run took 18:05-21:05; 18:50 and 19:50 folded

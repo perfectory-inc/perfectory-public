@@ -177,9 +177,7 @@ class JobSpec:
     def starting_inputs(self):
         """The inputs whose change starts a `started_by: inputs` job: all but those it writes itself.
 
-        A job may write a dataset it then reads (the Gold rebuild joins silver.unit_official_price
-        before the building panel reads it, root ADR-0182); its own output event must not start it
-        again.
+        A job may write a dataset it then reads; its own output event must not start it again.
         """
         return [dataset for dataset in self.inputs if dataset not in self.outputs]
 

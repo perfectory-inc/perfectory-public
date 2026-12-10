@@ -237,53 +237,24 @@ pub struct ChangeExplanation {
 /// changed, removed)` keys and the bound on lost rows; `Some` is why the change is explained.
 pub type Explain = fn(&Connection, (u64, u64, u64), f64) -> anyhow::Result<Option<String>>;
 
-/// An input the stage reads one batch of, rather than its current rows (root ADR-0615 §7).
+/// An input whose newest batch every commit records (root ADR-0615 §7).
 ///
-/// The unit prices read the newest vintage's batch, a vintage's ties broken by the order the table
-/// appended them (root ADR-0182).
+/// The unit prices: the newest vintage's composition among the price table's current rows (root
+/// ADR-0317 2026-12-10 addendum), which the stage reads whole.
 ///
 /// The driver reads the input's ingest log before the session opens (the session cannot await the
-/// catalog), has [`Self::choose`] pick the batch at the pins once it opens, and leaves the batch as
-/// [`INPUT_BATCH`] before [`spool`]. Every commit records the batch under `property`, and a batch
-/// that moved from the base commit's explains a change of any size, as a moved code version does
-/// (root ADR-0346). The rows are the batch's, so the input's pin stamps their `source_snapshot_id`.
+/// catalog) and has [`Self::choose`] name the batch at the pins once it opens. Every commit records
+/// the batch under `property`, and a batch that moved from the base commit's explains a change of
+/// any size, as a moved code version does (root ADR-0346). The input's pin stamps the rows'
+/// `source_snapshot_id`.
 #[derive(Clone, Copy)]
 pub struct BatchInput {
     /// The input.
     pub input: &'static str,
     /// The commit property that records the batch a commit read.
     pub property: &'static str,
-    /// The batch to read, of those the input holds at the source, by the input's ingest log.
+    /// The input's newest batch at the source (it may read the input's ingest log).
     pub choose: fn(&Connection, &Source<'_>, &IngestCommitLog) -> anyhow::Result<String>,
-}
-
-/// The table (`id`) the driver leaves the batch of a [`BatchInput`] in, before [`spool`].
-pub const INPUT_BATCH: &str = "input_batch";
-
-/// Leaves `id` as [`INPUT_BATCH`].
-///
-/// # Errors
-/// Returns an error when `DuckDB` refuses the statements.
-pub fn leave_input_batch(connection: &Connection, id: &str) -> anyhow::Result<()> {
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE {INPUT_BATCH} (id VARCHAR);"
-    ))?;
-    connection.execute(&format!("INSERT INTO {INPUT_BATCH} VALUES (?)"), [id])?;
-    Ok(())
-}
-
-/// The batch [`INPUT_BATCH`] names, for the stage's [`KindVersionsStage::spool_more`].
-///
-/// # Errors
-/// Returns an error when the driver left none: the stage declares no [`BatchInput`].
-pub fn input_batch(connection: &Connection) -> anyhow::Result<String> {
-    connection
-        .query_row(&format!("SELECT id FROM {INPUT_BATCH}"), [], |row| {
-            row.get(0)
-        })
-        .with_context(|| {
-            format!("the driver left no {INPUT_BATCH}: the stage declares no batch input")
-        })
 }
 
 /// One parcel kind's Gold in `DuckDB`.
@@ -411,7 +382,7 @@ pub trait KindVersionsStage: Sync {
     fn national_checks(&self) -> Vec<NationalCheck> {
         Vec::new()
     }
-    /// The input the kind reads one batch of. `None` by default.
+    /// The input whose newest batch every commit records. `None` by default.
     fn batch_input(&self) -> Option<BatchInput> {
         None
     }

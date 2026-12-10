@@ -311,14 +311,8 @@
       "spatial_silver_handoff": {
         "wave": 5
       },
-      "unit_official_price": {
-        "wave": 3
-      },
       "unit_price_panel_silver_to_gold": {
         "wave": 2
-      },
-      "vintage_versions": {
-        "wave": 4
       },
       "vworld_parcel_boundaries_handoff_to_silver": {
         "wave": 5

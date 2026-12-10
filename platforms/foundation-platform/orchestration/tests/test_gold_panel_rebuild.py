@@ -97,12 +97,6 @@ if job == "gold_rebuild.py":
         host(path).parent.mkdir(parents=True, exist_ok=True)
         host(path).write_text(json.dumps(value))
     sys.exit(0)
-if job == "unit_official_price.py":
-    unit_price = catalog.get("unit_price", {})
-    if unit_price.get("crash"):
-        sys.exit("Error: the unit price join failed")
-    host(flag("--summary-output")).write_text(json.dumps({"vintage": "209909", "appended": unit_price.get("appended", False)}))
-    sys.exit(0)
 contract = os.environ.get("FAKE_CONTRACT") or jobs_dir.parent.parent / "contracts/gold-panel-rebuild.contract.json"
 name, = [n for n, t in gold_rebuild.load_contract(pathlib.Path(contract))["tables"].items()
          if t["producer"] + ".py" == job and t.get("lane") in (None, flag("--lane"))]
@@ -202,13 +196,13 @@ class GoldPanelRebuild(unittest.TestCase):
             "FOUNDATION_GOLD_REBUILD_SCRATCH": str(self.root / "scratch"),
         }
 
-    def rebuild(self, parcel, building, *args, unit_price=None, unit_price_panel=None, extra=None):
+    def rebuild(self, parcel, building, *args, unit_price_panel=None, extra=None):
         # The unit price panel (root ADR-0190) has nothing to do unless a test says otherwise.
         # So has every kind table (root ADR-0193), which follows its host panel's pins.
         self.catalog.write_text(json.dumps({"gold.parcel_panel": parcel, "gold.building_panel": building,
                                             "gold.unit_price": unit_price_panel or table_fixture(False),
                                             **{name: table_fixture(False) for name in KIND_TABLES},
-                                            "unit_price": unit_price or {}, **(extra or {})}))
+                                            **(extra or {})}))
         return self.run_again(*args)
 
     def run_again(self, *args):
@@ -219,37 +213,14 @@ class GoldPanelRebuild(unittest.TestCase):
         return result, calls, json.loads(self.catalog.read_text())
 
     def producer_calls(self, calls):
-        return [call for call in calls if call["job"] not in ("gold_rebuild.py", "unit_official_price.py")]
+        return [call for call in calls if call["job"] != "gold_rebuild.py"]
 
-    def test_the_building_panel_first_joins_the_unit_prices(self):
-        # Root ADR-0182: before the building plan, never for the parcel panel nor in a dry run.
-        result, calls, _ = self.rebuild(table_fixture(False), table_fixture(False), "all", unit_price={"appended": True})
+    def test_the_panel_run_joins_no_unit_prices(self):
+        # The unit prices are composed by their own lane (root ADR-0317 2026-12-10 addendum); the
+        # building panel reads that table's current rows like any other input.
+        result, calls, _ = self.rebuild(table_fixture(False), table_fixture(False), "all")
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        self.assertEqual([call["job"] for call in calls], ["gold_rebuild.py", "unit_official_price.py", "gold_rebuild.py"])
-        self.assertIn("unit prices: vintage 209909 appended", result.stdout)
-        self.log.unlink()
-        result, calls, _ = self.rebuild(table_fixture(False), table_fixture(True), "building", "--dry-run")
-        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        self.assertNotIn("unit_official_price.py", [call["job"] for call in calls])
-        # The unit price panel's own job (root ADR-0333) reads what the building panel's run joined:
-        # gold_panel_rebuild is the one job that writes silver.unit_official_price.
-        self.log.unlink()
-        result, calls, _ = self.rebuild(table_fixture(False), table_fixture(False), "unit-price")
-        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        self.assertEqual([call["job"] for call in calls], ["gold_rebuild.py"])
-
-    def test_a_failed_unit_price_join_refuses_the_building_panel(self):
-        result, calls, catalog = self.rebuild(table_fixture(False), table_fixture(True), "building",
-                                              unit_price={"crash": True})
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("could not derive silver.unit_official_price", result.stdout + result.stderr)
-        self.assertEqual(self.producer_calls(calls), [])
-        self.assertNotIn("commits", catalog["gold.building_panel"])
-        # In `all` too; the unit price panel is not there to try it again (its own job, root ADR-0333).
-        self.log.unlink()
-        result, calls, _ = self.rebuild(table_fixture(False), table_fixture(True), "all", unit_price={"crash": True})
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual([call["job"] for call in calls], ["gold_rebuild.py", "unit_official_price.py"])
+        self.assertEqual([call["job"] for call in calls], ["gold_rebuild.py", "gold_rebuild.py"])
 
     def test_the_unit_price_panel_places_units_from_the_registers_the_building_panel_was_built_from(self):
         # Root ADR-0190: on its own the price panel waits for the building panel's registers...
@@ -294,7 +265,7 @@ class GoldPanelRebuild(unittest.TestCase):
         result, calls, catalog = self.rebuild(table_fixture(False), table_fixture(False), "all")
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertEqual(result.stdout.count("nothing to do"), 2, result.stdout)
-        self.assertEqual([call["job"] for call in calls], ["gold_rebuild.py", "unit_official_price.py", "gold_rebuild.py"])
+        self.assertEqual([call["job"] for call in calls], ["gold_rebuild.py", "gold_rebuild.py"])
         self.assertFalse(any("commits" in table for table in catalog.values() if isinstance(table, dict)))
         # Nothing committed: the bake is not started (root ADR-0171).
         self.assertEqual(result.stdout.splitlines()[-1], "foundation-job-outcome unchanged")
@@ -414,7 +385,7 @@ class GoldPanelRebuild(unittest.TestCase):
     def test_spark_runs_in_this_invocations_own_compose_project(self):
         result, calls, _ = self.rebuild(table_fixture(True), table_fixture(True), "all")
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        self.assertEqual(len(calls), 5)  # two plans, one unit price join, two producers
+        self.assertEqual(len(calls), 4)  # two plans, two producers
         self.assertEqual({call["project"] for call in calls}, {"foundation-gold-rebuild-" + INVOCATION})
         # Outside systemd the run names a fresh project and says how to clean it up.
         del self.env["INVOCATION_ID"]
@@ -585,8 +556,6 @@ class Registration(unittest.TestCase):
         golds = {node["id"] for node in graph["nodes"]
                  if node.get("table_name") in contract["tables"] and node["table_name"] != "gold.unit_price"}
         expected = {edge["id"] for edge in graph["edges"] if edge["to"] in golds and edge["status"] == "implemented"}
-        # And the unit price join it runs before the building panel (root ADR-0182).
-        expected |= {edge["id"] for edge in graph["edges"] if edge["to"] == "silver-unit-official-price"}
         job = next(job for job in json.loads(job_specs.JOBS.read_text(encoding="utf-8"))["jobs"]
                    if job["id"] == "gold_panel_rebuild")
         self.assertEqual(set(job["pipeline_graph_edges"]), expected)

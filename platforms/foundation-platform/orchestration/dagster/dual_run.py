@@ -305,7 +305,7 @@ def compare(spec, job, runs, input_events, start, end, out=(), paused=()):
         due, either = _due(ticks, runs, paused)
         dagster = {tick for tick in due if tick < settled}
         # Not compared: a catch-up tick Airflow may skip (`_due`), and a tick whose job came free within
-        # the scheduler's lag of `end`, whose run Airflow has not created yet (unit_price_versions_migration
+        # the scheduler's lag of `end`, whose run Airflow has not created yet (the unit price migration
         # 2026-11-09: the run that held the 18:45 tick ended 21:49:53, the check read Airflow at 21:50:11.0
         # and the tick's run was queued at 21:50:11.7).
         spans = [(run.start, math.inf if run.end is None else run.end) for run in runs] + list(paused)

@@ -46,6 +46,7 @@ mod r2_read;
 mod read_only;
 mod scan_shaped;
 mod table_at;
+mod unit_price_first_load;
 
 /// Reads the objects of a table whose location is a local directory.
 struct LocalFiles;

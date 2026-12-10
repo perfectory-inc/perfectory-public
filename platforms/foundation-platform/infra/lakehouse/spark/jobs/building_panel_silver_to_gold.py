@@ -31,7 +31,6 @@ from parcel_panel_silver_to_gold import normalize_utc_timestamp, validate_identi
 from building_link_evidence import evidence_policy, verified_building_links
 from gold_rebuild import assert_minimum_row_count
 import gold_incremental as incremental
-from unit_official_price import batch_commit_order, batches_hold_the_same_rows, newest_batch
 
 JOB_NAME = "building_panel_silver_to_gold"
 RUN_SUMMARY_SCHEMA_VERSION = "foundation-platform.spark_run_summary.v1"
@@ -88,7 +87,6 @@ def parse_args(argv=None):
     parser.add_argument("--iceberg-snapshot-id", required=True,
                         help="Title-table Iceberg snapshot to read; local source identity in parquet mode.")
     parser.add_argument("--source-snapshots-path", help="JSON file mapping all Silver tables to pinned Iceberg snapshot IDs.")
-    parser.add_argument("--price-source-snapshot-id", help="Exact logical price batch within the pinned append-only Silver snapshot.")
     parser.add_argument("--published-at-utc")
     parser.add_argument("--region-prefix")
     parser.add_argument("--pnu-prefix")
@@ -119,17 +117,12 @@ def validate_args(args):
     for name in ("expected_count", "minimum_count"):
         if getattr(args, name) is not None and getattr(args, name) < 0:
             raise ValueError(f"--{name.replace('_', '-')} must be non-negative")
-    if args.price_source_snapshot_id is not None and not args.price_source_snapshot_id.strip():
-        raise ValueError("--price-source-snapshot-id must be non-empty")
     if (args.write_mode == "iceberg" and args.iceberg_write_mode == "overwrite" and
             not args.validate_only and not args.target_iceberg_table.endswith("_smoke") and
             not args.allow_non_smoke_overwrite):
         raise ValueError("Refusing non-smoke overwrite without --allow-non-smoke-overwrite")
     if args.input_mode == "iceberg" or args.write_mode == "iceberg":
         assert_catalog_env(args.iceberg_catalog_name)
-    if incremental.validate_arguments(args, ALL_SOURCES) is not None and args.price_source_snapshot_id:
-        # The batch filter names a batch of the new snapshot; the old snapshot has another.
-        raise ValueError("--incremental-from-snapshots cannot compare a --price-source-snapshot-id batch")
     return load_snapshot_pins(args)
 
 
@@ -144,7 +137,7 @@ def iceberg_table(args, name):
 
 def read_source(spark, args, name, pins, after=None, batches=None):
     """`name` at its pin; with `after`, only the rows the appends since that snapshot added, and with
-    `batches`, the rows of these `source_snapshot_id`s instead of the newest price batch (root ADR-0189)."""
+    `batches`, the rows of these `source_snapshot_id`s (root ADR-0189)."""
     contract = load_lakehouse_contract(name)
     table = name.split(".", 1)[1]
     if args.input_mode == "parquet":
@@ -161,25 +154,10 @@ def read_source(spark, args, name, pins, after=None, batches=None):
     frame = frame.select(*column_names(contract))
     if batches is not None:
         frame = frame.where(F.col("source_snapshot_id").isin(*batches))
-    elif name == PRICE_SOURCE:
-        # The price table keeps every vintage's batch, each the whole history of reference dates;
-        # the panel serves the newest (root ADR-0182). Ids the derivation did not write leave the
-        # mix to be refused (assert_single_snapshot), unless a batch is named.
-        order = batch_commit_order(spark, iceberg_table(args, name)) \
-            if args.input_mode == "iceberg" else ()
-        batch = args.price_source_snapshot_id or newest_batch(
-            (row.source_snapshot_id for row in frame.select("source_snapshot_id").distinct().collect()), order,
-            batches_hold_the_same_rows(frame))
-        if batch is not None:
-            frame = frame.where(F.col("source_snapshot_id") == batch)
-    if name == PRICE_SOURCE and current_row_latest(contract) is None:
-        # The old full-copy table: the batch is chosen above, with the commit order its vintage ties
-        # need (`newest_batch`); the contract's edition order alone refuses those ties (root ADR-0376
-        # §1). Once the readers read the versions table (ADR-0317), its current rows apply.
-        return frame
     # The contract's current rows, the one way a reader selects them (root ADR-0267, ADR-0275): of
     # the floors, the newest generation by its ingest instant, never the larger "v" in the id
-    # (`Editions`, root ADR-0128, ADR-0286 §3).
+    # (`Editions`, root ADR-0128, ADR-0286 §3); of the unit prices, each (unit, reference date)'s
+    # newest vintage, none a vintage removed (root ADR-0317 2026-12-10 addendum).
     return current_rows(frame, contract)
 
 

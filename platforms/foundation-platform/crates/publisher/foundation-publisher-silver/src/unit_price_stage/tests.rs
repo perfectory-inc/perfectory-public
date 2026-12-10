@@ -1,20 +1,21 @@
 //! The unit price rules on synthetic registers (PNUs under `99999`), read as the shared driver reads
 //! them (`kind_versions_stage::read_for_test`): placement under the building's PNU with evidence,
-//! the nil building without, one batch read, newest reference date first, units by id, an unplaced
-//! price counted, the refusals, the digest and the verdict of kept histories.
+//! the nil building without, the prices' current rows read, newest reference date first, units by
+//! id, an unplaced price counted, the refusals, the digest and the verdict of kept histories.
 
 use anyhow::Context;
 use duckdb::Connection;
 use serde_json::{json, Value};
 
 use super::*;
-use crate::kind_versions_stage::{leave_input_batch, national_verdict, read_for_test};
+use crate::kind_versions_stage::{national_verdict, read_for_test};
 
 const BUILDING_PNU: &str = "9999910100100010000";
 const UNIT_PNU: &str = "9999910100100020000";
 const EDITION: &str = "synthetic__parcel-209906";
 const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const BATCH: &str = "price:1|exclusive:2|vintage:209910";
+const OLDER: &str = "price:1|exclusive:2|vintage:209909";
 
 fn load(connection: &Connection, prices: &str) -> anyhow::Result<()> {
     connection.execute_batch(&format!(
@@ -39,11 +40,16 @@ INSERT INTO silver_building_register_unit VALUES
   ('u2', '{UNIT_PNU}', 'b1', 'r2', 'parent_key', 'rec', 'short', NULL, NULL, TIMESTAMP '2099-01-01', TIMESTAMP '2099-01-01', NULL),
   ('u3', '{UNIT_PNU}', NULL, 'r3', NULL, NULL, NULL, NULL, NULL, TIMESTAMP '2099-01-01', TIMESTAMP '2099-01-01', NULL);
 CREATE OR REPLACE TABLE silver_unit_official_price (mgm_bldrgst_pk VARCHAR, pnu VARCHAR, base_date VARCHAR,
-  price_won BIGINT, source_snapshot_id VARCHAR, vintage VARCHAR);
-INSERT INTO silver_unit_official_price VALUES {prices};"
+  price_won BIGINT, source_snapshot_id VARCHAR, vintage VARCHAR,
+  ingested_at_utc TIMESTAMP DEFAULT TIMESTAMP '2099-01-01', row_state VARCHAR DEFAULT NULL);
+INSERT INTO silver_unit_official_price
+  (mgm_bldrgst_pk, pnu, base_date, price_won, source_snapshot_id, vintage) VALUES {prices};
+-- A (unit, date) an older vintage held and the newest removed: not current.
+INSERT INTO silver_unit_official_price VALUES
+  ('u2', '{UNIT_PNU}', '20970101', 50, '{OLDER}', '209909', TIMESTAMP '2099-01-01', NULL),
+  ('u2', '{UNIT_PNU}', '20970101', NULL, '{BATCH}', '209910', TIMESTAMP '2099-02-01', 'removed');"
     ))?;
-    // The batch the driver chose from the ingest log.
-    leave_input_batch(connection, BATCH)
+    Ok(())
 }
 
 fn prices() -> String {
@@ -52,11 +58,9 @@ fn prices() -> String {
         format!("('u1', '{UNIT_PNU}', '20990101', 200, '{BATCH}', '209910')"),
         format!("('u2', '{UNIT_PNU}', '20990101', 300, '{BATCH}', '209910')"),
         format!("('u3', '{UNIT_PNU}', '20990101', 400, '{BATCH}', '209910')"),
-        // An unplaced unit's price, and another batch's row, which is not read.
+        // An unplaced unit's price, and an older vintage's version of a (unit, date), not current.
         format!("('u9', '{UNIT_PNU}', '20990101', 500, '{BATCH}', '209910')"),
-        format!(
-            "('u1', '{UNIT_PNU}', '20990101', 999, 'price:1|exclusive:2|vintage:209909', '209909')"
-        ),
+        format!("('u1', '{UNIT_PNU}', '20990101', 999, '{OLDER}', '209909')"),
     ]
     .join(", ")
 }
@@ -226,20 +230,14 @@ fn a_repeated_register_key_and_a_pnu_off_the_grammar_are_refused() -> anyhow::Re
     Ok(())
 }
 
-/// The batch is the newest vintage's of those the table holds, and only a quote is refused from it.
+/// Every commit records the newest vintage's composition among the current prices.
 #[test]
-fn the_driver_s_batch_is_the_one_read() -> anyhow::Result<()> {
+fn the_newest_composition_is_recorded() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     load(&connection, &prices())?;
-    let log = IngestCommitLog::default();
-    let chosen = (UNIT_PRICE.batch_input().context("a batch input")?.choose)(
-        &connection,
-        &Source::Local,
-        &log,
-    )?;
-    assert_eq!(chosen, BATCH);
-    leave_input_batch(&connection, "it's")?;
-    assert!(read_for_test(&UNIT_PRICE, &connection, EDITION, "").is_err());
+    let batch = UNIT_PRICE.batch_input().context("a batch input")?;
+    let newest = (batch.choose)(&connection, &Source::Local, &IngestCommitLog::default())?;
+    assert_eq!(newest, BATCH);
     Ok(())
 }
 
