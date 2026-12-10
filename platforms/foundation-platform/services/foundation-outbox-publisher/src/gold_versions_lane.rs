@@ -48,8 +48,26 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
     }
     let word = outcome_word(&summary)?;
     println!("gold-versions-lane {build} {}", summary_line(&summary));
-    pipes::outcome(word, Some(&summary));
+    pipes::outcome(word, Some(&with_findings(summary)));
     Ok(())
+}
+
+/// The summary with the lane's `findings` (orchestration/dagster/aws/findings.py): the base pins
+/// its inputs no longer held (`lost_base_pins`, root ADR-0624 addendum 2026-12-10), none from a
+/// build that reads no base side. The shared check `base_pins_held` judges them, so a lost pin is
+/// the lane's incident and not only a line of its summary.
+fn with_findings(mut summary: Value) -> Value {
+    let lost = match summary.get("lost_base_pins") {
+        Some(Value::Object(lost)) => Value::Object(lost.clone()),
+        _ => Value::Object(serde_json::Map::new()),
+    };
+    if let Value::Object(fields) = &mut summary {
+        fields.insert(
+            "findings".to_owned(),
+            serde_json::json!({ "lost_base_pins": lost }),
+        );
+    }
+    summary
 }
 
 fn is_versions_build(command: &str) -> bool {
