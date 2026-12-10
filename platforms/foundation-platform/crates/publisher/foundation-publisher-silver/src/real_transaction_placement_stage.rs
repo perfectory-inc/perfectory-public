@@ -44,10 +44,17 @@ pub const PNU_INPUTS: [(&str, &str); 4] = [
     (TITLE_SOURCE, "titles"),
     (OWNERSHIP_SOURCE, "ownership"),
 ];
-/// The key an address is looked up by in `address_codes`: its runs of whitespace made one space.
-/// `deals.sql` and the region spool read it alike.
+/// The key a 법정동 name is looked up by, the one rule for both sides.
+///
+/// Both the code list's full names (`address_code_table_from`) and a deal's address (`deals.sql`,
+/// `lots.sql`, `api_pages`) are keyed by it. A full-width parenthesis is read as `(`/`)`, the whitespace before and inside a parenthesis is
+/// dropped, and every other run of whitespace (Unicode's, so a no-break or ideographic space too) is
+/// one space: the list writes a 리 two places share with its hanja, `가리(加)`, where MOLIT writes
+/// `가리 (加)` (W121g 2026-12-10: 3,736 deals rejected as not found).
 pub const ADDRESS_KEY_MACRO: &str = "CREATE OR REPLACE MACRO rt_address_key(a) AS \
-    trim(regexp_replace(coalesce(a, ''), '\\s+', ' ', 'g'))";
+    trim(regexp_replace(regexp_replace(regexp_replace( \
+      replace(replace(coalesce(a, ''), '（', '('), '）', ')'), \
+      '[\\s\\pZ]*\\([\\s\\pZ]*', '(', 'g'), '[\\s\\pZ]+\\)', ')', 'g'), '[\\s\\pZ]+', ' ', 'g'))";
 
 /// `deals.sql`: the deals with their address codes, `row_id` and source PNU.
 pub const DEALS_SQL: &str = include_str!("real_transaction_placement_stage/deals.sql");
@@ -541,12 +548,7 @@ pub(crate) fn crosswalk_tables_from(
     Ok((remap, ambiguous))
 }
 
-/// A 법정동's full name with its runs of whitespace made one space, the key an address is looked up by.
-fn address_key(name: &str) -> String {
-    name.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// Full 법정동 name → code, from `(code, full name, status)` rows of one code snapshot.
+/// Full 법정동 name → code, from `(code, its name's address key, status)` rows of one code snapshot.
 ///
 /// `rt_molit_real_transaction.dong_index` (the 실거래 load's own reading of a deal's 시군구 and 법정동
 /// names, not `address_pnu`'s): a current (`존재`) code wins over an abolished one, and a name two
@@ -562,7 +564,7 @@ fn dong_index<'a>(
         }
         let rank = u8::from(status != "존재");
         by_rank
-            .entry(address_key(name))
+            .entry(name.to_owned())
             .or_default()
             .entry(rank)
             .or_default()
@@ -603,9 +605,10 @@ pub(crate) fn address_code_table_from(
     remap: &BTreeMap<String, String>,
     ambiguous: &BTreeSet<String>,
 ) -> anyhow::Result<()> {
+    connection.execute_batch(ADDRESS_KEY_MACRO)?;
     let names: Vec<(String, String, String)> = connection
         .prepare(&format!(
-            "SELECT region_cd, coalesce(full_name, ''), coalesce(status, '') FROM {code_names}"
+            "SELECT region_cd, rt_address_key(full_name), coalesce(status, '') FROM {code_names}"
         ))?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
         .collect::<Result<_, _>>()?;
@@ -668,7 +671,6 @@ pub fn place_from(
 ) -> anyhow::Result<PlacementCounts> {
     let (remap, ambiguous) = crosswalk_tables_from(connection, code_changes, code_names)?;
     address_code_table_from(connection, code_names, &remap, &ambiguous)?;
-    connection.execute_batch(ADDRESS_KEY_MACRO)?;
     connection.execute_batch(DEALS_SQL)?;
     connection.execute_batch(RESOLVE_SQL)?;
     connection.execute_batch(MASKED_SQL)?;
@@ -982,7 +984,7 @@ mod address_tests {
     #[test]
     fn a_current_code_wins_and_a_shared_name_is_left_out() {
         let index = dong_index([
-            ("9999910100", "Synth  City   Eastgu Adong", "존재"),
+            ("9999910100", "Synth City Eastgu Adong", "존재"),
             ("9999910200", "Synth City Eastgu Adong", "폐지"),
             ("9999910300", "Synth City Eastgu Bdong", "존재"),
             ("9999910400", "Synth City Eastgu Bdong", "존재"),
@@ -990,6 +992,81 @@ mod address_tests {
             ("99999103", "Short", "존재"),
         ]);
         assert_eq!(index, map(&[("Synth City Eastgu Adong", "9999910100")]));
+    }
+
+    /// The key, as `DuckDB` renders it for `source`.
+    fn key(connection: &duckdb::Connection, source: Option<&str>) -> anyhow::Result<String> {
+        Ok(connection.query_row("SELECT rt_address_key(?)", [source], |row| row.get(0))?)
+    }
+
+    /// One rule for both sides (W121g 2026-12-10): the list's `가리(加)` and MOLIT's `가리 (加)` are
+    /// one key, and so is every other spacing or width of the same name.
+    #[test]
+    fn the_address_key_reads_a_name_the_same_however_it_is_spaced() -> anyhow::Result<()> {
+        let connection = duckdb::Connection::open_in_memory()?;
+        connection.execute_batch(ADDRESS_KEY_MACRO)?;
+        for (source, expected) in [
+            (
+                "Synth Do Synth City Ari(坪沙)",
+                "Synth Do Synth City Ari(坪沙)",
+            ),
+            (
+                "Synth Do Synth City Ari (坪沙)",
+                "Synth Do Synth City Ari(坪沙)",
+            ),
+            (
+                "Synth Do Synth City Ari（平沙）",
+                "Synth Do Synth City Ari(平沙)",
+            ),
+            (
+                "Synth Do Synth City Ari \u{3000}（ 平沙 ）",
+                "Synth Do Synth City Ari(平沙)",
+            ),
+            (
+                "  Synth\tDo\u{a0}Synth   City\u{3000}Ari  ",
+                "Synth Do Synth City Ari",
+            ),
+            (
+                "Synth Do Synth City Ari (坪沙) 1",
+                "Synth Do Synth City Ari(坪沙) 1",
+            ),
+        ] {
+            assert_eq!(key(&connection, Some(source))?, expected, "{source:?}");
+        }
+        assert_eq!(key(&connection, None)?, "");
+        Ok(())
+    }
+
+    /// The code list's side is keyed by the same macro: a 리 two places share, written with its hanja
+    /// and a space, finds its own code, not the other's.
+    #[test]
+    fn a_source_name_with_a_spaced_hanja_finds_its_code() -> anyhow::Result<()> {
+        let connection = duckdb::Connection::open_in_memory()?;
+        connection.execute_batch(
+            "CREATE TABLE code_names (region_cd VARCHAR, full_name VARCHAR, status VARCHAR);
+             INSERT INTO code_names VALUES
+               ('9999925331', 'Synth Do Synth City Synth Eup Ari(坪沙)', '존재'),
+               ('9999925332', 'Synth Do Synth City Synth Eup Ari(平沙)', '존재');",
+        )?;
+        address_code_table_from(
+            &connection,
+            "code_names",
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+        )?;
+        for (source, code) in [
+            ("Synth Do Synth City Synth Eup Ari (坪沙)", "9999925331"),
+            ("Synth Do  Synth City Synth Eup Ari（平沙）", "9999925332"),
+        ] {
+            let found: Vec<String> = connection
+                .prepare(
+                    "SELECT source_legal_dong FROM address_codes WHERE _address = rt_address_key(?)",
+                )?
+                .query_map([source], |row| row.get(0))?
+                .collect::<Result<_, _>>()?;
+            assert_eq!(found, vec![code.to_owned()], "{source:?}");
+        }
+        Ok(())
     }
 
     #[test]

@@ -392,7 +392,6 @@ pub fn reference_from_loaded(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
     let (remap, ambiguous) =
         placement::crosswalk_tables_from(connection, "code_changes", "code_names")?;
     placement::address_code_table_from(connection, "code_names", &remap, &ambiguous)?;
-    connection.execute_batch(placement::ADDRESS_KEY_MACRO)?;
     Ok(())
 }
 

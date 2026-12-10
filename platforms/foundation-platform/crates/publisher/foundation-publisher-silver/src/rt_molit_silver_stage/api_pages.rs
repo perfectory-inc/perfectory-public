@@ -187,8 +187,10 @@ fn page_items(body: &str) -> Result<Vec<Value>, String> {
 }
 
 /// The reasons a deal is rejected for an address the code list does not hold: its 시군구 code, or its
-/// 법정동 name under that 시군구 (the source's own slips, such as a dong under the wrong 시군구, or a
-/// 리 written with its hanja). Each is that deal's reject, never its export's: an API object has no
+/// 법정동 name under that 시군구 (the source's own slips, such as a dong under the wrong 시군구). A 리
+/// written with its hanja is no slip: the list names a 리 two places share that way, `가리(加)`, and
+/// the address key reads MOLIT's `가리 (加)` as the same name (`placement::ADDRESS_KEY_MACRO`; until
+/// 2026-12-10 it did not, and 3,736 deals were rejected). Each is that deal's reject, never its export's: an API object has no
 /// lines of its own to be broken, so they do not count toward `max_rejected_share` (root ADR-0364;
 /// one such deal quarantined whole months of 공장·창고 trades, W121g 2026-12-09).
 pub(super) const UNPLACED_REASONS: [&str; 2] =
@@ -292,19 +294,16 @@ fn items_of(
 }
 
 /// The full names the newest 법정동 snapshot (`code_names`) gives each 시군구 code (its first five
-/// digits), whitespace made one space.
+/// digits), as address keys (`placement::ADDRESS_KEY_MACRO`, which `load_reference` put on the stage).
 fn sigungu_names(connection: &duckdb::Connection) -> anyhow::Result<BTreeMap<String, String>> {
     let rows = connection
         .prepare(
-            "SELECT substr(region_cd, 1, 5), coalesce(full_name, '') FROM code_names \
+            "SELECT substr(region_cd, 1, 5), rt_address_key(full_name) FROM code_names \
              WHERE length(region_cd) = 10 AND substr(region_cd, 6) = '00000' AND substr(region_cd, 3, 3) <> '000'",
         )?
         .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(rows
-        .into_iter()
-        .map(|(code, name)| (code, name.split_whitespace().collect::<Vec<_>>().join(" ")))
-        .collect())
+    Ok(rows.into_iter().collect())
 }
 
 /// Reads one API object into the export reader's tables and names its rows (`names.sql`).
