@@ -92,7 +92,10 @@ class TheConsoleEdgeIsAdoptedByImport(unittest.TestCase):
         self.assertEqual(policy["include"], [{"email_domain": {"domain": "invalid"}}])
         self.assertIs(policy["lifecycle"][0]["prevent_destroy"], True)
         self.assertIs(app["lifecycle"][0]["prevent_destroy"], True)
-        self.assertEqual(body("cloudflare_zero_trust_organization.console", EDGE)["lifecycle"][0]["ignore_changes"], ["${auth_domain}"])
+        organization = body("cloudflare_zero_trust_organization.console", EDGE)
+        self.assertEqual(organization["lifecycle"][0]["ignore_changes"], ["${auth_domain}"])
+        # Never a provider default: true denies every hostname no Access application matches.
+        self.assertIs(organization["deny_unmatched_requests"], False)
 
 
 if __name__ == "__main__":

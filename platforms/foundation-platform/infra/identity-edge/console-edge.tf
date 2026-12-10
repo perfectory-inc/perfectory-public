@@ -74,6 +74,10 @@ import {
 resource "cloudflare_zero_trust_organization" "console" {
   account_id = var.account_id
   name       = "perfectory"
+  # Pinned, never a provider default: true would make Access deny every hostname of the account's zones that no Access
+  # application matches (id, tiles, profiles, web-preview). The import's first apply (cloudflare-apply 48512170205)
+  # updated this field without showing its value; the hostnames answered as before (coordinator, 09:3xZ).
+  deny_unmatched_requests = false
   lifecycle {
     ignore_changes = [auth_domain]
   }
