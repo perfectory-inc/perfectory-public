@@ -30,6 +30,9 @@ else
     || { echo "bronze-ledger-export: the export printed no outcome" >&2; exit 1; }
 fi
 
-# The identity database's ledger moves the same way, once, after the table groups (W130, owner D2 2026-12-08; root
-# ADR-0644 2026-12-09 addendum): a dump with its counts, which the AWS rollout restores in the staff console's window.
-"$(dirname "${BASH_SOURCE[0]}")/identity-ledger-export.sh"
+# The ledgers that move by dump and restore follow, each once and only in its window (config/ledger-dumps.contract.json,
+# W130): the identity database's ledger (owner D2 2026-12-08, root ADR-0644 2026-12-09 addendum) and the audit chain (P3).
+for ledger in $(python3 -c 'import json, sys; print(" ".join(json.load(open(sys.argv[1], encoding="utf-8"))["dumps"]))' \
+    "${RELEASE_ROOT}/config/ledger-dumps.contract.json"); do
+  "$(dirname "${BASH_SOURCE[0]}")/ledger-dump-export.sh" "${ledger}"
+done

@@ -156,6 +156,8 @@ locals {
       aws_db_instance.platform.master_user_secret[0].secret_arn,
       aws_secretsmanager_secret.foundation_migrator.arn,
     ]
+    # The audit chain's restore runs as the migrator, the tables' owner (audit-ledger.tf).
+    audit_ledger = [aws_secretsmanager_secret.foundation_migrator.arn]
   }
   master_password   = "${aws_db_instance.platform.master_user_secret[0].secret_arn}:password::"
   migrator_password = "${aws_secretsmanager_secret.foundation_migrator.arn}:password::"
@@ -360,6 +362,7 @@ locals {
     for name, task in {
       database_bootstrap = aws_ecs_task_definition.database_bootstrap
       database_migrate   = aws_ecs_task_definition.database_migrate
+      audit_ledger       = aws_ecs_task_definition.audit_ledger
       } : name => {
       REGION          = local.contract.region
       CLUSTER         = aws_ecs_cluster.platform.name
