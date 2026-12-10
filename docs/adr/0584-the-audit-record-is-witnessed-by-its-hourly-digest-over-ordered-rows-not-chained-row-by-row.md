@@ -105,3 +105,35 @@ ADR-0569 는 감사 사건마다 `prev_hash`(앞 줄의 `row_hash`)를 두고 `r
 - Sigstore Rekor API `createLogEntry`: 같은 항목이 이미 있으면 409 와 그 항목의 위치(중복 항목을 만들지 않음).
 - 검증: 2026-11-19 노트북의 일회용 `postgres:17-alpine` 에서 이 마이그레이션의 digest 부분을 그대로 올려, 긴 트랜잭션·만든 범위 불변·다섯 결함 거부·빈 범위·
   savepoint 를 돌려 봤다(컨테이너는 지웠다). 저장소의 시험은 CI 의 Postgres 에서 돈다.
+
+
+## 2026-12-10 덧붙임: 데이터베이스를 옮기면 사슬은 시기(epoch)로 이어진다 — 하나의 사슬, 데이터베이스마다 한 시기 (W136, W130 의 P3)
+
+위 「Consequences」가 남긴 "새 클러스터에서 사슬을 어떻게 잇는지 정하는 별도 결정"이 이것이다. W130 의 P3 가 `audit.*` 를 호스트 Postgres 에서 RDS 로
+옮긴다(`pg_dump --data-only -n audit` → R2 → 복원).
+
+**왜**: 트랜잭션 id 는 한 데이터베이스 안의 이름이다. 복원한 줄은 호스트가 준 `txid` 를 그대로 갖고, RDS 에서 쓰는 줄은 RDS 의 id 를 받으므로, 옮긴 뒤에는
+같은 id 가 두 트랜잭션을 가리킬 수 있다. 호스트의 스냅샷으로 RDS 의 줄을 재거나 그 반대로 하면 줄이 범위에 잘못 들어가거나 빠진다.
+
+**결정**:
+
+| 무엇 | 어떻게 |
+|---|---|
+| 옮김의 기록 | `audit.chain_move`(덧붙이기만): 옮기기 전 마지막 digest 의 번호·해시, 옮긴 줄의 가장 큰 `seq`·줄 수·해시, 덤프 객체 키·SHA-256 |
+| 시기 | 줄의 시기 = `last_seq` 가 그 줄의 `seq` 보다 작은 옮김의 수. digest 의 시기 = `last_digest_no` 가 그 번호보다 작은 옮김의 수. 복원이 시퀀스를 옮긴 줄 뒤로 놓으므로 시기는 `seq` 로 갈린다 — 트랜잭션 id 와 무관하다 |
+| 범위 | `audit.rows_between(from, to, epoch)` 는 그 시기의 줄만 읽는다. 인자 둘인 것은 지금 시기다(새 데이터베이스의 피드가 옛 줄을 새 줄로 착각하지 않는다) |
+| 다음 digest | 시기의 첫 digest 는 `from_snapshot` 이 없고(null), 번호는 이어지며, `previous_digest_sha256` 은 옮기기 전 마지막 digest 의 해시다. Rekor 에 올라간 하나의 사슬이 그대로 이어지고, `audit.digest_text` 는 v1 그대로다(처음의 null 은 이미 있던 꼴) |
+| 검사 | `audit.verify_all` 은 옛 시기의 digest 를 옮겨 온 곳에서 다시 잰다: `pg_visible_in_snapshot` 은 저장된 id 와 저장된 스냅샷만 읽고, 시기의 `seq` 경계가 새 줄을 막는다. 옮김마다 마지막 digest 해시·옮긴 줄의 해시·모든 줄이 digest 에 들었는지도 본다 |
+| 옮김의 마지막 걸음 | `audit.record_move(dump_key, dump_sha256)`, 표 주인만: 복원 트랜잭션 안에서 줄·digest·증인을 넣고 시퀀스를 놓은 뒤 부른다. 값은 표에서 스스로 읽고, digest 에 없는 줄·증인 없는 digest·줄보다 뒤처진 시퀀스·`verify_all` 의 한 줄이라도 있으면 거부한다 |
+| 표 CHECK | `digest_first_starts_from_nothing` 은 트리거로 옮긴다("시기의 첫 digest 는 아무것도 없는 데서 시작"은 다른 표를 봐야 해 CHECK 로 말할 수 없다) |
+
+**순서(P3 런북)**: 호스트의 쓰는 이를 멈춘다 → 마지막 쓰기 뒤 호스트 digest 를 한 번 더 만들고 증인에 올린다 → 덤프 → RDS 의 `audit.event`·`audit.digest` 가 비었는지
+확인하고 한 트랜잭션에서 복원(`seq`·`txid` 그대로) → 시퀀스 → `audit.record_move` → 커밋. 증인 없는 줄은 옮겨지지 않는다.
+
+**버린 것**: 옮긴 줄의 `txid` 를 새로 매기기(`audit.canon` 이 `txid` 를 해시하므로 증인에 오른 digest 가 모두 깨진다), 새 사슬을 1번부터 다시 시작하기(옛 사슬과의
+연결이 Rekor 밖의 말로만 남는다), 호스트 digest 를 RDS 에서 다시 만들기(증인에 오른 것과 다른 digest 가 생긴다).
+
+**그대로**: 위 결정 전부. 같은 데이터베이스 안에서는 스냅샷이 뒤로 가면 여전히 거부한다(옮김을 기록하지 않은 복원은 시끄럽게 멈춘다).
+
+출처: 이 ADR 의 「Consequences」, PostgreSQL 17 문서 「Transaction ID and Snapshot Information Functions」(`pg_visible_in_snapshot` 은 주어진 id 와 스냅샷만 본다),
+「Sequence Manipulation Functions」(`pg_sequence_last_value`).

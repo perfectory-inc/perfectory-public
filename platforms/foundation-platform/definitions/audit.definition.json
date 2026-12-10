@@ -102,6 +102,7 @@
       "evidence_refs": [
         "platforms/foundation-platform/migrations/20261118172000_every_change_is_one_hash_chained_audit_event.sql",
         "platforms/foundation-platform/migrations/20261119054701_the_audit_chain_is_witnessed_by_its_digest_not_chained_row_by_row.sql",
+        "platforms/foundation-platform/migrations/20261210011500_the_audit_chain_crosses_a_database_move_as_one_chain_in_epochs.sql",
         "platforms/foundation-platform/config/audit-events.contract.json"
       ],
       "tables": [
@@ -109,7 +110,8 @@
         "audit.digest",
         "audit.digest_witness",
         "audit.import_cursor",
-        "audit.source"
+        "audit.source",
+        "audit.chain_move"
       ]
     },
     {

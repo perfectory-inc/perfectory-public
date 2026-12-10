@@ -2,7 +2,7 @@
 status: current
 owner: foundation-platform
 doc_type: runbook
-last_reviewed: 2026-11-19
+last_reviewed: 2026-12-10
 ---
 
 # 감사 기록 (`audit.event`, `foundation-audit-import.service`)
@@ -50,6 +50,19 @@ digest 를 올리기 전에 남기므로, 올리기가 실패해도 같은 범�
 누구나 하는 대조: 공개 키(`/var/lib/perfectory/audit-witness/cosign.pub`, 저장소의 `config/audit-witness.pub`)로
 `cosign verify-blob --key cosign.pub --bundle <번들> <digest 글>`. digest 글은
 `audit.digest_text(digest_no, from_snapshot, to_snapshot, row_count, rows_sha256, previous_digest_sha256)` 다(루트 ADR-0584 §2).
+
+## 데이터베이스를 옮길 때 (루트 ADR-0584 2026-12-10 덧붙임)
+
+사슬은 데이터베이스마다 한 시기(epoch)로 이어진다. 옮기는 쪽이 할 일:
+
+1. 호스트의 쓰는 이(가져오기, foundation-api)를 멈춘다.
+2. 마지막 쓰기 뒤 digest 를 한 번 더 만들고 증인에 올린다(`foundation-audit-digest.service`).
+3. `pg_dump --data-only -n audit` 을 R2 에 만들기만으로 쓴다. 옮기기 전 해시: `SELECT audit.rows_sha256(ARRAY(SELECT e FROM audit.event e))`.
+4. 새 데이터베이스의 `audit.event`·`audit.digest` 가 비었는지 본다. 한 트랜잭션에서 표 주인으로 `DISABLE TRIGGER USER` → COPY(`seq`·`txid` 그대로) →
+   `setval` → `ENABLE TRIGGER USER` → `SELECT * FROM audit.record_move('<덤프 키>', '<덤프 SHA-256>'::bytea)` → 커밋.
+5. `audit.record_move` 가 거부하면(증인 없는 줄, 증인 없는 digest, 시퀀스, `verify_all`) 커밋하지 않는다. 그 메시지가 할 일이다.
+
+옮긴 뒤 첫 digest 는 `from_snapshot` 이 비어 있고 앞 digest 의 해시를 잇는다. `SELECT * FROM audit.verify_all()` 이 아무 줄도 내지 않아야 한다.
 
 ## 확인
 
