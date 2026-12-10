@@ -202,7 +202,7 @@
       ]
     },
     "aws-plan.yml": {
-      "$comment": "Root ADR-0627 §5: the AWS plan. Its inputs are the AWS stacks (the CI identity's two layers among them, root ADR-0640), the edge stacks it validates (root ADR-0637: infra/cdn, infra/shape-ledger, infra/lakehouse-bucket, infra/identity-edge and the front door, lifecycle and identity endpoint contracts they read), and every file they read with file() (the contracts, the SQL the platform runs once, the Lakekeeper declaration), the version contract whose OpenTofu it installs, the repository identity the CI roles' subject is built from, and the release-image check its script runs. A code change that only changes the images is not one: a pull request plans with main's newest release.",
+      "$comment": "Root ADR-0627 §5: the AWS plan. Its inputs are the AWS stacks (the CI identity's two layers among them, root ADR-0640), the edge stacks it validates (root ADR-0637: infra/cdn, infra/shape-ledger, infra/lakehouse-bucket, infra/identity-edge and the front door, lifecycle and identity endpoint contracts they read), and every file they read with file() (the contracts, the SQL the platform runs once, the Lakekeeper declaration), the version contract whose OpenTofu it installs, the repository identity the CI roles' subject is built from, the release-image check its script runs, and the apply workflow whose release rebuild-table.py asks aws-stack.py target for (a contract change the release does not carry yet is refused, root ADR-0124 2026-12-10). A code change that only changes the images is not one: a pull request plans with main's newest release.",
       "paths": [
         "platforms/foundation-platform/infra/aws/**",
         "platforms/foundation-platform/infra/aws-ci/**",
@@ -224,7 +224,8 @@
         "platforms/foundation-platform/config/r2-connections.contract.json",
         "tools/technology-versions.contract.json",
         "tools/github/repository-identity.json",
-        "scripts/deploy/aws-release-images.py"
+        "scripts/deploy/aws-release-images.py",
+        ".github/workflows/aws-apply.yml"
       ]
     },
     "foundation-release-build.yml": {
