@@ -387,7 +387,10 @@ class TheRealJobList(unittest.TestCase):
     def test_floor_cycle_owns_one_complete_job_and_only_its_real_edge(self):
         jobs, _ = real_inputs()
         floor = next(job for job in jobs["jobs"] if job["id"] == "building_register_floor")
-        self.assertTrue(floor["enabled"])
+        # The load is the AWS lane of the same id since the Basin move (root ADR-0635 addendum, W121g); the
+        # host's unit stays switched off until its removal (the cleanup ledger).
+        self.assertFalse(floor["enabled"])
+        self.assertIn("AWS", floor["disabled_reason"])
         # Root ADR-0599, ADR-0605: no Spark; a run of the duckdb pool, admitted by its unit's memory.
         self.assertEqual(floor["pool"], "duckdb")
         self.assertNotIn("pool_slots", floor)

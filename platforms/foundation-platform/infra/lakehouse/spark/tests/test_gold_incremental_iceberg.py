@@ -331,15 +331,17 @@ class IncrementalGoldIcebergTest(unittest.TestCase):
         self.run_job(job, pins4, "building_append_full", "2099-04-01T00:00:00Z")
         self.assertEqual(self.content("building_append", job), self.content("building_append_full", job))
 
-        # A new floor generation (root ADR-0128): every floor reloaded under a new batch id, only
-        # T9's changed. One PNU, not every PNU with a floor (the 2026-10-28 rebuild, root ADR-0326).
+        # A new floor release (root ADR-0318, the floors' AWS lane): only the register that changed,
+        # T9's, is appended as its newer version. A versioned input's change is the difference of its
+        # current rows, never its appended rows; one PNU, not every PNU with a floor (the 2026-10-28
+        # rebuild, root ADR-0326).
         floor = names["floors"]
         generation = [{**row, "source_snapshot_id": "floors-v2", "ingested_at_utc": datetime(2099, 1, 1),
-                       **({"floor_display_ko": "1F*"} if row["mgm_bldrgst_pk"] == "T9" else {})}
-                      for row in floors_a]
+                       "floor_display_ko": "1F*"}
+                      for row in floors_a if row["mgm_bldrgst_pk"] == "T9"]
         pins5 = {**pins4, floor: self.append(floor, generation)}
         reloaded = self.run_job(job, pins5, "building_append", "2099-05-01T00:00:00Z", previous=pins4)
-        self.assertEqual((reloaded["rebuild"]["mode"], reloaded["rebuild"]["appended_inputs"]), ("incremental", [floor]))
+        self.assertEqual((reloaded["rebuild"]["mode"], reloaded["rebuild"]["appended_inputs"]), ("incremental", []))
         self.assertEqual(reloaded["rebuild"]["counts"]["affected_pnus"], 1, reloaded["rebuild"])
         self.run_job(job, pins5, "building_append_full", "2099-05-01T00:00:00Z")
         self.assertEqual(self.content("building_append", job), self.content("building_append_full", job))
