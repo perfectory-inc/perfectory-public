@@ -217,14 +217,14 @@ last_reviewed: 2026-11-07
 | 토지 | 필지별 공시지가 (`silver.land_individual_price`) | `parcel` | — | 화면 |
 | 토지 | 필지별 토지소유 (`silver.land_ownership`) | `parcel-ownership`<br>`parcel-real-transaction` | — | 화면 |
 | 토지 | 필지별 대지권 등록 (`silver.land_right_registration`) | `parcel` | — | 화면 |
-| 토지 | 필지별 토지이동이력 (`silver.land_transfer_history`) | `parcel`<br>`parcel-real-transaction` | `zoning-overlay-tiles` | 화면 |
-| 토지 | 토지이동 관계 줄 (`silver.land_transfer_relation`) | `parcel`<br>`parcel-real-transaction` | `zoning-overlay-tiles` | 화면 |
+| 토지 | 필지별 토지이동이력 (`silver.land_transfer_history`) | `parcel`<br>`parcel-court-auction`<br>`parcel-real-transaction` | `zoning-overlay-tiles` | 화면 |
+| 토지 | 토지이동 관계 줄 (`silver.land_transfer_relation`) | `parcel`<br>`parcel-court-auction`<br>`parcel-real-transaction` | `zoning-overlay-tiles` | 화면 |
 | 토지 | 필지별 토지이용계획 (`silver.land_use_plan`) | `parcel` | — | 화면 |
 | 토지 | 용도지역지구 구역 (`silver.land_use_zone_area`) | `parcel-regulation-zones (꺼짐)` | `zoning-overlay-tiles` | 화면 |
 | 토지 | 용도지역 코드 사전 (`silver.land_use_zone_code`) | `parcel` | — | 화면 |
 | 토지 | 필지 경계 (`silver.parcel_boundary`) | `building`<br>`parcel`<br>`parcel-building-permits`<br>`parcel-court-auction`<br>`parcel-demolitions`<br>`parcel-energy`<br>`parcel-factories`<br>`parcel-nearby`<br>`parcel-ownership`<br>`parcel-public-auction`<br>`parcel-real-transaction`<br>`parcel-register-masters`<br>`parcel-regulation-zones (꺼짐)`<br>`parcel-sub-parcels`<br>`unit-price` | `admin-tiles`<br>`complex-tiles`<br>`parcel-tiles`<br>`zoning-overlay-tiles` | 화면 |
-| 토지 | 필지 계보 (`silver.parcel_lineage`) | `parcel`<br>`parcel-real-transaction` | `zoning-overlay-tiles` | 화면 |
-| 토지 | 필지 계보 도출 실행 표지 (`silver.parcel_lineage_run`) | `parcel-real-transaction` | — | 화면 |
+| 토지 | 필지 계보 (`silver.parcel_lineage`) | `parcel`<br>`parcel-court-auction`<br>`parcel-real-transaction` | `zoning-overlay-tiles` | 화면 |
+| 토지 | 필지 계보 도출 실행 표지 (`silver.parcel_lineage_run`) | `parcel-court-auction`<br>`parcel-real-transaction` | — | 화면 |
 | 건물 | 건물 전기 사용량(월별) (`silver.building_energy_monthly_electricity`) | `parcel-energy` | — | 화면 |
 | 건물 | 건물 가스 사용량(월별) (`silver.building_energy_monthly_gas`) | `parcel-energy` | — | 화면 |
 | 건물 | 건축물 정기점검이력 (`silver.building_maintenance_regular_inspection_history`) | `parcel-building-permits` | — | 화면 |
@@ -287,7 +287,6 @@ last_reviewed: 2026-11-07
 | 거래·공매·경매 | 법원경매 기일내역 (`silver.court_auction_item_schedule`) | `parcel-court-auction` | — | 화면 |
 | 거래·공매·경매 | 법원경매 매각물건명세서 요약 (`silver.court_auction_item_spec`) | `parcel-court-auction` | — | 화면 |
 | 거래·공매·경매 | 법원경매 관련사건 (`silver.court_auction_related_case`) | `parcel-court-auction` | — | 화면 |
-| 거래·공매·경매 | 법원경매 매각공고 (`silver.court_auction_sale_notice`) | `parcel-court-auction` | — | 화면 |
 | 거래·공매·경매 | 법원경매 매각공고 물건·정정·취소 (`silver.court_auction_sale_notice_item`) | `parcel-court-auction` | — | 화면 |
 | 거래·공매·경매 | 법원경매 매각결과 (`silver.court_auction_sale_result`) | `parcel-court-auction` | `zoning-overlay-tiles` | 화면 |
 | 거래·공매·경매 | 법원경매 현황조사 (`silver.court_auction_survey`) | `parcel-court-auction` | — | 화면 |
@@ -306,6 +305,7 @@ last_reviewed: 2026-11-07
 | 거래·공매·경매 | 법원경매 사건 문서 읽은 기록 (`silver.court_auction_case_document_fetch_attempt`) | — | — | 없음 |
 | 거래·공매·경매 | 법원경매 배당요구종기공고 물건 (`silver.court_auction_dividend_property`) | — | — | 없음 |
 | 거래·공매·경매 | 법원경매 물건상세 읽은 기록 (`silver.court_auction_item_detail`) | — | — | 없음 |
+| 거래·공매·경매 | 법원경매 매각공고 (`silver.court_auction_sale_notice`) | — | — | 없음 |
 | 거래·공매·경매 | 법원경매 매각물건명세서 읽은 기록 (`silver.court_auction_sale_specification_fetch_attempt`) | — | — | 없음 |
 | 물류 입지 | 공항 (`silver.airport`) | `parcel-nearby` | `zoning-overlay-tiles` | 화면 |
 | 물류 입지 | 고속도로 출입시설 (`silver.highway_access_point`) | `parcel-nearby` | — | 화면 |
