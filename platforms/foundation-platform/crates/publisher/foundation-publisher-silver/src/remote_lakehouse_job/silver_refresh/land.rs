@@ -310,18 +310,6 @@ impl LandRelease {
     }
 }
 
-/// The newest complete release ([`select_all`]'s last): what the selection tests read.
-#[cfg(test)]
-pub(in crate::remote_lakehouse_job) fn select(
-    rule: &LandRule,
-    candidates: &[Candidate],
-    sido: Option<&SidoCalendar>,
-) -> anyhow::Result<LandRelease> {
-    select_all(rule, candidates, sido)?
-        .pop()
-        .context("the ledger holds no complete release")
-}
-
 /// Every complete release, oldest first: what a land lane loads, each newer than the newest its table holds, one
 /// commit each, so a rebuilt table replays the history the ledger holds and a held one takes the vintages after (root
 /// ADR-0169 §2–3, the hub lanes' `release::select_all`; coordinator 2026-12-10: Lakekeeper lacked the older releases
@@ -1044,4 +1032,16 @@ pub(in crate::remote_lakehouse_job) async fn load(
     .await?;
     runtime.reset_work()?;
     Ok((release_rows, Decision::ExportAndLoad))
+}
+
+/// The newest complete release ([`select_all`]'s last): what the selection tests read.
+#[cfg(test)]
+pub(in crate::remote_lakehouse_job) fn select(
+    rule: &LandRule,
+    candidates: &[Candidate],
+    sido: Option<&SidoCalendar>,
+) -> anyhow::Result<LandRelease> {
+    select_all(rule, candidates, sido)?
+        .pop()
+        .context("the ledger holds no complete release")
 }
