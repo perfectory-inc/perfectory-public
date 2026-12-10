@@ -47,7 +47,7 @@ class IdentityOnAws(unittest.TestCase):
         definitions = body("aws_ecs_task_definition.identity_config")["container_definitions"]
         self.assertRegex(definitions, r'name\s*=\s*"zitadel"[^}]*essential\s*=\s*false[^}]*command\s*=\s*\["start"')
         self.assertIn('{ containerName = "zitadel", condition = "HEALTHY" }', definitions)
-        self.assertIn('{ name = "TF_VAR_zitadel_host", value = "localhost" }', definitions)
+        self.assertIn({"name": "TF_VAR_zitadel_host", "value": "localhost"}, body("local.identity_config_inputs"))
         self.assertIn("identity_tokens.arn}:admin::", definitions)
         ingress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
                    and "aws_security_group.identity" in json.dumps(value)]
@@ -146,7 +146,12 @@ class IdentityOnAws(unittest.TestCase):
         # The configuration needs the instance the setup made, never the service; a new run restarts the service.
         self.assertIn("${terraform_data.identity_setup}", body("terraform_data.identity_config")["depends_on"])
         self.assertNotIn("terraform_data.identity_config", reaching("aws_ecs_service.identity"))
-        self.assertEqual(body("aws_ecs_service.identity")["triggers"]["configuration"], "${terraform_data.identity_config[0].id}")
+        # The configuration's inputs, known when the plan is made: a replaced run's id is not, and the ECS service's
+        # triggers then fail the apply (aws-apply 48452889641, 2026-12-10). The staff service reads the same results.
+        for service in ("aws_ecs_service.identity", "aws_ecs_service.staff"):
+            self.assertEqual(body(service)["triggers"]["configuration"], "${local.identity_configuration}", service)
+        self.assertEqual(body("local.identity_configuration"), "${sha256(jsonencode(local.identity_config_inputs))}")
+        self.assertIn("local.identity_config_inputs", references(body("aws_ecs_task_definition.identity_config")))
         self.assertEqual([step["name"] for step in body("local.identity_migrate_steps")], ["open", "migrate", "grants", "finalize"])
 
     def test_every_security_group_description_is_one_ec2_accepts(self) -> None:

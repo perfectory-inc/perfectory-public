@@ -14,6 +14,29 @@
 
 locals {
   identity_config_directory = "${path.module}/../identity-zitadel"
+  # Everything the configuration is made from (the apply container's environment). Its digest is what the services
+  # that read the results redeploy on: known when the plan is made, where the config run's id is not (a replaced
+  # terraform_data's id is planned as the old one by the ECS service's triggers, and the apply then fails with
+  # "Provider produced inconsistent final plan", aws-apply 48452889641, 2026-12-10).
+  identity_config_inputs = [
+    { name = "CONFIG_MAIN", value = file("${local.identity_config_directory}/main.tf") },
+    { name = "CONFIG_LOCK", value = file("${local.identity_config_directory}/.terraform.lock.hcl") },
+    { name = "DATABASE_HOST", value = aws_db_instance.platform.address },
+    { name = "DATABASE_PORT", value = tostring(aws_db_instance.platform.port) },
+    { name = "DATABASE_NAME", value = local.zitadel.config_database },
+    { name = "DATABASE_USER", value = local.zitadel.config_username },
+    { name = "TF_VAR_zitadel_host", value = "localhost" },
+    { name = "TF_VAR_zitadel_port", value = tostring(local.identity_service.zitadel_port) },
+    { name = "TF_VAR_issuer_host", value = local.identity_issuer.host },
+    { name = "TF_VAR_org_name", value = local.zitadel.org },
+    { name = "TF_VAR_project_name", value = local.zitadel.project },
+    { name = "TF_VAR_owner_username", value = local.zitadel.owner_username },
+    { name = "TF_VAR_console_applications", value = file("${local.identity_platform}/config/staff-console-applications.v1.json") },
+    { name = "TF_VAR_login_policy", value = file("${local.identity_platform}/config/staff-login-policy.v1.json") },
+    { name = "TF_VAR_principal_policy", value = file("${local.identity_platform}/config/workload-principal-policy.v1.json") },
+    { name = "TF_VAR_principal_kind_action", value = file("${local.identity_platform}/infra/zitadel/actions/principal-kind.js") },
+  ]
+  identity_configuration = sha256(jsonencode(local.identity_config_inputs))
 }
 
 resource "aws_secretsmanager_secret" "identity_config" {
@@ -124,24 +147,7 @@ resource "aws_ecs_task_definition" "identity_config" {
         "tofu apply -input=false -no-color -auto-approve;",
         "tofu output -json results > /results/results.json",
       ])]
-      environment = [
-        { name = "CONFIG_MAIN", value = file("${local.identity_config_directory}/main.tf") },
-        { name = "CONFIG_LOCK", value = file("${local.identity_config_directory}/.terraform.lock.hcl") },
-        { name = "DATABASE_HOST", value = aws_db_instance.platform.address },
-        { name = "DATABASE_PORT", value = tostring(aws_db_instance.platform.port) },
-        { name = "DATABASE_NAME", value = local.zitadel.config_database },
-        { name = "DATABASE_USER", value = local.zitadel.config_username },
-        { name = "TF_VAR_zitadel_host", value = "localhost" },
-        { name = "TF_VAR_zitadel_port", value = tostring(local.identity_service.zitadel_port) },
-        { name = "TF_VAR_issuer_host", value = local.identity_issuer.host },
-        { name = "TF_VAR_org_name", value = local.zitadel.org },
-        { name = "TF_VAR_project_name", value = local.zitadel.project },
-        { name = "TF_VAR_owner_username", value = local.zitadel.owner_username },
-        { name = "TF_VAR_console_applications", value = file("${local.identity_platform}/config/staff-console-applications.v1.json") },
-        { name = "TF_VAR_login_policy", value = file("${local.identity_platform}/config/staff-login-policy.v1.json") },
-        { name = "TF_VAR_principal_policy", value = file("${local.identity_platform}/config/workload-principal-policy.v1.json") },
-        { name = "TF_VAR_principal_kind_action", value = file("${local.identity_platform}/infra/zitadel/actions/principal-kind.js") },
-      ]
+      environment = local.identity_config_inputs
       secrets = [
         { name = "TF_VAR_admin_token", valueFrom = "${aws_secretsmanager_secret.identity_tokens.arn}:admin::" },
         { name = "TF_VAR_state_passphrase", valueFrom = "${aws_secretsmanager_secret.identity_config.arn}:state_passphrase::" },

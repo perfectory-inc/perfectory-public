@@ -221,7 +221,7 @@ resource "aws_ecs_service" "staff" {
   # A new session password or identity configuration reaches the task at its next start.
   triggers = {
     session_password = aws_secretsmanager_secret_version.staff_session.secret_string_wo_version
-    configuration    = terraform_data.identity_config[0].id
+    configuration    = local.identity_configuration
   }
   depends_on = [terraform_data.database_bootstrap, terraform_data.database_migrate, aws_ecs_service.identity, aws_iam_role_policy.staff_execution]
 }

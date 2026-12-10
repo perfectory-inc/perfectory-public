@@ -199,8 +199,8 @@ class TheRestoreOnAws(unittest.TestCase):
         self.assertEqual(owner["user_name_method"], "TEXT_QUERY_METHOD_EQUALS")
         results = zitadel["output"]["results"]["value"]
         self.assertIn("owner_subject = one(data.zitadel_human_users.owner.user_ids)", results)
-        self.assertIn('{ name = "TF_VAR_owner_username", value = local.zitadel.owner_username }',
-                      body("aws_ecs_task_definition.identity_config")["container_definitions"])
+        self.assertIn({"name": "TF_VAR_owner_username", "value": "${local.zitadel.owner_username}"},
+                      body("local.identity_config_inputs"))
 
 
 if __name__ == "__main__":
