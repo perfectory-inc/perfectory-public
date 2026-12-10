@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -1049,6 +1050,21 @@ class ADeclaredRebuild(unittest.TestCase):
     def test_the_rebuilds_are_the_prod_contract_s(self):
         catalog = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))
         self.assertEqual(collect_lane.rebuilds(), catalog["reconciler"]["rebuild"])
+
+    def test_the_asset_and_the_re_derivation_read_one_version(self):
+        """W121g: the spec counted the rebuild and the re-derivation's judgment did not, so a rebuilt table's lane
+        would re-derive on every run (its last materialization's version never equal to the one it compared)."""
+        lane = collect_lane.contract()["collect"]["lanes"]["gold_parcel_ownership_versions_build"]
+        table = types.SimpleNamespace(path=["iceberg", "silver", "a_rebuilt_table"])
+        bronze = types.SimpleNamespace(path=["bronze", "silver", "a_rebuilt_table"])
+        with mock.patch.object(collect_lane, "rebuilds", return_value={"silver.a_rebuilt_table": "2099-01-01"}):
+            self.assertEqual(collect_lane.asset_code_version(lane, table),
+                             collect_lane.code_version(lane, rebuild="2099-01-01"))
+            self.assertEqual(collect_lane.asset_code_version(lane, bronze), collect_lane.code_version(lane))
+        source = (collect_lane.PLATFORM_ROOT / "orchestration" / "dagster" / "aws" / "definitions.py").read_text(
+            encoding="utf-8")
+        self.assertNotIn("collect_lane.code_version(", source, "both read collect_lane.asset_code_version")
+        self.assertEqual(source.count("collect_lane.asset_code_version("), 2)
 
 
 if __name__ == "__main__":

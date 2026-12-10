@@ -220,6 +220,15 @@ def rebuilds():
     return json.loads(LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["reconciler"].get("rebuild", {})
 
 
+def asset_code_version(lane, key, cut=None):
+    """The code version of the lane's asset `key` (its path: the catalog, then the table): the lane's, its slice's
+    (`cut`) and, for a table, its declared rebuild's (code_version). The asset's spec and the judgment of a re-derivation
+    (derivation_environment) both take it from here, so the version a run materializes under is the one the next run
+    compares with: one version of a rebuilt table, not two that differ on every run (W121g)."""
+    rebuild = rebuilds().get(".".join(key.path[1:])) if key.path[0] == "iceberg" else None
+    return code_version(lane, cut, rebuild)
+
+
 def slices(lane):
     """The slices of a lane cut into them (contract collect.lanes.<id>.slices; coordinator 2026-12-10, root ADR-0646):
     each entry of the list `list` of the contract `contract`, by its field `name`, which reads its own table (its field
