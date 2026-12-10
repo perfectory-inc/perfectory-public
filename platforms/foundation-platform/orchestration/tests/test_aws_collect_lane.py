@@ -578,6 +578,21 @@ class WhatBronzeLacks(unittest.TestCase):
 
 
 class TheLaneAsDeclared(unittest.TestCase):
+    def test_a_lane_is_told_the_disk_its_job_declares_as_the_host_unit_is(self):
+        # Root ADR-0622 2026-12-10 addendum: on the task's own disk the stage spills into what is free past it.
+        jobs = {"jobs": [{"id": "a", "disk_max": "8G"}, {"id": "b"}], "aws_jobs": [{"id": "c", "disk_max": "512M"}]}
+        self.assertEqual(collect_lane.disk_environment("a", jobs), {collect_lane.DISK_MAX_ENV: str(8 << 30)})
+        self.assertEqual(collect_lane.disk_environment("c", jobs), {collect_lane.DISK_MAX_ENV: str(512 << 20)})
+        self.assertEqual(collect_lane.disk_environment("b", jobs), {})
+        with self.assertRaises(ValueError):
+            collect_lane.disk_environment("a", {"jobs": [{"id": "a", "disk_max": "8 GB"}]})
+        # Every lane's job reads, and the one name is the stage's (duckdb_parquet_stage::DISK_MAX_ENV).
+        for job_id in LANES:
+            collect_lane.disk_environment(job_id)
+        stage = (PLATFORM / "crates" / "publisher" / "foundation-publisher-silver" / "src" /
+                 "duckdb_parquet_stage.rs").read_text(encoding="utf-8")
+        self.assertIn(f'pub const DISK_MAX_ENV: &str = "{collect_lane.DISK_MAX_ENV}";', stage)
+
     def test_a_handoff_lane_runs_here_only_while_its_job_is_off_on_the_host(self):
         jobs = collect_lane.jobs()
         hosted = collect_lane.on_host(jobs)
