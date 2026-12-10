@@ -514,7 +514,7 @@
    "SC2312": 2
   },
   "platforms/foundation-platform/scripts/ops/gold-panel-rebuild.sh": {
-   "SC2312": 6
+   "SC2312": 5
   },
   "platforms/foundation-platform/scripts/ops/gold-versions-build.sh": {
    "SC2312": 2
