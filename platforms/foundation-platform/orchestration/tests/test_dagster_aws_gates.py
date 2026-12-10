@@ -2,11 +2,13 @@
 2026-12-09 on stage 5; aws/definitions.py gate_specs): what a failed command reported of a gate stands. Every op gives
 Dagster a result of each check it was asked for (definitions.in_selection): a check the step gave no verdict of is not
 judged (a table's first version is judged against nothing; a contract run that changed no table), and a reported
-verdict wins. The lanes are test_dagster_aws_collectors.py's `load`.
+verdict wins. Every check a lane declares has its reporter: the step itself, the run's summary, or the lane's command
+(addendum 2026-12-11). The lanes are test_dagster_aws_collectors.py's `load`.
 """
 
 import contextlib
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -18,6 +20,33 @@ except ImportError:  # pragma: no cover - the CI image has it
     dagster = None
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+REPOSITORY = pathlib.Path(__file__).resolve().parents[4]
+PUBLISHER = REPOSITORY / "platforms" / "foundation-platform" / "services" / "foundation-outbox-publisher" / "src"
+# A versions build reports the verdict of the gate a national check of it is bounded by (the check's `bound`).
+NATIONAL_CHECKS = PUBLISHER / "kind_versions_build" / "checks.rs"
+
+
+def reports(source, gate):
+    """Whether `source` reports `gate` to Dagster, by the gate's id written out or as a constant of the file: Rust's
+    `gate_verdict` or a national check bounded by it (NATIONAL_CHECKS reports that one), or a module a command starts
+    as its child handing the verdict over (`relay_verdict`, which the command takes as its own: child_of_the_run)."""
+    text = source.read_text(encoding="utf-8")
+    names = {f'"{gate}"', *re.findall(r"const (\w+): &(?:'static )?str = \"" + re.escape(gate) + '";', text),
+             *re.findall(r"^(\w+) = \"" + re.escape(gate) + '"$', text, re.MULTILINE)}
+    given = [*re.findall(r"gate_verdict\(\s*([\w\"]+)", text), *re.findall(r"bound: Some\(\s*([\w\"]+)\s*\)", text),
+             *re.findall(r"relay_verdict\(\s*([\w\"]+)", text)]
+    return any(name in names for name in given)
+
+
+def command_source(command):
+    """The publisher's source that runs `command`: its variant in main.rs, then the first module of the program its
+    dispatch calls."""
+    main = (PUBLISHER / "main.rs").read_text(encoding="utf-8")
+    variant = re.search(r'#\[command\(name = "' + re.escape(command) + r'"\)\]\s*(\w+)', main).group(1)
+    modules = set(re.findall(r"^mod (\w+);", main, re.MULTILINE))
+    dispatch = re.search(r"Command::" + variant + r"\b[^\n]*=>([^\n]*)", main).group(1)
+    return PUBLISHER / f"{next(name for name in re.findall(r'(\w+)::', dispatch) if name in modules)}.rs"
 
 
 @contextlib.contextmanager
@@ -71,11 +100,13 @@ class TheGatesAreChecksOfTheirTables(unittest.TestCase):
                   if key.path[0] == "iceberg"}
         named = {(dagster.AssetKey(["iceberg", *table.split(".", 1)]), gate)
                  for gate in acceptance_gates.gates() for table in acceptance_gates.tables(gate)}
-        self.assertEqual(set(specs), {(key, gate) for key, gate in named if key in tables})
+        self.assertEqual(set(specs), {(key, gate) for key, gate in named if key in tables and module.commanded(gate)})
         port = dagster.AssetKey(["iceberg", "silver", "port"])
         self.assertTrue(specs[(port, "data_go_kr_file_rows")].blocking, "a gate that refuses blocks")
-        self.assertFalse(specs[(dagster.AssetKey(["iceberg", "silver", "real_transaction"]),
-                                "parcel_source_resolution")].blocking, "a warning only shows")
+        # Only the host's Trino check judges it: no run of the lane could give it a verdict (addendum 2026-12-11).
+        real_transaction = dagster.AssetKey(["iceberg", "silver", "real_transaction"])
+        self.assertIn(real_transaction, tables)
+        self.assertNotIn((real_transaction, "parcel_source_resolution"), specs)
 
     def test_a_failed_run_s_own_verdict_stands_and_a_refused_gate_beside_it(self):
         module, collect_lane = load(hosted=set())
@@ -203,3 +234,55 @@ class EveryCheckAnOpIsAskedForHasAResult(unittest.TestCase):
             evaluation = found[(key.asset_key, key.name)]
             self.assertFalse(evaluation.passed)
             self.assertEqual(evaluation.severity, dagster.AssetCheckSeverity.ERROR, key)
+
+
+@unittest.skipIf(dagster is None, "Dagster is not installed here")
+class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
+    """W134 2026-12-10 (W129 found it): every run of lineage_stewardship failed after its work with "did not yield or
+    return expected outputs {...legal_dong_pairing_land_polygons}": the lane declared a gate its command never reported
+    (the pairing's rules judged it as a child without the Pipes session). Since #2222 such a check is not judged on
+    every run instead, which hides it the same. A lane declares a check only where something reports it: the step
+    itself in every path, the run's summary, or the lane's command (root ADR-0647, addendum 2026-12-11)."""
+
+    def test_every_check_a_lane_declares_has_its_reporter(self):
+        module, collect_lane = load(hosted=set())
+        import acceptance_gates
+
+        lanes = collect_lane.contract()["collect"]["lanes"]
+        step = {module.READY, module.LOADED, module.COLLECTED, module.UNFETCHED, module.WITHIN_TIME_LIMIT,
+                module.NOT_STOPPED}
+        findings = module.findings
+        bake = command_source(findings.COMMAND).read_text(encoding="utf-8")
+        self.assertRegex(NATIONAL_CHECKS.read_text(encoding="utf-8"),
+                         r"if let Some\(gate\) = check\.bound \{[^}]*gate_verdict\(\s*gate,")
+        declared, unreported = set(), set()
+        for definition in module.defs.assets:
+            job_id = getattr(getattr(definition, "node_def", None), "name", None)
+            if job_id not in lanes:
+                continue
+            lane = lanes[job_id]
+            for spec in definition.check_specs:
+                declared.add(spec.name)
+                if spec.name in step or spec.name in lane.get("summary_checks", {}):
+                    continue
+                if spec.name in acceptance_gates.gates():
+                    sources = acceptance_gates.gate(spec.name)["implementation"]["evaluatedBy"]
+                    if any(reports(REPOSITORY / source, spec.name) for source in sources):
+                        continue
+                elif spec.name == findings.SERVED_CURRENT and lane["command"] == findings.COMMAND \
+                        and "pipes::Findings" in bake:
+                    continue
+                unreported.add((job_id, spec.name))
+        self.assertIn("legal_dong_pairing_land_polygons", declared)
+        self.assertIn(findings.SERVED_CURRENT, declared)
+        self.assertEqual(unreported, set())
+
+    def test_the_pairing_s_gate_is_relayed_to_the_command_that_starts_its_rules(self):
+        import acceptance_gates
+
+        (rules,) = acceptance_gates.gate("legal_dong_pairing_land_polygons")["implementation"]["evaluatedBy"]
+        self.assertTrue(reports(REPOSITORY / rules, "legal_dong_pairing_land_polygons"))
+        lane = command_source("run-lineage-stewardship").read_text(encoding="utf-8")
+        # The rules run as the command's child, whose relayed verdicts the command takes as its own.
+        self.assertRegex(lane, r"impl Rules \{[^}]*child\(command,")
+        self.assertRegex(lane, r"fn child\([^)]*\)[^{]*\{[^}]*pipes::child_of_the_run\(")

@@ -184,3 +184,29 @@
   `PipesCompositeMessageReader`(`@preview`)이고, 그 목적지는 실행 전에 정해야 하는데 자식은 명령이 실행 중에 띄운다. 또
   자식이 세션을 쓰면 자식의 결과(done 검사·materialization·`closed`)가 실행의 것과 겹치고, 한 (관문, 표)에 한 결과로 모으는
   일을 두 프로세스가 나눠 할 수 없다. 그래서 세션의 쓰는 쪽은 실행 하나로 두고, 자식은 판정만 실행에 넘긴다.
+
+## 덧붙임 (2026-12-11, W134): 레인이 선언한 검사는 모두 보고하는 자리가 있다
+
+- **사고.** 2026-12-09 19:08~20:05Z 에 `lineage_stewardship` 의 run 넷이 모두 일을 끝낸 뒤 실패했다(W129 발견). 오류는
+  "did not yield or return expected outputs {…legal_dong_pairing_land_polygons}" 였다. 이 관문은 짝짓기 규칙(Python 자식)이
+  판정하는데, 판정을 넘기지 않았다(5b, 위 W121g 덧붙임). 그런데 레인은 그 검사를 선언하고 있었다. #2222 뒤로는 그런 검사가
+  실패 대신 매 run "판정 안 됨"으로 남는다. 실패는 사라지지만 판정도 사라진다.
+- **같은 종류가 둘 더 있었다.** `parcel_source_resolution` 은 호스트의 Trino 검사만 판정한다(5a). 그런데 AWS 레인 셋
+  (`court_auction_silver`, `onbid_public_auction_silver`, `rt_molit_real_transaction_silver`)이 그 검사를 선언했다.
+  `served_current`(ADR-0616 덧붙임)는 by-PNU 굽기만 보고하는데, 모든 레인이 선언했다.
+- **결정.**
+  1. 짝짓기 규칙도 위 릴레이로 판정을 넘긴다. Python 에는 같은 줄을 쓰는 `acceptance_gates.relay_verdict` 를 둔다(Rust
+     `gate_verdict` 의 자식 갈래와 같은 JSON 한 줄, 목록이 그 관문에 적은 표만). 규칙은 판마다 읽은 줄과 건너뛴 줄, 문턱을
+     넘긴다. 거부할 때도 먼저 넘기고 실패한다. 판을 하나도 읽지 않은 run 은 넘기지 않으므로 판정 안 됨이다. 레인은 규칙을
+     `child`(`pipes::child_of_the_run`)로 띄우므로 그 판정을 제 것으로 보고한다. 위 덧붙임의 "짝짓기 규칙은 이 파일을 쓰지
+     않는다"를 이것으로 바꾼다.
+  2. 관문은 레인의 run 이 판정할 때만 레인의 검사다. 목록의 `evaluatedBy` 에 Dagster 검사 모듈(`orchestration/dagster/`)
+     밖의 코드가 있으면 레인의 명령이나 그 자식이 판정한다(`aws/definitions.py` `commanded`). 그래서
+     `parcel_source_resolution` 은 AWS 레인에 선언하지 않는다. 5a 의 "AWS 의 네 표에서는 판정 결과 없는 검사로 보인다"를
+     이것으로 바꾼다. 호스트가 물러날 때(W136) 이 판정을 레인이 돌리는 코드로 옮기면 검사도 다시 생긴다.
+  3. `served_current` 는 그것을 보고하는 명령(`run-by-pnu-bake`)의 레인에만 선언한다(`findings.COMMAND`).
+  4. 계약 시험이 지킨다(`test_dagster_aws_gates.EveryCheckALaneDeclaresHasItsReporter`). 레인이 선언한 검사는 단계 자신
+     (모든 경로), run 의 summary, 레인의 명령 가운데 하나가 보고해야 한다. 관문이면 목록이 적은 파일이 그 id 로
+     `gate_verdict` 나 `relay_verdict` 를 부르거나, 그 id 를 문턱으로 가진 전국 검사가 있어야 한다. `served_current` 면
+     레인 명령의 소스가 `pipes::Findings` 를 보고해야 한다. 고치기 전 코드에서 이 시험은 관문 검사 넷(짝짓기 하나, 해석 셋)과
+     by-PNU 굽기가 아닌 레인들의 `served_current` 를 이름으로 들며 실패했다.

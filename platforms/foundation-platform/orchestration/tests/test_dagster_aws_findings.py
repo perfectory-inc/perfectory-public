@@ -38,7 +38,7 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
         self.reported = {}
         findings, key, reported = self.findings, self.key, self.reported
 
-        @dagster.multi_asset(specs=[dagster.AssetSpec(key)], check_specs=findings.specs(key))
+        @dagster.multi_asset(specs=[dagster.AssetSpec(key)], check_specs=findings.specs(key, findings.COMMAND))
         def lane():
             yield dagster.MaterializeResult(asset_key=key)
             yield from findings.results(key, reported.get("summary"))

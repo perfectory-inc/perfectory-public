@@ -377,7 +377,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         findings, key = self.alerts.findings, AssetKey(["collect", "x_bake"])
         found = {"gold_snapshot": "900", "served_snapshot": "900"}
 
-        @multi_asset(specs=[AssetSpec(key)], check_specs=findings.specs(key))
+        @multi_asset(specs=[AssetSpec(key)], check_specs=findings.specs(key, findings.COMMAND))
         def lane():
             yield MaterializeResult(asset_key=key)
             yield from findings.results(key, {findings.SUMMARY_KEY: dict(found)})

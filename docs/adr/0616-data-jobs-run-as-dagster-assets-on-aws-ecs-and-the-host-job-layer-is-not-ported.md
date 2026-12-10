@@ -952,3 +952,5 @@ Dagster 는 단계가 선언한 검사 가운데 그 run 이 고른 것마다 �
     사건이 아니다. Gold 보다 뒤처진 서빙은 레인의 사건이고, Gold 머리를 서빙한 run 이 끝낸다.
   - `test_dagster_aws_findings`: `served_current`. Rust 는 `by_pnu_bake_lane::plan` 의 전환 전 상태가 Gold 머리를 싣는 시험이다.
   - `test_dagster_aws_freshness`: 모든 수집기는 계약 일수나 beat 로 잡히고, 적재에는 신선도 정책이 없다.
+- 고침 (2026-12-10, W134, root ADR-0647 덧붙임 2026-12-11): `served_current` 는 레인 자산마다가 아니라 by-PNU 굽기 레인
+  (`run-by-pnu-bake`)에만 선언한다. 다른 레인의 run 은 이 검사를 판정할 수 없어서 매 run 판정 안 됨으로만 남았다.
