@@ -1,8 +1,8 @@
 use serde_json::json;
 
 use super::{
-    asset_check, asset_key, decode_param, done_check, gate_check, materialization, Session,
-    Severity,
+    asset_check, asset_key, child_of_the_run, decode_param, done_check, gate_check,
+    materialization, relayed, Judgment, Session, Severity, BOOTSTRAP_ENV, GATE_RELAY_ENV,
 };
 
 #[test]
@@ -56,43 +56,12 @@ fn a_gate_verdict_is_its_check_with_the_gate_s_severity() -> anyhow::Result<()> 
     Ok(())
 }
 
-#[test]
-fn a_gate_judged_twice_reports_its_first_refusal_else_its_last_pass() -> anyhow::Result<()> {
-    let path =
-        std::env::temp_dir().join(format!("pipes-gate-verdicts-{}.jsonl", std::process::id()));
-    let session = Session {
-        messages: std::sync::Mutex::new((std::fs::File::create(&path)?, false, false)),
-        asset_keys: Vec::new(),
-        extras: serde_json::Map::new(),
-        gates: std::sync::Mutex::default(),
-    };
-    let verdict = |table: &str, passed: bool, scope: u64| -> anyhow::Result<()> {
-        let message = gate_check(
-            "data_go_kr_file_rows",
-            table,
-            passed,
-            [("scope".to_owned(), json!(scope))],
-        )?;
-        session.gate(
-            ("data_go_kr_file_rows".to_owned(), table.to_owned()),
-            passed,
-            message,
-        );
-        Ok(())
-    };
-    verdict("silver.port", true, 1)?;
-    verdict("silver.port", false, 2)?;
-    verdict("silver.port", false, 3)?;
-    verdict("silver.port", true, 4)?;
-    verdict("silver.airport", true, 5)?;
-    verdict("silver.airport", true, 6)?;
-    session.write_gate_passes();
-    // A check has its result: a later verdict on it is not written again.
-    verdict("silver.airport", false, 7)?;
-    session.write_gate_passes();
-    let written = std::fs::read_to_string(&path)?;
-    std::fs::remove_file(&path)?;
-    let checks = written
+/// The `report_asset_check` lines a session wrote, each (asset key, check, passed, metadata).
+fn written_checks(
+    path: &std::path::Path,
+) -> anyhow::Result<Vec<(String, String, bool, serde_json::Value)>> {
+    let written = std::fs::read_to_string(path)?;
+    Ok(written
         .lines()
         .map(serde_json::from_str::<serde_json::Value>)
         .collect::<Result<Vec<_>, _>>()?
@@ -102,21 +71,179 @@ fn a_gate_judged_twice_reports_its_first_refusal_else_its_last_pass() -> anyhow:
             let params = &line["params"];
             (
                 params["asset_key"].as_str().unwrap_or_default().to_owned(),
+                params["check_name"].as_str().unwrap_or_default().to_owned(),
                 params["passed"].as_bool().unwrap_or_default(),
-                params["metadata"]["scope"]["raw_value"]
-                    .as_u64()
-                    .unwrap_or_default(),
+                params["metadata"].clone(),
             )
         })
-        .collect::<Vec<_>>();
+        .collect())
+}
+
+fn session_writing_to(path: &std::path::Path) -> anyhow::Result<Session> {
+    Ok(Session {
+        messages: std::sync::Mutex::new((std::fs::File::create(path)?, false, false)),
+        asset_keys: Vec::new(),
+        extras: serde_json::Map::new(),
+        gates: std::sync::Mutex::default(),
+    })
+}
+
+fn judged(passed: bool, entries: serde_json::Value) -> Judgment {
+    Judgment {
+        passed,
+        entries: entries.as_object().cloned().unwrap_or_default(),
+    }
+}
+
+#[test]
+fn a_gate_judged_a_sido_at_a_time_reports_one_result_failed_with_every_held_sido(
+) -> anyhow::Result<()> {
+    // 2026-12-10: the ownership versions build judged its changed-key share a 시도 at a time and
+    // held two; the check said only that no verdict came (W129).
+    let path = std::env::temp_dir().join(format!("pipes-gate-sidos-{}.jsonl", std::process::id()));
+    let session = session_writing_to(&path)?;
+    let share = (
+        "gold_versions_changed_key_share".to_owned(),
+        "gold.parcel_ownership".to_owned(),
+    );
+    session.gate(
+        share.clone(),
+        judged(true, json!({"sido": "97", "changed_key_share": 0.01})),
+    );
+    session.gate(
+        share.clone(),
+        judged(false, json!({"sido": "98", "changed_key_share": 1.006})),
+    );
+    session.gate(
+        share.clone(),
+        judged(true, json!({"sido": "99", "changed_key_share": 0.02})),
+    );
+    let loss = (
+        "gold_row_loss".to_owned(),
+        "gold.parcel_ownership".to_owned(),
+    );
+    session.gate(
+        loss.clone(),
+        judged(true, json!({"sido": "97", "rows_after": 10})),
+    );
+    session.gate(
+        loss.clone(),
+        judged(true, json!({"sido": "99", "rows_after": 12})),
+    );
+    session.write_gates();
+    // A check has its result: a later verdict on it is not written again.
+    session.gate(
+        share,
+        judged(true, json!({"sido": "96", "changed_key_share": 0.0})),
+    );
+    session.write_gates();
+    let checks = written_checks(&path)?;
+    std::fs::remove_file(&path)?;
+    let raw = |metadata: &serde_json::Value, name: &str| metadata[name]["raw_value"].clone();
+    assert_eq!(checks.len(), 2, "one result a check: {checks:?}");
+    let (asset, check, passed, metadata) = &checks[1];
+    assert_eq!(
+        (asset.as_str(), check.as_str(), *passed),
+        (
+            "iceberg/gold/parcel_ownership",
+            "gold_versions_changed_key_share",
+            false
+        )
+    );
+    assert_eq!(
+        raw(metadata, "sido"),
+        json!("98"),
+        "the deciding verdict is the refusal"
+    );
+    assert_eq!(raw(metadata, "judgments"), json!(3));
+    assert_eq!(
+        raw(metadata, "refusals"),
+        json!([{"sido": "98", "changed_key_share": 1.006}]),
+        "every held 시도 with its numbers"
+    );
+    let (_, check, passed, metadata) = &checks[0];
+    assert_eq!((check.as_str(), *passed), ("gold_row_loss", true));
+    assert_eq!(
+        raw(metadata, "sido"),
+        json!("99"),
+        "the deciding verdict is the last pass"
+    );
+    assert_eq!(raw(metadata, "refusals"), json!([]));
+    Ok(())
+}
+
+#[test]
+fn a_gate_judged_once_reports_its_verdict_as_it_was() -> anyhow::Result<()> {
+    let path = std::env::temp_dir().join(format!("pipes-gate-once-{}.jsonl", std::process::id()));
+    let session = session_writing_to(&path)?;
+    session.gate(
+        ("data_go_kr_file_rows".to_owned(), "silver.port".to_owned()),
+        judged(false, json!({"rows": 1})),
+    );
+    session.write_gates();
+    let checks = written_checks(&path)?;
+    std::fs::remove_file(&path)?;
     assert_eq!(
         checks,
-        vec![
-            ("iceberg/silver/port".to_owned(), false, 2),
-            ("iceberg/silver/airport".to_owned(), true, 6),
-        ],
-        "one result a check: the first refusal at once, else the last pass at the outcome"
+        vec![(
+            "iceberg/silver/port".to_owned(),
+            "data_go_kr_file_rows".to_owned(),
+            false,
+            json!({"rows": {"raw_value": 1, "type": "__infer__"}}),
+        )]
     );
+    Ok(())
+}
+
+#[test]
+fn a_child_of_the_run_has_no_session_and_hands_its_gate_verdicts_to_the_run() -> anyhow::Result<()>
+{
+    // 2026-12-10: run-gold-versions runs the build as its child, without the session, and every
+    // gate the build judged showed on Dagster as not judged (W129).
+    let mut command = std::process::Command::new("true");
+    let relay = child_of_the_run(&mut command);
+    let envs: std::collections::BTreeMap<_, _> = command
+        .get_envs()
+        .map(|(name, value)| (name.to_owned(), value.map(std::ffi::OsStr::to_owned)))
+        .collect();
+    for name in BOOTSTRAP_ENV {
+        assert_eq!(
+            envs.get(std::ffi::OsStr::new(name)),
+            Some(&None),
+            "{name} is removed"
+        );
+    }
+    assert_eq!(
+        envs.get(std::ffi::OsStr::new(GATE_RELAY_ENV)),
+        Some(&Some(relay.path().as_os_str().to_owned()))
+    );
+    assert!(
+        relay.verdicts()?.is_empty(),
+        "a child that judged nothing hands nothing"
+    );
+    let held = judged(false, json!({"sido": "98", "changed_key_share": 1.006}));
+    std::fs::write(
+        relay.path(),
+        format!(
+            "{}\n",
+            relayed(
+                "gold_versions_changed_key_share",
+                "gold.parcel_ownership",
+                &held
+            )
+        ),
+    )?;
+    assert_eq!(
+        relay.verdicts()?,
+        vec![(
+            "gold_versions_changed_key_share".to_owned(),
+            "gold.parcel_ownership".to_owned(),
+            held,
+        )]
+    );
+    let path = relay.path().to_owned();
+    relay.take()?;
+    assert!(!path.exists(), "the relay file goes with the relay");
     Ok(())
 }
 

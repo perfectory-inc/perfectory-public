@@ -5,8 +5,10 @@
 //! with its summary file, then the outcome line from that summary. Here the lane's contract names
 //! the command (`BUILD` in its environment), which runs as a child of this one with this run's
 //! environment (its catalog client, its tables) and a summary in the run's output folder; only
-//! this command reports to Dagster, from that summary. The host's takeover verdict does not move:
-//! every lane that moves serves its versions table already.
+//! this command reports to Dagster: the outcome from that summary, and each acceptance gate the
+//! build judged as the build hands it over (`pipes::child_of_the_run`), one result a gate a table.
+//! The host's takeover verdict does not move: every lane that moves serves its versions table
+//! already.
 
 use std::path::PathBuf;
 

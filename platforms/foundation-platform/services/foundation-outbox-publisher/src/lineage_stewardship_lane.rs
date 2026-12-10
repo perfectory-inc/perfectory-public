@@ -441,19 +441,22 @@ pub(crate) fn publisher(subcommand: &str, env: &[(&str, OsString)]) -> anyhow::R
     child(command, subcommand)
 }
 
-/// Runs a step to its end, its output in this run's; it fails the run when it fails.
+/// Runs a step to its end, its output in this run's and the acceptance gates it judged this run's
+/// to report (`pipes::child_of_the_run`), passed or failed; it fails the run when it fails.
 fn child(mut command: Command, what: &str) -> anyhow::Result<()> {
-    for name in pipes::BOOTSTRAP_ENV {
-        command.env_remove(name);
-    }
+    let gates = pipes::child_of_the_run(&mut command);
     let status = command
         .stdin(Stdio::null())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
         .status()
         .with_context(|| format!("cannot start {what}"))?;
+    // Taken before the exit code is read, so a step that failed still hands over what it judged.
+    let taken = gates
+        .take()
+        .with_context(|| format!("cannot take the acceptance gates {what} judged"));
     ensure!(status.success(), "{what} failed: {status}");
-    Ok(())
+    taken
 }
 
 /// The snapshot `main` of `table` is at; `None` for a table that is absent or holds none.
