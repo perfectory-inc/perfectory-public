@@ -580,7 +580,7 @@ class TheContractHoldsTheLoad(unittest.TestCase):
     """W109f: a switched table's data contract is held where its load runs. Every rule of each Lakekeeper table a load
     lane writes is a blocking check of the AWS location, run in the load's run after it materializes, so a failure
     fails the run and the run failure alarm (alerts.py) reports it; a run that wrote nothing, its tables at their
-    previous data version, skips them (root ADR-0616 §6, 2026-12-02 addendum)."""
+    previous data version, judges none: each is not judged, as Dagster wants a result of each (definitions.in_selection)."""
 
     LOAD = "industrial_land_sale_notice_silver"
 
@@ -631,16 +631,16 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         self.assertFalse(result.success)
         self.assertIn(False, self.evaluations(result).values())
 
-    def test_a_load_that_wrote_nothing_skips_them(self):
+    def test_a_load_that_wrote_nothing_gives_them_not_judged(self):
         def never(tables):
             raise AssertionError("no table changed, so nothing is judged")
 
         instance = dagster.DagsterInstance.ephemeral()
-        self.run_load("changed", lambda tables: [(table, "contract_columns_present", True, "ERROR", {})
-                                                 for table in tables], instance)
+        judged = self.run_load("changed", lambda tables: [(table, "contract_columns_present", True, "ERROR", {})
+                                                          for table in tables], instance)
         result = self.run_load("unchanged", never, instance)
         self.assertTrue(result.success)
-        self.assertEqual(self.evaluations(result), {})
+        self.assertEqual(self.evaluations(result), {check: False for check in self.evaluations(judged)})
 
 
 # A publisher command as foundation_publisher_core::pipes reports under a Pipes session: the bootstrap variables

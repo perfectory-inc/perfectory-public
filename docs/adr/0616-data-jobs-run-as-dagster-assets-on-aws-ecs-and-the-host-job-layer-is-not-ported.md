@@ -860,3 +860,21 @@ W128 L3 의 "옮긴 뒤 NetworkOut 과 크레딧을 보고 크기를 정한다" 
 - 시험: `test_dagster_aws_alerts`(수집기 실패 하나와 회복, 다시 요청되는 적재는 예산까지 조용함, 규칙 멈춤은 바로, run 재시도는 사건 아님,
   레인 없는 run 은 자산 이름, 신선도는 레인마다 하나와 회복, 첫 tick 은 보내지 않음).
 - 호스트 Alertmanager 의 127.0.0.1 링크는 호스트 퇴역과 함께 사라진다(사장 결정, 정리 원장).
+
+## 2026-12-10 덧붙임 (W134): 단계가 판정하지 않은 검사는 "판정 안 됨"
+
+Dagster 는 단계가 선언한 검사 가운데 그 run 이 고른 것마다 결과를 원한다. 없으면 표를 커밋한 뒤에 단계를 실패시킨다
+(`DagsterInvariantViolationError: did not yield or return expected outputs`). 12-10 04:17~05:14Z 에 gold 버전 빌드 5개와
+`parcel_number_change_history_silver` 가 그렇게 실패했다. 수락 관문(ADR-0647 stage 5)은 앞 판에 대고 판정하므로 첫 판에는 보고가 없다.
+#2213(W135)은 관문에만 기본값을 두었다.
+
+- **기본값 하나.** 모든 op 의 결과는 `definitions.in_selection` 을 지난다. 그 run 이 고른 검사 가운데 결과가 없는 것은 판정 안 됨
+  (`passed=False`, WARN, `alerts.NOT_JUDGED`)으로 낸다. 레인 op 의 성공·대기 길과 계약 op(`<job>_contract`)에 적용된다. 검사 종류마다
+  목록을 두지 않는다. WARN 은 막는 검사라도 단계를 실패시키지 않고(Dagster 1.13.27 `execute_step`: ERROR 만) 경보도 내지 않는다
+  (`alarm_on_check_failure` 는 NOT_JUDGED 를 넘긴다).
+- **보고가 이긴다.** 명령이 보고한 판정과 단계가 직접 낸 판정이 먼저 나가고, 기본값은 결과가 없는 검사에만 붙는다.
+- **실패 길은 그대로.** 실패한 run 은 단계가 올린다. 거기서는 단계의 판정과 거부된 관문의 보고만 선다(#2213).
+- 표를 바꾸지 않은 run 의 계약 op 는 이제 검사를 건너뛰는 대신 판정 안 됨을 낸다. 운영에서 이 경우는 INFO("did not yield")로만 남고
+  실패는 아니었다(`multi_asset_check` 의 `can_subset`). 같은 규칙 하나로 맞춘 것이다.
+- 시험: `test_dagster_aws_gates`(관문을 보고하지 않은 run 은 성공하고 관문마다 판정 안 됨, 보고된 판정이 이김; 표를 바꾸지 않은 계약 run 은
+  검사마다 판정 안 됨; 표를 바꾼 계약 run 은 검사마다 판정), `test_dagster_aws_collectors.TheContractHoldsTheLoad`.

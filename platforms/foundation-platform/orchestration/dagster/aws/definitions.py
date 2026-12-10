@@ -234,15 +234,31 @@ def finished_keys(keys, selected, report):
     return [each for each in chosen if finished(each)]
 
 
-def in_selection(results, context):
-    """The step's results Dagster can take: a subset run (can_subset) records only its selected assets and checks."""
-    assets, checks = context.selected_asset_keys, context.selected_asset_check_keys
+def in_selection(results, context, unjudged=None):
+    """The step's results Dagster can take: a subset run (can_subset) records only its selected assets and checks.
+
+    With `unjudged` (why), then each selected check the results gave nothing of, as not judged (WARN,
+    alerts.NOT_JUDGED, raises no alarm; WARN fails no step, even a blocking check's): Dagster wants a result of every
+    check the step was asked for and fails a step that gave none after its table committed (2026-12-10: the gold
+    versions builds' acceptance gates, a first version judged against nothing, W135 #2213; the contract ops' checks
+    of a run that changed no table, W134). One default for every declared check of every op: a reported verdict
+    comes first and wins. A failed run gives none (its step raises): there what it decided stands alone."""
+    # A check op's context (multi_asset_check) has checks alone.
+    assets, checks = getattr(context, "selected_asset_keys", frozenset()), context.selected_asset_check_keys
+    given = set()
     for result in results:
         if isinstance(result, AssetCheckResult):
-            if AssetCheckKey(result.asset_key, result.check_name) in checks:
+            check = AssetCheckKey(result.asset_key, result.check_name)
+            if check in checks:
+                given.add(check)
                 yield result
         elif result.asset_key in assets:
             yield result
+    if unjudged is None:
+        return
+    for check in sorted(checks - given, key=lambda each: (each.asset_key.to_user_string(), each.name)):
+        yield AssetCheckResult(check_name=check.name, asset_key=check.asset_key, passed=False,
+                               severity=AssetCheckSeverity.WARN, metadata={alerts.NOT_JUDGED: unjudged})
 
 
 def freshness_policy(lane):
@@ -351,16 +367,6 @@ def gate_specs(keys):
                            metadata=acceptance_gates.check_metadata(gate))
             for key in keys if key.path[0] == "iceberg"
             for gate in acceptance_gates.on_table(".".join(key.path[1:]))]
-
-
-def unjudged_gates(keys, why):
-    """Each of gate_specs(keys) as not judged (WARN, alerts.NOT_JUDGED, as `done` is when nothing ran): the default of
-    a run the command reported no verdict of, since Dagster wants every declared check of the step. A commit judges
-    its gates against the version before it, and a table's first version has none (W135 2026-12-10: the two boundary
-    builds committed their first versions, then failed on the gates' missing results)."""
-    return [AssetCheckResult(check_name=spec.name, asset_key=spec.asset_key, passed=False,
-                             severity=AssetCheckSeverity.WARN, metadata={alerts.NOT_JUDGED: why})
-            for spec in gate_specs(keys)]
 
 
 def data_version(instance, key, wrote, run_id):
@@ -626,9 +632,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 *not_checked({"not run": str(waiting)}),
                 *(MaterializeResult(asset_key=each, metadata={"outcome": "waiting", "waits for": str(waiting)},
                                     data_version=unchanged(each)) for each in keys if materializes),
-                *reached(None, {"not run": str(waiting)}), *unstopped(True, {"not run": str(waiting)}),
-                *unjudged_gates(keys, str(waiting))],
-                {}, unchanged if materializes else None), context)
+                *reached(None, {"not run": str(waiting)}), *unstopped(True, {"not run": str(waiting)})],
+                {}, unchanged if materializes else None), context, unjudged=str(waiting))
             # A load waits too: its failed ready check starts it again at the waiting cron's tick (start_condition,
             # contract collect.waiting_load_cron_reason); a collector waits for its beat.
             return
@@ -688,9 +693,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                              or word in ("waiting", "skipped"), metadata=metadata),
             *(MaterializeResult(asset_key=each, metadata=metadata, data_version=version(each)) for each in finished),
             *reached(set(finished), {"outcome": word}), *unstopped(True, {"outcome": word}),
-            *unfetched, *summary_results(result["report"].summary),
-            *unjudged_gates(keys, f"the run judged no commit ({word}): a first version has none before it")],
-            facts, version), context)
+            *unfetched, *summary_results(result["report"].summary)],
+            facts, version), context, unjudged=f"the run reported no verdict of it ({word}); a table's first version is "
+                                               "judged against nothing")
         context.log.info(f"{job_id}: {word}")
 
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)
@@ -922,7 +927,8 @@ def contract_definitions(job_id, lane, platform, declaration):
     if not pairs:
         return None
 
-    # can_subset: a run that changed no table reports none of them (each check output is optional).
+    # can_subset: a subset run judges its selected checks. Each one the op gives no verdict of is not judged
+    # (in_selection), so a run that changed no table still gives Dagster every check it was asked for.
     @multi_asset_check(name=f"{job_id}_contract", can_subset=True, specs=[
         AssetCheckSpec(check, asset=table_key(table), blocking=True,
                        description=f"{check} of the data contract of {table} (contract_rules.py), after each load.")
@@ -936,16 +942,21 @@ def contract_definitions(job_id, lane, platform, declaration):
         run_id = context.run.run_id
         if not any(version_of(context.instance.get_latest_materialization_event(table_key(table))) == run_id
                    for table in tables):
-            context.log.info(f"{job_id}: no table changed in this run; its contract checks are skipped")
+            context.log.info(f"{job_id}: no table changed in this run; its contract checks are not judged")
+            yield from in_selection((), context, unjudged="no table changed in this run")
             return
         parameters = boto3.client("ssm", region_name=platform["region"])
         found = {(table, check): rest for table, check, *rest in collect_lane.contract_checks(
             job_id, tables, parameters, latest_evaluations(context.instance))}
-        for table, check in pairs:
+
+        def verdict(table, check):
             passed, severity, metadata = found.get((table, check), (
                 False, "ERROR", {"reason": "the catalog has no such table, though the load just materialized it"}))
-            yield AssetCheckResult(asset_key=table_key(table), check_name=check, passed=passed,
-                                   severity=AssetCheckSeverity(severity), metadata=metadata)
+            return AssetCheckResult(asset_key=table_key(table), check_name=check, passed=passed,
+                                    severity=AssetCheckSeverity(severity), metadata=metadata)
+
+        yield from in_selection((verdict(table, check) for table, check in pairs), context,
+                                unjudged="the contract step gave no verdict of it")
 
     return contract
 
