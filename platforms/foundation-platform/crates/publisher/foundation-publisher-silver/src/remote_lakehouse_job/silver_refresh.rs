@@ -17,10 +17,10 @@
 //! The last line of every successful run is `silver-refresh-outcome lane=… outcome=changed|unchanged
 //! …` (ADR-0169 §4). The lane's runner values are its contract's (`lane.rs`); this file holds none.
 //!
-//! The VWorld land lanes (step 3) differ only in step 1 and in what one release is: the newest
-//! vintage whose objects, read by their ZIP member names, cover the contract's regions
-//! (`land.rs`). Steps 2 and 3 are the same: the table's own record, the lane's existing export,
-//! the same load.
+//! The VWorld land lanes (step 3) differ only in step 1 and in what one release is: a vintage
+//! whose objects, read by their ZIP member names, cover the contract's regions (`land.rs`); every
+//! complete one loads oldest first as the hub lanes' months do. Steps 2 and 3 are the same: the
+//! table's own record, the lane's existing export, the same load.
 use foundation_shared_kernel::settings;
 use std::collections::BTreeSet;
 
@@ -323,34 +323,61 @@ async fn refresh_land(
         land::Completeness::Sido => Some(land::read_sido_calendar(&catalog).await?),
         land::Completeness::National | land::Completeness::Listed => None,
     };
-    let release = land::select(rule, &candidates.found, sido.as_ref())?;
-    for skipped in &release.skipped_incomplete {
-        println!("silver-refresh lane={lane} skipped_incomplete_release={skipped}");
+    // Every complete release, oldest first, as the hub lanes' (`run_lane`): each newer than the newest the table holds
+    // loads, one commit each, so a rebuilt table replays the ledger's history; an older one decides
+    // `newer_release_loaded` and reads nothing.
+    let releases = land::select_all(rule, &candidates.found, sido.as_ref())?;
+    if let Some(newest) = releases.last() {
+        for skipped in &newest.skipped_incomplete {
+            println!("silver-refresh lane={lane} skipped_incomplete_release={skipped}");
+        }
     }
-    for region in &release.superseded {
-        println!("silver-refresh lane={lane} superseded_by_a_later_filing={region}");
-    }
-    for (region, object) in &release.objects {
-        println!(
-            "silver-refresh lane={lane} release={} region={region} object={}",
-            release.vintage, object.object_key
+    // The run's line: the newest release it loaded, else the newest release.
+    let (mut loaded, mut held) = (None, None);
+    for release in &releases {
+        // Read again after each load: the release just committed is the newest the table holds.
+        let ingested = catalog
+            .load_ingested_batch_objects(&contract.table)
+            .await?
+            .unwrap_or_default();
+        let decision = land::decide(release, &candidates.found, &ingested);
+        let identity = release.source_snapshot_id(rule)?;
+        let last = std::ptr::eq(release, releases.last().unwrap_or(release));
+        if decision == Decision::ExportAndLoad || last {
+            for region in &release.superseded {
+                println!("silver-refresh lane={lane} superseded_by_a_later_filing={region}");
+            }
+            for (region, object) in &release.objects {
+                println!(
+                    "silver-refresh lane={lane} release={} region={region} object={}",
+                    release.vintage, object.object_key
+                );
+            }
+        }
+        if decision != Decision::ExportAndLoad {
+            let line = outcome_line(contract.lane, &release.vintage, &decision, &identity, None);
+            held = Some((line, decision));
+            continue;
+        }
+        if plan {
+            // A plan names the first release a run would load.
+            let line = outcome_line(contract.lane, &release.vintage, &decision, &identity, None);
+            return Ok((line, decision));
+        }
+        let (rows, decision) = land::load(contract, rule, release, runtime, &catalog).await?;
+        let line = outcome_line(
+            contract.lane,
+            &release.vintage,
+            &decision,
+            &identity,
+            Some(rows),
         );
+        println!("{line}");
+        loaded = Some((line, decision));
     }
-    let identity = release.source_snapshot_id(rule)?;
-    let ingested = catalog
-        .load_ingested_batch_objects(&contract.table)
-        .await?
-        .unwrap_or_default();
-    let mut decision = land::decide(&release, &candidates.found, &ingested);
-    let rows = if decision == Decision::ExportAndLoad && !plan {
-        let (rows, state) = land::load(contract, rule, &release, runtime, &catalog).await?;
-        decision = state;
-        Some(rows)
-    } else {
-        None
-    };
-    let line = outcome_line(contract.lane, &release.vintage, &decision, &identity, rows);
-    Ok((line, decision))
+    loaded
+        .or(held)
+        .context("the ledger holds no complete release")
 }
 
 /// A plan stages, exports and writes nothing, so its line must not read as a run's outcome.

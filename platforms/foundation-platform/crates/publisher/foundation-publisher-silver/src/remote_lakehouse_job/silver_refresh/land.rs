@@ -1,6 +1,6 @@
-//! The VWorld land lanes (root ADR-0169 step 3): a release is the newest vintage whose objects
-//! cover every region the lane's contract requires, read from the ZIP member names measured beside
-//! the ledger (`catalog.bronze_object_member`, step 1).
+//! The VWorld land lanes (root ADR-0169 step 3): a release is a vintage whose objects cover every
+//! region the lane's contract requires, read from the ZIP member names measured beside the ledger
+//! (`catalog.bronze_object_member`, step 1); a lane loads every one, oldest first ([`select_all`]).
 //!
 //! The ledger's own fields cannot say this: a VWorld object's `provider_file_name` is the dataset
 //! title, and which 시도 and which harvest it holds is written only in the CSV inside
@@ -310,18 +310,36 @@ impl LandRelease {
     }
 }
 
-/// Picks the newest complete release.
-///
-/// Vintages are tried newest first. A vintage whose objects do not name exactly its regions (for
-/// a 시도 lane the 시도 `sido` lists on the vintage's day, for a national lane one) is skipped
-/// (named in `skipped_incomplete`). In the first complete vintage, a
-/// region with two objects keeps the one the provider updated later; two with the same or no
-/// update date are refused (`release::newest`, the hub lanes' rule), never decided by key order.
+/// The newest complete release ([`select_all`]'s last): what the selection tests read.
+#[cfg(test)]
 pub(in crate::remote_lakehouse_job) fn select(
     rule: &LandRule,
     candidates: &[Candidate],
     sido: Option<&SidoCalendar>,
 ) -> anyhow::Result<LandRelease> {
+    select_all(rule, candidates, sido)?
+        .pop()
+        .context("the ledger holds no complete release")
+}
+
+/// Every complete release, oldest first: what a land lane loads, each newer than the newest its table holds, one
+/// commit each, so a rebuilt table replays the history the ledger holds and a held one takes the vintages after (root
+/// ADR-0169 §2–3, the hub lanes' `release::select_all`; coordinator 2026-12-10: Lakekeeper lacked the older releases
+/// Basin held, because a land lane loaded only the newest).
+///
+/// A vintage whose objects do not name exactly its regions (for a 시도 lane the 시도 `sido` lists on the vintage's
+/// day, for a national lane one) is incomplete; the incomplete vintages newer than the last complete one are named in
+/// its `skipped_incomplete`. In a complete vintage, a region with two objects keeps the one the provider updated
+/// later; two with the same or no update date are refused (`release::newest`, the hub lanes' rule), never decided by
+/// key order.
+///
+/// # Errors
+/// No vintage is complete, or a complete vintage's objects are ambiguous.
+pub(in crate::remote_lakehouse_job) fn select_all(
+    rule: &LandRule,
+    candidates: &[Candidate],
+    sido: Option<&SidoCalendar>,
+) -> anyhow::Result<Vec<LandRelease>> {
     let sido = match rule.completeness {
         Completeness::Sido => Some(sido.context("a 시도 lane needs the code list's 시도")?),
         Completeness::National | Completeness::Listed => None,
@@ -330,79 +348,98 @@ pub(in crate::remote_lakehouse_job) fn select(
         .iter()
         .map(|candidate| candidate.vintage.as_str())
         .collect();
-    let mut skipped_incomplete = Vec::new();
-    for vintage in vintages.into_iter().rev() {
-        let mut by_region: BTreeMap<&str, Vec<&LedgerObject>> = BTreeMap::new();
-        for candidate in candidates.iter().filter(|c| c.vintage == vintage) {
-            by_region
-                .entry(candidate.region.as_str())
-                .or_default()
-                .push(&candidate.object);
+    let mut releases = Vec::new();
+    let mut incomplete = Vec::new();
+    for vintage in vintages {
+        match vintage_release(rule, candidates, sido, vintage)? {
+            Ok(release) => {
+                releases.push(release);
+                incomplete.clear();
+            }
+            Err(why) => incomplete.push(format!("{vintage} {why}")),
         }
-        // Root ADR-0372, 2026-12-10 addendum: a 시도 the provider filed again under another code is
-        // read from the side it updated later.
-        let mut superseded = Vec::new();
-        if let Some(sido) = sido {
-            match sido.restated(&by_region, vintage) {
-                Ok(dropped) => {
-                    for region in dropped {
-                        by_region.remove(region);
-                        superseded.push(format!("{vintage} region={region}"));
-                    }
-                }
-                Err(why) => {
-                    skipped_incomplete.push(format!("{vintage} {why}"));
-                    continue;
+    }
+    // Newest first, as the run names them.
+    incomplete.reverse();
+    let Some(last) = releases.last_mut() else {
+        bail!(
+            "the ledger holds no vintage of {} covering {} (incomplete: {})",
+            rule.source,
+            match rule.completeness {
+                Completeness::Sido => "the 시도 the code list lists on its day",
+                Completeness::National => "one national object",
+                Completeness::Listed => "every region the contract lists",
+            },
+            if incomplete.is_empty() {
+                "none; no object matched the member rule".to_owned()
+            } else {
+                incomplete.join(", ")
+            }
+        );
+    };
+    last.skipped_incomplete = incomplete;
+    Ok(releases)
+}
+
+/// The release of `vintage`, or why it is incomplete (its regions, or why its restated 시도 cannot be read).
+fn vintage_release(
+    rule: &LandRule,
+    candidates: &[Candidate],
+    sido: Option<&SidoCalendar>,
+    vintage: &str,
+) -> anyhow::Result<Result<LandRelease, String>> {
+    let mut by_region: BTreeMap<&str, Vec<&LedgerObject>> = BTreeMap::new();
+    for candidate in candidates.iter().filter(|c| c.vintage == vintage) {
+        by_region
+            .entry(candidate.region.as_str())
+            .or_default()
+            .push(&candidate.object);
+    }
+    // Root ADR-0372, 2026-12-10 addendum: a 시도 the provider filed again under another code is
+    // read from the side it updated later.
+    let mut superseded = Vec::new();
+    if let Some(sido) = sido {
+        match sido.restated(&by_region, vintage) {
+            Ok(dropped) => {
+                for region in dropped {
+                    by_region.remove(region);
+                    superseded.push(format!("{vintage} region={region}"));
                 }
             }
+            Err(why) => return Ok(Err(why)),
         }
-        let held: BTreeSet<&str> = by_region.keys().copied().collect();
-        let complete = match (rule.completeness, sido) {
-            (Completeness::Listed, _) => held.iter().copied().eq(rule
-                .listed_regions
-                .iter()
-                .map(String::as_str)
-                .collect::<BTreeSet<_>>()),
-            // Root ADR-0372: a harvest still under a 시도 code the list ended is complete when the
-            // recorded 시도 pairs carry its codes onto exactly the day's 시도.
-            (_, Some(sido)) => sido
-                .carried(&held, vintage)
-                .is_some_and(|carried| carried == sido.on(vintage)),
-            (_, None) => held.len() == 1,
-        };
-        if !complete {
-            let held: Vec<&str> = held.into_iter().collect();
-            skipped_incomplete.push(format!("{vintage} regions={}", held.join(",")));
-            continue;
-        }
-        let mut objects = Vec::new();
-        for (region, held) in by_region {
-            let chosen = release::newest(&held)
-                .with_context(|| format!("region {region} of vintage {vintage}"))?
-                .context("a region with objects has a newest one")?;
-            objects.push((region.to_owned(), chosen.clone()));
-        }
-        return Ok(LandRelease {
-            vintage: vintage.to_owned(),
-            objects,
-            skipped_incomplete,
-            superseded,
-        });
     }
-    bail!(
-        "the ledger holds no vintage of {} covering {} (incomplete: {})",
-        rule.source,
-        match rule.completeness {
-            Completeness::Sido => "the 시도 the code list lists on its day",
-            Completeness::National => "one national object",
-            Completeness::Listed => "every region the contract lists",
-        },
-        if skipped_incomplete.is_empty() {
-            "none; no object matched the member rule".to_owned()
-        } else {
-            skipped_incomplete.join(", ")
-        }
-    )
+    let held: BTreeSet<&str> = by_region.keys().copied().collect();
+    let complete = match (rule.completeness, sido) {
+        (Completeness::Listed, _) => held.iter().copied().eq(rule
+            .listed_regions
+            .iter()
+            .map(String::as_str)
+            .collect::<BTreeSet<_>>()),
+        // Root ADR-0372: a harvest still under a 시도 code the list ended is complete when the
+        // recorded 시도 pairs carry its codes onto exactly the day's 시도.
+        (_, Some(sido)) => sido
+            .carried(&held, vintage)
+            .is_some_and(|carried| carried == sido.on(vintage)),
+        (_, None) => held.len() == 1,
+    };
+    if !complete {
+        let held: Vec<&str> = held.into_iter().collect();
+        return Ok(Err(format!("regions={}", held.join(","))));
+    }
+    let mut objects = Vec::new();
+    for (region, held) in by_region {
+        let chosen = release::newest(&held)
+            .with_context(|| format!("region {region} of vintage {vintage}"))?
+            .context("a region with objects has a newest one")?;
+        objects.push((region.to_owned(), chosen.clone()));
+    }
+    Ok(Ok(LandRelease {
+        vintage: vintage.to_owned(),
+        objects,
+        skipped_incomplete: Vec::new(),
+        superseded,
+    }))
 }
 
 /// The 시도 of the official 법정동 code list, each with the days it began and ended, from the
