@@ -935,7 +935,7 @@ class TheWholeDeploy(unittest.TestCase):
         # writes (FOUNDATION_RUN_WRITES); the deploy waits for it only when one of them is held. Pulled
         # from the registry, as on the host: a release the host builds holds every job.
         self.commit_tells_what_it_changes("silver.building_register_floors", artifacts_from="registry")
-        writes = "by_pnu_parcel_real_transaction_bake,gold_parcel_real_transaction_rebuild"
+        writes = "by_pnu_parcel_real_transaction_bake,gold_parcel_real_transaction_versions_build"
         free = self.deploy(FIXTURE_OPERATOR_UNIT=self.OPERATOR, FIXTURE_OPERATOR_WRITES=writes)
         self.assertNotEqual(free.returncode, 75, free.stdout + free.stderr)
         self.assertNotIn("waiting for the operator's", free.stderr)
