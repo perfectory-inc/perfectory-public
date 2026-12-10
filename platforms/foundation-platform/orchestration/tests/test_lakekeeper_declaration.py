@@ -61,6 +61,23 @@ AWS = {"collect": {"lanes": {
 
 
 class TheDeclaration(unittest.TestCase):
+    def test_a_disabled_edge_grants_nothing_and_names_no_table(self):
+        # W134, coordinator 2026-12-10: an edge the graph switched off runs no code, so it gives its lane no select and
+        # its run no table (a disabled read of the boundaries made the pairing an input of the boundary load's cycle).
+        docs = documents()
+        docs[declared.GRAPH]["edges"].append({"id": "silver-x-file-to-source-x", "from": "silver-x-file", "to": "source-x",
+                                              "relation": "feeds", "status": "disabled"})
+        docs[declared.JOBS]["jobs"][0]["pipeline_graph_edges"].append("silver-x-file-to-source-x")
+        docs[declared.JOBS]["jobs"].append({"id": "z_off", "dagster_group": "collect", "enabled": False,
+                                            "pipeline_graph_edges": ["silver-x-file-to-source-x"]})
+        made = declared.lakekeeper_declaration(docs, AWS)
+        self.assertEqual(made["lanes"]["x_collect"], {"select": ["silver.x_attempt"]})
+        self.assertEqual(declared.job_tables(docs)["jobs"]["z_off"], [])
+        docs[declared.GRAPH]["edges"][-1]["status"] = "implemented"
+        self.assertEqual(declared.lakekeeper_declaration(docs, AWS)["lanes"]["x_collect"],
+                         {"select": ["silver.x_attempt", "silver.x_file"]})
+        self.assertEqual(declared.job_tables(docs)["jobs"]["z_off"], ["silver.x_file"])
+
     def test_collectors_select_what_they_read_and_the_load_writes_what_it_feeds(self):
         made = declared.lakekeeper_declaration(documents(), AWS)
         self.assertEqual(made["tables"], ["silver.x_attempt", "silver.x_file"])

@@ -21,7 +21,9 @@
       "dagster_group": "silver",
       "description": "Silver load of the 연속지적도 parcel boundaries (root ADR-0635 §3, P5 #1864): the publisher's run-parcel-boundaries-silver reads the editions the collector accepted (control/parcel-editions/accepted/ laid over the source contract), converts each owed (edition, sido) ZIP with range requests and commits each sido once. The collector (vworld_parcel_edition) only collects and accepts; this was the runbook's hand step.",
       "pipeline_graph_edges": [
-        "source-vworld-dataset-to-silver-parcel-boundaries"
+        "source-vworld-dataset-to-silver-parcel-boundaries",
+        "reference-legal-dong-code-snapshot-to-silver-parcel-boundaries",
+        "reference-legal-dong-code-change-to-silver-parcel-boundaries"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -63,6 +65,28 @@
     }
   ],
   "dependencies": [
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "silver-parcel-boundaries",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/orchestration/dagster/aws/collect_lane.py",
+        "platforms/foundation-platform/scripts/ops/data-quality-check.py"
+      ],
+      "description": "레인의 계약 단계가 silver.parcel_boundary 의 지역 규칙(contract_region_codes_paired, 루트 ADR-0609)을 판정하려고 현재 법정동 코드 표(폐지만 남은 코드)를 읽는다. 목록과 권한은 간선에서만 나오므로, 간선이 없으면 lakehouse-query 가 표를 거절해 run 이 실패한다(2026-12-10 lineage_derive b7f652cd)."
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "silver-parcel-boundaries",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/orchestration/dagster/aws/collect_lane.py",
+        "platforms/foundation-platform/scripts/ops/data-quality-check.py"
+      ],
+      "description": "레인의 계약 단계가 silver.parcel_boundary 의 지역 규칙(contract_region_codes_paired, 루트 ADR-0609)을 판정하려고 법정동 코드 변경 표(짝이 있는 옛 코드)를 읽는다. 목록과 권한은 간선에서만 나오므로, 간선이 없으면 lakehouse-query 가 표를 거절해 run 이 실패한다(2026-12-10 lineage_derive b7f652cd)."
+    },
     {
       "from": "vworld-parcel-edition-collection",
       "to": "source-vworld-dataset",

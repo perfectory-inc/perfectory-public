@@ -245,11 +245,11 @@ def producers(job_id, platform=None, job_list=None, declaration=None):
     edges = {edge["id"]: edge for edge in graph["edges"]}
     kinds = {node["id"]: node["type"] for node in graph["nodes"]}
     by_id = {entry["id"]: entry for entry in all_jobs(job_list)}
-    inputs = {edges[e]["from"] for e in by_id[job_id]["pipeline_graph_edges"] if e in edges}
+    inputs = {edge["from"] for edge in carried_edges(by_id[job_id], edges)}
     here = lanes_here(platform, job_list)
 
     def feeds(other):
-        shared = {edges[e]["to"] for e in by_id[other]["pipeline_graph_edges"] if e in edges} & inputs
+        shared = {edge["to"] for edge in carried_edges(by_id[other], edges)} & inputs
         return bool(shared) and _job_specs().feeds_through(by_id[other], by_id[job_id], edges, kinds, shared)
 
     collectors = {other for other in here if other != job_id and other in by_id and not started_by_inputs(here[other])
@@ -258,9 +258,20 @@ def producers(job_id, platform=None, job_list=None, declaration=None):
         return sorted(collectors)
     declaration = declaration or lakekeeper_declaration()
     owners = table_owners(here, declaration)
-    loads = {owners[table] for table in input_tables(job_id, here[job_id], declaration)
+    loads = {owners[table] for table in input_tables(job_id, here[job_id], declaration, job_list)
              if owners.get(table, job_id) != job_id}
     return sorted(collectors | loads)
+
+
+# An edge the graph has switched off (its `status`, as scripts/catalog/declared_definitions.py DISABLED): its code
+# does not run, so it feeds nothing (coordinator 2026-12-10, W134).
+DISABLED_EDGE = "disabled"
+
+
+def carried_edges(job, edges):
+    """The edges `job` carries that run: those the graph has, but not one it switched off (DISABLED_EDGE)."""
+    return [edges[edge] for edge in job["pipeline_graph_edges"]
+            if edge in edges and edges[edge].get("status") != DISABLED_EDGE]
 
 
 def table_owners(here, declaration):
@@ -269,12 +280,45 @@ def table_owners(here, declaration):
             if job_id in here and started_by_inputs(here[job_id]) for table in grants.get("write", [])}
 
 
-def input_tables(job_id, lane, declaration):
+def input_tables(job_id, lane, declaration, job_list=None):
     """The tables lane `job_id` reads as inputs: its select grants but those it reads only at a pinned snapshot
     (contract `pinned_reads`: the snapshot an earlier step recorded, never the head, so the table's change is not
-    its input; W135, coordinator 2026-12-09)."""
+    its input; W135, coordinator 2026-12-09) and those only a check of it reads (check_reads)."""
     pinned = set(lane.get("pinned_reads", {}))
-    return sorted(set(declaration["lanes"].get(job_id, {}).get("select", [])) - pinned)
+    granted = set(declaration["lanes"].get(job_id, {}).get("select", []))
+    return sorted(granted - pinned - check_reads(job_id, job_list))
+
+
+# The relation of an edge a check reads along: the contract step's region rule reads the 법정동 code tables to judge
+# the table the edge ends at (root ADR-0609).
+VALIDATES = "validates"
+
+
+def pipeline_graph():
+    """The pipeline graph (GRAPH), read once per path."""
+    return _read_graph(GRAPH)
+
+
+@functools.cache
+def _read_graph(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def check_reads(job_id, job_list=None):
+    """The tables lane `job_id`'s job reads only along a running `validates` edge (carried_edges): a check's read.
+    The grant lets the check read it, but its change is not the lane's input: the check judges it again at the lane's
+    next run (coordinator 2026-12-10, W134: the boundary load's region rule reads the code tables the pairing writes,
+    and the pairing reads the boundaries, so as an input it would be a cycle of lanes)."""
+    by_id = {entry["id"]: entry for entry in all_jobs(job_list)}
+    if job_id not in by_id:
+        return set()
+    graph = pipeline_graph()
+    edges = {edge["id"]: edge for edge in graph["edges"]}
+    tables = {node["id"]: node["table_name"] for node in graph["nodes"] if node.get("table_name")}
+    carried = carried_edges(by_id[job_id], edges)
+    checked = {tables[edge["from"]] for edge in carried if edge["relation"] == VALIDATES and edge["from"] in tables}
+    read = {tables[edge["from"]] for edge in carried if edge["relation"] != VALIDATES and edge["from"] in tables}
+    return checked - read
 
 
 def load_cycle(platform=None, job_list=None, declaration=None):

@@ -248,7 +248,7 @@
         "platforms/foundation-platform/orchestration/dagster/aws/collect_lane.py",
         "platforms/foundation-platform/scripts/ops/data-quality-check.py"
       ],
-      "description": "레인의 계약 단계가 silver.land_transfer_relation 의 지역 규칙(contract_region_codes_paired, 루트 ADR-0609)을 판정하려고 현재 법정동 코드 표(폐지만 남은 코드)을 읽는다. 목록과 권한은 간선에서만 나오므로, 간선이 없으면 lakehouse-query 가 표를 거절해 run 이 실패한다(2026-12-10 lineage_derive b7f652cd)."
+      "description": "레인의 계약 단계가 silver.land_transfer_relation 의 지역 규칙(contract_region_codes_paired, 루트 ADR-0609)을 판정하려고 현재 법정동 코드 표(폐지만 남은 코드)를 읽는다. 목록과 권한은 간선에서만 나오므로, 간선이 없으면 lakehouse-query 가 표를 거절해 run 이 실패한다(2026-12-10 lineage_derive b7f652cd)."
     },
     {
       "from": "reference-legal-dong-code-change",
@@ -259,7 +259,7 @@
         "platforms/foundation-platform/orchestration/dagster/aws/collect_lane.py",
         "platforms/foundation-platform/scripts/ops/data-quality-check.py"
       ],
-      "description": "레인의 계약 단계가 silver.land_transfer_relation 의 지역 규칙(contract_region_codes_paired, 루트 ADR-0609)을 판정하려고 법정동 코드 변경 표(짝이 있는 옛 코드)을 읽는다. 목록과 권한은 간선에서만 나오므로, 간선이 없으면 lakehouse-query 가 표를 거절해 run 이 실패한다(2026-12-10 lineage_derive b7f652cd)."
+      "description": "레인의 계약 단계가 silver.land_transfer_relation 의 지역 규칙(contract_region_codes_paired, 루트 ADR-0609)을 판정하려고 법정동 코드 변경 표(짝이 있는 옛 코드)를 읽는다. 목록과 권한은 간선에서만 나오므로, 간선이 없으면 lakehouse-query 가 표를 거절해 run 이 실패한다(2026-12-10 lineage_derive b7f652cd)."
     },
     {
       "from": "silver-parcel-lineage",
@@ -314,18 +314,18 @@
       "from": "silver-parcel-boundaries",
       "to": "reference-legal-dong-code-change",
       "relation": "feeds",
-      "status": "disabled",
+      "status": "implemented",
       "via": [
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py",
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_lineage.py"
       ],
-      "description": "날짜·이름 규칙이 못 정한 폐지 동은 개편 전후 두 필지 스냅숏에서 그 지번(본번-부번) 집합을 가장 많이 가진 새 동과, 겹침이 계약의 하한 이상일 때만 짝짓는다(ADR-0113 §5). 운영에 개편 뒤 스냅숏 쌍이 지정되기 전까지 꺼져 있다. 폴리곤은 근거가 아니다."
+      "description": "날짜·이름 규칙이 못 정한 폐지 동은 개편 전후 두 필지 스냅숏에서 그 지번(본번-부번) 집합을 가장 많이 가진 새 동과, 겹침이 계약의 하한 이상일 때만 짝짓는다(ADR-0113 §5). AWS 짝짓기(lineage_stewardship)는 받아들인 판들로 이 단계를 돈다(`--jibun-evidence editions`, lineage_stewardship_lane.rs). 폴리곤은 근거가 아니다."
     },
     {
       "from": "source-vworld-dataset",
       "to": "silver-parcel-number-change-history",
       "relation": "feeds",
-      "status": "disabled",
+      "status": "implemented",
       "via": [
         "ingest-vworld-dataset-files",
         "platforms/foundation-platform/scripts/ops/parcel-number-change-collect.sh",
@@ -335,13 +335,13 @@
       "source_slugs": [
         "vworldkr__parcel_number_change_history"
       ],
-      "description": "제공자 갱신일이 바뀐 시도 파일만 Bronze 에 받고, 읽기 키로 되읽어 계약의 형식과 받아들임 관문 parcel_number_change_history_file(격리·줄어듦 한계, 루트 ADR-0647)로 검사한 뒤 넘김을 쓴다. 계보 관리 단위가 그 넘김을 쌓는다. 감독 실행 전까지 수집 작업은 꺼져 있다."
+      "description": "제공자 갱신일이 바뀐 시도 파일만 Bronze 에 받고, 읽기 키로 되읽어 계약의 형식과 받아들임 관문 parcel_number_change_history_file(격리·줄어듦 한계, 루트 ADR-0647)로 검사한 뒤 넘김을 쓴다. AWS 에서는 수집 레인 parcel_number_change_history 가 받고 적재 레인 parcel_number_change_history_silver 가 쌓는다."
     },
     {
       "from": "silver-parcel-number-change-history",
       "to": "reference-legal-dong-code-change",
       "relation": "feeds",
-      "status": "disabled",
+      "status": "implemented",
       "via": [
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py",
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py"

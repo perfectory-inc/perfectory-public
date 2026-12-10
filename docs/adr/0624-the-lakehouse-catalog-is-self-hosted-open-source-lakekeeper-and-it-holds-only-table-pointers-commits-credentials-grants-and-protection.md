@@ -386,3 +386,21 @@ P4 "모든 고정을 그 쥔 쪽이 만드는 태그로" 를 고친다: **고정
   스냅숏은 지워진다), `orchestration/tests/test_aws_maintenance.py`(걸음의 순서·소비자 계획).
 - 호스트(Basin)의 판 빌드는 이 덧붙임 전처럼 스스로 태그를 단다(쓰기 키). 공간 고정(`PlacePins`)처럼 다른 이름의 고정은 그 레인이
   AWS 로 옮길 때 같은 길을 따른다.
+
+## 덧붙임 (2026-12-10, W134: 꺼진 간선은 아무것도 주지 않고, 검사의 읽기는 입력이 아니다)
+
+AWS 에서 계보 도출(`lineage_derive`, b7f652cd)의 계약 단계가 지역 규칙(ADR-0609)을 판정하려고 `silver.legal_dong_code` 를 읽다가 거절되었다.
+레인의 표 목록과 권한은 잡의 간선에서만 나온다(A1). 같은 부류의 `parcel_boundaries_silver` 에 코드 표 간선을 더하면, 짝짓기
+(`lineage_stewardship`)가 `disabled` 간선으로 `silver.parcel_boundary` 를 읽어 입력으로 삼으므로 레인 고리가 되었다(코디네이터 결정).
+
+- **꺼진 간선(`status: disabled`)은 권한·표 목록·입력을 주지 않는다.** 선언(`declared_definitions.carried_edges`)과 레인 생산자
+  (`collect_lane.carried_edges`)가 같은 규칙을 읽는다.
+- 그 규칙을 세우며 낡은 상태 셋을 고쳤다: AWS 에서 실제로 도는 간선이다(권한 변화 0).
+  - `silver-parcel-boundaries-to-reference-legal-dong-code-change`: 짝짓기가 `--jibun-evidence editions` 로 판을 읽는다.
+  - `silver-parcel-number-change-history-to-reference-legal-dong-code-change`: 짝짓기가 공식 이력 head 를 읽는다.
+  - `source-vworld-dataset-to-silver-parcel-number-change-history`: AWS 수집·적재 레인이 돈다.
+- **`validates` 간선으로만 읽는 표는 레인의 입력이 아니다**(`collect_lane.check_reads`). 권한은 받아 검사가 읽지만, 그 표의 변화는
+  적재를 시작하지도 기다리게 하지도 않는다. 검사는 레인의 다음 run 에서 다시 판정한다.
+- 지역 규칙이 걸린 표를 쓰는 레인(`lineage_derive`, `parcel_registry`, `parcel_boundaries_silver`)은 코드 스냅숏·변경 표의 `validates` 간선을 가진다.
+- 시험: `test_lakekeeper_declaration.test_a_disabled_edge_grants_nothing_and_names_no_table`,
+  `test_aws_collect_lane.LoadsAfterLoads`(검사의 읽기는 입력이 아니고 고리를 끊는다, 실제 경계 적재는 코드 표 권한을 받지만 기다리지 않는다, 실제 레인에 고리 없음).

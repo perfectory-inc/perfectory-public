@@ -91,7 +91,7 @@
         "platforms/foundation-platform/orchestration/dagster/aws/collect_lane.py",
         "platforms/foundation-platform/scripts/ops/data-quality-check.py"
       ],
-      "description": "레인의 계약 단계가 silver.parcel_registry 의 지역 규칙(contract_region_codes_paired, 루트 ADR-0609)을 판정하려고 현재 법정동 코드 표(폐지만 남은 코드)을 읽는다. 목록과 권한은 간선에서만 나오므로, 간선이 없으면 lakehouse-query 가 표를 거절해 run 이 실패한다(2026-12-10 lineage_derive b7f652cd)."
+      "description": "레인의 계약 단계가 silver.parcel_registry 의 지역 규칙(contract_region_codes_paired, 루트 ADR-0609)을 판정하려고 현재 법정동 코드 표(폐지만 남은 코드)를 읽는다. 목록과 권한은 간선에서만 나오므로, 간선이 없으면 lakehouse-query 가 표를 거절해 run 이 실패한다(2026-12-10 lineage_derive b7f652cd)."
     },
     {
       "from": "reference-legal-dong-code-change",
@@ -102,7 +102,7 @@
         "platforms/foundation-platform/orchestration/dagster/aws/collect_lane.py",
         "platforms/foundation-platform/scripts/ops/data-quality-check.py"
       ],
-      "description": "레인의 계약 단계가 silver.parcel_registry 의 지역 규칙(contract_region_codes_paired, 루트 ADR-0609)을 판정하려고 법정동 코드 변경 표(짝이 있는 옛 코드)을 읽는다. 목록과 권한은 간선에서만 나오므로, 간선이 없으면 lakehouse-query 가 표를 거절해 run 이 실패한다(2026-12-10 lineage_derive b7f652cd)."
+      "description": "레인의 계약 단계가 silver.parcel_registry 의 지역 규칙(contract_region_codes_paired, 루트 ADR-0609)을 판정하려고 법정동 코드 변경 표(짝이 있는 옛 코드)를 읽는다. 목록과 권한은 간선에서만 나오므로, 간선이 없으면 lakehouse-query 가 표를 거절해 run 이 실패한다(2026-12-10 lineage_derive b7f652cd)."
     },
     {
       "from": "silver-parcel-boundaries",
