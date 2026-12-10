@@ -44,10 +44,14 @@ data "aws_iam_policy_document" "ceiling" {
     actions   = ["*"]
     resources = ["*"]
   }
-  # This layer: its roles, its policies, the workload boundary, GitHub's provider, the edge states' key, the canary's
-  # slot and its state. Read, and used as they are for (the Cloudflare role encrypts the edge states with the key, the
+  # This layer: its roles, the workload boundary, the two state keys, the canary's slot, the mail stack's secret and
+  # both SSO states. Read, and used as they are for (the Cloudflare role encrypts the edge states with its key, the
   # canary role reads the slot, whose own policy lets no one else; a plan reads the state), never changed, handed on
-  # or assumed (AWS's NoBoundaryPolicyEdit, widened to the whole layer).
+  # or assumed (AWS's NoBoundaryPolicyEdit, widened to the whole layer). Its policies, GitHub's provider and the mail
+  # stack's user are held by IamWritesOnlyOnTheManagedNames, which refuses every IAM write outside the managed names
+  # (and nothing but IAM acts on them); the keys' aliases by their keys, as KMS checks an alias's key on every change of
+  # the alias (KMS developer guide, Controlling access to aliases). test_aws_ci_ceiling.py holds each of them refused.
+  # The ceiling is one managed policy of at most 6,144 characters (W130c: it outgrew aws-stack.py's 90%).
   statement {
     sid    = "NeverTheRoot"
     effect = "Deny"
@@ -61,23 +65,17 @@ data "aws_iam_policy_document" "ceiling" {
       "kms:Get*",
       "kms:List*",
       "s3:GetObject",
-      "secretsmanager:DescribeSecret",
-      "secretsmanager:GetResourcePolicy",
-      "secretsmanager:GetSecretValue",
-      "secretsmanager:ListSecretVersionIds",
+      "secretsmanager:Describe*",
+      "secretsmanager:Get*",
+      "secretsmanager:List*",
     ]
     resources = [
       local.root_roles,
-      local.root_policies,
       local.workload_boundary,
-      local.oidc_provider,
       aws_kms_key.edge_state.arn,
-      aws_kms_alias.edge_state.arn,
       aws_secretsmanager_secret.canary_r2.arn,
       aws_kms_key.mail_state.arn,
-      aws_kms_alias.mail_state.arn,
-      # The mail stack's user and secret (infra/aws-mail-root, SSO only), by name.
-      "arn:aws:iam::${local.account}:user/${local.contract.identity.smtp.user_name}",
+      # The mail stack's secret (infra/aws-mail-root, SSO only), by name.
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.identity.smtp.secret}-*",
       "${local.state_bucket}/${dirname(local.contract.identity.smtp.state_key)}/*",
       "${local.state_bucket}/${dirname(local.ci.root.state_key)}/*",
@@ -88,7 +86,7 @@ data "aws_iam_policy_document" "ceiling" {
   statement {
     sid       = "NeverTheCiRolesThemselves"
     effect    = "Deny"
-    actions   = ["iam:CreateRole", "iam:DeleteRole", "iam:PassRole", "iam:PutRolePermissionsBoundary", "iam:TagRole", "iam:UntagRole", "iam:UpdateRole", "iam:UpdateRoleDescription"]
+    actions   = ["iam:CreateRole", "iam:DeleteRole", "iam:PassRole", "iam:PutRolePermissionsBoundary", "iam:TagRole", "iam:UntagRole", "iam:UpdateRole*"]
     resources = [local.ci_roles]
   }
   # The CI's policies and infra/aws-ci's state: only the IAM pipeline role writes them.
@@ -135,20 +133,6 @@ data "aws_iam_policy_document" "ceiling" {
     actions       = local.identity_writes
     not_resources = concat([local.ci_roles, local.ci_policies, local.service_linked_roles], local.managed_iam)
   }
-  statement {
-    sid       = "NeverLiftABoundaryOrMakeAUserOrAKey"
-    effect    = "Deny"
-    actions   = ["iam:CreateAccessKey", "iam:CreateLoginProfile", "iam:CreateServiceSpecificCredential", "iam:CreateUser", "iam:DeleteRolePermissionsBoundary", "iam:DeleteUserPermissionsBoundary"]
-    resources = ["*"]
-  }
-  # A role's trust is set when it is made (root ADR-0627 §4, root ADR-0640 D5): orchestration/tests/test_aws_ci_identity.py
-  # holds every trust in the pull request, and a change of one is the SSO profile's.
-  statement {
-    sid       = "NeverATrustChangeOrTheOrganization"
-    effect    = "Deny"
-    actions   = ["account:*", "iam:UpdateAssumeRolePolicy", "organizations:*"]
-    resources = ["*"]
-  }
   # The state bucket's settings are the SSO profile's (infra/aws main.tf makes them; a change to them is an SSO apply),
   # so no apply can open the states or shorten their history.
   statement {
@@ -167,13 +151,18 @@ data "aws_iam_policy_document" "ceiling" {
     ]
     resources = [local.state_bucket]
   }
-  # A resource policy that lets another principal in (root ADR-0627 §4): none of the stacks makes one but the secrets'
-  # own deny policies, which must block public access (BoolIfExists is true on a missing key: a policy that does not
-  # say it blocks public access is refused too).
+  # Refused on every resource, in one statement:
+  # - a resource policy that lets another principal in (root ADR-0627 §4, contract ci.sharing): none of the stacks makes
+  #   one but the secrets' own deny policies, which must block public access (SecretPoliciesBlockPublicAccess);
+  # - a boundary lifted, a user, a key or a credential made (AWS's NoBoundaryUserDelete; SES's SMTP user is the SSO
+  #   mail stack's, infra/aws-mail-root);
+  # - a role's trust changed, the account or the organization: a trust is set when the role is made (root ADR-0627 §4,
+  #   root ADR-0640 D5); orchestration/tests/test_aws_ci_identity.py holds every trust in the pull request, and a change
+  #   of one is the SSO profile's.
   statement {
-    sid       = "NoSharing"
+    sid       = "NoSharingUserKeyOrTrust"
     effect    = "Deny"
-    actions   = local.ci.sharing
+    actions   = concat(local.ci.sharing, ["account:*", "iam:CreateAccessKey", "iam:CreateLoginProfile", "iam:CreateServiceSpecificCredential", "iam:CreateUser", "iam:DeleteRolePermissionsBoundary", "iam:DeleteUserPermissionsBoundary", "iam:UpdateAssumeRolePolicy", "organizations:*"])
     resources = ["*"]
   }
   statement {

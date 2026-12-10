@@ -209,3 +209,16 @@ PR 의 시험이 모든 신뢰를 이 저장소의 주체와 main 전용 환경�
 - `perfectory-ci-cloudflare` 의 정책 `ReadTheAccessClient` 가 이 칸의 `GetSecretValue` 하나만 준다. 시험이 그 자원이 천장 예외와 같음을 지킨다.
 - 칸 자신의 정책(`infra/aws` `identity-config.tf`)이 Cloudflare 역할 밖의 모든 읽기를 거부한다. 쓰는 설정 작업과 적용자도 포함이다.
 - 이 바뀜은 0층이므로 SSO 적용이다. 적용 전에는 천장이 여전히 막으므로 `ci`·`aws` 쪽이 먼저 적용돼도 아무것도 열리지 않는다.
+
+## 덧붙임 (2026-12-10, W130c: 천장 크기)
+
+천장은 관리형 정책 하나이고 6,144자까지다. 경계는 역할마다 하나라 나눌 수 없다. #2263·#2285 뒤에 약 5,918자로 `aws-stack.py` 의 90% 한계(5,530)를 넘었고, 계약을 바꾸는 모든 PR 의 계획이 멈췄다. 뜻은 그대로 두고 줄였다(로컬 렌더 5,866 → 5,273자).
+
+- 조건 없이 모든 자원에 거부하는 세 문장(`NeverLiftABoundaryOrMakeAUserOrAKey`, `NeverATrustChangeOrTheOrganization`, `NoSharing`)을 하나로 합쳤다: `NoSharingUserKeyOrTrust`.
+- `NeverTheRoot` 는 다른 문장이 이미 막는 것을 다시 적지 않는다.
+  - 0층 정책, GitHub OIDC 공급자, 메일 스택 사용자: `IamWritesOnlyOnTheManagedNames` 가 관리 이름 밖의 모든 IAM 쓰기를 거부하고, IAM 말고는 그것들에 닿는 동작이 없다.
+  - 키 별칭: KMS 는 별칭을 바꿀 때 그 키 권한도 본다(KMS 개발자 안내서, Controlling access to aliases).
+- `NeverTheRoot` 의 읽기 예외 `secretsmanager:DescribeSecret·GetResourcePolicy·GetSecretValue·ListSecretVersionIds` 는 `Describe*·Get*·List*` 로 쓴다. 이 비밀들에 자원 단위로 맞는 동작은 같다.
+- `UpdateRole·UpdateRoleDescription` 는 `UpdateRole*` 로 쓴다.
+
+`orchestration/tests/test_aws_ci_ceiling.py` 가 이 결정을 요청 단위로 지킨다. CI 역할이 0층이 가진 것을 바꾸는 요청은 모두 거부되고, 읽기·사용과 스택이 바꾸는 것은 열려 있다(99행). 같은 행렬을 main 의 렌더된 천장과 새 천장에 돌려 결정이 모두 같음을 확인했다.
