@@ -3,8 +3,9 @@
 //! `gold.place_link` is step 2's one output: for each source row, the place id its PNU had on the
 //! row's own date, the method that placed it, or the reason none did. `gold.place_building_panel`
 //! is step 3's first Gold: the building register titles of each place id, read through the link
-//! alone (no PNU key). Both are tables of appended row versions under their own names (root
-//! ADR-0626 rule 7).
+//! alone (no PNU key). `gold.place_land_panel` holds the land sources' documents of each place id,
+//! one row a source: the columns today's `gold.parcel_panel` serves of each land source, keyed by
+//! place id. All are tables of appended row versions under their own names (root ADR-0626 rule 7).
 use crate::lakehouse::{
     LakehouseColumn, LakehouseLayer, LakehouseLoadUnit, LakehousePhysicalFormat, LakehouseRowKey,
     LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract, LakehouseWriteDistribution,
@@ -84,5 +85,37 @@ pub const GOLD_PLACE_BUILDING_PANEL: LakehouseTableContract = LakehouseTableCont
     sort_order: &["place_id"],
     write_distribution: LakehouseWriteDistribution::Hash,
     quality_gates: &["title_count is the length of buildings_json"],
+    load: LakehouseLoadUnit::Derived,
+};
+
+const LAND_PANEL_COLUMNS: &[LakehouseColumn] = &[
+    column("scope", "string", true),
+    column("source", "string", true),
+    column("place_id", "string", true),
+    column("row_count", "long", true),
+    column("documents_json", "string", true),
+    column("published_at_utc", "timestamp", true),
+];
+
+/// The land sources' documents of each place id (root ADR-0646 §3, coordinator 2026-12-10).
+///
+/// One row a (source, place id), its documents the fields `gold.parcel_panel` serves of that source
+/// (the land characteristics' are its `characteristics_json`) with the source's own PNU as content.
+/// A shadow no reader serves yet.
+pub const GOLD_PLACE_LAND_PANEL: LakehouseTableContract = LakehouseTableContract {
+    table_name: "gold.place_land_panel",
+    layer: LakehouseLayer::Gold,
+    physical_format: LakehousePhysicalFormat::Parquet,
+    serving_role: LakehouseServingRole::Projection,
+    current_row_predicate: None,
+    row_versions: LakehouseRowVersions::Replaced {
+        key: LakehouseRowKey::Columns(&["scope", "source", "place_id"]),
+        twin: Some("gold.place_land_panel"),
+    },
+    columns: LAND_PANEL_COLUMNS,
+    partition_spec: &["scope"],
+    sort_order: &["source", "place_id"],
+    write_distribution: LakehouseWriteDistribution::Hash,
+    quality_gates: &["row_count is the length of documents_json"],
     load: LakehouseLoadUnit::Derived,
 };

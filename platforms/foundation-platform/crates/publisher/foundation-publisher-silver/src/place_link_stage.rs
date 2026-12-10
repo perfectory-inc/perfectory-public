@@ -124,17 +124,27 @@ const RECIPE_STAGE: &str = crate::parcel_lineage_stage::PNU_STAGE;
 
 /// The recipes this engine knows, each a PNU of the source's `code` column and the reason it makes
 /// none (`NULL` when it makes one): the building register's hub key (시군구, 법정동, 대지구분, 본번,
-/// 부번; 대지구분 `0` is a 일반 lot and `1` a 산 lot).
-const RECIPES: &[(&str, &str, &str)] = &[(
-    "hub_register_key",
-    "substr(code, 1, 10) || CASE substr(code, 11, 1) WHEN '0' THEN '1' ELSE '2' END \
-     || substr(code, 12, 8)",
-    "CASE WHEN NOT regexp_full_match(coalesce(code, ''), '[0-9]{19}') THEN 'unparsed' \
-       WHEN substr(code, 6, 5) = '00000' THEN 'no_legal_dong' \
-       WHEN substr(code, 11, 1) = '2' THEN 'block_lot' \
-       WHEN substr(code, 11, 1) NOT IN ('0', '1') THEN 'unparsed' \
-       WHEN substr(code, 12, 4) = '0000' THEN 'no_lot' END",
-)];
+/// 부번; 대지구분 `0` is a 일반 lot and `1` a 산 lot), and a PNU a source already holds (산 `2`).
+const RECIPES: &[(&str, &str, &str)] = &[
+    (
+        "hub_register_key",
+        "substr(code, 1, 10) || CASE substr(code, 11, 1) WHEN '0' THEN '1' ELSE '2' END \
+         || substr(code, 12, 8)",
+        "CASE WHEN NOT regexp_full_match(coalesce(code, ''), '[0-9]{19}') THEN 'unparsed' \
+           WHEN substr(code, 6, 5) = '00000' THEN 'no_legal_dong' \
+           WHEN substr(code, 11, 1) = '2' THEN 'block_lot' \
+           WHEN substr(code, 11, 1) NOT IN ('0', '1') THEN 'unparsed' \
+           WHEN substr(code, 12, 4) = '0000' THEN 'no_lot' END",
+    ),
+    (
+        "pnu_as_given",
+        "code",
+        "CASE WHEN NOT regexp_full_match(coalesce(code, ''), '[0-9]{19}') THEN 'unparsed' \
+           WHEN substr(code, 6, 5) = '00000' THEN 'no_legal_dong' \
+           WHEN substr(code, 11, 1) NOT IN ('1', '2') THEN 'unparsed' \
+           WHEN substr(code, 12, 4) = '0000' THEN 'no_lot' END",
+    ),
+];
 
 /// A source the method list's `place_sources` names (root ADR-0646 §1.1).
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -303,8 +313,11 @@ pub struct Loaded {
     pub current_rows: u64,
     /// Row keys kept (one row each; a key's tied current rows count once).
     pub rows: u64,
-    /// Row keys whose current rows tie (a contract may keep ties): the first by its code wins.
+    /// Row keys whose current rows tie (a contract may keep ties): the first by its code, then
+    /// the newest by its date, then by its extraction, then by its document wins.
     pub tied_keys: u64,
+    /// Current rows whose own date column holds no date: they are dated by their extraction.
+    pub undated_rows: u64,
 }
 
 /// `sido` checked: two digits.
@@ -403,14 +416,15 @@ pub fn load_source(
     let current = current_rows(connection, source, &place.table, &columns, "source_current")?;
     let extracted =
         format!("CAST(make_timestamp(epoch_us(ingested_at_utc) + {SEOUL_OFFSET_US}) AS DATE)");
-    let vintage = place.vintage.as_deref().map_or_else(
+    let own = place.vintage.as_deref().map(|column| {
+        format!(
+            "coalesce(TRY_CAST({column} AS DATE), \
+             CAST(try_strptime(CAST({column} AS VARCHAR), '%Y%m%d') AS DATE))"
+        )
+    });
+    let vintage = own.as_ref().map_or_else(
         || extracted.clone(),
-        |column| {
-            format!(
-                "coalesce(TRY_CAST({column} AS DATE), \
-                 CAST(try_strptime(CAST({column} AS VARCHAR), '%Y%m%d') AS DATE), {extracted})"
-            )
-        },
+        |own| format!("coalesce({own}, {extracted})"),
     );
     let documents = place
         .document
@@ -419,14 +433,21 @@ pub fn load_source(
         .map(|(at, (_, column))| format!("{column} AS d{at}"))
         .collect::<Vec<_>>()
         .join(", ");
+    // The document columns, kept and last in the order of a key's tied rows.
+    let listed = (0..place.document.len())
+        .map(|at| format!(", d{at}"))
+        .collect::<Vec<_>>()
+        .concat();
     let (key, code) = (&place.row_key, &place.code);
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE source_rows AS \
-         SELECT {key} AS row_key, coalesce(substr({code}, 1, 2), '') AS scope, {code} AS code, \
-           {vintage} AS vintage_date, {documents} \
-         FROM ({current}) \
-         WHERE {} \
-         QUALIFY row_number() OVER (PARTITION BY {key} ORDER BY {code}, ingested_at_utc DESC) = 1;",
+         SELECT row_key, scope, code, vintage_date{listed} FROM ( \
+           SELECT {key} AS row_key, coalesce(substr({code}, 1, 2), '') AS scope, {code} AS code, \
+             {vintage} AS vintage_date, ingested_at_utc AS extracted_at_utc, {documents} \
+           FROM ({current}) \
+           WHERE {}) \
+         QUALIFY row_number() OVER (PARTITION BY row_key \
+           ORDER BY code, vintage_date DESC, extracted_at_utc DESC{listed}) = 1;",
         in_sido(sido, code)
     ))?;
     let loaded = Loaded {
@@ -439,6 +460,13 @@ pub fn load_source(
                  GROUP BY ALL HAVING count(*) > 1)"
             ),
         )?,
+        undated_rows: match &own {
+            Some(own) => count(
+                connection,
+                &format!("SELECT count(*) FROM source_current WHERE {own} IS NULL"),
+            )?,
+            None => 0,
+        },
     };
     connection.execute_batch("DROP TABLE source_current;")?;
     Ok(loaded)

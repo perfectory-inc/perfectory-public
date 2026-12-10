@@ -6,13 +6,16 @@
     {
       "id": "gold_place_link_versions_build",
       "dagster_group": "gold",
-      "description": "Root ADR-0646's first slice, the building register titles placed in its three steps (the publisher's build-place-link-versions through run-gold-versions): the hub's own PNU of each title (no crosswalk), the bridge read as of the title's own date with redirects followed, and the titles of each place id read through the links alone (no PNU column after step 2). DuckDB inside the publisher computes them; the publisher appends the keys whose digest changed to gold.place_link and gold.place_building_panel, one commit a table. A shadow no reader serves; its lane's SIDO narrows a run to one 시도 before the nation, and its summary reports the links of each 시도 by method and by reason.",
+      "description": "Root ADR-0646's place links: the rows of each source the method list's place_sources names placed in its three steps (the publisher's build-place-link-versions through run-gold-versions): the source's own PNU by its recipe (no crosswalk), the bridge read as of the row's own date with redirects followed, and the source's documents of each place id read through the links alone (no PNU column after step 2). One slice a source (the lane's slices): Dagster asks for the slices whose own source table, shared input or own code changed, and the build places only those. DuckDB inside the publisher computes them; the publisher appends the keys whose digest changed to gold.place_link and each source's panel (gold.place_building_panel, gold.place_land_panel), one commit a table. A shadow no reader serves; its summary reports each source's links of each 시도 by method and by reason.",
       "pipeline_graph_edges": [
         "silver-building-register-titles-to-gold-place-link",
         "gold-place-id-bridge-to-gold-place-link",
         "gold-place-id-registry-to-gold-place-link",
         "silver-building-register-titles-to-gold-place-building-panel",
-        "gold-place-link-to-gold-place-building-panel"
+        "gold-place-link-to-gold-place-building-panel",
+        "silver-land-characteristic-to-gold-place-link",
+        "silver-land-characteristic-to-gold-place-land-panel",
+        "gold-place-link-to-gold-place-land-panel"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -57,6 +60,26 @@
         {
           "kind": "lakehouse_contract",
           "value": "gold.place_building_panel"
+        }
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
+      "id": "gold-place-land-panel",
+      "type": "gold_table",
+      "title": "place_id 의 토지(판을 쌓는 표)",
+      "description": "루트 ADR-0646 §3: place_id 마다 그 장소에 놓인 토지 원천의 문서를 원천별 한 줄로 모은다. 문서 칸은 오늘 gold.parcel_panel 이 그 원천으로 내는 칸과 같고(토지특성은 characteristics_json), 원천의 PNU 는 문서 안의 내용(source_pnu)일 뿐이다. 연결 표로만 읽고 PNU 칸이 없는 관계로만 잇는다(구조 가드). 아직 어떤 서빙도 읽지 않는 그림자다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/place_link_versions_build.rs"
+      ],
+      "table_name": "gold.place_land_panel",
+      "runtime_bindings": [
+        {
+          "kind": "lakehouse_contract",
+          "value": "gold.place_land_panel"
         }
       ],
       "catalog": "lakekeeper"
@@ -114,6 +137,36 @@
       "description": "3단계: place_id 로만 묶는다. 같은 실행이 만든 연결 행을 읽는다."
     },
     {
+      "from": "silver-land-characteristic",
+      "to": "gold-place-link",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "1단계: 토지특성의 pnu 를 그대로 PNU 로 쓰고(pnu_as_given), 기준 날짜는 data_reference_date, 없으면 Bronze 추출일(서울 날짜)이다."
+    },
+    {
+      "from": "silver-land-characteristic",
+      "to": "gold-place-land-panel",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "3단계: 토지특성 문서 칸(gold.parcel_panel 의 characteristics_json 과 같은 칸, PNU 칸 없음)을 원천 행 열쇠로 연결 표에 잇는다."
+    },
+    {
+      "from": "gold-place-link",
+      "to": "gold-place-land-panel",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "3단계: place_id 로만 묶는다. 같은 실행이 만든 연결 행을 읽는다."
+    },
+    {
       "from": "gold-place-building-panel",
       "to": "building-by-pnu-section-packs",
       "relation": "feeds",
@@ -122,6 +175,16 @@
         "docs/adr/0646-every-parcel-source-reaches-a-place-in-three-steps-a-pnu-as-of-its-own-date-one-bridge-to-place-id-and-joins-on-place-id-only.md"
       ],
       "description": "건물 패널 팩의 열쇠를 place_id 로 바꾸고 태어난 pnu10 으로 나눈다(루트 ADR-0646 §6.3, PR 6). 그때까지 이 표는 아무 서빙도 읽지 않는 그림자다."
+    },
+    {
+      "from": "gold-place-land-panel",
+      "to": "parcel-characteristics-by-pnu-section-packs",
+      "relation": "feeds",
+      "status": "planned",
+      "via": [
+        "docs/adr/0646-every-parcel-source-reaches-a-place-in-three-steps-a-pnu-as-of-its-own-date-one-bridge-to-place-id-and-joins-on-place-id-only.md"
+      ],
+      "description": "토지특성 패널 팩의 열쇠를 place_id 로 바꾸고 태어난 pnu10 으로 나눈다(루트 ADR-0646 §6.3, PR 6). 그때까지 이 표는 아무 서빙도 읽지 않는 그림자다."
     }
   ]
 }

@@ -394,3 +394,61 @@ fn the_sources_are_the_method_lists_place_sources() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+/// A land source places its own PNU as it is (`pnu_as_given`) as of its reference date, and its
+/// panel documents carry that PNU as content only.
+#[test]
+fn a_land_row_is_placed_by_its_own_pnu_as_of_its_reference_date() -> anyhow::Result<()> {
+    let land = place_sources()?
+        .into_iter()
+        .find(|source| source.source == "land_characteristic")
+        .context("the method list names no land characteristic source")?;
+    assert_eq!(land.panel, "gold.place_land_panel");
+    let connection = connection()?;
+    connection.execute_batch(
+        "CREATE TABLE silver_land_characteristic (pnu VARCHAR, source_snapshot_id VARCHAR, \
+           ingested_at_utc TIMESTAMPTZ, row_state VARCHAR, data_reference_date VARCHAR, \
+           land_category VARCHAR, area_m2 DOUBLE, land_use_situation VARCHAR, \
+           terrain_height VARCHAR, terrain_shape VARCHAR, road_contact VARCHAR); \
+         INSERT INTO silver_land_characteristic VALUES \
+           ('9999910200100080000', 's', TIMESTAMPTZ '2099-12-01 00:00:00+00', NULL, '2099-09-01', \
+            '공장용지', 120.5, '공업용', '평지', '정방형', '중로각지'), \
+           ('9999910200300080000', 's', TIMESTAMPTZ '2099-12-01 00:00:00+00', NULL, '20990901', \
+            '임야', 1.0, NULL, NULL, NULL, NULL), \
+           ('99999102001', 's', TIMESTAMPTZ '2099-12-01 00:00:00+00', NULL, NULL, \
+            '대', 1.0, NULL, NULL, NULL, NULL);",
+    )?;
+    load_shared(&connection, &Source::Local, None)?;
+    let loaded = load_source(&connection, &Source::Local, None, &land)?;
+    assert_eq!((loaded.rows, loaded.undated_rows), (3, 1));
+    place(&connection, &methods(), &land)?;
+    let rows: Placed = connection
+        .prepare("SELECT row_key, place_id, method, unresolved_reason FROM link_rows")?
+        .query_map([], |row| {
+            Ok((row.get(0)?, (row.get(1)?, row.get(2)?, row.get(3)?)))
+        })?
+        .collect::<Result<_, _>>()?;
+    assert_eq!(rows["9999910200100080000"], found("c", SOURCE_PNU_METHOD));
+    assert_eq!(rows["9999910200300080000"], unresolved("unparsed"));
+    assert_eq!(rows["99999102001"], unresolved("unparsed"));
+    let (date, rules): (String, String) = connection.query_row(
+        "SELECT CAST(vintage_date AS VARCHAR), rules_version FROM link_rows \
+         WHERE row_key = '9999910200100080000'",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert_eq!(date, "2099-09-01");
+    assert!(rules.ends_with("+pnu_as_given.1"), "{rules}");
+    panel(&connection, &land)?;
+    let (source, count, json): (String, i64, String) = connection.query_row(
+        "SELECT source, row_count, documents_json FROM panel_rows WHERE place_id = 'c'",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    assert_eq!((source.as_str(), count), ("land_characteristic", 1));
+    let documents: serde_json::Value = serde_json::from_str(&json)?;
+    assert_eq!(documents[0]["source_pnu"], "9999910200100080000");
+    assert_eq!(documents[0]["area_m2"], 120.5);
+    assert_eq!(documents[0]["method"], SOURCE_PNU_METHOD);
+    Ok(())
+}

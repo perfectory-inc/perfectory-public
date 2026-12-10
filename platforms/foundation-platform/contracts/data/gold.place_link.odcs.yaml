@@ -113,3 +113,4 @@ customProperties:
       - "gold.place_id_bridge"
       - "gold.place_id_registry"
       - "silver.building_register_title"
+      - "silver.land_characteristic"
