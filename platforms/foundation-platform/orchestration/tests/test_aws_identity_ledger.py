@@ -182,7 +182,8 @@ class TheRestoreOnAws(unittest.TestCase):
         run = body("terraform_data.identity_ledger")
         self.assertEqual(run["count"], "${local.identity_runs && local.identity_ledger_export != null && "
                                        "local.identity_ledger_sha256 != null ? 1 : 0}")
-        # A configuration run may change the owner's subject: the restored ledger's check branch runs again, writing nothing.
+        # A configuration run may change the owner's subject: the restored ledger's check branch runs again (it corrects
+        # only a link to no user, and fails on any other mismatch).
         self.assertEqual(run["triggers_replace"], {"export": "${local.identity_ledger_export}",
                                                    "sha256": "${local.identity_ledger_sha256}",
                                                    "config": "${terraform_data.identity_config[0].id}"})
@@ -215,7 +216,19 @@ class TheRestoreOnAws(unittest.TestCase):
         restore = (PLATFORM / "infra" / "aws" / "identity-ledger-restore.sql").read_text(encoding="utf-8")
         refusal = restore.index("name no owner subject")
         self.assertLess(refusal, restore.index("\\i /move/restore.sql"))
-        self.assertIn("IN ('', 'null')", restore[:refusal])
+        self.assertIn("!~ '^[0-9]{6,32}$'", restore[:refusal])
+        # The subject classes are logged before the refusal, counts only.
+        self.assertLess(restore.index("staff subjects empty=% null=% nil=%"), refusal)
+        # The check branch corrects a link to no user (the 01:05Z restore's `<nil>`) and nothing else.
+        check = restore[restore.index("\\else"):restore.index("\\endif")]
+        self.assertIn("WHERE zitadel_subject !~ '^[0-9]{6,32}$'", check)
+        self.assertIn("version = version + 1", check)
+
+    def test_the_configuration_stores_no_results_without_the_owner_s_user_id(self):
+        store = (PLATFORM / "infra" / "aws" / "identity-config.tf").read_text(encoding="utf-8")
+        guard = store.index(r"""grep -Eq '\"owner_subject\": *\"[0-9]{6,32}\"' /results/results.json || {""")
+        self.assertEqual(store.count("put-secret-value --region"), 2)
+        self.assertLess(guard, store.index("put-secret-value --region"))
 
     def test_the_configuration_names_the_owner_it_re_links_to(self):
         zitadel = aws_stack.stack(PLATFORM / "infra" / "identity-zitadel")

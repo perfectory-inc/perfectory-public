@@ -12,12 +12,32 @@
 SELECT set_config('identity_ledger.counts', :'counts', true) IS NOT NULL AS configured,
        set_config('identity_ledger.owner_subject', :'owner_subject', true) IS NOT NULL AS subject_set \gset
 
--- The configuration's output takes one() of the owner's users, which is null when Zitadel has no such user; the staff
--- member would then be linked to an empty subject and the check below would pass for it.
+-- The staff members' subjects by class, counts only, before anything (a refusal below still leaves them in the log).
+DO $classes$
+DECLARE
+    classes record;
+BEGIN
+    SELECT count(*) FILTER (WHERE zitadel_subject = '') AS empty,
+           count(*) FILTER (WHERE zitadel_subject = 'null') AS null_text,
+           count(*) FILTER (WHERE zitadel_subject = '<nil>') AS nil_text,
+           count(*) FILTER (WHERE zitadel_subject ~ '^[0-9]{6,32}$') AS user_id,
+           count(*) FILTER (WHERE zitadel_subject = current_setting('identity_ledger.owner_subject')) AS owner_linked,
+           count(*) AS total
+      INTO classes FROM identity.staff;
+    RAISE NOTICE 'identity-ledger: staff subjects empty=% null=% nil=% user_id=% other=% owner_linked=%',
+        classes.empty, classes.null_text, classes.nil_text, classes.user_id,
+        classes.total - classes.empty - classes.null_text - classes.nil_text - classes.user_id, classes.owner_linked;
+END
+$classes$;
+
+-- The owner's subject is a Zitadel user id (decimal). The configuration's output once took one() of no users, a JSON
+-- null, which ECS renders through a secret's JSON key as the text `<nil>` (amazon-ecs-agent agent/asm/asm.go,
+-- fmt.Sprintf("%v")): the 2026-12-10 01:05Z restore linked the staff member to it and its check passed. Anything but
+-- a user id is refused.
 DO $subject$
 BEGIN
-    IF coalesce(current_setting('identity_ledger.owner_subject'), '') IN ('', 'null') THEN
-        RAISE EXCEPTION 'identity-ledger: the configuration''s results name no owner subject';
+    IF current_setting('identity_ledger.owner_subject') !~ '^[0-9]{6,32}$' THEN
+        RAISE EXCEPTION 'identity-ledger: the configuration''s results name no owner subject (a Zitadel user id)';
     END IF;
 END
 $subject$;
@@ -48,6 +68,15 @@ WHERE NOT EXISTS (
 ORDER BY principal.updated_at, principal.id;
 \else
 \echo 'identity-ledger: the ledger already holds rows; checking they are the export, re-linked'
+-- A staff member linked to no user (a subject that is not a Zitadel user id: the 01:05Z restore's `<nil>`) takes the
+-- owner's subject, as the restore links it (the link is the staff row's versioned zitadel_subject; no ledger keeps
+-- its history). One linked to another user id is left alone and fails the check below.
+UPDATE identity.staff
+   SET zitadel_subject = current_setting('identity_ledger.owner_subject'),
+       updated_at = now(),
+       version = version + 1
+ WHERE zitadel_subject !~ '^[0-9]{6,32}$'
+RETURNING 'identity-ledger: corrected staff ' || id || ' from a subject that is no user to the owner''s' AS corrected;
 \endif
 
 -- The export's script quiets notices (client_min_messages = warning); the counts below are the log's before and after.

@@ -173,6 +173,7 @@ resource "aws_ecs_task_definition" "identity_config" {
       entryPoint = ["/bin/sh", "-c"]
       command = [join(" ", [
         "set -eu; test -s /results/results.json; test -s /results/access.json;",
+        "grep -Eq '\"owner_subject\": *\"[0-9]{6,32}\"' /results/results.json || { echo 'identity config: the results name no owner subject (a Zitadel user id); stored nothing'; exit 1; };",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$RESULTS_SECRET\" --secret-string file:///results/results.json --query VersionId --output text > /dev/null;",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$ACCESS_SECRET\" --secret-string file:///results/access.json --query VersionId --output text > /dev/null;",
         "rm -f /results/results.json /results/access.json; echo 'identity config: stored the results and the Access client'",
