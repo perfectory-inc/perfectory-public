@@ -68,7 +68,8 @@ class Inference(unittest.TestCase):
 
     def clear(self):
         for cached in (job_code_version._tree, job_code_version._crates, job_code_version._reached,
-                       job_code_version._digest, job_code_version._contract_strings):
+                       job_code_version._digest, job_code_version._contract_strings, job_code_version._lane_digest,
+                       job_code_version._without_row_neutral):
             cached.cache_clear()
 
     def edit(self, relative, text):
@@ -114,6 +115,31 @@ class Inference(unittest.TestCase):
                 self.assertNotEqual(job_code_version.lane_version(rules, self.root), before)
                 before = job_code_version.lane_version(rules, self.root)
 
+    def test_a_lanes_contract_counts_without_its_row_neutral_fields(self):
+        # Coordinator 2026-12-10 (root ADR-0646): a gold-versions lane lists the contracts its build reads (the
+        # place link's method list), and an edit that cannot change a row (root ADR-0647, #2163: a description, a
+        # reason, a gate's number) re-runs no lane; an edit to what the build reads does.
+        spark = ORCHESTRATION.parent / "infra" / "lakehouse" / "spark" / "jobs" / "gold_code_version.py"
+        (self.root / "infra/lakehouse/spark/jobs").mkdir(parents=True, exist_ok=True)
+        self.edit("infra/lakehouse/spark/jobs/gold_code_version.py", spark.read_text(encoding="utf-8"))
+        self.edit("infra/lakehouse/contracts/gold-panel-rebuild.contract.json", json.dumps({"code_version": {
+            "row_neutral": {"reason": "r", "keys": {"$comment": "c", "description": "d"},
+                            "fields": {"methods.contract.json": {"gate.max_share": "g"}}}}}))
+        methods = "infra/lakehouse/contracts/methods.contract.json"
+
+        def contract(comment="why", description="what", share=0.1, version=1):
+            return json.dumps({"$comment": comment, "gate": {"max_share": share},
+                               "lines": [{"method": "source_pnu", "version": version, "description": description}]})
+
+        self.edit(methods, contract())
+        before = job_code_version.lane_version([methods], self.root)
+        for neutral in (contract(comment="other"), contract(description="other"), contract(share=0.2)):
+            with self.subTest(neutral=neutral):
+                self.edit(methods, neutral)
+                self.assertEqual(job_code_version.lane_version([methods], self.root), before)
+        self.edit(methods, contract(version=2))
+        self.assertNotEqual(job_code_version.lane_version([methods], self.root), before)
+
     def test_a_template_instance_reaches_the_contracts_that_name_it(self):
         reached = job_code_version.files(EAST, self.root)
         self.assertIn("infra/lakehouse/contracts/lanes.contract.json", reached)
@@ -151,6 +177,25 @@ class TheRealTree(unittest.TestCase):
                 self.assertIn(fixed, self.files(job_id))
         self.assertNotIn("scripts/ops/zoning-tile-bake.sh", self.files("data_go_kr_file_data"))
         self.assertFalse({path for path in self.files("data_go_kr_file_data") if path.startswith("docs/")})
+
+    def test_each_gold_versions_lane_digests_the_stage_its_commits_record(self):
+        # Coordinator 2026-12-10: a release that changes a gold-versions build re-runs that lane alone. Each lane
+        # lists the stage whose code_version() its commits record, so the two versions move together; two lanes
+        # with different stages have different versions.
+        platform = json.loads((job_code_version.PLATFORM / "config" / "aws-platform.contract.json")
+                              .read_text(encoding="utf-8"))
+        lanes = {job_id: lane for job_id, lane in platform["collect"]["lanes"].items()
+                 if lane["command"] == "run-gold-versions"}
+        self.assertTrue(lanes)
+        versions = {}
+        for job_id, lane in lanes.items():
+            with self.subTest(lane=job_id):
+                stage = lane.get("platform_files", {}).get("STAGE_SOURCE")
+                self.assertIsNotNone(stage, f"{job_id} lists no STAGE_SOURCE")
+                self.assertIn("fn code_version", (job_code_version.PLATFORM / stage).read_text(encoding="utf-8"))
+                versions[job_id] = job_code_version.lane_version(sorted(lane["platform_files"].values()))
+                self.assertRegex(versions[job_id], r"^[0-9a-f]{64}$")
+        self.assertNotEqual(versions["gold_place_link_versions_build"], versions["gold_place_id_versions_build"])
 
     def test_the_command_line_prints_the_version_and_the_files(self):
         import contextlib

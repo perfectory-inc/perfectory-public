@@ -48,8 +48,10 @@ COPY infra/datahub/dataset_names.py /opt/foundation-platform/current/infra/datah
 COPY scripts/ops/data-quality-check.py scripts/ops/internal_http.py /opt/foundation-platform/current/scripts/ops/
 # The lineage stewardship lane runs the legal-dong pairing rules as plain Python (no Spark; root ADR-0635):
 # the module and its whole import closure, at their place beside infra/lakehouse/contracts, which they read.
+# A lane's code version reads gold_code_version's row-neutral rule (job_code_version._lane_digest).
 COPY infra/lakehouse/spark/jobs/acceptance_gates.py \
      infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py \
+     infra/lakehouse/spark/jobs/gold_code_version.py \
      infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py \
      infra/lakehouse/spark/jobs/legal_dong_code_change_views.py \
      infra/lakehouse/spark/jobs/lineage_review_queue.py \
@@ -58,6 +60,11 @@ COPY infra/lakehouse/spark/jobs/acceptance_gates.py \
      infra/lakehouse/spark/jobs/platform_contracts.py \
      infra/lakehouse/spark/jobs/vworld_parcel_editions.py \
      /opt/foundation-platform/current/infra/lakehouse/spark/jobs/
+# A gold-versions lane's code version is the digest of its own sources (its platform_files, root ADR-0635;
+# coordinator 2026-12-10, ADR-0646): the publisher's sources, never run here, only digested, so a release that
+# changes a lane's build re-runs that lane alone.
+COPY crates/publisher/foundation-publisher-silver/src /opt/foundation-platform/current/crates/publisher/foundation-publisher-silver/src
+COPY services/foundation-outbox-publisher/src /opt/foundation-platform/current/services/foundation-outbox-publisher/src
 # The instance on AWS (root ADR-0616 A1): Postgres storage, EcsRunLauncher; the workspace is aws/workspace.yaml.
 COPY orchestration/dagster/aws/dagster.yaml /opt/dagster/home/dagster.yaml
 
