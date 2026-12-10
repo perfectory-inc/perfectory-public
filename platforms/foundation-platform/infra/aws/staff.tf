@@ -44,23 +44,6 @@ data "aws_secretsmanager_secret" "staff_tunnel" {
 }
 
 # cloudflared's connections to Cloudflare's edge (identity-config.tf says why the port is the bound).
-# The cutover's order (coordinator 2026-12-10): the Workers deploy mints the task's map-edit token in a workflow that
-# starts beside this apply. The task definition that names it changes only after the slot has a value
-# (wait-for-minted-slot.sh, up to 45 minutes; past that this apply fails and the service keeps its task).
-resource "terraform_data" "staff_token_minted" {
-  count            = local.staff_cutover ? 1 : 0
-  triggers_replace = aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn
-  provisioner "local-exec" {
-    interpreter = ["bash"]
-    command     = "${path.module}/wait-for-minted-slot.sh"
-    environment = {
-      REGION       = local.contract.region
-      SECRET       = aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn
-      WAIT_SECONDS = "2700"
-    }
-  }
-}
-
 resource "aws_vpc_security_group_egress_rule" "staff_tunnel" {
   for_each          = toset(local.staff_cutover ? ["tcp", "udp"] : [])
   security_group_id = aws_security_group.staff.id
@@ -261,8 +244,6 @@ resource "aws_ecs_task_definition" "staff" {
       logConfiguration = local.staff_logs
     },
   ] : []))
-  # Only once the map-edit token is minted (terraform_data.staff_token_minted).
-  depends_on = [terraform_data.staff_token_minted]
 }
 
 resource "aws_ecs_service" "staff" {
