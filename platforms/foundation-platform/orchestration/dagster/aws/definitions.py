@@ -114,7 +114,7 @@ NOT_STOPPED = "not_stopped"
 # A failure that comes back with nothing changed is treated as a rule's stop (coordinator 2026-12-10, W134): once a
 # table's runs failed past the lanes' one retry budget (contract collect.step_retry max_retries, the runs after the
 # first, as alerts.py counts them) while its code version and its inputs' data versions stayed (versions_seen), its
-# NOT_STOPPED fails and failed_again() asks no more until one of them moves, which starts it anyway (LOGIC_CHANGED)
+# NOT_STOPPED fails and failed_again() asks no more until one of them moves, which starts it anyway (CODE_CHANGED)
 # with a new count. The count and the versions ride on the failed run's NOT_STOPPED metadata: Dagster's check history
 # holds the streak, no ledger of ours.
 FAILED_RUNS = "failed runs"
@@ -206,9 +206,17 @@ INPUTS_CHANGED = AutomationCondition.any_deps_match(AutomationCondition.data_ver
 # What else starts a load: its own logic changed (coordinator 2026-12-03, root ADR-0635). A lane's code version is the
 # digest of the release files it runs (collect_lane.code_version: platform_files and their imports), so a release that
 # changes only the pairing rules re-pairs, as the host did when the rules' digest changed, and no other release does.
-# Dagster's standard "logic changed, recompute" (docs: declarative automation, code_version_changed()). A table the
-# reconciler made again, empty, by a declared rebuild is such a change of its asset (collect_lane.code_version).
-LOGIC_CHANGED = (INPUTS_CHANGED | AutomationCondition.code_version_changed()).with_label("inputs_or_code_changed")
+# A table the reconciler made again, empty, by a declared rebuild is such a change of its asset
+# (collect_lane.code_version). Dagster's code_version_changed() is an event, true on one tick: inside eager() a run of
+# the old code in progress then kept it from asking, and that run's materialization handled it, so the new code never
+# ran (W129, 2026-12-10: the ownership load's run of 15:35-15:56Z materialized and code 53903972 never did; coordinator
+# W134). So the change is a status until this lane's sensor next asks (two events made a status with since(), docs:
+# declarative automation, status vs events); Dagster 1.13.27 has no state operand of a code version not yet
+# materialized. It asks once no run of the table or of its inputs is in progress. A request on the tick that sees the
+# change does not end it, as that run may have run the old code: the change asks once more.
+CODE_CHANGED = (AutomationCondition.code_version_changed().since(
+    AutomationCondition.newly_requested() & ~AutomationCondition.code_version_changed())
+    & ~AutomationCondition.in_progress() & ~AutomationCondition.any_deps_in_progress()).with_label("code_changed")
 
 
 def waiting(key):
@@ -225,17 +233,17 @@ def waiting(key):
 def start_condition(lane, key=None, table=None):
     """Every lane's one condition: eager() (ADR-0623 §1-2) without its wait for missing inputs, since a collector that
     has not run yet must not stop the load of the others' objects; a new or missing asset starts on its own (HANDLED).
-    A load's trigger is its inputs' data version change or its own code version change (LOGIC_CHANGED), or, while it
-    waits for the catalog, the waiting cron's tick (waiting; `key` is the lane's asset that holds its ready check: the
-    lane's assets run together, so starting it starts them all), or, while its latest run failed, the same tick
-    (failed_again, each table, `key` or `table`). A collector's
+    A load's trigger is its inputs' data version change, or, while it waits for the catalog, the waiting cron's tick
+    (waiting; `key` is the lane's asset that holds its ready check: the lane's assets run together, so starting it
+    starts them all), or, while its latest run failed, the same tick (failed_again, each table, `key` or `table`); its
+    own code version change starts it beside that, once no run of it is in progress (CODE_CHANGED). A collector's
     trigger is its source's beat instead: at the beat, kept until it is handled, only when no run of the lane is in
     progress; its code version starts nothing, since each source is collected once a day (owner 2026-11-26)."""
     if collect_lane.started_by_inputs(lane):
-        trigger = LOGIC_CHANGED if key is None else (LOGIC_CHANGED | waiting(key))
+        trigger = INPUTS_CHANGED if key is None else (INPUTS_CHANGED | waiting(key))
         if (key or table) is not None:
             trigger = trigger | failed_again(key or table)
-        started = inputs_changed(trigger)
+        started = (inputs_changed(trigger) | CODE_CHANGED).with_label("inputs_or_code_changed")
         return started if table is None else (started | cut_off(table)).with_label("inputs_changed_or_cut_off")
     condition = AutomationCondition.eager().without(~AutomationCondition.any_deps_missing()).replace("handled", HANDLED)
     cron, timezone = collect_lane.beat(lane)
@@ -244,7 +252,7 @@ def start_condition(lane, key=None, table=None):
 
 
 def inputs_changed(trigger=INPUTS_CHANGED):
-    """A load's condition (start_condition: its inputs' or its own code's change, LOGIC_CHANGED), and the outbox
+    """A load's condition on its inputs (start_condition, which adds its own code's change: CODE_CHANGED), and the outbox
     relay's (outbox.py: its inputs' change)."""
     return (AutomationCondition.eager().without(~AutomationCondition.any_deps_missing()).replace("handled", HANDLED)
             .replace("any_deps_updated", trigger).with_label("inputs_changed"))
