@@ -276,12 +276,14 @@ class AnEventAPausedReaderMissedIsOwed(unittest.TestCase):
         cls.CHANGE = max(cls.EVENT, switched_on + datetime.timedelta(minutes=1))
 
     def test_the_incident_replayed(self):
-        bake = self.by_id["by_pnu_public_auction_bake"]
-        events = {"iceberg://gold.parcel_public_auction": self.EVENT}
+        # The public-auction bake runs on AWS since B5 of the Basin move (W136): a lane bake the host still starts
+        # by its Gold replays the incident, its change after every job was switched on.
+        bake = self.by_id["by_pnu_parcel_nearby_bake"]
+        events = {"iceberg://gold.parcel_nearby_versions": self.CHANGE}
         self.assertEqual(job_specs.owed_by_inputs(self.specs, events, {bake.dag_id: self.LAST_RUN}, set()),
-                         ["by_pnu_public_auction_bake"])
+                         ["by_pnu_parcel_nearby_bake"])
         # Started after the change (its fallback, an operator, the event itself), or queued: nothing owed.
-        later = job_specs._instant("2026-10-29T10:45:00Z")
+        later = self.CHANGE + datetime.timedelta(hours=13)
         self.assertEqual(job_specs.owed_by_inputs(self.specs, events, {bake.dag_id: later}, set()), [])
         self.assertEqual(job_specs.owed_by_inputs(self.specs, events, {bake.dag_id: self.LAST_RUN}, {bake.dag_id}), [])
 
@@ -302,11 +304,11 @@ class AnEventAPausedReaderMissedIsOwed(unittest.TestCase):
         self.assertGreater(pairs, 0)
 
     def test_a_reader_never_run_is_owed_only_for_a_change_after_it_was_switched_on(self):
-        bake = self.by_id["by_pnu_public_auction_bake"]
-        events = {"iceberg://gold.parcel_public_auction": job_specs._instant(bake.enabled_since)}
+        bake = self.by_id["by_pnu_parcel_nearby_bake"]
+        events = {"iceberg://gold.parcel_nearby_versions": job_specs._instant(bake.enabled_since)}
         self.assertEqual(job_specs.owed_by_inputs(self.specs, events, {}, set()), [], "not after enabled_since")
-        events = {"iceberg://gold.parcel_public_auction": self.EVENT}
-        self.assertEqual(job_specs.owed_by_inputs(self.specs, events, {}, set()), ["by_pnu_public_auction_bake"])
+        events = {"iceberg://gold.parcel_nearby_versions": self.CHANGE}
+        self.assertEqual(job_specs.owed_by_inputs(self.specs, events, {}, set()), ["by_pnu_parcel_nearby_bake"])
 
     def test_its_own_output_a_scheduled_job_or_a_switched_off_one_is_owed_nothing(self):
         everything = {job_specs.asset_uri(dataset): self.CHANGE for spec in self.specs for dataset in spec.inputs}
@@ -650,7 +652,7 @@ class JobsStartedByTheirInputs(unittest.TestCase):
         self.assertEqual(specs["by_pnu_parcel_demolitions_bake"].producers, ("gold_parcel_demolitions_versions_build",))
         self.assertEqual(specs["by_pnu_parcel_real_transaction_bake"].producers,
                          ("gold_parcel_real_transaction_versions_build",))
-        self.assertEqual(specs["by_pnu_public_auction_bake"].producers, ("gold_public_auction_rebuild",))
+        self.assertEqual(specs["by_pnu_public_auction_bake"].producers, ("gold_public_auction_versions_build",))
         self.assertEqual(specs["by_pnu_court_auction_bake"].producers, ("gold_court_auction_versions_build",))
         self.assertEqual(specs["gold_kind_rebuild"].producers, ("gold_panel_rebuild",))
         # The Gold rebuild joins the unit prices itself from the two hub price lanes (root ADR-0182),

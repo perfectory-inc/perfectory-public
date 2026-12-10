@@ -63,7 +63,7 @@ class Reconciler(unittest.TestCase):
     def setUp(self):
         units = {"silver.building_register_title": "11", "silver.building_register_unit": "21"}
         self.catalog = {
-            "gold.parcel_public_auction": table(snap("101", None, 0), snap("102", "101", 30)),
+            "gold.parcel_real_transaction": table(snap("707", None, 0), snap("708", "707", 30)),
             "gold.unit_price": table(snap("301", None, 0, operation="overwrite", pins={**units, "silver.unit_official_price": "41"})),
             "gold.building_panel": table(snap("201", None, 0, operation="overwrite", pins=units)),
             "silver.building_register_title": table(snap("11", None, 0)),
@@ -89,10 +89,8 @@ class Reconciler(unittest.TestCase):
             "gold.parcel_demolition": table(snap("704", None, 0)),
             "gold.parcel_factory": table(snap("705", None, 0)),
             "gold.parcel_register_master": table(snap("706", None, 0)),
-            "gold.parcel_real_transaction": table(snap("707", None, 0)),
         }
-        self.reads = {"parcel-public-auction": {"read_snapshot_id": "101", "outcome": "served"},
-                      "parcel-court-auction": {"read_snapshot_id": "401", "outcome": "served"},
+        self.reads = {"parcel-court-auction": {"read_snapshot_id": "401", "outcome": "served"},
                       "unit-price": {"read_snapshot_id": "301", "outcome": "served"},
                       "building": {"read_snapshot_id": "201", "outcome": "served"},
                       "parcel-building-permits": {"read_snapshot_id": "501", "outcome": "served"},
@@ -125,20 +123,20 @@ class Reconciler(unittest.TestCase):
     def test_a_job_is_current_only_when_every_asset_of_it_was_read_and_owes_nothing(self):
         # Root ADR-0480: a reconciled job whose outputs are as new as its inputs has done its work though
         # nothing ran (2026-11-09..10, the by-PNU bake's deferred clock starts and the kind rebuild's wait).
-        self.reads["parcel-public-auction"]["read_snapshot_id"] = "102"
+        self.reads["parcel-real-transaction"]["read_snapshot_id"] = "708"
         current = set()
         owed, _, _, errors = self.tick(current=current)
         self.assertEqual((owed, errors), ([], []))
         self.assertEqual(current, {asset.job for asset in self.assets.values()})
         # Owed, being written, or unreadable: not current.
-        self.reads["parcel-public-auction"]["read_snapshot_id"] = "101"
+        self.reads["parcel-real-transaction"]["read_snapshot_id"] = "707"
         self.running = {"foundation-gold-unit-price-rebuild.service"}
-        del self.catalog["gold.parcel_real_transaction"]
+        del self.catalog["gold.parcel_factories_versions"]
         current = set()
         self.tick(current=current)
-        self.assertNotIn("by_pnu_public_auction_bake", current)
-        self.assertNotIn("gold_unit_price_rebuild", current)
         self.assertNotIn("by_pnu_parcel_real_transaction_bake", current)
+        self.assertNotIn("gold_unit_price_rebuild", current)
+        self.assertNotIn("by_pnu_parcel_factories_bake", current)
         self.assertIn("by_pnu_unit_price_bake", current)
 
     def test_a_lane_no_cut_over_has_published_is_not_owed_its_bake(self):
@@ -242,9 +240,9 @@ class Reconciler(unittest.TestCase):
         self.assertEqual(price.pins_from["gold_table"], "gold.building_panel")
         lane = self.assets["by_pnu_unit_price_bake"]
         self.assertEqual((lane.lane, lane.lane_table, lane.follows), ("unit-price", "gold.unit_price", "building"))
-        auction = self.assets["by_pnu_public_auction_bake"]
-        self.assertEqual((auction.lane, auction.lane_table, auction.follows),
-                         ("parcel-public-auction", "gold.parcel_public_auction", None))
+        trades = self.assets["by_pnu_parcel_real_transaction_bake"]
+        self.assertEqual((trades.lane, trades.lane_table, trades.follows),
+                         ("parcel-real-transaction", "gold.parcel_real_transaction", None))
 
     def test_under_host_scope_collection_the_reconciler_reads_the_host_view_and_keeps_no_asset(self):
         # Root ADR-0625. 2026-11-27 06:30Z the first tick on the host view failed: the view emptied the
@@ -262,44 +260,44 @@ class Reconciler(unittest.TestCase):
         owed, metrics, state, errors = self.tick()
         self.assertEqual(errors, [])
         [line] = owed
-        self.assertRegex(line, r"^foundation-asset-owed by_pnu_public_auction_bake [0-9a-f]{16}$")
-        labels = 'asset="perfectory://parcel-public-auction-by-pnu-section-packs",job_id="by_pnu_public_auction_bake"'
+        self.assertRegex(line, r"^foundation-asset-owed by_pnu_parcel_real_transaction_bake [0-9a-f]{16}$")
+        labels = 'asset="perfectory://parcel-real-transaction-by-pnu-section-packs",job_id="by_pnu_parcel_real_transaction_bake"'
         self.assertIn(f"foundation_asset_lag_seconds{{{labels}}} 1800", metrics)
         self.assertIn(f"foundation_asset_unscheduled_since_timestamp_seconds{{{labels}}} {T0 + 1800:.0f}", metrics)
-        self.assertEqual(state["perfectory://parcel-public-auction-by-pnu-section-packs"]["unscheduled_since"], T0 + 1800)
+        self.assertEqual(state["perfectory://parcel-real-transaction-by-pnu-section-packs"]["unscheduled_since"], T0 + 1800)
         # The next tick owes the same versions under the same key: the DAG starts it once.
         again, _, state, _ = self.tick(45, state)
         self.assertEqual(again, owed)
-        self.assertEqual(state["perfectory://parcel-public-auction-by-pnu-section-packs"]["unscheduled_since"], T0 + 1800)
+        self.assertEqual(state["perfectory://parcel-real-transaction-by-pnu-section-packs"]["unscheduled_since"], T0 + 1800)
         # The Gold moves again: a new key.
-        self.catalog["gold.parcel_public_auction"] = table(*self.catalog["gold.parcel_public_auction"]["snapshots"],
-                                                           snap("103", "102", 42))
+        self.catalog["gold.parcel_real_transaction"] = table(*self.catalog["gold.parcel_real_transaction"]["snapshots"],
+                                                           snap("709", "708", 42))
         moved, _, _, _ = self.tick(45, state)
         self.assertNotEqual(moved, owed)
 
     def test_nothing_is_owed_when_caught_up_or_only_compacted(self):
-        self.reads["parcel-public-auction"]["read_snapshot_id"] = "102"
+        self.reads["parcel-real-transaction"]["read_snapshot_id"] = "708"
         owed, metrics, state, _ = self.tick()
         self.assertEqual(owed, [])
         self.assertFalse(any(line.startswith("foundation_asset_unscheduled_since") for line in metrics))
-        self.catalog["gold.parcel_public_auction"] = table(*self.catalog["gold.parcel_public_auction"]["snapshots"],
-                                                           snap("103", "102", 35, operation="replace", added=9))
+        self.catalog["gold.parcel_real_transaction"] = table(*self.catalog["gold.parcel_real_transaction"]["snapshots"],
+                                                           snap("709", "708", 35, operation="replace", added=9))
         owed, _, _, _ = self.tick()
         self.assertEqual(owed, [], "a compaction changes no row")
 
     def test_a_running_job_is_not_started_and_a_full_pool_is_not_unscheduled(self):
-        self.running = {"foundation-by-pnu-lane-bake@parcel-public-auction.service"}
+        self.running = {"foundation-by-pnu-lane-bake@parcel-real-transaction.service"}
         owed, metrics, state, _ = self.tick()
         self.assertEqual(owed, [])
-        self.assertNotIn("unscheduled_since", state["perfectory://parcel-public-auction-by-pnu-section-packs"])
-        self.running, self.full = set(), {"by_pnu_public_auction_bake"}
+        self.assertNotIn("unscheduled_since", state["perfectory://parcel-real-transaction-by-pnu-section-packs"])
+        self.running, self.full = set(), {"by_pnu_parcel_real_transaction_bake"}
         owed, metrics, state, _ = self.tick(50, state)
         self.assertEqual(len(owed), 1, "owed while the pool is full: the started run queues for its slot")
         self.assertFalse(any(line.startswith("foundation_asset_unscheduled_since") for line in metrics))
         # Room again: unscheduled counts from the last tick that saw it busy, not from the commit.
         self.full = set()
         _, _, state, _ = self.tick(55, state)
-        self.assertEqual(state["perfectory://parcel-public-auction-by-pnu-section-packs"]["unscheduled_since"], T0 + 50 * 60)
+        self.assertEqual(state["perfectory://parcel-real-transaction-by-pnu-section-packs"]["unscheduled_since"], T0 + 50 * 60)
 
     def test_each_panel_is_owed_when_an_input_its_planner_pins_moved_and_the_job_starts_once(self):
         # Root ADR-0333 §7 stage 2: 2026-11-07 the 08:45 panel rebuild found the rebuild lock held by a lane
@@ -446,7 +444,7 @@ class Reconciler(unittest.TestCase):
         del self.catalog["gold.unit_price"]
         owed, metrics, _, errors = self.tick()
         self.assertEqual(len(errors), 2)
-        self.assertTrue(any("by_pnu_public_auction_bake" in line for line in owed))
+        self.assertTrue(any("by_pnu_parcel_real_transaction_bake" in line for line in owed))
         self.assertIn('foundation_asset_reconcile_error{asset="iceberg://gold.unit_price",job_id="gold_unit_price_rebuild"} 1',
                       metrics)
         self.assertTrue(metrics[-1].startswith("foundation_asset_reconcile_timestamp_seconds "))
@@ -512,10 +510,10 @@ class Reconciler(unittest.TestCase):
     def test_a_bake_finished_at_its_pin_is_owed_the_patch_forward(self):
         # Root ADR-0310: a full bake finishes at the snapshot it pinned and the next run patches it to
         # the head; the read moved, so the versions owed did, though the head did not.
-        self.catalog["gold.parcel_public_auction"] = table(*self.catalog["gold.parcel_public_auction"]["snapshots"],
-                                                           snap("103", "102", 35))
+        self.catalog["gold.parcel_real_transaction"] = table(*self.catalog["gold.parcel_real_transaction"]["snapshots"],
+                                                           snap("709", "708", 35))
         owed, _, _, _ = self.tick()
-        self.reads["parcel-public-auction"]["read_snapshot_id"] = "102"
+        self.reads["parcel-real-transaction"]["read_snapshot_id"] = "708"
         forward, _, _, _ = self.tick()
         self.assertEqual(len(forward), 1)
         self.assertNotEqual(forward, owed)

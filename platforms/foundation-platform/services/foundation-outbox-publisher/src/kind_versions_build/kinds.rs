@@ -103,7 +103,7 @@ pub(crate) const FACTORIES_BUILD: KindBuild = KindBuild {
 
 /// Lane 8: the 공매 rounds (root ADR-0287, ADR-0340), built as of an instant.
 pub(crate) const PUBLIC_AUCTION_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_public_auction_versions",
+    table: "gold.parcel_public_auction",
     lane: Serves::ByPnuLane("parcel-public-auction"),
     replaced: "gold.parcel_public_auction",
     job: "build-parcel-public-auction-versions",
