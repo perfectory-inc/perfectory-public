@@ -13,10 +13,14 @@ locals {
   alarm       = local.ci.alarm
   alarm_topic = "arn:aws:sns:${local.region}:${local.account}:${local.contract.alarms.topic}"
   vend_alias  = "arn:aws:lambda:${local.region}:${local.account}:function:${local.contract.tags.project}-r2-vend:${local.cloudflare.vend_alias}"
-  # The source slots the Workers deploy mints (contract collect.minted_source_secrets).
-  minted_slots = [for name, minted in try(local.contract.collect.minted_source_secrets, {}) :
+  # The source slots the Workers deploy mints (contract collect.minted_source_secrets), and the staff plane's map-edit
+  # writer slot (contract staff.map_edit_write_slot), granted before the console cutover mints it so that the cutover
+  # waits on no apply of this stack (W130c).
+  minted_slots = distinct(concat([for name, minted in try(local.contract.collect.minted_source_secrets, {}) :
     "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.tags.project}/source/${local.contract.collect.source_secrets[name]}-*"
-  ]
+    ], [
+    "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.tags.project}/source/${local.contract.staff.map_edit_write_slot}-*"
+  ]))
 }
 
 # The front door's apply policy, as the IAM user had it.
