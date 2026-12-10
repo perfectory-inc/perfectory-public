@@ -155,12 +155,39 @@ fn two_objects_of_a_role_resolve_to_the_later_provider_update() -> anyhow::Resul
 }
 
 #[test]
+fn two_objects_with_the_same_update_date_and_the_same_bytes_are_one() -> anyhow::Result<()> {
+    let title = roles(&[("title", TITLE)]);
+    for updated in [Some(9), None] {
+        let mut first = object(TITLE, "20990720", updated)?;
+        first.object_key = format!("bronze/source={TITLE}/OPN20990720FIRST.zip");
+        let mut second = first.clone();
+        second.object_key = format!("bronze/source={TITLE}/OPN20990720SECOND.zip");
+        for listed in [
+            [first.clone(), second.clone()],
+            [second.clone(), first.clone()],
+        ] {
+            let release = release::select(&title, &listed)?;
+            assert_eq!(
+                release.object("title")?,
+                &first,
+                "the first key, in any order"
+            );
+        }
+        // The same checksum of another size is other bytes.
+        second.size_bytes += 1;
+        assert!(release::select(&title, &[first, second]).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn two_objects_with_the_same_or_no_update_date_are_refused() -> anyhow::Result<()> {
     let title = roles(&[("title", TITLE)]);
     for updated in [Some(9), None] {
         let mut first = object(TITLE, "20990720", updated)?;
         first.object_key = format!("bronze/source={TITLE}/OPN20990720FIRST.zip");
-        let second = object(TITLE, "20990720", updated)?;
+        let mut second = object(TITLE, "20990720", updated)?;
+        second.checksum_sha256 = "b".repeat(64);
         let error = release::select(&title, &[first, second])
             .err()
             .context("a tie must not be broken by key order")?;

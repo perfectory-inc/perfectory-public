@@ -241,6 +241,14 @@ pub(in crate::remote_lakehouse_job) fn select_each(
         .collect()
 }
 
+/// The object of `candidates` (one region or role of one release) with the latest provider update
+/// date. Two at that date are refused, since nothing says which the provider meant, unless they
+/// hold the same bytes (the ledger's size and SHA-256): one file the provider listed under two
+/// names is one object, and the first key is loaded (2026-12-10: land_use_plan region 50 of
+/// 2026-04-09, `20171128DS00148-1406.zip` and `-1407.zip`; root ADR-0169 2026-12-11 addendum).
+///
+/// # Errors
+/// Refuses a tie of different bytes.
 pub(in crate::remote_lakehouse_job) fn newest<'a>(
     candidates: &[&'a LedgerObject],
 ) -> anyhow::Result<Option<&'a LedgerObject>> {
@@ -257,6 +265,10 @@ pub(in crate::remote_lakehouse_job) fn newest<'a>(
         .collect();
     match winners.as_slice() {
         [only] => Ok(Some(**only)),
+        [first, rest @ ..] if rest.iter().all(|object| same_bytes(first, object)) => Ok(winners
+            .iter()
+            .map(|object| **object)
+            .min_by(|left, right| left.object_key.cmp(&right.object_key))),
         _ => bail!(
             "{} objects of {} for {} share the latest provider update date {:?}; refusing to choose: {}",
             winners.len(),
@@ -270,6 +282,13 @@ pub(in crate::remote_lakehouse_job) fn newest<'a>(
                 .join(", ")
         ),
     }
+}
+
+/// Whether two ledger rows record the same bytes.
+fn same_bytes(left: &LedgerObject, right: &LedgerObject) -> bool {
+    !left.checksum_sha256.is_empty()
+        && left.checksum_sha256 == right.checksum_sha256
+        && left.size_bytes == right.size_bytes
 }
 
 fn validate(roles: &BTreeMap<String, String>, release: &Release) -> anyhow::Result<()> {

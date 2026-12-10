@@ -165,7 +165,7 @@ Spark 단계의 측정이었고, 레인의 적재가 발행기 안의 DuckDB 한
 | 문구 | 뜻 | 할 일 |
 | --- | --- | --- |
 | `the ledger holds no complete release` | 어느 월에도 모든 역할이 없다 | 매일 확인 레인(AWS `vworld_dataset_sweep`·`building_hub_bulk_sweep`)이 그 원천을 받았는지 Dagster 에서 본다 |
-| `… share the latest provider update date …; refusing to choose` | 한 월에 같은 역할의 객체가 둘이고 갱신일로 가를 수 없다 | 장부의 두 행을 비교한다. 장부는 쌓기만 하므로 고르는 결정은 ADR 로 남긴다 |
+| `… share the latest provider update date …; refusing to choose` | 한 월에 같은 역할(시도)의 객체가 둘이고 갱신일로 가를 수 없으며 바이트도 다르다(장부의 크기·SHA-256 이 같으면 한 객체로 보고 키가 앞선 것을 싣는다, 루트 ADR-0169 2026-12-11 덧붙임) | 장부의 두 행을 비교한다. 장부는 쌓기만 하므로 고르는 결정은 ADR 로 남긴다 |
 | `different provider export days` | 전유부와 표제부·기본개요가 다른 날 내보낸 파일이다 | 같은 날의 파일이 장부에 올 때까지 기다린다 |
 | `names …, outside the ledger's month` / `is not a … Bronze object` | 장부 행과 파일 이름이 다른 월·원천을 말한다 | 수집 장부를 조사한다(사고) |
 | `R2 bytes differ from the ledger's size or SHA-256` | Bronze 객체가 장부와 다르다 | R2 사고로 다룬다. 다시 돌리지 않는다 |

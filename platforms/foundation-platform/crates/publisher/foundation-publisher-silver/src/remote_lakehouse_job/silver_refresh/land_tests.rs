@@ -448,12 +448,30 @@ fn two_objects_of_a_region_resolve_to_the_later_provider_update() -> anyhow::Res
 }
 
 #[test]
+fn two_objects_of_a_region_with_the_same_update_date_and_the_same_bytes_are_one(
+) -> anyhow::Result<()> {
+    // 2026-12-10: region 50 of a land_use_plan vintage was listed twice, byte for byte.
+    let first = price("SYNTHETIC-1406", "97", "20990101", Some(9))?;
+    let second = price("SYNTHETIC-1407", "97", "20990101", Some(9))?;
+    for measured in [
+        [first.clone(), second.clone()],
+        [second.clone(), first.clone()],
+    ] {
+        let release = select(&["97"], &measured)?;
+        assert_eq!(
+            release.objects[0].1, first.object,
+            "the first key, in any order"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn two_objects_of_a_region_with_the_same_or_no_update_date_are_refused() -> anyhow::Result<()> {
     for updated in [Some(9), None] {
-        let measured = [
-            price("SYNTHETIC-01", "97", "20990101", updated)?,
-            price("SYNTHETIC-02", "97", "20990101", updated)?,
-        ];
+        let mut other = price("SYNTHETIC-02", "97", "20990101", updated)?;
+        other.object.checksum_sha256 = "d".repeat(64);
+        let measured = [price("SYNTHETIC-01", "97", "20990101", updated)?, other];
         let error = select(&["97"], &measured)
             .err()
             .context("a tie must not be broken by key order")?;
