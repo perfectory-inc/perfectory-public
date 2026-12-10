@@ -892,9 +892,8 @@ configure_console_zitadel() {
 console_files=(/etc/identity-platform/secrets/dawneer-oidc-client.env /etc/foundation-platform/console-tunnel.env)
 start_console() {
   local runtime="$1" file
-  for file in "${console_files[@]}"; do
-    [[ -s "${file}" ]] || { printf 'console: off (%s is missing)\n' "${file}"; return 0; }
-  done
+  bash "${release_root}/current/scripts/deploy/console-on-aws.sh" "${runtime}" && return 0
+  for file in "${console_files[@]}"; do [[ -s "${file}" ]] || { printf 'console: off (%s is missing)\n' "${file}"; return 0; }; done
   docker image inspect dawneer-console:local >/dev/null 2>&1 \
     || { printf 'console: off (the release carries no dawneer-console image)\n'; return 0; }
   configure_console_zitadel || return 0
