@@ -35,6 +35,7 @@ from __future__ import annotations
 import ast
 import functools
 import hashlib
+import importlib.util
 import json
 import os
 import pathlib
@@ -303,11 +304,41 @@ def files(job: dict, platform: pathlib.Path = PLATFORM) -> list[str]:
     return sorted(seen)
 
 
-def _version_of(relatives: list[str], platform: pathlib.Path) -> str:
+def _version_of(relatives: list[str], platform: pathlib.Path, digest_of=None) -> str:
     digest = hashlib.sha256()
     for relative in relatives:
-        digest.update(f"{relative}\0{_digest(platform, relative)}\n".encode())
+        digest.update(f"{relative}\0{(digest_of or _digest)(platform, relative)}\n".encode())
     return digest.hexdigest()
+
+
+# The rule of what in a contract cannot change a row (root ADR-0647, #2163): the Gold code version's own.
+REBUILD_CONTRACT = "infra/lakehouse/contracts/gold-panel-rebuild.contract.json"
+
+
+@functools.cache
+def _without_row_neutral(platform: pathlib.Path):
+    """gold_code_version.without_row_neutral, loaded from its file beside the Spark jobs (stdlib only)."""
+    spec = importlib.util.spec_from_file_location("gold_code_version", platform / SPARK_JOBS / "gold_code_version.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.without_row_neutral
+
+
+@functools.cache
+def _lane_digest(platform: pathlib.Path, relative: str) -> str:
+    """A lane file's digest: its bytes', or for a JSON contract its content's without the row-neutral fields the
+    rebuild contract declares (a description, a reason, a gate's number), so editing one re-runs no lane."""
+    if not relative.endswith(".json"):
+        return _digest(platform, relative)
+    try:
+        document = json.loads((platform / relative).read_text(encoding="utf-8"))
+        rebuild = json.loads((platform / REBUILD_CONTRACT).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return _digest(platform, relative)
+    rule = (rebuild.get("code_version") or {}).get("row_neutral") or {}
+    kept = _without_row_neutral(platform)(document, rule, pathlib.PurePosixPath(relative).name)
+    canonical = json.dumps(kept, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 def version(job: dict, platform: pathlib.Path = PLATFORM) -> str:
@@ -319,7 +350,9 @@ def lane_version(platform_files: list[str], platform: pathlib.Path = PLATFORM) -
     """An AWS lane's code version (root ADR-0635, coordinator 2026-12-03): the digest, as a job's, of its
     `platform_files` (config/aws-platform.contract.json) and the modules beside them they import, so a release that
     changes only those (the pairing rules, or a module of theirs) is a new version, and Dagster's
-    code_version_changed() starts the lane's load. Imports only, not the names a job's version follows: the pairing
+    code_version_changed() starts the lane's load. A gold-versions lane lists its build's own sources and the
+    contracts they read (coordinator 2026-12-10, root ADR-0646), so a release that changes one build re-runs that
+    lane alone; a contract counts without its row-neutral fields (`_lane_digest`). Imports only, not the names a job's version follows: the pairing
     rules name the platform contract, the job list and the compose file, which change on nearly every release and
     would start the load on each; the lane's image carries the binary, which changes likewise. None for a lane that
     runs no release file."""
@@ -337,7 +370,7 @@ def lane_version(platform_files: list[str], platform: pathlib.Path = PLATFORM) -
             except (OSError, UnicodeDecodeError):
                 continue
             todo.extend(sorted(_imported(platform, source, text) - seen))
-    return _version_of(sorted(seen), platform)
+    return _version_of(sorted(seen), platform, _lane_digest)
 
 
 def job_of(job_id: str, jobs_path: pathlib.Path = JOBS) -> dict:

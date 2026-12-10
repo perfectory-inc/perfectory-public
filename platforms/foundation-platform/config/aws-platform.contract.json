@@ -537,6 +537,10 @@
         "size": "xlarge",
         "handover": "none",
         "state": "table",
+        "platform_files": {
+          "STAGE_SOURCE": "crates/publisher/foundation-publisher-silver/src/land_ownership_stage.rs",
+          "SHARED_SOURCE": "crates/publisher/foundation-publisher-silver/src/kind_versions_stage.rs"
+        },
         "secrets": [],
         "environment": {
           "BUILD": "build-parcel-ownership-versions"
@@ -653,6 +657,11 @@
         "size": "large",
         "handover": "none",
         "state": "table",
+        "platform_files": {
+          "STAGE_SOURCE": "crates/publisher/foundation-publisher-silver/src/administrative_boundary_served_stage.rs",
+          "BUILD_SQL": "crates/publisher/foundation-publisher-silver/src/administrative_boundary_served_stage/build.sql",
+          "JUDGE_SQL": "crates/publisher/foundation-publisher-silver/src/map_edit_fold_stage/judge.sql"
+        },
         "secrets": [],
         "environment": {
           "BUILD": "build-administrative-boundary-versions"
@@ -669,6 +678,11 @@
         "size": "medium",
         "handover": "none",
         "state": "table",
+        "platform_files": {
+          "STAGE_SOURCE": "crates/publisher/foundation-publisher-silver/src/industrial_complex_boundary_served_stage.rs",
+          "BUILD_SQL": "crates/publisher/foundation-publisher-silver/src/industrial_complex_boundary_served_stage/build.sql",
+          "JUDGE_SQL": "crates/publisher/foundation-publisher-silver/src/map_edit_fold_stage/judge.sql"
+        },
         "secrets": [],
         "environment": {
           "BUILD": "build-industrial-complex-boundary-versions"
@@ -794,6 +808,10 @@
         "size": "xlarge",
         "handover": "none",
         "state": "table",
+        "platform_files": {
+          "STAGE_SOURCE": "crates/publisher/foundation-publisher-silver/src/parcel_boundary_served_stage.rs",
+          "SHARED_SOURCE": "crates/publisher/foundation-publisher-silver/src/kind_versions_stage.rs"
+        },
         "secrets": [],
         "environment": {
           "BUILD": "build-parcel-boundary-served-versions"
@@ -810,6 +828,11 @@
         "size": "xlarge",
         "handover": "none",
         "state": "table",
+        "platform_files": {
+          "STAGE_SOURCE": "crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs",
+          "REFERENCE_SQL": "crates/publisher/foundation-publisher-silver/src/place_identity_stage/reference.sql",
+          "BUILD_SOURCE": "services/foundation-outbox-publisher/src/place_id_versions_build.rs"
+        },
         "secrets": [],
         "environment": {
           "BUILD": "build-place-id-versions"
@@ -826,6 +849,11 @@
         "size": "xlarge",
         "handover": "none",
         "state": "table",
+        "platform_files": {
+          "STAGE_SOURCE": "crates/publisher/foundation-publisher-silver/src/place_link_stage.rs",
+          "METHODS_CONTRACT": "infra/lakehouse/contracts/parcel-lineage.contract.json",
+          "BUILD_SOURCE": "services/foundation-outbox-publisher/src/place_link_versions_build.rs"
+        },
         "secrets": [],
         "environment": {
           "BUILD": "build-place-link-versions",
@@ -928,6 +956,12 @@
         "size": "xlarge",
         "handover": "none",
         "state": "table",
+        "platform_files": {
+          "STAGE_SOURCE": "crates/publisher/foundation-publisher-silver/src/complex_catalog_stage.rs",
+          "BUILD_SQL": "crates/publisher/foundation-publisher-silver/src/complex_catalog_stage/build.sql",
+          "REFERENCE_SQL": "crates/publisher/foundation-publisher-silver/src/place_identity_stage/reference.sql",
+          "VALUES_SQL": "crates/publisher/foundation-publisher-silver/src/python_values.sql"
+        },
         "secrets": [],
         "environment": {
           "BUILD": "build-complex-catalog-versions"
@@ -944,6 +978,10 @@
         "size": "xlarge",
         "handover": "none",
         "state": "table",
+        "platform_files": {
+          "STAGE_SOURCE": "crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs",
+          "SHARED_SOURCE": "crates/publisher/foundation-publisher-silver/src/kind_versions_stage.rs"
+        },
         "secrets": [],
         "environment": {
           "BUILD": "build-parcel-building-permits-versions"
@@ -960,6 +998,10 @@
         "size": "xlarge",
         "handover": "none",
         "state": "table",
+        "platform_files": {
+          "STAGE_SOURCE": "crates/publisher/foundation-publisher-silver/src/record_kind_stage.rs",
+          "SHARED_SOURCE": "crates/publisher/foundation-publisher-silver/src/kind_versions_stage.rs"
+        },
         "secrets": [],
         "environment": {
           "BUILD": "build-parcel-demolitions-versions"
@@ -976,6 +1018,10 @@
         "size": "xlarge",
         "handover": "none",
         "state": "table",
+        "platform_files": {
+          "STAGE_SOURCE": "crates/publisher/foundation-publisher-silver/src/building_energy_stage.rs",
+          "SHARED_SOURCE": "crates/publisher/foundation-publisher-silver/src/kind_versions_stage.rs"
+        },
         "secrets": [],
         "environment": {
           "BUILD": "build-parcel-energy-versions"
@@ -992,6 +1038,10 @@
         "size": "xlarge",
         "handover": "none",
         "state": "table",
+        "platform_files": {
+          "STAGE_SOURCE": "crates/publisher/foundation-publisher-silver/src/record_kind_stage.rs",
+          "SHARED_SOURCE": "crates/publisher/foundation-publisher-silver/src/kind_versions_stage.rs"
+        },
         "secrets": [],
         "environment": {
           "BUILD": "build-parcel-register-masters-versions"
@@ -1008,6 +1058,10 @@
         "size": "xlarge",
         "handover": "none",
         "state": "table",
+        "platform_files": {
+          "STAGE_SOURCE": "crates/publisher/foundation-publisher-silver/src/building_sub_parcel_stage.rs",
+          "SHARED_SOURCE": "crates/publisher/foundation-publisher-silver/src/kind_versions_stage.rs"
+        },
         "secrets": [],
         "environment": {
           "BUILD": "build-parcel-sub-parcels-versions"
