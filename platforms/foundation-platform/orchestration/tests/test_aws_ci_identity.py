@@ -869,6 +869,13 @@ class TheParametersAndTheirKey(unittest.TestCase):
                         # stands between cosign and KMS. Only signing and its public half, never decryption.
                         self.assertEqual(len(who["values"]), 1, where)
                         continue
+                    if statement["actions"] == ["kms:Decrypt"] and "kms:EncryptionAlgorithm" in conditions:
+                        # An RSA key's private half (W130c: the owner's password's move, infra/aws owner-password.tf):
+                        # the host encrypts to its public half and its one role decrypts directly, no service between,
+                        # and only with the RSA algorithm the contract names (never a symmetric key's).
+                        self.assertEqual(len(who["values"]), 1, where)
+                        self.assertEqual(conditions["kms:EncryptionAlgorithm"]["test"], "StringEquals", where)
+                        continue
                     self.assertEqual(conditions["kms:ViaService"]["test"], "StringEquals", where)
 
 

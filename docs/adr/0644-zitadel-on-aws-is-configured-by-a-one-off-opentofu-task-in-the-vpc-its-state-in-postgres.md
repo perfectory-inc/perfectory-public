@@ -107,3 +107,22 @@
   - 복원(`infra/aws/audit-ledger.tf`, `audit-ledger-restore.sql`)은 migrator 로 빈 체인에만, 표의 사용자 트리거를 끈 채 넣는다. 호스트 스냅숏은 호스트 클러스터의 것이기 때문이다.
   - 넣은 뒤 개수와 해시를 비교하고, 마지막에 `audit.record_move`(W136 의 마이그레이션)로 호스트 epoch 를 닫는다.
   - 창(`export` true)과 고정(`audit_ledger_export`·`sha256`)은 P3 에서 정한다. 그 전에 W136 의 마이그레이션이 RDS 에 올라가 있어야 하고, 호스트 audit 쓰기를 멈춘 뒤 마지막 digest 와 증인을 만들어야 한다.
+
+## 덧붙임 2026-12-10 (2): 사장 비밀번호는 KMS 봉투 암호화로 한 번 옮긴다 (W130c, 코디네이터 결정 B)
+
+- 이유: 사장이 AWS Zitadel 에 지금 비밀번호 그대로 로그인해야 한다. 옛 Zitadel 에는 메일(SMTP)이 없어 비밀번호 재설정 메일을 보낼 수 없다.
+  - 옛 호스트 Zitadel(v2.65)은 비밀번호를 bcrypt 해시로 이벤트 저장소에 둔다.
+  - v4.21 의 UpdateHumanUser 가 `hashed_password` 를 받는다.
+- 원칙: 자격 해시는 레이크하우스 버킷에 평문으로 잠깐이라도 두지 않는다.
+- 방법(`config/owner-password-move.contract.json`):
+  - 열쇠: AWS KMS RSA_4096 키(`infra/aws/owner-password.tf`). 공개 반쪽은 키를 만든 apply 뒤 SSO 로 한 번 읽어 계약에 커밋한다. 공개키는 비밀이 아니다.
+  - 호스트(`scripts/ops/owner-password-export.sh`, bronze_ledger_export 가 부름):
+    - staff 원장의 한 사람의 최신 bcrypt 해시를 psql 에서 openssl 로 바로 흘려, RSAES-OAEP-SHA256 으로 암호화한다.
+    - 암호문만 `control/evidence/ledger_move/owner-password/` 에 create-only 로 쓴다.
+  - AWS 일회성 작업: 제 Zitadel 과 `owner_password.py set` 으로 이뤄진다.
+    - 고정한 sha256 과 맞는지 확인하고, 그 역할만 쓸 수 있는 kms:Decrypt 로 푼다.
+    - bcrypt 모양인지 확인한 뒤 관리자 토큰으로 사장(owner_subject)의 비밀번호에 넣는다.
+    - 넣은 뒤 암호문을 지운다. 지우기는 vendor 별칭 `owner_password_move` 로 하며, 그 권한은 이 접두사 하나뿐이다.
+  - 값은 로그, 오류, 디스크 어디에도 남기지 않는다.
+- 창: 계약의 `public_key` 가 null 인 동안 호스트는 아무것도 내보내지 않는다. `owner_password_export`·`sha256` 이 null 인 동안 AWS 는 아무것도 하지 않는다.
+- 키는 AWS 로그인이 되면 삭제 예약한다(정리 원장).
