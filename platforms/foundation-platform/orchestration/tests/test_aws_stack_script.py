@@ -854,7 +854,7 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
         self.assertTrue(admitted)
         one_offs = {address for address, body in blocks.items() if address.startswith("terraform_data.")
                     and "TASK_DEFINITION" in body
-                    and re.search(r"SECURITY_GROUP\s*=\s*aws_security_group\.([a-z_]+)\.id", body).group(1) in admitted}
+                    and re.search(r"SECURITY_GROUP\s*=\s*aws_security_group\.([a-z_]+)(?:\[\d+\])?\.id", body).group(1) in admitted}
         instances = {address for address in blocks if address.startswith("aws_db_instance.")}
         self.assertEqual(sorted(stack["snapshot_before_apply"]["database_work"]), sorted(one_offs | instances))
         self.assertNotIn("terraform_data.reconcile", stack["snapshot_before_apply"]["database_work"])

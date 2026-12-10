@@ -871,6 +871,17 @@ def reader_environment(reader, refresh):
             READER_CREDENTIAL_PROCESS_ENV: refresh}
 
 
+def basin_environment(prefix, basin):
+    """The served Basin table a bake lane's vend answer names (infra/aws/r2-vend, root ADR-0564 §6-5 2026-12-10
+    addendum): the table its packs still answer from, the snapshot they reflect and that table's metadata file, which
+    the run's reader pair reaches alone. None for any other lane, and none once Basin is off (A9)."""
+    if not basin:
+        return {}
+    return {f"{prefix}_BASIN_TABLE": basin["table"],
+            f"{prefix}_BASIN_SNAPSHOT_ID": basin["snapshot"],
+            f"{prefix}_BASIN_METADATA_LOCATION": basin["metadata_location"]}
+
+
 def tile_environment(lane, credentials, refresh):
     """A tile lane's settings beyond its prefix's: its pairs on the tile derivatives bucket with the commands that renew
     them (`refresh`: {tile role: command}), the address the contract gives the tile gateway (a release names the
@@ -931,6 +942,7 @@ def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None
         "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY": writer["secret_access_key"],
         "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SESSION_TOKEN": writer["session_token"],
         **reader_environment(credentials.get("reader"), reader_refresh),
+        **basin_environment(prefix, credentials.get("basin")),
         CREDENTIAL_PROCESS_ENV: refresh,
         "DATABASE_URL": url,
         f"{prefix}_OUTPUT_DIR": str(work / "output"),

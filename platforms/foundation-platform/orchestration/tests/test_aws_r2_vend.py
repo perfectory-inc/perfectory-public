@@ -32,7 +32,13 @@ LANES = {"writes": {"write_prefixes": ["bronze/source=a__list/", "onbid/media/",
          "no_scope": {"write_prefixes": [], "read_prefixes": []},
          "tables": {"write_prefixes": ["bronze/source=d__x/"], "read_tables": ["silver.t"]},
          "tiles": {"write_prefixes": ["collector-state/tiles/"], "read_prefixes": [],
-                   "tile_prefixes": ["gold/vector-tiles/releases/parcels-", "tiles/parcels/"]}}
+                   "tile_prefixes": ["gold/vector-tiles/releases/parcels-", "tiles/parcels/"]},
+         "bake": {"write_prefixes": ["serving/parcels/example/"], "read_prefixes": [], "basin_reads": True},
+         "other_bake": {"write_prefixes": ["serving/parcels/other/"], "read_prefixes": [], "basin_reads": True}}
+# What the Lakekeeper stack's resolver writes (infra/aws-lakekeeper/probes/basin.py): synthetic ids.
+SERVED = {"bake": {"table": "gold.example_versions", "snapshot": "101",
+                   "prefix": "__r2_data_catalog/w-1/n-1/t-1/",
+                   "metadata_location": "s3://foundation-platform-lakehouse-prod/__r2_data_catalog/w-1/n-1/t-1/metadata/00003.metadata.json"}}
 TILE_BUCKET = "foundation-platform-tile-derivatives-prod"
 MINT = f"{ACCOUNT}:mint-token"
 NOW = datetime.datetime(2026, 11, 27, 8, 0, tzinfo=datetime.timezone.utc)
@@ -102,6 +108,48 @@ class CredentialsOnTheLanesObjects(unittest.TestCase):
         self.assertEqual((reader["permission"], reader["prefixes"]), ("object-read-only", ["control/by-pnu-gate-sample/"]))
         self.assertIsNone(answer["writer"])
         self.assertEqual(answer["reader"]["expiration"], answer["expiration"])
+
+
+class ABakeLaneReadsItsOwnServedBasinTable(unittest.TestCase):
+    """Root ADR-0564 §6-5, 2026-12-10 addendum (coordinator option B): a bake lane whose packs still answer from a table
+    on Basin is minted read-only on that one table's prefix, as the Lakekeeper stack's resolver wrote it, and told its
+    table, snapshot and metadata file. A lane the resolver did not name, or one the package does not mark, gets no
+    Basin read, and a prefix outside Basin's is refused."""
+
+    def test_the_served_table_s_prefix_alone_and_its_metadata(self):
+        cloudflare = Cloudflare()
+        answer = vend.vend("bake", "credentials", LANES, BUCKET, 3600, MINT, NOW, cloudflare, basin_tables=SERVED)
+        writer, reader = cloudflare.minted()
+        self.assertEqual((reader["permission"], reader["prefixes"]), ("object-read-only", ["__r2_data_catalog/w-1/n-1/t-1/"]))
+        self.assertEqual(writer["prefixes"], ["serving/parcels/example/"])
+        self.assertEqual(answer["basin"], {key: SERVED["bake"][key] for key in ("table", "snapshot", "metadata_location")})
+
+    def test_no_read_for_a_lane_the_resolver_did_not_name_or_the_package_does_not_mark(self):
+        for lane in ("other_bake", "writes"):
+            cloudflare = Cloudflare()
+            served = {**SERVED, lane: SERVED["bake"]} if lane == "writes" else SERVED
+            answer = vend.vend(lane, "credentials", LANES, BUCKET, 3600, MINT, NOW, cloudflare, basin_tables=served)
+            self.assertIsNone(answer["reader"], lane)
+            self.assertNotIn("basin", answer)
+
+    def test_a_prefix_outside_basin_is_refused(self):
+        served = {"bake": {**SERVED["bake"], "prefix": "bronze/"}}
+        with self.assertRaises(vend.Refused):
+            vend.vend("bake", "credentials", LANES, BUCKET, 3600, MINT, NOW, Cloudflare(), basin_tables=served)
+
+    def test_no_parameter_reads_as_none_served(self):
+        class NotFound(Exception):
+            pass
+
+        def missing(Name):  # noqa: N803
+            raise NotFound(Name)
+
+        client = types.SimpleNamespace(get_parameter=missing, exceptions=types.SimpleNamespace(ParameterNotFound=NotFound))
+        self.assertEqual(vend.served_basin_tables(client, "/x/basin/served_tables"), {})
+        self.assertEqual(vend.served_basin_tables(client, ""), {})
+        found = types.SimpleNamespace(get_parameter=lambda Name: {"Parameter": {"Value": json.dumps(SERVED)}},  # noqa: N803
+                                      exceptions=types.SimpleNamespace(ParameterNotFound=NotFound))
+        self.assertEqual(vend.served_basin_tables(found, "/x/basin/served_tables"), SERVED)
 
 
 class ATileLaneGetsItsUnitOnTheTileBucket(unittest.TestCase):
@@ -203,7 +251,9 @@ class TheStackFeedsTheVendorTheContractsLanes(unittest.TestCase):
         # the apply was refused. The environment holds fixed-size values only; the lanes are the package's lanes.json.
         variables = aws_stack.body("aws_lambda_function.r2_vend")["environment"][0]["variables"]
         # TILE_DERIVATIVES_BUCKET: the tile lanes' second bucket (root ADR-0618 2026-12-09 addendum 5), one fixed name.
-        self.assertEqual(sorted(variables), ["BUCKET", "CREDENTIAL_TTL_SECONDS", "MINT_SECRET", "TILE_DERIVATIVES_BUCKET"])
+        # BASIN_PARAMETER: the one Lakekeeper-stack parameter it reads, Basin's served tables, until A9 (root ADR-0564 §6-5).
+        self.assertEqual(sorted(variables), ["BASIN_PARAMETER", "BUCKET", "CREDENTIAL_TTL_SECONDS", "MINT_SECRET",
+                                             "TILE_DERIVATIVES_BUCKET"])
         self.assertEqual(variables["TILE_DERIVATIVES_BUCKET"], "${local.tile_bucket}")
         package = aws_stack.body("data.archive_file.r2_vend")
         self.assertIn("local.vendor_lanes", aws_stack.references(package))

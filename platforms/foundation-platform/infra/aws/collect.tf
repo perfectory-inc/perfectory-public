@@ -19,10 +19,13 @@ locals {
   # deploys' smoke in CI is another, read-only on the serving monitors' gate samples and nothing else (root ADR-0637).
   # A tile lane's tile prefixes (its unit's releases and prefix cache) are on the tile derivatives bucket (root ADR-0618
   # 2026-12-09 addendum 5); every other lane has none.
+  # A by-PNU bake lane may also be minted read-only on the one Basin table its packs still answer from, as the resolver
+  # wrote it (basin_reads; infra/aws-lakekeeper/basin.tf, root ADR-0564 §6-5 2026-12-10 addendum); none once Basin is off.
   vendor_lanes = merge({ for id, lane in local.collect.lanes : id => {
     write_prefixes = concat(lane.write_prefixes, ["${local.collect.state_prefix}${id}/"])
     read_prefixes  = try(lane.read_prefixes, [])
     tile_prefixes  = try(lane.tiles.r2_prefixes, [])
+    basin_reads    = local.basin_on && lane.command == "run-by-pnu-bake"
     } }, {
     (local.ledger_import) = {
       write_prefixes = ["${local.collect.state_prefix}${local.ledger_import}/"]
@@ -47,6 +50,9 @@ locals {
   lakekeeper_name       = jsondecode(file("${path.module}/../../config/lakekeeper-prod.contract.json")).name
   lakekeeper_parameters = "arn:aws:ssm:${local.contract.region}:${local.contract.account.id}:parameter/${local.lakekeeper_name}"
   lakekeeper_catalog    = [for field in ["token_uri", "scope", "catalog_uri", "warehouse"] : "${local.lakekeeper_parameters}/catalog/${field}"]
+  # Basin, until A9 (root ADR-0624): the served tables the Lakekeeper stack's resolver writes (infra/aws-lakekeeper/basin.tf).
+  basin_on        = contains(["live", "retiring"], try(jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.r2_data_catalog.status, "retired"))
+  basin_parameter = "/${local.lakekeeper_name}/basin/served_tables"
   # The database role each lane's runs connect as (the contract's lane `database`, collect_lane.database_url): the
   # runtime role, or the publisher for a lane that publishes tile releases (root ADR-0618 2026-12-09 addendum 2).
   lane_database_secret = { for id, lane in local.collect.lanes : id => try(lane.database, "runtime") == "publisher" ? aws_secretsmanager_secret.foundation_publisher.arn : aws_secretsmanager_secret.foundation_runtime.arn }
@@ -175,6 +181,15 @@ data "aws_iam_policy_document" "r2_vend" {
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
     resources = ["${aws_cloudwatch_log_group.r2_vend.arn}:*"]
   }
+  # The Basin table each bake lane still serves, and nothing else of the Lakekeeper stack's parameters.
+  dynamic "statement" {
+    for_each = local.basin_on ? [local.basin_parameter] : []
+    content {
+      sid       = "ReadTheServedBasinTables"
+      actions   = ["ssm:GetParameter"]
+      resources = ["${local.lakekeeper_parameters}/basin/served_tables"]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "r2_vend" {
@@ -220,6 +235,7 @@ resource "aws_lambda_function" "r2_vend" {
       BUCKET                  = local.lakehouse_bucket
       TILE_DERIVATIVES_BUCKET = local.tile_bucket
       CREDENTIAL_TTL_SECONDS  = tostring(local.collect.credential_ttl_seconds)
+      BASIN_PARAMETER         = local.basin_on ? local.basin_parameter : ""
     }
   }
   logging_config {

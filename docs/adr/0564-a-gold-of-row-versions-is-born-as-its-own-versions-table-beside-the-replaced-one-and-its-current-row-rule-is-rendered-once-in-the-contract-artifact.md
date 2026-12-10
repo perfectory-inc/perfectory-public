@@ -708,3 +708,24 @@ non-null 수가 같았다. 빌드는 20 초, 메모리 최고점 153 MB, 단계�
 `unchanged` 여야 하고(넣거나 고친 행 0), 첫 내보내기는 프로필을 다시 쓰지 않아야 한다(내용 해시가 그대로).
 
 2026-11-28 ([ADR-0626](./0626-every-kind-of-data-name-has-one-home-every-other-spelling-is-generated-and-a-name-outside-the-rules-is-refused.md) §5): 구성 요소의 A1 전환에서 판을 쌓는 표가 실체 이름을 갖고(`gold.<t>_versions` → `gold.<t>`), `Replaced` 짝은 Lakekeeper 에 다시 만들지 않는다. "이름이 날 질의자에게 경고한다"는 이유는 독자 가드(`current_rows`)가 맡는다.
+
+## Revision 2026-12-10: 카탈로그를 건너는 전환은 다른 문서 하나하나를 Gold 행으로 설명한다 (결정 6-5, 코디네이터 결정, W129)
+
+**측정.** Basin 이사 B5 에서 AWS 굽기 레인 넷(대지 부속지번·에너지·철거·건축인허가)이 전환 내용 검사(`section_packs/takeover.rs` 의 `check_dong`)에서 멈췄다: "N PNUs answer otherwise than the … packs serve them".
+- 검사의 전제는 "판정한 빌드 쌍"이다. 옛 표의 빌드 태그 커밋과 새 판 표의 그림자 커밋이 같은 입력 핀에서 지어진다(`show-gold-takeover-switch`).
+- 카탈로그를 건너면 그런 쌍이 없다. 서빙 팩은 얼어 있는 Basin 의 표에서 구웠고, Lakekeeper 의 판 표는 그 뒤의 AWS Silver 에서 지었다. 다른 문서가 데이터가 움직여서 다른지 렌더러 때문에 다른지, 문서만 봐서는 가를 수 없다.
+
+**결정.**
+1. 서빙 표(`section_packs.gold_table`)가 Basin 의 표인 전환은 다른 문서 하나하나를 그 PNU 의 Gold 행으로 설명한다. 서빙된 Basin 표를 팩이 반영한 스냅숏에서 읽고, Lakekeeper 판 표의 현재 행과 견준다.
+   - 행이 다르면 데이터가 움직인 것이다. 그 문서를 받고 증거로 남긴다: 동, PNU 수, 다른 칸마다의 수.
+   - 행이 같은데 문서가 다르면 렌더러나 현재 행 규칙이다. 실패하고 그 PNU 를 이름한다.
+   - 숫자 한도는 두지 않는다. `gold_versions_changed_key_share`(0.5)를 쓰지 않는 이유는 렌더러 버그가 문서의 10% 에 나도 통과하기 때문이다.
+2. **Basin 읽기(코디네이터 선택 B, 최소 권한).**
+   - Basin 의 표 경로는 Basin 자신의 id 이고(`__r2_data_catalog/…`, naming.contract.json "never addressed by path"), 이름에서 경로로 가는 길은 Basin 카탈로그뿐이다.
+   - 그 토큰은 Lakekeeper 스택의 작업만 갖는다. 그래서 해석기(`infra/aws-lakekeeper/basin.tf`, `probes/basin.py`)가 그 토큰으로 굽기 레인마다 서빙 상태를 읽는다. 팩이 제 표가 아닌 Basin 표를 서빙하는 레인만 {레인: 표, 스냅숏, 접두사, 메타데이터 파일} 로 SSM 파라미터 하나에 쓴다.
+   - 자격 발급 함수(`infra/aws/r2-vend`)는 그 파라미터만 읽는다. `basin_reads` 로 표시된 굽기 레인에 그 레인 자신의 표 접두사 하나만 읽기 전용으로 발급한다. 실행은 표·스냅숏·메타데이터 파일을 환경으로 받는다(`collect_lane.basin_environment`).
+   - 굽기 레인은 Basin 토큰을 갖지 않고, 다른 레인의 표를 읽지 못한다. 자격 발급 함수에 계정 관리자 토큰을 넣는 안(A)은 모든 레인의 자격을 발급하는 함수의 피해 범위를 키우므로 버렸다.
+   - Basin 은 얼어 있어 위치가 바뀌지 않는다. 해석기는 정의(레인 목록이나 코드)가 바뀔 때 돈다.
+3. **A9 와 함께 사라진다.** naming.contract.json 의 `r2_data_catalog` 가 live·retiring 이 아니게 되면 `orchestration/tests/test_basin_served_reads.py` 가 남은 조각마다 실패한다. 정리 장부의 한 줄이 이것을 추적한다.
+
+**차례.** 이 PR 은 읽기 경로(해석기·파라미터·발급·환경)를 놓는다. 굽기의 설명 단계(Basin 행과 판 표 행의 PNU 별 비교, 내용 검사의 받기와 실패)는 다음 PR 이고, 그 PR 이 위 1 을 코드로 만든다.

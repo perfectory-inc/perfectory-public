@@ -81,10 +81,11 @@ class TheKeyLetsEachReaderDecryptItsOwn(unittest.TestCase):
 
     def test_only_the_client_secret_is_encrypted_and_with_this_key(self) -> None:
         parameters = aws_stack.stack(LAKEKEEPER)["resource"]["aws_ssm_parameter"]
-        self.assertEqual(sorted(parameters), ["catalog", "client_id", "client_secret"])
+        # basin_served_tables: the Basin table each bake lane still serves (basin.tf), plain text, until A9.
+        self.assertEqual(sorted(parameters), ["basin_served_tables", "catalog", "client_id", "client_secret"])
         self.assertEqual((parameters["client_secret"]["type"], parameters["client_secret"]["key_id"]),
                          ("SecureString", "${aws_kms_key.parameters.arn}"))
-        for name in ("catalog", "client_id"):
+        for name in ("basin_served_tables", "catalog", "client_id"):
             self.assertEqual(parameters[name]["type"], "String", name)
         self.assertTrue(aws_stack.stack(LAKEKEEPER)["resource"]["aws_kms_key"]["parameters"]["enable_key_rotation"])
 
