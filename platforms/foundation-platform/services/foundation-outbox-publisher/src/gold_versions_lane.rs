@@ -72,18 +72,30 @@ fn outcome_word(summary: &Value) -> anyhow::Result<&'static str> {
     }
 }
 
-/// The host script's journal fields: the outcome, the version committed and the keys it changed.
+/// The host script's journal fields: the outcome, the version committed and the keys it changed,
+/// and the 시도 a refusal held (`kind_versions_build::hold`), when any.
 fn summary_line(summary: &Value) -> String {
     let changed: u64 = ["added", "changed", "removed"]
         .iter()
         .filter_map(|key| summary["diff"][key].as_u64())
         .sum();
+    let held = summary["held"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|held| held["sido"].as_str())
+        .collect::<Vec<_>>();
     format!(
-        "outcome={} version_seq={} keys_changed={changed}",
+        "outcome={} version_seq={} keys_changed={changed}{}",
         summary["outcome"].as_str().unwrap_or("-"),
         summary["version_seq"]
             .as_i64()
             .map_or_else(|| "-".to_owned(), |sequence| sequence.to_string()),
+        if held.is_empty() {
+            String::new()
+        } else {
+            format!(" held={}", held.join(","))
+        },
     )
 }
 
