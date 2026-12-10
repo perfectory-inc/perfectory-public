@@ -1,17 +1,18 @@
-"""A failed run, an asset that went stale and a failed check reach the alarm topic as names and ids only (root
-ADR-0616 §6).
+"""An incident of a lane, an asset that went stale and a failed check reach the alarm topic as names and ids only (root
+ADR-0616 §6), one per lane per incident and one line when it is over (W134, coordinator 2026-12-10).
 
-orchestration/dagster/aws/alerts.py against a real Dagster instance (in memory): a job that fails, a freshness
-state change to FAIL and one to PASS. The topic is stood in for; what would be published is read back. The
-message is AWS Chatbot's custom notification and carries no error text: the run's failure here says
-`a secret-looking answer`, and nothing of it is sent. Skips where Dagster is not installed; the observer's
-image runs it (scripts/verify/foundation-dagster-observe.sh).
+orchestration/dagster/aws/alerts.py against a real Dagster instance (in memory): jobs and assets that fail and succeed
+under a lane's tag, freshness state changes, and a check that fails. The topic is stood in for; what would be published
+is read back. The message is AWS Chatbot's custom notification and carries no error text: the runs' failures here say
+`a secret-looking answer`, and nothing of it is sent. Skips where Dagster is not installed; the observer's image runs it
+(scripts/verify/foundation-dagster-observe.sh).
 """
 
 import importlib.util
 import json
 import os
 import pathlib
+import sys
 import unittest
 from unittest import mock
 
@@ -21,6 +22,10 @@ try:
     import dagster  # noqa: F401
 except ImportError:  # pragma: no cover - the default runner has no Dagster
     dagster = None
+
+# The lanes the runs here carry: a collector (it waits for its beat) and a load (its condition asks again).
+CONTRACT = {"collect": {"step_retry": {"max_retries": 2},
+                        "lanes": {"x_collect": {"beat": "x.json#/beat"}, "x_load": {"started_by": "inputs"}}}}
 
 
 class Topic:
@@ -35,6 +40,7 @@ class Topic:
 class AlarmsCarryNamesOnly(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        sys.path.insert(0, str(AWS))
         spec = importlib.util.spec_from_file_location("aws_alerts", AWS / "alerts.py")
         cls.alerts = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.alerts)
@@ -45,121 +51,168 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.instance = DagsterInstance.ephemeral()
         self.addCleanup(self.instance.dispose)
         self.topic = Topic()
-        patcher = mock.patch.dict(os.environ, {self.alerts.TOPIC_ENVIRONMENT: "arn:aws:sns:ap-northeast-2:000000000000:alarms"})
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        client = mock.patch.object(self.alerts, "sns", return_value=self.topic)
-        client.start()
-        self.addCleanup(client.stop)
+        for patcher in (mock.patch.dict(os.environ, {self.alerts.TOPIC_ENVIRONMENT: "arn:aws:sns:ap-northeast-2:000000000000:alarms"}),
+                        mock.patch.object(self.alerts, "sns", return_value=self.topic),
+                        mock.patch.object(self.alerts.collect_lane, "contract", return_value=CONTRACT)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
-    def test_a_failed_run_sends_its_job_and_run_id_and_no_error_text(self):
-        from dagster import DagsterEventType, build_run_status_sensor_context, job, op
-
-        @op
-        def collect():
-            raise RuntimeError("a secret-looking answer")
-
-        @job
-        def collector():
-            collect()
-
-        result = collector.execute_in_process(instance=self.instance, raise_on_error=False)
-        failure = next(event for event in result.all_events if event.event_type == DagsterEventType.RUN_FAILURE)
-        context = build_run_status_sensor_context(sensor_name="alarm_on_run_failure", dagster_event=failure,
-                                                  dagster_instance=self.instance, dagster_run=result.dagster_run)
-        self.alerts.alarm_on_run_failure(context.for_run_failure())
-        [(topic, message)] = self.topic.messages
-        self.assertEqual(topic, "arn:aws:sns:ap-northeast-2:000000000000:alarms")
-        self.assertEqual((message["version"], message["source"]), ("1.0", "custom"))
-        text = json.dumps(message)
-        self.assertIn("collector", text)
-        self.assertIn(result.run_id, text)
-        self.assertNotIn("secret-looking", text)
-
-    def test_a_failure_dagster_will_retry_sends_nothing_and_its_last_attempt_sends_one(self):
-        # W123n: each RAON plan run that failed sent one alarm and its retry another. Dagster's run retries tag the
-        # failed run dagster/will_retry as they store its failure; only a failure no retry follows is sent.
-        from dagster import DagsterEventType, build_run_status_sensor_context, instance_for_test, job, op
-
-        @op
-        def collect():
-            raise RuntimeError("cut")
-
-        @job
-        def collector():
-            collect()
-
-        sent = []
-        with instance_for_test(overrides={"run_retries": {"enabled": True}}) as instance:
-            for retries in ("1", "0"):
-                result = collector.execute_in_process(instance=instance, raise_on_error=False,
-                                                      tags={"dagster/max_retries": retries})
-                run = instance.get_run_by_id(result.run_id)
-                failure = next(event for event in result.all_events if event.event_type == DagsterEventType.RUN_FAILURE)
-                context = build_run_status_sensor_context(sensor_name="alarm_on_run_failure", dagster_event=failure,
-                                                          dagster_instance=instance, dagster_run=run)
-                self.alerts.alarm_on_run_failure(context.for_run_failure())
-                sent.append((run.tags.get(self.alerts.WILL_RETRY_TAG), len(self.topic.messages)))
-        self.assertEqual(sent, [("true", 0), ("false", 1)])
-
-    def test_a_lane_that_fails_again_is_sent_once_until_a_run_of_it_succeeds(self):
-        # W134, coordinator 2026-12-10: a load whose run failed is asked for again at each waiting tick until one
-        # succeeds (definitions.failed_again), so a six-hour outage fails a run every tick. The first failure of the
-        # lane is sent and the rest of the streak is not; a success starts a new streak; another lane is its own.
-        from dagster import DagsterEventType, build_run_status_sensor_context, job, op
-
-        fails = {"now": True}
-
-        @op
-        def load():
-            if fails["now"]:
-                raise RuntimeError("the catalog answered 503")
-
-        @job
-        def lane():
-            load()
-
-        sent = []
-        for name, failing in (("a", True), ("a", True), ("b", True), ("a", False), ("a", True), ("a", True)):
-            fails["now"] = failing
-            result = lane.execute_in_process(instance=self.instance, raise_on_error=False,
-                                             tags={self.alerts.LANE_TAG: name})
-            if failing:
-                failure = next(event for event in result.all_events if event.event_type == DagsterEventType.RUN_FAILURE)
-                context = build_run_status_sensor_context(
-                    sensor_name="alarm_on_run_failure", dagster_event=failure, dagster_instance=self.instance,
-                    dagster_run=self.instance.get_run_by_id(result.run_id))
-                self.alerts.alarm_on_run_failure(context.for_run_failure())
-            sent.append(len(self.topic.messages))
-        self.assertEqual(sent, [1, 1, 2, 2, 3, 3])
-
-    def change(self, key, new, previous):
-        from dagster._core.definitions.freshness import FreshnessStateChange
-
-        self.instance.report_runless_asset_event(FreshnessStateChange(
-            key=key, new_state=new, previous_state=previous, state_change_timestamp=0.0))
+    def texts(self):
+        return [message["content"]["title"] + " " + message["content"]["description"] for _, message in self.topic.messages]
 
     def tick(self, repository, cursor=None):
         from dagster import build_sensor_context
 
         context = build_sensor_context(instance=self.instance, cursor=cursor, repository_def=repository)
-        self.alerts.alarm_on_freshness_failure(context)
+        self.alerts.alarm_on_lane_incidents(context)
         return context.cursor
 
-    def test_an_asset_that_went_fail_is_sent_once_and_one_that_passes_is_not(self):
-        from dagster import AssetKey, AssetSpec, Definitions
+    def lane_asset(self, name, *, stop=False):
+        """An asset whose run fails while `state["fails"]`, under lane `name`; with `stop`, a rule ends it."""
+        from dagster import AssetCheckResult, AssetCheckSpec, Failure, MaterializeResult, asset
+
+        state = {"fails": True}
+
+        @asset(name=name, check_specs=[AssetCheckSpec(self.alerts.NOT_STOPPED, asset=name)])
+        def table():
+            if state["fails"]:
+                if stop:
+                    yield AssetCheckResult(check_name=self.alerts.NOT_STOPPED, passed=False)
+                    raise Failure("a secret-looking answer", allow_retries=False)
+                raise RuntimeError("a secret-looking answer")
+            yield MaterializeResult()
+            yield AssetCheckResult(check_name=self.alerts.NOT_STOPPED, passed=True)
+
+        return table, state
+
+    def launch(self, table, lane):
+        from dagster import materialize
+
+        return materialize([table], instance=self.instance, raise_on_error=False,
+                           tags={self.alerts.collect_lane.LANE_TAG: lane})
+
+    def test_the_first_tick_starts_at_the_newest_change_and_sends_nothing(self):
+        from dagster import Definitions
+
+        table, _ = self.lane_asset("x_collect")
+        self.launch(table, "x_collect")
+        repository = Definitions(assets=[table]).get_repository_def()
+        cursor = self.tick(repository)
+        self.tick(repository, cursor)
+        self.assertEqual(self.topic.messages, [], "a failure before the sensor's start was its predecessors' to send")
+
+    def test_a_collectors_failure_is_one_incident_named_by_its_lane_until_a_run_of_it_succeeds(self):
+        from dagster import Definitions
+
+        table, state = self.lane_asset("x_collect")
+        repository = Definitions(assets=[table]).get_repository_def()
+        cursor = self.tick(repository)
+        failed = self.launch(table, "x_collect")
+        cursor = self.tick(repository, cursor)
+        self.launch(table, "x_collect")
+        cursor = self.tick(repository, cursor)
+        state["fails"] = False
+        succeeded = self.launch(table, "x_collect")
+        cursor = self.tick(repository, cursor)
+        self.launch(table, "x_collect")
+        self.tick(repository, cursor)
+        first, recovered = self.texts()
+        self.assertIn("lane `x_collect`", first)
+        self.assertIn(failed.run_id, first)
+        self.assertIn("Lane recovered", recovered)
+        self.assertIn(succeeded.run_id, recovered)
+        text = json.dumps([message for _, message in self.topic.messages])
+        self.assertNotIn("secret-looking", text)
+        self.assertNotIn("__ASSET_JOB", text)
+
+    def test_a_load_asked_again_is_no_incident_until_its_streak_has_used_the_retry_budget(self):
+        # The catalog's 503s of 2026-12-09 failed a load at each waiting tick for six hours: the condition asks again
+        # (definitions.failed_again), so a failure is no incident until the streak passes the budget (2 here).
+        from dagster import Definitions
+
+        table, state = self.lane_asset("x_load")
+        repository = Definitions(assets=[table]).get_repository_def()
+        cursor = self.tick(repository)
+        sent = []
+        for _ in range(4):
+            self.launch(table, "x_load")
+            cursor = self.tick(repository, cursor)
+            sent.append(len(self.topic.messages))
+        state["fails"] = False
+        self.launch(table, "x_load")
+        self.tick(repository, cursor)
+        self.assertEqual(sent, [0, 0, 1, 1])
+        self.assertIn("still failing when asked again", self.texts()[0])
+        self.assertIn("Lane recovered", self.texts()[1])
+
+    def test_a_load_a_rule_stopped_is_an_incident_at_once(self):
+        from dagster import Definitions
+
+        table, _ = self.lane_asset("x_load", stop=True)
+        repository = Definitions(assets=[table]).get_repository_def()
+        cursor = self.tick(repository)
+        self.launch(table, "x_load")
+        self.tick(repository, cursor)
+        [text] = self.texts()
+        self.assertIn("not asked again", text)
+
+    def test_a_failure_dagster_will_retry_is_no_incident(self):
+        from dagster import instance_for_test
+
+        table, _ = self.lane_asset("x_collect")
+        with instance_for_test(overrides={"run_retries": {"enabled": True}}) as instance:
+            from dagster import materialize
+
+            verdicts = []
+            for retries in ("1", "0"):
+                result = materialize([table], instance=instance, raise_on_error=False,
+                                     tags={"dagster/max_retries": retries, self.alerts.collect_lane.LANE_TAG: "x_collect"})
+                run = instance.get_run_by_id(result.run_id)
+                verdicts.append((run.tags.get(self.alerts.WILL_RETRY_TAG), self.alerts.incident(instance, run)))
+        self.assertEqual(verdicts, [("true", None), ("false", "failed")])
+
+    def test_a_run_of_no_lane_is_named_by_its_assets(self):
+        from dagster import Definitions, materialize
+
+        table, _ = self.lane_asset("x_manual")
+        repository = Definitions(assets=[table]).get_repository_def()
+        cursor = self.tick(repository)
+        materialize([table], instance=self.instance, raise_on_error=False)
+        self.tick(repository, cursor)
+        [text] = self.texts()
+        self.assertIn("lane `x_manual`", text)
+
+    def change(self, key, new, previous, at):
+        from dagster._core.definitions.freshness import FreshnessStateChange
+
+        self.instance.report_runless_asset_event(FreshnessStateChange(
+            key=key, new_state=new, previous_state=previous, state_change_timestamp=at))
+
+    def test_a_lane_whose_assets_went_fail_is_sent_once_and_recovers_when_fresh(self):
+        from dagster import AssetKey, AssetSpec, Definitions, MaterializeResult, multi_asset
         from dagster._core.definitions.freshness import FreshnessState
 
-        stale, fresh = AssetKey(["source_read", "x"]), AssetKey(["source_read", "y"])
-        repository = Definitions(assets=[AssetSpec(stale), AssetSpec(fresh)],
-                                 sensors=[self.alerts.alarm_on_freshness_failure]).get_repository_def()
-        self.change(stale, FreshnessState.FAIL, FreshnessState.PASS)
-        self.change(fresh, FreshnessState.PASS, FreshnessState.UNKNOWN)
+        stale, also = AssetKey(["collect", "x_collect"]), AssetKey(["collect", "x_collect", "more"])
+
+        @multi_asset(specs=[AssetSpec(stale), AssetSpec(also)])
+        def both():
+            yield MaterializeResult(asset_key=stale)
+            yield MaterializeResult(asset_key=also)
+
+        repository = Definitions(assets=[both]).get_repository_def()
+        self.launch(both, "x_collect")
         cursor = self.tick(repository)
-        [(_, message)] = self.topic.messages
-        self.assertIn("source_read/x", message["content"]["description"])
-        self.tick(repository, cursor)
+        self.change(stale, FreshnessState.FAIL, FreshnessState.PASS, 1.0)
+        self.change(also, FreshnessState.FAIL, FreshnessState.PASS, 1.0)
+        cursor = self.tick(repository, cursor)
+        [text] = self.texts()
+        self.assertIn("lane `x_collect`", text)
+        self.assertIn("collect/x_collect", text)
+        cursor = self.tick(repository, cursor)
         self.assertEqual(len(self.topic.messages), 1, "a state already looked at is not sent again")
+        self.change(stale, FreshnessState.PASS, FreshnessState.FAIL, 2.0)
+        self.tick(repository, cursor)
+        self.assertIn("Lane recovered", self.texts()[-1])
 
     def test_a_failed_check_is_sent_once_and_a_blocking_or_unjudged_one_is_not(self):
         # Coordinator 2026-12-09 (W135): the one route of every lane's checks. A blocking check fails its run, which
@@ -205,9 +258,9 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         tick(cursor)
         self.assertEqual(len(self.topic.messages), 1)
 
-    def test_the_location_loads_the_three_sensors(self):
+    def test_the_location_loads_the_two_sensors(self):
         names = {sensor.name for sensor in self.alerts.definitions().sensors}
-        self.assertEqual(names, {"alarm_on_run_failure", "alarm_on_freshness_failure", "alarm_on_check_failure"})
+        self.assertEqual(names, {"alarm_on_lane_incidents", "alarm_on_check_failure"})
 
 
 if __name__ == "__main__":

@@ -298,8 +298,8 @@ Dagster 1.13.27 의 run 재시도에는 기다림 설정이 없다(`run_retries`
     15분이다. 입력이 기다리는 적재와 같은 cron 을 쓴다. 둘 다 '카탈로그가 아직 안 된다'이다.
 - 규칙이 끝낸 run(`Failure(allow_retries=False)`)은 표마다 검사 `not_stopped` 를 실패로 남긴다. 그 표는 다시 요청되지 않는다.
   입력이나 코드가 바뀌면 평소대로 시작한다. 막는 검사의 실패(계약 규칙)는 그 run 이 표를 materialize 한 뒤라 `execution_failed()` 가 거짓이다.
-- 경보는 연속 실패의 처음 하나만 보낸다(`alerts.continues_a_sent_failure`). 레인의 바로 앞 끝난 run(파일 run 은 같은 파일의)이 실패였고
-  Dagster 의 run 재시도가 뒤따르지 않았다면 보내지 않는다. 성공이나 취소가 끼면 새로 센다. `not_stopped` 는 run 상태 검사라 검사 경보로 보내지 않는다.
+- 경보: 다시 요청되는 실패는 사건이 아니다. 레인마다 사건 하나와 회복 한 줄만 보낸다(ADR-0616 2026-12-10 덧붙임, `alerts.alarm_on_lane_incidents`).
+  `not_stopped` 는 run 상태 검사라 검사 경보로 보내지 않는다.
 - 위 2026-12-08 덧붙임의 '검사 연산자가 옆에 있으면 대기 tick 이 요청하지 않았다'는 프로세스 안 그래프에서만 생긴다.
   Dagster 의 `ChecksAutomationCondition._get_check_keys` 가 노드의 검사 집합을 `&=` 로 제자리에서 줄이는데(1.13.27, upstream main 도 같음),
   프로세스 안 `AssetGraph` 는 노드 자신의 집합을 준다. 데몬은 작업공간 그래프로 평가하고 그 노드는 부를 때마다 새 집합을 만든다
