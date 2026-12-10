@@ -585,6 +585,46 @@ fn a_release_the_table_records_or_a_newer_one_is_unchanged() -> anyhow::Result<(
     Ok(())
 }
 
+#[test]
+fn a_lane_takes_every_complete_release_oldest_first() -> anyhow::Result<()> {
+    // Lakekeeper's land tables lacked the older releases Basin held: a lane loaded only the newest (2026-12-10).
+    let measured = [
+        price("SYNTHETIC-01", "97", "20990101", None)?,
+        price("SYNTHETIC-02", "98", "20990101", None)?,
+        price("SYNTHETIC-03", "97", "20990201", None)?,
+        price("SYNTHETIC-04", "97", "20990301", None)?,
+        price("SYNTHETIC-05", "98", "20990301", None)?,
+        price("SYNTHETIC-06", "97", "20990401", None)?,
+    ];
+    let releases = land::select_all(
+        &rule(),
+        &candidates_of(&measured)?,
+        Some(&sido(&["97", "98"])?),
+    )?;
+    let vintages: Vec<&str> = releases
+        .iter()
+        .map(|release| release.vintage.as_str())
+        .collect();
+    assert_eq!(vintages, ["20990101", "20990301"]);
+    // An incomplete vintage between two complete ones is not named; one newer than the last is, on the last.
+    assert!(releases[0].skipped_incomplete.is_empty());
+    assert_eq!(releases[1].skipped_incomplete, ["20990401 regions=97"]);
+    // A table holding the newer release does not take the older one after it.
+    let key = |name: &str| format!("bronze/source={PRICE}/{name}.zip");
+    let newer: BTreeSet<String> = [key("SYNTHETIC-04"), key("SYNTHETIC-05")].into();
+    let all = candidates_of(&measured)?;
+    assert_eq!(
+        land::decide(&releases[0], &all, &newer),
+        Decision::Unchanged("newer_release_loaded")
+    );
+    // An empty (rebuilt) table takes the oldest first.
+    assert_eq!(
+        land::decide(&releases[0], &all, &BTreeSet::new()),
+        Decision::ExportAndLoad
+    );
+    Ok(())
+}
+
 // ---- the contracts -------------------------------------------------------------------------
 
 #[test]
