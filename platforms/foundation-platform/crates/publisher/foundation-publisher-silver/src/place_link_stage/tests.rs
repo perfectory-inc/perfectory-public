@@ -452,3 +452,32 @@ fn a_land_row_is_placed_by_its_own_pnu_as_of_its_reference_date() -> anyhow::Res
     assert_eq!(documents[0]["method"], SOURCE_PNU_METHOD);
     Ok(())
 }
+
+#[test]
+fn every_source_names_columns_its_silver_table_declares() -> anyhow::Result<()> {
+    let tables = lakehouse_domain::industrial_complex_lakehouse_contracts();
+    let table = |name: &str| tables.iter().find(|table| table.table_name == name);
+    for source in place_sources()? {
+        let silver =
+            table(&source.table).with_context(|| format!("{} is no table", source.table))?;
+        let declared = |column: &str| silver.columns.iter().any(|each| each.name == column);
+        let mut named = vec![source.row_key.as_str(), source.code.as_str()];
+        named.extend(source.vintage.as_deref());
+        named.extend(source.document.iter().map(|(_, column)| column.as_str()));
+        for column in named {
+            assert!(
+                declared(column),
+                "{}: {} has no column {column}",
+                source.source,
+                source.table
+            );
+        }
+        assert!(
+            table(&source.panel).is_some(),
+            "{}: {} is no table",
+            source.source,
+            source.panel
+        );
+    }
+    Ok(())
+}
