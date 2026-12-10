@@ -13,10 +13,14 @@ locals {
   alarm       = local.ci.alarm
   alarm_topic = "arn:aws:sns:${local.region}:${local.account}:${local.contract.alarms.topic}"
   vend_alias  = "arn:aws:lambda:${local.region}:${local.account}:function:${local.contract.tags.project}-r2-vend:${local.cloudflare.vend_alias}"
-  # The source slots the Workers deploy mints (contract collect.minted_source_secrets).
-  minted_slots = [for name, minted in try(local.contract.collect.minted_source_secrets, {}) :
+  # The source slots the Workers deploy mints (contract collect.minted_source_secrets), and the staff plane's map-edit
+  # writer slot (contract staff.map_edit_write_slot), granted before the console cutover mints it so that the cutover
+  # waits on no apply of this stack (W130c).
+  minted_slots = distinct(concat([for name, minted in try(local.contract.collect.minted_source_secrets, {}) :
     "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.tags.project}/source/${local.contract.collect.source_secrets[name]}-*"
-  ]
+    ], [
+    "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.tags.project}/source/${local.contract.staff.map_edit_write_slot}-*"
+  ]))
 }
 
 # The front door's apply policy, as the IAM user had it.
@@ -42,10 +46,11 @@ data "aws_iam_policy_document" "cloudflare" {
     actions   = ["sns:Publish"]
     resources = [local.alarm_topic]
   }
-  # infra/identity-edge keeps the identity tunnel's token in this one secret (W130, contract identity.tunnel_secret):
-  # it makes the secret and puts its value, write-only; it never reads a value back (no GetSecretValue).
+  # infra/identity-edge keeps each tunnel's token in its one secret (W130, contract identity.tunnel_secret and
+  # staff.tunnel_secret: the identity task's tunnel and the console tunnel the staff task joins): it makes the secret
+  # and puts its value, write-only; it never reads a value back (no GetSecretValue).
   statement {
-    sid = "KeepTheIdentityTunnelSecret"
+    sid = "KeepTheTunnelSecrets"
     actions = [
       "secretsmanager:CreateSecret",
       "secretsmanager:DeleteSecret",
@@ -58,7 +63,10 @@ data "aws_iam_policy_document" "cloudflare" {
       "secretsmanager:UpdateSecret",
       "secretsmanager:UpdateSecretVersionStage",
     ]
-    resources = ["arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.identity.tunnel_secret}-*"]
+    resources = [
+      "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.identity.tunnel_secret}-*",
+      "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.staff.tunnel_secret}-*",
+    ]
   }
   # The source slots the Workers job mints (contract collect.minted_source_secrets; W135: the map-edit gateway's lane
   # writer token): it makes a value, puts it there and sets it on the Worker that checks it, and after that reads only
