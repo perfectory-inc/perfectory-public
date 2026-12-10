@@ -156,3 +156,16 @@ ADR 의 결정), 유지보수 컨테이너 하나가 남는다. 자세한 것은
 없는 유닛에서 1.4 GiB 아래 20 스레드가 경매 Silver 를 메모리 초과로 멈췄다. 단계마다의 설정이 아니라 `open_engine` 한 곳이다(결정 4 그대로).
 
 2026-11-27 (W109c): §2 의 `ATTACH` 는 Lakekeeper 의 OAuth2 비밀과 벤딩 자격으로 하고, 정비 실행기의 이름은 루트 [ADR-0624](./0624-the-lakehouse-catalog-is-self-hosted-open-source-lakekeeper-and-it-holds-only-table-pointers-commits-credentials-grants-and-protection.md) §2·§5 를 따른다.
+
+## 2026-12-10 덧붙임: 태스크 자기 디스크에서는 선언한 파일 몫을 뺀 나머지가 스필 몫이다 (W129)
+
+**측정.** 소유 판 빌드(실행 b7130359, xlarge, 디스크 50 GiB)의 시도 1~2가 국가 단계에서 멈췄다. 스필이 상한 16.52 GB(빈 디스크의 1/3)에 닿아 "failed to offload data block … max_temp_directory_size" 가 났다.
+- 그때 디스크의 2/3 은 비어 있었다. 같은 단계를 시도 3~5는 통과했다.
+
+**결정.**
+- 1/3(`DISK_SHARE`)은 공유 디스크를 위한 몫이다(ai-server 에서는 그 디스크가 Postgres 의 것이다). ECS 태스크의 디스크는 그 태스크만 쓰는 임시 저장소다.
+- 그래서 태스크에서(`ECS_CONTAINER_METADATA_URI_V4` 가 있을 때) 작업이 `disk_max` 를 선언했으면, 스필 상한은 "빈 공간 − 선언한 몫"이다(`duckdb_parquet_stage::ceiling_of`).
+  - 선언이 없거나 공유 디스크이면 1/3 그대로다.
+  - 여는 때의 검사("여유 − 스필 상한 ≥ `disk_max`")는 그대로다. 선언보다 작은 태스크 디스크는 열지 않는다.
+- AWS 레인은 호스트 유닛처럼 제 작업의 `disk_max` 를 `FOUNDATION_PLATFORM_DUCKDB_DISK_MAX_BYTES` 로 받는다(`collect_lane.disk_environment`, 잡 목록 `jobs.v1.json` 에서). 2026-12-10 기준 레인 95개 가운데 66개의 작업이 선언한다.
+- 소유 판 빌드(`disk_max` 8G)의 스필 몫은 50 GiB 태스크에서 약 16 GB 에서 약 40 GB 로 는다.
