@@ -10,7 +10,7 @@ set -Euo pipefail
 
 runtime="${1:?usage: console-on-aws.sh <foundation-runtime.sh>}"
 contract="$(dirname "${BASH_SOURCE[0]}")/../../config/aws-platform.contract.json"
-python3 -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1], encoding="utf-8"))["staff"]["console_cutover"] else 1)' \
+python3 -I -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1], encoding="utf-8"))["staff"]["console_cutover"] else 1)' \
   "${contract}" || exit 1
 "${runtime}" --profile console rm --stop --force dawneer console-tunnel \
   || printf 'console: could not stop the host console; the AWS staff task serves it\n' >&2
