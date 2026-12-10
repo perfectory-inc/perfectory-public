@@ -1,0 +1,63 @@
+# The configuration's own expressions, evaluated with the provider mocked (OpenTofu test, mock_provider): what
+# `tofu validate` cannot see because the lookups are unknown there (aws-apply 48532733225, 2026-12-10: "string" +
+# "string" in a local failed only in the task). Synthetic ids only. aws-stack.py runs it beside the validation.
+
+mock_provider "zitadel" {
+  mock_data "zitadel_orgs" {
+    defaults = { ids = ["999999999999999901"] }
+  }
+  mock_data "zitadel_org" {
+    defaults = { primary_domain = "perfectory.id.example.test" }
+  }
+}
+
+variables {
+  state_passphrase      = "a synthetic test passphrase"
+  zitadel_host          = "localhost"
+  zitadel_port          = "8080"
+  issuer_host           = "id.example.test"
+  admin_token           = "synthetic"
+  org_name              = "Perfectory"
+  project_name          = "platform"
+  owner_username        = "owner"
+  console_applications  = file("../../../identity-platform/config/staff-console-applications.v1.json")
+  login_policy          = file("../../../identity-platform/config/staff-login-policy.v1.json")
+  principal_policy      = file("../../../identity-platform/config/workload-principal-policy.v1.json")
+  principal_kind_action = file("../../../identity-platform/infra/zitadel/actions/principal-kind.js")
+  access                = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).staff.access)
+}
+
+# As the first instance stores the owner: at the org's domain, nobody under the bare name.
+run "the_owner_is_found_at_the_org_domain" {
+  command = apply
+  override_data {
+    target = data.zitadel_human_users.owner
+    values = { user_ids = [] }
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_at_domain
+    values = { user_ids = ["999999999999999999"] }
+  }
+  assert {
+    condition     = local.owner_ids == tolist(["999999999999999999"])
+    error_message = "the owner is the one user found at the org's domain"
+  }
+  assert {
+    condition     = zitadel_user_grant.access_owner.user_id == "999999999999999999"
+    error_message = "the Access grant goes to the owner"
+  }
+}
+
+# Nobody under either name: the plan stops at the results, never a silent null.
+run "no_owner_stops_the_plan" {
+  command = plan
+  override_data {
+    target = data.zitadel_human_users.owner
+    values = { user_ids = [] }
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_at_domain
+    values = { user_ids = [] }
+  }
+  expect_failures = [output.results, zitadel_user_grant.access_owner]
+}

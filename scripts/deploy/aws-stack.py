@@ -532,10 +532,11 @@ def tofu_args(command: str, *args: str, inputs: pathlib.Path | None) -> list[str
     (internal/backend/local/backend_local.go). Each command built without them failed once: `state list` on the
     Lakekeeper dev rig's backend key (2026-12-02 05:00Z), `show` (#1948) and `apply` (#1956, W123l) of the encrypted edge
     stacks. So no call names its own -var-file: `inputs` is the plan's variables file, and None only for the
-    no-backend validation (validate_every_stack), which reads no state. test_aws_stack_script enumerates every call."""
+    no-backend validation and its mocked tests (validate_every_stack), which read no state. test_aws_stack_script
+    enumerates every call."""
     words = command.split()
     if inputs is None:
-        if not (words == ["validate"] or (words == ["init"] and "-backend=false" in args)):
+        if not (words in (["validate"], ["test"]) or (words == ["init"] and "-backend=false" in args)):
             raise ValueError(f"tofu {command} reads the stack's state or plan: it needs the stack's variables")
         return [tofu_binary(), *words, *args]
     return [tofu_binary(), *words, f"-var-file={inputs}", *args]
@@ -905,10 +906,22 @@ def plan_every_stack(commit: str) -> tuple[str, bool]:
     return "\n".join(parts), ok
 
 
+def task_roots() -> list[str]:
+    """The OpenTofu roots no stack names: applied inside a task (infra/identity-zitadel, by the identity config task)
+    or on the data host (infra/edge). No plan ever reads them, so their validation and tests run on every event."""
+    named = {stack["dir"] for stack in stacks(contract()).values()}
+    found = sorted({str(path.parent.relative_to(PLATFORM)).replace("\\", "/") for path in (PLATFORM / "infra").glob("*/*.tf")})
+    return [directory for directory in found if directory not in named]
+
+
 def validate_every_stack(edge_only: bool = False) -> bool:
-    """`tofu validate` of every stack directory (or only the edge stacks'), with no backend and no credentials."""
+    """`tofu validate` of every stack directory (or only the edge stacks') and every task root, with no backend and no
+    credentials; then `tofu test` where a root has tests (tests/*.tftest.hcl, mocked providers): validate cannot
+    evaluate what depends on a provider's answer (aws-apply 48532733225, W130c: "string" + "string" in a local of
+    infra/identity-zitadel passed validate and failed in the task)."""
     ok = True
-    for directory in dict.fromkeys(stack["dir"] for stack in stacks(contract()).values() if stack.get("edge") or not edge_only):
+    chosen = [stack["dir"] for stack in stacks(contract()).values() if stack.get("edge") or not edge_only]
+    for directory in dict.fromkeys([*chosen, *task_roots()]):
         env = dict(os.environ, TF_DATA_DIR=str(work_root() / "validate" / directory.replace("/", "-")), TF_INPUT="0",
                    TF_PLUGIN_CACHE_DIR=str(work_root() / "plugins"))
         pathlib.Path(env["TF_PLUGIN_CACHE_DIR"]).mkdir(parents=True, exist_ok=True)
@@ -917,6 +930,9 @@ def validate_every_stack(edge_only: bool = False) -> bool:
                                "-lockfile=readonly", inputs=None, stdout=quiet) == 0
         valid = initialized and tofu(PLATFORM / directory, env, "validate", "-no-color", inputs=None) == 0
         print(f"aws-stack: {directory} {'is valid' if valid else 'is NOT valid'}", flush=True)
+        if valid and any((PLATFORM / directory / "tests").glob("*.tftest.hcl")):
+            valid = tofu(PLATFORM / directory, env, "test", "-no-color", inputs=None) == 0
+            print(f"aws-stack: {directory}'s tests {'pass' if valid else 'FAIL'}", flush=True)
         ok = ok and valid
     return ok
 
