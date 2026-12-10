@@ -57,10 +57,10 @@ use super::sections::PackDocument;
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::by_pnu_section_pack_manifest::SectionPacksState;
 use crate::by_pnu_serving_store::ByPnuServingStore;
-use crate::lakehouse_snapshot_scan::{
-    scan_snapshot_rows_kept, KeptPrefix, LakehouseByteReader, LakehouseObjectReader,
-};
 use crate::r2_layout::by_pnu_packs;
+use foundation_publisher_silver::duckdb_parquet_stage::{
+    object_secret_under, scan_shaped_select, DuckDbParquetStage, LakehouseRead,
+};
 
 mod fields;
 
@@ -298,26 +298,17 @@ impl Takeover {
                 lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(&basin.table)
             })
             .with_context(|| format!("no lakehouse contract states {}", basin.table))?;
-        let reader = LakehouseObjectReader::from_env()?;
-        let metadata = reader.read(&basin.metadata_location).await?;
-        let snapshot = lakehouse_infrastructure::manifest_list_of_metadata_file(
-            &basin.table,
-            &basin.metadata_location,
-            &metadata,
+        let (location, snapshot, prefix) = (
+            basin.metadata_location.clone(),
             basin.snapshot,
-        )?;
-        let scanned = scan_snapshot_rows_kept(
-            contract,
-            &reader,
-            &snapshot,
-            |_| true,
-            None,
-            prefix.map(KeptPrefix::pnu),
-        )
-        .await?;
-        scanned.ensure_complete()?;
+            prefix.map(str::to_owned),
+        );
+        let scanned = tokio::task::spawn_blocking(move || {
+            basin_rows(contract, &location, snapshot, prefix.as_deref())
+        })
+        .await??;
         let mut rows = BTreeMap::new();
-        for row in scanned.rows {
+        for row in scanned {
             let key = key(&row)?;
             ensure!(
                 !rows.contains_key(&key),
@@ -533,6 +524,61 @@ impl Takeover {
         }
         Ok((u64::try_from(documents.len())?, explained))
     }
+}
+
+/// The served Basin table's rows (of the PNUs under `prefix`), read by the publisher's `DuckDB` from
+/// the metadata file the resolver named, at the snapshot the packs reflect, each as the snapshot
+/// scan renders it (`scan_shaped_select`): no new caller of the hand-written scan (root ADR-0559
+/// §1). The lane's read pair reaches that table's own prefix alone (the credential vendor's
+/// `basin_reads`), and the stage's secret is scoped to it.
+fn basin_rows(
+    contract: &lakehouse_domain::LakehouseTableContract,
+    metadata_location: &str,
+    snapshot: i64,
+    prefix: Option<&str>,
+) -> anyhow::Result<Vec<JsonMap<String, JsonValue>>> {
+    let table_root = metadata_location
+        .rsplit_once("/metadata/")
+        .map(|(root, _)| format!("{root}/"))
+        .with_context(|| format!("{metadata_location} is no table's metadata file"))?;
+    ensure!(
+        !metadata_location.contains('\'') && snapshot > 0,
+        "{metadata_location} at snapshot {snapshot} cannot be named in a query"
+    );
+    let objects =
+        foundation_outbox::object_storage::R2ObjectStorageConfig::lakehouse_reader_from_env()
+            .context("the served Basin table is read with the lane's read pair")?;
+    let stage = DuckDbParquetStage::open_reading_lakehouse(
+        &std::env::temp_dir(),
+        &LakehouseRead::from_env()?,
+    )?;
+    stage
+        .connection()
+        .execute_batch(&object_secret_under(&objects, "basin_table", &table_root)?)
+        .map_err(|_| anyhow::anyhow!("DuckDB refused the served Basin table's read pair"))?;
+    let select = scan_shaped_select(
+        contract,
+        &format!("iceberg_scan('{metadata_location}', snapshot_from_id := {snapshot})"),
+    )?;
+    let query = match prefix {
+        Some(prefix) => {
+            ensure!(
+                prefix.bytes().all(|byte| byte.is_ascii_digit())
+                    && contract.columns.iter().any(|column| column.name == "pnu"),
+                "the shard {prefix} cannot be kept of {}",
+                contract.table_name
+            );
+            format!("SELECT * FROM ({select}) WHERE pnu LIKE '{prefix}%'")
+        }
+        None => select,
+    };
+    stage
+        .json_rows(&query)?
+        .iter()
+        .map(|row| {
+            serde_json::from_str(row).context("DuckDB wrote a served Basin row that is no object")
+        })
+        .collect()
 }
 
 /// Every PNU a served dong's packs hold an entry for.

@@ -27,7 +27,6 @@ pub use catalog_materialization::CatalogIndustrialComplexMaterializationReader;
 pub use gold_publication::{
     PgIndustrialComplexGoldPointerReader, PgLakehousePublicationUnitOfWork,
 };
-pub use iceberg_rest_catalog::manifest_list_of_metadata_file;
 pub use iceberg_rest_catalog::{
     AllowedTables, AllowedTablesSetting, IcebergColumn, IcebergRegisteredSnapshot,
     IcebergRestCatalog, IcebergSnapshotManifestList, IcebergSnapshotRef, IcebergSnapshotRefs,

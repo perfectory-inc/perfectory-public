@@ -4,7 +4,7 @@
 
 use foundation_outbox::object_storage::{R2KeyNamespace, R2ObjectStorageConfig};
 
-use super::super::{fresh_credentials, object_secret};
+use super::super::{fresh_credentials, object_secret, object_secret_under};
 
 fn objects(credential_process: Option<&str>) -> R2ObjectStorageConfig {
     R2ObjectStorageConfig {
@@ -37,5 +37,18 @@ fn a_lane_with_a_credential_command_reads_with_the_keys_it_prints_now() -> anyho
     assert!(statements.contains("KEY_ID 'fresh-key'"));
     assert!(!statements.contains("listed-key"));
     assert!(fresh_credentials("exit 3").is_err());
+    Ok(())
+}
+
+/// A served Basin table a by-PNU switch reads (root ADR-0564 §6-5): one secret on that table's own
+/// prefix, never one outside the lane's bucket or with a name that is not plain.
+#[test]
+fn one_prefix_of_the_lane_s_bucket_is_read_under_a_secret_of_its_own() -> anyhow::Result<()> {
+    let table = "s3://synthetic-bucket/__r2_data_catalog/w/t/";
+    let statement = object_secret_under(&objects(None), "basin_table", table)?;
+    assert!(statement.starts_with("CREATE OR REPLACE SECRET basin_table "));
+    assert!(statement.contains(&format!("SCOPE '{table}'")));
+    assert!(object_secret_under(&objects(None), "basin_table", "s3://other-bucket/x/").is_err());
+    assert!(object_secret_under(&objects(None), "basin table", table).is_err());
     Ok(())
 }

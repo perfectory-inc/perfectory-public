@@ -1099,37 +1099,6 @@ fn manifest_list_of(
     })
 }
 
-/// The manifest list of `snapshot_id` in the table metadata file at `metadata_location`.
-///
-/// `metadata` is that file's bytes: a table this process reaches by its file and not through a
-/// catalog session. The served Basin table of a cross-catalog takeover (root ADR-0564 §6-5,
-/// 2026-12-10 addendum): only the Lakekeeper stack's resolver holds Basin's token, and the bake
-/// reads the one file it named.
-///
-/// # Errors
-/// Returns metadata that is not Iceberg table metadata, and one that no longer holds the snapshot.
-pub fn manifest_list_of_metadata_file(
-    table_name: &str,
-    metadata_location: &str,
-    metadata: &[u8],
-    snapshot_id: i64,
-) -> Result<IcebergSnapshotManifestList, LakehouseError> {
-    let metadata = serde_json::from_slice(metadata).map_err(|error| {
-        LakehouseError::Upstream(format!(
-            "{metadata_location} is not Iceberg table metadata: {error}"
-        ))
-    })?;
-    manifest_list_of(
-        table_name,
-        LoadTableResponse {
-            metadata_location: metadata_location.to_owned(),
-            metadata,
-        },
-        snapshot_id,
-        true,
-    )
-}
-
 /// The snapshot `main` names: its reference, or the current snapshot of metadata that carries no
 /// references (a table written before references existed). `None` for a table with no snapshot.
 fn main_head(metadata: &IcebergTableMetadata) -> Option<i64> {
