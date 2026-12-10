@@ -13,9 +13,10 @@
 //! is a format change by the kinds the two sets hold, however many documents show it.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::BufRead;
 
-use anyhow::ensure;
-use serde_json::Value as JsonValue;
+use anyhow::{ensure, Context};
+use serde_json::{json, Value as JsonValue};
 
 /// How many change shapes a path keeps as samples.
 const SAMPLES: usize = 3;
@@ -30,6 +31,7 @@ const ORDER: &str = "(order)";
 pub(super) const FIELD_COMPARED: &[(&str, &[(&str, &str)])] = &[
     ("gold.parcel_sub_parcels", &[]),
     ("gold.parcel_building_permits", &[]),
+    ("gold.parcel_factories", &[]),
 ];
 
 /// The format changes a served table's switch declares, when it is compared field by field.
@@ -192,6 +194,59 @@ impl Fields {
     }
 }
 
+/// One pair the comparison command reads: the served document and the new one of a key, either
+/// absent (or `null`) when that side has none.
+#[derive(serde::Deserialize)]
+struct Pair {
+    #[serde(default)]
+    served: Option<JsonValue>,
+    #[serde(default)]
+    new: Option<JsonValue>,
+}
+
+/// Compares the document pairs of `lines` (one JSON object a line, `{"served": .., "new": ..}`) field
+/// by field, as the switch does: the comparison the probe's takeover step asks of the publisher
+/// (`compare-takeover-documents`), so a takeover's documents are compared by one implementation.
+/// Returns the pairs read, those that differ, each format change (path: the served and the new
+/// kinds), each path whose data changed (documents, samples) and the report's lines.
+///
+/// # Errors
+/// Refuses a line that is no such pair.
+pub fn compare_documents(lines: impl BufRead) -> anyhow::Result<JsonValue> {
+    let mut fields = Fields::default();
+    let (mut pairs, mut differ) = (0_u64, 0_u64);
+    for (number, line) in lines.lines().enumerate() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let pair: Pair = serde_json::from_str(&line).with_context(|| {
+            format!(
+                "line {} is no {{\"served\": .., \"new\": ..}} pair",
+                number + 1
+            )
+        })?;
+        let (served, new) = (
+            pair.served.filter(|value| !value.is_null()),
+            pair.new.filter(|value| !value.is_null()),
+        );
+        pairs += 1;
+        differ += u64::from(fields.compare(served.as_ref(), new.as_ref()));
+    }
+    let formats = fields
+        .formats()
+        .into_iter()
+        .map(|(path, (served, new))| (path.to_owned(), json!({"served": served, "new": new})))
+        .collect::<serde_json::Map<_, _>>();
+    Ok(json!({
+        "pairs": pairs,
+        "differ": differ,
+        "formats": formats,
+        "changed": fields.changed,
+        "report": fields.report(),
+    }))
+}
+
 impl std::ops::AddAssign<&Fields> for Fields {
     fn add_assign(&mut self, other: &Fields) {
         self.served.extend(other.served.iter().cloned());
@@ -350,5 +405,37 @@ mod tests {
         assert_eq!(total.changed[ORDER].documents, 2);
         assert_eq!(total.changed[ORDER].samples.len(), 1);
         assert_eq!(total.served, dong.served);
+    }
+
+    /// The command's comparison reads pairs a line each, a missing or null side as no document,
+    /// and writes what the switch's comparison holds.
+    #[test]
+    fn the_command_compares_pairs_read_a_line_each() -> anyhow::Result<()> {
+        let lines = [
+            json!({"served": {"pnu": "a", "n": "1"}, "new": {"pnu": "a", "n": 1}}),
+            json!({"served": {"pnu": "b", "n": "2"}, "new": {"pnu": "b", "n": 2}}),
+            json!({"served": {"pnu": "c"}, "new": {"pnu": "c"}}),
+            json!({"served": null, "new": {"pnu": "d"}}),
+            json!({"served": {"pnu": "e"}}),
+        ]
+        .iter()
+        .map(JsonValue::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+        let compared = compare_documents(format!("{lines}\n\n").as_bytes())?;
+        assert_eq!(compared["pairs"], 5);
+        assert_eq!(compared["differ"], 4);
+        assert_eq!(
+            compared["formats"],
+            json!({"n": {"served": ["string"], "new": ["number"]}})
+        );
+        assert_eq!(compared["changed"]["n"]["documents"], 2);
+        assert_eq!(
+            compared["changed"]["n"]["samples"],
+            json!(["string -> number"])
+        );
+        let refused = compare_documents("[1]\n".as_bytes()).expect_err("a list was read as a pair");
+        assert!(format!("{refused:#}").contains("line 1"), "{refused:#}");
+        Ok(())
     }
 }
