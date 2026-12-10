@@ -40,10 +40,11 @@
       "pool": "default_pool",
       "pipeline_graph_edges": [],
       "reads_data_contracts": true,
-      "enabled": true,
-      "enabled_since": "2026-10-01T14:51:40Z",
-      "dagster_stage": "proxied",
-      "started_once_after_deploy": true,
+      "enabled": false,
+      "disabled_reason": "retired: replaced by each AWS load lane's contract step (orchestration/dagster/aws/definitions.py contract_definitions, root ADR-0609 §2): the data contracts' executable checks run on the tables a load wrote, in its run, as blocking Dagster asset checks. Deleted in the host-removal PR (coordinator 2026-12-10, msg_c1207a4f4874).",
+      "enabled_since": null,
+      "dagster_stage": "airflow",
+      "started_once_after_deploy": false,
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "An operation, not a data producer: `unchanged` is its normal outcome. That it keeps finishing is the done bound."

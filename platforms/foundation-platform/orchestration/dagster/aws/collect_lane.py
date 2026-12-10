@@ -203,6 +203,40 @@ def lanes_here(platform=None, job_list=None):
             if not lane.get("paused") and (lane["handover"] in (OVERLAP, NONE) or job_id not in hosted)}
 
 
+def runs_nowhere(platform=None, job_list=None, graph=None):
+    """The enabled jobs neither side runs, each with why: not on the host (job_specs.runs_on_host: enabled and of a class
+    its host_scope keeps) and no lane here (lanes_here). A lane the contract pauses counts only with its
+    `paused_reason`. host_scope=collection took every derived job off the host around 2026-11-13..27, and the 17 that
+    had no lane yet stopped with nothing failing (W121g; W134, coordinator 2026-12-10): a job the list keeps on must
+    run somewhere, or be off with its `disabled_reason`. A contract test, so a PR that leaves one is refused."""
+    platform = platform or contract()
+    job_list = job_list or jobs()
+    graph = graph if graph is not None else json.loads(GRAPH.read_text(encoding="utf-8"))
+    hosted = _job_specs().runs_on_host(job_list, graph)
+    lanes, here = platform["collect"]["lanes"], lanes_here(platform, job_list)
+    enabled = [job["id"] for job in job_list["jobs"] if job["enabled"]] + [job["id"] for job in job_list.get("aws_jobs", [])]
+    nowhere = {}
+    for job_id in enabled:
+        lane = lanes.get(job_id)
+        if job_id in hosted or job_id in here or (lane and lane.get("paused") and str(lane.get("paused_reason", "")).strip()):
+            continue
+        nowhere[job_id] = ("no AWS lane" if lane is None else "paused with no paused_reason" if lane.get("paused")
+                           else f"its {lane['handover']} lane waits for the host, which does not run it")
+    return nowhere
+
+
+def switched_off(platform=None, job_list=None):
+    """{job id: its disabled_reason} of the jobs the list keeps off that no lane here runs either: what runs_nowhere
+    lets pass, printed by its contract test on every run so a job switched off while its lane is pending is not
+    forgotten (coordinator 2026-12-10). A job off on the host because its lane runs here is not among them. That
+    each says why is job_specs' rule (load_specs: off and without a timer, disabled_reason says what turns it on)."""
+    platform = platform or contract()
+    job_list = job_list or jobs()
+    here = lanes_here(platform, job_list)
+    return {job["id"]: job.get("disabled_reason", "") for job in job_list["jobs"]
+            if not job["enabled"] and job["id"] not in here}
+
+
 def resolve(document, pointer):
     """The value at JSON pointer `pointer` ("/a/b") in `document`."""
     value = document

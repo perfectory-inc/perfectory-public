@@ -35,7 +35,8 @@
         "first_run": {
           "estimate_seconds": 300,
           "estimated_from": "computed, on the same template unit (root ADR-0386): silver_refresh_building_permit_demolition_loss 161 s for a 15 MB release and _parking 251 s for 59 MB; this lane's newest object is 5.3 MB (23 MB unzipped, 106,429 rows) in R2 (2026-11-11), and its compare splits into 17 시도 buckets"
-        }
+        },
+        "unmeasured_reason": "switched off on the host by host_scope=collection before its first measured run (root ADR-0625 2026-12-10 addendum): its runs will be its AWS lane's, which measures them; the pull request that lands the lane switches it on."
       },
       "pool": "duckdb",
       "memory_claim": {
@@ -50,9 +51,10 @@
         "reference-legal-dong-code-snapshot-to-silver-real-estate-broker-office",
         "reference-legal-dong-code-change-to-silver-real-estate-broker-office"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-12T03:00:00Z",
-      "dagster_stage": "dagster",
+      "enabled": false,
+      "disabled_reason": "AWS lane pending, owner W121g (coordinator 2026-12-10, msg_c1207a4f4874): host_scope=collection took this derived job off the host and no AWS lane runs it yet, so it runs nowhere until its lane lands; that PR turns it on (collect_lane.runs_nowhere).",
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, the gap root ADR-0616 §7 accepts, so no change is owed here meanwhile. Before the move: 72 h (the provider publishes a new national file every day (expected_cadence daily, max_age_hours 72, in the endpoint catalog; one per day 2026-10-28..11-09 in the Bronze ledger) and offices register and close every day; this lane has not run yet, so its first change is its first load (root ADR-0457).)"

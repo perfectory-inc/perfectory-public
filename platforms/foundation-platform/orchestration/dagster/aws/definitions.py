@@ -1076,9 +1076,15 @@ def definitions():
         checks.extend(filter(None, [contract_definitions(job_id, lane, platform, declaration)]))
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,
                              jobs=jobs, schedules=schedules)
-    # Root ADR-0632: each Lakekeeper table a lane here materializes is maintained the day it changed.
-    tables = sorted({".".join(key.path[1:]) for job_id, lane in lanes.items()
-                     for key in lane_keys(job_id, lane, declaration) if key.path[0] == "iceberg"})
+    # Root ADR-0632: each Lakekeeper table a lane here writes (its write grants: one writer each) is maintained the day
+    # it changed, after the assets that materialize it. Read from the lanes' asset keys alone, the three tables of the
+    # place-link lane, cut into slices, had no maintenance (W134 2026-12-10, retiring the host's lakehouse_maintenance).
+    materialized_by = {}
+    for job_id, lane in lanes.items():
+        keys = lane_keys(job_id, lane, declaration)
+        for table in declaration["lanes"].get(job_id, {}).get("write", []):
+            materialized_by[table] = [table_key(table)] if table_key(table) in keys else keys
+    tables = sorted(materialized_by)
     # Root ADR-0636: the catalog outbox is delivered after a collector here wrote (its orphan_candidate.displaced rows),
     # and after a load whose job writes a node the pipeline graph says emits outbox events (W130).
     relay = outbox.definitions([asset_key(job_id) for job_id, lane in sorted(lanes.items())
@@ -1086,7 +1092,7 @@ def definitions():
                                inputs_changed(), platform)
     # Root ADR-0642: the audit chain's import and witness, defined once the contract's audit.enabled is on.
     # W135: the stores outside the catalog that a lane observes (observed.py).
-    return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables), relay,
+    return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables, materialized_by=materialized_by), relay,
                              audit.definitions(platform), observed.definitions(observed.observed_by(lanes), platform))
 
 

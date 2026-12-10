@@ -751,6 +751,8 @@ def dagster_order(jobs, feeders):
     # reconciler is `proxied` before the first job it starts moves, and `dagster` after the last.
     for job in jobs["jobs"]:
         for started in started_for(jobs, job):
+            if not by_id[started]["enabled"]:
+                continue  # one it names that the list keeps off it skips, and so starts nothing (load_specs)
             if stages[started] == "dagster" and stages[job["id"]] not in DAGSTER_RUNS:
                 problems.append(f"{started}: Dagster decides it, but {job['id']}, which starts it when it is owed a "
                                 f"run, runs in Airflow; {job['id']} moves to proxied first")
@@ -1297,9 +1299,11 @@ def load_specs(jobs=None, graph=None):
             # Root ADR-0333 §7: the reconciler starts a job whose one asset's inputs moved past what it
             # read. It reads a Gold's recorded pins or a lane's reads; a job making several assets (the
             # 2026-10-28 panel rebuild that cut gold.unit_price off) has no one read version to compare.
+            # One it names that the list keeps off it skips, as it skips one the host's scope leaves out
+            # (on_host, root ADR-0625): a lane switched off until its AWS lane lands keeps its line here.
             other = by_id[name]
-            if started_by(other) != "inputs" or not other["enabled"] and job["enabled"]:
-                raise JobListError(f"{job_id}: reconciles {name}, which is not an enabled `inputs` job")
+            if started_by(other) != "inputs":
+                raise JobListError(f"{job_id}: reconciles {name}, which is not an `inputs` job")
             # A by-PNU bake serving several lanes is the exception: each lane records its own reads. So
             # is a job making several Gold tables (the panel rebuild, root ADR-0333 §7 stage 2): each records its own
             # pins; a table it makes and reads itself (the unit price join) is a step of its run.

@@ -44,9 +44,10 @@
       "retries": 0,
       "pipeline_graph_edges": [],
       "reads_data_contracts": true,
-      "enabled": true,
-      "enabled_since": "2026-10-14T19:37:57Z",
-      "dagster_stage": "proxied",
+      "enabled": false,
+      "disabled_reason": "retired: replaced by the AWS maintenance lane (orchestration/dagster/aws/maintenance.py, root ADR-0632: Iceberg's own compaction and expiry of every Lakekeeper table an AWS lane materializes, at lakehouse-maintenance.contract.json aws.beat). The tables only this job reached are the old catalog's, which no job writes any more. Deleted in the host-removal PR (coordinator 2026-12-10, msg_c1207a4f4874).",
+      "enabled_since": null,
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "An operation, not a data producer: `unchanged` is its normal outcome. That it keeps finishing is the done bound."

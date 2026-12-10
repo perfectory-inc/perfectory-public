@@ -44,10 +44,11 @@
       "pipeline_graph_edges": [
         "silver-parcel-boundaries-to-parcel-edition-readiness"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-04T00:00:00Z",
-      "dagster_stage": "shadow",
-      "started_once_after_deploy": true,
+      "enabled": false,
+      "disabled_reason": "AWS lane pending, owner W130c (coordinator 2026-12-10, msg_c1207a4f4874): host_scope=collection took this derived job off the host and no AWS lane runs it yet, so it runs nowhere until its lane lands; that PR turns it on (collect_lane.runs_nowhere).",
+      "enabled_since": null,
+      "dagster_stage": "airflow",
+      "started_once_after_deploy": false,
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."

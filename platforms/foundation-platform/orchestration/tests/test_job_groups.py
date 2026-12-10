@@ -11,6 +11,13 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "dags"))
 
 import job_specs  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import moved_off  # noqa: E402
+
+
+def setUpModule():
+    # The host's rules about the jobs the AWS move switched off stand until the host-removal PR (moved_off).
+    moved_off.read_as_before_the_move()
 
 
 def real_inputs():

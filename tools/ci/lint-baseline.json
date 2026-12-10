@@ -177,7 +177,7 @@
    "B905": 1
   },
   "platforms/foundation-platform/orchestration/tests/test_by_pnu_lane_cutover.py": {
-   "F401": 2,
+   "F401": 1,
    "PLW1510": 1
   },
   "platforms/foundation-platform/orchestration/tests/test_by_pnu_pack_bake.py": {

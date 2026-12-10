@@ -24,6 +24,15 @@ sys.path.insert(0, str(ORCHESTRATION / "dags"))
 
 import job_specs  # noqa: E402
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import moved_off  # noqa: E402
+
+
+def setUpModule():
+    # The host's rules about the jobs the AWS move switched off stand until the host-removal PR (moved_off).
+    moved_off.read_as_before_the_move()
+
+
 PLATFORM = job_specs.PLATFORM_ROOT
 sys.path.insert(0, str(PLATFORM / "infra/lakehouse/spark/jobs"))
 import by_pnu_kinds  # noqa: E402

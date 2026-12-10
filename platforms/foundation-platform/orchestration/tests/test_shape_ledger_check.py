@@ -42,10 +42,13 @@ class Differences(unittest.TestCase):
         for relative, key in ((check.LAKEHOUSE, "tables"), (check.POSTGRES, "tables_with_rows")):
             self.assertIn(key, json.loads((PLATFORM / relative).read_text(encoding="utf-8")))
 
-    def test_it_runs_after_every_deploy_and_daily(self):
+    def test_it_waits_for_its_aws_lane_and_says_so(self):
+        # host_scope=collection stopped it on the host, and a deploy starts no job the list keeps off; its AWS lane
+        # (owner W134) runs it again after every deploy and daily (root ADR-0625 2026-12-10 addendum).
         jobs = json.loads((PLATFORM / "orchestration/jobs.v1.json").read_text(encoding="utf-8"))["jobs"]
         job = next(job for job in jobs if job["id"] == "shape_ledger_check")
-        self.assertTrue(job["enabled"] and job["started_once_after_deploy"])
+        self.assertFalse(job["enabled"] or job["started_once_after_deploy"])
+        self.assertTrue(job["disabled_reason"].startswith("AWS lane pending, owner W134"))
         self.assertEqual(job["systemd_service"], "foundation-shape-ledger-check.service")
 
 

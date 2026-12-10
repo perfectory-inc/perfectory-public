@@ -23,6 +23,13 @@ import asset_reconcile  # noqa: E402
 import job_specs  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "infra/lakehouse/spark/jobs"))
 import platform_contracts  # noqa: E402  (the contracts' pairing of a Gold with its versions table)
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import moved_off  # noqa: E402
+
+
+def setUpModule():
+    # The host's rules about the jobs the AWS move switched off stand until the host-removal PR (moved_off).
+    moved_off.read_as_before_the_move()
 
 T0 = 1_800_000_000.0  # a synthetic instant; snapshots are minutes after it
 
