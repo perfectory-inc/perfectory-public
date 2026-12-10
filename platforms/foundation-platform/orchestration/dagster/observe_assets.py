@@ -117,7 +117,7 @@ def _reaches(edges, start, goal):
 
 
 # The relations whose edge closes a loop without being a dependency (feedback_edges).
-FEEDBACK_RELATIONS = ("schedules", "anchors")
+FEEDBACK_RELATIONS = ("schedules", "anchors", "validates")
 
 
 def feedback_edges(graph):
@@ -127,7 +127,10 @@ def feedback_edges(graph):
     root ADR-0352, ADR-0384) — scheduling state, not data — and an `anchors` edge by which a load reads
     a table only at a snapshot an earlier step recorded, never its head (the map-edit ledger pinning each
     edit to the served build it was made over, root ADR-0621 §3; its lane's `pinned_reads`, W135) — the
-    table's past, not its change. An asset graph has no cycles, so these are
+    table's past, not its change — and a `validates` edge by which a load's check reads a table to judge what
+    the load wrote, never to make it (the region rule reading the 법정동 code tables that the boundaries feed,
+    root ADR-0624 2026-12-10 addendum; the AWS lanes' collect_lane.check_reads) — the check's input, not
+    the data's. An asset graph has no cycles, so these are
     the asset's metadata, not its deps; any other cycle is refused, so a new one is a decision, not a
     hang (dagster-airlift walks deps recursively and never returns on a cycle)."""
     types = {node["id"]: node["type"] for node in graph["nodes"]}

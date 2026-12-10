@@ -400,7 +400,9 @@ AWS 에서 계보 도출(`lineage_derive`, b7f652cd)의 계약 단계가 지역 
   - `silver-parcel-number-change-history-to-reference-legal-dong-code-change`: 짝짓기가 공식 이력 head 를 읽는다.
   - `source-vworld-dataset-to-silver-parcel-number-change-history`: AWS 수집·적재 레인이 돈다.
 - **`validates` 간선으로만 읽는 표는 레인의 입력이 아니다**(`collect_lane.check_reads`). 권한은 받아 검사가 읽지만, 그 표의 변화는
-  적재를 시작하지도 기다리게 하지도 않는다. 검사는 레인의 다음 run 에서 다시 판정한다.
+  적재를 시작하지도 기다리게 하지도 않는다. 검사는 레인의 다음 run 에서 다시 판정한다. 호스트 관측 자산 그래프도 같은 규칙이다: 고리를 닫는
+  `validates` 간선은 `schedules`·`anchors` 처럼 메타데이터이고 의존이 아니다(`observe_assets.FEEDBACK_RELATIONS`).
 - 지역 규칙이 걸린 표를 쓰는 레인(`lineage_derive`, `parcel_registry`, `parcel_boundaries_silver`)은 코드 스냅숏·변경 표의 `validates` 간선을 가진다.
 - 시험: `test_lakekeeper_declaration.test_a_disabled_edge_grants_nothing_and_names_no_table`,
-  `test_aws_collect_lane.LoadsAfterLoads`(검사의 읽기는 입력이 아니고 고리를 끊는다, 실제 경계 적재는 코드 표 권한을 받지만 기다리지 않는다, 실제 레인에 고리 없음).
+  `test_aws_collect_lane.LoadsAfterLoads`(검사의 읽기는 입력이 아니고 고리를 끊는다, 실제 경계 적재는 코드 표 권한을 받지만 기다리지 않는다, 실제 레인에 고리 없음),
+  `test_dagster_observe.test_a_table_only_a_check_reads_validates_and_does_not_feed`.
