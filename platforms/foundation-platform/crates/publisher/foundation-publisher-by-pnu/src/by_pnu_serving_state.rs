@@ -169,18 +169,21 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
             schema_version: STATE_SCHEMA_VERSION,
             unit: lane.unit(),
             cut_over: false,
+            gold_iceberg_snapshot_id: current_snapshot(gold_table(lane)).await?,
         });
     }
     let state = read_state(&store, current_snapshot(gold_table(lane)).await?).await?;
     write_state(&state)
 }
 
-/// The state of a pack-only lane before its first publish.
+/// The state of a pack-only lane before its first publish, with its Gold table's head: the snapshot its store serves
+/// nothing of yet (the AWS bake reports it, W134).
 #[derive(Serialize)]
 struct NotCutOver {
     schema_version: &'static str,
     unit: &'static str,
     cut_over: bool,
+    gold_iceberg_snapshot_id: Option<String>,
 }
 
 fn write_json(value: &impl Serialize) -> anyhow::Result<()> {

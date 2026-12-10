@@ -50,7 +50,10 @@ pub(super) struct Served {
 /// it serves.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum LaneState {
-    NotCutOver,
+    /// `gold`: the Gold table's head, which the lane's store serves nothing of yet.
+    NotCutOver {
+        gold: Option<String>,
+    },
     Serves(Box<Served>),
 }
 
@@ -107,7 +110,9 @@ pub(super) fn served(state: &Value) -> anyhow::Result<LaneState> {
         state["schema_version"]
     );
     if state["cut_over"] == Value::Bool(false) {
-        return Ok(LaneState::NotCutOver);
+        return Ok(LaneState::NotCutOver {
+            gold: text(&state["gold_iceberg_snapshot_id"]),
+        });
     }
     let packs = &state["section_packs"];
     ensure!(

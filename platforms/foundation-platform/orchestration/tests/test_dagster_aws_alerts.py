@@ -2,7 +2,8 @@
 ADR-0616 §6), one per lane per incident and one line when it is over (W134, coordinator 2026-12-10).
 
 orchestration/dagster/aws/alerts.py against a real Dagster instance (in memory): jobs and assets that fail and succeed
-under a lane's tag, freshness state changes, and a check that fails. The topic is stood in for; what would be published
+under a lane's tag, freshness state changes, a check that fails, a load left behind its inputs (Dagster's clock frozen
+at the hours that matter) and a sensor whose stored state a hand set. The topic is stood in for; what would be published
 is read back. The message is AWS Chatbot's custom notification and carries no error text: the runs' failures here say
 `a secret-looking answer`, and nothing of it is sent. Skips where Dagster is not installed; the observer's image runs it
 (scripts/verify/foundation-dagster-observe.sh).
@@ -213,6 +214,191 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.change(stale, FreshnessState.PASS, FreshnessState.FAIL, 2.0)
         self.tick(repository, cursor)
         self.assertIn("Lane recovered", self.texts()[-1])
+
+    def test_a_load_behind_its_inputs_for_a_day_is_its_lanes_incident_until_it_caught_up(self):
+        from dagster import DataVersion, Definitions, MaterializeResult, asset
+        from dagster._core.test_utils import freeze_time
+
+        version = {"value": "1"}
+
+        @asset(name="x_collect")
+        def source():
+            return MaterializeResult(data_version=DataVersion(version["value"]))
+
+        @asset(name="x_load", deps=[source])
+        def table():
+            return MaterializeResult()
+
+        repository = Definitions(assets=[source, table]).get_repository_def()
+        start, hour = 1_800_000_000.0, 3600.0
+        with freeze_time(start):
+            self.launch(source, "x_collect")
+            self.launch(table, "x_load")
+            cursor = self.tick(repository)
+            version["value"] = "2"
+            self.launch(source, "x_collect")
+            cursor = self.tick(repository, cursor)
+        with freeze_time(start + 23 * hour):
+            cursor = self.tick(repository, cursor)
+        self.assertEqual(self.texts(), [], "behind for less than a day is no incident")
+        with freeze_time(start + 25 * hour):
+            cursor = self.tick(repository, cursor)
+            [text] = self.texts()
+            self.assertIn("Lane is behind its inputs", text)
+            self.assertIn("lane `x_load` · asset `x_load`", text)
+            cursor = self.tick(repository, cursor)
+            self.launch(table, "x_load")
+            cursor = self.tick(repository, cursor)
+        self.assertEqual(len(self.topic.messages), 1, "sent once; a run's success does not end it, catching up does")
+        with freeze_time(start + 26 * hour):
+            self.tick(repository, cursor)
+        self.assertIn("Lane recovered", self.texts()[-1])
+        self.assertIn("caught up with its inputs", self.texts()[-1])
+
+    def test_a_load_that_runs_but_stays_behind_its_moving_inputs_is_no_incident(self):
+        from dagster import DataVersion, Definitions, MaterializeResult, asset
+        from dagster._core.test_utils import freeze_time
+
+        version = {"value": 0}
+
+        @asset(name="x_collect")
+        def source():
+            version["value"] += 1
+            return MaterializeResult(data_version=DataVersion(str(version["value"])))
+
+        @asset(name="x_load", deps=[source])
+        def table():
+            return MaterializeResult()
+
+        repository = Definitions(assets=[source, table]).get_repository_def()
+        start, hour = 1_800_000_000.0, 3600.0
+        with freeze_time(start):
+            self.launch(source, "x_collect")
+            self.launch(table, "x_load")
+            cursor = self.tick(repository)
+        # Every half day the load catches up with its input and the input moves on: each read finds it behind, for
+        # longer than a day since the first, and each of its materializations restarts the day.
+        for at in (1, 13, 25, 37):
+            with freeze_time(start + at * hour):
+                self.launch(table, "x_load")
+                self.launch(source, "x_collect")
+                cursor = self.tick(repository, cursor)
+        self.assertEqual(self.texts(), [])
+
+    def test_a_load_that_keeps_waiting_for_a_day_is_behind_until_a_run_settles_it(self):
+        from dagster import DataVersion, Definitions, MaterializeResult, asset
+        from dagster._core.test_utils import freeze_time
+
+        waits = {"value": False}
+        waiting = self.alerts.collect_lane.WAITING
+
+        @asset(name="x_collect")
+        def source():
+            return MaterializeResult(data_version=DataVersion("1"))
+
+        @asset(name="x_load", deps=[source])
+        def table():
+            # A run that waits materializes at its unchanged data version (definitions.collector, W129 #2279).
+            return MaterializeResult(data_version=DataVersion("loaded"),
+                                     metadata={"outcome": waiting if waits["value"] else "changed"})
+
+        repository = Definitions(assets=[source, table]).get_repository_def()
+        start, hour = 1_800_000_000.0, 3600.0
+        with freeze_time(start):
+            self.launch(source, "x_collect")
+            self.launch(table, "x_load")
+            cursor = self.tick(repository)
+        # Its runs wait from here on: each records the inputs' current versions, and none restarts the day.
+        waits["value"] = True
+        for at in (1, 13):
+            with freeze_time(start + at * hour):
+                self.launch(table, "x_load")
+                cursor = self.tick(repository, cursor)
+        self.assertEqual(self.texts(), [], "waiting for less than a day is no incident")
+        with freeze_time(start + 25 * hour):
+            self.launch(table, "x_load")
+            cursor = self.tick(repository, cursor)
+            [text] = self.texts()
+            self.assertIn("Lane is behind its inputs", text)
+            self.assertIn("lane `x_load` · asset `x_load`", text)
+        waits["value"] = False
+        with freeze_time(start + 26 * hour):
+            self.launch(table, "x_load")
+            self.tick(repository, cursor)
+        self.assertIn("Lane recovered", self.texts()[-1])
+
+    def test_a_sensor_stopped_by_hand_is_its_own_incident_until_its_stored_state_agrees_with_its_code(self):
+        from dagster import DefaultSensorStatus, Definitions, SkipReason, sensor
+        from dagster._core.definitions.run_request import InstigatorType
+        from dagster._core.remote_origin import (RegisteredCodeLocationOrigin, RemoteInstigatorOrigin,
+                                                 RemoteRepositoryOrigin)
+        from dagster._core.scheduler.instigation import InstigatorState, InstigatorStatus
+        from dagster._core.test_utils import instance_for_test
+
+        # An instance on disk with the schedule storage the AWS one has; an ephemeral one stores no states.
+        held = instance_for_test()
+        self.instance = held.__enter__()
+        self.addCleanup(held.__exit__, None, None, None)
+
+        @sensor(name="x_collect_automation", default_status=DefaultSensorStatus.RUNNING)
+        def lane_sensor(context):
+            return SkipReason("nothing to start")
+
+        repository = Definitions(sensors=[lane_sensor]).get_repository_def()
+
+        def stored(status, location=self.alerts.LOCATION):
+            origin = RemoteInstigatorOrigin(
+                repository_origin=RemoteRepositoryOrigin(
+                    code_location_origin=RegisteredCodeLocationOrigin(location_name=location),
+                    repository_name=repository.name),
+                instigator_name="x_collect_automation")
+            return InstigatorState(origin, InstigatorType.SENSOR, status)
+
+        cursor = self.tick(repository)
+        self.instance.add_instigator_state(stored(InstigatorStatus.STOPPED, location="another-location"))
+        self.instance.add_instigator_state(stored(InstigatorStatus.DECLARED_IN_CODE))
+        cursor = self.tick(repository, cursor)
+        self.assertEqual(self.texts(), [], "the code's own state, or another location's, is no drift")
+        self.instance.update_instigator_state(stored(InstigatorStatus.STOPPED))
+        cursor = self.tick(repository, cursor)
+        [text] = self.texts()
+        self.assertIn("Sensor state drifted", text)
+        self.assertIn("`x_collect_automation` is STOPPED in storage and RUNNING in its code", text)
+        cursor = self.tick(repository, cursor)
+        self.assertEqual(len(self.topic.messages), 1, "an open drift is not sent again")
+        self.instance.update_instigator_state(stored(InstigatorStatus.RUNNING))
+        self.tick(repository, cursor)
+        self.assertIn("Lane recovered", self.texts()[-1])
+        self.assertIn("`x_collect_automation`", self.texts()[-1])
+
+    def test_a_service_left_behind_its_gold_is_its_lanes_incident_until_a_run_serves_the_gold_head(self):
+        from dagster import AssetKey, AssetSpec, Definitions, MaterializeResult, multi_asset
+
+        findings, key = self.alerts.findings, AssetKey(["collect", "x_bake"])
+        found = {"gold_snapshot": "900", "served_snapshot": "900"}
+
+        @multi_asset(specs=[AssetSpec(key)], check_specs=findings.specs(key))
+        def lane():
+            yield MaterializeResult(asset_key=key)
+            yield from findings.results(key, {findings.SUMMARY_KEY: dict(found)})
+
+        repository = Definitions(assets=[lane]).get_repository_def()
+        self.launch(lane, "x_bake")
+        cursor = self.tick(repository)
+        found["gold_snapshot"] = "901"
+        self.launch(lane, "x_bake")
+        cursor = self.tick(repository, cursor)
+        [text] = self.texts()
+        self.assertIn("Lane check failed", text)
+        self.assertIn("lane `x_bake` · check `served_current`", text)
+        self.launch(lane, "x_bake")
+        cursor = self.tick(repository, cursor)
+        self.assertEqual(len(self.topic.messages), 1, "one incident per lane; its run's success does not end it")
+        found["served_snapshot"] = "901"
+        self.launch(lane, "x_bake")
+        self.tick(repository, cursor)
+        self.assertIn("Lane recovered", self.texts()[-1])
+        self.assertIn("check `served_current` passed", self.texts()[-1])
 
     def test_a_failed_check_is_sent_once_and_a_blocking_or_unjudged_one_is_not(self):
         # Coordinator 2026-12-09 (W135): the one route of every lane's checks. A blocking check fails its run, which
