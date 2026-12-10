@@ -15,17 +15,15 @@
 #   instance there and write none;
 # - the identity migrate task: the identity ledger's access list, its migrations (the identity image's migrator), the
 #   runtime grants and the role check, the host's steps (platforms/identity-platform/docker-compose.yml);
-# - the service: one task of Zitadel (`zitadel start`, plain HTTP: TLS ends at Cloudflare), Login V2, cloudflared,
-#   which runs the tunnel infra/identity-edge made and reads its token from that stack's secret, and identity-api (the
-#   staff's sessions and policy decisions over the identity ledger; its audience is the project the configuration
-#   made). Only the public paths reach the task (identity-edge's ingress); staff administer Zitadel through ECS Exec
-#   port forwarding.
+# - the service: one task of Zitadel (`zitadel start`, plain HTTP: TLS ends at Cloudflare), Login V2 and cloudflared,
+#   which runs the tunnel infra/identity-edge made and reads its token from that stack's secret. Only the public paths
+#   reach the task (identity-edge's ingress); staff administer Zitadel through ECS Exec port forwarding.
 #
 # - the identity config task (identity-config.tf): Zitadel's own configuration, infra/identity-zitadel, applied against
 #   the task's own Zitadel after the setup task and before the service.
 #
-# identity-api's caller is the staff plane (staff.tf): its private name is here, the port it opens is there. The
-# identity ledger's move is identity-ledger.tf; the issuer's DNS is infra/identity-edge (contract identity.serving).
+# identity-api (the staff's sessions and policy decisions over the identity ledger) runs in the staff plane's task
+# (staff.tf), on its loopback beside its one caller, as on the data host. The identity ledger's move is identity-ledger.tf; the issuer's DNS is infra/identity-edge (contract identity.serving).
 #
 # Everything that runs waits for the release's identity image (var.identity_image): the record of that release also
 # mirrored Zitadel's, Login V2's, cloudflared's and the AWS CLI's images (images.mirrors), so a plan before it makes
@@ -176,7 +174,7 @@ locals {
   identity_execution_secrets = {
     setup   = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_owner.arn]
     migrate = [aws_db_instance.platform.master_user_secret[0].secret_arn, aws_secretsmanager_secret.identity_database.arn]
-    service = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, data.aws_secretsmanager_secret.identity_tunnel.arn, aws_secretsmanager_secret.identity_results.arn]
+    service = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, data.aws_secretsmanager_secret.identity_tunnel.arn]
     config  = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, aws_secretsmanager_secret.identity_config.arn]
     ledger  = [aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_results.arn]
     # The owner's password's move (owner-password.tf): its Zitadel's, the admin token and the owner's id.
@@ -448,8 +446,7 @@ locals {
   }
 }
 
-# The service's task: Zitadel, Login V2 (which calls Zitadel in the task under the issuer's name), cloudflared and
-# identity-api.
+# The service's task: Zitadel, Login V2 (which calls Zitadel in the task under the issuer's name) and cloudflared.
 resource "aws_ecs_task_definition" "identity" {
   count                    = local.identity_runs ? 1 : 0
   family                   = local.identity_service.name
@@ -514,43 +511,7 @@ resource "aws_ecs_task_definition" "identity" {
       healthCheck      = { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.identity_tunnel_metrics, "ready"], interval = 15, timeout = 5, retries = 4, startPeriod = 30 }
       logConfiguration = local.identity_logs
     },
-    {
-      # Verifies Zitadel's access tokens for the configuration's project (its results, written before this task
-      # starts) with the issuer's published keys; its database password reaches sqlx as PGPASSWORD (sqlx-postgres
-      # 0.8.6 takes it when the URL names none), so the URL carries none. Ready = its database and its verifier
-      # configuration, never the issuer.
-      name      = "api"
-      image     = var.identity_image
-      essential = true
-      environment = [
-        { name = "IDENTITY_API_BIND_ADDR", value = "0.0.0.0:${local.identity_service.api_port}" },
-        { name = "IDENTITY_DATABASE_URL", value = "postgres://${local.identity.database.api}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.identity.database.name}?sslmode=require" },
-        { name = "IDENTITY_ZITADEL_ISSUER_URL", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
-      ]
-      secrets = [
-        { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:api::" },
-        { name = "IDENTITY_API_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
-      ]
-      linuxParameters  = { initProcessEnabled = true }
-      healthCheck      = { command = ["CMD", "/usr/local/bin/identity-api", "--healthcheck"], interval = 15, timeout = 5, retries = 4, startPeriod = 30 }
-      logConfiguration = local.identity_logs
-    },
   ])
-}
-
-# identity-api's name in the platform's private namespace (contract staff.identity_api_name): its one caller, the staff
-# plane, reaches it on the api port, the one port the identity group lets in (staff.tf). As the code servers' names
-# (code-servers.tf): no health_check_custom_config, the container's health check decides.
-resource "aws_service_discovery_service" "identity" {
-  name = local.contract.staff.identity_api_name
-  dns_config {
-    namespace_id   = aws_service_discovery_private_dns_namespace.platform.id
-    routing_policy = "MULTIVALUE"
-    dns_records {
-      type = "A"
-      ttl  = 10
-    }
-  }
 }
 
 resource "aws_ecs_service" "identity" {
@@ -573,10 +534,6 @@ resource "aws_ecs_service" "identity" {
     subnets          = [for subnet in aws_subnet.private : subnet.id]
     security_groups  = [aws_security_group.tasks.id, aws_security_group.identity.id]
     assign_public_ip = false
-  }
-  # identity-api's private name, which the staff plane calls (staff.tf); ECS registers the running task.
-  service_registries {
-    registry_arn = aws_service_discovery_service.identity.arn
   }
   # A green apply means the new task runs (see the Dagster services).
   wait_for_steady_state = true

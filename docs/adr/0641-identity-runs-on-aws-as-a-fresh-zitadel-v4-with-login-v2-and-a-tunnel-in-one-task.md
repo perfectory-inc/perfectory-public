@@ -57,3 +57,11 @@
 - 더니어의 세션 로그인 `dawneer_session` 과 `tower_sessions.session` 표는 AWS 부트스트랩이 호스트와 같은 모양으로 만든다. 더니어의 OIDC 클라이언트는 구성 결과의 최상위 키 `<이름>_client_id`·`<이름>_client_secret` 이다(ECS 의 json-key 는 최상위만 읽는다).
 - 더니어는 시작할 때 발급자의 디스커버리 문서를 읽고, 없으면 멈춘다. 그래서 서비스는 `identity.serving` 이 켜진 뒤에만 돈다. 창(W130 P3) 전까지는 밖에서 닿는 길이 없다(터널 없음, 포트 없음). 콘솔 터널·지도 편집 토큰·운영자 스위치의 Dagster 길은 창에서 더한다.
 - 비용(월, 계산): Fargate ARM 0.25 vCPU × 0.03725 × 730 = 6.80, 1 GB × 0.00409 × 730 = 2.99, Cloud Map 등록 하나 0.10, 비밀 하나 0.40, 로그 0.5 이하. 합계 약 10.8 USD.
+
+## 덧붙임 2026-12-10 (2): identity-api 는 직원 태스크의 루프백으로 (W130c)
+
+- 바로 위 덧붙임의 사설 이름(Cloud Map) 연결을 거둔다. 첫 직원 태스크들(05:41~05:58Z)은 모두 `Error: identity authorization is unavailable` 로 시작하자마자 끝났다. foundation-api 는 identity 주소를 HTTPS 이거나 루프백일 때만 받는다(`identity_token_verifier.rs` `parse_secure_endpoint_url`, fail-closed). `http://identity.<이름공간>:18082` 는 둘 다 아니었다.
+- 이 가드는 그대로 둔다. 대신 identity-api 를 직원 태스크의 컨테이너(`identity`)로 옮겨 `127.0.0.1:18082` 에서 듣게 한다. 호스트에서 foundation-api 가 `http://127.0.0.1:18082` 를 부르는 것과 같은 모양이다. 베어러 토큰이 태스크 밖 망으로 나가지 않는다.
+- 그래서 identity 태스크는 Zitadel·Login V2·cloudflared 세 컨테이너가 된다. Cloud Map 등록 `identity`, identity 그룹의 인그레스, 직원 그룹의 이그레스(18082)는 지운다. identity 보안 그룹으로는 아무것도 들어오지 않는다. 계약 `staff.identity_api_name` 도 지운다.
+- 직원 실행 역할은 identity DB 비밀(`identity.secrets.database`)을 읽어 identity-api 의 비밀번호를 넣는다. 이 비밀에는 identity 의 다른 역할 비밀번호도 있지만, 실행 역할은 ECS 에이전트만 쓴다. identity 서비스의 실행 역할이 이미 같은 비밀을 읽고 있었다. 비밀번호가 바뀌면 직원 서비스도 다시 시작한다(triggers `database_password`).
+- 비용(월, 계산): Cloud Map 등록 하나(0.10)가 빠진다. identity-api 는 직원 태스크의 1 GB 안에서 돈다. Fargate 증감은 없다.

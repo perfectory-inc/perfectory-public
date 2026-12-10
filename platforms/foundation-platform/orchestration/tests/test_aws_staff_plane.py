@@ -25,14 +25,14 @@ class StaffPlaneOnAws(unittest.TestCase):
         for address in ("aws_ecs_task_definition.staff", "aws_ecs_service.staff", "aws_iam_role.staff", "aws_iam_role.staff_execution"):
             self.assertIn("local.staff_runs", references(body(address)), address)
 
-    def test_nothing_comes_in_and_it_goes_out_to_identity_api_alone_besides_the_tasks_group(self) -> None:
+    def test_nothing_comes_in_and_it_goes_out_to_the_tunnel_s_edge_alone_besides_the_tasks_group(self) -> None:
         ingress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
                    and value.get("security_group_id") == "${aws_security_group.staff.id}"]
         self.assertEqual(ingress, [])
         egress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_egress_rule.")
                   and value.get("security_group_id") == "${aws_security_group.staff.id}"]
         # The console tunnel's edge port, at the cutover only (TheConsoleCutover).
-        self.assertEqual(egress, ["aws_vpc_security_group_egress_rule.staff_identity_api", "aws_vpc_security_group_egress_rule.staff_tunnel"])
+        self.assertEqual(egress, ["aws_vpc_security_group_egress_rule.staff_tunnel"])
         network = body("aws_ecs_service.staff")["network_configuration"][0]
         self.assertFalse(network["assign_public_ip"])
         self.assertEqual(network["security_groups"], ["${aws_security_group.tasks.id}", "${aws_security_group.staff.id}"])
@@ -45,14 +45,18 @@ class StaffPlaneOnAws(unittest.TestCase):
         self.assertIn('{ containerName = "api", condition = "HEALTHY" }', console)
         self.assertIn('healthCheck', container("api"))
 
-    def test_the_database_urls_carry_no_password_and_identity_api_is_its_private_name(self) -> None:
-        for name, secret in (("api", "foundation_runtime"), ("console", "staff_session")):
+    def test_the_database_urls_carry_no_password_and_identity_api_is_on_the_loopback(self) -> None:
+        for name, secret, key in (("api", "foundation_runtime", "password"), ("console", "staff_session", "password"), ("identity", "identity_database", "api")):
             text = container(name)
-            self.assertIn(f'{{ name = "PGPASSWORD", valueFrom = "${{aws_secretsmanager_secret.{secret}.arn}}:password::" }}', text)
+            self.assertIn(f'{{ name = "PGPASSWORD", valueFrom = "${{aws_secretsmanager_secret.{secret}.arn}}:{key}::" }}', text)
             for url in [line for line in text.splitlines() if "postgres://" in line]:
                 self.assertNotIn(":${", url.split("postgres://", 1)[1].split("@", 1)[0], name)
-        self.assertEqual(body("local.staff_identity_api"),
-                         "http://${local.staff.identity_api_name}.${aws_service_discovery_private_dns_namespace.platform.name}:${local.identity_service.api_port}")
+        # 2026-12-10: foundation-api takes an identity address only over HTTPS or on the loopback (fail-closed); a private
+        # name over plain HTTP stopped every start. identity-api listens on the task's loopback, foundation-api waits for it.
+        self.assertEqual(body("local.staff_identity_api"), "http://127.0.0.1:${local.identity_service.api_port}")
+        self.assertIn('{ name = "IDENTITY_API_BIND_ADDR", value = "127.0.0.1:${local.identity_service.api_port}" }', container("identity"))
+        self.assertIn('{ containerName = "identity", condition = "HEALTHY" }', container("api"))
+        self.assertIn("aws_secretsmanager_secret.identity_database.arn", json.dumps(body("data.aws_iam_policy_document.staff_execution")))
 
     def test_the_console_s_client_is_a_top_level_key_of_the_identity_results(self) -> None:
         # ECS takes a secret's JSON key by its top-level name only.

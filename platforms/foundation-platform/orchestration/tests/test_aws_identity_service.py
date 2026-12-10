@@ -51,15 +51,10 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn("identity_tokens.arn}:admin::", definitions)
         ingress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
                    and "aws_security_group.identity" in json.dumps(value)]
-        # The one way in: identity-api's port, from the staff plane's group (staff.tf); never Zitadel's.
-        self.assertEqual(ingress, ["aws_vpc_security_group_ingress_rule.identity_api_from_staff"])
-        rule = body("aws_vpc_security_group_ingress_rule.identity_api_from_staff")
-        self.assertEqual((rule["from_port"], rule["to_port"]), ("${local.identity_service.api_port}",) * 2)
-        self.assertEqual(rule["referenced_security_group_id"], "${aws_security_group.staff.id}")
-        # identity-api's private name for the staff plane: the service registers its task under it.
-        self.assertEqual(body("aws_ecs_service.identity")["service_registries"],
-                         [{"registry_arn": "${aws_service_discovery_service.identity.arn}"}])
-        self.assertEqual(body("aws_service_discovery_service.identity")["name"], "${local.contract.staff.identity_api_name}")
+        # Nothing comes in: identity-api runs in the staff plane's task, on its loopback (staff.tf, ADR-0641 addendum 2).
+        self.assertEqual(ingress, [])
+        self.assertNotIn("service_registries", body("aws_ecs_service.identity"))
+        self.assertFalse([address for address, _ in blocks() if address == "aws_service_discovery_service.identity"])
 
     def test_the_tunnel_reaches_cloudflare_s_edge_from_the_identity_task_alone(self) -> None:
         # 2026-12-08: the tasks' group lets out 443 only; cloudflared's edge port is 7844 (QUIC, then HTTP/2) and the
@@ -95,32 +90,33 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn("local.zitadel_environment", container("zitadel", "login"))
         self.assertIn("ZITADEL_PORT", json.dumps(body("local.zitadel_environment")))
         self.assertRegex(container("login", "cloudflared"), r'\{ name = "HOSTNAME", value = "::" \}')
-        self.assertIn('{ name = "TUNNEL_METRICS", value = local.identity_tunnel_metrics }', container("cloudflared", "api"))
+        self.assertIn('{ name = "TUNNEL_METRICS", value = local.identity_tunnel_metrics }', container("cloudflared", None))
         self.assertRegex(body("local.identity_tunnel_metrics"), r"^127\.0\.0\.1:\d+$")
-        self.assertIn('{ name = "IDENTITY_API_BIND_ADDR", value = "0.0.0.0:${local.identity_service.api_port}" }', container("api", None))
 
     def test_every_container_of_the_service_has_a_health_check_and_the_tunnel_s_asks_the_edge_connection(self) -> None:
         # 2026-12-08: cloudflared had no health check, so the service stood 1/1 for hours while the tunnel could not
         # reach Cloudflare's edge. Every essential container is checked; the apply waits for the service's steady state.
         definitions = body("aws_ecs_task_definition.identity")["container_definitions"]
         names = re.findall(r'^      name\s+= "([a-z]+)"', definitions, re.MULTILINE)
-        self.assertEqual(names, ["zitadel", "login", "cloudflared", "api"])
+        self.assertEqual(names, ["zitadel", "login", "cloudflared"])
         for index, name in enumerate(names):
             start = definitions.index(f'"{name}"')
             end = definitions.index(f'"{names[index + 1]}"', start) if index + 1 < len(names) else len(definitions)
             self.assertIn("healthCheck", definitions[start:end], name)
-        tunnel = definitions[definitions.index('"cloudflared"'):definitions.index('"api"')]
+        tunnel = definitions[definitions.index('"cloudflared"'):]
         self.assertIn('command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.identity_tunnel_metrics, "ready"]', tunnel)
         self.assertIs(body("aws_ecs_service.identity")["wait_for_steady_state"], True)
 
     def test_identity_api_checks_the_configured_project_and_its_url_carries_no_password(self) -> None:
-        definitions = body("aws_ecs_task_definition.identity")["container_definitions"]
-        api = definitions[definitions.index('"api"'):]
+        # identity-api runs in the staff plane's task (staff.tf, ADR-0641 addendum 2).
+        definitions = body("aws_ecs_task_definition.staff")["container_definitions"]
+        api = definitions[definitions.index('name      = "identity"'):definitions.index('name      = "api"')]
         self.assertIn('{ name = "IDENTITY_API_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" }', api)
         self.assertIn('{ name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:api::" }', api)
         url = api[api.index("IDENTITY_DATABASE_URL"):].split("value = ", 1)[1].split(" }", 1)[0]
         self.assertRegex(url, r'^"postgres://\$\{local\.identity\.database\.api\}@[^:@/]+\}:\$\{[^}]+\}/\$\{local\.identity\.database\.name\}\?sslmode=require"$')
-        self.assertIn("aws_secretsmanager_secret.identity_results.arn", json.dumps(body("local.identity_execution_secrets")["service"]))
+        self.assertIn("aws_secretsmanager_secret.identity_results.arn", json.dumps(body("data.aws_iam_policy_document.staff_execution")))
+        self.assertNotIn("aws_secretsmanager_secret.identity_results.arn", json.dumps(body("local.identity_execution_secrets")["service"]))
         # The results exist before the task starts: the service waits for the configuration that writes them.
         self.assertIn("${terraform_data.identity_config}", body("aws_ecs_service.identity")["depends_on"])
 
