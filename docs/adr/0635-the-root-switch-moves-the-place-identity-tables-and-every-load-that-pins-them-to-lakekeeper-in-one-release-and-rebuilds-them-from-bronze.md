@@ -420,5 +420,8 @@ id 집합, 키마다 그 id, 열마다 개수·해시). 그래서 `admin_boundar
   새 물건이 든다. 판정은 결과 검사(현재 행 수, 키 유일, 시도의 행이 문서 규칙을 지킴)와, 다른 키가 날짜로 설명되는지다.
 - `silver.court_auction_sale_notice` 는 이제 읽는 곳이 없다. 옛 Spark Gold 로 가던 간선은 실제로 읽지 않는 선언이었다(Spark 도 공고 줄만 읽었다).
   판 표로 가는 간선은 `planned` 로 남기고, 회차 상세에 공고 머리를 실을지 적재를 멈출지는 정리 원장의 한 줄로 둔다.
+- `gold.parcel_court_auction` 는 Lakekeeper 에 없던 표다. 그래서 조정기는 판 계약으로 새로 만든다.
+  #2224 의 검사(`scripts/ci/lakekeeper-migration-check.py`)는 같은 이름의 옛 Basin 계약과 열을 견주어 거부했다.
+  이제 그 검사는 base 에서 카탈로그가 가졌던 표만 판정한다(`held_at`: 정의의 `catalog: lakekeeper` 표와 HUB 계열 표). 시험은 이 읽기가 생성된 선언과 같은지 본다.
 - Spark `gold_court_auction_rebuild` 는 영구히 끈다(간선 없음, 릴리스가 산 뒤 지움). Spark 생산 파일·시험의 삭제는 T17 뒤 별도 PR 이다.
 - 순서: 병합·적용 → 빌드 레인 사람의 run(전량) → T17 시도 하나 → 굽기 레인 전량 굽기 태그 run → 서빙 날짜 확인.

@@ -34,6 +34,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / AREA / "orchestrati
 from redact import redact  # noqa: E402
 
 CONTRACTS = f"{AREA}/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+DEFINITIONS = f"{AREA}/definitions"
+FAMILIES = f"{AREA}/infra/lakehouse/contracts"
 CATALOG = f"{AREA}/config/lakekeeper-prod.contract.json"
 DECLARATION = f"{AREA}/config/lakekeeper-declaration.v1.json"
 
@@ -59,17 +61,20 @@ def appended(before: list, after: list) -> bool:
 
 
 def refusals(base: dict, head: dict, base_rebuild: dict, head_rebuild: dict, declared: set[str],
-             migrated: set[str]) -> list[str]:
+             migrated: set[str], held: set[str] | None = None) -> list[str]:
     """What the next apply could not do: each declared table's change of columns that is not appended optional
     columns, or of its rows' rule, without a changed rebuild id; and each rebuild of an undeclared table or of
-    migrated state."""
+    migrated state. `held` is what the catalog held at the base (None: every declared table): a declared table it
+    did not hold is made new from its contract, whatever an older contract under its name said (a by-PNU lane's
+    takeover gives its versions table the Basin Gold's name, root ADR-0564 §6-4, ADR-0635 B5)."""
     found = []
+    judged = declared if held is None else declared & held
     for table in sorted(head_rebuild):
         if table not in declared:
             found.append(f"{table}: a rebuild of a table the Lakekeeper declaration does not hold")
         if table in migrated:
             found.append(f"{table}: migrated state is never rebuilt from Bronze (its ids are served)")
-    for table in sorted(declared & base.keys() & head.keys()):
+    for table in sorted(judged & base.keys() & head.keys()):
         before, after = columns(base[table]), columns(head[table])
         changed = []
         if before != after and not appended(before, after):
@@ -95,6 +100,35 @@ def at_base(root: Path, base: str, path: str) -> dict | None:
     return json.loads(shown.stdout)
 
 
+def held_at(root: Path, base: str) -> set[str]:
+    """The tables the Lakekeeper declaration held at commit `base`, read from the commit, not generated again: the
+    declaration's `tables` are the graph's `catalog: lakekeeper` tables (scripts/catalog/declared_definitions.py
+    lakekeeper_declaration), which are its definitions' marked assets and every HUB family lane's Silver table
+    (family_definitions marks them all, root ADR-0635 B2)."""
+    def git(*args: str, stdin: bytes | None = None) -> bytes:
+        shown = subprocess.run(["git", *args], cwd=root, input=stdin, capture_output=True, check=False)
+        if shown.returncode != 0:
+            raise SystemExit(f"lakekeeper-migration-check: git {args[0]} failed: "
+                             f"{redact(shown.stderr.decode('utf-8', 'replace')).strip()}")
+        return shown.stdout
+
+    def documents(directory: str, matches) -> list[dict]:
+        listed = git("ls-tree", base, "--", f"{directory}/").decode("utf-8").splitlines()
+        blobs = [line.split("\t", 1)[0].split()[2] for line in listed if matches(line.split("\t", 1)[1].rsplit("/", 1)[-1])]
+        batch, at, read = git("cat-file", "--batch", stdin="".join(f"{blob}\n" for blob in blobs).encode()), 0, []
+        for _ in blobs:
+            header_end = batch.index(b"\n", at)
+            size = int(batch[at:header_end].split()[2])
+            read.append(json.loads(batch[header_end + 1:header_end + 1 + size]))
+            at = header_end + 1 + size + 1
+        return read
+
+    held = {asset["table_name"] for definition in documents(DEFINITIONS, lambda name: name.endswith(".definition.json"))
+            for asset in definition.get("assets", []) if asset.get("catalog") == "lakekeeper" and asset.get("table_name")}
+    families = documents(FAMILIES, lambda name: name.startswith("hub-lane-family-") and name.endswith(".v1.json"))
+    return held | {f"silver.{lane.replace('-', '_')}" for family in families for lane in family["lanes"]}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
@@ -114,7 +148,7 @@ def main(argv: list[str] | None = None) -> int:
     base_contracts = (at_base(args.root, base, CONTRACTS) or {}).get("contracts", {})
     found = refusals(base_contracts, head, base_catalog.get("reconciler", {}).get("rebuild", {}),
                      head_catalog["reconciler"].get("rebuild", {}), declared,
-                     set(head_catalog.get("migrated_state", {}).get("tables", {})))
+                     set(head_catalog.get("migrated_state", {}).get("tables", {})), held_at(args.root, base))
     for line in found:
         print(f"lakekeeper-migration-check: {line}")
     print(f"lakekeeper-migration-check: {len(declared)} declared tables judged against {base[:9]}: "
