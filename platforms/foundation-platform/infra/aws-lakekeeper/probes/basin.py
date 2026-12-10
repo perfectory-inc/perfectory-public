@@ -11,8 +11,12 @@ table's prefix alone.
 `served-tables`: for every bake lane (BASIN_LANES, generated from the contract by basin.tf: its served state's key
 and the table it bakes now), its served state from R2. A lane whose packs answer from another table than its own, at
 a snapshot Basin's table of that name holds, is written to the SSM parameter BASIN_PARAMETER as
-{lane: {table, snapshot, prefix, metadata_location}}. Nothing is written when a check fails: a served table Basin
-does not hold, or one outside `__r2_data_catalog/`.
+{lane: {table, snapshot, prefix, metadata_location}}. Nothing is written when a check fails: a snapshot the served
+table does not hold, or a table outside `__r2_data_catalog/`. A served table Basin no longer holds (load-table 404)
+leaves its lane out and fails nothing: that lane's takeover cannot be explained and stops at its own bake (a run on
+Lakekeeper that names no Basin table is refused, section_packs/takeover.rs), while every other lane is written and
+the deploy goes on (2026-12-10: the sub-parcels and building-permits packs were baked from Spark tables Basin had
+dropped since 11-26, and the apply of lakekeeper-prod failed on them).
 
 The served state is the lane's own object, which the lane writes, so what it names is checked before any lane is
 minted on it (least privilege: no lane reads another lane's table): a name is a Gold table's (`gold.<identifier>`),
@@ -25,6 +29,7 @@ declared after Basin is off (orchestration/tests/test_basin_served_reads.py).
 Environment: the probes' own (common.py), R2_CREDENTIAL, BASIN_LANES, BASIN_PARAMETER, REGION.
 """
 
+import functools
 import json
 import os
 import re
@@ -48,8 +53,13 @@ def served_section_packs(objects, bucket, key):
     return json.loads(body).get("section_packs")
 
 
-def served_basin_table(job, lane, packs, bucket, load=basin_load):
-    """The lane's entry when its packs answer from a Basin table other than its own, else None."""
+# A served table's load: one Basin no longer holds is noted, not failed (served_basin_table).
+LOAD_SERVED = functools.partial(basin_load, absent_ok=True)
+
+
+def served_basin_table(job, lane, packs, bucket, load=LOAD_SERVED):
+    """The lane's entry when its packs answer from a Basin table other than its own, else None: also when Basin no
+    longer holds that table, which `load` notes without failing (the lane's takeover stops at its bake)."""
     table, snapshot = packs["gold_table"], str(packs["reflected_gold_iceberg_snapshot_id"])
     if table == lane["table"]:
         emit(note="serves its own table", job=job, table=table)
@@ -57,8 +67,12 @@ def served_basin_table(job, lane, packs, bucket, load=basin_load):
     if not check("the served table is a Gold table's name", True,
                  isinstance(table, str) and GOLD_TABLE.fullmatch(table) is not None, job=job):
         return None
+    failed = len(FAILED)
     loaded = load(table)
     if loaded is None:
+        if len(FAILED) == failed:
+            emit(note="left out: Basin no longer holds the table its packs serve, so its takeover cannot be explained",
+                 job=job, table=table, snapshot=snapshot)
         return None
     metadata = loaded["metadata"]
     held = {str(entry["snapshot-id"]) for entry in metadata.get("snapshots") or []}
