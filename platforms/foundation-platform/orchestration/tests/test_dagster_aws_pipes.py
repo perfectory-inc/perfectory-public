@@ -1,0 +1,273 @@
+"""Under Dagster's PipesSubprocessClient, the real collect_lane.collect with a fake publisher that writes the Pipes
+messages foundation_publisher_core::pipes writes (W119c, root ADR-0616 §6 and its 2026-12-02 addendum;
+aws/definitions.py): what the command reports is the step's result, with the run's state facts and data version
+added, and the step reports what the command did not. Dagster wants every selected asset of a step that opened a
+session, so a run whose command ran materializes, whether it wrote, read nothing new or waits for an input.
+
+The lanes are test_dagster_aws_collectors.py's `load`, with the contract's pauses cleared.
+"""
+
+import contextlib
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+try:
+    import dagster
+except ImportError:  # pragma: no cover - CI installs it
+    dagster = None
+
+AWS = pathlib.Path(__file__).resolve().parents[1] / "dagster" / "aws"
+
+
+def collectors():
+    """test_dagster_aws_collectors, imported when a test runs, as the other lane tests import it (its `load` puts the
+    code location's folders on sys.path)."""
+    import test_dagster_aws_collectors
+
+    return test_dagster_aws_collectors
+
+
+
+@contextlib.contextmanager
+def fake_boto3():
+    """boto3 as a mock while a step runs, and no other module touched: mock.patch.dict(sys.modules) would also drop each
+    module the step imported first, and Dagster imports some lazily (job_definition's code_location), whose serdes
+    classes refuse a second import ("Multiple deserializers registered")."""
+    before = sys.modules.get("boto3")
+    sys.modules["boto3"] = mock.MagicMock()
+    try:
+        yield
+    finally:
+        if before is None:
+            sys.modules.pop("boto3", None)
+        else:
+            sys.modules["boto3"] = before
+
+# A publisher command as foundation_publisher_core::pipes reports under a Pipes session: the bootstrap variables
+# (base64 of zlib-compressed JSON) name its messages file and its context; it writes `opened`, the lane's checks named
+# by the context's extras, a materialization of each of the run's assets when it changed something, then `closed`.
+PIPES_PUBLISHER = """
+import base64, json, os, pathlib, sys, zlib
+
+
+def param(name):
+    return json.loads(zlib.decompress(base64.b64decode(os.environ[name])))
+
+
+context = param("DAGSTER_PIPES_CONTEXT")
+context = json.loads(pathlib.Path(context["path"]).read_text()) if "path" in context else context["data"]
+extras, word = context["extras"], os.environ["FAKE_WORD"]
+state = pathlib.Path(os.environ[os.environ["FAKE_PREFIX"] + "_STATE_DIR"])
+(state / "state.json").write_text(json.dumps({"run": word}))
+
+
+def message(method, params):
+    return json.dumps({"__dagster_pipes_version": "0.1", "method": method, "params": params})
+
+
+def metadata(entries):
+    return {name: {"raw_value": value, "type": "__infer__"} for name, value in entries.items()}
+
+
+def check(name, passed, entries):
+    return message("report_asset_check", {"asset_key": extras["check_asset_key"], "check_name": name,
+                                          "passed": passed, "severity": "ERROR", "metadata": metadata(entries)})
+
+
+summary = {"outcome": word, "summary": {"requests": 3}}
+lines = [message("opened", {"extras": {}})]
+if word == "not-ready":
+    lines.append(check(extras["ready_check"], False, {"waits for": "the source's first release"}))
+    word = "waiting"
+else:
+    lines.append(check(extras["done_check"], word in ("changed", "unchanged", "waiting", "skipped"), summary))
+if word in ("changed", "unchanged", "waiting", "skipped"):
+    for key in context["asset_keys"]:
+        lines.append(message("report_asset_materialization", {"asset_key": key, "metadata": metadata(summary),
+                                                              "data_version": None}))
+lines.append(message("closed", {}))
+if word != "silent":
+    with open(param("DAGSTER_PIPES_MESSAGES")["path"], "a", encoding="utf-8") as messages:
+        messages.write("".join(line + "\\n" for line in lines))
+print("foundation-job-outcome " + word)
+sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
+"""
+
+
+@unittest.skipIf(dagster is None, "Dagster is not installed here")
+class UnderPipes(unittest.TestCase):
+    """W119c: the real collect_lane.collect, launched by definitions.pipes_launcher's PipesSubprocessClient."""
+
+    JOB = "onbid_public_auction_collect"
+
+    def run_lane(self, word, exit_code=0, instance=None, store=None, step_retry=None, catalog=None):
+        import test_aws_collect_lane as plain
+
+        module, collect_lane = collectors().load(hosted=set(), step_retry=step_retry or collectors().ONE_ATTEMPT)
+        asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
+                     and definition.node_def.name == self.JOB)
+        lane = collect_lane.contract()["collect"]["lanes"][self.JOB]
+        prefix = collect_lane.state_prefix(collect_lane.contract(), self.JOB)
+        if store is None:
+            store = plain.Store({f"{prefix}aws/20261127T000000Z-r0.tar.gz": plain.tarball({"state.json": b"{}"})})
+        real = collect_lane.collect
+        with tempfile.TemporaryDirectory() as scratch:
+            fake = pathlib.Path(scratch) / "publisher.py"
+            fake.write_text(PIPES_PUBLISHER, encoding="utf-8")
+
+            def collect(job_id, run_id, secrets, parameters, vendor, log, launch):
+                return real(job_id, run_id, plain.secrets_for(*lane["secrets"]), plain.Parameters(catalog or {}),
+                            plain.Vendor(), log, launch,
+                            program=[sys.executable, str(fake)], store_factory=lambda credentials: store)
+
+            env = {"FAKE_PREFIX": lane["env_prefix"], "FAKE_WORD": word, "FAKE_EXIT": str(exit_code)}
+            with mock.patch.object(collect_lane, "collect", collect), \
+                    fake_boto3(), mock.patch.dict(os.environ, env):
+                return dagster.materialize([asset], instance=instance, raise_on_error=False), store
+
+    def checks(self, result):
+        return {event.asset_check_evaluation_data.check_name: event.asset_check_evaluation_data
+                for event in result.all_events if event.event_type_value == "ASSET_CHECK_EVALUATION"}
+
+    def versions(self, result):
+        return {event.asset_key.to_user_string(): (event.materialization.tags or {}).get("dagster/data_version")
+                for event in result.get_asset_materialization_events()}
+
+    def materializations(self, result):
+        return {event.asset_key.to_user_string(): event.materialization.metadata
+                for event in result.get_asset_materialization_events()}
+
+    def test_what_the_command_reports_is_the_result_with_the_run_s_state_facts(self):
+        result, store = self.run_lane("changed")
+        self.assertTrue(result.success)
+        checks = self.checks(result)
+        self.assertEqual({name: check.passed for name, check in checks.items()}, {"ready": True, "collected": True})
+        (written,) = store.puts
+        done = checks["collected"].metadata
+        self.assertEqual(done["summary"].value, {"requests": 3}, "the command's run summary")
+        self.assertEqual(done["state_written"].value, written, "the run's own facts are added")
+        materialized = self.materializations(result)
+        self.assertEqual(set(materialized), {f"collect/{self.JOB}", f"source_read/{self.JOB}"})
+        self.assertEqual(materialized[f"collect/{self.JOB}"]["summary"].value, {"requests": 3})
+        self.assertEqual(materialized[f"collect/{self.JOB}"]["state_written"].value, written)
+        self.assertEqual(self.versions(result)[f"collect/{self.JOB}"], result.run_id, "it wrote: a new version")
+
+    def test_a_quiet_run_materializes_at_the_version_of_the_run_that_last_wrote(self):
+        instance = dagster.DagsterInstance.ephemeral()
+        wrote, _ = self.run_lane("changed", instance=instance)
+        result, _ = self.run_lane("unchanged", instance=instance)
+        self.assertTrue(result.success)
+        self.assertEqual({name: check.passed for name, check in self.checks(result).items()},
+                         {"ready": True, "collected": True})
+        materialized = self.materializations(result)
+        self.assertEqual(materialized[f"collect/{self.JOB}"]["summary"].value, {"requests": 3})
+        self.assertEqual(self.versions(result), {f"collect/{self.JOB}": wrote.run_id, f"source_read/{self.JOB}": None})
+
+    def test_a_command_not_ready_fails_ready_and_the_step_fills_collected(self):
+        result, store = self.run_lane("not-ready")
+        self.assertTrue(result.success)
+        checks = self.checks(result)
+        self.assertEqual({name: check.passed for name, check in checks.items()}, {"ready": False, "collected": False})
+        self.assertEqual(checks["ready"].metadata["waits for"].value, "the source's first release")
+        self.assertEqual(checks["collected"].severity, dagster.AssetCheckSeverity.WARN)
+        self.assertEqual(self.versions(result), {f"collect/{self.JOB}": "waiting"},
+                         "its command ran: materialized, at the waiting version here (the asset had none)")
+        self.assertEqual(len(store.puts), 1, "its state goes back all the same")
+
+    def test_a_load_whose_command_waits_succeeds(self):
+        # 2026-12-10 15:34-15:36Z: three versions builds whose Silver the reconciler had made again, empty, said they
+        # wait, and each run failed: "did not yield or return expected outputs" (Dagster 1.13.27 open_pipes_session
+        # makes every selected output required, skippable or not). A wait is no failure: the run succeeds, its ready
+        # check fails, and the waiting cron asks again (start_condition).
+        import test_aws_collect_lane as plain
+
+        _, collect_lane = collectors().load(hosted=set())
+        self.JOB = "industrial_land_sale_notice_silver"
+        name = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["name"]
+        client = {**{f"/{name}/principal/{self.JOB}/{field}": plain.CLIENT[field] for field in ("client_id", "client_secret")},
+                  **{f"/{name}/catalog/{field}": plain.CLIENT[field]
+                     for field in ("token_uri", "scope", "catalog_uri", "warehouse")}}
+        result, _ = self.run_lane("not-ready", catalog=client)
+        self.assertTrue(result.success)
+        self.assertFalse(self.checks(result)["ready"].passed)
+        self.assertTrue(self.versions(result), "every table of the load is materialized")
+        self.assertEqual(set(self.versions(result).values()), {collect_lane.WAITING})
+
+    def test_a_command_that_exits_non_zero_fails_after_saving_its_state(self):
+        result, store = self.run_lane("changed", exit_code=3)
+        self.assertFalse(result.success)
+        self.assertEqual({name: check.passed for name, check in self.checks(result).items()},
+                         {"ready": True, "collected": False})
+        self.assertEqual(self.materializations(result), {}, "a failed run materializes nothing")
+        self.assertEqual(len(store.puts), 1)
+
+    def test_a_cut_step_is_retried_in_its_run_and_a_stopped_one_is_not(self):
+        # Root ADR-0623 2026-12-09 addendum: a step the platform cut (a catalog 503, a table not made yet; here the
+        # command exits 1) starts again in the same run after the lanes' one retry's wait (here none), from the state
+        # the cut attempt saved. One a rule stopped (a provider's block, every planned API parked) reports `stopped`
+        # and raises a Failure that allows no retry: a retry would only meet the stop again.
+        cut, cut_store = self.run_lane("changed", exit_code=1, step_retry=collectors().RETRY_AT_ONCE)
+        self.assertFalse(cut.success)
+        self.assertEqual(collectors().attempts(cut), 2)
+        self.assertEqual(len(cut_store.puts), 1, "the cut attempt saved its state; the retry starts from it "
+                         "(test_a_retry_reads_the_state_the_failed_run_saved)")
+        stopped, _ = self.run_lane("stopped", step_retry=collectors().RETRY_AT_ONCE)
+        self.assertFalse(stopped.success)
+        self.assertEqual(collectors().attempts(stopped), 1)
+
+    def test_only_a_run_whose_worker_died_is_started_again(self):
+        # dagster.yaml run_retries: a run whose worker died (a Spot reclaim, a lost task) starts again once; a run whose
+        # step failed does not, its step had the retry's attempts, and no lane's run tags say otherwise.
+        import yaml
+        from dagster._core.events import RunFailureReason
+        from dagster._core.execution.retries import auto_reexecution_should_retry_run
+        from dagster._core.test_utils import instance_for_test
+
+        settings = yaml.safe_load((AWS / "dagster.yaml").read_text(encoding="utf-8"))["run_retries"]
+        _, collect_lane = collectors().load(hosted=set())
+        platform = collect_lane.contract()
+        tags = collect_lane.run_tags(platform, self.JOB, platform["collect"]["lanes"][self.JOB])
+        with instance_for_test(overrides={"run_retries": settings}) as instance:
+            cut, _ = self.run_lane("changed", exit_code=1, instance=instance)
+            run = instance.get_run_by_id(cut.run_id).with_tags(tags)
+            self.assertFalse(auto_reexecution_should_retry_run(instance, run, RunFailureReason.STEP_FAILURE))
+            self.assertTrue(auto_reexecution_should_retry_run(instance, run, RunFailureReason.UNEXPECTED_TERMINATION))
+
+    def test_every_lane_step_carries_the_lanes_one_retry(self):
+        # One RetryPolicy, declared once in the contract (collect.step_retry) and given by the lane factory to every
+        # lane's step and its files' step: waits growing exponentially with jitter, about 1, 3, 7 and 15 minutes.
+        _, collect_lane = collectors().load(hosted=set())
+        platform = collect_lane.contract()
+        retry = platform["collect"]["step_retry"]
+        module, _ = collectors().load(hosted=set(), step_retry=retry)
+        want = dagster.RetryPolicy(max_retries=retry["max_retries"], delay=retry["delay_seconds"],
+                                   backoff=dagster.Backoff[retry["backoff"]], jitter=dagster.Jitter[retry["jitter"]])
+        names = {*platform["collect"]["lanes"], *(f"{job}_files" for job in platform["collect"]["lanes"])}
+        steps = {definition.node_def.name: definition.node_def.retry_policy for definition in module.defs.assets
+                 if getattr(definition, "node_def", None) and definition.node_def.name in names}
+        self.assertIn(self.JOB, steps)
+        self.assertEqual(steps, dict.fromkeys(steps, want))
+        plain = dagster.RetryPolicy(max_retries=want.max_retries, delay=want.delay, backoff=want.backoff)
+        self.assertEqual([plain.calculate_delay(n) for n in range(1, want.max_retries + 1)], [60, 180, 420, 900],
+                         "about 26 minutes in all, before jitter")
+
+    def test_a_retry_reads_the_state_the_failed_run_saved(self):
+        # The retry resumes, it does not redo what landed: it starts from the state object the cut run saved.
+        instance = dagster.DagsterInstance.ephemeral()
+        cut, store = self.run_lane("changed", exit_code=1, instance=instance)
+        (saved,) = store.puts
+        retry, _ = self.run_lane("unchanged", instance=instance, store=store)
+        self.assertTrue(retry.success)
+        self.assertEqual(self.checks(retry)["collected"].metadata["state_read"].value, saved)
+
+    def test_a_command_that_reports_nothing_counts_as_changed_as_on_the_host(self):
+        result, _ = self.run_lane("silent")
+        self.assertTrue(result.success)
+        self.assertEqual({name: check.passed for name, check in self.checks(result).items()},
+                         {"ready": True, "collected": True})
+        self.assertIn(f"collect/{self.JOB}", self.materializations(result))

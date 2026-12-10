@@ -898,5 +898,5 @@ Dagster 는 단계가 선언한 검사 가운데 그 run 이 고른 것마다 �
      뒤처진 것으로 센다. 며칠 기다린 적재가 따라잡은 것으로 보이지 않는다.
 4. 명령 전에 묻지 않은 run(창구 비활성, 열쇠·카탈로그 클라이언트 없음, 상태 없음)은 Pipes 세션을 열지 않았으므로 그대로 구체화하지 않는다.
 
-**증거.** `test_dagster_aws_collectors.UnderPipes.test_a_load_whose_command_waits_succeeds` 는 실제 Pipes 세션에서 기다리는 적재를 돌린다.
+**증거.** `test_dagster_aws_pipes.UnderPipes.test_a_load_whose_command_waits_succeeds` 는 실제 Pipes 세션에서 기다리는 적재를 돌린다.
 옛 규칙에서는 같은 메시지(`did not yield or return expected outputs`)로 실패하고, 이 결정으로는 성공한다.
