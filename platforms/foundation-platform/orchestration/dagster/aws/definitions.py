@@ -914,9 +914,11 @@ def definitions():
     # Root ADR-0632: each Lakekeeper table a lane here materializes is maintained the day it changed.
     tables = sorted({".".join(key.path[1:]) for job_id, lane in lanes.items()
                      for key in lane_keys(job_id, lane, declaration) if key.path[0] == "iceberg"})
-    # Root ADR-0636: the catalog outbox is delivered after a collector here wrote (its orphan_candidate.displaced rows).
+    # Root ADR-0636: the catalog outbox is delivered after a collector here wrote (its orphan_candidate.displaced rows),
+    # and after a load whose job writes a node the pipeline graph says emits outbox events (W130).
     relay = outbox.definitions([asset_key(job_id) for job_id, lane in sorted(lanes.items())
-                                if not collect_lane.started_by_inputs(lane)], inputs_changed(), platform)
+                                if not collect_lane.started_by_inputs(lane) or collect_lane.emits_events(job_id)],
+                               inputs_changed(), platform)
     # Root ADR-0642: the audit chain's import and witness, defined once the contract's audit.enabled is on.
     # W135: the stores outside the catalog that a lane observes (observed.py).
     return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables), relay,

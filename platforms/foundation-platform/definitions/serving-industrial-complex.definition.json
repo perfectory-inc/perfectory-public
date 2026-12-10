@@ -32,7 +32,8 @@
         "first_run": {
           "estimate_seconds": 60,
           "estimated_from": "computed, not measured: one read of the catalog's current rows (1,442 complexes) and one upsert transaction of them into catalog.industrial_complex"
-        }
+        },
+        "unmeasured_reason": "switched off on the host in W130 (root ADR-0635 2026-12-04 addendum): its runs are its AWS lane's, and the host never measured one"
       },
       "pool": "default_pool",
       "priority_weight": 4,
@@ -40,10 +41,11 @@
       "pipeline_graph_edges": [
         "gold-complex-catalog-versions-to-serving-industrial-complex"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-27T00:00:00Z",
-      "dagster_stage": "dagster",
-      "started_once_after_deploy": true,
+      "enabled": false,
+      "disabled_reason": "On AWS since W130 (root ADR-0635 2026-12-04 addendum): it reads gold.industrial_complex_profile in the Lakekeeper catalog, which the host has no route to, and writes catalog.industrial_complex in the AWS ledger (RDS), where the host's rows moved once (the industrial-complex table move); it runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, load-industrial-complex-canonical, handover none). On the host the table is read-only for foundation-api until the staff plane moves.",
+      "enabled_since": null,
+      "dagster_stage": "airflow",
+      "started_once_after_deploy": false,
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when a complex's current row changes: its source row, or the code pairs its region codes follow. That it keeps finishing is the done bound."

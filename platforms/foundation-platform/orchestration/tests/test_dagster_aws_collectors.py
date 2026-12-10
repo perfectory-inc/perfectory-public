@@ -137,6 +137,22 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         node = graph.get(dagster.AssetKey(["iceberg", "silver", "industrial_land_sale_notice_attachment"]))
         self.assertEqual(node.group_name, "silver")
 
+    def test_a_load_after_a_load_starts_on_its_tables_and_a_ledger_load_is_its_own_asset(self):
+        # W130 (coordinator 2026-12-04, option A): a load starts on the data version of every lane producing its
+        # inputs, loads too (W135: from the write grants of the tables it selects). The canonical load reads the
+        # profile Gold build's table and writes only the AWS ledger, so it is its own asset; it writes outbox events
+        # with its rows, so the relay follows it as it follows a collector.
+        module, collect_lane = load(hosted=set())
+        graph = module.defs.get_repository_def().asset_graph
+        canonical = dagster.AssetKey(["collect", "industrial_complex_canonical_load"])
+        node = graph.get(canonical)
+        self.assertEqual({key.to_user_string() for key in node.parent_keys}, {"iceberg/gold/industrial_complex_profile"})
+        self.assertEqual(node.automation_condition.get_label(), "inputs_changed")
+        self.assertIn(canonical, graph.get(dagster.AssetKey(["outbox", "catalog"])).parent_keys)
+        # A Gold build starts on its Silver loads' tables.
+        gold = graph.get(dagster.AssetKey(["iceberg", "gold", "industrial_complex_profile"]))
+        self.assertIn("iceberg/silver/industrial_complex", {key.to_user_string() for key in gold.parent_keys})
+
     def test_a_load_starts_when_its_own_logic_changes_and_a_lane_carries_its_files_version(self):
         # Root ADR-0635 (coordinator 2026-12-03): a release that changes only the pairing rules re-pairs, as the host
         # did on the rules' digest. A load's condition ORs Dagster's code_version_changed() into its inputs' change,

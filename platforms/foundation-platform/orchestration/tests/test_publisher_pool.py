@@ -71,6 +71,8 @@ LANE_COMMANDS = {
     "run-legal-dong-code-snapshot-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     "run-parcel-number-change-history-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     "run-rt-molit-real-transaction-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
+    # The industrial-complex canonical load reads its Gold through the catalog and writes the AWS ledger (W130).
+    "load-industrial-complex-canonical": {f"{SERVICE}/industrial_complex_canonical_load.rs": {"connect"}},
     # It reads the accepted editions, not the ledger (ADR-0148): no database work.
     "run-parcel-boundaries-silver": {},
     # It reads its inputs through the catalog and commits there (B4 of the Basin move): no database work.
