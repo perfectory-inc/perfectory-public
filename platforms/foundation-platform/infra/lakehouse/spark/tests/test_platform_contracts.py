@@ -719,7 +719,9 @@ class WriterAdmissionTest(unittest.TestCase):
                 "update.close",
             ])
 
-    def test_a_lane_overwrites_only_a_replaced_table_or_compares_into_an_appended_one(self) -> None:
+    def test_every_lane_compares_into_a_table_that_keeps_a_version_per_key(self) -> None:
+        # A lane appends only the keys its release changed and a removal marker per vanished key (root ADR-0599,
+        # ADR-0311 2026-12-10): its table keeps the newest version per key, so no lane writes a release whole.
         contracts = load_lakehouse_artifact()["contracts"]
         lanes = sorted((SPARK_DIR.parent / "contracts").glob("*-source-objects.json"))
         checked = 0
@@ -728,14 +730,11 @@ class WriterAdmissionTest(unittest.TestCase):
             if not refresh:
                 continue
             kind = row_versions(contracts[refresh["table"]])["kind"]
-            mode = refresh["load"]["write_mode"]
-            with self.subTest(lane=path.name, kind=kind, mode=mode):
+            with self.subTest(lane=path.name, kind=kind):
                 checked += 1
-                if mode == "overwrite":
-                    # A compare lane appends only the release's changes (root ADR-0599).
-                    self.assertTrue(kind == "replaced" or "compare" in refresh)
-                else:
-                    self.assertNotEqual(kind, "replaced")
+                self.assertIn("compare", refresh)
+                self.assertNotIn("load", refresh)
+                self.assertEqual(kind, "latest_per_key")
         self.assertGreater(checked, 0)
 
 

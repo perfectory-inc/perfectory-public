@@ -28,7 +28,6 @@ from lakehouse_ingest import (  # noqa: E402
     INGEST_BATCH_TOKEN_KEY,
     SNAPSHOT_PROPERTY_PREFIX,
     COMPARE,
-    FULL_REASON,
     append_batch_once,
     append_source_object,
     decide_whether_to_append,
@@ -218,31 +217,6 @@ class EmptyRegistryTest(unittest.TestCase):
 
         self.assertTrue(result["appended"])
         self.assertTrue(frame.appended)
-
-    def test_a_declared_overwrite_is_not_refused(self) -> None:
-        """덮어쓰기는 자기가 쓰는 것을 대체한다. 두 번 들어가는 물음이 생기지 않는다.
-
-        레인 계약이 이유와 잰 비용(full_reason)을 적은 표만 그렇다(root ADR-0311). 2026-10-28 부터 저장소의
-        레인은 모두 비교하므로(ADR-0318) 그런 계약 하나를 심는다.
-        """
-        from unittest import mock
-
-        import lakehouse_ingest
-
-        spark = FakeAnsweringSpark(registry=[], total_records=8_064_354)
-        frame = FakeBatchFrame(["hubgokr-building-register-main:20260901"], column="source_snapshot_id")
-
-        with mock.patch.object(lakehouse_ingest, "overwrite_declaration", return_value=FULL_REASON):
-            result = append_batch_once(
-                spark,
-                frame,
-                ["source_record_id"],
-                "`c`.`s`.`t`",
-                "silver.building_register_title",
-                write_mode="overwrite",
-            )
-
-        self.assertTrue(result["appended"])
 
     def test_the_row_count_comes_from_the_summary_not_from_a_count(self) -> None:
         """1억 행을 세려면 모든 파일을 연다. 물음은 "비었나" 하나뿐이다."""
@@ -776,7 +750,8 @@ class UndeclaredOverwriteTest(unittest.TestCase):
 
     `silver.land_forest_ledger` 는 매주 3,990만 행을 통째로 다시 썼다. 바뀐 것은 약 5천 행이었고,
     계약 어디에도 그렇다는 말이 없었다. 덮어쓰려면 레인이 `compare.content_columns`(바뀐 키만
-    main 에 쌓는다, root ADR-0275)나 잰 비용이 붙은 `full_reason` 을 적어야 한다.
+    main 에 쌓는다, root ADR-0275)를 적어야 한다. 2026-12 부터 모든 레인이 비교하고, 통째 쓰기를
+    변명하는 이유(`full_reason`)는 없다(W121g).
     """
 
     def test_an_overwrite_no_lane_declares_is_refused_before_anything_is_written(self) -> None:
@@ -811,8 +786,8 @@ class UndeclaredOverwriteTest(unittest.TestCase):
         self.assertIn("on main", str(caught.exception))
         self.assertFalse(frame.appended)
 
-    def test_every_lane_contract_answers_for_its_overwrite(self) -> None:
-        """레인 계약 열네 개 모두: 덮어쓰는 레인은 compare 나 full_reason 하나, 붙이는 레인은 둘 다 없다."""
+    def test_every_lane_contract_compares(self) -> None:
+        """레인 계약 서른두 개 모두 비교한다: 판을 통째로 쓰는 레인도, 그것을 변명하는 이유도 없다."""
         import json
         from lakehouse_ingest import LANE_CONTRACTS_DIR
 
@@ -823,38 +798,17 @@ class UndeclaredOverwriteTest(unittest.TestCase):
                 lanes[block["table"]] = block
         self.assertEqual(len(lanes), 32)
         for table, block in lanes.items():
-            if block["load"]["write_mode"] == "overwrite":
-                self.assertIn(overwrite_declaration(table), (COMPARE, FULL_REASON), table)
-                self.assertNotEqual(COMPARE in block, FULL_REASON in block, table)
-            else:
-                # An appending lane may compare its staged parts (ADR-0318); it never excuses a full write.
-                self.assertNotIn(FULL_REASON, block, table)
-        compared = sorted(t for t, b in lanes.items() if COMPARE in b)
-        # Every overwriting lane compares, and so does the exclusive-unit part lane (ADR-0318).
-        self.assertEqual(compared, ["silver.building_energy_monthly_electricity", "silver.building_energy_monthly_gas",
-                                    "silver.building_maintenance_regular_inspection_history", "silver.building_permit_annex_parking",
-                                    "silver.building_permit_basis_outline", "silver.building_permit_building_outline",
-                                    "silver.building_permit_demolition_loss", "silver.building_permit_floor_overview",
-                                    "silver.building_permit_major_repair", "silver.building_permit_parking",
-                                    "silver.building_permit_site_location", "silver.building_permit_structure_ledger",
-                                    "silver.building_permit_temporary_building", "silver.building_register_exclusive_unit",
-                                    "silver.building_register_master", "silver.building_register_sub_parcel",
-                                    "silver.building_register_title", "silver.building_register_unit",
-                                    "silver.building_register_unit_area", "silver.housing_permit_basis_outline",
-                                    "silver.land_characteristic",
-                                    "silver.land_forest_ledger", "silver.land_individual_price",
-                                    "silver.land_ownership", "silver.land_right_registration",
-                                    "silver.land_transfer_history", "silver.land_use_plan",
-                                    "silver.land_use_zone_area", "silver.land_use_zone_code",
-                                    "silver.real_estate_broker_member", "silver.real_estate_broker_office"])
+            self.assertEqual(overwrite_declaration(table), COMPARE, table)
+            self.assertNotIn("full_reason", block, table)
+            self.assertNotIn("load", block, table)
 
-    def test_a_reason_without_a_measured_cost_is_no_declaration(self) -> None:
+    def test_a_reason_is_no_declaration(self) -> None:
         import json
         import tempfile
 
         with tempfile.TemporaryDirectory() as directory:
             lanes = Path(directory)
             (lanes / "x-source-objects.json").write_text(json.dumps({"silver_refresh": {
-                "table": "silver.x", "full_reason": {"reason": "big", "measured_cost": " "}}}), encoding="utf-8")
+                "table": "silver.x", "full_reason": {"reason": "big", "measured_cost": "1 TB"}}}), encoding="utf-8")
             with self.assertRaises(ValueError):
                 overwrite_declaration("silver.x", lanes)

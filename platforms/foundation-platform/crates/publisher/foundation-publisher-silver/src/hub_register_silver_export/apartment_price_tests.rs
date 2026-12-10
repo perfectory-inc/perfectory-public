@@ -105,12 +105,15 @@ fn streams_zip64_preserves_raw_columns_counts_pnus_and_rotates() -> anyhow::Resu
         .keys()
         .map(String::as_str)
         .collect();
+    // Every column of the table but the removal marker's, which only the compare writes (root
+    // ADR-0318).
     assert_eq!(
         columns,
         lakehouse_domain::SILVER_BUILDING_REGISTER_APARTMENT_PRICE
             .columns
             .iter()
             .map(|c| c.name)
+            .filter(|name| *name != "row_state")
             .collect()
     );
     Ok(())

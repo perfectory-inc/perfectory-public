@@ -1,10 +1,11 @@
 //! One vintage's unit prices in `DuckDB` (root ADR-0095, ADR-0182, ADR-0317 §6).
 //!
 //! It was the Spark join `unit_official_price.py`, which `gold-panel-rebuild.sh` runs before the
-//! building panel: the vintage's prices of `silver.building_register_apartment_price`, each
-//! (management key, reference date)'s confirmed notice, joined to the exclusive units as they stood
-//! at the vintage (`silver.building_register_exclusive_unit`, its versions at or before the vintage
-//! read by the contract's current-row rule: `platform_contracts.rows_as_of`) on a 19-digit PNU
+//! building panel: the prices as they stood at the vintage (`silver.building_register_apartment_price`,
+//! its versions at or before the vintage, root ADR-0317 §5.3), each (management key, reference
+//! date)'s confirmed notice, joined to the exclusive units as they stood at the vintage
+//! (`silver.building_register_exclusive_unit`, the same read: the contract's current-row rule over
+//! the versions at or before the vintage, `platform_contracts.rows_as_of`) on a 19-digit PNU
 //! (`compose.sql`). A management key that names two units is refused, over the whole dictionary,
 //! before any row is joined. A batch names its inputs (`price:<n>|exclusive:<n>|vintage:<yyyymm>`,
 //! [`BatchPins`]), so a composition of a batch reads exactly what that batch's join read.
@@ -13,7 +14,6 @@ use anyhow::{bail, ensure, Context};
 use duckdb::Connection;
 use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
-    CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE,
 };
 
 use crate::duckdb_parquet_stage::{table_at, with_contract_columns};
@@ -21,13 +21,16 @@ use crate::unit_price_stage::batch::batch_vintage;
 
 /// The table a batch's join appends to while the readers read it (root ADR-0182).
 pub const REPLACED: &str = "silver.unit_official_price";
-/// The prices, one full copy of the national file per vintage.
+/// The prices, appended as each vintage's changed (management key, reference date) keys (root
+/// ADR-0317 §5.3, ADR-0311 2026-12-10).
 pub const PRICE_TABLE: &str = "silver.building_register_apartment_price";
 /// The exclusive units, appended as each vintage's changed units (root ADR-0318).
 pub const EXCLUSIVE_TABLE: &str = "silver.building_register_exclusive_unit";
 const COMPOSE_SQL: &str = include_str!("unit_official_price_stage/compose.sql");
 /// The exclusive units' columns the dictionary is made of.
 const DICTIONARY_COLUMNS: &[&str] = &["mgmt_key", "pnu", "dong_name", "ho_name"];
+/// The prices' columns the join reads.
+const PRICE_COLUMNS: &[&str] = &["mgmt_key", "base_date", "notice_date", "price_won"];
 
 /// The inputs one batch joined: the two hub snapshots and the vintage it names.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -80,31 +83,29 @@ fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
         .with_context(|| format!("no lakehouse contract for {table}"))
 }
 
-/// The exclusive units of `source` (a relation with the table's columns) as they stood at
-/// `vintage`: the contract's current rows among the versions at or before it.
+/// The `columns` of `table`'s rows in `source` (a relation with the table's columns) as they
+/// stood at `vintage`: the contract's one as-of read
+/// ([`LakehouseTableContract::rows_as_of_sql`]).
 ///
 /// # Errors
-/// The table keeps no versions per key.
-pub fn units_as_of_sql(source: &str, vintage: &str) -> anyhow::Result<String> {
+/// `vintage` is not six digits, or the table keeps no versions per key.
+pub fn as_of_sql(
+    table: &str,
+    columns: &[&str],
+    source: &str,
+    vintage: &str,
+) -> anyhow::Result<String> {
     ensure!(
         vintage.len() == 6 && vintage.bytes().all(|byte| byte.is_ascii_digit()),
         "{vintage:?} is not a vintage"
     );
-    let template = contract(EXCLUSIVE_TABLE)?
-        .current_rows_sql_template()
-        .with_context(|| format!("{EXCLUSIVE_TABLE} keeps no versions per key"))?;
-    // The versions read are cut before the rank, so a later version never hides an older one.
-    Ok(template
-        .replace(CURRENT_ROWS_COLUMNS, &DICTIONARY_COLUMNS.join(", "))
-        .replace(
-            CURRENT_ROWS_SOURCE,
-            &format!("(SELECT * FROM {source} WHERE vintage <= '{vintage}')"),
-        )
-        .replace(CURRENT_ROWS_FILTER, "TRUE"))
+    contract(table)?
+        .rows_as_of_sql(source, columns, vintage)
+        .with_context(|| format!("{table} keeps no versions per key"))
 }
 
 /// Reads the batch's inputs at its pins: `exclusive_source`, the units as of the vintage, and
-/// `price_source`, a view of the vintage's price rows (read once, by [`compose`]).
+/// `price_source`, a view of the prices as of the vintage (read once, by [`compose`]).
 ///
 /// # Errors
 /// Returns an error when an input cannot be read at its pin (an expired snapshot is one).
@@ -112,15 +113,22 @@ pub fn load(connection: &Connection, pins: &BatchPins) -> anyhow::Result<()> {
     let pinned = |table: &str, snapshot: i64| -> anyhow::Result<String> {
         with_contract_columns(connection, contract(table)?, &table_at(table, snapshot)?)
     };
-    let units = units_as_of_sql(&pinned(EXCLUSIVE_TABLE, pins.exclusive)?, &pins.vintage)?;
-    let prices = pinned(PRICE_TABLE, pins.price)?;
+    let units = as_of_sql(
+        EXCLUSIVE_TABLE,
+        DICTIONARY_COLUMNS,
+        &pinned(EXCLUSIVE_TABLE, pins.exclusive)?,
+        &pins.vintage,
+    )?;
+    let prices = as_of_sql(
+        PRICE_TABLE,
+        PRICE_COLUMNS,
+        &pinned(PRICE_TABLE, pins.price)?,
+        &pins.vintage,
+    )?;
     connection
         .execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE exclusive_source AS {units};\n\
-             CREATE OR REPLACE TEMP VIEW price_source AS \
-             SELECT mgmt_key, base_date, notice_date, price_won FROM {prices} \
-             WHERE vintage = '{}';",
-            pins.vintage
+             CREATE OR REPLACE TEMP VIEW price_source AS {prices};"
         ))
         .with_context(|| format!("DuckDB failed to read the inputs of {}", pins.batch()))
 }

@@ -65,10 +65,6 @@
       "source": "hubgokr__building_permit_annex_parking"
     },
     "export": "export-building-permit-annex-parking-silver-handoff",
-    "load": {
-      "write_mode": "append",
-      "input_file_batch_size": 40
-    },
     "compare": {
       "content_columns": [
         "sigungu_cd",

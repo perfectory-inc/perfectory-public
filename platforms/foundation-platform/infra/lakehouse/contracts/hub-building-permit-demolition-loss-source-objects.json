@@ -93,10 +93,6 @@
       "source": "hubgokr__building_permit_demolition_loss"
     },
     "export": "export-building-permit-demolition-loss-silver-handoff",
-    "load": {
-      "write_mode": "append",
-      "input_file_batch_size": 40
-    },
     "compare": {
       "content_columns": [
         "sigungu_cd",

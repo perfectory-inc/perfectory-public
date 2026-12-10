@@ -87,6 +87,31 @@ fn a_number_order_compares_as_numbers_and_mixed_values_have_no_order() {
     );
 }
 
+/// The rows as of a version are the current-rows rule over the versions at or before it, cut
+/// before the rank (root ADR-0317 §3): one template, not a second one.
+#[test]
+fn the_rows_as_of_a_version_are_the_current_rows_of_the_versions_up_to_it() {
+    let price = lakehouse_domain::SILVER_BUILDING_REGISTER_APARTMENT_PRICE;
+    let expected = price
+        .current_rows_sql_template()
+        .unwrap_or_default()
+        .replace(CURRENT_ROWS_COLUMNS, "mgmt_key, price_won")
+        .replace(
+            CURRENT_ROWS_SOURCE,
+            "(SELECT * FROM t WHERE vintage <= '209911')",
+        )
+        .replace(CURRENT_ROWS_FILTER, "TRUE");
+    assert_eq!(
+        price.rows_as_of_sql("t", &["mgmt_key", "price_won"], "209911"),
+        Some(expected)
+    );
+    // A quote in the version cannot end the literal.
+    assert!(price
+        .rows_as_of_sql("t", &["mgmt_key"], "2099'")
+        .is_some_and(|sql| sql.contains("vintage <= '2099'''")));
+    assert_eq!(GOLD_PARCEL_PANEL.rows_as_of_sql("t", &["pnu"], "1"), None);
+}
+
 #[test]
 fn a_table_without_versions_or_with_a_predicate_is_refused_not_guessed() {
     assert_eq!(

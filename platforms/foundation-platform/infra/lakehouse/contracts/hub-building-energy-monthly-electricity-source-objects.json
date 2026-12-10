@@ -67,10 +67,6 @@
     },
     "export": "export-building-energy-monthly-electricity-silver-handoff",
     "release_unit": "object",
-    "load": {
-      "write_mode": "append",
-      "input_file_batch_size": 40
-    },
     "compare": {
       "content_columns": [
         "use_ym",

@@ -120,10 +120,6 @@
       "source": "hubgokr__building_permit_building_outline"
     },
     "export": "export-building-permit-building-outline-silver-handoff",
-    "load": {
-      "write_mode": "append",
-      "input_file_batch_size": 40
-    },
     "compare": {
       "content_columns": [
         "permit_mgmt_key",

@@ -293,42 +293,28 @@ fn key_buckets(contract: &LakehouseTableContract, rule: &CompareRule) -> Option<
         .flatten()
 }
 
-/// The lane's table contract and its compare rule (`None` for a lane that declares no compare: its
-/// release is appended whole), when this path can load the lane.
+/// The lane's table contract and its compare rule, when this path can load the lane.
 ///
 /// # Errors
 /// The lane declares a compare this path does not do: a partition other than the edition or one
-/// hash bucket of the key, or a release appended whole on a table with the PNU null-share gate.
+/// hash bucket of the key.
 pub(in crate::remote_lakehouse_job) fn fits(
     contract: &LaneContract,
-) -> anyhow::Result<(&'static LakehouseTableContract, Option<CompareRule>)> {
+) -> anyhow::Result<(&'static LakehouseTableContract, CompareRule)> {
     let table = contract.table.as_str();
     let table_contract = industrial_complex_lakehouse_contract_by_table_name(table)
         .with_context(|| format!("no contract for {table}"))?;
-    let rule = contract
-        .compare_content
-        .as_ref()
-        .map(|content| CompareRule::of(table_contract, content))
-        .transpose()?;
+    let rule = CompareRule::of(table_contract, &contract.compare_content)?;
     // A release is one edition, so a table partitioned by its edition column gets one partition
-    // per release; the committer refuses a file that is not (`manifest_entry`), which is also
-    // what holds a release appended whole to one partition.
+    // per release; the committer refuses a file that is not (`manifest_entry`).
     ensure!(
-        rule.as_ref().is_none_or(|rule| table_contract
+        table_contract
             .partition_spec
             .iter()
             .all(|part| Some(*part) == rule.edition_column)
-            || key_buckets(table_contract, rule).is_some()),
+            || key_buckets(table_contract, &rule).is_some(),
         "{table} is partitioned by {:?}: a staged file must be one partition, and this path splits by none but the edition",
         table_contract.partition_spec
-    );
-    ensure!(
-        rule.is_some()
-            || !table_contract
-                .quality_gates
-                .iter()
-                .any(|gate| gate.contains("ordinary_land_pnu_null_share")),
-        "{table} declares the PNU null-share gate, which a release appended whole is not judged by"
     );
     Ok((table_contract, rule))
 }
@@ -416,42 +402,6 @@ pub(in crate::remote_lakehouse_job) async fn append_release(
         rows == report.release_rows,
         "the release copy of {table} changed after it was made"
     );
-
-    let Some(rule) = rule else {
-        // No compare: the release is appended whole, as its handoff holds it.
-        let started = Instant::now();
-        let files = stage.write_split(
-            &shape,
-            &format!("SELECT * FROM {copied}"),
-            &staged_name(table, release.identity, 0),
-            STAGED_FILE_BYTES,
-        )?;
-        report.staged_files = files.len();
-        for file in &files {
-            report.staged_bytes += std::fs::metadata(&file.local_path)?.len();
-        }
-        report.changed_key_rows = report.release_rows;
-        report.compare_seconds = seconds(started);
-        let started = Instant::now();
-        let outcome = committer
-            .append_at_head_recording(
-                DataAppend {
-                    table_name: table,
-                    contract: table_contract,
-                    files: &files,
-                    batch: release.objects,
-                    already_ingested: &ingested,
-                    summary: BTreeMap::new(),
-                },
-                head,
-                BTreeMap::new(),
-            )
-            .await?;
-        drop(stage);
-        report.commit_seconds = seconds(started);
-        let rows = report.release_rows;
-        return committed(report, outcome, rows, &copies);
-    };
 
     let main = match head {
         Some(head) => with_contract_columns(

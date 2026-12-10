@@ -109,3 +109,9 @@ ADR-0191 은 "적재 때 한 번 변경 기록을 만든다" 를 정했지만 `c
 ---
 
 2026-10-29 각주: 결정의 `newest_first: [source_snapshot_id]` 는 같은 판을 다시 실은 행과 삭제 표시를 옛 행과 비기게 했다(10-21 `land_transfer_history`). [ADR-0328](./0328-a-compared-silver-table-orders-versions-by-edition-then-commit-instant.md) 이 ADR-0275 §2 대로 `[source_snapshot_id, ingested_at_utc]` 로 고쳤다.
+
+---
+
+2026-12-10 덧붙임(W121g): 모든 레인이 비교한다. 결정 1 의 두 번째 답 `full_reason` 은 쓰는 레인이 없어 지웠고, 레인 계약
+파서는 `compare` 없는 계약을 거부한다(`checked_full_reason` 삭제, `compare` 필수). 마지막으로 판 전체를 쓰던 가격 레인은
+버전 표에 비교해 쓴다([ADR-0317](./0317-unit-price-vintages-are-stored-as-versions-and-any-vintage-is-rebuilt-exactly.md) 2026-12-10 덧붙임).

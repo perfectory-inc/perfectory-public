@@ -381,18 +381,18 @@ def identities_under_derivation(identities: Sequence[str], derivation: str | Non
 # The lane contracts (`*-source-objects.json`, root ADR-0169), beside the table contracts.
 LANE_CONTRACTS_DIR = Path(__file__).resolve().parents[2] / "contracts"
 COMPARE = "compare"
-FULL_REASON = "full_reason"
 
 
 def overwrite_declaration(contract_table: str, lanes_dir: Path = LANE_CONTRACTS_DIR) -> str:
-    """How the Silver lane writing `contract_table` answers for an overwrite: `compare` or `full_reason`.
+    """How the Silver lane writing `contract_table` answers for an overwrite: `compare`, its only answer.
 
     An overwrite rewrites the whole table for whatever changed. `silver.land_forest_ledger` did that
     every week, 39.9M rows for about 5K changes, and nothing anywhere said so (root ADR-0311). So an
     overwrite is refused unless the lane's contract names `compare.content_columns` (the release is
-    staged on its load branch and only the changed keys reach `main`, root ADR-0275) or a
-    `full_reason` with a measured cost. The lane parser (`silver_refresh/lane.rs`) refuses the same
-    contracts; this is the same rule where the write happens, for any other caller.
+    staged on its load branch and only the changed keys reach `main`, root ADR-0275). Since 2026-12
+    every lane compares and no reason excuses a whole write (W121g); the lane parser
+    (`silver_refresh/lane.rs`) refuses the same contracts, and this is the same rule where the write
+    happens, for any other caller.
     """
     for path in sorted(lanes_dir.glob("*-source-objects.json")):
         block = json.loads(path.read_text(encoding="utf-8")).get("silver_refresh") or {}
@@ -400,12 +400,9 @@ def overwrite_declaration(contract_table: str, lanes_dir: Path = LANE_CONTRACTS_
             continue
         if (block.get(COMPARE) or {}).get("content_columns"):
             return COMPARE
-        full = block.get(FULL_REASON) or {}
-        if str(full.get("reason", "")).strip() and str(full.get("measured_cost", "")).strip():
-            return FULL_REASON
     raise ValueError(
         f"Refusing to overwrite {contract_table}: no Silver lane contract names compare.content_columns "
-        "(append only the changed keys, root ADR-0275) or a full_reason with its measured cost (root ADR-0311)"
+        "(append only the changed keys, root ADR-0275, ADR-0311)"
     )
 
 

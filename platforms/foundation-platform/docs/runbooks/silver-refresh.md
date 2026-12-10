@@ -94,8 +94,8 @@ run 은 시작 + 110 분이 지나면 다음 레인을 시작하지 않는다. �
 이어 간다. 레인마다 잰 가장 긴 단계(`run_budget`, 루트
 [ADR-0391](../../../../docs/adr/0391-a-silver-refresh-run-starts-no-step-its-measured-time-cannot-finish-and-a-batch-reads-back-only-its-own-commit.md))는
 Spark 단계의 측정이었고, 레인의 적재가 발행기 안의 DuckDB 한 커밋이 된 뒤(루트 ADR-0599) 읽는 곳이 없어 계약에서 빠졌다.
-레인 계약의 `silver_refresh.load` 는 판을 어떻게 쓰는지다: `write_mode`(`overwrite`|`append`)와
-`input_file_batch_size`(0 이면 판 전체가 한 묶음).
+모든 레인은 판을 현재 행과 비교해 바뀐 키와 사라진 키의 삭제 표시만 한 커밋으로 쌓는다(`silver_refresh.compare`).
+판을 어떻게 쓰는지 고르는 칸(`load.write_mode`·`input_file_batch_size`)은 Spark 적재의 것이었고 2026-12 에 지웠다(W121g).
 
 ## 3. 레인의 첫 감독 실행
 
@@ -222,14 +222,14 @@ main 의 행은 고치지도 지우지도 않는다. 아래 "DuckDB 로 싣는 �
 사본으로 처음부터 비교한다. HUB 계열 실행은 시작 110분 뒤에는 새 레인을 시작하지 않고(`resumes=<레인>`) 다음 실행이
 거기서 잇는다.
 
-**덮어쓰기는 이유가 있어야 한다(ADR-0311).** `overwrite` 레인 계약은 `compare` 나 `full_reason { reason,
-measured_cost }` 하나를 적는다. 없으면 레인 계약 파서와 `append_batch_once` 가 쓰기 전에 거부한다. 비교 레인은
-main 을 덮어쓰지 못한다. 비교 커밋은 요약에 `foundation.change-record = silver-release-compare` 를 남겨 그 판의 변경
+**모든 레인은 비교한다(ADR-0311, 2026-12 W121g).** 레인 계약은 `compare` 를 반드시 적는다. 판을 통째로 쓰는
+레인도, 그것을 변명하는 `full_reason` 도 없다. 없으면 레인 계약 파서와 `append_batch_once` 가 쓰기 전에 거부한다.
+비교 레인은 main 을 덮어쓰지 못한다. 비교 커밋은 요약에 `foundation.change-record = silver-release-compare` 를 남겨 그 판의 변경
 기록이 된다. 소비자는 `changelog.changes_between` 으로 그 행만 읽는다.
 
 ### DuckDB 로 싣는 레인 (루트 ADR-0599)
 
-54개 레인 모두 Spark 와 가지 없이 실린다. 엔진을 고르는 줄은 없다(마지막 레인이 옮겨진 뒤 지웠다). 전유부 면적은 표가 `bucket(32, mgm_bldrgst_pk)` 로 나뉘어, 릴리스의 변경분을 모아 Iceberg 의 버킷 변환으로 버킷마다 파일을 쓴다. 용도지역 도형은 체크섬만 다른 키의 두 도형을 0.1 m 허용 오차로 재서(`wkb_polygons::within_tolerance`) 같은 도형이면 변경으로 치지 않는다. 스테이지는 열 때 디스크 여유를 확인한다: 여유에서 임시 상한(열 때 그 디스크 여유의 1/3, `duckdb_parquet_stage::DISK_SHARE`)을 빼고도 그 레인 작업 정의의 `disk_max`(잰 최고치, `disk_measured`)가 남지 않으면 거부한다. 단계는 닫을 때 `duckdb stage closed: disk_bytes=` 줄로 그 run 의 값을 남긴다. 비교가 없는 공동주택가격은 릴리스를 통째로 한 번에 싣고, 표제부·전유부는 내보내기가 남긴 지역 파일(JSONL·Parquet)을 읽으며 싣기 전에 일반 대지의 PNU 빈값 비율을 계약의 상한과 견준다(`silver-release-pnu-null-share` 줄). HUB 표는 판 열(`vintage`)로 나뉘어 한 릴리스가 한 파티션이고, `raw_columns` 는 글자 목록으로 읽힌다.
+54개 레인 모두 Spark 와 가지 없이 실린다. 엔진을 고르는 줄은 없다(마지막 레인이 옮겨진 뒤 지웠다). 전유부 면적은 표가 `bucket(32, mgm_bldrgst_pk)` 로 나뉘어, 릴리스의 변경분을 모아 Iceberg 의 버킷 변환으로 버킷마다 파일을 쓴다. 용도지역 도형은 체크섬만 다른 키의 두 도형을 0.1 m 허용 오차로 재서(`wkb_polygons::within_tolerance`) 같은 도형이면 변경으로 치지 않는다. 스테이지는 열 때 디스크 여유를 확인한다: 여유에서 임시 상한(열 때 그 디스크 여유의 1/3, `duckdb_parquet_stage::DISK_SHARE`)을 빼고도 그 레인 작업 정의의 `disk_max`(잰 최고치, `disk_measured`)가 남지 않으면 거부한다. 단계는 닫을 때 `duckdb stage closed: disk_bytes=` 줄로 그 run 의 값을 남긴다. 공동주택가격은 2026-12 부터 (관리번호, 기준일)마다 비교해 싣는다: 표 `silver.building_register_apartment_price` 가 버전 모양이다(루트 ADR-0317 §5.3, 2026-12-10 덧붙임). 표제부·전유부는 내보내기가 남긴 지역 파일(JSONL·Parquet)을 읽으며 싣기 전에 일반 대지의 PNU 빈값 비율을 계약의 상한과 견준다(`silver-release-pnu-null-share` 줄). HUB 표는 판 열(`vintage`)로 나뉘어 한 릴리스가 한 파티션이고, `raw_columns` 는 글자 목록으로 읽힌다.
 
 | 단계 | 무엇 | 로그의 줄 |
 |---|---|---|

@@ -75,10 +75,6 @@
       "source": "hubgokr__building_maintenance_regular_inspection_history"
     },
     "export": "export-building-maintenance-regular-inspection-history-silver-handoff",
-    "load": {
-      "write_mode": "append",
-      "input_file_batch_size": 40
-    },
     "compare": {
       "content_columns": [
         "sigungu_cd",
