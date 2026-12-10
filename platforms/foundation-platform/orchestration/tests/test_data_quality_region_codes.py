@@ -103,8 +103,9 @@ class RegionCodesArePaired(unittest.TestCase):
         run = Run(self.job, under={OLD: 11, OLDER: 3, RENUMBERED: 500, CURRENT: 900})
         passed, severity, metadata = run.reported()
         self.assertFalse(passed)
-        self.assertEqual(severity, "WARN", "a rule run for the first time only reports")
+        self.assertEqual(severity, "WARN", "the rule only reports")
         self.assertEqual((metadata["unpaired_rows"], metadata["unpaired_codes"]), (14, 2))
+        self.assertEqual(metadata["unplaced_reason"], "registry_pending")
         self.assertEqual(metadata["codes"], f"{OLD}(20970118):11,{OLDER}(-):3")
         self.assertEqual(metadata["snapshot_id"], "41")
         self.assertEqual(len(run.totals["warned"]), 1)
@@ -134,15 +135,14 @@ class RegionCodesArePaired(unittest.TestCase):
         self.assertTrue(Run(self.job, under={OLD: 11}, last=recorded, snapshot=42).counted())
         self.assertTrue(Run(self.job, under={OLD: 11}, last=recorded, paired=(RENUMBERED, OLDER)).counted())
 
-    def test_the_rule_is_enforced_a_week_after_its_own_first_run_whatever_the_contract_s_age(self):
+    def test_the_rule_only_reports_at_any_age(self):
+        # Root ADR-0609 2026-12-10 addendum (superseded by 0646 §1-6): Silver keeps the source's PNU of its own date,
+        # and a row the change table carries nowhere is the bridge's unplaced row. 2026-12-10: the demolitions'
+        # reload stopped on 210 such rows of 17 codes abolished 2003-2026, every one on the pairing's review list.
         key = f"{TABLE}#{CHECK}"
-        # The contract was enforced long ago; the rule is new, so it only reports.
-        fresh = Run(self.job, under={OLD: 11}, first_checked={TABLE: 0})
-        self.assertEqual(fresh.reported()[1], "WARN")
-        self.assertEqual(fresh.first_checked[key], 1_800_000_000)
-        old = Run(self.job, under={OLD: 11}, first_checked={key: 1_800_000_000 - 8 * 86400})
-        self.assertEqual(old.reported()[1], "ERROR")
-        self.assertEqual(len(old.totals["failed"]), 1)
+        old = Run(self.job, under={OLD: 11}, first_checked={TABLE: 0, key: 1_800_000_000 - 80 * 86400})
+        self.assertEqual(old.reported()[1], "WARN")
+        self.assertEqual((len(old.totals["failed"]), len(old.totals["warned"])), (0, 1))
 
     def test_dagster_not_answering_costs_only_the_skip(self):
         run = Run(self.job, under={OLD: 11}, dagster_down=True)
