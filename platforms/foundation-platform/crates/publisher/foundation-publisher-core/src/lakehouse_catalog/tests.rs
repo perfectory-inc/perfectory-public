@@ -308,3 +308,88 @@ async fn a_lakekeeper_client_carries_its_token_on_a_tag_commit() -> anyhow::Resu
         .await?;
     Ok(())
 }
+
+/// A Lakekeeper catalog and its client's token endpoint, the endpoint answering `token` and
+/// expecting `exchanges` calls; the catalog lists no namespace.
+async fn token_fixture(
+    token: String,
+    exchanges: u64,
+) -> anyhow::Result<(wiremock::MockServer, CatalogSettings)> {
+    use wiremock::{
+        matchers::{method, path},
+        Mock, MockServer, ResponseTemplate,
+    };
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/oauth2/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "access_token": token, "token_type": "bearer", "expires_in": 3600
+        })))
+        .expect(exchanges)
+        .named("the client-credentials exchange")
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/catalog/v1/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "defaults": {}, "overrides": {"prefix": "fixture-prefix"}
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/catalog/v1/fixture-prefix/namespaces"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"namespaces": []})),
+        )
+        .mount(&server)
+        .await;
+    let settings = CatalogSettings::checked(
+        LakehouseCatalogConfig {
+            catalog_uri: format!("{}/catalog", server.uri()),
+            ..lakekeeper()
+        },
+        Some(LakehouseCatalogClient {
+            token_uri: format!("{}/oauth2/token", server.uri()),
+            ..client()
+        }),
+        nothing_set,
+    )?;
+    Ok((server, settings))
+}
+
+/// A JWT whose `exp` is `seconds` from now.
+fn jwt_expiring_in(seconds: i64) -> String {
+    use base64::Engine as _;
+    let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(format!(
+        r#"{{"exp":{}}}"#,
+        chrono::Utc::now().timestamp() + seconds
+    ));
+    format!("e30.{claims}.c2ln")
+}
+
+/// Cognito bills each token: every catalog a process opens with one client, and both sessions of each
+/// (iceberg-catalog-rest's init and catalog session), attach that client's one token while it lives.
+#[tokio::test]
+async fn the_catalogs_of_a_process_share_their_clients_token() -> anyhow::Result<()> {
+    let (server, settings) = token_fixture(jwt_expiring_in(3600), 1).await?;
+    for _ in 0..3 {
+        let (catalog, _) =
+            crate::lakehouse_rest_catalog::open_with_session(settings.properties(&[])).await?;
+        catalog.list_namespaces(None).await?;
+    }
+    server.verify().await;
+    Ok(())
+}
+
+/// A token within two minutes of its `exp` is exchanged again before the next call.
+#[tokio::test]
+async fn a_token_about_to_expire_is_exchanged_again() -> anyhow::Result<()> {
+    let (server, settings) = token_fixture(jwt_expiring_in(60), 2).await?;
+    let (catalog, _) =
+        crate::lakehouse_rest_catalog::open_with_session(settings.properties(&[])).await?;
+    // The config call takes a token; the list finds it about to expire and takes another.
+    catalog.list_namespaces(None).await?;
+    server.verify().await;
+    Ok(())
+}
