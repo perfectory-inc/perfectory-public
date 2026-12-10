@@ -1,6 +1,7 @@
 //! The unit prices' first composition into the versions table on the Lakekeeper catalog (root ADR-0317
 //! 2026-12-10 addendum): the lane appends each vintage's composition, so its first is a first append
-//! into an empty table partitioned by vintage.
+//! into an empty table partitioned by vintage: a real Iceberg table of its contract, made by
+//! `catalog_partitioned` on the library's `MemoryCatalogBuilder` over local files.
 
 use super::*;
 

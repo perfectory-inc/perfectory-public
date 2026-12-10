@@ -74,7 +74,8 @@ OWN_WRITERS = {
     "silver.map_edit_ledger": "test_silver_first_load_iceberg.MapEditLedgerFirstLoadTest."
                               "test_the_first_edits_into_an_empty_ledger_are_appended_once",
     # Each vintage's composition, compared into the table by the publisher (root ADR-0317 2026-12-10 addendum).
-    "silver.unit_official_price": ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
+    "silver.unit_official_price": ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests/"
+                                   "unit_price_first_load.rs::"
                                    "a_unit_price_composition_is_the_first_append_into_the_empty_table"),
     # Written by the publisher's own Iceberg append, not by Spark (root ADR-0560): DuckDB stages the rows
     # and `lakehouse_data_commit` appends them. Its first append into the empty table is a Rust test on a
