@@ -4,6 +4,7 @@ python -I -c <loader; this file> <step> [args]: the shared part (common.py) come
 health; lake-mints <count> [workers] [namespace.table] (T13, common); lake-migrate <namespace.table> (T17);
 lake-migrate-history <namespace.table> (a migrated-state table with its history);
 lake-compare <basin namespace.table> <lakekeeper namespace.table> [시도 code] (T17 of a rebuild, W109e); lake-probe-drop;
+lake-release-sets [moved|namespace.table,...] [skip] (the releases each catalog holds of each table, T17's first check);
 lake-rebuild-drop <namespace.table> (rebuild-table.sh's drop of a declared table, without purge, for the
 reconciler to make it again). The tables the steps make live in ACCEPTANCE_NAMESPACE only, never in a namespace the
 warehouse declares, and
@@ -842,8 +843,35 @@ def lane_content_columns():
     return found
 
 
-T17_BATCH_COLUMNS = ("table", "upto", "old_rows", "new_rows", "keys_old_only", "keys_new_only", "rows_old_only",
-                     "rows_new_only", "shared_keys_hash_differs", "verdict")
+T17_BATCH_COLUMNS = ("table", "releases_old_only", "releases_new_only", "upto", "old_rows", "new_rows", "keys_old_only",
+                     "keys_new_only", "rows_old_only", "rows_new_only", "shared_keys_hash_differs", "verdict")
+# What names a release of a table: a vintage, or the load's source snapshot (a land release
+# `vworldkr-land-ownership:20261025`, an object's collection). T17 compares rows only where both catalogs hold the same
+# releases (coordinator 2026-12-10, msg_044ffaa665e8): Lakekeeper's silver.land_ownership held 20250831 alone while
+# Basin held 20261025 too, and the batch reported a Gold DIFF that was a missing load.
+RELEASE_COLUMNS = ("vintage", "source_snapshot_id")
+
+
+def release_column(contract, held):
+    """The column naming `held`'s table's releases on both sides: the contract's first newest_first column when it is
+    one of RELEASE_COLUMNS, else source_snapshot_id; None for a table without one (a Gold build's own version)."""
+    newest = ((contract or {}).get("current_row_latest") or {}).get("newest_first") or []
+    return next((column for column in (*newest[:1], "source_snapshot_id")
+                 if column in RELEASE_COLUMNS and column in held["old"] and column in held["new"]), None)
+
+
+def release_gap(ask, contract, table, held):
+    """(the release column, the releases Basin holds and Lakekeeper does not, the releases only Lakekeeper holds), or
+    None for a table without a release column. A release only Lakekeeper holds is a lane that kept loading after the
+    move; one only Basin holds is a load Lakekeeper missed."""
+    column = release_column(contract, held)
+    if column is None:
+        return None
+    releases = {side: {item[0] for item in ask(f"SELECT DISTINCT {column}::VARCHAR FROM {catalog}.{table}",
+                                                f"{side} side's releases")}
+                for side, catalog in (("old", "basin"), ("new", "lk"))}
+    return (column, sorted(releases["old"] - releases["new"], key=str),
+            sorted(releases["new"] - releases["old"], key=str))
 
 
 class T17Unreadable(Exception):
@@ -867,6 +895,14 @@ def t17_one(run, contract, table, declared, limit):
         if contract is None:
             raise T17Unreadable("no contract")
         held = {s: [i[0] for i in ask(f"DESCRIBE {c}.{table}", f"{s} side unreadable")] for s, c in (("old", "basin"), ("new", "lk"))}
+        # The releases first: rows compared across a release one side lacks would report a missed load as a DIFF.
+        gap = release_gap(ask, contract, table, held)
+        if gap is not None:
+            column, missing, ahead = gap
+            row["releases_old_only"], row["releases_new_only"] = len(missing), len(ahead)
+            if missing:
+                raise T17Unreadable(f"Lakekeeper lacks {len(missing)} {column} release(s) Basin holds: "
+                                    + ", ".join(str(item) for item in missing[:int(limit)]))
         latest = contract.get("current_row_latest") or {}
         key, newest = latest.get("key") or [], latest.get("newest_first") or []
         own = {*key, *newest, latest.get("removal_column"), *BUILD_WRITTEN, *LOAD_WRITTEN}
@@ -913,6 +949,67 @@ def t17_one(run, contract, table, declared, limit):
     return row
 
 
+def listed_tables(run, tables, skip):
+    """`tables`: `moved` (every table both catalogs hold) or a comma-separated list, less `skip`; None when the
+    catalogs cannot list them."""
+    names = tables.split(",")
+    if tables == "moved":
+        status, rows = run(" INTERSECT ".join(f"SELECT table_schema || '.' || table_name FROM information_schema.tables "
+                                              f"WHERE table_catalog = '{catalog}'" for catalog in ("basin", "lk")) + " ORDER BY 1")
+        if not check("tables both catalogs hold", 200, status):
+            return None
+        names = [item[0] for item in rows]
+    return [name for name in names if name not in set(skip.split(","))]
+
+
+def step_lake_release_sets(tables="moved", skip=""):
+    """T17's release check alone, over every moved table (coordinator 2026-12-10, msg_044ffaa665e8): per table, the
+    releases Basin holds that Lakekeeper lacks and those only Lakekeeper holds (release_gap). A line per table, then
+    one result table; it fails while Lakekeeper lacks a release of any table."""
+    plain = [*([] if tables == "moved" else tables.split(",")), *filter(None, skip.split(","))]
+    if not all(re.fullmatch(r"[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*", name) for name in plain):
+        check("tables are namespace.table names", "plain names", [tables, skip])
+        return
+    with open(TABLE_CONTRACTS, encoding="utf-8") as file:
+        contracts = json.load(file)["contracts"]
+    con = duckdb_connect()
+    ok, run = attach_both(con)
+    if not ok:
+        return
+    names = listed_tables(run, tables, skip)
+    if names is None:
+        return
+    result = []
+    for name in names:
+        row = {"table": name, "column": None, "old_only": None, "new_only": None, "missing": None}
+        try:
+            held = {}
+            for side, catalog in (("old", "basin"), ("new", "lk")):
+                status, rows = run(f"DESCRIBE {catalog}.{name}")
+                if status != 200:
+                    raise T17Unreadable(f"{side} side unreadable: {status}")
+                held[side] = [item[0] for item in rows]
+
+            def ask(sql, what):
+                status, rows = run(sql)
+                if status != 200:
+                    raise T17Unreadable(f"{what}: {status}")
+                return rows
+
+            gap = release_gap(ask, contracts.get(name), name, held)
+            if gap is not None:
+                row["column"], missing, ahead = gap
+                row.update(old_only=len(missing), new_only=len(ahead), missing=[str(item) for item in missing[:10]])
+        except T17Unreadable as stop:
+            row["missing"] = str(stop)
+        emit(note="release sets row", **row)
+        result.append(row)
+    columns = ("table", "column", "old_only", "new_only", "missing")
+    emit(note="release sets result", columns=list(columns), rows=[[row[c] for c in columns] for row in result])
+    lacking = [row["table"] for row in result if row["old_only"] or isinstance(row["missing"], str)]
+    check("Lakekeeper holds every release Basin holds", 0, len(lacking), lacking=lacking)
+
+
 def step_lake_diff_batch(tables="moved", skip="", limit="5"):
     """T17 of every remaining moved table in one task (coordinator, 2026-12-10; lake-diff-rows and lake-diff-current
     folded in): `tables` is `moved` (both catalogs hold it) or a comma-separated list, less `skip`, each compared by
@@ -929,14 +1026,9 @@ def step_lake_diff_batch(tables="moved", skip="", limit="5"):
     ok, run = attach_both(con)
     if not ok:
         return
-    names = tables.split(",")
-    if tables == "moved":
-        status, rows = run(" INTERSECT ".join(f"SELECT table_schema || '.' || table_name FROM information_schema.tables "
-                                              f"WHERE table_catalog = '{catalog}'" for catalog in ("basin", "lk")) + " ORDER BY 1")
-        if not check("tables both catalogs hold", 200, status):
-            return
-        names = [item[0] for item in rows]
-    names = [name for name in names if name not in set(skip.split(","))]
+    names = listed_tables(run, tables, skip)
+    if names is None:
+        return
     emit(note="T17 batch tables", count=len(names), tables=names)
     result = []
     for name in names:
@@ -994,6 +1086,7 @@ STEPS = {
     "lake-migrate-history": lambda target: step_lake_migrate_history(target),
     "lake-compare": lambda old, new, sido=None: step_lake_compare(old, new, sido),
     "lake-diff-batch": lambda tables="moved", skip="", limit="5": step_lake_diff_batch(tables, skip, limit),
+    "lake-release-sets": lambda tables="moved", skip="": step_lake_release_sets(tables, skip),
     "lake-rebuild-drop": lambda table: step_lake_rebuild_drop(table),
     "lake-probe-drop": lambda: step_lake_probe_drop(),
 }
