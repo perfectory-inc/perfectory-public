@@ -98,6 +98,30 @@ class TheResolverNamesALaneServingAnotherTableOnBasin(unittest.TestCase):
         self.assertEqual(len(self.common.FAILED), 2)
 
 
+    def test_a_name_that_is_no_gold_table_s_is_never_loaded(self):
+        for table in ("silver.example", "gold.example/../x", "gold.Example", 7):
+            with self.subTest(table=table):
+                self.common.FAILED.clear()
+                with contextlib.redirect_stdout(io.StringIO()):
+                    entry = self.basin.served_basin_table("job", self.lane, {**self.packs, "gold_table": table}, BUCKET,
+                                                          load=lambda name: self.fail(f"loaded {name}"))
+                self.assertIsNone(entry)
+                self.assertEqual(len(self.common.FAILED), 1)
+
+    def test_no_lane_is_minted_on_another_lane_s_table_or_on_one_two_lanes_name(self):
+        lanes = {"a": {"table": "gold.a"}, "b": {"table": "gold.b"}, "c": {"table": "gold.c"}}
+        for served in ({"a": {"table": "gold.b"}}, {"a": {"table": "gold.old"}, "c": {"table": "gold.old"}}):
+            with self.subTest(served=served):
+                self.common.FAILED.clear()
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.basin.no_other_lanes(lanes, served)
+                self.assertTrue(self.common.FAILED)
+        self.common.FAILED.clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.basin.no_other_lanes(lanes, {"a": {"table": "gold.a_versions"}, "b": {"table": "gold.b_old"}})
+        self.assertEqual(self.common.FAILED, [])
+
+
 class TheRunIsToldItsServedTable(unittest.TestCase):
     def test_the_table_snapshot_and_metadata_file_under_the_lane_s_prefix(self):
         basin = {"table": "gold.example_versions", "snapshot": "101", "metadata_location": "s3://b/m.json"}

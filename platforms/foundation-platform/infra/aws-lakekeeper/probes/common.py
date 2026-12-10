@@ -227,7 +227,8 @@ def basin_load(source):
         config = basin_get(basin_uri, basin_token, f"/v1/config?warehouse={urllib.parse.quote(basin_warehouse)}")
         basin_prefix = {**(config.get("defaults") or {}), **(config.get("overrides") or {})}.get("prefix")
         base = f"/v1/{basin_prefix}" if basin_prefix else "/v1"
-        return basin_get(basin_uri, basin_token, f"{base}/namespaces/{namespace}/tables/{name}")
+        return basin_get(basin_uri, basin_token, f"{base}/namespaces/{urllib.parse.quote(namespace, safe='')}"
+                                                 f"/tables/{urllib.parse.quote(name, safe='')}")
     except urllib.error.HTTPError as error:
         check("Basin load-table", 200, error.code, table=source)
         return None

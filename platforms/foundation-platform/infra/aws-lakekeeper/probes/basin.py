@@ -12,7 +12,13 @@ table's prefix alone.
 and the table it bakes now), its served state from R2. A lane whose packs answer from another table than its own, at
 a snapshot Basin's table of that name holds, is written to the SSM parameter BASIN_PARAMETER as
 {lane: {table, snapshot, prefix, metadata_location}}. Nothing is written when a check fails: a served table Basin
-does not hold, or one outside `__r2_data_catalog/`. Basin is frozen, so a location cannot drift; this runs when its
+does not hold, or one outside `__r2_data_catalog/`.
+
+The served state is the lane's own object, which the lane writes, so what it names is checked before any lane is
+minted on it (least privilege: no lane reads another lane's table): a name is a Gold table's (`gold.<identifier>`),
+it is no lane's own table, and no two lanes name the same one. The contract keeps no list of the old names (a renamed
+versions table left none behind), so these checks are what holds; a lane that rewrote its state would still need an
+apply of this stack before its entry changed. Basin is frozen, so a location cannot drift; this runs when its
 task definition changes (the lanes or the code). It goes with Basin at A9 (root ADR-0624): CI fails while it is
 declared after Basin is off (orchestration/tests/test_basin_served_reads.py).
 
@@ -21,6 +27,7 @@ Environment: the probes' own (common.py), R2_CREDENTIAL, BASIN_LANES, BASIN_PARA
 
 import json
 import os
+import re
 import sys
 
 import boto3
@@ -28,6 +35,8 @@ import boto3
 from common import FAILED, basin, basin_load, check, emit, run, warehouse
 
 BASIN_PREFIX = "__r2_data_catalog/"
+# A Gold table's name as the lane's served state may give it.
+GOLD_TABLE = re.compile(r"gold\.[a-z][a-z0-9_]*")
 
 
 def served_section_packs(objects, bucket, key):
@@ -44,6 +53,9 @@ def served_basin_table(job, lane, packs, bucket, load=basin_load):
     table, snapshot = packs["gold_table"], str(packs["reflected_gold_iceberg_snapshot_id"])
     if table == lane["table"]:
         emit(note="serves its own table", job=job, table=table)
+        return None
+    if not check("the served table is a Gold table's name", True,
+                 isinstance(table, str) and GOLD_TABLE.fullmatch(table) is not None, job=job):
         return None
     loaded = load(table)
     if loaded is None:
@@ -62,14 +74,26 @@ def served_basin_table(job, lane, packs, bucket, load=basin_load):
             "metadata_location": loaded["metadata-location"]}
 
 
+def no_other_lanes(lanes, served):
+    """Each served table is no lane's own and is named by one lane alone; a failed check for each one that is."""
+    own = {lane["table"] for lane in lanes.values()}
+    named = {}
+    for job, entry in served.items():
+        named.setdefault(entry["table"], []).append(job)
+    for table, jobs in sorted(named.items()):
+        check("the served table is no lane's own", False, table in own, table=table, jobs=jobs)
+        check("one lane names the served table", 1, len(jobs), table=table, jobs=jobs)
+
+
 def step_served_tables():
     basin()
     account, access_key, secret_key = os.environ["R2_CREDENTIAL"].split(":")[:3]
     objects = boto3.client("s3", endpoint_url=f"https://{account}.r2.cloudflarestorage.com", region_name="auto",
                            aws_access_key_id=access_key, aws_secret_access_key=secret_key)
     bucket = warehouse()["bucket"]
+    lanes = json.loads(os.environ["BASIN_LANES"])
     served = {}
-    for job, lane in sorted(json.loads(os.environ["BASIN_LANES"]).items()):
+    for job, lane in sorted(lanes.items()):
         packs = served_section_packs(objects, bucket, lane["manifest"])
         if packs is None:
             emit(note="serves no section packs", job=job)
@@ -77,6 +101,7 @@ def step_served_tables():
         entry = served_basin_table(job, lane, packs, bucket)
         if entry is not None:
             served[job] = entry
+    no_other_lanes(lanes, served)
     if FAILED:
         return
     parameter = os.environ["BASIN_PARAMETER"]
