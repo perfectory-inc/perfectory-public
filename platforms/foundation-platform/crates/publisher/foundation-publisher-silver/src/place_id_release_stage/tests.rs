@@ -234,12 +234,7 @@ fn release_of(connection: &Connection) -> anyhow::Result<(Registry, Bridge)> {
     load_remap(connection, &Source::Local)?;
     create_built(connection)?;
     let dir = tempfile::tempdir()?;
-    let regions = load_parcel_rows(
-        connection,
-        &Source::Local,
-        &[SERVED.to_owned()],
-        dir.path(),
-    )?;
+    let regions = load_parcel_rows(connection, &Source::Local, &[SERVED.to_owned()], dir.path())?;
     for scope in regions.keys() {
         build_parcel_scope(connection, scope)?;
     }

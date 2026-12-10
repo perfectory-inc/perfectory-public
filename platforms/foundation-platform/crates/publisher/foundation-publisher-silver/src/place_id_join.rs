@@ -4,9 +4,13 @@
 //! read by every kind stage that joins it.
 //!
 //! `place_id` is the parcel id `gold.place_id_bridge` holds for the row's PNU (unit `parcel`, the
-//! release of root ADR-0481): the open period of that code, else its latest closed one. A code-pair
-//! line (`legal-dong-code-change`) is a new code's form of an id, not a period the served PNU has,
-//! and is not read. A PNU whose region has not been released yet has none (null).
+//! release of root ADR-0481): the open period of that code, else its latest closed one. A code
+//! change's line is a dated period of its own (root ADR-0646 §2.2, PR 3): a PNU under a superseded
+//! code reads its closed period's id, the same id its current code's line holds. A PNU whose region
+//! has not been released yet has none (null).
+
+use anyhow::ensure;
+use duckdb::Connection;
 
 use crate::parcel_nearby_stage::Source;
 
@@ -26,7 +30,32 @@ pub const BRIDGE_SOURCE: &str = "gold.place_id_bridge";
 /// Returns an error when `source` does not pin the bridge.
 pub fn place_ids_sql(source: &Source<'_>, within: &str) -> anyhow::Result<String> {
     Ok(format!(
-        "SELECT code AS pnu, place_id FROM (            SELECT code, place_id, row_number() OVER (PARTITION BY code              ORDER BY valid_to IS NOT NULL, valid_to DESC, place_id) AS newest            FROM {bridge}            WHERE unit = 'parcel' AND valid_from <> 'legal-dong-code-change' AND ({within}))          WHERE newest = 1",
+        "SELECT code AS pnu, place_id FROM ( \
+           SELECT code, place_id, row_number() OVER (PARTITION BY code \
+             ORDER BY valid_to IS NOT NULL, valid_to DESC, place_id) AS newest \
+           FROM {bridge} WHERE unit = 'parcel' AND ({within})) \
+         WHERE newest = 1",
         bridge = source.of(BRIDGE_SOURCE)?
     ))
+}
+
+/// Refuses a bridge at `source` that holds no parcel line: a table made again before its first
+/// release would give every row no id, and a kind would publish its documents without one.
+///
+/// # Errors
+/// Returns an error when the bridge holds no parcel line or cannot be read.
+pub fn ensure_bridge_held(connection: &Connection, source: &Source<'_>) -> anyhow::Result<()> {
+    let held: i64 = connection.query_row(
+        &format!(
+            "SELECT count(*) FROM (SELECT 1 FROM {} WHERE unit = 'parcel' LIMIT 1)",
+            source.of(BRIDGE_SOURCE)?
+        ),
+        [],
+        |row| row.get(0),
+    )?;
+    ensure!(
+        held > 0,
+        "{BRIDGE_SOURCE} holds no parcel line: no row can take a place id"
+    );
+    Ok(())
 }

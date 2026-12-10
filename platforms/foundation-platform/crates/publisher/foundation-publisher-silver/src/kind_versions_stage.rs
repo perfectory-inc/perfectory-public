@@ -669,6 +669,7 @@ pub fn spool(
         .collect::<Vec<_>>()
         .join(" UNION ");
     if stage.carries_place_id() && !held.is_empty() {
+        crate::place_id_join::ensure_bridge_held(connection, source)?;
         let at = Instant::now();
         connection.execute_batch(&fill(
             SPOOL_SQL,

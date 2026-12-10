@@ -11,16 +11,16 @@ use super::{
     PlaceMethod, PlaceSource, CODE_PAIR_METHOD, SOURCE_PNU_METHOD, STEP_THREE_RELATIONS,
 };
 use crate::parcel_nearby_stage::Source;
-use crate::place_id_release_stage::PAIR_SOURCE;
 
 /// A title: (key, hub key, extraction instant).
 type Title = (&'static str, &'static str, &'static str);
 
-/// A bridge row: (id, code, `valid_from`, `valid_to`).
+/// A bridge row: (id, code, `valid_from`, `valid_to`, method).
 type Period = (
     &'static str,
     &'static str,
     &'static str,
+    Option<&'static str>,
     Option<&'static str>,
 );
 
@@ -34,7 +34,7 @@ const TITLES: &[Title] = &[
         "9999910200000080000",
         "2099-08-31 16:00:00+00",
     ),
-    // A code the bridge holds no period of but a code pair carries.
+    // A code only a code change's line holds, opened the day the change took effect.
     ("t-pair", "9999910700000070000", "2099-10-01 00:00:00+00"),
     // The id its period gives was redirected.
     (
@@ -66,13 +66,31 @@ const TITLES: &[Title] = &[
 ];
 
 const PERIODS: &[Period] = &[
-    ("b", "9999910200100080000", "2099-06-01", Some("2099-09-01")),
-    ("c", "9999910200100080000", "2099-09-01", None),
-    ("a", "9999910700100070000", PAIR_SOURCE, Some(PAIR_SOURCE)),
-    ("e", "9999910500100010000", "2099-06-01", None),
-    ("g", "9999910300100050000", "2099-06-01", Some("2099-07-01")),
-    ("h", "9999910300100050000", "2099-07-01", None),
-    ("i", "9999910600100020000", "2099-06-01", None),
+    (
+        "b",
+        "9999910200100080000",
+        "2099-06-01",
+        Some("2099-09-01"),
+        None,
+    ),
+    ("c", "9999910200100080000", "2099-09-01", None, None),
+    (
+        "a",
+        "9999910700100070000",
+        "2099-07-01",
+        None,
+        Some(CODE_PAIR_METHOD),
+    ),
+    ("e", "9999910500100010000", "2099-06-01", None, None),
+    (
+        "g",
+        "9999910300100050000",
+        "2099-06-01",
+        Some("2099-07-01"),
+        None,
+    ),
+    ("h", "9999910300100050000", "2099-07-01", None, None),
+    ("i", "9999910600100020000", "2099-06-01", None, None),
 ];
 
 /// (id, redirected to): e → f → k.
@@ -88,7 +106,8 @@ fn connection() -> anyhow::Result<Connection> {
            ground_floor_count INTEGER, basement_floor_count INTEGER, approval_date_raw VARCHAR, \
            register_kind_name_raw VARCHAR); \
          CREATE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, \
-           code VARCHAR, valid_from VARCHAR, valid_to VARCHAR, version_seq BIGINT, row_state VARCHAR); \
+           code VARCHAR, valid_from VARCHAR, valid_to VARCHAR, method VARCHAR, version_seq BIGINT, \
+           row_state VARCHAR); \
          CREATE TABLE gold_place_id_registry (unit VARCHAR, scope VARCHAR, place_id VARCHAR, \
            status VARCHAR, redirect_to VARCHAR, version_seq BIGINT, row_state VARCHAR);",
     )?;
@@ -99,10 +118,10 @@ fn connection() -> anyhow::Result<Connection> {
             duckdb::params![key, hub, at, at],
         )?;
     }
-    for (id, code, from, to) in PERIODS {
+    for (id, code, from, to, method) in PERIODS {
         connection.execute(
-            "INSERT INTO gold_place_id_bridge VALUES ('parcel', substr(?, 1, 2), ?, ?, ?, ?, 1, NULL)",
-            duckdb::params![code, id, code, from, to],
+            "INSERT INTO gold_place_id_bridge VALUES ('parcel', substr(?, 1, 2), ?, ?, ?, ?, ?, 1, NULL)",
+            duckdb::params![code, id, code, from, to, method],
         )?;
     }
     for (id, to) in REDIRECTS {
@@ -188,6 +207,19 @@ fn a_code_only_a_pair_carries_is_placed_by_the_code_change_and_a_redirect_is_fol
     let (_, rows) = placed(None)?;
     assert_eq!(rows["t-pair"], found("a", CODE_PAIR_METHOD));
     assert_eq!(rows["t-redirected"], found("k", SOURCE_PNU_METHOD));
+    Ok(())
+}
+
+/// An empty bridge (a table made again, before its first release) places nothing: the run stops
+/// rather than writing every row a reason.
+#[test]
+fn an_empty_bridge_stops_the_run() -> anyhow::Result<()> {
+    let connection = connection()?;
+    connection.execute_batch("DELETE FROM gold_place_id_bridge;")?;
+    let refused = load_shared(&connection, &Source::Local, None)
+        .err()
+        .context("an empty bridge is refused")?;
+    assert!(refused.to_string().contains("holds no parcel line"));
     Ok(())
 }
 
