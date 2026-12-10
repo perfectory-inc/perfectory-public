@@ -249,7 +249,7 @@ SELECT parcel_id, pnu, status, valid_from, valid_to, redirect_to FROM registry_r
 UNION ALL SELECT parcel_id, pnu, status, valid_from, valid_to, redirect_to FROM registry_rows;
 CREATE OR REPLACE TEMP TABLE registry_final AS SELECT * FROM registry_current_ids('registry_folded');
 CREATE OR REPLACE TEMP TABLE registry_problems AS
-(SELECT 'no current id: ' || pnu AS problem, 0 AS kind, pnu AS at FROM registry_after
+(SELECT 'no current id: ' || pnu AS problem, 0 AS kind, pnu AS subject FROM registry_after
  WHERE pnu NOT IN (SELECT pnu FROM registry_final) ORDER BY pnu LIMIT 20)
 UNION ALL
 (SELECT 'id on two current PNUs: ' || parcel_id, 1, parcel_id FROM registry_final
