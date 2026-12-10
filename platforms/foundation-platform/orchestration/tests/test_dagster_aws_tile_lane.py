@@ -63,7 +63,8 @@ class TheFourAssets(unittest.TestCase):
             self.assertIsInstance(node.partitions_def, dagster.DynamicPartitionsDefinition)
             self.assertEqual(node.partitions_def.name, f"{JOB_ID}_prefixes")
         self.assertIsNone(self.graph.get(self.key("merged")).partitions_def)
-        self.assertEqual(inputs.automation_condition.get_label(), "inputs_cron")
+        # Observed by its schedule's one run, not by a condition judged per partition (none before the first one).
+        self.assertIsNone(inputs.automation_condition)
         self.assertEqual(partitions.automation_condition.get_label(), "eager_or_failed_retry")
 
     def test_the_merge_takes_every_prefix_and_its_gate_blocks_the_release(self):
@@ -87,6 +88,21 @@ class TheFourAssets(unittest.TestCase):
         self.assertEqual(sensors[f"{JOB_ID}_automation"].run_tags, tags)
         job = self.repository.get_job(self.module.lane_job_name(JOB_ID))
         self.assertEqual(job.run_tags, tags)
+        schedule = self.repository.get_schedule_def(f"{JOB_ID}_inputs")
+        self.assertEqual((schedule.cron_schedule, schedule.execution_timezone), (self.lane["tiles"]["inputs_cron"], "UTC"))
+        self.assertEqual(schedule.job.run_tags, tags)
+
+    def test_one_scheduled_run_observes_every_prefix_before_any_partition_exists(self):
+        """Before the first observation the lane has no prefix: the schedule's run, with no partition key, observes the
+        served head's prefixes and adds them, so the prefixes' conditions have partitions to judge."""
+        schedule = self.repository.get_schedule_def(f"{JOB_ID}_inputs")
+        instance = dagster.DagsterInstance.ephemeral()
+        context = dagster.build_schedule_context(instance=instance)
+        [request] = schedule.evaluate_tick(context).run_requests
+        self.assertIsNone(request.partition_key)
+        self.assertEqual(schedule.job.selection.resolve(self.graph), {self.key("inputs")})
+        sensors = {sensor.name: sensor for sensor in self.repository.sensor_defs}
+        self.assertNotIn(self.key("inputs"), sensors[f"{JOB_ID}_automation"].asset_selection.resolve(self.graph))
 
 
 class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):

@@ -889,14 +889,15 @@ def definitions():
     if cycle:
         raise ValueError(f"the lanes {' -> '.join(cycle)} each read the one before as an input: one of them reads that "
                          "table at a pinned snapshot, and its lane says so in pinned_reads (config/aws-platform.contract.json)")
-    assets, sensors, jobs, checks = [], [], [], []
+    assets, sensors, jobs, checks, schedules = [], [], [], [], []
     for job_id, lane in sorted(lanes.items()):
         if job_id in tile_lane.tile_lanes(lanes):
             # A tile lane is the four assets of root ADR-0618 §2 (tile_lane.py), not one lane asset.
-            tile_assets, tile_sensor, tile_job = tile_lane.definitions(job_id, lane, platform, job_list)
+            tile_assets, tile_sensor, tile_jobs, tile_schedule = tile_lane.definitions(job_id, lane, platform, job_list)
             assets.extend(tile_assets)
             sensors.append(tile_sensor)
-            jobs.append(tile_job)
+            jobs.extend(tile_jobs)
+            schedules.append(tile_schedule)
             continue
         asset, sensor, job = lane_definitions(job_id, lane, platform, job_list, declaration)
         assets.append(asset)
@@ -909,7 +910,7 @@ def definitions():
             jobs.append(files_job)
         checks.extend(filter(None, [contract_definitions(job_id, lane, platform, declaration)]))
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,
-                             jobs=jobs)
+                             jobs=jobs, schedules=schedules)
     # Root ADR-0632: each Lakekeeper table a lane here materializes is maintained the day it changed.
     tables = sorted({".".join(key.path[1:]) for job_id, lane in lanes.items()
                      for key in lane_keys(job_id, lane, declaration) if key.path[0] == "iceberg"})
