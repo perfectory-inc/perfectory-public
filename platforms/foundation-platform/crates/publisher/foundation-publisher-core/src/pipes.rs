@@ -337,6 +337,20 @@ fn session() -> Option<&'static Session> {
     SESSION.get_or_init(Session::from_environment).as_ref()
 }
 
+/// What a serving run (a by-PNU bake) read and served (coordinator 2026-12-10, W134): the Gold snapshot it read as its
+/// table's head against the snapshot the served packs reflect at its end. A command puts it in its outcome's summary as
+/// `findings`; the `served_current` check every lane carries judges it (`orchestration/dagster/aws/findings.py`), so a
+/// service left behind its Gold is the lane's incident and not only a line on stdout.
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
+pub struct Findings {
+    /// The Gold snapshot a serving run read as its table's head; none for a run that serves nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gold_snapshot: Option<String>,
+    /// The Gold snapshot the served packs reflect at the run's end; none while the lane's store serves none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub served_snapshot: Option<String>,
+}
+
 /// The command's outcome (`changed`, `unchanged`, `waiting`, `skipped`, or a word a lane refuses).
 ///
 /// The host's line, and under a session the done check (passed for a word that read to the end;

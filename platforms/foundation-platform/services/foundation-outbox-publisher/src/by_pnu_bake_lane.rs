@@ -95,8 +95,11 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
         forced: settings::one(&format!("{PREFIX}_FORCE_FULL_REASON"))?,
         driver: (lane.env("OUTPUT_STORAGE_DRIVER"), STORAGE_DRIVER.into()),
     };
-    let word = bake.run()?;
-    pipes::outcome(word, None);
+    let mut findings = pipes::Findings::default();
+    let word = bake.run(&mut findings)?;
+    // The Gold head it read and what the served packs reflect at its end: the shared check
+    // served_current fails when a run left them apart (orchestration/dagster/aws/findings.py, W134).
+    pipes::outcome(word, Some(&serde_json::json!({ "findings": findings })));
     Ok(())
 }
 
@@ -121,7 +124,8 @@ impl Lane {
     }
 
     /// The run, to its word: `changed` when it published, `unchanged` when there was nothing to.
-    fn run(&self) -> anyhow::Result<&'static str> {
+    /// `findings` gets the Gold head it read and the snapshot the served packs reflect at its end.
+    fn run(&self, findings: &mut pipes::Findings) -> anyhow::Result<&'static str> {
         let state_path = self.work.join("state.json");
         self.step(
             &format!("show-{}-by-pnu-serving-state", self.lane.name()),
@@ -132,8 +136,9 @@ impl Lane {
             "state",
         )?;
         let served = match plan::served(&read_json(&state_path)?)? {
-            LaneState::NotCutOver => {
+            LaneState::NotCutOver { gold } => {
                 self.log("nothing to do: the lane is not cut over yet; its first publish is the operator's pack-only gate (root ADR-0190)");
+                findings.gold_snapshot = gold;
                 return Ok("unchanged");
             }
             LaneState::Serves(served) => *served,
@@ -142,6 +147,8 @@ impl Lane {
             self.log("nothing to do: the Gold table has no snapshot");
             return Ok("unchanged");
         };
+        findings.gold_snapshot = Some(head.clone());
+        findings.served_snapshot = served.reflected.clone();
         if served.reflected.as_deref() == Some(head.as_str()) && !served.takeover() {
             self.log(&format!(
                 "nothing to do: the served section packs (highest generation {}, {} patches) already reflect Gold snapshot {head}",
@@ -223,6 +230,7 @@ impl Lane {
             ];
             env.extend(change_paths(&delta));
             self.publish(&env)?;
+            findings.served_snapshot = Some(gold.clone());
             self.log(&format!(
                 "published: the served packs now reflect Gold snapshot {gold}; nothing was baked"
             ));
@@ -375,6 +383,7 @@ impl Lane {
             "complete: {documents} documents and {tombstones} tombstones; publishing"
         ));
         self.publish(&publish_env)?;
+        findings.served_snapshot = Some(gold.clone());
         let withheld: Vec<String> = shards
             .iter()
             .flat_map(|(_, summary)| summary["withheld"].as_array().cloned().unwrap_or_default())

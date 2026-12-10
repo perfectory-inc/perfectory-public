@@ -34,7 +34,7 @@ fn state() -> Value {
 fn lane() -> Served {
     match served(&state()).expect("a pack lane's state") {
         LaneState::Serves(served) => *served,
-        LaneState::NotCutOver => panic!("cut over"),
+        LaneState::NotCutOver { .. } => panic!("cut over"),
     }
 }
 
@@ -66,7 +66,17 @@ fn a_change_set_without_a_revision_is_given_none() {
 fn a_lane_not_cut_over_and_an_objects_lane_are_not_baked_here() {
     let mut waiting = state();
     waiting["cut_over"] = json!(false);
-    assert_eq!(served(&waiting).ok(), Some(LaneState::NotCutOver));
+    assert_eq!(
+        served(&waiting).ok(),
+        Some(LaneState::NotCutOver {
+            gold: Some("900".to_owned())
+        })
+    );
+    waiting["gold_iceberg_snapshot_id"] = Value::Null;
+    assert_eq!(
+        served(&waiting).ok(),
+        Some(LaneState::NotCutOver { gold: None })
+    );
     let mut objects = state();
     objects["section_packs"] = Value::Null;
     assert!(served(&objects).is_err());

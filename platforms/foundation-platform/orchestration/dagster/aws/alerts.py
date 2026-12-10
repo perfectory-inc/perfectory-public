@@ -11,12 +11,25 @@ that is not fresh:
   person, so their failure is one. A load whose runs keep failing though asked again is one once its streak has used
   that budget (contract `collect.step_retry` `max_retries` runs after the first), which also covers a failure the step
   did not judge (its NOT_STOPPED unreported);
-- an asset whose freshness state turned FAIL (a collector's `FreshnessPolicy`, `get_freshness_state_records`).
+- an asset whose freshness state turned FAIL (every collector's `FreshnessPolicy`, by its source contract's days or its
+  beat, definitions.freshness_policy; `get_freshness_state_records`);
+- a load behind its inputs for a day (Dagster's stale status, the UI's "Unsynced": an input's data version moved past
+  the one its last materialization read, and no materialization of it followed for BEHIND_FOR; read every BEHIND_EVERY).
+  A load runs when its inputs change, so its age says nothing; that it has not caught up does (coordinator 2026-12-10:
+  a lane that stops running alerts within a day);
+- a sensor or schedule of this location whose stored state differs from its code's: stopped by hand while its code runs
+  it, or the other way round. The contract's `paused` is the only stop switch (a paused lane has no sensor here), so a
+  hand-stop is drift (coordinator 2026-12-10: it shows up within a day instead of six). It ends when the two agree
+  again, not when a run succeeds. The incident sensor cannot report itself; its stored state is in Dagster's UI;
+- a lane's shared findings check that failed (findings.py: a skip that holds, a rising share of rejected rows, a
+  quarantine or a refusal); it ends when the same check passes again, not when a run succeeds (the run that failed it
+  succeeded too).
 
 The incident is named by its lane (the run's `perfectory-platform/lane`; for an asset, the lane of the run that last
 materialized it), else the run's assets, else its job. A lane with an open incident sends nothing more until a run of it
 succeeds (or the stale asset is fresh again), which sends one "recovered" line. The open incidents, the last run status
-change and the freshness states already looked at are the sensor's cursor (Dagster's own state; no ledger of ours).
+change, the freshness states and the findings checks' evaluations already looked at are the sensor's cursor (Dagster's
+own state; no ledger of ours).
 
 Beside it, the check alarm: an asset check that failed and that no run failure reports, its asset and check (the one
 shared route of every lane's checks, coordinator 2026-12-09, W135). A blocking check's failure fails its run, which the
@@ -31,15 +44,22 @@ text, a log line or a row. A run's failure message can quote the source's answer
 The message is Chatbot's custom notification (docs: "Custom notifications", schema version 1.0).
 """
 
+import datetime
 import json
 import os
 
 from dagster import (AssetKey, DagsterEventType, DagsterRunStatus, DefaultSensorStatus, Definitions, RunsFilter,
                      SensorEvaluationContext, SkipReason, sensor)
+from dagster._core.definitions.data_version import CachingStaleStatusResolver, StaleCauseCategory, StaleStatus
 from dagster._core.event_api import RunStatusChangeRecordsFilter
+from dagster._core.loader import LoadingContext
+from dagster._core.scheduler.instigation import InstigatorStatus
 from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES
+# Dagster's own clock: what it stamps events with, and what its tests freeze (dagster._core.test_utils.freeze_time).
+from dagster._time import get_current_timestamp
 
 import collect_lane
+import findings
 
 TOPIC_ENVIRONMENT = "DAGSTER_ALARM_TOPIC_ARN"
 LOCATION = "foundation-aws"
@@ -55,6 +75,20 @@ NOT_STOPPED = "not_stopped"
 NOT_JUDGED = "not run"
 # How many run status changes a tick reads at most, of each kind.
 CHANGES_PER_TICK = 500
+# An open incident a lane's shared findings check opened (findings.py): its own pass ends it, not a run's success, which
+# the run that failed it is too.
+CHECK_INCIDENT = "check:"
+# An open incident of a load behind its inputs, and of a sensor or schedule whose stored state is not its code's.
+BEHIND_INCIDENT = "behind:"
+DRIFT_INCIDENT = "drift:"
+# How long a load may stay behind its inputs with no materialization of it (coordinator 2026-12-10: within a day).
+BEHIND_FOR = datetime.timedelta(days=1)
+# How often the loads' stale status is read: each read asks the event log of every load and its inputs.
+BEHIND_EVERY = datetime.timedelta(hours=1)
+# What a stored state says a hand set (dagster 1.13 instigation.py: DECLARED_IN_CODE, or no row, is the code's own).
+HAND_SET = (InstigatorStatus.RUNNING, InstigatorStatus.STOPPED)
+# The incidents a run's success does not end: each ends by its own state turning good again.
+OWN_END = (CHECK_INCIDENT, BEHIND_INCIDENT, DRIFT_INCIDENT)
 
 
 def notification(title, description, keywords):
@@ -91,10 +125,29 @@ def lane_stale(name, asset):
                         ["dagster", "freshness", name])
 
 
+def lane_behind(name, asset):
+    return notification(":hourglass: Lane is behind its inputs",
+                        f"lane `{name}` · asset `{asset}` has not caught up for a day · location `{LOCATION}`",
+                        ["dagster", "behind", name])
+
+
+def instigator_drift(name, stored, declared):
+    return notification(":no_entry: Sensor state drifted",
+                        f"`{name}` is {stored} in storage and {declared} in its code; the contract's `paused` is the "
+                        f"only stop switch · location `{LOCATION}`",
+                        ["dagster", "drift", name])
+
+
 def lane_recovered(name, by):
     return notification(":white_check_mark: Lane recovered",
                         f"lane `{name}` · {by} · location `{LOCATION}`",
                         ["dagster", "recovered", name])
+
+
+def lane_check_failed(name, check, run_id):
+    return notification(":warning: Lane check failed",
+                        f"lane `{name}` · check `{check}` · run `{run_id}` · location `{LOCATION}`",
+                        ["dagster", "lane-check", name])
 
 
 def check_failed(check_key):
@@ -234,8 +287,10 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
     if not context.cursor:
         # The first tick starts at the newest status change and the states as they are: an incident before the
         # sensor's start was its predecessors' to send.
-        context.update_cursor(json.dumps({"after": newest_status_change(instance), "open": {}, "seen": {
-            key.to_user_string(): record.updated_at.timestamp() for key, record in freshness.items()}}, sort_keys=True))
+        state = {"after": newest_status_change(instance), "open": {}, "seen": {
+            key.to_user_string(): record.updated_at.timestamp() for key, record in freshness.items()}}
+        judge_findings(instance, context.repository_def.asset_graph, state)
+        context.update_cursor(json.dumps(state, sort_keys=True))
         return SkipReason("started at the newest run status change; nothing sent")
     state = json.loads(context.cursor)
     opened, sent = state["open"], 0
@@ -246,7 +301,8 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
             continue
         name = run_name(instance, run)
         if kind == DagsterEventType.RUN_SUCCESS:
-            if opened.pop(name, None) is not None:
+            if name in opened and not str(opened[name]).startswith(OWN_END):
+                del opened[name]
                 sent += publish(lane_recovered(name, f"run `{run_id}` succeeded"))
             continue
         why = incident(instance, run)
@@ -265,27 +321,174 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
         elif record.freshness_state.value == "PASS" and opened.get(name) == asset:
             del opened[name]
             sent += publish(lane_recovered(name, f"asset `{asset}` is fresh"))
+    sent += judge_findings(instance, context.repository_def.asset_graph, state)
+    sent += judge_behind(instance, context.repository_def.asset_graph, state, get_current_timestamp())
+    sent += judge_drift(instance, context.repository_def, state)
     context.update_cursor(json.dumps(state, sort_keys=True))
     if not sent:
         return SkipReason(f"{len(changes)} run status change(s), {len(opened)} open incident(s), nothing new")
     return None
 
 
+def finding_checks(asset_graph):
+    """Every lane's shared findings checks (findings.CHECKS)."""
+    return sorted((key for key in asset_graph.asset_check_keys if key.name in findings.CHECKS),
+                  key=lambda key: key.to_user_string())
+
+
+def judge_findings(instance, asset_graph, state):
+    """The lanes' findings checks newly evaluated since the cursor (`state["checks"]`, a storage id per check): a failure
+    opens the lane's incident unless one is open, the same check passing again ends it. A cursor without them (the
+    sensor's first tick, or one from before them) starts at their newest evaluations and sends nothing. Answers how
+    many it sent."""
+    keys = finding_checks(asset_graph)
+    if state.get("checks") is None:
+        state["checks"] = {key.to_user_string(): newest[0] for key in keys
+                           if (newest := newest_evaluation(instance, key)) is not None}
+        return 0
+    opened, sent = state["open"], 0
+    for key in keys:
+        newest = newest_evaluation(instance, key)
+        check = key.to_user_string()
+        if newest is None or newest[0] <= state["checks"].get(check, -1):
+            continue
+        record_id, passed, metadata, run_id = newest
+        state["checks"][check] = record_id
+        if NOT_JUDGED in metadata:
+            continue
+        name = asset_lane(instance, key.asset_key)
+        if not passed and name not in opened:
+            opened[name] = CHECK_INCIDENT + check
+            sent += publish(lane_check_failed(name, key.name, run_id))
+        elif passed and opened.get(name) == CHECK_INCIDENT + check:
+            del opened[name]
+            sent += publish(lane_recovered(name, f"check `{key.name}` passed"))
+    return sent
+
+
+class TickReads(LoadingContext):
+    """One tick's batched and cached reads of the instance: a LoadingContext, as Dagster's request contexts are."""
+
+    def __init__(self, instance):
+        self._instance, self._loaders = instance, {}
+
+    @property
+    def instance(self):
+        return self._instance
+
+    @property
+    def loaders(self):
+        return self._loaders
+
+
+def behind_loads(instance, asset_graph):
+    """{asset: (lane, when it last settled)} of each load's table behind now: Dagster's stale status (the UI's
+    "Unsynced") by a cause of its own, an input's data version or its own code version past what its latest
+    materialization read; both start a load (definitions.start_condition). A table stale only because an input is
+    behind itself (DEPENDENCIES) is that input's lane's. A load whose latest materialization is of a run that waited
+    (collect_lane.WAITING) is behind too: that materialization records the inputs' current versions, so the resolver
+    reads it fresh (W129). The lane and the time are of what it last settled (settled), so a run that waits does not
+    restart the day; one that never settled has no time (-inf). A partitioned asset has no stale status without its
+    partition (dagster 1.13 data_version.py), and no load is partitioned."""
+    lanes = collect_lane.contract()["collect"]["lanes"]
+    resolver = CachingStaleStatusResolver(instance, asset_graph, TickReads(instance))
+    found = {}
+    for key in sorted(asset_graph.materializable_asset_keys, key=lambda key: key.to_user_string()):
+        if asset_graph.get(key).is_partitioned:
+            continue
+        latest = instance.get_latest_materialization_event(key)
+        if latest is None:
+            continue
+        if not waited(latest) and (resolver.get_status(key) != StaleStatus.STALE or all(
+                cause.category == StaleCauseCategory.DEPENDENCIES for cause in resolver.get_stale_causes(key))):
+            continue
+        record = settled(instance, key)
+        event = record.event_log_entry if record is not None else latest
+        run = instance.get_run_by_id(event.run_id)
+        name = run.tags.get(collect_lane.LANE_TAG) if run is not None else None
+        if name in lanes and collect_lane.started_by_inputs(lanes[name]):
+            found[key.to_user_string()] = (name, record.timestamp if record is not None else float("-inf"))
+    return found
+
+
+def waited(entry):
+    """Whether the materialization `entry` is of a run that waited for an input (collect_lane.WAITING)."""
+    outcome = (entry.asset_materialization.metadata or {}).get("outcome")
+    return outcome is not None and outcome.value == collect_lane.WAITING
+
+
+def judge_behind(instance, asset_graph, state, now):
+    """Every BEHIND_EVERY, the loads' tables behind their inputs (behind_loads): one behind at every read since a day and
+    not settled for a day opens its lane's incident unless one is open; it caught up (no longer behind) ends it.
+    `state["behind"]` holds when each was first read behind; a read that finds it caught up forgets it. A settled
+    materialization that leaves it behind (its inputs moved again during the run) restarts the day: the lane runs; one of
+    a run that waited does not. Answers how many it sent."""
+    if now - state.get("behind_read", float("-inf")) < BEHIND_EVERY.total_seconds():
+        return 0
+    state["behind_read"] = now
+    behind, since = behind_loads(instance, asset_graph), state.setdefault("behind", {})
+    for asset in set(since) - set(behind):
+        del since[asset]
+    opened, sent = state["open"], 0
+    for name, why in sorted(opened.items()):
+        asset = str(why).removeprefix(BEHIND_INCIDENT)
+        if str(why).startswith(BEHIND_INCIDENT) and asset not in behind:
+            del opened[name]
+            sent += publish(lane_recovered(name, f"asset `{asset}` caught up with its inputs"))
+    for asset, (name, materialized) in sorted(behind.items()):
+        start = max(since.setdefault(asset, now), materialized)
+        if now - start >= BEHIND_FOR.total_seconds() and name not in opened:
+            opened[name] = BEHIND_INCIDENT + asset
+            sent += publish(lane_behind(name, asset))
+    return sent
+
+
+def drifted(instance, repository_def):
+    """{name: (stored, declared)} of each sensor and schedule of this location whose stored state a hand set differs
+    from its code's `default_status`. DECLARED_IN_CODE, or no stored state, is the code's own."""
+    if instance.schedule_storage is None:
+        return {}  # an instance with no schedule storage (an ephemeral one, in a test) stores no state to differ
+    declared = {each.name: each.default_status.value
+                for each in (*repository_def.sensor_defs, *repository_def.schedule_defs)}
+    return {state.instigator_name: (state.status.value, declared[state.instigator_name])
+            for state in instance.all_instigator_state()
+            if state.repository_selector.location_name == LOCATION and state.instigator_name in declared
+            and state.status in HAND_SET and state.status.value != declared[state.instigator_name]}
+
+
+def judge_drift(instance, repository_def, state):
+    """A sensor or schedule whose stored state is not its code's (drifted) opens its own incident, named by it, unless
+    one is open; the two agreeing again ends it (the UI's start, or reset to the code's). Alerted, not set back: a
+    hand-stop may be a stop someone meant, and the contract's `paused` is where that goes. Answers how many it sent."""
+    found, opened, sent = drifted(instance, repository_def), state["open"], 0
+    for name, why in sorted(opened.items()):
+        if str(why).startswith(DRIFT_INCIDENT) and name not in found:
+            del opened[name]
+            sent += publish(lane_recovered(name, "its stored state agrees with its code again"))
+    for name, (stored, declared) in sorted(found.items()):
+        if name not in opened:
+            opened[name] = DRIFT_INCIDENT + stored
+            sent += publish(instigator_drift(name, stored, declared))
+    return sent
+
+
 def alarmed_checks(asset_graph):
-    """The checks whose failure only this route reports: not blocking, not about the run itself."""
+    """The checks whose failure only this route reports: not blocking, not about the run itself, not a lane's findings
+    (the incident sensor's, judge_findings)."""
     return sorted((key for key in asset_graph.asset_check_keys
-                   if key.name not in RUN_STATE_CHECKS and not asset_graph.get_check_spec(key).blocking),
+                   if key.name not in RUN_STATE_CHECKS and key.name not in findings.CHECKS
+                   and not asset_graph.get_check_spec(key).blocking),
                   key=lambda key: key.to_user_string())
 
 
 def newest_evaluation(instance, check_key):
-    """(storage id, passed, metadata keys) of the check's newest completed evaluation, or None."""
+    """(storage id, passed, metadata keys, run id) of the check's newest completed evaluation, or None."""
     for record in instance.event_log_storage.get_asset_check_execution_history(
             check_key, limit=1, status=COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES):
         event = record.event.dagster_event if record.event else None
         evaluation = event.event_specific_data if event is not None else None
         if evaluation is not None:
-            return record.id, evaluation.passed, set((evaluation.metadata or {}).keys())
+            return record.id, evaluation.passed, set((evaluation.metadata or {}).keys()), record.run_id
     return None
 
 
@@ -298,7 +501,7 @@ def alarm_on_check_failure(context: SensorEvaluationContext):
         newest = newest_evaluation(context.instance, key)
         if newest is None:
             continue
-        record_id, passed, metadata = newest
+        record_id, passed, metadata, _ = newest
         name = key.to_user_string()
         if record_id <= seen.get(name, -1):
             continue

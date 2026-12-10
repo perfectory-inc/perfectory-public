@@ -80,6 +80,8 @@ from dagster import (AssetCheckKey, AssetCheckResult, AssetSelection, AssetCheck
 from dagster._core.definitions.data_version import (DATA_VERSION_TAG, extract_data_provenance_from_entry,
                                                     extract_data_version_from_entry)
 from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES
+# The smallest interval of a cron, the bound Dagster's cron freshness policy holds its lower bound to.
+from dagster._utils.schedules import get_smallest_cron_interval
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -88,6 +90,7 @@ import alerts  # noqa: E402
 import audit  # noqa: E402
 import collect_lane  # noqa: E402
 import contract_rules  # noqa: E402
+import findings  # noqa: E402
 import maintenance  # noqa: E402
 import observed  # noqa: E402
 import outbox  # noqa: E402
@@ -305,11 +308,20 @@ def in_selection(results, context, unjudged=None):
 
 
 def freshness_policy(lane):
-    """A collector's freshness (contract `freshness`): its asset fails when no run read its source to the end within
-    the days its source contract states. Every such run materializes, changed or not (collector() below), and the
-    time window counts from the last materialization (dagster 1.13 freshness_evaluator.py); alerts.py posts a FAIL."""
+    """A collector's freshness: its asset fails when no run read its source to the end in time. Every such run
+    materializes, changed or not (collector() below). In time is the days its source contract states (`freshness`, a
+    window from the last materialization), else its beat: the run of each beat has materialized by the next one
+    (Dagster's cron policy, a deadline at each beat and a lower bound of the beat's smallest interval). W134,
+    coordinator 2026-12-10: 18 of the 19 collectors stated no freshness, so one that stopped running failed nothing. A
+    load has none: it runs when its inputs change, and alerts.py holds it to them (judge_behind). dagster 1.13
+    freshness_evaluator.py; alerts.py posts a FAIL."""
+    if collect_lane.started_by_inputs(lane):
+        return None
     days = collect_lane.freshness_days(lane)
-    return None if days is None else FreshnessPolicy.time_window(fail_window=datetime.timedelta(days=days))
+    if days is not None:
+        return FreshnessPolicy.time_window(fail_window=datetime.timedelta(days=days))
+    cron, timezone = collect_lane.beat(lane)
+    return FreshnessPolicy.cron(deadline_cron=cron, lower_bound_delta=get_smallest_cron_interval(cron), timezone=timezone)
 
 
 def lane_job_name(job_id):
@@ -643,7 +655,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                               AssetCheckSpec(done, asset=key, description=(
                                   "The run loaded what its inputs owed (changed or unchanged)." if load else
                                   "The run read its source to the end (changed or unchanged) and saved its state.")),
-                              *unfetched_specs, *time_limit_specs, *stop_specs, *summary_specs, *gate_specs(keys)])
+                              *unfetched_specs, *time_limit_specs, *stop_specs, *summary_specs, *gate_specs(keys),
+                              # Whether a serving run left the service behind its Gold (findings.py, W134).
+                              *findings.specs(key)])
     def collector(context):
         import boto3
 
@@ -767,7 +781,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                              or word in ("waiting", "skipped"), metadata=metadata),
             *(MaterializeResult(asset_key=each, metadata=metadata, data_version=version(each)) for each in finished),
             *reached(set(finished), {"outcome": word}), *unstopped(True, {"outcome": word}),
-            *unfetched, *summary_results(result["report"].summary)],
+            *unfetched, *summary_results(result["report"].summary),
+            *findings.results(key, result["report"].summary)],
             facts, version), context, unjudged=f"the run reported no verdict of it ({word}); a table's first version is "
                                                "judged against nothing")
         context.log.info(f"{job_id}: {word}")
