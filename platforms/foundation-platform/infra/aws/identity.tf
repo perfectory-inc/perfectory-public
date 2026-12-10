@@ -436,6 +436,8 @@ resource "terraform_data" "identity_migrate" {
 }
 
 locals {
+  # cloudflared's metrics listener in the identity task, which its health check asks.
+  identity_tunnel_metrics = "127.0.0.1:20241"
   identity_run_environment = {
     REGION         = local.contract.region
     CLUSTER        = aws_ecs_cluster.platform.name
@@ -500,9 +502,15 @@ resource "aws_ecs_task_definition" "identity" {
       essential = true
       command   = ["tunnel", "--no-autoupdate", "run"]
       # Its metrics listener: the loopback, named (its default is 0.0.0.0:20241 on the task's interface).
-      environment      = [{ name = "TUNNEL_METRICS", value = "127.0.0.1:20241" }]
-      secrets          = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.identity_tunnel.arn }]
-      dependsOn        = [{ containerName = "login", condition = "HEALTHY" }]
+      environment = [{ name = "TUNNEL_METRICS", value = local.identity_tunnel_metrics }]
+      secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.identity_tunnel.arn }]
+      dependsOn   = [{ containerName = "login", condition = "HEALTHY" }]
+      # Healthy only while the tunnel holds a connection to Cloudflare's edge: `cloudflared tunnel ready` asks the metrics
+      # listener's /ready, which answers 200 once a connection is registered (cloudflared 2026.10.7
+      # cmd/cloudflared/tunnel/subcommands.go readyCommand). Without it the service was 1/1 with the tunnel unproven
+      # (2026-12-08: the task ran for hours while cloudflared could not reach the edge), so the apply's steady state now
+      # means the tunnel is up. The image is distroless: the binary by its path (the image's Dockerfile).
+      healthCheck      = { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.identity_tunnel_metrics, "ready"], interval = 15, timeout = 5, retries = 4, startPeriod = 30 }
       logConfiguration = local.identity_logs
     },
     {

@@ -152,9 +152,10 @@ class OneListOfTables(unittest.TestCase):
 
 
 class TheRestoreOnAws(unittest.TestCase):
-    def test_nothing_runs_until_the_window_pins_an_export_and_then_only_when_the_pin_changes(self):
-        self.assertIsNone(body("local.identity_ledger_export"))
-        self.assertIsNone(body("local.identity_ledger_sha256"))
+    def test_it_runs_once_the_window_pins_an_export_and_then_only_when_the_pin_changes(self):
+        # The window (2026-12-10) pinned the host's export by its name and its dump's sha256; null leaves nothing to run.
+        self.assertRegex(body("local.identity_ledger_export"), r"^\d{4}-\d{2}-\d{2}-identity-ledger$")
+        self.assertRegex(body("local.identity_ledger_sha256"), r"^[0-9a-f]{64}$")
         run = body("terraform_data.identity_ledger")
         self.assertEqual(run["count"], "${local.identity_runs && local.identity_ledger_export != null && "
                                        "local.identity_ledger_sha256 != null ? 1 : 0}")
@@ -183,6 +184,13 @@ class TheRestoreOnAws(unittest.TestCase):
         self.assertIn('{ containerName = "fetch", condition = "SUCCESS" }', definitions)
         self.assertIn("--single-transaction --set ON_ERROR_STOP=1", definitions)
         self.assertIn('"orchestration/dagster/aws/identity_ledger.py", "fetch"', definitions)
+
+    def test_the_restore_refuses_results_that_name_no_owner(self):
+        # one() of no users is null: the staff member would be linked to an empty subject and the link check pass.
+        restore = (PLATFORM / "infra" / "aws" / "identity-ledger-restore.sql").read_text(encoding="utf-8")
+        refusal = restore.index("name no owner subject")
+        self.assertLess(refusal, restore.index("\\i /move/restore.sql"))
+        self.assertIn("IN ('', 'null')", restore[:refusal])
 
     def test_the_configuration_names_the_owner_it_re_links_to(self):
         zitadel = aws_stack.stack(PLATFORM / "infra" / "identity-zitadel")

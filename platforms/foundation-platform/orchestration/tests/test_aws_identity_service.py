@@ -87,8 +87,23 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn("local.zitadel_environment", container("zitadel", "login"))
         self.assertIn("ZITADEL_PORT", json.dumps(body("local.zitadel_environment")))
         self.assertRegex(container("login", "cloudflared"), r'\{ name = "HOSTNAME", value = "::" \}')
-        self.assertRegex(container("cloudflared", "api"), r'\{ name = "TUNNEL_METRICS", value = "127\.0\.0\.1:\d+" \}')
+        self.assertIn('{ name = "TUNNEL_METRICS", value = local.identity_tunnel_metrics }', container("cloudflared", "api"))
+        self.assertRegex(body("local.identity_tunnel_metrics"), r"^127\.0\.0\.1:\d+$")
         self.assertIn('{ name = "IDENTITY_API_BIND_ADDR", value = "0.0.0.0:${local.identity_service.api_port}" }', container("api", None))
+
+    def test_every_container_of_the_service_has_a_health_check_and_the_tunnel_s_asks_the_edge_connection(self) -> None:
+        # 2026-12-08: cloudflared had no health check, so the service stood 1/1 for hours while the tunnel could not
+        # reach Cloudflare's edge. Every essential container is checked; the apply waits for the service's steady state.
+        definitions = body("aws_ecs_task_definition.identity")["container_definitions"]
+        names = re.findall(r'^      name\s+= "([a-z]+)"', definitions, re.MULTILINE)
+        self.assertEqual(names, ["zitadel", "login", "cloudflared", "api"])
+        for index, name in enumerate(names):
+            start = definitions.index(f'"{name}"')
+            end = definitions.index(f'"{names[index + 1]}"', start) if index + 1 < len(names) else len(definitions)
+            self.assertIn("healthCheck", definitions[start:end], name)
+        tunnel = definitions[definitions.index('"cloudflared"'):definitions.index('"api"')]
+        self.assertIn('command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.identity_tunnel_metrics, "ready"]', tunnel)
+        self.assertIs(body("aws_ecs_service.identity")["wait_for_steady_state"], True)
 
     def test_identity_api_checks_the_configured_project_and_its_url_carries_no_password(self) -> None:
         definitions = body("aws_ecs_task_definition.identity")["container_definitions"]
