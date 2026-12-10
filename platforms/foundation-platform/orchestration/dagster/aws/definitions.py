@@ -73,13 +73,14 @@ from dagster import (AssetCheckKey, AssetCheckResult, AssetSelection, AssetCheck
                      AutomationConditionSensorDefinition,
                      Backoff, BackfillPolicy, DagsterExecutionInterruptedError, DagsterRunStatus, DataVersion,
                      DefaultSensorStatus, Definitions, DynamicPartitionsDefinition, Failure, FreshnessPolicy, Jitter,
-                     MaterializeResult, PipesTempFileContextInjector, PipesTempFileMessageReader, RetryPolicy, RunsFilter,
-                     define_asset_job, multi_asset, multi_asset_check, open_pipes_session)
+                     MaterializeResult, PipesTempFileContextInjector, PipesTempFileMessageReader, RetryPolicy, RunRequest,
+                     RunsFilter, SkipReason, define_asset_job, multi_asset, multi_asset_check, open_pipes_session, sensor)
 # The tag a materialization carries its data version in; every materialization has one (dagster 1.13.27 exports the
 # name from no public module).
 from dagster._core.definitions.data_version import (DATA_VERSION_TAG, extract_data_provenance_from_entry,
                                                     extract_data_version_from_entry)
-from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES
+from dagster._core.storage.asset_check_execution_record import (COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES,
+                                                                AssetCheckExecutionRecordStatus)
 # The smallest interval of a cron, the bound Dagster's cron freshness policy holds its lower bound to.
 from dagster._utils.schedules import get_smallest_cron_interval
 
@@ -119,6 +120,15 @@ NOT_STOPPED = "not_stopped"
 # holds the streak, no ledger of ours.
 FAILED_RUNS = "failed runs"
 SEEN = "versions seen"
+# A table stopped on a spent budget (not on a rule) is asked for again once when the release changes (coordinator
+# 2026-12-10, W134): 78 of the 103 lanes run only the publisher's Rust and have no code version of their own
+# (collect_lane.code_version digests platform_files), so a fix of the Rust alone left a stopped lane stopped until an
+# input moved (industrial_complex_edge_export spent its budget at 12:20Z, the fix #2252 deployed after). The release is
+# the image the code server runs (DAGSTER_CURRENT_IMAGE, infra/aws/code-servers.tf), which the ECS run launcher gives
+# every run it starts. A code version per command is the ledger's (W134 2026-12-10 row).
+SPENT = "retry budget spent"
+CURRENT_IMAGE_ENV = "DAGSTER_CURRENT_IMAGE"
+RELEASE_SENSOR = "spent_loads_on_new_release"
 
 
 # What handles a start: a request or a materialization. Dagster 1.13.27's since_last_handled() also counts the asset's
@@ -742,7 +752,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
                                  metadata={"failed": str(error)}),
                 *not_checked({"not run": str(error)}), *reached(None, {"failed": str(error)}),
-                *unstopped(not (stopped or spent), {"failed": str(error), FAILED_RUNS: count}, seen)], {},
+                *unstopped(not (stopped or spent), {"failed": str(error), FAILED_RUNS: count, SPENT: spent}, seen)], {},
                 decided=True), context)
             # Dagster's RetryPolicy passes over a Failure that allows no retry (1.13.27 plan/utils.py).
             raise Failure(str(error), allow_retries=not (stopped or spent)) from None
@@ -1011,6 +1021,50 @@ def latest_evaluations(instance):
     return latest
 
 
+def run_image(instance, run_id):
+    """The release image run `run_id` ran in: its code origin's container_image, what the ECS run launcher starts
+    (dagster-aws 1.13.27 EcsRunLauncher); None for a run launched otherwise."""
+    run = instance.get_run_by_id(run_id)
+    origin = run.job_code_origin if run is not None else None
+    return origin.repository_origin.container_image if origin is not None else None
+
+
+def spent_before(instance, keys, image):
+    """`keys` whose latest NOT_STOPPED check failed on a spent retry budget (SPENT) in a run of another release than
+    `image`. A table a run plans now, or one a rule stopped, is not."""
+    latest = instance.event_log_storage.get_latest_asset_check_execution_by_key(
+        [AssetCheckKey(key, NOT_STOPPED) for key in keys])
+    found = []
+    for key in keys:
+        record = latest.get(AssetCheckKey(key, NOT_STOPPED))
+        if record is None or record.status != AssetCheckExecutionRecordStatus.FAILED or record.event is None:
+            continue
+        spent = (record.event.dagster_event.event_specific_data.metadata or {}).get(SPENT)
+        if spent is not None and spent.value and run_image(instance, record.run_id) not in (None, image):
+            found.append(key)
+    return found
+
+
+def release_sensor(loads, platform):
+    """Asks again, once per release, for each load's tables stopped on a spent budget in a run of an earlier release
+    (SPENT); `loads` is {job_id: (its tables, its job)}. Dagster keeps a sensor's run keys, so a release asks a table
+    once: a run of it that fails again spends the budget again and waits for the next release, its inputs or its code."""
+    @sensor(name=RELEASE_SENSOR, jobs=[job for _, job in loads.values()], default_status=DefaultSensorStatus.RUNNING,
+            minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
+            description="Asks again, once per release, for a load's tables stopped on a spent retry budget in a run of "
+                        "an earlier release.")
+    def ask(context):
+        image = os.environ.get(CURRENT_IMAGE_ENV)
+        if not image:
+            yield SkipReason(f"no {CURRENT_IMAGE_ENV} here: no release to compare")
+            return
+        for job_id, (keys, job) in sorted(loads.items()):
+            stopped = spent_before(context.instance, keys, image)
+            if stopped:
+                yield RunRequest(run_key=f"{job_id}@{image}", job_name=job.name, asset_selection=stopped)
+    return ask
+
+
 def contract_definitions(job_id, lane, platform, declaration):
     """The blocking contract checks of the Lakekeeper tables load lane `job_id` writes, or None for a lane that writes
     none. The region rule is declared only once the 법정동 code tables it reads are on the catalog."""
@@ -1077,7 +1131,7 @@ def definitions():
     if cycle:
         raise ValueError(f"the lanes {' -> '.join(cycle)} each read the one before as an input: one of them reads that "
                          "table at a pinned snapshot, and its lane says so in pinned_reads (config/aws-platform.contract.json)")
-    assets, sensors, jobs, checks, schedules = [], [], [], [], []
+    assets, sensors, jobs, checks, schedules, loads = [], [], [], [], [], {}
     for job_id, lane in sorted(lanes.items()):
         if job_id in tile_lane.tile_lanes(lanes):
             # A tile lane is the four assets of root ADR-0618 §2 (tile_lane.py), not one lane asset.
@@ -1087,16 +1141,20 @@ def definitions():
             jobs.extend(tile_jobs)
             schedules.append(tile_schedule)
             continue
-        asset, sensor, job = lane_definitions(job_id, lane, platform, job_list, declaration)
+        asset, lane_sensor, job = lane_definitions(job_id, lane, platform, job_list, declaration)
         assets.append(asset)
-        sensors.append(sensor)
+        sensors.append(lane_sensor)
         jobs.append(job)
+        if collect_lane.started_by_inputs(lane):
+            loads[job_id] = (lane_keys(job_id, lane, declaration), job)
         if "files" in lane:
             files, files_sensor, files_job = files_definitions(job_id, lane, platform, job_list)
             assets.append(files)
             sensors.append(files_sensor)
             jobs.append(files_job)
         checks.extend(filter(None, [contract_definitions(job_id, lane, platform, declaration)]))
+    if loads:
+        sensors.append(release_sensor(loads, platform))
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,
                              jobs=jobs, schedules=schedules)
     # Root ADR-0632: each Lakekeeper table a lane here writes (its write grants: one writer each) is maintained the day
