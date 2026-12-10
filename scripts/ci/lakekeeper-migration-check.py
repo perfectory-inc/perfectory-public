@@ -10,9 +10,10 @@ takes. This judges the step from the base commit (--base, else CHANGE_SCOPE_BASE
 group's, or the pushed range's) to this tree; steps it allows one by one, the reconciler takes in one apply.
 
 The reconciler takes a step in two ways (services/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs):
-it adds the optional columns the contract puts after the live ones, and it makes again, empty, a table whose rebuild
-id (config/lakekeeper-prod.contract.json reconciler.rebuild) changed. Any other change of a declared table's columns
-(a column between two others, a required one, a changed type or required, a removed or renamed one), and any change of
+it adds the optional primitive columns the contract declares, each at its declared place (the live columns keep their
+order), and it makes again, empty, a table whose rebuild id (config/lakekeeper-prod.contract.json reconciler.rebuild)
+changed. Any other change of a declared table's columns (a required one, a list or other nested one, a changed type or
+required, a removed, renamed or reordered one), and any change of
 the rule its rows pile up under (root ADR-0286: the rows written under one rule are not rows of another; #2204 turned
 an editions table into a latest-per-key one), must change the table's rebuild id in the same change. A rebuild names a declared table and never migrated state, whose ids are
 served (config/lakekeeper-prod.contract.json migrated_state). With no base (a dispatched or scheduled run) it says so
@@ -54,10 +55,25 @@ def row_rule(contract: dict) -> tuple:
             latest.get("removal_column"))
 
 
+def primitive(logical_type: str) -> bool:
+    """Whether a column of `logical_type` is one Iceberg type with no field of its own (not a list, map or struct)."""
+    return not logical_type.startswith(("array<", "list<", "map<", "struct<"))
+
+
 def appended(before: list, after: list) -> bool:
-    """Whether `after` is `before` with optional columns after it: the change the reconciler makes itself."""
-    added = after[len(before):]
-    return bool(added) and after[:len(before)] == before and not any(required for _, _, required in added)
+    """Whether `after` is `before` in its order with optional primitive columns added at any place: the change the
+    reconciler makes itself (root ADR-0124, 2026-12-10 second addendum)."""
+    held = iter(before)
+    pending = next(held, None)
+    added = False
+    for column in after:
+        if column == pending:
+            pending = next(held, None)
+        elif not column[2] and primitive(column[1]):
+            added = True
+        else:
+            return False
+    return added and pending is None
 
 
 def refusals(base: dict, head: dict, base_rebuild: dict, head_rebuild: dict, declared: set[str],
@@ -78,8 +94,8 @@ def refusals(base: dict, head: dict, base_rebuild: dict, head_rebuild: dict, dec
         before, after = columns(base[table]), columns(head[table])
         changed = []
         if before != after and not appended(before, after):
-            changed.append(f"columns {before} become {after} (the reconciler adds only optional columns after the "
-                           "live ones)")
+            changed.append(f"columns {before} become {after} (the reconciler adds only optional primitive columns, "
+                           "the live ones kept in their order)")
         if row_rule(base[table]) != row_rule(head[table]):
             changed.append(f"its rows' rule {row_rule(base[table])} becomes {row_rule(head[table])}")
         if not changed or (head_rebuild.get(table) and head_rebuild.get(table) != base_rebuild.get(table)):

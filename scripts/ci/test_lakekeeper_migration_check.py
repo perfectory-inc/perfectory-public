@@ -33,14 +33,20 @@ def judge(head: dict, base_rebuild: dict | None = None, head_rebuild: dict | Non
 
 
 class TheReconcilersStep(unittest.TestCase):
-    def test_an_unchanged_table_and_optional_columns_after_the_live_ones_pass(self):
+    def test_an_unchanged_table_and_optional_columns_at_their_declared_place_pass(self):
         self.assertEqual(judge(BASE), [])
         self.assertEqual(judge(contract(("key", True), ("price", False), ("row_state", False))), [])
+        # A column between two live ones is a schema of the same field ids and a new one (W138: the bridge's method).
+        self.assertEqual(judge(contract(("key", True), ("row_state", False), ("price", False))), [])
+        self.assertEqual(judge(contract(("method", False), ("key", True), ("price", False), ("row_state", False))), [])
 
     def test_any_other_column_change_without_a_new_rebuild_id_is_refused(self):
         changes = {
-            "between": contract(("key", True), ("row_state", False), ("price", False)),
             "required": contract(("key", True), ("price", False), ("row_state", True)),
+            "reordered": contract(("price", False), ("key", True)),
+            "nested": {TABLE: {"columns": [{"name": "key", "logical_type": "string", "required": True},
+                                           {"name": "codes", "logical_type": "array<string>", "required": False},
+                                           {"name": "price", "logical_type": "string", "required": False}]}},
             "removed": contract(("key", True)),
             "renamed": contract(("key", True), ("amount", False)),
             "retyped": contract(("key", True), ("price", False), logical_type="long"),

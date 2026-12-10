@@ -99,3 +99,38 @@ aws-apply 가 `Apply lakekeeper-prod` 에서 멈췄다. 손으로 한 다시 짓
 **결과.** 계약이 살아 있는 표의 칸이나 행 규칙을 바꿔도 배포가 멈추지 않는다. 바꾼 PR 이 어떻게 맞출지(덧붙이기 또는
 재구성)를 갖고 들어오고, 그 적용이 실행한다. 운영자 손이 필요 없다. 남는 어긋남(누가 표를 손으로 바꾼 경우)은 지금처럼
 적용을 멈춘다.
+
+
+## 2026-12-10 덧붙임 2: 선택 칸은 계약이 정한 자리에 붙인다 (W138, 코디네이터)
+
+**왜.** ADR 0646 PR 3 은 `gold.place_id_bridge` 에 `method` 칸을 더한다. 버전 표의 칸은 내용 칸 뒤에 `version_seq`·`row_state` 가
+붙으므로(`gold_versions_table`), 새 내용 칸은 끝이 아니라 두 칸 사이에 들어간다. 덧붙임 1 의 규칙으로는 재구성이고, 재구성은 표를
+비우고 다시 만들어 그 표의 판 이력(덧붙이기만 하는 기록)을 버리며, 첫 빌드까지 표가 빈 틈을 연다. 같은 부류는 버전 표에 내용 칸을 더하는
+모든 변경이다.
+
+**확인한 것(고정 버전 기준).**
+
+- Iceberg 규격은 칸 추가와 순서 바꾸기를 메타데이터 변경으로 정한다(https://iceberg.apache.org/spec/#schema-evolution). Java
+  `UpdateSchema.addColumn`·`moveAfter` 가 그 API 다(https://iceberg.apache.org/javadoc/latest/org/apache/iceberg/UpdateSchema.html).
+  REST 의 모양은 `add-schema`(필드 id 를 가진 스키마 전체)·`set-current-schema` -1·`assert-current-schema-id` 다
+  (https://github.com/apache/iceberg/blob/main/open-api/rest-catalog-open-api.yaml).
+- Lakekeeper v0.15.1 은 커밋의 갱신을 Iceberg 의 `TableMetadataBuilder` 로 그대로 적용한다
+  (https://github.com/lakekeeper/lakekeeper/blob/v0.15.1/crates/lakekeeper/src/server/commit_tables.rs `apply_commit`).
+  `add_schema` 는 필드 순서를 바꾸지 않고 `last_column_id` 만 올린다. 막는 것은 스키마 id 를 다른 내용으로 다시 쓰는 일뿐이다.
+- iceberg-rust 의 최신 릴리스 0.11.0(2026-12-10 의 main 도 같다)은 칸을 끝에만 붙이고 옮기지 못한다. 위치를 정한 스키마를 커밋할
+  공개 길(`TableCommit` 빌더, `TransactionAction`)도 crate 안에만 열려 있다
+  (https://github.com/apache/iceberg-rust/blob/v0.11.0/crates/iceberg/src/transaction/update_schema.rs, `catalog/mod.rs`,
+  `transaction/action.rs`).
+
+**결정.**
+
+1. 덧붙임 1 의 결정 1 을 넓힌다. 살아 있는 칸이 계약 칸의 순서를 지킨 부분열이고, 모자란 칸이 모두 선택이며 원시 타입(목록·맵·구조체가
+   아님)이면, 조정기가 계약 순서의 새 스키마를 만든다. 살아 있는 칸은 필드 id 를 그대로 두고, 붙는 칸은 표의 마지막 id 다음 id 를 받는다.
+   커밋은 REST 규격의 그 세 줄 하나다. 끝에 붙이는 경우도 같은 길로 한다(길 하나). 행은 다시 쓰지 않는다. 그 id 가 없는 옛 파일은 null 로
+   읽힌다.
+2. 필수 칸, 중첩 타입 칸, 지우거나 이름·순서·타입·필수 여부를 바꾼 칸, 행 규칙 변경은 여전히 재구성이다(덧붙임 1 의 결정 2).
+3. `lakekeeper-migration-check.py` 의 `appended` 가 같은 규칙으로 판정한다.
+4. iceberg-rust 가 위치 지정 스키마 갱신을 공개하면 이 REST 커밋을 그 API 로 바꾼다.
+
+**막는 사고.** 버전 표에 내용 칸 하나를 더하려고 표를 재구성해 판 이력을 잃고, 재구성과 첫 빌드 사이의 빈 표를 읽은 레인이 빈 결과를
+내는 일.
