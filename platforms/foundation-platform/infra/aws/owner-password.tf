@@ -68,6 +68,13 @@ data "aws_iam_policy_document" "owner_password_key" {
   }
 }
 
+# The owner's address (contract email_secret): personal data, so not in this public repository. The stack makes it
+# empty; the coordinator writes its value once with SSO before the window's set, which refuses an empty one.
+resource "aws_secretsmanager_secret" "owner_email" {
+  name        = local.owner_password_move.email_secret
+  description = "The owner's sign-in address on the AWS Zitadel, set verified by the owner password move (W130c)."
+}
+
 resource "aws_kms_key" "owner_password" {
   description              = "The owner's password's move to the AWS Zitadel: the host encrypts its hash to the public half (W130c, root ADR-0644)."
   key_usage                = "ENCRYPT_DECRYPT"
@@ -155,6 +162,7 @@ resource "aws_ecs_task_definition" "owner_password" {
       secrets = [
         { name = "ADMIN_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_tokens.arn}:admin::" },
         { name = "OWNER_SUBJECT", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:owner_subject::" },
+        { name = "OWNER_EMAIL", valueFrom = aws_secretsmanager_secret.owner_email.arn },
       ]
       dependsOn        = [{ containerName = "zitadel", condition = "HEALTHY" }]
       logConfiguration = local.identity_logs

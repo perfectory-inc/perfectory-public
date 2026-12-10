@@ -177,8 +177,8 @@ locals {
     service = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, data.aws_secretsmanager_secret.identity_tunnel.arn]
     config  = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, aws_secretsmanager_secret.identity_config.arn]
     ledger  = [aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_results.arn]
-    # The owner's password's move (owner-password.tf): its Zitadel's, the admin token and the owner's id.
-    owner_password = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, aws_secretsmanager_secret.identity_results.arn]
+    # The owner's password's move (owner-password.tf): its Zitadel's, the admin token, the owner's id and address.
+    owner_password = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.owner_email.arn]
   }
 }
 

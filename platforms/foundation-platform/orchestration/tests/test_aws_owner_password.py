@@ -12,7 +12,7 @@ import sys
 import unittest
 import urllib.error
 
-from aws_stack import body, references, statements
+from aws_stack import blocks, body, references, statements
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
@@ -30,7 +30,7 @@ DIGEST = hashlib.sha256(CIPHERTEXT).hexdigest()
 HASH = "$2a$14$" + "a" * 53
 HASH_BYTES = HASH.encode()
 ENV = {"ZITADEL_URL": "http://localhost:8080", "ISSUER_HOST": "id.example.test", "ADMIN_TOKEN": "admin-token",
-       "OWNER_SUBJECT": "999999999999999999"}
+       "OWNER_SUBJECT": "999999999999999999", "OWNER_EMAIL": "owner@example.test"}
 
 
 class NoSuchKey(Exception):
@@ -99,7 +99,8 @@ class TheSet(unittest.TestCase):
         [request] = zitadel.requests
         self.assertEqual((request.get_method(), request.full_url),
                          ("PUT", f"http://localhost:8080/v2/users/human/{ENV['OWNER_SUBJECT']}"))
-        self.assertEqual(json.loads(request.data), {"password": {"hashedPassword": {"hash": HASH, "changeRequired": False}}})
+        self.assertEqual(json.loads(request.data), {"email": {"email": "owner@example.test", "isVerified": True},
+                                                    "password": {"hashedPassword": {"hash": HASH, "changeRequired": False}}})
         self.assertEqual(request.get_header("Host"), "id.example.test")
         self.assertEqual(request.get_header("Authorization"), "Bearer admin-token")
         self.assertEqual(store.calls, [("get", KEY), ("delete", KEY)])
@@ -128,7 +129,8 @@ class TheSet(unittest.TestCase):
 
     def test_a_malformed_pin_or_subject_asks_nothing(self):
         for name, digest, env in (("2026-12-10-identity-ledger", DIGEST, ENV), (NAME, "unset", ENV),
-                                  (NAME, DIGEST, {**ENV, "OWNER_SUBJECT": ""})):
+                                  (NAME, DIGEST, {**ENV, "OWNER_SUBJECT": ""}), (NAME, DIGEST, {**ENV, "OWNER_EMAIL": ""}),
+                                  (NAME, DIGEST, {**ENV, "OWNER_EMAIL": "two words@example.test"})):
             vendor = Vendor()
             with self.assertRaises(collect_lane.RunFailed):
                 owner_password.run(name, digest, env, vendor, Kms(HASH.encode()), "run-1")
@@ -138,7 +140,8 @@ class TheSet(unittest.TestCase):
 class TheHostHalf(unittest.TestCase):
     def test_nothing_is_exported_before_the_contract_holds_the_public_key(self):
         script = EXPORT_SCRIPT.read_text(encoding="utf-8")
-        self.assertIsNone(SPEC["public_key"])
+        # The key's public half, committed once the apply made the key (null before: the host exported nothing).
+        self.assertRegex(SPEC["public_key"], r"^-----BEGIN PUBLIC KEY-----\n[A-Za-z0-9+/=\n]+-----END PUBLIC KEY-----\n$")
         self.assertLess(script.index("not in its window"), script.index("lakehouse s3api"))
 
     def test_the_hash_goes_from_psql_into_openssl_alone_and_only_the_ciphertext_is_written(self):
@@ -193,6 +196,11 @@ class TheSetOnAws(unittest.TestCase):
         self.assertIn('{ containerName = "zitadel", condition = "HEALTHY" }', definitions)
         self.assertIn("identity_tokens.arn}:admin::", definitions)
         self.assertIn("identity_results.arn}:owner_subject::", definitions)
+        # The owner's address: a secret the stack names and leaves empty (a public repository holds no address).
+        self.assertIn('{ name = "OWNER_EMAIL", valueFrom = aws_secretsmanager_secret.owner_email.arn }', definitions)
+        self.assertEqual(body("aws_secretsmanager_secret.owner_email")["name"], "${local.owner_password_move.email_secret}")
+        self.assertFalse([address for address, _ in blocks() if address.startswith("aws_secretsmanager_secret_version.owner_email")])
+        self.assertIn("aws_secretsmanager_secret.owner_email.arn", json.dumps(body("local.identity_execution_secrets")["owner_password"]))
         self.assertIn('"orchestration/dagster/aws/owner_password.py", "set"', definitions)
         for address in ("aws_ecs_task_definition.owner_password", "aws_iam_role.owner_password"):
             self.assertIn("local.identity_runs", references(body(address)), address)
