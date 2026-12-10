@@ -87,6 +87,8 @@ const MAX_DIFFERING: usize = 20;
 /// The switch's check: the served packs of the replaced table.
 pub(super) struct Takeover {
     pub(super) served_table: String,
+    /// The lane's table the switch bakes.
+    table: String,
     /// The snapshot of `served_table` the served packs reflect.
     served_snapshot: String,
     view: PackView,
@@ -253,6 +255,36 @@ impl BasinServed {
     }
 }
 
+/// The contract the served Basin table `served` is read with, for the switch to the lane's
+/// `table`.
+///
+/// - Its replaced shape: a versions table that took the served table's name (root ADR-0626 rule
+///   7) is listed beside it under that name. An industrial complex table is stated by its own.
+/// - The lane's table under its pre-switch name, `<replaced>_versions` (root ADR-0564 §1): its
+///   lane was taken over on Basin, and its table moved to Lakekeeper under the name the registry
+///   gives it with the same columns (#2021), so the packs serve the first name. It is read with the
+///   lane's table's contract, as its current rows (2026-12-10: the 에너지 and 철거멸실 switches
+///   found no contract for it). A table of another shape fails its scan.
+fn basin_contract(
+    served: &str,
+    table: &str,
+) -> Option<&'static lakehouse_domain::LakehouseTableContract> {
+    let kinds = lakehouse_domain::by_pnu_kind_tables();
+    kinds
+        .iter()
+        .find(|contract| {
+            contract.table_name == served
+                && matches!(contract.row_versions, LakehouseRowVersions::Replaced { .. })
+        })
+        .or_else(|| lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(served))
+        .or_else(|| {
+            let replaced = lakehouse_domain::replaced_of(table)?;
+            (served == lakehouse_domain::versions_table_name(replaced, None))
+                .then(|| kinds.iter().find(|contract| contract.table_name == table))
+                .flatten()
+        })
+}
+
 /// The served Basin table's rows of the shard, by the key a document answers for.
 struct BasinRows {
     snapshot: i64,
@@ -283,6 +315,7 @@ impl Takeover {
         let servable = state.servable_document_schema_versions(lane);
         Ok(Some(Self {
             served_table: state.gold_table.clone(),
+            table: table.to_owned(),
             served_snapshot: state.reflected_gold_iceberg_snapshot_id.clone(),
             view: PackView::served(store, lane, &state).await?,
             schemas: servable.into_iter().collect(),
@@ -336,17 +369,7 @@ impl Takeover {
             self.served_table,
             self.served_snapshot
         );
-        // The replaced shape: a versions table that took the served table's name (root ADR-0626
-        // rule 7) is listed beside it under that name.
-        let contract = lakehouse_domain::by_pnu_kind_tables()
-            .iter()
-            .find(|contract| {
-                contract.table_name == basin.table
-                    && matches!(contract.row_versions, LakehouseRowVersions::Replaced { .. })
-            })
-            .or_else(|| {
-                lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(&basin.table)
-            })
+        let contract = basin_contract(&basin.table, &self.table)
             .with_context(|| format!("no lakehouse contract states {}", basin.table))?;
         let (location, snapshot, prefix) = (
             basin.metadata_location.clone(),
@@ -809,6 +832,29 @@ mod tests {
             "no switch, no report"
         );
         Ok(())
+    }
+
+    /// 2026-12-10: the 에너지 and 철거멸실 packs serve their versions tables under the Basin name
+    /// `<replaced>_versions`; the lane's table is the same table under its registry name.
+    #[test]
+    fn a_served_versions_table_under_its_first_name_is_read_as_the_lane_s_table() {
+        let read = basin_contract("gold.parcel_energy_versions", "gold.parcel_energy_use")
+            .expect("the energy table under its Basin name");
+        assert_eq!(read.table_name, "gold.parcel_energy_use");
+        assert!(
+            read.current_row_latest().is_some(),
+            "read as its current rows"
+        );
+        assert!(
+            basin_contract("gold.parcel_energy_versions", "gold.parcel_demolition").is_none(),
+            "another lane's table"
+        );
+        let replaced = basin_contract("gold.parcel_sub_parcels", "gold.parcel_sub_parcel")
+            .expect("a replaced table is stated by its own shape");
+        assert!(matches!(
+            replaced.row_versions,
+            LakehouseRowVersions::Replaced { .. }
+        ));
     }
 
     #[test]
