@@ -308,3 +308,25 @@ Dagster 1.13.27 의 run 재시도에는 기다림 설정이 없다(`run_retries`
   - `test_dagster_aws_collectors.test_a_load_whose_run_failed_is_asked_again_at_each_waiting_tick_and_one_a_rule_stopped_is_not`
   - `test_dagster_aws_collectors.test_a_failed_load_records_whether_a_rule_stopped_it`
   - `test_dagster_aws_alerts.test_a_lane_that_fails_again_is_sent_once_until_a_run_of_it_succeeds`
+
+## 2026-12-10 덧붙임: 다시 요청은 예산까지, 그다음은 바뀔 때까지 (W134, 코디네이터 msg_6c019fb12c74)
+
+위 덧붙임 배포 뒤 레인 7개가 tick 마다 다시 요청되었다. 원인은 결정적이었다. `industrial_complex_edge_export` 는 R2 HEAD 403,
+`by_pnu_parcel_*_bake` 6개는 거부된 인자였다. run 마다 단계 재시도(5번, 약 50분)가 태스크를 잡았고 회복은 없었다.
+
+- **예산.** 레인들의 재시도 예산 하나를 쓴다(계약 `collect.step_retry` `max_retries`, 첫 run 뒤 run 수, 지금 4). 경보가 쓰는 수와 같다.
+  표의 run 이 코드와 입력이 그대로인 채 연달아 실패해 그 수를 넘으면(`definitions.FAILED_RUNS`), 그 run 의 `not_stopped` 가 실패한다.
+  규칙이 끝낸 run 과 같아져 `failed_again` 이 더 요청하지 않고, 그 단계도 다시 시도하지 않는다.
+- **바뀔 때까지.** 같은지는 표의 코드 버전과 입력들의 최신 data version 으로 본다(`definitions.versions_seen`). Dagster 가
+  materialization 의 provenance 로 적는 바로 그것이다. 그중 하나가 바뀌면 조건이 평소대로 시작하고(`LOGIC_CHANGED`), 그 run 은 셈을
+  1부터 다시 한다. 코드 버전은 레인의 릴리스 파일과 그것이 읽는 계약을 덮는다(ADR-0635). 이미지 안 바이너리만 고친 릴리스는 다음 입력
+  변화나 사람의 시작에서 돈다.
+- **셈은 Dagster 에.** 셈과 본 버전은 실패한 run 의 `not_stopped` 메타데이터(`failed runs`, `versions seen`)에 실린다. 다음 실패는
+  그 검사의 최근 평가를 읽는다. 같은 run 의 재시도는 그 run 하나로 센다. 기다린 run 과 성공한 run 의 `not_stopped` 는 셈이 없어 셈이 끊긴다.
+  따로 만든 원장은 없다.
+- **경보.** 예산을 다 쓴 run 은 다시 요청되지 않으니 그 run 에서 사건이 열리고(ADR-0616 2026-12-10 덧붙임), run 이 성공할 때까지 열려 있다.
+  경보의 연속 실패 셈(`alerts.failed_streak`)은 그대로 둔다. 단계가 판정하지 못한 실패(`not_stopped` 가 없는 run)를 덮는다.
+- 타일 레인의 파티션 재시도(`tile_lane.partition_condition`)는 이 덧붙임 밖이다. 합치기가 모든 접두를 기다린다.
+- 시험:
+  - `test_dagster_aws_collectors.test_a_load_failing_again_with_nothing_changed_stops_past_the_retry_budget_and_counts_its_runs`
+  - `test_dagster_aws_collectors.test_a_load_failing_with_nothing_changed_is_asked_again_up_to_its_budget_and_again_once_its_inputs_change`
