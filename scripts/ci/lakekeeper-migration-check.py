@@ -29,6 +29,10 @@ import sys
 from pathlib import Path
 
 AREA = "platforms/foundation-platform"
+# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / AREA / "orchestration" / "dags"))
+from redact import redact  # noqa: E402
+
 CONTRACTS = f"{AREA}/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
 CATALOG = f"{AREA}/config/lakekeeper-prod.contract.json"
 DECLARATION = f"{AREA}/config/lakekeeper-declaration.v1.json"
@@ -87,7 +91,7 @@ def at_base(root: Path, base: str, path: str) -> dict | None:
     if shown.returncode != 0:
         if "exists on disk, but not in" in shown.stderr or "does not exist in" in shown.stderr:
             return None
-        raise SystemExit(f"lakekeeper-migration-check: git show {base}:{path} failed: {shown.stderr.strip()}")
+        raise SystemExit(f"lakekeeper-migration-check: git show {base}:{path} failed: {redact(shown.stderr).strip()}")
     return json.loads(shown.stdout)
 
 
