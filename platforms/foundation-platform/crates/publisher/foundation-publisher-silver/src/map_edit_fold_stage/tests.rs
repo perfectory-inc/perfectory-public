@@ -114,3 +114,22 @@ fn a_source_that_serves_one_feature_twice_is_refused() {
     )
     .is_err());
 }
+
+#[test]
+fn a_ledger_with_no_snapshot_holds_no_edit() -> anyhow::Result<()> {
+    let connection = Connection::open_in_memory()?;
+    load_ledger(&connection, "admin", None)?;
+    let rows: i64 =
+        connection.query_row("SELECT count(*) FROM edit_ledger", [], |row| row.get(0))?;
+    assert_eq!(rows, 0);
+    // The empty ledger is judged as a pinned one is: no edit, no outcome.
+    connection.execute_batch(
+        "CREATE TABLE fold_source (feature_id VARCHAR, geometry_checksum_sha256 VARCHAR); \
+         INSERT INTO fold_source VALUES ('a', 'x');",
+    )?;
+    judge(&connection)?;
+    let outcomes: i64 =
+        connection.query_row("SELECT count(*) FROM edit_outcomes", [], |row| row.get(0))?;
+    assert_eq!(outcomes, 0);
+    Ok(())
+}
