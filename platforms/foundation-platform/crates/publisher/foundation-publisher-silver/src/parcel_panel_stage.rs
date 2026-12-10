@@ -244,10 +244,11 @@ UNION ALL SELECT pnu FROM read_parquet('@dir@/served/*/*.parquet', hive_partitio
 UNION ALL SELECT pnu FROM read_parquet('@dir@/served_old/*/*.parquet', hive_partitioning = false) \
   WHERE substr(pnu, 1, 10) IN (SELECT code FROM moved_names)";
 
-/// The six land sections' row sets (용도지역, 공시지가, 토지특성, 임야대장, 토지이동이력, 대지권), each a
-/// Silver's current rows re-keyed to the served PNU. The parcel profile reads them through this one
-/// function, and so does each section's own kind build (coordinator 12-10: no second copy of a
-/// section's rows); when those kinds' tables are live, the profile reads them instead.
+/// The six land sections' row sets: 용도지역, 공시지가, 토지특성, 임야대장, 토지이동이력, 대지권.
+///
+/// Each is a Silver's current rows re-keyed to the served PNU. The parcel profile reads them through
+/// this one function, and so does each section's own kind build (coordinator 12-10: no second copy
+/// of a section's rows); when those kinds' tables are live, the profile reads them instead.
 #[must_use]
 pub fn land_section_row_sets() -> Vec<RowSet> {
     vec![
