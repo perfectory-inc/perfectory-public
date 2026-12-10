@@ -7,8 +7,8 @@ use duckdb::Connection;
 
 use super::{
     ensure_no_pnu_column, link_counts, load_shared, load_source, panel, parse_place_methods,
-    parse_place_sources, place, place_methods, place_sources, rules_version, scopes, PlaceMethod,
-    PlaceSource, CODE_PAIR_METHOD, SOURCE_PNU_METHOD, STEP_THREE_RELATIONS,
+    parse_place_sources, parts, place, place_methods, place_sources, rules_version, scopes, Part,
+    PlaceMethod, PlaceSource, CODE_PAIR_METHOD, SOURCE_PNU_METHOD, STEP_THREE_RELATIONS,
 };
 use crate::parcel_nearby_stage::Source;
 use crate::place_id_release_stage::PAIR_SOURCE;
@@ -142,7 +142,12 @@ type Placed = BTreeMap<String, (Option<String>, Option<String>, Option<String>)>
 fn placed_as(source: &PlaceSource, sido: Option<&str>) -> anyhow::Result<(Connection, Placed)> {
     let connection = connection()?;
     load_shared(&connection, &Source::Local, sido)?;
-    load_source(&connection, &Source::Local, sido, source)?;
+    load_source(
+        &connection,
+        &Source::Local,
+        sido.map_or(Part::Nation, Part::Sido),
+        source,
+    )?;
     place(&connection, &methods(), source)?;
     let mut statement =
         connection.prepare("SELECT row_key, place_id, method, unresolved_reason FROM link_rows")?;
@@ -247,7 +252,7 @@ fn one_sido_reads_only_its_titles_and_codes() -> anyhow::Result<()> {
     assert_eq!(bridge, 0);
     let connection = self::connection()?;
     assert!(load_shared(&connection, &Source::Local, Some("9")).is_err());
-    assert!(load_source(&connection, &Source::Local, Some("9"), &building()?).is_err());
+    assert!(load_source(&connection, &Source::Local, Part::Sido("9"), &building()?).is_err());
     Ok(())
 }
 
@@ -419,7 +424,7 @@ fn a_land_row_is_placed_by_its_own_pnu_as_of_its_reference_date() -> anyhow::Res
             '대', 1.0, NULL, NULL, NULL, NULL);",
     )?;
     load_shared(&connection, &Source::Local, None)?;
-    let loaded = load_source(&connection, &Source::Local, None, &land)?;
+    let loaded = load_source(&connection, &Source::Local, Part::Nation, &land)?;
     assert_eq!((loaded.rows, loaded.undated_rows), (3, 1));
     place(&connection, &methods(), &land)?;
     let rows: Placed = connection
@@ -450,5 +455,50 @@ fn a_land_row_is_placed_by_its_own_pnu_as_of_its_reference_date() -> anyhow::Res
     assert_eq!(documents[0]["source_pnu"], "9999910200100080000");
     assert_eq!(documents[0]["area_m2"], 120.5);
     assert_eq!(documents[0]["method"], SOURCE_PNU_METHOD);
+    Ok(())
+}
+
+/// A source keyed by its code is read one part at a time, each part's current rows alone: a 시도,
+/// and the rows whose code begins with no two digits.
+#[test]
+fn a_source_keyed_by_its_code_reads_one_part_at_a_time() -> anyhow::Result<()> {
+    let land = place_sources()?
+        .into_iter()
+        .find(|source| source.source == "land_characteristic")
+        .context("the method list names no land characteristic source")?;
+    let connection = connection()?;
+    connection.execute_batch(
+        "CREATE TABLE silver_land_characteristic (pnu VARCHAR, source_snapshot_id VARCHAR, \
+           ingested_at_utc TIMESTAMPTZ, row_state VARCHAR, data_reference_date VARCHAR, \
+           land_category VARCHAR, area_m2 DOUBLE, land_use_situation VARCHAR, \
+           terrain_height VARCHAR, terrain_shape VARCHAR, road_contact VARCHAR); \
+         INSERT INTO silver_land_characteristic VALUES \
+           ('9999910200100080000', 's', TIMESTAMPTZ '2099-12-01 00:00:00+00', NULL, '2099-09-01', \
+            '공장용지', 120.5, NULL, NULL, NULL, NULL), \
+           ('9999910200100080000', 's', TIMESTAMPTZ '2099-12-01 00:00:00+00', NULL, '2099-09-01', \
+            '공장용지', 121.5, NULL, NULL, NULL, NULL), \
+           ('x9', 's', TIMESTAMPTZ '2099-12-01 00:00:00+00', NULL, '2099-09-01', \
+            '임야', 1.0, NULL, NULL, NULL, NULL);",
+    )?;
+    let read = |part| -> anyhow::Result<(u64, u64)> {
+        let loaded = load_source(&connection, &Source::Local, part, &land)?;
+        Ok((loaded.current_rows, loaded.rows))
+    };
+    assert_eq!(
+        parts(&connection, &Source::Local, &land)?,
+        Some((vec!["99".to_owned()], true))
+    );
+    assert_eq!(parts(&connection, &Source::Local, &building()?)?, None);
+    assert_eq!(read(Part::Sido("99"))?, (2, 1));
+    assert_eq!(read(Part::NoSido)?, (1, 1));
+    assert_eq!(read(Part::Sido("98"))?, (0, 0));
+    assert_eq!(read(Part::Nation)?, (3, 2));
+    // The view that narrowed a part is gone: the table reads whole again.
+    let rows: i64 = connection.query_row(
+        "SELECT count(*) FROM silver_land_characteristic",
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(rows, 3);
     Ok(())
 }

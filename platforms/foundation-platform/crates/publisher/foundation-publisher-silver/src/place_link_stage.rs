@@ -309,7 +309,8 @@ pub struct Shared {
 /// What [`load_source`] read.
 #[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct Loaded {
-    /// Current rows read, before the 시도 filter.
+    /// Current rows read: of the whole table, or of its part alone for a source keyed by its
+    /// code ([`Part`]).
     pub current_rows: u64,
     /// Row keys kept (one row each; a key's tied current rows count once).
     pub rows: u64,
@@ -318,6 +319,53 @@ pub struct Loaded {
     pub tied_keys: u64,
     /// Current rows whose own date column holds no date: they are dated by their extraction.
     pub undated_rows: u64,
+}
+
+impl std::ops::AddAssign for Loaded {
+    fn add_assign(&mut self, part: Self) {
+        self.current_rows += part.current_rows;
+        self.rows += part.rows;
+        self.tied_keys += part.tied_keys;
+        self.undated_rows += part.undated_rows;
+    }
+}
+
+/// Which rows of a source one [`load_source`] reads.
+///
+/// A source whose row key is its code (`row_key == code`) holds every row of a key in one 시도,
+/// so its parts are read one at a time and the filter reaches the table's scan, before its
+/// current rows are chosen: a table sorted by its code skips the row groups of other 시도. Another
+/// source's current rows are chosen over the nation first, then filtered, since a key's rows may
+/// lie in two 시도.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Part<'a> {
+    /// Every row.
+    Nation,
+    /// The rows whose code lies in a 시도: two digits.
+    Sido(&'a str),
+    /// The rows whose code begins with no two digits.
+    NoSido,
+}
+
+impl Part<'_> {
+    /// `column` lies in the part. A 시도 is also a range, which a scan can skip row groups by.
+    fn filter(self, column: &str) -> anyhow::Result<String> {
+        Ok(match self {
+            Part::Nation => "TRUE".to_owned(),
+            Part::Sido(sido) => {
+                checked(Some(sido))?;
+                let (first, second) = (char::from(sido.as_bytes()[0]), sido.as_bytes()[1]);
+                let next = char::from(second + 1);
+                format!(
+                    "{column} >= '{sido}' AND {column} < '{first}{next}' \
+                     AND substr({column}, 1, 2) = '{sido}'"
+                )
+            }
+            Part::NoSido => {
+                format!("NOT regexp_full_match(coalesce(substr({column}, 1, 2), ''), '[0-9]{{2}}')")
+            }
+        })
+    }
 }
 
 /// `sido` checked: two digits.
@@ -388,24 +436,55 @@ pub fn load_shared(
     Ok(shared)
 }
 
+/// The parts a national run reads `place` in ([`Part`]).
+///
+/// They are the 시도 its codes begin with, in order, and whether some code begins with no two
+/// digits; `None` for a source not keyed by its code, which is read whole. Read over every row of
+/// the table, removed ones too, so a 시도 whose rows all left is still read (empty) and its links
+/// of an earlier run are removed.
+///
+/// # Errors
+/// The table cannot be read, or `DuckDB` refuses the query.
+pub fn parts(
+    connection: &Connection,
+    source: &Source<'_>,
+    place: &PlaceSource,
+) -> anyhow::Result<Option<(Vec<String>, bool)>> {
+    if place.row_key != place.code {
+        return Ok(None);
+    }
+    let code = &place.code;
+    let mut statement = connection.prepare(&format!(
+        "SELECT DISTINCT coalesce(substr({code}, 1, 2), '') AS scope FROM {} ORDER BY scope",
+        source.of(&place.table)?
+    ))?;
+    let scopes: Vec<String> = statement
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<_, _>>()?;
+    let (sido, other): (Vec<String>, Vec<String>) = scopes
+        .into_iter()
+        .partition(|scope| scope.len() == 2 && scope.bytes().all(|byte| byte.is_ascii_digit()));
+    Ok(Some((sido, !other.is_empty())))
+}
+
 /// Reads `place`'s current rows at `source` into `source_rows`, one row a key.
 ///
 /// A row holds its key, its 시도 (the first two digits of its code), its code, its date and its
-/// document columns (`d0`, `d1`, … in the document's order); with `sido`, only the rows whose own
-/// code lies in that 시도.
+/// document columns (`d0`, `d1`, … in the document's order); only the rows whose own code lies in
+/// `part` ([`Part`]).
 ///
 /// A row's date (§0) is its own date column, read as a date or as `YYYYMMDD`, else the Seoul day of
 /// `ingested_at_utc`, the extraction of its Bronze.
 ///
 /// # Errors
-/// The table cannot be read, `sido` is not two digits, or `DuckDB` refuses a statement.
+/// The table cannot be read, a 시도 is not two digits, or `DuckDB` refuses a statement.
 pub fn load_source(
     connection: &Connection,
     source: &Source<'_>,
-    sido: Option<&str>,
+    part: Part<'_>,
     place: &PlaceSource,
 ) -> anyhow::Result<Loaded> {
-    checked(sido)?;
+    let filter = part.filter(&place.code)?;
     let mut columns: Vec<&str> = vec![&place.row_key, &place.code, "ingested_at_utc"];
     columns.extend(place.vintage.as_deref());
     for (_, column) in &place.document {
@@ -413,7 +492,7 @@ pub fn load_source(
     }
     let mut seen = std::collections::BTreeSet::new();
     columns.retain(|column| seen.insert(*column));
-    let current = current_rows(connection, source, &place.table, &columns, "source_current")?;
+    let current = current_of(connection, source, part, place, &columns)?;
     let extracted =
         format!("CAST(make_timestamp(epoch_us(ingested_at_utc) + {SEOUL_OFFSET_US}) AS DATE)");
     let own = place.vintage.as_deref().map(|column| {
@@ -439,16 +518,16 @@ pub fn load_source(
         .collect::<Vec<_>>()
         .concat();
     let (key, code) = (&place.row_key, &place.code);
+    let rows = format!(
+        "SELECT {key} AS row_key, coalesce(substr({code}, 1, 2), '') AS scope, {code} AS code, \
+           {vintage} AS vintage_date, ingested_at_utc AS extracted_at_utc, {documents} \
+         FROM ({current}) WHERE {filter}"
+    );
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE source_rows AS \
-         SELECT row_key, scope, code, vintage_date{listed} FROM ( \
-           SELECT {key} AS row_key, coalesce(substr({code}, 1, 2), '') AS scope, {code} AS code, \
-             {vintage} AS vintage_date, ingested_at_utc AS extracted_at_utc, {documents} \
-           FROM ({current}) \
-           WHERE {}) \
+         SELECT row_key, scope, code, vintage_date{listed} FROM ({rows}) \
          QUALIFY row_number() OVER (PARTITION BY row_key \
-           ORDER BY code, vintage_date DESC, extracted_at_utc DESC{listed}) = 1;",
-        in_sido(sido, code)
+           ORDER BY code, vintage_date DESC, extracted_at_utc DESC{listed}) = 1;"
     ))?;
     let loaded = Loaded {
         current_rows: count(connection, "SELECT count(*) FROM source_current")?,
@@ -470,6 +549,42 @@ pub fn load_source(
     };
     connection.execute_batch("DROP TABLE source_current;")?;
     Ok(loaded)
+}
+
+/// `place`'s current rows of `part` into `source_current`, the query that reads them returned: for
+/// a source keyed by its code, the part's rows alone, through a view of the table's name whose
+/// filter reaches the scan ([`Part`]); for another, the nation's.
+fn current_of(
+    connection: &Connection,
+    source: &Source<'_>,
+    part: Part<'_>,
+    place: &PlaceSource,
+    columns: &[&str],
+) -> anyhow::Result<String> {
+    if part == Part::Nation || place.row_key != place.code {
+        return current_rows(connection, source, &place.table, columns, "source_current");
+    }
+    let local = place.table.replace('.', "_");
+    let mut read = source.of(&place.table)?;
+    if read == local {
+        // A table of the connection under that name (the tests' inputs), read past the view.
+        let database: String =
+            connection.query_row("SELECT current_database()", [], |row| row.get(0))?;
+        read = format!("{database}.main.{local}");
+    }
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP VIEW {local} AS SELECT * FROM {read} WHERE {};",
+        part.filter(&place.code)?
+    ))?;
+    let current = current_rows(
+        connection,
+        &Source::Local,
+        &place.table,
+        columns,
+        "source_current",
+    );
+    connection.execute_batch(&format!("DROP VIEW temp.main.{local};"))?;
+    current
 }
 
 /// Step 1 (§1): each row's PNU from its own code by its recipe (`@pnu@`, `@reason@`), or why it

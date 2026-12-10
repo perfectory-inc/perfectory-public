@@ -21,7 +21,8 @@ use std::{collections::BTreeMap, path::Path, time::Instant};
 
 use anyhow::{ensure, Context};
 use foundation_publisher_core::{
-    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
+    lakehouse_catalog::CatalogSettings,
+    lakehouse_data_commit::{LakehouseDataCommitter, TableShape},
 };
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
@@ -190,6 +191,82 @@ impl Table {
     }
 }
 
+/// One part of one source to place: where the run reads, which rows, the methods and its instant.
+struct Placing<'a> {
+    read: &'a Source<'a>,
+    part: stage::Part<'a>,
+    source: &'a PlaceSource,
+    methods: &'a [stage::PlaceMethod],
+    published_at_utc: &'a str,
+}
+
+/// The run's report of each source: what it read, and its links of each 시도 by method and reason.
+type Report<'a> = (
+    &'a mut BTreeMap<String, stage::Loaded>,
+    &'a mut BTreeMap<String, BTreeMap<String, BTreeMap<String, u64>>>,
+);
+
+/// Places one part of one source (steps 1 to 3), diffs the links and panel rows of each 시도 it
+/// holds against the tables' bases and stages them, and adds what it read and counted to `report`.
+fn place_part(
+    duck: &DuckDbParquetStage,
+    placing: Placing<'_>,
+    tables: &mut [Table],
+    (runs, shapes): (&[String], &[TableShape]),
+    (loaded, counts): Report<'_>,
+) -> anyhow::Result<()> {
+    let Placing {
+        read,
+        part,
+        source,
+        methods,
+        published_at_utc,
+    } = placing;
+    let connection = duck.connection();
+    *loaded.entry(source.source.clone()).or_default() +=
+        stage::load_source(connection, read, part, source)?;
+    stage::place(connection, methods, source)?;
+    stage::panel(connection, source)?;
+    counts
+        .entry(source.source.clone())
+        .or_default()
+        .extend(stage::link_counts(connection)?);
+    let mut scopes = stage::scopes(connection)?;
+    if let stage::Part::Sido(sido) = part {
+        // A 시도 with no row left still diffs: its rows of an earlier run are removed.
+        if !scopes.iter().any(|scope| scope == sido) {
+            scopes.push(sido.to_owned());
+        }
+    }
+    for scope in &scopes {
+        for ((table, run), shape) in tables.iter_mut().zip(runs).zip(shapes) {
+            let name = table.versions.table_name;
+            if name != LINK && name != source.panel {
+                continue;
+            }
+            let range = table
+                .range
+                .replace("@source@", &source.source)
+                .replace("@scope@", scope);
+            connection.execute_batch(
+                &table
+                    .built_sql
+                    .replace("@published_at_utc@", published_at_utc)
+                    .replace("@range@", &range),
+            )?;
+            ensure_no_commit_tables(connection)?;
+            let commit = table.commit(published_at_utc);
+            let diff = versions::diff(connection, &commit, &range)?;
+            let digests = versions::digests(connection, &commit)?;
+            let files = versions::stage(duck, shape, run, table.versions)?;
+            table.diff += diff;
+            table.digests += digests;
+            table.files.extend(files);
+        }
+    }
+    Ok(())
+}
+
 /// Builds and appends the changed links and panel rows; an input with no snapshot yet makes the run
 /// wait, says which in its summary, and its lane reports it not ready (`gold_versions_lane`).
 pub(crate) async fn run() -> anyhow::Result<()> {
@@ -315,49 +392,38 @@ async fn build() -> anyhow::Result<()> {
     let mut counts = BTreeMap::new();
     let mut rules = BTreeMap::new();
     for source in &sources {
-        loaded.insert(
-            source.source.clone(),
-            stage::load_source(connection, &read, sido.as_deref(), source)?,
-        );
-        stage::place(connection, &methods, source)?;
-        stage::panel(connection, source)?;
-        counts.insert(source.source.clone(), stage::link_counts(connection)?);
         rules.insert(
             source.source.clone(),
             stage::rules_version(&methods, &source.recipe),
         );
-        let mut scopes = stage::scopes(connection)?;
-        if let Some(sido) = &sido {
-            // A 시도 with no row left still diffs: its rows of an earlier run are removed.
-            if !scopes.contains(sido) {
-                scopes.push(sido.clone());
-            }
-        }
-        for scope in &scopes {
-            for ((table, run), shape) in tables.iter_mut().zip(&runs).zip(&shapes) {
-                let name = table.versions.table_name;
-                if name != LINK && name != source.panel {
-                    continue;
-                }
-                let range = table
-                    .range
-                    .replace("@source@", &source.source)
-                    .replace("@scope@", scope);
-                connection.execute_batch(
-                    &table
-                        .built_sql
-                        .replace("@published_at_utc@", &published_at_utc)
-                        .replace("@range@", &range),
-                )?;
-                ensure_no_commit_tables(connection)?;
-                let commit = table.commit(&published_at_utc);
-                let diff = versions::diff(connection, &commit, &range)?;
-                let digests = versions::digests(connection, &commit)?;
-                let files = versions::stage(&duck, shape, run, table.versions)?;
-                table.diff += diff;
-                table.digests += digests;
-                table.files.extend(files);
-            }
+        // A national run reads a source keyed by its code one part at a time (stage::Part).
+        let found = match &sido {
+            Some(_) => None,
+            None => stage::parts(connection, &read, source)?,
+        };
+        let parts: Vec<stage::Part<'_>> = match (&sido, &found) {
+            (Some(sido), _) => vec![stage::Part::Sido(sido)],
+            (None, None) => vec![stage::Part::Nation],
+            (None, Some((sidos, other))) => sidos
+                .iter()
+                .map(|sido| stage::Part::Sido(sido))
+                .chain(other.then_some(stage::Part::NoSido))
+                .collect(),
+        };
+        for part in parts {
+            place_part(
+                &duck,
+                Placing {
+                    read: &read,
+                    part,
+                    source,
+                    methods: &methods,
+                    published_at_utc: &published_at_utc,
+                },
+                &mut tables,
+                (&runs, &shapes),
+                (&mut loaded, &mut counts),
+            )?;
         }
     }
     println!(
