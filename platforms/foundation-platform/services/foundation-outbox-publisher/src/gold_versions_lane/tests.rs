@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{is_versions_build, outcome_word, summary_line};
+use super::{is_versions_build, outcome_word, summary_line, with_findings};
 
 #[test]
 fn only_a_build_of_versions_is_a_lane_build() {
@@ -48,4 +48,19 @@ fn the_line_names_the_held_sidos() {
         summary_line(&partial),
         "outcome=committed version_seq=9 keys_changed=1 held=97,98"
     );
+}
+
+#[test]
+fn the_lost_base_pins_are_the_lane_s_findings_and_none_is_reported_as_none() {
+    let lost = with_findings(json!({
+        "outcome": "committed", "lost_base_pins": {"silver.land": 796}
+    }));
+    assert_eq!(
+        lost["findings"],
+        json!({"lost_base_pins": {"silver.land": 796}})
+    );
+    // A build that reads no base side (a whole table, place_link) reports that it lost none.
+    let none = with_findings(json!({"outcome": "unchanged"}));
+    assert_eq!(none["findings"], json!({"lost_base_pins": {}}));
+    assert_eq!(none["outcome"], "unchanged");
 }

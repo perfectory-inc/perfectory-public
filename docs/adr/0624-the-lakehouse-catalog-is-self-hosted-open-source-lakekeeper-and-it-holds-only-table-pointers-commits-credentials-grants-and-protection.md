@@ -412,9 +412,20 @@ AWS 에서 계보 도출(`lineage_derive`, b7f652cd)의 계약 단계가 지역 
 **측정.**
 - 실거래 판 빌드(실행 2d989556)의 다섯 시도가 모두 같은 줄에서 끝났다. 시도마다 약 27 분이 걸렸다. 그 줄은 기준 쪽 읽기 `silver.land_characteristic AT (VERSION => 796296496214147836)` 이고, 오류는 "Could not find snapshot" 이었다.
 - 같은 날 18:51Z 정비의 `input_pins` 가 네 소비자 모두에 같은 말을 남겼다. 네 소비자는 `gold.parcel_real_transaction`·`gold.place_building_panel`·`gold.place_land_panel`·`gold.place_link` 이고, 말은 "the consumer records a snapshot this table does not hold" 다.
-- 그 고정은 정비가 태그를 달기 전에 이미 표에 없었다. 어디서 잃었는지는 아직 모른다(열린 질문).
+- 그 고정은 정비가 태그를 달기 전에 이미 표에 없었다. 원인은 정비가 아니다.
+  - 14:08:21Z 에 재구축 `2026-12-10-release-history` 의 reconciler 가 그 표(uuid 01a256b8…, 스냅숏 796296496214147836)를 지웠다.
+  - 14:08:22Z 에 같은 이름으로 빈 표를 다시 만들었다(Lakekeeper 로그).
+  - 표를 다시 만들면 옛 스냅숏은 모두 사라진다. 재구축이 옛 스냅숏을 지키는 일은 ADR-0124 덧붙임 3(WAP 가지)이 맡는다.
 
 **결정.**
 - 판 빌드는 계획 뒤에, 움직인 입력마다 기준 커밋의 고정을 그 표가 아직 쥐는지 본다(`gold_versions_commit::lost_pins`, 표 메타데이터의 스냅숏 목록).
 - 하나라도 잃었으면 그 실행은 통째 빌드(`every_pnu`)다. 통째 빌드는 기준 쪽을 읽지 않고, 다이제스트가 바뀐 열쇠만 덧붙인다.
 - 요약의 `lost_base_pins` 가 잃은 입력과 고정을 적는다. 거부하지 않는다. 고정을 잃은 것은 판의 내용이 아니라 바뀐 열쇠를 찾는 지름길만 없앤다.
+- 잃은 고정은 조용히 지나가지 않는다. 레인 명령 `run-gold-versions` 가 모든 판 빌드의 `findings.lost_base_pins` 를 보고한다(기준 쪽을 읽지 않는 빌드는 빈 값).
+  - 공유 검사 `base_pins_held`(findings.py)가 그것을 WARN 으로 판정한다.
+  - 실패는 그 레인의 사건 하나이고(`alerts.alarm_on_lane_incidents`, #2270 의 길), 다음 통과가 회복이다.
+- 기준 고정에서 읽는 것은 kind 판 빌드(`kind_versions_build` 의 부분 실행) 하나다. 다른 빌드는 기준 고정을 읽지 않는다.
+  - place_link(두 패널 포함)는 놓지 않은 원천의 고정을 커밋에 이어 적기만 한다.
+  - place_id 는 새 고정에서만 읽는다.
+  - lineage_review_queue 는 항목에 "어디서부터" 표시로만 쓴다.
+  - 통째 표(`whole.rs`)는 언제나 통째다.

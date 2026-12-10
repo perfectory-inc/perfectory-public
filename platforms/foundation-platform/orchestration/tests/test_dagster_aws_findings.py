@@ -5,7 +5,9 @@ In process with Dagster 1.13 (skipped where Dagster is not installed): an asset 
 run, the `findings` its command would put in its outcome's summary; what the check judged is read back.
 - a run that reports no Gold head judges it not;
 - served_current warns when a serving run ended with the served packs reflecting another snapshot than the Gold head it
-  read, none included (a lane not cut over).
+  read, none included (a lane not cut over);
+- base_pins_held warns when a versions build's inputs no longer held a pin its base recorded (root ADR-0624 addendum
+  2026-12-10), and passes when it lost none.
 Snapshots here are made up.
 """
 
@@ -45,10 +47,10 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
 
         self.lane = lane
 
-    def judged(self, found):
-        """(passed, severity) of served_current of one run whose summary reports `found`."""
+    def judged(self, found, lane=None):
+        """(passed, severity) of the one check of one run whose summary reports `found`."""
         self.reported["summary"] = {self.findings.SUMMARY_KEY: found}
-        result = dagster.materialize([self.lane], instance=self.instance, raise_on_error=False)
+        result = dagster.materialize([lane or self.lane], instance=self.instance, raise_on_error=False)
         [verdict] = [event.asset_check_evaluation_data for event in result.all_events
                      if event.event_type_value == "ASSET_CHECK_EVALUATION"]
         return verdict.passed, verdict.severity.value
@@ -62,6 +64,21 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
         self.assertEqual(self.judged({"gold_snapshot": "900", "served_snapshot": "900"}), (True, "WARN"))
         self.assertEqual(self.judged({"gold_snapshot": "901", "served_snapshot": "900"}), (False, "WARN"))
         self.assertEqual(self.judged({"gold_snapshot": "901"}), (False, "WARN"), "not cut over: none served")
+
+    def test_a_versions_build_whose_inputs_lost_its_base_pins_warns(self):
+        findings, key, reported = self.findings, dagster.AssetKey(["iceberg", "gold", "x"]), self.reported
+        self.assertEqual([spec.name for spec in findings.specs(key, findings.VERSIONS_COMMAND)], [findings.BASE_PINS_HELD])
+        self.assertEqual(findings.specs(key, "run-x-collect"), [])
+
+        @dagster.multi_asset(specs=[dagster.AssetSpec(key)], check_specs=findings.specs(key, findings.VERSIONS_COMMAND))
+        def versions():
+            yield dagster.MaterializeResult(asset_key=key)
+            yield from findings.results(key, reported.get("summary"))
+
+        self.assertEqual(self.judged({"lost_base_pins": {}}, versions), (True, "WARN"))
+        self.assertEqual(self.judged({"lost_base_pins": {"silver.x": 796}}, versions), (False, "WARN"))
+        [result] = findings.results(key, {findings.SUMMARY_KEY: {"lost_base_pins": {"silver.x": 796}}})
+        self.assertEqual(result.metadata["lost base pins"].value, "silver.x@796")
 
 
 if __name__ == "__main__":
