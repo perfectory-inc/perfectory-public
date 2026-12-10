@@ -73,7 +73,6 @@ class IdentityOnAws(unittest.TestCase):
         # Nothing comes in: identity-api runs in the staff plane's task, on its loopback (staff.tf, ADR-0641 addendum 2).
         self.assertEqual(ingress, [])
         self.assertNotIn("service_registries", body("aws_ecs_service.identity"))
-        self.assertFalse([address for address, _ in blocks() if address == "aws_service_discovery_service.identity"])
 
     def test_the_tunnel_reaches_cloudflare_s_edge_from_the_identity_task_alone(self) -> None:
         # 2026-12-08: the tasks' group lets out 443 only; cloudflared's edge port is 7844 (QUIC, then HTTP/2) and the

@@ -514,6 +514,22 @@ resource "aws_ecs_task_definition" "identity" {
   ])
 }
 
+# identity-api's old private name (W130c): the service registered its tasks here until identity-api moved into the staff
+# task. Kept one release longer so the apply first takes the registration off the service (its tasks deregister) and
+# only then deletes the name: deleting both in one apply failed with ResourceInUse ("Service contains registered
+# instances", aws-apply 48494756904, 2026-12-10). The next change deletes it (cleanup ledger).
+resource "aws_service_discovery_service" "identity" {
+  name = "identity"
+  dns_config {
+    namespace_id   = aws_service_discovery_private_dns_namespace.platform.id
+    routing_policy = "MULTIVALUE"
+    dns_records {
+      type = "A"
+      ttl  = 10
+    }
+  }
+}
+
 resource "aws_ecs_service" "identity" {
   count                              = local.identity_runs ? 1 : 0
   name                               = local.identity_service.name
