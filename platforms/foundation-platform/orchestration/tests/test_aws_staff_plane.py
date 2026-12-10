@@ -1,0 +1,78 @@
+"""The staff plane on AWS (infra/aws staff.tf, contract `staff`, W130): foundation-api and the Dawneer console in one task."""
+
+import json
+import unittest
+
+import aws_stack
+from aws_stack import blocks, body, references
+
+PLATFORM = aws_stack.STACK.parent.parent
+STAFF = aws_stack.contract()["staff"]
+
+
+def container(name: str) -> str:
+    definitions = body("aws_ecs_task_definition.staff")["container_definitions"]
+    start = definitions.index(f'name      = "{name}"')
+    following = definitions.find("name      = ", start + 1)
+    return definitions[start:following] if following != -1 else definitions[start:]
+
+
+class StaffPlaneOnAws(unittest.TestCase):
+    def test_it_runs_once_both_images_exist_and_the_issuer_serves(self) -> None:
+        # Dawneer reads the issuer's discovery document when it starts and stops without it.
+        self.assertEqual(body("local.staff_runs"),
+                         "${var.runtime_image != null && var.console_image != null && local.identity_runs && local.identity.serving}")
+        for address in ("aws_ecs_task_definition.staff", "aws_ecs_service.staff", "aws_iam_role.staff", "aws_iam_role.staff_execution"):
+            self.assertIn("local.staff_runs", references(body(address)), address)
+
+    def test_nothing_comes_in_and_it_goes_out_to_identity_api_alone_besides_the_tasks_group(self) -> None:
+        ingress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
+                   and value.get("security_group_id") == "${aws_security_group.staff.id}"]
+        self.assertEqual(ingress, [])
+        egress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_egress_rule.")
+                  and value.get("security_group_id") == "${aws_security_group.staff.id}"]
+        self.assertEqual(egress, ["aws_vpc_security_group_egress_rule.staff_identity_api"])
+        network = body("aws_ecs_service.staff")["network_configuration"][0]
+        self.assertFalse(network["assign_public_ip"])
+        self.assertEqual(network["security_groups"], ["${aws_security_group.tasks.id}", "${aws_security_group.staff.id}"])
+
+    def test_both_listen_on_the_task_s_loopback_and_the_console_calls_the_api_there(self) -> None:
+        self.assertIn('{ name = "FOUNDATION_PLATFORM_API_BIND_ADDR", value = "127.0.0.1:${local.staff_service.api_port}" }', container("api"))
+        console = container("console")
+        self.assertIn('{ name = "DAWNEER_BIND", value = "127.0.0.1:${local.staff_service.console_port}" }', console)
+        self.assertIn('{ name = "DAWNEER_FOUNDATION_API_BASE_URL", value = "http://127.0.0.1:${local.staff_service.api_port}" }', console)
+        self.assertIn('{ containerName = "api", condition = "HEALTHY" }', console)
+        self.assertIn('healthCheck', container("api"))
+
+    def test_the_database_urls_carry_no_password_and_identity_api_is_its_private_name(self) -> None:
+        for name, secret in (("api", "foundation_runtime"), ("console", "staff_session")):
+            text = container(name)
+            self.assertIn(f'{{ name = "PGPASSWORD", valueFrom = "${{aws_secretsmanager_secret.{secret}.arn}}:password::" }}', text)
+            for url in [line for line in text.splitlines() if "postgres://" in line]:
+                self.assertNotIn(":${", url.split("postgres://", 1)[1].split("@", 1)[0], name)
+        self.assertEqual(body("local.staff_identity_api"),
+                         "http://${local.staff.identity_api_name}.${aws_service_discovery_private_dns_namespace.platform.name}:${local.identity_service.api_port}")
+
+    def test_the_console_s_client_is_a_top_level_key_of_the_identity_results(self) -> None:
+        # ECS takes a secret's JSON key by its top-level name only.
+        console = container("console")
+        for key in ("client_id", "client_secret"):
+            self.assertIn(f":${{local.staff.console_name}}_{key}::", console)
+        zitadel = (PLATFORM / "infra" / "identity-zitadel" / "main.tf").read_text(encoding="utf-8")
+        for key in ("client_id", "client_secret"):
+            self.assertIn(f'"${{name}}_{key}" => app.{key}', zitadel)
+        applications = json.loads((PLATFORM.parent / "identity-platform" / "config" / "staff-console-applications.v1.json").read_text(encoding="utf-8"))
+        self.assertIn(STAFF["console_name"], [app["name"] for app in applications["applications"] if not app.get("dev_mode")])
+
+    def test_the_bootstrap_makes_the_session_login_and_its_table(self) -> None:
+        bootstrap = (aws_stack.STACK / "foundation-bootstrap.sql").read_text(encoding="utf-8")
+        self.assertIn(f"CREATE ROLE {STAFF['session_username']}", bootstrap)
+        self.assertIn(f"CREATE SCHEMA IF NOT EXISTS tower_sessions AUTHORIZATION {STAFF['session_username']}", bootstrap)
+        self.assertIn(f"ALTER TABLE tower_sessions.session OWNER TO {STAFF['session_username']}", bootstrap)
+        definition = body("aws_ecs_task_definition.database_bootstrap")["container_definitions"]
+        self.assertIn('{ name = "DAWNEER_SESSION_PASSWORD", valueFrom = "${aws_secretsmanager_secret.staff_session.arn}:password::" }', definition)
+        self.assertIn("session_password", body("terraform_data.database_bootstrap")["triggers_replace"])
+
+
+if __name__ == "__main__":
+    unittest.main()

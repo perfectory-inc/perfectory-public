@@ -1,8 +1,7 @@
 -- The foundation database on RDS (root ADR-0616 A1b): the Bronze ledger's place, with the schema of the
 -- data host's `foundation`, made by the same sqlx migrations (the rollout's migrate task runs next).
 -- The roles and schemas are the ones infra/compose/bootstrap-foundation.sql makes and the migrations and
--- infra/compose/grant-foundation-runtime.sql name. The console's session role is not here: AWS runs no
--- console. SUPERUSER, REPLICATION and BYPASSRLS are left out: the RDS master may not name them, a role it
+-- infra/compose/grant-foundation-runtime.sql name, and the staff console's session role (staff.tf). SUPERUSER, REPLICATION and BYPASSRLS are left out: the RDS master may not name them, a role it
 -- creates never has them, and finalize-foundation.sql checks that. Run by the rollout's bootstrap task
 -- as the master user, connected to `postgres`, when its definition or a password's version changes
 -- (infra/aws/foundation-database.tf). CREATE for the migrator is granted before each migration by the
@@ -13,6 +12,7 @@
 \getenv runtime_password RUNTIME_PASSWORD
 \getenv publisher_password PUBLISHER_PASSWORD
 \getenv audit_importer_password AUDIT_IMPORTER_PASSWORD
+\getenv dawneer_session_password DAWNEER_SESSION_PASSWORD
 
 SELECT format('CREATE DATABASE %I', :'db_name')
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db_name') \gexec
@@ -41,8 +41,15 @@ SELECT 'CREATE ROLE foundation_audit_importer'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_audit_importer') \gexec
 ALTER ROLE foundation_audit_importer WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'audit_importer_password';
 
--- Making a schema the migrator owns needs the master to be able to act as it (PostgreSQL 16+).
+-- The staff console's session login (contract staff.session_username, W130): it owns only its sessions' table below,
+-- as on the data host (infra/compose/bootstrap-foundation.sql), so the console never migrates.
+SELECT 'CREATE ROLE dawneer_session'
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dawneer_session') \gexec
+ALTER ROLE dawneer_session WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'dawneer_session_password';
+
+-- Making a schema the migrator or the session login owns needs the master to be able to act as it (PostgreSQL 16+).
 GRANT foundation_migrator TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
+GRANT dawneer_session TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
 
 \connect :"db_name"
 \set ON_ERROR_STOP on
@@ -51,6 +58,7 @@ GRANT foundation_migrator TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
 REVOKE CONNECT, TEMPORARY ON DATABASE :"db_name" FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE :"db_name" TO foundation_migrator, foundation_api, foundation_audit_importer,
     foundation_publisher;
+GRANT CONNECT ON DATABASE :"db_name" TO dawneer_session;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO foundation_migrator;
 -- PostGIS is not a trusted extension: it is made here, as on the data host, and the migration's
@@ -62,3 +70,11 @@ ALTER SCHEMA catalog OWNER TO foundation_migrator;
 CREATE SCHEMA IF NOT EXISTS serving_postgis AUTHORIZATION foundation_migrator;
 ALTER SCHEMA serving_postgis OWNER TO foundation_migrator;
 GRANT USAGE, CREATE ON SCHEMA catalog, serving_postgis TO foundation_migrator;
+-- The console's sessions, in tower-sessions' Postgres store's shape (the host's bootstrap makes the same table).
+CREATE SCHEMA IF NOT EXISTS tower_sessions AUTHORIZATION dawneer_session;
+CREATE TABLE IF NOT EXISTS tower_sessions.session (
+    id          text        PRIMARY KEY NOT NULL,
+    data        bytea       NOT NULL,
+    expiry_date timestamptz NOT NULL
+);
+ALTER TABLE tower_sessions.session OWNER TO dawneer_session;

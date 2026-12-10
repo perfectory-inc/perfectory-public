@@ -49,3 +49,11 @@
   5. `identity.serving` 으로 DNS 를 켠다.
 - setup 이 인스턴스를 만들고 토큰 저장이 실패하면 다시 돌려도 토큰이 다시 생기지 않는다. 그때는 ECS Exec 으로 콘솔에 들어가 두 사용자의 토큰을 새로 만들어 넣는다(런북).
 - 호스트의 Zitadel v2.65.1 은 직원 평면을 옮길 때까지 그대로 둔다. 은퇴 목록은 W127 계획 §2.4 를 따른다.
+
+## 덧붙임 2026-12-10: 직원 평면과 identity-api 의 사설 이름 (W130c)
+
+- 직원 평면은 제 ECS 서비스다(사장 12-04 Q1). 태스크 하나에 foundation-api(릴리스의 runtime 이미지)와 더니어(console 이미지)를 두고, 호스트의 `compose.console.yml` 처럼 둘 다 태스크의 루프백에서 듣는다. 크기 0.25 vCPU / 1 GB ARM, 사설 서브넷(공인 주소 없음). 계약 블록 `staff`, 코드 `infra/aws/staff.tf`.
+- identity-api 는 플랫폼 사설 이름공간(Cloud Map)에 `staff.identity_api_name` 으로 등록된다. identity 보안 그룹이 들이는 것은 직원 평면 그룹에서 오는 api 포트 하나뿐이다. Zitadel 포트는 여전히 아무도 못 들어온다.
+- 더니어의 세션 로그인 `dawneer_session` 과 `tower_sessions.session` 표는 AWS 부트스트랩이 호스트와 같은 모양으로 만든다. 더니어의 OIDC 클라이언트는 구성 결과의 최상위 키 `<이름>_client_id`·`<이름>_client_secret` 이다(ECS 의 json-key 는 최상위만 읽는다).
+- 더니어는 시작할 때 발급자의 디스커버리 문서를 읽고, 없으면 멈춘다. 그래서 서비스는 `identity.serving` 이 켜진 뒤에만 돈다. 창(W130 P3) 전까지는 밖에서 닿는 길이 없다(터널 없음, 포트 없음). 콘솔 터널·지도 편집 토큰·운영자 스위치의 Dagster 길은 창에서 더한다.
+- 비용(월, 계산): Fargate ARM 0.25 vCPU × 0.03725 × 730 = 6.80, 1 GB × 0.00409 × 730 = 2.99, Cloud Map 등록 하나 0.10, 비밀 하나 0.40, 로그 0.5 이하. 합계 약 10.8 USD.

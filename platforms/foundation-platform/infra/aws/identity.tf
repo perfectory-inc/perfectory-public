@@ -24,9 +24,8 @@
 # - the identity config task (identity-config.tf): Zitadel's own configuration, infra/identity-zitadel, applied against
 #   the task's own Zitadel after the setup task and before the service.
 #
-# Not yet here: identity-api's callers (the staff plane: its private name and the port opened to that service), the
-# identity ledger's move from the host and the staff subject's re-link, and the issuer's DNS (contract
-# identity.serving).
+# identity-api's caller is the staff plane (staff.tf): its private name is here, the port it opens is there. The
+# identity ledger's move is identity-ledger.tf; the issuer's DNS is infra/identity-edge (contract identity.serving).
 #
 # Everything that runs waits for the release's identity image (var.identity_image): the record of that release also
 # mirrored Zitadel's, Login V2's, cloudflared's and the AWS CLI's images (images.mirrors), so a plan before it makes
@@ -537,6 +536,21 @@ resource "aws_ecs_task_definition" "identity" {
   ])
 }
 
+# identity-api's name in the platform's private namespace (contract staff.identity_api_name): its one caller, the staff
+# plane, reaches it on the api port, the one port the identity group lets in (staff.tf). As the code servers' names
+# (code-servers.tf): no health_check_custom_config, the container's health check decides.
+resource "aws_service_discovery_service" "identity" {
+  name = local.contract.staff.identity_api_name
+  dns_config {
+    namespace_id   = aws_service_discovery_private_dns_namespace.platform.id
+    routing_policy = "MULTIVALUE"
+    dns_records {
+      type = "A"
+      ttl  = 10
+    }
+  }
+}
+
 resource "aws_ecs_service" "identity" {
   count                              = local.identity_runs ? 1 : 0
   name                               = local.identity_service.name
@@ -557,6 +571,10 @@ resource "aws_ecs_service" "identity" {
     subnets          = [for subnet in aws_subnet.private : subnet.id]
     security_groups  = [aws_security_group.tasks.id, aws_security_group.identity.id]
     assign_public_ip = false
+  }
+  # identity-api's private name, which the staff plane calls (staff.tf); ECS registers the running task.
+  service_registries {
+    registry_arn = aws_service_discovery_service.identity.arn
   }
   # A green apply means the new task runs (see the Dagster services).
   wait_for_steady_state = true
