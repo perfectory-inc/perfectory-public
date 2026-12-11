@@ -31,6 +31,10 @@ pub use r2::{
     R2ReadRequestMetrics, R2SeekableObjectReader, DEFAULT_R2_SMOKE_OBJECT_KEY,
     RUNTIME_ENVIRONMENT_ENV, STAGING_KEY_PREFIX, STAGING_MULTIPART_THRESHOLD_ENV,
 };
+pub use r2::{
+    work_store_credentials, WorkStoreCredentials, WorkStoreSettings, WORK_BUCKET_ENV,
+    WORK_REGION_ENV,
+};
 pub use requests::{
     ByteStream, CreateOnlyCopyObjectRequest, ObjectStorageSmokeReport, ObjectWriteMode,
     PutObjectRequest, StreamingObjectRehash, StreamingPutObjectRequest, SINGLE_COPY_MAX_BYTES,

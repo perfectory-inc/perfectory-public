@@ -322,6 +322,51 @@ fn object_secret(
     Ok(statements)
 }
 
+/// The secret a stage reads and writes its run's handoffs in the work store with (W140, contract
+/// `collect.work_store`): S3 in the tasks' Region, scoped to the bucket, with the credentials the SDK's default
+/// chain gives now (the task role's). A handoff kept on R2 left AWS as internet egress and came back.
+///
+/// shortcut: as [`object_secret`], the credentials are text in the secret, so a stage that outlives them (a task
+/// role's last hours) fails; upgrade to `DuckDB`'s `credential_chain` provider when the aws extension is bundled.
+///
+/// # Errors
+/// The work store is not set, no credentials are found, or a value holds a quote.
+pub async fn work_store_secret(
+    store: &foundation_outbox::object_storage::WorkStoreSettings,
+) -> anyhow::Result<String> {
+    let credentials = foundation_outbox::object_storage::work_store_credentials(store).await?;
+    work_store_secret_statement(store, &credentials)
+}
+
+fn work_store_secret_statement(
+    store: &foundation_outbox::object_storage::WorkStoreSettings,
+    credentials: &foundation_outbox::object_storage::WorkStoreCredentials,
+) -> anyhow::Result<String> {
+    for value in [
+        &credentials.access_key_id,
+        &credentials.secret_access_key,
+        &store.bucket,
+        &store.region,
+    ]
+    .into_iter()
+    .chain(credentials.session_token.as_ref())
+    {
+        ensure!(
+            !value.is_empty() && !value.contains(QUOTE),
+            "a work store setting is empty or holds a quote"
+        );
+    }
+    let token = credentials
+        .session_token
+        .as_ref()
+        .map_or_else(String::new, |token| format!(", SESSION_TOKEN '{token}'"));
+    Ok(format!(
+        "CREATE OR REPLACE SECRET work_store (TYPE s3, KEY_ID '{}', SECRET '{}'{token}, REGION '{}', \
+         SCOPE 's3://{}/');",
+        credentials.access_key_id, credentials.secret_access_key, store.region, store.bucket
+    ))
+}
+
 /// The secret `name` a stage reads the objects under `scope` alone with, by the lane's read pair.
 ///
 /// `scope` is an `s3://` prefix of the lane's bucket: also one no table or own root holds that the

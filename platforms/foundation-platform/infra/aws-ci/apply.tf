@@ -46,6 +46,27 @@ data "aws_iam_policy_document" "apply_services" {
   # No object in it: the GitHub events are written by their own role (audit.tf, root ADR-0642's 2026-12-09 addendum),
   # so the role the audit chain watches writes none of its own inputs.
 
+  # The work store's bucket (infra/aws work.tf, W140), made and kept by its name, its lifecycle included. No bucket policy
+  # (the ceiling refuses one), no object: the lanes' run roles write their own prefixes.
+  statement {
+    sid       = "KeepTheWorkBucket"
+    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
+    resources = [local.work_bucket]
+  }
+
+  # The VPC's S3 gateway endpoint (infra/aws work.tf, W140): the only endpoint the stacks make, so the three calls by
+  # name, not the endpoint services or their connections.
+  statement {
+    sid       = "ManageTheGatewayEndpoint"
+    actions   = ["ec2:CreateVpcEndpoint", "ec2:DeleteVpcEndpoints", "ec2:ModifyVpcEndpoint"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = local.regional
+    }
+  }
+
   # The network: the VPC, its subnets, routes, gateways, addresses and security groups (infra/aws main.tf, egress.tf).
   statement {
     sid = "ManageTheNetwork"

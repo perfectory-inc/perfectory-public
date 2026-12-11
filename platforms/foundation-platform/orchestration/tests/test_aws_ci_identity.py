@@ -1035,10 +1035,12 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         for call in ("s3:PutBucketPolicy", "s3:PutBucketPublicAccessBlock", "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration", "s3:DeleteBucket"):
             self.assertIn(call, settings["actions"])
         # Bucket settings only on the stacks' own buckets by their names (root ADR-0642: the audit bucket; root ADR-0649:
-        # the load test's results), never a wildcard that would reach the state bucket's (which the ceiling refuses besides).
+        # the load test's results; W140: the work store), never a wildcard that would reach the state bucket's (which the
+        # ceiling refuses besides).
         settings_statements = [statement for statement in apply.values() if statement.get("effect", "Allow") == "Allow"
                                and any(action.startswith("s3:PutBucket") for action in statement.get("actions", []))]
-        self.assertEqual([statement["resources"] for statement in settings_statements], [["${local.audit_bucket}"], ["${local.load_results_bucket}"]],
+        self.assertEqual(sorted(statement["resources"][0] for statement in settings_statements),
+                         ["${local.audit_bucket}", "${local.load_results_bucket}", "${local.work_bucket}"],
                          "the apply role keeps the state bucket's settings")
 
     def test_no_aws_stack_makes_a_user_or_a_key(self) -> None:
