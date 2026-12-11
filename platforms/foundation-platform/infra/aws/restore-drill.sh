@@ -32,9 +32,12 @@ read -r arn subnets groups <<<"$live"
 
 # Waits for a job of KIND (backup or restore) to end; prints its state, fails on anything but COMPLETED.
 wait_job() {
-  local kind="$1" id="$2" state
+  # A backup job reports its state as State, a restore job as Status (AWS Backup API); a Windows AWS CLI ends the
+  # line with CR.
+  local kind="$1" id="$2" state field=Status
+  [ "$kind" = backup ] && field=State
   while :; do
-    state="$(aws backup "describe-${kind}-job" --region "$region" "--${kind}-job-id" "$id" --query Status --output text)"
+    state="$(aws backup "describe-${kind}-job" --region "$region" "--${kind}-job-id" "$id" --query "$field" --output text | tr -d '\r')"
     case "$state" in
       COMPLETED) echo "restore-drill: ${kind} job $id COMPLETED"; return 0 ;;
       FAILED | ABORTED | EXPIRED | CANCELLED) echo "restore-drill: ${kind} job $id $state" >&2; return 1 ;;
