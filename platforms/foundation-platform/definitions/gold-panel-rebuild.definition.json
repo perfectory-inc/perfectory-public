@@ -126,7 +126,8 @@
         "silver-land-transfer-history-to-gold-parcel-profile",
         "silver-land-right-registration-to-gold-parcel-profile",
         "reference-legal-dong-code-change-to-gold-parcel-profile",
-        "reference-legal-dong-code-snapshot-to-gold-parcel-profile"
+        "reference-legal-dong-code-snapshot-to-gold-parcel-profile",
+        "gold-place-id-bridge-to-gold-parcel-profile"
       ],
       "enabled": false,
       "enabled_since": null,
@@ -577,6 +578,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs"
       ],
       "description": "가장 새 법정동 목록이 존재로 적은 이름과 최하위 이름을 필지에 단다. 이름이 바뀐 코드의 필지만 다시 짓는다."
+    },
+    {
+      "from": "gold-place-id-bridge",
+      "to": "gold-parcel-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs"
+      ],
+      "description": "옛 코드 아래 서빙된 필지에 그 장소의 가장 새 공식 PNU 를 준다(ADR-0646 §6 덧붙임 2026-12-11): 다리의 현재 줄에서 자기 줄이 닫혔고 장소가 연 코드가 하나뿐일 때 그 코드(place_id_join::official_pnus_sql, 1:1 공식 짝만). 법정동 이름은 그 코드의 이름이다. 공식 PNU 가 바뀐 필지만 다시 짓는다."
     },
     {
       "from": "gold-parcel-profile",

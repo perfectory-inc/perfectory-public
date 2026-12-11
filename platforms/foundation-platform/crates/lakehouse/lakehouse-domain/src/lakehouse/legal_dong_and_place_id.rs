@@ -676,6 +676,9 @@ pub const GOLD_PLACE_ID_BRIDGE: LakehouseTableContract = LakehouseTableContract 
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
     current_row_predicate: None,
+    // Root ADR-0646 (W129·W138 2026-12-11): `place_id_join::place_ids_sql` still reads every version
+    // appended, not the current rows; a change that removes a line or moves its id ships that fix first
+    // (planned with E, the re-key's removal).
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["unit", "scope", "place_id", "code", "valid_from"]),
         twin: Some("gold.place_id_bridge"),

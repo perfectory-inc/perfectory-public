@@ -706,6 +706,38 @@
           }
         }
       }
+    },
+    {
+      "id": "served_parcel_current_name",
+      "name": "A served parcel shows a current name",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "completeness",
+      "severity": "warning",
+      "description": "Per 시도 a parcel profile build loads, the served parcels (of the served edition) whose latest official PNU (their own, or the one code their place stands under now in the place-id bridge, place_id_join::official_pnus_sql) has a 법정동 code the newest silver.legal_dong_code does not list as existing (존재): their documents carry no legal_dong, and the screen shows a raw code. Counted over every served parcel of the 시도, not only the keys a partial run rebuilds; reported with how many took another code's name (relabelled).",
+      "businessImpact": "The Dagster asset check fails (WARN, not blocking: the documents serve as built) and is the lane's incident, so a code change the bridge does not carry yet (a 분구, an 개편) is said where the profile is built, not found by a person whose screen showed a raw code.",
+      "authoritativeDefinitions": [
+        {
+          "type": "decision",
+          "url": "docs/adr/0646-every-parcel-source-reaches-a-place-in-three-steps-a-pnu-as-of-its-own-date-one-bridge-to-place-id-and-joins-on-place-id-only.md"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs"
+        ],
+        "tables": [
+          "gold.parcel_profile"
+        ],
+        "thresholds": {
+          "unnamed_parcels": {
+            "measure": "served parcels of one 시도 whose latest official PNU names no existing 법정동 code",
+            "mustBeLessOrEqualTo": 0,
+            "unit": "parcels",
+            "reason": "A served parcel has a current name once its place's latest official form is read through the bridge: measured 2026-12-11 (read-only, lake-table-history) on the served edition 202606, 6,483,504 served parcels had none (46: 5,925,255, 29: 387,255, 28: 148,273, 27: 22,719, 41 and 44: 1 each), each of 29, 46, 28 and 27 under a superseded code whose place holds an open line in the bridge. Any one left is a code change the bridge does not carry or a place a split retired under an abolished code, and both are worth a look."
+          }
+        }
+      }
     }
   ]
 }
