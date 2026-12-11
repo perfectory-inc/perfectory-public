@@ -75,7 +75,8 @@
         "first_run": {
           "estimate_seconds": 20,
           "estimated_from": "computed (root ADR-0386): the first digest covers every row so far (about 1,200 after the first import), hashed in SQL in well under a second; one cosign signature and one Rekor upload, a few seconds; the weekly check rehashes every range (100 rows a day, root ADR-0569 §5) and verifies one bundle per hourly digest against Rekor"
-        }
+        },
+        "unmeasured_reason": "Switched off for the audit chain's move to AWS (W130 P3, root ADR-0584) without a measured host run in its record; AWS's audit digest measures its runs."
       },
       "pool": "default_pool",
       "priority_weight": 2,
@@ -83,9 +84,10 @@
       "pipeline_graph_edges": [
         "serving-audit-chain-to-rekor-audit-witness"
       ],
-      "enabled": true,
-      "enabled_since": "2026-11-19T00:00:00Z",
-      "dagster_stage": "shadow",
+      "enabled": false,
+      "enabled_since": null,
+      "disabled_reason": "Off for the audit chain's move to AWS (W130 P3 with W136, root ADR-0584; config/ledger-dumps.contract.json audit-ledger): audit_import stopped first (#2284) and this job's last run digested every row and was witnessed; the chain is then dumped once and restored into the platform database, where AWS's audit digest (aws-platform contract audit) continues the chain in a new epoch (audit.record_move). Nothing turns it on again.",
+      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "An operation, not a data producer: an hour without a new audit row is `unchanged`. The importer fails when a row has waited two hours for a witnessed digest, which bounds this job's silence."
