@@ -114,6 +114,31 @@ resource "aws_secretsmanager_secret_version" "foundation_publisher" {
   secret_string_wo_version = 1
 }
 
+# The AWS staff task's foundation-api (contract database.foundation.staff_*, root ADR-0282 2026-12-11 addendum): the
+# runtime role's rights and alone the operator ledger's INSERT. Only the staff task's execution role injects it.
+resource "aws_secretsmanager_secret" "foundation_staff" {
+  name        = local.foundation.staff_secret
+  description = "The foundation database's staff console role (the runtime role's rows and the operator ledger's requests)."
+}
+
+ephemeral "aws_secretsmanager_random_password" "foundation_staff" {
+  password_length     = 40
+  exclude_punctuation = true
+}
+
+resource "aws_secretsmanager_secret_version" "foundation_staff" {
+  secret_id = aws_secretsmanager_secret.foundation_staff.id
+  secret_string_wo = jsonencode({
+    engine   = "postgres"
+    host     = aws_db_instance.platform.address
+    port     = aws_db_instance.platform.port
+    dbname   = local.foundation.name
+    username = local.foundation.staff_username
+    password = ephemeral.aws_secretsmanager_random_password.foundation_staff.random_password
+  })
+  secret_string_wo_version = 1
+}
+
 # The code location's reader of the console's run-now requests (contract database.foundation.operator_requests_*, root
 # ADR-0282 2026-12-11 addendum): SELECT on catalog.operator_action alone. Only the code servers' execution role injects it.
 resource "aws_secretsmanager_secret" "foundation_operator_requests" {
@@ -174,6 +199,7 @@ locals {
       aws_secretsmanager_secret.foundation_publisher.arn,
       aws_secretsmanager_secret.foundation_audit_importer.arn,
       aws_secretsmanager_secret.foundation_operator_requests.arn,
+      aws_secretsmanager_secret.foundation_staff.arn,
       aws_secretsmanager_secret.identity_database.arn,
       aws_secretsmanager_secret.identity_config.arn,
       aws_secretsmanager_secret.staff_session.arn,
@@ -259,6 +285,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
       { name = "AUDIT_IMPORTER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_audit_importer.arn}:password::" },
       { name = "DAWNEER_SESSION_PASSWORD", valueFrom = "${aws_secretsmanager_secret.staff_session.arn}:password::" },
       { name = "OPERATOR_REQUESTS_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_operator_requests.arn}:password::" },
+      { name = "STAFF_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_staff.arn}:password::" },
       ], [
       for key, name in local.identity_database_passwords : { name = name, valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:${key}::" }
       ], [
@@ -275,6 +302,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
     aws_secretsmanager_secret_version.foundation_publisher,
     aws_secretsmanager_secret_version.foundation_audit_importer,
     aws_secretsmanager_secret_version.foundation_operator_requests,
+    aws_secretsmanager_secret_version.foundation_staff,
     aws_secretsmanager_secret_version.identity_database,
     aws_secretsmanager_secret_version.identity_config,
     aws_secretsmanager_secret_version.staff_session,
@@ -363,6 +391,7 @@ resource "terraform_data" "database_bootstrap" {
     publisher_password = aws_secretsmanager_secret_version.foundation_publisher.secret_string_wo_version
     audit_password     = aws_secretsmanager_secret_version.foundation_audit_importer.secret_string_wo_version
     requests_password  = aws_secretsmanager_secret_version.foundation_operator_requests.secret_string_wo_version
+    staff_password     = aws_secretsmanager_secret_version.foundation_staff.secret_string_wo_version
     identity_password  = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
     config_password    = aws_secretsmanager_secret_version.identity_config.secret_string_wo_version
     session_password   = aws_secretsmanager_secret_version.staff_session.secret_string_wo_version

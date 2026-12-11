@@ -9,7 +9,9 @@ lane job:
 - run_key is the request's id, so Dagster starts a request once however often a tick reads it;
 - the run is the job's, with the job's own run tags (its lane's role, size and lane tag); the request adds only
   foundation/operator_request (the ledger row) and foundation/operator (the staff member), never a tag of the caller's;
-- a request past its expiry, or for a job this location does not define (`<job>_job`), starts nothing and is logged.
+- a request past its expiry, or for a job this location does not define (`<job>_job`), starts nothing and is logged;
+- only the staff task's role foundation_staff may insert a row (foundation-runtime-grants-aws.sql): every lane run
+  connects as the runtime role, so no run can ask for another lane's job; a row stamped in the future waits for its time.
 
 The staff task reaches no part of Dagster (2026-12-11 review: a GraphQL path from the task that holds the console's
 tunnel would have let it launch any job with any run tags). A stop, a pause and the rest are refused by foundation-api
@@ -28,7 +30,8 @@ ACTOR_TAG = "foundation/operator"
 # The rows read in one tick: a page, not a bound; the cursor moves past what was read.
 PAGE = 100
 QUERY = ("SELECT id::text, job_id, actor, requested_at, expires_at FROM catalog.operator_action "
-         "WHERE action = 'run_now' AND (requested_at, id::text) > (%s, %s) ORDER BY requested_at, id::text LIMIT %s")
+         "WHERE action = 'run_now' AND (requested_at, id::text) > (%s, %s) AND requested_at <= now() "
+         "ORDER BY requested_at, id::text LIMIT %s")
 # The first tick starts at the newest request: an older one has expired (ten minutes) or was the host's.
 NEWEST = "SELECT requested_at, id::text FROM catalog.operator_action ORDER BY requested_at DESC, id::text DESC LIMIT 1"
 EPOCH = "1970-01-01T00:00:00+00:00"

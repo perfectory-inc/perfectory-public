@@ -46,7 +46,7 @@ class StaffPlaneOnAws(unittest.TestCase):
         self.assertIn('healthCheck', container("api"))
 
     def test_the_database_urls_carry_no_password_and_identity_api_is_on_the_loopback(self) -> None:
-        for name, secret, key in (("api", "foundation_runtime", "password"), ("console", "staff_session", "password"), ("identity", "identity_database", "api")):
+        for name, secret, key in (("api", "foundation_staff", "password"), ("console", "staff_session", "password"), ("identity", "identity_database", "api")):
             text = container(name)
             self.assertIn(f'{{ name = "PGPASSWORD", valueFrom = "${{aws_secretsmanager_secret.{secret}.arn}}:{key}::" }}', text)
             for url in [line for line in text.splitlines() if "postgres://" in line]:

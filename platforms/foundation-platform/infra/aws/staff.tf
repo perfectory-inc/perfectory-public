@@ -102,7 +102,7 @@ data "aws_iam_policy_document" "staff_execution" {
   statement {
     sid       = "InjectItsSecrets"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = concat([aws_secretsmanager_secret.foundation_runtime.arn, aws_secretsmanager_secret.staff_session.arn, aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.identity_database.arn], local.staff_cutover_secrets)
+    resources = concat([aws_secretsmanager_secret.foundation_staff.arn, aws_secretsmanager_secret.staff_session.arn, aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.identity_database.arn], local.staff_cutover_secrets)
   }
 }
 
@@ -185,7 +185,8 @@ resource "aws_ecs_task_definition" "staff" {
       essential = true
       environment = concat([
         { name = "MALLOC_ARENA_MAX", value = "2" },
-        { name = "DATABASE_URL", value = "postgres://${local.foundation.runtime_username}@${local.staff_database}?sslmode=require&application_name=foundation-api" },
+        # Its own role (contract database.foundation.staff_username): the runtime role's rights and alone the operator ledger's INSERT.
+        { name = "DATABASE_URL", value = "postgres://${local.foundation.staff_username}@${local.staff_database}?sslmode=require&application_name=foundation-api" },
         { name = "FOUNDATION_PLATFORM_API_BIND_ADDR", value = "127.0.0.1:${local.staff_service.api_port}" },
         { name = "IDENTITY_API_BASE_URL", value = local.staff_identity_api },
         { name = "ZITADEL_ISSUER_URL", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
@@ -197,7 +198,7 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "FOUNDATION_PLATFORM_RUN_NOW_BY_LEDGER", value = "true" },
       ] : [])
       secrets = concat([
-        { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_runtime.arn}:password::" },
+        { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_staff.arn}:password::" },
         { name = "FOUNDATION_PLATFORM_ZITADEL_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
         ], local.staff_cutover ? [
         { name = "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN", valueFrom = aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn },
@@ -275,6 +276,7 @@ resource "aws_ecs_service" "staff" {
   triggers = {
     session_password  = aws_secretsmanager_secret_version.staff_session.secret_string_wo_version
     database_password = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
+    staff_password    = aws_secretsmanager_secret_version.foundation_staff.secret_string_wo_version
     configuration     = local.identity_configuration
   }
   depends_on = [terraform_data.database_bootstrap, terraform_data.database_migrate, aws_ecs_service.identity, aws_iam_role_policy.staff_execution]

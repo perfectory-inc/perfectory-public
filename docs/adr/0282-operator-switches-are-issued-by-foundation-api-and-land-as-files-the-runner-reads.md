@@ -85,3 +85,6 @@ ADR-0270 §2 는 작업마다 `pause`·`pause --drop-pending`·`resume`·`run-no
   - 기각: 직원 태스크가 웹서버 GraphQL 로 `launchRun`. 콘솔의 공개 터널을 쥔 태스크가 인증 없는 Dagster 전체에 닿는다. 그러면 아무 잡에나
     아무 run 태그(`ecs/task_overrides` 의 역할 포함)를 실어 띄울 수 있다(2026-12-11 보안 검토).
   - 코드 서버가 DB 에 닿는 첫 길이다(ADR-0636 의 outbox 는 폴링하지 않는다). 그 몫은 한 표의 읽기뿐이다. 비밀은 코드 서버 전용 실행 역할만 주입한다.
+  - 원장 INSERT 는 AWS 에서 직원 태스크 전용 역할 `foundation_staff` 만 가진다. 이 역할은 런타임 역할의 회원으로 권한을 물려받는다(발행 역할과 같은 모양).
+    모든 레인 run 은 런타임 역할 `foundation_api` 로 붙으므로, 레인 하나가 다른 레인의 잡을 띄울 수 없다(2026-12-11 보안 검토).
+    감사 원천 `dawneer`·`audit` 의 쓰는 역할에 `foundation_staff` 를 더한다(마이그레이션). 센서는 미래 시각의 행을 그때까지 읽지 않는다.

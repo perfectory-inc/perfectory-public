@@ -24,7 +24,9 @@ def contract():
 
 
 def audit_migrations():
-    return [path.read_text(encoding="utf-8") for path in MIGRATIONS if "audit.event" in path.read_text(encoding="utf-8")]
+    texts = [path.read_text(encoding="utf-8") for path in MIGRATIONS]
+    # The chain's own migrations, and any that adds a writer to it (2026-12-11: the AWS staff console's role).
+    return [text for text in texts if "audit.event" in text or "INSERT INTO audit.source" in text]
 
 
 def last_in_list(texts, column):

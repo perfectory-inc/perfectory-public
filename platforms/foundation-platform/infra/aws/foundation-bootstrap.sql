@@ -14,6 +14,7 @@
 \getenv audit_importer_password AUDIT_IMPORTER_PASSWORD
 \getenv dawneer_session_password DAWNEER_SESSION_PASSWORD
 \getenv operator_requests_password OPERATOR_REQUESTS_PASSWORD
+\getenv staff_password STAFF_PASSWORD
 
 SELECT format('CREATE DATABASE %I', :'db_name')
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db_name') \gexec
@@ -42,6 +43,14 @@ SELECT 'CREATE ROLE foundation_audit_importer'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_audit_importer') \gexec
 ALTER ROLE foundation_audit_importer WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'audit_importer_password';
 
+-- The AWS staff task's foundation-api (contract database.foundation.staff_username, root ADR-0282 2026-12-11 addendum):
+-- the runtime role's rights through its membership, as the publisher's, and alone the operator ledger's INSERT
+-- (foundation-runtime-grants-aws.sql), so no lane run, which connects as the runtime role, can ask for a run-now.
+SELECT 'CREATE ROLE foundation_staff'
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_staff') \gexec
+ALTER ROLE foundation_staff WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'staff_password';
+GRANT foundation_api TO foundation_staff WITH INHERIT TRUE, SET FALSE;
+
 -- The code location's reader of the console's run-now requests (contract database.foundation.operator_requests_username,
 -- root ADR-0282 2026-12-11 addendum): SELECT on catalog.operator_action alone (foundation-runtime-grants-aws.sql).
 SELECT 'CREATE ROLE foundation_operator_requests'
@@ -64,7 +73,7 @@ GRANT dawneer_session TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
 -- migrations and the runtime make temporary tables (20261015090000 does), so TEMPORARY too.
 REVOKE CONNECT, TEMPORARY ON DATABASE :"db_name" FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE :"db_name" TO foundation_migrator, foundation_api, foundation_audit_importer,
-    foundation_publisher;
+    foundation_publisher, foundation_staff;
 GRANT CONNECT ON DATABASE :"db_name" TO foundation_operator_requests;
 GRANT CONNECT ON DATABASE :"db_name" TO dawneer_session;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
