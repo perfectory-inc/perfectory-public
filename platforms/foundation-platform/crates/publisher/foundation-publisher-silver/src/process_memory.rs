@@ -143,6 +143,35 @@ pub fn ecs_task_headroom() -> Option<u64> {
     Some(limit.saturating_sub(used))
 }
 
+/// The ECS task's vCPUs (`Limits.CPU`, whole, at least one); `None` off ECS, or when the endpoint
+/// states no task CPU.
+///
+/// A container on ECS Fargate sees no CPU quota of its own either (the task's is on the cgroup
+/// above it) and the micro VM's threads, which can be more than the task's vCPUs: a 4 vCPU task of
+/// the 실거래 Gold build opened `DuckDB` at 8 threads on some hosts and 4 on others (2026-12-11, runs
+/// 10149764 and dd8bb03d at 8, 6ced60f3 and ec9f2a2e at 4), and 10149764 was killed for memory in
+/// its 16 GiB task where 6ced60f3 at 4 peaked at 13 GB.
+#[must_use]
+pub fn ecs_task_cpus() -> Option<i64> {
+    let base = settings::one(ECS_METADATA_ENV).ok().flatten()?;
+    task_limit_cpus(&ecs_get(&base, "/task")?)
+}
+
+/// `Limits.CPU` (vCPUs) of a task metadata answer, rounded down, at least one.
+fn task_limit_cpus(task: &str) -> Option<i64> {
+    let value: serde_json::Value = serde_json::from_str(task).ok()?;
+    value
+        .get("Limits")?
+        .get("CPU")?
+        .as_f64()
+        .filter(|cpus| cpus.is_finite() && *cpus > 0.0)
+        .map(|cpus| {
+            #[allow(clippy::cast_possible_truncation)]
+            let whole = cpus.floor() as i64;
+            whole.max(1)
+        })
+}
+
 /// `Limits.Memory` (MiB) of a task metadata answer, in bytes.
 fn task_limit_bytes(task: &str) -> Option<u64> {
     let value: serde_json::Value = serde_json::from_str(task).ok()?;
@@ -478,6 +507,13 @@ mod tests {
         let task = r#"{"Cluster":"synthetic","Limits":{"CPU":4,"Memory":16384},"Containers":[]}"#;
         assert_eq!(task_limit_bytes(task), Some(16 * GIB));
         assert_eq!(task_limit_bytes(r#"{"Cluster":"synthetic"}"#), None);
+        assert_eq!(task_limit_cpus(task), Some(4));
+        assert_eq!(
+            task_limit_cpus(r#"{"Limits":{"CPU":0.25,"Memory":512}}"#),
+            Some(1),
+            "a quarter vCPU still runs one thread"
+        );
+        assert_eq!(task_limit_cpus(r#"{"Cluster":"synthetic"}"#), None);
         let stats = r#"{"a1":{"memory_stats":{"usage":1073741824}},"b2":{"memory_stats":{"usage":536870912}},"c3":null}"#;
         assert_eq!(task_usage_bytes(stats), Some(GIB + GIB / 2));
         let peaks = r#"{"a1":{"memory_stats":{"usage":1,"max_usage":2147483648}},"b2":{"memory_stats":{"max_usage":1073741824}},"c3":null}"#;
