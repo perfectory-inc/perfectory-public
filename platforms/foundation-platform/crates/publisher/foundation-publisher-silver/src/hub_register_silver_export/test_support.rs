@@ -106,13 +106,13 @@ pub(super) fn fixture_named(text: &str, member: &str) -> anyhow::Result<Vec<u8>>
     Ok(archive.finish()?.into_inner())
 }
 
-/// A Parquet part's rows as JSON, in the order written, with `ingested_at_utc` in the one form the
+/// A Parquet part's rows as JSON, in the order written (its key's `run=` names no column), with `ingested_at_utc` in the one form the
 /// load takes (`release_compare_stage::typed`).
 fn parquet_rows(path: &std::path::Path) -> anyhow::Result<Vec<Value>> {
     let connection = duckdb::Connection::open_in_memory()?;
     let mut statement = connection.prepare(&format!(
         "SELECT to_json(t)::VARCHAR FROM (SELECT * REPLACE (strftime(ingested_at_utc, '%Y-%m-%dT%H:%M:%SZ') \
-         AS ingested_at_utc) FROM read_parquet('{}')) t ORDER BY source_line_number",
+         AS ingested_at_utc) FROM read_parquet('{}', hive_partitioning = false)) t ORDER BY source_line_number",
         crate::duckdb_parquet_stage::sql_path(path)?
     ))?;
     let rows = statement
