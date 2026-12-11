@@ -563,6 +563,9 @@ def kind(job_id, lane, job_list=None):
 
 # dagster-aws's per-run RunTask kwargs, laid over the launcher's own (0.29.27 ecs/launcher.py run_task_kwargs.update).
 RUN_TASK_KWARGS_TAG = "ecs/run_task_kwargs"
+# A job whose run commits as it goes (definitions/platform.definition.json commits_means): a run cut midway loses at
+# most the unit in progress, so its load runs on Spot (run_tags; orchestration/tests/test_aws_run_capacity.py shows it).
+AS_IT_GOES = "as_it_goes"
 # Dagster's run priority (QueuedRunCoordinator: the higher dequeues first; default 0).
 PRIORITY_TAG = "dagster/priority"
 # What makes a source key a login: its slot holds an account's name and password (collect.source_secret_fields).
@@ -603,10 +606,11 @@ def run_tags(platform, job_id, lane, job_list=None):
     if "ephemeral_storage_gib" in size:
         # The task's own disk beyond Fargate's 20 GiB default (dagster-aws EcsRunLauncher reads this tag).
         tags["ecs/ephemeral_storage"] = str(size["ephemeral_storage_gib"])
-    if started_by_inputs(lane):
-        # A load commits once at its end and cannot resume mid-way, so it runs on demand (contract
+    if started_by_inputs(lane) and job(job_id, job_list).get("commits") != AS_IT_GOES:
+        # A load whose job commits once at its end cannot resume mid-way, so it runs on demand (contract
         # ecs.long_run_capacity_reason): a Spot reclaim spends a retry and repeats the whole load (2026-12-04: two
-        # land loads cut about 50 minutes in). A collector saves its state and resumes, so it stays on Spot.
+        # land loads cut about 50 minutes in). A load that commits as it goes stays on Spot as a collector does: the
+        # run's retry resumes after its last commit (W136, 2026-12-11). A job that states no commits is on demand.
         tags[RUN_TASK_KWARGS_TAG] = json.dumps(
             {"capacityProviderStrategy": platform["ecs"]["long_run_capacity_provider_strategy"]})
     return tags
