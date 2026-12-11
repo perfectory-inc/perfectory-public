@@ -1,0 +1,95 @@
+"""The platform database's first restore drill (W130d P5, coordinator 2026-12-11): infra/aws/restore-drill.sh, run with
+SSO, takes AWS Backup's on-demand path with the restore testing selection's pieces (backup.tf), since no call starts a
+restore testing plan now. It runs here against a fake `aws` that answers as AWS does and records the calls."""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+import aws_stack
+
+SCRIPT = aws_stack.STACK / "restore-drill.sh"
+CONTRACT = json.loads((aws_stack.STACK.parents[1] / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
+# A fake `aws`: records each call; answers what the script reads; the restore job ends in $RESTORE_STATE.
+FAKE_AWS = """#!/usr/bin/env bash
+echo "$*" >> "$CALLS"
+case "$1 $2" in
+  "sts get-caller-identity") echo "$ACCOUNT" ;;
+  "rds describe-db-instances")
+    case "$*" in
+      *restore-drill*) [ "$RESTORE_STATE" = COMPLETED ] || exit 254; echo "available postgres 17.6 20" ;;
+      *) printf 'arn:aws:rds:ap-northeast-2:1:db:perfectory-platform\tplatform-subnets\tsg-1,sg-2\n' ;;
+    esac ;;
+  "backup start-backup-job") echo backup-1 ;;
+  "backup describe-backup-job")
+    case "$*" in *RecoveryPointArn*) echo point-1 ;; *) echo COMPLETED ;; esac ;;
+  "backup get-recovery-point-restore-metadata") echo '{"DBInstanceIdentifier": "old", "Engine": "postgres"}' ;;
+  "backup start-restore-job") echo restore-1 ;;
+  "backup describe-restore-job") echo "$RESTORE_STATE" ;;
+  "rds delete-db-instance") echo deleting ;;
+esac
+"""
+
+
+class TheFirstRestoreDrill(unittest.TestCase):
+    def run_drill(self, restore_state: str) -> tuple[subprocess.CompletedProcess, list[str]]:
+        bash = shutil.which("bash")
+        if bash is None:
+            self.skipTest("no bash here")
+        with tempfile.TemporaryDirectory() as directory:
+            work = pathlib.Path(directory)
+            fake = work / "aws"
+            fake.write_text(FAKE_AWS, encoding="utf-8", newline="\n")
+            fake.chmod(0o755)
+            env = {**os.environ, "PATH": f"{work}{os.pathsep}{os.environ['PATH']}", "CALLS": str(work / "calls"),
+                   "ACCOUNT": CONTRACT["account"]["id"], "RESTORE_STATE": restore_state}
+            result = subprocess.run([bash, str(SCRIPT)], env=env, capture_output=True, text=True)
+            return result, (work / "calls").read_text(encoding="utf-8").splitlines()
+
+    def test_it_backs_up_into_the_plan_s_vault_restores_with_the_selection_s_pieces_and_deletes_the_copy(self) -> None:
+        result, calls = self.run_drill("COMPLETED")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("restore-drill: passed", result.stdout)
+        [backup] = [call for call in calls if call.startswith("backup start-backup-job")]
+        self.assertIn(f"--backup-vault-name {CONTRACT['backup']['vault']}", backup)
+        self.assertIn("role/perfectory-platform-backup", backup)
+        self.assertIn(f"DeleteAfterDays={CONTRACT['database']['backup_retention_days']}", backup)
+        [restore] = [call for call in calls if call.startswith("backup start-restore-job")]
+        metadata = json.loads(restore.split("--metadata ", 1)[1].split(" --query", 1)[0])
+        self.assertTrue(metadata["DBInstanceIdentifier"].startswith(f"{CONTRACT['database']['identifier']}-restore-drill-"))
+        self.assertEqual((metadata["DBInstanceClass"], metadata["DBSubnetGroupName"], json.loads(metadata["VpcSecurityGroupIds"])),
+                         (CONTRACT["database"]["instance_class"], "platform-subnets", ["sg-1", "sg-2"]))
+        delete = [call for call in calls if call.startswith("rds delete-db-instance")]
+        self.assertEqual(len(delete), 1)
+        self.assertIn(metadata["DBInstanceIdentifier"], delete[0])
+        self.assertIn("--skip-final-snapshot", delete[0])
+
+    def test_a_failed_restore_fails_the_drill(self) -> None:
+        result, calls = self.run_drill("FAILED")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("restore job restore-1 FAILED", result.stderr)
+        self.assertFalse([call for call in calls if call.startswith("rds delete-db-instance")])
+
+    def test_another_account_asks_nothing_of_backup(self) -> None:
+        bash = shutil.which("bash")
+        if bash is None:
+            self.skipTest("no bash here")
+        with tempfile.TemporaryDirectory() as directory:
+            work = pathlib.Path(directory)
+            (work / "aws").write_text(FAKE_AWS, encoding="utf-8", newline="\n")
+            (work / "aws").chmod(0o755)
+            env = {**os.environ, "PATH": f"{work}{os.pathsep}{os.environ['PATH']}", "CALLS": str(work / "calls"),
+                   "ACCOUNT": "000000000000", "RESTORE_STATE": "COMPLETED"}
+            result = subprocess.run([bash, str(SCRIPT)], env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertNotIn("backup", (work / "calls").read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()
