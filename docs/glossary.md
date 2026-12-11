@@ -2,7 +2,7 @@
 status: current
 owner: repository-maintainers
 doc_type: reference
-last_reviewed: 2026-11-05
+last_reviewed: 2026-12-11
 ---
 
 # 전역 용어집
@@ -55,6 +55,12 @@ last_reviewed: 2026-11-05
 | 승격 | 런타임 매니페스트 포인터를 다음 매니페스트로 전진시키는 일. 예상값 비교·교환(CAS)으로만 일어나며 무조건 덮어쓰지 않는다 | 배포, 반영 |
 | 계보 | 파생된 사실이 자신이 파생돼 나온 사실을 가리키는 참조. 방향이 있으며 역방향 참조는 두 원장의 소유 관계를 뒤집는다 | 참조, 링크 |
 | 발행자 권한 | 추가 전용 원장에 쓸 수 있는 트랜잭션 범위 능력. 문장 단위로 얻고 즉시 반납한다 — 트랜잭션 전체에 걸면 무관한 추가 전용 검사까지 함께 풀린다 | 관리자 권한, 데이터베이스 롤 |
+
+## 장소 신원 용어
+
+| 정본 용어 | 의미 | 쓰지 않을 표현 |
+|---|---|---|
+| 장소 등록부(Place Registry) | 장소 신원의 정본 표들을 묶어 부르는 우산 이름: 법정동 코드와 그 공식 변경(`silver.legal_dong_code`, `silver.legal_dong_code_change`), 필지 계보(`silver.parcel_lineage`), 장소 ID(`gold.place_id_registry`), 다리(`gold.place_id_bridge`), 놓기 결과(`gold.place_link`). 새 부품이 아니며 코드·표 이름은 그대로다([ADR 0646](./adr/0646-every-parcel-source-reaches-a-place-in-three-steps-a-pnu-as-of-its-own-date-one-bridge-to-place-id-and-joins-on-place-id-only.md)) | 무엇의 것인지 없는 "레지스트리" |
 
 ## 표기 규칙
 
