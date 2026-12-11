@@ -18,10 +18,8 @@ read-only check of production runs as the check task, which only the launcher st
 import io
 import json
 import os
-import pathlib
 import signal
 import sys
-import tempfile
 import threading
 import unittest
 
