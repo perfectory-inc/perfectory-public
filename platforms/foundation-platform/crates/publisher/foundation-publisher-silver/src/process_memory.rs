@@ -38,7 +38,7 @@ pub fn workers_that_fit(
     let Some(available) = available else {
         return 1;
     };
-    let share = worker_share(available);
+    let share = available / WORKER_SHARE_DENOMINATOR * WORKER_SHARE_NUMERATOR;
     let by_memory = share.saturating_sub(held_once) / per_worker.max(1);
     usize::try_from(by_memory)
         .unwrap_or(usize::MAX)
@@ -50,9 +50,22 @@ pub fn workers_that_fit(
 ///
 /// A command sizes parallel work from what one unit of it actually took. `None` without it
 /// (cgroup v1, a kernel before 5.19, not Linux).
+///
+/// On ECS, where a container's cgroup shows no peak of its own, it is the task's: the sum of its
+/// containers' `memory_stats.max_usage` from the task metadata endpoint ([`ECS_METADATA_ENV`]),
+/// the same source [`available_bytes`] falls back to (W138, 2026-12-11: every Fargate run's peak
+/// read `None`, so the land lanes' regions ran one at a time and the summaries' peaks were null).
 #[must_use]
 pub fn cgroup_peak_bytes() -> Option<u64> {
-    cgroup_peak_bytes_from(&|path| std::fs::read_to_string(path).ok())
+    cgroup_peak_bytes_from(&|path| std::fs::read_to_string(path).ok()).or_else(ecs_task_peak)
+}
+
+/// The ECS task's peak memory: the sum of its containers' `memory_stats.max_usage`; `None` off
+/// ECS, or when no container reports one.
+#[must_use]
+pub fn ecs_task_peak() -> Option<u64> {
+    let base = settings::one(ECS_METADATA_ENV).ok().flatten()?;
+    task_peak_bytes(&ecs_get(&base, "/task/stats")?)
 }
 
 /// [`cgroup_peak_bytes`] over an injected file reader.
@@ -67,42 +80,6 @@ pub fn cgroup_peak_bytes_from(read: &dyn Fn(&Path) -> Option<String>) -> Option<
         .join("memory.peak");
     read(&file)?.trim().parse::<u64>().ok()
 }
-
-/// This process's peak resident set (`VmHWM` of `/proc/self/status`: its own pages, no page
-/// cache, unlike a cgroup's peak), so a parent sizes the work it runs side by side from what one
-/// unit of it took (the land lanes' region exports). `None` off Linux.
-#[must_use]
-pub fn process_peak_bytes() -> Option<u64> {
-    vm_hwm_bytes(&std::fs::read_to_string("/proc/self/status").ok()?)
-}
-
-/// `VmHWM` of a `/proc/<pid>/status` text, in bytes.
-fn vm_hwm_bytes(status: &str) -> Option<u64> {
-    let line = status
-        .lines()
-        .find_map(|line| line.strip_prefix("VmHWM:"))?;
-    let kib = line
-        .trim()
-        .trim_end_matches("kB")
-        .trim()
-        .parse::<u64>()
-        .ok()?;
-    kib.checked_mul(1024)
-}
-
-/// What work run side by side may take of `available` bytes: three quarters, the rest left to what
-/// a caller does not count. The one share every side-by-side count is made from
-/// ([`workers_that_fit`], the land lanes' region parts).
-#[must_use]
-pub const fn worker_share(available: u64) -> u64 {
-    available / WORKER_SHARE_DENOMINATOR * WORKER_SHARE_NUMERATOR
-}
-
-/// The variable a parent that runs this process beside others sets to the bytes it gave it of what
-/// it may allocate (its own [`available_bytes`]'s worker share, a part for each child): the land
-/// lanes' region exports (W138, 2026-12-11). This process holds itself to it, so children started
-/// together do not each size their engine to the whole task.
-pub const SHARE_ENV: &str = "FOUNDATION_PLATFORM_MEMORY_SHARE_BYTES";
 
 /// The variable the ECS agent sets in every container of a task: the base URI of the task metadata
 /// endpoint version 4.
@@ -125,29 +102,14 @@ const MIB: u64 = 1024 * 1024;
 ///
 /// Its cgroup chain's smallest headroom where the cgroup shows a limit, else its ECS task's (the
 /// task's memory limit minus what its containers use, [`ECS_METADATA_ENV`]), each held to the
-/// host's `MemAvailable`, which alone bounds it last, and to the part a parent gave it
-/// ([`SHARE_ENV`]). `None` when the platform publishes none of them (not Linux).
+/// host's `MemAvailable`, which alone bounds it last. `None` when the platform publishes none of
+/// them (not Linux).
 #[must_use]
 pub fn available_bytes() -> Option<u64> {
-    held_to_share(
-        available_bytes_with(
-            &|path| std::fs::read_to_string(path).ok(),
-            &ecs_task_headroom,
-        ),
-        settings::one(SHARE_ENV)
-            .ok()
-            .flatten()
-            .and_then(|share| share.trim().parse::<u64>().ok()),
+    available_bytes_with(
+        &|path| std::fs::read_to_string(path).ok(),
+        &ecs_task_headroom,
     )
-}
-
-/// `available` held to the part a parent gave this process ([`SHARE_ENV`]), when it gave one.
-#[must_use]
-pub fn held_to_share(available: Option<u64>, share: Option<u64>) -> Option<u64> {
-    match (available, share) {
-        (Some(available), Some(share)) => Some(available.min(share)),
-        (one, other) => one.or(other),
-    }
 }
 
 /// [`available_bytes`] off ECS: the cgroup and the host only.
@@ -195,6 +157,18 @@ fn task_limit_bytes(task: &str) -> Option<u64> {
             let whole = mib as u64;
             whole.saturating_mul(MIB)
         })
+}
+
+/// The sum of every container's `memory_stats.max_usage` of a task stats answer; `None` when no
+/// container reports one.
+fn task_peak_bytes(stats: &str) -> Option<u64> {
+    let value: serde_json::Value = serde_json::from_str(stats).ok()?;
+    let peaks: Vec<u64> = value
+        .as_object()?
+        .values()
+        .filter_map(|container| container.get("memory_stats")?.get("max_usage")?.as_u64())
+        .collect();
+    (!peaks.is_empty()).then(|| peaks.iter().sum())
 }
 
 /// The sum of every container's `memory_stats.usage` of a task stats answer.
@@ -381,23 +355,6 @@ mod tests {
         assert_eq!(cgroup_peak_bytes_from(&v1), None);
     }
 
-    #[test]
-    fn the_process_peak_is_its_high_water_mark() {
-        let status =
-            "Name:\tpublisher\nVmPeak:\t 9000000 kB\nVmHWM:\t  374924 kB\nVmRSS:\t 1000 kB\n";
-        assert_eq!(vm_hwm_bytes(status), Some(374_924 * 1024));
-        assert_eq!(vm_hwm_bytes("Name:\tpublisher\n"), None);
-    }
-
-    #[test]
-    fn a_parents_part_holds_what_the_process_may_allocate() {
-        assert_eq!(held_to_share(Some(16 * GIB), Some(3 * GIB)), Some(3 * GIB));
-        assert_eq!(held_to_share(Some(GIB), Some(3 * GIB)), Some(GIB));
-        assert_eq!(held_to_share(Some(GIB), None), Some(GIB));
-        assert_eq!(held_to_share(None, Some(3 * GIB)), Some(3 * GIB));
-        assert_eq!(held_to_share(None, None), None);
-    }
-
     const GIB: u64 = 1024 * 1024 * 1024;
 
     fn files(entries: &[(&str, String)]) -> impl Fn(&Path) -> Option<String> {
@@ -478,6 +435,9 @@ mod tests {
         assert_eq!(task_limit_bytes(r#"{"Cluster":"synthetic"}"#), None);
         let stats = r#"{"a1":{"memory_stats":{"usage":1073741824}},"b2":{"memory_stats":{"usage":536870912}},"c3":null}"#;
         assert_eq!(task_usage_bytes(stats), Some(GIB + GIB / 2));
+        let peaks = r#"{"a1":{"memory_stats":{"usage":1,"max_usage":2147483648}},"b2":{"memory_stats":{"max_usage":1073741824}},"c3":null}"#;
+        assert_eq!(task_peak_bytes(peaks), Some(3 * GIB));
+        assert_eq!(task_peak_bytes(stats), None, "no container reports a peak");
         assert_eq!(
             split_http_uri("http://169.254.170.2/v4/synthetic-id"),
             Some(("169.254.170.2:80".to_owned(), "/v4/synthetic-id".to_owned()))

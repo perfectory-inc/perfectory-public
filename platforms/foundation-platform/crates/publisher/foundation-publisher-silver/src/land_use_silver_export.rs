@@ -1051,12 +1051,12 @@ fn write_summary(
         },
         "rejected_row_count": report.rejected_row_count,
         "rejected_row_reasons": report.rejected_row_reasons,
-        // The part before the rows (inflating the member and making it UTF-8) and the export's
-        // peak: the side-by-side regions are sized from it (W138, silver_refresh/land.rs).
+        // The part before the rows (inflating the member and making it UTF-8), so a slow export
+        // says which single-core part it spent its time in (W138), and the peak (on ECS the task's).
         "performance": {
             "elapsed_milliseconds": report.elapsed_milliseconds,
             "transcode_milliseconds": report.transcode_milliseconds,
-            "memory_peak_bytes": crate::process_memory::process_peak_bytes(),
+            "memory_peak_bytes": crate::process_memory::cgroup_peak_bytes(),
         },
         "evidence_limitations": summary_limitations(config),
     });

@@ -942,38 +942,20 @@ fn regions_exported_side_by_side_come_back_in_region_order() -> anyhow::Result<(
     let exported = land::export_side_by_side(
         &regions,
         "synthetic",
-        |region| region + 1,
-        |region, _| {
+        |_| 1,
+        |region| {
             // Later regions finish first, as a slower large region would let them.
             std::thread::sleep(std::time::Duration::from_millis(12 - region));
-            Ok((region * 10, Some(1024)))
+            Ok(region * 10)
         },
     )?;
     assert_eq!(
         exported,
         (0..12).map(|region| region * 10).collect::<Vec<_>>()
     );
-    assert!(land::export_side_by_side(
-        &Vec::<u64>::new(),
-        "synthetic",
-        |_| 1,
-        |_, _| Ok((0, None))
-    )?
-    .is_empty());
-    Ok(())
-}
-
-#[test]
-fn regions_without_a_measured_peak_still_all_export() -> anyhow::Result<()> {
-    // A handoff already in the bucket measures no peak: the regions then run one at a time.
-    let regions: Vec<u64> = (0..5).collect();
-    let exported = land::export_side_by_side(
-        &regions,
-        "synthetic",
-        |region| region + 1,
-        |region, _| Ok((*region, None)),
-    )?;
-    assert_eq!(exported, regions);
+    assert!(
+        land::export_side_by_side(&Vec::<u64>::new(), "synthetic", |_| 1, |_| Ok(0))?.is_empty()
+    );
     Ok(())
 }
 
@@ -983,24 +965,23 @@ fn a_failed_region_export_fails_the_release() {
     let failed = land::export_side_by_side(
         &regions,
         "synthetic",
-        |region| region + 1,
-        |region, _| {
+        |_| 1,
+        |region| {
             anyhow::ensure!(*region != 5, "region {region} export failed");
-            Ok((*region, Some(1024)))
+            Ok(*region)
         },
     );
     assert!(
         failed.is_err(),
         "a failed region was dropped from the release"
     );
-    // The smallest runs first, alone: its failure is the release's.
     let first = land::export_side_by_side(
         &regions,
         "synthetic",
-        |region| region + 1,
-        |region, _| {
+        |_| 1,
+        |region| {
             anyhow::ensure!(*region != 0, "the first region failed");
-            Ok((*region, Some(1024)))
+            Ok(*region)
         },
     );
     assert!(first
@@ -1009,51 +990,15 @@ fn a_failed_region_export_fails_the_release() {
 }
 
 #[test]
-fn a_region_failing_beside_others_runs_again_alone() -> anyhow::Result<()> {
-    // Region 4 fails whenever another export runs at the same time, as a child the kernel stopped
-    // for memory beside others would; alone it succeeds.
-    let regions: Vec<u64> = (0..6).collect();
-    let in_flight = std::sync::atomic::AtomicUsize::new(0);
-    let exported = land::export_side_by_side(
-        &regions,
-        "synthetic",
-        |region| region + 1,
-        |region, _| {
-            use std::sync::atomic::Ordering;
-            let others = in_flight.fetch_add(1, Ordering::SeqCst);
-            std::thread::sleep(std::time::Duration::from_millis(5));
-            in_flight.fetch_sub(1, Ordering::SeqCst);
-            anyhow::ensure!(
-                *region != 4 || others == 0,
-                "region 4 ran out of memory beside others"
-            );
-            Ok((*region, Some(1024)))
-        },
-    )?;
-    assert_eq!(exported, regions);
-    Ok(())
-}
-
-#[test]
-fn a_regions_need_is_its_bytes_at_the_largest_measured_ratio() {
+fn a_bigger_region_is_sized_from_the_first_peak_by_its_bytes() {
     const MIB: u64 = 1024 * 1024;
-    // 2026-12-11, land-use plan 20250904: 세종's export peaked at 375 MB for its handoff's 31 MB.
-    let small = land::Measured {
-        peak: 375 * MIB,
-        bytes: 31 * MIB,
-    };
-    assert_eq!(small.need(62 * MIB, u64::MAX), 750 * MIB);
+    assert_eq!(land::per_region(400 * MIB, 100, 300), 1200 * MIB);
     assert_eq!(
-        small.need(62 * MIB, 500 * MIB),
-        500 * MIB,
-        "never past the budget"
+        land::per_region(400 * MIB, 300, 100),
+        400 * MIB,
+        "never below the peak"
     );
-    let lean = land::Measured {
-        peak: 8_400 * MIB,
-        bytes: 933 * MIB,
-    };
-    assert_eq!(small.larger(lean), small);
-    assert_eq!(lean.larger(small), small);
+    assert_eq!(land::per_region(400 * MIB, 0, 0), 400 * MIB);
 }
 
 // ---- a lane that appends a release's changes (root ADR-0275) --------------------------------
