@@ -324,14 +324,13 @@ where
         "the verified re-base renders parcel documents, not {} documents",
         lane.noun()
     );
-    if let Some(schema) = &served.document_schema_version {
-        ensure!(
-            schema == document_schema_version(lane),
-            "the base holds {schema} documents but the export bakes {}; a schema change needs a \
-             full bake, not a re-base",
-            document_schema_version(lane)
-        );
-    }
+    let schema = &served.document_schema_version;
+    ensure!(
+        schema == document_schema_version(lane),
+        "the base holds {schema} documents but the export bakes {}; a schema change needs a full \
+         bake, not a re-base",
+        document_schema_version(lane)
+    );
     std::fs::create_dir_all(&config.work_dir)
         .with_context(|| format!("failed to create {}", config.work_dir.display()))?;
     adopt_work_dir(config, served)?;

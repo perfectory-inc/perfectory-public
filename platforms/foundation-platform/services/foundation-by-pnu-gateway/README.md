@@ -48,7 +48,7 @@ Worker다(루트 ADR-0096, ADR-0100). 브라우저는 PNU만 알고, 현재 서�
   `-identity` 를 붙인 다른 태그다. CPU 한도는 계약 `cpu_limit_ms` 를 `limits.cpu_ms` 로 투영한다(Workers Paid). 배치는 계약 `placement`(버킷 옆 Tokyo, ADR-0154)를
   운영과 미리보기 둘 다에 투영한다. 패치는 `patch_floor` 위의 것 중
   법정동이 목록에 있는 것만 읽는다. 툼스톤은 typed 404, 없으면 404, 목록의 묶음이 없거나 형식이 어긋나면 503 이다.
-  `_capabilities` 는 `[1, 2, 3, 4]`(뒤의 둘은 계약 `manifest_section_packs_schema_version`·
+  `_capabilities` 는 `[2, 3, 4]`(뒤의 둘은 계약 `manifest_section_packs_schema_version`·
   `manifest_section_packs_parted_schema_version`).
   - 조각(루트 ADR-0233, 계약 `by_pnu_section_packs.parts`): schema 4 블록의 항목은 `parts: {key, sha256,
     parted_units}` 로 그 세대의 조각 목록 객체(`{root}/{항목}/g{n}/parts.json`)를 가리킨다. Worker 는 그 객체를

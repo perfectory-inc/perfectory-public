@@ -34,12 +34,11 @@ const mediaPath = new RegExp(`^/(?:${mediaPolicy.path_pattern})$`);
 // replaced object, and the per-complex profiles, create-only and named by their artifact id.
 const complexPolicy = connectionContract.industrial_complex_documents;
 const complexProfilePath = new RegExp(`^/(?:${complexPolicy.profile_path_pattern})$`);
-/// The manifest schemas this Worker resolves (root ADR-0141 §4): the v1 and v2 envelopes, 3, the
-/// `section_packs` block a v2 envelope can carry (root ADR-0147), and the block whose sections name
-/// a parts index (root ADR-0163). The publisher asks for this list at `request_path.capabilities`
+/// The manifest schemas this Worker resolves (root ADR-0141 §4): the v2 envelope, 3, the
+/// `section_packs` block it can carry (root ADR-0147), and the block whose sections name a parts
+/// index (root ADR-0163). The publisher asks for this list at `request_path.capabilities`
 /// before it writes the first manifest of a newer schema.
 const MANIFEST_SCHEMA_VERSIONS = [
-  1,
   2,
   packPolicy.manifest_section_packs_schema_version,
   packPolicy.manifest_section_packs_parted_schema_version,
@@ -186,21 +185,11 @@ function isGeneration(value: unknown): value is number {
 
 /// The pointer is an outage boundary, not a data boundary: a PNU that was never baked is a
 /// 404, but a manifest that cannot be read or does not validate means the whole lane is not
-/// serving, and that must surface as 503 rather than as millions of spurious 404s. A v1
-/// manifest is a base with no patches.
+/// serving, and that must surface as 503 rather than as millions of spurious 404s.
 function parseManifest(raw: unknown, lane: ServedLane = OWN): ServingPlan | null {
   if (typeof raw !== "object" || raw === null) return null;
   const manifest = raw as Record<string, unknown>;
   if (manifest.unit !== lane.unit) return null;
-  if (manifest.schema_version === 1) {
-    if (!isGeneration(manifest.current_generation)) return null;
-    return {
-      base: manifest.current_generation,
-      prefixLength: 0,
-      patches: [],
-      fingerprint: `${lane.cacheScope}v${manifest.current_generation}`,
-    };
-  }
   if (manifest.schema_version !== 2 || !isGeneration(manifest.base_generation)) return null;
   const prefixLength = manifest.pnu_prefix_length;
   if (

@@ -445,15 +445,13 @@ async fn object_document(
     if store.lane().pack_lane().is_some() {
         return Ok(None);
     }
-    if let Some(length) = served.pnu_prefix_length {
-        let prefix = pnu.get(..length).unwrap_or(pnu);
-        if served
-            .patches
-            .iter()
-            .any(|patch| patch.prefixes.iter().any(|covered| covered == prefix))
-        {
-            return Ok(None);
-        }
+    let prefix = pnu.get(..served.pnu_prefix_length).unwrap_or(pnu);
+    if served
+        .patches
+        .iter()
+        .any(|patch| patch.prefixes.iter().any(|covered| covered == prefix))
+    {
+        return Ok(None);
     }
     let key = by_pnu::object_key(store.lane(), served.base_generation, pnu)?;
     Ok(Some(store.read_bytes(&key).await?))

@@ -250,34 +250,6 @@ impl ByPnuServingStore {
         }
     }
 
-    /// The first base object of `generation` in key order, when there is one — the state report
-    /// reads it to learn which document schema a v1 manifest's generation holds.
-    ///
-    /// # Errors
-    /// Returns an error when the listing fails.
-    pub async fn first_object_key(&self, generation: u64) -> anyhow::Result<Option<String>> {
-        let directory = by_pnu::generation_prefix(self.lane, generation)?;
-        let keys = match &self.backend {
-            Backend::Local(..) => self.list_directory(&directory, None).await?,
-            Backend::R2(storage, _) => {
-                let request = R2InventoryRequest::new(Some(&directory), Some(1))
-                    .context("failed to build the first-object listing request")?;
-                let page = storage
-                    .inventory(request)
-                    .await
-                    .with_context(|| format!("failed to list {directory}"))?;
-                page.objects()
-                    .iter()
-                    .map(|object| object.key.clone())
-                    .collect()
-            }
-        };
-        Ok(keys
-            .into_iter()
-            .filter(|key| by_pnu::is_object_key(self.lane, key))
-            .min())
-    }
-
     async fn list_directory(
         &self,
         directory: &str,
@@ -1000,14 +972,12 @@ mod tests {
         let base = store.list_existing_generation_keys(3, None).await?;
         let patch_four = store.list_patch_keys(3, 4, None).await?;
         let patches = store.list_patches_with_objects(3).await?;
-        let first = store.first_object_key(3).await?;
         std::fs::remove_dir_all(&root)?;
 
         assert_eq!(base.len(), 1, "patch objects were listed as base objects");
         assert_eq!(patch_four.len(), 1);
         // An empty patch directory is not a patch, exactly as R2 has no empty directories.
         assert_eq!(patches.into_iter().collect::<Vec<_>>(), vec![1, 4]);
-        assert_eq!(first, Some(by_pnu::object_key(lane, 3, PNU)?));
         Ok(())
     }
 

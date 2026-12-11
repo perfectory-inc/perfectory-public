@@ -109,5 +109,6 @@ ADR-0099는 "매일은 바뀐 필지만 굽는다"고 정했다. 방법(§3)은 
 
 ## 개정 기록
 
+- 2026-12-12 (W134d, 출시 전 한 판): 4절의 "v1 manifest 는 `patches: []` 인 v2 로 읽는다"를 지운다. 공개 게이트웨이로 운영 레인 21개를 읽어 503 이 하나도 없음을 확인했다. v1 이면 `section_packs` 가 없어 503 이 난다. 그러니 v1 으로 서빙하는 레인은 없다. 발행기(`ServedManifest::parse`)·첫 묶음 발행의 v1 다시 쓰기·상태 보고·되돌리기·Worker `parseManifest` 는 이제 v2 만 읽고 v1 은 거부한다. Worker 의 `_capabilities` 는 `[2, 3, 4]` 다. 다시 지은 데이터는 없다.
 - 2026-10-29: §3 의 "절반을 넘으면 거부"는 [ADR-0346](./0346-a-change-set-over-the-delta-bound-goes-full-when-a-record-explains-it.md) 이 고친다. 기록(바뀐 키·코드 판·문서 판)이 설명하는 변경은 전량으로 굽고, 설명이 없을 때만 증거와 함께 거부한다.
 - 2026-10-04: 패치의 단위가 객체에서 묶음으로 바뀌었다([ADR-0147](./0147-by-pnu-documents-are-served-from-section-packs.md)). 세대·패치·툼스톤·manifest 규칙은 그대로 묶음에 적용한다. 위 결정 본문은 고치지 않았다.

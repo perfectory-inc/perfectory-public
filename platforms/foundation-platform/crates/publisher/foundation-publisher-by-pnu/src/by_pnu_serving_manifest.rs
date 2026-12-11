@@ -4,18 +4,14 @@
 //! first. The manifest is the lane's one mutable object; the gateway Workers read the same
 //! shape (`services/foundation-{parcel,building}-gateway/src/index.ts`).
 //!
-//! A v1 manifest (one generation, no patches) is read as a v2 manifest with an empty patch list,
-//! so the first patch publish after the change can start from what the bucket already serves.
-//!
 //! Reading and writing check different things. The contract's `max_patches` and
 //! `pnu_prefix_length` bind only the manifest being written; a manifest being read is held to the
 //! fixed `manifest_patch_ceiling` and to the prefix length it declares itself. Lowering either
 //! value therefore leaves the live manifest readable, and the full bake that compacts it can
 //! still replace it.
 
-use anyhow::{bail, ensure, Context};
+use anyhow::{ensure, Context};
 use serde::{Deserialize, Serialize};
-use serde_json::Value as JsonValue;
 
 use crate::by_pnu_gateway_contract::{by_pnu_serving_patch_policy, ByPnuLane, PNU_PREFIX_LENGTHS};
 use crate::by_pnu_section_pack_manifest::SectionPacksState;
@@ -100,97 +96,51 @@ pub struct StoredManifest {
     pub version: String,
 }
 
-/// A manifest as read, v1 or v2. A v1 manifest never recorded its document schema.
+/// A manifest as read.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ServedManifest {
-    pub wire_schema_version: u32,
     pub unit: String,
     pub base_generation: u64,
     pub base_object_count: u64,
-    pub document_schema_version: Option<String>,
+    pub document_schema_version: String,
     pub gold_table: String,
     pub gold_iceberg_snapshot_id: String,
     pub reflected_gold_iceberg_snapshot_id: String,
-    /// `None` for a v1 manifest, which holds no patches.
-    pub pnu_prefix_length: Option<usize>,
+    pub pnu_prefix_length: usize,
     pub patches: Vec<PatchEntry>,
     pub object_count: u64,
     pub published_at_utc: String,
-    /// The tag pinning the reflected snapshot; `None` for a v1 manifest or an unpinned one.
+    /// The tag pinning the reflected snapshot; `None` for an unpinned one.
     pub reflected_gold_snapshot_tag: Option<String>,
     /// The section packs block, when the lane serves from packs.
     pub section_packs: Option<SectionPacksState>,
 }
 
-#[derive(Deserialize)]
-struct ManifestV1 {
-    schema_version: u32,
-    unit: String,
-    current_generation: u64,
-    gold_table: String,
-    gold_iceberg_snapshot_id: String,
-    object_count: u64,
-    published_at_utc: String,
-}
-
 impl ServedManifest {
-    /// Parses a stored manifest of `lane`, v1 or v2.
+    /// Parses a stored manifest of `lane`.
     ///
     /// # Errors
-    /// Refuses another lane's manifest, an unknown schema, and a v2 manifest that breaks
-    /// [`ServingManifest::check_readable`]. The contract's tunable bounds are not applied here.
+    /// Refuses another lane's manifest and a manifest that breaks
+    /// [`ServingManifest::check_readable`] (its schema version among them). The contract's tunable
+    /// bounds are not applied here.
     pub fn parse(lane: ByPnuLane, bytes: &[u8]) -> anyhow::Result<Self> {
-        let raw: JsonValue =
-            serde_json::from_slice(bytes).context("the serving manifest is not JSON")?;
-        let version = raw
-            .get("schema_version")
-            .and_then(JsonValue::as_u64)
-            .context("the serving manifest has no schema_version")?;
-        let manifest = match version {
-            1 => {
-                let v1: ManifestV1 = serde_json::from_value(raw)
-                    .context("the v1 serving manifest does not parse")?;
-                Self {
-                    wire_schema_version: v1.schema_version,
-                    unit: v1.unit,
-                    base_generation: v1.current_generation,
-                    base_object_count: v1.object_count,
-                    document_schema_version: None,
-                    gold_table: v1.gold_table,
-                    reflected_gold_iceberg_snapshot_id: v1.gold_iceberg_snapshot_id.clone(),
-                    gold_iceberg_snapshot_id: v1.gold_iceberg_snapshot_id,
-                    pnu_prefix_length: None,
-                    patches: Vec::new(),
-                    object_count: v1.object_count,
-                    published_at_utc: v1.published_at_utc,
-                    reflected_gold_snapshot_tag: None,
-                    section_packs: None,
-                }
-            }
-            2 => {
-                let v2: ServingManifest = serde_json::from_value(raw)
-                    .context("the v2 serving manifest does not parse")?;
-                v2.check_readable()?;
-                Self {
-                    wire_schema_version: v2.schema_version,
-                    unit: v2.unit,
-                    base_generation: v2.base_generation,
-                    base_object_count: v2.base_object_count,
-                    document_schema_version: Some(v2.document_schema_version),
-                    gold_table: v2.gold_table,
-                    gold_iceberg_snapshot_id: v2.gold_iceberg_snapshot_id,
-                    reflected_gold_iceberg_snapshot_id: v2.reflected_gold_iceberg_snapshot_id,
-                    pnu_prefix_length: Some(v2.pnu_prefix_length),
-                    patches: v2.patches,
-                    object_count: v2.object_count,
-                    published_at_utc: v2.published_at_utc,
-                    reflected_gold_snapshot_tag: v2.reflected_gold_snapshot_tag,
-                    section_packs: v2.section_packs,
-                }
-            }
-            other => {
-                bail!("serving manifest schema_version {other} is not one this publisher reads")
-            }
+        let read: ServingManifest =
+            serde_json::from_slice(bytes).context("the serving manifest does not parse")?;
+        read.check_readable()?;
+        let manifest = Self {
+            unit: read.unit,
+            base_generation: read.base_generation,
+            base_object_count: read.base_object_count,
+            document_schema_version: read.document_schema_version,
+            gold_table: read.gold_table,
+            gold_iceberg_snapshot_id: read.gold_iceberg_snapshot_id,
+            reflected_gold_iceberg_snapshot_id: read.reflected_gold_iceberg_snapshot_id,
+            pnu_prefix_length: read.pnu_prefix_length,
+            patches: read.patches,
+            object_count: read.object_count,
+            published_at_utc: read.published_at_utc,
+            reflected_gold_snapshot_tag: read.reflected_gold_snapshot_tag,
+            section_packs: read.section_packs,
         };
         ensure!(
             manifest.unit == lane.unit(),
@@ -401,6 +351,7 @@ pub fn read_tombstone(bytes: &[u8]) -> Option<Tombstone> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value as JsonValue;
 
     const SNAPSHOT: &str = "999990000000000001";
 
@@ -435,20 +386,14 @@ mod tests {
     }
 
     #[test]
-    fn a_v1_manifest_reads_as_a_base_with_no_patches() -> anyhow::Result<()> {
-        let v1 = format!(
+    fn a_manifest_of_another_schema_is_refused() {
+        // The one-generation manifest before patches: no reader takes it (pre-launch, one version).
+        let older = format!(
             "{{\"schema_version\":1,\"unit\":\"building-by-pnu\",\"current_generation\":4,\
              \"gold_table\":\"gold.building_panel\",\"gold_iceberg_snapshot_id\":\"{SNAPSHOT}\",\
              \"object_count\":7,\"published_at_utc\":\"2026-01-01T00:00:00Z\"}}"
         );
-        let read = ServedManifest::parse(ByPnuLane::Building, v1.as_bytes())?;
-        assert_eq!(read.base_generation, 4);
-        assert!(read.patches.is_empty());
-        assert_eq!(read.reflected_gold_iceberg_snapshot_id, SNAPSHOT);
-        assert_eq!(read.base_object_count, 7);
-        assert_eq!(read.document_schema_version, None);
-        assert!(ServedManifest::parse(ByPnuLane::Parcel, v1.as_bytes()).is_err());
-        Ok(())
+        assert!(ServedManifest::parse(ByPnuLane::Building, older.as_bytes()).is_err());
     }
 
     #[test]
@@ -539,7 +484,7 @@ mod tests {
             "a prefix length other than the contract's was written"
         );
         let read = ServedManifest::parse(ByPnuLane::Parcel, &serde_json::to_vec(&relisted)?)?;
-        assert_eq!(read.pnu_prefix_length, Some(other));
+        assert_eq!(read.pnu_prefix_length, other);
 
         let over_ceiling = v2(patches(policy.manifest_patch_ceiling + 1)?);
         assert!(
@@ -565,7 +510,6 @@ mod tests {
         manifest.section_packs = Some(crate::by_pnu_section_pack_manifest::tests::state(4)?);
         let bytes = manifest.to_bytes()?;
         let read = ServedManifest::parse(ByPnuLane::Building, &bytes)?;
-        assert_eq!(read.wire_schema_version, 2);
         assert_eq!(read.base_generation, 3);
         assert_eq!(read.section_packs, manifest.section_packs);
 

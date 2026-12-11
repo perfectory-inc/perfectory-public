@@ -147,9 +147,10 @@ describe.each(LANES)("foundation $lane gateway", ({ lane, gateway: GATEWAY, docu
   it.each([
     ["absent", null],
     ["malformed JSON", "not json"],
-    ["wrong unit", `${JSON.stringify({ schema_version: 1, unit: "tiles", current_generation: 1 })}\n`],
+    ["wrong unit", `${JSON.stringify({ schema_version: 2, unit: "tiles", base_generation: 1, pnu_prefix_length: 5, patches: [] })}\n`],
+    ["an older schema", `${JSON.stringify({ schema_version: 1, unit: `${lane}-by-pnu`, current_generation: 1 })}\n`],
     ["wrong schema", `${JSON.stringify({ schema_version: 2, unit: `${lane}-by-pnu`, current_generation: 1 })}\n`],
-    ["zero generation", `${JSON.stringify({ schema_version: 1, unit: `${lane}-by-pnu`, current_generation: 0 })}\n`],
+    ["zero generation", `${JSON.stringify({ schema_version: 2, unit: `${lane}-by-pnu`, base_generation: 0, pnu_prefix_length: 5, patches: [] })}\n`],
     ["no packs, with the object still in R2", "no-packs"],
   ])("a manifest the gateway cannot serve is an outage, not a 404: %s", async (_label, manifestBody) => {
     if (runtime === undefined) throw new Error("Miniflare did not start");
@@ -265,12 +266,8 @@ describe("the served manifest", () => {
   const GATEWAY = connectionContract.building_by_pnu_gateway;
 
   it("validation accepts only the lane's own pointer shapes", () => {
-    expect(parseManifest({ schema_version: 1, unit: "building-by-pnu", current_generation: 7 })).toEqual({
-      base: 7,
-      prefixLength: 0,
-      patches: [],
-      fingerprint: "v7",
-    });
+    // The one-generation envelope before patches is not read (pre-launch, one version).
+    expect(parseManifest({ schema_version: 1, unit: "building-by-pnu", current_generation: 7 })).toBeNull();
     const v2 = parseManifest({
       schema_version: 2,
       unit: "building-by-pnu",

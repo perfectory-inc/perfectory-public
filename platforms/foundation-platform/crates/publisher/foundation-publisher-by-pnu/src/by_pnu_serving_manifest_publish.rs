@@ -319,10 +319,7 @@ pub async fn publish(
             .and_then(|stored| stored.manifest.section_packs.as_ref()),
         manifest.section_packs.as_ref(),
     )?;
-    if existing
-        .as_ref()
-        .is_none_or(|stored| stored.manifest.wire_schema_version < manifest.schema_version)
-    {
+    if existing.is_none() {
         require_gateway_reads(lane, gateway_base_url, manifest.schema_version).await?;
     }
     // Pin the snapshot the next change set is computed against before anyone relies on it, and
@@ -890,7 +887,7 @@ pub async fn patch(
         input.base_generation,
         served.base_generation
     );
-    let served_schema = served_document_schema(store, served).await?;
+    let served_schema = served.document_schema_version.clone();
     ensure!(
         served_schema == document_schema_version(lane),
         "the base holds {served_schema} documents but the export bakes {}; a schema change needs \
@@ -906,7 +903,7 @@ pub async fn patch(
         policy.max_patches
     );
     ensure!(
-        served.patches.is_empty() || served.pnu_prefix_length == Some(policy.pnu_prefix_length),
+        served.patches.is_empty() || served.pnu_prefix_length == policy.pnu_prefix_length,
         "the served patches are listed by {:?}-digit prefixes but the contract's \
          pnu_prefix_length is {}; a full bake compacts them",
         served.pnu_prefix_length,
@@ -1133,33 +1130,6 @@ async fn verify_patch_contents(
     Ok(())
 }
 
-/// The document schema the served base holds: the manifest says it, or — for a v1 manifest —
-/// its first object does.
-async fn served_document_schema(
-    store: &ByPnuServingStore,
-    served: &ServedManifest,
-) -> anyhow::Result<String> {
-    if let Some(schema) = &served.document_schema_version {
-        return Ok(schema.clone());
-    }
-    let key = store
-        .first_object_key(served.base_generation)
-        .await?
-        .with_context(|| {
-            format!(
-                "generation {} holds no objects to read its document schema from",
-                served.base_generation
-            )
-        })?;
-    let document: serde_json::Value = serde_json::from_slice(&store.read_bytes(&key).await?)
-        .with_context(|| format!("{key} does not hold a JSON document"))?;
-    document
-        .get("schema_version")
-        .and_then(serde_json::Value::as_str)
-        .map(ToOwned::to_owned)
-        .with_context(|| format!("{key} names no schema_version"))
-}
-
 /// The history key a rollback input names: itself, or the previous pack state's.
 async fn resolve_rollback_key(
     store: &ByPnuServingStore,
@@ -1249,26 +1219,20 @@ pub async fn rollback(
         "{history_key}'s patches are not the live patch list minus its newest entries, and its \
          section packs are not the live packs minus their newest patches or none"
     );
-    let schema = match target.document_schema_version {
-        Some(schema) => schema,
-        None => served_document_schema(store, served).await?,
-    };
     let policy = by_pnu_serving_patch_policy()?;
     // A target with patches keeps the prefix length they are listed by; the write then holds it
     // to the contract as it is now.
     let pnu_prefix_length = if target.patches.is_empty() {
         policy.pnu_prefix_length
     } else {
-        target
-            .pnu_prefix_length
-            .with_context(|| format!("{history_key} lists patches but no prefix length"))?
+        target.pnu_prefix_length
     };
     Ok(ServingManifest {
         schema_version: policy.manifest_schema_version,
         unit: target.unit,
         base_generation: target.base_generation,
         base_object_count: target.base_object_count,
-        document_schema_version: schema,
+        document_schema_version: target.document_schema_version,
         gold_table: target.gold_table,
         gold_iceberg_snapshot_id: target.gold_iceberg_snapshot_id,
         reflected_gold_iceberg_snapshot_id: target.reflected_gold_iceberg_snapshot_id,
