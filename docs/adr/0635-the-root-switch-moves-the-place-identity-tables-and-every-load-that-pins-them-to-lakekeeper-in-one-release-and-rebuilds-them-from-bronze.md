@@ -523,8 +523,8 @@ B2 가 남긴 층별 적재(`building_register_floor`)다. 호스트 작업은 2
 옮기는 PR 이 줄을 지우지 않으면 아무것도 막지 못한다.
 
 - 막는 것: 워크스페이스 `clippy.toml` 의 `disallowed-methods` 가 `lakehouse_infrastructure::IcebergRestCatalog::new` 를 거부한다
-  (표준 도구, CI 의 clippy `-D warnings`). 허용은 생성자 `CatalogSettings::rest_catalog` 의 `#[allow]` 하나와, 어댑터 자신의 테스트
-  두 파일(wiremock 카탈로그·live smoke, 레인이 아니다)이다. 어댑터 안의 `with_table_source` 는 `new` 대신 같은 몸체를 쓴다.
+  (표준 도구, CI 의 clippy `-D warnings`). 명령의 허용은 생성자 `CatalogSettings::rest_catalog` 의 `#[allow]` 하나다. 그 밖의 허용은 API 의 메타데이터 읽기 함수 하나(아래 표)와
+  어댑터 자신의 테스트 두 파일(wiremock 카탈로그·live smoke, 레인이 아니다)이다. 어댑터 안의 `with_table_source` 는 `new` 대신 같은 몸체를 쓴다.
   opengrep 규칙은 지운다.
 - 여는 길: `catalog_from_env`(쓰기 설정), `CatalogSettings::reader_from_env`(읽기 설정), 명령이 고른 설정이면
   `CatalogSettings::for_config`, 그다음 `rest_catalog`. 클라이언트가 env 에 없으면 전과 같은 현재 카탈로그의 토큰이고, 있으면 레인의
@@ -540,4 +540,4 @@ B2 가 남긴 층별 적재(`building_register_floor`)다. 호스트 작업은 2
 | 미디어 색인 델타 (`media-index-delta`) | 호스트 | `reader_from_env` |
 | 층별 판 통째 적재·이력 관문 (`floor_load`, `history_gate_run`) | 호스트 주기 (꺼짐, 2026-12-10 덧붙임) | `for_config(read_catalog_config())` |
 | 레이크하우스 재고 (`inventory-lakehouse`) | 운영자 도구, 이름 댄 env 파일 | `CatalogSettings { client: None }`: 그 파일의 토큰이 정체성이고 레인의 클라이언트가 아니다 |
-| API 데이터 카탈로그 (`entities.rs`, `facts.rs`) | AWS 서비스 foundation-api | `reader_from_env`: 지금은 읽기 전용 토큰(ADR-0247). Lakekeeper 를 읽을 때는 서비스의 클라이언트를 env 에 주면 그것이 정체성이다. 이 때문에 foundation-api 가 foundation-publisher-core 에 기댄다 |
+| API 데이터 카탈로그 (`entities.rs`, `facts.rs`) | AWS 서비스 foundation-api | `data_catalog::metadata_catalog` 한 함수, `#[allow]` 와 이유: 레인이 아니라 자기 읽기 전용 토큰(ADR-0247)이 정체성인 서비스다. publisher-core 는 계약 파일을 컴파일해 넣어 API 의 빌드 단계가 담지 못한다(build-coupling 가드). Lakekeeper 를 읽게 될 때는 서비스의 주체가 먼저다(정리 원장) |

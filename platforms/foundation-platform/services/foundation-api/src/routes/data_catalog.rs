@@ -26,11 +26,31 @@ use foundation_contracts::data_catalog::{
     ScheduledJobStatus, ScheduledJobsStatus,
 };
 use foundation_contracts::error::{ApiErrorResponse, InternalApiErrorResponse};
+use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
 use super::api_error::ApiError;
 use crate::state::AppState;
+
+/// The lakehouse catalog the staff routes read table metadata from, with the reader's settings: the
+/// read-only token (root ADR-0247), as the operations map reads it. The API is a service, not a lane:
+/// it holds no Lakekeeper client, and its token is its identity. A lane opens its catalog through
+/// `foundation_publisher_core::lakehouse_catalog::CatalogSettings::rest_catalog`, which this service
+/// does not compile in (its build stage copies none of that crate's contracts); reading Lakekeeper
+/// needs the service's own principal first (cleanup ledger, 2026-12-11).
+///
+/// # Errors
+/// Says the catalog is not configured, or why its client could not be built.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the API's own read-only token is its identity; it is no lane and holds no client"
+)]
+fn metadata_catalog() -> Result<IcebergRestCatalog, String> {
+    let config = LakehouseCatalogConfig::reader_from_env()
+        .map_err(|_| "the lakehouse catalog is not configured".to_owned())?;
+    IcebergRestCatalog::new(config).map_err(|error| error.to_string())
+}
 
 mod alerts;
 mod audit;
