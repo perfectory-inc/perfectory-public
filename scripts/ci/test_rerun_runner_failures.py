@@ -74,5 +74,19 @@ class TransparencyLogFailuresTest(unittest.TestCase):
         self.assertEqual(read, [])
 
 
+class JobLogTest(unittest.TestCase):
+    # W136 2026-12-11 12:11Z: the log was not served yet when the release build's completion started the re-run.
+    def test_a_log_not_served_yet_is_asked_again_and_then_left_for_the_next_look(self) -> None:
+        from unittest import mock
+
+        answers = iter([mock.Mock(returncode=1, stdout="", stderr="HTTP 404"), mock.Mock(returncode=0, stdout=TLOG, stderr="")])
+        waits = []
+        with mock.patch.object(rr.subprocess, "run", side_effect=lambda *a, **k: next(answers)):
+            self.assertEqual(rr.job_log("o/r", {"id": 7}, wait=waits.append), TLOG)
+        self.assertEqual(waits, [rr.LOG_WAIT_SECONDS])
+        with mock.patch.object(rr.subprocess, "run", return_value=mock.Mock(returncode=1, stdout="", stderr="HTTP 404")):
+            self.assertEqual(rr.job_log("o/r", {"id": 7}, wait=lambda _: None), "")
+
+
 if __name__ == "__main__":
     unittest.main()

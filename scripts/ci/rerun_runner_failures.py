@@ -25,6 +25,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 
 SKIPPED_EVENTS = frozenset({"merge_group"})
@@ -83,6 +84,26 @@ def gh_text(*args: str) -> str:
                           errors="replace").stdout
 
 
+# A job's log is not served for a while after its run completes (2026-12-11 12:11Z: the re-run that the release
+# build's completion started got an error for a log GitHub served a minute later), so it is asked again before
+# the run is left for the next look.
+LOG_TRIES = 5
+LOG_WAIT_SECONDS = 20
+
+
+def job_log(repo: str, job: dict, wait=time.sleep) -> str:
+    """The job's log, or "" (no reason to re-run) when GitHub does not serve it after LOG_TRIES tries."""
+    for attempt in range(LOG_TRIES):
+        out = subprocess.run(["gh", "api", f"repos/{repo}/actions/jobs/{job['id']}/logs"], capture_output=True,
+                             text=True, encoding="utf-8", errors="replace")
+        if out.returncode == 0:
+            return out.stdout
+        print(f"rerun-runner-failures: job {job['id']}'s log not served ({out.stderr.strip()[:200]})")
+        if attempt + 1 < LOG_TRIES:
+            wait(LOG_WAIT_SECONDS)
+    return ""
+
+
 def gh_json(*args: str) -> dict:
     return json.loads(gh_text(*args))
 
@@ -103,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
         if run.get("run_attempt", 1) != 1 or run.get("event") in SKIPPED_EVENTS:
             continue
         jobs = gh_json(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
-        reason = rerun_reason(run, jobs, lambda job: gh_text(f"repos/{repo}/actions/jobs/{job['id']}/logs"))
+        reason = rerun_reason(run, jobs, lambda job: job_log(repo, job))
         if reason is None:
             continue
         print(f"rerun-runner-failures: run {run['id']} {run['name']} ({run['event']}): {reason}")
