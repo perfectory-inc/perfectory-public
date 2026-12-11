@@ -364,9 +364,7 @@ class TheLauncherFixesWhatRuns(unittest.TestCase):
         for name, size in CHECKS["names"].items():
             self.assertIn(size["memory"], fargate.get(size["cpu"], set()), name)
         # The webserver listens where the checks look for it.
-        dagster = (STACK / "dagster.tf").read_text(encoding="utf-8")
-        self.assertIn('"-p", tostring(local.dagster_webserver_port)', dagster)
-        self.assertIn("dagster_webserver_port = local.contract.checks.webserver_port", dagster)
+        self.assertIn(f'"-p", "{CHECKS["webserver_port"]}"', (STACK / "dagster.tf").read_text(encoding="utf-8"))
 
     def test_a_load_test_runs_each_instance_in_its_own_task_with_no_role(self):
         definition = body("aws_sfn_state_machine.check", STACK)["definition"]

@@ -10,3 +10,8 @@
 --
 -- AWS only: the migrate task's grants step runs it after the shared file; the host never does.
 GRANT INSERT ON TABLE catalog.publication_revision TO foundation_publisher;
+
+-- The console's run-now requests on AWS (root ADR-0282 2026-12-11 addendum, W130d): the code location's sensor
+-- operator_run_now reads the ledger's rows as foundation_operator_requests, which may read that one table and nothing else.
+GRANT USAGE ON SCHEMA catalog TO foundation_operator_requests;
+GRANT SELECT ON TABLE catalog.operator_action TO foundation_operator_requests;

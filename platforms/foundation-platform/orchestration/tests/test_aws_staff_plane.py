@@ -25,14 +25,14 @@ class StaffPlaneOnAws(unittest.TestCase):
         for address in ("aws_ecs_task_definition.staff", "aws_ecs_service.staff", "aws_iam_role.staff", "aws_iam_role.staff_execution"):
             self.assertIn("local.staff_runs", references(body(address)), address)
 
-    def test_nothing_comes_in_and_it_goes_out_to_the_tunnel_s_edge_and_the_dagster_webserver_besides_the_tasks_group(self) -> None:
+    def test_nothing_comes_in_and_it_goes_out_to_the_tunnel_s_edge_alone_besides_the_tasks_group(self) -> None:
         ingress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
                    and value.get("security_group_id") == "${aws_security_group.staff.id}"]
         self.assertEqual(ingress, [])
         egress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_egress_rule.")
                   and value.get("security_group_id") == "${aws_security_group.staff.id}"]
-        # The Dagster webserver's port (the operator switches) and the console tunnel's edge port, at the cutover only.
-        self.assertEqual(egress, ["aws_vpc_security_group_egress_rule.staff_dagster", "aws_vpc_security_group_egress_rule.staff_tunnel"])
+        # The console tunnel's edge port, at the cutover only (TheConsoleCutover).
+        self.assertEqual(egress, ["aws_vpc_security_group_egress_rule.staff_tunnel"])
         network = body("aws_ecs_service.staff")["network_configuration"][0]
         self.assertFalse(network["assign_public_ip"])
         self.assertEqual(network["security_groups"], ["${aws_security_group.tasks.id}", "${aws_security_group.staff.id}"])
@@ -119,18 +119,7 @@ class TheConsoleCutover(unittest.TestCase):
         stop = (PLATFORM / "scripts" / "deploy" / "console-on-aws.sh").read_text(encoding="utf-8")
         self.assertLess(stop.index('["staff"]["console_cutover"]'), stop.index("--profile console rm --stop --force dawneer console-tunnel"))
 
-    def test_the_operator_switches_reach_the_dagster_webserver_by_its_private_name_and_nothing_else_does(self) -> None:
-        # The webserver's own group lets in its port from the staff group alone, at the cutover.
-        into = {address: value for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
-                and value.get("security_group_id") == "${aws_security_group.webserver.id}"}
-        self.assertEqual(list(into), ["aws_vpc_security_group_ingress_rule.webserver_from_staff"])
-        rule = into["aws_vpc_security_group_ingress_rule.webserver_from_staff"]
-        self.assertEqual(rule["referenced_security_group_id"], "${aws_security_group.staff.id}")
-        self.assertEqual(rule["from_port"], "${local.dagster_webserver_port}")
-        self.assertIn("local.staff_cutover", references(rule))
-        out = body("aws_vpc_security_group_egress_rule.staff_dagster")
-        self.assertEqual(out["referenced_security_group_id"], "${aws_security_group.webserver.id}")
-        self.assertIn("local.staff_cutover", references(out))
-        # The api's address is the webserver's Cloud Map name; only the webserver's service registers it.
-        self.assertIn('{ name = "FOUNDATION_PLATFORM_DAGSTER_API_URL", value = "http://${aws_service_discovery_service.webserver.name}.${local.dagster.namespace}:${local.dagster_webserver_port}" }', container("api"))
-        self.assertIn('each.key == "webserver" ? [aws_service_discovery_service.webserver.arn] : []', json.dumps(body("aws_ecs_service.dagster")).replace('\\"', '"'))
+    def test_a_run_now_is_its_ledger_row_and_the_task_reaches_no_part_of_dagster(self) -> None:
+        # Root ADR-0282 2026-12-11 addendum: the code location's sensor operator_run_now starts it.
+        self.assertIn('{ name = "FOUNDATION_PLATFORM_RUN_NOW_BY_LEDGER", value = "true" }', container("api"))
+        self.assertNotIn("DAGSTER", container("api"))

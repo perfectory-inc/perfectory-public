@@ -94,6 +94,7 @@ import contract_rules  # noqa: E402
 import findings  # noqa: E402
 import maintenance  # noqa: E402
 import observed  # noqa: E402
+import operator_requests  # noqa: E402
 import outbox  # noqa: E402
 import source_read_checks  # noqa: E402
 import task_lane  # noqa: E402
@@ -1179,6 +1180,8 @@ def definitions():
         checks.extend(filter(None, [contract_definitions(job_id, lane, platform, declaration)]))
     if loads:
         sensors.append(release_sensor(loads, platform))
+    # Root ADR-0282 2026-12-11 addendum: the console's run-now requests start the lane jobs here (operator_requests.py).
+    sensors.extend(operator_requests.sensors(jobs))
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,
                              jobs=jobs, schedules=schedules)
     # Root ADR-0632: each Lakekeeper table a lane here writes (its write grants: one writer each) is maintained the day

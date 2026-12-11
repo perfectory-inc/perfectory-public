@@ -428,9 +428,9 @@ locals {
   # roles: the webserver too stops a run's task when an operator terminates it (EcsRunLauncher.terminate).
   dagster_processes = {
     webserver = {
-      command = ["dagster-webserver", "-h", "0.0.0.0", "-p", tostring(local.dagster_webserver_port), "-w", local.dagster.workspace]
+      command = ["dagster-webserver", "-h", "0.0.0.0", "-p", "3000", "-w", local.dagster.workspace]
       healthCheck = {
-        command     = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.dagster_webserver_port}/server_info', timeout=5)"]
+        command     = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/server_info', timeout=5)"]
         interval    = 30
         timeout     = 10
         retries     = 3
@@ -442,8 +442,6 @@ locals {
 
       # In every zone: a zone that fails leaves it the other.
       subnets = [for subnet in aws_subnet.private : subnet.id]
-      # Its own group too: the staff task's foundation-api reaches its port (staff.tf), nothing else does.
-      security_groups = [aws_security_group.tasks.id, aws_security_group.webserver.id]
     }
     daemon = {
       command = ["dagster-daemon", "run", "-w", local.dagster.workspace]
@@ -462,37 +460,9 @@ locals {
       # In the NAT's zone (contract network.egress.runs_zone_reason): every run takes the daemon's subnet
       # (dagster.yaml use_current_ecs_task_config) and gives it to the tasks it starts, so what they read from R2
       # and the image registries leaves through the NAT without crossing a zone.
-      subnets         = [aws_subnet.private[local.contract.network.egress.nat.zone].id]
-      security_groups = [aws_security_group.tasks.id]
+      subnets = [aws_subnet.private[local.contract.network.egress.nat.zone].id]
     }
   }
-}
-
-locals {
-  # Where the prod checks (check.tf) and the staff task's foundation-api (staff.tf) find it.
-  dagster_webserver_port = local.contract.checks.webserver_port
-}
-
-# The webserver's private name (webserver.<namespace>), the way the staff task's foundation-api reaches its
-# GraphQL API for the operator switches (run-now, stop; root ADR-0565 §4, W130d): ECS registers each running
-# webserver task, so a deploy that starts the new task before it stops the old one keeps the name answering.
-resource "aws_service_discovery_service" "webserver" {
-  name = "webserver"
-  dns_config {
-    namespace_id   = aws_service_discovery_private_dns_namespace.platform.id
-    routing_policy = "MULTIVALUE"
-    dns_records {
-      type = "A"
-      ttl  = 10
-    }
-  }
-  # As the code locations' (code-servers.tf): no health_check_custom_config.
-}
-
-resource "aws_security_group" "webserver" {
-  name        = "perfectory-platform-dagster-webserver"
-  description = "The Dagster webserver: its port from the staff task only"
-  vpc_id      = aws_vpc.platform.id
 }
 
 resource "aws_ecs_task_definition" "dagster" {
@@ -556,14 +526,8 @@ resource "aws_ecs_service" "dagster" {
   }
   network_configuration {
     subnets          = local.dagster_processes[each.key].subnets
-    security_groups  = local.dagster_processes[each.key].security_groups
+    security_groups  = [aws_security_group.tasks.id]
     assign_public_ip = false
-  }
-  dynamic "service_registries" {
-    for_each = each.key == "webserver" ? [aws_service_discovery_service.webserver.arn] : []
-    content {
-      registry_arn = service_registries.value
-    }
   }
   # The apply waits until the new task runs and fails if ECS rolled the deployment back (AWS provider
   # 6.72.0 waitServiceStable: ROLLBACK_SUCCESSFUL is an error), so a green apply means the new task runs.

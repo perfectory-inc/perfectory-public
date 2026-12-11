@@ -15,12 +15,12 @@ use catalog_infrastructure::{
     PgOperatorActionLedger, PgRealEstateBrokerRoster, UnconfiguredJobSwitchBoard,
 };
 
-use crate::dagster_switch_board::DagsterJobSwitchBoard;
+use crate::ledger_switch_board::LedgerJobSwitchBoard;
 
 /// Where the host's operator switches live inside the container (root ADR-0282 §3).
 const JOB_SWITCHES_DIR_ENV: &str = "FOUNDATION_PLATFORM_JOB_SWITCHES_DIR";
-/// The AWS Dagster webserver, where the lanes' operator switches go when there is no switch directory.
-const DAGSTER_API_URL_ENV: &str = "FOUNDATION_PLATFORM_DAGSTER_API_URL";
+/// `true` on AWS: the ledger's run-now rows are the requests the AWS Dagster's sensor starts.
+const RUN_NOW_BY_LEDGER_ENV: &str = "FOUNDATION_PLATFORM_RUN_NOW_BY_LEDGER";
 use foundation_normalization_application::{
     ApplyNormalizationProposal, NormalizationUnitOfWork, ReviewNormalizationProposal,
     RollbackNormalizationApplication, SubmitNormalizationProposal,
@@ -889,18 +889,19 @@ impl AppState {
         let rollback_normalization_application =
             RollbackNormalizationApplication::new(normalization_uow);
         let lineage_stewardship = Arc::new(PgLineageStewardshipStore::new(pool.clone()));
-        // The host's switch directory where the host runs the jobs, else the AWS Dagster that runs
-        // the lanes (root ADR-0565 §4); fail closed like the map edit store: with neither, a request
-        // is refused before the ledger records it (root ADR-0282 §3). The host's operations view
-        // reads its read-only webserver at the same setting, so the directory decides first.
+        // The host's switch directory where the host runs the jobs; on AWS the ledger itself, whose
+        // run-now rows the AWS Dagster's sensor reads (root ADR-0282 2026-12-11 addendum). Fail
+        // closed like the map edit store: with neither, a request is refused before the ledger
+        // records it (root ADR-0282 §3).
         let given =
             |name: &str| crate::environment::lookup(name).filter(|value| !value.trim().is_empty());
-        let switches: Arc<dyn JobSwitchBoard> =
-            match (given(JOB_SWITCHES_DIR_ENV), given(DAGSTER_API_URL_ENV)) {
-                (Some(dir), _) => Arc::new(FileJobSwitchBoard::new(dir.into())),
-                (None, Some(api)) => Arc::new(DagsterJobSwitchBoard::new(&api)),
-                (None, None) => Arc::new(UnconfiguredJobSwitchBoard),
-            };
+        let switches: Arc<dyn JobSwitchBoard> = match given(JOB_SWITCHES_DIR_ENV) {
+            Some(dir) => Arc::new(FileJobSwitchBoard::new(dir.into())),
+            None if given(RUN_NOW_BY_LEDGER_ENV).as_deref() == Some("true") => {
+                Arc::new(LedgerJobSwitchBoard)
+            }
+            None => Arc::new(UnconfiguredJobSwitchBoard),
+        };
         let record_operator_action = RecordOperatorAction::new(
             Arc::new(PgOperatorActionLedger::new(pool.clone())),
             switches,
