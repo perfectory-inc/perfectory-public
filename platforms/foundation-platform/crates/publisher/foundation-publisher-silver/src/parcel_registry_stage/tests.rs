@@ -754,7 +754,7 @@ fn a_reader_takes_this_chain_once_it_has_caught_up_and_readers_take_it() -> anyh
         "INSERT INTO chains VALUES ('9999910100100010000', 'synthetic__parcel-209909', '{ID_RULES_VERSION}')"
     ))?;
     assert!(caught_up(connection, "chains", &through)?);
-    // Caught up, a reader takes the chain readers take: the earlier one until the switch.
+    // Caught up, a reader takes the chain readers take.
     assert_eq!(
         read_rules_version(connection, "chains", &through)?,
         READ_ID_RULES_VERSION
