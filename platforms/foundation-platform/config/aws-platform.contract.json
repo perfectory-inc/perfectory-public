@@ -521,7 +521,6 @@
       "FOUNDATION_PLATFORM_TILE_LOAD_TOKEN": "tile-load-token",
       "FOUNDATION_PLATFORM_PARCEL_LOAD_TOKEN": "parcel-load-token",
       "FOUNDATION_PLATFORM_BUILDING_LOAD_TOKEN": "building-load-token",
-      "FOUNDATION_PLATFORM_UNIT_PRICE_LOAD_TOKEN": "unit-price-load-token",
       "VWORLD_LOGIN": "vworld-dataset-login"
     },
     "minted_source_secrets": {
@@ -558,11 +557,6 @@
       "FOUNDATION_PLATFORM_BUILDING_LOAD_TOKEN": {
         "length": 48,
         "gateway": "building_by_pnu_gateway",
-        "binding": "load_token_binding"
-      },
-      "FOUNDATION_PLATFORM_UNIT_PRICE_LOAD_TOKEN": {
-        "length": 48,
-        "gateway": "by_pnu_lanes.unit-price",
         "binding": "load_token_binding"
       }
     },
@@ -3202,10 +3196,9 @@
     "load_tokens": {
       "vector_tile_gateway": "FOUNDATION_PLATFORM_TILE_LOAD_TOKEN",
       "parcel_by_pnu_gateway": "FOUNDATION_PLATFORM_PARCEL_LOAD_TOKEN",
-      "building_by_pnu_gateway": "FOUNDATION_PLATFORM_BUILDING_LOAD_TOKEN",
-      "by_pnu_lanes.unit-price": "FOUNDATION_PLATFORM_UNIT_PRICE_LOAD_TOKEN"
+      "building_by_pnu_gateway": "FOUNDATION_PLATFORM_BUILDING_LOAD_TOKEN"
     },
-    "load_tokens_reason": "W139b (coordinator 2026-12-12): each tile and by-PNU Worker counts its visitors (r2-connections visitor_rate_limit), and a load test is many visitors from a few task addresses. The Workers deploy mints each Worker a token (collect.minted_source_secrets, the gateway block's load_token_binding) into the slot named here, which the load task's role alone reads (infra/aws collect.tf, check.tf); the runner reads every slot at start and k6 sends a host's token in visitor_rate_limit.load_token_header on that host's requests, so the Worker does not count them. A slot with no value yet sends nothing (the run is counted, and a ramp past the allowance shows as 429).",
+    "load_tokens_reason": "W139b (coordinator 2026-12-12): each tile and by-PNU Worker counts its visitors (r2-connections visitor_rate_limit), and a load test is many visitors from a few task addresses. The Workers deploy mints each Worker the test reads (tiles, parcel, building; not unit-price, which no flow asks: coordinator 2026-12-12) a token (collect.minted_source_secrets, the gateway block's load_token_binding) into the slot named here, which the load task's role alone reads (infra/aws collect.tf, check.tf); the runner reads every slot at start and k6 sends a host's token in visitor_rate_limit.load_token_header on that host's requests, so the Worker does not count them. A slot with no value yet sends nothing (the run is counted, and a ramp past the allowance shows as 429).",
       "results": {
         "bucket": "perfectory-platform-load-results-091109217099",
         "prefix": "runs/",

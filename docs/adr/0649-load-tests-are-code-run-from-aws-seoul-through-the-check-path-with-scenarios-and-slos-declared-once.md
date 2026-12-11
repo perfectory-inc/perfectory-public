@@ -143,7 +143,7 @@
   - 이 방식은 CloudFront 만이 아니라 AWS 안의 아무 송신자나 믿는다(코디네이터 2026-12-12). AWS 안의 송신자는 어차피 주소를 바꿔 가며 막기를 피할 수 있다. 이 한도는 비용·남용을 줄이는 장치이지 접근 통제가 아니라서 약해지는 것이 거의 없다.
   - 더 엄격한 길은 CloudFront 가 원본 머리로 공유 비밀을 보내고 Worker 가 확인하는 것이다. 지금은 두 적용이 같은 값을 알 길이 없다. CI 역할은 비밀을 되읽지 못하고(NoWorkloadData), edge 적용 토큰은 Cloudflare Secrets Store 에 쓰지 못한다. 사장이 다른 일로 그 토큰을 바꿀 때 이 길로 옮긴다(정리 원장).
 - **부하 시험 토큰.** 부하 시험은 적은 작업 주소에서 나오는 많은 방문자다.
-  - Workers 배포가 Worker 마다 토큰을 만든다(`collect.minted_source_secrets`, 각 블록의 `load_token_binding`). 그 값은 `checks.load.load_tokens`의 칸에 넣고, 부하 작업 역할만 읽는다.
+  - Workers 배포가 k6 가 부르는 Worker(타일·필지·건물)마다 토큰을 만든다(`collect.minted_source_secrets`, 각 블록의 `load_token_binding`). 칸은 셋이다. unit-price 는 어느 흐름도 부르지 않아 칸이 없다(코디네이터 2026-12-12). 그 값은 `checks.load.load_tokens`의 칸에 넣고, 부하 작업 역할만 읽는다.
   - 실행기는 시작할 때 그 칸들을 읽어 k6 환경으로 넘긴다. k6 는 그 Worker 의 호스트로 가는 요청에 `Foundation-Load-Token`을 붙이고, Worker 는 그 요청을 세지 않는다.
   - 판정 행의 `load_tokens`는 토큰을 받은 Worker 들이다. 아직 칸이 비면 그 Worker 는 시험을 센다.
-- 이 방식의 비용은 0 원이다. Rate Limiting 바인딩은 Workers Paid 에 들어 있고, CloudFront 원본 요청 정책은 무료다. CloudFront WAF 는 쓰지 않는다.
+- 비용은 Secrets Manager 칸 셋, 월 1.20 USD 다. Rate Limiting 바인딩은 Workers Paid 에 들어 있고, CloudFront 원본 요청 정책은 무료다. CloudFront WAF 는 쓰지 않는다.

@@ -624,7 +624,9 @@ async function answerByPnu(
     return new Response(null, { status: 204, headers });
   }
   // Each visitor's allowance (contract visitor_rate_limit, W139b): counted before any manifest or pack read.
-  if (await visitorSpent(request, env[visitorRateLimitBinding], env[policy.load_token_binding])) {
+  // A lane no load test asks (unit-price) has no token: every request it gets is counted.
+  const loadToken = "load_token_binding" in policy ? env[policy.load_token_binding] : undefined;
+  if (await visitorSpent(request, env[visitorRateLimitBinding], loadToken)) {
     return tooManyRequests(corsHeaders(origin, allowed));
   }
 
