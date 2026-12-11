@@ -172,11 +172,11 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
 
     def test_service_metrics_prints_each_service_s_size_and_busiest_hour_across_pages(self):
         service = {"serviceName": "perfectory-lakekeeper-prod-authz", "taskDefinition": "arn:aws:ecs:r:a:task-definition/authz:4"}
-        pages = [{"MetricDataResults": [{"Id": "CPUUtilization", "Timestamps": ["t1", "t2"], "Values": [12.5, 40.0]},
-                                        {"Id": "MemoryUtilization", "Timestamps": ["t1", "t2"], "Values": [9.0, 8.0]}],
+        pages = [{"MetricDataResults": [{"Id": "cpu", "Timestamps": ["t1", "t2"], "Values": [12.5, 40.0]},
+                                        {"Id": "memory", "Timestamps": ["t1", "t2"], "Values": [9.0, 8.0]}],
                   "NextToken": "n"},
-                 {"MetricDataResults": [{"Id": "CPUUtilization", "Timestamps": ["t0"], "Values": [30.0]},
-                                        {"Id": "MemoryUtilization", "Timestamps": [], "Values": []}]}]
+                 {"MetricDataResults": [{"Id": "cpu", "Timestamps": ["t0"], "Values": [30.0]},
+                                        {"Id": "memory", "Timestamps": [], "Values": []}]}]
         cloudwatch = Cloudwatch(pages)
         code, lines = run(["service-metrics", '{"cluster": "perfectory-lakekeeper-prod", "days": 7}'],
                           clients={"ecs": Ecs([service]), "cloudwatch": cloudwatch})
@@ -185,6 +185,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                                     "memory": "2048", "days": 7, "first_hour": "t0", "cpu_max_percent": 40.0,
                                     "cpu_max_at": "t2", "memory_max_percent": 9.0, "memory_max_at": "t1"})
         self.assertEqual(cloudwatch.asked[1]["NextToken"], "n")
+        for query in cloudwatch.asked[0]["MetricDataQueries"]:
+            self.assertRegex(query["Id"], r"^[a-z][a-zA-Z0-9_]*$")
         dimensions = cloudwatch.asked[0]["MetricDataQueries"][0]["MetricStat"]["Metric"]["Dimensions"]
         self.assertEqual(dimensions, [{"Name": "ClusterName", "Value": "perfectory-lakekeeper-prod"},
                                       {"Name": "ServiceName", "Value": "perfectory-lakekeeper-prod-authz"}])

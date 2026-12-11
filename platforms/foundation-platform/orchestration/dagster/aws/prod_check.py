@@ -138,6 +138,9 @@ def aws_describe(args, context):
             yield {"alarm": alarm["AlarmName"], "since": str(alarm["StateUpdatedTimestamp"]), "reason": alarm.get("StateReason")}
 
 
+METRICS = (("CPUUtilization", "cpu"), ("MemoryUtilization", "memory"))
+
+
 def service_metrics(args, context):
     ecs, platform = context.client("ecs"), context.env["CHECK_CLUSTER"]
     clusters = (platform, json.loads(LAKEKEEPER_PROD_CONTRACT.read_text(encoding="utf-8"))["name"])
@@ -152,11 +155,12 @@ def service_metrics(args, context):
         for service in ecs.describe_services(cluster=cluster, services=services[start:start + 10])["services"]:
             name = service["serviceName"]
             task = ecs.describe_task_definition(taskDefinition=service["taskDefinition"])["taskDefinition"]
-            queries = [{"Id": metric, "ReturnData": True, "MetricStat": {"Stat": "Maximum", "Period": 3600, "Metric": {
+            # A query's Id starts with a lower-case letter (GetMetricData), so it is the row's key, not the metric's name.
+            queries = [{"Id": key, "ReturnData": True, "MetricStat": {"Stat": "Maximum", "Period": 3600, "Metric": {
                 "Namespace": "AWS/ECS", "MetricName": metric,
                 "Dimensions": [{"Name": "ClusterName", "Value": cluster}, {"Name": "ServiceName", "Value": name}]}}}
-                       for metric in ("CPUUtilization", "MemoryUtilization")]
-            points = {"CPUUtilization": [], "MemoryUtilization": []}
+                       for metric, key in METRICS]
+            points = {key: [] for _, key in METRICS}
             request = {"MetricDataQueries": queries, "StartTime": end - datetime.timedelta(days=days), "EndTime": end}
             while True:
                 answer = cloudwatch.get_metric_data(**request)
@@ -167,9 +171,9 @@ def service_metrics(args, context):
                 request["NextToken"] = answer["NextToken"]
             row = {"service": name, "task_definition": task["family"] + ":" + str(task["revision"]),
                    "cpu": task.get("cpu"), "memory": task.get("memory"), "days": days,
-                   "first_hour": min((str(when) for when, _ in points["CPUUtilization"]), default=None)}
-            for metric, key in (("CPUUtilization", "cpu"), ("MemoryUtilization", "memory")):
-                busiest = max(points[metric], key=lambda point: point[1], default=(None, None))
+                   "first_hour": min((str(when) for when, _ in points["cpu"]), default=None)}
+            for _, key in METRICS:
+                busiest = max(points[key], key=lambda point: point[1], default=(None, None))
                 row[f"{key}_max_percent"], row[f"{key}_max_at"] = busiest[1], busiest[0] and str(busiest[0])
             yield row
 
