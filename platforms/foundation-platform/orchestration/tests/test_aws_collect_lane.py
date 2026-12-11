@@ -325,6 +325,30 @@ print("fake-report " + json.dumps({"waiting": waits, "outcome": "waiting"}))
 """
 
 
+class AFailureIsRetriedInItsRunOnlyWhenARetryCanPass(unittest.TestCase):
+    """The lanes' one classification of a failed step (collect_lane.retried_in_run; coordinator 2026-12-11): the
+    platform's failures run again in the run, a refusal never does, and a load's own failure waits for failed_again's
+    next ask instead of running four more times."""
+
+    def test_each_kind_of_failure(self):
+        report = collect_lane.Report
+        cases = {
+            "an AWS call before the command": (None, True, True),
+            "a command not known to have exited": (report(failed="x"), True, True),
+            "a command ended by a signal": (report(failed="x", code=-9), True, True),
+            "a refusal of the inputs": (report(failed="x", code=collect_lane.REFUSED_EXIT), False, False),
+            "any other exit": (report(failed="x", code=1), False, True),
+        }
+        for name, (failed, load, collector) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(collect_lane.retried_in_run(True, failed), load)
+                self.assertEqual(collect_lane.retried_in_run(False, failed), collector)
+
+    def test_the_refusal_is_the_publisher_s_own_exit(self):
+        refusal = (PLATFORM / "crates/publisher/foundation-publisher-core/src/refusal.rs").read_text(encoding="utf-8")
+        self.assertIn(f"pub const REFUSED_EXIT_CODE: i32 = {collect_lane.REFUSED_EXIT};", refusal)
+
+
 class ATableStateLane(unittest.TestCase):
     """W109e (the first Lakekeeper switch): a collector whose state is its table in the catalog."""
 

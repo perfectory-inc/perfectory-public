@@ -122,7 +122,7 @@ def answer(job_id, messages):
         raise collect_lane.RunFailed(f"{job_id}: its task reported nothing")
     message = messages[-1]
     report = collect_lane.Report(outcome=message.get("outcome"), waiting=message.get("waiting"),
-                                 failed=message.get("failed"), summary=message.get("summary"))
+                                 failed=message.get("failed"), summary=message.get("summary"), code=message.get("code"))
     ran = report if message.get("ran") else None
     if message.get("failed"):
         raise collect_lane.RunFailed(message["failed"], ran)
@@ -212,7 +212,8 @@ def report_of(messages, returncode):
     waiting = next((metadata_text(check, "waits for") or "an input the command does not name"
                     for check in checks if not check.get("passed")), None)
     failed = None if returncode == 0 else f"the command exited {returncode}"
-    return collect_lane.Report(outcome=metadata_text(said, "outcome"), waiting=waiting, failed=failed, summary=summary)
+    return collect_lane.Report(outcome=metadata_text(said, "outcome"), waiting=waiting, failed=failed, summary=summary,
+                               code=None if returncode == 0 else returncode)
 
 
 def session_launch(argv, env, asset_keys, run=subprocess.run):
@@ -263,7 +264,8 @@ def main(argv):
         except (collect_lane.NotReady, collect_lane.RunFailed) as stopped:
             said = stopped.report
             key = "waiting" if isinstance(stopped, collect_lane.NotReady) else "failed"
-            message = {key: str(stopped), "ran": said is not None, "summary": None if said is None else said.summary}
+            message = {key: str(stopped), "ran": said is not None, "summary": None if said is None else said.summary,
+                       "code": None if said is None else said.code}
         pipes.report_custom_message(message)
 
 
