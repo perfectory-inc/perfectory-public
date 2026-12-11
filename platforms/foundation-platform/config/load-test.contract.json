@@ -1,0 +1,319 @@
+{
+  "$comment": "Root ADR-0649: the load tests of the read paths, declared once. The k6 script (orchestration/load/read-paths.js) builds its options, its thresholds and its flows from this file and reads every host from the contracts that own it (r2-connections.contract.json: the gateways' public_hostname and request paths; cdn-front-door.contract.json: the preview's door); it holds no number of its own. The check runner (orchestration/dagster/aws/prod_check.py, check load-test) admits a scenario named here, and the launcher (infra/aws check.tf) starts that scenario's instances, each one execution segment of it (k6's own way to split one test across machines). orchestration/tests/test_load_test.py holds the plan to the budget: every scenario's planned requests within its budget_requests, their sum within cost.request_budget, and that budget's worst case within cost.cap_usd. A later round (filters, search, the data API, signed-in reads) adds its flows and kinds here and keeps these numbers.",
+  "schema_version": "foundation-platform.load_test.v1",
+  "decision": "docs/adr/0649-load-tests-are-code-run-from-aws-seoul-through-the-check-path-with-scenarios-and-slos-declared-once.md",
+  "tile_manifest": {
+    "door": "web_preview",
+    "path": "/catalog/v1/vector-tiles/runtime-manifest",
+    "relay_prefix": "/edge/tiles",
+    "reason": "The runtime manifest the map reads (GZ-ADR-0036). Its own public edge is planned, so today the one served copy is the preview's (products/gongzzang/scripts/web-preview/deploy.sh), whose tile templates point at the preview's relay (relay_prefix); the script takes the release ids from it and asks the tile gateway's public host for the tiles, as the product's web app does."
+  },
+  "sampling": {
+    "bbox": [
+      124.6,
+      33.1,
+      131.9,
+      38.62
+    ],
+    "seed_unit": "parcels",
+    "seed_zoom": 14,
+    "seeds": 60,
+    "min_seeds": 10,
+    "max_probes": 300,
+    "probe_batch": 25,
+    "reason": "Every PNU and tile a test asks is drawn at run time from what is served, never written here (the repository is public): random seed_zoom tiles of seed_unit inside the country's bounding box, kept when the tile has parcels; a flow clicks a PNU it finds in a parcel tile it loaded. Each instance draws its own seeds in setup, at most max_probes tile reads. The bounding box is the sampling's input, not a place (public-repository-safety: reviewed-runtime-coordinate-inputs)."
+  },
+  "flows": {
+    "journey": {
+      "units": [
+        "parcels",
+        "zoning",
+        "complex"
+      ],
+      "start_zoom": 14,
+      "viewport_radius": 1,
+      "parcel_lanes": [
+        "parcel-court-auction",
+        "parcel-demolitions",
+        "parcel-energy",
+        "parcel-factories",
+        "parcel-nearby",
+        "parcel-ownership",
+        "parcel-real-transaction",
+        "parcel-register-masters",
+        "parcel-regulation-zones",
+        "parcel-sub-parcels"
+      ],
+      "building": true,
+      "page_path": "/listings?p=parcel:{pnu}.summary",
+      "think_seconds": [
+        0.5,
+        1.5
+      ],
+      "max_requests_per_iteration": 76,
+      "reason": "A visitor's one look: a 3x3 viewport of the map units at start_zoom, a pan (one new column), a zoom in (a 3x3 viewport one zoom deeper), a click on a parcel of the centre tile (the parcel document, the lanes the summary card shows (components/panels/parcel/summary.tsx) and the building document), then the listings page of that parcel on the preview. Each step after a think time. A unit is asked only within its layer's tile zooms (the manifest's). max_requests_per_iteration bounds it: units x (9 + 3 + 9) + 1 + lanes + building + page; the script refuses to start when the flow could ask more."
+    },
+    "cold": {
+      "zoom": 16,
+      "jitter_tiles": 32,
+      "pnus_per_tile": 3,
+      "max_requests_per_iteration": 4,
+      "reason": "The cache-cold path: a parcel tile at zoom, near a random seed and jittered so nearly every tile is one nobody asked (2^16 tiles a side), then the parcel documents of up to pnus_per_tile of its PNUs, which nobody asked either."
+    }
+  },
+  "slo": {
+    "kinds": {
+      "tile": {
+        "p95_ms": 300,
+        "p99_ms": 1000,
+        "expected_statuses": [
+          200,
+          204,
+          304
+        ]
+      },
+      "panel": {
+        "p95_ms": 300,
+        "p99_ms": 1000,
+        "expected_statuses": [
+          200,
+          404
+        ]
+      },
+      "page": {
+        "p95_ms": 1500,
+        "p99_ms": 3000,
+        "expected_statuses": [
+          200
+        ]
+      }
+    },
+    "error_rate": 0.01,
+    "abort_error_rate": 0.05,
+    "abort_after": "30s",
+    "reason": "What a Korean visitor must get from the read paths, measured where the visitor stands (AWS Seoul, through the Seoul front door): a tile or a panel answer in 300 ms at p95 and a second at p99, a page in 1.5 s at p95 and 3 s at p99, at most 1% of answers outside each kind's expected statuses (a lane with no document for a PNU answers 404, which the panel shows as empty; an empty tile is 204). A test stops itself when more than abort_error_rate of every answer fails for abort_after (the ramp's break point). Round 1 sets these from the first measurements' order (the 2026-12-11 probe: a cold tile 1.2 s, a cached one tens of ms); a round that changes them changes them here, and CI and every round read the same numbers."
+  },
+  "report": {
+    "caches": [
+      "hit",
+      "miss",
+      "refreshhit",
+      "error",
+      "none",
+      "other"
+    ],
+    "trend_caches": [
+      "hit",
+      "miss",
+      "refreshhit"
+    ],
+    "cf_caches": [
+      "hit",
+      "miss",
+      "dynamic",
+      "bypass",
+      "expired",
+      "revalidated",
+      "none",
+      "other"
+    ],
+    "colos": [
+      "ICN",
+      "NRT",
+      "KIX",
+      "FUK",
+      "HKG",
+      "TPE",
+      "SIN",
+      "LAX",
+      "SJC",
+      "SEA",
+      "none",
+      "other"
+    ],
+    "pops": [
+      "ICN",
+      "NRT",
+      "KIX",
+      "HKG",
+      "TPE",
+      "SIN",
+      "none",
+      "other"
+    ],
+    "statuses": [
+      "200",
+      "204",
+      "304",
+      "400",
+      "403",
+      "404",
+      "429",
+      "500",
+      "502",
+      "503",
+      "504",
+      "0",
+      "other"
+    ],
+    "reason": "The answer counts the summary carries per kind: the front door's X-Cache (hit, miss, ...), Cloudflare's cf-cache-status, the Cloudflare colo of cf-ray, the CloudFront edge of X-Amz-Cf-Pop and the status; and per kind the answer time by the front door's verdict (trend_caches) and the Server-Timing parts (CloudFront's wait for the origin and its first byte to us, the Worker's time), so the report tells the front door's edge from Cloudflare's and what a miss costs (coordinator 2026-12-11). k6 sums a tag only for a sub-metric it declares, so the values are listed; a value outside the list counts as other."
+  },
+  "scenarios": {
+    "smoke": {
+      "instances": 1,
+      "flow": "journey",
+      "budget_requests": 6000,
+      "executor": "constant-arrival-rate",
+      "rate": 1,
+      "timeUnit": "1s",
+      "duration": "1m",
+      "preAllocatedVUs": 10,
+      "maxVUs": 40
+    },
+    "journey": {
+      "instances": 2,
+      "flow": "journey",
+      "budget_requests": 26000,
+      "executor": "constant-arrival-rate",
+      "rate": 1,
+      "timeUnit": "1s",
+      "duration": "5m",
+      "preAllocatedVUs": 20,
+      "maxVUs": 80
+    },
+    "ramp": {
+      "instances": 4,
+      "flow": "journey",
+      "budget_requests": 1385000,
+      "executor": "ramping-arrival-rate",
+      "startRate": 1,
+      "timeUnit": "1s",
+      "preAllocatedVUs": 400,
+      "maxVUs": 1600,
+      "stages": [
+        {
+          "target": 1,
+          "duration": "1m"
+        },
+        {
+          "target": 2,
+          "duration": "15s"
+        },
+        {
+          "target": 2,
+          "duration": "1m"
+        },
+        {
+          "target": 4,
+          "duration": "15s"
+        },
+        {
+          "target": 4,
+          "duration": "1m"
+        },
+        {
+          "target": 8,
+          "duration": "15s"
+        },
+        {
+          "target": 8,
+          "duration": "1m"
+        },
+        {
+          "target": 16,
+          "duration": "15s"
+        },
+        {
+          "target": 16,
+          "duration": "1m"
+        },
+        {
+          "target": 32,
+          "duration": "15s"
+        },
+        {
+          "target": 32,
+          "duration": "1m"
+        },
+        {
+          "target": 64,
+          "duration": "15s"
+        },
+        {
+          "target": 64,
+          "duration": "1m"
+        },
+        {
+          "target": 128,
+          "duration": "15s"
+        },
+        {
+          "target": 128,
+          "duration": "1m"
+        }
+      ]
+    },
+    "spike": {
+      "instances": 4,
+      "flow": "journey",
+      "budget_requests": 262000,
+      "executor": "ramping-arrival-rate",
+      "startRate": 2,
+      "timeUnit": "1s",
+      "preAllocatedVUs": 200,
+      "maxVUs": 800,
+      "stages": [
+        {
+          "target": 2,
+          "duration": "2m"
+        },
+        {
+          "target": 20,
+          "duration": "30s"
+        },
+        {
+          "target": 20,
+          "duration": "2m"
+        },
+        {
+          "target": 2,
+          "duration": "30s"
+        },
+        {
+          "target": 2,
+          "duration": "1m"
+        }
+      ]
+    },
+    "cold": {
+      "instances": 2,
+      "flow": "cold",
+      "budget_requests": 25000,
+      "executor": "constant-arrival-rate",
+      "rate": 20,
+      "timeUnit": "1s",
+      "duration": "5m",
+      "preAllocatedVUs": 40,
+      "maxVUs": 200
+    },
+    "soak": {
+      "instances": 2,
+      "flow": "journey",
+      "budget_requests": 138000,
+      "executor": "constant-arrival-rate",
+      "rate": 1,
+      "timeUnit": "1s",
+      "duration": "30m",
+      "preAllocatedVUs": 20,
+      "maxVUs": 80
+    }
+  },
+  "scenarios_reason": "Each scenario is one k6 scenario (executor and its shape as k6 names them, rates in journeys a second across every instance), its flow, its instances (the launcher's fan-out, each instance one execution segment, so the rates divide among them) and budget_requests, the most requests it may send (its planned journeys times the flow's bound, plus every instance's setup). smoke and journey are the baseline; ramp doubles the rate each minute to 128 journeys a second and stops at the abort error rate or its budget; spike goes from 2 to 20 (10x) in 30 s; cold is the cache-cold path; soak holds the baseline 30 minutes. A running instance also stops itself once it has run its share of budget_requests (exec.test.abort).",
+  "cost": {
+    "cap_usd": 10,
+    "request_budget": 1900000,
+    "worst_case_usd_per_million_requests": 4.96,
+    "aws_usd_estimate": 0.25,
+    "reason": "The owner's cap for all of round 1 (2026-12-11): Cloudflare Workers and R2, the front door and the AWS tasks. request_budget is the most every scenario together may send. Its worst case assumes no free tier is left anywhere: per million requests, CloudFront's Korean HTTPS requests 1.20 USD and its transfer 3.00 (an answer of 25 KB on average at 0.120 USD a GB; the 2026-12-11 probe's dense parcel tile was 42 KB gzip, a cached answer leaves brotli smaller), Workers requests 0.30 and CPU 0.10 (5 ms each at 0.02 USD per million ms), R2 Class B reads 0.36 (every request a read): 4.96 USD. 1.9 million requests are then 9.42 USD, and the tasks (Fargate Spot ARM in Seoul, about 4 task-hours of 4 vCPU and 8 GB, and their public IPv4 addresses) about 0.25: under the cap with nothing free. With the free tiers this month still has (Workers Paid's 10 million requests, R2's 10 million Class B reads, CloudFront's always-free 10 million requests and 1 TB), the expected cost is the tasks alone. Computed, not measured; the report restates it from what was billed."
+  }
+}

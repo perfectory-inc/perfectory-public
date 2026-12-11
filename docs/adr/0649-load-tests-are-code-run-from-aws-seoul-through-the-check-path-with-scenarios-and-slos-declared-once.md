@@ -1,0 +1,82 @@
+# ADR 0649: 부하 시험은 코드다 — AWS 서울에서 점검 길(ADR-0648)로 돌고, 시나리오·SLO·예산은 계약 하나에 한 번만 적는다
+
+- Status: Accepted
+- Date: 2026-12-11
+
+## Context
+
+사장 요청(2026-12-11, W139): 대기업 수준의 공격적인 부하 시험. 1회차는 오늘의 읽기 길, 2회차는 필터·검색·데이터 API·로그인이 생긴 뒤다. 2회차가 1회차를 그대로 다시 쓰도록 만든다.
+
+걸리는 사실(2026-12-11 실측·조사):
+
+- 사용자가 읽는 길은 모두 Cloudflare Worker 다(`lib/api/*`). 다만 tiles·catalog·buildings·unit-prices·web-preview 다섯 이름은 서울 CloudFront 앞문 뒤에 있다(ADR-0461, `cdn-front-door.contract.json`). 응답에 `X-Cache`·`X-Amz-Cf-Pop: ICN…` 이 붙고, Cloudflare 의 `cf-ray` 는 앞문이 원점으로 간 colo 를 보인다(ICN). 앞문 계정의 예산은 CloudFront 상시 무료 한도(한 달 요청 1,000만·1 TB)이고 첫 1센트에 메일이 간다.
+- 미리보기의 런타임 매니페스트(`/catalog/v1/vector-tiles/runtime-manifest`)가 지금 유일하게 공개된 타일 목록이다. 필지 타일 하나(z15, 도심)는 gzip 42 KB 에 PNU 1,436 개를 담고, 차가운 첫 요청은 1.2 초(Worker 1.18 초), 데운 뒤에는 수십 ms 다.
+- 계정의 Worker 요청은 12월 1~11일 약 25만 건이다(GraphQL Analytics). Workers Paid 포함분은 한 달 1,000만, R2 Class B 무료분은 1,000만이다.
+- AWS 의 작업은 NAT 인스턴스 하나(fck-nat, c6gn.medium, 기준 1.6 Gbps)로 나간다(`network.egress`). 이 NAT 는 운영 적재의 유일한 출구이고, 2026-12-05 에 기준 대역에 붙어 적재가 실패한 적이 있다(`alarms.nat_saturated`).
+- 운영 점검 길(ADR-0648)이 이미 있다: perfectory-ops 의 workflow_dispatch(main) → OIDC 역할 → Step Functions 실행기 → ECS 일회성 작업 → 로그 → collect.
+- 노트북에서는 부하를 내지 않는다(사장). 1회차 전체 비용 상한은 10 USD 다.
+- 공짱에 k6 시나리오 묶음이 이미 있다(`products/gongzzang/tests/load`, `docs/testing/load.md`). 대상은 공짱 Rust API(`api-read-mix`·`map-marker-mix`·`capacity-stress`)다. 대상 호스트와 잰 용량은 비공개 운영자 입력이고, 커밋된 목록은 `.invalid` 대상과 상한 1 로 묶여 있다(`public-fixture-safety.py`). 그 문서는 "운영 사용자 트래픽 경로에 stress·spike·soak 를 돌리지 않는다" 고 한다. 오늘의 엣지 읽기 길은 그 묶음의 대상이 아니다. 출시 전이라 사용자는 미리보기를 보는 팀뿐이다.
+
+검토한 도구:
+
+| 후보 | 판단 |
+|---|---|
+| k6(OSS, Grafana) | 채택. 시나리오·실행기(executor)·임계(threshold)를 스크립트 옵션으로 선언하고, 여러 기계로 나눌 때는 실행 구간(execution segment)으로 같은 시험을 겹치지 않게 나눈다(공식 문서 Running distributed tests). 정적 바이너리 하나라 우리 이미지에 그대로 넣는다. |
+| k6-operator | 구간 나누기를 Kubernetes 위에서 대신 해 줄 뿐이다. 우리에게 Kubernetes 가 없다. |
+| Grafana Cloud k6 | 돈이 들고(분 단위 과금), 결과가 우리 밖에 남는다. 서울 부하 지역 선택도 유료 범위다. |
+| Locust | 파이썬 이벤트 루프라 같은 vCPU 에서 k6 보다 낮은 초당 요청을 낸다. 분산은 마스터·워커 프로세스를 직접 묶어야 한다. |
+| Gatling·Artillery | JVM·Node 런타임과 별도 DSL 이 더 들어온다. 이미 쓰는 것이 없다. |
+
+## Decision
+
+1. **도구는 k6 다.** 버전은 버전 계약의 이미지 하나로 고정한다(`tools/technology-versions.contract.json` `container_images` 의 `grafana/k6:<버전>`). 코드 위치 이미지(`Dockerfile.aws`)가 그 이미지에서 바이너리를 복사한다. 그래서 시험은 언제나 공개 저장소에 병합된 코드로 돈다.
+2. **선언은 한 번, 계약 하나다.** `platforms/foundation-platform/config/load-test.contract.json` 이 다음을 가진다.
+   - 시나리오: k6 실행기와 그 모양, 흐름, 인스턴스 수, 요청 예산
+   - 흐름: 여정·차가운 길의 단계와 요청 상한
+   - SLO: 종류(tile·panel·page)마다 p95·p99·기대 상태, 오류율, 스스로 멈추는 오류율
+   - 보고할 값의 목록, 비용 모형과 상한
+
+   스크립트(`orchestration/load/read-paths.js`)는 옵션·임계·흐름을 이 계약에서 만든다. 호스트는 그것을 가진 계약(`r2-connections`·`cdn-front-door`)에서 읽는다. 스크립트에는 숫자도 호스트도 없다. 2회차와 CI 는 같은 숫자를 읽는다. 가드는 `orchestration/tests/test_load_test.py` 다.
+3. **실행은 점검 길이다.** 새 역할·새 워크플로를 만들지 않는다.
+   1. 작업자가 perfectory-ops 의 `prod-check` 를 `check=load-test`, `args={"scenario": "<이름>"}` 로 부른다.
+   2. 실행기가 그 점검을 시나리오의 인스턴스 수만큼 Map 으로 띄운다.
+   3. 각 인스턴스는 `instance`·`instances` 와 `start_at`(실행 시작 + `checks.load.start_delay_seconds`)을 받는다. Spot 작업이 몇 분씩 다르게 떠도 함께 시작한다.
+   4. 러너(`prod_check.py` `load-test`)가 이를 계약의 꼴로 다시 검사한다. 그 뒤 k6 를 자기 실행 구간(`i/n:(i+1)/n`)으로 돌리고, 요약의 지표마다 한 줄과 판정 한 줄(k6 종료 코드, SLO 유지 여부, 가장 바빴던 CPU, k6 의 마지막 로그)을 낸다.
+   5. collect 가 Map 이 띄운 모든 작업의 로그를 모은다.
+4. **부하 작업은 자기 작업이다.** 작업 정의 `checks.load.family` 다.
+   - 점검 작업과 같은 이미지·진입점을 쓴다. 작업 역할은 없다. k6 는 AWS 도 비밀도 읽지 않는다.
+   - 보안 그룹은 자기 것이다. HTTPS 로 나가기만 하고 들어오는 것은 없다.
+   - 공용 서브넷에서 자기 공인 주소로 나간다(`network.egress.exceptions` 의 유일한 예외).
+   - 운영 적재의 NAT 는 시험의 응답을 나르지 않는다. 부하도 한 주소가 아니라 인스턴스 수만큼의 주소에서 온다.
+   - 용량은 계약의 Spot 전략이다.
+5. **표본은 실행할 때 뽑는다.** 각 인스턴스의 setup 이 표본을 만든다.
+   - 런타임 매니페스트에서 릴리스 id 를 읽는다.
+   - 나라 경계 상자 안의 무작위 z14 필지 타일을 읽고, 필지가 있는 타일을 씨앗으로 둔다.
+   - 흐름은 자기가 읽은 필지 타일의 PNU 를 누른다.
+
+   저장소에는 PNU 도 지명도 적지 않는다(공개 저장소).
+6. **비용은 계획 단계에서 막고, 실행 중에도 막는다.**
+   - 시나리오마다 계획한 요청(여정 수 × 흐름 상한 + setup)이 `budget_requests` 안이다.
+   - 그 합이 `cost.request_budget` 안이다.
+   - 무료 한도가 하나도 남지 않았다고 가정한 최악 비용(`worst_case_usd_per_million_requests`)과 작업 비용의 합이 `cost.cap_usd` 안이다(시험이 검사한다).
+   - 도는 인스턴스는 자기 몫의 예산을 다 쓰면 스스로 멈춘다(`exec.test.abort`, 종료 코드 108).
+   - 오류율이 `slo.abort_error_rate` 를 `slo.abort_after` 동안 넘으면 멈춘다(임계 `abortOnFail`, 종료 코드 99). 이것이 램프의 한계점이다.
+7. **잰 것은 사용자가 서는 곳의 값이다.** 서울에서 앞문을 거쳐 잰다. 지연은 종류별 p50·p95·p99 로 낸다. 응답 수는 종류마다 앞문 `X-Cache`, Cloudflare `cf-cache-status`, `cf-ray` 의 colo, 앞문 `X-Amz-Cf-Pop`, 상태별로 낸다. Worker CPU·오류와 R2 연산 수는 Cloudflare GraphQL Analytics 에서 시험 시간 창으로 읽는다. 백분위는 인스턴스마다다. 구간이 부하를 고르게 나누므로 각 인스턴스가 전체의 표본이다. 보고서는 인스턴스 중 가장 나쁜 값을 쓴다.
+8. **공짱 API 묶음과의 관계.** 플랫폼 엣지의 읽기 길은 이 계약이 맡는다. 공짱 API 묶음은 자기 대상(공짱 Rust API)을 맡는다. 같은 도구(k6)와 같은 SLO 꼴(p95 300 ms·p99 1 s·오류 1%)을 쓴다. 엣지 읽기 길의 spike·soak 는 사장의 2026-12-11 요청이고, 출시 전이라 사용자 트래픽에 닿지 않는다. 출시 뒤에는 같은 시나리오를 운영 경로에 돌리기 전에 그때의 사용자 트래픽을 보고 다시 정한다. `docs/testing/load.md` 의 안전 규칙에 이 예외를 적는다.
+9. **2회차는 덧붙인다.** 새 흐름·종류·SLO 를 같은 계약에 더하고, 같은 스크립트·러너·실행기로 돈다. 공짱 API(검색·필터·로그인한 읽기)가 그때 AWS 에 서 있으면, 그 흐름도 이 계약과 이 실행 길로 옮긴다. 그러면 공짱 묶음의 SLO 목록은 이 계약을 가리킨다. 이 ADR 을 대체하지 않고 덧붙이는 결정으로 다룬다.
+
+## Consequences
+
+- **처음 묶음**(W139):
+  - 계약·스크립트·러너·실행기 분기·부하 작업 정의·보안 그룹·버전 고정·시험
+  - perfectory-ops 의 collect 가 Map 의 여러 작업을 모으게 하는 변경
+- **비용.** 1회차 계획은 시나리오 여섯 개, 요청 약 184만 건이다.
+  - 무료 한도가 없다고 쳐도 최악 9.4 USD 에 작업 약 0.25 USD 로 상한 10 USD 아래다.
+  - 이번 달 남은 무료 한도(Workers 1,000만, R2 Class B 1,000만, CloudFront 1,000만·1 TB) 안이면 예상 비용은 작업뿐이다.
+  - 실제 청구는 보고서가 다시 적는다.
+- **한계.**
+  - 시험은 앞문 하나의 서울 POP 에서 들어오므로, 여러 통신사·지역 사용자의 분포는 아니다. colo 경로는 앞문이 원점으로 간 길이다.
+  - Worker 캐시 API 의 적중은 `cf-cache-status` 에 나타나지 않으므로, Worker 적중은 Analytics 의 R2 읽기 수로 본다.
+  - Spot 회수로 인스턴스 하나가 빠지면 그 구간의 부하가 빠진다. 판정 줄에 그 인스턴스가 없다.
+  - 앞문 계정의 사용량은 이 길로 읽지 못한다. 앞문 비용은 요청 수와 바이트로 추정한다.
+- 묻지 않고 바꾸지 않는 것: zone·WAF·봇 설정. 시험이 막히면 발견으로 적고 사장에게 묻는다.

@@ -31,6 +31,9 @@ COPY --from=foundation-outbox-publisher:local /etc/ssl/certs/ca-certificates.crt
 COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-outbox-publisher /opt/foundation-platform/release/foundation-outbox-publisher
 COPY --from=foundation-engine-extensions:local / /opt/foundation-platform/release/duckdb-extensions/
 COPY --from=foundation-cosign:local --chmod=0755 /cosign /usr/local/bin/cosign
+# The load test's k6 (root ADR-0649), the version contract's image: a static binary the load task runs
+# (aws/prod_check.py load-test, orchestration/load/read-paths.js).
+COPY --from=grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276 /usr/bin/k6 /usr/local/bin/k6
 
 # What the code location reads at run time, at its paths in the platform tree (the generated
 # artifacts of root ADR-0418 are made before the build, as the release's are).

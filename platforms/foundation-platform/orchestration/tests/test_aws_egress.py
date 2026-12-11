@@ -6,8 +6,8 @@ module, with one Elastic IP.
 - its role carries the workload boundary and is named within the managed names (its role, policy and instance profile
   take the module's name), it has no SSM policy and no SSH (no shell into it), and it replaces a failed instance itself;
 - it routes the private subnets' route table, and its address is the Elastic IP the stack makes;
-- the contract names every lane that keeps a public IP of its own, each with its reason, and the address-filtering
-  providers it knows.
+- the contract names every lane or check that keeps a public IP of its own, each with its reason (the load test alone,
+  root ADR-0649), and the address-filtering providers it knows.
 """
 
 from __future__ import annotations
@@ -62,12 +62,21 @@ class NoTaskHoldsAPublicAddress(unittest.TestCase):
     """Every task of both stacks sits in the private subnets with no public IPv4 address and goes out through the NAT
     instance: the services, the one-off tasks (pre-deploy.sh, probe.sh) and so the runs, which take the daemon's network
     (dagster.yaml use_current_ecs_task_config) and give it to their Pipes tasks (collect_lane.child_task_kwargs). A
-    lane that must keep its own address is an exception the contract names (network.egress.exceptions), and none does."""
+    lane or check that must keep its own address is an exception the contract names (network.egress.exceptions): the load
+    test's instances alone (root ADR-0649), which the launcher starts in the public subnets with their own group."""
 
     STACKS = (STACK, PLATFORM / "infra" / "aws-lakekeeper")
 
     def test_no_service_and_no_one_off_task_asks_for_a_public_address(self) -> None:
-        self.assertEqual(aws_stack.contract()["network"]["egress"]["exceptions"], {})
+        contract = aws_stack.contract()
+        self.assertEqual(list(contract["network"]["egress"]["exceptions"]), [contract["checks"]["load"]["name"]])
+        # The one public address: the launcher's load branch, in check.tf alone.
+        for directory in self.STACKS:
+            for path in sorted(directory.glob("*.tf")):
+                text = path.read_text(encoding="utf-8")
+                expected = 1 if path == STACK / "check.tf" else 0
+                self.assertEqual(text.count('AssignPublicIp = "ENABLED"'), expected, path.name)
+                self.assertEqual(text.count("aws_subnet.public : subnet.id"), expected, path.name)
         for directory in self.STACKS:
             for path in sorted(directory.glob("*.tf")):
                 text = path.read_text(encoding="utf-8")
@@ -104,9 +113,9 @@ class TheContractNamesTheExceptions(unittest.TestCase):
         self.assertIn(egress["nat"]["zone"], aws_stack.contract()["network"]["public_subnets"])
         # Written from the stack's output nat_public_ip once the NAT exists (2026-12-04): the tasks go out from it.
         self.assertRegex(egress["address"], r"^\d+\.\d+\.\d+\.\d+$")
-        lanes = aws_stack.contract()["collect"]["lanes"]
+        named = set(aws_stack.contract()["collect"]["lanes"]) | set(aws_stack.contract()["checks"]["names"])
         for lane, reason in egress["exceptions"].items():
-            self.assertIn(lane, lanes)
+            self.assertIn(lane, named)
             self.assertTrue(reason.strip(), lane)
         self.assertEqual(sorted(egress["filtering_providers"]), ["ca.kapanet.or.kr", "rt.molit.go.kr"])
         for provider, reason in egress["filtering_providers"].items():

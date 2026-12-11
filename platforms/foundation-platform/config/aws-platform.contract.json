@@ -271,8 +271,10 @@
       "runs_zone_reason": "W136 (coordinator 2026-12-11): the runs, and every task a run starts, sit in the NAT's zone; the services stay in every zone. Cost Explorer 2026-12-10 UTC: 2,438 GB across zones (APN2-DataTransfer-Regional-Bytes, 24.38 USD; 308 GB on 12-09 and under 90 GB a day before, as lanes moved in). CloudTrail RunTask 2026-12-10 10-14Z: all 66 Dagster runs and the 18 parcel-tile tasks in the private subnet of ap-northeast-2c, the daemon's (a run takes the daemon's network, dagster.yaml use_current_ecs_task_config, and collect_lane.child_task_kwargs gives it to its tasks), while the one NAT is in ap-northeast-2a: every byte a run reads from R2 or a registry crossed a zone twice over. Infra/aws dagster.tf places the daemon, and so every run, in the NAT's zone. Weighed against Well-Architected's one NAT per zone: a second c6gn.medium is 0.04875 USD an hour (AWS Price List, ap-northeast-2) plus its Elastic IP at 0.005, about 39 USD a month, and it would be a second outbound address where this contract keeps one for the providers that allowlist (address_reason, filtering_providers); placing the runs costs nothing. Resilience is unchanged: the NAT is one instance in one zone (fck-nat ha_mode replaces it there), so a run outside its zone did not survive that zone's loss either; the webserver and the other services stay in every zone.",
       "address": "3.36.211.182",
       "address_reason": "The platform's one outbound address: the NAT instance's Elastic IP (infra/aws nat.tf), which every task in the private subnets goes out through. Written here from the stack's output nat_public_ip once the first apply has made it, so this is the one place a provider that allowlists is told the address.",
-      "exceptions": {},
-      "exceptions_reason": "A lane that must keep a public IP of its own would be named here with its reason (coordinator 2026-12-04, not ad hoc). None does: no AWS lane asks either known address-filtering provider (filtering_providers).",
+      "exceptions": {
+        "load-test": "Root ADR-0649 (W139, 2026-12-11): the load test's instances (checks.load) go out from public addresses of their own in the public subnets, not through the NAT instance. The NAT is the production loads' one way out, and a load test's answers alone (thousands of requests a second, tens of MB/s) are a large share of its baseline (alarms.nat_saturated); a load from one address is also not the many addresses of real visitors. The tasks have no task role and a security group that takes nothing in; their addresses cost 0.005 USD an hour each while they run."
+      },
+      "exceptions_reason": "A lane or a check that must keep a public IP of its own is named here with its reason (coordinator 2026-12-04, not ad hoc). No lane does: no AWS lane asks either known address-filtering provider (filtering_providers). The one check that does is the load test (root ADR-0649).",
       "filtering_providers": {
         "ca.kapanet.or.kr": "Drops 43.200-43.202 (W101c probe 2026-11-28: 43.202.14.36 timed out). No AWS lane asks it: the court lane's appraisal phase is off on AWS (root ADR-0635 section 7, owner 2026-12-02 (d)).",
         "rt.molit.go.kr": "Admits only 43.201-43.202 (W101c probe 2026-11-28: 43.202.14.36 got 200). No AWS lane asks it: the rt.molit collector is off (owner 2026-12-03, root ADR-0635's 2026-12-03 addendum)."
@@ -3082,7 +3084,15 @@
       "aws-describe": { "cpu": 256, "memory": 512 },
       "dagster-runs": { "cpu": 256, "memory": 512 },
       "logs-query": { "cpu": 256, "memory": 512 },
-      "lake-snapshot": { "cpu": 256, "memory": 512 }
+      "lake-snapshot": { "cpu": 256, "memory": 512 },
+      "load-test": { "cpu": 4096, "memory": 8192 }
+    },
+    "load": {
+      "name": "load-test",
+      "family": "perfectory-platform-load",
+      "security_group": "perfectory-platform-load",
+      "start_delay_seconds": 180,
+      "reason": "Root ADR-0649: the load test is a check of its own task. The launcher sends the check named here to a Map of its scenario's instances (config/load-test.contract.json scenarios.<name>.instances; every instance one execution segment of the scenario) instead of the one check task: each instance runs as the task family named here, the same image and entry point as the check task but with no task role (k6 reads no AWS and no secret), its own security group (out to HTTPS alone, nothing in) and a public address in the public subnets (network.egress.exceptions), at the size checks.names gives it. Every instance gets start_at, the execution's start plus start_delay_seconds, and waits for it, so Spot tasks that start minutes apart load together. Its rows go to the checks' log group under the same stream prefix, one stream per instance."
     },
     "catalog_principal": "checker",
     "container": "check",
