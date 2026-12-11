@@ -568,6 +568,12 @@ enum Command {
     PublishBuildingByPnuServingManifest,
     #[command(name = "show-parcel-by-pnu-serving-state")]
     ShowParcelByPnuServingState,
+    /// A takeover's document pairs, read from standard input a JSON line each, compared field by
+    /// field as a switch across catalogs compares them (root ADR-0564 §6-5, 2026-12-10 addendum
+    /// (a)): the probe's takeover step asks this, so one implementation compares. One-off: goes
+    /// with the by-PNU publisher's `section_packs::takeover`.
+    #[command(name = "compare-takeover-documents")]
+    CompareTakeoverDocuments,
     #[command(name = "show-building-by-pnu-serving-state")]
     ShowBuildingByPnuServingState,
     #[command(name = "verify-parcel-by-pnu-serving-rebase")]
@@ -905,6 +911,13 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::ExportParcelByPnuServing => Box::pin(parcel_by_pnu_serving_export::run()),
         Command::ShowParcelByPnuServingState => Box::pin(by_pnu_serving_state::run_parcel()),
+        Command::CompareTakeoverDocuments => Box::pin(async {
+            let compared = building_by_pnu_serving_export::section_packs::compare_documents(
+                std::io::stdin().lock(),
+            )?;
+            println!("{compared}");
+            Ok(())
+        }),
         Command::ShowBuildingByPnuServingState => Box::pin(by_pnu_serving_state::run_building()),
         Command::VerifyParcelByPnuServingRebase => Box::pin(by_pnu_serving_rebase::run_parcel()),
         Command::ExportVWorldCadastralShapefileSilverHandoff => {

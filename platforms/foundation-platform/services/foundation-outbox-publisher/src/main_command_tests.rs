@@ -1010,6 +1010,17 @@ fn export_parcel_by_pnu_serving_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The probe's takeover step asks the publisher to compare a takeover's documents (root ADR-0564
+/// §6-5, 2026-12-10 addendum (a)).
+#[test]
+fn compare_takeover_documents_command_is_explicit() -> anyhow::Result<()> {
+    assert_eq!(
+        parse_command(["foundation-outbox-publisher", "compare-takeover-documents"])?,
+        Command::CompareTakeoverDocuments
+    );
+    Ok(())
+}
+
 /// The scheduled by-PNU bakes ask these before scanning anything (root ADR-0122).
 #[test]
 fn show_by_pnu_serving_state_commands_are_explicit() -> anyhow::Result<()> {

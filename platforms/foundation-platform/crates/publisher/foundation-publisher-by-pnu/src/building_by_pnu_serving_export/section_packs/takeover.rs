@@ -60,6 +60,7 @@ use crate::by_pnu_serving_store::ByPnuServingStore;
 use crate::r2_layout::by_pnu_packs;
 
 mod fields;
+pub use fields::compare_documents;
 
 /// What reads a served Basin table's rows: the publisher's `DuckDB` (root ADR-0559 §1: no new caller
 /// of the hand-written scan), which lives in the executable, since a lane crate depends on the core
