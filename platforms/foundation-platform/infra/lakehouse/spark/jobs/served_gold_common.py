@@ -22,28 +22,25 @@ The bake handoff is unit-agnostic: one row per feature,
     {"feature_id": ..., "properties": {<tile property>: <text>}, "geometry_wkb_hex": ...,
      "geometry_srid": ..., "origin": "source" | "edit"}
 
-and the summary names the unit, its feature id property and its CRS
-(`SERVED_SUMMARY_SCHEMA_VERSION`, read by `bake-lakehouse-tiles`).
+## The handoff: create-only parts (root ADR-0133 §2)
 
-## The v2 handoff: many parts (root ADR-0133 §2)
+Every unit hands the bake the same shape (`SERVED_SUMMARY_SCHEMA_VERSION`, read by
+`bake-lakehouse-tiles` and the AWS tile assets): a parts directory and a summary. This section is
+the contract the jobs and the oven cite; nothing else restates it.
 
-A unit too large for one driver-written file (parcels: about forty million rows) hands the bake
-`SERVED_SUMMARY_SCHEMA_VERSION_V2` instead. This section is the contract both the job and the oven
-cite; nothing else restates it.
-
-- Every part line is the v1 row above, byte for byte: `bake_handoff_line` writes both.
+- Every part line is the row above, byte for byte: `bake_handoff_line` writes it.
 - For parcels `feature_id` is the PNU, `properties` is `{}`, and the summary's
   `feature_id_property` is `pnu`; the oven takes the id property from `feature_id` and refuses a
   row that repeats it as a property, so the tile carries exactly `pnu`.
-- The v2 summary is every v1 field plus `source_snapshot_id` (the one Silver snapshot read) and
-  `handoff_parts`: `[{"path", "rows", "sha256"}]`, where `path` is relative to `output_path` (the
-  parts directory; never absolute, never `..`), `rows` counts the part's lines and `sha256` is the
-  lowercase hex digest of the part file's bytes. The rows of all parts add up to
-  `served_row_count`.
-- Parts are written create-only by the Spark executors; the driver only sees one
-  `(path, rows, sha256)` triple per part, never a row. A partition with no rows writes no part.
-
-The v1 summary and single-file handoff of the complex and admin units are unchanged.
+- The summary names the unit, its feature id property and its CRS, and `handoff_parts`:
+  `[{"path", "rows", "sha256"}]`, where `path` is relative to `output_path` (the parts directory;
+  never absolute, never `..`), `rows` counts the part's lines and `sha256` is the lowercase hex
+  digest of the part file's bytes. The rows of all parts add up to `served_row_count`.
+- Only the parcels summary names `source_snapshot_id`, the one Silver snapshot read: the parcels
+  bake binds it (ADR-0133 §5), and no other unit's does.
+- A large unit's parts are written create-only by the Spark executors (`write_handoff_parts`); the
+  driver only sees one `(path, rows, sha256)` triple per part, never a row. A small unit's driver
+  writes its one part (`write_one_part`). A partition with no rows writes no part.
 """
 
 from __future__ import annotations
@@ -66,8 +63,7 @@ from platform_contracts import (
     spark_sql_type,
 )
 
-SERVED_SUMMARY_SCHEMA_VERSION = "foundation-platform.polygon_served_gold.v1"
-SERVED_SUMMARY_SCHEMA_VERSION_V2 = "foundation-platform.polygon_served_gold.v2"
+SERVED_SUMMARY_SCHEMA_VERSION = "foundation-platform.polygon_served_gold.v2"
 PART_NAME_PATTERN = re.compile(r"^part-[0-9]{5}\.jsonl$")
 # The executors run `write_part` and `bake_handoff_line` from this module, so they must be able to
 # import it: a session that writes parts sets `spark.executorEnv.PYTHONPATH` to this directory.
@@ -265,7 +261,7 @@ def write_handoff_parts(
     """Writes `frame` as create-only JSONL parts from the executors and returns what each holds.
 
     `frame` carries `id_column`, `property_columns`, `geometry_wkb` (binary) and `origin`. The
-    geometry becomes lowercase WKB hex, as the v1 handoff carries it. Rows are range partitioned
+    geometry becomes lowercase WKB hex, as the handoff carries it. Rows are range partitioned
     and sorted by feature id, so one served set always yields the same parts. The executors write
     into `output_dir` directly, so it must be a path they share with the driver (`local[N]`).
     """
@@ -328,11 +324,19 @@ def verify_handoff_parts(output_dir: Path, parts: list[dict[str, Any]], served: 
         raise ValueError(f"the parts hold {total} rows, the served table {served}")
 
 
-def write_create_only(path: Path, body: str) -> None:
-    if path.exists():
-        raise FileExistsError(f"served-boundary bake handoff already exists and is evidence: {path}")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(body, encoding="utf-8")
+def write_one_part(output_dir: Path, body: str) -> list[dict[str, Any]]:
+    """Writes `body` (whole handoff lines) as the one part of the new directory `output_dir`."""
+
+    if output_dir.exists():
+        raise FileExistsError(f"served-boundary bake handoff already exists and is evidence: {output_dir}")
+    output_dir.mkdir(parents=True)
+    if not body:
+        return []
+    data = body.encode("utf-8")
+    name = "part-00000.jsonl"
+    with (output_dir / name).open("xb") as handle:
+        handle.write(data)
+    return [{"path": name, "rows": data.count(b"\n"), "sha256": hashlib.sha256(data).hexdigest()}]
 
 
 def contract_schema(contract: dict[str, Any]) -> str:
@@ -546,7 +550,19 @@ def summary(
     *, job: str, unit: str, feature_id_property: str, srid: int, gold_snapshot: str,
     through: int, handoff: int, appended: int, ledger: int, served: int, base: int,
     output: Path, generated_at: str, counts: dict[str, int], extra: dict[str, Any],
+    parts: list[dict[str, Any]], source_snapshot_id: str | None = None,
 ) -> dict[str, Any]:
+    """The summary the bake reads: the served state, the parts that hold its rows and, for parcels
+    only, the one Silver snapshot read (module docstring, "The handoff")."""
+
+    if sum(part["rows"] for part in parts) != served:
+        raise ValueError("the handoff parts do not add up to the served row count")
+    for part in parts:
+        if not PART_NAME_PATTERN.fullmatch(part["path"]):
+            raise ValueError(f"part path {part['path']!r} is not relative to the parts directory")
+    if "source_snapshot_id" in extra:
+        raise ValueError("source_snapshot_id is the parcels summary's own argument, not an extra field")
+    named = {} if source_snapshot_id is None else {"source_snapshot_id": source_snapshot_id}
     return {
         "schema_version": SERVED_SUMMARY_SCHEMA_VERSION,
         "job": job,
@@ -565,20 +581,6 @@ def summary(
         "output_path": str(output),
         **counts,
         **extra,
-    }
-
-
-def summary_v2(*, source_snapshot_id: str, parts: list[dict[str, Any]], **v1: Any) -> dict[str, Any]:
-    """The v1 summary plus the one Silver snapshot read and the parts that hold the served rows."""
-
-    if sum(part["rows"] for part in parts) != v1["served"]:
-        raise ValueError("the handoff parts do not add up to the served row count")
-    for part in parts:
-        if not PART_NAME_PATTERN.fullmatch(part["path"]):
-            raise ValueError(f"part path {part['path']!r} is not relative to the parts directory")
-    return {
-        **summary(**v1),
-        "schema_version": SERVED_SUMMARY_SCHEMA_VERSION_V2,
-        "source_snapshot_id": source_snapshot_id,
+        **named,
         "handoff_parts": [{"path": p["path"], "rows": p["rows"], "sha256": p["sha256"]} for p in parts],
     }

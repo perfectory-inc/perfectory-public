@@ -3,11 +3,12 @@ use std::io::Cursor;
 
 use serde_json::json;
 
-use super::super::pmtiles_feature_ids::tests::{archive, tile, written};
+use super::super::pmtiles_feature_ids::tests::{archive, tile};
 use super::super::pmtiles_feature_ids::{
     for_each_entry, open, open_seekable, stored, tile_id, zoom_range,
 };
 use super::super::prepare_handoff;
+use super::super::tests::one_part;
 use super::*;
 
 // Synthetic only: reserved-band PNUs (99999…) and coordinates near 10°E 10°N, no real place.
@@ -42,7 +43,9 @@ fn row(id: &str, wkb: &str) -> String {
 
 fn summary(rows: usize) -> ServedSummary {
     serde_json::from_value(json!({
-        "schema_version": "foundation-platform.polygon_served_gold.v1",
+        "schema_version": "foundation-platform.polygon_served_gold.v2",
+        "handoff_parts": [{"path": "part-00000.jsonl", "rows": rows, "sha256": "0".repeat(64)}],
+        "source_snapshot_id": "1",
         "unit": "parcels",
         "feature_id_property": "pnu",
         "geometry_srid": 4326,
@@ -56,8 +59,9 @@ fn summary(rows: usize) -> ServedSummary {
 
 fn indexed(rows: &[String]) -> anyhow::Result<Vec<Record>> {
     let text: String = rows.iter().map(|line| format!("{line}\n")).collect();
-    let file = written(text.as_bytes())?;
-    Ok(build_index(&summary(rows.len()), file.path())?.0)
+    let mut summary = summary(rows.len());
+    let handoff = one_part(&text, &mut summary)?;
+    Ok(build_index(&summary, handoff.path())?.0)
 }
 
 fn layer() -> ServedLayer {
@@ -291,13 +295,14 @@ fn the_neighbourhood_is_every_row_touching_a_dirty_tiles_minzoom_ancestor() -> a
     let index = dir.path().join("new.idx");
     write_index(&index, &indexed(&lines)?)?;
     let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
-    let file = written(text.as_bytes())?;
+    let mut summary = summary(3);
+    let handoff = one_part(&text, &mut summary)?;
     let csv = NeighbourhoodCsv {
         inner: Vec::new(),
         ids: neighbourhood_ids(&index, 14, &tiles)?,
         kept: 0,
     };
-    let prepared = prepare_handoff(&summary(3), file.path(), csv)?;
+    let prepared = prepare_handoff(&summary, handoff.path(), csv)?;
     assert_eq!(prepared.csv.kept, 2);
     let written_csv = String::from_utf8(prepared.csv.inner)?;
     assert!(written_csv.contains(A) && written_csv.contains(B) && !written_csv.contains(C));
@@ -512,9 +517,9 @@ pub(crate) fn zoning_index(rows: &[String]) -> anyhow::Result<Vec<Record>> {
             )
         })
         .collect();
-    let file = written(text.as_bytes())?;
-    let summary: ServedSummary = serde_json::from_value(json!({
-        "schema_version": "foundation-platform.polygon_served_gold.v1",
+    let mut summary: ServedSummary = serde_json::from_value(json!({
+        "schema_version": "foundation-platform.polygon_served_gold.v2",
+        "handoff_parts": [],
         "unit": "zoning",
         "feature_id_property": "zone_id",
         "geometry_srid": 4326,
@@ -523,7 +528,8 @@ pub(crate) fn zoning_index(rows: &[String]) -> anyhow::Result<Vec<Record>> {
         "served_row_count": rows.len(),
         "status": "ready",
     }))?;
-    Ok(build_index(&summary, file.path())?.0)
+    let handoff = one_part(&text, &mut summary)?;
+    Ok(build_index(&summary, handoff.path())?.0)
 }
 
 /// Every tile of `zooms` a box touches, as the dirty set names them.
@@ -630,12 +636,13 @@ fn an_index_built_in_sorted_runs_is_the_index_built_at_once() -> anyhow::Result<
         .map(|(id, lon)| row(id, &square(lon, 10.0, 0.001)))
         .collect();
     let text: String = rows.iter().map(|line| format!("{line}\n")).collect();
-    let file = written(text.as_bytes())?;
+    let mut summary_four = summary(rows.len());
+    let handoff = one_part(&text, &mut summary_four)?;
     let dir = tempfile::tempdir()?;
     let (at_once, in_runs) = (dir.path().join("once.idx"), dir.path().join("runs.idx"));
-    let columns = build_index_file(&summary(rows.len()), file.path(), &at_once, 100)?;
+    let columns = build_index_file(&summary_four, handoff.path(), &at_once, 100)?;
     assert_eq!(
-        build_index_file(&summary(rows.len()), file.path(), &in_runs, 1)?,
+        build_index_file(&summary_four, handoff.path(), &in_runs, 1)?,
         columns
     );
     assert_eq!(std::fs::read(&in_runs)?, std::fs::read(&at_once)?);
@@ -644,10 +651,16 @@ fn an_index_built_in_sorted_runs_is_the_index_built_at_once() -> anyhow::Result<
     assert_eq!(std::fs::read_dir(dir.path())?.count(), 2);
 
     let twice = format!("{}\n{}\n{}\n", rows[0], rows[1], rows[0]);
-    let file = written(twice.as_bytes())?;
-    let error = build_index_file(&summary(3), file.path(), &dir.path().join("twice.idx"), 2)
-        .err()
-        .map(|error| error.to_string());
+    let mut summary_three = summary(3);
+    let handoff = one_part(&twice, &mut summary_three)?;
+    let error = build_index_file(
+        &summary_three,
+        handoff.path(),
+        &dir.path().join("twice.idx"),
+        2,
+    )
+    .err()
+    .map(|error| error.to_string());
     assert_eq!(
         error.as_deref(),
         Some("the served snapshot holds a feature id twice")

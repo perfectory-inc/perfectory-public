@@ -177,6 +177,7 @@ use foundation_publisher_collection::rt_molit_real_transaction_collect;
 use foundation_publisher_core::r2_layout;
 use foundation_publisher_core::runtime_environment;
 use foundation_publisher_silver::remote_lakehouse_job;
+mod served_handoff;
 mod serving_source_lineage_register;
 mod shapefile_polygon_reader;
 mod staging_namespace;

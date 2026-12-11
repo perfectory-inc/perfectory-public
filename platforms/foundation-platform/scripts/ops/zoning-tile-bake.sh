@@ -79,7 +79,7 @@ handoff() {
     -e FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_WRITER_TOKEN -e FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER \
     spark spark-submit --master 'local[8,8]' --driver-memory 16g --jars "${SPARK_RELEASE_JARS}" \
     /workspace/infra/lakehouse/spark/jobs/land_use_zone_area_tile_handoff.py \
-    --output "${container_work}/${name}.jsonl" --summary-output "${container_work}/${name}-summary.json" \
+    --output "${container_work}/${name}" --summary-output "${container_work}/${name}-summary.json" \
     --served-snapshot "${served}" --served-by-tile-snapshot "${served_by_tile}" "$@" >> "${run_log}" 2>&1
 }
 
@@ -98,7 +98,7 @@ bake() {
   local name="$1"
   FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_CONFIRM=1 \
   FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_UNIT=zoning \
-  FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_SERVED_HANDOFF="${work}/${name}.jsonl" \
+  FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_SERVED_HANDOFF="${work}/${name}" \
   FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_SERVED_SUMMARY="${work}/${name}-summary.json" \
   FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_WORK_ROOT="${work_root}/bake" \
   FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_BUILD_IDEMPOTENCY_KEY="zoning-tile-bake-${run_id}-${name}-build" \
@@ -131,7 +131,7 @@ bake "${name}" || bake_status=$?
 if ((bake_status == 65)) && [[ "${scope}" == partial ]] && grep -q 'lakehouse-tile-bake-partial-declined' "${run_log}"; then
   declined="$(grep -oE 'lakehouse-tile-bake-partial-declined .*' "${run_log}" | tail -1)"
   job_journal "${journal}" "partial handoff of Silver snapshot ${snapshot} declined, handing every zone: ${declined}"
-  rm -f "${work}/served.jsonl"
+  rm -rf "${work}/served"
   name=full
   handoff "${name}" --full
   read -r snapshot pending scope by_tile <<<"$(summary_fields "${work}/${name}-summary.json")"
@@ -147,7 +147,7 @@ printf '%s\n' "${contract_digest}" > "${baked_contract_file}.tmp"
 mv "${baked_by_tile_file}.tmp" "${baked_by_tile_file}"
 mv "${baked_contract_file}.tmp" "${baked_contract_file}"
 mv "${baked_file}.tmp" "${baked_file}"
-rm -f "${work}/${name}.jsonl"
+rm -rf "${work}/${name}"
 if [[ "${result}" == lakehouse-tile-bake-unchanged* ]]; then
   # 계약 파일은 바뀌었어도 이 유닛의 굽기 레시피(bake_inputs)는 그대로였다: 굽지 않았다(root ADR-0373).
   job_journal "${journal}" "nothing to bake: the zoning tiles already show Silver snapshot ${snapshot} under this bake recipe: ${result}"

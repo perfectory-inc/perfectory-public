@@ -124,17 +124,18 @@ class ByTileIcebergTest(unittest.TestCase):
         self.assertEqual(block["neighbourhood_tiles"], [[540, 483], [541, 483]])
         self.assertEqual(block["by_tile_neighbourhood_rows"], 6)
         with tempfile.TemporaryDirectory() as out:
-            rows, _, per_layer = job.write_frame(frame, Path(out, "served.jsonl"), 2, allow_empty=True)
-            handed = [json.loads(line) for line in Path(out, "served.jsonl").read_text(encoding="utf-8").splitlines()]
-        self.assertEqual((rows, per_layer), (2, {"D998": 2}))
+            parts, per_layer = job.write_frame(frame, Path(out, "served"), 2, allow_empty=True)
+            handed = [json.loads(line) for part in parts
+                      for line in Path(out, "served", part["path"]).read_text(encoding="utf-8").splitlines()]
+        self.assertEqual((sum(part["rows"] for part in parts), per_layer), (2, {"D998": 2}))
         self.assertEqual(sorted(row["feature_id"] for row in handed), ["D998:a", "D998:b"])
         self.assertEqual(handed[0]["properties"]["layer_code"], "D998")
         self.assertEqual(handed[0]["geometry_wkb_hex"], "0103")
-        # A change set that leaves no zone in its tiles hands an empty file, not a refusal.
+        # A change set that leaves no zone in its tiles hands no part, not a refusal.
         empty, _, _ = job.partial_handoff(self.spark, BY_TILE, none)
         with tempfile.TemporaryDirectory() as out:
-            self.assertEqual(job.write_frame(empty, Path(out, "served.jsonl"), 2, allow_empty=True)[0], 0)
-            self.assertEqual(Path(out, "served.jsonl").read_bytes(), b"")
+            self.assertEqual(job.write_frame(empty, Path(out, "served"), 2, allow_empty=True)[0], [])
+            self.assertEqual(list(Path(out, "served").iterdir()), [])
 
 
 if __name__ == "__main__":

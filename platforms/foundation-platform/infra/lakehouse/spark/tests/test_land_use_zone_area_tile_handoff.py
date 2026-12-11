@@ -129,23 +129,6 @@ class LandUseZoneAreaTileHandoffTest(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 job.change_list_file(Path(tmp), "h.jsonl.changes.jsonl", lines)
 
-    def test_parts_are_joined_in_name_order_into_one_create_only_file(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            parts_dir = Path(tmp, "parts")
-            parts_dir.mkdir()
-            Path(parts_dir, "part-00001.jsonl").write_bytes(b'{"feature_id":"D999:b"}\n')
-            Path(parts_dir, "part-00000.jsonl").write_bytes(b'{"feature_id":"D999:a"}\n{"feature_id":"D999:a2"}\n')
-            parts = [{"path": "part-00001.jsonl", "rows": 1}, {"path": "part-00000.jsonl", "rows": 2}]
-            output = Path(tmp, "handoff.jsonl")
-            rows, sha256 = job.concatenate_parts(parts_dir, parts, output)
-            self.assertEqual(rows, 3)
-            self.assertEqual(
-                output.read_bytes().splitlines()[0], b'{"feature_id":"D999:a"}'
-            )
-            self.assertEqual(len(sha256), 64)
-            with self.assertRaises(FileExistsError):
-                job.concatenate_parts(parts_dir, parts, output)
-
 
 if __name__ == "__main__":
     unittest.main()

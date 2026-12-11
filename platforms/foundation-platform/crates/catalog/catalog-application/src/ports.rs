@@ -354,7 +354,7 @@ pub struct StartLakehouseBakeCommand {
     pub idempotency_key: String,
     /// Staff operator requesting this publication.
     pub operator_staff_id: StaffId,
-    /// The Silver snapshot a v2 served summary names. `None` for a v1 summary (complex, admin).
+    /// The Silver snapshot the parcels served summary names. `None` for every other unit.
     pub silver_source: Option<LakehouseBakeSilverSource>,
     /// Lowercase hex SHA-256 of the recipe that bakes the archive (images, tippecanoe version,
     /// SRID, arguments; root ADR-0316). Recorded on the release it promotes, so a recipe change
@@ -383,7 +383,7 @@ impl StartLakehouseBakeCommand {
             .displayed(&self.input_release_id)
             .text(self.canonical_iceberg_snapshot_id.as_str())
             .displayed(&self.operator_staff_id);
-        // Appended only when present, so a v1 bake keeps the fingerprint it had before.
+        // Appended only when present, so a bake that binds no Silver snapshot keeps its fingerprint.
         let builder = match &self.silver_source {
             Some(source) => builder.text(&source.source_snapshot_id),
             None => builder,

@@ -3,8 +3,8 @@
 
 Root ADR-0373. The `zoning` tile unit has no staff edits and no served Gold table: the Silver
 current rows (newest row per `(layer_code, zone_feature_id, sigungu_code)`, removal markers dropped, read at one
-pinned snapshot) are exactly what the tiles show, so this job writes them in the unit-agnostic v1
-bake handoff (`served_gold_common.py`) and a summary whose `canonical_iceberg_snapshot_id` is that
+pinned snapshot) are exactly what the tiles show, so this job writes them in the unit-agnostic
+bake handoff (`served_gold_common.py`, "The handoff") and a summary whose `canonical_iceberg_snapshot_id` is that
 Silver snapshot. Rewriting a Gold copy of 1.6 GB on every monthly change would be a full write the
 tiles do not need (root ADR-0314).
 
@@ -35,8 +35,8 @@ patch it exits 65, and the job runs this again with `--full`, the declared excep
 every current zone, read from Silver as before. The summary says which (`handoff_scope`), why a full
 one is full, the snapshot a partial one applies to, and every row it read (`rows_read`).
 
-The executors write the rows as create-only parts; the driver then streams them into the one v1
-file, so no row passes through the driver's memory.
+The executors write the rows as the handoff's create-only parts, so no row passes through the
+driver's memory.
 """
 
 from __future__ import annotations
@@ -45,7 +45,6 @@ import argparse
 import hashlib
 import json
 import re
-import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -105,7 +104,7 @@ CHANGE_LIST_NAME = "changes.jsonl"
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--output", required=True, help="The v1 bake handoff JSONL. Never overwritten.")
+    parser.add_argument("--output", required=True, help="The bake handoff's parts directory. Never overwritten.")
     parser.add_argument("--summary-output", required=True, help="The served summary the bake reads.")
     parser.add_argument("--served-snapshot", default="", help="The Silver snapshot the tiles show now, if any.")
     parser.add_argument("--served-by-tile-snapshot", default="",
@@ -128,21 +127,6 @@ def validate_args(args: argparse.Namespace) -> None:
     if Path(args.output).exists():
         raise FileExistsError(f"the bake handoff already exists and is evidence: {args.output}")
     assert_catalog_env()
-
-
-def concatenate_parts(parts_dir: Path, parts: list[dict[str, Any]], output: Path) -> tuple[int, str]:
-    """Streams the verified parts, in name order, into one create-only file; returns rows and sha256."""
-
-    digest = hashlib.sha256()
-    rows = 0
-    with output.open("xb") as target:
-        for part in sorted(parts, key=lambda item: item["path"]):
-            with (parts_dir / part["path"]).open("rb") as source:
-                for chunk in iter(lambda: source.read(1 << 20), b""):
-                    target.write(chunk)
-                    digest.update(chunk)
-                    rows += chunk.count(b"\n")
-    return rows, digest.hexdigest()
 
 
 def build_spark_session(args: argparse.Namespace) -> Any:
@@ -266,25 +250,20 @@ def partial_handoff(spark: Any, by_tile_table: str, appended: Any) -> tuple[Any,
     return frame.withColumn("origin", F.lit("source")), block, by_tile.change_list(changed, live)
 
 
-def write_frame(frame: Any, output: Path, parts_count: int, allow_empty: bool) -> tuple[int, str, dict[str, int]]:
-    """Writes `frame` as the create-only v1 handoff; returns rows, sha256 and zones per layer."""
+def write_frame(
+    frame: Any, output: Path, parts_count: int, allow_empty: bool
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Writes `frame` as the create-only parts of the handoff directory `output`; returns the parts
+    and the zones per layer."""
 
-    parts_dir = output.with_name(output.name + ".parts")
-    parts = common.write_handoff_parts(frame, parts_dir, id_column=FEATURE_ID_PROPERTY,
+    parts = common.write_handoff_parts(frame, output, id_column=FEATURE_ID_PROPERTY,
                                        property_columns=TILE_PROPERTIES, srid=GEOMETRY_SRID, parts=parts_count)
     per_layer = {row["layer_code"]: int(row["count"]) for row in frame.groupBy("layer_code").count().collect()}
-    served = sum(part["rows"] for part in parts)
-    if served == 0 and allow_empty:
+    if not parts and allow_empty:
         # A partial handoff whose changes left no zone in their tiles: the change list is the change.
-        shutil.rmtree(parts_dir)
-        output.open("xb").close()
-        return 0, hashlib.sha256(b"").hexdigest(), per_layer
-    common.verify_handoff_parts(parts_dir, parts, served)
-    rows, sha256 = concatenate_parts(parts_dir, parts, output)
-    if rows != served:
-        raise ValueError(f"the handoff holds {rows} rows, the parts {served}")
-    shutil.rmtree(parts_dir)
-    return rows, sha256, per_layer
+        return parts, per_layer
+    common.verify_handoff_parts(output, parts, sum(part["rows"] for part in parts))
+    return parts, per_layer
 
 
 def report_refusal(summary_output: Path, refusal: Refused) -> int:
@@ -340,20 +319,21 @@ def main(argv: list[str] | None = None) -> int:
                 return report_refusal(Path(args.summary_output), refusal)
             rows_read["silver_full_read"] = by_tile.total_records(by_tile.snapshot_rows(spark, table), snapshot)
             scope = {"handoff_scope": "full", "full_reason": reason}
-        served, sha256, per_layer = write_frame(frame, output, args.parts, allow_empty=reason is None)
+        parts, per_layer = write_frame(frame, output, args.parts, allow_empty=reason is None)
+        served = sum(part["rows"] for part in parts)
     finally:
         spark.stop()
     print(f"land-use-zone-area-tile-handoff-read scope={scope['handoff_scope']} rows_handed={served} "
           f"rows_read={json.dumps(rows_read, sort_keys=True)}")
     summary = common.summary(
-        job=JOB_NAME, unit=UNIT, feature_id_property=FEATURE_ID_PROPERTY, srid=GEOMETRY_SRID,
+        parts=parts, job=JOB_NAME, unit=UNIT, feature_id_property=FEATURE_ID_PROPERTY, srid=GEOMETRY_SRID,
         gold_snapshot=snapshot, through=0, handoff=0, appended=0, ledger=0, served=served, base=served,
         output=output, generated_at=now.isoformat().replace("+00:00", "Z"), counts={},
         extra={"silver_table": SILVER_TABLE, "silver_iceberg_snapshot_id": snapshot,
                "silver_metadata_object_key": metadata_key,
                "by_tile_table": by_tile.TABLE, "by_tile_iceberg_snapshot_id": maintenance["by_tile_snapshot"],
                "by_tile_maintenance": maintenance, "rows_read": rows_read, **scope,
-               "handoff_sha256": sha256, "zones_per_layer": dict(sorted(per_layer.items())),
+               "zones_per_layer": dict(sorted(per_layer.items())),
                "pending_layers": pending_layers(json.loads(LANE_CONTRACT.read_text(encoding="utf-8")))},
     )
     path = Path(args.summary_output)

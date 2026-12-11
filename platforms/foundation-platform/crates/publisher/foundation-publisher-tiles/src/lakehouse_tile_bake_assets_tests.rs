@@ -77,7 +77,7 @@ fn the_id_side_file_reads_back_the_ids_it_wrote() -> anyhow::Result<()> {
 
 fn prefix(prefix: &str, rows: usize, snapshot: &str, through: u64) -> (Partition, ServedSummary) {
     let summary = serde_json::from_value(serde_json::json!({
-        "schema_version": SERVED_SUMMARY_V2,
+        "schema_version": SERVED_SUMMARY,
         "unit": "parcels",
         "feature_id_property": "pnu",
         "geometry_srid": 4326,
@@ -118,7 +118,6 @@ fn the_unit_summary_holds_every_prefix_of_one_snapshot() -> anyhow::Result<()> {
     let paths: Vec<_> = one
         .handoff_parts
         .iter()
-        .flatten()
         .map(|part| part.path.clone())
         .collect();
     assert_eq!(paths, ["99/part-00000.jsonl", "98/part-00000.jsonl"]);
@@ -144,10 +143,11 @@ fn the_unit_summary_holds_every_prefix_of_one_snapshot() -> anyhow::Result<()> {
 }
 
 #[test]
-fn v1_prefixes_make_a_unit_summary_that_names_no_parts() -> anyhow::Result<()> {
+fn layer_prefixes_make_a_unit_summary_of_every_part_and_no_silver_snapshot() -> anyhow::Result<()> {
     let layer = |code: &str, rows: usize| -> anyhow::Result<(Partition, ServedSummary)> {
         let summary = serde_json::from_value(serde_json::json!({
-            "schema_version": SERVED_SUMMARY_V1,
+            "schema_version": SERVED_SUMMARY,
+            "handoff_parts": [{"path": "part-00000.jsonl", "rows": rows, "sha256": "b".repeat(64)}],
             "unit": "zoning",
             "feature_id_property": "zone_id",
             "geometry_srid": 4326,
@@ -169,13 +169,18 @@ fn v1_prefixes_make_a_unit_summary_that_names_no_parts() -> anyhow::Result<()> {
     let one = whole("zoning", vec![layer("D124", 3)?, layer("D126", 2)?])?;
     assert_eq!(one.served_row_count, 5);
     assert_eq!(one.canonical_iceberg_snapshot_id, "9");
-    assert!(one.handoff_parts.is_none());
+    let paths: Vec<_> = one
+        .handoff_parts
+        .iter()
+        .map(|part| part.path.as_str())
+        .collect();
+    assert_eq!(paths, ["D124/part-00000.jsonl", "D126/part-00000.jsonl"]);
     assert!(one.bound_silver_snapshot().is_none());
-    // A v1 prefix beside a v2 one is still refused: they are not one edition's handoff.
-    let (parcel, mut v2) = prefix("D127", 1, "7", 0);
-    v2.unit = "zoning".to_owned();
-    v2.feature_id_property = "zone_id".to_owned();
-    assert!(whole("zoning", vec![layer("D124", 3)?, (parcel, v2)]).is_err());
+    // A layer that names a Silver snapshot is refused: only the parcels bake binds one.
+    let (parcel, mut named) = prefix("D127", 1, "7", 0);
+    named.unit = "zoning".to_owned();
+    named.feature_id_property = "zone_id".to_owned();
+    assert!(whole("zoning", vec![layer("D124", 3)?, (parcel, named)]).is_err());
     Ok(())
 }
 

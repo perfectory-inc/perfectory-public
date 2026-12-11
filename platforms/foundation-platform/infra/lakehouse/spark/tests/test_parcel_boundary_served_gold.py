@@ -29,7 +29,7 @@ from parcel_boundary_served_gold import (  # noqa: E402
 P1 = "9999910100100010000"
 
 
-def v1_args(served):
+def summary_args(served):
     return dict(
         job="parcel_boundary_served_gold", unit="parcels", feature_id_property="pnu", srid=GEOMETRY_SRID,
         gold_snapshot="1", through=0, handoff=0, appended=0, ledger=0, served=served, base=served,
@@ -124,28 +124,37 @@ class PartsTest(unittest.TestCase):
 
 
 class SummaryTest(unittest.TestCase):
-    def test_the_v2_summary_is_the_v1_summary_plus_the_snapshot_and_the_parts(self):
+    def test_the_summary_names_its_parts_and_only_parcels_name_the_snapshot(self):
         parts = [{"path": "part-00000.jsonl", "rows": 2, "sha256": "a" * 64},
                  {"path": "part-00001.jsonl", "rows": 1, "sha256": "b" * 64}]
-        v1 = common.summary(**v1_args(3))
-        v2 = common.summary_v2(source_snapshot_id="synthetic-1", parts=parts, **v1_args(3))
-        self.assertEqual(v1["schema_version"], "foundation-platform.polygon_served_gold.v1")
-        self.assertEqual(v2["schema_version"], "foundation-platform.polygon_served_gold.v2")
-        self.assertEqual(set(v2) - set(v1), {"source_snapshot_id", "handoff_parts"})
-        self.assertEqual({k: v for k, v in v2.items() if k in v1 and k != "schema_version"},
-                         {k: v for k, v in v1.items() if k != "schema_version"})
-        self.assertEqual(v2["handoff_parts"], parts)
-        self.assertEqual(v2["source_snapshot_id"], "synthetic-1")
-        json.dumps(v2)
+        parcels = common.summary(source_snapshot_id="synthetic-1", parts=parts, **summary_args(3))
+        self.assertEqual(parcels["schema_version"], "foundation-platform.polygon_served_gold.v2")
+        self.assertEqual(parcels["handoff_parts"], parts)
+        self.assertEqual(parcels["source_snapshot_id"], "synthetic-1")
+        json.dumps(parcels)
+        other = common.summary(parts=parts, **summary_args(3))
+        self.assertNotIn("source_snapshot_id", other)
+        with self.assertRaisesRegex(ValueError, "own argument"):
+            common.summary(parts=parts, **{**summary_args(3), "extra": {"source_snapshot_id": "s"}})
 
     def test_parts_that_do_not_add_up_or_escape_the_directory_are_refused(self):
         with self.assertRaisesRegex(ValueError, "add up"):
-            common.summary_v2(source_snapshot_id="s", parts=[{"path": "part-00000.jsonl", "rows": 2,
-                                                               "sha256": "a" * 64}], **v1_args(3))
+            common.summary(source_snapshot_id="s", parts=[{"path": "part-00000.jsonl", "rows": 2,
+                                                            "sha256": "a" * 64}], **summary_args(3))
         for path in ("../part-00000.jsonl", "/data/part-00000.jsonl", "part-0.jsonl"):
             with self.subTest(path=path), self.assertRaisesRegex(ValueError, "relative"):
-                common.summary_v2(source_snapshot_id="s", parts=[{"path": path, "rows": 3,
-                                                                   "sha256": "a" * 64}], **v1_args(3))
+                common.summary(source_snapshot_id="s", parts=[{"path": path, "rows": 3,
+                                                                "sha256": "a" * 64}], **summary_args(3))
+
+    def test_one_part_is_written_create_only_with_its_count_and_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp, "parts")
+            parts = common.write_one_part(out, "a\nb\n")
+            self.assertEqual([(p["path"], p["rows"]) for p in parts], [("part-00000.jsonl", 2)])
+            common.verify_handoff_parts(out, parts, 2)
+            with self.assertRaises(FileExistsError):
+                common.write_one_part(out, "c\n")
+            self.assertEqual(common.write_one_part(Path(tmp, "empty"), ""), [])
 
 
 if __name__ == "__main__":
