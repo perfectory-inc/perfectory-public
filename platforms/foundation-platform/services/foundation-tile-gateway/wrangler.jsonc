@@ -16,5 +16,15 @@
       "binding": "FOUNDATION_PLATFORM_TILE_DERIVATIVES",
       "bucket_name": "foundation-platform-tile-derivatives-prod"
     }
+  ],
+  "ratelimits": [
+    {
+      "name": "FOUNDATION_PLATFORM_VISITOR_RATE_LIMIT",
+      "namespace_id": "1001",
+      "simple": {
+        "limit": 315,
+        "period": 10
+      }
+    }
   ]
 }

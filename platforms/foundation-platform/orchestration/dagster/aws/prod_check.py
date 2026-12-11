@@ -33,8 +33,9 @@ artifact, where a worker reads them with gh.
   instance/instances, from start_at (epoch milliseconds, so every instance starts together). It prints each metric of
   k6's summary, then the instance's verdict: k6's exit, whether the SLO held, the busiest the task's CPU was (a load generator at its ceiling measures
   itself), the files it put under the run's prefix (checks.load.results: the summary, every sample, k6's web dashboard
-  report) and the last lines k6 logged. It runs in its own task (contract
-  checks.load: a role that only puts those files, a public address), so it reaches nothing else of the platform's.
+  report), the Workers whose load-test token it sent (checks.load.load_tokens: those Workers do not count the run as
+  visitors, W139b) and the last lines k6 logged. It runs in its own task (contract checks.load: a role that only puts
+  those files and reads those tokens, a public address), so it reaches nothing else of the platform's.
 """
 
 import base64
@@ -367,6 +368,24 @@ def upload(files, run, instance, platform, context):
     return keys, None
 
 
+def load_tokens(platform, context):
+    """{gateway id: its Worker's load-test token} for every slot of checks.load.load_tokens that holds a value (W139b):
+    k6 sends a host's token so that Worker does not count the run's requests as visitors'. The values go to k6's
+    environment alone, never into a row."""
+    project = platform["tags"]["project"]
+    slots = platform["collect"]["source_secrets"]
+    secrets = context.client("secretsmanager")
+    tokens = {}
+    for gateway, name in sorted(platform["checks"]["load"].get("load_tokens", {}).items()):
+        try:
+            value = secrets.get_secret_value(SecretId=f"{project}/source/{slots[name]}").get("SecretString")
+        except Exception:  # noqa: BLE001 - a slot not minted yet: that Worker counts the run, and the verdict says so
+            continue
+        if value:
+            tokens[gateway] = value
+    return tokens
+
+
 def load_test(args, context):
     load = json.loads(LOAD_CONTRACT.read_text(encoding="utf-8"))
     platform = context.contract
@@ -389,6 +408,7 @@ def load_test(args, context):
     if start_at > now:
         context.sleep(start_at - now)
     own, sequence = segment(instance, instances)
+    tokens = load_tokens(platform, context)
     with tempfile.TemporaryDirectory() as directory:
         summary = pathlib.Path(directory) / "summary.json"
         # Every sample as k6 takes it (its csv output, gzipped by the file's name), so an instance stopped part way
@@ -400,7 +420,8 @@ def load_test(args, context):
                    "--execution-segment-sequence", sequence, "--out", f"csv={stream}", "-e", f"SCENARIO={name}",
                    "-e", f"INSTANCES={instances}", "-e", f"SUMMARY_PATH={summary}", str(LOAD_SCRIPT)]
         code, output, busiest = context.run(command, {"K6_WEB_DASHBOARD": "true", "K6_WEB_DASHBOARD_HOST": "127.0.0.1",
-                                                      "K6_WEB_DASHBOARD_EXPORT": str(dashboard)})
+                                                      "K6_WEB_DASHBOARD_EXPORT": str(dashboard),
+                                                      "LOAD_TOKENS": json.dumps(tokens)})
         files = [(path.name, path) for path in (summary, stream, dashboard) if path.is_file()]
         keys, upload_error = upload(files, run, instance, platform, context) if run else ([], None)
         if code not in K6_ENDED or not summary.is_file():
@@ -411,7 +432,7 @@ def load_test(args, context):
         yield {"instance": instance, "metric": metric, **value}
     yield {"instance": instance, "scenario": name, "segment": own, "k6_exit": code, "ended": K6_ENDED[code],
            "slo_held": result["slo_held"], "duration_ms": result["state"].get("testRunDurationMs"), "cpu_busiest": busiest,
-           "stream_bytes": streamed, "uploaded": keys, "upload_error": upload_error,
+           "stream_bytes": streamed, "uploaded": keys, "upload_error": upload_error, "load_tokens": sorted(tokens),
            "k6_log": output.strip().splitlines()[-K6_LOG_LINES:]}
 
 

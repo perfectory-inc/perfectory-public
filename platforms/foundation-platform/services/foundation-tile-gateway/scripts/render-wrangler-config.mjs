@@ -1,9 +1,12 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { rateLimitBinding } from "../../edge-visitor/limits.mjs";
 
 const contractUrl = new URL("../../../config/r2-connections.contract.json", import.meta.url);
 const frontDoorUrl = new URL("../../../config/cdn-front-door.contract.json", import.meta.url);
 const outputUrl = new URL("../wrangler.jsonc", import.meta.url);
+// The per-visitor limit (visitor_rate_limit, W139b) follows the load test's visitor.
+const load = JSON.parse(await readFile(new URL("../../../config/load-test.contract.json", import.meta.url), "utf8"));
 
 export function render(contract, frontDoor = { doors: {} }) {
   const gateway = contract.vector_tile_gateway;
@@ -47,6 +50,7 @@ export function render(contract, frontDoor = { doors: {} }) {
       keep_vars: true,
       routes: hostnames.map((hostname) => ({ pattern: hostname, custom_domain: true })),
       r2_buckets: [{ binding: gateway.r2_binding, bucket_name: bucket }],
+      ratelimits: [rateLimitBinding(contract, load, "vector_tile_gateway")],
     },
     null,
     2,

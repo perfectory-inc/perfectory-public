@@ -31,7 +31,7 @@ describe("foundation tile gateway patches", () => {
   let bucket: FakeBucket;
   let cached: Map<string, Response>;
   let pending: Promise<unknown>[];
-  let env: Record<string, string | Pick<R2Bucket, "get">>;
+  let env: Record<string, string | Pick<R2Bucket, "get"> | { limit(o: { key: string }): Promise<{ success: boolean }> }>;
 
   async function request(path: string): Promise<Response> {
     const response = await worker.default.fetch(new Request(`${URL_ROOT}/${path}`), env, {
@@ -129,6 +129,19 @@ describe("foundation tile gateway patches", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe(policy.cache_control);
     expect(bucket.reads.some((read) => read.key.endsWith(patches.manifest_suffix))).toBe(false);
+  });
+
+  it("answers a visitor who spent the period's allowance 429 before any read (visitor_rate_limit, W139b)", async () => {
+    const reads = bucket.reads.length;
+    env[connectionContract.visitor_rate_limit.binding] = { limit: async () => ({ success: false }) };
+    const response = await worker.default.fetch(new Request(`${URL_ROOT}/0/0/0`, {
+      headers: { "CF-Connecting-IP": "198.51.100.9" },
+    }), env, { waitUntil(promise: Promise<unknown>) { pending.push(promise); } } as ExecutionContext);
+    await Promise.all(pending);
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(bucket.reads.length).toBe(reads);
+    expect(cached.size).toBe(0);
   });
 
   it("keeps a patched tile's edge copy for its key's life and answers the visitor with revalidating caching (W139b)", async () => {

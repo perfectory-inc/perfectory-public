@@ -1,5 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { rateLimitBinding } from "../../edge-visitor/limits.mjs";
 
 /// One source, one Wrangler config per by-PNU lane (root ADR-0160): `wrangler.building.jsonc`,
 /// `wrangler.parcel.jsonc` and one per pack-only lane of the contract's `by_pnu_lanes` (root
@@ -8,6 +9,8 @@ import { fileURLToPath } from "node:url";
 /// (root ADR-0193 §4) has no Worker of its own: its host's Worker serves it by path.
 const contractUrl = new URL("../../../config/r2-connections.contract.json", import.meta.url);
 const frontDoorUrl = new URL("../../../config/cdn-front-door.contract.json", import.meta.url);
+// The per-visitor limit (visitor_rate_limit, W139b) follows the load test's visitor.
+const load = JSON.parse(await readFile(new URL("../../../config/load-test.contract.json", import.meta.url), "utf8"));
 
 export const LANES = [
   "building",
@@ -70,6 +73,8 @@ export function render(contract, lane, frontDoor = { doors: {} }) {
     throw new Error(`${block}.version_metadata_binding must name a FOUNDATION_PLATFORM_ binding`);
   }
   const versionMetadata = { binding: versionBinding };
+  // Bindings are not inherited either: the preview counts its visitors under the live Worker's namespace.
+  const ratelimits = [rateLimitBinding(contract, load, block)];
   // `define` is not inherited by an environment either: the preview bundles the same lane.
   const define = { __FOUNDATION_BY_PNU_LANE__: JSON.stringify(lane) };
   const packs = gateway.section_packs;
@@ -96,6 +101,7 @@ export function render(contract, lane, frontDoor = { doors: {} }) {
       routes: hostnames.map((hostname) => ({ pattern: hostname, custom_domain: true })),
       r2_buckets: [{ binding: gateway.r2_binding, bucket_name: bucket }],
       version_metadata: versionMetadata,
+      ratelimits,
       ...(preview === undefined
         ? {}
         : {
@@ -108,6 +114,7 @@ export function render(contract, lane, frontDoor = { doors: {} }) {
                 routes: [{ pattern: preview.public_hostname, custom_domain: true }],
                 r2_buckets: [{ binding: gateway.r2_binding, bucket_name: bucket }],
                 version_metadata: versionMetadata,
+                ratelimits,
                 vars: { [packs.preview_binding]: "true" },
               },
             },

@@ -29,6 +29,16 @@
   "version_metadata": {
     "binding": "FOUNDATION_PLATFORM_WORKER_VERSION"
   },
+  "ratelimits": [
+    {
+      "name": "FOUNDATION_PLATFORM_VISITOR_RATE_LIMIT",
+      "namespace_id": "1004",
+      "simple": {
+        "limit": 240,
+        "period": 10
+      }
+    }
+  ],
   "env": {
     "preview": {
       "name": "foundation-unit-price-gateway-preview",
@@ -54,6 +64,16 @@
       "version_metadata": {
         "binding": "FOUNDATION_PLATFORM_WORKER_VERSION"
       },
+      "ratelimits": [
+        {
+          "name": "FOUNDATION_PLATFORM_VISITOR_RATE_LIMIT",
+          "namespace_id": "1004",
+          "simple": {
+            "limit": 240,
+            "period": 10
+          }
+        }
+      ],
       "vars": {
         "FOUNDATION_PLATFORM_UNIT_PRICE_PACK_PREVIEW": "true"
       }

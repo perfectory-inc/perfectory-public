@@ -127,3 +127,23 @@
   - `orchestration/load/browser.cjs`
 - 브라우저 값은 GPU 가 있는 곳(노트북)에서 따로 잰다. 그 값은 부하 시험 표의 행이 아니다.
 - k6 의 `edge_worker_ms` 는 이제 Cloudflare 가 실제로 보내는 `cfEdge` 를 읽는다. 앞문 miss 일 때만 읽는다(hit 는 저장된 miss 의 머리를 되풀이한다). 전에는 Cloudflare 가 보내지 않는 `cfWorker` 를 찾아 늘 0 이었다.
+
+### 덧붙임 (2026-12-12, W139b): 방문자마다 한도, 부하 시험은 토큰으로 빠진다
+
+- 1차 부하 시험이 찾은 일 3번이다. 타일 Worker 와 by-PNU Worker 는 방문자 주소마다 한 기간(10초)에 받을 요청 수를 센다. Cloudflare Workers Rate Limiting 바인딩을 쓴다(Workers Paid). 계약은 r2-connections 의 `visitor_rate_limit`다.
+  - 앞문 hit 는 Worker 에 닿지 않는다. 그래서 세는 것은 Worker 와 R2 에 비용이 드는 요청뿐이다.
+  - 넘으면 429 를 낸다. `Cache-Control: no-store`라 앞문도 브라우저도 담지 않고, `Retry-After`는 한 기간이다.
+- **한도는 이 ADR 의 방문자 모형에서 나온다**(코디네이터 2026-12-12). 계약에 숫자를 적지 않는다. `services/edge-visitor/limits.mjs`가 load-test 계약 `flows.journey`에서 셈하고, 각 Worker 의 Wrangler 렌더러가 그 값을 바인딩에 적는다.
+  - 타일: 가장 무거운 둘러보기 한 번의 타일 수다. 단위마다 열기·옮기기·확대·축소들·자유 탐색의 격자 수를 더한다. 쓴 날 315.
+  - by-PNU: 필지 한 번 누르기의 요청 수(필지·패널 레인·건물, 12)에 가장 짧은 생각 시간이 한 기간에 들어가는 횟수(20)를 곱한다. 쓴 날 240.
+  - 통신사 CGNAT 로 여러 가입자가 한 주소를 쓰므로, 평균 방문자가 아니라 빠른 방문자 하나를 넉넉히 받는다.
+- **방문자 주소.** 서울 앞문(root ADR-0461) 뒤에서는 Cloudflare 가 CloudFront 의 주소를 본다.
+  - 앞문은 원본 요청 정책 `perfectory-visitor-address`로 `CloudFront-Viewer-Address`를 넘긴다. 캐시 키에는 넣지 않는다.
+  - Worker 는 요청이 Amazon 망(AS16509, Cloudflare 가 붙이는 `request.cf.asn`)에서 왔을 때만 그 머리를 믿는다. 주소 모양이 아니면 버린다. 나머지는 `CF-Connecting-IP`로 센다. IPv6 는 /64 로 센다(RFC 6177).
+  - 이 방식은 CloudFront 만이 아니라 AWS 안의 아무 송신자나 믿는다(코디네이터 2026-12-12). AWS 안의 송신자는 어차피 주소를 바꿔 가며 막기를 피할 수 있다. 이 한도는 비용·남용을 줄이는 장치이지 접근 통제가 아니라서 약해지는 것이 거의 없다.
+  - 더 엄격한 길은 CloudFront 가 원본 머리로 공유 비밀을 보내고 Worker 가 확인하는 것이다. 지금은 두 적용이 같은 값을 알 길이 없다. CI 역할은 비밀을 되읽지 못하고(NoWorkloadData), edge 적용 토큰은 Cloudflare Secrets Store 에 쓰지 못한다. 사장이 다른 일로 그 토큰을 바꿀 때 이 길로 옮긴다(정리 원장).
+- **부하 시험 토큰.** 부하 시험은 적은 작업 주소에서 나오는 많은 방문자다.
+  - Workers 배포가 k6 가 부르는 Worker(타일·필지·건물)마다 토큰을 만든다(`collect.minted_source_secrets`, 각 블록의 `load_token_binding`). 칸은 셋이다. unit-price 는 어느 흐름도 부르지 않아 칸이 없다(코디네이터 2026-12-12). 그 값은 `checks.load.load_tokens`의 칸에 넣고, 부하 작업 역할만 읽는다.
+  - 실행기는 시작할 때 그 칸들을 읽어 k6 환경으로 넘긴다. k6 는 그 Worker 의 호스트로 가는 요청에 `Foundation-Load-Token`을 붙이고, Worker 는 그 요청을 세지 않는다.
+  - 판정 행의 `load_tokens`는 토큰을 받은 Worker 들이다. 아직 칸이 비면 그 Worker 는 시험을 센다.
+- 비용은 Secrets Manager 칸 셋, 월 1.20 USD 다. Rate Limiting 바인딩은 Workers Paid 에 들어 있고, CloudFront 원본 요청 정책은 무료다. CloudFront WAF 는 쓰지 않는다.

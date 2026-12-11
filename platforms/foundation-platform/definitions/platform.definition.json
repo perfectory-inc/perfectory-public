@@ -323,6 +323,7 @@
         "connection": "lakehouse",
         "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
         "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",
+        "load_token_binding": "FOUNDATION_PLATFORM_LOAD_TOKEN",
         "public_base_url_env": "FOUNDATION_PLATFORM_R2_LAKEHOUSE_PUBLIC_BASE_URL",
         "compatibility_date": "2026-04-26",
         "placement": {
@@ -719,6 +720,7 @@
         "connection": "lakehouse",
         "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
         "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",
+        "load_token_binding": "FOUNDATION_PLATFORM_LOAD_TOKEN",
         "public_base_url_env": "FOUNDATION_PLATFORM_R2_LAKEHOUSE_PUBLIC_BASE_URL",
         "compatibility_date": "2026-04-26",
         "placement": {
@@ -808,6 +810,26 @@
           }
         }
       },
+      "visitor_rate_limit": {
+        "decision": "W139b (coordinator 2026-12-12; root ADR-0649 2026-12-12 W139b addendum): every tile read and every by-PNU lane read that reaches its Worker counts against its visitor's allowance (a by-PNU Worker's media and complex documents are not counted: the journey's model has no number for them), kept by Cloudflare's Workers Rate Limiting binding (Workers Paid; the same counters as Cloudflare's rate limiting rules, approximate and per Cloudflare location). A front-door hit never reaches a Worker, so only what costs a Worker and R2 is counted.",
+        "binding": "FOUNDATION_PLATFORM_VISITOR_RATE_LIMIT",
+        "period_seconds": 10,
+        "namespace_ids": {
+          "vector_tile_gateway": "1001",
+          "parcel_by_pnu_gateway": "1002",
+          "building_by_pnu_gateway": "1003",
+          "by_pnu_lanes.unit-price": "1004"
+        },
+        "limits": "services/edge-visitor/limits.mjs",
+        "limits_reason": "Derived from the load test's model of one visitor (config/load-test.contract.json flows.journey), not typed here, so they follow the journey (coordinator 2026-12-12): a tile Worker allows the tiles of the heaviest look (every unit's viewport cells over every step that asks tiles; 315 when written) per period, so one visitor exploring a new area is never cut; a by-PNU Worker allows the requests of one parcel click (the parcel, the panel lanes and the building; 12 when written) for as many clicks as the shortest think time fits in a period (20 when written: 240). Korean mobile carriers put many subscribers behind one address (CGNAT), which is why the allowance is a fast visitor's and not an average one's.",
+        "viewer_address_header": "CloudFront-Viewer-Address",
+        "viewer_address_asn": 16509,
+        "viewer_address_reason": "Behind the Seoul front door (root ADR-0461) Cloudflare sees CloudFront's address, so the door forwards the visitor's (CloudFront-Viewer-Address, ip:port, by its origin request policy in infra/cdn) and the Worker keys on it when the request came from viewer_address_asn, Amazon's AS16509 (request.cf.asn, which Cloudflare sets and no client can). That trusts any sender inside AWS, not CloudFront alone (coordinator 2026-12-12): one there can name any visitor address, and so can rotate its own addresses anyway; the limit is a cost and abuse throttle, not access control, which this does not weaken. The stricter way, a shared secret CloudFront sends as an origin header and the Workers check, needs a value both applies know: no CI role may read a secret back (the ceiling's NoWorkloadData), so the edge apply would have to put it in Cloudflare's Secrets Store, which its token may not write today; it moves to that when the owner next changes the edge token for another reason (the cleanup ledger, root ADR-0649 2026-12-12 W139b addendum). Anything not from AS16509 is keyed on the address that connected (CF-Connecting-IP).",
+        "ipv6_prefix_bits": 64,
+        "ipv6_prefix_bits_reason": "One subscriber is given a /64 (RFC 6177), so an IPv6 visitor is counted by it, not by each of its addresses.",
+        "load_token_header": "Foundation-Load-Token",
+        "load_token_reason": "Our own load tests (root ADR-0649) are many visitors from a few task addresses: each Worker's minted token (aws-platform checks.load.load_tokens, minted by the Workers deploy into the Worker and its slot) sent in this header skips the count. The front door forwards it (not in the cache key)."
+      },
       "vector_tile_gateway": {
         "worker_name": "foundation-tile-gateway",
         "public_hostname": "tiles.perfectory.io",
@@ -815,6 +837,7 @@
         "connection": "tile_derivatives",
         "r2_binding": "FOUNDATION_PLATFORM_TILE_DERIVATIVES",
         "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",
+        "load_token_binding": "FOUNDATION_PLATFORM_LOAD_TOKEN",
         "compatibility_date": "2026-04-26",
         "object_key": {
           "root": {

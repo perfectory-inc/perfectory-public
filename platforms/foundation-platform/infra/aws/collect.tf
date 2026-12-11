@@ -66,6 +66,8 @@ locals {
     minted = contains(keys(try(local.collect.minted_source_secrets, {})), name)
     # An observed source's token (contract collect.observed_sources, W135): the code server's sensor reads it.
     code_server = contains([for entry in values(try(local.collect.observed_sources, {})) : entry.token_secret], name)
+    # A Worker's load-test token (contract checks.load.load_tokens, W139b): the load task reads it.
+    load = contains(values(try(local.contract.checks.load.load_tokens, {})), name)
   } }
 }
 
@@ -110,7 +112,7 @@ resource "aws_secretsmanager_secret_policy" "r2_mint_token" {
 resource "aws_secretsmanager_secret" "source" {
   for_each    = local.source_secrets
   name        = "${local.project}/source/${each.value.slot}"
-  description = "${each.key} of ${join(", ", concat([for id in each.value.lanes : "lane ${id}"], each.value.code_server ? ["the Dagster code server's observer"] : []))}. ${each.value.minted ? "Minted by the Workers deploy" : "Put by the owner"}; read only by those roles."
+  description = "${each.key} of ${join(", ", concat([for id in each.value.lanes : "lane ${id}"], each.value.code_server ? ["the Dagster code server's observer"] : [], each.value.load ? ["the load test's task"] : []))}. ${each.value.minted ? "Minted by the Workers deploy" : "Put by the owner"}; read only by those roles."
 }
 
 data "aws_iam_policy_document" "source_secret" {
@@ -131,6 +133,7 @@ data "aws_iam_policy_document" "source_secret" {
         [for id in each.value.lanes : aws_iam_role.lane[id].arn],
         [for id in each.value.lanes : aws_iam_role.task_lane[id].arn if contains(keys(local.task_lanes), id)],
         each.value.code_server ? [aws_iam_role.code_server.arn] : [],
+        each.value.load ? [aws_iam_role.load.arn] : [],
         # The staff task's own map-edit writer token (contract staff.map_edit_write_slot): its execution role injects it.
         each.value.slot == local.contract.staff.map_edit_write_slot ? ["arn:aws:iam::${local.contract.account.id}:role/perfectory-platform-staff-execution"] : [],
       )

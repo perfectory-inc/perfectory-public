@@ -1,4 +1,5 @@
 import connectionContract from "../../../config/r2-connections.contract.json";
+import { tooManyRequests, type VisitorRateLimit, visitorRateLimitBinding, visitorSpent } from "../../edge-visitor/visitor";
 import {
   answerCacheResponse,
   answerCacheUrl,
@@ -57,7 +58,7 @@ function manifestCacheUrl(lane: ServedLane): string {
 }
 
 interface Env {
-  [binding: string]: string | Pick<R2Bucket, "get"> | Pick<WorkerVersionMetadata, "id">;
+  [binding: string]: string | Pick<R2Bucket, "get"> | Pick<WorkerVersionMetadata, "id"> | VisitorRateLimit;
 }
 
 interface ServingPatch {
@@ -621,6 +622,12 @@ async function answerByPnu(
     headers.set("Access-Control-Expose-Headers", "ETag");
     headers.set("Access-Control-Max-Age", "86400");
     return new Response(null, { status: 204, headers });
+  }
+  // Each visitor's allowance (contract visitor_rate_limit, W139b): counted before any manifest or pack read.
+  // A lane no load test asks (unit-price) has no token: every request it gets is counted.
+  const loadToken = "load_token_binding" in policy ? env[policy.load_token_binding] : undefined;
+  if (await visitorSpent(request, env[visitorRateLimitBinding], loadToken)) {
+    return tooManyRequests(corsHeaders(origin, allowed));
   }
 
   // A preview version's read of an unpublished generation (the cut-over gate's probe, root

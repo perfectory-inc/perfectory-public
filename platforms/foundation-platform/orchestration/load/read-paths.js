@@ -27,6 +27,21 @@ const parcelGateway = connections.parcel_by_pnu_gateway;
 const buildingGateway = connections.building_by_pnu_gateway;
 const pageHost = doors.doors[load.tile_manifest.door].public_hostname;
 
+// Each Worker's load-test token (aws-platform checks.load.load_tokens, W139b), which the runner read and put in the
+// environment: sent on that Worker's hosts so it does not count the run as visitors. The header and the hosts come
+// from r2-connections.contract.json (visitor_rate_limit, each gateway's public hostname and its front door's origin).
+const tokens = JSON.parse(__ENV.LOAD_TOKENS || "{}");
+const tokenByHost = {};
+for (const gateway of Object.keys(tokens)) {
+  const block = gateway.split(".").reduce((at, key) => at[key], connections);
+  const door = Object.values(doors.doors).find((entry) => entry.gateway === gateway);
+  for (const host of [block.public_hostname].concat(door ? [door.origin_hostname] : [])) tokenByHost[host] = tokens[gateway];
+}
+
+function hostOf(url) {
+  return url.split("/")[2];
+}
+
 // A lane's path, as the gateway derives it: its kind before the last by-pnu segment (lane.ts withKind).
 function lanePrefix(lane) {
   const entry = connections.by_pnu_lanes[lane];
@@ -167,18 +182,21 @@ function count(response, kind) {
   });
 }
 
-function params(kind, binary) {
+function params(kind, binary, url) {
   const expected = kind === "sample" ? [200, 204] : load.slo.kinds[kind].expected_statuses;
+  const headers = { "Accept-Encoding": "br, gzip", Accept: kind === "page" ? "text/html" : "*/*" };
+  const token = tokenByHost[hostOf(url)];
+  if (token) headers[connections.visitor_rate_limit.load_token_header] = token;
   return {
     tags: { kind, name: kind },
-    headers: { "Accept-Encoding": "br, gzip", Accept: kind === "page" ? "text/html" : "*/*" },
+    headers,
     responseType: binary ? "binary" : "none",
     responseCallback: http.expectedStatuses(...expected),
   };
 }
 
 function batch(requests) {
-  const responses = http.batch(requests.map((r) => ["GET", r.url, null, params(r.kind, r.binary)]));
+  const responses = http.batch(requests.map((r) => ["GET", r.url, null, params(r.kind, r.binary, r.url)]));
   responses.forEach((response, at) => count(response, requests[at].kind));
   return responses;
 }

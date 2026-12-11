@@ -224,7 +224,8 @@ resource "aws_s3_bucket_lifecycle_configuration" "load_results" {
   }
 }
 
-# The load task's role: it puts its run's files under the results prefix and reads nothing.
+# The load task's role: it puts its run's files under the results prefix and reads the Workers' load-test tokens
+# (checks.load.load_tokens, W139b), nothing else.
 resource "aws_iam_role" "load" {
   name                 = local.contract.checks.load.task_role
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
@@ -236,6 +237,11 @@ data "aws_iam_policy_document" "load" {
     sid       = "PutItsRunsFiles"
     actions   = ["s3:PutObject", "s3:AbortMultipartUpload"]
     resources = ["${aws_s3_bucket.load_results.arn}/${local.load.results.prefix}*"]
+  }
+  statement {
+    sid       = "ReadTheWorkersLoadTokens"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [for name in values(local.load.load_tokens) : aws_secretsmanager_secret.source[name].arn]
   }
 }
 
