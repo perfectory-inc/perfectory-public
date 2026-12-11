@@ -29,7 +29,7 @@ use foundation_publisher_silver::{
         self as stage, BatchPins, CONTENT, EXCLUSIVE_TABLE, PRICE_TABLE, TABLE,
     },
 };
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
+use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use crate::{gold_versions_support::write_summary, kind_versions_build::SUMMARY_ENV};
@@ -130,7 +130,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."))
         .to_path_buf();
-    let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
+    // Opened with the lane's client (`catalog_from_env`): on Lakekeeper the token configuration alone
+    // asks with no identity and is refused (401).
+    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
     let waiting = |input: &str| -> anyhow::Result<()> {
         write_summary(
             &summary_path,
