@@ -347,7 +347,7 @@ resource "aws_sfn_state_machine" "check" {
                   }]
                 }
               }
-              # An inline Map stops every instance when one fails (ToleratedFailurePercentage is the distributed Map's):
+              # An inline Map stops every instance when one fails (a tolerated failure share is the distributed Map's alone):
               # an instance's failure is its result instead, its error and the stopped task in the cause, and the
               # others run to their end.
               Catch = [{ ErrorEquals = ["States.ALL"], Output = "{% $states.errorOutput %}", Next = "AnInstanceThatFailed" }]

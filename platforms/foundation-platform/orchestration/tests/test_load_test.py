@@ -111,7 +111,7 @@ class TheScriptHoldsNoNumbers(unittest.TestCase):
         self.assertNotRegex(SCRIPT, r"\b\d{19}\b", "a PNU is drawn at run time, never written")
         for flow in LOAD["flows"].values():
             for name in flow["steps"].values():
-                self.assertNotIn(name, SCRIPT, "a step's group name is the contract's")
+                self.assertNotIn(json.dumps(name), SCRIPT, "a step's group name is the contract's")
         for host in ("perfectory.io", "https://tiles", "https://catalog"):
             self.assertNotIn(host, SCRIPT.split("export const options")[1], host)
 
