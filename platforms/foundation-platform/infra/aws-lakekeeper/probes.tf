@@ -24,39 +24,43 @@ locals {
       principal = local.operator, client = true, declared = true, r2 = false
     } },
   )
-  # A probe's program comes in its environment, gzip-compressed and base64-encoded (OpenTofu's base64gzip): the shared
-  # part PROBE_COMMON (probes/common.py), made the module `common`; prod's read-only measurements PROBE_MEASURE
-  # (probes/measure.py), made the module `measure`; and the task's steps PROBE_STEPS (dev: probes/probe.py, prod:
-  # probes/acceptance.py and the Basin resolver probes/basin.py, basin.tf), which import from them and run. One ECS container definition holds
-  # at most 64 KiB: dev's steps inline already took 63 KB of it, and with prod's steps added 77 KB was refused
-  # (RegisterTaskDefinition, 2026-11-28). The loader is the entryPoint, which a run's overrides cannot replace, and it
-  # pins each file's SHA-256: an environment overridden at run time (ecs:RunTask containerOverrides) is refused, so
-  # the code a task runs is always its definition's.
+  # A probe's program: the shared part common.py, made the module `common`; prod's read-only measurements measure.py,
+  # made the module `measure`; and the task's steps (dev: probe.py, prod: acceptance.py and the Basin resolver basin.py,
+  # basin.tf), which import from them and run. The release image's tasks (acceptance.tf, basin.tf) read them from that
+  # image, which carries this directory (orchestration/dagster/Dockerfile.aws); the probe task, whose image is the
+  # pinned probe image, takes them in its environment, gzip-compressed and base64-encoded (OpenTofu's base64gzip).
+  # One ECS container definition holds at most 64 KiB: dev's steps inline took 63 KB of it, prod's steps inline 77 KB
+  # (refused, 2026-11-28), and acceptance.py with measure.py inline grew past it (66,236 bytes refused, 2026-12-11,
+  # W121g). The loader is the entryPoint, which a run's overrides cannot replace, and it pins each file's SHA-256: a
+  # file overridden at run time or an image of another commit is refused, so the code a task runs is always its
+  # definition's.
+  probe_tree = "/opt/foundation-platform/current/infra/aws-lakekeeper/probes"
   probe_program = { for steps in ["probe.py", "acceptance.py", "basin.py"] : steps => join("\n", concat([
     "import base64, gzip, hashlib, os, sys, types",
     "def source(name, pinned):",
-    "    text = gzip.decompress(base64.b64decode(os.environ.pop(name)))",
+    steps == "probe.py"
+    ? "    text = gzip.decompress(base64.b64decode(os.environ.pop({'common.py': 'PROBE_COMMON'}.get(name, 'PROBE_STEPS'))))"
+    : "    text = open(os.path.join('${local.probe_tree}', name), 'rb').read()",
     "    if hashlib.sha256(text).hexdigest() != pinned:",
     "        sys.exit(f'{name} is not the program this task definition pins')",
     "    return text.decode()",
     "common = types.ModuleType('common')",
-    "exec(compile(source('PROBE_COMMON', '${sha256(file("${path.module}/probes/common.py"))}'), 'common.py', 'exec'), common.__dict__)",
+    "exec(compile(source('common.py', '${sha256(file("${path.module}/probes/common.py"))}'), 'common.py', 'exec'), common.__dict__)",
     "sys.modules['common'] = common",
     ], steps == "acceptance.py" ? [
     "measure = types.ModuleType('measure')",
-    "exec(compile(source('PROBE_MEASURE', '${sha256(file("${path.module}/probes/measure.py"))}'), 'measure.py', 'exec'), measure.__dict__)",
+    "exec(compile(source('measure.py', '${sha256(file("${path.module}/probes/measure.py"))}'), 'measure.py', 'exec'), measure.__dict__)",
     "sys.modules['measure'] = measure",
     ] : [], [
-    "exec(compile(source('PROBE_STEPS', '${sha256(file("${path.module}/probes/${steps}"))}'), '${steps}', 'exec'), {'__name__': '__main__'})",
+    "exec(compile(source('${steps}', '${sha256(file("${path.module}/probes/${steps}"))}'), '${steps}', 'exec'), {'__name__': '__main__'})",
   ])) }
   probe_environment = {
-    PROBE_COMMON = base64gzip(file("${path.module}/probes/common.py"))
-    CATALOG_URL  = local.catalog_url
-    TOKEN_URL    = local.token_url
-    SCOPE        = local.catalog_scope
-    OTHER_SCOPE  = local.env.identity.other_scope == null ? "" : "${aws_cognito_resource_server.catalog.identifier}/${local.env.identity.other_scope}"
-    PRINCIPALS   = jsonencode({ for name, client in aws_cognito_user_pool_client.principal : name => client.id })
-    WAREHOUSE    = jsonencode(local.env.warehouse)
+    CATALOG_URL = local.catalog_url
+    TOKEN_URL   = local.token_url
+    SCOPE       = local.catalog_scope
+    OTHER_SCOPE = local.env.identity.other_scope == null ? "" : "${aws_cognito_resource_server.catalog.identifier}/${local.env.identity.other_scope}"
+    PRINCIPALS  = jsonencode({ for name, client in aws_cognito_user_pool_client.principal : name => client.id })
+    WAREHOUSE   = jsonencode(local.env.warehouse)
   }
 }
 
@@ -150,7 +154,8 @@ resource "aws_ecs_task_definition" "probe" {
     entryPoint = ["python", "-I", "-c", local.probe_program["probe.py"]]
     command    = ["health"]
     environment = [for key, value in merge(local.probe_environment, {
-      PROBE_STEPS = base64gzip(file("${path.module}/probes/probe.py"))
+      PROBE_COMMON = base64gzip(file("${path.module}/probes/common.py"))
+      PROBE_STEPS  = base64gzip(file("${path.module}/probes/probe.py"))
       PRINCIPAL   = each.value.principal
       DECLARED    = tostring(each.value.declared)
     }) : { name = key, value = value }]

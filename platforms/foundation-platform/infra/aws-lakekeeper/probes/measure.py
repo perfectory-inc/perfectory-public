@@ -1,7 +1,7 @@
 """Read-only measurements on both catalogs (root ADR-0646, W129), steps of prod's acceptance task (acceptance.py).
 
-The task definition hands this file in PROBE_MEASURE and loads it as the module `measure` (probes.tf), as it does
-common.py; acceptance.py opens the session (`measured`) and runs a step on it. Steps: lake-parcel-coverage (today's
+The task's loader reads this file from the release image and loads it as the module `measure` (probes.tf), as it
+does common.py; acceptance.py opens the session (`measured`) and runs a step on it. Steps: lake-parcel-coverage (today's
 parcels against the sources that describe them); lake-place-inference-shape (what the declared placing rules leave);
 lake-table-history <namespace.table> [column] (a table on each catalog); lake-court-unit-area (whether a court auction
 unit's area text carries the unit's exclusive area). Each step takes the session as its first argument.
