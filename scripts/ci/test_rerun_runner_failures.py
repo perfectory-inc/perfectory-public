@@ -59,6 +59,16 @@ class TransparencyLogFailuresTest(unittest.TestCase):
         self.assertIsNone(rr.rerun_reason({**RUN, "run_attempt": 2}, jobs, lambda _: TLOG))
         self.assertIsNone(rr.rerun_reason({**RUN, "event": "merge_group"}, jobs, lambda _: TLOG))
 
+    def test_main_s_newest_build_is_re_run_while_the_log_refuses_and_no_newer_commit_supersedes_it(self) -> None:
+        # Coordinator 2026-12-11: Rekor v1's storage limit outlasted one re-run; the bound is the commit, not a count.
+        jobs = [attested("failure", "Attest the AWS images")]
+        on_main = {**RUN, "head_branch": "main", "head_sha": "abc", "run_attempt": 3}
+        self.assertEqual(rr.rerun_reason(on_main, jobs, lambda _: TLOG, "abc"), "an attestation met a transparency log 5xx")
+        self.assertIsNone(rr.rerun_reason(on_main, jobs, lambda _: TLOG, "def"))
+        self.assertIsNone(rr.rerun_reason(on_main, jobs, lambda _: TLOG))
+        self.assertIsNone(rr.rerun_reason({**on_main, "head_branch": "feature"}, jobs, lambda _: TLOG, "abc"))
+        self.assertIsNone(rr.rerun_reason(on_main, [job("failure", ["success"])], lambda _: TLOG, "abc"))
+
     def test_any_other_failure_is_left_alone(self) -> None:
         self.assertIsNone(rr.rerun_reason(RUN, [attested("failure", "Attest the AWS images")],
                                           lambda _: "##[error]Error: verification failed"))
@@ -72,6 +82,20 @@ class TransparencyLogFailuresTest(unittest.TestCase):
         read = []
         rr.rerun_reason(RUN, [attested("failure", "Build the images")], lambda job: read.append(job) or TLOG)
         self.assertEqual(read, [])
+
+
+class JobLogTest(unittest.TestCase):
+    # W136 2026-12-11 12:11Z: the log was not served yet when the release build's completion started the re-run.
+    def test_a_log_not_served_yet_is_asked_again_and_then_left_for_the_next_look(self) -> None:
+        from unittest import mock
+
+        answers = iter([mock.Mock(returncode=1, stdout="", stderr="HTTP 404"), mock.Mock(returncode=0, stdout=TLOG, stderr="")])
+        waits = []
+        with mock.patch.object(rr.subprocess, "run", side_effect=lambda *a, **k: next(answers)):
+            self.assertEqual(rr.job_log("o/r", {"id": 7}, wait=waits.append), TLOG)
+        self.assertEqual(waits, [rr.LOG_WAIT_SECONDS])
+        with mock.patch.object(rr.subprocess, "run", return_value=mock.Mock(returncode=1, stdout="", stderr="HTTP 404")):
+            self.assertEqual(rr.job_log("o/r", {"id": 7}, wait=lambda _: None), "")
 
 
 if __name__ == "__main__":
