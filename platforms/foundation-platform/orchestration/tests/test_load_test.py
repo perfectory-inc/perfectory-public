@@ -86,12 +86,6 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
         self.assertAlmostEqual(1 + cold["pnus_per_tile"] + pair["share"] * 2 * pair["repeats"] * pair_side * pair_side,
                                cold["mean_requests_per_iteration"], delta=0.1)
 
-    def test_the_browser_takes_the_journey_s_steps_by_their_keys(self):
-        browser = LOAD["browser"]
-        self.assertTrue(browser["steps"])
-        self.assertLessEqual(set(browser["steps"]), set(LOAD["flows"]["journey"]["steps"]))
-        self.assertLess(browser["settle_ms"], browser["step_timeout_ms"])
-
     def test_every_lane_gateway_and_door_is_the_contracts(self):
         for lane in LOAD["flows"]["journey"]["parcel_lanes"]:
             self.assertEqual(CONNECTIONS["by_pnu_lanes"][lane]["host"], "parcel_by_pnu_gateway", lane)

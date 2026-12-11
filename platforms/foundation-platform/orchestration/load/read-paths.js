@@ -53,13 +53,14 @@ if (scenario.flow === "cold") {
 
 const edge = new Counter("edge_answers");
 // Where an answer's time went, from the front door's Server-Timing (CloudFront: cdn-upstream-fbl is its wait for the
-// origin's first byte on a miss, cdn-downstream-fbl its first byte to us; Cloudflare's cfWorker is the Worker's) and
-// the whole answer by the front door's cache verdict, so a miss's cost is its own number.
+// origin's first byte on a miss, cdn-downstream-fbl its first byte to us; Cloudflare's cfEdge is its edge's time for the
+// request, the Worker's included) and the whole answer by the front door's cache verdict, so a miss's cost is its own
+// number. Cloudflare names no cfWorker part: on 2026-12-11 every Worker answer carried cfEdge and cfOrigin;dur=0 (W139b).
 const latency = new Trend("edge_latency_ms", true);
 const timings = {
   "cdn-upstream-fbl": new Trend("edge_upstream_fbl_ms", true),
   "cdn-downstream-fbl": new Trend("edge_downstream_fbl_ms", true),
-  cfWorker: new Trend("edge_worker_ms", true),
+  cfEdge: new Trend("edge_worker_ms", true),
 };
 
 // The owner's table (contract report.steps_reason): a flow's steps are k6 groups; every sample carries the stage it fell
@@ -152,6 +153,8 @@ function count(response, kind) {
   for (const part of (response.headers["Server-Timing"] || "").split(",")) {
     const [name, ...fields] = part.trim().split(";");
     const dur = fields.find((field) => field.startsWith("dur="));
+    // A copy the front door holds replays the Server-Timing of the miss that stored it: only a miss's is this answer's.
+    if (name === "cfEdge" && cache !== "miss") continue;
     if (timings[name] && dur) timings[name].add(Number(dur.slice(4)), { kind });
   }
   edge.add(1, {

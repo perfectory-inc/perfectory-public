@@ -112,3 +112,18 @@
 - 이제 브라우저는 소프트웨어 렌더러에서 시작하자마자 멈추고, 그 까닭을 done.json 의 오류로 남긴다. 열기에서 우리 요청이 하나도 없으면 그 걸음은 실패다.
 - 같은 날 spike 의 브라우저 행은 노트북(하드웨어 GPU)에서 같은 시각에 같은 걸음으로 잰 값이다.
 - GPU 가 있는 실행 장소(EC2 GPU 용량 공급자 등)를 둘지, 곁 컨테이너를 뺄지는 따로 정한다.
+
+### 덧붙임 (2026-12-12, W139b): 곁 브라우저를 뺀다
+
+- 소프트웨어 WebGL 을 먼저 시험했다. Chromium 문서대로 `--use-angle=swiftshader --enable-unsafe-swiftshader` 로 노트북에서 지도 화면을 열었다.
+  - WebGL 은 켜졌다(렌더러 `SwiftShader Device (Subzero)`).
+  - 하지만 화면은 `mapbox-gl bridge unavailable; vector layers disabled` 를 남겼고, 우리 요청은 0개였다.
+  - 같은 화면을 하드웨어 GPU(RTX 2070)로 열면 우리 요청이 71개였다.
+- 그래서 소프트웨어 렌더링으로는 우리 지도 층을 잴 수 없다. GPU 용량은 두지 않는다(코디네이터 2026-12-12).
+- 부하 작업은 다시 컨테이너 하나다. 다음을 지웠다.
+  - `checks.load.browser`, `checks.load.shared_volume`
+  - load-test 계약의 `browser`
+  - Playwright 이미지 고정과 미러
+  - `orchestration/load/browser.cjs`
+- 브라우저 값은 GPU 가 있는 곳(노트북)에서 따로 잰다. 그 값은 부하 시험 표의 행이 아니다.
+- k6 의 `edge_worker_ms` 는 이제 Cloudflare 가 실제로 보내는 `cfEdge` 를 읽는다. 앞문 miss 일 때만 읽는다(hit 는 저장된 miss 의 머리를 되풀이한다). 전에는 Cloudflare 가 보내지 않는 `cfWorker` 를 찾아 늘 0 이었다.

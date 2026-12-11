@@ -16,7 +16,7 @@
     "signer_workflow": ".github/workflows/foundation-release-build.yml",
     "source_ref": "refs/heads/main",
     "record_tag": "<commit>-aws-images",
-    "mirrors": ["postgres:17-alpine", "ghcr.io/zitadel/zitadel:v4.21.0", "ghcr.io/zitadel/zitadel-login:v4.21.0", "cloudflare/cloudflared:2026.10.7", "public.ecr.aws/aws-cli/aws-cli:2.34.39", "ghcr.io/opentofu/opentofu:1.13.11", "mcr.microsoft.com/playwright:v1.66.0-noble"],
+    "mirrors": ["postgres:17-alpine", "ghcr.io/zitadel/zitadel:v4.21.0", "ghcr.io/zitadel/zitadel-login:v4.21.0", "cloudflare/cloudflared:2026.10.7", "public.ecr.aws/aws-cli/aws-cli:2.34.39", "ghcr.io/opentofu/opentofu:1.13.11"],
     "mirror_tag": "mirror-<repository>-<tag>",
     "reason": "Where the images AWS runs come from (root ADR-0619 §7, ADR-0620, ADR-0616 §2-4): the release package on GHCR, by digest. The release workflow's aws-images job writes one record per commit (aws-images.json: every image's digest), attests it with the images and publishes it under record_tag. An apply takes one commit: scripts/deploy/aws-release-images.py reads its record and verifies the record and every image it names against this repository, this workflow, this ref and that commit (gh attestation verify) before it writes a digest; infra/aws refuses an image outside this repository. mirrors: images of the version contract (tools/technology-versions.contract.json container_images) that AWS runs although we do not build them, psql's postgres; the same job copies each by its pinned digest into this repository (skopeo --all --preserve-digests, under mirror_tag), so a task pulls it from here by the same digest and never from Docker Hub (root ADR-0619 §7)."
   },
@@ -3179,20 +3179,7 @@
         "bucket": "perfectory-platform-load-results-091109217099",
         "prefix": "runs/",
         "expire_days": 14,
-        "reason": "Root ADR-0649 PR B (coordinator 2026-12-11): what a load test leaves beside its log lines, kept 14 days and then gone (a lifecycle rule; the samples are runs' evidence, not data). Each instance writes under prefix + the launcher's execution name + '/' + its instance: its k6 summary, every sample (csv.gz), k6's web dashboard export (an HTML report), and on the browser's instance the browser's rows, video and trace. The load task's role may put objects under prefix alone and read nothing; perfectory-ops' collect (ci.check.role) may list the bucket and read under prefix alone (infra/aws-ci-root check.tf check_guard), and downloads one run's prefix into its artifact. No bucket policy (the CI makes none, root ADR-0627 §4): only IAM policies of this account name it."
-      },
-      "shared_volume": {
-        "name": "shared",
-        "path": "/shared"
-      },
-      "browser": {
-        "container": "browser",
-        "image": "mcr.microsoft.com/playwright:v1.66.0-noble",
-        "package": "playwright@1.66.0",
-        "scenarios": ["ramp", "spike"],
-        "instance": 0,
-        "wait_seconds": 240,
-        "reason": "Root ADR-0649 PR B (coordinator 2026-12-11): a real browser beside the load, so the owner's table has a row of what a visitor sees for each step while the load rises. A second container in the load task, Microsoft's official Playwright image pinned by digest (tools/technology-versions.contract.json, mirrored as images.mirrors), with the browsers but not the package: it installs package (the same version as the image's browsers) at start, out to HTTPS as the task is. It is not essential and does nothing until the runner writes its plan to the shared volume: in scenarios on instance alone it opens the preview's map page and repeats the journey's steps with the mouse until the scenario's end, recording video and a trace (recordVideo, tracing); elsewhere the plan says skip and it exits. The runner waits up to wait_seconds after k6 for its rows, video and trace, then uploads them (results). It opens the shared volume to the check container's user first (it runs as root, the check container as dagster)."
+        "reason": "Root ADR-0649 PR B (coordinator 2026-12-11): what a load test leaves beside its log lines, kept 14 days and then gone (a lifecycle rule; the samples are runs' evidence, not data). Each instance writes under prefix + the launcher's execution name + '/' + its instance: its k6 summary, every sample (csv.gz), k6's web dashboard export (an HTML report),. The load task's role may put objects under prefix alone and read nothing; perfectory-ops' collect (ci.check.role) may list the bucket and read under prefix alone (infra/aws-ci-root check.tf check_guard), and downloads one run's prefix into its artifact. No bucket policy (the CI makes none, root ADR-0627 §4): only IAM policies of this account name it."
       },
       "reason": "Root ADR-0649: the load test is a check of its own task. The launcher sends the check named here to a Map of its scenario's instances (config/load-test.contract.json scenarios.<name>.instances; every instance one execution segment of the scenario) instead of the one check task: each instance runs as the task family named here, the same image and entry point as the check task with a task role that may only put the run's files into the results bucket (results), its own security group (out to HTTPS alone, nothing in) and a public address in the public subnets (network.egress.exceptions), at the size checks.names gives it. Every instance gets start_at, the execution's start plus start_delay_seconds, and waits for it, so Spot tasks that start minutes apart load together. Its rows go to the checks' log group under the same stream prefix, one stream per instance. Each instance runs on demand (ecs.long_run_capacity_provider_strategy), the lanes' rule for a run that cannot resume: a Spot reclaim cut the cold scenario's instance 1 seven minutes in (2026-12-11). Its stop timeout is the most ECS allows, so the SIGTERM the runner passes to k6 leaves time for k6's graceful stop and its summary; and an instance that fails is caught in the Map as its result, so the others run on (an inline Map has no tolerated failure)."
     },
