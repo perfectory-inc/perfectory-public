@@ -49,10 +49,6 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
-      - name: "id_rules_version"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
       - name: "derivation_run_id"
         physicalType: "string"
         logicalType: "string"

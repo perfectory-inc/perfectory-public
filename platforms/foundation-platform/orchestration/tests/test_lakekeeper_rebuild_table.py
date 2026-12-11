@@ -40,10 +40,11 @@ class RebuildTable(unittest.TestCase):
             rebuild_table.lanes_of(["silver.a", "silver.kept"], contract, declaration)
 
     def test_a_migrated_state_table_is_refused(self) -> None:
-        # Coordinator 2026-12-04: the parcel registry and the administrative boundaries carry the served ids.
+        # Coordinator 2026-12-04: the administrative boundaries carry the served ids (the parcel registry left the
+        # list on 2026-12-12: one id rule set, rebuilt from Bronze to the same ids, root ADR-0113 addendum).
         contract = json.loads(rebuild_table.PROD_CONTRACT.read_text(encoding="utf-8"))
         tables = contract["migrated_state"]["tables"]
-        self.assertIn("silver.parcel_registry", tables)
+        self.assertIn("silver.administrative_boundary", tables)
         for table in tables:
             with self.assertRaises(SystemExit):
                 rebuild_table.refuse_migrated_state(table, contract)

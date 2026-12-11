@@ -180,14 +180,16 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     .map(|_| ())
 }
 
-/// The AWS lane's command (B4 of the Basin move, root ADR-0635 addendum), forward only: the registry is
-/// migrated state (its ids are what is served), copied from Basin with its history, never built here from an
-/// empty table: until it holds a snapshot the lane waits. On a registry that holds one it does what
-/// `parcel-registry-cycle.sh` did for the served edition: a bootstrap step for each 시도 the stage's chain
-/// (`ID_RULES_VERSION`) holds nothing for, whose ids are the earlier chain's (an id is the uuid5 of its PNU
-/// and first day; root ADR-0113 2026-12-09 addendum), then an advance step for each region that has not reached the served edition (over the
-/// lineage pairs, `advance_regions`). The candidate edition's advance waits for the parcel-edition promotion
-/// controller's move to AWS.
+/// The AWS lane's command (B4 of the Basin move, root ADR-0635 addendum). It does what
+/// `parcel-registry-cycle.sh` did for the served edition: a bootstrap step for each 시도 the registry holds
+/// nothing for (an id is the uuid5 of its PNU and first day), then an advance step for each region that has
+/// not reached the served edition (over the lineage pairs, `advance_regions`). The candidate edition's
+/// advance waits for the parcel-edition promotion controller's move to AWS.
+///
+/// An empty registry is built here only while the served edition is the first edition (root ADR-0113
+/// 2026-12-12 addendum): its bootstrap then issues the ids the registry first issued, so a rebuild from
+/// Bronze gives the same ids (39,861,511 of 202606, measured 2026-12-10·11). Once a later edition is served
+/// a bootstrap would issue every parcel a new id under that edition's day, so the lane waits instead.
 pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let stage_dir = PathBuf::from(settings::required(LANE_OUTPUT_ENV)?).join("stage");
     let snapshot = served_snapshot_id()?;
@@ -199,8 +201,11 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let through = snapshot_ids_through(PARCEL_SOURCE, &snapshot)?;
     let (missing, waiting, unready) = {
         let opened = open(&stage_dir).await?;
-        if opened.pins.registry.is_none() {
-            println!("parcel-registry-waiting the registry holds no snapshot: it is migrated from Basin, not built here");
+        if opened.pins.registry.is_none() && through.len() > 1 {
+            println!(
+                "parcel-registry-waiting the registry holds no snapshot and {snapshot} is not the first edition: \
+                 a bootstrap would issue new ids"
+            );
             foundation_publisher_core::pipes::outcome("waiting", None);
             return Ok(());
         }

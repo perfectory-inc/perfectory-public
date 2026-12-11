@@ -505,11 +505,6 @@ pub(super) const SILVER_PARCEL_REGISTRY_COLUMNS: &[LakehouseColumn] = &[
         required: true,
     },
     LakehouseColumn {
-        name: "id_rules_version",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
         name: "derivation_run_id",
         logical_type: "string",
         required: true,
