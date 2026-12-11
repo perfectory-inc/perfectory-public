@@ -131,7 +131,7 @@ bake "${name}" || bake_status=$?
 if ((bake_status == 65)) && [[ "${scope}" == partial ]] && grep -q 'lakehouse-tile-bake-partial-declined' "${run_log}"; then
   declined="$(grep -oE 'lakehouse-tile-bake-partial-declined .*' "${run_log}" | tail -1)"
   job_journal "${journal}" "partial handoff of Silver snapshot ${snapshot} declined, handing every zone: ${declined}"
-  rm -rf "${work}/served"
+  rm -rf "${work:?}/served"
   name=full
   handoff "${name}" --full
   read -r snapshot pending scope by_tile <<<"$(summary_fields "${work}/${name}-summary.json")"
@@ -147,7 +147,7 @@ printf '%s\n' "${contract_digest}" > "${baked_contract_file}.tmp"
 mv "${baked_by_tile_file}.tmp" "${baked_by_tile_file}"
 mv "${baked_contract_file}.tmp" "${baked_contract_file}"
 mv "${baked_file}.tmp" "${baked_file}"
-rm -rf "${work}/${name}"
+rm -rf "${work:?}/${name:?}"
 if [[ "${result}" == lakehouse-tile-bake-unchanged* ]]; then
   # 계약 파일은 바뀌었어도 이 유닛의 굽기 레시피(bake_inputs)는 그대로였다: 굽지 않았다(root ADR-0373).
   job_journal "${journal}" "nothing to bake: the zoning tiles already show Silver snapshot ${snapshot} under this bake recipe: ${result}"
