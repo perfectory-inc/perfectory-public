@@ -56,10 +56,14 @@ rules:
       # The audit import (orchestration/dagster/aws/audit.py, root ADR-0642 §2) reads no R2 at all: it lists and
       # gets the GitHub events the audit-events workflow wrote to the platform's AWS S3 audit bucket (github/ only,
       # its run role's one grant) and hands them to the publisher.
+      # The check runner's load test (orchestration/dagster/aws/prod_check.py, root ADR-0649 PR B) reads no R2 and no
+      # object at all: it puts its own run's files (k6's summary, samples and report, the browser's) into the platform's
+      # AWS S3 load results bucket, under runs/ only, its task role's one grant.
       exclude:
         - /platforms/foundation-platform/infra/aws-lakekeeper/probes/
         - /platforms/foundation-platform/orchestration/dagster/aws/collect_lane.py
         - /platforms/foundation-platform/orchestration/dagster/aws/audit.py
+        - /platforms/foundation-platform/orchestration/dagster/aws/prod_check.py
         - /platforms/foundation-platform/scripts/ops/r2_move.py
         - /platforms/foundation-platform/infra/aws-lakekeeper/rebuild-table.py
     pattern-either:
