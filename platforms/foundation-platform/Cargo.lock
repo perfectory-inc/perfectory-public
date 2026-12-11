@@ -2758,7 +2758,6 @@ dependencies = [
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "hmac 0.12.1",
- "lakehouse-domain",
  "metrics",
  "metrics-exporter-prometheus",
  "reqwest 0.12.28",
