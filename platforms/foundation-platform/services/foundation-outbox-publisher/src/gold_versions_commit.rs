@@ -16,7 +16,7 @@ use foundation_publisher_core::lakehouse_data_commit::{
 use foundation_publisher_core::{acceptance_gates, pipes};
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
-    with_contract_columns, DuckDbParquetStage,
+    with_contract_columns, DuckDbParquetStage, STAGED_FILE_BYTES,
 };
 use lakehouse_domain::{LakehouseTableContract, GOLD_VERSIONS_PNU_PARTITION};
 use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
@@ -959,20 +959,36 @@ fn partition_expression(spec: &str) -> anyhow::Result<String> {
     Ok(spec.to_owned())
 }
 
-/// Stages `appended` as one file per value of the versions table's partition (root ADR-0564 §2: the
-/// 시도 of a table keyed by PNU, the identity columns of any other), each sorted by the key.
+/// Stages `appended` by the versions table's partition (root ADR-0564 §2: the 시도 of a table keyed
+/// by PNU, the identity columns of any other), each file sorted by the key: one file a partition
+/// value, or for a value whose rows pass [`STAGED_FILE_BYTES`] one file for each of its
+/// consecutive key ranges ([`key_ranges`]).
 pub(crate) fn stage(
     stage: &DuckDbParquetStage,
     shape: &foundation_publisher_core::lakehouse_data_commit::TableShape,
     run: &str,
     versions: &LakehouseTableContract,
 ) -> anyhow::Result<Vec<StagedFile>> {
+    stage_in_ranges(stage, shape, run, versions, STAGED_FILE_BYTES)
+}
+
+/// [`stage`], cutting a partition value's rows into key ranges of at most `max_bytes`.
+fn stage_in_ranges(
+    stage: &DuckDbParquetStage,
+    shape: &foundation_publisher_core::lakehouse_data_commit::TableShape,
+    run: &str,
+    versions: &LakehouseTableContract,
+    max_bytes: u64,
+) -> anyhow::Result<Vec<StagedFile>> {
     let connection = stage.connection();
-    let key = versions
+    let rule = versions
         .current_row_latest()
-        .context("the versions table has no current-row rule")?
+        .context("the versions table has no current-row rule")?;
+    let first = rule
         .key
-        .join(", ");
+        .first()
+        .with_context(|| format!("{} has an empty key", versions.table_name))?;
+    let key = rule.key.join(", ");
     let parts = versions
         .partition_spec
         .iter()
@@ -999,43 +1015,135 @@ pub(crate) fn stage(
                 .collect::<Result<Vec<_>, _>>()
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    values
-        .iter()
-        .map(|values| {
-            let mut filter = Vec::with_capacity(parts.len());
-            let mut name = Vec::with_capacity(parts.len());
-            for ((part, spec), value) in parts.iter().zip(versions.partition_spec).zip(values) {
-                let value = value
-                    .as_deref()
-                    .with_context(|| format!("a row of {} has no {spec}", versions.table_name))?;
-                if *spec == GOLD_VERSIONS_PNU_PARTITION {
-                    ensure!(
-                        value.bytes().all(|byte| byte.is_ascii_digit()),
-                        "a key starts with {value:?}, not a 시도"
-                    );
-                } else {
-                    ensure!(
-                        !value.is_empty()
-                            && value.bytes().all(|byte| {
-                                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')
-                            }),
-                        "the {spec} {value:?} of {} is not a plain value",
-                        versions.table_name
-                    );
-                }
-                filter.push(format!("{part} = '{value}'"));
-                name.push(value);
+    let mut files = Vec::new();
+    for values in &values {
+        let mut filter = Vec::with_capacity(parts.len());
+        let mut name = Vec::with_capacity(parts.len());
+        for ((part, spec), value) in parts.iter().zip(versions.partition_spec).zip(values) {
+            let value = value
+                .as_deref()
+                .with_context(|| format!("a row of {} has no {spec}", versions.table_name))?;
+            if *spec == GOLD_VERSIONS_PNU_PARTITION {
+                ensure!(
+                    value.bytes().all(|byte| byte.is_ascii_digit()),
+                    "a key starts with {value:?}, not a 시도"
+                );
+            } else {
+                ensure!(
+                    !value.is_empty()
+                        && value.bytes().all(|byte| {
+                            byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')
+                        }),
+                    "the {spec} {value:?} of {} is not a plain value",
+                    versions.table_name
+                );
             }
-            stage.write(
+            filter.push(format!("{part} = '{value}'"));
+            name.push(value);
+        }
+        let filter = filter.join(" AND ");
+        let name = format!("{run}-{}", name.join("-"));
+        let ranges = key_ranges(connection, shape, &filter, first, max_bytes)?;
+        let count = ranges.len();
+        for (at, range) in ranges.iter().enumerate() {
+            let file = if count == 1 {
+                name.clone()
+            } else {
+                format!("{name}-{at:04}")
+            };
+            files.push(stage.write(
                 shape,
                 &format!(
-                    "SELECT * EXCLUDE (change) FROM appended WHERE {} ORDER BY {key}",
-                    filter.join(" AND ")
+                    "SELECT * EXCLUDE (change) FROM appended WHERE {filter}{range} ORDER BY {key}"
                 ),
-                &format!("{run}-{}", name.join("-")),
+                &file,
+            )?);
+        }
+    }
+    Ok(files)
+}
+
+/// The filters (each `""` or ` AND ...`) that cut the rows of `appended` under `filter` into
+/// consecutive ranges of the key's first column `first`, each of at most `max_bytes` of column
+/// text unless one value of `first` alone passes it: one range, with no filter, when the rows fit.
+///
+/// One file a 시도 sorted by its key (root ADR-0564 §2) ran `DuckDB` out of memory on 서울's
+/// 641,810 실거래 documents (2026-12-11, run 3f251371: 9.4 GiB): its sort keeps large strings in
+/// memory where its aggregates spill. Sorted a range at a time, each file is still sorted by the
+/// key, the files of a value follow one another, and none passes the size a commit reads whole
+/// (root ADR-0599 §4). `max_bytes` is a constant, not the engine's memory, so the same batch cuts
+/// the same files on any task.
+fn key_ranges(
+    connection: &Connection,
+    shape: &foundation_publisher_core::lakehouse_data_commit::TableShape,
+    filter: &str,
+    first: &str,
+    max_bytes: u64,
+) -> anyhow::Result<Vec<String>> {
+    for name in shape
+        .fields
+        .iter()
+        .map(|field| field.name.as_str())
+        .chain([first])
+    {
+        ensure!(
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'),
+            "column {name:?} is not a plain identifier"
+        );
+    }
+    let bytes = shape
+        .fields
+        .iter()
+        .map(|field| {
+            format!(
+                "coalesce(strlen(CAST(\"{}\" AS VARCHAR)), 0)",
+                field.name
             )
         })
-        .collect()
+        .collect::<Vec<_>>()
+        .join(" + ");
+    let cast = format!("CAST(\"{first}\" AS VARCHAR)");
+    let sizes = connection
+        .prepare(&format!(
+            "SELECT {cast}, CAST(sum({bytes}) AS BIGINT) FROM appended WHERE {filter} \
+             GROUP BY ALL ORDER BY ALL"
+        ))?
+        .query_map([], |row| {
+            Ok((row.get::<_, Option<String>>(0)?, row.get::<_, i64>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let total: i64 = sizes.iter().map(|(_, size)| size).sum();
+    if u64::try_from(total).unwrap_or(0) <= max_bytes {
+        return Ok(vec![String::new()]);
+    }
+    let mut cuts = Vec::new();
+    let mut held = 0_u64;
+    for (value, size) in sizes {
+        let value = value.with_context(|| {
+            format!("a row has no {first}: its rows cannot be cut into key ranges")
+        })?;
+        let size = u64::try_from(size).unwrap_or(0);
+        if held > 0 && held.saturating_add(size) > max_bytes {
+            cuts.push(value);
+            held = 0;
+        }
+        held = held.saturating_add(size);
+    }
+    let quoted = |value: &str| format!("'{}'", value.replace('\'', "''"));
+    Ok((0..=cuts.len())
+        .map(|at| {
+            let lower = at
+                .checked_sub(1)
+                .map(|before| format!(" AND {cast} >= {}", quoted(&cuts[before])));
+            let upper = cuts
+                .get(at)
+                .map(|cut| format!(" AND {cast} < {}", quoted(cut)));
+            format!("{}{}", lower.unwrap_or_default(), upper.unwrap_or_default())
+        })
+        .collect())
 }
 
 /// Appends the staged files while `main` is still the diff's head. A response lost after the

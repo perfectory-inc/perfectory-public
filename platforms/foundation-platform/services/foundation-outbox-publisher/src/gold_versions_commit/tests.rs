@@ -814,3 +814,96 @@ fn a_moved_input_whose_base_pin_was_expired_is_lost_and_only_that_one() {
     // An input the base never pinned has no base side to lose.
     assert!(!lost(&base, &moved, &held).contains_key("silver.new"));
 }
+
+#[test]
+fn a_partition_past_the_file_size_is_staged_as_consecutive_key_ranges_each_sorted(
+) -> anyhow::Result<()> {
+    // W129 2026-12-11: one file a 시도 sorted by its key ran DuckDB out of memory on 서울's 실거래
+    // documents. A 시도 whose rows pass the size is staged a key range a file; each file is sorted
+    // by the key and the files follow one another. Synthetic PNUs.
+    let versions = industrial_complex_lakehouse_contracts()
+        .iter()
+        .find(|contract| contract.table_name == "gold.parcel_ownership")
+        .context("the ownership versions table")?;
+    let shape = foundation_publisher_core::lakehouse_data_commit::TableShape {
+        location: "s3://bucket/gold/parcel_ownership".to_owned(),
+        fields: versions
+            .columns
+            .iter()
+            .zip(1..)
+            .map(
+                |(column, id)| foundation_publisher_core::lakehouse_data_commit::TableField {
+                    id,
+                    name: column.name.to_owned(),
+                    required: false,
+                    element_id: None,
+                },
+            )
+            .collect(),
+    };
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(root.path())?;
+    let connection = stage.connection();
+    connection.execute_batch(
+        "CREATE TABLE appended (pnu VARCHAR, ownership_json VARCHAR, owner_total BIGINT, \
+         attached_via VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
+         published_at_utc VARCHAR, version_seq BIGINT, row_state VARCHAR, change VARCHAR)",
+    )?;
+    // Forty keys of 시도 99 inserted out of order, two of 시도 98.
+    let keys: Vec<String> = (0..40)
+        .map(|at| format!("99999101001{:04}0000", (at * 17) % 40))
+        .chain([
+            "9899910100100010000".to_owned(),
+            "9899910100100020000".to_owned(),
+        ])
+        .collect();
+    for pnu in &keys {
+        connection.execute(
+            "INSERT INTO appended VALUES (?, repeat('x', 100), 1, NULL, 'd', 's', 't', 2, NULL, 'added')",
+            foundation_publisher_silver::duckdb::params![pnu],
+        )?;
+    }
+    let read = |file: &StagedFile| -> anyhow::Result<Vec<String>> {
+        let path = file.local_path.to_string_lossy().replace('\\', "/");
+        Ok(connection
+            .prepare(&format!("SELECT pnu FROM read_parquet('{path}')"))?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?)
+    };
+    // A row is 124 bytes of column text: at most eight keys a range of 1,000.
+    let files = stage_in_ranges(&stage, &shape, "run", versions, 1_000)?;
+    let names: Vec<&str> = files.iter().map(|file| file.name.as_str()).collect();
+    assert_eq!(
+        names[0], "run-98",
+        "a 시도 that fits keeps its one file and its name"
+    );
+    assert!(names.len() > 3, "{names:?}");
+    let mut sido = Vec::new();
+    for (at, file) in files[1..].iter().enumerate() {
+        assert_eq!(file.name, format!("run-99-{at:04}"));
+        let rows = read(file)?;
+        assert!(
+            !rows.is_empty() && rows.len() <= 8,
+            "{}: {rows:?}",
+            file.name
+        );
+        assert!(
+            rows.windows(2).all(|pair| pair[0] < pair[1]),
+            "{}: {rows:?}",
+            file.name
+        );
+        sido.extend(rows);
+    }
+    let mut expected: Vec<String> = keys[..40].to_vec();
+    expected.sort();
+    assert_eq!(
+        sido, expected,
+        "every key once, in key order across the files"
+    );
+    // Rows within the size stage as before: one file a 시도.
+    let whole = stage_in_ranges(&stage, &shape, "again", versions, STAGED_FILE_BYTES)?;
+    let names: Vec<&str> = whole.iter().map(|file| file.name.as_str()).collect();
+    assert_eq!(names, ["again-98", "again-99"]);
+    assert_eq!(read(&whole[1])?, expected);
+    Ok(())
+}
