@@ -18,7 +18,7 @@
 //! loaded in batches, the first overwriting and the rest appending. The table's ingest record
 //! names each Bronze object (`source_record_id`), so a run that stopped part way resumes at the
 //! first batch it does not hold, and a run of a loaded release writes nothing.
-use foundation_shared_kernel::settings;
+use foundation_outbox::object_storage::WorkStoreSettings;
 use std::{
     collections::{btree_map::Entry, BTreeMap, BTreeSet},
     path::Path,
@@ -998,16 +998,14 @@ pub(in crate::remote_lakehouse_job) async fn load(
             Ok((handoff, export_rows(&raw, &identity)?))
         };
     let handoffs = export_side_by_side(&release.objects, lane, export_region)?;
-    let bucket = super::super::required_lookup(
-        &mut |name: &str| settings::one(name).ok().flatten(),
-        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
-    )?;
+    // W140: the exports wrote their handoffs to the work store, and the commit reads them there.
+    let work_store = WorkStoreSettings::from_env()?;
     let evidence_name = format!("{lane}-{}", release.vintage);
     // Root ADR-0599: no load branch and no Spark. The handoffs are read where they are, the
     // release is compared from a local copy, and its changes are one commit.
     let urls: Vec<String> = handoffs
         .iter()
-        .map(|(key, _)| format!("s3://{bucket}/{key}"))
+        .map(|(key, _)| work_store.url(key))
         .collect();
     let objects = release.object_keys();
     let evidence: Vec<String> = release
@@ -1025,6 +1023,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
             handoffs: &urls,
             // Known only when every handoff was converted by this run.
             expected_rows: handoffs.iter().map(|(_, converted)| *converted).sum(),
+            work_store: Some(&work_store),
         },
         &evidence_name,
         evidence,

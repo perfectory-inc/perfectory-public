@@ -28,7 +28,7 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use chrono::Utc;
-use foundation_outbox::R2ObjectStorage;
+use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
 use lakehouse_domain::{
     LakehouseTableContract, SILVER_LAND_CHARACTERISTIC, SILVER_LAND_FOREST_LEDGER,
     SILVER_LAND_INDIVIDUAL_PRICE, SILVER_LAND_OWNERSHIP, SILVER_LAND_RIGHT_REGISTRATION,
@@ -40,7 +40,7 @@ use crate::data_go_kr_file_data_stage::literal;
 use crate::duckdb_parquet_stage::{sql_path, DuckDbParquetStage};
 use crate::provider_csv;
 use crate::silver_handoff_io::{
-    already_exported, bronze_reader, one_of_path_or_key, open_sink, open_source,
+    already_exported_in, bronze_reader, one_of_path_or_key, open_sink, open_source,
     refuse_existing_outputs, HandoffSink, InputSource, OutputSink, PathOrKey, SeekableSource,
 };
 use foundation_shared_kernel::settings::{self, setting};
@@ -622,17 +622,28 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
 async fn run_lane(lane: &'static Lane) -> anyhow::Result<()> {
     let config = ExportConfig::from_env(lane)?;
 
-    if already_exported(&config.output).await? {
-        write_already_present_summary(&config, lane)?;
-        tracing::info!(
-            output = %config.output.describe(),
-            table = lane.contract.table_name,
-            "land-use Silver handoff already exists; nothing to do"
-        );
-        return Ok(());
+    // The handoff lives in the work store (W140): the run that wrote it reads it back, inside AWS.
+    let work = match &config.output {
+        OutputSink::R2Object(_) => Some(
+            R2ObjectStorage::work_store(&WorkStoreSettings::from_env()?)
+                .await
+                .context("failed to configure the work store for the handoff")?,
+        ),
+        OutputSink::LocalPath(_) => None,
+    };
+    if let Some(work) = &work {
+        if already_exported_in(&config.output, work).await? {
+            write_already_present_summary(&config, lane)?;
+            tracing::info!(
+                output = %config.output.describe(),
+                table = lane.contract.table_name,
+                "land-use Silver handoff already exists; nothing to do"
+            );
+            return Ok(());
+        }
     }
 
-    let report = export_handoff(&config, lane).await?;
+    let report = export_handoff(&config, lane, work.as_ref()).await?;
     tracing::info!(
         input_row_count = report.input_row_count,
         output_row_count = report.output_row_count,
@@ -694,30 +705,22 @@ impl ExportConfig {
             InputSource::LocalPath(path) => path.display().to_string(),
         }
     }
-
-    const fn uses_r2(&self) -> bool {
-        self.input.is_r2() || self.output.is_r2()
-    }
 }
 
 async fn export_handoff(
     config: &ExportConfig,
     lane: &'static Lane,
+    work: Option<&R2ObjectStorage>,
 ) -> anyhow::Result<ExportReport> {
     refuse_existing_outputs(&config.output, config.summary_path.as_deref())?;
 
-    let storage = if config.uses_r2() {
-        Some(R2ObjectStorage::from_env().context("failed to configure R2 for a streamed handoff")?)
-    } else {
-        None
-    };
     let reader = if config.input.is_r2() {
         Some(bronze_reader()?)
     } else {
         None
     };
     let source = open_source(&config.input, reader.as_ref()).await?;
-    let sink = open_sink(&config.output, storage.as_ref()).await?;
+    let sink = open_sink(&config.output, work).await?;
 
     let owned = config.clone();
     // Both R2 handles block their calling thread by design; a Tokio worker must not be
@@ -1315,7 +1318,7 @@ mod tests {
             .build()
             .expect("runtime");
         let report = runtime
-            .block_on(export_handoff(&config, &PLAN_LANE))
+            .block_on(export_handoff(&config, &PLAN_LANE, None))
             .expect("export");
 
         assert_eq!(report.input_row_count, 2);
@@ -1372,7 +1375,7 @@ mod tests {
             .build()
             .expect("runtime");
         let error = runtime
-            .block_on(export_handoff(&config, &PLAN_LANE))
+            .block_on(export_handoff(&config, &PLAN_LANE, None))
             .expect_err("a drifted header must refuse");
         assert!(error.to_string().contains("layout"), "{error}");
 
@@ -1408,7 +1411,7 @@ mod tests {
             .build()
             .expect("runtime");
         let report = runtime
-            .block_on(export_handoff(&config, &PLAN_LANE))
+            .block_on(export_handoff(&config, &PLAN_LANE, None))
             .expect("export");
         assert_eq!((report.input_row_count, report.output_row_count), (3, 1));
         assert_eq!(report.rejected_row_reasons.get("field_count_16"), Some(&1));
@@ -1454,7 +1457,7 @@ mod tests {
             .build()
             .expect("runtime");
         let report = runtime
-            .block_on(export_handoff(&config, &PLAN_LANE))
+            .block_on(export_handoff(&config, &PLAN_LANE, None))
             .expect("export");
 
         assert_eq!(report.input_row_count, 3);

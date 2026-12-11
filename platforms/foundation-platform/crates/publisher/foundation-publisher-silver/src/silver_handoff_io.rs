@@ -325,11 +325,26 @@ pub async fn open_sink(
 /// # Errors
 /// Returns an error when R2 configuration or the existence check fails.
 pub async fn already_exported(output: &OutputSink) -> anyhow::Result<bool> {
+    if !output.is_r2() {
+        return Ok(false);
+    }
+    let storage = R2ObjectStorage::from_env()
+        .context("failed to configure R2 while checking for an existing handoff")?;
+    already_exported_in(output, &storage).await
+}
+
+/// [`already_exported`] in `storage`: an export whose handoffs live elsewhere than the lane's R2
+/// bucket (the work store, W140) asks there.
+///
+/// # Errors
+/// Returns an error when the existence check fails.
+pub async fn already_exported_in(
+    output: &OutputSink,
+    storage: &R2ObjectStorage,
+) -> anyhow::Result<bool> {
     let OutputSink::R2Object(key) = output else {
         return Ok(false);
     };
-    let storage = R2ObjectStorage::from_env()
-        .context("failed to configure R2 while checking for an existing handoff")?;
     storage
         .object_exists(key)
         .await

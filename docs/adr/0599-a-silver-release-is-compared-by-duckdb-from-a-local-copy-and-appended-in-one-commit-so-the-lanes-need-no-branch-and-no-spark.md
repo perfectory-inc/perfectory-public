@@ -138,3 +138,4 @@ ADR-0560 §4 는 이 레인들을 Spark 에 남겼다. 발행기의 커밋은 `m
 | 어떻게 | 회원은 `encoding_rs` 로 UTF-8 로 만든다(`provider_csv` 가 encodings 확장을 쓰지 않는 이유 그대로). 그다음 `DuckDB` 가 `read_csv` 를 모든 스레드로 읽고, 매핑 `SELECT` 하나(거절 사유 포함)로 Parquet 에 쓴다. 읽기는 `copy_release` 의 Parquet 경로(units 레인이 이미 쓰는 것)다. |
 | 실측(노트북 8코어, threads 4) | 세종(36) 1,366,698행: 지금 handoff 와 행이 같다(양쪽 EXCEPT ALL 0), 2.4초(Fargate 의 지금 경로 88초). 경기(41) 45,077,714행: 풀기 34초 + DuckDB 116초(지금 경로 2,510초). |
 | 남은 것 | Fargate 에서 판 하나 시간(추정 20~30분)은 배포 뒤 첫 판이 잰다. 판 루프를 Dagster 파티션으로 옮기는 것은 다음 PR. |
+| handoff 자리(같은 날 덧붙임) | 이 레인들의 handoff 는 R2 가 아니라 계정 리전의 S3 작업 저장소(`collect.work_store`, W140 #2340)에 쓰고 읽는다. 내보내기는 `R2ObjectStorage::work_store` 로 쓰고, 커밋은 `Release::work_store` 가 있으면 단계에 `work_store_secret` 을 복사 직전에 만든다(복사 몇 분, 작업 역할 자격 수명 안). R2 로 쓰면 AWS 밖으로 나가는 인터넷 이그레스다. |
