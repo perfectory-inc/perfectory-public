@@ -177,17 +177,6 @@ locals {
   load           = local.contract.checks.load
   load_scenarios = jsondecode(file("${path.module}/../../config/load-test.contract.json")).scenarios
   load_instances = { for name, scenario in local.load_scenarios : name => scenario.instances }
-  # The browser container (checks.load.browser): it opens the shared volume to the check container's user, waits for
-  # the runner's plan, skips when told to, else installs the package its image's browsers are for and runs the script
-  # the runner put beside the plan (orchestration/load/browser.cjs).
-  load_browser_command = join(" ", [
-    "chmod 0777 ${local.load.shared_volume.path} &&",
-    "until [ -f ${local.load.shared_volume.path}/browse.json ]; do sleep 1; done;",
-    "if grep -q '\"skip\"' ${local.load.shared_volume.path}/browse.json; then exit 0; fi;",
-    "mkdir -p ${local.load.shared_volume.path}/browser && cd /tmp &&",
-    "npm install --no-save --no-audit --no-fund --loglevel=error ${local.load.browser.package} > ${local.load.shared_volume.path}/browser/npm.log 2>&1 &&",
-    "NODE_PATH=/tmp/node_modules exec node ${local.load.shared_volume.path}/browser.cjs ${local.load.shared_volume.path}/browse.json",
-  ])
 }
 
 # What a load test leaves beside its log lines (checks.load.results): kept expire_days, then gone. No bucket policy (the
@@ -282,10 +271,6 @@ resource "aws_ecs_task_definition" "load" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
-  # The runner and the browser share one volume of the task's disk (checks.load.shared_volume).
-  volume {
-    name = local.load.shared_volume.name
-  }
   container_definitions = jsonencode([{
     name       = local.contract.checks.container
     image      = var.dagster_image
@@ -293,29 +278,9 @@ resource "aws_ecs_task_definition" "load" {
     entryPoint = local.contract.checks.entry_point
     environment = [
       { name = "AWS_REGION", value = local.contract.region },
-      { name = "LOAD_SHARED", value = local.load.shared_volume.path },
     ]
-    mountPoints = [{ sourceVolume = local.load.shared_volume.name, containerPath = local.load.shared_volume.path }]
-    dependsOn   = [{ containerName = local.load.browser.container, condition = "START" }]
     # The time between ECS's SIGTERM and its SIGKILL: k6 stops gracefully and writes its summary in it.
     stopTimeout = local.contract.checks.load.stop_timeout_seconds
-    logConfiguration = {
-      logDriver = "awslogs"
-      options = {
-        awslogs-group         = aws_cloudwatch_log_group.check.name
-        awslogs-region        = local.contract.region
-        awslogs-stream-prefix = "check"
-      }
-    }
-    }, {
-    # Microsoft's Playwright image, mirrored by its pinned digest (images.mirrors); not essential, so its end ends nothing.
-    name        = local.load.browser.container
-    image       = "${local.contract.images.repository}@${local.versions.container_images[local.load.browser.image]}"
-    essential   = false
-    user        = "0"
-    entryPoint  = ["sh", "-c"]
-    command     = [local.load_browser_command]
-    mountPoints = [{ sourceVolume = local.load.shared_volume.name, containerPath = local.load.shared_volume.path }]
     logConfiguration = {
       logDriver = "awslogs"
       options = {

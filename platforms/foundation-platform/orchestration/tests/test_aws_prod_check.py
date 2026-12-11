@@ -341,7 +341,8 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
         self.assertEqual((self.k6_env["K6_WEB_DASHBOARD"], self.k6_env["K6_WEB_DASHBOARD_HOST"]), ("true", "127.0.0.1"))
         self.assertTrue(self.k6_env["K6_WEB_DASHBOARD_EXPORT"].endswith("dashboard.html"))
         # With no run name (no launcher) nothing is uploaded.
-        self.assertEqual((lines[1]["uploaded"], lines[1]["upload_error"], lines[1]["browser"]), ([], None, None))
+        self.assertEqual((lines[1]["uploaded"], lines[1]["upload_error"]), ([], None))
+        self.assertNotIn("browser", lines[1])
 
     def test_its_files_go_under_the_run_s_prefix_and_a_failed_upload_keeps_the_rows(self):
         results = CONTRACT["checks"]["load"]["results"]
@@ -363,37 +364,6 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
             fake, ran = self.k6()
             code, _ = run(["load-test", json.dumps({"scenario": "smoke", "run": run_name})], k6=fake)
             self.assertEqual((code, ran), (prod_check.REFUSED, []), run_name)
-
-    def test_the_browser_gets_a_plan_on_its_instance_of_its_scenarios_and_a_skip_elsewhere(self):
-        browser = CONTRACT["checks"]["load"]["browser"]
-        scenario = browser["scenarios"][0]
-        instances = self.LOAD["scenarios"][scenario]["instances"]
-        for instance in sorted({browser["instance"], instances - 1}):
-            with tempfile.TemporaryDirectory() as shared:
-                out = pathlib.Path(shared) / "browser"
-                out.mkdir()
-                (out / "rows.jsonl").write_text("\n".join(json.dumps({"step": "pan", "stage": "0", "ms": ms, "ok": ms < 300})
-                                                         for ms in (100, 200, 400)), encoding="utf-8")
-                (out / "done.json").write_text('{"looks": 3}', encoding="utf-8")
-                fake, _ = self.k6()
-                args = {"scenario": scenario, "instance": instance, "instances": instances}
-                code, lines = run(["load-test", json.dumps(args)], k6=fake, env={**ENV, "LOAD_SHARED": shared})
-                self.assertEqual(code, 0, lines)
-                plan = json.loads((pathlib.Path(shared) / "browse.json").read_text(encoding="utf-8"))
-                if instance != browser["instance"]:
-                    self.assertEqual(plan, {"skip": True})
-                    self.assertEqual(lines[-2]["browser"], None)
-                    continue
-                names = self.LOAD["flows"]["journey"]["steps"]
-                self.assertEqual(plan["steps"], [[key, names[key]] for key in self.LOAD["browser"]["steps"]])
-                self.assertEqual(plan["end_at_ms"] - plan["start_at_ms"], plan["stage_ends_ms"][-1])
-                self.assertTrue(plan["url"].startswith("https://") and plan["url"].endswith(self.LOAD["browser"]["page_path"]))
-                self.assertTrue((pathlib.Path(shared) / "browser.cjs").is_file())
-                self.assertTrue((pathlib.Path(shared) / "stop").is_file(), "k6 ended, so the browser is told to stop")
-                self.assertEqual(lines[-2]["browser"], {"looks": 3})
-                [row] = [line for line in lines if "browser" in line and "step" not in line and "p50_ms" in line]
-                self.assertEqual({key: row[key] for key in ("browser", "stage", "count", "p50_ms", "p99_ms", "ok_rate")},
-                                 {"browser": "pan", "stage": "0", "count": 3, "p50_ms": 200, "p99_ms": 400, "ok_rate": 0.6667})
 
     def test_crossed_thresholds_and_a_spent_budget_are_results_and_anything_else_fails(self):
         for k6_exit in (99, 105, 108):
@@ -517,10 +487,10 @@ class TheLauncherFixesWhatRuns(unittest.TestCase):
         self.assertEqual(statements("data.aws_iam_policy_document.load", STACK)["PutItsRunsFiles"]["resources"],
                          ["${aws_s3_bucket.load_results.arn}/${local.load.results.prefix}*"])
         self.assertIn("days = local.load.results.expire_days", (STACK / "check.tf").read_text(encoding="utf-8"))
-        # The browser beside it: the mirrored image by its pinned digest, not essential.
-        self.assertIn('image       = "${local.contract.images.repository}@${local.versions.container_images[local.load.browser.image]}"', task["container_definitions"])
-        self.assertIn("essential   = false", task["container_definitions"])
-        self.assertIn(CONTRACT["checks"]["load"]["browser"]["image"], CONTRACT["images"]["mirrors"])
+        # One container: no browser beside it (root ADR-0649, W139b: SwiftShader does not start the map's layers).
+        self.assertEqual(task["container_definitions"].count("essential"), 1)
+        self.assertNotIn("browser", CONTRACT["checks"]["load"])
+        self.assertFalse(any("playwright" in image for image in CONTRACT["images"]["mirrors"]))
         self.assertIn("run       = \"{% $states.context.Execution.Name %}\"", definition)
         self.assertEqual((task["family"], task["execution_role_arn"]), ("${local.contract.checks.load.family}", "${aws_iam_role.check_execution.arn}"))
         self.assertRegex(task["container_definitions"], r"entryPoint\s+= local\.contract\.checks\.entry_point")

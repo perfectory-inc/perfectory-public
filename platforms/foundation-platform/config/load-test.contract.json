@@ -94,30 +94,6 @@
       "mean_requests_per_iteration": 5.8
     }
   },
-  "browser": {
-    "page_path": "/listings",
-    "viewport": {
-      "width": 1280,
-      "height": 800
-    },
-    "zoom_in": 7,
-    "zoom_out_levels": 4,
-    "pan_share": 0.33,
-    "think_seconds": [
-      1,
-      3
-    ],
-    "settle_ms": 500,
-    "step_timeout_ms": 20000,
-    "steps": [
-      "open",
-      "zoom",
-      "pan",
-      "click",
-      "zoom_out"
-    ],
-    "reason": "The browser's look (checks.load.browser in config/aws-platform.contract.json; root ADR-0649 PR B): the preview's map page in Chromium at viewport, then with the mouse zoom_in double-clicks on the centre (a zoom each, from the page's own start), a drag of pan_share of the width, a click on the centre (the parcel under it and its panels) and zoom_out_levels wheel notches, each after a think time, repeated until the scenario ends. A step's time runs from the action to the last answer of ours it waited for (the gateways, and the page door's relay and manifest, where the preview asks them), once nothing of ours has been open for settle_ms after the action, at most step_timeout_ms (then the step is not ok); it is ok when it settled and every answer of ours had a status some kind expects (slo.kinds). The map is the page's largest canvas; the mouse acts on its centre. Chromium is the full build in its new headless mode: the map's WebGL layers do not start in the headless shell (measured 2026-12-11). Its steps are keys of the journey's (flows.journey.steps), in the order it takes them, and carry their names, so its rows stand beside k6's in the owner's table, by stage as k6's (stages)."
-  },
   "slo": {
     "kinds": {
       "tile": {
@@ -213,7 +189,7 @@
       "0",
       "other"
     ],
-    "reason": "The answer counts the summary carries per kind: the front door's X-Cache (hit, miss, ...), Cloudflare's cf-cache-status, the Cloudflare colo of cf-ray, the CloudFront edge of X-Amz-Cf-Pop and the status; and per kind the answer time by the front door's verdict (trend_caches) and the Server-Timing parts (CloudFront's wait for the origin and its first byte to us, the Worker's time), so the report tells the front door's edge from Cloudflare's and what a miss costs (coordinator 2026-12-11). k6 sums a tag only for a sub-metric it declares, so the values are listed; a value outside the list counts as other.",
+    "reason": "The answer counts the summary carries per kind: the front door's X-Cache (hit, miss, ...), Cloudflare's cf-cache-status, the Cloudflare colo of cf-ray, the CloudFront edge of X-Amz-Cf-Pop and the status; and per kind the answer time by the front door's verdict (trend_caches) and the Server-Timing parts (CloudFront's wait for the origin and its first byte to us, and on a front-door miss Cloudflare's edge time with the Worker in it, cfEdge), so the report tells the front door's edge from Cloudflare's and what a miss costs (coordinator 2026-12-11). k6 sums a tag only for a sub-metric it declares, so the values are listed; a value outside the list counts as other.",
     "steps_reason": "The owner's table (coordinator 2026-12-11): how many people at once, doing what, in how many seconds. Each step of a flow is one k6 group (group_duration, its requests batched the way the browser asks them, think time outside), so a row is the wall time a visitor waits for that step, and step_ok whether every answer in it was an expected one. Every sample carries the stage of the scenario it fell in (its index in stages, 0 for a scenario of one rate), with vus_active (the VUs busy at the start of a look) and looks_started per stage, so a ramp reads level by level. The names here are the group names the summary carries."
   },
   "scenarios": {
