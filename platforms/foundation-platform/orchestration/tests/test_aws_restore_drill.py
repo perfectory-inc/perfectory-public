@@ -28,7 +28,8 @@ case "$1 $2" in
     esac ;;
   "backup start-backup-job") echo backup-1 ;;
   "backup describe-backup-job")
-    case "$*" in *RecoveryPointArn*) echo point-1 ;; *) echo COMPLETED ;; esac ;;
+    # As AWS answers: a backup job has State, and asking it for Status prints None.
+    case "$*" in *RecoveryPointArn*) echo point-1 ;; *"--query State"*) echo COMPLETED ;; *) echo None ;; esac ;;
   "backup get-recovery-point-restore-metadata") echo '{"DBInstanceIdentifier": "old", "Engine": "postgres"}' ;;
   "backup start-restore-job") echo restore-1 ;;
   "backup describe-restore-job") echo "$RESTORE_STATE" ;;
