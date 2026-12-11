@@ -75,6 +75,12 @@ NOT_STOPPED = "not_stopped"
 NOT_JUDGED = "not run"
 # How many run status changes a tick reads at most, of each kind.
 CHANGES_PER_TICK = 500
+# How long a tick of the incident sensor spends judging before it saves where it got to. The daemon gives a sensor's tick
+# 60 s (dagster _grpc/utils.py default_sensor_grpc_timeout, DAGSTER_SENSOR_GRPC_TIMEOUT_SECONDS unset) and past them
+# fails the tick while the code server runs the body on, so what that body published goes out again from the unsaved
+# cursor at the next tick (2026-12-11 07:49Z, W136: the dead window's backlog sent while every tick still failed). The
+# status changes past the budget, and the findings, behind and drift judges, wait for the next tick.
+TICK_BUDGET = datetime.timedelta(seconds=30)
 # An open incident a lane's shared findings check opened (findings.py): its own pass ends it, not a run's success, which
 # the run that failed it is too.
 CHECK_INCIDENT = "check:"
@@ -299,8 +305,16 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
         return SkipReason("started at the newest run status change; nothing sent")
     state = json.loads(context.cursor)
     opened, sent = state["open"], 0
-    changes, state["after"] = status_changes(instance, state["after"])
-    for _, kind, run_id in changes:
+    started = get_current_timestamp()
+
+    def spent():
+        return get_current_timestamp() - started >= TICK_BUDGET.total_seconds()
+
+    changes, _ = status_changes(instance, state["after"])
+    for storage_id, kind, run_id in changes:
+        if spent():
+            break
+        state["after"] = storage_id
         run = instance.get_run_by_id(run_id)
         if run is None:
             continue
@@ -326,9 +340,11 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
         elif record.freshness_state.value == "PASS" and opened.get(name) == asset:
             del opened[name]
             sent += publish(lane_recovered(name, f"asset `{asset}` is fresh"))
-    sent += judge_findings(instance, context.repository_def.asset_graph, state)
-    sent += judge_behind(instance, context.repository_def.asset_graph, state, get_current_timestamp())
-    sent += judge_drift(instance, context.repository_def, state)
+    for judge in (lambda: judge_findings(instance, context.repository_def.asset_graph, state),
+                  lambda: judge_behind(instance, context.repository_def.asset_graph, state, get_current_timestamp()),
+                  lambda: judge_drift(instance, context.repository_def, state)):
+        if not spent():
+            sent += judge()
     context.update_cursor(json.dumps(state, sort_keys=True))
     if not sent:
         return SkipReason(f"{len(changes)} run status change(s), {len(opened)} open incident(s), nothing new")

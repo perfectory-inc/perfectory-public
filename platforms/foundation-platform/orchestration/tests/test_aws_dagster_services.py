@@ -77,11 +77,35 @@ class EveryProcessIsItsOwnService(unittest.TestCase):
         self.assertGreater(declared * 60, 142)
 
 
+class AFailingSensorIsNamed(unittest.TestCase):
+    # W136 2026-12-11: the lane incident sensor's ticks failed every minute for 11 hours and nothing said so.
+    def test_the_daemons_failed_tick_lines_are_counted_and_alarm_when_they_go_on_for_the_window(self):
+        declared = aws_stack.contract()["alarms"]["sensor_ticks_failing"]
+        counted = body("aws_cloudwatch_log_metric_filter.sensor_tick_failed")
+        self.assertEqual(counted["log_group_name"], "${aws_cloudwatch_log_group.dagster.name}")
+        # The line dagster/_daemon/sensor.py logs for each failed tick of any sensor.
+        self.assertEqual(counted["pattern"], '"Sensor daemon caught an error for sensor"')
+        [metric] = counted["metric_transformation"]
+        self.assertEqual((metric["name"], metric["namespace"], metric["value"], metric["default_value"]),
+                         ("${local.contract.alarms.sensor_ticks_failing.metric}",
+                          "${local.contract.alarms.sensor_ticks_failing.namespace}", "1", "0"))
+        alarm = body("aws_cloudwatch_metric_alarm.sensor_ticks_failing")
+        self.assertEqual((alarm["statistic"], alarm["period"], alarm["threshold"], alarm["comparison_operator"]),
+                         ("Sum", 300, 1, "GreaterThanOrEqualToThreshold"))
+        self.assertEqual(alarm["evaluation_periods"], "${local.contract.alarms.sensor_ticks_failing.window_minutes / 5}")
+        self.assertEqual(alarm["datapoints_to_alarm"], alarm["evaluation_periods"])
+        self.assertEqual(alarm["alarm_actions"], ["${aws_sns_topic.alarms.arn}"])
+        self.assertEqual(references(alarm["metric_name"]),
+                         ["aws_cloudwatch_log_metric_filter.sensor_tick_failed.metric_transformation[0].name"])
+        self.assertEqual(declared["window_minutes"] % 5, 0, "whole 5-minute periods")
+        self.assertGreaterEqual(declared["window_minutes"], 15, "longer than a code server's restart in a deploy")
+
+
 class AnOkIsSentOnlyAfterAnAlarm(unittest.TestCase):
     ALARMS = ("aws_cloudwatch_metric_alarm.dagster_not_running", "aws_cloudwatch_metric_alarm.near_limit",
               "aws_cloudwatch_metric_alarm.database_storage_low", "aws_cloudwatch_metric_alarm.database",
               "aws_cloudwatch_metric_alarm.nat_saturated", "aws_cloudwatch_metric_alarm.ai_node_silent",
-              "aws_cloudwatch_metric_alarm.ai_node_root_disk")
+              "aws_cloudwatch_metric_alarm.ai_node_root_disk", "aws_cloudwatch_metric_alarm.sensor_ticks_failing")
 
     def test_no_alarm_has_ok_actions(self):
         for address, value in aws_stack.blocks():

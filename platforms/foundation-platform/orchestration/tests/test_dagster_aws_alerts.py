@@ -102,6 +102,29 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.tick(repository, cursor)
         self.assertEqual(self.topic.messages, [], "a failure before the sensor's start was its predecessors' to send")
 
+    def test_a_tick_past_its_budget_saves_where_it_got_to_and_sends_nothing_twice(self):
+        # W136 2026-12-11 07:49Z: ticks past the daemon's 60 s published the dead window's backlog from a cursor they
+        # never saved, so the next tick sent it again.
+        from dagster import Definitions
+
+        one, _ = self.lane_asset("x_collect")
+        two, _ = self.lane_asset("y_collect")
+        repository = Definitions(assets=[one, two]).get_repository_def()
+        cursor = self.tick(repository)
+        first = self.launch(one, "x_collect")
+        second = self.launch(two, "y_collect")
+        budget = self.alerts.TICK_BUDGET.total_seconds()
+        # The tick's start, the first change inside the budget, then everything past it.
+        with mock.patch.object(self.alerts, "get_current_timestamp", side_effect=[0.0, 0.0] + [budget] * 20):
+            cursor = self.tick(repository, cursor)
+        self.assertEqual(len(self.topic.messages), 1, "the second change waits for the next tick")
+        cursor = self.tick(repository, cursor)
+        self.tick(repository, cursor)
+        sent = self.texts()
+        self.assertEqual(len(sent), 2, sent)
+        self.assertIn(first.run_id, sent[0])
+        self.assertIn(second.run_id, sent[1])
+
     def test_a_collectors_failure_is_one_incident_named_by_its_lane_until_a_run_of_it_succeeds(self):
         from dagster import Definitions
 
