@@ -439,6 +439,9 @@ locals {
       # Any number of webservers may run: a deploy starts the new task before it stops the old one.
       minimum_healthy_percent = 100
       maximum_percent         = 200
+
+      # In every zone: a zone that fails leaves it the other.
+      subnets = [for subnet in aws_subnet.private : subnet.id]
     }
     daemon = {
       command = ["dagster-daemon", "run", "-w", local.dagster.workspace]
@@ -453,6 +456,11 @@ locals {
       # starts the new one.
       minimum_healthy_percent = 0
       maximum_percent         = 100
+
+      # In the NAT's zone (contract network.egress.runs_zone_reason): every run takes the daemon's subnet
+      # (dagster.yaml use_current_ecs_task_config) and gives it to the tasks it starts, so what they read from R2
+      # and the image registries leaves through the NAT without crossing a zone.
+      subnets = [aws_subnet.private[local.contract.network.egress.nat.zone].id]
     }
   }
 }
@@ -517,7 +525,7 @@ resource "aws_ecs_service" "dagster" {
     rollback = true
   }
   network_configuration {
-    subnets          = [for subnet in aws_subnet.private : subnet.id]
+    subnets          = local.dagster_processes[each.key].subnets
     security_groups  = [aws_security_group.tasks.id]
     assign_public_ip = false
   }
