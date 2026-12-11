@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Re-run, once, a workflow run that failed only because its runner, or Sigstore's log, did (root ADR-0421).
+"""Re-run a workflow run that failed only because its runner, or Sigstore's log, did (root ADR-0421).
 
 A job whose conclusion is ``failure`` but none of whose steps failed never reached a verdict: the
 runner died, lost its log blob (BlobNotFound) or ran out of disk before a step could report. Such a
@@ -7,9 +7,12 @@ run is retried once. A run with any failed step is a real failure and is left al
 already re-run (``run_attempt > 1``) is never retried again, so a broken runner cannot loop.
 
 A run whose every failed job failed at an attestation step that the public-good Sigstore transparency log answered
-with a 5xx (``error creating tlog entry - (500)``) is re-run the same way, once, failed jobs only: from 2026-12-11
+with a 5xx (``error creating tlog entry - (500)``) is re-run the same way, failed jobs only: from 2026-12-11
 07:50Z Rekor did so to one attestation in a few, and every main release build failed while the same payloads passed
-in the next run (W136; Sigstore's status page said Degraded). The attestation stays required: the re-run must attest.
+in the next run (W136; status.sigstore.dev: Rekor v1's database hit a storage limit and fails some uploads, and a retried
+upload may succeed). On main it is re-run as often as it fails so, while its commit is still main's newest: a newer
+commit's build supersedes it and a success ends it, so that is the bound, not an attempt count. Elsewhere it is re-run
+once. The attestation stays required: the re-run must attest.
 
 merge_group runs are skipped: the merge queue has already removed the entry when its check failed,
 so a re-run would spend runners on a commit nobody will merge. Fork pull request runs are re-run
@@ -62,15 +65,20 @@ def transparency_log_failed_only(jobs: list[dict], log_of) -> bool:
     )
 
 
-def rerun_reason(run: dict, jobs: list[dict], log_of) -> str | None:
-    """Why the run is re-run, or None: only a first attempt's failure outside the merge queue, and only for a cause
-    not its own."""
-    if (run.get("conclusion") != "failure" or run.get("run_attempt", 1) != 1
-            or run.get("event") in SKIPPED_EVENTS):
+def newest_on_main(run: dict, newest_main: str | None) -> bool:
+    """True when the run built main's newest commit (`newest_main`, None when unknown)."""
+    return newest_main is not None and run.get("head_branch") == "main" and run.get("head_sha") == newest_main
+
+
+def rerun_reason(run: dict, jobs: list[dict], log_of, newest_main: str | None = None) -> str | None:
+    """Why the run is re-run, or None: only a failure outside the merge queue, only for a cause not its own, and only
+    a first attempt's but for a transparency log 5xx of main's newest commit's build."""
+    if run.get("conclusion") != "failure" or run.get("event") in SKIPPED_EVENTS:
         return None
-    if runner_failed_only(jobs):
+    first = run.get("run_attempt", 1) == 1
+    if first and runner_failed_only(jobs):
         return "failed with no failed step"
-    if transparency_log_failed_only(jobs, log_of):
+    if (first or newest_on_main(run, newest_main)) and transparency_log_failed_only(jobs, log_of):
         return "an attestation met a transparency log 5xx"
     return None
 
@@ -119,12 +127,17 @@ def main(argv: list[str] | None = None) -> int:
     repo = args.repository or os.environ["GITHUB_REPOSITORY"]
     since = (datetime.now(timezone.utc) - timedelta(minutes=args.since_minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
     runs = gh_json(f"repos/{repo}/actions/runs?status=failure&per_page=100&created=%3E{since}")["workflow_runs"]
+    newest_main = gh_json(f"repos/{repo}/commits/main")["sha"]
+    # The newest commit's builds however old: a Sigstore outage can outlast the window.
+    seen = {run["id"] for run in runs}
+    runs += [run for run in gh_json(f"repos/{repo}/actions/runs?status=failure&per_page=100&head_sha={newest_main}")[
+        "workflow_runs"] if run["id"] not in seen]
     rerun = 0
     for run in runs:
-        if run.get("run_attempt", 1) != 1 or run.get("event") in SKIPPED_EVENTS:
+        if run.get("event") in SKIPPED_EVENTS or (run.get("run_attempt", 1) != 1 and not newest_on_main(run, newest_main)):
             continue
         jobs = gh_json(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
-        reason = rerun_reason(run, jobs, lambda job: job_log(repo, job))
+        reason = rerun_reason(run, jobs, lambda job: job_log(repo, job), newest_main)
         if reason is None:
             continue
         print(f"rerun-runner-failures: run {run['id']} {run['name']} ({run['event']}): {reason}")

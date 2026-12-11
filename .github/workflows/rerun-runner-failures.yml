@@ -7,7 +7,8 @@ name: rerun-runner-failures
 # takes about 22 and a later look saves little of it. It also runs after each release build of main
 # (W136, 2026-12-11): GitHub runs this repository's schedules about once every eight hours (measured 2026-11-15..19), and a
 # release build that Sigstore's transparency log failed should be re-run in minutes, not hours, so the deploy
-# follows. It reads no artifact and no field of the triggering run, only GitHub's API.
+# follows; it is re-run each time it fails so while its commit is main's newest (rerun_runner_failures.py).
+# It reads no artifact and no field of the triggering run, only GitHub's API.
 on:
   workflow_run:
     workflows: [foundation-release-build]
