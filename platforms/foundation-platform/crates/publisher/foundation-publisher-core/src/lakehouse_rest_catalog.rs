@@ -219,6 +219,37 @@ fn fresh(exp: Option<i64>, now: i64) -> bool {
     exp.is_none_or(|exp| now < exp - RENEW_BEFORE_EXPIRY_SECONDS)
 }
 
+/// A client's key in [`TOKENS`]: its token endpoint, its id and its scope.
+fn client_key(token_uri: &str, client_id: &str, scope: &str) -> String {
+    format!("{token_uri}\n{client_id}\n{scope}")
+}
+
+/// The process's token of a client while it is attached ([`TOKENS`]): its bearer value and the
+/// seconds it stays attached. A `DuckDB` stage starts with it rather than asking the token endpoint
+/// for one of its own (the iceberg extension's `TOKEN` with `EXPIRES_IN` beside the client, which
+/// it asks only when that token expires or is refused). `None` when the process holds none, or
+/// another call holds the store this instant: the stage asks its own, as before.
+#[must_use]
+pub fn kept_token(token_uri: &str, client_id: &str, scope: &str) -> Option<(String, i64)> {
+    let tokens = TOKENS.try_lock().ok()?;
+    kept(
+        &tokens,
+        &client_key(token_uri, client_id, scope),
+        chrono::Utc::now().timestamp(),
+    )
+}
+
+fn kept(
+    tokens: &HashMap<String, (reqwest::header::HeaderValue, Option<i64>)>,
+    key: &str,
+    now: i64,
+) -> Option<(String, i64)> {
+    let (authorization, exp) = tokens.get(key)?;
+    let attached = (*exp)? - RENEW_BEFORE_EXPIRY_SECONDS - now;
+    let bearer = authorization.to_str().ok()?.strip_prefix("Bearer ")?;
+    (attached > 0).then(|| (bearer.to_owned(), attached))
+}
+
 /// The tokens a process hands down to one it starts ([`HANDED_TOKENS_ENV`]).
 #[derive(Clone)]
 pub struct HandedTokens {
@@ -259,7 +290,7 @@ impl SharedSession {
         let client_key = props.get("credential").map(|credential| {
             let named = |key: &str| props.get(key).map_or("", String::as_str);
             let id = credential.split_once(':').map_or("", |(id, _)| id);
-            format!("{}\n{id}\n{}", named("oauth2-server-uri"), named("scope"))
+            client_key(named("oauth2-server-uri"), id, named("scope"))
         });
         Self {
             client: client.clone(),
@@ -324,7 +355,38 @@ fn token_expiry(header: &reqwest::header::HeaderValue) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{fresh, handed, token_expiry, RENEW_BEFORE_EXPIRY_SECONDS};
+    use super::{client_key, fresh, handed, kept, token_expiry, RENEW_BEFORE_EXPIRY_SECONDS};
+
+    #[test]
+    fn a_stage_reads_the_process_s_token_of_its_client_while_it_is_attached() {
+        let now = 1_764_774_000;
+        let header = reqwest::header::HeaderValue::from_static;
+        let tokens = std::collections::HashMap::from([
+            (
+                client_key("https://idp/token", "kept", "s"),
+                (header("Bearer t.k.n"), Some(now + 600)),
+            ),
+            (
+                client_key("https://idp/token", "stale", "s"),
+                (
+                    header("Bearer t.k.n"),
+                    Some(now + RENEW_BEFORE_EXPIRY_SECONDS),
+                ),
+            ),
+            (
+                client_key("https://idp/token", "static", "s"),
+                (header("Bearer t"), None),
+            ),
+        ]);
+        let key = |id| client_key("https://idp/token", id, "s");
+        assert_eq!(
+            kept(&tokens, &key("kept"), now),
+            Some(("t.k.n".to_owned(), 600 - RENEW_BEFORE_EXPIRY_SECONDS))
+        );
+        for none in ["stale", "static", "absent"] {
+            assert_eq!(kept(&tokens, &key(none), now), None, "{none}");
+        }
+    }
 
     #[test]
     fn a_process_starts_with_the_tokens_its_parent_handed_down() {
