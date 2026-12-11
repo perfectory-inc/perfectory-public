@@ -62,8 +62,7 @@ pub fn cgroup_peak_bytes() -> Option<u64> {
 
 /// The ECS task's peak memory: the sum of its containers' `memory_stats.max_usage`; `None` off
 /// ECS, or when no container reports one.
-#[must_use]
-pub fn ecs_task_peak() -> Option<u64> {
+fn ecs_task_peak() -> Option<u64> {
     let base = settings::one(ECS_METADATA_ENV).ok().flatten()?;
     task_peak_bytes(&ecs_get(&base, "/task/stats")?)
 }

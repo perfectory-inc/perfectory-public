@@ -939,66 +939,37 @@ fn an_export_summary_says_its_rows_or_that_the_handoff_was_there() -> anyhow::Re
 fn regions_exported_side_by_side_come_back_in_region_order() -> anyhow::Result<()> {
     // 2026-10-11: the transfer history's 17 regions ran one after another for 60 minutes.
     let regions: Vec<u64> = (0..12).collect();
-    let exported = land::export_side_by_side(
-        &regions,
-        "synthetic",
-        |_| 1,
-        |region| {
-            // Later regions finish first, as a slower large region would let them.
-            std::thread::sleep(std::time::Duration::from_millis(12 - region));
-            Ok(region * 10)
-        },
-    )?;
+    let exported = land::export_side_by_side(&regions, "synthetic", |region| {
+        // Later regions finish first, as a slower large region would let them.
+        std::thread::sleep(std::time::Duration::from_millis(12 - region));
+        Ok(region * 10)
+    })?;
     assert_eq!(
         exported,
         (0..12).map(|region| region * 10).collect::<Vec<_>>()
     );
-    assert!(
-        land::export_side_by_side(&Vec::<u64>::new(), "synthetic", |_| 1, |_| Ok(0))?.is_empty()
-    );
+    assert!(land::export_side_by_side(&Vec::<u64>::new(), "synthetic", |_| Ok(0))?.is_empty());
     Ok(())
 }
 
 #[test]
 fn a_failed_region_export_fails_the_release() {
     let regions: Vec<u64> = (0..8).collect();
-    let failed = land::export_side_by_side(
-        &regions,
-        "synthetic",
-        |_| 1,
-        |region| {
-            anyhow::ensure!(*region != 5, "region {region} export failed");
-            Ok(*region)
-        },
-    );
+    let failed = land::export_side_by_side(&regions, "synthetic", |region| {
+        anyhow::ensure!(*region != 5, "region {region} export failed");
+        Ok(*region)
+    });
     assert!(
         failed.is_err(),
         "a failed region was dropped from the release"
     );
-    let first = land::export_side_by_side(
-        &regions,
-        "synthetic",
-        |_| 1,
-        |region| {
-            anyhow::ensure!(*region != 0, "the first region failed");
-            Ok(*region)
-        },
-    );
+    let first = land::export_side_by_side(&regions, "synthetic", |region| {
+        anyhow::ensure!(*region != 0, "the first region failed");
+        Ok(*region)
+    });
     assert!(first
         .err()
         .is_some_and(|error| error.to_string().contains("the first region failed")));
-}
-
-#[test]
-fn a_bigger_region_is_sized_from_the_first_peak_by_its_bytes() {
-    const MIB: u64 = 1024 * 1024;
-    assert_eq!(land::per_region(400 * MIB, 100, 300), 1200 * MIB);
-    assert_eq!(
-        land::per_region(400 * MIB, 300, 100),
-        400 * MIB,
-        "never below the peak"
-    );
-    assert_eq!(land::per_region(400 * MIB, 0, 0), 400 * MIB);
 }
 
 // ---- a lane that appends a release's changes (root ADR-0275) --------------------------------

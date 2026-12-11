@@ -903,14 +903,12 @@ pub(in crate::remote_lakehouse_job) async fn read_measured(
 /// Runs `export` over every region, in region order of the result. The regions are independent
 /// exports (one child each, one core each: the transfer history's 17 took 60 minutes one after
 /// another on 2026-10-11, 61 minutes of CPU at a 296 MB peak). The first runs alone; the memory it
-/// took (`cgroup_peak_bytes`, on ECS the task's), scaled to the largest of the rest by their
-/// objects' bytes (`per_region`), and what is left size how many of the rest run at once
+/// took (`cgroup_peak_bytes`) and what is left size how many of the rest run at once
 /// (`workers_that_fit`), up to the cores. Without a measured peak they run one at a time. The first
 /// failure stops new exports and is the result.
 pub(in crate::remote_lakehouse_job) fn export_side_by_side<T: Sync, R: Send>(
     items: &[T],
     lane: &str,
-    size: impl Fn(&T) -> u64,
     export: impl Fn(&T) -> anyhow::Result<R> + Sync,
 ) -> anyhow::Result<Vec<R>> {
     let Some((first, rest)) = items.split_first() else {
@@ -919,12 +917,11 @@ pub(in crate::remote_lakehouse_job) fn export_side_by_side<T: Sync, R: Send>(
     let mut done = vec![export(first)?];
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
     let peak = crate::process_memory::cgroup_peak_bytes();
-    let largest = rest.iter().map(&size).max().unwrap_or(0);
     let workers = crate::process_memory::workers_that_fit(
         cores,
         crate::process_memory::available_bytes(),
         0,
-        peak.map_or(u64::MAX, |peak| per_region(peak, size(first), largest)),
+        peak.unwrap_or(u64::MAX),
     )
     .min(rest.len().max(1));
     println!("silver-refresh lane={lane}: exporting {} more regions on {workers} workers (cores {cores}, peak {peak:?} bytes)", rest.len());
@@ -965,17 +962,6 @@ pub(in crate::remote_lakehouse_job) fn export_side_by_side<T: Sync, R: Send>(
     Ok(done)
 }
 
-/// What one of the rest may hold: the first region's `peak`, scaled by the largest remaining
-/// object's bytes over the first's when it is larger (a region's export holds more of a bigger
-/// object), never less than the peak.
-pub(in crate::remote_lakehouse_job) fn per_region(peak: u64, first: u64, largest: u64) -> u64 {
-    if largest <= first {
-        return peak;
-    }
-    let scaled = u128::from(peak) * u128::from(largest) / u128::from(first.max(1));
-    u64::try_from(scaled).unwrap_or(u64::MAX)
-}
-
 /// Exports and loads a release `decide` found the table lacks; returns the rows the loads hold and
 /// what the run did: `ExportAndLoad` when `main` holds the release now, `LoadInProgress` when the
 /// deadline passed before every batch was staged, `CompareInProgress` when a compare stopped at it
@@ -1011,12 +997,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
                 .with_context(|| format!("the export left no {}", summary.display()))?;
             Ok((handoff, export_rows(&raw, &identity)?))
         };
-    let handoffs = export_side_by_side(
-        &release.objects,
-        lane,
-        |(_, object)| object.size_bytes,
-        export_region,
-    )?;
+    let handoffs = export_side_by_side(&release.objects, lane, export_region)?;
     let bucket = super::super::required_lookup(
         &mut |name: &str| settings::one(name).ok().flatten(),
         "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
