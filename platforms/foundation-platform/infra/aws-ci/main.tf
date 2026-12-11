@@ -33,8 +33,10 @@ locals {
   # The SSM parameters and the KMS key aliases the stacks keep, by the same names (/<name>-.../ or /<name>/...).
   managed_parameters = flatten([for name in local.ci.managed_names : ["arn:aws:ssm:${local.region}:${local.account}:parameter/${name}-*", "arn:aws:ssm:${local.region}:${local.account}:parameter/${name}/*"]])
   managed_aliases    = flatten([for name in local.ci.managed_names : ["arn:aws:kms:${local.region}:${local.account}:alias/${name}-*", "arn:aws:kms:${local.region}:${local.account}:alias/${name}/*"]])
-  # The audit chain's bucket (infra/aws audit.tf, root ADR-0642): the one bucket of the stacks besides the states.
+  # The audit chain's bucket (infra/aws audit.tf, root ADR-0642).
   audit_bucket = "arn:aws:s3:::${local.contract.audit.bucket}"
+  # The load test's files (infra/aws check.tf, root ADR-0649 PR B).
+  load_results_bucket = "arn:aws:s3:::${local.contract.checks.load.results.bucket}"
   # The workload boundary, the fixed layer's (infra/aws-ci-root), by the name it keeps.
   workload_boundary = "arn:aws:iam::${local.account}:policy${local.ci.path}${local.ci.boundary}"
 }

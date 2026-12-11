@@ -18,8 +18,10 @@ read-only check of production runs as the check task, which only the launcher st
 import io
 import json
 import os
+import pathlib
 import signal
 import sys
+import tempfile
 import threading
 import unittest
 
@@ -65,6 +67,16 @@ class Ecs:
         return {"tasks": [{"attachments": [{"details": [{"name": "subnetId", "value": "s"}, {"name": "privateIPv4Address", "value": "192.0.2.9"}]}]}]}
 
 
+class S3:
+    def __init__(self, failing=False):
+        self.failing, self.put = failing, []
+
+    def upload_file(self, path, bucket, key):
+        if self.failing:
+            raise OSError("refused")
+        self.put.append((bucket, key))
+
+
 class Cloudwatch:
     def get_paginator(self, name):
         assert name == "describe_alarms"
@@ -107,10 +119,10 @@ class Answer(io.BytesIO):
         return False
 
 
-def run(argv, clients=None, urlopen=None, now=lambda: 1_000_000.0, k6=None, slept=None):
+def run(argv, clients=None, urlopen=None, now=lambda: 1_000_000.0, k6=None, slept=None, env=None):
     out = io.StringIO()
     clients = clients or {}
-    code = prod_check.main(argv, env=ENV, out=out, client=lambda name: clients[name], urlopen=urlopen, now=now,
+    code = prod_check.main(argv, env=env or ENV, out=out, client=lambda name: clients[name], urlopen=urlopen, now=now,
                            sleep=(slept.append if slept is not None else lambda _: None), run=k6)
     return code, [json.loads(line) for line in out.getvalue().splitlines()]
 
@@ -257,8 +269,9 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
     def k6(self, code=0, held=True, write=True):
         ran = []
 
-        def fake(command):
+        def fake(command, env=None):
             ran.append(command)
+            self.k6_env = env
             path = next(arg.split("=", 1)[1] for arg in command if arg.startswith("SUMMARY_PATH="))
             if write:
                 with open(path, "w", encoding="utf-8") as summary:
@@ -290,6 +303,63 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
         self.assertEqual({key: lines[1][key] for key in ("scenario", "k6_exit", "slo_held", "cpu_busiest", "k6_log")},
                          {"scenario": "ramp", "k6_exit": 0, "slo_held": True, "cpu_busiest": 0.42, "k6_log": ["line 1", "line 2"]})
         self.assertEqual(lines[-1], {"check": "load-test", "ok": True, "rows": 2})
+        # k6's web dashboard serves this task alone and exports its report beside the summary.
+        self.assertEqual((self.k6_env["K6_WEB_DASHBOARD"], self.k6_env["K6_WEB_DASHBOARD_HOST"]), ("true", "127.0.0.1"))
+        self.assertTrue(self.k6_env["K6_WEB_DASHBOARD_EXPORT"].endswith("dashboard.html"))
+        # With no run name (no launcher) nothing is uploaded.
+        self.assertEqual((lines[1]["uploaded"], lines[1]["upload_error"], lines[1]["browser"]), ([], None, None))
+
+    def test_its_files_go_under_the_run_s_prefix_and_a_failed_upload_keeps_the_rows(self):
+        results = CONTRACT["checks"]["load"]["results"]
+        for failing in (False, True):
+            s3 = S3(failing)
+            fake, _ = self.k6()
+            args = {"scenario": "smoke", "run": "prod-check-123"}
+            code, lines = run(["load-test", json.dumps(args)], k6=fake, clients={"s3": s3})
+            self.assertEqual(code, 0, lines)
+            verdict = lines[-2]
+            if failing:
+                self.assertEqual((verdict["uploaded"], verdict["upload_error"]), ([], "OSError: refused"))
+                continue
+            self.assertEqual(verdict["uploaded"], [f"{results['prefix']}prod-check-123/0/summary.json"])
+            self.assertEqual(s3.put, [(results["bucket"], f"{results['prefix']}prod-check-123/0/summary.json")])
+
+    def test_a_run_name_is_the_launcher_s_execution_name(self):
+        for run_name in ("x", "prod-check-", "prod-check-1 x", "prod-check-1\nx", 5):
+            fake, ran = self.k6()
+            code, _ = run(["load-test", json.dumps({"scenario": "smoke", "run": run_name})], k6=fake)
+            self.assertEqual((code, ran), (prod_check.REFUSED, []), run_name)
+
+    def test_the_browser_gets_a_plan_on_its_instance_of_its_scenarios_and_a_skip_elsewhere(self):
+        browser = CONTRACT["checks"]["load"]["browser"]
+        scenario = browser["scenarios"][0]
+        instances = self.LOAD["scenarios"][scenario]["instances"]
+        for instance in sorted({browser["instance"], instances - 1}):
+            with tempfile.TemporaryDirectory() as shared:
+                out = pathlib.Path(shared) / "browser"
+                out.mkdir()
+                (out / "rows.jsonl").write_text("\n".join(json.dumps({"step": "pan", "stage": "0", "ms": ms, "ok": ms < 300})
+                                                         for ms in (100, 200, 400)), encoding="utf-8")
+                (out / "done.json").write_text('{"looks": 3}', encoding="utf-8")
+                fake, _ = self.k6()
+                args = {"scenario": scenario, "instance": instance, "instances": instances}
+                code, lines = run(["load-test", json.dumps(args)], k6=fake, env={**ENV, "LOAD_SHARED": shared})
+                self.assertEqual(code, 0, lines)
+                plan = json.loads((pathlib.Path(shared) / "browse.json").read_text(encoding="utf-8"))
+                if instance != browser["instance"]:
+                    self.assertEqual(plan, {"skip": True})
+                    self.assertEqual(lines[-2]["browser"], None)
+                    continue
+                names = self.LOAD["flows"]["journey"]["steps"]
+                self.assertEqual(plan["steps"], [[key, names[key]] for key in self.LOAD["browser"]["steps"]])
+                self.assertEqual(plan["end_at_ms"] - plan["start_at_ms"], plan["stage_ends_ms"][-1])
+                self.assertTrue(plan["url"].startswith("https://") and plan["url"].endswith(self.LOAD["browser"]["page_path"]))
+                self.assertTrue((pathlib.Path(shared) / "browser.cjs").is_file())
+                self.assertTrue((pathlib.Path(shared) / "stop").is_file(), "k6 ended, so the browser is told to stop")
+                self.assertEqual(lines[-2]["browser"], {"looks": 3})
+                [row] = [line for line in lines if "browser" in line and "step" not in line and "p50_ms" in line]
+                self.assertEqual({key: row[key] for key in ("browser", "stage", "count", "p50_ms", "p99_ms", "ok_rate")},
+                                 {"browser": "pan", "stage": "0", "count": 3, "p50_ms": 200, "p99_ms": 400, "ok_rate": 0.6667})
 
     def test_crossed_thresholds_and_a_spent_budget_are_results_and_anything_else_fails(self):
         for k6_exit in (99, 105, 108):
@@ -391,7 +461,7 @@ class TheLauncherFixesWhatRuns(unittest.TestCase):
         # The webserver listens where the checks look for it.
         self.assertIn(f'"-p", "{CHECKS["webserver_port"]}"', (STACK / "dagster.tf").read_text(encoding="utf-8"))
 
-    def test_a_load_test_runs_each_instance_in_its_own_task_with_no_role(self):
+    def test_a_load_test_runs_each_instance_in_its_own_task_whose_role_only_puts_its_files(self):
         definition = body("aws_sfn_state_machine.check", STACK)["definition"]
         load = CHECKS["load"]
         self.assertIn(load["name"], CHECKS["names"])
@@ -408,9 +478,18 @@ class TheLauncherFixesWhatRuns(unittest.TestCase):
         self.assertIn('AssignPublicIp = "ENABLED"', definition)
         self.assertIn("Subnets        = [for subnet in aws_subnet.public : subnet.id]", definition)
         task = body("aws_ecs_task_definition.load", STACK)
-        self.assertNotIn("task_role_arn", task)
+        # Its role only puts its run's files under the results prefix.
+        self.assertEqual(task["task_role_arn"], "${aws_iam_role.load.arn}")
+        self.assertEqual(statements("data.aws_iam_policy_document.load", STACK)["PutItsRunsFiles"]["resources"],
+                         ["${aws_s3_bucket.load_results.arn}/${local.load.results.prefix}*"])
+        self.assertIn("days = local.load.results.expire_days", (STACK / "check.tf").read_text(encoding="utf-8"))
+        # The browser beside it: the mirrored image by its pinned digest, not essential.
+        self.assertIn('image       = "${local.contract.images.repository}@${local.versions.container_images[local.load.browser.image]}"', task["container_definitions"])
+        self.assertIn("essential   = false", task["container_definitions"])
+        self.assertIn(CONTRACT["checks"]["load"]["browser"]["image"], CONTRACT["images"]["mirrors"])
+        self.assertIn("run       = \"{% $states.context.Execution.Name %}\"", definition)
         self.assertEqual((task["family"], task["execution_role_arn"]), ("${local.contract.checks.load.family}", "${aws_iam_role.check_execution.arn}"))
-        self.assertIn("entryPoint  = local.contract.checks.entry_point", task["container_definitions"])
+        self.assertRegex(task["container_definitions"], r"entryPoint\s+= local\.contract\.checks\.entry_point")
         self.assertIn("stopTimeout = local.contract.checks.load.stop_timeout_seconds", task["container_definitions"])
         self.assertEqual(body("aws_security_group.load", STACK)["name"], "${local.contract.checks.load.security_group}")
         egress = [rule for rule in aws_stack.stack(STACK)["resource"]["aws_vpc_security_group_egress_rule"].values()
@@ -424,7 +503,7 @@ class TheLauncherFixesWhatRuns(unittest.TestCase):
         role = statements("data.aws_iam_policy_document.check_launcher", STACK)
         self.assertEqual(role["RunTheCheckTask"]["resources"],
                          "${[for family in [local.contract.ci.check.task.family, local.contract.checks.load.family] : \"arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${family}:*\"]}")
-        self.assertEqual(role["HandItItsRoles"]["resources"], ["${aws_iam_role.check.arn}", "${aws_iam_role.check_execution.arn}"])
+        self.assertEqual(role["HandItItsRoles"]["resources"], ["${aws_iam_role.check.arn}", "${aws_iam_role.check_execution.arn}", "${aws_iam_role.load.arn}"])
         self.assertEqual(role["HandItItsRoles"]["condition"], [{"test": "StringEquals", "variable": "iam:PassedToService", "values": ["ecs-tasks.amazonaws.com"]}])
 
 
