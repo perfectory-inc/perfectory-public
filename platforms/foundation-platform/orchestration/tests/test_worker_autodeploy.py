@@ -236,9 +236,12 @@ class TheHostDeploysTheWorkers(unittest.TestCase):
         tree = self.tree = root / "control" / "releases" / COMMIT
         platform = tree / "platforms/foundation-platform"
         (platform / "config").mkdir(parents=True)
-        for name in ("worker-deploys.contract.json", "r2-connections.contract.json", "cdn-front-door.contract.json"):
+        for name in ("worker-deploys.contract.json", "r2-connections.contract.json", "cdn-front-door.contract.json",
+                     "load-test.contract.json"):
             shutil.copy(PLATFORM / "config" / name, platform / "config" / name)
         shutil.copytree(PLATFORM / "contracts/schema-registry", platform / "contracts/schema-registry")
+        # The tile and by-PNU Workers' shared visitor code (W139b), an input of each.
+        shutil.copytree(PLATFORM / "services/edge-visitor", platform / "services/edge-visitor")
         (platform / "scripts/deploy").mkdir(parents=True)
         for name in autodeploy.TOOL_FILES:
             if (PLATFORM / name).is_dir():
@@ -889,10 +892,15 @@ class TheWorkersDeployFromCi(unittest.TestCase):
         listed = {name for names in self.names.values() for name in names}
         self.assertEqual(set(self.acted_on("versions deploy")), listed)
         cloud = self.cloud()
-        minting = GATEWAYS["map_edit_gateway"]["worker_name"]
-        for name in listed - {minting}:
+        # The Workers a slot is minted for (collect.minted_source_secrets: the map-edit gateway's tokens, and the
+        # load-test tokens of the tile and by-PNU Workers, W139b) carry the slot versions on their message.
+        aws = json.loads((PLATFORM / "config/aws-platform.contract.json").read_text(encoding="utf-8"))
+        minting = {autodeploy._pointer(GATEWAYS, entry["gateway"])["worker_name"]
+                   for entry in aws["collect"]["minted_source_secrets"].values()}
+        for name in listed - minting:
             self.assertEqual(cloud[name]["messages"][cloud[name]["serving"]], f"autodeploy {head}", name)
-        self.assertRegex(cloud[minting]["messages"][cloud[minting]["serving"]], rf"^autodeploy {head} minted [0-9a-f]{{12}}$")
+        for name in minting:
+            self.assertRegex(cloud[name]["messages"][cloud[name]["serving"]], rf"^autodeploy {head} minted [0-9a-f]{{12}}$", name)
         self.assertEqual(cloud[UNLISTED]["serving"], OLD.format(999))
         self.assertIn({"action": "install --frozen-lockfile", "dir": "foundation-tile-gateway"}, self.calls())
         self.assertFalse((self.root / "monitor.log").exists(), "the serving monitor stays on the host")
