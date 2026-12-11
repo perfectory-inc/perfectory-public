@@ -130,7 +130,7 @@ pub struct LakehouseReaderSettings {
 }
 
 /// The database recovery bucket's read-only settings, the variables
-/// `/etc/foundation-platform/recovery.env` carries (scripts/recovery/identity-backup-lib.sh).
+/// `/etc/foundation-platform/recovery.env` carries (scripts/recovery/run-postgres-restore-drill.sh).
 #[derive(clap::Args, Clone)]
 pub struct PostgresRecoveryReaderSettings {
     #[arg(

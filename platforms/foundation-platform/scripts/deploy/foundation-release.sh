@@ -1134,6 +1134,8 @@ redact_logged_credentials() {
 #     (W133, 2026-12-09); a drop-in binds it to loopback.
 #   retire-host-staff-plane: the host's foundation-api, its identity loopbacks and the console's containers, once the
 #     AWS staff task serves them (W130e).
+#   retire-host-identity: the host's identity-platform-runtime and zitadel-platform containers (volumes kept), once
+#     identity serves from AWS (W130e).
 #   ai-node-boot-kernel: GRUB would have booted a kernel with no NVIDIA module (W133, 2026-12-09); it now boots a
 #     saved entry kept on a kernel that has the installed driver's module.
 run_one_off_step() {
@@ -1334,6 +1336,7 @@ for job in json.load(open(sys.argv[1]))["jobs"]:
     redact_logged_credentials
     run_one_off_step "retire-hand-started-martin"
     run_one_off_step "retire-host-staff-plane"
+    run_one_off_step "retire-host-identity"
     run_one_off_step "confine-hand-installed-litellm"
     run_one_off_step "ai-node-boot-kernel"
     run_one_off_step "register-ai-node"
@@ -1353,9 +1356,6 @@ for job in json.load(open(sys.argv[1]))["jobs"]:
     systemctl enable --now foundation-postgres-backup.timer
     # The PostgreSQL backup's age check and its weekly restore drill (root ADR-0300 K): host infrastructure too.
     systemctl enable --now foundation-postgres-backup-freshness.timer foundation-postgres-restore-drill.timer
-    # The identity databases' backup, its age check and its weekly restore drill: host infrastructure too.
-    systemctl enable --now foundation-identity-backup.timer foundation-identity-backup-freshness.timer \
-      foundation-identity-restore-drill.timer
     # A job the host_scope leaves out runs no more here (host-scope.sh, root ADR-0625).
     host_scope_functions
     stop_off_host_jobs
@@ -1387,9 +1387,8 @@ for job in json.load(open(sys.argv[1]))["jobs"]:
         "${floor_unit}" >&2
       exit 65
     fi
-    printf 'timers-ok backup=%s identity-backup=%s autodeploy=%s\n' \
-      "$(systemctl is-enabled foundation-postgres-backup.timer)" \
-      "$(systemctl is-enabled foundation-identity-backup.timer)" "${autodeploy}"
+    printf 'timers-ok backup=%s autodeploy=%s\n' \
+      "$(systemctl is-enabled foundation-postgres-backup.timer)" "${autodeploy}"
     ;;
   rollback)
     [[ "$#" == 1 ]] || usage

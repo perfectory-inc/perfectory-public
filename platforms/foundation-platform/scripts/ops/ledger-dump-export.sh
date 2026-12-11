@@ -73,7 +73,7 @@ uid="$(id -u)"
 gid="$(id -g)"
 
 # `aws --endpoint-url <lakehouse> <args>`; with `-` as the first argument, stdin goes to the container first and is
-# the body (the one argument `/tmp/body`). --memory 512m: the CLI's measured peak was 133 MiB (identity-backup-lib.sh).
+# the body (the one argument `/tmp/body`). --memory 512m: the CLI's measured peak was 133 MiB (the host's identity backup, measured before it retired in W130e).
 # These comments stay above the command: a comment line between its lines would end it there (2026-11-13).
 lakehouse() {
     local body=false

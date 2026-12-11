@@ -1,6 +1,6 @@
 {
   "schema_version": "identity-platform.staff_login_policy.v1",
-  "description": "The organization's Zitadel login policy. configure-zitadel.sh makes the organization use exactly these values over Zitadel's instance default; the decision lives here and only here.",
+  "description": "The organization's Zitadel login policy. The identity configuration (platforms/foundation-platform/infra/identity-zitadel) makes the organization use exactly these values over Zitadel's instance default; the decision lives here and only here.",
   "allow_username_password": true,
   "allow_register": false,
   "allow_register_reason": "Staff accounts are created by an administrator and pre-provisioned in each console; a public sign-up button let anyone who reached the issuer create an account.",
