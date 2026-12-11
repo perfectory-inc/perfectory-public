@@ -450,9 +450,10 @@ while IFS= read -r workflow; do
   # no pull request and the apply takes none of its artifacts; tools/conftest/workflow holds the trigger to
   # exactly foundation-release-build, completed, main. Root ADR-0637: cloudflare-apply.yml likewise
   # (after_release_trigger there). W123o: the CI-health reports main-health.yml and security-alerts.yml run after the
-  # same release build (GitHub runs this repository's schedules about once a day) and read only GitHub's API.
+  # same release build (GitHub runs this repository's schedules about once a day) and read only GitHub's API. W136:
+  # rerun-runner-failures.yml runs after it too and re-runs, once, a release build Sigstore's log failed (GitHub's API).
   case "$(basename "$workflow")" in
-    aws-apply.yml | cloudflare-apply.yml | main-health.yml | security-alerts.yml)
+    aws-apply.yml | cloudflare-apply.yml | main-health.yml | rerun-runner-failures.yml | security-alerts.yml)
       privileged_triggers='pull_request_target:|issue_comment:' ;;
   esac
   if grep -Eq "$privileged_triggers" "$workflow"; then
