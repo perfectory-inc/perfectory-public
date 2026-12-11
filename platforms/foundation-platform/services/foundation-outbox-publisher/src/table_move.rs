@@ -2,16 +2,13 @@
 //! the host (root ADR-0635 for the lineage steward tables, coordinator 2026-12-03; its 2026-12-04 addendum
 //! for the industrial-complex canonical tables, W130).
 //!
-//! A table here is written by a run that moved to AWS and, on the host, by foundation-api, which stays there
-//! until the staff plane moves (Dawneer reads through it). The two ledgers are not connected (ADR-0616 A1b),
-//! so a row written on the host after the move would never reach AWS. Each group ([`MOVES`]) therefore:
+//! A table here is written by a run that moved to AWS. The two ledgers are not connected (ADR-0616 A1b), so a
+//! row written on the host after the move would never reach AWS; until the staff plane moved (W130e) the host
+//! kept foundation-api's write on these tables away, and since then no host service writes them. Each group
+//! ([`MOVES`]):
 //!
-//! - is read-only for foundation-api on the host (infra/compose/moved-tables-read-only-here.sql, which names
-//!   the same tables; orchestration/tests/test_table_move.py keeps the two in step);
 //! - is exported once (inside `export-bronze-ledger-rows`, the host job `bronze_ledger_export`): every row of
-//!   its tables as one create-only object, `<prefix><date>-<name>.jsonl.gz`, and never again once one exists.
-//!   It is refused while foundation-api may still write any of them: the deploy takes the write away before
-//!   its jobs start, so a write left means the host did not;
+//!   its tables as one create-only object, `<prefix><date>-<name>.jsonl.gz`, and never again once one exists;
 //! - is imported (inside `import-bronze-ledger-rows`, the rollout's one-off on AWS) in one transaction, each
 //!   row as it was (ids and every timestamp), table by table in the order the references need; a row already
 //!   there is kept, so a second import inserts nothing. The import prints the export's counts beside what it
@@ -48,8 +45,8 @@ use sqlx::PgPool;
 use crate::bronze_epoch::put_create_only;
 use crate::bronze_ledger_move::{gzip, parse_rows, EXPORT_PREFIX, EXPORT_SUFFIX};
 
-/// The groups, as config/table-moves.contract.json declares them (the import and the host's read-only grant read
-/// the same file).
+/// The groups, as config/table-moves.contract.json declares them (the import reads the same file; a group's
+/// `copied` tables are the contract's and its test's, orchestration/tests/test_table_move.py).
 const CONTRACT: &str = include_str!("../../../config/table-moves.contract.json");
 
 /// One group of tables that moves together.
@@ -63,10 +60,6 @@ pub(crate) struct TableMove {
     tables: Vec<(String, String)>,
     /// A table whose rows reference rows of the same table: each row is written after the one it references.
     self_reference: Option<SelfReference>,
-    /// Tables whose rows the group's rows reference and which other writers still write on the host: their
-    /// referenced rows are copied with the group, the host keeps their write (W135: `source_record`, `file_asset`).
-    #[serde(default)]
-    copied: Vec<String>,
     /// The rows of a table the export holds, as a predicate on its row `t`; a table not named holds all.
     /// `{name}` stands for the subquery `sets.name`, which may itself name a set before it.
     #[serde(default)]
@@ -144,9 +137,6 @@ pub(crate) fn moves() -> anyhow::Result<&'static [TableMove]> {
         .map_err(|error| anyhow::anyhow!("{error}"))
 }
 
-/// The role foundation-api (Dawneer's door) writes as.
-const API_ROLE: &str = "foundation_api";
-
 /// The group an export key names, if it names one.
 ///
 /// # Errors
@@ -160,14 +150,6 @@ impl TableMove {
         self.tables
             .iter()
             .map(|(table, _)| table.as_str())
-            .collect()
-    }
-
-    /// The tables whose writer moved: the host takes their write, the rest are copied.
-    pub(crate) fn moved_tables(&self) -> Vec<&str> {
-        self.table_names()
-            .into_iter()
-            .filter(|table| !self.copied.iter().any(|copied| copied == table))
             .collect()
     }
 
@@ -260,21 +242,6 @@ pub(crate) async fn export(
                 reference.reason
             );
         }
-    }
-    for table in moved.moved_tables() {
-        // Constants of this file, written as the documentation's literals so the role resolves as a name.
-        let writable: bool = sqlx::query_scalar(&format!(
-            "SELECT has_table_privilege('{API_ROLE}', 'catalog.{table}', 'INSERT, UPDATE, DELETE, TRUNCATE')"
-        ))
-        .fetch_one(pool)
-        .await
-        .with_context(|| format!("failed to read the privileges on catalog.{table}"))?;
-        ensure!(
-            !writable,
-            "{API_ROLE} can still write catalog.{table}: the host did not take the {} tables read-only \
-             (infra/compose/moved-tables-read-only-here.sql), so nothing is exported",
-            moved.name
-        );
     }
     let mut rows = BTreeMap::new();
     let mut lines = Vec::new();

@@ -16,7 +16,7 @@ last_reviewed: 2026-10-13
 ## 1. 서버에 만들 파일 하나 — `/etc/foundation-platform/operations-map.env`
 
 지도는 작업의 실행 기록과 실패 로그를 그 작업을 돌린 오케스트레이터에서 읽는다(루트 ADR-0609 §1). `proxied`·`dagster`
-작업은 Dagster 의 읽기 전용 웹서버(주소는 `compose.orchestration-bridge.yml` 이 정한다), 아직 Airflow 가 돌리는 작업은
+작업은 Dagster 의 읽기 전용 웹서버(주소는 foundation-api 가 도는 AWS 직원 작업의 환경, `infra/aws/staff.tf` 가 정한다), 아직 Airflow 가 돌리는 작업은
 Airflow 다(2026-11-25 Airflow 가 빠질 때까지). 그 밖에 레이크하우스 카탈로그(표의 스냅숏)와 직원이 여는 화면 주소를 읽는다.
 Airflow 자격, 카탈로그 토큰과 화면 주소를 이 파일 하나가 갖는다. 파일이 없어도 지도는 뜨고, 무엇을 못 읽었는지
 말한다(`run_history_error`, `scheduler_error`, `lakehouse_error`).
@@ -25,7 +25,7 @@ Airflow 자격, 카탈로그 토큰과 화면 주소를 이 파일 하나가 갖
 |---|---|
 | 경로 | `/etc/foundation-platform/operations-map.env` (`scripts/deploy/foundation-runtime.sh` 의 `FOUNDATION_PLATFORM_OPERATIONS_MAP_ENV_FILE` 기본값) |
 | 소유·권한 | `root:foundation-platform`, `0640` — `config/runtime-secrets.contract.json` 의 `operations-map` 항목 |
-| 누가 읽나 | `compose.orchestration-bridge.yml` 이 `foundation-api` 에만 싣는다 |
+| 누가 읽나 | 호스트에서는 아무도 읽지 않는다: W130e 뒤 foundation-api 는 AWS 직원 작업에서 돈다. `airflow-runtime.sh api-reader` 가 아직 쓰므로 Airflow 와 함께 은퇴한다(W136 S5) |
 | 배포 검사 | `foundation-release.sh` 의 `verify_runtime_secrets` 가 파일이 있으면 아래 이름이 전부 있는지 본다(이름만) |
 
 담을 키는 정확히 아래 아홉 개다(계약의 `holds` 와 같은 순서).
@@ -42,7 +42,7 @@ FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_READER_TOKEN=  # 읽기 전용 카탈로�
 FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER=r2_data_catalog
 ```
 
-`FOUNDATION_PLATFORM_AIRFLOW_API_URL` 은 넣지 않는다 — `compose.orchestration-bridge.yml` 이 정한다.
+`FOUNDATION_PLATFORM_AIRFLOW_API_URL` 은 넣지 않는다.
 
 **읽기 전용 카탈로그 토큰**: Cloudflare 계정 API 토큰 `foundation-platform-lakehouse-catalog-reader-prod`(변수 이름은 이 토큰 이름에서 만든다, 루트 ADR-0247), 권한 그룹은 **Workers R2 Data Catalog Read** 하나
 (대시보드 → *Manage Account → API Tokens → Create Custom Token*). R2 토큰 화면만 쓸 수 있으면 **Admin Read only**.

@@ -111,14 +111,6 @@ class TheConsoleCutover(unittest.TestCase):
         self.assertEqual(collect["minted_source_secrets"][body("local.staff_map_edit_slot")],
                          {"length": 48, "gateway": "map_edit_gateway", "binding": "write_token_binding"})
 
-    def test_the_host_stops_its_console_when_the_flag_is_on(self) -> None:
-        release = (PLATFORM / "scripts" / "deploy" / "foundation-release.sh").read_text(encoding="utf-8")
-        start = release.index("start_console() {")
-        cutover = release.index('console-on-aws.sh" "${runtime}" && return 0', start)
-        self.assertLess(cutover, release.index("--profile console up", start))
-        stop = (PLATFORM / "scripts" / "deploy" / "console-on-aws.sh").read_text(encoding="utf-8")
-        self.assertLess(stop.index('["staff"]["console_cutover"]'), stop.index("--profile console rm --stop --force dawneer console-tunnel"))
-
     def test_a_run_now_is_its_ledger_row_and_the_task_reaches_no_part_of_dagster(self) -> None:
         # Root ADR-0282 2026-12-11 addendum: the code location's sensor operator_run_now starts it.
         self.assertIn('{ name = "FOUNDATION_PLATFORM_RUN_NOW_BY_LEDGER", value = "true" }', container("api"))

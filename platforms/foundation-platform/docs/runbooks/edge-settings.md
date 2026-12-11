@@ -14,9 +14,9 @@ last_reviewed: 2026-12-03
 ## 무엇이 언제 도나
 
 - 호스트가 main 을 돌면 `foundation-autodeploy.sh` 가 Worker 배포와 함께 이 유닛을 시작한다(Worker 배포 뒤에 선다).
-- 모듈·`compose.console.yml`·`staff-console-applications.v1.json`·직원 목록·계정 id 가 마지막 성공과 같고 24시간이 안 지났으면 아무것도
+- 모듈·`config/aws-platform.contract.json`(콘솔 포트 `staff.service.console_port`)·`staff-console-applications.v1.json`·직원 목록·계정 id 가 마지막 성공과 같고 24시간이 안 지났으면 아무것도
   하지 않는다. 그 밖에는 `tofu apply` 한 번. 대시보드에서 바꾼 것은 다음 적용이 되돌린다.
-- 터널 토큰이 바뀌면 `console-tunnel` 파일에 쓰고 `foundation-release.sh console` 로 더니어와 `cloudflared` 를 띄운다.
+- 터널 토큰이 바뀌면 `console-tunnel` 파일에 쓴다. W130e 뒤 호스트에서 이 토큰으로 도는 것은 없다(콘솔과 그 커넥터는 AWS 직원 작업).
 
 ## 직원 넣고 빼기
 

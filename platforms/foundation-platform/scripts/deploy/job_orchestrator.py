@@ -7,7 +7,7 @@
     job_orchestrator.py start   <jobs.v1.json> <job id> [triggered | requested <request id>]
 
 What the deploy and an operator's run-now do to a job through its Airflow DAG (`airflow dags pause`,
-`unpause`, `trigger`; foundation-deploy.sh, deploy-start-once.sh, run-now-dispatch.sh), for a job that has
+`unpause`, `trigger`; foundation-deploy.sh, deploy-start-once.sh), for a job that has
 none. Which of the two a job is asked through is its `dagster_stage` in the job list and nothing else.
 
 - **pause** stops the job's sensor (orchestration/dagster/decide.py `foundation_decide__<id>`). A run in

@@ -315,8 +315,9 @@ fn observability_compose_scrapes_routes_and_persists_foundation_alerts() -> Test
         );
     }
 
+    // The host's foundation-api is retired (W130e); its scrape and rules left with it (W136).
     let prometheus = read_area_file("infra/observability/prometheus/prometheus.yml")?;
-    assert!(prometheus.contains("foundation-api:8080"));
+    assert!(!prometheus.contains("foundation-api:8080"));
     assert!(prometheus.contains("alertmanager:9093"));
     assert!(prometheus.contains("foundation-api.rules.yml"));
 
@@ -324,7 +325,7 @@ fn observability_compose_scrapes_routes_and_persists_foundation_alerts() -> Test
     assert!(alertmanager.contains("receiver: prelaunch-audit"));
 
     let rules = read_area_file("infra/observability/prometheus/foundation-api.rules.yml")?;
-    assert!(rules.contains("foundation_api_up != 1 or absent(foundation_api_up)"));
+    assert!(!rules.contains("foundation_api_up"));
 
     // The operations map's problems reach Slack through this Alertmanager (root ADR-0208): the
     // rule holds a series through a restart, and a blocked job is quiet while the failure it waits

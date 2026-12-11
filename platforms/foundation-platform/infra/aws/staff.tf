@@ -1,5 +1,5 @@
 # The staff plane on AWS (owner 2026-12-04 Q1: its own service, apart from identity; W127 plan §2.2-2.3; contract
-# `staff`): one task of foundation-api and the Dawneer console on the task's loopback, as compose.console.yml runs them
+# `staff`): one task of foundation-api and the Dawneer console on the task's loopback, as the data host ran them until W130e
 # on the data host. foundation-api reads and writes the platform instance's foundation database as its runtime role and
 # asks identity-api for the staff's sessions and decisions: identity-api runs in this task too, on the loopback, because
 # foundation-api takes an identity address only over HTTPS or on the loopback (identity_token_verifier.rs
@@ -209,7 +209,7 @@ resource "aws_ecs_task_definition" "staff" {
       logConfiguration = local.staff_logs
     },
     {
-      # compose.console.yml's settings. Its image has no probe of its own; it reads the issuer's discovery document
+      # the settings the data host's console ran with until W130e. Its image has no probe of its own; it reads the issuer's discovery document
       # when it starts and stops without it, so a running console has its issuer and its database.
       name      = "console"
       image     = var.console_image
