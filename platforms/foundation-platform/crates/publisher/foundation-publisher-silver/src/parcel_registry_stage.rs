@@ -39,10 +39,12 @@ pub const BOUNDARY_TABLE: &str = "silver.parcel_boundary";
 pub const LINEAGE_TABLE: &str = crate::parcel_lineage_stage::LINEAGE_TABLE;
 /// The lineage's run markers, read with it (`current_lineage`).
 pub const LINEAGE_RUN_TABLE: &str = crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
-/// The id rules' name in the run id (root ADR-0113 and ADR-0645, 2026-12-12 addenda): an id is carried
-/// over the current lineage ([`crate::parcel_lineage_stage::current_lineage`]) and its stewards'
-/// decisions alone, along the four official relations of root ADR-0645 (`step.sql`'s `carry`). The
-/// one rule set before launch; it has no version beside it.
+/// The id rules' name in the run id.
+///
+/// The one rule set before launch, with no version beside it (root ADR-0113 and ADR-0645, 2026-12-12
+/// addenda): an id is carried over the current lineage
+/// ([`crate::parcel_lineage_stage::current_lineage`]) and its stewards' decisions alone, along the four
+/// official relations of root ADR-0645 (`step.sql`'s `carry`).
 pub const ID_RULES: &str = "parcel-identity";
 
 const STEP_SQL: &str = include_str!("parcel_registry_stage/step.sql");
