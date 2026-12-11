@@ -175,8 +175,15 @@ function notModified(request: Request, etag: string | null): boolean {
   });
 }
 
-function clientResponse(response: Response, request: Request, origin: string | null, allowed: ReadonlySet<string>): Response {
+function clientResponse(
+  response: Response,
+  request: Request,
+  origin: string | null,
+  allowed: ReadonlySet<string>,
+  cacheControl: string,
+): Response {
   const headers = new Headers(response.headers);
+  headers.set("Cache-Control", cacheControl);
   for (const [name, value] of corsHeaders(origin, allowed)) headers.set(name, value);
   const tileStatus = headers.get(emptyTileCacheHeader) === "1" ? 204 : response.status;
   headers.delete(emptyTileCacheHeader);
@@ -245,9 +252,13 @@ async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Pro
       }
     }
   }
+  // A patched unit's tiles change under the same URL, so browsers and the front door revalidate
+  // (ADR-0323 §5, root ADR-0470). The edge copy below does not: its key names the release and the
+  // patch generation, and a patch is cumulative over its base (ADR-0323), so those bytes never change.
+  const clientCacheControl = patched ? patches.cache_control : policy.cache_control;
   const cacheRequest = new Request(cacheUrl);
   const cached = await caches.default.match(cacheRequest);
-  if (cached !== undefined) return clientResponse(cached, request, origin, allowed);
+  if (cached !== undefined) return clientResponse(cached, request, origin, allowed, clientCacheControl);
 
   // Directory decompression remains in archiveCache. Only tile bytes pass through unchanged.
   const archive = new PMTiles(new R2Source(bucket, key), archiveCache, async (bytes) => bytes);
@@ -261,8 +272,7 @@ async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Pro
     data = undefined;
   }
   const headers = new Headers({
-    // A patched unit's tiles change under the same URL, so browsers revalidate (ADR-0323 §5).
-    "Cache-Control": patched ? patches.cache_control : policy.cache_control,
+    "Cache-Control": clientCacheControl,
     "Content-Type": policy.content_type,
     ETag: `"${header.etag}-${tile.z}-${tile.x}-${tile.y}"`,
     "X-Content-Type-Options": "nosniff",
@@ -281,6 +291,10 @@ async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Pro
     // Store an empty 200 with a private marker; clientResponse restores 204 and strips it.
     const cacheHeaders = new Headers(headers);
     if (response.status === 204) cacheHeaders.set(emptyTileCacheHeader, "1");
+    // Kept for as long as the key's bytes live. On 2026-12-11 the copy took the client's s-maxage=60, so
+    // every front-door revalidation of a patched tile a minute later read R2 again (soak: 30% of tile
+    // answers were RefreshHits, p95 0.51 s, W139b).
+    cacheHeaders.set("Cache-Control", policy.cache_control);
     // workerd Response.clone() resets encodeBody to automatic. Reassert manual encoding on
     // the cache copy too, or a gzip archive becomes double-compressed on cache hits.
     ctx.waitUntil(caches.default.put(cacheRequest, new Response(response.clone().body, {
@@ -289,7 +303,7 @@ async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Pro
       encodeBody: "manual",
     })));
   }
-  return clientResponse(response, request, origin, allowed);
+  return clientResponse(response, request, origin, allowed, clientCacheControl);
 }
 
 export default {

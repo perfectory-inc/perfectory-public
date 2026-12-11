@@ -130,4 +130,21 @@ describe("foundation tile gateway patches", () => {
     expect(response.headers.get("Cache-Control")).toBe(policy.cache_control);
     expect(bucket.reads.some((read) => read.key.endsWith(patches.manifest_suffix))).toBe(false);
   });
+
+  it("keeps a patched tile's edge copy for its key's life and answers the visitor with revalidating caching (W139b)", async () => {
+    bucket.objects.set(patchKey(2), archiveOf([[ID.patched, PATCHED]], { tileCompression: 2 }));
+    bucket.objects.set(MANIFEST, manifest(2, 2));
+    const cold = await request("1/0/0");
+    expect(cold.headers.get("Cache-Control")).toBe(patches.cache_control);
+    // The key names the patch generation (a patch is cumulative over its base), so the copy is immutable.
+    expect(cached.get(`${URL_ROOT}/1/0/0?v=${REVISION}&patch=2`)?.headers.get("Cache-Control")).toBe(policy.cache_control);
+    expect(cached.get(`${URL_ROOT}/0/0/0?v=${REVISION}`)).toBeUndefined();
+    await request("0/0/0");
+    expect(cached.get(`${URL_ROOT}/0/0/0?v=${REVISION}`)?.headers.get("Cache-Control")).toBe(policy.cache_control);
+    const reads = bucket.reads.length;
+    const warm = await request("1/0/0");
+    expect(await body(warm)).toEqual(PATCHED);
+    expect(warm.headers.get("Cache-Control")).toBe(patches.cache_control);
+    expect(bucket.reads.length).toBe(reads);
+  });
 });
