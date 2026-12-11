@@ -84,7 +84,17 @@ class NoTaskHoldsAPublicAddress(unittest.TestCase):
             for name, service in aws_stack.stack(directory)["resource"].get("aws_ecs_service", {}).items():
                 [network] = service["network_configuration"]
                 self.assertIs(network["assign_public_ip"], False, f"{directory.name}: {name}")
-                self.assertIn(network["subnets"], ("${[for subnet in aws_subnet.private : subnet.id]}", "${local.subnets}"), name)
+                self.assertIn(network["subnets"], ("${[for subnet in aws_subnet.private : subnet.id]}", "${local.subnets}",
+                                                   "${local.dagster_processes[each.key].subnets}"), name)
+
+    def test_the_runs_go_out_in_the_nat_s_zone_and_the_webserver_in_every_zone(self) -> None:
+        # W136 (2026-12-11): every run sat in the daemon's zone, 2c, and the NAT in 2a; 2,438 GB crossed zones on 12-10.
+        egress = aws_stack.contract()["network"]["egress"]
+        self.assertIn("NAT's zone", egress["runs_zone_reason"])
+        processes = aws_stack.stack(STACK)["locals"]["dagster_processes"]
+        self.assertEqual(processes["daemon"]["subnets"], ["${aws_subnet.private[local.contract.network.egress.nat.zone].id}"])
+        self.assertEqual(processes["webserver"]["subnets"], "${[for subnet in aws_subnet.private : subnet.id]}")
+        self.assertIn(egress["nat"]["zone"], aws_stack.contract()["network"]["private_subnets"])
         self.assertEqual(aws_stack.stack(PLATFORM / "infra" / "aws-lakekeeper")["locals"]["subnets"], "${sort(data.aws_subnets.private.ids)}")
 
 
