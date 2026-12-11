@@ -208,6 +208,8 @@ resource "aws_ecs_task_definition" "load" {
     essential   = true
     entryPoint  = local.contract.checks.entry_point
     environment = [{ name = "AWS_REGION", value = local.contract.region }]
+    # The time between ECS's SIGTERM and its SIGKILL: k6 stops gracefully and writes its summary in it.
+    stopTimeout = local.contract.checks.load.stop_timeout_seconds
     logConfiguration = {
       logDriver = "awslogs"
       options = {
@@ -311,10 +313,9 @@ resource "aws_sfn_state_machine" "check" {
       # Root ADR-0649: one task per instance of the scenario, all at once, each told its segment and the moment to start;
       # an instance that fails leaves the others running, and the collect reads every one.
       LoadFromEveryInstance = {
-        Type                       = "Map"
-        Items                      = "{% [0..($lookup(${jsonencode(local.load_instances)}, $parse($states.input.args).scenario) - 1)] %}"
-        MaxConcurrency             = 0
-        ToleratedFailurePercentage = 100
+        Type           = "Map"
+        Items          = "{% [0..($lookup(${jsonencode(local.load_instances)}, $parse($states.input.args).scenario) - 1)] %}"
+        MaxConcurrency = 0
         ItemSelector = {
           args      = "{% $states.input.args %}"
           instance  = "{% $states.context.Map.Item.Value %}"
@@ -331,7 +332,7 @@ resource "aws_sfn_state_machine" "check" {
               Arguments = {
                 Cluster                  = aws_ecs_cluster.platform.arn
                 TaskDefinition           = aws_ecs_task_definition.load.arn
-                CapacityProviderStrategy = [for each in local.contract.ecs.run_capacity_provider_strategy : { CapacityProvider = each.capacityProvider, Weight = each.weight }]
+                CapacityProviderStrategy = [for each in local.contract.ecs.long_run_capacity_provider_strategy : { CapacityProvider = each.capacityProvider, Weight = each.weight }]
                 NetworkConfiguration = {
                   AwsvpcConfiguration = {
                     Subnets        = [for subnet in aws_subnet.public : subnet.id]
@@ -346,7 +347,15 @@ resource "aws_sfn_state_machine" "check" {
                   }]
                 }
               }
-              End = true
+              # An inline Map stops every instance when one fails (ToleratedFailurePercentage is the distributed Map's):
+              # an instance's failure is its result instead, its error and the stopped task in the cause, and the
+              # others run to their end.
+              Catch = [{ ErrorEquals = ["States.ALL"], Output = "{% $states.errorOutput %}", Next = "AnInstanceThatFailed" }]
+              End   = true
+            }
+            AnInstanceThatFailed = {
+              Type = "Pass"
+              End  = true
             }
           }
         }

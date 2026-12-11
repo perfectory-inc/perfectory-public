@@ -10,6 +10,7 @@ scenarios, the SLOs and the budget are declared once, and the plan fits the owne
 """
 
 import json
+import math
 import pathlib
 import re
 import unittest
@@ -43,7 +44,7 @@ def planned_iterations(scenario):
 
 def planned_requests(scenario):
     setup = scenario["instances"] * (LOAD["sampling"]["max_probes"] + 1)
-    return planned_iterations(scenario) * LOAD["flows"][scenario["flow"]]["max_requests_per_iteration"] + setup
+    return planned_iterations(scenario) * LOAD["flows"][scenario["flow"]]["mean_requests_per_iteration"] + setup
 
 
 class ThePlanFitsTheCap(unittest.TestCase):
@@ -60,9 +61,9 @@ class ThePlanFitsTheCap(unittest.TestCase):
         self.assertLessEqual(worst, cost["cap_usd"])
 
     def test_each_instance_s_share_leaves_it_iterations(self):
-        # The script's per-instance ceiling: (budget / instances - setup) / bound journeys, which must cover its plan.
+        # The script's per-instance ceiling: (budget / instances - setup) / mean looks, which must cover its plan.
         for name, scenario in LOAD["scenarios"].items():
-            bound = LOAD["flows"][scenario["flow"]]["max_requests_per_iteration"]
+            bound = LOAD["flows"][scenario["flow"]]["mean_requests_per_iteration"]
             ceiling = (scenario["budget_requests"] / scenario["instances"] - LOAD["sampling"]["max_probes"] - 1) // bound
             self.assertGreaterEqual(ceiling * scenario["instances"], planned_iterations(scenario) - scenario["instances"], name)
 
@@ -71,10 +72,19 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
     def test_the_journey_s_bound_is_its_own_count(self):
         journey = LOAD["flows"]["journey"]
         side = 2 * journey["viewport_radius"] + 1
-        most = len(journey["units"]) * (side * side + side + side * side) + 1 + len(journey["parcel_lanes"]) + journey["building"] + 1
-        self.assertEqual(most, journey["max_requests_per_iteration"])
+        base = len(journey["units"]) * (side * side + side + side * side) + 1 + len(journey["parcel_lanes"]) + journey["building"] + 1
+        explore = journey["explore"]
+        extra = len(journey["units"]) * (journey["zoom_out_levels"] * side * side + explore["zoom_out"] * side * side
+                                         + explore["pan"] * side + explore["zoom_in"] * side * side)
+        self.assertEqual(base + extra, journey["max_requests_per_iteration"])
+        self.assertEqual(math.ceil(base + journey["mix"]["explore_share"] * extra), journey["mean_requests_per_iteration"])
+        self.assertTrue(0 < journey["mix"]["explore_share"] < 1)
         cold = LOAD["flows"]["cold"]
-        self.assertEqual(1 + cold["pnus_per_tile"], cold["max_requests_per_iteration"])
+        pair = cold["cache_pair"]
+        pair_side = 2 * pair["viewport_radius"] + 1
+        self.assertEqual(1 + cold["pnus_per_tile"] + 2 * pair["repeats"] * pair_side * pair_side, cold["max_requests_per_iteration"])
+        self.assertAlmostEqual(1 + cold["pnus_per_tile"] + pair["share"] * 2 * pair["repeats"] * pair_side * pair_side,
+                               cold["mean_requests_per_iteration"], delta=0.1)
 
     def test_every_lane_gateway_and_door_is_the_contracts(self):
         for lane in LOAD["flows"]["journey"]["parcel_lanes"]:
@@ -99,6 +109,9 @@ class TheScriptHoldsNoNumbers(unittest.TestCase):
         self.assertNotRegex(SCRIPT, r"rate\s*<\s*0?\.\d")
         self.assertNotRegex(SCRIPT, r"\b(rate|duration|stages|preAllocatedVUs|maxVUs|target)\s*:\s*[\d\"\[]")
         self.assertNotRegex(SCRIPT, r"\b\d{19}\b", "a PNU is drawn at run time, never written")
+        for flow in LOAD["flows"].values():
+            for name in flow["steps"].values():
+                self.assertNotIn(name, SCRIPT, "a step's group name is the contract's")
         for host in ("perfectory.io", "https://tiles", "https://catalog"):
             self.assertNotIn(host, SCRIPT.split("export const options")[1], host)
 

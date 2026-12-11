@@ -10,8 +10,8 @@
 // metrics, their thresholds and whether the SLO held to SUMMARY_PATH, which the runner prints as JSON lines.
 import exec from "k6/execution";
 import http from "k6/http";
-import { Counter, Trend } from "k6/metrics";
-import { sleep } from "k6";
+import { Counter, Rate, Trend } from "k6/metrics";
+import { group, sleep } from "k6";
 
 const load = JSON.parse(open("../../config/load-test.contract.json"));
 const connections = JSON.parse(open("../../config/r2-connections.contract.json"));
@@ -39,9 +39,16 @@ function lanePrefix(lane) {
 const panelPaths = [parcelGateway.request_path.prefix].concat((flow.parcel_lanes || []).map(lanePrefix));
 
 if (scenario.flow === "journey") {
-  const viewport = (2 * flow.viewport_radius + 1) ** 2;
-  const most = flow.units.length * (viewport + (2 * flow.viewport_radius + 1) + viewport) + panelPaths.length + (flow.building ? 1 : 0) + 1;
+  const side = 2 * flow.viewport_radius + 1;
+  const viewport = side ** 2;
+  const explore = flow.explore;
+  const tiles = viewport + side + viewport + flow.zoom_out_levels * viewport + explore.zoom_out * viewport + explore.pan * side + explore.zoom_in * viewport;
+  const most = flow.units.length * tiles + panelPaths.length + (flow.building ? 1 : 0) + 1;
   if (most > flow.max_requests_per_iteration) throw new Error("the journey could ask " + most + " requests, over its bound");
+}
+if (scenario.flow === "cold") {
+  const most = 1 + flow.pnus_per_tile + 2 * flow.cache_pair.repeats * (2 * flow.cache_pair.viewport_radius + 1) ** 2;
+  if (most > flow.max_requests_per_iteration) throw new Error("the cold look could ask " + most + " requests, over its bound");
 }
 
 const edge = new Counter("edge_answers");
@@ -54,6 +61,30 @@ const timings = {
   "cdn-downstream-fbl": new Trend("edge_downstream_fbl_ms", true),
   cfWorker: new Trend("edge_worker_ms", true),
 };
+
+// The owner's table (contract report.steps_reason): a flow's steps are k6 groups; every sample carries the stage it fell
+// in, and each look notes how many VUs were busy and that it started.
+const stepOk = new Rate("step_ok");
+const vusActive = new Trend("vus_active");
+const looksStarted = new Counter("looks_started");
+
+// A k6 duration ("1m", "15s", "1m30s", "500ms") in seconds.
+function seconds(text) {
+  const units = { ms: 0.001, s: 1, m: 60, h: 3600 };
+  let total = 0;
+  for (const [, value, unit] of String(text).matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h)/g)) total += Number(value) * units[unit];
+  return total;
+}
+
+// Where each stage ends, in seconds from the scenario's start: one stage for a scenario of one rate.
+const stageEnds = [];
+for (const stage of scenario.stages || [{ duration: scenario.duration }]) stageEnds.push((stageEnds[stageEnds.length - 1] || 0) + seconds(stage.duration));
+
+function stageNow() {
+  const elapsed = (Date.now() - exec.scenario.startTime) / 1000;
+  const at = stageEnds.findIndex((end) => elapsed < end);
+  return String(at < 0 ? stageEnds.length - 1 : at);
+}
 
 // The SLO and the abort, from the contract alone.
 const thresholds = {
@@ -75,6 +106,14 @@ for (const kind of kinds) {
   for (const cache of load.report.trend_caches) thresholds["edge_latency_ms{kind:" + kind + ",cache:" + cache + "}"] = ["max>=0"];
   for (const name of ["edge_upstream_fbl_ms", "edge_downstream_fbl_ms", "edge_worker_ms"]) thresholds[name + "{kind:" + kind + "}"] = ["max>=0"];
 }
+for (const [stage] of stageEnds.entries()) {
+  for (const name of Object.values(flow.steps)) {
+    thresholds["group_duration{group:::" + name + ",stage:" + stage + "}"] = ["max>=0"];
+    thresholds["step_ok{step:" + name + ",stage:" + stage + "}"] = ["rate>=0"];
+  }
+  thresholds["vus_active{stage:" + stage + "}"] = ["max>=0"];
+  thresholds["looks_started{stage:" + stage + "}"] = ["count>=0"];
+}
 for (const colo of load.report.colos) report("colo:" + colo);
 for (const pop of load.report.pops) report("pop:" + pop);
 
@@ -90,10 +129,10 @@ export const options = {
   discardResponseBodies: true,
 };
 
-// This instance's share of the scenario's budget, in iterations: past it the instance stops itself.
+// This instance's share of the scenario's budget, in looks of the flow's mean size: past it the instance stops itself.
 const instances = Number(__ENV.INSTANCES || scenario.instances);
 const setupMost = load.sampling.max_probes + 1;
-const iterationCeiling = Math.floor((scenario.budget_requests / instances - setupMost) / flow.max_requests_per_iteration);
+const iterationCeiling = Math.floor((scenario.budget_requests / instances - setupMost) / flow.mean_requests_per_iteration);
 
 function guardBudget() {
   if (exec.instance.iterationsCompleted >= iterationCeiling) exec.test.abort("budget_requests reached");
@@ -139,6 +178,34 @@ function batch(requests) {
   const responses = http.batch(requests.map((r) => ["GET", r.url, null, params(r.kind, r.binary)]));
   responses.forEach((response, at) => count(response, requests[at].kind));
   return responses;
+}
+
+function expected(kind, response) {
+  return (kind === "sample" ? [200, 204] : load.slo.kinds[kind].expected_statuses).indexOf(response.status) >= 0;
+}
+
+// One step of a look: its requests together, as one group, and whether every answer was an expected one.
+function step(name, requests) {
+  return steps(name, [requests])[0];
+}
+
+// A step of several moves (a zoom-out of four zooms): each move's requests together, one move after another, the whole
+// one group.
+function steps(name, moves) {
+  const answers = [];
+  group(name, () => {
+    for (const requests of moves) answers.push(batch(requests));
+  });
+  stepOk.add(answers.every((responses, move) => responses.every((response, at) => expected(moves[move][at].kind, response))), { step: name });
+  return answers;
+}
+
+// A look's start: the stage it is in tags every sample after it, with how busy the VUs are.
+function begin() {
+  guardBudget();
+  exec.vu.metrics.tags.stage = stageNow();
+  vusActive.add(exec.instance.vusActive);
+  looksStarted.add(1);
 }
 
 function tileOf(lon, lat, z) {
@@ -230,7 +297,7 @@ function viewport(data, z, cells, binaryCentre) {
       }),
     );
   }
-  return batch(requests);
+  return requests;
 }
 
 function around(cx, cy, radius) {
@@ -246,26 +313,27 @@ function think() {
 }
 
 export function journey(data) {
-  guardBudget();
+  begin();
+  const names = flow.steps;
   const radius = flow.viewport_radius;
   const seed = pick(data.seeds);
   let z = flow.start_zoom;
   let cx = seed.x;
   const cy = seed.y;
-  viewport(data, z, around(cx, cy, radius), false);
+  step(names.open, viewport(data, z, around(cx, cy, radius), false));
   think();
   // A pan: the block moves one tile and one new column comes in.
   const dx = Math.random() < 0.5 ? -1 : 1;
   cx += dx;
   const column = [];
   for (let dy = -radius; dy <= radius; dy++) column.push({ x: cx + dx * radius, y: cy + dy });
-  viewport(data, z, column, false);
+  step(names.pan, viewport(data, z, column, false));
   think();
   // A zoom in around one of the four children of the centre.
   z += 1;
   const zx = 2 * cx + (Math.random() < 0.5 ? 0 : 1);
   const zy = 2 * cy + (Math.random() < 0.5 ? 0 : 1);
-  const tiles = viewport(data, z, around(zx, zy, radius), true);
+  const tiles = step(names.zoom, viewport(data, z, around(zx, zy, radius), true));
   const centre = tiles.find((response) => response.request && response.body);
   const pnus = pnusOf(centre ? centre.body : null);
   think();
@@ -276,25 +344,75 @@ export function journey(data) {
     const query = buildingGateway.request_path.accepted_queries[0];
     panels.push({ url: "https://" + buildingGateway.public_hostname + buildingGateway.request_path.prefix + pnu + (query ? "?" + query : ""), kind: "panel" });
   }
-  batch(panels);
+  step(names.click, panels);
   think();
-  batch([{ url: "https://" + pageHost + flow.page_path.replace("{pnu}", pnu), kind: "page" }]);
+  step(names.page, [{ url: "https://" + pageHost + flow.page_path.replace("{pnu}", pnu), kind: "page" }]);
+  if (Math.random() < flow.mix.explore_share) explore(data, seed);
+}
+
+// The mix's exploration (flows.journey.mix): from start_zoom over the seed, four zoom-outs, then a free exploration.
+function explore(data, seed) {
+  const radius = flow.viewport_radius;
+  const top = flow.start_zoom;
+  const parent = (z) => ({ x: seed.x >> (load.sampling.seed_zoom - z), y: seed.y >> (load.sampling.seed_zoom - z) });
+  think();
+  const outs = [];
+  for (let level = 1; level <= flow.zoom_out_levels; level++) {
+    const at = parent(top - level);
+    outs.push(viewport(data, top - level, around(at.x, at.y, radius), false));
+  }
+  steps(flow.steps.zoom_out, outs);
+  think();
+  const moves = [];
+  let z = top;
+  for (let i = 0; i < flow.explore.zoom_out; i++) {
+    z -= 1;
+    const at = parent(z);
+    moves.push(viewport(data, z, around(at.x, at.y, radius), false));
+  }
+  let { x, y } = parent(z);
+  for (let i = 0; i < flow.explore.pan; i++) {
+    const dx = Math.random() < 0.5 ? -1 : 1;
+    x += dx;
+    const column = [];
+    for (let dy = -radius; dy <= radius; dy++) column.push({ x: x + dx * radius, y: y + dy });
+    moves.push(viewport(data, z, column, false));
+  }
+  for (let i = 0; i < flow.explore.zoom_in; i++) {
+    z += 1;
+    x = 2 * x + (Math.random() < 0.5 ? 0 : 1);
+    y = 2 * y + (Math.random() < 0.5 ? 0 : 1);
+    moves.push(viewport(data, z, around(x, y, radius), false));
+  }
+  steps(flow.steps.explore, moves);
 }
 
 export function cold(data) {
-  guardBudget();
+  begin();
   const seed = pick(data.seeds);
   const scale = 2 ** (flow.zoom - load.sampling.seed_zoom);
   const jitter = () => Math.floor(between(-flow.jitter_tiles, flow.jitter_tiles + scale));
   const x = seed.x * scale + jitter();
   const y = seed.y * scale + jitter();
-  const [tile] = batch([{ url: tileUrl(data.units[load.sampling.seed_unit], flow.zoom, x, y), kind: "tile", binary: true }]);
+  const [tile] = step(flow.steps.tile, [{ url: tileUrl(data.units[load.sampling.seed_unit], flow.zoom, x, y), kind: "tile", binary: true }]);
   const pnus = pnusOf(tile.body);
   const chosen = [];
   for (let i = 0; i < flow.pnus_per_tile && pnus.length > 0; i++) chosen.push(pnus.splice(Math.floor(Math.random() * pnus.length), 1)[0]);
   if (chosen.length > 0) {
-    batch(chosen.map((pnu) => ({ url: "https://" + parcelGateway.public_hostname + parcelGateway.request_path.prefix + pnu, kind: "panel" })));
+    step(flow.steps.click, chosen.map((pnu) => ({ url: "https://" + parcelGateway.public_hostname + parcelGateway.request_path.prefix + pnu, kind: "panel" })));
   }
+  if (Math.random() < flow.cache_pair.share) cachePair(data, x, y);
+}
+
+// The cache's part (flows.cold.cache_pair): one viewport of parcel tiles asked again and again, then a viewport moved by
+// its own width each time; each viewport one group, so the two medians are the seconds with and without the cache.
+function cachePair(data, x, y) {
+  const pair = flow.cache_pair;
+  const unit = data.units[load.sampling.seed_unit];
+  const width = 2 * pair.viewport_radius + 1;
+  const block = (cx, cy) => around(cx, cy, pair.viewport_radius).map((cell) => ({ url: tileUrl(unit, flow.zoom, cell.x, cell.y), kind: "tile" }));
+  for (let i = 0; i < pair.repeats; i++) step(flow.steps.same, block(x, y));
+  for (let i = 1; i <= pair.repeats; i++) step(flow.steps.shifted, block(x + i * width, y));
 }
 
 export function handleSummary(data) {

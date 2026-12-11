@@ -17,7 +17,10 @@ read-only check of production runs as the check task, which only the launcher st
 
 import io
 import json
+import os
+import signal
 import sys
+import threading
 import unittest
 
 import aws_stack
@@ -279,6 +282,8 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
         self.assertEqual(command[command.index("--execution-segment-sequence") + 1],
                          ",".join(["0"] + [f"{at}/{instances}" for at in range(1, instances)] + ["1"]))
         self.assertIn("SCENARIO=ramp", command)
+        # Every sample streams to the task's disk while it runs, beside the summary.
+        self.assertRegex(command[command.index("--out") + 1], r"^csv=.+ramp-1\.csv\.gz$")
         self.assertEqual(command[-1], str(prod_check.LOAD_SCRIPT))
         self.assertTrue(prod_check.LOAD_SCRIPT.is_file())
         self.assertEqual(lines[0], {"instance": 1, "metric": "http_reqs", "type": "counter", "values": {"count": 10}, "thresholds": None})
@@ -287,7 +292,7 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
         self.assertEqual(lines[-1], {"check": "load-test", "ok": True, "rows": 2})
 
     def test_crossed_thresholds_and_a_spent_budget_are_results_and_anything_else_fails(self):
-        for k6_exit in (99, 108):
+        for k6_exit in (99, 105, 108):
             fake, _ = self.k6(code=k6_exit, held=False)
             code, lines = run(["load-test", '{"scenario": "smoke"}'], k6=fake)
             self.assertEqual((code, lines[-2]["slo_held"], lines[-2]["k6_exit"]), (0, False, k6_exit))
@@ -305,6 +310,26 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
             code, lines = run(["load-test", json.dumps(args)], k6=fake)
             self.assertEqual(code, prod_check.REFUSED, args)
             self.assertEqual(ran, [], args)
+
+
+@unittest.skipUnless(os.name == "posix", "a POSIX signal")
+class TheTasksSigtermReachesK6(unittest.TestCase):
+    def test_a_sigterm_to_the_runner_is_passed_on_and_k6_s_own_exit_comes_back(self):
+        # A stand-in for k6: it exits 105 (k6's code for a signal) on the SIGTERM it is passed.
+        child = [sys.executable, "-c", "import signal, sys, time\n"
+                 "signal.signal(signal.SIGTERM, lambda *a: sys.exit(105))\n"
+                 "print('ready', flush=True)\n"
+                 "time.sleep(30)\n"
+                 "sys.exit(0)"]
+        before = signal.getsignal(signal.SIGTERM)
+        timer = threading.Timer(1.5, os.kill, (os.getpid(), signal.SIGTERM))
+        timer.start()
+        try:
+            code, output, _ = prod_check.run_k6(child, sample_seconds=0.2)
+        finally:
+            timer.cancel()
+        self.assertEqual(code, 105, output)
+        self.assertIs(signal.getsignal(signal.SIGTERM), before)
 
 
 class TheCatalogKnowsTheReader(unittest.TestCase):
@@ -373,7 +398,11 @@ class TheLauncherFixesWhatRuns(unittest.TestCase):
         # The load test goes to its Map alone, and the Map only to the load task.
         self.assertIn("$states.input.check = '${local.contract.checks.load.name}'", definition)
         self.assertIn("$states.input.check != '${local.contract.checks.load.name}'", definition)
-        self.assertIn('Type                       = "Map"', definition)
+        self.assertRegex(definition, r'Type\s+= "Map"')
+        # On demand (a run that cannot resume, as the lanes'), and an instance that fails is caught as its result.
+        self.assertIn("CapacityProviderStrategy = [for each in local.contract.ecs.long_run_capacity_provider_strategy", definition)
+        self.assertRegex(definition, r'Catch\s+= \[\{ ErrorEquals = \["States.ALL"\], Output = "\{% \$states.errorOutput %\}", Next = "AnInstanceThatFailed" \}\]')
+        self.assertNotIn("ToleratedFailurePercentage", definition)
         self.assertIn("TaskDefinition           = aws_ecs_task_definition.load.arn", definition)
         self.assertIn("SecurityGroups = [aws_security_group.load.id]", definition)
         self.assertIn('AssignPublicIp = "ENABLED"', definition)
@@ -382,6 +411,7 @@ class TheLauncherFixesWhatRuns(unittest.TestCase):
         self.assertNotIn("task_role_arn", task)
         self.assertEqual((task["family"], task["execution_role_arn"]), ("${local.contract.checks.load.family}", "${aws_iam_role.check_execution.arn}"))
         self.assertIn("entryPoint  = local.contract.checks.entry_point", task["container_definitions"])
+        self.assertIn("stopTimeout = local.contract.checks.load.stop_timeout_seconds", task["container_definitions"])
         self.assertEqual(body("aws_security_group.load", STACK)["name"], "${local.contract.checks.load.security_group}")
         egress = [rule for rule in aws_stack.stack(STACK)["resource"]["aws_vpc_security_group_egress_rule"].values()
                   if rule["security_group_id"] == "${aws_security_group.load.id}"]
