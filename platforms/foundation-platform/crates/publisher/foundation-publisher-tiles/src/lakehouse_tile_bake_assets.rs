@@ -361,15 +361,11 @@ fn unit_summary(
     }
     // The prefixes' rows are the head's (`behind` found none behind): the release names the head.
     let mut whole = whole.context("no partition")?;
-    // A v1 handoff is one file and names no parts: its unit is baked whole, as one prefix.
+    // A v1 handoff is one file a prefix and names no parts, so neither does the unit's summary: the
+    // merge and the release read the prefixes' archives, never a handoff (zoning hands off a v1 file
+    // per layer, root ADR-0618 addendum 7).
     if whole.handoff_parts.is_some() {
         whole.handoff_parts = Some(parts);
-    } else {
-        ensure!(
-            partitions.len() == 1,
-            "unit {unit} hands off one file, so it is baked as one prefix, not {}",
-            partitions.len()
-        );
     }
     snapshot.clone_into(&mut whole.canonical_iceberg_snapshot_id);
     whole.validate(unit)?;

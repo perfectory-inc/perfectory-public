@@ -144,6 +144,42 @@ fn the_unit_summary_holds_every_prefix_of_one_snapshot() -> anyhow::Result<()> {
 }
 
 #[test]
+fn v1_prefixes_make_a_unit_summary_that_names_no_parts() -> anyhow::Result<()> {
+    let layer = |code: &str, rows: usize| -> anyhow::Result<(Partition, ServedSummary)> {
+        let summary = serde_json::from_value(serde_json::json!({
+            "schema_version": SERVED_SUMMARY_V1,
+            "unit": "zoning",
+            "feature_id_property": "zone_id",
+            "geometry_srid": 4326,
+            "canonical_iceberg_snapshot_id": "7",
+            "edits_through_change_seq": 0,
+            "served_row_count": rows,
+            "status": "ready",
+        }))?;
+        let partition = Partition {
+            prefix: code.to_owned(),
+            key: format!("tiles/zoning/partitions/{code}/x.pmtiles"),
+            rows,
+            baked: true,
+            snapshot: "7".to_owned(),
+            input_version: format!("rows:{rows};digest_sum:1"),
+        };
+        Ok((partition, summary))
+    };
+    let one = whole("zoning", vec![layer("D124", 3)?, layer("D126", 2)?])?;
+    assert_eq!(one.served_row_count, 5);
+    assert_eq!(one.canonical_iceberg_snapshot_id, "9");
+    assert!(one.handoff_parts.is_none());
+    assert!(one.bound_silver_snapshot().is_none());
+    // A v1 prefix beside a v2 one is still refused: they are not one edition's handoff.
+    let (parcel, mut v2) = prefix("D127", 1, "7", 0);
+    v2.unit = "zoning".to_owned();
+    v2.feature_id_property = "zone_id".to_owned();
+    assert!(whole("zoning", vec![layer("D124", 3)?, (parcel, v2)]).is_err());
+    Ok(())
+}
+
+#[test]
 fn a_merge_takes_only_every_prefix_of_the_head_at_the_head_s_version() {
     let (eleven, _) = prefix("11", 3, "7", 4);
     let (twelve, _) = prefix("12", 2, "7", 9);
