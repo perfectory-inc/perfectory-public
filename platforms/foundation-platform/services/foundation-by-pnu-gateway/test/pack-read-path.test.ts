@@ -30,6 +30,15 @@ const PACKS = GATEWAY.section_packs;
 const READ = connectionContract.by_pnu_section_packs.read_path;
 const fixtures = new URL("fixtures/section-packs/", import.meta.url);
 const key = (section: string) => packKey({ name: section, generation: 1 }, null, UNIT);
+/// The served manifest the preview reads go under: generation 1, no patches, no packs of its own.
+const PREVIEW_MANIFEST = JSON.stringify({
+  schema_version: 2,
+  unit: "building-by-pnu",
+  base_generation: 1,
+  pnu_prefix_length: 5,
+  patches: [],
+});
+
 /// Generation 1 as a manifest without parts names it: these tests count the pack reads, and a
 /// preview's parts index probe (root ADR-0163, section-pack-parts.test.ts) is a read of its own.
 function unpartedPlan(): PackPlan {
@@ -351,7 +360,7 @@ describe("R2 retries within a deadline", () => {
     const bucket = {
       get: vi.fn(async (wanted: string, options?: unknown) => {
         if (wanted === policy.object_key.manifest_object) {
-          return { body: null, text: async () => JSON.stringify({ schema_version: 1, unit: "building-by-pnu", current_generation: 1 }) };
+          return { body: null, text: async () => PREVIEW_MANIFEST };
         }
         if (wanted === key(PACKS.anchor_section)) throw new Error("get: We encountered an internal error. Please try again. (10001)");
         return packs.get(wanted, options as R2GetOptions);
@@ -467,7 +476,7 @@ describe("R2 retries within a deadline", () => {
     const bucket = {
       get: async (wanted: string, options?: unknown) =>
         wanted === policy.object_key.manifest_object
-          ? { body: null, text: async () => JSON.stringify({ schema_version: 1, unit: "building-by-pnu", current_generation: 1 }) }
+          ? { body: null, text: async () => PREVIEW_MANIFEST }
           : packs.get(wanted, options as R2GetOptions),
     };
     const env = {
@@ -508,7 +517,7 @@ describe("R2 retries within a deadline", () => {
     const bucket = {
       get: async (wanted: string, options?: unknown) =>
         wanted === policy.object_key.manifest_object
-          ? { body: null, text: async () => JSON.stringify({ schema_version: 1, unit: "building-by-pnu", current_generation: 1 }) }
+          ? { body: null, text: async () => PREVIEW_MANIFEST }
           : packs.get(wanted, options as R2GetOptions),
     };
     const env = (version: string) => ({
@@ -565,7 +574,7 @@ describe("R2 retries within a deadline", () => {
     const bucket = {
       get: async (wanted: string, options?: unknown) =>
         wanted === policy.object_key.manifest_object
-          ? { body: null, text: async () => JSON.stringify({ schema_version: 1, unit: "building-by-pnu", current_generation: 1 }) }
+          ? { body: null, text: async () => PREVIEW_MANIFEST }
           : packs.get(wanted, options as R2GetOptions),
     };
     const env = (preview: boolean) => ({

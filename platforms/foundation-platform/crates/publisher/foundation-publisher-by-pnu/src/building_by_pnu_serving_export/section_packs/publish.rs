@@ -169,16 +169,6 @@ pub async fn publish(
         // A pack-only lane's first publish writes its first manifest (root ADR-0190).
         None => pack_only_envelope(config)?,
     };
-    let live = if live.wire_schema_version == 1 {
-        restate_v1(config, store, live).await?
-    } else {
-        live
-    };
-    ensure!(
-        live.wire_schema_version == 2 && live.document_schema_version.is_some(),
-        "the live manifest is v{}; publish a v2 manifest of the objects before packs",
-        live.wire_schema_version
-    );
     let mut state = match &config.summary_dir {
         None => reflected(config, &live)?,
         Some(dir) => {
@@ -241,19 +231,15 @@ fn pack_only_envelope(config: &PublishConfig) -> anyhow::Result<ServedManifest> 
     );
     let snapshot = config.expected_gold_snapshot.clone();
     Ok(ServedManifest {
-        wire_schema_version: 2,
         unit: config.lane.unit().to_owned(),
         base_generation: 1,
         base_object_count: 0,
-        document_schema_version: Some(
-            manifest_publish::document_schema_version(config.lane).to_owned(),
-        ),
+        document_schema_version: manifest_publish::document_schema_version(config.lane).to_owned(),
         gold_table: gold_table(config.lane).to_owned(),
         gold_iceberg_snapshot_id: snapshot.clone(),
         reflected_gold_iceberg_snapshot_id: snapshot,
-        pnu_prefix_length: Some(
-            crate::by_pnu_gateway_contract::by_pnu_serving_patch_policy()?.pnu_prefix_length,
-        ),
+        pnu_prefix_length: crate::by_pnu_gateway_contract::by_pnu_serving_patch_policy()?
+            .pnu_prefix_length,
         patches: Vec::new(),
         object_count: 0,
         published_at_utc: manifest_publish::now(),
@@ -262,104 +248,23 @@ fn pack_only_envelope(config: &PublishConfig) -> anyhow::Result<ServedManifest> 
     })
 }
 
-/// The live manifest with a new `section_packs` block; every v2 field unchanged.
-/// How many sample documents of the served base a v1 manifest must hold before it is restated.
-const V1_RESTATE_SAMPLES: usize = 64;
-
-/// A v1 manifest restated as v2 by the first pack publish over it: the same base generation,
-/// count and snapshot, now naming the lane's document schema and prefix length (the gateway reads
-/// a v1 manifest as exactly that). A lane whose reflected snapshot predates row_digest cannot reach
-/// v2 by a patch, and restating it from a listing held every key of the base in memory (2026-10-08,
-/// parcel g2: 39.86M keys, killed after five hours). So the base is checked where the cut-over
-/// already looks: [`V1_RESTATE_SAMPLES`] PNUs of gate (가)'s sample must each be read from the base
-/// generation and hold this lane's document of that PNU, baked from the manifest's snapshot. A
-/// sample PNU the base does not hold (new in Gold since) is skipped; as many skips as samples
-/// refuses.
-async fn restate_v1(
-    config: &PublishConfig,
-    store: &ByPnuServingStore,
-    live: ServedManifest,
-) -> anyhow::Result<ServedManifest> {
-    let evidence = config.equality_evidence.as_ref().with_context(|| {
-        format!(
-            "the live manifest is v1; the first pack publish restates it from the base's sample \
-             documents and needs {}",
-            config.lane.env("PACK_EQUALITY_EVIDENCE_PATH")
-        )
-    })?;
-    let (equality, _) = gate::read::<gate::EqualityEvidence>(evidence)?;
-    // A gate sample is 10,000 PNUs; a smaller one (a test lane) is read whole.
-    let wanted = V1_RESTATE_SAMPLES.min(equality.sample.len());
-    ensure!(wanted > 0, "gate (가)'s sample is empty");
-    let (mut verified, mut unread) = (0_usize, 0_usize);
-    for pnu in &equality.sample {
-        if verified == wanted {
-            break;
-        }
-        let key = crate::r2_layout::by_pnu::object_key(config.lane, live.base_generation, pnu)?;
-        let Ok(stored) = store.read_bytes(&key).await else {
-            unread += 1;
-            ensure!(
-                unread < V1_RESTATE_SAMPLES,
-                "{unread} sample PNUs cannot be read from base generation {}; refusing to restate \
-                 the v1 manifest",
-                live.base_generation
-            );
-            continue;
-        };
-        manifest_publish::check_document(
-            config.lane,
-            &key,
-            pnu,
-            &live.gold_iceberg_snapshot_id,
-            &stored,
-        )?;
-        verified += 1;
-    }
-    ensure!(
-        verified == wanted,
-        "only {verified} sample documents of base generation {} were verified, not {wanted}",
-        live.base_generation
-    );
-    tracing::info!(
-        lane = config.lane.unit(),
-        base_generation = live.base_generation,
-        verified,
-        unread,
-        "restating the v1 manifest as v2 under the first pack publish"
-    );
-    Ok(ServedManifest {
-        wire_schema_version: 2,
-        document_schema_version: Some(
-            manifest_publish::document_schema_version(config.lane).to_owned(),
-        ),
-        pnu_prefix_length: Some(
-            crate::by_pnu_gateway_contract::by_pnu_serving_patch_policy()?.pnu_prefix_length,
-        ),
-        ..live
-    })
-}
-
+/// The live manifest with a new `section_packs` block; every other field unchanged.
 fn with_packs(
     live: &ServedManifest,
     state: SectionPacksState,
     published_at_utc: String,
 ) -> anyhow::Result<ServingManifest> {
     Ok(ServingManifest {
-        schema_version: live.wire_schema_version,
+        schema_version: crate::by_pnu_gateway_contract::by_pnu_serving_patch_policy()?
+            .manifest_schema_version,
         unit: live.unit.clone(),
         base_generation: live.base_generation,
         base_object_count: live.base_object_count,
-        document_schema_version: live
-            .document_schema_version
-            .clone()
-            .context("a v2 manifest names its document schema")?,
+        document_schema_version: live.document_schema_version.clone(),
         gold_table: live.gold_table.clone(),
         gold_iceberg_snapshot_id: live.gold_iceberg_snapshot_id.clone(),
         reflected_gold_iceberg_snapshot_id: live.reflected_gold_iceberg_snapshot_id.clone(),
-        pnu_prefix_length: live
-            .pnu_prefix_length
-            .context("a v2 manifest names its prefix length")?,
+        pnu_prefix_length: live.pnu_prefix_length,
         patches: live.patches.clone(),
         object_count: live.object_count,
         published_at_utc,

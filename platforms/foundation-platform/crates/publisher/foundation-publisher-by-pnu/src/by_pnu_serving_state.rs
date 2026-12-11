@@ -110,9 +110,8 @@ pub struct PublishedState {
     manifest_schema_version: u32,
     base_generation: u64,
     base_object_count: u64,
-    /// The base's document schema; read from its first object when a v1 manifest did not say.
-    /// `None` only when the base holds no object at all.
-    document_schema_version: Option<String>,
+    /// The base's document schema.
+    document_schema_version: String,
     /// The Gold table the served state was baked from. When a lane's table is taken over by
     /// another (root ADR-0564 §6) it differs from the lane's `gold_table`, and only a full bake
     /// of the new one can follow: no change set spans two tables.
@@ -123,9 +122,9 @@ pub struct PublishedState {
     newest_patch: u64,
     cumulative_changes: u64,
     object_count: u64,
-    /// The prefix length the patches are listed by; `None` for a v1 manifest. When it differs
-    /// from the contract's and there are patches, only a full bake can write the next manifest.
-    pnu_prefix_length: Option<usize>,
+    /// The prefix length the patches are listed by. When it differs from the contract's and there
+    /// are patches, only a full bake can write the next manifest.
+    pnu_prefix_length: usize,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -212,22 +211,6 @@ pub async fn read_state(
         .with_context(|| format!("the {} serving manifest could not be read", lane.unit()))?;
     let manifest = ServedManifest::parse(lane, &raw)
         .with_context(|| format!("the {} serving manifest does not parse", lane.unit()))?;
-    let served_schema = match &manifest.document_schema_version {
-        Some(schema) => Some(schema.clone()),
-        None => match store.first_object_key(manifest.base_generation).await? {
-            Some(key) => {
-                serde_json::from_slice::<serde_json::Value>(&store.read_bytes(&key).await?)
-                    .ok()
-                    .and_then(|document| {
-                        document
-                            .get("schema_version")
-                            .and_then(serde_json::Value::as_str)
-                            .map(ToOwned::to_owned)
-                    })
-            }
-            None => None,
-        },
-    };
     let policy = by_pnu_serving_patch_policy()?;
     Ok(LaneState {
         schema_version: STATE_SCHEMA_VERSION,
@@ -238,10 +221,10 @@ pub async fn read_state(
         document_schema_revision: document_schema_revision(lane),
         readable_document_schema_versions: readable_document_schema_versions(lane),
         published: PublishedState {
-            manifest_schema_version: manifest.wire_schema_version,
+            manifest_schema_version: policy.manifest_schema_version,
             base_generation: manifest.base_generation,
             base_object_count: manifest.base_object_count,
-            document_schema_version: served_schema,
+            document_schema_version: manifest.document_schema_version.clone(),
             gold_table: manifest.gold_table.clone(),
             gold_iceberg_snapshot_id: manifest.gold_iceberg_snapshot_id.clone(),
             reflected_gold_iceberg_snapshot_id: manifest.reflected_gold_iceberg_snapshot_id.clone(),
@@ -368,22 +351,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_v1_manifest_reports_its_base_schema_from_the_first_object() -> anyhow::Result<()> {
+    async fn the_state_reports_the_served_base_as_its_manifest_states_it() -> anyhow::Result<()> {
         let lane = ByPnuLane::Building;
-        let root = temporary_root("v1");
+        let root = temporary_root("served");
         let store =
             ByPnuServingStore::open(lane, &ProfileStoreConfig::Local { root: root.clone() })?;
-        let manifest = "{\"schema_version\":1,\"unit\":\"building-by-pnu\",\"current_generation\":3,\
-             \"gold_table\":\"gold.building_panel\",\"gold_iceberg_snapshot_id\":\"999990000000000001\",\
-             \"object_count\":1,\"published_at_utc\":\"2026-01-01T00:00:00Z\"}";
+        let policy = by_pnu_serving_patch_policy()?;
+        let manifest = serde_json::to_vec(&crate::by_pnu_serving_manifest::ServingManifest {
+            schema_version: policy.manifest_schema_version,
+            unit: "building-by-pnu".to_owned(),
+            base_generation: 3,
+            base_object_count: 1,
+            document_schema_version: "older.v0".to_owned(),
+            gold_table: "gold.building_panel".to_owned(),
+            gold_iceberg_snapshot_id: "999990000000000001".to_owned(),
+            reflected_gold_iceberg_snapshot_id: "999990000000000001".to_owned(),
+            pnu_prefix_length: policy.pnu_prefix_length,
+            patches: Vec::new(),
+            object_count: 1,
+            published_at_utc: "2026-01-01T00:00:00Z".to_owned(),
+            verified_rebase: None,
+            reflected_gold_snapshot_tag: None,
+            section_packs: None,
+        })?;
         let checksum = "a".repeat(64);
         store
-            .write_manifest(
-                by_pnu::manifest_key(lane)?,
-                manifest.as_bytes(),
-                &checksum,
-                None,
-            )
+            .write_manifest(by_pnu::manifest_key(lane)?, &manifest, &checksum, None)
             .await?;
         store
             .write_object_create_only(
@@ -404,7 +397,10 @@ mod tests {
         std::fs::remove_dir_all(&root)?;
         let value = serde_json::to_value(&state)?;
         assert_eq!(value["schema_version"], STATE_SCHEMA_VERSION);
-        assert_eq!(value["published"]["manifest_schema_version"], 1);
+        assert_eq!(
+            value["published"]["manifest_schema_version"],
+            policy.manifest_schema_version
+        );
         assert_eq!(value["published"]["base_generation"], 3);
         assert_eq!(value["published"]["document_schema_version"], "older.v0");
         // The table the served state was baked from, as the manifest names it.
@@ -414,7 +410,10 @@ mod tests {
             "999990000000000001"
         );
         assert_eq!(value["published"]["patch_count"], 0);
-        assert!(value["published"]["pnu_prefix_length"].is_null());
+        assert_eq!(
+            value["published"]["pnu_prefix_length"],
+            policy.pnu_prefix_length
+        );
         assert_eq!(
             value["policy"]["pnu_prefix_length"],
             by_pnu_serving_patch_policy()?.pnu_prefix_length

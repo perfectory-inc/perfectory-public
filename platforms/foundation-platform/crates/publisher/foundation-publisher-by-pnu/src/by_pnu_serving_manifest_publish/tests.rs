@@ -519,7 +519,7 @@ async fn a_patch_number_must_move_past_the_newest_and_stop_at_max_patches() -> a
 #[tokio::test]
 async fn a_schema_change_cannot_be_patched() -> anyhow::Result<()> {
     let fx = fixture(ByPnuLane::Parcel, "schema").await?;
-    // A base published as v1 whose objects carry another document schema.
+    // A base whose manifest and objects carry another document schema.
     fx.put(
         &by_pnu::object_key(fx.lane, 3, PNU_A)?,
         format!(
@@ -528,7 +528,7 @@ async fn a_schema_change_cannot_be_patched() -> anyhow::Result<()> {
         .as_bytes(),
     )
     .await?;
-    write_v1_manifest(&fx, 1)?;
+    write_manifest_of(&fx, "older.v0")?;
     fx.bake_patch(1, NEXT_SNAPSHOT, &[PNU_A], &[]).await?;
     let files = fx.change_set("s", BASE_SNAPSHOT, NEXT_SNAPSHOT, &[PNU_A], 0, &[])?;
     let error = fx
@@ -542,72 +542,28 @@ async fn a_schema_change_cannot_be_patched() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn write_v1_manifest(fx: &Fixture, object_count: u64) -> anyhow::Result<()> {
-    let key = by_pnu::manifest_key(fx.lane)?;
-    let path = fx.root.join(key);
+/// Writes a manifest over generation 3 that names `document_schema`: a base an older bake left.
+fn write_manifest_of(fx: &Fixture, document_schema: &str) -> anyhow::Result<()> {
+    let path = fx.root.join(by_pnu::manifest_key(fx.lane)?);
     std::fs::create_dir_all(path.parent().unwrap_or(&fx.root))?;
-    std::fs::write(
-        path,
-        format!(
-            "{{\"schema_version\":1,\"unit\":\"{}\",\"current_generation\":3,\"gold_table\":\"{}\",\
-             \"gold_iceberg_snapshot_id\":\"{BASE_SNAPSHOT}\",\"object_count\":{object_count},\
-             \"published_at_utc\":\"2026-01-01T00:00:00Z\"}}\n",
-            fx.lane.unit(),
-            gold_table(fx.lane)
-        ),
-    )?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_v1_manifest_is_patched_once_the_gateway_reads_v2() -> anyhow::Result<()> {
-    for lane in LANES {
-        let fx = fixture(lane, "v1").await?;
-        fx.put(
-            &by_pnu::object_key(lane, 3, PNU_A)?,
-            &fx.document(PNU_A, BASE_SNAPSHOT),
-        )
-        .await?;
-        write_v1_manifest(&fx, 100)?;
-        fx.bake_patch(1, NEXT_SNAPSHOT, &[PNU_A], &[]).await?;
-
-        // An old gateway (no capabilities path, or v1 only) keeps the v1 manifest.
-        for versions in [None, Some(vec![1])] {
-            fx.gateway.reset().await;
-            if let Some(versions) = versions {
-                serve_capabilities(&fx.gateway, lane, &versions).await;
-            }
-            let files = fx.change_set("v", BASE_SNAPSHOT, NEXT_SNAPSHOT, &[PNU_A], 0, &[])?;
-            let error = fx
-                .publish(fx.patch_input(Some(1), NEXT_SNAPSHOT, files), false)
-                .await
-                .expect_err("a v2 manifest went out to a gateway that cannot read it");
-            assert!(
-                error.to_string().contains("deploy the gateway first"),
-                "{error:#}"
-            );
-            assert_eq!(fx.live().await?.wire_schema_version, 1);
-        }
-
-        serve_capabilities(&fx.gateway, lane, &[1, 2]).await;
-        let files = fx.change_set("v", BASE_SNAPSHOT, NEXT_SNAPSHOT, &[PNU_A], 0, &[])?;
-        let manifest = fx
-            .publish(fx.patch_input(Some(1), NEXT_SNAPSHOT, files), false)
-            .await?;
-        assert_eq!(manifest.schema_version, 2);
-        assert_eq!(
-            manifest.document_schema_version,
-            document_schema_version(lane)
-        );
-        assert_eq!(manifest.patches.len(), 1);
-        // The v1 manifest is kept in the history, byte for byte.
-        let [history] = fx
-            .history()?
-            .try_into()
-            .map_err(|_| anyhow::anyhow!("one history key"))?;
-        assert!(String::from_utf8(fx.store.read_bytes(&history).await?)?
-            .contains("\"schema_version\":1"));
-    }
+    let manifest = ServingManifest {
+        schema_version: 2,
+        unit: fx.lane.unit().to_owned(),
+        base_generation: 3,
+        base_object_count: 1,
+        document_schema_version: document_schema.to_owned(),
+        gold_table: gold_table(fx.lane).to_owned(),
+        gold_iceberg_snapshot_id: BASE_SNAPSHOT.to_owned(),
+        reflected_gold_iceberg_snapshot_id: BASE_SNAPSHOT.to_owned(),
+        pnu_prefix_length: by_pnu_serving_patch_policy()?.pnu_prefix_length,
+        patches: Vec::new(),
+        object_count: 1,
+        published_at_utc: "2026-01-01T00:00:00Z".to_owned(),
+        verified_rebase: None,
+        reflected_gold_snapshot_tag: None,
+        section_packs: None,
+    };
+    std::fs::write(path, serde_json::to_vec_pretty(&manifest)?)?;
     Ok(())
 }
 
