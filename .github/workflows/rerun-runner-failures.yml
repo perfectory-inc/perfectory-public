@@ -4,8 +4,15 @@ name: rerun-runner-failures
 # step, a run already re-run, and merge-queue runs are left alone. It gates no pull request.
 # It also cancels a merge-queue run whose commit the queue dropped (root ADR-0553): such a run can no
 # longer merge anything and kept its runners until it finished. Every 5 minutes, because a queue run
-# takes about 22 and a later look saves little of it.
+# takes about 22 and a later look saves little of it. It also runs after each release build of main
+# (W136, 2026-12-11): GitHub runs this repository's schedules about once every eight hours (measured 2026-11-15..19), and a
+# release build that Sigstore's transparency log failed should be re-run in minutes, not hours, so the deploy
+# follows. It reads no artifact and no field of the triggering run, only GitHub's API.
 on:
+  workflow_run:
+    workflows: [foundation-release-build]
+    types: [completed]
+    branches: [main]
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
@@ -19,6 +26,7 @@ concurrency:
 jobs:
   rerun:
     name: Re-run runner-only failures
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # The one job that may re-run or cancel other runs (root ADR-0421, ADR-0553). Schedule and manual
@@ -33,7 +41,7 @@ jobs:
       - name: Generate the declared artifacts (root ADR-0418)
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      - name: Re-run runner-only failures
+      - name: Re-run runner-only and transparency log failures
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/rerun_runner_failures.py --since-minutes 120

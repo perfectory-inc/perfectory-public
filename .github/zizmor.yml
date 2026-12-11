@@ -14,9 +14,12 @@ rules:
   # its artifacts; tools/conftest/workflow holds each trigger to exactly that workflow, completed, on main. The CI-health
   # reports main-health.yml and security-alerts.yml run after it too (W123o: GitHub runs this repository's schedules
   # about once a day); they read no artifact and no field of the triggering run, only GitHub's API with a read token.
+  # rerun-runner-failures.yml runs after it too (W136): it re-runs a release build Sigstore's log failed, reading only
+  # GitHub's API (actions: write, the one job that may re-run, root ADR-0421).
   dangerous-triggers:
     ignore:
       - aws-apply.yml
       - cloudflare-apply.yml
       - main-health.yml
+      - rerun-runner-failures.yml
       - security-alerts.yml

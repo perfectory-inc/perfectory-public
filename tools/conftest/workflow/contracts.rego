@@ -215,6 +215,11 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 } else := {"actions"} if {
 	file_name(path) in {"ci-cache-budget.yml", "rerun-runner-failures.yml"}
 	schedule_only(document)
+} else := {"actions"} if {
+	# W136 2026-12-11: the re-run also runs after each release build of main, so a build Sigstore's log failed is
+	# re-run in minutes (GitHub runs the cron about every eight hours).
+	file_name(path) == "rerun-runner-failures.yml"
+	after_release_trigger(document)
 } else := {"security-events", "id-token"} if {
 	# Root ADR-0414 (revision 2026-11-25): the daily OSV scan of main files code scanning alerts; the
 	# repository-drift alert takes the alarm role's token (aws_oidc_jobs).
@@ -284,7 +289,7 @@ scheduled(path, document) if {
 }
 
 scheduled(path, document) if {
-	file_name(path) in {"cloudflare-apply.yml", "main-health.yml", "security-alerts.yml"}
+	file_name(path) in {"cloudflare-apply.yml", "main-health.yml", "rerun-runner-failures.yml", "security-alerts.yml"}
 	after_release_trigger(document)
 }
 
