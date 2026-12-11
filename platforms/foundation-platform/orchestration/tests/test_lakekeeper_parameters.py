@@ -113,10 +113,6 @@ class EachRunRoleDecryptsItsOwnAlone(unittest.TestCase):
             for address, block in aws_stack.blocks(directory):
                 if not address.startswith("data.aws_iam_policy_document.") or address.endswith(".parameters_key"):
                     continue
-                # The owner's password's move decrypts with its own RSA key, not a parameter's (W130c; its key policy and
-                # role are held in test_aws_owner_password: one role, the key's ARN, the contract's algorithm).
-                if address in ("data.aws_iam_policy_document.owner_password", "data.aws_iam_policy_document.owner_password_key"):
-                    continue
                 if "kms:Decrypt" not in json.dumps(block):
                     continue
                 self.assertIn(address, self.OWN, f"{directory.name}: {address} gives kms:Decrypt")
