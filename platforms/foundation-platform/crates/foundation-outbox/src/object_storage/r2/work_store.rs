@@ -24,7 +24,7 @@ use super::{
     namespace, read_retry, request_timeouts, R2KeyNamespace, R2ObjectStorage, R2_FIRST_BYTE_TIMEOUT,
 };
 
-/// The work store's bucket (collect_lane sets it for a lane that declares `work/` prefixes).
+/// The work store's bucket (`collect_lane` sets it for a lane that declares `work/` prefixes).
 pub const WORK_BUCKET_ENV: &str = "FOUNDATION_PLATFORM_WORK_BUCKET";
 /// The work store's Region.
 pub const WORK_REGION_ENV: &str = "FOUNDATION_PLATFORM_WORK_REGION";
