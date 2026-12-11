@@ -184,7 +184,7 @@ near 11 개: autodeploy 3,225M/3.5G·onbid-collect 2,489M/3G·industrial-complex
    고치는 PR 이고, 돈이 늘면 그 금액을 사장 승인 뒤에 병합한다.
 2. **수(작업 몇 개) = ECS Service Auto Scaling 의 목표 추적.** 여러 벌이 안전한 서비스만, 서비스 평균 CPU 를 목표로
    (`ECSServiceAverageCPUUtilization`) 계약의 `scaling`(`min_tasks`·`max_tasks`·`cpu_target_percent`, 늘릴 때 빨리·줄일 때
-   천천히)대로 늘고 준다(`infra/aws/autoscaling.tf`). 지금은 identity(최소 2, 두 구역)와 Dagster 웹서버(최소 1)다. 데몬은
+   천천히)대로 늘고 준다(`infra/aws/autoscaling.tf`). 지금은 identity(지금 최소 1, 출시부터 2벌·두 구역: 계약 `at_launch`, 사장 12-11 — NAT 와 같은 틀)와 Dagster 웹서버(최소 1)다. 데몬은
    배포마다 하나이고, 코드 서버와 staff 작업은 여러 벌이 안전함을 보이지 않아 하나다.
 3. **크기와 수는 싸우지 않는다: 수는 부하를 따르고, 크기는 한 벌이 필요한 만큼을 따른다.** AWS 문서(Compute Optimizer
    사용자 안내서, Requirements for Amazon ECS services on Fargate): 서비스에 단계 조정 정책이 붙으면 추천이 없고, CPU 와
