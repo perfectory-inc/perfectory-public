@@ -68,6 +68,28 @@ pub fn cgroup_peak_bytes_from(read: &dyn Fn(&Path) -> Option<String>) -> Option<
     read(&file)?.trim().parse::<u64>().ok()
 }
 
+/// This process's peak resident set (`VmHWM` of `/proc/self/status`: its own pages, no page
+/// cache, unlike a cgroup's peak), so a parent sizes the work it runs side by side from what one
+/// unit of it took (the land lanes' region exports). `None` off Linux.
+#[must_use]
+pub fn process_peak_bytes() -> Option<u64> {
+    vm_hwm_bytes(&std::fs::read_to_string("/proc/self/status").ok()?)
+}
+
+/// `VmHWM` of a `/proc/<pid>/status` text, in bytes.
+fn vm_hwm_bytes(status: &str) -> Option<u64> {
+    let line = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmHWM:"))?;
+    let kib = line
+        .trim()
+        .trim_end_matches("kB")
+        .trim()
+        .parse::<u64>()
+        .ok()?;
+    kib.checked_mul(1024)
+}
+
 /// What work run side by side may take of `available` bytes: three quarters, the rest left to what
 /// a caller does not count. The one share every side-by-side count is made from
 /// ([`workers_that_fit`], the land lanes' region parts).
@@ -357,6 +379,14 @@ mod tests {
             (path == Path::new("/proc/self/cgroup")).then(|| "4:memory:/lane\n".to_owned())
         };
         assert_eq!(cgroup_peak_bytes_from(&v1), None);
+    }
+
+    #[test]
+    fn the_process_peak_is_its_high_water_mark() {
+        let status =
+            "Name:\tpublisher\nVmPeak:\t 9000000 kB\nVmHWM:\t  374924 kB\nVmRSS:\t 1000 kB\n";
+        assert_eq!(vm_hwm_bytes(status), Some(374_924 * 1024));
+        assert_eq!(vm_hwm_bytes("Name:\tpublisher\n"), None);
     }
 
     #[test]

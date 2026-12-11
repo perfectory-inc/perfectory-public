@@ -733,6 +733,7 @@ struct ExportReport {
     rejected_row_reasons: BTreeMap<String, u64>,
     output_bytes: u64,
     elapsed_milliseconds: u128,
+    transcode_milliseconds: u128,
 }
 
 fn convert(
@@ -771,6 +772,7 @@ fn convert(
             .flush()
             .context("failed to write the UTF-8 member")?;
     }
+    let transcode_milliseconds = started.elapsed().as_millis();
 
     let compress = config.output.is_compressed();
     let stream_report = {
@@ -799,6 +801,7 @@ fn convert(
         rejected_row_reasons: stream_report.rejected_row_reasons,
         output_bytes,
         elapsed_milliseconds: started.elapsed().as_millis(),
+        transcode_milliseconds,
     };
     if let Some(summary_path) = &config.summary_path {
         write_summary(summary_path, config, lane, &report)?;
@@ -1048,7 +1051,13 @@ fn write_summary(
         },
         "rejected_row_count": report.rejected_row_count,
         "rejected_row_reasons": report.rejected_row_reasons,
-        "performance": { "elapsed_milliseconds": report.elapsed_milliseconds },
+        // The part before the rows (inflating the member and making it UTF-8) and the export's
+        // peak: the side-by-side regions are sized from it (W138, silver_refresh/land.rs).
+        "performance": {
+            "elapsed_milliseconds": report.elapsed_milliseconds,
+            "transcode_milliseconds": report.transcode_milliseconds,
+            "memory_peak_bytes": crate::process_memory::process_peak_bytes(),
+        },
         "evidence_limitations": summary_limitations(config),
     });
     write_summary_json(summary_path, &summary)

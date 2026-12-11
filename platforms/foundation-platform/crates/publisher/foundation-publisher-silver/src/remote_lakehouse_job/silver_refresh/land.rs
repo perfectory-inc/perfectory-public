@@ -842,6 +842,13 @@ pub(in crate::remote_lakehouse_job) fn export_rows(
     }
 }
 
+/// The peak resident memory an export's child reports in its summary (`performance`), if it
+/// measured one (a conversion on Linux).
+pub(in crate::remote_lakehouse_job) fn export_peak(raw: &str) -> Option<u64> {
+    serde_json::from_str::<serde_json::Value>(raw).ok()?["performance"]["memory_peak_bytes"]
+        .as_u64()
+}
+
 /// Reads every object of the source with its settled reading's member names (bounded).
 pub(in crate::remote_lakehouse_job) async fn read_measured(
     pool: &PgPool,
@@ -901,48 +908,66 @@ pub(in crate::remote_lakehouse_job) async fn read_measured(
 }
 
 /// Runs `export` over every region, in region order of the result. The regions are independent
-/// exports (one child each, one core each: the transfer history's 17 took 60 minutes one after
-/// another on 2026-10-11, 61 minutes of CPU at a 296 MB peak).
+/// exports (one child each: the transfer history's 17 took 60 minutes one after another on
+/// 2026-10-11, 61 minutes of CPU at a 296 MB peak).
 ///
-/// The memory they share is the worker share of what this process may still allocate
+/// The regions share the worker share of what this process may still allocate
 /// ([`process_memory::available_bytes`]: on ECS the task's limit from its metadata endpoint, less
-/// what its containers use). Each region's child gets a part of it as
-/// [`process_memory::SHARE_ENV`] and holds its engine to that part: the largest region the whole
-/// budget, a smaller one the same fraction of it as its object is of the largest, at least a core's
-/// part. Largest first, a region starts while the parts of those running and its own fit the budget
-/// and a core is free, so the largest runs alone and the smaller ones two or three at a time.
-/// W138 (2026-12-11): a land-use-plan edition took four hours on a 4-vCPU task, its 17 regions one
-/// after another, because the cgroup peak that sized them before reads nothing on Fargate.
+/// what its containers use). What a region needs is measured, not written: the smallest run first,
+/// alone, until one child reports its peak; that peak ([`process_memory::process_peak_bytes`], in its summary) over its
+/// object's bytes is the ratio every other region's bytes are scaled by (the largest ratio measured
+/// so far, as each export ends). The rest go largest first: a region starts while a core is free and
+/// its need fits beside the needs of those running, or alone when none runs, and its child holds
+/// its engine to that need ([`process_memory::SHARE_ENV`]). W138 (2026-12-11): a land-use-plan
+/// edition took four hours on a 4-vCPU task, its 17 regions one after another, because the cgroup
+/// peak that sized them before reads nothing on Fargate.
 ///
-/// Without a known budget (a platform that publishes none) they run one at a time with no part,
-/// as they always could. A region whose export fails while others run runs again alone with the
-/// whole budget once the rest are done; a failure alone fails the release.
+/// Without a known budget or a measured peak (a platform that publishes neither) they run one at a
+/// time, as they always could. A region whose export fails while others run runs again alone once
+/// the rest are done; a failure alone fails the release.
 pub(in crate::remote_lakehouse_job) fn export_side_by_side<T: Sync, R: Send>(
     items: &[T],
     lane: &str,
     size: impl Fn(&T) -> u64,
-    export: impl Fn(&T, Option<u64>) -> anyhow::Result<R> + Sync,
+    export: impl Fn(&T, Option<u64>) -> anyhow::Result<(R, Option<u64>)> + Sync,
 ) -> anyhow::Result<Vec<R>> {
-    let Some(budget) =
-        crate::process_memory::available_bytes().map(crate::process_memory::worker_share)
-    else {
-        println!(
-            "silver-refresh lane={lane}: exporting {} regions one at a time (no known memory limit)",
-            items.len()
-        );
-        return items.iter().map(|item| export(item, None)).collect();
-    };
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
     let sizes: Vec<u64> = items.iter().map(size).collect();
-    let shares = region_shares(&sizes, budget, cores);
-    println!(
-        "silver-refresh lane={lane}: exporting {} regions side by side on up to {cores} cores within {budget} bytes",
-        items.len()
-    );
     let mut order: Vec<usize> = (0..items.len()).collect();
     order.sort_by_key(|&index| std::cmp::Reverse(sizes[index]));
+    let budget = crate::process_memory::available_bytes().map(crate::process_memory::worker_share);
+    // Alone, smallest first, until one export measures its peak (a handoff already in the bucket
+    // measures none) or none is left.
+    let mut alone: Vec<(usize, R)> = Vec::new();
+    let mut measured = None;
+    while measured.is_none() || budget.is_none() {
+        let Some(index) = order.pop() else { break };
+        let (exported, peak) = export(&items[index], budget)?;
+        alone.push((index, exported));
+        if measured.is_none() {
+            measured = peak.map(|peak| Measured {
+                peak,
+                bytes: sizes[index].max(1),
+            });
+        }
+    }
+    let (Some(budget), Some(measured)) = (budget, measured) else {
+        println!(
+            "silver-refresh lane={lane}: exported {} regions one at a time (budget {budget:?} bytes, no measured peak or no known limit)",
+            alone.len()
+        );
+        alone.sort_by_key(|(index, _)| *index);
+        return Ok(alone.into_iter().map(|(_, exported)| exported).collect());
+    };
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    println!(
+        "silver-refresh lane={lane}: exporting {} more regions side by side on up to {cores} cores within {budget} bytes ({} bytes of peak per {} object bytes measured)",
+        order.len(),
+        measured.peak,
+        measured.bytes
+    );
     let pool = std::sync::Mutex::new(Pool {
         waiting: order,
+        measured,
         used: 0,
         running: Vec::new(),
         beside: vec![false; items.len()],
@@ -954,11 +979,20 @@ pub(in crate::remote_lakehouse_job) fn export_side_by_side<T: Sync, R: Send>(
     std::thread::scope(|scope| {
         for _ in 0..cores.min(items.len()) {
             scope.spawn(|| {
-                while let Some(index) = take_turn(&pool, &turn, &shares, budget) {
-                    let outcome = export(&items[index], Some(shares[index]));
+                while let Some((index, need)) = take_turn(&pool, &turn, &sizes, budget) {
+                    let outcome = export(&items[index], Some(need));
                     let Ok(mut state) = pool.lock() else { return };
-                    state.used -= shares[index];
+                    state.used -= need;
                     state.running.retain(|&running| running != index);
+                    let outcome = outcome.map(|(exported, peak)| {
+                        if let Some(peak) = peak {
+                            state.measured = state.measured.larger(Measured {
+                                peak,
+                                bytes: sizes[index].max(1),
+                            });
+                        }
+                        exported
+                    });
                     if outcome.is_err() && !state.beside[index] {
                         state.failed_alone = true;
                     }
@@ -974,6 +1008,11 @@ pub(in crate::remote_lakehouse_job) fn export_side_by_side<T: Sync, R: Send>(
     let pool = pool
         .into_inner()
         .map_err(|_| anyhow::anyhow!("a region export worker panicked"))?;
+    for (index, exported) in alone {
+        if let Ok(mut slot) = results[index].lock() {
+            *slot = Some(Ok(exported));
+        }
+    }
     let mut done = Vec::with_capacity(items.len());
     for (index, slot) in results.into_iter().enumerate() {
         let outcome = slot
@@ -985,7 +1024,7 @@ pub(in crate::remote_lakehouse_job) fn export_side_by_side<T: Sync, R: Send>(
                 println!(
                     "silver-refresh lane={lane}: region {index} failed beside others, exporting it again alone: {error:#}"
                 );
-                export(&items[index], Some(budget))?
+                export(&items[index], Some(budget))?.0
             }
             Some(Err(error)) => return Err(error),
             // Not started: a failure alone stopped the exports and is returned in its place.
@@ -995,54 +1034,64 @@ pub(in crate::remote_lakehouse_job) fn export_side_by_side<T: Sync, R: Send>(
     Ok(done)
 }
 
-/// Each region's part of `budget`: the largest's all of it, another's its size's fraction of the
-/// largest, never less than a core's part (`budget / cores`) nor more than `budget`.
-pub(in crate::remote_lakehouse_job) fn region_shares(
-    sizes: &[u64],
-    budget: u64,
-    cores: usize,
-) -> Vec<u64> {
-    let largest = u128::from(sizes.iter().copied().max().unwrap_or(0).max(1));
-    let floor = budget / u64::try_from(cores.max(1)).unwrap_or(u64::MAX);
-    sizes
-        .iter()
-        .map(|&size| {
-            let part = u128::from(budget) * u128::from(size) / largest;
-            u64::try_from(part).unwrap_or(budget).clamp(floor, budget)
-        })
-        .collect()
+/// One export's measured peak and its object's bytes: the ratio a region's need is scaled by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::remote_lakehouse_job) struct Measured {
+    pub(in crate::remote_lakehouse_job) peak: u64,
+    pub(in crate::remote_lakehouse_job) bytes: u64,
 }
 
-/// The regions not started (largest first), the parts of those running, and which ran beside
-/// another.
+impl Measured {
+    /// The bytes a region of `bytes` object bytes needs at this ratio, at most `budget`.
+    pub(in crate::remote_lakehouse_job) fn need(self, bytes: u64, budget: u64) -> u64 {
+        let need = u128::from(self.peak) * u128::from(bytes) / u128::from(self.bytes.max(1));
+        u64::try_from(need).unwrap_or(budget).min(budget)
+    }
+
+    /// The one of the two with the larger ratio (the more memory per object byte).
+    pub(in crate::remote_lakehouse_job) fn larger(self, other: Self) -> Self {
+        let mine = u128::from(self.peak) * u128::from(other.bytes);
+        let theirs = u128::from(other.peak) * u128::from(self.bytes);
+        if theirs > mine {
+            other
+        } else {
+            self
+        }
+    }
+}
+
+/// The regions not started (largest first), the ratio measured so far, the needs of those running,
+/// and which ran beside another.
 struct Pool {
     waiting: Vec<usize>,
+    measured: Measured,
     used: u64,
     running: Vec<usize>,
     beside: Vec<bool>,
     failed_alone: bool,
 }
 
-/// The next region to export, once its part fits beside those running (or none runs); `None` when
-/// none is left or a failure alone stopped the exports.
+/// The next region to export and its need, once that fits beside those running (or none runs);
+/// `None` when none is left or a failure alone stopped the exports.
 fn take_turn(
     pool: &std::sync::Mutex<Pool>,
     turn: &std::sync::Condvar,
-    shares: &[u64],
+    sizes: &[u64],
     budget: u64,
-) -> Option<usize> {
+) -> Option<(usize, u64)> {
     let mut state = pool.lock().ok()?;
     loop {
         if state.failed_alone || state.waiting.is_empty() {
             return None;
         }
-        let fits = state
-            .waiting
-            .iter()
-            .position(|&index| state.running.is_empty() || state.used + shares[index] <= budget);
+        let measured = state.measured;
+        let fits = state.waiting.iter().position(|&index| {
+            state.running.is_empty() || state.used + measured.need(sizes[index], budget) <= budget
+        });
         if let Some(position) = fits {
             let index = state.waiting.remove(position);
-            state.used += shares[index];
+            let need = measured.need(sizes[index], budget);
+            state.used += need;
             state.running.push(index);
             if state.running.len() > 1 {
                 let running = state.running.clone();
@@ -1050,7 +1099,7 @@ fn take_turn(
                     state.beside[other] = true;
                 }
             }
-            return Some(index);
+            return Some((index, need));
         }
         state = turn.wait(state).ok()?;
     }
@@ -1076,7 +1125,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
     let work = runtime.work();
     let export_region = |(region, object): &(String, LedgerObject),
                          share: Option<u64>|
-     -> anyhow::Result<(String, Option<u64>)> {
+     -> anyhow::Result<((String, Option<u64>), Option<u64>)> {
         let handoff = rule.handoff_key(object)?;
         let summary = work.join(format!("export-summary-{region}.json"));
         println!(
@@ -1093,7 +1142,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
         execute::export(runtime, contract, &environment)?;
         let raw = std::fs::read_to_string(&summary)
             .with_context(|| format!("the export left no {}", summary.display()))?;
-        Ok((handoff, export_rows(&raw, &identity)?))
+        Ok(((handoff, export_rows(&raw, &identity)?), export_peak(&raw)))
     };
     let handoffs = export_side_by_side(
         &release.objects,
