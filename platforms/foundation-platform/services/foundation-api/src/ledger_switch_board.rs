@@ -1,5 +1,5 @@
 //! The operator switches on AWS (root ADR-0282 2026-12-11 addendum, W130d): the lanes run in the AWS Dagster, and the
-//! code location's sensor `operator_run_now` (orchestration/dagster/aws/operator_requests.py) reads the ledger's new
+//! code location's sensor `operator_run_now` (`orchestration/dagster/aws/operator_requests.py`) reads the ledger's new
 //! `run_now` rows and starts the lane's job once per request, with the job's own run tags. So on AWS the ledger row is
 //! the request: this board writes nothing, and the staff task reaches no part of Dagster.
 //!
