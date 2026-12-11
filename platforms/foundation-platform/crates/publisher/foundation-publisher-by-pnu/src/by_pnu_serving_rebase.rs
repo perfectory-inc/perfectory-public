@@ -36,9 +36,7 @@ use std::sync::Mutex;
 use anyhow::{ensure, Context};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use lakehouse_domain::GOLD_PARCEL_PANEL;
-use lakehouse_infrastructure::{
-    IcebergRestCatalog, IcebergSnapshotManifestList, LakehouseCatalogConfig,
-};
+use lakehouse_infrastructure::IcebergSnapshotManifestList;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use sha2::{Digest, Sha256};
@@ -166,10 +164,9 @@ pub async fn run_parcel() -> anyhow::Result<()> {
         "the parcel lane is served from section packs; a verified re-base reads served objects \
          and does not apply to it (root ADR-0147)"
     );
-    let catalog = IcebergRestCatalog::new(
-        LakehouseCatalogConfig::from_env().context("failed to configure the Iceberg catalog")?,
-    )
-    .context("failed to build the Iceberg catalog client")?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+        .await
+        .context("failed to open the Iceberg catalog")?;
     let snapshot = catalog
         .load_current_snapshot_manifest_list(GOLD_PARCEL_PANEL.table_name)
         .await?

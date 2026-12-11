@@ -18,7 +18,6 @@ use foundation_contracts::data_catalog::{
     DataCatalogSearchPage,
 };
 use foundation_contracts::error::ApiErrorResponse;
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
 use utoipa::IntoParams;
@@ -220,14 +219,10 @@ fn neighbours(graph: &JsonValue, id: &str) -> (Vec<DataCatalogEntity>, Vec<DataC
 /// The columns of `table`'s current schema; none for a table the lakehouse does not have yet.
 async fn columns_of(table: &str) -> Result<Vec<DataCatalogField>, ApiError> {
     // Table metadata only, so the read-only token (root ADR-0247), as the operations map reads it.
-    let catalog = LakehouseCatalogConfig::reader_from_env()
-        .map_err(|_| ApiError::Unavailable("the lakehouse catalog is not configured".to_owned()))
-        .and_then(|config| {
-            IcebergRestCatalog::new(config).map_err(|error| {
-                tracing::warn!(%error, "lakehouse catalog client could not be built");
-                ApiError::Unavailable("the lakehouse catalog is not configured".to_owned())
-            })
-        })?;
+    let catalog = super::metadata_catalog().map_err(|error| {
+        tracing::warn!(%error, "lakehouse catalog client could not be built");
+        ApiError::Unavailable("the lakehouse catalog is not configured".to_owned())
+    })?;
     let columns = catalog.load_current_columns(table).await.map_err(|error| {
         tracing::warn!(%error, table, "lakehouse catalog unreachable");
         ApiError::Unavailable("the lakehouse catalog is not reachable".to_owned())

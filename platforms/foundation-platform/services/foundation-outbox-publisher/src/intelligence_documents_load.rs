@@ -25,7 +25,7 @@ use foundation_publisher_silver::{
     onbid_silver_stage::write,
     process_memory,
 };
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
+use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Map, Value};
 
 use crate::onbid_silver_load::{contract, head, locked, seconds};
@@ -115,7 +115,7 @@ impl Lakehouse {
         )?;
         Ok(Self {
             committer,
-            catalog: IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?,
+            catalog: foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?,
             stage: Mutex::new(stage),
         })
     }

@@ -189,12 +189,23 @@ pub struct IcebergRestCatalog {
 }
 
 impl IcebergRestCatalog {
-    /// Creates a new Iceberg REST catalog client.
+    /// Creates a new Iceberg REST catalog client over `config` alone: the current catalog's token, or
+    /// no identity at all. A run opens its catalog from its settings instead
+    /// (`foundation_publisher_core::lakehouse_catalog::CatalogSettings::rest_catalog`, the one caller of
+    /// every command; the API's metadata reader holds its own read-only token): in Lakekeeper mode the
+    /// lane's client is its identity, and this
+    /// constructor over the token configuration asks Lakekeeper with none (root ADR-0624 P6). The
+    /// workspace's `clippy.toml` refuses every other call (`disallowed_methods`).
     ///
     /// # Errors
     ///
     /// Returns `LakehouseError` when the resilience-configured HTTP client cannot be built.
     pub fn new(config: LakehouseCatalogConfig) -> Result<Self, LakehouseError> {
+        Self::build(config)
+    }
+
+    /// [`Self::new`]'s body, which [`Self::with_table_source`] shares.
+    fn build(config: LakehouseCatalogConfig) -> Result<Self, LakehouseError> {
         let client = shared_http_client(PROVIDER, &ICEBERG)
             .map_err(crate::outbound_http_error::into_lakehouse_error)?;
         Ok(Self {

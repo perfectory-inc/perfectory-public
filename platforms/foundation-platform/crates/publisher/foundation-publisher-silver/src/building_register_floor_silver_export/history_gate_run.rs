@@ -412,7 +412,11 @@ pub async fn run(
         derivation,
     };
 
-    let catalog = IcebergRestCatalog::new(read_catalog_config()?)?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::for_config(
+        read_catalog_config()?,
+    )?
+    .rest_catalog()
+    .await?;
     let registry = catalog
         .load_snapshot_registry(TABLE)
         .await?

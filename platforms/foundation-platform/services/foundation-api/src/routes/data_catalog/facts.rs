@@ -26,9 +26,7 @@ use foundation_contracts::data_catalog::{
     ScheduledJobStatus,
 };
 use futures_util::StreamExt;
-use lakehouse_infrastructure::{
-    IcebergRestCatalog, IcebergSnapshotSummary, LakehouseCatalogConfig,
-};
+use lakehouse_infrastructure::IcebergSnapshotSummary;
 use regex::Regex;
 use serde_json::{json, Value as JsonValue};
 use tokio::sync::{Notify, RwLock};
@@ -541,10 +539,7 @@ async fn read_tables(
     now: DateTime<Utc>,
 ) -> (Tables, ReadAt, Option<String>) {
     // The map reads table metadata only, so it is given the read-only token (root ADR-0247).
-    let catalog = LakehouseCatalogConfig::reader_from_env()
-        .map_err(|_| "the lakehouse catalog is not configured".to_owned())
-        .and_then(|config| IcebergRestCatalog::new(config).map_err(|error| error.to_string()));
-    let catalog = match catalog {
+    let catalog = match super::metadata_catalog() {
         Ok(catalog) => catalog,
         Err(error) => return (Tables::new(), ReadAt::new(), Some(error)),
     };
