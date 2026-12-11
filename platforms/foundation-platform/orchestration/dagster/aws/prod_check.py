@@ -38,6 +38,7 @@ import json
 import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -79,8 +80,9 @@ LOAD_CONTRACT = PLATFORM_ROOT / "config" / "load-test.contract.json"
 LOAD_SCRIPT = PLATFORM_ROOT / "orchestration" / "load" / "read-paths.js"
 # How far from now the launcher's start_at may be: its delay is minutes, and a clock this far off is not one to trust.
 START_SKEW_SECONDS = 900
-# k6's exit codes (k6 errext/exitcodes): the run ended, a threshold failed, the script stopped itself (the budget).
-K6_ENDED = {0: "finished", 99: "thresholds crossed", 108: "stopped itself"}
+# k6's exit codes (k6 errext/exitcodes): the run ended, a threshold failed, a signal stopped it (the task's SIGTERM,
+# passed on: k6 stops gracefully and still writes its summary), the script stopped itself (the budget).
+K6_ENDED = {0: "finished", 99: "thresholds crossed", 105: "stopped by a signal", 108: "stopped itself"}
 K6_LOG_LINES = 20
 
 
@@ -278,17 +280,25 @@ def cpu_times():
 
 
 def run_k6(command, sample_seconds=5):
-    """(k6's exit code, its output, the busiest share of CPU in any sample): k6 runs while /proc/stat is sampled."""
+    """(k6's exit code, its output, the busiest share of CPU in any sample): k6 runs while /proc/stat is sampled.
+
+    ECS stops a task with SIGTERM to its first process, this one (a Spot reclaim gives two minutes, the task's stop
+    timeout): it is passed on to k6, whose first one stops the test gracefully and still runs handleSummary.
+    """
     with tempfile.TemporaryFile(mode="w+") as output:
         process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, text=True,
                                    env={**os.environ, "K6_AUTO_EXTENSION_RESOLUTION": "false"})
-        busiest, before = 0.0, cpu_times()
-        while process.poll() is None:
-            time.sleep(sample_seconds)
-            after = cpu_times()
-            if before and after and after[1] > before[1]:
-                busiest = max(busiest, (after[0] - before[0]) / (after[1] - before[1]))
-            before = after
+        previous = signal.signal(signal.SIGTERM, lambda number, frame: process.send_signal(signal.SIGTERM))
+        try:
+            busiest, before = 0.0, cpu_times()
+            while process.poll() is None:
+                time.sleep(sample_seconds)
+                after = cpu_times()
+                if before and after and after[1] > before[1]:
+                    busiest = max(busiest, (after[0] - before[0]) / (after[1] - before[1]))
+                before = after
+        finally:
+            signal.signal(signal.SIGTERM, previous)
         output.seek(0)
         return process.returncode, output.read(), round(busiest, 3)
 
@@ -312,17 +322,22 @@ def load_test(args, context):
     own, sequence = segment(instance, instances)
     with tempfile.TemporaryDirectory() as directory:
         summary = pathlib.Path(directory) / "summary.json"
+        # Every sample as k6 takes it (its csv output, gzipped by the file's name), so an instance stopped part way
+        # still has its samples up to the stop beside its summary.
+        stream = pathlib.Path(directory) / f"{name}-{instance}.csv.gz"
         command = ["k6", "run", "--quiet", "--no-color", "--no-usage-report", "--execution-segment", own,
-                   "--execution-segment-sequence", sequence, "-e", f"SCENARIO={name}", "-e", f"INSTANCES={instances}",
-                   "-e", f"SUMMARY_PATH={summary}", str(LOAD_SCRIPT)]
+                   "--execution-segment-sequence", sequence, "--out", f"csv={stream}", "-e", f"SCENARIO={name}",
+                   "-e", f"INSTANCES={instances}", "-e", f"SUMMARY_PATH={summary}", str(LOAD_SCRIPT)]
         code, output, busiest = context.run(command)
         if code not in K6_ENDED or not summary.is_file():
             raise Unfinished(f"k6 exited {code}: {' | '.join(output.strip().splitlines()[-3:])}")
         result = json.loads(summary.read_text(encoding="utf-8"))
+        streamed = stream.stat().st_size if stream.is_file() else None
     for metric, value in sorted(result["metrics"].items()):
         yield {"instance": instance, "metric": metric, **value}
     yield {"instance": instance, "scenario": name, "segment": own, "k6_exit": code, "ended": K6_ENDED[code],
            "slo_held": result["slo_held"], "duration_ms": result["state"].get("testRunDurationMs"), "cpu_busiest": busiest,
+           "stream_bytes": streamed,
            "k6_log": output.strip().splitlines()[-K6_LOG_LINES:]}
 
 

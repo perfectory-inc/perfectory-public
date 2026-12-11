@@ -50,15 +50,48 @@
         0.5,
         1.5
       ],
-      "max_requests_per_iteration": 76,
-      "reason": "A visitor's one look: a 3x3 viewport of the map units at start_zoom, a pan (one new column), a zoom in (a 3x3 viewport one zoom deeper), a click on a parcel of the centre tile (the parcel document, the lanes the summary card shows (components/panels/parcel/summary.tsx) and the building document), then the listings page of that parcel on the preview. Each step after a think time. A unit is asked only within its layer's tile zooms (the manifest's). max_requests_per_iteration bounds it: units x (9 + 3 + 9) + 1 + lanes + building + page; the script refuses to start when the flow could ask more."
+      "max_requests_per_iteration": 328,
+      "reason": "A visitor's one look: a 3x3 viewport of the map units at start_zoom, a pan (one new column), a zoom in (a 3x3 viewport one zoom deeper), a click on a parcel of the centre tile (the parcel document, the lanes the summary card shows (components/panels/parcel/summary.tsx) and the building document), then the listings page of that parcel on the preview; in the mix's share of looks, then also the zoom-out and the free exploration (mix). Each step after a think time, each step one group (report.steps_reason). A unit is asked only within its layer's tile zooms (the manifest's). max_requests_per_iteration bounds a look: units x (9 + 3 + 9 + zoom_out_levels x 9 + explore.zoom_out x 9 + explore.pan x 3 + explore.zoom_in x 9) + 1 + lanes + building + page; the script refuses to start when the flow could ask more. mean_requests_per_iteration is the same count with the mix's share of the exploration (rounded up): the budgets and each instance's stop are counted in it.",
+      "steps": {
+        "open": "map open (3x3)",
+        "pan": "pan",
+        "zoom": "zoom in",
+        "click": "parcel click (parcel + panels + building)",
+        "page": "listings page",
+        "zoom_out": "zoom out x4",
+        "explore": "free explore"
+      },
+      "zoom_out_levels": 4,
+      "explore": {
+        "zoom_out": 3,
+        "pan": 1,
+        "zoom_in": 2
+      },
+      "mix": {
+        "explore_share": 0.25,
+        "reason": "One look in four (one draw a look) also zooms out four times from start_zoom (a 3x3 viewport each zoom) and then explores freely (three zoom-outs, a pan, two zoom-ins), the actions another map service's load report found weakest (coordinator 2026-12-11, option B): the per-scenario budgets and the total stay, so the rates are lower by the mean's growth, and each of the two groups has a quarter of the looks as samples."
+      },
+      "mean_requests_per_iteration": 139
     },
     "cold": {
       "zoom": 16,
       "jitter_tiles": 32,
       "pnus_per_tile": 3,
-      "max_requests_per_iteration": 4,
-      "reason": "The cache-cold path: a parcel tile at zoom, near a random seed and jittered so nearly every tile is one nobody asked (2^16 tiles a side), then the parcel documents of up to pnus_per_tile of its PNUs, which nobody asked either."
+      "max_requests_per_iteration": 184,
+      "reason": "The cache-cold path: a parcel tile at zoom, near a random seed and jittered so nearly every tile is one nobody asked (2^16 tiles a side), then the parcel documents of up to pnus_per_tile of its PNUs, which nobody asked either; in cache_pair's share of looks, also the cache's part (cache_pair). max_requests_per_iteration bounds a look (1 + pnus_per_tile + 2 x repeats x 9) and mean_requests_per_iteration counts the share.",
+      "steps": {
+        "tile": "cold tile",
+        "click": "cold parcel documents",
+        "same": "same viewport (repeat)",
+        "shifted": "shifted viewport (new each time)"
+      },
+      "cache_pair": {
+        "repeats": 10,
+        "viewport_radius": 1,
+        "share": 0.01,
+        "reason": "The cache's part, measured inside the cold run (coordinator 2026-12-11): in one look in a hundred, one 3x3 viewport of parcel tiles at zoom asked repeats times in a row against a viewport moved by its own width each time, repeats times; each viewport is one group, so their medians are the seconds with and without the front door's cache."
+      },
+      "mean_requests_per_iteration": 5.8
     }
   },
   "slo": {
@@ -156,7 +189,8 @@
       "0",
       "other"
     ],
-    "reason": "The answer counts the summary carries per kind: the front door's X-Cache (hit, miss, ...), Cloudflare's cf-cache-status, the Cloudflare colo of cf-ray, the CloudFront edge of X-Amz-Cf-Pop and the status; and per kind the answer time by the front door's verdict (trend_caches) and the Server-Timing parts (CloudFront's wait for the origin and its first byte to us, the Worker's time), so the report tells the front door's edge from Cloudflare's and what a miss costs (coordinator 2026-12-11). k6 sums a tag only for a sub-metric it declares, so the values are listed; a value outside the list counts as other."
+    "reason": "The answer counts the summary carries per kind: the front door's X-Cache (hit, miss, ...), Cloudflare's cf-cache-status, the Cloudflare colo of cf-ray, the CloudFront edge of X-Amz-Cf-Pop and the status; and per kind the answer time by the front door's verdict (trend_caches) and the Server-Timing parts (CloudFront's wait for the origin and its first byte to us, the Worker's time), so the report tells the front door's edge from Cloudflare's and what a miss costs (coordinator 2026-12-11). k6 sums a tag only for a sub-metric it declares, so the values are listed; a value outside the list counts as other.",
+    "steps_reason": "The owner's table (coordinator 2026-12-11): how many people at once, doing what, in how many seconds. Each step of a flow is one k6 group (group_duration, its requests batched the way the browser asks them, think time outside), so a row is the wall time a visitor waits for that step, and step_ok whether every answer in it was an expected one. Every sample carries the stage of the scenario it fell in (its index in stages, 0 for a scenario of one rate), with vus_active (the VUs busy at the start of a look) and looks_started per stage, so a ramp reads level by level. The names here are the group names the summary carries."
   },
   "scenarios": {
     "smoke": {
@@ -166,7 +200,7 @@
       "executor": "constant-arrival-rate",
       "rate": 1,
       "timeUnit": "1s",
-      "duration": "1m",
+      "duration": "40s",
       "preAllocatedVUs": 10,
       "maxVUs": 40
     },
@@ -175,8 +209,8 @@
       "flow": "journey",
       "budget_requests": 26000,
       "executor": "constant-arrival-rate",
-      "rate": 1,
-      "timeUnit": "1s",
+      "rate": 3,
+      "timeUnit": "5s",
       "duration": "5m",
       "preAllocatedVUs": 20,
       "maxVUs": 80
@@ -187,7 +221,7 @@
       "budget_requests": 1385000,
       "executor": "ramping-arrival-rate",
       "startRate": 1,
-      "timeUnit": "1s",
+      "timeUnit": "2s",
       "preAllocatedVUs": 400,
       "maxVUs": 1600,
       "stages": [
@@ -259,7 +293,7 @@
       "budget_requests": 262000,
       "executor": "ramping-arrival-rate",
       "startRate": 2,
-      "timeUnit": "1s",
+      "timeUnit": "2s",
       "preAllocatedVUs": 200,
       "maxVUs": 800,
       "stages": [
@@ -290,7 +324,7 @@
       "flow": "cold",
       "budget_requests": 25000,
       "executor": "constant-arrival-rate",
-      "rate": 20,
+      "rate": 13,
       "timeUnit": "1s",
       "duration": "5m",
       "preAllocatedVUs": 40,
@@ -302,13 +336,13 @@
       "budget_requests": 138000,
       "executor": "constant-arrival-rate",
       "rate": 1,
-      "timeUnit": "1s",
+      "timeUnit": "2s",
       "duration": "30m",
       "preAllocatedVUs": 20,
       "maxVUs": 80
     }
   },
-  "scenarios_reason": "Each scenario is one k6 scenario (executor and its shape as k6 names them, rates in journeys a second across every instance), its flow, its instances (the launcher's fan-out, each instance one execution segment, so the rates divide among them) and budget_requests, the most requests it may send (its planned journeys times the flow's bound, plus every instance's setup). smoke and journey are the baseline; ramp doubles the rate each minute to 128 journeys a second and stops at the abort error rate or its budget; spike goes from 2 to 20 (10x) in 30 s; cold is the cache-cold path; soak holds the baseline 30 minutes. A running instance also stops itself once it has run its share of budget_requests (exec.test.abort).",
+  "scenarios_reason": "Each scenario is one k6 scenario (executor and its shape as k6 names them, rates in looks per timeUnit across every instance), its flow, its instances (the launcher's fan-out, each instance one execution segment, so the rates divide among them) and budget_requests, the most requests it may send (its planned looks times the flow's mean_requests_per_iteration, plus every instance's setup). smoke and journey are the baseline; ramp doubles the rate each minute to 64 looks a second and stops at the abort error rate or its budget; spike goes from 1 to 10 looks a second (10x) in 30 s; cold is the cache-cold path; soak holds the baseline 30 minutes. A running instance also stops itself once it has run its share of budget_requests (exec.test.abort). The rates were halved or lowered when the journey's mix added its exploration (2026-12-11), so the budgets stay.",
   "cost": {
     "cap_usd": 10,
     "request_budget": 1900000,
