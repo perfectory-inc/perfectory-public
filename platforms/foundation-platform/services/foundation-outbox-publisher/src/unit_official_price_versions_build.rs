@@ -18,6 +18,11 @@
 //!
 //! It replaced the Spark join (`unit_official_price.py`) and the one-time migration
 //! (`vintage_versions.py`) when the table moved to Lakekeeper (root ADR-0635 addendum).
+//!
+//! Each vintage is built by a child of this process ([`ONE_VINTAGE_ENV`]): a vintage's `DuckDB` takes
+//! most of the task's memory, and what one vintage held was not the next one's to take while the
+//! process kept it (W121g 2026-12-11: the second vintage of a run opened with 135 MiB, then 726 MiB,
+//! of a 16 GB task, and failed). The parent composes nothing; it sums the children's vintages.
 
 use std::{collections::BTreeSet, path::Path, time::Instant};
 
@@ -36,6 +41,8 @@ use crate::{gold_versions_support::write_summary, kind_versions_build::SUMMARY_E
 use foundation_shared_kernel::settings;
 
 const JOB: &str = "build-unit-official-price-versions";
+/// Set in each child [`run`] starts: it builds the oldest vintage owed, at most one, and ends.
+const ONE_VINTAGE_ENV: &str = "FOUNDATION_PLATFORM_UNIT_OFFICIAL_PRICE_ONE_VINTAGE";
 /// A compare bucket is the keys of one two-character prefix of the management key (as the units').
 const BUCKET_PREFIX_LENGTH: u32 = 2;
 
@@ -121,8 +128,72 @@ fn compose_part(work: &Path, pins: &BatchPins, directory: &Path) -> anyhow::Resu
         .context("the part's path is not UTF-8")
 }
 
-/// Composes each vintage the prices hold beyond the table's newest and compares it in.
+/// Composes each vintage the prices hold beyond the table's newest and compares it in, each in a
+/// child of this process; in a child ([`ONE_VINTAGE_ENV`]), the oldest vintage owed alone.
 pub(crate) async fn run() -> anyhow::Result<()> {
+    if settings::one(ONE_VINTAGE_ENV)?.is_some() {
+        return build(true).await;
+    }
+    let started = Instant::now();
+    let summary_path = settings::required(SUMMARY_ENV)?;
+    let mut vintages: Vec<Value> = Vec::new();
+    let mut turn = 0_u32;
+    let last = loop {
+        let child_summary = format!("{summary_path}.vintage-{turn}");
+        let status = std::process::Command::new(
+            std::env::current_exe().context("cannot locate the running publisher")?,
+        )
+        .arg(JOB)
+        .env(ONE_VINTAGE_ENV, "1")
+        .env(SUMMARY_ENV, &child_summary)
+        .status()
+        .with_context(|| format!("{JOB}: cannot start the child of turn {turn}"))?;
+        anyhow::ensure!(
+            status.success(),
+            "{JOB}: the child of turn {turn} failed ({status})"
+        );
+        let summary: Value = serde_json::from_slice(
+            &std::fs::read(&child_summary)
+                .with_context(|| format!("{JOB}: the child of turn {turn} wrote no summary"))?,
+        )?;
+        std::fs::remove_file(&child_summary)
+            .with_context(|| format!("cannot remove {child_summary}"))?;
+        let built = summary["vintages"].as_array().cloned().unwrap_or_default();
+        let more = summary["owed"].as_u64().unwrap_or(0) > 1;
+        let done = built.is_empty() || !more;
+        vintages.extend(built);
+        turn += 1;
+        if done {
+            break summary;
+        }
+    };
+    if vintages.is_empty() {
+        return write_summary(&summary_path, &last);
+    }
+    let committed = vintages
+        .iter()
+        .any(|report| report["outcome"] == "appended");
+    let total = |field: &str| {
+        vintages
+            .iter()
+            .filter_map(|report| report[field].as_u64())
+            .sum::<u64>()
+    };
+    write_summary(
+        &summary_path,
+        &json!({
+            "job": JOB, "engine": "duckdb", "table": TABLE, "code_version": stage::code_version(),
+            "outcome": if committed { "committed" } else { "unchanged" },
+            "pins": last["pins"], "vintages": vintages, "children": turn,
+            "without_units": last["without_units"], "waiting": last["waiting"],
+            "diff": {"changed": total("changed_key_rows"), "removed": total("removed_keys")},
+            "seconds": started.elapsed().as_secs_f64(),
+        }),
+    )
+}
+
+/// One run's vintages, oldest first: every one owed, or the oldest alone (`one`, a child of [`run`]).
+async fn build(one: bool) -> anyhow::Result<()> {
     let started = Instant::now();
     let summary_path = settings::required(SUMMARY_ENV)?;
     let work = Path::new(&summary_path)
@@ -159,6 +230,12 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     if plan.compose.is_empty() && plan.waiting.is_some() {
         return waiting(EXCLUSIVE_TABLE);
     }
+    let owed = plan.compose.len();
+    let compose = if one {
+        &plan.compose[..owed.min(1)]
+    } else {
+        &plan.compose[..]
+    };
     let content: Vec<String> = CONTENT.iter().map(|&column| column.to_owned()).collect();
     let target = CompareTarget {
         table: TABLE,
@@ -169,7 +246,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         root: work.join("compare"),
     };
     let mut appended: Vec<ReleaseAppend> = Vec::new();
-    for vintage in &plan.compose {
+    for vintage in compose {
         let pins = BatchPins {
             price,
             exclusive,
@@ -204,7 +281,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         &json!({
             "job": JOB, "engine": "duckdb", "table": TABLE, "code_version": stage::code_version(),
             "outcome": if committed { "committed" } else { "unchanged" },
-            "pins": {PRICE_TABLE: price, EXCLUSIVE_TABLE: exclusive},
+            "pins": {PRICE_TABLE: price, EXCLUSIVE_TABLE: exclusive}, "owed": owed,
             "vintages": appended.iter().map(|report| json!(report)).collect::<Vec<Value>>(),
             "without_units": plan.without_units, "waiting": plan.waiting,
             "diff": {"changed": total(|report| report.changed_key_rows),

@@ -199,11 +199,11 @@ fn task_peak_bytes(stats: &str) -> Option<u64> {
     (!peaks.is_empty()).then(|| peaks.iter().sum())
 }
 
-/// The sum of every container's working set in a task stats answer: `memory_stats.usage` less the
-/// file cache the kernel reclaims first (`stats.inactive_file` on cgroup v2, `total_inactive_file`
-/// on v1), as `docker stats` and the kubelet's working set count it. W121g 2026-12-11: `usage` held
-/// the page cache of the Parquet a vintage had written, so the next vintage's `DuckDB` opened with a
-/// 135 MiB limit in a 16 GB task and failed.
+/// The sum of every container's usage less its page cache, in a task stats answer:
+/// `memory_stats.usage` less `stats`' [`PAGE_CACHE_KEYS`]. W121g 2026-12-11: `usage` held the page
+/// cache of the Parquet a vintage had written, so the next vintage's `DuckDB` opened with a 135 MiB
+/// limit in a 16 GB task and failed; with only the inactive file cache taken off (#2354), the cache
+/// that vintage read back counted (active) and the one after opened with 726 MiB.
 fn task_usage_bytes(stats: &str) -> Option<u64> {
     let value: serde_json::Value = serde_json::from_str(stats).ok()?;
     let containers = value.as_object()?;
@@ -213,16 +213,15 @@ fn task_usage_bytes(stats: &str) -> Option<u64> {
             .filter_map(|container| {
                 let memory = container.get("memory_stats")?;
                 let usage = memory.get("usage")?.as_u64()?;
-                let inactive = memory
+                let cache = memory
                     .get("stats")
                     .and_then(|stats| {
-                        stats
-                            .get("inactive_file")
-                            .or_else(|| stats.get("total_inactive_file"))
+                        PAGE_CACHE_KEYS
+                            .iter()
+                            .find_map(|key| stats.get(*key)?.as_u64())
                     })
-                    .and_then(serde_json::Value::as_u64)
                     .unwrap_or(0);
-                Some(usage.saturating_sub(inactive))
+                Some(usage.saturating_sub(cache))
             })
             .sum(),
     )
@@ -285,7 +284,7 @@ fn cgroup_headroom(self_cgroup: &str, read: &dyn Fn(&Path) -> Option<String>) ->
         let root = Path::new(CGROUP_V2_ROOT);
         let usage = Usage {
             file: "memory.current",
-            inactive_file: "inactive_file",
+            cache: "file",
         };
         let hard = smallest_headroom(root, path, "memory.max", &usage, read);
         let soft = smallest_headroom(root, path, "memory.high", &usage, read);
@@ -311,34 +310,39 @@ fn cgroup_headroom(self_cgroup: &str, read: &dyn Fn(&Path) -> Option<String>) ->
         "memory.limit_in_bytes",
         &Usage {
             file: "memory.usage_in_bytes",
-            inactive_file: "total_inactive_file",
+            cache: "total_cache",
         },
         read,
     )
 }
 
-/// Where a cgroup level states its usage, and the `memory.stat` key of the file cache the kernel
-/// reclaims first: usage less that cache is the working set (the kubelet's count).
+/// The page cache's key in a container's Docker `memory_stats.stats`: cgroup v2 `file`, v1
+/// `total_cache` (hierarchical) or `cache`. The kernel reclaims every page of it, read again or not,
+/// before it fails an allocation, so it is memory a `DuckDB` may still take.
+const PAGE_CACHE_KEYS: [&str; 3] = ["file", "total_cache", "cache"];
+
+/// Where a cgroup level states its usage, and the `memory.stat` key of its page cache
+/// ([`PAGE_CACHE_KEYS`]): usage less that cache is what the processes hold.
 struct Usage {
     file: &'static str,
-    inactive_file: &'static str,
+    cache: &'static str,
 }
 
 impl Usage {
-    /// The working set of the cgroup at `level`: its usage less its inactive file cache.
+    /// What the processes of the cgroup at `level` hold: its usage less its page cache.
     fn working_set(&self, level: &Path, read: &dyn Fn(&Path) -> Option<String>) -> u64 {
         let usage = read(&level.join(self.file))
             .and_then(|text| text.trim().parse::<u64>().ok())
             .unwrap_or(0);
-        let inactive = read(&level.join("memory.stat"))
+        let cache = read(&level.join("memory.stat"))
             .and_then(|text| {
                 text.lines().find_map(|line| {
                     let (key, value) = line.split_once(' ')?;
-                    (key == self.inactive_file).then(|| value.trim().parse::<u64>().ok())?
+                    (key == self.cache).then(|| value.trim().parse::<u64>().ok())?
                 })
             })
             .unwrap_or(0);
-        usage.saturating_sub(inactive)
+        usage.saturating_sub(cache)
     }
 }
 
@@ -533,13 +537,14 @@ mod tests {
     }
 
     #[test]
-    fn the_file_cache_the_kernel_reclaims_first_is_not_usage() {
-        // W121g 2026-12-11: a vintage wrote its Parquet, the page cache filled the task's usage, and
-        // the next vintage's DuckDB opened with 135 MiB of a 16 GB task. Docker's stats as Fargate
-        // gives them: cgroup v2 `stats.inactive_file`, v1 `total_inactive_file`.
-        let cached = r#"{"a1":{"memory_stats":{"usage":12884901888,"stats":{"inactive_file":10737418240}}},"b2":{"memory_stats":{"usage":1073741824,"stats":{"total_inactive_file":536870912}}}}"#;
+    fn the_page_cache_is_not_usage() {
+        // W121g 2026-12-11: a vintage wrote its Parquet and read it back, the page cache filled the
+        // task's usage, and the next vintage's DuckDB opened with 135 MiB (then, with only the inactive
+        // cache taken off, 726 MiB) of a 16 GB task. Docker's stats as Fargate gives them: cgroup v2
+        // `stats.file` (active and inactive alike), v1 `total_cache`.
+        let cached = r#"{"a1":{"memory_stats":{"usage":12884901888,"stats":{"file":10737418240,"inactive_file":1073741824}}},"b2":{"memory_stats":{"usage":1073741824,"stats":{"total_cache":536870912}}}}"#;
         assert_eq!(task_usage_bytes(cached), Some(2 * GIB + GIB / 2));
-        let over = r#"{"a1":{"memory_stats":{"usage":1,"stats":{"inactive_file":2}}}}"#;
+        let over = r#"{"a1":{"memory_stats":{"usage":1,"stats":{"file":2}}}}"#;
         assert_eq!(task_usage_bytes(over), Some(0));
         let read = files(&[
             (
