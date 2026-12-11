@@ -109,6 +109,48 @@ pub fn open_engine(database: Option<&Path>, spill: Option<&Path>) -> anyhow::Res
     Ok(connection)
 }
 
+/// Each row `query` answers on `connection`, as `to_json` renders it, handed to `each` as it is
+/// read. The first error `each` returns stops the read.
+///
+/// The result streams a vector at a time (`stream_arrow`, `DuckDB`'s streaming execution), so a
+/// read of millions of rows never holds them all. `Statement::query` would not do: it runs the
+/// statement to a materialized result first, which held every changed document of 서울's 641,810
+/// 실거래 keys and ran its 9.4 GiB out (2026-12-11, run e7149ecd).
+///
+/// # Errors
+/// The query fails, a row cannot be rendered, or `each` refused one.
+pub fn each_json_row(
+    connection: &Connection,
+    query: &str,
+    mut each: impl FnMut(String) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    use duckdb::arrow::{array::Array as _, compute::cast, datatypes::DataType};
+
+    let mut statement = connection
+        .prepare(&format!("SELECT to_json(q)::VARCHAR FROM ({query}) AS q"))
+        .context("DuckDB refused the query")?;
+    let batches = statement
+        .stream_arrow([])
+        .context("DuckDB failed to run the query")?;
+    for batch in batches {
+        let batch = batch.context("DuckDB failed to read a row")?;
+        // VARCHAR arrives as a string or a string view, by DuckDB's settings: one form here.
+        let column = cast(batch.column(0), &DataType::Utf8)
+            .context("DuckDB answered a row that is not text")?;
+        let text = column
+            .as_any()
+            .downcast_ref::<duckdb::arrow::array::StringArray>()
+            .context("DuckDB answered a row that is not text")?;
+        for index in 0..text.len() {
+            if text.is_null(index) {
+                bail!("DuckDB answered a row with no value");
+            }
+            each(text.value(index).to_owned())?;
+        }
+    }
+    Ok(())
+}
+
 /// The environment variable a job's unit sets to its definition's `disk_max`, in bytes.
 ///
 /// The most its `DuckDB` stage measured holding on disk, its database and staged files
@@ -851,43 +893,17 @@ impl DuckDbParquetStage {
         Ok(keys)
     }
 
-    /// Each row `query` answers, as [`Self::json_rows`] renders it, handed to `each` as it is read:
-    /// the result streams a vector at a time (`stream_arrow`, `DuckDB`'s streaming execution), so a
-    /// load of millions of rows never holds them all. The first error `each` returns stops the read.
+    /// Each row `query` answers, as [`Self::json_rows`] renders it, handed to `each` as it is read
+    /// ([`each_json_row`] on this stage's session).
     ///
     /// # Errors
     /// The query fails, a row cannot be rendered, or `each` refused one.
     pub fn each_json_row(
         &self,
         query: &str,
-        mut each: impl FnMut(String) -> anyhow::Result<()>,
+        each: impl FnMut(String) -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
-        use duckdb::arrow::{array::Array as _, compute::cast, datatypes::DataType};
-
-        let mut statement = self
-            .connection
-            .prepare(&format!("SELECT to_json(q)::VARCHAR FROM ({query}) AS q"))
-            .context("DuckDB refused the query")?;
-        let batches = statement
-            .stream_arrow([])
-            .context("DuckDB failed to run the query")?;
-        for batch in batches {
-            let batch = batch.context("DuckDB failed to read a row")?;
-            // VARCHAR arrives as a string or a string view, by DuckDB's settings: one form here.
-            let column = cast(batch.column(0), &DataType::Utf8)
-                .context("DuckDB answered a row that is not text")?;
-            let text = column
-                .as_any()
-                .downcast_ref::<duckdb::arrow::array::StringArray>()
-                .context("DuckDB answered a row that is not text")?;
-            for index in 0..text.len() {
-                if text.is_null(index) {
-                    bail!("DuckDB answered a row with no value");
-                }
-                each(text.value(index).to_owned())?;
-            }
-        }
-        Ok(())
+        each_json_row(&self.connection, query, each)
     }
 
     /// Writes the rows of `query` as one Parquet file carrying the table's field ids.

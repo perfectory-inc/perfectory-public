@@ -25,7 +25,7 @@ use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::
     self, PackProvenance, Renderer,
 };
 use foundation_publisher_core::{by_pnu_gateway_contract::ByPnuLane, schema_registry};
-use foundation_publisher_silver::duckdb::Connection;
+use foundation_publisher_silver::{duckdb::Connection, duckdb_parquet_stage::each_json_row};
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
 /// How many refused documents the record names.
@@ -96,8 +96,9 @@ impl DocumentRules {
         }))
     }
 
-    /// Renders and validates every row `query` returns (one 시군구 of the candidate: `DuckDB` hands
-    /// a result over whole), read as `to_json` writes them, and adds what it found to `found`.
+    /// Renders and validates every row `query` returns, read as `to_json` writes them a vector at
+    /// a time (`each_json_row`: a 시도's changed documents are never held at once), and adds what
+    /// it found to `found`.
     ///
     /// # Errors
     /// Returns an error when `DuckDB` cannot run the query; a refused row is counted, not an error.
@@ -109,12 +110,7 @@ impl DocumentRules {
         found: &mut DocumentCheck,
     ) -> anyhow::Result<()> {
         self.lane.name().clone_into(&mut found.lane);
-        let mut statement = connection
-            .prepare(&format!("SELECT to_json(q)::VARCHAR FROM ({query}) AS q"))
-            .context("DuckDB refused the candidate's rows")?;
-        let mut rows = statement.query([])?;
-        while let Some(row) = rows.next()? {
-            let text: String = row.get(0)?;
+        each_json_row(connection, query, |text| {
             found.rendered += 1;
             if let Err(why) = self.one(&text, provenance) {
                 found.refused += 1;
@@ -122,8 +118,9 @@ impl DocumentRules {
                     found.samples.push(why);
                 }
             }
-        }
-        Ok(())
+            Ok(())
+        })
+        .context("DuckDB refused the candidate's rows")
     }
 
     /// The documents of the rows `appended` holds, the 시도's rows the versions build is about to
@@ -132,7 +129,8 @@ impl DocumentRules {
     ///
     /// The check that refused all 863 documents of the public auction verdict's 시도 on 2026-11-22
     /// (a null where the schema says a list) ran once, after the table was written; here it runs
-    /// on what each commit changes, before it is written.
+    /// on what each commit changes, before it is written. The rows are read in the order `appended`
+    /// holds them: sorting a 시도's rows first would hold them all.
     ///
     /// # Errors
     /// Returns an error when `DuckDB` cannot read `appended`; a refused row is counted, not an error.
@@ -150,7 +148,7 @@ impl DocumentRules {
         let mut found = DocumentCheck::default();
         self.check(
             connection,
-            "SELECT * EXCLUDE (change) FROM appended WHERE row_state IS NULL ORDER BY pnu",
+            "SELECT * EXCLUDE (change) FROM appended WHERE row_state IS NULL",
             &provenance,
             &mut found,
         )?;
