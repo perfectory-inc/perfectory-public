@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::ids::{
-    ComplexId, ParcelId, StaffId, VectorTileDataRevisionId, VectorTileManifestId,
-    VectorTileReleaseId, VectorTileRuntimeManifestId,
+    ComplexId, ParcelId, StaffId, VectorTileDataRevisionId, VectorTileReleaseId,
+    VectorTileRuntimeManifestId,
 };
 use crate::pnu::Pnu;
 
@@ -44,12 +44,6 @@ pub enum CatalogEvent {
     /// A parcel marker anchor artifact snapshot was published.
     #[serde(rename = "catalog.parcel_marker_anchor.snapshot.published.v1")]
     ParcelMarkerAnchorSnapshotPublished(ParcelMarkerAnchorSnapshotPublishedV1),
-    /// The active vector tile manifest was rolled back to an existing version.
-    #[serde(rename = "catalog.vector_tile_manifest.rolled_back.v1")]
-    VectorTileManifestRolledBack(VectorTileManifestRolledBackV1),
-    /// A vector tile manifest build was promoted to the active pointer.
-    #[serde(rename = "catalog.vector_tile_manifest.promoted.v1")]
-    VectorTileManifestPromoted(VectorTileManifestPromotedV1),
     /// A v2 single-source spatial runtime manifest was published.
     #[serde(rename = "catalog.vector_tile_runtime_manifest.published.v2")]
     VectorTileRuntimeManifestPublished(VectorTileRuntimeManifestPublishedV2),
@@ -268,65 +262,16 @@ pub struct ParcelMarkerAnchorSnapshotPublishedV1 {
     pub published_at: DateTime<Utc>,
 }
 
-/// Event emitted when the active vector tile manifest is rolled back.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct VectorTileManifestRolledBackV1 {
-    /// Payload schema version. Always `1` for this event type.
-    pub schema_version: u32,
-    /// Manifest that became active after rollback.
-    pub manifest_id: VectorTileManifestId,
-    /// Manifest that had been active before rollback.
-    pub previous_manifest_id: VectorTileManifestId,
-    /// Active version after rollback.
-    pub current_version: String,
-    /// Version that was active before rollback.
-    pub previous_version: String,
-    /// Active version observed by the caller before rollback.
-    pub expected_current_version: String,
-    /// Staff operator that requested the rollback.
-    pub operator_staff_id: StaffId,
-    /// Optional request id used for idempotency and trace correlation.
-    pub request_id: Option<String>,
-    /// Human-readable rollback reason.
-    pub rollback_reason: String,
-    /// UTC timestamp when the rollback completed.
-    pub rolled_back_at: DateTime<Utc>,
-}
-
-/// Event emitted when a vector tile manifest build is promoted.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct VectorTileManifestPromotedV1 {
-    /// Payload schema version. Always `1` for this event type.
-    pub schema_version: u32,
-    /// Manifest that became active after promote.
-    pub manifest_id: VectorTileManifestId,
-    /// Manifest that had been active before promote.
-    pub previous_manifest_id: VectorTileManifestId,
-    /// Active version after promote.
-    pub current_version: String,
-    /// Version that was active before promote.
-    pub previous_version: String,
-    /// Active version observed by the caller before promote.
-    pub expected_current_version: String,
-    /// Staff operator that requested the promote.
-    pub operator_staff_id: StaffId,
-    /// Optional request id used for idempotency and trace correlation.
-    pub request_id: Option<String>,
-    /// UTC timestamp when the promote completed.
-    pub promoted_at: DateTime<Utc>,
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
         CatalogEvent, IndustrialComplexArchivedV1, IndustrialComplexCreatedV1,
         IndustrialComplexCreatedV2, IndustrialComplexCreatedV3,
         IndustrialComplexGoldPointerPublishedV1, ParcelMarkerAnchorSnapshotPublishedV1,
-        VectorTileManifestPromotedV1, VectorTileManifestRolledBackV1,
         VectorTileRuntimeManifestPublishedV2, VectorTileRuntimeUnitSelectionV2,
     };
     use crate::ids::{
-        ComplexId, StaffId, VectorTileDataRevisionId, VectorTileManifestId, VectorTileReleaseId,
+        ComplexId, StaffId, VectorTileDataRevisionId, VectorTileReleaseId,
         VectorTileRuntimeManifestId,
     };
     use chrono::Utc;
@@ -381,49 +326,6 @@ mod tests {
         // The absent code is carried as an explicit null, not dropped: a missing key and a known
         // absence read the same to a consumer only if the key is never optional.
         assert!(json.contains("\"primary_bjdong_code\":null"));
-        let _back: CatalogEvent = serde_json::from_str(&json)?;
-        Ok(())
-    }
-
-    #[test]
-    fn vector_tile_manifest_rollback_serializes_tag() -> Result<(), serde_json::Error> {
-        let event = CatalogEvent::VectorTileManifestRolledBack(VectorTileManifestRolledBackV1 {
-            schema_version: 1,
-            manifest_id: VectorTileManifestId::new(Uuid::nil()),
-            previous_manifest_id: VectorTileManifestId::new(Uuid::nil()),
-            current_version: "0196e7e0-3c20-7000-8000-000000000041".into(),
-            previous_version: "0196e7e0-3c20-7000-8000-000000000042".into(),
-            expected_current_version: "0196e7e0-3c20-7000-8000-000000000042".into(),
-            operator_staff_id: StaffId::new(Uuid::nil()),
-            request_id: Some("req-1".into()),
-            rollback_reason: "bad tile build".into(),
-            rolled_back_at: Utc::now(),
-        });
-        let json = serde_json::to_string(&event)?;
-        assert!(json.contains("catalog.vector_tile_manifest.rolled_back.v1"));
-        assert!(json.contains("operator_staff_id"));
-        assert!(json.contains("request_id"));
-        let _back: CatalogEvent = serde_json::from_str(&json)?;
-        Ok(())
-    }
-
-    #[test]
-    fn vector_tile_manifest_promote_serializes_tag() -> Result<(), serde_json::Error> {
-        let event = CatalogEvent::VectorTileManifestPromoted(VectorTileManifestPromotedV1 {
-            schema_version: 1,
-            manifest_id: VectorTileManifestId::new(Uuid::nil()),
-            previous_manifest_id: VectorTileManifestId::new(Uuid::nil()),
-            current_version: "0196e7e0-3c20-7000-8000-000000000043".into(),
-            previous_version: "0196e7e0-3c20-7000-8000-000000000042".into(),
-            expected_current_version: "0196e7e0-3c20-7000-8000-000000000042".into(),
-            operator_staff_id: StaffId::new(Uuid::nil()),
-            request_id: Some("req-2".into()),
-            promoted_at: Utc::now(),
-        });
-        let json = serde_json::to_string(&event)?;
-        assert!(json.contains("catalog.vector_tile_manifest.promoted.v1"));
-        assert!(json.contains("operator_staff_id"));
-        assert!(json.contains("request_id"));
         let _back: CatalogEvent = serde_json::from_str(&json)?;
         Ok(())
     }

@@ -718,34 +718,6 @@ fn canonical_foundation_migrator_is_the_only_schema_executor() {
 }
 
 #[test]
-fn outbox_manifest_roundtrip_cannot_skip_a_missing_seed_or_duplicate_its_version() {
-    let roundtrip =
-        read("platforms/foundation-platform/crates/foundation-outbox/tests/publish_roundtrip.rs");
-
-    require_all(
-        &roundtrip,
-        &[
-            "const LOCAL_VECTOR_TILE_MANIFEST_ID: Uuid",
-            "SELECT id, current_version",
-            "WHERE id = $1",
-            ".fetch_one(pool)",
-            "Some(active_manifest.current_version.as_str())",
-        ],
-        "Foundation outbox vector-tile manifest roundtrip",
-    );
-    for forbidden in [
-        "current_version = 'dev-local'",
-        "TestResult<Option<Uuid>>",
-        "let Some(active_manifest_id) = activate_local_vector_tile_manifest_seed",
-    ] {
-        assert!(
-            !roundtrip.contains(forbidden),
-            "the integration test must fail rather than skip when its stable seed is missing: {forbidden}"
-        );
-    }
-}
-
-#[test]
 fn production_runbook_locks_private_derivative_bucket_and_pointer_safety() {
     let runbook =
         read("platforms/foundation-platform/docs/runbooks/tiles-object-storage-first-slice.md");
@@ -778,7 +750,6 @@ fn production_runbook_locks_private_derivative_bucket_and_pointer_safety() {
             "`pmtiles.paths`",
             "named sources are startup snapshots",
             "The R2 bucket itself needs no public domain",
-            "`gold/manifest.json` bytes unchanged",
             "`gold/vector-tiles/runtime-manifest.json`",
             "`CF-Cache-Status`/`Age` evidence",
             "Compare and swap",

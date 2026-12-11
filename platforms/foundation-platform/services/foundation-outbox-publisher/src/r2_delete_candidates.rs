@@ -379,7 +379,6 @@ mod tests {
                 catalog_domain::STATIC_RELEASE_OBJECT_ROOT
             ),
             format!("control/evidence/parcel-publication/execution/sha256={sha256}.json"),
-            "gold/manifest.json".to_owned(),
         ];
         for lane in [ByPnuLane::Parcel, ByPnuLane::Building] {
             keys.push(by_pnu::manifest_history_key(

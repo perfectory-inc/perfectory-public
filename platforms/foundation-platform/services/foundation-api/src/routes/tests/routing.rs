@@ -9,7 +9,7 @@ async fn router_allows_gongzzang_manifest_preflight() -> Result<(), Box<dyn Erro
         .oneshot(
             Request::builder()
                 .method(Method::OPTIONS)
-                .uri("/catalog/v1/vector-tiles/manifest")
+                .uri("/catalog/v1/vector-tiles/runtime-manifest")
                 .header(header::ORIGIN, "http://localhost:3000")
                 .header(header::ACCESS_CONTROL_REQUEST_METHOD, "GET")
                 .body(Body::empty())?,
@@ -30,7 +30,7 @@ async fn router_allows_gongzzang_preview_preflights() -> Result<(), Box<dyn Erro
     let app = router(state);
 
     for uri in [
-        "/catalog/v1/vector-tiles/manifest",
+        "/catalog/v1/vector-tiles/runtime-manifest",
         "/map/v1/marker-tiles/contract",
     ] {
         let response = app
@@ -186,53 +186,5 @@ async fn router_preserves_lakehouse_artifact_success_contract() -> Result<(), Bo
     assert_eq!(commands.len(), 1);
     assert_eq!(commands[0].dataset_version, "append_only_v1");
     drop(commands);
-    Ok(())
-}
-
-#[tokio::test]
-async fn router_allows_manifest_rollback_preflight() -> Result<(), Box<dyn Error>> {
-    let state = Arc::new(AppState::bootstrap_for_test()?);
-    let app = router(state);
-
-    let response = app
-        .oneshot(
-            Request::builder()
-                .method(Method::OPTIONS)
-                .uri("/catalog/v1/vector-tiles/manifest:rollback")
-                .header(header::ORIGIN, "http://localhost:3000")
-                .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
-                .body(Body::empty())?,
-        )
-        .await?;
-
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(
-        response.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
-        Some(&HeaderValue::from_static("http://localhost:3000"))
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn router_allows_manifest_promote_preflight() -> Result<(), Box<dyn Error>> {
-    let state = Arc::new(AppState::bootstrap_for_test()?);
-    let app = router(state);
-
-    let response = app
-        .oneshot(
-            Request::builder()
-                .method(Method::OPTIONS)
-                .uri("/catalog/v1/vector-tiles/manifest:promote")
-                .header(header::ORIGIN, "http://localhost:3000")
-                .header(header::ACCESS_CONTROL_REQUEST_METHOD, "PUT")
-                .body(Body::empty())?,
-        )
-        .await?;
-
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(
-        response.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
-        Some(&HeaderValue::from_static("http://localhost:3000"))
-    );
     Ok(())
 }

@@ -14,7 +14,7 @@ use catalog_domain::{
     IndustryGroup, IndustryGroupMember, ManifestGeneration, MarkerTileRequest,
     ParcelIndustryAssignment, PublicationUnit, RuntimeTileLayer, RuntimeTileLineage,
     RuntimeTilesUrlTemplate, ServingGeneration, ServingSourceKind, SpatialLayer,
-    StaticPmtilesSource, VectorTileManifest, VectorTileRuntimeManifest,
+    StaticPmtilesSource, VectorTileRuntimeManifest,
 };
 use foundation_shared_kernel::ids::{
     ComplexId, FileAssetId, NoticeId, ParcelId, SourceRecordId, VectorTileDataRevisionId,
@@ -26,8 +26,7 @@ use uuid::Uuid;
 use crate::row_map::{
     map_sqlx, row_to_blueprint, row_to_complex, row_to_complex_notice, row_to_digital_twin_asset,
     row_to_file_asset, row_to_industry_group, row_to_industry_group_member,
-    row_to_parcel_industry_assignment, row_to_spatial_layer, row_to_vector_tile_artifact,
-    row_to_vector_tile_manifest, INDUSTRIAL_COMPLEX_COLUMNS,
+    row_to_parcel_industry_assignment, row_to_spatial_layer, INDUSTRIAL_COMPLEX_COLUMNS,
 };
 use serde_json::Value as JsonValue;
 
@@ -393,80 +392,6 @@ impl CatalogRepository for PgCatalogRepository {
         .map_err(map_sqlx)?;
 
         rows.iter().map(row_to_parcel_industry_assignment).collect()
-    }
-
-    async fn get_active_vector_tile_manifest(
-        &self,
-    ) -> Result<Option<VectorTileManifest>, CatalogError> {
-        let manifest_row = sqlx::query(
-            "SELECT id, current_version, previous_version, tiles_url_template,
-                    source_snapshot_id, manifest_file_asset_id, source_record_id, published_at,
-                    created_at, updated_at, version
-             FROM catalog.vector_tile_manifest
-             WHERE is_active = true
-             ORDER BY published_at DESC
-             LIMIT 1",
-        )
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-
-        let Some(row) = manifest_row else {
-            return Ok(None);
-        };
-
-        let manifest_id: uuid::Uuid = row.try_get("id").map_err(map_sqlx)?;
-        let manifest_file_asset_id = FileAssetId::new(
-            row.try_get::<uuid::Uuid, _>("manifest_file_asset_id")
-                .map_err(map_sqlx)?,
-        );
-        let artifact_rows = sqlx::query(
-            "SELECT vta.id, vta.manifest_id, vta.layer, vta.source_layer,
-                    vta.tile_min_zoom, vta.tile_max_zoom, vta.render_min_zoom,
-                    vta.render_max_zoom, vta.tilejson_file_asset_id,
-                    fa.object_key AS tilejson_object_key, vta.object_key_prefix,
-                    vta.flat_tile_count, vta.flat_tile_total_bytes,
-                    vta.source_record_id, vta.created_at, vta.updated_at, vta.version
-             FROM catalog.vector_tile_artifact vta
-             JOIN catalog.file_asset fa ON fa.id = vta.tilejson_file_asset_id
-             WHERE vta.manifest_id = $1
-             ORDER BY vta.layer",
-        )
-        .bind(manifest_id)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-
-        let mut artifacts = Vec::with_capacity(artifact_rows.len());
-        for artifact_row in &artifact_rows {
-            let artifact_id: uuid::Uuid = artifact_row.try_get("id").map_err(map_sqlx)?;
-            let source_file_asset_rows = sqlx::query(
-                "SELECT file_asset_id
-                 FROM catalog.vector_tile_artifact_source_file_asset
-                 WHERE artifact_id = $1
-                 ORDER BY file_asset_id",
-            )
-            .bind(artifact_id)
-            .fetch_all(&self.pool)
-            .await
-            .map_err(map_sqlx)?;
-            let source_file_asset_ids = source_file_asset_rows
-                .iter()
-                .map(|source_row| {
-                    source_row
-                        .try_get::<uuid::Uuid, _>("file_asset_id")
-                        .map(FileAssetId::new)
-                        .map_err(map_sqlx)
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            artifacts.push(row_to_vector_tile_artifact(
-                artifact_row,
-                manifest_file_asset_id,
-                source_file_asset_ids,
-            )?);
-        }
-
-        row_to_vector_tile_manifest(&row, artifacts).map(Some)
     }
 
     async fn get_active_vector_tile_runtime_manifest(

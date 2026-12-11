@@ -139,8 +139,6 @@ fn local_manifest_and_martin_sources_cannot_drift() {
     let publication_migration = read_text(
         "platforms/foundation-platform/migrations/20260724000001_spatial_tile_publication.sql",
     );
-    let flat_seed =
-        read_text("platforms/foundation-platform/infra/db/seeds/local_vector_tile_manifest.sql");
 
     assert_eq!(manifest["schema_version"], 1);
     assert_uuid(&manifest["current_version"], "current_version");
@@ -152,10 +150,6 @@ fn local_manifest_and_martin_sources_cannot_drift() {
         .as_str()
         .expect("previous_version must be a string");
     assert_ne!(current_version, previous_version);
-    assert!(
-        !flat_seed.contains(current_version) && !flat_seed.contains(previous_version),
-        "the PMTiles proof and the unrelated flat-tile seed must not reuse immutable version UUIDs"
-    );
     assert_eq!(
         manifest["x_tiles_slice_proof"]["contract_status"],
         "proof-adapter-not-adr-0036-production"

@@ -60,7 +60,7 @@
       "consumer": "gongzzang",
       "provider": "foundation-platform",
       "allowed_surfaces": [
-        "/catalog/v1/vector-tiles/manifest",
+        "/catalog/v1/vector-tiles/runtime-manifest",
         "/map/v1/marker-tiles/contract"
       ],
       "allowed_service_surfaces": [],
@@ -184,7 +184,7 @@
       "consumer": "dawneer",
       "provider": "foundation-platform",
       "allowed_surfaces": [
-        "/catalog/v1/vector-tiles/manifest",
+        "/catalog/v1/vector-tiles/runtime-manifest",
         "/map/v1/marker-tiles/contract",
         "/catalog/v1/complexes/:id/blueprints"
       ],

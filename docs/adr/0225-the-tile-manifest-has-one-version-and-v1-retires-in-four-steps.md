@@ -115,3 +115,13 @@ v2 소스 합집합에 세 번째 종류를 더하면 웹·Worker·스키마가 
 > 그린다) v1 요청을 지웠다. 앵커 마커 층은 운영에서 그려진 적이 없으므로(v1 0행) 잃는 것은 없고, 1b·1c 로 v2 단위가
 > 생기면 1d 가 등록부에 두 단위를 더한다. `NEXT_PUBLIC_TILES_MANIFEST_URL` 은 v1 이 아니라 CSP `connect-src` 에 타일
 > 호스트를 넣는 데만 남는다.
+
+> 2026-12-12 주석 (W134d, 출시 전 한 판): 3단계를 냈다. 출시 전이라 옛 판과 호환할 것이 없다는 사장 결정(12-12)에
+> 따라, 운영 관문(웹 출시 뒤 7일 관측)을 기다리지 않는다. 운영 `GET /catalog/v1/vector-tiles/manifest` 는 지울 때도
+> 404(활성본 없음)였다. 지운 것: v1 라우트 셋과 그 핸들러·OpenAPI 경로·계약 타입(`VectorTileManifestDocument` 포함),
+> v1 승격·되돌리기 유스케이스와 저장소 구현, 도메인 `VectorTileManifest` 와 v1 전용 오류, 아웃박스 이벤트
+> `catalog.vector_tile_manifest.promoted/rolled_back.v1` 과 `gold/manifest.json` 포인터 쓰기, 그 라우트만 쓰던 권한
+> `foundation.spatial manifest_admin`(Foundation 계약과 Identity 역할표), 로컬 시드 `local_vector_tile_manifest.sql` 과
+> 그것을 넣던 CI·통합 단계, OpenAPI 두 사본·pin 해시·생성 타입 두 벌, 등록부·호출 행렬·k6·`.env.example` 의 v1 경로.
+> 마커 계약의 `runtime_manifest_endpoint` 는 runtime-manifest 를 가리킨다. 평평한 PBF 빌드는 이미 없었다. 남은 것은
+> v1 두 표(`catalog.vector_tile_manifest`·`catalog.vector_tile_artifact`)의 DROP 마이그레이션 하나다(별도 PR).

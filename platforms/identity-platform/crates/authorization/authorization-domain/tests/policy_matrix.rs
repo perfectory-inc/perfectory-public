@@ -70,16 +70,14 @@ fn catalog_admin_can_write_catalog() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn vector_tile_admin_can_administer_spatial_resources() -> Result<(), Box<dyn std::error::Error>> {
-    for action in ["manifest_admin", "map_edit"] {
-        let input = PolicyInput::resource_action(
-            vec![RoleCode::parse("VECTOR_TILE_ADMIN")?],
-            "foundation.spatial",
-            action,
-        );
+fn vector_tile_admin_can_edit_the_map() -> Result<(), Box<dyn std::error::Error>> {
+    let input = PolicyInput::resource_action(
+        vec![RoleCode::parse("VECTOR_TILE_ADMIN")?],
+        "foundation.spatial",
+        "map_edit",
+    );
 
-        assert!(evaluate_policy(&input).is_allowed());
-    }
+    assert!(evaluate_policy(&input).is_allowed());
     Ok(())
 }
 
@@ -219,7 +217,7 @@ fn role_capability_boundaries_expose_decision_and_reason_code(
         (
             "CATALOG_ADMIN",
             "foundation.spatial",
-            "manifest_admin",
+            "map_edit",
             ResourceAction::Deny,
             "missing_capability",
         ),

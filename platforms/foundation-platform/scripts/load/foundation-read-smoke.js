@@ -41,8 +41,8 @@ export function health() {
 }
 
 export function hotReads() {
-  const manifest = http.get(`${baseUrl}/catalog/v1/vector-tiles/manifest`, {
-    tags: { route: "vector_tile_manifest" },
+  const manifest = http.get(`${baseUrl}/catalog/v1/vector-tiles/runtime-manifest`, {
+    tags: { route: "vector_tile_runtime_manifest" },
   });
   check(manifest, {
     "manifest ok or missing fixture": (r) => r.status === 200 || r.status === 404,

@@ -52,7 +52,6 @@ pub const DEFAULT_R2_SMOKE_OBJECT_KEY: &str = "gold/_smoke/foundation-platform-r
 
 const R2_SMOKE_CONTENT_TYPE: &str = "application/json";
 const R2_SMOKE_CACHE_CONTROL: &str = "no-store, max-age=0";
-const CANONICAL_MANIFEST_POINTER_OBJECT_KEY: &str = "gold/manifest.json";
 const R2_RANGE_READ_CHUNK_BYTES: i64 = 16 * 1024 * 1024;
 
 /// Streaming writes at or above this size go multipart instead of a single `PutObject`.
@@ -1115,12 +1114,11 @@ impl R2HttpStatus for aws_sdk_s3::config::http::HttpResponse {
     }
 }
 
-/// Validates that an R2 smoke key cannot mutate the runtime manifest pointer.
+/// Validates that an R2 smoke key is a plain relative object key.
 ///
 /// # Errors
 ///
-/// Returns `PublishError` when the key is empty, absolute, path-like, or targets
-/// `gold/manifest.json`.
+/// Returns `PublishError` when the key is empty, absolute or path-like.
 pub fn validate_r2_smoke_object_key(key: &str) -> Result<(), PublishError> {
     let trimmed = key.trim();
     if trimmed.is_empty() {
@@ -1137,11 +1135,6 @@ pub fn validate_r2_smoke_object_key(key: &str) -> Result<(), PublishError> {
     if trimmed.contains('\\') || trimmed.contains("..") {
         return Err(r2_smoke_key_error(
             "must not contain path traversal or backslash segments",
-        ));
-    }
-    if trimmed == CANONICAL_MANIFEST_POINTER_OBJECT_KEY {
-        return Err(r2_smoke_key_error(
-            "must not target the runtime pointer gold/manifest.json",
         ));
     }
     Ok(())

@@ -172,7 +172,7 @@ mod tests {
         );
         assert!(allowed(&Method::GET, "vector-tiles/runtime-manifest"));
         assert!(
-            !allowed(&Method::POST, "vector-tiles/manifest"),
+            !allowed(&Method::POST, "vector-tiles/runtime-manifest"),
             "status views are read-only"
         );
         assert!(allowed(&Method::GET, "complexes"));

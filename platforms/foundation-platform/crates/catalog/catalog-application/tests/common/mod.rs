@@ -20,13 +20,12 @@ use catalog_application::ports::{
     CatalogUnitOfWork, MarkTileLayerDynamicCommand, PromoteTileLayerStaticCommand,
     PublishedRuntimeManifest, RecordVectorTileBuildResultCommand, RollbackTileLayerSourceCommand,
     StartVectorTileBuildCommand, UpsertIndustrialComplexCommand,
-    VectorTileManifestPromotionCommand, VectorTileManifestRollbackCommand,
 };
 use catalog_domain::{
     static_release_martin_source_id, static_release_pmtiles_object_key, ActiveTileSource,
     CatalogError, ComplexMutation, DynamicPostgisSource, FeatureIdProperty, IndustrialComplex,
     ManifestGeneration, PublicationUnit, RuntimeTileLayer, RuntimeTileLineage, ServingGeneration,
-    StaticPmtilesSource, VectorTileManifest, VectorTileRuntimeManifest,
+    StaticPmtilesSource, VectorTileRuntimeManifest,
 };
 use foundation_shared_kernel::ids::{
     ComplexId, FileAssetId, SourceRecordId, StaffId, VectorTileBuildJobId,
@@ -229,20 +228,6 @@ impl CatalogUnitOfWork for $double {
             Err(unused("archive_complex"))
         }
 
-
-        async fn rollback_vector_tile_manifest(
-            &self,
-            _command: VectorTileManifestRollbackCommand,
-        ) -> Result<VectorTileManifest, CatalogError> {
-            Err(unused("rollback_vector_tile_manifest"))
-        }
-
-        async fn promote_vector_tile_manifest(
-            &self,
-            _command: VectorTileManifestPromotionCommand,
-        ) -> Result<VectorTileManifest, CatalogError> {
-            Err(unused("promote_vector_tile_manifest"))
-        }
 
         $($overrides)*
 }

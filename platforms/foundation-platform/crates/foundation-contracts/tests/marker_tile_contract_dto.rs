@@ -22,7 +22,7 @@ fn marker_tile_contract_response_exposes_pbf_and_pnu_anchor_contract(
     );
     assert_eq!(
         json["runtime_manifest_endpoint"].as_str(),
-        Some("/catalog/v1/vector-tiles/manifest")
+        Some("/catalog/v1/vector-tiles/runtime-manifest")
     );
     assert_eq!(
         json["db_reference_endpoint_launch_forbidden"].as_bool(),

@@ -115,5 +115,5 @@ pub use spatial_layer::{ParseSpatialLayerKindError, SpatialLayer, SpatialLayerKi
 pub use unit_official_price::{UnitOfficialPrice, UnitOfficialPriceRow};
 pub use vector_tile::{
     vector_tile_feature_filter_properties, TilesUrlTemplate, TilesUrlTemplateError,
-    VectorTileArtifact, VectorTileLineage, VectorTileManifest, ZoomRange, ZoomRangeError,
+    VectorTileArtifact, VectorTileLineage, ZoomRange, ZoomRangeError,
 };

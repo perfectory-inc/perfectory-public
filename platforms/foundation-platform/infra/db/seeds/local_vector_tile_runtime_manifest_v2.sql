@@ -1,7 +1,6 @@
 -- Deterministic local v2 runtime-manifest seed for the disposable tile proof.
 --
--- The legacy local_vector_tile_manifest.sql is intentionally untouched. This seed adds one
--- complete dynamic `parcels` publication unit and its immutable ledger rows; production release
+-- This seed adds one complete dynamic `parcels` publication unit and its immutable ledger rows; production release
 -- promotion uses the Catalog transaction rather than this fixture.
 
 BEGIN;

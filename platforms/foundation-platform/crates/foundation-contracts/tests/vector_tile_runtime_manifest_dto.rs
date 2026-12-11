@@ -1,8 +1,6 @@
-//! Contract tests for the strict v2 runtime manifest DTO and dispatcher.
+//! Contract tests for the strict v2 runtime manifest DTO.
 
-use foundation_contracts::catalog::{
-    VectorTileManifestDocument, VectorTileRuntimeManifestResponse,
-};
+use foundation_contracts::catalog::VectorTileRuntimeManifestResponse;
 use serde_json::json;
 
 fn valid_v2() -> serde_json::Value {
@@ -45,30 +43,32 @@ fn valid_v2() -> serde_json::Value {
 }
 
 #[test]
-fn exact_dispatcher_parses_v2_and_round_trips() -> Result<(), String> {
-    let document: VectorTileManifestDocument =
+fn the_runtime_manifest_round_trips_and_refuses_any_other_version_or_an_invalid_one(
+) -> Result<(), String> {
+    let manifest: VectorTileRuntimeManifestResponse =
         serde_json::from_value(valid_v2()).map_err(|error| error.to_string())?;
-    let VectorTileManifestDocument::V2(manifest) = &document else {
-        return Err("expected v2 manifest".to_owned());
-    };
-    assert_eq!(manifest.schema_version, 2);
     manifest.validate()?;
     assert_eq!(
-        serde_json::to_value(document).map_err(|error| error.to_string())?["schema_version"],
+        serde_json::to_value(&manifest).map_err(|error| error.to_string())?["schema_version"],
         2
     );
-    Ok(())
-}
 
-#[test]
-fn exact_dispatcher_fails_closed_for_unknown_version_and_invalid_v2() {
-    let mut unknown = valid_v2();
-    unknown["schema_version"] = json!(3);
-    assert!(serde_json::from_value::<VectorTileManifestDocument>(unknown).is_err());
+    // One version before launch (root ADR-0225 step 3): neither an older nor a newer one is read.
+    for version in [1, 3] {
+        let mut other = valid_v2();
+        other["schema_version"] = json!(version);
+        let read = serde_json::from_value::<VectorTileRuntimeManifestResponse>(other);
+        assert!(
+            !read.is_ok_and(|manifest| manifest.validate().is_ok()),
+            "{version}"
+        );
+    }
 
     let mut invalid = valid_v2();
     invalid["refresh_after_seconds"] = json!(5);
-    assert!(serde_json::from_value::<VectorTileManifestDocument>(invalid).is_err());
+    let read = serde_json::from_value::<VectorTileRuntimeManifestResponse>(invalid);
+    assert!(!read.is_ok_and(|manifest| manifest.validate().is_ok()));
+    Ok(())
 }
 
 #[test]

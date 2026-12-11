@@ -488,13 +488,6 @@ fn classify_key(key: &str) -> Classification {
             reason: "Evidence of an operation; evidence is never deleted.",
         };
     }
-    if key == "gold/manifest.json" {
-        return Classification {
-            name: "runtime_manifest_pointer",
-            action: "keep",
-            reason: "Canonical runtime manifest pointer.",
-        };
-    }
     if let Some(classification) = by_pnu_serving_classification(key) {
         return classification;
     }
@@ -1050,7 +1043,8 @@ mod tests {
         let report = build_audit_report(
             vec![
                 RawObject {
-                    key: "gold/manifest.json".to_owned(),
+                    key: "gold/vector-tiles/manifests/018f0000-0000-7000-8000-000000000002.json"
+                        .to_owned(),
                     size_bytes: 10,
                     last_modified: None,
                     e_tag: None,
@@ -1094,7 +1088,7 @@ mod tests {
             report.objects[2].classification,
             "legacy_date_partitioned_bronze"
         );
-        assert_eq!(report.objects[3].classification, "runtime_manifest_pointer");
+        assert_eq!(report.objects[3].classification, "runtime_spatial_artifact");
     }
 
     #[test]

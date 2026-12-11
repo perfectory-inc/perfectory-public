@@ -8,9 +8,7 @@ use foundation_contracts::catalog::VectorTileRuntimeManifestResponse;
 use foundation_outbox::{
     broadcaster::EventEnvelope,
     object_storage::{ObjectStorageService, ObjectWriteMode, PutObjectRequest},
-    vector_tile_manifest::{
-        CatalogEventBroadcaster, PublishedVectorTileManifest, VectorTileManifestReader,
-    },
+    vector_tile_manifest::CatalogEventBroadcaster,
     EventBroadcaster, OutboxScope, PublishError, RuntimeManifestReader,
 };
 use foundation_shared_kernel::events::catalog_v1::{
@@ -24,17 +22,6 @@ use uuid::Uuid;
 type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
 const PUBLISHED: &str = "catalog.vector_tile_runtime_manifest.published.v2";
-
-struct NoV1Manifest;
-
-#[async_trait]
-impl VectorTileManifestReader for NoV1Manifest {
-    async fn get_active_manifest(
-        &self,
-    ) -> Result<Option<PublishedVectorTileManifest>, PublishError> {
-        Ok(None)
-    }
-}
 
 struct FakeRuntimeReader(Option<VectorTileRuntimeManifestResponse>);
 
@@ -110,13 +97,9 @@ fn broadcaster(
     fallback: &RecordingFallback,
 ) -> CatalogEventBroadcaster {
     CatalogEventBroadcaster::new(
-        Arc::new(NoV1Manifest),
-        Arc::new(RecordingStorage::default()),
-        Arc::new(fallback.clone()),
-    )
-    .with_runtime_manifest(
         Arc::new(FakeRuntimeReader(active)),
         Arc::new(storage.clone()),
+        Arc::new(fallback.clone()),
     )
 }
 
@@ -200,21 +183,5 @@ async fn no_active_manifest_is_an_error_so_the_event_is_retried() -> TestResult 
     assert!(matches!(result, Err(PublishError::Infrastructure(_))));
     assert!(storage.requests.lock().await.is_empty());
     assert!(fallback.0.lock().await.is_empty());
-    Ok(())
-}
-
-#[tokio::test]
-async fn without_a_runtime_target_the_event_only_fans_out() -> TestResult {
-    let fallback = RecordingFallback::default();
-    let storage = RecordingStorage::default();
-    CatalogEventBroadcaster::new(
-        Arc::new(NoV1Manifest),
-        Arc::new(storage.clone()),
-        Arc::new(fallback.clone()),
-    )
-    .publish(&published(Uuid::now_v7()))
-    .await?;
-    assert!(storage.requests.lock().await.is_empty());
-    assert_eq!(*fallback.0.lock().await, [PUBLISHED]);
     Ok(())
 }

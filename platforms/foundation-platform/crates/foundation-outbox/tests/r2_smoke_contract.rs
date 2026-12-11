@@ -2,13 +2,10 @@
 
 use std::{error::Error, io};
 
-use foundation_outbox::{
-    object_storage::{
-        normalize_r2_inventory_prefix, validate_r2_smoke_object_key, ObjectStorageSmokeReport,
-        R2InventoryRequest, R2ObjectStorage, DEFAULT_R2_INVENTORY_MAX_KEYS,
-        DEFAULT_R2_SMOKE_OBJECT_KEY, MAX_R2_INVENTORY_MAX_KEYS,
-    },
-    vector_tile_manifest::MANIFEST_POINTER_OBJECT_KEY,
+use foundation_outbox::object_storage::{
+    normalize_r2_inventory_prefix, validate_r2_smoke_object_key, ObjectStorageSmokeReport,
+    R2InventoryRequest, R2ObjectStorage, DEFAULT_R2_INVENTORY_MAX_KEYS,
+    DEFAULT_R2_SMOKE_OBJECT_KEY, MAX_R2_INVENTORY_MAX_KEYS,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -19,24 +16,18 @@ const LIVE_R2_SMOKE_ENV: &str = "FOUNDATION_PLATFORM_R2_LIVE_SMOKE";
 const LIVE_R2_INVENTORY_ENV: &str = "FOUNDATION_PLATFORM_R2_INVENTORY_LIVE_SMOKE";
 
 #[test]
-fn default_r2_smoke_key_is_dedicated_and_not_the_runtime_pointer() -> TestResult {
+fn default_r2_smoke_key_is_dedicated() -> TestResult {
     assert_eq!(
         DEFAULT_R2_SMOKE_OBJECT_KEY,
         "gold/_smoke/foundation-platform-r2-smoke.json"
     );
-    assert_ne!(DEFAULT_R2_SMOKE_OBJECT_KEY, MANIFEST_POINTER_OBJECT_KEY);
     validate_r2_smoke_object_key(DEFAULT_R2_SMOKE_OBJECT_KEY)?;
     Ok(())
 }
 
 #[test]
-fn r2_smoke_key_rejects_empty_absolute_and_canonical_pointer_keys() -> TestResult {
-    for key in [
-        "",
-        "   ",
-        "/gold/_smoke/test.json",
-        MANIFEST_POINTER_OBJECT_KEY,
-    ] {
+fn r2_smoke_key_rejects_empty_and_absolute_keys() -> TestResult {
+    for key in ["", "   ", "/gold/_smoke/test.json"] {
         let error = match validate_r2_smoke_object_key(key) {
             Ok(()) => {
                 return Err(io::Error::other(format!("key {key:?} should be rejected")).into());

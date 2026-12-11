@@ -18,18 +18,6 @@ pub enum CatalogError {
     #[error("parcel not found (id={0})")]
     ParcelNotFound(String),
 
-    /// Vector tile manifest was not found.
-    #[error("vector tile manifest not found ({0})")]
-    VectorTileManifestNotFound(String),
-
-    /// Rollback command failed domain validation.
-    #[error("invalid vector tile manifest rollback: {0}")]
-    InvalidVectorTileManifestRollback(String),
-
-    /// Promote command failed domain validation.
-    #[error("invalid vector tile manifest promotion: {0}")]
-    InvalidVectorTileManifestPromotion(String),
-
     /// V2 single-source runtime manifest failed domain validation.
     #[error("invalid vector tile runtime manifest: {0}")]
     InvalidVectorTileRuntimeManifest(String),
@@ -38,24 +26,9 @@ pub enum CatalogError {
     #[error("invalid industrial complex input: {0}")]
     InvalidIndustrialComplexInput(String),
 
-    /// Vector tile manifest version already exists.
-    #[error("vector tile manifest already exists ({0})")]
-    VectorTileManifestAlreadyExists(String),
-
     /// File asset object key already exists.
     #[error("file asset object key already exists ({0})")]
     FileAssetObjectKeyConflict(String),
-
-    /// Active vector tile manifest version differed from caller expectation.
-    #[error(
-        "vector tile manifest version mismatch (expected_current_version={expected}, current={current})"
-    )]
-    VectorTileManifestVersionConflict {
-        /// Version expected by the caller.
-        expected: String,
-        /// Version that is currently active.
-        current: String,
-    },
 
     /// An idempotency key was reused for a request that is not the one it first answered.
     ///
@@ -102,12 +75,11 @@ pub enum CatalogError {
         idempotency_key: String,
     },
 
-    /// A v2 publication unit's serving state differed from the caller's expectation.
+    /// A publication unit's serving state differed from the caller's expectation.
     ///
-    /// Distinct from [`CatalogError::VectorTileManifestVersionConflict`], which compares the frozen
-    /// v1 manifest's string version. The v2 compare-and-swap is per publication unit and compares a
-    /// pair — the active release and the serving generation — because a same-revision rollback
-    /// re-activates a preserved release, so one release id can be active at two generations.
+    /// The compare-and-swap is per publication unit and compares a pair — the active release and the
+    /// serving generation — because a same-revision rollback re-activates a preserved release, so one
+    /// release id can be active at two generations.
     #[error(
         "vector tile serving state mismatch (unit_key={unit_key}, expected={expected}, current={current})"
     )]

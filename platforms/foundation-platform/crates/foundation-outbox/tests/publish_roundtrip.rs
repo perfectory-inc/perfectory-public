@@ -2,7 +2,7 @@
 
 use std::{
     error::Error,
-    io::{self, Read, Write},
+    io::{Read, Write},
     net::TcpListener,
     sync::{Arc, LazyLock},
     thread,
@@ -10,10 +10,7 @@ use std::{
 
 use async_trait::async_trait;
 use foundation_outbox::{
-    broadcaster::EventEnvelope,
-    object_storage::{ObjectStorageService, PutObjectRequest},
-    vector_tile_manifest::{PgVectorTileManifestReader, MANIFEST_POINTER_OBJECT_KEY},
-    CatalogEventBroadcaster, EventBroadcaster, OutboxScope, OutboxWorker, PublishError,
+    broadcaster::EventEnvelope, EventBroadcaster, OutboxScope, OutboxWorker, PublishError,
     PublisherConfig, WebhookBroadcaster,
 };
 use serde_json::{json, Value};
@@ -22,14 +19,6 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
-
-const LOCAL_VECTOR_TILE_MANIFEST_ID: Uuid =
-    Uuid::from_u128(0x018f_0000_0000_7000_8000_0000_0003_0001);
-
-struct LocalVectorTileManifestSeed {
-    id: Uuid,
-    current_version: String,
-}
 
 static TEST_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
@@ -74,23 +63,6 @@ struct FailingBroadcaster;
 impl EventBroadcaster for FailingBroadcaster {
     async fn publish(&self, _event: &EventEnvelope) -> Result<(), PublishError> {
         Err(PublishError::Broadcaster("forced failure".to_owned()))
-    }
-}
-
-#[derive(Clone, Debug, Default)]
-struct RecordingObjectStorage {
-    requests: Arc<Mutex<Vec<PutObjectRequest>>>,
-}
-
-#[async_trait]
-impl ObjectStorageService for RecordingObjectStorage {
-    async fn put_object(&self, request: PutObjectRequest) -> Result<(), PublishError> {
-        self.requests.lock().await.push(request);
-        Ok(())
-    }
-
-    async fn read_object_sha256(&self, _key: &str) -> Result<Option<String>, PublishError> {
-        Ok(None)
     }
 }
 
@@ -185,80 +157,6 @@ async fn tick_leaves_held_event_types_pending_and_delivers_the_rest() -> TestRes
         }
     }
     cleanup_test_rows(&pool).await?;
-    Ok(())
-}
-
-#[tokio::test]
-#[ignore = "requires local docker stack and local_vector_tile_manifest seed"]
-async fn tick_publishes_active_vector_tile_manifest_pointer_from_catalog_outbox() -> TestResult {
-    let _guard = TEST_LOCK.lock().await;
-    let pool = pool().await?;
-    cleanup_test_rows(&pool).await?;
-    let active_manifest = load_local_vector_tile_manifest_seed(&pool).await?;
-    let active_snapshot = ActiveManifestSnapshot::pause(&pool).await?;
-    activate_local_vector_tile_manifest_seed(&pool, active_manifest.id).await?;
-    let event_id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO catalog.outbox_event (event_id, type, payload, occurred_at, retry_count)
-         VALUES ($1, $2, $3, '1970-01-01 00:00:02+00', 0)",
-    )
-    .bind(event_id)
-    .bind("catalog.vector_tile_manifest.promoted.v1")
-    .bind(json!({
-        "type": "catalog.vector_tile_manifest.promoted.v1",
-        "manifest_id": active_manifest.id,
-        "test_scope": "outbox_publish_roundtrip",
-    }))
-    .execute(&pool)
-    .await?;
-
-    let storage = RecordingObjectStorage::default();
-    let broadcaster = CatalogEventBroadcaster::new(
-        Arc::new(PgVectorTileManifestReader::new(pool.clone())),
-        Arc::new(storage.clone()),
-        Arc::new(foundation_outbox::LoggingBroadcaster),
-    );
-    let worker = OutboxWorker::new(
-        pool.clone(),
-        Arc::new(broadcaster),
-        single_event_config(),
-        OutboxScope::Catalog,
-    );
-
-    let stats = worker.tick().await?;
-
-    assert_eq!(stats.published, 1);
-    assert_eq!(stats.retried, 0);
-    let published_at: Option<chrono::DateTime<chrono::Utc>> =
-        sqlx::query_scalar("SELECT published_at FROM catalog.outbox_event WHERE event_id = $1")
-            .bind(event_id)
-            .fetch_one(&pool)
-            .await?;
-    assert!(published_at.is_some());
-
-    let request = single_recorded_request(&storage).await?;
-    assert_eq!(request.key, MANIFEST_POINTER_OBJECT_KEY);
-    assert_eq!(request.content_type, "application/json");
-    assert_eq!(request.cache_control, "no-cache, max-age=0");
-
-    let body: Value = serde_json::from_slice(&request.body)?;
-    assert_eq!(body["schema_version"], 1);
-    assert_eq!(
-        body["current_version"].as_str(),
-        Some(active_manifest.current_version.as_str())
-    );
-    assert_eq!(body["artifacts"]["parcels"]["source_layer"], "parcels");
-    assert_eq!(
-        body["tiles_url_template"],
-        "{object_key_prefix}/{z}/{x}/{y}.pbf"
-    );
-
-    sqlx::query("DELETE FROM catalog.outbox_event WHERE event_id = $1")
-        .bind(event_id)
-        .execute(&pool)
-        .await?;
-    cleanup_test_rows(&pool).await?;
-    active_snapshot.restore(&pool).await?;
     Ok(())
 }
 
@@ -465,105 +363,6 @@ async fn tick_skips_rows_that_already_hit_max_retries() -> TestResult {
         .await?;
     cleanup_test_rows(&pool).await?;
     Ok(())
-}
-
-async fn load_local_vector_tile_manifest_seed(
-    pool: &PgPool,
-) -> TestResult<LocalVectorTileManifestSeed> {
-    let (id, current_version): (Uuid, String) = sqlx::query_as(
-        "SELECT id, current_version
-         FROM catalog.vector_tile_manifest
-         WHERE id = $1",
-    )
-    .bind(LOCAL_VECTOR_TILE_MANIFEST_ID)
-    .fetch_one(pool)
-    .await?;
-
-    Ok(LocalVectorTileManifestSeed {
-        id,
-        current_version,
-    })
-}
-
-async fn activate_local_vector_tile_manifest_seed(pool: &PgPool, manifest_id: Uuid) -> TestResult {
-    sqlx::query(
-        "UPDATE catalog.vector_tile_manifest
-         SET is_active = false
-         WHERE is_active = true
-           AND id <> $1",
-    )
-    .bind(manifest_id)
-    .execute(pool)
-    .await?;
-
-    let activated = sqlx::query(
-        "UPDATE catalog.vector_tile_manifest
-         SET is_active = true
-         WHERE id = $1
-           AND is_active = false",
-    )
-    .bind(manifest_id)
-    .execute(pool)
-    .await?;
-    assert_eq!(
-        activated.rows_affected(),
-        1,
-        "the stable local vector-tile manifest seed must be activated exactly once"
-    );
-
-    Ok(())
-}
-
-struct ActiveManifestSnapshot {
-    active_manifest_ids: Vec<Uuid>,
-}
-
-impl ActiveManifestSnapshot {
-    async fn pause(pool: &PgPool) -> TestResult<Self> {
-        let active_manifest_ids = sqlx::query_scalar(
-            "SELECT id
-             FROM catalog.vector_tile_manifest
-             WHERE is_active = true",
-        )
-        .fetch_all(pool)
-        .await?;
-
-        sqlx::query(
-            "UPDATE catalog.vector_tile_manifest
-             SET is_active = false
-             WHERE is_active = true",
-        )
-        .execute(pool)
-        .await?;
-
-        Ok(Self {
-            active_manifest_ids,
-        })
-    }
-
-    async fn restore(&self, pool: &PgPool) -> TestResult {
-        for manifest_id in &self.active_manifest_ids {
-            sqlx::query(
-                "UPDATE catalog.vector_tile_manifest
-                 SET is_active = true
-                 WHERE id = $1
-                   AND is_active = false",
-            )
-            .bind(manifest_id)
-            .execute(pool)
-            .await?;
-        }
-        Ok(())
-    }
-}
-
-async fn single_recorded_request(storage: &RecordingObjectStorage) -> TestResult<PutObjectRequest> {
-    let requests = storage.requests.lock().await;
-    assert_eq!(requests.len(), 1);
-    requests
-        .first()
-        .cloned()
-        .ok_or_else(|| io::Error::other("object storage request was not recorded").into())
 }
 
 fn single_event_config() -> PublisherConfig {

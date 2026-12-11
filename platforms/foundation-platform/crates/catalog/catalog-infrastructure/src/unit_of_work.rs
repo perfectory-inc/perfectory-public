@@ -16,9 +16,6 @@ use catalog_application::ports::{
     RuntimeManifestPublicationCapability, StartLakehouseBakeCommand,
     StartStaticReleaseReaddressCommand, StartVectorTileBuildCommand,
     UpsertIndustrialComplexCommand, UpsertIndustrialComplexEffect, UpsertIndustrialComplexOutcome,
-    VectorTileArtifactPromotionCommand, VectorTileFileAssetCommand,
-    VectorTileManifestPromotionCommand, VectorTileManifestRollbackCommand,
-    VectorTileSourceRecordCommand,
 };
 use catalog_domain::{
     static_file_asset_id_for_build, static_release_id_for_build, static_release_martin_source_id,
@@ -26,19 +23,18 @@ use catalog_domain::{
     validate_build_snapshot_binding, BuildEvidenceDigest, CanonicalIcebergSnapshotId, CatalogError,
     CatalogMutationKind, ComplexMutation, IndustrialComplex, IndustrialComplexDevelopmentStage,
     IndustrialComplexLotSalesStatus, IndustrialComplexStatus, RequestFingerprint, RuntimeTileLayer,
-    ServingGeneration, VectorTileArtifact, VectorTileBuildKind, VectorTileBuildOutcome,
-    VectorTileBuildPromotionInput, VectorTileBuildPromotionVerdict, VectorTileBuildStatus,
-    VectorTileManifest, VectorTileRuntimeManifest, CATALOG_MUTATION_FINGERPRINT_SCHEMA_VERSION,
+    ServingGeneration, VectorTileBuildKind, VectorTileBuildOutcome, VectorTileBuildPromotionInput,
+    VectorTileBuildPromotionVerdict, VectorTileBuildStatus, VectorTileRuntimeManifest,
+    CATALOG_MUTATION_FINGERPRINT_SCHEMA_VERSION,
 };
 use chrono::Utc;
 use foundation_shared_kernel::events::catalog_v1::{
-    vector_tile_runtime_manifest_object_key, CatalogEvent, VectorTileManifestPromotedV1,
-    VectorTileManifestRolledBackV1, VectorTileRuntimeManifestPublishedV2,
+    vector_tile_runtime_manifest_object_key, CatalogEvent, VectorTileRuntimeManifestPublishedV2,
     VectorTileRuntimeUnitSelectionV2,
 };
 use foundation_shared_kernel::ids::{
-    ComplexId, FileAssetId, StaffId, VectorTileBuildJobId, VectorTileManifestId,
-    VectorTileReleaseId, VectorTileRuntimeManifestId,
+    ComplexId, FileAssetId, StaffId, VectorTileBuildJobId, VectorTileReleaseId,
+    VectorTileRuntimeManifestId,
 };
 use serde_json::Value as JsonValue;
 use sqlx::{PgPool, Postgres, Row, Transaction};
@@ -50,8 +46,7 @@ use crate::industrial_complex_transaction::{
     update_industrial_complex,
 };
 use crate::row_map::{
-    is_unique_violation_code, map_sqlx, row_to_complex, row_to_vector_tile_artifact,
-    row_to_vector_tile_manifest, u64_to_i64, INDUSTRIAL_COMPLEX_COLUMNS,
+    is_unique_violation_code, map_sqlx, row_to_complex, u64_to_i64, INDUSTRIAL_COMPLEX_COLUMNS,
 };
 use crate::sqlx_repository::load_vector_tile_runtime_manifest_by_id;
 
@@ -60,7 +55,6 @@ mod industrial_complex_upsert;
 mod lakehouse_bake;
 mod lakehouse_unit_birth;
 pub use lakehouse_unit_birth::RELEASE_IS_LAKEHOUSE_MADE_SQL;
-mod manifest_promotion;
 mod mutation_claim;
 mod readdress;
 mod static_release;
@@ -75,12 +69,6 @@ use dynamic_release::{
 };
 use industrial_complex_upsert::{
     map_industrial_complex_unique_violation, upsert_industrial_complexes_by_official_code,
-};
-use manifest_promotion::{
-    ensure_promote_can_replace_active, insert_promoted_vector_tile_manifest_tx,
-    load_vector_tile_manifest_by_id_tx, lock_active_vector_tile_manifest_tx,
-    promoted_vector_tile_manifest_event, switch_active_vector_tile_manifest_tx,
-    validate_promotion_command,
 };
 use mutation_claim::{
     claim_build_key_tx, claim_build_start_key_tx, claim_manifest_mutation_key_tx,
@@ -332,158 +320,6 @@ impl CatalogUnitOfWork for PgCatalogUnitOfWork {
 
         tx.commit().await.map_err(map_sqlx)?;
         Ok(archived)
-    }
-
-    async fn rollback_vector_tile_manifest(
-        &self,
-        command: VectorTileManifestRollbackCommand,
-    ) -> Result<VectorTileManifest, CatalogError> {
-        let to_version = command.to_version.trim();
-        if to_version.is_empty() {
-            return Err(CatalogError::InvalidVectorTileManifestRollback(
-                "to_version must not be empty".to_owned(),
-            ));
-        }
-
-        let expected_current_version = command.expected_current_version.trim();
-        if expected_current_version.is_empty() {
-            return Err(CatalogError::InvalidVectorTileManifestRollback(
-                "expected_current_version must not be empty".to_owned(),
-            ));
-        }
-
-        let reason = command.reason.trim();
-        if reason.is_empty() {
-            return Err(CatalogError::InvalidVectorTileManifestRollback(
-                "reason must not be empty".to_owned(),
-            ));
-        }
-
-        let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
-
-        let active_row = sqlx::query(
-            "SELECT id, current_version
-             FROM catalog.vector_tile_manifest
-             WHERE is_active = true
-             ORDER BY published_at DESC
-             LIMIT 1
-             FOR UPDATE",
-        )
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(map_sqlx)?
-        .ok_or_else(|| CatalogError::VectorTileManifestNotFound("active".to_owned()))?;
-        let active_id: Uuid = active_row.try_get("id").map_err(map_sqlx)?;
-        let active_version: String = active_row.try_get("current_version").map_err(map_sqlx)?;
-
-        if active_version != expected_current_version {
-            return Err(CatalogError::VectorTileManifestVersionConflict {
-                expected: expected_current_version.to_owned(),
-                current: active_version,
-            });
-        }
-
-        if active_version == to_version {
-            return Err(CatalogError::InvalidVectorTileManifestRollback(format!(
-                "{to_version} is already active"
-            )));
-        }
-
-        let target_row = sqlx::query(
-            "SELECT id
-             FROM catalog.vector_tile_manifest
-             WHERE current_version = $1
-             FOR UPDATE",
-        )
-        .bind(to_version)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(map_sqlx)?
-        .ok_or_else(|| CatalogError::VectorTileManifestNotFound(to_version.to_owned()))?;
-        let target_id: Uuid = target_row.try_get("id").map_err(map_sqlx)?;
-
-        sqlx::query(
-            "UPDATE catalog.vector_tile_manifest
-             SET is_active = false,
-                 updated_at = now(),
-                 version = version + 1
-             WHERE id = $1",
-        )
-        .bind(active_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(map_sqlx)?;
-
-        sqlx::query(
-            "UPDATE catalog.vector_tile_manifest
-             SET is_active = true,
-                 previous_version = $2,
-                 published_at = now(),
-                 updated_at = now(),
-                 version = version + 1
-             WHERE id = $1",
-        )
-        .bind(target_id)
-        .bind(&active_version)
-        .execute(&mut *tx)
-        .await
-        .map_err(map_sqlx)?;
-
-        let manifest = load_vector_tile_manifest_by_id_tx(&mut tx, target_id).await?;
-        let event = CatalogEvent::VectorTileManifestRolledBack(VectorTileManifestRolledBackV1 {
-            schema_version: 1,
-            manifest_id: VectorTileManifestId::new(target_id),
-            previous_manifest_id: VectorTileManifestId::new(active_id),
-            current_version: manifest.current_version.clone(),
-            previous_version: manifest.previous_version.clone(),
-            expected_current_version: expected_current_version.to_owned(),
-            operator_staff_id: command.operator_staff_id,
-            request_id: command.request_id,
-            rollback_reason: reason.to_owned(),
-            rolled_back_at: Utc::now(),
-        });
-        insert_outbox_event(&mut tx, &event).await?;
-
-        tx.commit().await.map_err(map_sqlx)?;
-        Ok(manifest)
-    }
-
-    async fn promote_vector_tile_manifest(
-        &self,
-        command: VectorTileManifestPromotionCommand,
-    ) -> Result<VectorTileManifest, CatalogError> {
-        validate_promotion_command(&command)?;
-
-        let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
-        let active = lock_active_vector_tile_manifest_tx(&mut tx).await?;
-        ensure_promote_can_replace_active(&active, &command)?;
-        let manifest_id = Uuid::now_v7();
-        let source_record_id = Uuid::now_v7();
-        let manifest_file_asset_id = Uuid::now_v7();
-
-        insert_promoted_vector_tile_manifest_tx(
-            &mut tx,
-            manifest_id,
-            source_record_id,
-            manifest_file_asset_id,
-            &active.current_version,
-            &command,
-        )
-        .await?;
-
-        switch_active_vector_tile_manifest_tx(
-            &mut tx,
-            active.id,
-            manifest_id,
-            &active.current_version,
-        )
-        .await?;
-        let manifest = load_vector_tile_manifest_by_id_tx(&mut tx, manifest_id).await?;
-        let event = promoted_vector_tile_manifest_event(&manifest, active.id, &command);
-        insert_outbox_event(&mut tx, &event).await?;
-
-        tx.commit().await.map_err(map_sqlx)?;
-        Ok(manifest)
     }
 
     async fn promote_vector_tile_runtime_manifest(

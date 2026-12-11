@@ -14,8 +14,7 @@ use catalog_domain::{
     IndustrialComplexStatus, IndustryGroup, IndustryGroupMember, MarkerTileRequest,
     ParcelIndustryAssignment, RequestFingerprint, RequestFingerprintBuilder, RuntimeTileLayer,
     RuntimeTileLineage, RuntimeTilesUrlTemplate, ServingGeneration, SpatialLayer,
-    ValidatedPmtilesArtifact, VectorTileBuildOutcome, VectorTileManifest,
-    VectorTileRuntimeManifest,
+    ValidatedPmtilesArtifact, VectorTileBuildOutcome, VectorTileRuntimeManifest,
 };
 use chrono::NaiveDate;
 use foundation_shared_kernel::ids::{
@@ -68,44 +67,6 @@ impl RuntimeManifestPublicationCapability {
             _ => Self::disabled(),
         }
     }
-}
-
-/// Command for switching the active vector tile manifest to a previous immutable version.
-#[derive(Clone, Debug)]
-pub struct VectorTileManifestRollbackCommand {
-    /// Version that should become active after rollback.
-    pub to_version: String,
-    /// Active version observed by the caller before rollback.
-    pub expected_current_version: String,
-    /// Human-readable rollback reason persisted for audit.
-    pub reason: String,
-    /// Staff operator that requested the rollback.
-    pub operator_staff_id: StaffId,
-    /// Optional request id used for idempotency and trace correlation.
-    pub request_id: Option<String>,
-}
-
-/// Command for promoting a validated vector tile build to the active manifest pointer.
-#[derive(Clone, Debug)]
-pub struct VectorTileManifestPromotionCommand {
-    /// Version that should become active after promote.
-    pub current_version: String,
-    /// Active version observed by the caller before promote.
-    pub expected_current_version: String,
-    /// URL template clients use to request vector tiles.
-    pub tiles_url_template: String,
-    /// Immutable Gold/Iceberg snapshot that produced this tile build.
-    pub source_snapshot_id: String,
-    /// Source record describing the build input.
-    pub source_record: VectorTileSourceRecordCommand,
-    /// File asset metadata for the manifest JSON artifact.
-    pub manifest_file_asset: VectorTileFileAssetCommand,
-    /// Layer artifacts keyed by logical layer name.
-    pub artifacts: BTreeMap<String, VectorTileArtifactPromotionCommand>,
-    /// Staff operator that requested the promote.
-    pub operator_staff_id: StaffId,
-    /// Optional request id used for idempotency and trace correlation.
-    pub request_id: Option<String>,
 }
 
 /// Command for activating a complete dynamic `PostGIS` source for one publication unit.
@@ -527,63 +488,6 @@ pub struct RollbackTileLayerSourceCommand {
     pub operator_staff_id: StaffId,
 }
 
-/// Source record command embedded in vector tile promote operations.
-#[derive(Clone, Debug)]
-pub struct VectorTileSourceRecordCommand {
-    /// Source system or pipeline name.
-    pub source: String,
-    /// Optional source URL for traceability.
-    pub source_url: Option<String>,
-    /// Optional source-side identifier.
-    pub external_id: Option<String>,
-    /// Optional SHA-256 checksum in lowercase hexadecimal form.
-    pub checksum_sha256: Option<String>,
-    /// Optional provider-neutral object key for the raw source artifact.
-    pub raw_object_key: Option<String>,
-}
-
-/// File asset command embedded in vector tile promote operations.
-#[derive(Clone, Debug)]
-pub struct VectorTileFileAssetCommand {
-    /// Provider-neutral object storage key.
-    pub object_key: String,
-    /// MIME type recorded for the object.
-    pub mime_type: String,
-    /// Object size in bytes.
-    pub size_bytes: u64,
-    /// Optional SHA-256 checksum in lowercase hexadecimal form.
-    pub checksum_sha256: Option<String>,
-    /// Optional display title for operators.
-    pub title: Option<String>,
-    /// Visibility wire value: `public`, `internal`, or `private`.
-    pub visibility: String,
-}
-
-/// Per-layer artifact command embedded in vector tile promote operations.
-#[derive(Clone, Debug)]
-pub struct VectorTileArtifactPromotionCommand {
-    /// Source layer name embedded in the vector tile payload.
-    pub source_layer: String,
-    /// Minimum zoom level available in stored tiles.
-    pub tile_min_zoom: u8,
-    /// Maximum zoom level available in stored tiles.
-    pub tile_max_zoom: u8,
-    /// Minimum zoom level where clients should render the layer.
-    pub render_min_zoom: u8,
-    /// Maximum zoom level where clients should render the layer.
-    pub render_max_zoom: u8,
-    /// File asset metadata for the layer `TileJSON` document.
-    pub tilejson_file_asset: VectorTileFileAssetCommand,
-    /// Provider-neutral prefix that contains the layer's tile objects.
-    pub object_key_prefix: String,
-    /// Number of flat tile objects generated for this layer.
-    pub flat_tile_count: u64,
-    /// Total bytes across flat tile objects for this layer.
-    pub flat_tile_total_bytes: u64,
-    /// Source file assets used to build this layer.
-    pub source_file_assets: Vec<VectorTileFileAssetCommand>,
-}
-
 /// Command for creating or updating a Catalog industrial complex by official source code.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UpsertIndustrialComplexCommand {
@@ -796,14 +700,6 @@ pub trait CatalogRepository: Send + Sync {
         parcel_id: ParcelId,
     ) -> Result<Vec<ParcelIndustryAssignment>, CatalogError>;
 
-    /// Loads the currently active vector tile manifest, if one exists.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when repository access fails.
-    async fn get_active_vector_tile_manifest(
-        &self,
-    ) -> Result<Option<VectorTileManifest>, CatalogError>;
-
     /// Loads the active strict v2 single-source runtime manifest, if enabled and published.
     ///
     /// # Errors
@@ -863,26 +759,6 @@ pub trait CatalogUnitOfWork: Send + Sync {
         reason: Option<String>,
         request_id: Option<String>,
     ) -> Result<IndustrialComplex, CatalogError>;
-
-    /// Switches the active vector tile manifest pointer to an existing immutable version.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when the active or target manifest is missing, the expected
-    /// version is stale, or persistence/outbox writes fail.
-    async fn rollback_vector_tile_manifest(
-        &self,
-        command: VectorTileManifestRollbackCommand,
-    ) -> Result<VectorTileManifest, CatalogError>;
-
-    /// Registers vector tile lineage and promotes the new manifest in one transaction.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when source/file/artifact rows cannot be written, the expected
-    /// active version is stale, or the outbox event cannot be recorded.
-    async fn promote_vector_tile_manifest(
-        &self,
-        command: VectorTileManifestPromotionCommand,
-    ) -> Result<VectorTileManifest, CatalogError>;
 
     /// Compare-and-swap the normalized v2 runtime manifest pointer.
     ///

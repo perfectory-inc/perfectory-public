@@ -71,8 +71,6 @@ last_reviewed: 2026-11-05
 | `catalog.complex_attachment` | 산업단지 공식 첨부/이미지 | `complex_id`, `file_asset_id`, `asset_kind`, `display_order` |
 | `catalog.blueprint` | 산업단지 도면 | `id`, `complex_id`, `file_asset_id`, `blueprint_kind`, `coordinate_system`, `scale`, `version` |
 | `catalog.spatial_layer` | 지도/도면 위 공간 데이터 | `id`, `complex_id`, `parcel_id`, `blueprint_id`, `layer_kind`, `geometry_ref`, `source_record_id`, `version` |
-| `catalog.vector_tile_manifest` | active static vector tile pointer | `id`, `current_version`, `previous_version`, `tiles_url_template`, `manifest_file_asset_id`, `source_record_id`, `published_at` |
-| `catalog.vector_tile_artifact` | manifest `artifacts[layer]` metadata | `manifest_id`, `layer`, `source_layer`, `tile_min_zoom`, `tile_max_zoom`, `render_min_zoom`, `render_max_zoom`, `tilejson_file_asset_id`, `object_key_prefix` |
 | `catalog.digital_twin_asset` | 3D/digital twin asset | `id`, `complex_id`, `parcel_id`, `building_id`, `file_asset_id`, `asset_kind`, `coordinate_transform`, `version` |
 | `catalog.industry_group` | 업종 taxonomy group | `id`, `complex_id`, `name`, `description`, `version` |
 | `catalog.industry_group_member` | group 에 속한 KSIC/업종 코드 | `industry_group_id`, `industry_code`, `industry_code_system` |
@@ -89,35 +87,13 @@ And Editable Geometry ADR 에서 확정한다.
 
 Dawneer 의 `display_color_override` 같은 스타일 값은 이 모델에 들어가지 않는다.
 
-### 3.3 Static vector tile manifest
+### 3.3 타일 매니페스트
 
-`gold/manifest.json` 의 최종 capability owner 는 `foundation-platform` Spatial 이다.
-현재 metadata table 과 실행 코드는 Spatial 물리 추출 전까지 legacy `catalog` schema/path 에
-남아 있다. Gongzzang 은 manifest consumer only 이며, manifest version 이나 artifact metadata 를
-write 하지 않는다.
-
-Manifest contract 는 [ADR 0004](../adr/0004-static-vector-tile-runtime-contract.md)를 따른다.
-필수 필드는 다음과 같다.
-
-- `current_version`
-- `previous_version`
-- `tiles_url_template`
-- `artifacts[layer]`
-- `artifacts[layer].source_layer`
-- `artifacts[layer].tile_min_zoom`
-- `artifacts[layer].tile_max_zoom`
-- `artifacts[layer].render_min_zoom`
-- `artifacts[layer].render_max_zoom`
-- `artifacts[layer].lineage.source_record_id`
-- `artifacts[layer].lineage.manifest_file_asset_id`
-- `artifacts[layer].lineage.tilejson_file_asset_id`
-- `artifacts[layer].lineage.source_file_asset_ids`
-
-`catalog.vector_tile_manifest.manifest_file_asset_id` 는 `catalog.file_asset` 의
-`object_key = 'gold/manifest.json'` row 를 가리킨다. `catalog.vector_tile_artifact` 는
-각 `artifacts[layer]` entry 의 SSOT 다. 개별 `.pbf` tile 마다 `file_asset` row 를 만들지
-않고, `object_key_prefix`, tile count, total bytes, checksum/build metadata 로 tileset 을
-대표한다.
+타일 매니페스트는 v2 런타임 매니페스트 하나뿐이다(root ADR-0225). 계약은
+[ADR 0004](../adr/0004-static-vector-tile-runtime-contract.md), 저장은
+`catalog.vector_tile_runtime_manifest*`·`catalog.vector_tile_publication_unit`·`catalog.vector_tile_release*`,
+활성본은 `GET /catalog/v1/vector-tiles/runtime-manifest` 와 R2 `gold/vector-tiles/runtime-manifest.json` 이다.
+Gongzzang 은 읽기만 한다.
 
 ## 4. 파일과 object storage
 
@@ -129,9 +105,6 @@ Manifest contract 는 [ADR 0004](../adr/0004-static-vector-tile-runtime-contract
 | 공지 첨부 파일 | `foundation-platform` | `notice_attachment` |
 | 산단 공식 대표 이미지 | `foundation-platform` | `complex_attachment` |
 | 3D model, tileset, glTF | `foundation-platform` | `digital_twin_asset.file_asset_id` |
-| `gold/manifest.json` | `foundation-platform` | `vector_tile_manifest.manifest_file_asset_id` |
-| `gold/vector-tiles/artifacts/{artifact_id}/{layer}.json` | `foundation-platform` | `vector_tile_artifact.tilejson_file_asset_id` |
-| `gold/vector-tiles/artifacts/{artifact_id}/{layer}/{z}/{x}/{y}.pbf` | `foundation-platform` | `vector_tile_artifact.object_key_prefix` |
 | 매물 사진 | `gongzzang` | listing 상품 asset |
 | 사이트 캠페인 이미지 | `dawneer` | site presentation asset |
 
@@ -165,7 +138,7 @@ DB/API 이름은 `object_key` 와 `objectKey` 를 쓴다. `s3_key`, `s3Key`, `S3
 | `GET /catalog/v1/complexes/{id}/attachments` | 모두 | 공식 첨부/이미지 | 구현 |
 | `GET /catalog/v1/complexes/{id}/blueprints` | Dawneer 중심 | 도면 | 구현 |
 | `GET /catalog/v1/complexes/{id}/spatial-layers` | Dawneer 중심 | 지도/도면 레이어 | 구현 |
-| `GET /catalog/v1/vector-tiles/manifest` | Gongzzang 중심 | active static vector tile manifest | 구현 |
+| `GET /catalog/v1/vector-tiles/runtime-manifest` | Gongzzang 중심 | 활성 v2 런타임 매니페스트 | 구현 |
 | `GET /catalog/v1/complexes/{id}/digital-twin-assets` | Dawneer 중심 | 3D asset | 구현 |
 | `GET /catalog/v1/industry-groups` | 모두 | 업종 taxonomy | 구현 |
 | `GET /catalog/v1/parcels/{id}/industry-assignments` | 모두 | 필지별 업종 배정 | 구현 |
@@ -184,8 +157,6 @@ Write API 는 Staff 권한만 허용한다. Consumer 서비스가 자기 DB 를 
 | `POST /catalog/v1/file-assets` | Catalog admin | R2 object metadata 등록 | 제안 |
 | `PUT /catalog/v1/complexes/{id}/blueprints` | Catalog admin | 도면 등록/교체 | 제안 |
 | `PUT /catalog/v1/complexes/{id}/spatial-layers` | Catalog admin | 공간 레이어 등록/교체 | 제안 |
-| `PUT /catalog/v1/vector-tiles/manifest:promote` | Catalog admin/ETL | 검증된 static vector tile manifest pointer flip | 구현 |
-| `POST /catalog/v1/vector-tiles/manifest:rollback` | Staff Identity 검증 staff | `expected_current_version` stale guard + audit event 가 있는 rollback | 구현 |
 | `PUT /catalog/v1/complexes/{id}/digital-twin-assets` | Catalog admin | 3D asset 등록/교체 | 제안 |
 | `PUT /catalog/v1/complexes/{id}/industry-groups` | Catalog admin | 업종 group 관리 | 제안 |
 | `PUT /catalog/v1/parcels/{id}/industry-assignments` | Catalog admin | 필지 업종 배정 | 제안 |
@@ -198,7 +169,7 @@ Write API 는 Staff 권한만 허용한다. Consumer 서비스가 자기 DB 를 
 Consumer cache 는 outbox event 로 갱신한다. 정의된 이벤트의 정본은
 `crates/foundation-shared-kernel/src/events/catalog_v1.rs` 다. 현재 정의된 것은 산단
 생성·갱신·보관(`IndustrialComplexCreated/Updated/Archived`), `ParcelKindChanged`,
-`VectorTileManifestPromoted/RolledBack` 이며, 아래 표의 나머지는 제안이다.
+`VectorTileRuntimeManifestPublished`(v2) 이며, 아래 표의 나머지는 제안이다.
 
 | Event | 발생 조건 | Consumer 반응 |
 |---|---|---|
@@ -210,7 +181,7 @@ Consumer cache 는 outbox event 로 갱신한다. 정의된 이벤트의 정본�
 | `FileAssetUpserted.v1` | 파일 asset 등록/변경 | CDN/cache 갱신 |
 | `BlueprintUpserted.v1` | 도면 등록/변경 | Dawneer blueprint view 갱신 |
 | `SpatialLayerUpserted.v1` | 공간 레이어 변경 | 지도/도면 layer cache 갱신 |
-| `VectorTileManifestPromoted.v1` | `gold/manifest.json` pointer flip | Gongzzang manifest cache 갱신 |
+| `VectorTileRuntimeManifestPublished.v2` | v2 런타임 매니페스트 발행 | Gongzzang manifest cache 갱신 |
 | `DigitalTwinAssetUpserted.v1` | 3D asset 변경 | 3D viewer cache 갱신 |
 | `IndustryGroupChanged.v1` | 업종 taxonomy 변경 | 검색 facet, 필지 표시 갱신 |
 | `ParcelIndustryAssignmentChanged.v1` | 필지 업종 배정 변경 | 필지 상세, 검색 facet 갱신 |
@@ -311,7 +282,7 @@ Gongzzang 일반 사용자, 북마크, 검색 히스토리, 매물 문의는 fou
 | Phase | 목표 |
 |---|---|
 | T0 | Gongzzang ADR 0036 contract 를 foundation-platform ADR 0004 로 상속 |
-| T1 | `gold/manifest.json`, TileJSON, source inputs 를 `catalog.file_asset` 와 `catalog.source_record` 에 연결 |
+| T1 | TileJSON, source inputs 를 `catalog.file_asset` 와 `catalog.source_record` 에 연결 |
 | T2 | manifest promote 를 foundation-platform Catalog write path 로 이전 |
 | T3 | Gongzzang frontend 를 manifest consumer only 로 고정 |
 | T4 | Gongzzang ETL manifest write path 제거 |

@@ -12,7 +12,6 @@ use catalog_domain::{
     PNU_ANCHOR_PBF_MARKER_TILE_CONTRACT,
 };
 use chrono::{DateTime, NaiveDate, Utc};
-use serde::de::Error as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
@@ -699,66 +698,6 @@ pub struct ParcelIndustryAssignmentResponse {
     pub updated_at: DateTime<Utc>,
 }
 
-/// Runtime vector tile manifest consumed by Gongzzang map surfaces.
-#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
-pub struct VectorTileManifestResponse {
-    /// Manifest schema version.
-    pub schema_version: u32,
-    /// Active tile artifact version.
-    pub current_version: String,
-    /// Previously active tile artifact version retained for rollback awareness.
-    pub previous_version: String,
-    /// URL template for vector tile requests.
-    pub tiles_url_template: String,
-    /// Immutable Gold/Iceberg snapshot that produced this tile build.
-    pub source_snapshot_id: String,
-    /// UTC timestamp when this manifest became active.
-    pub published_at: DateTime<Utc>,
-    /// Layer artifacts keyed by logical layer name, for example `parcels`.
-    pub artifacts: BTreeMap<String, VectorTileArtifactResponse>,
-}
-
-/// Per-layer vector tile artifact metadata inside the runtime manifest.
-#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
-pub struct VectorTileArtifactResponse {
-    /// Source layer name embedded in the vector tile payload.
-    pub source_layer: String,
-    /// Minimum zoom level available in stored tiles.
-    pub tile_min_zoom: u8,
-    /// Maximum zoom level available in stored tiles.
-    pub tile_max_zoom: u8,
-    /// Minimum zoom level where clients should render the layer.
-    pub render_min_zoom: u8,
-    /// Maximum zoom level where clients should render the layer.
-    pub render_max_zoom: u8,
-    /// Provider-neutral object key for this layer's `TileJSON` document.
-    pub tilejson_object_key: String,
-    /// Provider-neutral prefix that contains this layer's tile objects.
-    pub object_key_prefix: String,
-    /// Number of flat tile objects generated for this layer.
-    pub flat_tile_count: u64,
-    /// Total bytes across flat tile objects for this layer.
-    pub flat_tile_total_bytes: u64,
-    /// Logical filter properties mapped to concrete feature property names in the vector tile.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub feature_filter_properties: BTreeMap<String, String>,
-    /// Source and file lineage that produced this artifact.
-    pub lineage: VectorTileLineageResponse,
-}
-
-/// Lineage links required to audit a vector tile artifact.
-#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
-pub struct VectorTileLineageResponse {
-    /// Source record that describes the tile build input.
-    pub source_record_id: Uuid,
-    /// File asset row for the manifest JSON file.
-    pub manifest_file_asset_id: Uuid,
-    /// File asset row for the layer `TileJSON` file.
-    pub tilejson_file_asset_id: Uuid,
-    /// File asset rows for source files used to build the layer.
-    pub source_file_asset_ids: Vec<Uuid>,
-}
-
 /// Public contract for PNU-anchor backed marker tile endpoints.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct MarkerTileContractResponse {
@@ -828,93 +767,6 @@ pub struct MarkerTileFeatureResponse {
     pub rank: Option<u32>,
     /// Opaque lookup reference for details.
     pub detail_ref: String,
-}
-
-/// Request body for manually rolling back the active vector tile manifest.
-#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
-pub struct RollbackVectorTileManifestRequest {
-    /// Version that should become active after rollback.
-    pub to_version: String,
-    /// Active version the caller expects before rollback.
-    pub expected_current_version: String,
-    /// Human-readable rollback reason for audit logs.
-    pub reason: String,
-}
-
-/// Request body for promoting a vector tile build into the active manifest slot.
-#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
-pub struct PromoteVectorTileManifestRequest {
-    /// Version that should become active after promote.
-    pub current_version: String,
-    /// Active version the caller expects before promote.
-    pub expected_current_version: String,
-    /// URL template clients use to request vector tiles.
-    pub tiles_url_template: String,
-    /// Immutable Gold/Iceberg snapshot that produced this tile build.
-    pub source_snapshot_id: String,
-    /// Source record describing the build input.
-    pub source_record: PromoteSourceRecordRequest,
-    /// File asset metadata for the manifest JSON artifact.
-    pub manifest_file_asset: PromoteFileAssetRequest,
-    /// Layer artifacts keyed by logical layer name.
-    pub artifacts: BTreeMap<String, PromoteVectorTileArtifactRequest>,
-}
-
-/// Source record payload supplied during vector tile manifest promote.
-#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
-pub struct PromoteSourceRecordRequest {
-    /// Source system or pipeline name.
-    pub source: String,
-    /// Optional source URL for traceability.
-    pub source_url: Option<String>,
-    /// Optional source-side identifier.
-    pub external_id: Option<String>,
-    /// Optional SHA-256 checksum in lowercase hexadecimal form.
-    pub checksum_sha256: Option<String>,
-    /// Optional provider-neutral object key for the raw source artifact.
-    pub raw_object_key: Option<String>,
-}
-
-/// File asset payload supplied during vector tile manifest promote.
-#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
-pub struct PromoteFileAssetRequest {
-    /// Provider-neutral object storage key. This intentionally avoids S3/R2-specific naming.
-    pub object_key: String,
-    /// MIME type recorded for the object.
-    pub mime_type: String,
-    /// Object size in bytes.
-    pub size_bytes: u64,
-    /// Optional SHA-256 checksum in lowercase hexadecimal form.
-    pub checksum_sha256: Option<String>,
-    /// Optional display title for UI surfaces.
-    pub title: Option<String>,
-    /// File visibility. Wire values: `public`, `internal`, `private`.
-    pub visibility: String,
-}
-
-/// Per-layer artifact payload supplied during vector tile manifest promote.
-#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
-pub struct PromoteVectorTileArtifactRequest {
-    /// Source layer name embedded in the vector tile payload.
-    pub source_layer: String,
-    /// Minimum zoom level available in stored tiles.
-    pub tile_min_zoom: u8,
-    /// Maximum zoom level available in stored tiles.
-    pub tile_max_zoom: u8,
-    /// Minimum zoom level where clients should render the layer.
-    pub render_min_zoom: u8,
-    /// Maximum zoom level where clients should render the layer.
-    pub render_max_zoom: u8,
-    /// File asset metadata for this layer's `TileJSON` document.
-    pub tilejson_file_asset: PromoteFileAssetRequest,
-    /// Provider-neutral prefix that contains this layer's tile objects.
-    pub object_key_prefix: String,
-    /// Number of flat tile objects generated for this layer.
-    pub flat_tile_count: u64,
-    /// Total bytes across flat tile objects for this layer.
-    pub flat_tile_total_bytes: u64,
-    /// Source file assets used to build this layer.
-    pub source_file_assets: Vec<PromoteFileAssetRequest>,
 }
 
 /// Foundation-owned v2 runtime manifest response.
@@ -1039,54 +891,6 @@ impl VectorTileRuntimeManifestResponse {
         serde_json::from_value::<catalog_domain::VectorTileRuntimeManifest>(value)
             .map(|_| ())
             .map_err(|error| error.to_string())
-    }
-}
-
-/// Exact schema-version dispatcher for the frozen v1 and strict v2 manifests.
-#[derive(Clone, Debug)]
-pub enum VectorTileManifestDocument {
-    /// Legacy flat-object manifest.
-    V1(VectorTileManifestResponse),
-    /// Single-source runtime manifest.
-    V2(VectorTileRuntimeManifestResponse),
-}
-
-impl Serialize for VectorTileManifestDocument {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        match self {
-            Self::V1(value) => value.serialize(serializer),
-            Self::V2(value) => value.serialize(serializer),
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for VectorTileManifestDocument {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = Value::deserialize(deserializer)?;
-        let version = value
-            .get("schema_version")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| serde::de::Error::custom("manifest schema_version is required"))?;
-        match version {
-            1 => serde_json::from_value::<VectorTileManifestResponse>(value)
-                .map(Self::V1)
-                .map_err(D::Error::custom),
-            2 => {
-                let manifest = serde_json::from_value::<VectorTileRuntimeManifestResponse>(value)
-                    .map_err(D::Error::custom)?;
-                manifest.validate().map_err(D::Error::custom)?;
-                Ok(Self::V2(manifest))
-            }
-            _ => Err(D::Error::custom(
-                "unsupported vector tile manifest schema_version",
-            )),
-        }
     }
 }
 

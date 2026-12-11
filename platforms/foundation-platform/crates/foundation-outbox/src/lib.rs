@@ -16,7 +16,7 @@ pub mod errors;
 pub mod lineage;
 /// Object storage adapters used by Catalog runtime artifact publishing.
 pub mod object_storage;
-/// Static vector tile manifest pointer publishing.
+/// Writing the active v2 runtime manifest for the tile edge.
 pub mod vector_tile_manifest;
 /// HTTP webhook broadcaster for outbox fan-out.
 pub mod webhook;

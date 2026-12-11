@@ -8,16 +8,14 @@ use catalog_domain::{
     FileAsset, FileAssetVisibility, IndustrialComplex, IndustrialComplexDevelopmentStage,
     IndustrialComplexKind, IndustrialComplexLotSalesStatus, IndustrialComplexStatus,
     IndustryAssignmentKind, IndustryCodeSystem, IndustryGroup, IndustryGroupMember, NoticeType,
-    ParcelIndustryAssignment, SpatialLayer, SpatialLayerKind, TilesUrlTemplate, VectorTileArtifact,
-    VectorTileLineage, VectorTileManifest, ZoomRange,
+    ParcelIndustryAssignment, SpatialLayer, SpatialLayerKind,
 };
 use chrono::{DateTime, Utc};
 use foundation_shared_kernel::ids::{
     BlueprintId, BuildingId, ComplexId, DigitalTwinAssetId, FileAssetId, IndustryAssignmentId,
-    IndustryGroupId, NoticeId, ParcelId, SourceRecordId, SpatialLayerId, VectorTileArtifactId,
-    VectorTileManifestId,
+    IndustryGroupId, NoticeId, ParcelId, SourceRecordId, SpatialLayerId,
 };
-use foundation_shared_kernel::{ObjectKey, ObjectKeyPrefix};
+use foundation_shared_kernel::ObjectKey;
 use sqlx::postgres::PgRow;
 use sqlx::Row;
 use uuid::Uuid;
@@ -320,101 +318,6 @@ pub fn row_to_parcel_industry_assignment(
     })
 }
 
-pub fn row_to_vector_tile_manifest(
-    row: &PgRow,
-    artifacts: Vec<VectorTileArtifact>,
-) -> Result<VectorTileManifest, CatalogError> {
-    let template_raw: String = row.try_get("tiles_url_template").map_err(map_sqlx)?;
-    let tiles_url_template = TilesUrlTemplate::parse(&template_raw)
-        .map_err(|e| CatalogError::Infrastructure(e.to_string()))?;
-    Ok(VectorTileManifest {
-        id: VectorTileManifestId::new(row.try_get::<Uuid, _>("id").map_err(map_sqlx)?),
-        current_version: row.try_get("current_version").map_err(map_sqlx)?,
-        previous_version: row.try_get("previous_version").map_err(map_sqlx)?,
-        tiles_url_template,
-        published_at: row
-            .try_get::<DateTime<Utc>, _>("published_at")
-            .map_err(map_sqlx)?,
-        manifest_file_asset_id: FileAssetId::new(
-            row.try_get::<Uuid, _>("manifest_file_asset_id")
-                .map_err(map_sqlx)?,
-        ),
-        source_record_id: SourceRecordId::new(
-            row.try_get::<Uuid, _>("source_record_id")
-                .map_err(map_sqlx)?,
-        ),
-        source_snapshot_id: row.try_get("source_snapshot_id").map_err(map_sqlx)?,
-        artifacts,
-        created_at: row
-            .try_get::<DateTime<Utc>, _>("created_at")
-            .map_err(map_sqlx)?,
-        updated_at: row
-            .try_get::<DateTime<Utc>, _>("updated_at")
-            .map_err(map_sqlx)?,
-        version: row.try_get("version").map_err(map_sqlx)?,
-    })
-}
-
-pub fn row_to_vector_tile_artifact(
-    row: &PgRow,
-    manifest_file_asset_id: FileAssetId,
-    source_file_asset_ids: Vec<FileAssetId>,
-) -> Result<VectorTileArtifact, CatalogError> {
-    let tile_min_zoom: i16 = row.try_get("tile_min_zoom").map_err(map_sqlx)?;
-    let tile_max_zoom: i16 = row.try_get("tile_max_zoom").map_err(map_sqlx)?;
-    let render_min_zoom: i16 = row.try_get("render_min_zoom").map_err(map_sqlx)?;
-    let render_max_zoom: i16 = row.try_get("render_max_zoom").map_err(map_sqlx)?;
-    let tile_zoom = ZoomRange::new(i16_to_u8(tile_min_zoom)?, i16_to_u8(tile_max_zoom)?)
-        .map_err(|e| CatalogError::Infrastructure(e.to_string()))?;
-    let render_zoom = ZoomRange::new(i16_to_u8(render_min_zoom)?, i16_to_u8(render_max_zoom)?)
-        .map_err(|e| CatalogError::Infrastructure(e.to_string()))?;
-    let tilejson_object_key_raw: String = row.try_get("tilejson_object_key").map_err(map_sqlx)?;
-    let tilejson_object_key = ObjectKey::parse(&tilejson_object_key_raw)
-        .map_err(|e| CatalogError::Infrastructure(e.to_string()))?;
-    let object_key_prefix_raw: String = row.try_get("object_key_prefix").map_err(map_sqlx)?;
-    let object_key_prefix = ObjectKeyPrefix::parse(&object_key_prefix_raw)
-        .map_err(|e| CatalogError::Infrastructure(e.to_string()))?;
-    let flat_tile_count = i64_to_u64(row.try_get("flat_tile_count").map_err(map_sqlx)?)?;
-    let flat_tile_total_bytes =
-        i64_to_u64(row.try_get("flat_tile_total_bytes").map_err(map_sqlx)?)?;
-    let source_record_id = SourceRecordId::new(
-        row.try_get::<Uuid, _>("source_record_id")
-            .map_err(map_sqlx)?,
-    );
-    let tilejson_file_asset_id = FileAssetId::new(
-        row.try_get::<Uuid, _>("tilejson_file_asset_id")
-            .map_err(map_sqlx)?,
-    );
-
-    Ok(VectorTileArtifact {
-        id: VectorTileArtifactId::new(row.try_get::<Uuid, _>("id").map_err(map_sqlx)?),
-        manifest_id: VectorTileManifestId::new(
-            row.try_get::<Uuid, _>("manifest_id").map_err(map_sqlx)?,
-        ),
-        layer: row.try_get("layer").map_err(map_sqlx)?,
-        source_layer: row.try_get("source_layer").map_err(map_sqlx)?,
-        tile_zoom,
-        render_zoom,
-        tilejson_object_key,
-        object_key_prefix,
-        flat_tile_count,
-        flat_tile_total_bytes,
-        lineage: VectorTileLineage {
-            source_record_id,
-            manifest_file_asset_id,
-            tilejson_file_asset_id,
-            source_file_asset_ids,
-        },
-        created_at: row
-            .try_get::<DateTime<Utc>, _>("created_at")
-            .map_err(map_sqlx)?,
-        updated_at: row
-            .try_get::<DateTime<Utc>, _>("updated_at")
-            .map_err(map_sqlx)?,
-        version: row.try_get("version").map_err(map_sqlx)?,
-    })
-}
-
 #[allow(clippy::needless_pass_by_value)]
 pub fn map_sqlx(e: sqlx::Error) -> CatalogError {
     CatalogError::Infrastructure(e.to_string())
@@ -434,14 +337,6 @@ fn i64_to_u64_named(field_name: &str, value: i64) -> Result<u64, CatalogError> {
     u64::try_from(value).map_err(|_| {
         CatalogError::Infrastructure(format!(
             "{field_name} {value} is negative in DB (CHECK constraint should have caught this)"
-        ))
-    })
-}
-
-fn i16_to_u8(value: i16) -> Result<u8, CatalogError> {
-    u8::try_from(value).map_err(|_| {
-        CatalogError::Infrastructure(format!(
-            "zoom {value} is outside u8 range (CHECK constraint should have caught this)"
         ))
     })
 }
