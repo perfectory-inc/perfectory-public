@@ -2,6 +2,10 @@
 //! share once the handoff is prepared.
 
 use super::*;
+use foundation_outbox::object_storage::{
+    create_only_copy_and_rehash, CreateOnlyCopyObjectRequest, StreamingObjectRehash,
+    SINGLE_COPY_MAX_BYTES,
+};
 
 /// What the bake produced before anything is written: the archive, the maxzoom id gate (the SHA-256
 /// of its id hashes and the sub-pixel ids it allowed to be missing, ADR-0262), and — when the active release came from another oven — the first-release equivalence
@@ -245,7 +249,7 @@ pub(super) async fn bake_and_upload(
     upload_gated(
         config,
         &upload,
-        (&archive, &id_gate),
+        (Archive::File(&archive), &id_gate),
         equivalence,
         &Facts::of(&summary),
     )
@@ -273,13 +277,27 @@ impl Facts {
     }
 }
 
-/// Uploads a gated archive create-only to its release key and rehashes it, and digests the
+/// Where a gated archive's bytes are when it is published.
+pub(super) enum Archive<'a> {
+    /// The task's own file: uploaded.
+    File(&'a Path),
+    /// An object already in the tile derivatives bucket (the merge's archive), with its bytes'
+    /// rehash: copied server-side, so publishing it sends no byte out of the task (W140: the
+    /// release re-uploaded the merged archive it had just downloaded, 8.8 GB of internet egress a
+    /// national parcel bake on 2026-12-10).
+    Stored {
+        key: &'a str,
+        rehash: &'a StreamingObjectRehash,
+    },
+}
+
+/// Uploads (or copies) a gated archive create-only to its release key and rehashes it, and digests the
 /// evidence the build result records: the maxzoom id gate and the first-release equivalence verdict
 /// (`upload.skipped` when the active release came from this oven).
 pub(super) async fn upload_gated(
     config: &Config,
     upload: &Upload<'_>,
-    (archive, id_gate): (&Path, &IdGate),
+    (archive, id_gate): (Archive<'_>, &IdGate),
     equivalence: Value,
     facts: &Facts,
 ) -> anyhow::Result<(BuildEvidenceDigest, ValidatedPmtilesArtifact)> {
@@ -292,7 +310,24 @@ pub(super) async fn upload_gated(
     );
     let reader = R2ObjectStorage::from_config(storage.reader_config());
     let writer = R2ObjectStorage::from_config(storage.writer);
-    let verified = create_only_upload_and_rehash(&writer, &reader, archive, &object_key).await?;
+    let verified = match archive {
+        Archive::File(path) => {
+            create_only_upload_and_rehash(&writer, &reader, path, &object_key).await?
+        }
+        Archive::Stored { key, rehash } => create_only_copy_and_rehash(
+            &writer,
+            &reader,
+            CreateOnlyCopyObjectRequest {
+                source_key: key.to_owned(),
+                destination_key: object_key.clone(),
+                size_bytes: rehash.size_bytes,
+                single_copy_max_bytes: SINGLE_COPY_MAX_BYTES,
+            },
+            rehash,
+        )
+        .await
+        .with_context(|| format!("create-only PMTiles copy of {key} to {object_key} failed"))?,
+    };
     let source_id = static_release_martin_source_id(&config.unit_key, release_id);
     let evidence = serde_json::to_vec(&serde_json::json!({
         "schema_version": 2,

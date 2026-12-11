@@ -19,11 +19,11 @@
 use std::collections::BTreeMap;
 use std::io::{BufWriter, Write as _};
 
-use foundation_outbox::object_storage::R2ObjectStorage;
+use foundation_outbox::object_storage::{ObjectStorageStreamingService as _, R2ObjectStorage};
 use foundation_publisher_core::ledger_pool;
 use serde::{Deserialize, Serialize};
 
-use super::upload::{gate_built, upload_gated, Classify, Facts, Upload};
+use super::upload::{gate_built, upload_gated, Archive, Classify, Facts, Upload};
 use super::*;
 
 /// The R2 root of a unit's cached prefix archives and merged archives (root ADR-0618 §3). Never
@@ -731,9 +731,14 @@ pub async fn release(evidence_key: &str, run_id: &str) -> anyhow::Result<bool> {
         unchanged(&config.unit_key, &active.snapshot);
         return Ok(false);
     }
-    let work = fresh_work(&config, "release")?;
-    let archive = work.join("merged.pmtiles");
-    download(&reader, &evidence.merged_key, &archive).await?;
+    // The merged archive's bytes as stored: the release copies it server-side and checks the copy
+    // against them (W140), so the task reads it once and writes nothing to R2 but the copy request.
+    let rehash = reader
+        .read_object_sha256_and_size_by_rehash(&evidence.merged_key)
+        .await
+        .with_context(|| format!("the merged archive {}", evidence.merged_key))?
+        .with_context(|| format!("the merged archive {} is gone", evidence.merged_key))?;
+    let (archive_key, rehash) = (evidence.merged_key.as_str(), &rehash);
     let id_gate = IdGate {
         digest: evidence
             .ids_digest
@@ -751,13 +756,8 @@ pub async fn release(evidence_key: &str, run_id: &str) -> anyhow::Result<bool> {
         &served,
         evidence.recipe.clone(),
         |build_job_id| {
-            let (config, archive, id_gate, equivalence, facts) = (
-                &config,
-                &archive,
-                &id_gate,
-                evidence.equivalence.clone(),
-                &facts,
-            );
+            let (config, id_gate, equivalence, facts) =
+                (&config, &id_gate, evidence.equivalence.clone(), &facts);
             async move {
                 upload_gated(
                     config,
@@ -771,7 +771,13 @@ pub async fn release(evidence_key: &str, run_id: &str) -> anyhow::Result<bool> {
                         compare_with,
                         skipped,
                     },
-                    (archive, id_gate),
+                    (
+                        Archive::Stored {
+                            key: archive_key,
+                            rehash,
+                        },
+                        id_gate,
+                    ),
                     equivalence,
                     facts,
                 )
@@ -780,9 +786,6 @@ pub async fn release(evidence_key: &str, run_id: &str) -> anyhow::Result<bool> {
         },
     )
     .await;
-    if let Err(error) = std::fs::remove_dir_all(&work) {
-        tracing::warn!(path = %work.display(), error = %error, "failed to remove the release work directory");
-    }
     pool.close().await;
     published.map(|()| true)
 }
