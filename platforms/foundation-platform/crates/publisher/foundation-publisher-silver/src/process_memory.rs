@@ -50,9 +50,21 @@ pub fn workers_that_fit(
 ///
 /// A command sizes parallel work from what one unit of it actually took. `None` without it
 /// (cgroup v1, a kernel before 5.19, not Linux).
+///
+/// On ECS, where a container's cgroup shows no peak of its own, it is the task's: the sum of its
+/// containers' `memory_stats.max_usage` from the task metadata endpoint ([`ECS_METADATA_ENV`]),
+/// the same source [`available_bytes`] falls back to (W138, 2026-12-11: every Fargate run's peak
+/// read `None`, so the land lanes' regions ran one at a time and the summaries' peaks were null).
 #[must_use]
 pub fn cgroup_peak_bytes() -> Option<u64> {
-    cgroup_peak_bytes_from(&|path| std::fs::read_to_string(path).ok())
+    cgroup_peak_bytes_from(&|path| std::fs::read_to_string(path).ok()).or_else(ecs_task_peak)
+}
+
+/// The ECS task's peak memory: the sum of its containers' `memory_stats.max_usage`; `None` off
+/// ECS, or when no container reports one.
+fn ecs_task_peak() -> Option<u64> {
+    let base = settings::one(ECS_METADATA_ENV).ok().flatten()?;
+    task_peak_bytes(&ecs_get(&base, "/task/stats")?)
 }
 
 /// [`cgroup_peak_bytes`] over an injected file reader.
@@ -144,6 +156,18 @@ fn task_limit_bytes(task: &str) -> Option<u64> {
             let whole = mib as u64;
             whole.saturating_mul(MIB)
         })
+}
+
+/// The sum of every container's `memory_stats.max_usage` of a task stats answer; `None` when no
+/// container reports one.
+fn task_peak_bytes(stats: &str) -> Option<u64> {
+    let value: serde_json::Value = serde_json::from_str(stats).ok()?;
+    let peaks: Vec<u64> = value
+        .as_object()?
+        .values()
+        .filter_map(|container| container.get("memory_stats")?.get("max_usage")?.as_u64())
+        .collect();
+    (!peaks.is_empty()).then(|| peaks.iter().sum())
 }
 
 /// The sum of every container's `memory_stats.usage` of a task stats answer.
@@ -410,6 +434,9 @@ mod tests {
         assert_eq!(task_limit_bytes(r#"{"Cluster":"synthetic"}"#), None);
         let stats = r#"{"a1":{"memory_stats":{"usage":1073741824}},"b2":{"memory_stats":{"usage":536870912}},"c3":null}"#;
         assert_eq!(task_usage_bytes(stats), Some(GIB + GIB / 2));
+        let peaks = r#"{"a1":{"memory_stats":{"usage":1,"max_usage":2147483648}},"b2":{"memory_stats":{"max_usage":1073741824}},"c3":null}"#;
+        assert_eq!(task_peak_bytes(peaks), Some(3 * GIB));
+        assert_eq!(task_peak_bytes(stats), None, "no container reports a peak");
         assert_eq!(
             split_http_uri("http://169.254.170.2/v4/synthetic-id"),
             Some(("169.254.170.2:80".to_owned(), "/v4/synthetic-id".to_owned()))
