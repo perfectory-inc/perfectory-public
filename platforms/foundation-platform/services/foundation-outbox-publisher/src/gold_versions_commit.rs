@@ -1068,11 +1068,15 @@ fn stage_in_ranges(
 /// text unless one value of `first` alone passes it: one range, with no filter, when the rows fit.
 ///
 /// One file a 시도 sorted by its key (root ADR-0564 §2) ran `DuckDB` out of memory on 서울's
-/// 641,810 실거래 documents (2026-12-11, run 3f251371: 9.4 GiB): its sort keeps large strings in
-/// memory where its aggregates spill. Sorted a range at a time, each file is still sorted by the
-/// key, the files of a value follow one another, and none passes the size a commit reads whole
-/// (root ADR-0599 §4). `max_bytes` is a constant, not the engine's memory, so the same batch cuts
-/// the same files on any task.
+/// 641,810 실거래 documents (2026-12-11, run 3f251371: 9.4 GiB): its sort does not spill rows that
+/// hold strings of about 4 KB or more, where the same bytes in shorter strings sort under the same
+/// limit (duckdb/duckdb#30189, 1.5.6 to 2.0.1). Sorted a range at a time, each file is still sorted
+/// by the key, the files of a value follow one another, and none passes the size a commit reads
+/// whole (root ADR-0599 §4). `max_bytes` is a constant, not the engine's memory, so the same batch
+/// cuts the same files on any task.
+///
+/// Remove the cut for the size a commit reads alone (`write_split`'s bound) once the `DuckDB` this
+/// crate bundles carries the fix of duckdb/duckdb#30189.
 fn key_ranges(
     connection: &Connection,
     shape: &foundation_publisher_core::lakehouse_data_commit::TableShape,
@@ -1097,12 +1101,7 @@ fn key_ranges(
     let bytes = shape
         .fields
         .iter()
-        .map(|field| {
-            format!(
-                "coalesce(strlen(CAST(\"{}\" AS VARCHAR)), 0)",
-                field.name
-            )
-        })
+        .map(|field| format!("coalesce(strlen(CAST(\"{}\" AS VARCHAR)), 0)", field.name))
         .collect::<Vec<_>>()
         .join(" + ");
     let cast = format!("CAST(\"{first}\" AS VARCHAR)");
