@@ -1156,5 +1156,20 @@ class ADeclaredRebuild(unittest.TestCase):
         self.assertEqual(source.count("collect_lane.asset_code_version("), 2)
 
 
+class AHandoffLaneGetsTheWorkStore(unittest.TestCase):
+    def test_only_a_lane_naming_a_work_prefix_gets_the_bucket_and_region(self):
+        platform = collect_lane.contract()
+        lanes = platform["collect"]["lanes"]
+        handoff = [lane for lane in lanes.values()
+                   if any(p.startswith("work/") for p in [*lane["write_prefixes"], *lane.get("read_prefixes", [])])]
+        self.assertTrue(handoff)
+        self.assertEqual(collect_lane.work_environment(platform, handoff[0]), {
+            "FOUNDATION_PLATFORM_WORK_BUCKET": platform["collect"]["work_store"]["bucket"],
+            "FOUNDATION_PLATFORM_WORK_REGION": platform["region"],
+        })
+        plain = next(lane for lane in lanes.values() if lane not in handoff)
+        self.assertEqual(collect_lane.work_environment(platform, plain), {})
+
+
 if __name__ == "__main__":
     unittest.main()

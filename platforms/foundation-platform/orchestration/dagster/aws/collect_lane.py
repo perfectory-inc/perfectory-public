@@ -1001,6 +1001,16 @@ def tile_environment(lane, credentials, refresh):
 MAP_EDIT_WRITE_TOKEN = "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN"
 
 
+def work_environment(platform, lane):
+    """The work store (contract collect.work_store, W140) for a lane that names a work/ prefix: the S3 bucket in the
+    account's Region its run hands its intermediate files through, reached with its task role (infra/aws collect.tf)."""
+    prefixes = [*lane["write_prefixes"], *lane.get("read_prefixes", [])]
+    if not any(prefix.startswith("work/") for prefix in prefixes):
+        return {}
+    return {"FOUNDATION_PLATFORM_WORK_BUCKET": platform["collect"]["work_store"]["bucket"],
+            "FOUNDATION_PLATFORM_WORK_REGION": platform["region"]}
+
+
 def map_edit_environment(lane):
     """The map edit gateway's address the contract gives (r2-connections map_edit_gateway), for a lane that holds a
     token the gateway mints (collect.minted_source_secrets: the tile releases' writer, the ledger lane's reader);
@@ -1098,6 +1108,7 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
                    **tile_environment(lane, credentials,
                                       {role: credential_process(job_id, run_id, role) for role in TILE_ROLES}),
                    **map_edit_environment(lane),
+                   **work_environment(platform, lane),
                    **disk_environment(job_id),
                    ALLOWED_TABLES_ENV: tables_setting(job_id)}
             if files is not None:

@@ -6,6 +6,7 @@ mod lakehouse_settings;
 mod namespace;
 mod read_retry;
 mod streaming;
+mod work_store;
 mod write_retry;
 mod written;
 
@@ -19,6 +20,10 @@ pub use namespace::{
 };
 pub use streaming::{
     R2MultipartUploadReport, R2MultipartUploadWriter, R2ReadRequestMetrics, R2SeekableObjectReader,
+};
+pub use work_store::{
+    work_store_credentials, WorkStoreCredentials, WorkStoreSettings, WORK_BUCKET_ENV,
+    WORK_REGION_ENV,
 };
 pub use written::r2_bytes_written;
 

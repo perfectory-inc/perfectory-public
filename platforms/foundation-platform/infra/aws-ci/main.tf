@@ -37,6 +37,8 @@ locals {
   audit_bucket = "arn:aws:s3:::${local.contract.audit.bucket}"
   # The load test's files (infra/aws check.tf, root ADR-0649 PR B).
   load_results_bucket = "arn:aws:s3:::${local.contract.checks.load.results.bucket}"
+  # The work store (infra/aws work.tf, contract collect.work_store): the runs' handoffs.
+  work_bucket = "arn:aws:s3:::${local.contract.collect.work_store.bucket}"
   # The workload boundary, the fixed layer's (infra/aws-ci-root), by the name it keeps.
   workload_boundary = "arn:aws:iam::${local.account}:policy${local.ci.path}${local.ci.boundary}"
 }

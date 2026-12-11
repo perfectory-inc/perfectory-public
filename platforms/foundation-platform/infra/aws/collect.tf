@@ -36,6 +36,13 @@ locals {
       read_prefixes  = ["control/by-pnu-gate-sample/"]
     }
   })
+  # A lane's work/<source>/ prefixes (contract collect.work_store): the ones it writes and the ones it only reads, in the
+  # work store's bucket (work.tf), not on R2.
+  work_bucket = "arn:aws:s3:::${local.contract.collect.work_store.bucket}"
+  lane_work = { for id, lane in local.collect.lanes : id => {
+    write = [for prefix in lane.write_prefixes : prefix if startswith(prefix, "work/")]
+    read  = [for prefix in try(lane.read_prefixes, []) : prefix if startswith(prefix, "work/") && !contains(lane.write_prefixes, prefix)]
+  } }
   # Its caller is infra/aws-ci's role perfectory-ci-cloudflare, which may invoke this alias alone.
   by_pnu_smoke = local.contract.ci.cloudflare.vend_alias
   # The lanes the Lakekeeper catalog grants a table (generated from the pipeline graph), and the catalog's name,
@@ -282,6 +289,36 @@ data "aws_iam_policy_document" "lane" {
       sid       = "ReadItsSourceKeys"
       actions   = ["secretsmanager:GetSecretValue"]
       resources = [for name in statement.value : aws_secretsmanager_secret.source[name].arn]
+    }
+  }
+  # Its handoffs in the work store (work.tf): list, write and delete its own work/ prefixes, read the ones it only reads.
+  dynamic "statement" {
+    for_each = length(concat(local.lane_work[each.key].write, local.lane_work[each.key].read)) > 0 ? [local.lane_work[each.key]] : []
+    content {
+      sid       = "ListItsWorkPrefixes"
+      actions   = ["s3:ListBucket"]
+      resources = [local.work_bucket]
+      condition {
+        test     = "StringLike"
+        variable = "s3:prefix"
+        values   = [for prefix in concat(statement.value.write, statement.value.read) : "${prefix}*"]
+      }
+    }
+  }
+  dynamic "statement" {
+    for_each = length(local.lane_work[each.key].write) > 0 ? [local.lane_work[each.key].write] : []
+    content {
+      sid       = "WriteItsWorkPrefixes"
+      actions   = ["s3:AbortMultipartUpload", "s3:DeleteObject", "s3:GetObject", "s3:PutObject"]
+      resources = [for prefix in statement.value : "${local.work_bucket}/${prefix}*"]
+    }
+  }
+  dynamic "statement" {
+    for_each = length(local.lane_work[each.key].read) > 0 ? [local.lane_work[each.key].read] : []
+    content {
+      sid       = "ReadItsWorkPrefixes"
+      actions   = ["s3:GetObject"]
+      resources = [for prefix in statement.value : "${local.work_bucket}/${prefix}*"]
     }
   }
   # Its catalog client: its own client's parameters and the catalog's address, in one GetParameters, and the decryption
