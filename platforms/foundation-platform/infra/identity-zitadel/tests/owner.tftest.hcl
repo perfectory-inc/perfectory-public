@@ -46,6 +46,11 @@ run "the_owner_is_found_at_the_org_domain" {
     values = { user_ids = ["999999999999999999"] }
   }
   assert {
+    condition     = keys(zitadel_instance_trusted_domain.console) == ["console.perfectory.io"]
+    error_message = "Every https console origin must be a trusted domain of the instance (the sign-in relay)."
+  }
+
+  assert {
     condition     = zitadel_email_provider_smtp.ses.host == "email-smtp.ap-northeast-2.amazonaws.com:587" && zitadel_email_provider_smtp.ses.tls && zitadel_email_provider_smtp.ses.sender_address == "no-reply@perfectory.io"
     error_message = "Zitadel's mail goes to SES's SMTP endpoint on 587 with STARTTLS, as the contract's sender"
   }
