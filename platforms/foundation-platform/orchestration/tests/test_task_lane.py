@@ -264,6 +264,9 @@ class TheTaskReportsAsTheLaneRunner(unittest.TestCase):
                message("closed", exception=None)]
         self.assertEqual(task_lane.report_of(ran, 0), collect_lane.Report(outcome="changed", summary={"files": {}}))
         self.assertEqual(task_lane.report_of([], 1).failed, "the command exited 1")
+        # How it exited goes back to the run, which decides from it whether the step runs again (retried_in_run).
+        self.assertEqual(task_lane.report_of([], 65).code, 65)
+        self.assertIsNone(task_lane.report_of(ran, 0).code)
 
     def test_the_command_runs_under_a_session_of_its_own(self):
         seen = {}

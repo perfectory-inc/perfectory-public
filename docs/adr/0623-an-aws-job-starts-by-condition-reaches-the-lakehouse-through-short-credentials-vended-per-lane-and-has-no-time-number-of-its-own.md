@@ -366,3 +366,25 @@ Dagster 1.13.27 의 run 재시도에는 기다림 설정이 없다(`run_retries`
 - **비용.** 고쳐지지 않은 레인은 릴리스마다 run 하나를 더 쓴다. 명령마다 code version 을 두면(정리 장부 W134 12-10 줄) 그 명령이
   닿는 소스가 바뀐 릴리스에서만 묻게 된다.
 - 시험: `test_dagster_aws_collectors.WhatARunReports.test_a_load_stopped_on_a_spent_budget_is_asked_again_once_when_the_release_changes`.
+
+## 2026-12-11 덧붙임: run 안의 재시도는 지나갈 수 있는 실패에만 (W129, 코디네이터 msg_c45ecc8d929f)
+
+2026-12-09 의 재시도 정책은 실패를 가리지 않고 run 안에서 네 번 더 돌렸다. 하루(12-10..11) 동안 굽기 run 81 개가
+그렇게 실패했다. 실패한 run 마다 약 51 분(대기 1+3+7+15 분과 시도 다섯)이 들었고, 합쳐 약 37 vCPU-h 였다. 원인은 모두 같은
+코드·입력에서 다시 나는 실패였다: 연 때의 디스크 검사, Basin 계약 조회, 저장 드라이버. 적재는 그 위에 실패한 뒤 대기 cron 의
+tick 마다 다시 요청되므로(12-10 덧붙임), 결정적인 실패 하나가 run 다섯 × 시도 다섯으로 돌았다.
+
+- **분류는 한 곳이다.** `collect_lane.retried_in_run(load, report)` 가 실패한 단계를 run 안에서 다시 돌릴지 정한다. 명령의
+  종료 코드(`Report.code`: Pipes 실행기, 태스크 레인, 타일 레인이 모두 싣는다)로만 정한다.
+  - 플랫폼의 실패: 명령이 돌지 않았거나(그 앞의 AWS 호출), 신호로 끝났거나(OOM kill, 잃은 작업자), 어떻게 끝났는지 모른다.
+    다시 돈다.
+  - 입력 거부: 종료 코드 65. 발행기의 `foundation_publisher_core::refusal::REFUSED_EXIT_CODE` 와 같은 수이고, 시험이 둘을
+    묶는다. 다시 돌지 않는다. Kubernetes `podFailurePolicy` 의 `FailJob` 이 종료 코드로 가르는 선과 같다.
+  - 그 밖의 종료: 적재는 run 안에서 다시 돌지 않는다. 다음 요청은 `failed_again` 이 대기 cron 의 다음 tick 에 예산 안에서
+    한다. 지나가는 장애(12-09 의 카탈로그 503)에 필요한 재시도가 그것이다. 수집기는 다시 돈다. 다음 박자 전에는 아무것도 다시
+    묻지 않고, 수집기는 저장한 상태에서 이어간다.
+- 규칙으로 멈춤(`stopped`)과 다 쓴 예산(`spent`)은 그대로다. 둘 다 이 분류보다 먼저 재시도를 끈다.
+- **효과.** 결정적인 적재 실패 하나는 run 다섯 × 시도 하나가 된다(전에는 시도 다섯). 같은 코드·입력에서 다섯 번째 run 뒤에는
+  예산이 멈춘다.
+- 시험: `test_aws_collect_lane.AFailureIsRetriedInItsRunOnlyWhenARetryCanPass`,
+  `test_dagster_aws_collectors.WhatARunReports.test_a_step_runs_again_in_its_run_only_on_a_failure_a_retry_can_pass`.

@@ -634,6 +634,30 @@ def step_retry(platform):
             "jitter": retry["jitter"]}
 
 
+# A refusal of the command's inputs, which a retry with the same inputs refuses again: sysexits' EX_DATAERR, as
+# foundation_publisher_core::refusal::REFUSED_EXIT_CODE (the same number; test_aws_collect_lane holds them together).
+REFUSED_EXIT = 65
+
+
+def retried_in_run(load, report):
+    """Whether a failed step runs again within its run (the lane's RetryPolicy, step_retry): the lanes' one
+    classification of a failure as passing or deterministic (coordinator 2026-12-11, root ADR-0623 addendum of that day).
+
+    - The platform's: the command did not run (an AWS call before it failed: `report` is None), or a signal ended it (an
+      OOM kill, a lost worker; a negative code), or it is not known how it exited. Retried.
+    - A refusal of its inputs (REFUSED_EXIT): the command says a retry refuses again. Not retried.
+    - Any other exit of a load: not retried within the run. failed_again asks for the load again at the waiting
+      cron's next tick, within the retry budget (FAILED_RUNS), and that is the retry a passing outage needs; within
+      the run the RetryPolicy only ran a deterministic failure five times (2026-12-10..11: about 51 minutes a failed
+      bake run, 81 such failures in a day, some 37 vCPU-h). A collector's is retried: nothing asks for it again before
+      its next beat, and it resumes from the state it saved."""
+    if report is None or report.code is None or report.code < 0:
+        return True
+    if report.code == REFUSED_EXIT:
+        return False
+    return not load
+
+
 def state_prefix(platform, job_id):
     return f"{platform['collect']['state_prefix']}{job_id}/"
 
@@ -648,6 +672,9 @@ class Report(typing.NamedTuple):
     record: object = None
     # The summary the command reported with its outcome (foundation_publisher_core::pipes::outcome), None without one.
     summary: object = None
+    # How the command exited when it failed: its exit code, negative for the signal that ended it; None when it exited
+    # 0 or did not run (retried_in_run).
+    code: int | None = None
 
 
 class RunFailed(Exception):

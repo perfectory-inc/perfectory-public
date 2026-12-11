@@ -437,6 +437,29 @@ class WhatARunReports(unittest.TestCase):
             verdicts.append(self.checks(result)["not_stopped"])
         self.assertEqual(verdicts, [True, False])
 
+    def test_a_step_runs_again_in_its_run_only_on_a_failure_a_retry_can_pass(self):
+        # Coordinator 2026-12-11 (collect_lane.retried_in_run): a load's command that exited 1 is asked again by
+        # failed_again's next tick, not four more times in the run; an AWS call that failed before the command is the
+        # platform's and runs again. A collector's exit 1 runs again; its refusal of the inputs does not.
+        _, collect_lane = load(hosted=set())
+        restarts = {}
+        for job, name, report in (
+                ("industrial_land_sale_notice_silver", "load exit 1", collect_lane.Report(failed="x", code=1)),
+                ("industrial_land_sale_notice_silver", "load before its command", None),
+                ("onbid_public_auction_collect", "collector exit 1", collect_lane.Report(failed="x", code=1)),
+                ("onbid_public_auction_collect", "collector refusal",
+                 collect_lane.Report(failed="x", code=collect_lane.REFUSED_EXIT))):
+            self.JOB = job
+
+            def failed(*args, report=report, **kwargs):
+                raise collect_lane.RunFailed("the command failed", report)
+
+            result, _ = self.run_lane(failed, step_retry=RETRY_AT_ONCE)
+            self.assertFalse(result.success)
+            restarts[name] = sum(event.event_type_value == "STEP_RESTARTED" for event in result.all_events)
+        self.assertEqual(restarts, {"load exit 1": 0, "load before its command": 1, "collector exit 1": 1,
+                                    "collector refusal": 0})
+
     def test_a_load_failing_again_with_nothing_changed_stops_past_the_retry_budget_and_counts_its_runs(self):
         # Coordinator 2026-12-10 (W134): a failure that comes back with the lane's code and inputs unchanged is treated
         # as a rule's stop once the lanes' one retry budget (collect.step_retry max_retries, the runs after the first)

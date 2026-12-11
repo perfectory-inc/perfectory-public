@@ -526,7 +526,8 @@ def pipes_launcher(context, platform, key, done, checks=True):
     def launch(argv, env):
         invocation, code = run_under_pipes(context, argv, env, extras, termination_timeout)
         if code != 0:
-            return collect_lane.Report(failed=f"External execution process failed with code {code}", record=invocation)
+            return collect_lane.Report(failed=f"External execution process failed with code {code}", record=invocation,
+                                       code=code)
         results = invocation.get_results(implicit_materializations=False)
         checks = {result.check_name: result for result in results if isinstance(result, AssetCheckResult)}
         ready = checks.get(READY)
@@ -755,12 +756,16 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                  [each for each in keys if each in context.selected_asset_keys]) if load else {}
             count = failed_runs(context.instance, run_id, seen) if load else 1
             spent = load and not stopped and count > collect_lane.step_retry(platform)["max_retries"]
+            retried = collect_lane.retried_in_run(load, error.report)
             if stopped:
                 # A rule ended the run (contract collect.step_retry_reason): a retry would only meet it again.
                 context.log.info(f"{job_id}: stopped by a rule; this step is not retried")
             elif spent:
                 context.log.info(f"{job_id}: run {count} to fail with its code and inputs unchanged, past the retry "
                                  "budget; this step is not retried, and the lane is asked for again when they change")
+            elif not retried:
+                context.log.info(f"{job_id}: its command failed (exit {error.report.code}); this step is not retried in "
+                                 "this run" + (", and the waiting cron's next tick asks for the load again" if load else ""))
             yield from in_selection(step_results(error.report, [
                 AssetCheckResult(check_name=READY, asset_key=key, passed=True),
                 AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
@@ -769,7 +774,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 *unstopped(not (stopped or spent), {"failed": str(error), FAILED_RUNS: count, SPENT: spent}, seen)], {},
                 decided=True), context)
             # Dagster's RetryPolicy passes over a Failure that allows no retry (1.13.27 plan/utils.py).
-            raise Failure(str(error), allow_retries=not (stopped or spent)) from None
+            raise Failure(str(error), allow_retries=retried and not (stopped or spent)) from None
         word = result["outcome"]
         if result["report"].outcome is None:
             context.log.warning(f"{job_id}: the command reported no outcome; it counts as {word}, as on the host")
