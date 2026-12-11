@@ -175,12 +175,9 @@ fn registry_source(
 }
 
 /// The chain readers take once [`ID_RULES_VERSION`] has caught up (root ADR-0645 §6, 2026-12-09
-/// addendum).
-///
-/// [`EARLIER_ID_RULES_VERSION`] until the first run's counts per 시도 (`earlier_kept`,
-/// `earlier_redirected`) and examples of each kind are reviewed; then [`ID_RULES_VERSION`], this line,
-/// before the next edition is served (this stage no longer advances the earlier chain).
-pub const READ_ID_RULES_VERSION: &str = EARLIER_ID_RULES_VERSION;
+/// addendum): this chain, since its first run's counts per 시도 (`earlier_kept`, `earlier_redirected`)
+/// were reviewed (W134b). This stage no longer advances the earlier chain.
+pub const READ_ID_RULES_VERSION: &str = ID_RULES_VERSION;
 
 /// The chain a reader of the registry as of an edition takes.
 ///
