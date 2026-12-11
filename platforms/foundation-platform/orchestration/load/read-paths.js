@@ -10,7 +10,7 @@
 // metrics, their thresholds and whether the SLO held to SUMMARY_PATH, which the runner prints as JSON lines.
 import exec from "k6/execution";
 import http from "k6/http";
-import { Counter } from "k6/metrics";
+import { Counter, Trend } from "k6/metrics";
 import { sleep } from "k6";
 
 const load = JSON.parse(open("../../config/load-test.contract.json"));
@@ -45,6 +45,15 @@ if (scenario.flow === "journey") {
 }
 
 const edge = new Counter("edge_answers");
+// Where an answer's time went, from the front door's Server-Timing (CloudFront: cdn-upstream-fbl is its wait for the
+// origin's first byte on a miss, cdn-downstream-fbl its first byte to us; Cloudflare's cfWorker is the Worker's) and
+// the whole answer by the front door's cache verdict, so a miss's cost is its own number.
+const latency = new Trend("edge_latency_ms", true);
+const timings = {
+  "cdn-upstream-fbl": new Trend("edge_upstream_fbl_ms", true),
+  "cdn-downstream-fbl": new Trend("edge_downstream_fbl_ms", true),
+  cfWorker: new Trend("edge_worker_ms", true),
+};
 
 // The SLO and the abort, from the contract alone.
 const thresholds = {
@@ -61,6 +70,10 @@ for (const kind of kinds) {
   for (const cache of load.report.caches) report("kind:" + kind + ",cache:" + cache);
   for (const cache of load.report.cf_caches) report("kind:" + kind + ",cf_cache:" + cache);
   for (const status of load.report.statuses) report("kind:" + kind + ",status:" + status);
+}
+for (const kind of kinds) {
+  for (const cache of load.report.trend_caches) thresholds["edge_latency_ms{kind:" + kind + ",cache:" + cache + "}"] = ["max>=0"];
+  for (const name of ["edge_upstream_fbl_ms", "edge_downstream_fbl_ms", "edge_worker_ms"]) thresholds[name + "{kind:" + kind + "}"] = ["max>=0"];
 }
 for (const colo of load.report.colos) report("colo:" + colo);
 for (const pop of load.report.pops) report("pop:" + pop);
@@ -95,9 +108,16 @@ function count(response, kind) {
   const cfCache = response.headers["Cf-Cache-Status"];
   const ray = response.headers["Cf-Ray"];
   const pop = response.headers["X-Amz-Cf-Pop"];
+  const cache = xcache ? listed(xcache.split(" ")[0].toLowerCase(), load.report.caches) : "none";
+  latency.add(response.timings.duration, { kind, cache });
+  for (const part of (response.headers["Server-Timing"] || "").split(",")) {
+    const [name, ...fields] = part.trim().split(";");
+    const dur = fields.find((field) => field.startsWith("dur="));
+    if (timings[name] && dur) timings[name].add(Number(dur.slice(4)), { kind });
+  }
   edge.add(1, {
     kind,
-    cache: xcache ? listed(xcache.split(" ")[0].toLowerCase(), load.report.caches) : "none",
+    cache,
     cf_cache: cfCache ? listed(cfCache.toLowerCase(), load.report.cf_caches) : "none",
     colo: ray ? listed(ray.split("-").pop(), load.report.colos) : "none",
     pop: pop ? listed(pop.slice(0, 3), load.report.pops) : "none",

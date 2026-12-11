@@ -102,6 +102,11 @@
       "none",
       "other"
     ],
+    "trend_caches": [
+      "hit",
+      "miss",
+      "refreshhit"
+    ],
     "cf_caches": [
       "hit",
       "miss",
@@ -151,7 +156,7 @@
       "0",
       "other"
     ],
-    "reason": "The answer counts the summary carries per kind: the front door's X-Cache (hit, miss, ...), Cloudflare's cf-cache-status, the Cloudflare colo of cf-ray, the CloudFront edge of X-Amz-Cf-Pop and the status. k6 sums a tag only for a sub-metric it declares, so the values are listed; a value outside the list counts as other."
+    "reason": "The answer counts the summary carries per kind: the front door's X-Cache (hit, miss, ...), Cloudflare's cf-cache-status, the Cloudflare colo of cf-ray, the CloudFront edge of X-Amz-Cf-Pop and the status; and per kind the answer time by the front door's verdict (trend_caches) and the Server-Timing parts (CloudFront's wait for the origin and its first byte to us, the Worker's time), so the report tells the front door's edge from Cloudflare's and what a miss costs (coordinator 2026-12-11). k6 sums a tag only for a sub-metric it declares, so the values are listed; a value outside the list counts as other."
   },
   "scenarios": {
     "smoke": {
