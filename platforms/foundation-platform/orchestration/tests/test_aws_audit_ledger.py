@@ -93,8 +93,9 @@ class TheFetch(unittest.TestCase):
 
 class TheRestore(unittest.TestCase):
     def test_it_runs_only_once_the_window_pins_an_export(self):
-        self.assertIsNone(body("local.audit_ledger_export"))
-        self.assertIsNone(body("local.audit_ledger_sha256"))
+        # The window (2026-12-11) pinned the host's export by its name and its dump's sha256; null leaves nothing to run.
+        self.assertRegex(body("local.audit_ledger_export"), r"^\d{4}-\d{2}-\d{2}-audit-ledger$")
+        self.assertRegex(body("local.audit_ledger_sha256"), r"^[0-9a-f]{64}$")
         run = body("terraform_data.audit_ledger")
         self.assertEqual(run["count"], "${local.audit_ledger_export != null && local.audit_ledger_sha256 != null ? 1 : 0}")
         self.assertEqual(run["triggers_replace"], {"export": "${local.audit_ledger_export}",

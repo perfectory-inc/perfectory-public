@@ -18,10 +18,12 @@
 # identity ledger (identity-ledger.tf): the restore runs the dump as the tables' owner and other host jobs hold the key
 # that writes the exports' prefix. It runs when the name or digest changes; until the window both are null.
 locals {
-  # The host export to restore, `<date>-audit-ledger`, and its dump's sha256; set in the P3 window, once W136's
-  # migration (audit.chain_move, audit.record_move) is on this database.
-  audit_ledger_export = null
-  audit_ledger_sha256 = null
+  # The host export to restore, `<date>-audit-ledger`, and its dump's sha256, pinned in the P3 window (2026-12-11,
+  # W130c): the host's audit_import off (#2284), its last audit_digest (260) covering all 2,874 events and witnessed,
+  # audit_digest off (#2317), then bronze_ledger_export wrote this export at 06:53Z; the sha256 is the dump's, read back
+  # from the bucket. W136's migration (audit.chain_move, audit.record_move) is on this database (#2196).
+  audit_ledger_export = "2026-12-11-audit-ledger"
+  audit_ledger_sha256 = "59fd8b02ce9d5437bbd704c6b186f447569b2792353048cad510b96282775ce6"
   audit_ledger_volume = "move"
   audit_ledger_logs = merge(local.one_off_logs, {
     options = merge(local.one_off_logs.options, { awslogs-stream-prefix = "database-audit_ledger" })
