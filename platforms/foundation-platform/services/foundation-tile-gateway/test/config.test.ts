@@ -5,7 +5,9 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 import frontDoor from "../../../config/cdn-front-door.contract.json";
+import load from "../../../config/load-test.contract.json";
 import connectionContract from "../../../config/r2-connections.contract.json";
+import { rateLimitBinding } from "../../edge-visitor/limits.mjs";
 
 const gateway = connectionContract.vector_tile_gateway;
 
@@ -31,6 +33,8 @@ describe("generated Wrangler configuration", () => {
         binding: gateway.r2_binding,
         bucket_name: connectionContract.connections.tile_derivatives.expected_values.FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET,
       }],
+      // Each visitor's allowance (visitor_rate_limit, W139b), derived from the load test's visitor.
+      ratelimits: [rateLimitBinding(connectionContract, load, "vector_tile_gateway")],
     });
     expect(gateway.r2_binding).toMatch(/^FOUNDATION_PLATFORM_(?!R2_)[A-Z0-9_]+$/);
     expect(text).not.toMatch(/remote|account_id|access_key|secret/i);
@@ -58,6 +62,9 @@ describe("generated Wrangler configuration", () => {
       await mkdir(dirname(script), { recursive: true });
       await mkdir(dirname(contract), { recursive: true });
       await copyFile(new URL("../scripts/render-wrangler-config.mjs", import.meta.url), script);
+      await mkdir(join(fixture, "services/edge-visitor"), { recursive: true });
+      await copyFile(new URL("../../edge-visitor/limits.mjs", import.meta.url), join(fixture, "services/edge-visitor/limits.mjs"));
+      await writeFile(join(fixture, "config/load-test.contract.json"), JSON.stringify(load));
       await writeFile(contract, JSON.stringify(connectionContract));
       await writeFile(join(fixture, "config/cdn-front-door.contract.json"), JSON.stringify(frontDoor));
       const run = (mode: string) => spawnSync(process.execPath, [script, mode], { encoding: "utf8" });

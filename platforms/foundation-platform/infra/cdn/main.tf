@@ -166,6 +166,26 @@ resource "aws_cloudfront_cache_policy" "origin" {
   }
 }
 
+# What a caching door forwards beyond its cache key (W139b; r2-connections visitor_rate_limit): the visitor's address,
+# which CloudFront adds, so the Workers count each visitor and not CloudFront, and our load test's token header. Neither
+# is in the cache key: every visitor shares one copy.
+resource "aws_cloudfront_origin_request_policy" "visitor" {
+  name    = "perfectory-visitor-address"
+  comment = "The visitor's address and the load-test token to the Workers (W139b)"
+  cookies_config {
+    cookie_behavior = "none"
+  }
+  headers_config {
+    header_behavior = "whitelist"
+    headers {
+      items = [local.r2.visitor_rate_limit.viewer_address_header, local.r2.visitor_rate_limit.load_token_header]
+    }
+  }
+  query_strings_config {
+    query_string_behavior = "none"
+  }
+}
+
 data "aws_cloudfront_cache_policy" "disabled" {
   name = "Managed-CachingDisabled"
 }
@@ -236,7 +256,7 @@ resource "aws_cloudfront_distribution" "door" {
     allowed_methods            = each.value.caching == "origin" ? ["GET", "HEAD", "OPTIONS"] : local.every_method
     cached_methods             = each.value.caching == "origin" ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
     cache_policy_id            = each.value.caching == "origin" ? aws_cloudfront_cache_policy.origin.id : data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id   = each.value.caching == "origin" ? null : data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
+    origin_request_policy_id   = each.value.caching == "origin" ? aws_cloudfront_origin_request_policy.visitor.id : data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.timing.id
   }
 

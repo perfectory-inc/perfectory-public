@@ -2,6 +2,7 @@ import {
   Compression, findTile, PMTiles, ResolvedValueCache, TileType, zxyToTileId, type RangeResponse, type Source,
 } from "pmtiles";
 import connectionContract from "../../../config/r2-connections.contract.json";
+import { tooManyRequests, type VisitorRateLimit, visitorRateLimitBinding, visitorSpent } from "../../edge-visitor/visitor";
 
 const policy = connectionContract.vector_tile_gateway;
 // Root ADR-0323: a unit listed here serves its base archive plus the patch its manifest names.
@@ -16,7 +17,7 @@ const archiveCache = new ResolvedValueCache(64);
 const emptyTileCacheHeader = "X-Foundation-Empty-Tile";
 
 interface Env {
-  [binding: string]: string | Pick<R2Bucket, "get">;
+  [binding: string]: string | Pick<R2Bucket, "get"> | VisitorRateLimit;
 }
 
 interface TileAddress {
@@ -226,6 +227,10 @@ async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Pro
     headers.set("Access-Control-Allow-Headers", "If-None-Match");
     headers.set("Access-Control-Max-Age", "86400");
     return new Response(null, { status: 204, headers });
+  }
+  // Each visitor's allowance (contract visitor_rate_limit, W139b): counted before any R2 or cache work.
+  if (await visitorSpent(request, env[visitorRateLimitBinding], env[policy.load_token_binding])) {
+    return tooManyRequests(corsHeaders(origin, allowed));
   }
 
   let key = `${objectRoot}/${tile.sourceId}${policy.object_key.suffix}`;

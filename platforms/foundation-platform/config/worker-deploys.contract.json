@@ -11,6 +11,7 @@
       "wrangler_config": "wrangler.parcel.jsonc",
       "inputs": [
         "services/foundation-by-pnu-gateway",
+        "services/edge-visitor",
         "config/r2-connections.contract.json",
         "config/cdn-front-door.contract.json",
         "contracts/schema-registry/registry.json"
@@ -28,6 +29,7 @@
       "wrangler_config": "wrangler.building.jsonc",
       "inputs": [
         "services/foundation-by-pnu-gateway",
+        "services/edge-visitor",
         "config/r2-connections.contract.json",
         "config/cdn-front-door.contract.json",
         "contracts/schema-registry/registry.json"
@@ -45,6 +47,7 @@
       "wrangler_config": "wrangler.unit-price.jsonc",
       "inputs": [
         "services/foundation-by-pnu-gateway",
+        "services/edge-visitor",
         "config/r2-connections.contract.json",
         "config/cdn-front-door.contract.json",
         "contracts/schema-registry/registry.json"
@@ -62,6 +65,7 @@
       "wrangler_config": "wrangler.jsonc",
       "inputs": [
         "services/foundation-tile-gateway",
+        "services/edge-visitor",
         "config/r2-connections.contract.json",
         "config/cdn-front-door.contract.json"
       ],

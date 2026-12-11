@@ -4,7 +4,7 @@ import type { Miniflare } from "miniflare";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { MANIFEST_SCHEMA_VERSIONS, parseAllowedOrigins, parseManifest } from "../src/index";
-import { startGateway } from "./miniflare";
+import { startGateway, wranglerConfig } from "./miniflare";
 
 // The HTTP surface every lane's Worker shares, held for the building and the parcel lane on the
 // pack path, the only one they have (root ADR-0274). The packs are the publisher's golden packs
@@ -118,6 +118,21 @@ describe.each(LANES)("foundation $lane gateway", ({ lane, gateway: GATEWAY, docu
     expect(response.headers.get("cache-control")).toBe(GATEWAY.cache_control);
     expect(response.headers.get("access-control-allow-origin")).toBe(ALLOWED_ORIGIN);
     expect(response.headers.get("etag")).toMatch(/^"[0-9a-f]+-[0-9]+"$/);
+  });
+
+  it("a visitor past the period's allowance is answered 429 before any read, our load test's token is not counted (W139b)", async () => {
+    const limit = wranglerConfig(lane).ratelimits?.[0]?.simple.limit ?? 0;
+    expect(limit).toBeGreaterThan(0);
+    const visitor = { Origin: ALLOWED_ORIGIN, "CF-Connecting-IP": "198.51.100.9" };
+    const answers = [];
+    for (let at = 0; at <= limit; at += 1) answers.push((await get(URL_OF_PNU, { headers: visitor })).status);
+    expect(answers.slice(0, limit).every((status) => status === 200)).toBe(true);
+    const spent = await get(URL_OF_PNU, { headers: visitor });
+    expect(spent.status).toBe(429);
+    expect(spent.headers.get("cache-control")).toBe("no-store");
+    expect(spent.headers.get("access-control-allow-origin")).toBe(ALLOWED_ORIGIN);
+    // Another visitor is counted apart.
+    expect((await get(URL_OF_PNU, { headers: { ...visitor, "CF-Connecting-IP": "198.51.100.10" } })).status).toBe(200);
   });
 
   it("an unbaked PNU is 404, not an outage", async () => {

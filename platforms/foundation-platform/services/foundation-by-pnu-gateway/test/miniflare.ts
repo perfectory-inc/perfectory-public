@@ -45,7 +45,7 @@ const NOT_BINDINGS = new Set([
 ]);
 /// The binding kinds the harness gives a Worker as production does. A config that declares any
 /// other kind is refused until the harness binds it too.
-const BOUND = new Set(["r2_buckets", "version_metadata", "vars"]);
+const BOUND = new Set(["r2_buckets", "version_metadata", "vars", "ratelimits"]);
 
 type Section = Record<string, unknown> & {
   compatibility_date?: string;
@@ -54,6 +54,7 @@ type Section = Record<string, unknown> & {
   r2_buckets?: { binding: string }[];
   version_metadata?: { binding: string };
   vars?: Record<string, string>;
+  ratelimits?: { name: string; simple: { limit: number; period: number } }[];
   env?: Record<string, Section>;
 };
 
@@ -66,6 +67,8 @@ export interface ProductionBindings {
   define: Record<string, string>;
   r2Buckets: string[];
   bindings: Record<string, unknown>;
+  /// Each visitor's allowance (Workers Rate Limiting, contract visitor_rate_limit), as Miniflare binds it.
+  ratelimits: Record<string, { simple: { limit: number; period: 10 | 60 } }>;
 }
 
 /// The Wrangler config of a lane (`wrangler.<lane>.jsonc`, rendered JSON).
@@ -109,6 +112,10 @@ export function productionBindings(config: Section, env?: string): ProductionBin
     define,
     r2Buckets: (section.r2_buckets ?? []).map((bucket) => bucket.binding),
     bindings,
+    ratelimits: Object.fromEntries((section.ratelimits ?? []).map((binding) => [
+      binding.name,
+      { simple: { limit: binding.simple.limit, period: binding.simple.period as 10 | 60 } },
+    ])),
   };
 }
 
@@ -152,6 +159,7 @@ export async function startGateway(lane: string, options: GatewayOptions = {}): 
     ...(production.compatibilityFlags.length > 0 ? { compatibilityFlags: production.compatibilityFlags } : {}),
     modules: [{ type: "ESModule", path: "index.mjs", contents: output.text }],
     r2Buckets,
+    ...(Object.keys(production.ratelimits).length > 0 ? { ratelimits: production.ratelimits } : {}),
     bindings: { ...bindings, ...options.bindings } as MiniflareOptions["bindings"],
     cache: true,
     ...(options.cachePersist === undefined ? {} : { cachePersist: options.cachePersist }),

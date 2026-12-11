@@ -128,9 +128,22 @@ class Answer(io.BytesIO):
         return False
 
 
+class Secrets:
+    """Secrets Manager with the given slot values; any other slot is not there."""
+
+    def __init__(self, values=None):
+        self.values, self.asked = values or {}, []
+
+    def get_secret_value(self, SecretId):  # noqa: N803 - boto3's parameter name
+        self.asked.append(SecretId)
+        if SecretId not in self.values:
+            raise KeyError(SecretId)
+        return {"SecretString": self.values[SecretId]}
+
+
 def run(argv, clients=None, urlopen=None, now=lambda: 1_000_000.0, k6=None, slept=None, env=None):
     out = io.StringIO()
-    clients = clients or {}
+    clients = {"secretsmanager": Secrets(), **(clients or {})}
     code = prod_check.main(argv, env=env or ENV, out=out, client=lambda name: clients[name], urlopen=urlopen, now=now,
                            sleep=(slept.append if slept is not None else lambda _: None), run=k6)
     return code, [json.loads(line) for line in out.getvalue().splitlines()]
@@ -356,6 +369,20 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
                 continue
             self.assertEqual(verdict["uploaded"], [f"{results['prefix']}prod-check-123/0/summary.json"])
             self.assertEqual(s3.put, [(results["bucket"], f"{results['prefix']}prod-check-123/0/summary.json")])
+
+    def test_each_worker_s_load_token_goes_to_k6_s_environment_and_never_into_a_row(self):
+        # W139b: checks.load.load_tokens; a slot with no value yet sends nothing and the verdict names who got one.
+        tokens = CONTRACT["checks"]["load"]["load_tokens"]
+        slot = lambda name: f"{CONTRACT['tags']['project']}/source/{CONTRACT['collect']['source_secrets'][name]}"  # noqa: E731
+        [first, *rest] = sorted(tokens)
+        secrets = Secrets({slot(tokens[first]): "synthetic-token-1"})
+        fake, _ = self.k6()
+        code, lines = run(["load-test", '{"scenario": "smoke"}'], k6=fake, clients={"secretsmanager": secrets})
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(sorted(secrets.asked), sorted(slot(name) for name in tokens.values()))
+        self.assertEqual(json.loads(self.k6_env["LOAD_TOKENS"]), {first: "synthetic-token-1"})
+        self.assertEqual(lines[-2]["load_tokens"], [first])
+        self.assertNotIn("synthetic-token-1", json.dumps(lines))
 
     def test_a_run_name_is_the_launcher_s_execution_name(self):
         for run_name in ("x", "prod-check-", "prod-check-1 x", "prod-check-1\nx", 5):
