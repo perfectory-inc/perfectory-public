@@ -2,53 +2,18 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "real-estate-broker-lookup",
-  "jobs": [
+  "aws_jobs": [
     {
       "id": "real_estate_broker_lookup_load",
       "dagster_group": "gold",
-      "scope": "changed-keys",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "Load the broker sign-up roster (root ADR-0550 §2): pin the current snapshots of silver.real_estate_broker_office and silver.real_estate_broker_member, take the offices with a Silver row at or after the last load's watermark (every office on the first load, the declared exception), read their current rows by the contracts' newest-per-key rule, and in one transaction retire those offices' roster rows, insert their current rows into catalog.real_estate_broker_office and catalog.real_estate_broker_member and record the load in catalog.real_estate_broker_lookup_load (`changed`); with no changed office it writes nothing (`unchanged`). foundation-api answers the Gongzzang sign-up's one-person check from it (POST /internal/real-estate-brokers/verify). Started when either broker Silver lane changed, and daily as the fallback (root ADR-0171). A stopped run writes nothing and the next reads from the same watermark.",
-      "systemd_service": "foundation-real-estate-broker-lookup-load.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-platform/real-estate-broker-lookup"
-      ],
-      "schedule": "30 8 * * *",
-      "started_by": "inputs",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 30,
-      "memory_max": "1G",
-      "memory_measured": "no run yet (new 2026-11-12, root ADR-0550); sized as the first load holds every office and person (106,429 + 179,124 rows, a few tens of MB of text) twice, as Trino rows and as COPY lines; later loads hold a few hundred offices; systemd logs the peak of every run under this cap",
-      "disk_max": "4G",
-      "disk_measured": "not measured: computed bound for a job whose command opens a DuckDB stage over tables of thousands to millions of rows (its stage database and staged files). The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": null,
-        "first_run": {
-          "estimate_seconds": 120,
-          "estimated_from": "computed (root ADR-0386): the first load reads 106,429 offices and 179,124 people, a few tens of MB through the Trino CLI as unit_official_price_projection_load reads, and COPYs them; later runs read a few hundred offices; the load commits a batch of 20,000 offices at a time, so a first run stopped at its limit keeps what it committed and the next run goes on (root ADR-0457)"
-        },
-        "unmeasured_reason": "switched off on the host by host_scope=collection before its first measured run (root ADR-0625 2026-12-10 addendum): its runs will be its AWS lane's, which measures them; the pull request that lands the lane switches it on."
-      },
-      "pool": "default_pool",
-      "priority_weight": 4,
-      "retries": 0,
+      "description": "Load the broker sign-up roster (root ADR-0550 §2) as its AWS lane (config/aws-platform.contract.json collect.lanes, load-real-estate-broker-lookup, handover none; root ADR-0550 2026-12-11 addendum): pin the heads of silver.real_estate_broker_office and silver.real_estate_broker_member in the Lakekeeper catalog, take the offices with a Silver row at or after the last load's watermark (every office on the first load, the declared exception), read their current rows by the contracts' newest-per-key rule, and in one transaction a batch retire those offices' roster rows, insert their current rows into catalog.real_estate_broker_office and catalog.real_estate_broker_member of the AWS ledger and record the batch in catalog.real_estate_broker_lookup_load (`changed`); with no changed office it writes nothing (`unchanged`), and while a broker Silver table holds no snapshot it waits (`waiting`). foundation-api answers the Gongzzang sign-up's one-person check from it (POST /internal/real-estate-brokers/verify). Started when either broker Silver lane changed its table. The roster is not the record: its first run on AWS loads every office from Silver, and no rows moved from the host. A stopped run keeps its committed batches and the next goes on (root ADR-0457).",
       "pipeline_graph_edges": [
         "silver-real-estate-broker-office-to-serving-real-estate-broker-lookup",
         "silver-real-estate-broker-member-to-serving-real-estate-broker-lookup"
       ],
-      "enabled": false,
-      "disabled_reason": "AWS lane pending, owner W121g, in the cleanup ledger (coordinator 2026-12-10, msg_c1207a4f4874): host_scope=collection took this derived job off the host and no AWS lane runs it yet, so it runs nowhere until its lane lands; that PR turns it on (collect_lane.runs_nowhere).",
-      "enabled_since": null,
-      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": 72,
-        "basis": "both broker Silver lanes take a new national file every day and offices change every day (root ADR-0511 §4); this job has not run yet, so its first change is its first load (root ADR-0457)."
+        "basis": "both broker Silver lanes take a new national file every day and offices change every day (root ADR-0511 §4); its first change on AWS is its first load (root ADR-0457)."
       }
     }
   ],
@@ -78,7 +43,6 @@
       "relation": "feeds",
       "status": "partial",
       "via": [
-        "platforms/foundation-platform/scripts/ops/real-estate-broker-lookup-load.sh",
         "load-real-estate-broker-lookup"
       ],
       "description": "바뀐 사무소의 현재 행(상호·상태)을 명부에 싣는다."
@@ -89,7 +53,6 @@
       "relation": "feeds",
       "status": "partial",
       "via": [
-        "platforms/foundation-platform/scripts/ops/real-estate-broker-lookup-load.sh",
         "load-real-estate-broker-lookup"
       ],
       "description": "바뀐 사무소의 소속 인원 전부(이름·종별·자격증번호·직위)를 명부에 싣는다."

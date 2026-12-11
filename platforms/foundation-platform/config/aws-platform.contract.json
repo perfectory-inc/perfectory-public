@@ -1342,6 +1342,23 @@
         "write_prefixes": [],
         "read_prefixes": []
       },
+      "real_estate_broker_lookup_load": {
+        "$comment": "Root ADR-0550 2026-12-11 addendum (W121g): the broker sign-up roster's load (root ADR-0550 §2) after either broker Silver lane, as the host ran it before its scope left derived jobs out (ADR-0625, 2026-11-27). It reads silver.real_estate_broker_office and silver.real_estate_broker_member at their heads through its Lakekeeper client and the read credential the catalog vends (the publisher's DuckDB, LakehouseReader), and writes catalog.real_estate_broker_office, _member and _lookup_load in this ledger by changed office. Its first run here loads every office from Silver (the roster is not the record; no rows move from the host). It waits (`waiting`) while a broker Silver table holds no snapshot. medium: the first load holds every office and person (about 106,000 and 179,000 current rows) as DuckDB rows and COPY lines beside the DuckDB stage, over small's 1 GB; the host unit's 1G cap was never measured.",
+        "role": "real-estate-broker-lookup",
+        "command": "load-real-estate-broker-lookup",
+        "env_prefix": "FOUNDATION_PLATFORM_REAL_ESTATE_BROKER_LOOKUP",
+        "started_by": "inputs",
+        "size": "medium",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [
+          "WORK"
+        ],
+        "write_prefixes": [],
+        "read_prefixes": []
+      },
       "gold_parcel_building_permits_versions_build": {
         "role": "gold-parcel-building-permits-versions",
         "command": "run-gold-versions",

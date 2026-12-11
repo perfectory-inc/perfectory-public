@@ -8,14 +8,18 @@
 //! next run goes on with the offices they did not hold (root ADR-0457). The first load has no
 //! watermark and reads every office: the declared exception.
 //!
-//! The Silver tables are read by the publisher's own `DuckDB` (root ADR-0559, ADR-0565), attached to the
-//! catalog with the read-only token and the read-only key pair, at the snapshot the catalog's REST
-//! history names as `main`'s head. Measured 2026-11-18 on production against Trino at the same pinned
-//! snapshots: the same 106,319 current offices and 178,973 current members, the same changed-key counts
-//! (content digests equal), 4-5 s against Trino's 2 s.
+//! The Silver tables are read by the publisher's own `DuckDB` (root ADR-0559, ADR-0565) at the snapshot
+//! the catalog's REST history names as `main`'s head, through the AWS lane's Lakekeeper client and the
+//! read credential the catalog vends (`LakehouseReader`). Measured 2026-11-18 on the host against Trino at
+//! the same pinned snapshots: the same 106,319 current offices and 178,973 current members, the same
+//! changed-key counts (content digests equal), 4-5 s against Trino's 2 s.
+//!
+//! It runs as the AWS lane `real_estate_broker_lookup_load` (root ADR-0550 2026-12-11 addendum) and writes
+//! the roster in the AWS ledger, which it fills from Silver by its own first load: the roster is not the
+//! record, the Silver tables are. Its result is the run's outcome (`changed`, `unchanged`, or `waiting`
+//! while a broker Silver table holds no snapshot yet) with the load's counts as its summary.
 
 use std::collections::BTreeSet;
-use std::io::Write as _;
 use std::path::Path;
 
 use anyhow::{bail, Context};
@@ -23,6 +27,7 @@ use catalog_domain::real_estate_broker::{name_key, number_key};
 use lakehouse_domain::lakehouse::LakehouseTableContract;
 use lakehouse_domain::{SILVER_REAL_ESTATE_BROKER_MEMBER, SILVER_REAL_ESTATE_BROKER_OFFICE};
 use serde::Deserialize;
+use serde_json::json;
 use sqlx::{Connection, PgConnection, Row};
 
 use crate::handoff_object_support::copy_text_escape;
@@ -134,20 +139,20 @@ fn watermark_micros(watermark: &str) -> anyhow::Result<i64> {
         .map(|at| at.and_utc().timestamp_micros())
 }
 
-/// `main`'s head of the contract's table, from the catalog's own history (no engine).
+/// `main`'s head of the contract's table, from the catalog's own history (no engine); `None` while
+/// the table holds no snapshot yet (its lane has not loaded a release).
 async fn pin(
     reader: &LakehouseReader,
     contract: &'static LakehouseTableContract,
-) -> anyhow::Result<Pinned> {
+) -> anyhow::Result<Option<Pinned>> {
     let snapshot_id = reader
         .main_snapshot(contract.table_name)
         .await?
-        .with_context(|| format!("{} does not exist", contract.table_name))?
-        .with_context(|| format!("{} has no current snapshot yet", contract.table_name))?;
-    Ok(Pinned {
+        .with_context(|| format!("{} does not exist", contract.table_name))?;
+    Ok(snapshot_id.map(|snapshot_id| Pinned {
         contract,
         snapshot_id,
-    })
+    }))
 }
 
 /// The offices with a row at or after `watermark` (every office when there is none), and the
@@ -269,11 +274,27 @@ async fn copy_rows(conn: &mut PgConnection, sql: &str, lines: &[String]) -> anyh
 /// Loads the roster rows of the offices that changed since the last load.
 ///
 /// # Errors
-/// Refuses missing configuration, a Silver table without a snapshot, failed reads, and a failed
-/// write; a failed run writes nothing and the next one reads from the same watermark.
+/// Refuses missing configuration, a Silver table the catalog does not hold, failed reads, and a
+/// failed write; a failed run writes nothing and the next one reads from the same watermark. A
+/// Silver table without a snapshot yet is `waiting`, not a failure.
 pub async fn run() -> anyhow::Result<()> {
     let reader = LakehouseReader::open(Path::new(&settings::required(WORK_ENV)?)).await?;
-    let mut conn = PgConnection::connect(&settings::required("DATABASE_URL")?).await?;
+    let (Some(office), Some(member)) = (
+        pin(&reader, &SILVER_REAL_ESTATE_BROKER_OFFICE).await?,
+        pin(&reader, &SILVER_REAL_ESTATE_BROKER_MEMBER).await?,
+    ) else {
+        foundation_publisher_core::pipes::outcome(
+            "waiting",
+            Some(&json!({"reason": "a broker Silver table holds no snapshot yet"})),
+        );
+        return Ok(());
+    };
+    let mut conn =
+        foundation_publisher_core::ledger_pool::connect(&settings::required("DATABASE_URL")?)
+            .await?
+            .acquire()
+            .await?
+            .detach();
     let completed = sqlx::query(
         "SELECT id, office_watermark, member_watermark FROM catalog.real_estate_broker_lookup_load
          WHERE completes_load ORDER BY id DESC LIMIT 1",
@@ -290,8 +311,6 @@ pub async fn run() -> anyhow::Result<()> {
     // The batches a stopped run committed after the last completed load: their offices are loaded
     // already, and this run goes on with the rest.
     let resumed = loaded_since(&mut conn, completed.as_ref().map(|(id, _, _)| *id)).await?;
-    let office = pin(&reader, &SILVER_REAL_ESTATE_BROKER_OFFICE).await?;
-    let member = pin(&reader, &SILVER_REAL_ESTATE_BROKER_MEMBER).await?;
     let (office_keys, office_newest) = changed_offices(
         &reader,
         &office,
@@ -308,10 +327,13 @@ pub async fn run() -> anyhow::Result<()> {
         .cloned()
         .collect();
     if changed.is_empty() && resumed.is_empty() {
-        outcome(&format!(
-            "real-estate-broker-lookup-load unchanged office_snapshot={} member_snapshot={}",
-            office.snapshot_id, member.snapshot_id
-        ))?;
+        foundation_publisher_core::pipes::outcome(
+            "unchanged",
+            Some(&json!({
+                "office_snapshot": office.snapshot_id,
+                "member_snapshot": member.snapshot_id,
+            })),
+        );
         return Ok(());
     }
     let first = last.is_none();
@@ -379,16 +401,22 @@ pub async fn run() -> anyhow::Result<()> {
         members_written += member_lines.len();
         skipped += office_skipped + member_skipped;
     }
-    outcome(&format!(
-        "real-estate-broker-lookup-load changed load={load_id} first={first} changed_offices={} \
-         resumed_offices={} batches={} offices={offices_written} members={members_written} \
-         retired={retired} skipped={skipped} office_snapshot={} member_snapshot={}",
-        changed.len(),
-        resumed.len(),
-        batches.len(),
-        office.snapshot_id,
-        member.snapshot_id
-    ))?;
+    foundation_publisher_core::pipes::outcome(
+        "changed",
+        Some(&json!({
+            "load": load_id,
+            "first": first,
+            "changed_offices": changed.len(),
+            "resumed_offices": resumed.len(),
+            "batches": batches.len(),
+            "offices": offices_written,
+            "members": members_written,
+            "retired": retired,
+            "skipped": skipped,
+            "office_snapshot": office.snapshot_id,
+            "member_snapshot": member.snapshot_id,
+        })),
+    );
     Ok(())
 }
 
@@ -579,11 +607,6 @@ async fn write_load(conn: &mut PgConnection, load: &Load<'_>) -> anyhow::Result<
     .await?;
     tx.commit().await?;
     Ok((load_id, retired))
-}
-
-/// The run's result line, which the job script reads (`real-estate-broker-lookup-load ...`).
-fn outcome(line: &str) -> anyhow::Result<()> {
-    writeln!(std::io::stdout().lock(), "{line}").context("failed to write the outcome line")
 }
 
 #[cfg(test)]

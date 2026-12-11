@@ -107,3 +107,22 @@ ADR-0108 은 Postgres 를 "소형 운영 데이터"로 남겼다. 이 명부(두
   않는다(기존 Trino·Postgres).
 - 위험: 같은 이름·자격증번호가 서로 다른 사람일 가능성은 자격증번호가 사람마다 달라 무시한다. 등록번호로
   물으면 그 사무소의 같은 이름이 둘일 수 있으나 둘 다 그 사무소의 등록 인원이라 `match` 가 맞다.
+
+## 2026-12-11 덧붙임: 명부 적재를 AWS 레인으로, 호스트 쪽은 은퇴 (W121g, 서비스 이전 2번)
+
+호스트는 `host_scope=collection` 이 된 11-27 뒤로 이 적재를 돌리지 않았다(derived). 두 Silver 표는 Lakekeeper 로
+옮겨졌고(루트 ADR-0635 2026-12-10 덧붙임), foundation-api 는 AWS 직원 태스크에서 AWS 장부를 읽는다(루트 ADR-0641).
+그래서 적재를 그 장부에 쓰는 AWS 레인으로 옮긴다.
+
+- 작업 `real_estate_broker_lookup_load` 는 AWS 전용(`aws_jobs`)이고, 같은 id 의 레인(`load-real-estate-broker-lookup`,
+  `handover: none`, `started_by: inputs`, medium)이 돈다. 두 Silver 레인 중 하나가 표를 바꾸면 시작한다.
+  매일 대체 실행(3)은 없다. 입력이 바뀌면 Dagster 가 시작한다.
+- 두 표는 레인의 Lakekeeper 클라이언트와 카탈로그가 내주는 읽기 자격으로 읽는다(`LakehouseReader`, 같은 DuckDB 읽기).
+  둘 중 하나에 아직 스냅숏이 없으면 실패가 아니라 `waiting` 이다. 결과는 Pipes outcome 이고 요약에 적재 수를 싣는다.
+- **행은 옮기지 않는다.** 명부는 기록이 아니고 Silver 가 기록이다(마이그레이션 머리말). AWS 장부의 빈 원장에서 첫
+  적재가 전 사무소를 Silver 에서 싣는다(2 의 선언된 예외). 루트 ADR-0635 덧붙임이 적었던 장부 이사
+  (`config/table-moves.contract.json`)는 쓰지 않는다. 그 이사는 `GENERATED ALWAYS` id 를 못 넣고(`OVERRIDING SYSTEM VALUE`
+  없음), 호스트 명부는 11-26 뒤로 멈춘 낡은 행(사무소 445,861·소속원 771,807 행, 12-11 읽음)이라 옮길 이유도 없다.
+- 크기 medium(0.5 vCPU, 4 GB): 첫 적재는 현재 사무소 약 106,000·소속원 약 179,000 행을 DuckDB 행과 COPY 줄로 함께
+  든다. small 의 1 GB 를 넘을 수 있다(호스트 상한 1G 는 잰 적이 없다).
+- 호스트 쪽 은퇴: systemd 단위·작업 스크립트·상태 폴더(tmpfiles·플랫폼 정의)·런타임 비밀 항목을 지운다.
