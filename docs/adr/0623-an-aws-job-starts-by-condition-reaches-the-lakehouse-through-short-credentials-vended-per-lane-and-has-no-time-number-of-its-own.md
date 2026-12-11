@@ -388,3 +388,6 @@ tick 마다 다시 요청되므로(12-10 덧붙임), 결정적인 실패 하나�
   예산이 멈춘다.
 - 시험: `test_aws_collect_lane.AFailureIsRetriedInItsRunOnlyWhenARetryCanPass`,
   `test_dagster_aws_collectors.WhatARunReports.test_a_step_runs_again_in_its_run_only_on_a_failure_a_retry_can_pass`.
+- 고침 (2026-12-11, W134): 센서는 한 틱에 모든 적재 레인(84개)의 `NOT_STOPPED` 판정을 한 번 읽고, 멈춘 표의 run 을 한 번에
+  읽는다. 처음 판은 레인마다 따로 읽었다(틱마다 84번). 코드 서버의 틱은 60초 제한을 함께 쓰고, `alarm_on_lane_incidents` 가 12-10
+  19:50Z 부터 비슷한 낱개 읽기(약 160번)로 매 틱 시간 초과였다(W136). 시험이 한 틱의 읽기 횟수를 센다.

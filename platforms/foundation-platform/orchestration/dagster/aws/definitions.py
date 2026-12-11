@@ -1040,27 +1040,33 @@ def latest_evaluations(instance):
     return latest
 
 
-def run_image(instance, run_id):
-    """The release image run `run_id` ran in: its code origin's container_image, what the ECS run launcher starts
-    (dagster-aws 1.13.27 EcsRunLauncher); None for a run launched otherwise."""
-    run = instance.get_run_by_id(run_id)
+def run_image(run):
+    """The release image `run` ran in: its code origin's container_image, what the ECS run launcher starts
+    (dagster-aws 1.13.27 EcsRunLauncher); None for a run launched otherwise, or none."""
     origin = run.job_code_origin if run is not None else None
     return origin.repository_origin.container_image if origin is not None else None
 
 
-def spent_before(instance, keys, image):
-    """`keys` whose latest NOT_STOPPED check failed on a spent retry budget (SPENT) in a run of another release than
-    `image`. A table a run plans now, or one a rule stopped, is not."""
+def spent_before(instance, loads, image):
+    """{job_id: its tables} of `loads` ({job_id: its tables}) whose latest NOT_STOPPED check failed on a spent retry
+    budget (SPENT) in a run of another release than `image`. A table a run plans now, or one a rule stopped, is not.
+    One read of every load's checks and one of their runs, whatever the number of lanes: the code server's ticks share a
+    60 s limit (alarm_on_lane_incidents timed out on every tick from 2026-12-10 19:50Z on about 160 single reads, W136)."""
     latest = instance.event_log_storage.get_latest_asset_check_execution_by_key(
-        [AssetCheckKey(key, NOT_STOPPED) for key in keys])
-    found = []
-    for key in keys:
-        record = latest.get(AssetCheckKey(key, NOT_STOPPED))
-        if record is None or record.status != AssetCheckExecutionRecordStatus.FAILED or record.event is None:
+        [AssetCheckKey(key, NOT_STOPPED) for keys in loads.values() for key in keys])
+    spent = {}
+    for check, record in latest.items():
+        if record.status != AssetCheckExecutionRecordStatus.FAILED or record.event is None:
             continue
-        spent = (record.event.dagster_event.event_specific_data.metadata or {}).get(SPENT)
-        if spent is not None and spent.value and run_image(instance, record.run_id) not in (None, image):
-            found.append(key)
+        budget = (record.event.dagster_event.event_specific_data.metadata or {}).get(SPENT)
+        if budget is not None and budget.value:
+            spent[check.asset_key] = record.run_id
+    runs = {run.run_id: run for run in instance.get_runs(RunsFilter(run_ids=sorted(set(spent.values()))))} if spent else {}
+    found = {}
+    for job_id, keys in loads.items():
+        stopped = [key for key in keys if key in spent and run_image(runs.get(spent[key])) not in (None, image)]
+        if stopped:
+            found[job_id] = stopped
     return found
 
 
@@ -1077,10 +1083,9 @@ def release_sensor(loads, platform):
         if not image:
             yield SkipReason(f"no {CURRENT_IMAGE_ENV} here: no release to compare")
             return
-        for job_id, (keys, job) in sorted(loads.items()):
-            stopped = spent_before(context.instance, keys, image)
-            if stopped:
-                yield RunRequest(run_key=f"{job_id}@{image}", job_name=job.name, asset_selection=stopped)
+        stopped = spent_before(context.instance, {job_id: keys for job_id, (keys, _) in loads.items()}, image)
+        for job_id, keys in sorted(stopped.items()):
+            yield RunRequest(run_key=f"{job_id}@{image}", job_name=loads[job_id][1].name, asset_selection=keys)
     return ask
 
 

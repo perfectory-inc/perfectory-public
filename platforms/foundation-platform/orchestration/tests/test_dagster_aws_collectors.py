@@ -496,9 +496,16 @@ class WhatARunReports(unittest.TestCase):
         keys = module.lane_keys(self.JOB, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())
 
         def asked(instance, image, ran_in):
+            storage = instance.event_log_storage
             with mock.patch.object(module, "run_image", return_value=ran_in), \
-                    mock.patch.dict(os.environ, {module.CURRENT_IMAGE_ENV: image}):
+                    mock.patch.dict(os.environ, {module.CURRENT_IMAGE_ENV: image}), \
+                    mock.patch.object(storage, "get_latest_asset_check_execution_by_key",
+                                      wraps=storage.get_latest_asset_check_execution_by_key) as check_reads, \
+                    mock.patch.object(instance, "get_runs", wraps=instance.get_runs) as run_reads:
                 result = ask.evaluate_tick(dagster.build_sensor_context(instance=instance, definitions=module.defs))
+            # One read of every load's checks and at most one of their runs a tick, whatever the number of lanes: the
+            # code server's ticks share a 60 s limit (W136 2026-12-11: about 160 single reads timed out every tick).
+            self.assertEqual((check_reads.call_count, run_reads.call_count <= 1), (1, True))
             return [(request.run_key, request.job_name, sorted(request.asset_selection)) for request in result.run_requests]
 
         stopped = {}
