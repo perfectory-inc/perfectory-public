@@ -106,7 +106,7 @@ def job_log(repo: str, job: dict, wait=time.sleep) -> str:
                              text=True, encoding="utf-8", errors="replace")
         if out.returncode == 0:
             return out.stdout
-        print(f"rerun-runner-failures: job {job['id']}'s log not served ({out.stderr.strip()[:200]})")
+        print(f"rerun-runner-failures: job {job['id']}'s log not served (gh exit {out.returncode})")
         if attempt + 1 < LOG_TRIES:
             wait(LOG_WAIT_SECONDS)
     return ""
