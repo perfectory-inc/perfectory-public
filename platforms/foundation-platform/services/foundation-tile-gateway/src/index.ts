@@ -29,21 +29,59 @@ interface TileAddress {
 
 class MissingArchive extends Error {}
 
+// An archive's header and directories in the colo's edge cache (root ADR-0154 2026-12-12 addendum, W139c): the
+// isolate cache above is one isolate's, and on 2026-12-12 a cold tile through the front door spent 175-680 ms in the
+// Worker (cfWorker), the slow half reading the header and directories again before the tile. The key names the
+// immutable archive key and the range, under a synthetic origin no client URL can name.
+const archiveCacheOrigin = `https://${policy.worker_name}.invalid/archive/`;
+const ARCHIVE_ETAG_HEADER = "X-Archive-Etag";
+
 class R2Source implements Source {
-  constructor(private readonly bucket: Pick<R2Bucket, "get">, private readonly key: string) {}
+  /// Where tile data starts, once the header is known: every range before it is header or directory.
+  tileDataOffset: number | undefined;
+  /// Ranges read from R2 that go to the edge cache once they have parsed (`share`): bytes that did not
+  /// make a valid header or directory are never shared.
+  private fresh: [Request, Response][] = [];
+
+  constructor(
+    private readonly bucket: Pick<R2Bucket, "get">,
+    private readonly key: string,
+    private readonly ctx: ExecutionContext,
+  ) {}
 
   getKey(): string {
     return this.key;
   }
 
   async getBytes(offset: number, length: number, _signal?: AbortSignal, etag?: string): Promise<RangeResponse> {
+    const directory = offset === 0 || (this.tileDataOffset !== undefined && offset + length <= this.tileDataOffset);
+    const cacheRequest = directory ? new Request(`${archiveCacheOrigin}${this.key}?offset=${offset}&length=${length}`) : null;
+    if (cacheRequest !== null) {
+      const cached = await caches.default.match(cacheRequest);
+      const cachedEtag = cached?.headers.get(ARCHIVE_ETAG_HEADER);
+      if (cached !== undefined && cachedEtag && (etag === undefined || cachedEtag === etag)) {
+        return { data: await cached.arrayBuffer(), etag: cachedEtag };
+      }
+    }
     const object = await this.bucket.get(this.key, { range: { offset, length } });
     if (object === null) throw new MissingArchive();
     if (!("body" in object) || (etag !== undefined && object.etag !== etag)) {
       // Release keys are immutable: never combine cached directories with changed tile bytes.
       throw new Error("Immutable archive changed");
     }
-    return { data: await object.arrayBuffer(), etag: object.etag };
+    const data = await object.arrayBuffer();
+    if (cacheRequest !== null) {
+      this.fresh.push([cacheRequest, new Response(data.slice(0), {
+        headers: { "Cache-Control": policy.cache_control, [ARCHIVE_ETAG_HEADER]: object.etag },
+      })]);
+    }
+    return { data, etag: object.etag };
+  }
+
+  /// Puts the header and directory ranges this request read from R2 in the edge cache.
+  share(): void {
+    for (const [cacheRequest, response] of this.fresh) this.ctx.waitUntil(caches.default.put(cacheRequest, response));
+    this.fresh = [];
   }
 }
 
@@ -91,13 +129,19 @@ async function patchState(bucket: Pick<R2Bucket, "get">, sourceId: string): Prom
 async function patchHolds(source: R2Source, z: number, x: number, y: number): Promise<boolean> {
   try {
     const header = await archiveCache.getHeader(source);
-    if (z < header.minZoom || z > header.maxZoom) return false;
+    source.tileDataOffset = header.tileDataOffset;
+    if (z < header.minZoom || z > header.maxZoom) {
+      source.share();
+      return false;
+    }
     const tileId = zxyToTileId(z, x, y);
     let [offset, length] = [header.rootDirectoryOffset, header.rootDirectoryLength];
     for (let depth = 0; depth < 4; depth++) {
       const entry = findTile(await archiveCache.getDirectory(source, offset, length, header), tileId);
-      if (entry === null) return false;
-      if (entry.runLength > 0) return true;
+      if (entry === null || entry.runLength > 0) {
+        source.share();
+        return entry !== null;
+      }
       [offset, length] = [header.leafDirectoryOffset + entry.offset, entry.length];
     }
   } catch (error) {
@@ -249,7 +293,7 @@ async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Pro
     const state = await patchState(bucket, tile.sourceId);
     if (state?.patchGeneration != null) {
       const patchKey = `${objectRoot}/${tile.sourceId}${patches.patch_infix}${state.patchGeneration}${policy.object_key.suffix}`;
-      if (await patchHolds(new R2Source(bucket, patchKey), tile.z, tile.x, tile.y)) {
+      if (await patchHolds(new R2Source(bucket, patchKey, ctx), tile.z, tile.x, tile.y)) {
         key = patchKey;
         patchedTile = true;
         // A patched tile is cached per patch generation; base tiles keep their cache entries.
@@ -266,13 +310,16 @@ async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Pro
   if (cached !== undefined) return clientResponse(cached, request, origin, allowed, clientCacheControl);
 
   // Directory decompression remains in archiveCache. Only tile bytes pass through unchanged.
-  const archive = new PMTiles(new R2Source(bucket, key), archiveCache, async (bytes) => bytes);
+  const source = new R2Source(bucket, key, ctx);
+  const archive = new PMTiles(source, archiveCache, async (bytes) => bytes);
   const header = await archive.getHeader();
+  source.tileDataOffset = header.tileDataOffset;
   if (header.specVersion !== 3 || header.tileType !== TileType.Mvt ||
     ![Compression.None, Compression.Gzip].includes(header.tileCompression) || header.etag === undefined) {
     return new Response(null, { status: 500 });
   }
   let data = await archive.getZxy(tile.z, tile.x, tile.y);
+  source.share();
   if (data !== undefined && patchedTile && await isEmptyTile(data.data, header.tileCompression)) {
     data = undefined;
   }

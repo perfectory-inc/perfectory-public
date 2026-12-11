@@ -9,6 +9,7 @@ import {
   PackReadUnavailable,
   ReadTrace,
   forgetPacks,
+  headCacheUrl,
   packKey,
   packReads,
   previewPlan,
@@ -19,7 +20,7 @@ import {
 } from "../src/packs";
 
 // The read path of root ADR-0233: every pack, whatever its size, is read by its head (kept in
-// isolate memory) and then the one document by range; the answer of a PNU lives in the edge cache
+// isolate memory and the colo's edge cache, ADR-0154 2026-12-12 addendum) and then the one document by range; the answer of a PNU lives in the edge cache
 // (ADR-0154); R2 is retried within a deadline. The golden packs are the
 // publisher's (see section-packs.test.ts); PNUs sit in the synthetic 99999 namespace.
 const PNU_A = "9999900000100000000";
@@ -43,7 +44,7 @@ const PREVIEW_MANIFEST = JSON.stringify({
 /// preview's parts index probe (root ADR-0163, section-pack-parts.test.ts) is a read of its own.
 function unpartedPlan(): PackPlan {
   const plan = previewPlan(1, null);
-  return { ...plan, sections: plan.sections.map(({ name, generation, patchFloor }) => ({ name, generation, patchFloor })) };
+  return { ...plan, sections: plan.sections.map(({ name, generation, patchFloor }) => ({ name, generation, patchFloor })), edgeHeads: true };
 }
 
 interface Asked {
@@ -225,7 +226,7 @@ describe("one read rule: head, then the document by range", () => {
     const objects = await goldenPacks();
     const name = key(PACKS.anchor_section);
     const { bucket } = strictBucket(objects, { headerBytes: 25, rangeEtag: "a-newer-tag" });
-    await expect(readPack(reads(bucket), PACKS.anchor_section, name)).rejects.toThrow("changed or vanished");
+    await expect(readPack(reads(bucket), PACKS.anchor_section, name, true)).rejects.toThrow("changed or vanished");
   });
 
   it("the ranged member is the publisher's document (golden documents unchanged)", async () => {
@@ -248,11 +249,11 @@ describe("one read rule: head, then the document by range", () => {
     const whole = objects[name];
     if (whole === undefined) throw new Error("no fixture");
     const { bucket } = strictBucket({ [name]: whole.slice(0, 30) });
-    await expect(readPack(reads(bucket), PACKS.anchor_section, name)).rejects.toThrow("shorter than declared");
+    await expect(readPack(reads(bucket), PACKS.anchor_section, name, true)).rejects.toThrow("shorter than declared");
   });
 });
 
-describe("copies: isolate memory for packs, the edge cache only for answers", () => {
+describe("copies: heads in isolate memory and the colo's edge cache, answers at the edge", () => {
   it("never reads a pack twice within an isolate", async () => {
     const objects = await goldenPacks();
     const { bucket, asked } = strictBucket(objects);
@@ -266,25 +267,34 @@ describe("copies: isolate memory for packs, the edge cache only for answers", ()
     expect([...trace.sections.values()].every((source) => source === "memory-head+range")).toBe(true);
   });
 
-  it("no pack is put in or looked up from the edge cache: a new isolate reads R2 again", async () => {
+  // 2026-12-11 cold load test: a new isolate read a head R2 had already served, edge p95 1.0 s (W139c).
+  it("a new isolate takes a head another isolate read from the edge cache: only the document reaches R2", async () => {
     const objects = await goldenPacks();
-    {
-      forgetPacks();
-      edge.clear();
-      edgeAsked.length = 0;
-      const { bucket, asked } = strictBucket(objects);
-      const first = await resolvePacks(reads(bucket), unpartedPlan(), PNU_A);
-      await Promise.all(pending);
-      expect(edge.size).toBe(0);
-      forgetPacks();
-      const before = asked.length;
-      const trace = new ReadTrace();
-      const second = await resolvePacks(reads(bucket, { trace }), unpartedPlan(), PNU_A);
-      expect(second).toEqual(first);
-      expect(asked.length).toBeGreaterThan(before);
-      expect([...trace.sections.values()].every((source) => source.startsWith("r2-"))).toBe(true);
-      expect(edgeAsked).toEqual([]);
-    }
+    const { bucket, asked } = strictBucket(objects);
+    const first = await resolvePacks(reads(bucket), unpartedPlan(), PNU_A);
+    await Promise.all(pending);
+    const heads = PACKS.sections.map((section) => headCacheUrl(key(section)));
+    expect([...edge.keys()].filter((url) => heads.includes(url))).toHaveLength(PACKS.sections.length);
+    forgetPacks();
+    const before = asked.length;
+    const trace = new ReadTrace();
+    const second = await resolvePacks(reads(bucket, { trace }), unpartedPlan(), PNU_A);
+    expect(second).toEqual(first);
+    const after = asked.slice(before);
+    expect(after.filter((read) => read.range?.header !== undefined)).toEqual([]);
+    expect(after).toHaveLength(PACKS.sections.length);
+    expect([...trace.sections.values()].every((source) => source === "edge-head+range")).toBe(true);
+  });
+
+  it("an edge copy without its entity tag is not a head: the pack is read from R2", async () => {
+    const objects = await goldenPacks();
+    const name = key(PACKS.anchor_section);
+    edge.set(headCacheUrl(name), new Response(objects[name]?.slice(0, 64)));
+    const { bucket, asked } = strictBucket(objects);
+    const trace = new ReadTrace();
+    await readPack(reads(bucket, { trace }), PACKS.anchor_section, name, true);
+    expect(asked.filter((read) => read.key === name)).toHaveLength(1);
+    expect(trace.sections.get(PACKS.anchor_section)).toBe("r2-head");
   });
 
   it("a remembered head is never combined with bytes R2 holds under another entity tag", async () => {
@@ -348,7 +358,7 @@ describe("R2 retries within a deadline", () => {
     const { bucket } = strictBucket(objects, { hang: true });
     const started = Date.now();
     await expect(
-      readPack(reads(bucket, { deadline: Date.now() + 150 }), PACKS.anchor_section, key(PACKS.anchor_section)),
+      readPack(reads(bucket, { deadline: Date.now() + 150 }), PACKS.anchor_section, key(PACKS.anchor_section), true),
     ).rejects.toBeInstanceOf(PackReadUnavailable);
     expect(Date.now() - started).toBeLessThan(1000);
   });
@@ -542,6 +552,8 @@ describe("R2 retries within a deadline", () => {
     expect(timing).not.toContain("edge-answer");
     expect(timing).toContain('desc="r2-head+range"');
     expect(asked.length).toBeGreaterThan(before);
+    // A preview's generation is unpublished and its gate measures first reads: no head goes to the edge.
+    expect([...edge.keys()].some((url) => url.includes("/pack-head/"))).toBe(false);
   });
 
   // Root ADR-0233: gunzip costs the Worker 5.8 ms per decompressed MB and a building document

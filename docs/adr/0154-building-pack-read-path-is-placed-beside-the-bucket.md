@@ -68,3 +68,37 @@
   먼저 같은 온도로 만드는 단계는 후속 작업이다.
 - 미리보기와 운영 코드 사본의 실측 배포는 이 결정의 측정을 위해서만 했다(운영 Worker·manifest·R2 쓰기 없음). 버린 Worker 는
   지웠다.
+
+### 덧붙임 (2026-12-12, W139c): 묶음 머리와 타일 아카이브의 머리·디렉터리는 colo 의 엣지 캐시에도 둔다
+
+결정 2(묶음은 isolate 메모리에만)를 고친다. 이유는 isolate 가 하나가 아니라는 것이다.
+
+- **잰 것(2026-12-11~12).**
+  - cold 부하 시험(서울 앞문, root ADR-0649)에서 필지 패널 p95 는 1.02 초였다. 거의 모두 Worker 가 R2 에서 머리를 처음 읽는 시간이다(`edge_worker_ms` p95 1.0 초).
+  - 앞문 뒤 타일 miss 의 Server-Timing(노트북, ICN): `cdn-upstream-connect` 10 ms, `cdn-upstream-fbl` 606 ms 가운데 `cfWorker` 588 ms, `cfEdge` 3 ms.
+    - 새 타일 14개에서 Worker 시간이 175–550 ms 로 두 무리로 갈렸다.
+    - 느린 무리는 새 isolate 가 헤더·디렉터리를 R2 에서 다시 읽은 뒤 타일을 읽은 것이다.
+  - 앞문↔Cloudflare 구간은 원인이 아니다. 원점 요청은 ICN colo 에 떨어지고, 연결은 10 ms 다.
+- **왜 결정 2 의 근거가 지금은 맞지 않나.**
+  - 결정 2 는 "버킷 옆에서는 한 번 읽힌 묶음의 R2 읽기가 엣지 조회만큼 싸다(35–45 ms)" 였다.
+  - 그러나 isolate 메모리는 그 isolate 하나의 것이다. 손님이 적으면 요청마다 다른 isolate·기계에 떨어진다. 그래서 다른 isolate 가 이미 읽은 머리를 R2 에서 다시 읽고, 처음 읽는 R2 읽기는 100 ms–1 초가 든다(이 ADR 의 Context 3).
+  - Cache API(`caches.default`)는 colo 의 모든 isolate 가 함께 쓴다(Cloudflare [Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/), [How the Cache works](https://developers.cloudflare.com/workers/reference/how-the-cache-works/)).
+- **결정.**
+  1. by-PNU Worker 는 묶음 머리를 isolate 메모리 → colo 의 엣지 캐시 → R2 순서로 읽는다.
+     - 엣지 사본은 R2 가 준 머리 바이트 그대로이고, 묶음 키(섹션 세대·패치가 들어 있다) 아래 합성 주소(`<worker>.invalid/pack-head/<키>`)에 둔다. 키는 create-only 라 사본은 낡지 않는다.
+     - 해석은 읽는 버전이 한다. 엔터티 태그를 곁에 두어, 범위 읽기는 지금처럼 그 태그와 비교한다.
+     - 없는 묶음은 두지 않는다. 사본 쓰기는 `waitUntil` 로, 답의 임계 경로 밖이다.
+     - 컷오버 미리보기(`previewPlan`)는 엣지 머리를 읽지도 쓰지도 않는다(`PackPlan.edgeHeads`). 그 세대는 아직 발행 전이고, 관문은 R2 첫 읽기를 잰다(`cold_reads_not_from_r2_max_share`).
+  2. 타일 Worker 는 PMTiles 아카이브의 헤더와 디렉터리 범위(타일 데이터 오프셋 앞의 범위)를 같은 방식으로 colo 의 엣지 캐시에 둔다(`<worker>.invalid/archive/<키>?offset&length`).
+     - 타일 바이트는 지금처럼 답 사본으로만 둔다.
+     - 범위는 헤더·디렉터리로 해석된 뒤에만 나눈다. 그래서 깨진 아카이브의 바이트는 퍼지지 않는다.
+- **CPU.** 2026-10-06 에 잰 '머리만 쓰기'의 차가운 CPU p99 는 6.5 ms 다(쓰지 않으면 5.7 ms). 이것은 `cpu_limit`(50 ms) 안이다. 쓰기는 R2 에서 읽은 경우에만 한 번 일어난다.
+- **가드.** `pack-read-path.test.ts` 와 `tile-gateway.test.ts` 가 확인한다.
+  - 새 isolate 는 머리·디렉터리를 엣지에서 받고, R2 에는 문서·타일 바이트만 간다.
+  - 미리보기는 엣지 머리를 남기지 않는다.
+  - 깨진 아카이브는 엣지에 남지 않는다.
+- **측정의 같은 부류.** 부하 시험의 `edge_worker_ms` 는 이제 `cfEdge` 와 `cfWorker` 를 더한 값이다.
+  - 들어온 colo 에서 도는 Worker(타일)는 `cfWorker` 를 따로 보낸다.
+  - 배치된 Worker(by-PNU, remote-NRT)는 `cfWorker` 없이 `cfEdge` 안에 들어 있다.
+  - `cfEdge` 만 읽어서 타일 Worker 가 4 ms 로 보였고, 그 시간이 앞문 구간으로 잘못 돌려졌다.
+- **남는 것.** 아무도 읽은 적 없는 묶음·타일 범위의 R2 첫 읽기는 그대로다. 앞문이 패치 단위 타일을 60 초만 드는 것(`s-maxage=60`, root ADR-0470)도 그대로다.
