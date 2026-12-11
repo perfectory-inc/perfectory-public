@@ -1152,20 +1152,6 @@
         ]
       },
       {
-        "name": "identity-endpoints-match-the-contract-self-test",
-        "paths": [
-          "platforms/identity-platform/**",
-          "platforms/foundation-platform/scripts/deploy/**"
-        ]
-      },
-      {
-        "name": "identity-endpoints-match-the-contract",
-        "paths": [
-          "platforms/identity-platform/**",
-          "platforms/foundation-platform/scripts/deploy/**"
-        ]
-      },
-      {
         "name": "assert-runtime-migrations-self-test",
         "paths": [
           "platforms/foundation-platform/scripts/deploy/**"

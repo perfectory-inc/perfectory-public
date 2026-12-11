@@ -1059,21 +1059,6 @@
             "dagster-observe"
           ],
           "profiles_why": "dagster-observe (root ADR-0333 stage 0) is off until orchestration/jobs.v1.json observers.dagster.enabled turns it on; it is counted as on, so switching it on needs no budget decision of its own."
-        },
-        {
-          "name": "identity-platform-runtime",
-          "files": [
-            "platforms/identity-platform/docker-compose.yml",
-            "platforms/identity-platform/compose.server.yml"
-          ],
-          "profiles": []
-        },
-        {
-          "name": "zitadel-platform",
-          "files": [
-            "platforms/identity-platform/infra/zitadel/docker-compose.yml"
-          ],
-          "profiles": []
         }
       ],
       "one_shot_contracts": [
@@ -1190,22 +1175,6 @@
             "memory_max": "512M",
             "measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as one python script that ages out files; 6 runs logged CPU only; systemd logs the peak of every run under this cap"
           },
-          "foundation-identity-backup-freshness.service": {
-            "class": "control",
-            "memory_max": "256M",
-            "measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as the check foundation-postgres-backup-freshness.service runs for the other database; systemd logs the peak of every run under this cap"
-          },
-          "foundation-identity-backup.service": {
-            "class": "recovery",
-            "memory_max": "256M",
-            "measured_peak": "26M",
-            "measured": "journal `memory peak` 2026-10-18..11-08, 2 runs, highest 2026-11-05 (foundation-identity-backup)"
-          },
-          "foundation-identity-restore-drill.service": {
-            "class": "batch",
-            "memory_max": "1G",
-            "measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as its drill database runs in a capped container; cgroup peak 14M on 2026-11-08 (systemctl MemoryPeak); systemd logs the peak of every run under this cap"
-          },
           "foundation-lakehouse-migrate.service": {
             "class": "batch",
             "memory_max": "512M",
@@ -1291,13 +1260,7 @@
           "foundation-platform-runtime/foundation-api": "critical",
           "foundation-platform-runtime/postgres": "critical",
           "foundation-platform-runtime/spark": "batch",
-          "foundation-platform-runtime/spark-small": "batch",
-          "identity-platform-runtime/identity-api": "critical",
-          "identity-platform-runtime/identity-db": "critical",
-          "identity-platform-runtime/identity-netns": "critical",
-          "identity-platform-runtime/zitadel-loopback": "critical",
-          "zitadel-platform/zitadel": "critical",
-          "zitadel-platform/zitadel-db": "critical"
+          "foundation-platform-runtime/spark-small": "batch"
         }
       },
       "host_scripts": {
@@ -1312,6 +1275,12 @@
             "scripts/tiles/compose.yaml"
           ],
           "why": "The tile slice proof stack runs on a developer machine or CI runner only. It still states caps: Docker Desktop's VM is the whole budget there."
+        },
+        {
+          "files": [
+            "platforms/identity-platform/docker-compose.yml"
+          ],
+          "why": "The identity platform's compose stack runs in its CI compose smoke only since the host's identity runtime retired (W130e: identity serves from AWS, id.perfectory.io). It still states caps."
         }
       ],
       "outside_scope": [

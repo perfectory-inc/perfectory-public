@@ -148,8 +148,7 @@ class TheMonitorIsOneAlertPerLane(unittest.TestCase):
 class TheRecoveryJobsTryAgain(unittest.TestCase):
     # Root ADR-0445 §5, 2026-11-08: the host OOM cut the Sunday full backup and the next try was the next
     # night's timer; both restore drills were fixed that morning and would have stayed failed a week.
-    UNITS = {"foundation-postgres-backup": "2h", "foundation-identity-backup": "2h",
-             "foundation-postgres-restore-drill": "1d", "foundation-identity-restore-drill": "1d"}
+    UNITS = {"foundation-postgres-backup": "2h", "foundation-postgres-restore-drill": "1d"}
 
     def test_a_failed_run_retries_a_bounded_number_of_times_and_its_success_resolves_the_alert(self):
         for unit, longest in self.UNITS.items():

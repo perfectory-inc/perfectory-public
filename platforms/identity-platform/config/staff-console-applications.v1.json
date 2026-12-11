@@ -1,6 +1,6 @@
 {
   "schema_version": "identity-platform.staff_console_applications.v1",
-  "description": "The OIDC web applications staff sign in through (root ADR-0116). configure-zitadel.sh ensures each one in the project; the list lives here and only here. The browser signs in at the issuer's own pages (root ADR-0434 addendum 2026-12-11), so no console origin is a trusted domain of the instance.",
+  "description": "The OIDC web applications staff sign in through (root ADR-0116). The identity configuration (platforms/foundation-platform/infra/identity-zitadel) ensures each one in the project; the list lives here and only here. The browser signs in at the issuer's own pages (root ADR-0434 addendum 2026-12-11), so no console origin is a trusted domain of the instance.",
   "applications": [
     {
       "name": "dawneer",

@@ -31,8 +31,9 @@ DAG 의 run 이다(루트 ADR-0609 §1). 실행이 OpenLineage 로 DataHub 에 �
 
 ## 처음 올리기
 
-1. identity-platform 에서 `infra/zitadel/configure-zitadel.sh` 를 실행한다. `datahub` 앱이 생기고 client
-   id·secret 이 `/etc/identity-platform/secrets/datahub-oidc-client.env`(0600)에 쓰인다.
+1. (W130e 부터 막힘) 호스트의 Zitadel 과 그 설정 스크립트는 은퇴했다. 호스트 DataHub 는 host_scope 로 멈춰 있고, 사장 결정(11-23)대로
+   지운다. 이 절은 지우기 전까지의 기록이다. 예전에는 이 단계가 `datahub` 앱과 client id·secret
+   (`/etc/identity-platform/secrets/datahub-oidc-client.env`)을 만들었다.
 2. `scripts/deploy/datahub-runtime.sh init-secrets` — 비밀값 파일을 한 번 만든다. 화면에 찍지 않는다.
 3. `scripts/deploy/datahub-runtime.sh up -d` — UI·GMS 응답과 "로그인이 Zitadel 로 넘어감"까지 확인하고
    끝난다. 하나라도 아니면 실패로 끝난다.

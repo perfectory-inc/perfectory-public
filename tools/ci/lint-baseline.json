@@ -223,9 +223,6 @@
   "platforms/foundation-platform/orchestration/tests/test_host_docker_layout.py": {
    "PLW1510": 2
   },
-  "platforms/foundation-platform/orchestration/tests/test_identity_restore_drill.py": {
-   "PLW1510": 1
-  },
   "platforms/foundation-platform/orchestration/tests/test_job_specs.py": {
    "B023": 2,
    "E731": 2,
@@ -437,7 +434,7 @@
    "SC2312": 85
   },
   "platforms/foundation-platform/scripts/deploy/foundation-release.sh": {
-   "SC2312": 30
+   "SC2312": 29
   },
   "platforms/foundation-platform/scripts/deploy/foundation-runtime.sh": {
    "SC2312": 1
@@ -604,19 +601,6 @@
   "platforms/foundation-platform/scripts/ops/zoning-tile-bake.sh": {
    "SC2312": 5
   },
-  "platforms/foundation-platform/scripts/recovery/identity-backup-lib.sh": {
-   "SC2034": 1,
-   "SC2148": 1,
-   "SC2312": 4
-  },
-  "platforms/foundation-platform/scripts/recovery/identity-restore-drill.sh": {
-   "SC2154": 1,
-   "SC2312": 3
-  },
-  "platforms/foundation-platform/scripts/recovery/run-identity-backup.sh": {
-   "SC2154": 1,
-   "SC2312": 2
-  },
   "platforms/foundation-platform/scripts/recovery/run-postgres-backup.sh": {
    "SC2209": 1,
    "SC2312": 2
@@ -633,14 +617,8 @@
    "SC2012": 1,
    "SC2312": 2
   },
-  "platforms/identity-platform/infra/zitadel/configure-zitadel.sh": {
-   "SC2312": 2
-  },
   "platforms/identity-platform/scripts/compose-smoke.sh": {
    "SC2312": 3
-  },
-  "platforms/identity-platform/scripts/deploy/identity-runtime.sh": {
-   "SC2312": 1
   },
   "products/gongzzang/infra/zitadel/init-zitadel.sh": {
    "SC2034": 1,
@@ -785,9 +763,6 @@
   },
   "scripts/guard/hook-isolation-self-test.sh": {
    "SC2043": 1
-  },
-  "scripts/guard/identity-endpoints-match-the-contract.sh": {
-   "SC2034": 1
   },
   "scripts/guard/legal-publication-self-test.sh": {
    "SC2312": 1

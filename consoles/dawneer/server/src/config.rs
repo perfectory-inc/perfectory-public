@@ -9,8 +9,8 @@ use url::Url;
 
 /// Server settings. Every value comes from the environment.
 ///
-/// The client credentials come under the names `configure-zitadel.sh` writes into the app's credentials file, which the host hands to the
-/// container as an env file (root ADR-0434 §1), so the secret is never copied anywhere else.
+/// The client credentials come under the names the identity configuration's results carry (infra/identity-zitadel), which the staff
+/// task hands to the container from Secrets Manager (infra/aws/staff.tf), so the secret is never copied anywhere else.
 #[derive(Clone, Debug)]
 pub struct Config {
     /// Where the server listens.

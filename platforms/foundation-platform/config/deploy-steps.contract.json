@@ -45,6 +45,10 @@
       "$comment": "one-off: scripts/ops/retire-host-staff-plane.sh says when it ends. Runs once per host (and again only if the script changes): removes the host's foundation-api, its two identity relays (identity-zitadel-loopback, identity-api-loopback) and the console's dawneer and console-tunnel containers by their Compose labels, since the AWS staff task serves the API and the console (aws-platform staff.serving and console_cutover, W130e). The database, the chain's one-shots and the volumes stay.",
       "inputs": ["scripts/ops/retire-host-staff-plane.sh"]
     },
+    "retire-host-identity": {
+      "$comment": "one-off: scripts/ops/retire-host-identity.sh says when it ends. Runs once per host (and again only if the script changes): removes the containers of the host's identity Compose projects identity-platform-runtime and zitadel-platform, since identity serves from AWS (W130e). Their volumes stay until the rollback window ends (W130 P8).",
+      "inputs": ["scripts/ops/retire-host-identity.sh"]
+    },
     "confine-hand-installed-litellm": {
       "$comment": "one-off: scripts/ops/confine-hand-installed-litellm.sh says when it ends. Runs once per host (and again only if the script changes, or while it kept the unit or waited for a connection): the LiteLLM gateway installed by hand listened on 0.0.0.0:4000 with no master key (measured 2026-12-09, W133; every request in its journal came from 127.0.0.1), so a root drop-in binds it to 127.0.0.1 without editing the hand unit, the running service is restarted when no connection is open, and a listener left beyond loopback fails the step. The managed gateway behind the tunnel (orca W133 B2) replaces it.",
       "inputs": ["scripts/ops/confine-hand-installed-litellm.sh"]

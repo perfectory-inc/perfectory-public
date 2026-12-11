@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Weekly drill for the production PostgreSQL backup (run-postgres-backup.sh), the twin of
-# identity-restore-drill.sh (root ADR-0300 K). With the repository's READ-ONLY key it restores the
+# Weekly drill for the production PostgreSQL backup (run-postgres-backup.sh) (root ADR-0300 K). With the repository's READ-ONLY key it restores the
 # newest backup set and replays the archived WAL to its end into throwaway volumes of the live
 # image, starts it with archiving off, and compares it with the live database: the same server
 # version, tables and applied migrations, and every table the live database holds rows in has rows.
