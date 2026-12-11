@@ -28,6 +28,11 @@ pub const BRIDGE_SOURCE: &str = "gold.place_id_bridge";
 /// The one reader of the bridge: a caller names [`BRIDGE_SOURCE`] among its inputs (its pin) and
 /// asks this function, so a change of where the ids live is a change here alone.
 ///
+/// It reads every version the bridge appended, not its current rows ([`official_pnus_sql`] does):
+/// the same ids today, as a closed line keeps its open line's id. The fix rides with E, the re-key's
+/// removal (root ADR-0646, W129 2026-12-11); a change that removes a line or moves its id ships it
+/// first.
+///
 /// # Errors
 /// Returns an error when `source` does not pin the bridge.
 pub fn place_ids_sql(source: &Source<'_>, within: &str) -> anyhow::Result<String> {
