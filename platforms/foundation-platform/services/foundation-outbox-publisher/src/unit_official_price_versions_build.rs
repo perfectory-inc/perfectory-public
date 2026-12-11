@@ -143,7 +143,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         let status = std::process::Command::new(
             std::env::current_exe().context("cannot locate the running publisher")?,
         )
-        .args(std::env::args_os().skip(1))
+        .arg(JOB)
         .env(ONE_VINTAGE_ENV, "1")
         .env(SUMMARY_ENV, &child_summary)
         .status()
