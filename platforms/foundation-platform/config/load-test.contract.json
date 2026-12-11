@@ -21,7 +21,7 @@
     "min_seeds": 10,
     "max_probes": 300,
     "probe_batch": 25,
-    "reason": "Every PNU and tile a test asks is drawn at run time from what is served, never written here (the repository is public): random seed_zoom tiles of seed_unit inside the country's bounding box, kept when the tile has parcels; a flow clicks a PNU it finds in a parcel tile it loaded. Each instance draws its own seeds in setup, at most max_probes tile reads."
+    "reason": "Every PNU and tile a test asks is drawn at run time from what is served, never written here (the repository is public): random seed_zoom tiles of seed_unit inside the country's bounding box, kept when the tile has parcels; a flow clicks a PNU it finds in a parcel tile it loaded. Each instance draws its own seeds in setup, at most max_probes tile reads. The bounding box is the sampling's input, not a place (public-repository-safety: reviewed-runtime-coordinate-inputs)."
   },
   "flows": {
     "journey": {
@@ -308,7 +308,7 @@
       "maxVUs": 80
     }
   },
-  "scenarios_reason": "Each scenario is one k6 scenario (executor and its shape as k6 names them, rates in journeys a second across every instance), its flow, its instances (the launcher's fan-out, each instance one execution segment, so the rates divide among them) and budget_requests, the most requests it may send (its planned journeys times the flow's bound, plus every instance's setup). smoke and journey are the baseline; ramp doubles the rate each minute to 128 journeys a second (about 9,700 requests a second) and stops at the abort error rate or its budget; spike goes from 2 to 20 (10x) in 30 s; cold is the cache-cold path; soak holds the baseline 30 minutes. A running instance also stops itself once it has run its share of budget_requests (exec.test.abort).",
+  "scenarios_reason": "Each scenario is one k6 scenario (executor and its shape as k6 names them, rates in journeys a second across every instance), its flow, its instances (the launcher's fan-out, each instance one execution segment, so the rates divide among them) and budget_requests, the most requests it may send (its planned journeys times the flow's bound, plus every instance's setup). smoke and journey are the baseline; ramp doubles the rate each minute to 128 journeys a second and stops at the abort error rate or its budget; spike goes from 2 to 20 (10x) in 30 s; cold is the cache-cold path; soak holds the baseline 30 minutes. A running instance also stops itself once it has run its share of budget_requests (exec.test.abort).",
   "cost": {
     "cap_usd": 10,
     "request_budget": 1900000,

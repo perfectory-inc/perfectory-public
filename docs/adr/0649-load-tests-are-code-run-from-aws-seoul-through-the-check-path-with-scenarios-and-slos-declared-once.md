@@ -15,6 +15,7 @@
 - AWS 의 작업은 NAT 인스턴스 하나(fck-nat, c6gn.medium, 기준 1.6 Gbps)로 나간다(`network.egress`). 이 NAT 는 운영 적재의 유일한 출구이고, 2026-12-05 에 기준 대역에 붙어 적재가 실패한 적이 있다(`alarms.nat_saturated`).
 - 운영 점검 길(ADR-0648)이 이미 있다: perfectory-ops 의 workflow_dispatch(main) → OIDC 역할 → Step Functions 실행기 → ECS 일회성 작업 → 로그 → collect.
 - 노트북에서는 부하를 내지 않는다(사장). 1회차 전체 비용 상한은 10 USD 다.
+- 공짱에 k6 시나리오 묶음이 이미 있다(`products/gongzzang/tests/load`, `docs/testing/load.md`). 대상은 공짱 Rust API(`api-read-mix`·`map-marker-mix`·`capacity-stress`)다. 대상 호스트와 잰 용량은 비공개 운영자 입력이고, 커밋된 목록은 `.invalid` 대상과 상한 1 로 묶여 있다(`public-fixture-safety.py`). 그 문서는 "운영 사용자 트래픽 경로에 stress·spike·soak 를 돌리지 않는다" 고 한다. 오늘의 엣지 읽기 길은 그 묶음의 대상이 아니다. 출시 전이라 사용자는 미리보기를 보는 팀뿐이다.
 
 검토한 도구:
 
@@ -61,7 +62,8 @@
    - 도는 인스턴스는 자기 몫의 예산을 다 쓰면 스스로 멈춘다(`exec.test.abort`, 종료 코드 108).
    - 오류율이 `slo.abort_error_rate` 를 `slo.abort_after` 동안 넘으면 멈춘다(임계 `abortOnFail`, 종료 코드 99). 이것이 램프의 한계점이다.
 7. **잰 것은 사용자가 서는 곳의 값이다.** 서울에서 앞문을 거쳐 잰다. 지연은 종류별 p50·p95·p99 로 낸다. 응답 수는 종류마다 앞문 `X-Cache`, Cloudflare `cf-cache-status`, `cf-ray` 의 colo, 앞문 `X-Amz-Cf-Pop`, 상태별로 낸다. Worker CPU·오류와 R2 연산 수는 Cloudflare GraphQL Analytics 에서 시험 시간 창으로 읽는다. 백분위는 인스턴스마다다. 구간이 부하를 고르게 나누므로 각 인스턴스가 전체의 표본이다. 보고서는 인스턴스 중 가장 나쁜 값을 쓴다.
-8. **2회차는 덧붙인다.** 새 흐름·종류·SLO 를 같은 계약에 더하고, 같은 스크립트·러너·실행기로 돈다. 로그인한 읽기는 그때 이 ADR 을 대체하지 않고 덧붙이는 결정으로 다룬다.
+8. **공짱 API 묶음과의 관계.** 플랫폼 엣지의 읽기 길은 이 계약이 맡는다. 공짱 API 묶음은 자기 대상(공짱 Rust API)을 맡는다. 같은 도구(k6)와 같은 SLO 꼴(p95 300 ms·p99 1 s·오류 1%)을 쓴다. 엣지 읽기 길의 spike·soak 는 사장의 2026-12-11 요청이고, 출시 전이라 사용자 트래픽에 닿지 않는다. 출시 뒤에는 같은 시나리오를 운영 경로에 돌리기 전에 그때의 사용자 트래픽을 보고 다시 정한다. `docs/testing/load.md` 의 안전 규칙에 이 예외를 적는다.
+9. **2회차는 덧붙인다.** 새 흐름·종류·SLO 를 같은 계약에 더하고, 같은 스크립트·러너·실행기로 돈다. 공짱 API(검색·필터·로그인한 읽기)가 그때 AWS 에 서 있으면, 그 흐름도 이 계약과 이 실행 길로 옮긴다. 그러면 공짱 묶음의 SLO 목록은 이 계약을 가리킨다. 이 ADR 을 대체하지 않고 덧붙이는 결정으로 다룬다.
 
 ## Consequences
 

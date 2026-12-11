@@ -2,7 +2,7 @@
 status: current
 owner: gongzzang-제품
 doc_type: documentation
-last_reviewed: 2026-11-05
+last_reviewed: 2026-12-11
 ---
 
 # 부하 테스트
@@ -18,7 +18,7 @@ synthetic 안전 상한을 사용한다. 이 성질은 `scripts/guard/public-fix
 
 ## 안전 규칙
 
-- production 사용자 traffic 경로에 stress·spike·soak 테스트를 실행하지 않는다.
+- production 사용자 traffic 경로에 stress·spike·soak 테스트를 실행하지 않는다. 예외: 출시 전 플랫폼 엣지의 읽기 길(타일·필지 패널·미리보기 페이지)은 [root ADR-0649](../../../../docs/adr/0649-load-tests-are-code-run-from-aws-seoul-through-the-check-path-with-scenarios-and-slos-declared-once.md)의 계약과 실행 길로 돈다(사장 2026-12-11).
 - Gongzzang 부하 시나리오에서 VWorld·OpenDataPortal quota를 사용하지 않는다.
 - production PII를 사용하거나 인증 자료를 증거에 쓰지 않는다.
 - local·CI smoke 결과는 시나리오 검증으로만 취급한다.
