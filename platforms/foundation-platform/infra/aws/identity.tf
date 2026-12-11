@@ -519,7 +519,7 @@ resource "aws_ecs_service" "identity" {
   name                               = local.identity_service.name
   cluster                            = aws_ecs_cluster.platform.id
   task_definition                    = aws_ecs_task_definition.identity[0].arn
-  desired_count                      = 1
+  desired_count                      = local.identity_service.scaling.min_tasks
   launch_type                        = "FARGATE"
   platform_version                   = "LATEST"
   enable_execute_command             = true
@@ -544,4 +544,9 @@ resource "aws_ecs_service" "identity" {
     configuration     = local.identity_configuration
   }
   depends_on = [terraform_data.identity_setup, terraform_data.identity_migrate, terraform_data.identity_config, aws_iam_role_policy.identity_service]
+  # It starts at its scaling's minimum; then Application Auto Scaling sets the count within the contract's bounds
+  # (autoscaling.tf), so no apply resets it.
+  lifecycle {
+    ignore_changes = [desired_count]
+  }
 }

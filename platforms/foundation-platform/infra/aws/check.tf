@@ -35,17 +35,30 @@ data "aws_iam_policy_document" "reader" {
       values   = [local.contract.region]
     }
   }
-  # Cost Explorer has one endpoint (us-east-1) and no resource of its own.
+  # Cost Explorer has one endpoint (us-east-1) and no resource of its own; its anomaly monitors and subscriptions
+  # are read as a list.
   statement {
     sid       = "ReadTheCosts"
-    actions   = ["ce:GetCostAndUsage", "ce:GetCostForecast"]
+    actions   = ["ce:GetAnomalyMonitors", "ce:GetAnomalySubscriptions", "ce:GetCostAndUsage", "ce:GetCostForecast"]
     resources = ["*"]
+  }
+  # Compute Optimizer's enrollment and its ECS services' recommendations (contract sizing; its user guide's read
+  # policy also lists ecs:ListServices and ecs:ListClusters, which DescribeTheServices grants).
+  statement {
+    sid       = "ReadTheSizeRecommendations"
+    actions   = ["compute-optimizer:GetECSServiceRecommendations", "compute-optimizer:GetEnrollmentStatus"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = [local.contract.region]
+    }
   }
 }
 
 resource "aws_iam_policy" "reader" {
   name        = local.contract.reader.policy
-  description = "What a read-only reader of the platform may read (root ADR-0648): its logs, its control plane's descriptions, its alarms and metrics, its costs."
+  description = "What a read-only reader of the platform may read (root ADR-0648): its logs, its control plane's descriptions, its alarms and metrics, its costs and their anomaly monitors, its size recommendations."
   policy      = data.aws_iam_policy_document.reader.json
 }
 

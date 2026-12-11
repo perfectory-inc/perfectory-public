@@ -56,7 +56,9 @@ class EveryProcessIsItsOwnService(unittest.TestCase):
         self.assertEqual((daemon["minimum_healthy_percent"], daemon["maximum_percent"]), (0, 100))
         self.assertEqual((webserver["minimum_healthy_percent"], webserver["maximum_percent"]), (100, 200))
         service = body("aws_ecs_service.dagster")
-        self.assertEqual(service["desired_count"], 1)
+        # One daemon (it has no scaling); the webserver starts at its scaling's minimum (test_aws_autoscaling.py).
+        self.assertEqual(service["desired_count"], "${try(each.value.scaling.min_tasks, 1)}")
+        self.assertNotIn("scaling", self.services["daemon"])
         self.assertIn("local.dagster_processes", references(service["deployment_minimum_healthy_percent"]))
         self.assertIn("local.dagster_processes", references(service["deployment_maximum_percent"]))
 
