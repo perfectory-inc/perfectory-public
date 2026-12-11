@@ -908,22 +908,26 @@ def step_lake_probe_drop():
         emit(note="task", **{key: task.get(key) for key in ("queue-name", "status", "entity-name", "scheduled-for")})
 
 
-def current_hashed(contract, table, names, condition):
+def current_hashed(contract, table, names, condition, carry=()):
     """A table's current rows by its contract (current_rows_sql, `condition` below the rule) as its key and one hash of
     `names`, so the newest-version window holds no compared column (an 887,188-row table with its geometry ran the
-    task out of memory, W121g); read whole when its rule needs a predicate; its rows when it keeps no versions."""
+    task out of memory, W121g); read whole when its rule needs a predicate; its rows when it keeps no versions. The
+    `carry` columns (a release) come along after the others, not in the hash."""
     latest = contract.get("current_row_latest") or {}
     key, newest = latest.get("key") or [], latest.get("newest_first") or []
     template = contract.get("current_rows_sql")
+    carry = [column for column in carry if column not in key]
     row_hash = "md5(concat_ws(chr(31), " + ", ".join(
         f"coalesce(CAST({name} AS VARCHAR), chr(30))" for name in names) + "))"
     if not template or not newest:
-        return f"SELECT {', '.join(key)}{', ' if key else ''}{row_hash} AS foundation_row_hash FROM {table} WHERE {condition}", \
-            [*key, "foundation_row_hash"]
+        listed = [*key, "foundation_row_hash", *carry]
+        return f"SELECT {', '.join([*key, f'{row_hash} AS foundation_row_hash', *carry])} FROM {table} WHERE {condition}", \
+            listed
     if contract.get("current_row_predicate") or not key:
-        return template.replace("{columns}", ", ".join(names)).replace("{source}", table).replace("{filter}", condition), names
-    kept = list(dict.fromkeys([*key, *newest, *([latest["removal_column"]] if latest.get("removal_column") else [])]))
-    listed = [*key, "foundation_row_hash"]
+        listed = list(dict.fromkeys([*names, *carry]))
+        return template.replace("{columns}", ", ".join(listed)).replace("{source}", table).replace("{filter}", condition), listed
+    kept = list(dict.fromkeys([*key, *newest, *([latest["removal_column"]] if latest.get("removal_column") else []), *carry]))
+    listed = list(dict.fromkeys([*key, "foundation_row_hash", *carry]))
     return template.replace("{columns}", ", ".join(listed)).replace(
         "{source}", f"(SELECT {', '.join(kept)}, {row_hash} AS foundation_row_hash FROM {table})").replace(
         "{filter}", condition), listed
@@ -1000,6 +1004,74 @@ def release_gap(ask, contract, table, held, lanes):
             sorted(releases["new"] - releases["old"], key=str))
 
 
+# T17 by hash aggregates (coordinator 2026-12-11, msg_e34bd8c43fa9: the data-diff method): each side's current rows are
+# counted and their row hashes summed, order-free, per edition and per cell of their key's hash; rows are compared only
+# in the cells whose aggregates differ. Nothing holds a whole table: land_ownership's 81.9M rows a side ran the old
+# compare (both sides as temp tables, then EXCEPT ALL) out of its 16.8 GiB of temp disk.
+T17_CHUNK_ROWS = 20_000_000  # rows of a side one aggregate pass reads
+T17_CELLS = 1024  # cells of a chunk's keys, each one aggregate
+
+
+def t17_relation(rule, catalog, table, names, condition, scope, edition):
+    """(a side's current rows of the chunk `scope` = (chunks, chunk, part) as a relation, the compared columns): the key
+    and the row hash, or the content columns when the rule needs a predicate; `edition` carried beside them."""
+    chunks, chunk, part = scope
+    below = condition + (f" AND {part} % {chunks} = {chunk}" if chunks > 1 else "")
+    sql, listed = current_hashed(rule, f"{catalog}.{table}", names, below, [edition] if edition else [])
+    return f"({sql})", [column for column in listed if column != edition]
+
+
+def t17_cell(compared, key, chunks):
+    """The cell of a row within its chunk: from its key's hash (the chunk took its remainder), else its whole row's."""
+    if key and all(column in compared for column in key):
+        return f"(hash({', '.join(key)}) // {chunks}) % {T17_CELLS}"
+    return f"hash({', '.join(compared)}) % {T17_CELLS}"
+
+
+def t17_aggregates(ask, relations, table, names, condition, chunks, part, edition, key):
+    """{"rows": each side's current rows, "differ": {chunk: [cells whose count or hash sum differ in any edition]}}."""
+    rows, differ = {"old": 0, "new": 0}, {}
+    for chunk in range(chunks):
+        sums = {}
+        for side, (rule, catalog) in relations.items():
+            relation, compared = t17_relation(rule, catalog, table, names, condition, (chunks, chunk, part), edition)
+            found = ask(f"SELECT {t17_cell(compared, key, chunks)}, {edition or 'NULL'}::VARCHAR, count(*), "
+                        f"sum(hash({', '.join(compared)}))::VARCHAR FROM {relation} s GROUP BY ALL", f"{side} side's sums")
+            sums[side] = {(cell, release): (count, total) for cell, release, count, total in found}
+            rows[side] += sum(count for count, _ in sums[side].values())
+        cells = sorted({cell for cell, release in sums["old"].keys() | sums["new"].keys()
+                        if sums["old"].get((cell, release)) != sums["new"].get((cell, release))})
+        if cells:
+            differ[chunk] = cells
+    return {"rows": rows, "differ": differ}
+
+
+def t17_drill(ask, relations, table, names, condition, scope, cells, key, row, limit):
+    """Adds the rows and keys of the chunk's differing `cells` one side holds and the other does not to `row`, with up to
+    `limit` keys of each side's (sample_old_only, sample_new_only); only those cells' rows are held."""
+    chunks = scope[0]
+    for side, (rule, catalog) in relations.items():
+        relation, compared = t17_relation(rule, catalog, table, names, condition, scope, None)
+        ask(f"CREATE OR REPLACE TEMP TABLE t17_{side} AS SELECT {', '.join(compared)} FROM {relation} s "
+            f"WHERE {t17_cell(compared, key, chunks)} IN ({', '.join(str(cell) for cell in cells)})", f"{side} side's cells")
+    keyed = bool(key) and all(column in compared for column in key)
+    only = {f"{a}_only": f"(SELECT * FROM t17_{a} EXCEPT ALL SELECT * FROM t17_{b})" for a, b in (("old", "new"), ("new", "old"))}
+    counts = {"rows_old_only": only["old_only"], "rows_new_only": only["new_only"]}
+    k = ", ".join(key)
+    if keyed:
+        counts.update(keys_old_only=f"(SELECT {k} FROM t17_old EXCEPT SELECT {k} FROM t17_new)",
+                      keys_new_only=f"(SELECT {k} FROM t17_new EXCEPT SELECT {k} FROM t17_old)",
+                      shared_keys_hash_differs=f"(SELECT DISTINCT {k} FROM {only['old_only']} INTERSECT SELECT {k} FROM t17_new)")
+    for name, relation in counts.items():
+        row[name] += ask(f"SELECT count(*) FROM {relation}", name)[0][0]
+    for side, relation in only.items():
+        held = row.get(f"sample_{side}") or []
+        if len(held) < int(limit):
+            rows = ask(f"SELECT DISTINCT {k if keyed else '*'} FROM {relation} ORDER BY ALL LIMIT {int(limit) - len(held)}", side)
+            row[f"sample_{side}"] = held + [[None if value is None else str(value) for value in item] for item in rows]
+    ask("DROP TABLE IF EXISTS t17_old; DROP TABLE IF EXISTS t17_new", "the cells' tables")
+
+
 class T17Unreadable(Exception):
     """What kept the batch from comparing a table: that table's verdict."""
 
@@ -1008,7 +1080,8 @@ def t17_one(run, contract, table, declared, limit):
     """One row of the batch result: both sides' current rows at the newest release both hold (if none, as when one lane
     is a release behind, each side's current rows "across releases"), by key and row hash (the content columns: the lane's,
     else every column both hold but the key, version, removal and the load's and the build's own), and up to `limit`
-    keys of each side's rows the other does not hold."""
+    keys of each side's rows the other does not hold. The rows are compared by hash aggregates (t17_aggregates) and
+    held only in the cells whose aggregates differ (t17_drill)."""
     row = {**dict.fromkeys(T17_BATCH_COLUMNS), "table": table}
 
     def ask(sql, what):
@@ -1043,28 +1116,30 @@ def t17_one(run, contract, table, declared, limit):
                 raise T17Unreadable(f"{'old' if heads[0] is None else 'new'} side is empty")
             row["upto"] = min(heads)
             condition = f"{newest[0]} <= '{row['upto'].replace(chr(39), chr(39) * 2)}'"
+        edition = gap[0] if gap is not None and all(gap[0] in held[s] for s in held) else None
+        # A table above T17_CHUNK_ROWS is read a chunk of its keys at a time, the filter below the current-row rule (a
+        # key's versions share its hash, so the rule still sees them all); a rule that needs a predicate is read whole.
+        sizes = [ask(f"SELECT count(*) FROM {c}.{table}", f"rows of {c}")[0][0] for c in ("basin", "lk")]
+        chunks = 1 if contract.get("current_row_predicate") else max(1, -(-max(sizes) // T17_CHUNK_ROWS))
+        part = f"hash({', '.join(key or names)})"
         for _attempt in ("at the common release", "current against current"):
+            relations = {}
             for side, catalog in (("old", "basin"), ("new", "lk")):  # a side keeping no versions (Basin gold) is its rows
                 rule = contract if not newest or newest[0] in held[side] else {**contract, "current_rows_sql": None}
-                sql, listed = current_hashed(rule, f"{catalog}.{table}", names, condition)
-                ask(f"CREATE OR REPLACE TEMP TABLE t17_{side} AS SELECT {', '.join(listed)} FROM ({sql})", f"{side} side's current rows")
-            only = {f"{a}_only": f"(SELECT * FROM t17_{a} EXCEPT ALL SELECT * FROM t17_{b})" for a, b in (("old", "new"), ("new", "old"))}
-            counts = {"old_rows": "t17_old", "new_rows": "t17_new", "rows_old_only": only["old_only"], "rows_new_only": only["new_only"]}
-            keyed = bool(key) and "foundation_row_hash" in listed
-            if keyed:
-                k = ", ".join(key)
-                counts.update(keys_old_only=f"(SELECT {k} FROM t17_old EXCEPT SELECT {k} FROM t17_new)",
-                              keys_new_only=f"(SELECT {k} FROM t17_new EXCEPT SELECT {k} FROM t17_old)",
-                              shared_keys_hash_differs=f"(SELECT DISTINCT {k} FROM {only['old_only']} INTERSECT SELECT {k} FROM t17_new)")
-            for name, relation in counts.items():
-                row[name] = ask(f"SELECT count(*) FROM {relation}", name)[0][0]
+                relations[side] = (rule, catalog)
+            found = t17_aggregates(ask, relations, table, names, condition, chunks, part, edition, key)
+            row["old_rows"], row["new_rows"] = found["rows"]["old"], found["rows"]["new"]
             if row["upto"] is None or row["upto"].startswith("no common") or 0 not in (row["old_rows"], row["new_rows"]):
                 break
             row["upto"], condition = f"no common release: old {heads[0]}, new {heads[1]}", "TRUE"
-        for side, relation in only.items():
-            if row[f"rows_{side}"]:
-                rows = ask(f"SELECT DISTINCT {k if keyed else '*'} FROM {relation} ORDER BY ALL LIMIT {int(limit)}", side)
-                row[f"sample_{side}"] = [[None if value is None else str(value) for value in item] for item in rows]
+        compared = t17_relation(*relations["new"], table, names, condition, (chunks, 0, part), None)[1]
+        keyed = bool(key) and all(column in compared for column in key)
+        row["cells_differ"] = sum(len(cells) for cells in found["differ"].values())
+        for name in ("rows_old_only", "rows_new_only", *(("keys_old_only", "keys_new_only", "shared_keys_hash_differs")
+                                                         if keyed else ())):
+            row[name] = 0
+        for chunk, cells in sorted(found["differ"].items()):
+            t17_drill(ask, relations, table, names, condition, (chunks, chunk, part), cells, key, row, limit)
     except T17Unreadable as stop:
         row["verdict"] = str(stop)
         return row
