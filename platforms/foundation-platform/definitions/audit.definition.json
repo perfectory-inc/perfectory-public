@@ -39,7 +39,7 @@
         "serving-audit-chain-to-dawneer-audit-page"
       ],
       "enabled": false,
-      "enabled_since": "2026-11-19T00:00:00Z",
+      "enabled_since": null,
       "disabled_reason": "Off for the audit chain's move to AWS (W130 P3 with W136, root ADR-0584; config/ledger-dumps.contract.json audit-ledger): the host chain takes no new event, the hourly audit_digest digests and witnesses its last rows, then the chain is dumped once and restored into the platform database, where audit/import (aws-platform contract audit) takes over from the moved cursor. Nothing turns it on again.",
       "dagster_stage": "shadow",
       "expected_outcome": {
