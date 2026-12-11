@@ -38,7 +38,9 @@ class TheGroups(unittest.TestCase):
         for job in real_inputs()[0]["jobs"]:
             if job["enabled"]:
                 stages.setdefault(job["dagster_group"], set()).add(job.get("dagster_stage", "airflow"))
-        switched = [group for group in job_specs.DAGSTER_GROUPS if stages.get(group) == {"dagster"}]
+        # A group with no job left on the host (Silver, since the broker loads' move, W121g) has nothing Airflow
+        # decides: it has moved.
+        switched = [group for group in job_specs.DAGSTER_GROUPS if stages.get(group, {"dagster"}) == {"dagster"}]
         self.assertEqual(switched, list(job_specs.DAGSTER_GROUPS[:len(switched)]))
         self.assertTrue(switched)
         for group in job_specs.DAGSTER_GROUPS[len(switched):]:
@@ -50,8 +52,10 @@ class TheGroups(unittest.TestCase):
         # decides (airflow, shadow, proxied) are one side. The next group not switched is half switched here.
         jobs = copy.deepcopy(real_inputs()[0])
         self.assertEqual(job_specs.dagster_groups(jobs), [])
-        group = next(group for group in job_specs.DAGSTER_GROUPS if group not in switched_groups(jobs))
-        members = [job for job in jobs["jobs"] if job["dagster_group"] == group and job["enabled"]]
+        enabled = [job for job in jobs["jobs"] if job["enabled"]]
+        group = next(group for group in job_specs.DAGSTER_GROUPS
+                     if group not in switched_groups(jobs) and any(job["dagster_group"] == group for job in enabled))
+        members = [job for job in enabled if job["dagster_group"] == group]
         members[0]["dagster_stage"] = "dagster"
         self.assertEqual(len(job_specs.dagster_groups(jobs)), 1)
         self.assertIn(f"group {group}", job_specs.dagster_groups(jobs)[0])
