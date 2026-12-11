@@ -38,7 +38,7 @@ pub fn workers_that_fit(
     let Some(available) = available else {
         return 1;
     };
-    let share = available / WORKER_SHARE_DENOMINATOR * WORKER_SHARE_NUMERATOR;
+    let share = worker_share(available);
     let by_memory = share.saturating_sub(held_once) / per_worker.max(1);
     usize::try_from(by_memory)
         .unwrap_or(usize::MAX)
@@ -68,6 +68,20 @@ pub fn cgroup_peak_bytes_from(read: &dyn Fn(&Path) -> Option<String>) -> Option<
     read(&file)?.trim().parse::<u64>().ok()
 }
 
+/// What work run side by side may take of `available` bytes: three quarters, the rest left to what
+/// a caller does not count. The one share every side-by-side count is made from
+/// ([`workers_that_fit`], the land lanes' region parts).
+#[must_use]
+pub const fn worker_share(available: u64) -> u64 {
+    available / WORKER_SHARE_DENOMINATOR * WORKER_SHARE_NUMERATOR
+}
+
+/// The variable a parent that runs this process beside others sets to the bytes it gave it of what
+/// it may allocate (its own [`available_bytes`]'s worker share, a part for each child): the land
+/// lanes' region exports (W138, 2026-12-11). This process holds itself to it, so children started
+/// together do not each size their engine to the whole task.
+pub const SHARE_ENV: &str = "FOUNDATION_PLATFORM_MEMORY_SHARE_BYTES";
+
 /// The variable the ECS agent sets in every container of a task: the base URI of the task metadata
 /// endpoint version 4.
 ///
@@ -89,14 +103,29 @@ const MIB: u64 = 1024 * 1024;
 ///
 /// Its cgroup chain's smallest headroom where the cgroup shows a limit, else its ECS task's (the
 /// task's memory limit minus what its containers use, [`ECS_METADATA_ENV`]), each held to the
-/// host's `MemAvailable`, which alone bounds it last. `None` when the platform publishes none of
-/// them (not Linux).
+/// host's `MemAvailable`, which alone bounds it last, and to the part a parent gave it
+/// ([`SHARE_ENV`]). `None` when the platform publishes none of them (not Linux).
 #[must_use]
 pub fn available_bytes() -> Option<u64> {
-    available_bytes_with(
-        &|path| std::fs::read_to_string(path).ok(),
-        &ecs_task_headroom,
+    held_to_share(
+        available_bytes_with(
+            &|path| std::fs::read_to_string(path).ok(),
+            &ecs_task_headroom,
+        ),
+        settings::one(SHARE_ENV)
+            .ok()
+            .flatten()
+            .and_then(|share| share.trim().parse::<u64>().ok()),
     )
+}
+
+/// `available` held to the part a parent gave this process ([`SHARE_ENV`]), when it gave one.
+#[must_use]
+pub fn held_to_share(available: Option<u64>, share: Option<u64>) -> Option<u64> {
+    match (available, share) {
+        (Some(available), Some(share)) => Some(available.min(share)),
+        (one, other) => one.or(other),
+    }
 }
 
 /// [`available_bytes`] off ECS: the cgroup and the host only.
@@ -328,6 +357,15 @@ mod tests {
             (path == Path::new("/proc/self/cgroup")).then(|| "4:memory:/lane\n".to_owned())
         };
         assert_eq!(cgroup_peak_bytes_from(&v1), None);
+    }
+
+    #[test]
+    fn a_parents_part_holds_what_the_process_may_allocate() {
+        assert_eq!(held_to_share(Some(16 * GIB), Some(3 * GIB)), Some(3 * GIB));
+        assert_eq!(held_to_share(Some(GIB), Some(3 * GIB)), Some(GIB));
+        assert_eq!(held_to_share(Some(GIB), None), Some(GIB));
+        assert_eq!(held_to_share(None, Some(3 * GIB)), Some(3 * GIB));
+        assert_eq!(held_to_share(None, None), None);
     }
 
     const GIB: u64 = 1024 * 1024 * 1024;
