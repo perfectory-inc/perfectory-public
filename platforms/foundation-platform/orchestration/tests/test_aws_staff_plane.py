@@ -46,7 +46,7 @@ class StaffPlaneOnAws(unittest.TestCase):
         self.assertIn('healthCheck', container("api"))
 
     def test_the_database_urls_carry_no_password_and_identity_api_is_on_the_loopback(self) -> None:
-        for name, secret, key in (("api", "foundation_runtime", "password"), ("console", "staff_session", "password"), ("identity", "identity_database", "api")):
+        for name, secret, key in (("api", "foundation_staff", "password"), ("console", "staff_session", "password"), ("identity", "identity_database", "api")):
             text = container(name)
             self.assertIn(f'{{ name = "PGPASSWORD", valueFrom = "${{aws_secretsmanager_secret.{secret}.arn}}:{key}::" }}', text)
             for url in [line for line in text.splitlines() if "postgres://" in line]:
@@ -118,3 +118,8 @@ class TheConsoleCutover(unittest.TestCase):
         self.assertLess(cutover, release.index("--profile console up", start))
         stop = (PLATFORM / "scripts" / "deploy" / "console-on-aws.sh").read_text(encoding="utf-8")
         self.assertLess(stop.index('["staff"]["console_cutover"]'), stop.index("--profile console rm --stop --force dawneer console-tunnel"))
+
+    def test_a_run_now_is_its_ledger_row_and_the_task_reaches_no_part_of_dagster(self) -> None:
+        # Root ADR-0282 2026-12-11 addendum: the code location's sensor operator_run_now starts it.
+        self.assertIn('{ name = "FOUNDATION_PLATFORM_RUN_NOW_BY_LEDGER", value = "true" }', container("api"))
+        self.assertNotIn("DAGSTER", container("api"))

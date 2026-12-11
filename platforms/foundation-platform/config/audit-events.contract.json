@@ -4,6 +4,8 @@
   "writers": [
     { "source": "dawneer", "writer_role": "foundation_api", "verifies_actor": true },
     { "source": "audit", "writer_role": "foundation_api", "verifies_actor": true },
+    { "source": "dawneer", "writer_role": "foundation_staff", "verifies_actor": true },
+    { "source": "audit", "writer_role": "foundation_staff", "verifies_actor": true },
     { "source": "audit", "writer_role": "foundation_audit_importer", "verifies_actor": false },
     { "source": "github", "writer_role": "foundation_audit_importer", "verifies_actor": true },
     { "source": "merge_queue", "writer_role": "foundation_audit_importer", "verifies_actor": true },

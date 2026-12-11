@@ -72,4 +72,19 @@ ADR-0270 §2 는 작업마다 `pause`·`pause --drop-pending`·`resume`·`run-no
 - 단계 f: 운영자 스크립트의 `job start`·`silver start` 를 지웠다. 작업과 Silver 레인은 더니어의 운영 단추로만 시작한다(꺼진 작업도). 두
   명령은 그 길을 알려 주며 거부한다. `job status`·`silver plan|status` 는 읽기라 남는다. 법원경매의 `job start-outside-quiet-hours`(루트 ADR-0281, 사장
   결정 2026-10-19)는 이 단계에서 남긴다: 같은 일을 더니어의 실행 창 바꾸기와 지금 한 번 돌리기가 하게 된 뒤 따로 은퇴시킨다.
-
+- 2026-12-11 (W130d, 서비스 이전): AWS 에는 스위치 폴더가 없다. 레인은 AWS Dagster 가 돌린다(루트 ADR-0616, ADR-0565 §4).
+  그래서 AWS 에서는 **원장 행이 곧 요청**이다. 직원 태스크의 foundation-api 는 `FOUNDATION_PLATFORM_RUN_NOW_BY_LEDGER=true` 로
+  `run_now` 를 원장(`catalog.operator_action`)에 남기기만 한다. 코드 위치의 센서 `operator_run_now`
+  (`orchestration/dagster/aws/operator_requests.py`)가 새 행을 읽고 레인 잡(`<job>_job`)을 띄운다. 센서가 읽는 역할은
+  `foundation_operator_requests` 이고, 그 표의 SELECT 만 가진다.
+  - `run_key` 가 요청 id 라 한 요청은 한 번만 돈다. run 의 태그는 잡의 것(레인 역할·크기)에 `foundation/operator_request`·
+    `foundation/operator` 만 더한다. 만료된 요청, AWS 에 없는 잡의 요청은 띄우지 않고 로그에 남긴다.
+  - 나머지 동작은 원장에 남기기 **전에** 거부한다. `pause`·`resume` 은 계약의 `paused` 다(ADR-0616). `stop` 은 Dagster 에서 한다.
+    실행 창은 조건으로 시작하는 레인에 뜻이 없다. 판 승격·묶음 전환·통째 굽기는 레인이 제 단계로 한다. 그래서 `JobSwitchBoard` 는
+    비동기가 되고, `ready` 가 동작을 받는다.
+  - 기각: 직원 태스크가 웹서버 GraphQL 로 `launchRun`. 콘솔의 공개 터널을 쥔 태스크가 인증 없는 Dagster 전체에 닿는다. 그러면 아무 잡에나
+    아무 run 태그(`ecs/task_overrides` 의 역할 포함)를 실어 띄울 수 있다(2026-12-11 보안 검토).
+  - 코드 서버가 DB 에 닿는 첫 길이다(ADR-0636 의 outbox 는 폴링하지 않는다). 그 몫은 한 표의 읽기뿐이다. 비밀은 코드 서버 전용 실행 역할만 주입한다.
+  - 원장 INSERT 는 AWS 에서 직원 태스크 전용 역할 `foundation_staff` 만 가진다. 이 역할은 런타임 역할의 회원으로 권한을 물려받는다(발행 역할과 같은 모양).
+    모든 레인 run 은 런타임 역할 `foundation_api` 로 붙으므로, 레인 하나가 다른 레인의 잡을 띄울 수 없다(2026-12-11 보안 검토).
+    감사 원천 `dawneer`·`audit` 의 쓰는 역할에 `foundation_staff` 를 더한다(마이그레이션). 센서는 미래 시각의 행을 그때까지 읽지 않는다.

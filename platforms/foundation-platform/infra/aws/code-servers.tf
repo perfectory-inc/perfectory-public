@@ -90,6 +90,33 @@ resource "aws_iam_role_policy" "code_server" {
   policy = data.aws_iam_policy_document.code_server.json
 }
 
+# What ECS needs to start a code server: the Dagster database role's password (its sensors read the instance with it,
+# as the webserver and the daemon do) and the run-now requests reader's (the sensor operator_run_now, root ADR-0282
+# 2026-12-11 addendum), which no other task's execution role injects.
+resource "aws_iam_role" "code_server_execution" {
+  name                 = "perfectory-platform-code-server-execution"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+resource "aws_iam_role_policy_attachment" "code_server_execution" {
+  role       = aws_iam_role.code_server_execution.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+}
+
+data "aws_iam_policy_document" "code_server_execution" {
+  statement {
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [aws_secretsmanager_secret.dagster_database.arn, aws_secretsmanager_secret.foundation_operator_requests.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "code_server_execution" {
+  name   = "database-passwords"
+  role   = aws_iam_role.code_server_execution.id
+  policy = data.aws_iam_policy_document.code_server_execution.json
+}
+
 resource "aws_ecs_task_definition" "code_server" {
   for_each                 = local.code_locations
   family                   = "perfectory-platform-code-${each.key}"
@@ -97,8 +124,9 @@ resource "aws_ecs_task_definition" "code_server" {
   network_mode             = "awsvpc"
   cpu                      = each.value.cpu
   memory                   = each.value.memory
-  # The database role's password, which its sensors read the instance with (dagster.tf).
-  execution_role_arn = aws_iam_role.dagster_execution.arn
+  # The Dagster database role's password, which its sensors read the instance with (dagster.tf), and the run-now
+  # requests reader's.
+  execution_role_arn = aws_iam_role.code_server_execution.arn
   task_role_arn      = aws_iam_role.code_server.arn
   runtime_platform {
     cpu_architecture        = "ARM64"
@@ -113,8 +141,15 @@ resource "aws_ecs_task_definition" "code_server" {
     environment = concat(local.dagster_database_environment, [
       { name = "DAGSTER_CURRENT_IMAGE", value = var.dagster_image },
       { name = "DAGSTER_ALARM_TOPIC_ARN", value = aws_sns_topic.alarms.arn },
+      # The console's run-now requests (operator_requests.py): the ledger's reader, which may SELECT that one table.
+      { name = "FOUNDATION_PLATFORM_OPERATOR_REQUESTS_HOST", value = aws_db_instance.platform.address },
+      { name = "FOUNDATION_PLATFORM_OPERATOR_REQUESTS_PORT", value = tostring(aws_db_instance.platform.port) },
+      { name = "FOUNDATION_PLATFORM_OPERATOR_REQUESTS_DB", value = local.foundation.name },
+      { name = "FOUNDATION_PLATFORM_OPERATOR_REQUESTS_USER", value = local.foundation.operator_requests_username },
     ])
-    secrets                = local.dagster_secrets
+    secrets = concat(local.dagster_secrets, [
+      { name = "FOUNDATION_PLATFORM_OPERATOR_REQUESTS_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_operator_requests.arn}:password::" },
+    ])
     readonlyRootFilesystem = false
     linuxParameters        = { initProcessEnabled = true }
     healthCheck = {
@@ -133,7 +168,7 @@ resource "aws_ecs_task_definition" "code_server" {
       }
     }
   }])
-  depends_on = [aws_secretsmanager_secret_version.dagster_database]
+  depends_on = [aws_secretsmanager_secret_version.dagster_database, aws_secretsmanager_secret_version.foundation_operator_requests]
 }
 
 resource "aws_ecs_service" "code_server" {

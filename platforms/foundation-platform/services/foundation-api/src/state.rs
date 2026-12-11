@@ -15,8 +15,12 @@ use catalog_infrastructure::{
     PgOperatorActionLedger, PgRealEstateBrokerRoster, UnconfiguredJobSwitchBoard,
 };
 
+use crate::ledger_switch_board::LedgerJobSwitchBoard;
+
 /// Where the host's operator switches live inside the container (root ADR-0282 §3).
 const JOB_SWITCHES_DIR_ENV: &str = "FOUNDATION_PLATFORM_JOB_SWITCHES_DIR";
+/// `true` on AWS: the ledger's run-now rows are the requests the AWS Dagster's sensor starts.
+const RUN_NOW_BY_LEDGER_ENV: &str = "FOUNDATION_PLATFORM_RUN_NOW_BY_LEDGER";
 use foundation_normalization_application::{
     ApplyNormalizationProposal, NormalizationUnitOfWork, ReviewNormalizationProposal,
     RollbackNormalizationApplication, SubmitNormalizationProposal,
@@ -885,15 +889,19 @@ impl AppState {
         let rollback_normalization_application =
             RollbackNormalizationApplication::new(normalization_uow);
         let lineage_stewardship = Arc::new(PgLineageStewardshipStore::new(pool.clone()));
-        // Fail closed like the map edit store: without the host's switch directory a request is
-        // refused before the ledger records it (root ADR-0282 §3).
-        let switches: Arc<dyn JobSwitchBoard> =
-            match crate::environment::lookup(JOB_SWITCHES_DIR_ENV) {
-                Some(dir) if !dir.trim().is_empty() => {
-                    Arc::new(FileJobSwitchBoard::new(dir.into()))
-                }
-                _ => Arc::new(UnconfiguredJobSwitchBoard),
-            };
+        // The host's switch directory where the host runs the jobs; on AWS the ledger itself, whose
+        // run-now rows the AWS Dagster's sensor reads (root ADR-0282 2026-12-11 addendum). Fail
+        // closed like the map edit store: with neither, a request is refused before the ledger
+        // records it (root ADR-0282 §3).
+        let given =
+            |name: &str| crate::environment::lookup(name).filter(|value| !value.trim().is_empty());
+        let switches: Arc<dyn JobSwitchBoard> = match given(JOB_SWITCHES_DIR_ENV) {
+            Some(dir) => Arc::new(FileJobSwitchBoard::new(dir.into())),
+            None if given(RUN_NOW_BY_LEDGER_ENV).as_deref() == Some("true") => {
+                Arc::new(LedgerJobSwitchBoard)
+            }
+            None => Arc::new(UnconfiguredJobSwitchBoard),
+        };
         let record_operator_action = RecordOperatorAction::new(
             Arc::new(PgOperatorActionLedger::new(pool.clone())),
             switches,

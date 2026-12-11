@@ -54,7 +54,7 @@ pub enum RecordOperatorActionError {
     SwitchBoard(#[from] JobSwitchBoardError),
 }
 
-/// Checks a request, appends it to the operator action ledger, and switches the job on the host.
+/// Checks a request, appends it to the operator action ledger, and switches the job.
 pub struct RecordOperatorAction {
     ledger: Arc<dyn OperatorActionLedger>,
     switches: Arc<dyn JobSwitchBoard>,
@@ -132,9 +132,9 @@ impl RecordOperatorAction {
             lanes: input.lanes,
             generation: input.generation,
         };
-        self.switches.ready()?;
+        self.switches.ready(record.action).await?;
         self.ledger.record(&record).await?;
-        let applied = self.switches.apply(&record);
+        let applied = self.switches.apply(&record).await;
         // The request and its audit row are committed; whether the switch was written is the
         // second audit row (root ADR-0569 §3). Losing that row must not hide the switch's own
         // outcome from the caller, so its failure is only logged by the ledger.

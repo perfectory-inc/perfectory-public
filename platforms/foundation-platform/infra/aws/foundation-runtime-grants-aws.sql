@@ -10,3 +10,13 @@
 --
 -- AWS only: the migrate task's grants step runs it after the shared file; the host never does.
 GRANT INSERT ON TABLE catalog.publication_revision TO foundation_publisher;
+
+-- The console's run-now requests on AWS (root ADR-0282 2026-12-11 addendum, W130d): the code location's sensor
+-- operator_run_now reads the ledger's rows as foundation_operator_requests, which may read that one table and nothing else.
+-- A run-now row starts a lane job, so only the staff task's role may insert one: every lane run connects as the runtime
+-- role. The shared file grants the runtime role the INSERT (the data host's foundation-api is that role); here it is
+-- the staff role's alone, which reads and writes the rest through its membership of the runtime role.
+REVOKE INSERT ON TABLE catalog.operator_action FROM foundation_api;
+GRANT INSERT ON TABLE catalog.operator_action TO foundation_staff;
+GRANT USAGE ON SCHEMA catalog TO foundation_operator_requests;
+GRANT SELECT ON TABLE catalog.operator_action TO foundation_operator_requests;
