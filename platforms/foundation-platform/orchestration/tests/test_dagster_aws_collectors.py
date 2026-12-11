@@ -523,6 +523,20 @@ class WhatARunReports(unittest.TestCase):
         self.assertEqual(asked(stopped["spent"], "release-1", "release-1"), [], "the release it stopped in")
         self.assertEqual(asked(stopped["rule"], "release-2", "release-1"), [], "a rule's stop")
 
+    def test_a_check_written_before_the_spent_marker_counts_its_failed_runs(self):
+        # Coordinator 2026-12-11 (W134): industrial_complex_edge_export last failed (12-10 12:20Z) in a release that
+        # wrote FAILED_RUNS but no SPENT (#2228 to #2292), so the release sensor never asked it again. Such a check is
+        # spent when its count passed the budget, as that release decided; SPENT, where written, decides.
+        module, _ = load(hosted=set())
+        value = dagster.MetadataValue
+        self.assertEqual(
+            [module.spent_budget({module.FAILED_RUNS: value.int(2)}, 1),
+             module.spent_budget({module.FAILED_RUNS: value.int(1)}, 1),
+             module.spent_budget({module.FAILED_RUNS: value.int(5), module.SPENT: value.bool(False)}, 1),
+             module.spent_budget({module.SPENT: value.bool(True)}, 1),
+             module.spent_budget({}, 1)],
+            [True, False, False, True, False])
+
     def test_a_failed_run_records_collected_failed_and_fails(self):
         _, collect_lane = load(hosted=set())
 

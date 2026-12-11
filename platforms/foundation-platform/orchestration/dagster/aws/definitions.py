@@ -1047,9 +1047,20 @@ def run_image(run):
     return origin.repository_origin.container_image if origin is not None else None
 
 
-def spent_before(instance, loads, image):
+def spent_budget(metadata, max_retries):
+    """Whether a failed NOT_STOPPED's `metadata` says the retry budget was spent: its SPENT, or, on a check a release
+    before SPENT wrote (#2228 to #2292: only FAILED_RUNS), its count past `max_retries`, which is how that release
+    decided it. Such a lane stopped before the marker existed and is asked again too (industrial_complex_edge_export,
+    last failed 2026-12-10 12:20Z, was never asked: coordinator 2026-12-11). A rule's stop of that time with a count past
+    the budget is asked once as well, and meets its rule again; that run writes SPENT, so it is not asked again."""
+    if SPENT in metadata:
+        return bool(metadata[SPENT].value)
+    return FAILED_RUNS in metadata and int(metadata[FAILED_RUNS].value) > max_retries
+
+
+def spent_before(instance, loads, image, max_retries):
     """{job_id: its tables} of `loads` ({job_id: its tables}) whose latest NOT_STOPPED check failed on a spent retry
-    budget (SPENT) in a run of another release than `image`. A table a run plans now, or one a rule stopped, is not.
+    budget (spent_budget) in a run of another release than `image`. A table a run plans now, or one a rule stopped, is not.
     One read of every load's checks and one of their runs, whatever the number of lanes: the code server's ticks share a
     60 s limit (alarm_on_lane_incidents timed out on every tick from 2026-12-10 19:50Z on about 160 single reads, W136)."""
     latest = instance.event_log_storage.get_latest_asset_check_execution_by_key(
@@ -1058,8 +1069,7 @@ def spent_before(instance, loads, image):
     for check, record in latest.items():
         if record.status != AssetCheckExecutionRecordStatus.FAILED or record.event is None:
             continue
-        budget = (record.event.dagster_event.event_specific_data.metadata or {}).get(SPENT)
-        if budget is not None and budget.value:
+        if spent_budget(record.event.dagster_event.event_specific_data.metadata or {}, max_retries):
             spent[check.asset_key] = record.run_id
     runs = {run.run_id: run for run in instance.get_runs(RunsFilter(run_ids=sorted(set(spent.values()))))} if spent else {}
     found = {}
@@ -1083,7 +1093,8 @@ def release_sensor(loads, platform):
         if not image:
             yield SkipReason(f"no {CURRENT_IMAGE_ENV} here: no release to compare")
             return
-        stopped = spent_before(context.instance, {job_id: keys for job_id, (keys, _) in loads.items()}, image)
+        stopped = spent_before(context.instance, {job_id: keys for job_id, (keys, _) in loads.items()}, image,
+                               collect_lane.step_retry(platform)["max_retries"])
         for job_id, keys in sorted(stopped.items()):
             yield RunRequest(run_key=f"{job_id}@{image}", job_name=loads[job_id][1].name, asset_selection=keys)
     return ask
