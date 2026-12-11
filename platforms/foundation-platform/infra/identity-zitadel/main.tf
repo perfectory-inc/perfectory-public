@@ -144,44 +144,6 @@ locals {
   principals = { for principal in jsondecode(var.principal_policy).principals : principal.service_slug => principal }
 }
 
-# The console's sign-in relay (root ADR-0434 §2): Dawneer relays Zitadel's browser paths and names its own origin in
-# x-zitadel-public-host, which Zitadel honours only for a trusted domain of the instance; any other answers
-# QUERY-IuGh1 "public domain not trusted" (2026-12-11, the owner locked out of the console). The set is the host of
-# every https redirect URI of a console, from the same file the console apps' redirect URIs come from, so a new console
-# origin is trusted by construction. It is the host era's configure-zitadel.sh "trusted domains" step, which the move to
-# AWS had not carried.
-locals {
-  console_public_hosts = toset(flatten([
-    for app in local.consoles : [for uri in app.redirect_uris : regex("^https://([^/:?#]+)", uri)[0] if startswith(uri, "https://")]
-  ]))
-}
-
-resource "zitadel_instance_trusted_domain" "console" {
-  for_each = local.console_public_hosts
-  # Unset: the instance of the request's context, the provider's x-zitadel-instance-host (Zitadel instance v2
-  # AddTrustedDomainRequest). A set ID needs system.instance.write, which the instance's admin does not hold.
-  instance_id = ""
-  domain      = each.key
-}
-
-# The proof, each time the configuration runs: Zitadel answers a request the way the relay sends it (the instance's
-# host, the console's public host, https) for every console host. A host it does not trust fails the configuration,
-# and so the apply.
-resource "terraform_data" "console_relay_proof" {
-  for_each         = zitadel_instance_trusted_domain.console
-  triggers_replace = [each.value.id, plantimestamp()]
-  provisioner "local-exec" {
-    interpreter = ["/bin/sh", "-c"]
-    command     = "wget -q -O /dev/null --header \"x-zitadel-instance-host: $INSTANCE\" --header \"x-zitadel-public-host: $PUBLIC\" --header 'x-forwarded-proto: https' \"http://$HOST:$PORT/.well-known/openid-configuration\" && echo \"identity config: Zitadel accepts the console relay's public host $PUBLIC\""
-    environment = {
-      INSTANCE = var.issuer_host
-      PUBLIC   = each.value.domain
-      HOST     = var.zitadel_host
-      PORT     = tostring(var.zitadel_port)
-    }
-  }
-}
-
 data "zitadel_orgs" "staff" {
   name        = var.org_name
   name_method = "TEXT_QUERY_METHOD_EQUALS"
@@ -260,6 +222,25 @@ resource "zitadel_application_oidc" "console" {
   auth_method_type          = "OIDC_AUTH_METHOD_TYPE_BASIC"
   access_token_type         = "OIDC_TOKEN_TYPE_JWT"
   dev_mode                  = false
+}
+
+# The console's sign-in, walked without credentials each time the configuration runs (2026-12-11: a sign-in through the
+# console's old relay died after the authorize step, because Login V2's page was never relayed, while every check
+# stopped before it): the console app's authorize at the public issuer, as Dawneer's browser opens it, must be
+# redirected into the issuer's own login (Login V2, an authRequest) and that page must answer 2xx. Anything else fails
+# the configuration, and so the apply.
+resource "terraform_data" "console_sign_in_proof" {
+  for_each         = zitadel_application_oidc.console
+  triggers_replace = [each.value.client_id, plantimestamp()]
+  provisioner "local-exec" {
+    interpreter = ["/bin/sh", "-c"]
+    command     = "out=$(wget -S -O /dev/null \"https://$ISSUER/oauth/v2/authorize?response_type=code&scope=openid&client_id=$CLIENT&redirect_uri=$REDIRECT\" 2>&1) || { printf '%s\\n' \"$out\" | grep -i -e 'HTTP/' -e 'location:' -e 'error'; exit 1; }; first=$(printf '%s\\n' \"$out\" | grep -i -m1 'location:'); printf '%s\\n' \"$first\" | grep -q -i -E \"location: (/[^/]|https://$ISSUER/)[^ ]*authRequest=\" && echo \"identity config: the console's sign-in reaches the issuer's login page ($first)\""
+    environment = {
+      ISSUER   = var.issuer_host
+      CLIENT   = each.value.client_id
+      REDIRECT = urlencode(each.value.redirect_uris[0])
+    }
+  }
 }
 
 # Cloudflare Access's sign-in (contract staff.access): a project of its own that refuses anyone without its role

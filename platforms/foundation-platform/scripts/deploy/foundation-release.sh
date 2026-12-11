@@ -863,7 +863,7 @@ verify_runtime_secrets() {
 # ADR-0436). A release built before the
 # console's image existed carries none and leaves it off too. Not starting is a line, never a failed
 # deploy: the data host's serving does not wait on a staff screen.
-# Zitadel follows the console's app list, trusted domain and login policy (root ADR-0434 §2, §3)
+# Zitadel follows the console's app list and login policy (root ADR-0434 §3)
 # from the control checkout the host trusts, here and not by a person: identity-platform's
 # configure-zitadel.sh, idempotent. Only what changed runs: the inputs' digest is kept, and an
 # unchanged one skips the call. It runs only on the way to starting the console, so the laptop

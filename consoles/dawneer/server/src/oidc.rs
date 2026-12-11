@@ -23,8 +23,8 @@ use openidconnect::core::{
     CoreUserInfoClaims,
 };
 use openidconnect::{
-    AccessTokenHash, AdditionalProviderMetadata, AuthUrl, AuthorizationCode, ClientId,
-    ClientSecret, CsrfToken, EndpointMaybeSet, EndpointNotSet, EndpointSet, IssuerUrl, Nonce,
+    AccessTokenHash, AdditionalProviderMetadata, AuthorizationCode, ClientId, ClientSecret,
+    CsrfToken, EndpointMaybeSet, EndpointNotSet, EndpointSet, IssuerUrl, Nonce,
     OAuth2TokenResponse, PkceCodeChallenge, PkceCodeVerifier, ProviderMetadata, RedirectUrl,
     RefreshToken, Scope, TokenResponse,
 };
@@ -161,20 +161,12 @@ fn scopes(project_id: &str) -> [String; 4] {
     ]
 }
 
-/// The same path and query on the console's origin.
-fn on_public_origin(url: &Url, public_base: &Url) -> Url {
-    let mut moved = public_base.clone();
-    moved.set_path(url.path());
-    moved.set_query(url.query());
-    moved
-}
-
 impl Provider {
     /// Reads the issuer's discovery document and registers the client with it.
     ///
-    /// The two endpoints the browser opens point at the console's own origin: the browser never
-    /// reaches the issuer, the console relays its sign-in pages (root ADR-0434 §2). The server's own
-    /// calls (token, keys, userinfo) stay on the issuer.
+    /// The browser opens the issuer's own authorization and end-session endpoints, as its discovery
+    /// document names them (root ADR-0434 addendum 2026-12-11: the issuer is public on AWS); the
+    /// server's own calls (token, keys, userinfo) go to the issuer too.
     ///
     /// # Errors
     /// Returns [`OidcError`] when the document cannot be read, names another issuer, or the
@@ -185,14 +177,7 @@ impl Provider {
         let metadata = Metadata::discover_async(issuer, http)
             .await
             .map_err(|error| OidcError::Discovery(error.to_string()))?;
-        let authorization =
-            on_public_origin(metadata.authorization_endpoint().url(), &config.public_base);
-        let end_session_endpoint = metadata
-            .additional_metadata()
-            .end_session_endpoint
-            .as_ref()
-            .map(|url| on_public_origin(url, &config.public_base));
-        let metadata = metadata.set_authorization_endpoint(AuthUrl::from_url(authorization));
+        let end_session_endpoint = metadata.additional_metadata().end_session_endpoint.clone();
         let redirect = config
             .redirect_uri()
             .map_err(|error| OidcError::Configuration(error.to_string()))?;

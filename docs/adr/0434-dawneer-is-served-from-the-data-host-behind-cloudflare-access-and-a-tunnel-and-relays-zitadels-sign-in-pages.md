@@ -137,3 +137,20 @@ API 로 터널을 만들고 토큰을 호스트가 직접 받는 단계가 후�
 ---
 
 2026-11-07 개정 각주: "소유자가 한 번 하는 일" 1–4 와 §3 의 이메일 목록, §7 의 첫 판 손 설정은 [ADR-0436](./0436-the-consoles-cloudflare-edge-is-opentofu-applied-by-the-host-with-the-existing-account-token-and-the-allowlist-is-the-identity-staff-list.md) 이 코드(호스트가 적용하는 OpenTofu)로 대신한다.
+
+## 덧붙임 (2026-12-11, W130c: AWS 에서는 중계하지 않는다 — §2 대체)
+
+§2(브라우저는 issuer 에 가지 않고 더니어가 Zitadel 로그인 화면을 자기 주소에서 중계한다)는 issuer 가 호스트 루프백이라 공개 주소가 없었기 때문에 정한 것이다([ADR-0080](./0080-the-issuer-answers-on-every-loopback.md), 그때 "공개 issuer" 안은 기각). AWS 에서는 issuer 가 공개 주소다([ADR-0641](./0641-identity-runs-on-aws-as-a-fresh-zitadel-v4-with-login-v2-and-a-tunnel-in-one-task.md): `id.perfectory.io`, Login V2). [ADR-0644](./0644-zitadel-on-aws-is-configured-by-a-one-off-opentofu-task-in-the-vpc-its-state-in-postgres.md) 는 "더니어가 계속 중계하는가"를 직원 평면 PR 에 넘겼지만, 그 PR 에서 결정되지 않았다. 그래서 중계가 기본값으로 남았고, 신뢰 도메인 단계가 옮겨지지 않아 2026-12-11 에 콘솔 로그인이 모두 `QUERY-IuGh1`(public domain not trusted)로 막혔다(#2302 가 급한 불만 껐다).
+
+- **결정:** 공개 issuer 의 표준 OIDC 모양을 쓴다.
+  - 브라우저는 discovery 의 `authorization_endpoint` 와 `end_session_endpoint` 로 바로 간다.
+  - 코드 교환·갱신·userinfo 는 지금처럼 서버가 issuer 에 직접 한다.
+- **지운 것:**
+  - 더니어의 중계 경로(`/oauth/v2/authorize`, `/ui/login/*`, `/oidc/v1/end_session`)와 쿠키 손질, 머리글 목록과 그 시험
+  - #2302 의 `zitadel_instance_trusted_domain` 과 그 증명
+  - `configure-zitadel.sh` 의 trusted domains 단계
+  - 콘솔 주소는 더 이상 `x-zitadel-public-host` 로 쓰이지 않으므로, 신뢰할 것이 없다.
+- **증명:** 더니어 시험(`tests/bff.rs`)이 `/auth/login` 의 리디렉트가 issuer discovery 의 `authorization_endpoint` 이고, 로그아웃 주소가 그 `end_session_endpoint` 임을 고정한다.
+- **결과:**
+  - Cloudflare Access 가 이미 `id.perfectory.io` 에서 Zitadel 로 로그인시키므로, 콘솔 로그인은 같은 Zitadel 세션을 다시 쓸 수 있다(로그인 두 번 → 한 번).
+  - 호스트의 콘솔은 `console-on-aws.sh` 로 이미 꺼져 있다. 같은 이미지를 호스트 루프백 issuer 로 다시 띄우면 브라우저가 루프백 주소로 가므로, 호스트 콘솔은 돌아오지 않는다.
