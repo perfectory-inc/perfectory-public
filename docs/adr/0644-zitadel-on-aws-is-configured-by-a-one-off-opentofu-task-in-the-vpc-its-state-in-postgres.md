@@ -151,3 +151,17 @@
   - 같은 문장으로 outbox 에 새 이벤트 `identity.staff.subject_relinked.v1` 을 남긴다. 이전 subject 는 부류만 남기고 값은 남기지 않는다.
   - 직원 행은 현재 subject 만 갖고 이력 표가 없다. 그래서 이 이벤트가 변경의 추가 기록이다(코디네이터 조건).
   - 검사는 이 이벤트를 뺀 outbox 개수로 내보내기와 맞춘다.
+
+## 덧붙임 (5) 2026-12-11: 이전의 끝 — 로그인 관문 뒤에만 키 삭제 (W130d)
+
+- 코디네이터 결정(2026-12-11): 12-11 사장 로그인 근거로 진행한다. 키 삭제는 자동 관문 뒤에만 하며, 관문은 fail-closed 다.
+- 관문: `owner_password.py signed-in`
+  - 제 Zitadel 과 함께 도는 one-off(`infra/aws/owner-password.tf`)다. 설정 태스크와 같은 모양이다.
+  - Admin API ListEvents 로 사장 subject 의 최신 `user.human.password.check.succeeded` 를 찾는다. 없으면 실패한다.
+  - 사장 비밀번호가 맞았다는 Zitadel 자신의 기록이다. 이름·주소는 출력하지 않는다.
+- 키: OpenTofu 는 키와 별칭을 `removed`(destroy = false)로 잊는다. plan 에서 지우면 관문과 상관없이 지워지기 때문이다.
+  - 같은 단계가 관문이 0 으로 끝난 뒤에만 삭제를 예약한다(7일, 그 안에 취소 가능). 그다음 별칭을 지운다.
+  - 관문이 실패하면 apply 가 실패하고, 단계는 tainted 로 남아 다음 apply 가 다시 묻는다.
+- 걷어낸 것: 호스트 내보내기 스크립트, 이전 계약, `set` 경로, 복호화 권한, vendor 별칭 `owner_password_move`, 사장 주소 비밀(읽는 곳이 없다).
+- 남는 것: 관문 태스크와 그 단계, `owner_password.py`. 삭제가 예약되면 정리 원장 행에 따라 지운다.
+- 비용: 비밀 하나(-0.40 USD/월)와 KMS 키 하나(-1 USD/월)가 준다.
