@@ -21,13 +21,22 @@
 # compose-chain.sh).
 runtime_chain_before() {
   local runtime="$1" serving="$2" config oneshots code=0
-  config="$("${runtime}" config --format json)"
+  # The caller runs this under `||`, where errexit is off: a compose that cannot even resolve its
+  # configuration (a required variable the host lacks) must fail here, not read as "no one-shots"
+  # (2026-12-11: with the host's `up foundation-api` gone (W130e) nothing after this caught it).
+  config="$("${runtime}" config --format json)" || {
+    printf 'runtime: compose could not resolve its configuration; the chain before %s did not run\n' "${serving}" >&2
+    return 1
+  }
   oneshots="$(python3 -I -B -c '
 import json, sys
 service = json.load(sys.stdin)["services"][sys.argv[1]]
 print(" ".join(sorted(name for name, need in (service.get("depends_on") or {}).items()
                       if need.get("condition") == "service_completed_successfully")))
-' "${serving}" <<<"${config}")"
+' "${serving}" <<<"${config}")" || {
+    printf 'runtime: could not read what %s waits for from the configuration\n' "${serving}" >&2
+    return 1
+  }
   if [[ -z "${oneshots}" ]]; then
     printf 'runtime: %s waits for no one-shot; nothing to run before it\n' "${serving}" >&2
     return 0
