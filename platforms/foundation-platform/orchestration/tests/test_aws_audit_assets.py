@@ -184,16 +184,29 @@ class TheWindowAndTheWitness(unittest.TestCase):
         self.assertIn('"foundation-cosign:local": str(cosign)', build)
         self.assertIn('COSIGN_PINS = ("tools/cosign.env", "tools/pinned-artifacts.json")', build)
 
-    def test_nothing_is_defined_while_the_contract_keeps_it_dark(self):
+    def test_the_two_assets_are_defined_only_while_the_contract_turns_them_on(self):
         try:
             import dagster  # noqa: F401
         except ImportError:
             self.skipTest("Dagster is installed in CI")
-        self.assertFalse(list(audit.definitions(CONTRACT).resolve_asset_graph().get_all_asset_keys()))
-        lit = json.loads(json.dumps(CONTRACT))
-        lit["audit"]["enabled"] = True
-        keys = {key.to_user_string() for key in audit.definitions(lit).resolve_asset_graph().get_all_asset_keys()}
-        self.assertEqual(keys, {"audit/import", "audit/digest"})
+
+        def keys(enabled):
+            platform = json.loads(json.dumps(CONTRACT))
+            platform["audit"]["enabled"] = enabled
+            graph = audit.definitions(platform).resolve_asset_graph()
+            return {key.to_user_string() for key in graph.get_all_asset_keys()}
+
+        self.assertEqual(keys(False), set())
+        self.assertEqual(keys(True), {"audit/import", "audit/digest"})
+
+    def test_the_host_s_retired_witness_key_still_verifies_the_host_s_bundles(self):
+        # The host's 260 digests were witnessed with its cosign key (W130c, 2026-12-11): the weekly check holds it.
+        declared = audit.declared_keys(CONTRACT)
+        self.assertEqual(declared[0], f"awskms:///{CONTRACT['audit']['witness_key_alias']}")
+        host = audit.RETIRED_KEYS / "host.pub"
+        self.assertIn(str(host), declared)
+        text = host.read_text(encoding="ascii")
+        self.assertTrue(text.startswith("-----BEGIN PUBLIC KEY-----\n") and text.endswith("-----END PUBLIC KEY-----\n"))
 
 
 if __name__ == "__main__":

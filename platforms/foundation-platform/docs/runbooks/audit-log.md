@@ -47,8 +47,9 @@ digest 를 올리기 전에 남기므로, 올리기가 실패해도 같은 범�
 월요일 00:05 KST 에는 `audit.verify_all()` 로 모든 digest 를 줄에서 다시 계산하고, 모든 번들을 Rekor 와 대조한다.
 증인 있는 digest 가 두 시간 넘게 덮지 못한 줄이 있으면 가져오기 작업이 실패해 알린다(증인이 멈췄다는 뜻).
 
-누구나 하는 대조: 공개 키(`/var/lib/perfectory/audit-witness/cosign.pub`, 저장소의 `config/audit-witness.pub`)로
-`cosign verify-blob --key cosign.pub --bundle <번들> <digest 글>`. digest 글은
+누구나 하는 대조: 공개 키(호스트가 증인한 digest 1–260 은 저장소의 `config/audit-witness-keys/host.pub`, AWS 의 digest 는
+KMS 키 `alias/perfectory-platform-audit-witness`, `cosign verify-blob --key awskms:///<별칭>`)로
+`cosign verify-blob --key host.pub --bundle <번들> <digest 글>`. digest 글은
 `audit.digest_text(digest_no, from_snapshot, to_snapshot, row_count, rows_sha256, previous_digest_sha256)` 다(루트 ADR-0584 §2).
 
 ## 데이터베이스를 옮길 때 (루트 ADR-0584 2026-12-10 덧붙임)

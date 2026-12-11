@@ -121,9 +121,13 @@ class TheImportReadsOnlyGithubsEvents(unittest.TestCase):
         self.assertNotIn("perfectory-ci-apply", workflow)
         self.assertEqual(AUDIT["github_prefix"], "github/")
 
-    def test_the_assets_stay_dark_until_the_audit_tables_are_on_rds(self):
-        # W130's staff-plane window brings audit.* to RDS (W127 P3); the switch PR turns this on.
-        self.assertIs(AUDIT["enabled"], False)
+    def test_the_assets_run_only_where_the_host_s_chain_writer_has_stopped(self):
+        # One writer of the chain at a time (root ADR-0642): while the AWS assets are on, the host's audit_import and
+        # audit_digest are off (W130's staff-plane window moved audit.* to RDS, W127 P3; the switch, W136 2026-12-11).
+        host = json.loads((PLATFORM / "definitions" / "audit.definition.json").read_text(encoding="utf-8"))
+        writing = {job["id"] for job in host["jobs"] if job.get("enabled", True)}
+        if AUDIT["enabled"]:
+            self.assertFalse(writing & {"audit_import", "audit_digest"}, "the host still writes the chain")
 
 
 if __name__ == "__main__":
