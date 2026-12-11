@@ -47,8 +47,8 @@ locals {
   # Zitadel and Login V2, one version (Zitadel's releases: the login is released with the core). Pinned here by digest
   # (tools/technology-versions.contract.json keeps it equal); run from their mirror in the release package (images.mirrors).
   zitadel_pins = {
-    zitadel = "ghcr.io/zitadel/zitadel:v4.21.0@sha256:07029b6b0690a089f4f518f6c0ef8a9b9ec30045a2514af139de4170e7b933c4"
-    login   = "ghcr.io/zitadel/zitadel-login:v4.21.0@sha256:1a549d603810df9086c54b95c30f2d1a9e38f7e85a8dc30aa650f18eb5dcf24c"
+    zitadel = "ghcr.io/zitadel/zitadel:v4.22.0@sha256:03f2e7d52ca60eee277cc8938b2fe65c4d72c19fe86fa9bfc43710e92939d322"
+    login   = "ghcr.io/zitadel/zitadel-login:v4.22.0@sha256:15f547506223991daf840057ab5e220e528e53576a8ce01f7178902901250d8f"
   }
   identity_images = merge(
     { for name, pin in local.zitadel_pins : name => "${local.contract.images.repository}@${split("@", pin)[1]}" },
