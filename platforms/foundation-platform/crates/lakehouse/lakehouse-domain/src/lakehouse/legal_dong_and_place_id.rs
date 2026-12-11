@@ -527,7 +527,7 @@ pub const SILVER_PARCEL_REGISTRY: LakehouseTableContract = LakehouseTableContrac
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Events {
-        canonical_reader: Some("parcel_registry_frames.registry_through"),
+        canonical_reader: None,
     },
     columns: SILVER_PARCEL_REGISTRY_COLUMNS,
     partition_spec: &[],
