@@ -55,7 +55,10 @@ point="$(aws backup describe-backup-job --region "$region" --backup-job-id "$bac
 metadata="$(aws backup get-recovery-point-restore-metadata --region "$region" --backup-vault-name "$vault" \
   --recovery-point-arn "$point" --query RestoreMetadata --output json \
   | python3 -I -c 'import json, sys
-m = json.load(sys.stdin)
+# The metadata call echoes the backup time configuration, some of which the restore refuses (DBSnapshotIdentifier,
+# Port "0", InformationalOnly:*). The recovery point already carries the snapshot, so only the parameter group is
+# kept from it and the rest are the restore testing selection overrides.
+m = {k: v for k, v in json.load(sys.stdin).items() if k == "DBParameterGroupName"}
 m.update(DBInstanceIdentifier=sys.argv[1], DBInstanceClass=sys.argv[2], DBSubnetGroupName=sys.argv[3],
          VpcSecurityGroupIds=json.dumps(sys.argv[4].split(",")), MultiAZ="false", DeletionProtection="false")
 print(json.dumps(m))' "$drill" "$class" "$subnets" "$groups")"
