@@ -32,12 +32,19 @@ const LEGAL_DONG_ON_BASIN: (&str, &str) = (
     "reference.legal_dong_code_snapshot",
 );
 
-/// The unit prices, whose versions shape took the entity's name on the Lakekeeper catalog (root ADR-0317
-/// 2026-12-10 addendum): the ledger's record of that name is the frozen Basin table of composed batches,
-/// and no reader reads its files with this contract, since the new table is composed from the price
-/// table, not copied. Removed when Basin goes (root ADR-0626 N-last).
-/// names-are-declared-once: the Lakekeeper table whose name the ledger records for another shape.
-const RESHAPED_ON_LAKEKEEPER: &str = "silver.unit_official_price";
+/// The Lakekeeper tables whose name the ledger records for another shape; no reader reads the recorded
+/// Basin files with this contract. Removed when Basin goes (root ADR-0626 N-last).
+///
+/// - The unit prices, whose versions shape took the entity's name (root ADR-0317 2026-12-10 addendum):
+///   the ledger's record is the frozen Basin table of composed batches; the new table is composed from
+///   the price table, not copied.
+/// - The parcel registry, rebuilt from Bronze under its one id rule set without `id_rules_version`
+///   (root ADR-0113 2026-12-12 addendum): the ledger's record is the Basin copy with that column.
+const RESHAPED_ON_LAKEKEEPER: [&str; 2] = [
+    // names-are-declared-once: the Lakekeeper table whose name the ledger records for another shape.
+    "silver.unit_official_price",
+    lakehouse_domain::SILVER_PARCEL_REGISTRY.table_name,
+];
 
 /// The column types this scan decodes (`iceberg_scan::decode_value`). A table with a column of any
 /// other type is not one the scan reads.
@@ -158,7 +165,7 @@ fn scanned_tables() -> anyhow::Result<Vec<(&'static LakehouseTableContract, Tabl
         .filter(|contract| {
             lakehouse_domain::replaced_of(contract.table_name) != Some(contract.table_name)
         })
-        .filter(|contract| contract.table_name != RESHAPED_ON_LAKEKEEPER)
+        .filter(|contract| !RESHAPED_ON_LAKEKEEPER.contains(&contract.table_name))
         .filter_map(|contract| {
             let recorded = if contract.table_name == LEGAL_DONG_ON_BASIN.0 {
                 LEGAL_DONG_ON_BASIN.1
