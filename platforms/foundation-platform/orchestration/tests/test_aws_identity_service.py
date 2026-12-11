@@ -217,6 +217,21 @@ class IdentityOnAws(unittest.TestCase):
 
 
 
+class TheConsoleSignIn(unittest.TestCase):
+    """W130c (2026-12-11): every check stopped before the login page while sign-in died after authorize. Each config
+    run walks the console app's authorize at the public issuer into the issuer's own Login V2 page, fail closed."""
+
+    def test_the_sign_in_is_walked_into_the_issuers_login_page(self) -> None:
+        main = (aws_stack.PLATFORM / "infra" / "identity-zitadel" / "main.tf").read_text(encoding="utf-8")
+        self.assertNotIn("zitadel_instance_trusted_domain", main)
+        proof = main.split('resource "terraform_data" "console_sign_in_proof"', 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("for_each         = zitadel_application_oidc.console", proof)
+        self.assertIn("plantimestamp()", proof)
+        self.assertIn('https://$ISSUER/oauth/v2/authorize?response_type=code&scope=openid&client_id=$CLIENT&redirect_uri=$REDIRECT', proof)
+        self.assertIn("location: (/[^/]|https://$ISSUER/)[^ ]*authRequest=", proof)
+        self.assertIn("exit 1", proof)
+
+
 class TheSmtpTestMail(unittest.TestCase):
     """W130c (identity config :9, 2026-12-10): TestEmailProviderSMTPById answered 501 in Zitadel v4.21.0 and the
     failure was swallowed (the task exited 0). The test mail goes by the implemented call and its failure fails."""

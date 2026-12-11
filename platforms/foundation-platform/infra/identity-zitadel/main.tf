@@ -224,6 +224,25 @@ resource "zitadel_application_oidc" "console" {
   dev_mode                  = false
 }
 
+# The console's sign-in, walked without credentials each time the configuration runs (2026-12-11: a sign-in through the
+# console's old relay died after the authorize step, because Login V2's page was never relayed, while every check
+# stopped before it): the console app's authorize at the public issuer, as Dawneer's browser opens it, must be
+# redirected into the issuer's own login (Login V2, an authRequest) and that page must answer 2xx. Anything else fails
+# the configuration, and so the apply.
+resource "terraform_data" "console_sign_in_proof" {
+  for_each         = zitadel_application_oidc.console
+  triggers_replace = [each.value.client_id, plantimestamp()]
+  provisioner "local-exec" {
+    interpreter = ["/bin/sh", "-c"]
+    command     = "out=$(wget -S -O /dev/null \"https://$ISSUER/oauth/v2/authorize?response_type=code&scope=openid&client_id=$CLIENT&redirect_uri=$REDIRECT\" 2>&1) || { printf '%s\\n' \"$out\" | grep -i -e 'HTTP/' -e 'location:' -e 'error'; exit 1; }; first=$(printf '%s\\n' \"$out\" | grep -i -m1 'location:'); printf '%s\\n' \"$first\" | grep -q -i -E \"location: (/[^/]|https://$ISSUER/)[^ ]*authRequest=\" && echo \"identity config: the console's sign-in reaches the issuer's login page ($first)\""
+    environment = {
+      ISSUER   = var.issuer_host
+      CLIENT   = each.value.client_id
+      REDIRECT = urlencode(each.value.redirect_uris[0])
+    }
+  }
+}
+
 # Cloudflare Access's sign-in (contract staff.access): a project of its own that refuses anyone without its role
 # (project_role_check, Zitadel's "Check authorization on Authentication"), the role, the owner's grant and Access's
 # client. Staff are added by a grant in Zitadel; Access allows this client's logins and copies no list.
