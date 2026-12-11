@@ -45,8 +45,8 @@ use sqlx::PgPool;
 use crate::bronze_epoch::put_create_only;
 use crate::bronze_ledger_move::{gzip, parse_rows, EXPORT_PREFIX, EXPORT_SUFFIX};
 
-/// The groups, as config/table-moves.contract.json declares them (the import and the host's read-only grant read
-/// the same file).
+/// The groups, as config/table-moves.contract.json declares them (the import reads the same file; a group's
+/// `copied` tables are the contract's and its test's, orchestration/tests/test_table_move.py).
 const CONTRACT: &str = include_str!("../../../config/table-moves.contract.json");
 
 /// One group of tables that moves together.
@@ -60,10 +60,6 @@ pub(crate) struct TableMove {
     tables: Vec<(String, String)>,
     /// A table whose rows reference rows of the same table: each row is written after the one it references.
     self_reference: Option<SelfReference>,
-    /// Tables whose rows the group's rows reference and which other writers still write on the host: their
-    /// referenced rows are copied with the group, the host keeps their write (W135: `source_record`, `file_asset`).
-    #[serde(default)]
-    copied: Vec<String>,
     /// The rows of a table the export holds, as a predicate on its row `t`; a table not named holds all.
     /// `{name}` stands for the subquery `sets.name`, which may itself name a set before it.
     #[serde(default)]
