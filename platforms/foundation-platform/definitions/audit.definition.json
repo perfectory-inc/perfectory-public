@@ -30,7 +30,8 @@
         "first_run": {
           "estimate_seconds": 30,
           "estimated_from": "computed (root ADR-0386): the first run, the declared exception, appends about 500 deploy files, one event per pull request they shipped (1,267 merged PRs since 07-23, about 440 deployed since 10-07) and 183 journal lines, about 1,200 rows in 25 transactions of 50, each a few milliseconds, plus one `git log` per deploy (about 440, each a few milliseconds); later runs append the few rows of the last 15 minutes"
-        }
+        },
+        "unmeasured_reason": "Switched off for the audit chain's move to AWS (W130 P3, root ADR-0584) without a measured host run in its record; AWS's audit/import measures its runs from the moved cursor."
       },
       "pool": "default_pool",
       "priority_weight": 2,
