@@ -417,11 +417,12 @@ class AJobDagsterRunsTest(unittest.TestCase):
         self.assertEqual(unit.CHECK, takeover_checks.TAKEOVER_EQUAL)
 
     def decided_by_dagster(self):
-        """A Silver refresh with a check, as if Dagster decided it (no job is at `dagster` yet)."""
+        """A Silver refresh with a check, as if Dagster decided it and it were switched on: the broker loads were the
+        last Silver refreshes the host ran (W121g), and the host's rule for one stands until the host-removal PR."""
         import observe_assets
 
-        spec = next(spec for spec in observe_assets.job_specs.load_specs() if spec.check_service and spec.enabled)
-        return dataclasses.replace(spec, dagster_stage="dagster", retries=0)
+        spec = next(spec for spec in observe_assets.job_specs.load_specs() if spec.check_service)
+        return dataclasses.replace(spec, dagster_stage="dagster", retries=0, enabled=True)
 
     def test_a_job_dagster_decides_checks_first_and_a_run_with_nothing_to_do_never_starts_its_unit(self):
         # Root ADR-0565 §3, ADR-0277: Airflow's `check` task did this before `run`; without it every
