@@ -19,6 +19,9 @@ const { chromium } = require("playwright");
 const plan = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 const rowsPath = path.join(plan.out, "rows.jsonl");
 
+// The renderers the web app's own Naver SDK probe refuses (apps/web/tests/probes/naver-sdk.probe.ts).
+const SOFTWARE_RENDERER = /SwiftShader|llvmpipe|softpipe|lavapipe|\bWARP\b|Microsoft Basic Render Driver|\bsoftware\b/i;
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 }
@@ -49,6 +52,17 @@ async function main() {
   const lastStage = String(plan.stage_ends_ms.length - 1);
   const traced = new Set();
   const page = await context.newPage();
+  // The map's vector layer (Naver's GL backend) starts only on a hardware WebGL renderer: on a software one (a
+  // Fargate task has no GPU) the base map draws and our layer never asks for a tile, so every step would time nothing.
+  // 2026-12-11 (W139): the ramp's browser ran 16 looks on Fargate with no request of ours. It ends here instead.
+  const renderer = await page.evaluate(() => {
+    const gl = document.createElement("canvas").getContext("webgl");
+    const info = gl && gl.getExtension("WEBGL_debug_renderer_info");
+    return gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null;
+  });
+  if (!renderer || SOFTWARE_RENDERER.test(renderer)) {
+    throw new Error("no hardware WebGL renderer (" + (renderer || "none") + "): the map's vector layer does not start");
+  }
 
   // Our requests still open, the moment the last one opened or closed, how many a step asked, and how many failed or
   // answered a status no kind expects.
@@ -127,6 +141,7 @@ async function main() {
       await page.goto(plan.url, { waitUntil: "domcontentloaded" });
       const began = Date.now();
       while (asked === 0 && Date.now() - began < plan.step_timeout_ms) await sleep(50);
+      if (asked === 0) throw new Error("the map asked nothing of ours within " + plan.step_timeout_ms + " ms");
     },
     // (the map's centre is found after the open step settles: see the loop)
     zoom: async () => {
@@ -188,5 +203,6 @@ main()
   .catch((error) => {
     fs.mkdirSync(plan.out, { recursive: true });
     fs.writeFileSync(path.join(plan.out, "done.json"), JSON.stringify({ error: String(error).slice(0, 1000) }));
-    process.exitCode = 1;
+    // The browser is still open when a step of the start threw: it would keep the process alive.
+    process.exit(1);
   });
