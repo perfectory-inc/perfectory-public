@@ -12,14 +12,6 @@ rule_files:
   - /etc/prometheus/foundation-api.rules.yml
 
 scrape_configs:
-  - job_name: foundation-api
-    metrics_path: /metrics
-    static_configs:
-      - targets:
-          - foundation-api:8080
-        labels:
-          environment: prelaunch
-          platform: foundation-platform
   # The host's textfile series (what the deploy is doing, root ADR-0321 §5) and its disk, memory,
   # OOM kill and CPU series (root ADR-0385).
   - job_name: node-exporter

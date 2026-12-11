@@ -58,9 +58,6 @@ grep -E 'foundation_job_outcome_(met|expected)_seconds' /var/lib/foundation-jobs
   (`start-scheduled-job`)·러너의 `record-outcome` 오류(`cannot record the outcome`)를 본다.
 - **`FoundationJobOutcomesUnread`**: 조정기가 파일을 못 쓴다. `journalctl -u foundation-asset-reconcile.service` 의
   `could not read the job outcomes` 를 본다.
-- **`FoundationPlatformIngestionSourceNeverCollected`**: 카탈로그는 주기를 선언했는데 그 원천의 Bronze 실행이 한 번도 끝나지
-  않았다. 수집기가 그 엔드포인트를 실제로 부르는지(설정·카탈로그 행), 부르지 않을 것이면 엔드포인트에 `collection_decision`
-  을 적는다(루트 ADR-0400).
 - **주간 화면 실패(`foundation-by-pnu-screen-probe.service`)**: 실패 줄이 레인과 판정을 말한다. `error` 는 엣지(그 레인 Worker),
   `missing` 은 표본 PNU 의 자기 레인이 404(서빙 모니터·굽기), `older than its freshness budget` 은 레인 신선도(루트 ADR-0444).
 
