@@ -220,7 +220,8 @@ impl R2KeyNamespace {
     }
 
     /// Whether the request about to be sent stays in this namespace. `uri` is absolute here: the
-    /// endpoint has put the bucket first in the path (path-style addressing).
+    /// endpoint has put the bucket first in the path (path-style addressing, R2) or first in the host
+    /// (virtual-hosted addressing, AWS S3's default).
     fn admits_on_wire(
         self,
         bucket: &str,
@@ -229,14 +230,18 @@ impl R2KeyNamespace {
         copy_source: Option<&str>,
     ) -> Result<(), String> {
         let after_scheme = uri.split_once("://").map_or(uri, |(_, rest)| rest);
-        let path_and_query = after_scheme
+        let (host, path_and_query) = after_scheme
             .find('/')
-            .map_or("/", |index| &after_scheme[index..]);
+            .map_or((after_scheme, "/"), |index| after_scheme.split_at(index));
         let (path, query) = path_and_query
             .split_once('?')
             .map_or((path_and_query, ""), |(p, q)| (p, q));
         let bucket_root = format!("/{bucket}");
-        let key = if path == bucket_root || path == format!("{bucket_root}/") {
+        // AWS S3's default, virtual-hosted addressing (the work store): the bucket is the host's
+        // first label and the whole path is the key.
+        let key = if host.starts_with(&format!("{bucket}.")) {
+            Some(path.trim_start_matches('/')).filter(|key| !key.is_empty())
+        } else if path == bucket_root || path == format!("{bucket_root}/") {
             None
         } else {
             Some(
