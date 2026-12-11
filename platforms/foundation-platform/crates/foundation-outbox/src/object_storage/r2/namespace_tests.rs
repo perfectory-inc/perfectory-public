@@ -385,3 +385,45 @@ async fn production_refuses_a_staging_key_before_anything_is_sent() -> TestResul
     server.abort();
     Ok(())
 }
+
+/// AWS S3's default, virtual-hosted addressing (the work store, W140): the bucket is the host's
+/// first label and the whole path is the key, so the same rules hold.
+#[test]
+fn the_wire_check_reads_a_virtual_hosted_request() {
+    let host = "https://bucket.s3.ap-northeast-2.amazonaws.com";
+    let production = R2KeyNamespace::Production;
+    assert!(production
+        .admits_on_wire(
+            "bucket",
+            "HEAD",
+            &format!("{host}/work/source/a.parquet"),
+            None
+        )
+        .is_ok());
+    assert!(production
+        .admits_on_wire(
+            "bucket",
+            "GET",
+            &format!("{host}/?list-type=2&prefix=work%2F"),
+            None
+        )
+        .is_ok());
+    assert!(production
+        .admits_on_wire("bucket", "PUT", &format!("{host}/staging/work/a"), None)
+        .is_err());
+    assert!(STAGING
+        .admits_on_wire("bucket", "PUT", &format!("{host}/staging/work/a"), None)
+        .is_ok());
+    assert!(STAGING
+        .admits_on_wire("bucket", "PUT", &format!("{host}/work/a"), None)
+        .is_err());
+    // Another bucket's host is not this bucket's virtual host.
+    assert!(production
+        .admits_on_wire(
+            "bucket",
+            "HEAD",
+            "https://other.s3.ap-northeast-2.amazonaws.com/work/a",
+            None
+        )
+        .is_err());
+}
