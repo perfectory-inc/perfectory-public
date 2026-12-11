@@ -103,7 +103,7 @@ def job_log(repo: str, job: dict, wait=time.sleep) -> str:
     """The job's log, or "" (no reason to re-run) when GitHub does not serve it after LOG_TRIES tries."""
     for attempt in range(LOG_TRIES):
         out = subprocess.run(["gh", "api", f"repos/{repo}/actions/jobs/{job['id']}/logs"], capture_output=True,
-                             text=True, encoding="utf-8", errors="replace")
+                             text=True, encoding="utf-8", errors="replace", check=False)
         if out.returncode == 0:
             return out.stdout
         print(f"rerun-runner-failures: job {job['id']}'s log not served (gh exit {out.returncode})")
