@@ -544,7 +544,7 @@ mod tests {
         // `stats.file` (active and inactive alike), v1 `total_cache`.
         let cached = r#"{"a1":{"memory_stats":{"usage":12884901888,"stats":{"file":10737418240,"inactive_file":1073741824}}},"b2":{"memory_stats":{"usage":1073741824,"stats":{"total_cache":536870912}}}}"#;
         assert_eq!(task_usage_bytes(cached), Some(2 * GIB + GIB / 2));
-        let over = r#"{"a1":{"memory_stats":{"usage":1,"stats":{"inactive_file":2}}}}"#;
+        let over = r#"{"a1":{"memory_stats":{"usage":1,"stats":{"file":2}}}}"#;
         assert_eq!(task_usage_bytes(over), Some(0));
         let read = files(&[
             (
