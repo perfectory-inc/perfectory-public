@@ -10,7 +10,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use duckdb::Connection;
 
 use super::*;
-use crate::parcel_registry_stage::READ_ID_RULES_VERSION;
 
 const SERVED: &str = "synthetic__parcel-209906";
 const LATER: &str = "synthetic__parcel-209909";
@@ -195,14 +194,14 @@ fn connection(rows: &[RegistryRow], pairs: &[(&str, &str)]) -> anyhow::Result<Co
     connection.execute_batch(
         "CREATE TABLE silver_parcel_registry (parcel_id VARCHAR, pnu VARCHAR, status VARCHAR, \
            valid_from VARCHAR, valid_to VARCHAR, redirect_to VARCHAR, to_snapshot_id VARCHAR, \
-           id_rules_version VARCHAR, derivation_run_id VARCHAR, recorded_at_utc TIMESTAMPTZ); \
+           derivation_run_id VARCHAR, recorded_at_utc TIMESTAMPTZ); \
          CREATE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
            new_code VARCHAR, level VARCHAR, effective_date DATE, source VARCHAR);",
     )?;
     for (id, pnu, status, from, to, redirect, recorded, snapshot) in rows {
         connection.execute_batch(&format!(
             "INSERT INTO silver_parcel_registry VALUES ('{id}', '{pnu}', '{status}', {}, {}, {}, \
-             '{snapshot}', '{READ_ID_RULES_VERSION}', 'run', TIMESTAMPTZ '{recorded}');",
+             '{snapshot}', 'run', TIMESTAMPTZ '{recorded}');",
             text(*from),
             text(*to),
             text(*redirect)

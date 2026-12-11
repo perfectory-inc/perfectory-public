@@ -505,11 +505,6 @@ pub(super) const SILVER_PARCEL_REGISTRY_COLUMNS: &[LakehouseColumn] = &[
         required: true,
     },
     LakehouseColumn {
-        name: "id_rules_version",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
         name: "derivation_run_id",
         logical_type: "string",
         required: true,
@@ -532,7 +527,7 @@ pub const SILVER_PARCEL_REGISTRY: LakehouseTableContract = LakehouseTableContrac
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Events {
-        canonical_reader: Some("parcel_registry_frames.registry_through"),
+        canonical_reader: None,
     },
     columns: SILVER_PARCEL_REGISTRY_COLUMNS,
     partition_spec: &[],

@@ -251,6 +251,24 @@
   - 시험: `every_id_the_earlier_chain_holds_current_ends_at_one_id_of_this_chain`, `a_reader_takes_this_chain_once_it_has_caught_up_and_readers_take_it`.
     Python 답 픽스처는 `jurisdiction_transfer` 를 `parcel_number_change` 로 읽고(옛 규칙에서 그것이 잇는 관계였듯 새 규칙에서 잇는 관계),
     run id 는 같은 방법으로 새 규칙 이름에서 다시 냈다.
+- 2026-12-12 (W134c, 사장 12-12 "v1,v2가 존재하는게 아니라 제일 잘만든게 v1이고 그거부터 시작해야한다"): 출시 전 ID 규칙은 하나다.
+  바로 위 덧붙임의 두 사슬을 접는다. 결정 본문은 고치지 않았다.
+  - **규칙.** 지금 규칙(공식 네 관계로만 잇기, 현재 계보·스튜어드 행)이 유일한 규칙이다. 이름에 판 번호가 없다(`parcel_registry_stage::ID_RULES`,
+    run id 의 `rules` 값). 옛 규칙 코드와 `EARLIER_ID_RULES_VERSION`·`READ_ID_RULES_VERSION`·`read_rules_version`, 두 사슬을 견주고 잇는
+    `step.sql` 의 `earlier` 단계, 그 수(`earlier_kept`·`earlier_redirected`)와 `check` 의 셋째 문제는 지웠다.
+  - **칸.** `silver.parcel_registry` 의 `id_rules_version` 칸을 지웠다. 읽는 쪽(등록부 단계, 장소 ID 판 `place_id_release_stage`)은 사슬을
+    고르지 않고 표 전체를 읽는다.
+  - **데이터.** 표는 Bronze 에서 다시 짓는다: `config/lakekeeper-prod.contract.json` 의 `reconciler.rebuild` 에
+    `silver.parcel_registry: 2026-12-12-one-id-rule-set`. 조정기가 퍼지 없이 내리고(7일 복원) 빈 표로 다시 만들며, 레인이 판 202606 을 시도마다
+    bootstrap 한다. ID 는 PNU 와 첫날의 uuid5 이므로 지금 서빙하는 ID 와 같다(v2 첫 실행 2026-12-10·11: 시도 전체 `earlier_kept` 39,861,511,
+    `earlier_redirected` 0). v1 사슬의 Basin 이력(202609 승계 행 포함)은 서빙된 적이 없고 출시 전이라 지킬 호환이 없다.
+  - **이전 상태에서 뺀다.** 이 표는 `migrated_state`(코디네이터 2026-12-04, A: 재생이 서빙 ID 를 내지 못한다)에서 빠진다. 한 규칙의 bootstrap 이
+    서빙 ID 를 그대로 내는 것을 쟀기 때문이다. 레인(`run-parcel-registry`)은 서빙 판이 첫 판일 때만 빈 표를 짓는다. 뒤 판이 서빙되면 bootstrap 이
+    그 판의 날로 새 ID 를 내므로 기다린다(`parcel_registry_load::run_lane`).
+  - **남기는 것.** run id 의 `rules` 값은 규칙 이름으로 남는다(같은 입력이면 같은 run id). 규칙이 바뀌면 이 값과 함께 재구성 id 를 바꾼다. 두
+    규칙을 나란히 두지 않는다.
+  - 시험: 사슬 시험 둘(`every_id_the_earlier_chain_holds_current_ends_at_one_id_of_this_chain`,
+    `a_reader_takes_this_chain_once_it_has_caught_up_and_readers_take_it`)을 지웠고, run id 답 두 개를 규칙 이름으로 다시 냈다.
 
 ## 남은 부채
 

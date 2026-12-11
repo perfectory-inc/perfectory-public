@@ -15390,7 +15390,7 @@
       "current_rows_sql": null,
       "row_versions": {
         "kind": "events",
-        "canonical_reader": "parcel_registry_frames.registry_through"
+        "canonical_reader": null
       },
       "columns": [
         {
@@ -15425,11 +15425,6 @@
         },
         {
           "name": "to_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "id_rules_version",
           "logical_type": "string",
           "required": true
         },
