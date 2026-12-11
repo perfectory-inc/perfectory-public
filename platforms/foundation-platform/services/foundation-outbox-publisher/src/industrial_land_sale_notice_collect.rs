@@ -509,7 +509,6 @@ async fn last_reads_from_lakehouse(
 ) -> anyhow::Result<Option<HashMap<String, LastRead>>> {
     use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseObjectReader};
     use lakehouse_domain::SILVER_INDUSTRIAL_LAND_SALE_NOTICE_FETCH_ATTEMPT;
-    use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 
     ensure!(
         contract.read_from == SILVER_INDUSTRIAL_LAND_SALE_NOTICE_FETCH_ATTEMPT.table_name,
@@ -519,19 +518,17 @@ async fn last_reads_from_lakehouse(
     );
     // On the Lakekeeper catalog the last reads are a DuckDB read through the lane's client and the
     // credential the catalog vends (root ADR-0624 P2, P7): no key, no hand-written scan.
-    if foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()?
-        .client
-        .is_some()
-    {
+    let settings = foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()
+        .context("failed to configure the Iceberg catalog")?;
+    if settings.client.is_some() {
         return last_reads_through_duckdb(contract, source).await;
     }
     // The unit holds only operations-map.env's read-only token (root ADR-0247), as the ILIS notice
     // collector.
-    let catalog = IcebergRestCatalog::new(
-        LakehouseCatalogConfig::reader_from_env()
-            .context("failed to configure the Iceberg catalog")?,
-    )
-    .context("failed to build the Iceberg catalog client")?;
+    let catalog = settings
+        .rest_catalog()
+        .await
+        .context("failed to build the Iceberg catalog client")?;
     let Some(snapshot) = catalog
         .load_current_snapshot_manifest_list(&contract.read_from)
         .await

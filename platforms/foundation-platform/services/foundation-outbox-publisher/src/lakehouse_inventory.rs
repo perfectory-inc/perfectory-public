@@ -239,8 +239,15 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 }
 
 async fn run_with_env_file(env_file: PathBuf) -> anyhow::Result<()> {
-    let catalog = IcebergRestCatalog::new(lakehouse_catalog_config_from_env_file(&env_file)?)
-        .context("failed to initialise Iceberg REST catalog for lakehouse inventory")?;
+    // An operator's inventory of the current catalog, from the env file it names: its token is the
+    // identity, never a lane's client.
+    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings {
+        config: lakehouse_catalog_config_from_env_file(&env_file)?,
+        client: None,
+    }
+    .rest_catalog()
+    .await
+    .context("failed to initialise Iceberg REST catalog for lakehouse inventory")?;
     let reader = LakehouseObjectReader::from_config(r2_reader_config_from_env_file(&env_file)?);
     let inspector = LiveLakehouseTableInspector { catalog, reader };
     let report = collect_inventory(industrial_complex_lakehouse_contracts(), &inspector).await;

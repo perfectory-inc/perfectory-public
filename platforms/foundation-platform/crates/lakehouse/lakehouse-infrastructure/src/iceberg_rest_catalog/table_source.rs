@@ -55,7 +55,7 @@ impl IcebergRestCatalog {
         config: LakehouseCatalogConfig,
         source: Arc<dyn TableMetadataSource>,
     ) -> Result<Self, LakehouseError> {
-        let mut catalog = Self::new(config)?;
+        let mut catalog = Self::build(config)?;
         catalog.source = Some(source);
         Ok(catalog)
     }

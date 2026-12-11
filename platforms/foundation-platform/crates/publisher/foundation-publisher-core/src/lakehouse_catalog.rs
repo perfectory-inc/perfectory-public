@@ -97,11 +97,7 @@ impl CatalogSettings {
     /// Returns a missing or partial variable, and refuses Lakekeeper mode beside a catalog token, a
     /// provider other than `iceberg_rest` or a static storage key.
     pub fn from_env() -> anyhow::Result<Self> {
-        Self::checked(
-            LakehouseCatalogConfig::from_env()?,
-            LakehouseCatalogClient::from_env()?,
-            is_set,
-        )
+        Self::for_config(LakehouseCatalogConfig::from_env()?)
     }
 
     /// Reads the reader's settings (`LakehouseCatalogConfig::reader_from_env`) and the lane's client:
@@ -110,11 +106,16 @@ impl CatalogSettings {
     /// # Errors
     /// As [`Self::from_env`].
     pub fn reader_from_env() -> anyhow::Result<Self> {
-        Self::checked(
-            LakehouseCatalogConfig::reader_from_env()?,
-            LakehouseCatalogClient::from_env()?,
-            is_set,
-        )
+        Self::for_config(LakehouseCatalogConfig::reader_from_env()?)
+    }
+
+    /// `config` (a command's own choice of the writer's or the reader's settings) with the lane's
+    /// client, as the environment names it.
+    ///
+    /// # Errors
+    /// As [`Self::from_env`].
+    pub fn for_config(config: LakehouseCatalogConfig) -> anyhow::Result<Self> {
+        Self::checked(config, LakehouseCatalogClient::from_env()?, is_set)
     }
 
     /// The settings, held to Lakekeeper mode's rules when a client is present.
@@ -174,9 +175,16 @@ impl CatalogSettings {
 
     /// The `IcebergRestCatalog` of these settings: on the current catalog its own HTTP client, in
     /// Lakekeeper mode one whose table loads come from iceberg-catalog-rest opened with the client.
+    /// The one constructor of a run's catalog: the workspace's `clippy.toml` refuses
+    /// `IcebergRestCatalog::new` anywhere else, since over the token configuration alone it asks
+    /// Lakekeeper with no identity (root ADR-0624 P6).
     ///
     /// # Errors
     /// Returns the catalog's refusal of the configuration.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the one constructor: without a client the settings are the current catalog's token"
+    )]
     pub async fn rest_catalog(&self) -> anyhow::Result<IcebergRestCatalog> {
         if self.client.is_none() {
             return Ok(IcebergRestCatalog::new(self.config.clone())?);
@@ -192,9 +200,10 @@ impl CatalogSettings {
 
 /// The run's catalog as its environment names it ([`CatalogSettings::from_env`]): in Lakekeeper mode
 /// opened with the lane's client, whose grants decide what it reads (root ADR-0624 P6); on the
-/// current catalog with its token. Every command a lane on AWS runs opens its catalog here, never
-/// with `IcebergRestCatalog::new` over the token configuration alone, which asks Lakekeeper with no
-/// identity (W129: the Gold builds and the by-PNU bake).
+/// current catalog with its token. Every command opens its catalog here or through
+/// [`CatalogSettings::rest_catalog`], never with `IcebergRestCatalog::new` over the token configuration
+/// alone, which asks Lakekeeper with no identity (W129: the Gold builds and the by-PNU bake; #2256's
+/// unit price build, 2026-12-11). The workspace's `clippy.toml` refuses that call.
 ///
 /// # Errors
 /// Returns a missing or refused setting, and the catalog's refusal of the configuration.

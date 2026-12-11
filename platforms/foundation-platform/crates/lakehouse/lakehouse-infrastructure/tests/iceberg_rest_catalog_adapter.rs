@@ -1,4 +1,8 @@
 //! Contract tests for the Iceberg REST catalog adapter.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "the adapter's own tests build it directly; a run opens its catalog from its settings"
+)]
 
 use std::error::Error;
 

@@ -25,7 +25,6 @@ use foundation_publisher_core::lakehouse_data_commit::{
 use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
 };
-use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use super::history_gate::identity_under_derivation;
@@ -353,7 +352,11 @@ pub async fn load(
 ) -> anyhow::Result<FloorLoad> {
     let contract = contract()?;
     let identity = identity_under_derivation(source_snapshot_id, derivation)?;
-    let catalog = IcebergRestCatalog::new(read_catalog_config()?)?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::for_config(
+        read_catalog_config()?,
+    )?
+    .rest_catalog()
+    .await?;
     let ingested = catalog
         .load_ingested_batch_objects(TABLE)
         .await?

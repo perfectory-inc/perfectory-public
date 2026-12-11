@@ -25,10 +25,9 @@ use foundation_contracts::data_catalog::{
     FailureCause, ScheduledJobRun, ScheduledJobRunOutcome, ScheduledJobScheduler,
     ScheduledJobStatus,
 };
+use foundation_publisher_core::lakehouse_catalog::CatalogSettings;
 use futures_util::StreamExt;
-use lakehouse_infrastructure::{
-    IcebergRestCatalog, IcebergSnapshotSummary, LakehouseCatalogConfig,
-};
+use lakehouse_infrastructure::IcebergSnapshotSummary;
 use regex::Regex;
 use serde_json::{json, Value as JsonValue};
 use tokio::sync::{Notify, RwLock};
@@ -540,10 +539,15 @@ async fn read_tables(
     written_at: &BTreeMap<&str, DateTime<Utc>>,
     now: DateTime<Utc>,
 ) -> (Tables, ReadAt, Option<String>) {
-    // The map reads table metadata only, so it is given the read-only token (root ADR-0247).
-    let catalog = LakehouseCatalogConfig::reader_from_env()
-        .map_err(|_| "the lakehouse catalog is not configured".to_owned())
-        .and_then(|config| IcebergRestCatalog::new(config).map_err(|error| error.to_string()));
+    // The map reads table metadata only, so it is given the reader's settings (root ADR-0247): the
+    // read-only token on the current catalog, the service's client in Lakekeeper mode.
+    let catalog = match CatalogSettings::reader_from_env() {
+        Ok(settings) => settings
+            .rest_catalog()
+            .await
+            .map_err(|error| error.to_string()),
+        Err(_) => Err("the lakehouse catalog is not configured".to_owned()),
+    };
     let catalog = match catalog {
         Ok(catalog) => catalog,
         Err(error) => return (Tables::new(), ReadAt::new(), Some(error)),

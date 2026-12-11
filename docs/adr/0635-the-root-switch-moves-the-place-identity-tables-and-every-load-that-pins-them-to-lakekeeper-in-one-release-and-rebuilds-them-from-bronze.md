@@ -514,3 +514,30 @@ B2 가 남긴 층별 적재(`building_register_floor`)다. 호스트 작업은 2
 - 호스트 주기의 코드(제어 컨테이너 주기·이력 관문과 증인·판 통째 적재 `floor_load`·내보내기의 검증 방식·유닛과 스크립트)는 꺼진 채
   남고, 지우는 일은 정리 원장에 있다. `floor_load` 는 표의 지움 열을 NULL 로 채워 새 계약에서도 성립한다.
 - 이 표를 읽는 것은 Spark 패널(`gold_panel_rebuild`)뿐이고, 그 이전은 W136 의 몫이다.
+
+## 2026-12-11 덧붙임: 카탈로그를 여는 길은 하나, clippy 가 지킨다 (W136, 코디네이터 결정)
+
+#2256 의 세대 가격 빌드(`build-unit-official-price-versions`)가 `IcebergRestCatalog::new(LakehouseCatalogConfig::from_env())` 로
+카탈로그를 열어, AWS 의 첫 run 에서 레인 정체성 없이 물었고 Lakekeeper 가 401 로 거절했다(고침 #2308). 2026-12-04 덧붙임의 opengrep
+규칙은 정규식에 "줄기만 하는" 호출처 목록을 예외로 두었는데, 그 파일은 목록에 있는 채로 AWS 레인으로 옮겨졌다. 목록이 파일을 면제하니,
+옮기는 PR 이 줄을 지우지 않으면 아무것도 막지 못한다.
+
+- 막는 것: 워크스페이스 `clippy.toml` 의 `disallowed-methods` 가 `lakehouse_infrastructure::IcebergRestCatalog::new` 를 거부한다
+  (표준 도구, CI 의 clippy `-D warnings`). 허용은 생성자 `CatalogSettings::rest_catalog` 의 `#[allow]` 하나와, 어댑터 자신의 테스트
+  두 파일(wiremock 카탈로그·live smoke, 레인이 아니다)이다. 어댑터 안의 `with_table_source` 는 `new` 대신 같은 몸체를 쓴다.
+  opengrep 규칙은 지운다.
+- 여는 길: `catalog_from_env`(쓰기 설정), `CatalogSettings::reader_from_env`(읽기 설정), 명령이 고른 설정이면
+  `CatalogSettings::for_config`, 그다음 `rest_catalog`. 클라이언트가 env 에 없으면 전과 같은 현재 카탈로그의 토큰이고, 있으면 레인의
+  클라이언트다. 그래서 호스트 호출처는 지금 동작이 그대로이고, AWS 로 옮겨도 고칠 줄이 없다.
+
+| 호출처 | 도는 곳 | 여는 길 |
+|---|---|---|
+| `build-unit-official-price-versions` | AWS 레인 | `catalog_from_env` (#2308 과 같은 한 줄) |
+| by-PNU 내보내기 둘·재기준 검증 (`export-{building,parcel}-by-pnu-serving`, `verify-parcel-by-pnu-serving-rebase`) | 호스트 | `catalog_from_env` |
+| 넘겨받기 판정 쪽·전환 (`export-gold-takeover-sides`, `show-gold-takeover-switch`) | 호스트 by-PNU 넘겨받기 | `catalog_from_env` |
+| 인텔리전스 문서 적재 (`intelligence-documents`) | 호스트 | `catalog_from_env` |
+| 산단 공고 첨부·공장 분양 공고 수집기의 호스트 갈래 | 호스트 (AWS 갈래는 이미 클라이언트) | `reader_from_env` |
+| 미디어 색인 델타 (`media-index-delta`) | 호스트 | `reader_from_env` |
+| 층별 판 통째 적재·이력 관문 (`floor_load`, `history_gate_run`) | 호스트 주기 (꺼짐, 2026-12-10 덧붙임) | `for_config(read_catalog_config())` |
+| 레이크하우스 재고 (`inventory-lakehouse`) | 운영자 도구, 이름 댄 env 파일 | `CatalogSettings { client: None }`: 그 파일의 토큰이 정체성이고 레인의 클라이언트가 아니다 |
+| API 데이터 카탈로그 (`entities.rs`, `facts.rs`) | AWS 서비스 foundation-api | `reader_from_env`: 지금은 읽기 전용 토큰(ADR-0247). Lakekeeper 를 읽을 때는 서비스의 클라이언트를 env 에 주면 그것이 정체성이다. 이 때문에 foundation-api 가 foundation-publisher-core 에 기댄다 |

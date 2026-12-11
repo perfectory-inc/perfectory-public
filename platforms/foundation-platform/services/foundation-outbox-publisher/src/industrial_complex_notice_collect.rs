@@ -250,7 +250,6 @@ pub(crate) fn listed_notices(list: &NoticeList, payload: &JsonValue) -> anyhow::
 async fn settled_from_lakehouse(detail: &NoticeDetail) -> anyhow::Result<Option<HashSet<i64>>> {
     use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseObjectReader};
     use lakehouse_domain::SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL;
-    use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 
     ensure!(
         detail.read_from == SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL.table_name,
@@ -258,19 +257,17 @@ async fn settled_from_lakehouse(detail: &NoticeDetail) -> anyhow::Result<Option<
         detail.read_from,
         SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL.table_name
     );
-    if foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()?
-        .client
-        .is_some()
-    {
+    // The unit holds only operations-map.env's read-only token (root ADR-0247); the writer token is
+    // unset there and the catalog answered 401 (2026-11-12 00:20Z run).
+    let settings = foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()
+        .context("failed to configure the Iceberg catalog")?;
+    if settings.client.is_some() {
         return settled_through_duckdb(detail).await;
     }
-    let catalog = IcebergRestCatalog::new(
-        // The unit holds only operations-map.env's read-only token (root ADR-0247); the writer
-        // token is unset there and the catalog answered 401 (2026-11-12 00:20Z run).
-        LakehouseCatalogConfig::reader_from_env()
-            .context("failed to configure the Iceberg catalog")?,
-    )
-    .context("failed to build the Iceberg catalog client")?;
+    let catalog = settings
+        .rest_catalog()
+        .await
+        .context("failed to build the Iceberg catalog client")?;
     let Some(snapshot) = catalog
         .load_current_snapshot_manifest_list(&detail.read_from)
         .await

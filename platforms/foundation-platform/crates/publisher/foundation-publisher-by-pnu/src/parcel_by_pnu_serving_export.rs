@@ -26,9 +26,7 @@ use std::{
 use anyhow::{ensure, Context};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use lakehouse_domain::GOLD_PARCEL_PANEL;
-use lakehouse_infrastructure::{
-    IcebergRestCatalog, IcebergSnapshotManifestList, LakehouseCatalogConfig,
-};
+use lakehouse_infrastructure::IcebergSnapshotManifestList;
 use serde::Serialize;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
@@ -80,10 +78,9 @@ const MAX_ROWS_PER_RUN: usize = 900_000;
 /// Runs the parcel by-PNU serving export.
 pub async fn run() -> anyhow::Result<()> {
     let config = ServingExportConfig::from_env()?;
-    let catalog = IcebergRestCatalog::new(
-        LakehouseCatalogConfig::from_env().context("failed to configure the Iceberg catalog")?,
-    )
-    .context("failed to build the Iceberg catalog client")?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+        .await
+        .context("failed to open the Iceberg catalog")?;
     if let Some(pinned) = &config.expected_gold_snapshot {
         let pins = crate::by_pnu_serving_pins::SnapshotPins::for_output(&config.output).await?;
         crate::by_pnu_serving_pins::pin_bake(&pins, LANE, GOLD_PARCEL_PANEL.table_name, pinned)

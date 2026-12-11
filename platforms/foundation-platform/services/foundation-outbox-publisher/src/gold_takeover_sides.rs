@@ -34,7 +34,7 @@ use foundation_publisher_silver::{
 };
 use foundation_shared_kernel::settings;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
+use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::json;
 
 use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::sections::PackProvenance;
@@ -313,7 +313,7 @@ pub(crate) async fn export() -> anyhow::Result<()> {
         .current_row_latest()
         .with_context(|| format!("{table} is no table of appended row versions"))?;
 
-    let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
     // Asked as if the lane served the replaced table: the verdict is about that table's build.
     let shadow = shadow_of(&catalog, &table, replaced_name)
         .await?
@@ -525,7 +525,7 @@ pub(crate) async fn switch() -> anyhow::Result<()> {
     let table = settings::required(&format!("{PREFIX}TABLE"))?;
     let replaced_name = lakehouse_domain::replaced_of(&table)
         .with_context(|| format!("{table} is no versions table the contracts pair with a Gold"))?;
-    let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
     let shadow = shadow_of(&catalog, &table, replaced_name)
         .await?
         .with_context(|| format!("{table} is not a shadow of {replaced_name}"))?;

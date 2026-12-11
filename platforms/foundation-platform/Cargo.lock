@@ -2622,6 +2622,7 @@ dependencies = [
  "foundation-normalization-application",
  "foundation-normalization-domain",
  "foundation-normalization-infrastructure",
+ "foundation-publisher-core",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "futures-util",

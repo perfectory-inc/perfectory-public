@@ -34,7 +34,6 @@ use lakehouse_domain::{
     SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT, SILVER_INDUSTRIAL_LAND_SALE_NOTICE_ATTACHMENT,
     SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO,
 };
-use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 
@@ -206,11 +205,11 @@ pub async fn run() -> anyhow::Result<()> {
     let output = PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT"))?);
     let configured = index_tables()?;
     let switched = lakekeeper_tables()?;
-    let catalog = IcebergRestCatalog::new(
-        LakehouseCatalogConfig::reader_from_env()
-            .context("the media index read uses the catalog's read-only token")?,
-    )
-    .context("failed to build the Iceberg catalog client")?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()
+        .context("the media index read uses the catalog's read-only token")?
+        .rest_catalog()
+        .await
+        .context("failed to build the Iceberg catalog client")?;
     let lakehouse = LakehouseObjectReader::from_config(
         R2ObjectStorageConfig::lakehouse_reader_from_env()
             .context("the media index read reads R2 with the lakehouse reader key")?,

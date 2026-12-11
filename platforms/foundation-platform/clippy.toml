@@ -1,0 +1,13 @@
+# Clippy's settings for every crate of this workspace: clippy reads the nearest clippy.toml above the
+# crate it lints.
+
+# A run opens its lakehouse catalog from its settings
+# (`foundation_publisher_core::lakehouse_catalog::catalog_from_env`, or `CatalogSettings` and
+# `rest_catalog`): in Lakekeeper mode with the lane's client, whose grants decide what it reads and
+# writes, on the current catalog with its token (root ADR-0624 P6). The adapter's own constructor over a
+# configuration alone asks Lakekeeper with no identity: #2256's unit price build did, and its first AWS
+# run was refused (401, 2026-12-11). `CatalogSettings::rest_catalog` is its one caller; the adapter's own
+# tests build it directly.
+disallowed-methods = [
+    { path = "lakehouse_infrastructure::IcebergRestCatalog::new", reason = "open the catalog from its settings: foundation_publisher_core::lakehouse_catalog::catalog_from_env, or CatalogSettings::{from_env, reader_from_env, for_config} and rest_catalog (root ADR-0624 P6)" },
+]
