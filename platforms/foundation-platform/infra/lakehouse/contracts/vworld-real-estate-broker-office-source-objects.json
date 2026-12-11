@@ -6,7 +6,7 @@
   "dataset_series": "AL_D171",
   "field_layout_authority": "Provider CSV header, EUC-KR, comma-delimited, every field double-quoted, 15 columns (measured 2026-11-11 from AL_D171_00_20261109.csv, 106,429 rows, every row 15 fields under RFC 4180; 47 rows split into 16-17 on a bare comma because a name or address holds one): 법정동코드(5-digit 시군구, the registering authority),법정동명,등록번호,사업자상호,중개업자명(대표),상태구분코드,상태구분명(영업중·휴업·업무정지·휴업연장),등록일자,전화번호(blank on every row),보증설정시작일,보증설정종료일,데이터기준일자,지번주소,도로명주소,도로명주소코드. 등록번호 repeats across 시군구 (194 rows, old-format numbers), so an office is (시군구, 등록번호).",
   "why_this_file_exists": "The provider publishes a whole new national file every day (2026-10-28..11-09 in the ledger, one per day) under object names (20171128DS00161-19.zip) that do not say the day; loading two would double every office, and the members file shares the prefix.",
-  "handoff_prefix": "work/vworldkr__real_estate_broker",
+  "handoff_prefix": "work/vworldkr__real_estate_broker_office",
   "handoff_suffix": ".parquet",
   "handoff_suffix_reason": "The export names the object and the refresh derives the same name. Parquet in the table's types: DuckDB maps the member and writes it on every thread (W138, 2026-12-11; gzip JSON Lines before, written one row at a time on one core).",
   "silver_refresh": {

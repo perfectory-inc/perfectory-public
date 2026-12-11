@@ -563,3 +563,20 @@ B2 가 남긴 층별 적재(`building_register_floor`)다. 호스트 작업은 2
   (`documents_follow_lane`, 같은 대장 판). 건물 레인이 Basin 의 `gold.building_panel` 을 굽는 동안 새 표로 구우면 한 호가 두 문서에서
   다른 PNU 아래에 놓인다. 그래서 굽기는 건물 레인과 함께 옮긴다(W129, 정리 원장).
 - Spark `gold_unit_price_rebuild` 는 `retired:` 로 영구히 끈다. 지우는 일은 `gold_panel_rebuild` 와 함께다(정리 원장).
+
+## 2026-12-10 덧붙임: Basin 이사 — 공인중개사 Silver 두 표 (W121g, 코디네이터 결정)
+
+B1 에서 뺀 공인중개사 둘(`silver.real_estate_broker_office`·`_member`)을 B1 의 꼴로 옮긴다. 입력(법정동 두 표)은 이미
+Lakekeeper 에 있고, Bronze 원천 `vworldkr__real_estate_broker` 는 AWS 의 V-World 쓸기 레인이 모은다.
+
+- 표 둘이 `catalog: lakekeeper`, 적재 `silver_refresh_real_estate_broker_*` 는 같은 id 의 AWS 레인(`run-silver-refresh`,
+  `LANE=real-estate-broker-*`, `handover: none`, xlarge)이고 호스트 작업은 꺼진다. 호스트는 `host_scope` 가 `collection` 이 된 뒤로
+  이 둘을 돌리지 않았다(derived).
+- B1 에서 막혔던 것: 두 표가 같은 Bronze 원천의 다른 안 이름을 읽어 handoff 접두 하나(`work/vworldkr__real_estate_broker`)를
+  함께 썼다. 이제 표마다 제 접두(`work/vworldkr__real_estate_broker_office`·`_member`)를 쓴다. 한 접두에 쓰는 레인은 하나다.
+  옛 접두의 변환물은 읽지 않는다. 레인이 Bronze 에서 다시 변환한다.
+- 재구축은 Bronze 에서 한다. Basin 에는 판 7개(20261111~20261124)가 있다(사무소 110,718 행, 소속원 188,079 행, 12-10 읽음).
+  레인은 장부의 판을 오래된 것부터 싣는다(ADR-0169 2026-12-10 덧붙임).
+- 아래 단계 `real_estate_broker_lookup_load`(Silver → Postgres 가입 확인 명단, ADR-0550)는 옮기지 않는다. 이 적재도 derived 라
+  11-27 부터 돌지 않았다. 옮기려면 AWS 레인과 함께 명단 표의 장부 이사(`config/table-moves.contract.json`)가 필요하고, 그 꼴은
+  foundation-api 가 어느 장부를 읽는지(서비스 이전, W130)에 달렸다. 정리 장부에 적는다.

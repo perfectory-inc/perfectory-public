@@ -836,11 +836,13 @@ class QueuedStarts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.jobs = json.loads(job_specs.JOBS.read_text(encoding="utf-8"))
-        # A queued DuckDB job read from the list: the Basin move keeps changing which loads the host runs (W121e
-        # moved the HUB load this named).
+        # A queued job read from the list, with its pool and class: the Basin move keeps changing which loads the
+        # host runs (W121e moved the HUB load this named, W121g the broker loads, the last DuckDB ones).
         (spec,) = [spec for spec in job_specs.load_specs() if spec.reconciles]
-        pools = {job["id"]: job["pool"] for job in cls.jobs["jobs"]}
-        cls.JOB = next(job_id for job_id in spec.requeues if pools[job_id] == "duckdb")
+        cls.JOB = spec.requeues[0]
+        job = next(job for job in cls.jobs["jobs"] if job["id"] == cls.JOB)
+        cls.LABELS = f'job_id="{cls.JOB}",pool="{job["pool"]}",priority_class="{job.get("priority_class", "default")}"'
+        cls.BUDGET = cls.jobs["priority_classes"][job.get("priority_class", "default")]["queue_wait_budget_minutes"] * 60
 
     def owed(self, record, running=False, full="", now=T0):
         return asset_reconcile.queued_starts(now, self.jobs, {self.JOB: record}, {}, lambda service: running,
@@ -861,10 +863,9 @@ class QueuedStarts(unittest.TestCase):
             with self.subTest(**case):
                 self.assertEqual(self.owed(record, now=T0 + 300, **case)[0], [])
         wait = next(line for line in metrics if line.startswith("foundation_job_queue_wait_seconds{"))
-        self.assertIn(f'job_id="{self.JOB}",pool="duckdb",priority_class="default"', wait)
+        self.assertIn(self.LABELS, wait)
         self.assertTrue(wait.endswith(" 7200"))
-        self.assertIn(f'foundation_job_queue_wait_budget_seconds{{job_id="{self.JOB}",pool="duckdb",priority_class="default"}} 21600',
-                      metrics)
+        self.assertIn(f"foundation_job_queue_wait_budget_seconds{{{self.LABELS}}} {self.BUDGET}", metrics)
 
     def test_the_backoff_doubles_to_an_hour(self):
         self.assertEqual([asset_reconcile.queue_backoff(n) for n in (1, 2, 3, 5, 9)], [300, 600, 1200, 3600, 3600])

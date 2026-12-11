@@ -650,6 +650,7 @@ fn a_lane_takes_every_complete_release_oldest_first() -> anyhow::Result<()> {
 
 #[test]
 fn every_land_contract_is_a_land_lane_of_its_export() -> anyhow::Result<()> {
+    let mut prefixes = std::collections::BTreeSet::new();
     for lane in LAND_LANES {
         let contract = lane.contract()?;
         let rule = contract
@@ -663,9 +664,18 @@ fn every_land_contract_is_a_land_lane_of_its_export() -> anyhow::Result<()> {
             matches!(contract.kind, ExportKind::Land { env_prefix } if env_prefix == export.env_prefix)
         );
         assert!(contract.roles.is_empty());
-        assert_eq!(
-            rule.handoff_prefix,
-            format!("work/{}", rule.source),
+        // Its own prefix under its source: the two broker lanes share one source, and one prefix
+        // has one writer (root ADR-0635 2026-12-10 addendum).
+        assert!(
+            rule.handoff_prefix == format!("work/{}", rule.source)
+                || rule
+                    .handoff_prefix
+                    .starts_with(&format!("work/{}_", rule.source)),
+            "{}",
+            lane.id()
+        );
+        assert!(
+            prefixes.insert(rule.handoff_prefix.clone()),
             "{}",
             lane.id()
         );
