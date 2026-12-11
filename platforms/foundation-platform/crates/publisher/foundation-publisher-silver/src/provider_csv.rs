@@ -207,9 +207,9 @@ mod tests;
 /// Unicode's `White_Space`, which Rust's `str::trim` trims (`char::is_whitespace`), as an RE2 class.
 /// `trim(text, characters)` would say the same and took three times as long on 세종's 1.37 million
 /// records (W138).
-pub(crate) const WHITE_SPACE: &str = "[\\x{09}-\\x{0D}\\x{20}\\x{85}\\x{A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}]";
+const WHITE_SPACE: &str = "[\\x{09}-\\x{0D}\\x{20}\\x{85}\\x{A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}]";
 
 /// `expression` trimmed as Rust's `str::trim` trims it.
-pub(crate) fn unicode_trim(expression: &str) -> String {
+pub fn unicode_trim(expression: &str) -> String {
     format!("regexp_replace({expression}, '^{WHITE_SPACE}+|{WHITE_SPACE}+$', '', 'g')")
 }
