@@ -802,9 +802,22 @@ impl DuckDbParquetStage {
                         "a lakehouse read setting is empty or holds a quote"
                     );
                 }
+                // The process's token of the client when it holds one (a step handed its run's, or its
+                // own Rust catalog's): the stage starts with it and asks the client's endpoint only
+                // when it expires or is refused, not once a stage (2026-12-10: 26 of 190 tokens an
+                // hour, W136).
+                let token = foundation_publisher_core::lakehouse_rest_catalog::kept_token(
+                    &client.token_uri,
+                    &client.client_id,
+                    &client.scope,
+                )
+                .filter(|(token, _)| !token.contains(QUOTE))
+                .map_or_else(String::new, |(token, attached)| {
+                    format!("TOKEN '{token}', EXPIRES_IN {attached}, ")
+                });
                 connection
                     .execute_batch(&format!(
-                        "CREATE SECRET lakehouse_catalog (TYPE iceberg, CLIENT_ID '{}', CLIENT_SECRET '{}', \
+                        "CREATE SECRET lakehouse_catalog (TYPE iceberg, {token}CLIENT_ID '{}', CLIENT_SECRET '{}', \
                          OAUTH2_SERVER_URI '{}', OAUTH2_SCOPE '{}')",
                         client.client_id, client.client_secret, client.token_uri, client.scope
                     ))

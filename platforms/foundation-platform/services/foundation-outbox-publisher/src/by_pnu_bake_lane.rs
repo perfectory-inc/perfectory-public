@@ -35,6 +35,7 @@ use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::
 use foundation_publisher_by_pnu::by_pnu_serving_manifest_publish;
 use foundation_publisher_core::{
     by_pnu_gateway_contract::{ByPnuLane, BASIN_SETTINGS},
+    lakehouse_catalog::{CatalogSettings, TokenHandover},
     pipes,
 };
 use serde_json::Value;
@@ -98,6 +99,11 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
         state: PathBuf::from(lane_env("STATE_DIR")?),
         forced: settings::one(&format!("{PREFIX}_FORCE_FULL_REASON"))?,
         driver: (lane.env("OUTPUT_STORAGE_DRIVER"), STORAGE_DRIVER.into()),
+        tokens: block_on(async { TokenHandover::open(&CatalogSettings::from_env()?).await })
+            .unwrap_or_else(|error| {
+                println!("by-pnu-bake {name}: no catalog token to hand down, each step asks its own: {error:#}");
+                TokenHandover::none()
+            }),
     };
     let mut findings = pipes::Findings::default();
     let mut takeover = None;
@@ -121,6 +127,14 @@ struct Lane {
     forced: Option<String>,
     /// [`STORAGE_DRIVER`] under the lane's name for it, set on every step.
     driver: (String, OsString),
+    /// The run's catalog token, handed to every step: each step is a process of its own, and each
+    /// asked Cognito for a token, 20 to 35 a run (`CloudTrail` `Token_POST`, 2026-12-10, W136).
+    tokens: TokenHandover,
+}
+
+/// `future` from this synchronous command, inside the publisher's multi-threaded runtime.
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(future))
 }
 
 impl Lane {
@@ -598,6 +612,9 @@ impl Lane {
             .stderr(file);
         for name in pipes::BOOTSTRAP_ENV {
             command.env_remove(name);
+        }
+        if let Some((name, tokens)) = block_on(self.tokens.env()) {
+            command.env(name, tokens);
         }
         let status = command
             .status()
