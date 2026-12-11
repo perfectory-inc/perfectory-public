@@ -38,6 +38,10 @@ FIXTURE_FILES = {
     "scripts/guard/container-images-match-the-contract-self-test.sh",
 }
 SKIPPED_SUFFIXES = (".lock", "pnpm-lock.yaml", ".png", ".jpg", ".pmtiles")
+# The AWS release package mirrors these by the digest this list states (scripts/deploy/aws-images-build.py), and the
+# AWS stacks run them from that mirror by the same lookup: a use with no copy of the digest. cloudflared has no other
+# use since the host's console tunnel retired (W130e).
+AWS_PLATFORM = "platforms/foundation-platform/config/aws-platform.contract.json"
 OPENTOFU = "ghcr.io/opentofu/opentofu"
 # OpenTofu's `terraform { required_version = "<version>" }`: the one attribute, as `tofu fmt` writes it.
 REQUIRED_VERSION = re.compile(r'^(?P<lead>\s*required_version\s*=\s*")(?P<version>[^"]*)(?P<tail>")', re.MULTILINE)
@@ -132,6 +136,12 @@ def main():
         if args.write and new_text != text:
             (root / path).write_text(new_text, encoding="utf-8", newline="")
             rewritten += 1
+    aws_platform = root / AWS_PLATFORM
+    if aws_platform.is_file():
+        for ref in json.loads(aws_platform.read_text(encoding="utf-8")).get("images", {}).get("mirrors", []):
+            if ref not in images:
+                errors.append(f"{AWS_PLATFORM}: images.mirrors {ref} is not in {CONTRACT} container_images")
+            used.add(ref)
     for ref in sorted(set(images) - used):
         errors.append(f"{CONTRACT}: {ref} is listed but no tracked file uses it")
     version_errors, version_rewritten = stack_versions(root, opentofu_version(images), args.write)
