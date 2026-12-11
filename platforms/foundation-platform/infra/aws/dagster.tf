@@ -641,6 +641,38 @@ resource "aws_cloudwatch_metric_alarm" "near_limit" {
   alarm_actions       = [aws_sns_topic.alarms.arn]
 }
 
+# A sensor whose ticks keep failing sends nothing, and nothing said so: from 2026-12-10 19:50Z the lane incident
+# sensor's tick ran past its 60 s every minute for 11 hours (W136). The daemon logs one line for each failed tick of
+# any sensor (dagster/_daemon/sensor.py, "Sensor daemon caught an error for sensor <name>"); this counts them, and the
+# alarm fires when some failed in every 5 minutes of the contract's window (alarms.sensor_ticks_failing), longer than a
+# code server's restart in a deploy. The log line names the sensor.
+resource "aws_cloudwatch_log_metric_filter" "sensor_tick_failed" {
+  name           = "perfectory-platform-dagster-sensor-tick-failed"
+  log_group_name = aws_cloudwatch_log_group.dagster.name
+  pattern        = "\"Sensor daemon caught an error for sensor\""
+  metric_transformation {
+    name          = local.contract.alarms.sensor_ticks_failing.metric
+    namespace     = local.contract.alarms.sensor_ticks_failing.namespace
+    value         = "1"
+    default_value = "0"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "sensor_ticks_failing" {
+  alarm_name          = "perfectory-platform-dagster-sensor-ticks-failing"
+  alarm_description   = "A Dagster sensor's ticks have failed in every 5 minutes for ${local.contract.alarms.sensor_ticks_failing.window_minutes} minutes: a failing sensor sends nothing. The daemon's log (${aws_cloudwatch_log_group.dagster.name}, \"Sensor daemon caught an error for sensor\") names it."
+  namespace           = local.contract.alarms.sensor_ticks_failing.namespace
+  metric_name         = aws_cloudwatch_log_metric_filter.sensor_tick_failed.metric_transformation[0].name
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = local.contract.alarms.sensor_ticks_failing.window_minutes / 5
+  datapoints_to_alarm = local.contract.alarms.sensor_ticks_failing.window_minutes / 5
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alarms.arn]
+}
+
 # The disk grows by itself (max_allocated_storage): RDS adds storage when less than 10 % is free. This alarm
 # is below that, so it fires only when the disk could not grow: at its ceiling, or within the six hours RDS
 # waits between two growths. A full disk stops Dagster and every collector at once.
@@ -702,6 +734,7 @@ locals {
     [aws_cloudwatch_metric_alarm.database_storage_low.arn],
     [for alarm in aws_cloudwatch_metric_alarm.database : alarm.arn],
     [aws_cloudwatch_metric_alarm.nat_saturated.arn],
+    [aws_cloudwatch_metric_alarm.sensor_ticks_failing.arn],
     aws_cloudwatch_metric_alarm.ai_node_silent[*].arn,
     aws_cloudwatch_metric_alarm.ai_node_root_disk[*].arn,
   )
