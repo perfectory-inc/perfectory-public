@@ -47,7 +47,9 @@ pub const GOLD_UNIT_PRICE_PANEL: LakehouseTableContract = LakehouseTableContract
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["pnu", "building_id"]),
-        twin: None,
+        // Root ADR-0626 rule 7 and its renames: its versions table since its build moved to AWS
+        // (root ADR-0635 addendum, B5 W136), the unit official price.
+        twin: Some("gold.unit_official_price"),
     },
     columns: COLUMNS,
     partition_spec: &["source_snapshot_id"],

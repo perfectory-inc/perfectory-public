@@ -1105,8 +1105,6 @@ impl Phases {
     }
 }
 
-/// The pins the rebuild contract's `pins_from` of `replaced` names (root ADR-0190, ADR-0564 §6):
-/// the snapshots the host Gold's build-tag commit read of those inputs; none when it names none.
 /// A 시도 a refusal holds: its rows stay as the head records them, at the version it stood at, and
 /// the run goes on with the next 시도 (coordinator 2026-12-10, "always partial"; root ADR-0615
 /// 2026-12-10 addendum). The refusal is the table's failed check of its gate or of the 시도's result
@@ -1117,6 +1115,8 @@ fn hold(table: &str, sido: &str, why: String) -> Value {
     json!({"sido": sido, "why": why})
 }
 
+/// The pins the rebuild contract's `pins_from` of `replaced` names (root ADR-0190, ADR-0564 §6):
+/// the snapshots the followed Gold's build read of those inputs; none when it names none.
 async fn host_pins(
     catalog: &IcebergRestCatalog,
     replaced: &str,
@@ -1129,14 +1129,27 @@ async fn host_pins(
     let host = from["gold_table"].as_str().with_context(|| {
         format!("the rebuild contract's pins_from of {replaced} names no gold_table")
     })?;
-    // The host's build-tag commit and its pins, read as a shadow of the host reads them. When the
-    // host's lane serves its versions table, its takeover PR names that table in pins_from, whose
-    // build tag then moves instead (root ADR-0564 §6).
     let host_versions = lakehouse_domain::versions_of(host)
         .with_context(|| format!("{host} has no versions table to pin {replaced}'s inputs to"))?;
-    let shadow = versions::shadow_of(catalog, host_versions, host)
-        .await?
-        .with_context(|| format!("{host} has no build to pin {replaced}'s inputs to"))?;
+    // The followed build: once the followed Gold's versions table serves its readers itself (the
+    // building profile on AWS, root ADR-0646 PR 4a), that table's base commit, whose pins its build
+    // read (the build tag names it); while it shadows the host Gold, the host Gold's build-tag
+    // commit, as the shadow reads it (root ADR-0564 §6).
+    let (source, build, recorded) = if serves_itself(host_versions) {
+        let history = catalog
+            .load_main_snapshot_history(host_versions)
+            .await?
+            .with_context(|| format!("{host_versions} does not exist"))?;
+        let base = versions::base(&history)?.with_context(|| {
+            format!("{host_versions} has no build to pin {replaced}'s inputs to")
+        })?;
+        (host_versions, base.snapshot_id, base.pins)
+    } else {
+        let shadow = versions::shadow_of(catalog, host_versions, host)
+            .await?
+            .with_context(|| format!("{host} has no build to pin {replaced}'s inputs to"))?;
+        (host, shadow.build, shadow.pins)
+    };
     let mut pins = BTreeMap::new();
     for input in from["inputs"]
         .as_array()
@@ -1145,13 +1158,20 @@ async fn host_pins(
         let input = input
             .as_str()
             .context("a pins_from input is not a table name")?;
-        let snapshot = shadow
-            .pins
+        let snapshot = recorded
             .get(input)
-            .with_context(|| format!("{host} build {} records no pin of {input}", shadow.build))?;
+            .with_context(|| format!("{source} build {build} records no pin of {input}"))?;
         pins.insert(input.to_owned(), *snapshot);
     }
     Ok(pins)
+}
+
+/// Whether the versions table `table`'s own build serves its readers (`Serves::Table` of itself):
+/// no run of it is a shadow, so its own commits are the build a follower pins to.
+fn serves_itself(table: &str) -> bool {
+    KIND_BUILDS.iter().any(|kind| {
+        kind.table == table && matches!(kind.lane, Serves::Table(served) if served == table)
+    })
 }
 
 /// The 시군구 (the first five digits) of `sido`'s changed keys in `targets`.

@@ -47,7 +47,7 @@
         "gold-building-panel-to-gold-unit-price-panel"
       ],
       "enabled": false,
-      "disabled_reason": "AWS lane pending, owner W136 (coordinator 2026-12-10, msg_c1207a4f4874): host_scope=collection took this derived job off the host and no AWS lane runs it yet, so it runs nowhere until its lane lands; that PR turns it on (collect_lane.runs_nowhere).",
+      "disabled_reason": "retired: replaced by the AWS lane gold_unit_price_versions_build in B5 of the Basin move (root ADR-0635 addendum, W136; the verdict is the T17 compare), which builds the unit prices into gold.unit_official_price. Its Spark table gold.unit_price stays in Basin, frozen, until the unit-price lane's bake moves to the new table with the building lane it follows (W129); this job is deleted with gold_panel_rebuild (cleanup ledger).",
       "enabled_since": null,
       "dagster_stage": "airflow",
       "expected_outcome": {
@@ -61,7 +61,7 @@
       "scope": "changed-keys",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "Unit price Gold as a table of appended row versions (root ADR-0190, ADR-0204, ADR-0564 §9 차례 4; scripts/ops/gold-versions-build.sh unit-price → publisher build-unit-price-versions): gold.unit_price_versions, keyed by (pnu, building_id), computed by DuckDB inside the publisher on the shared Gold versions driver (kind_versions_build UNIT_PRICE_BUILD, root ADR-0615 §7; unit_price_stage: the registers placed once by the building panel's evidence rule, the unit prices' current rows (each (unit, reference date)'s newest vintage, root ADR-0317 2026-12-10 addendum) spooled by the 시도 of the PNU each unit is served under, each 시도 built a 시군구 at a time) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. While the unit-price lane bakes gold.unit_price it is that table's shadow: it reads the input pins its foundation-gold-build tag commit recorded, so the takeover verdict compares the two engines over one set of inputs; once it serves, the registers are pinned to the building Gold's build (pins_from). Nothing to do when its inputs and code are the base commit's; otherwise every row is built (the reading is the cost) and only the changed keys are appended. A new price vintage (the newest composition id among the current prices, recorded with each commit) explains a change of any size; a build in which more than max_price_history_shrink_fraction of the current units would keep fewer price records is refused before anything is appended. It starts no Spark session, so it queues in the documents pool on its own unit's memory_claim, at weight 3: a shadow serves nothing, so it waits behind the lanes that do. Nothing reads it until the unit-price lane's takeover PR names it as the lane's Gold.",
+      "description": "Unit price Gold as a table of appended row versions (root ADR-0190, ADR-0204, ADR-0564 §9 차례 4; publisher build-unit-price-versions): gold.unit_official_price (its name root ADR-0626's renames), keyed by (pnu, building_id), computed by DuckDB inside the publisher on the shared Gold versions driver (kind_versions_build UNIT_PRICE_BUILD, root ADR-0615 §7; unit_price_stage: the registers placed once by the building panel's evidence rule, the unit prices' current rows (each (unit, reference date)'s newest vintage, root ADR-0317 2026-12-10 addendum) spooled by the 시도 of the PNU each unit is served under, each 시도 built a 시군구 at a time) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. Since B5 of the Basin move (W136) it is built on AWS, never a shadow (Serves::Table): the prices and the parcels at their heads, the registers pinned to the build of the building profile (gold.building_profile, root ADR-0646 PR 4a), whose newest commit records the register snapshots it read (pins_from, root ADR-0190: both documents place a unit under one PNU); its first build there holds every key, and the verdict is the T17 compare (one 시도) against the Spark gold.unit_price left in Basin. Nothing to do when its inputs and code are the base commit's; otherwise every row is built (the reading is the cost) and only the changed keys are appended. A new price vintage (the newest composition id among the current prices, recorded with each commit) explains a change of any size; a build in which more than max_price_history_shrink_fraction of the current units would keep fewer price records is refused before anything is appended. It starts no Spark session. The unit-price lane's bake still reads the Spark table until it moves with the building lane it follows (W129).",
       "systemd_service": "foundation-gold-versions@unit-price.service",
       "systemd_timer": null,
       "state_paths": [],
@@ -85,7 +85,7 @@
           "estimate_seconds": 1500,
           "estimated_from": "computed, not measured: every run builds every row. It lists the price table's batch ids at its pin (one dictionary-encoded column of about 1.2 billion rows, Trino $files 2026-11-22), chooses each register's current rows (8,081,287 titles and 19,902,649 units) and places the units, copies the chosen batch (188,736,512 rows at the gold.unit_price build pin) joined to the placement into a local spool split by 시도, then folds and diffs one 시도 at a time into the 169,143 rows the Gold holds and appends them in one commit. The parcel-nearby build committed 39,861,511 rows from about as many read rows in 1,500 s (2026-11-19); this one reads about five times the rows but writes a quarter of a percent of them: about 1,500 s, inside the 60-minute limit. The Spark rebuild's longest run was 1,007 s (incremental)."
         },
-        "unmeasured_reason": "switched off on the host by host_scope=collection before its first measured run (root ADR-0625 2026-12-10 addendum): its runs will be its AWS lane's, which measures them; the pull request that lands the lane switches it on."
+        "unmeasured_reason": "switched off on the host in B5 of the Basin move (root ADR-0635 addendum, W136): its runs are its AWS lane's, and the host measures nothing of them."
       },
       "pool": "duckdb",
       "memory_claim": {
@@ -96,20 +96,21 @@
       "priority_weight": 3,
       "retries": 0,
       "pipeline_graph_edges": [
-        "silver-building-register-titles-to-gold-unit-price-versions",
-        "silver-building-register-units-to-gold-unit-price-versions",
-        "silver-unit-official-price-to-gold-unit-price-versions",
-        "gold-building-panel-to-gold-unit-price-versions",
-        "gold-unit-price-panel-to-gold-unit-price-versions"
+        "silver-parcel-boundaries-to-gold-unit-official-price",
+        "silver-building-register-titles-to-gold-unit-official-price",
+        "silver-building-register-units-to-gold-unit-official-price",
+        "silver-unit-official-price-to-gold-unit-official-price",
+        "reference-legal-dong-code-change-to-gold-unit-official-price",
+        "gold-building-profile-to-gold-unit-official-price"
       ],
       "enabled": false,
-      "disabled_reason": "AWS lane pending, owner W136 (coordinator 2026-12-10, msg_c1207a4f4874): host_scope=collection took this derived job off the host and no AWS lane runs it yet, so it runs nowhere until its lane lands; that PR turns it on (collect_lane.runs_nowhere).",
       "enabled_since": null,
       "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      }
+      },
+      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W136): its table gold.unit_official_price lives in the Lakekeeper catalog and its build runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-gold-versions, handover none); the host has no route to that catalog."
     }
   ],
   "assets": [
@@ -133,21 +134,21 @@
       ]
     },
     {
-      "id": "gold-unit-price-versions",
+      "id": "gold-unit-official-price",
       "type": "gold_table",
-      "title": "호 공시가격 by-PNU 표(판을 쌓는 표)",
-      "description": "PNU·건물마다 그 건물에 놓인 호들의 공시가격 이력(루트 ADR-0190, ADR-0204)을 판을 쌓는 표로(루트 ADR-0564 §1·§2): gold.unit_price 의 칸에 version_seq·row_state 를 더해 바뀐 (pnu, building_id) 의 행만 덧붙인다. 현재 행은 키마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 키는 없다. 발행기 안의 DuckDB 가 시도마다 계산하고 발행기가 추가 커밋으로 붙인다. 호 공시가격 레인이 옛 표를 굽는 동안은 그 표의 그림자다(옛 표 빌드 태그의 입력 핀으로 짓는다, 루트 ADR-0564 §6).",
+      "title": "호 공시가격(판을 쌓는 표)",
+      "description": "PNU·건물마다 그 건물에 놓인 호들의 공시가격 이력(루트 ADR-0190, ADR-0204)을 판을 쌓는 표로(루트 ADR-0564 §1·§2): gold.unit_price 의 칸에 version_seq·row_state 를 더해 바뀐 (pnu, building_id) 의 행만 덧붙인다. 현재 행은 키마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 키는 없다. 발행기 안의 DuckDB 가 시도마다 계산하고 발행기가 추가 커밋으로 붙인다. 이름은 루트 ADR-0626 의 새 이름(호 공시가격)이다. AWS 에서 짓고(B5 W136), 표제부·전유부는 건물 프로필이 지은 판에 핀한다. 호 공시가격 레인의 굽기는 따라가는 건물 레인과 함께 옮겨질 때 이 표를 읽는다(W129). 그때까지 굽기는 Basin 에 남은 Spark 표 gold.unit_price 를 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_price_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "table_name": "gold.unit_price_versions",
+      "table_name": "gold.unit_official_price",
       "runtime_bindings": [
         {
           "kind": "lakehouse_contract",
-          "value": "gold.unit_price_versions"
+          "value": "gold.unit_official_price"
         }
       ]
     }
@@ -192,7 +193,7 @@
     },
     {
       "from": "silver-building-register-titles",
-      "to": "gold-unit-price-versions",
+      "to": "gold-unit-official-price",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -202,7 +203,7 @@
     },
     {
       "from": "silver-building-register-units",
-      "to": "gold-unit-price-versions",
+      "to": "gold-unit-official-price",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -212,7 +213,7 @@
     },
     {
       "from": "silver-unit-official-price",
-      "to": "gold-unit-price-versions",
+      "to": "gold-unit-official-price",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -221,34 +222,44 @@
       "description": "가장 새 vintage 의 배치 하나를 읽는다; 한 vintage 에 배치가 여럿이면 표가 붙인 순서(적재 원장·스냅숏 시각)의 마지막이다(루트 ADR-0182). 기준일 최신 순으로 호마다 접는다."
     },
     {
-      "from": "gold-building-panel",
-      "to": "gold-unit-price-versions",
+      "from": "silver-parcel-boundaries",
+      "to": "gold-unit-official-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_price_stage.rs"
+      ],
+      "description": "서빙 필지와 그 시도를 읽어 호를 그 PNU 의 시도마다 나눈다."
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "gold-unit-official-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_price_stage.rs"
+      ],
+      "description": "법정동 코드 변경: 대장 행의 PNU 를 서빙 필지의 코드로 맞춘다(renumbering)."
+    },
+    {
+      "from": "gold-building-profile",
+      "to": "gold-unit-official-price",
       "relation": "feeds",
       "status": "implemented",
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "description": "그림자가 아닐 때 표제부·전유부는 건물 Gold 의 foundation-gold-build 태그 커밋이 읽은 스냅숏에 핀한다(gold-panel-rebuild.contract.json pins_from, 루트 ADR-0190): 두 문서가 한 호를 같은 PNU 아래에 둔다."
+      "description": "표제부·전유부는 건물 프로필의 가장 새 빌드 커밋이 읽은 스냅숏에 핀한다(gold-panel-rebuild.contract.json pins_from 의 건물 Gold 의 판 표, 루트 ADR-0190): 두 문서가 한 호를 같은 PNU 아래에 둔다. 표의 데이터가 아니라 그 커밋이 적은 핀을 읽는다."
     },
     {
-      "from": "gold-unit-price-panel",
-      "to": "gold-unit-price-versions",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
-      ],
-      "description": "그림자인 동안 옛 표의 foundation-gold-build 태그 커밋이 적은 입력 핀으로 짓는다(루트 ADR-0564 §6): 옛 표의 데이터가 아니라 그 빌드의 핀을 읽는다."
-    },
-    {
-      "from": "gold-unit-price-versions",
+      "from": "gold-unit-official-price",
       "to": "unit-price-by-pnu-section-packs",
       "relation": "feeds",
       "status": "planned",
       "via": [
         "docs/adr/0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md"
       ],
-      "description": "호 공시가격 레인의 넘겨받기 PR 이 레인의 Gold 를 이 표로 바꾸면(판정 equal 뒤, 루트 ADR-0564 §6) 레인의 굽기가 이 표의 현재 행을 읽는다. 그때까지 아무도 읽지 않는 그림자다."
+      "description": "호 공시가격 레인의 굽기가 따라가는 건물 레인과 함께 이 표로 옮겨지면(W129) 굽기가 이 표의 현재 행을 읽는다. 그때까지 굽기는 Basin 의 Spark 표 gold.unit_price 를 읽는다."
     }
   ],
   "host_memory": {
@@ -264,15 +275,6 @@
       "asset": "gold-unit-price-panel",
       "check": "rows_valid_per_sido",
       "blocking": false
-    },
-    {
-      "asset": "gold-unit-price-versions",
-      "check": "takeover_equal",
-      "blocking": true,
-      "sido": "41",
-      "reads": [
-        "gold-unit-price-panel"
-      ]
     }
   ]
 }

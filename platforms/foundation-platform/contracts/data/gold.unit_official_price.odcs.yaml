@@ -2,13 +2,13 @@
 # pipeline graph (root ADR-0123). Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "gold.unit_price_versions"
-name: "호 공시가격 by-PNU 표(판을 쌓는 표)"
+id: "gold.unit_official_price"
+name: "호 공시가격(판을 쌓는 표)"
 version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "PNU·건물마다 그 건물에 놓인 호들의 공시가격 이력(루트 ADR-0190, ADR-0204)을 판을 쌓는 표로(루트 ADR-0564 §1·§2): gold.unit_price 의 칸에 version_seq·row_state 를 더해 바뀐 (pnu, building_id) 의 행만 덧붙인다. 현재 행은 키마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 키는 없다. 발행기 안의 DuckDB 가 시도마다 계산하고 발행기가 추가 커밋으로 붙인다. 호 공시가격 레인이 옛 표를 굽는 동안은 그 표의 그림자다(옛 표 빌드 태그의 입력 핀으로 짓는다, 루트 ADR-0564 §6)."
+  purpose: "PNU·건물마다 그 건물에 놓인 호들의 공시가격 이력(루트 ADR-0190, ADR-0204)을 판을 쌓는 표로(루트 ADR-0564 §1·§2): gold.unit_price 의 칸에 version_seq·row_state 를 더해 바뀐 (pnu, building_id) 의 행만 덧붙인다. 현재 행은 키마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 키는 없다. 발행기 안의 DuckDB 가 시도마다 계산하고 발행기가 추가 커밋으로 붙인다. 이름은 루트 ADR-0626 의 새 이름(호 공시가격)이다. AWS 에서 짓고(B5 W136), 표제부·전유부는 건물 프로필이 지은 판에 핀한다. 호 공시가격 레인의 굽기는 따라가는 건물 레인과 함께 옮겨질 때 이 표를 읽는다(W129). 그때까지 굽기는 Basin 에 남은 Spark 표 gold.unit_price 를 읽는다."
 team:
   name: "foundation-platform"
 servers:
@@ -16,8 +16,8 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "gold.unit_price_versions"
-    physicalName: "gold.unit_price_versions"
+  - name: "gold.unit_official_price"
+    physicalName: "gold.unit_official_price"
     logicalType: "object"
     physicalType: "table"
     properties:
@@ -70,7 +70,7 @@ schema:
         description: "of the current rows: published_at_utc is present"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "gold-unit-price-versions"
+    value: "gold-unit-official-price"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"
@@ -83,8 +83,9 @@ customProperties:
       - "building_id"
   - property: "upstreamDatasets"
     value:
-      - "gold.building_panel"
-      - "gold.unit_price"
+      - "gold.building_profile"
       - "silver.building_register_title"
       - "silver.building_register_unit"
+      - "silver.legal_dong_code_change"
+      - "silver.parcel_boundary"
       - "silver.unit_official_price"

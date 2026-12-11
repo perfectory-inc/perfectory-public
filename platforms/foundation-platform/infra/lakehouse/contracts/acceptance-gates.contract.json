@@ -127,7 +127,7 @@
           "gold.parcel_real_transaction",
           "gold.parcel_register_master",
           "gold.parcel_sub_parcel",
-          "gold.unit_price_versions"
+          "gold.unit_official_price"
         ],
         "thresholds": {
           "changed_key_share": {
@@ -260,7 +260,7 @@
           "gold.parcel_real_transaction",
           "gold.parcel_register_master",
           "gold.parcel_sub_parcel",
-          "gold.unit_price_versions"
+          "gold.unit_official_price"
         ],
         "keyedBy": "table",
         "default": "by_pnu_kind",
@@ -329,7 +329,7 @@
           "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_price_stage.rs"
         ],
         "tables": [
-          "gold.unit_price_versions"
+          "gold.unit_official_price"
         ],
         "keyedBy": "table",
         "thresholds": {
@@ -376,7 +376,7 @@
           "gold.parcel_real_transaction",
           "gold.parcel_register_master",
           "gold.parcel_sub_parcel",
-          "gold.unit_price_versions"
+          "gold.unit_official_price"
         ],
         "thresholds": {
           "section_share_drop": {

@@ -541,3 +541,25 @@ B2 가 남긴 층별 적재(`building_register_floor`)다. 호스트 작업은 2
 | 층별 판 통째 적재·이력 관문 (`floor_load`, `history_gate_run`) | 호스트 주기 (꺼짐, 2026-12-10 덧붙임) | `for_config(read_catalog_config())` |
 | 레이크하우스 재고 (`inventory-lakehouse`) | 운영자 도구, 이름 댄 env 파일 | `CatalogSettings { client: None }`: 그 파일의 토큰이 정체성이고 레인의 클라이언트가 아니다 |
 | API 데이터 카탈로그 (`entities.rs`, `facts.rs`) | AWS 서비스 foundation-api | `data_catalog::metadata_catalog` 한 함수, `#[allow]` 와 이유: 레인이 아니라 자기 읽기 전용 토큰(ADR-0247)이 정체성인 서비스다. publisher-core 는 계약 파일을 컴파일해 넣어 API 의 빌드 단계가 담지 못한다(build-coupling 가드). Lakekeeper 를 읽게 될 때는 서비스의 주체가 먼저다(정리 원장) |
+
+## 2026-12-11 덧붙임: Basin 이사 B5 — 단가 판 빌드를 AWS 로, 판 표 이름은 `gold.unit_official_price` (W136, 코디네이터 배정)
+
+필지 패널(`gold.parcel_profile`)과 같은 꼴로 단가 판 빌드 `gold_unit_price_versions_build` 를 AWS 로 옮긴다. #2272(W138, 건물 프로필)
+병합 뒤의 차례다.
+
+- **이름**: `GOLD_UNIT_PRICE_PANEL` 의 `Replaced { twin: Some("gold.unit_official_price") }` 다. ADR-0626 의 이름 바꾸기 표가 이미
+  정한 새 이름이므로 그 줄(`gold.unit_price_versions` → `gold.unit_official_price`)을 지운다. Basin 의 Spark 표 `gold.unit_price`
+  는 `not_recreated` 에 남는다.
+- **빌드**: `run-gold-versions`(xlarge, 단계 `unit_price_stage.rs`, 명령 `build-unit-price-versions`), 원장 DB 를 열지 않는다.
+  `KindBuild` 는 `Serves::Table("gold.unit_official_price")` 라 그림자가 아니고, 가격과 필지는 입력의 머리로 짓는다. 그래서 그림자 간선과
+  `takeover_equal` 을 지운다. 이것이 마지막 그림자였다. 판정은 T17 시도 하나 비교(`lake-compare gold.unit_price gold.unit_official_price 41`)다.
+- **핀(ADR-0190)**: 표제부·전유부는 건물 Gold 가 지은 판에 맞춘다(재빌드 계약 `pins_from` 의 `gold.building_panel`). 지금까지 공용
+  드라이버는 그 판을 Spark 표의 빌드 태그 커밋에서 읽었는데, AWS 의 Lakekeeper 에는 Basin 의 Spark 표가 없다. 그래서 따라가는 Gold 의
+  판 표가 스스로 읽는 쪽에 서면(`Serves::Table`, ADR-0646 PR 4a 의 건물 프로필) 그 표의 기준 커밋이 적은 핀을 읽는다. 그 표가 그림자인
+  동안에는 전처럼 Spark 표의 빌드 태그 커밋을 읽는다. ADR-0564 §6 의 "넘겨받기 PR 이 pins_from 을 바꾼다"를 대신한다. 계약을 손대지
+  않아도 판 표가 서는 순간 따라간다. 그래서 Lakekeeper select 에 `gold.building_profile` 이 들어가고(간선), 드라이버가 실제로 읽는
+  `silver.parcel_boundary`·`silver.legal_dong_code_change` 간선도 더한다(호스트 토큰에서는 드러나지 않던 누락).
+- **읽는 쪽**: 호 공시가격 레인의 굽기(`by_pnu_unit_price_bake`)는 옛 표에 그대로 둔다. 그 레인은 건물 레인을 따라간다
+  (`documents_follow_lane`, 같은 대장 판). 건물 레인이 Basin 의 `gold.building_panel` 을 굽는 동안 새 표로 구우면 한 호가 두 문서에서
+  다른 PNU 아래에 놓인다. 그래서 굽기는 건물 레인과 함께 옮긴다(W129, 정리 원장).
+- Spark `gold_unit_price_rebuild` 는 `retired:` 로 영구히 끈다. 지우는 일은 `gold_panel_rebuild` 와 함께다(정리 원장).

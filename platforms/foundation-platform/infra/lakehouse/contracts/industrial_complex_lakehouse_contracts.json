@@ -8783,7 +8783,8 @@
         "key": [
           "pnu",
           "building_id"
-        ]
+        ],
+        "twin": "gold.unit_official_price"
       },
       "columns": [
         {
@@ -18240,8 +18241,8 @@
         "unit": "derived"
       }
     },
-    "gold.unit_price_versions": {
-      "table_name": "gold.unit_price_versions",
+    "gold.unit_official_price": {
+      "table_name": "gold.unit_official_price",
       "physical_format": "Parquet",
       "serving_role": "Projection",
       "current_row_predicate": null,
