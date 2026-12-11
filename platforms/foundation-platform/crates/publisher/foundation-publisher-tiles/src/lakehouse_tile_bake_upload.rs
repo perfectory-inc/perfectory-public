@@ -395,8 +395,8 @@ where
             .map_err(anyhow::Error::msg)?,
             idempotency_key: config.build_idempotency_key.clone(),
             operator_staff_id: config.operator_staff_id,
-            // ADR-0133 §5: a v2 summary binds the Silver snapshot it read. The matching verdict
-            // that once had to pass first is shelved (root ADR-0645 §8).
+            // ADR-0133 §5: the parcels bake binds the Silver snapshot it read. The matching
+            // verdict that once had to pass first is shelved (root ADR-0645 §8).
             silver_source: summary.bound_silver_snapshot().map(|snapshot| {
                 catalog_application::ports::LakehouseBakeSilverSource {
                     source_snapshot_id: snapshot.to_owned(),

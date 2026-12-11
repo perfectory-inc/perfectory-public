@@ -174,21 +174,18 @@ async fn bake_partition() -> anyhow::Result<()> {
         .with_context(|| format!("the head {} holds no row of {prefix}", head.snapshot))?;
     let work = scratch(&format!("handoff-{prefix}"))?;
     let unit = setting("UNIT")?;
-    let (output, summary) = if unit == zoning_handoff_export::UNIT {
-        let (output, summary) = (work.join("served.jsonl"), work.join("summary.json"));
+    // Every unit hands the bake the same shape: a parts directory and its summary.
+    let (output, summary) = (work.join("parts"), work.join("summary.json"));
+    if unit == zoning_handoff_export::UNIT {
         zoning_handoff_export::export(&prefix, head.snapshot.parse()?, &output, &summary)?;
-        (output, summary)
     } else if let Some(unit) = polygon_unit(&unit) {
         ensure!(
             prefix == WHOLE_PREFIX,
             "{} is baked whole, not by prefix {prefix}",
             unit.unit
         );
-        let (output, summary) = (work.join("served.jsonl"), work.join("summary.json"));
         polygon_handoff_export::export(&unit, head.snapshot.parse()?, &output, &summary)?;
-        (output, summary)
     } else {
-        let (output, summary) = (work.join("parts"), work.join("summary.json"));
         parcel_boundary_handoff_export::export(Request {
             output: output.clone(),
             summary: Some(summary.clone()),
@@ -198,8 +195,7 @@ async fn bake_partition() -> anyhow::Result<()> {
             sido: Some(prefix.clone()),
         })
         .await?;
-        (output, summary)
-    };
+    }
     let baked = assets::bake_partition((&prefix, version), (output, summary), &run_id).await;
     remove(&work);
     let partition = baked?;

@@ -45,7 +45,7 @@ DEFAULT_MAX_ROWS = 100_000
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--edits-input", required=True, help="JSONL from export-map-edit-handoff.")
-    parser.add_argument("--output", required=True, help="Served-row JSONL for the tile bake. Never overwritten.")
+    parser.add_argument("--output", required=True, help="The tile bake handoff's parts directory. Never overwritten.")
     parser.add_argument("--summary-output", help="Path for the run summary JSON.")
     parser.add_argument("--iceberg-catalog-name", default="lakehouse")
     parser.add_argument("--iceberg-namespace", default="silver")
@@ -302,13 +302,14 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         spark.stop()
 
-    common.write_create_only(output, bake_handoff_lines(served))
+    parts = common.write_one_part(output, bake_handoff_lines(served))
     summary = common.summary(
+        parts=parts,
         job=JOB_NAME, unit=UNIT, feature_id_property=FEATURE_ID_PROPERTY, srid=GEOMETRY_SRID,
         gold_snapshot=gold_snapshot, through=through, handoff=len(handoff), appended=appended,
         ledger=len(ledger), served=len(served), base=len(base), output=output,
         generated_at=now.isoformat().replace("+00:00", "Z"), counts=counts,
-        extra={"silver_iceberg_snapshot_id": silver_snapshot, "source_snapshot_id": source_snapshot,
+        extra={"silver_iceberg_snapshot_id": silver_snapshot, "silver_edition": source_snapshot,
                "matching_gate": gate_report.as_dict()},
     )
     if args.summary_output:

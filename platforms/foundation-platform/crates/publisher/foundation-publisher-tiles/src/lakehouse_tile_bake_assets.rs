@@ -88,7 +88,8 @@ fn behind(head: &Head, partitions: &[Partition]) -> Option<String> {
 }
 
 /// Where the served summary of `partition`'s rows at its snapshot is kept: beside the archive, one
-/// per snapshot, as the same rows (one archive) may be served by many.
+/// per snapshot, as the same rows (one archive) may be served by many. The name is the one handoff
+/// shape's (root ADR-0618 addendum 8): a summary kept under another name is never read.
 fn summary_key(partition: &Partition) -> anyhow::Result<String> {
     ensure!(
         !partition.snapshot.is_empty()
@@ -101,7 +102,7 @@ fn summary_key(partition: &Partition) -> anyhow::Result<String> {
     );
     Ok(sibling(
         &partition.key,
-        &format!(".{}.summary.json", partition.snapshot),
+        &format!(".{}.served-summary.json", partition.snapshot),
     ))
 }
 
@@ -326,7 +327,7 @@ fn unit_summary(
             partition.rows,
             summary.served_row_count
         );
-        for part in summary.handoff_parts.iter().flatten() {
+        for part in &summary.handoff_parts {
             parts.push(HandoffPart {
                 path: format!("{prefix}/{}", part.path),
                 ..part.clone()
@@ -361,12 +362,8 @@ fn unit_summary(
     }
     // The prefixes' rows are the head's (`behind` found none behind): the release names the head.
     let mut whole = whole.context("no partition")?;
-    // A v1 handoff is one file a prefix and names no parts, so neither does the unit's summary: the
-    // merge and the release read the prefixes' archives, never a handoff (zoning hands off a v1 file
-    // per layer, root ADR-0618 addendum 7).
-    if whole.handoff_parts.is_some() {
-        whole.handoff_parts = Some(parts);
-    }
+    // The unit's parts are every prefix's, each under its prefix.
+    whole.handoff_parts = parts;
     snapshot.clone_into(&mut whole.canonical_iceberg_snapshot_id);
     whole.validate(unit)?;
     Ok(whole)

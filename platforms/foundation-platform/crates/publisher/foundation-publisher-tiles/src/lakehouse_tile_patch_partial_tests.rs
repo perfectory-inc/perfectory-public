@@ -183,7 +183,10 @@ fn a_neighbourhood_the_handoff_does_not_hold_is_declined() {
 fn a_partial_summary_names_its_block_and_may_hand_no_row() -> anyhow::Result<()> {
     let summary = |scope: serde_json::Value, block: serde_json::Value, rows: usize| {
         serde_json::from_value::<ServedSummary>(json!({
-            "schema_version": "foundation-platform.polygon_served_gold.v1",
+            "schema_version": "foundation-platform.polygon_served_gold.v2",
+            "handoff_parts": if rows == 0 { json!([]) } else {
+                json!([{"path": "part-00000.jsonl", "rows": rows, "sha256": "0".repeat(64)}])
+            },
             "unit": "zoning", "feature_id_property": "zone_id", "geometry_srid": 4326,
             "canonical_iceberg_snapshot_id": "2", "edits_through_change_seq": 0,
             "served_row_count": rows, "status": "ready",

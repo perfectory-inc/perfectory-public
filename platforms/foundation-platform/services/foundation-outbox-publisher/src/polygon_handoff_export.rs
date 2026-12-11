@@ -1,13 +1,10 @@
-//! The v1 handoff a polygon unit's tile bake reads (`served_gold_common`: one create-only JSONL file and
-//! a summary), written from the current rows of a committed snapshot of the unit's served versions table
+//! The handoff a polygon unit's tile bake reads (`served_handoff`: create-only JSONL parts and a
+//! summary), written from the current rows of a committed snapshot of the unit's served versions table
 //! (root ADR-0618 addendum 6): `gold.administrative_boundary` for `admin`, `gold.industrial_complex_boundary`
-//! for `complex`. Read through the lane's catalog client. A v1 summary binds no Silver snapshot, so the
-//! bake asks no matching verdict of it (root ADR-0133 §5): the parcels' v2 handoff does.
+//! for `complex`. Read through the lane's catalog client. Its summary binds no Silver snapshot (root
+//! ADR-0133 §5: only the parcels bake does).
 
-use std::{
-    io::Write as _,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context};
 use foundation_publisher_silver::{
@@ -20,9 +17,8 @@ use serde_json::{json, Map, Value};
 use crate::{
     gold_versions_support::contract,
     kind_versions_build::{KindBuild, ADMINISTRATIVE_BOUNDARY_BUILD, COMPLEX_BOUNDARY_BUILD},
+    served_handoff::{Parts, SUMMARY_SCHEMA},
 };
-
-const SUMMARY_SCHEMA: &str = "foundation-platform.polygon_served_gold.v1";
 
 /// A polygon unit baked whole, as one prefix.
 pub(crate) struct PolygonUnit {
@@ -77,8 +73,8 @@ pub(crate) fn handoff_line(
     .to_string()
 }
 
-/// Writes the handoff of `unit`'s current rows at `snapshot` to `output` (create-only) and its summary
-/// to `summary_path`; returns the summary.
+/// Writes the handoff of `unit`'s current rows at `snapshot` as one part in the new directory `output`
+/// and its summary to `summary_path`; returns the summary.
 ///
 /// # Errors
 /// The table cannot be read, the output exists, the rows carry more than one Silver edition, or the
@@ -128,16 +124,13 @@ pub(crate) fn export(
         editions <= 1,
         "{table}'s current rows carry {editions} Silver editions, not one"
     );
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(output)
-        .with_context(|| {
-            format!(
-                "served-boundary bake handoff already exists and is evidence: {}",
-                output.display()
-            )
-        })?;
+    std::fs::create_dir(output).with_context(|| {
+        format!(
+            "served-boundary bake handoff already exists and is evidence: {}",
+            output.display()
+        )
+    })?;
+    let mut parts = Parts::new(output, u64::MAX);
     let mut statement = connection.prepare(&format!(
         "SELECT * FROM ({rows}) ORDER BY {}",
         unit.id_column
@@ -154,12 +147,16 @@ pub(crate) fn export(
         let at = unit.properties.len() + 1;
         let wkb: Vec<u8> = row.get(at)?;
         let origin: String = row.get(at + 1)?;
-        let mut line = handoff_line(&feature_id, properties, &wkb, unit.srid, &origin);
-        line.push('\n');
-        file.write_all(line.as_bytes())?;
+        parts.push(&handoff_line(
+            &feature_id,
+            properties,
+            &wkb,
+            unit.srid,
+            &origin,
+        ))?;
         written += 1;
     }
-    file.sync_all()?;
+    let parts = parts.finish()?;
     ensure!(
         i64::try_from(written)? == count,
         "the handoff holds {written} rows, the served rows {count}"
@@ -179,6 +176,7 @@ pub(crate) fn export(
         "output_path": output.display().to_string(),
         "silver_iceberg_snapshot_id": silver,
         "handoff_scope": "full",
+        "handoff_parts": parts,
         "table": table,
     });
     let mut text = serde_json::to_string_pretty(&summary)?;

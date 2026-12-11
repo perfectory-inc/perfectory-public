@@ -1,6 +1,6 @@
 //! The regulation-zone tiles' handoff on AWS (unit `zoning`, root ADR-0373; root ADR-0618 addendum 7):
-//! one prefix per layer, each the v1 handoff (`served_gold_common`: one create-only JSONL file and a
-//! summary) of that layer's current rows in a committed snapshot of `silver.land_use_zone_area`, read
+//! one prefix per layer, each the handoff (`served_handoff`: create-only JSONL parts and a summary)
+//! of that layer's current rows in a committed snapshot of `silver.land_use_zone_area`, read
 //! through the lane's catalog client. The unit has no served Gold table and no staff edits: the Silver
 //! current rows are what the tiles show (root ADR-0373), so a layer's input version is its current rows'
 //! count and digest sum at the head, and a layer whose rows did not move keeps its cached archive (root
@@ -13,7 +13,6 @@
 
 use std::{
     collections::BTreeMap,
-    io::Write as _,
     path::{Path, PathBuf},
 };
 
@@ -24,8 +23,10 @@ use foundation_publisher_silver::duckdb_parquet_stage::{
 use serde_json::{json, Map, Value};
 
 use crate::{
-    gold_versions_commit::fingerprint_text, gold_versions_support::contract,
+    gold_versions_commit::fingerprint_text,
+    gold_versions_support::contract,
     polygon_handoff_export::handoff_line,
+    served_handoff::{Parts, SUMMARY_SCHEMA},
 };
 
 /// The tile unit.
@@ -33,7 +34,6 @@ pub(crate) const UNIT: &str = "zoning";
 /// The table the tiles show (root ADR-0373: no Gold copy).
 pub(crate) const TABLE: &str = "silver.land_use_zone_area";
 const JOB: &str = "zoning_tile_bake";
-const SUMMARY_SCHEMA: &str = "foundation-platform.polygon_served_gold.v1";
 /// The bake's feature id property for the unit (`units_born_from_a_lakehouse_bake.zoning`).
 const FEATURE_ID_PROPERTY: &str = "zone_id";
 /// The provider's own words, as the host's handoff gave them.
@@ -120,8 +120,8 @@ pub(crate) fn layer_versions(
     Ok(versions)
 }
 
-/// Writes the handoff of layer `layer`'s current zones at `snapshot` to `output` (create-only) and its
-/// summary to `summary_path`; returns the summary.
+/// Writes the handoff of layer `layer`'s current zones at `snapshot` as one part in the new directory
+/// `output` and its summary to `summary_path`; returns the summary.
 ///
 /// # Errors
 /// The layer code is not one, the table cannot be read, the output exists, the layer has no current
@@ -190,16 +190,13 @@ pub(crate) fn export(
             ties.iter().take(NAMED_TIES).cloned().collect::<Vec<_>>().join(", ")
         );
     }
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(output)
-        .with_context(|| {
-            format!(
-                "the zoning bake handoff already exists and is evidence: {}",
-                output.display()
-            )
-        })?;
+    std::fs::create_dir(output).with_context(|| {
+        format!(
+            "the zoning bake handoff already exists and is evidence: {}",
+            output.display()
+        )
+    })?;
+    let mut parts = Parts::new(output, u64::MAX);
     let mut statement = connection.prepare(&format!(
         "SELECT zone_feature_id, sigungu_code, layer_name, zone_code, zone_name, geometry_wkb FROM ({rows}) \
          ORDER BY zone_feature_id, sigungu_code"
@@ -215,18 +212,16 @@ pub(crate) fn export(
             properties.insert((*name).to_owned(), Value::from(value.unwrap_or_default()));
         }
         let wkb: Vec<u8> = row.get(5)?;
-        let mut line = handoff_line(
+        parts.push(&handoff_line(
             &feature_id(layer, &zone, &sigungu),
             properties,
             &wkb,
             GEOMETRY_SRID,
             "source",
-        );
-        line.push('\n');
-        file.write_all(line.as_bytes())?;
+        ))?;
         written += 1;
     }
-    file.sync_all()?;
+    let parts = parts.finish()?;
     ensure!(
         i64::try_from(written)? == count,
         "the handoff holds {written} zones, the layer's current rows {count}"
@@ -246,6 +241,7 @@ pub(crate) fn export(
         "output_path": output.display().to_string(),
         "silver_iceberg_snapshot_id": snapshot.to_string(),
         "handoff_scope": "full",
+        "handoff_parts": parts,
         "table": TABLE,
         "layer": layer,
     });

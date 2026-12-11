@@ -1,5 +1,5 @@
-//! `export-parcel-boundary-handoff`: the v2 handoff a parcel tile bake reads
-//! (`served_gold_common`, "The v2 handoff": create-only JSONL parts and a summary), written from
+//! `export-parcel-boundary-handoff`: the handoff a parcel tile bake reads (`served_handoff`:
+//! create-only JSONL parts and a summary), written from
 //! what the served boundaries' build left: the current rows of a committed snapshot of
 //! `gold.parcel_boundary` (its head by default), or a rehearsal's files (root
 //! ADR-0618 §9). Read through the lane's catalog client (Lakekeeper on AWS). The tile assets
@@ -8,7 +8,6 @@
 
 use std::{
     collections::BTreeMap,
-    io::Write as _,
     path::{Path, PathBuf},
 };
 
@@ -21,15 +20,14 @@ use foundation_publisher_silver::{
 };
 use foundation_shared_kernel::settings;
 use serde_json::json;
-use sha2::{Digest, Sha256};
 
 use crate::{
     gold_versions_support::contract,
     kind_versions_build::{sido_range, BOUNDARY_SERVED_BUILD},
+    served_handoff::{Parts, SUMMARY_SCHEMA},
 };
 
 const ENV: &str = "FOUNDATION_PLATFORM_PARCEL_BOUNDARY_HANDOFF_";
-const SUMMARY_SCHEMA: &str = "foundation-platform.polygon_served_gold.v2";
 const JOB: &str = "parcel_boundary_served_gold";
 const DEFAULT_PARTS: u64 = 64;
 /// The columns of a served row the handoff carries or summarises.
@@ -54,67 +52,18 @@ where
     Ok(settings::one_parsed(&format!("{ENV}{name}"))?)
 }
 
-/// One part of the handoff, as the summary records it.
-#[derive(serde::Serialize)]
-struct Part {
-    path: String,
-    rows: u64,
-    sha256: String,
-}
-
-/// Writes the rows `query` answers (`pnu`, `geometry_wkb`, `origin`, ordered by `pnu`) as
-/// create-only parts of at most `per_part` lines, numbered from `next`.
-fn write_parts(
-    connection: &Connection,
-    query: &str,
-    directory: &Path,
-    per_part: u64,
-    next: &mut u32,
-    parts: &mut Vec<Part>,
-) -> anyhow::Result<()> {
-    type Open = Option<(std::io::BufWriter<std::fs::File>, Sha256, u64, String)>;
+/// Writes the rows `query` answers (`pnu`, `geometry_wkb`, `origin`, ordered by `pnu`) as handoff
+/// lines.
+fn write_rows(connection: &Connection, query: &str, parts: &mut Parts) -> anyhow::Result<()> {
     let mut statement = connection.prepare(query)?;
     let mut rows = statement.query([])?;
-    let mut open: Open = None;
-    let close = |open: &mut Open, parts: &mut Vec<Part>| -> anyhow::Result<()> {
-        if let Some((mut file, digest, lines, name)) = open.take() {
-            file.flush()?;
-            parts.push(Part {
-                path: name,
-                rows: lines,
-                sha256: format!("{:x}", digest.finalize()),
-            });
-        }
-        Ok(())
-    };
     while let Some(row) = rows.next()? {
         let pnu: String = row.get(0)?;
         let wkb: Vec<u8> = row.get(1)?;
         let origin: String = row.get(2)?;
-        if open
-            .as_ref()
-            .is_some_and(|(_, _, lines, _)| *lines >= per_part)
-        {
-            close(&mut open, parts)?;
-        }
-        if open.is_none() {
-            let name = format!("part-{:05}.jsonl", *next);
-            *next += 1;
-            let file = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(directory.join(&name))
-                .with_context(|| format!("cannot create the handoff part {name}"))?;
-            open = Some((std::io::BufWriter::new(file), Sha256::new(), 0, name));
-        }
-        let (file, digest, lines, _) = open.as_mut().context("a part is open")?;
-        let mut line = handoff_line(&pnu, &wkb, &origin);
-        line.push('\n');
-        file.write_all(line.as_bytes())?;
-        digest.update(line.as_bytes());
-        *lines += 1;
+        parts.push(&handoff_line(&pnu, &wkb, &origin))?;
     }
-    close(&mut open, parts)
+    Ok(())
 }
 
 /// What one export writes.
@@ -305,21 +254,18 @@ pub(crate) async fn export(request: Request) -> anyhow::Result<serde_json::Value
         editions.len() == 1,
         "the served rows carry the editions {editions:?}, not one"
     );
-    let per_part = total.div_ceil(parts_wanted).max(1);
-    let (mut next, mut parts) = (0_u32, Vec::new());
+    let mut parts = Parts::new(&output, total.div_ceil(parts_wanted));
     for sido in &sidos {
-        write_parts(
+        write_rows(
             connection,
             &format!(
                 "SELECT pnu, geometry_wkb, origin FROM ({}) ORDER BY pnu",
                 rows_of(sido)?
             ),
-            &output,
-            per_part,
-            &mut next,
             &mut parts,
         )?;
     }
+    let parts = parts.finish()?;
     let written: u64 = parts.iter().map(|part| part.rows).sum();
     ensure!(
         written == total,

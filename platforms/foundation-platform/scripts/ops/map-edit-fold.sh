@@ -100,7 +100,7 @@ lakehouse_spark_run foundation-platform-compute \
   --jars "${SPARK_RELEASE_JARS}" \
   "/workspace/infra/lakehouse/spark/jobs/${SERVED_JOB}" \
   --edits-input "${container_work}/edits.jsonl" \
-  --output "${container_work}/served.jsonl" \
+  --output "${container_work}/served" \
   --summary-output "${container_work}/served-summary.json" \
   --allow-non-smoke-write >> "${run_log}" 2>&1
 
@@ -113,7 +113,7 @@ fi
 
 FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_CONFIRM=1 \
 FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_UNIT="${UNIT}" \
-FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_SERVED_HANDOFF="${work}/served.jsonl" \
+FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_SERVED_HANDOFF="${work}/served" \
 FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_SERVED_SUMMARY="${work}/served-summary.json" \
 FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_WORK_ROOT="${work}/bake" \
 FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_BUILD_IDEMPOTENCY_KEY="map-edit-fold-${UNIT}-${run_id}-build" \

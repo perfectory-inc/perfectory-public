@@ -6,7 +6,8 @@ use std::io::Write as _;
 
 fn summary(rows: usize) -> ServedSummary {
     serde_json::from_value(json!({
-        "schema_version": SERVED_SUMMARY_V1,
+        "schema_version": SERVED_SUMMARY,
+        "handoff_parts": [{"path": "part-00000.jsonl", "rows": rows, "sha256": "0".repeat(64)}],
         "unit": "complex",
         "feature_id_property": "complex_id",
         "geometry_srid": 5186,
@@ -19,22 +20,38 @@ fn summary(rows: usize) -> ServedSummary {
 }
 
 #[test]
-fn a_v1_summary_carrying_a_source_snapshot_binds_no_silver_source() -> anyhow::Result<()> {
-    // The admin served-Gold job writes a v1 summary with `source_snapshot_id` as an extra field.
-    let admin: ServedSummary = serde_json::from_value(json!({
-        "schema_version": SERVED_SUMMARY_V1,
-        "unit": "admin",
-        "feature_id_property": "unit_id",
-        "geometry_srid": 4326,
-        "canonical_iceberg_snapshot_id": "841361364657368625",
-        "edits_through_change_seq": 0,
-        "served_row_count": 1,
-        "status": "ready",
-        "source_snapshot_id": "synthetic-admin-snapshot",
-    }))?;
-    admin.validate("admin")?;
-    assert_eq!(admin.bound_silver_snapshot(), None);
-    Ok(())
+fn only_the_parcels_summary_names_the_silver_snapshot_it_binds() {
+    let mut complex = summary(1);
+    assert_eq!(complex.bound_silver_snapshot(), None);
+    complex.source_snapshot_id = Some("synthetic-edition".to_owned());
+    assert!(complex.validate("complex").is_err());
+    let mut parcels = summary(1);
+    parcels.unit = "parcels".to_owned();
+    assert!(
+        parcels.validate("parcels").is_err(),
+        "parcels bind a snapshot"
+    );
+    parcels.source_snapshot_id = Some(String::new());
+    assert!(parcels.validate("parcels").is_err());
+    parcels.source_snapshot_id = Some("synthetic-edition".to_owned());
+    assert!(parcels.validate("parcels").is_ok());
+    assert_eq!(parcels.bound_silver_snapshot(), Some("synthetic-edition"));
+}
+
+/// Writes `text` as the one part of a fresh parts directory and names it in `summary`, with the
+/// row count the summary promises.
+pub(crate) fn one_part(
+    text: &str,
+    summary: &mut ServedSummary,
+) -> anyhow::Result<tempfile::TempDir> {
+    let directory = tempfile::tempdir()?;
+    std::fs::write(directory.path().join("part-00000.jsonl"), text)?;
+    summary.handoff_parts = vec![HandoffPart {
+        path: "part-00000.jsonl".to_owned(),
+        rows: summary.served_row_count,
+        sha256: format!("{:x}", Sha256::digest(text.as_bytes())),
+    }];
+    Ok(directory)
 }
 
 fn line(id: &str, code: &str) -> String {
@@ -45,13 +62,14 @@ fn line(id: &str, code: &str) -> String {
     .to_string()
 }
 
-/// Streams `text` as a v1 handoff file and returns the GDAL CSV it produced.
+/// Streams `text` as a one-part handoff and returns the GDAL CSV it produced.
 fn prepare(
     text: &str,
     summary: &ServedSummary,
 ) -> anyhow::Result<(String, PreparedHandoff<Vec<u8>>)> {
-    let file = written(text.as_bytes())?;
-    let prepared = prepare_handoff(summary, file.path(), Vec::new())?;
+    let mut summary = summary.clone();
+    let directory = one_part(text, &mut summary)?;
+    let prepared = prepare_handoff(&summary, directory.path(), Vec::new())?;
     Ok((String::from_utf8(prepared.csv.clone())?, prepared))
 }
 
@@ -69,7 +87,7 @@ fn the_summary_must_be_a_ready_nonempty_snapshot_of_the_unit() {
 }
 
 #[test]
-fn a_v1_complex_handoff_still_bakes_as_before() -> anyhow::Result<()> {
+fn a_complex_handoff_bakes_its_properties_quoted() -> anyhow::Result<()> {
     let text = format!("{}\n\n{}\n", line("a", "SYN\"1"), line("b", "SYN-2"));
     let (csv, prepared) = prepare(&text, &summary(2))?;
     assert_eq!(
@@ -133,8 +151,8 @@ fn parcel_line(id: &str) -> String {
     .to_string()
 }
 
-/// A v2 handoff in a fresh parts directory: the given parts, and a summary that names them.
-fn v2(parts: &[(&str, &[&str])]) -> anyhow::Result<(tempfile::TempDir, ServedSummary)> {
+/// A parcels handoff in a fresh parts directory: the given parts, and a summary that names them.
+fn parcel_parts(parts: &[(&str, &[&str])]) -> anyhow::Result<(tempfile::TempDir, ServedSummary)> {
     let directory = tempfile::tempdir()?;
     let mut named = Vec::new();
     for (path, ids) in parts {
@@ -149,7 +167,7 @@ fn v2(parts: &[(&str, &[&str])]) -> anyhow::Result<(tempfile::TempDir, ServedSum
     }
     let rows: usize = parts.iter().map(|(_, ids)| ids.len()).sum();
     let summary = serde_json::from_value(json!({
-        "schema_version": SERVED_SUMMARY_V2,
+        "schema_version": SERVED_SUMMARY,
         "unit": "parcels",
         "feature_id_property": "pnu",
         "geometry_srid": 4326,
@@ -165,8 +183,8 @@ fn v2(parts: &[(&str, &[&str])]) -> anyhow::Result<(tempfile::TempDir, ServedSum
 }
 
 #[test]
-fn a_v2_handoff_streams_every_part_and_checks_each_against_the_summary() -> anyhow::Result<()> {
-    let (directory, summary) = v2(&[
+fn a_handoff_streams_every_part_and_checks_each_against_the_summary() -> anyhow::Result<()> {
+    let (directory, summary) = parcel_parts(&[
         ("part-00000.jsonl", &["9999900001", "9999900002"]),
         ("nested/part-00001.jsonl", &["9999900003"]),
         ("part-00002.jsonl", &[]),
@@ -177,16 +195,16 @@ fn a_v2_handoff_streams_every_part_and_checks_each_against_the_summary() -> anyh
     assert_eq!(prepared.columns, ["pnu"]);
     assert!(String::from_utf8(prepared.csv)?.starts_with("\"pnu\",geometry\n\"9999900001\","));
     assert!(handoff_bytes(&summary, directory.path())? > 0);
-    let repeated = v2(&[("a.jsonl", &["9999900001"]), ("b.jsonl", &["9999900001"])])?;
+    let repeated = parcel_parts(&[("a.jsonl", &["9999900001"]), ("b.jsonl", &["9999900001"])])?;
     assert!(prepare_handoff(&repeated.1, repeated.0.path(), Vec::new()).is_err());
     Ok(())
 }
 
 #[test]
 fn a_part_with_the_wrong_sha256_or_row_count_is_refused() -> anyhow::Result<()> {
-    let (directory, mut summary) = v2(&[("part-00000.jsonl", &["9999900001", "9999900002"])])?;
-    let parts = summary.handoff_parts.as_mut().map(|parts| &mut parts[0]);
-    let Some(part) = parts else {
+    let (directory, mut summary) =
+        parcel_parts(&[("part-00000.jsonl", &["9999900001", "9999900002"])])?;
+    let Some(part) = summary.handoff_parts.first_mut() else {
         bail!("fixture has a part");
     };
     let truth = part.sha256.clone();
@@ -197,11 +215,10 @@ fn a_part_with_the_wrong_sha256_or_row_count_is_refused() -> anyhow::Result<()> 
         .unwrap_or_default();
     assert!(refusal.contains("hashes to"), "wrong sha256: {refusal}");
 
-    let (directory, mut summary) = v2(&[("part-00000.jsonl", &["9999900001", "9999900002"])])?;
-    if let Some(parts) = summary.handoff_parts.as_mut() {
-        parts[0].rows = 3;
-        parts[0].sha256 = truth;
-    }
+    let (directory, mut summary) =
+        parcel_parts(&[("part-00000.jsonl", &["9999900001", "9999900002"])])?;
+    summary.handoff_parts[0].rows = 3;
+    summary.handoff_parts[0].sha256 = truth;
     summary.served_row_count = 3;
     summary.validate("parcels")?;
     assert!(prepare_handoff(&summary, directory.path(), Vec::new()).is_err());
@@ -209,40 +226,30 @@ fn a_part_with_the_wrong_sha256_or_row_count_is_refused() -> anyhow::Result<()> 
 }
 
 #[test]
-fn a_v2_summary_names_safe_distinct_parts_that_add_up() -> anyhow::Result<()> {
+fn a_summary_names_safe_distinct_parts_that_add_up() -> anyhow::Result<()> {
     let check = |edit: &dyn Fn(&mut ServedSummary)| -> anyhow::Result<bool> {
-        let (_directory, mut summary) = v2(&[("part-00000.jsonl", &["9999900001"])])?;
+        let (_directory, mut summary) = parcel_parts(&[("part-00000.jsonl", &["9999900001"])])?;
         edit(&mut summary);
         Ok(summary.validate("parcels").is_ok())
     };
     assert!(check(&|_| {})?);
     for escape in ["../outside.jsonl", "/etc/parts.jsonl", "./part.jsonl", ""] {
         assert!(
-            !check(&|summary| {
-                if let Some(parts) = summary.handoff_parts.as_mut() {
-                    parts[0].path = escape.to_owned();
-                }
-            })?,
+            !check(&|summary| summary.handoff_parts[0].path = escape.to_owned())?,
             "{escape:?} is refused"
         );
     }
     assert!(!check(&|summary| {
-        if let Some(parts) = summary.handoff_parts.as_mut() {
-            parts[0].sha256 = parts[0].sha256.to_uppercase();
-        }
+        summary.handoff_parts[0].sha256 = summary.handoff_parts[0].sha256.to_uppercase();
     })?);
     assert!(!check(&|summary| summary.served_row_count = 2)?);
     assert!(!check(&|summary| summary.source_snapshot_id = None)?);
-    assert!(!check(&|summary| summary.handoff_parts = Some(Vec::new()))?);
+    assert!(!check(&|summary| summary.handoff_parts = Vec::new())?);
     assert!(!check(&|summary| {
-        if let Some(parts) = summary.handoff_parts.as_mut() {
-            parts.push(parts[0].clone());
-        }
+        let first = summary.handoff_parts[0].clone();
+        summary.handoff_parts.push(first);
         summary.served_row_count = 2;
     })?);
-    let mut v1_with_parts = summary(1);
-    v1_with_parts.handoff_parts = Some(Vec::new());
-    assert!(v1_with_parts.validate("complex").is_err());
     Ok(())
 }
 
@@ -491,7 +498,7 @@ fn a_missing_id_is_allowed_only_when_its_geometry_is_subpixel_and_is_listed() ->
 
 #[test]
 fn the_real_handoff_reader_classifies_a_missing_rows_geometry() -> anyhow::Result<()> {
-    // A one-row v1 handoff whose polygon is 0.3 px wide at zoom 22 next to one 3 px wide.
+    // A handoff whose polygon is 0.3 px wide at zoom 22 next to one 3 px wide.
     let degree = 360.0 / (256.0 * f64::from(1_u32 << 22));
     let wkb = |height: f64| {
         let ring = [
@@ -517,11 +524,9 @@ fn the_real_handoff_reader_classifies_a_missing_rows_geometry() -> anyhow::Resul
         json!({"feature_id": "9999900001", "properties": {}, "geometry_wkb_hex": wkb(0.3), "geometry_srid": 4326}),
         json!({"feature_id": "9999900002", "properties": {}, "geometry_wkb_hex": wkb(3.0), "geometry_srid": 4326}),
     ];
-    let mut handoff = tempfile::NamedTempFile::new()?;
-    for line in &lines {
-        writeln!(handoff, "{line}")?;
-    }
-    let summary = summary(2);
+    let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    let mut summary = summary(2);
+    let handoff = one_part(&text, &mut summary)?;
     let missing = [id_hash("9999900001"), id_hash("9999900002")];
     let classified = classify_missing(&summary, handoff.path(), &missing, 22)?;
     assert_eq!(classified.subpixel, ["9999900001"]);
@@ -857,7 +862,7 @@ fn partitioned(
     parts: &[(&str, &[&str])],
     csv_dir: &Path,
 ) -> anyhow::Result<(PreparedHandoff<PartitionedCsv>, Vec<CsvPart>)> {
-    let (handoff, summary) = v2(parts)?;
+    let (handoff, summary) = parcel_parts(parts)?;
     std::fs::create_dir_all(csv_dir)?;
     let mut prepared = prepare_handoff(
         &summary,
@@ -1169,7 +1174,7 @@ fn a_feature_min_zoom_outside_the_layer_or_on_another_property_is_refused() -> a
 
 /// Synthetic zones of two reserved layers (D998, D999), never a real area number.
 fn zoning_partitions(ids: &[&str], csv_dir: &Path) -> anyhow::Result<Vec<CsvPart>> {
-    let (handoff, summary) = v2(&[("part-00000.jsonl", ids)])?;
+    let (handoff, summary) = parcel_parts(&[("part-00000.jsonl", ids)])?;
     std::fs::create_dir_all(csv_dir)?;
     let prepared = prepare_handoff(
         &summary,

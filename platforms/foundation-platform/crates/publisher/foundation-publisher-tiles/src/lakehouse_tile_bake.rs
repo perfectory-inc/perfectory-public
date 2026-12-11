@@ -4,9 +4,9 @@
 //!
 //! The input is what a unit's served-Gold job wrote (`served_gold_common.py`): the served rows —
 //! Silver with every ledgered edit applied, as feature id + tile properties + WKB in the unit's
-//! Silver CRS — and a summary naming the Gold snapshot, the CRS and the last edit it includes. A
-//! `v1` summary comes with one JSONL file; a `v2` summary names the parts a Spark executor wrote,
-//! each with its row count and SHA-256, and the handoff path is then the parts directory. The bake
+//! Silver CRS — and a summary naming the Gold snapshot, the CRS and the last edit it includes. The
+//! rows are create-only JSONL parts in one directory, the handoff path; the summary names each
+//! part with its row count and SHA-256. The bake
 //! is unit-agnostic: it carries exactly the properties the rows carry. In order:
 //!
 //! 1. take the unit's lock in the work root, remove the work directories earlier runs of the unit
@@ -119,8 +119,11 @@ use work::{lock_unit, remove_stale_work};
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE";
 const CONTRACT_JSON: &str = include_str!("../../../../config/tile-bake-containers.contract.json");
-const SERVED_SUMMARY_V1: &str = "foundation-platform.polygon_served_gold.v1";
-const SERVED_SUMMARY_V2: &str = "foundation-platform.polygon_served_gold.v2";
+/// The one served-summary schema: the handoff is create-only JSONL parts the summary names.
+const SERVED_SUMMARY: &str = "foundation-platform.polygon_served_gold.v2";
+/// The unit whose bake binds the Silver snapshot it read (ADR-0133 §5); the ledger asks it of this
+/// unit (`guard_vector_tile_lakehouse_bake_build`) and of no other.
+const SILVER_BOUND_UNIT: &str = "parcels";
 /// The Silver CRSs a served snapshot may arrive in; GDAL reprojects either to EPSG:4326.
 const SERVED_SRIDS: [i32; 2] = [4326, 5186];
 const MAP_EDIT_GATEWAY_BASE_URL_ENV: &str = "FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL";
@@ -271,7 +274,7 @@ fn memory_limit_is_a_size(limit: &str) -> bool {
         && digits.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// One part of a `v2` handoff, as the served-Gold job recorded it.
+/// One part of a handoff, as the served-Gold job recorded it.
 #[derive(Debug, Clone, Deserialize)]
 pub struct HandoffPart {
     pub path: String,
@@ -290,10 +293,10 @@ pub struct ServedSummary {
     pub edits_through_change_seq: u64,
     pub served_row_count: usize,
     status: String,
+    /// The Silver snapshot the rows were read from: named by the parcels summary only.
     #[serde(default)]
     pub source_snapshot_id: Option<String>,
-    #[serde(default)]
-    pub handoff_parts: Option<Vec<HandoffPart>>,
+    pub handoff_parts: Vec<HandoffPart>,
     /// The Iceberg metadata file of the snapshot read, bucket-relative: a newborn unit's first
     /// release names it as its source (root ADR-0374).
     #[serde(default)]
@@ -331,40 +334,43 @@ impl ServedSummary {
             "served snapshot CRS EPSG:{} is not one the bake reprojects",
             self.geometry_srid
         );
-        match self.schema_version.as_str() {
-            SERVED_SUMMARY_V1 => ensure!(
-                self.handoff_parts.is_none(),
-                "a v1 served summary names no parts; its handoff is one file"
+        ensure!(
+            self.schema_version == SERVED_SUMMARY,
+            "served summary schema is {}, not {SERVED_SUMMARY}",
+            self.schema_version
+        );
+        match (
+            self.unit == SILVER_BOUND_UNIT,
+            self.source_snapshot_id.as_deref(),
+        ) {
+            (true, Some(id)) => ensure!(
+                !id.is_empty(),
+                "the {SILVER_BOUND_UNIT} summary names the Silver source snapshot it read"
             ),
-            SERVED_SUMMARY_V2 => self.validate_parts()?,
-            other => bail!("served summary schema is {other}"),
+            (true, None) => {
+                bail!("the {SILVER_BOUND_UNIT} summary names the Silver source snapshot it read")
+            }
+            (false, None) => {}
+            (false, Some(_)) => bail!(
+                "only the {SILVER_BOUND_UNIT} summary names a Silver source snapshot, not {}'s",
+                self.unit
+            ),
         }
-        Ok(())
+        self.validate_parts()
     }
 
-    /// The Silver snapshot this bake binds (ADR-0133 §5): only a v2 summary binds one. A v1 summary
-    /// may still carry `source_snapshot_id` as an extra field (the admin served-Gold job writes it),
-    /// and that must never turn a v1 bake into a Silver-bound one.
+    /// The Silver snapshot this bake binds (ADR-0133 §5): the parcels summary's, none for another unit.
     pub fn bound_silver_snapshot(&self) -> Option<&str> {
-        if self.schema_version == SERVED_SUMMARY_V2 {
-            self.source_snapshot_id.as_deref()
-        } else {
-            None
-        }
+        self.source_snapshot_id.as_deref()
     }
 
     fn validate_parts(&self) -> anyhow::Result<()> {
+        // A partial handoff whose changes left no row writes no part; every other names at least one.
         ensure!(
-            self.source_snapshot_id
-                .as_deref()
-                .is_some_and(|id| !id.is_empty()),
-            "a v2 served summary names the Silver source snapshot it read"
+            !self.handoff_parts.is_empty() || self.served_row_count == 0,
+            "a served summary names its handoff parts"
         );
-        let parts = self
-            .handoff_parts
-            .as_deref()
-            .filter(|parts| !parts.is_empty())
-            .context("a v2 served summary names its handoff parts")?;
+        let parts = &self.handoff_parts;
         let mut paths = std::collections::BTreeSet::new();
         for part in parts {
             let relative = Path::new(&part.path);
@@ -471,14 +477,15 @@ impl<R: Read> Read for HashingReader<R> {
     }
 }
 
-/// Calls `on_line` with every non-empty handoff line and where it came from. For a `v2` handoff
-/// it checks each part's row count and SHA-256 after reading it to its end.
+/// Calls `on_line` with every non-empty line of every part in the parts directory `handoff` and
+/// where it came from, checking each part's row count and SHA-256 after reading it to its end.
 fn for_each_handoff_line(
     summary: &ServedSummary,
     handoff: &Path,
     mut on_line: impl FnMut(&str, &dyn Fn() -> String) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
-    let mut read_file = |path: &Path, part: Option<&HandoffPart>| -> anyhow::Result<()> {
+    summary.handoff_parts.iter().try_for_each(|part| {
+        let path = &handoff.join(&part.path);
         let file =
             File::open(path).with_context(|| format!("served handoff {}", path.display()))?;
         let mut reader = BufReader::with_capacity(
@@ -504,45 +511,35 @@ fn for_each_handoff_line(
                 format!("served handoff {} line {number}", path.display())
             })?;
         }
-        if let Some(part) = part {
-            ensure!(
-                rows == part.rows,
-                "handoff part {} holds {rows} rows, the summary promises {}",
-                part.path,
-                part.rows
-            );
-            let sha256 = format!("{:x}", reader.into_inner().hasher.finalize());
-            ensure!(
-                sha256 == part.sha256,
-                "handoff part {} hashes to {sha256}, the summary promises {}",
-                part.path,
-                part.sha256
-            );
-        }
+        ensure!(
+            rows == part.rows,
+            "handoff part {} holds {rows} rows, the summary promises {}",
+            part.path,
+            part.rows
+        );
+        let sha256 = format!("{:x}", reader.into_inner().hasher.finalize());
+        ensure!(
+            sha256 == part.sha256,
+            "handoff part {} hashes to {sha256}, the summary promises {}",
+            part.path,
+            part.sha256
+        );
         Ok(())
-    };
-    match &summary.handoff_parts {
-        None => read_file(handoff, None),
-        Some(parts) => parts
-            .iter()
-            .try_for_each(|part| read_file(&handoff.join(&part.path), Some(part))),
-    }
+    })
 }
 
-/// The bytes the handoff occupies, which sizes the work disk it needs.
+/// The bytes the handoff's parts occupy, which sizes the work disk it needs.
 pub fn handoff_bytes(summary: &ServedSummary, handoff: &Path) -> anyhow::Result<u64> {
-    let size = |path: &Path| {
-        std::fs::metadata(path)
-            .map(|meta| meta.len())
-            .with_context(|| format!("served handoff {}", path.display()))
-    };
-    match &summary.handoff_parts {
-        None => size(handoff),
-        Some(parts) => parts
-            .iter()
-            .map(|part| size(&handoff.join(&part.path)))
-            .sum(),
-    }
+    summary
+        .handoff_parts
+        .iter()
+        .map(|part| {
+            let path = handoff.join(&part.path);
+            std::fs::metadata(&path)
+                .map(|meta| meta.len())
+                .with_context(|| format!("served handoff {}", path.display()))
+        })
+        .sum()
 }
 
 /// The served handoff, validated and turned into the GDAL input.

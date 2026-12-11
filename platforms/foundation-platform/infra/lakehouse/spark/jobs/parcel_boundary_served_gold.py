@@ -185,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
         spark.stop()
 
     common.verify_handoff_parts(output_dir, parts, persisted)
-    summary = common.summary_v2(
+    summary = common.summary(
         source_snapshot_id=args.source_snapshot_id, parts=parts,
         job=JOB_NAME, unit=UNIT, feature_id_property=FEATURE_ID_PROPERTY, srid=GEOMETRY_SRID,
         gold_snapshot=gold_snapshot, through=0, handoff=0, appended=0, ledger=0,
