@@ -252,7 +252,7 @@ fn rows_carry_the_batch_and_a_scope_keeps_one_sido() -> anyhow::Result<()> {
     // Every synthetic PNU is 시도 99, which `sido_scope` cannot bound: its range is written here.
     let all_of_99 = "(pnu >= '99' AND pnu < '9:')";
     assert_eq!(compose(&connection, &pins(), Some(all_of_99))?.rows, 1);
-    let stamps: (String, String, String, String, String) = connection.query_row(
+    let stamps: (Option<String>, String, String, String, String) = connection.query_row(
         "SELECT dong_name, sido, source_snapshot_id, vintage, source_record_id FROM unit_prices",
         [],
         |row| {
@@ -269,7 +269,7 @@ fn rows_carry_the_batch_and_a_scope_keeps_one_sido() -> anyhow::Result<()> {
     assert_eq!(
         stamps,
         (
-            String::new(),
+            None,
             "99".to_owned(),
             batch.clone(),
             "209911".to_owned(),
@@ -280,5 +280,37 @@ fn rows_carry_the_batch_and_a_scope_keeps_one_sido() -> anyhow::Result<()> {
         anyhow::bail!("an empty batch was taken");
     };
     assert!(none.to_string().contains("no price rows"), "{none:#}");
+    Ok(())
+}
+
+#[test]
+fn a_unit_without_names_has_null_names() -> anyhow::Result<()> {
+    let connection = Connection::open_in_memory()?;
+    inputs(
+        &connection,
+        &format!(
+            "('k1', '{PNU_A}', '', ' ', '209911', TIMESTAMP '2099-11-01', NULL), \
+             ('k2', '{PNU_A}', ' 101', '1002', '209911', TIMESTAMP '2099-11-01', NULL)"
+        ),
+        "('k1', '20990101', '20990110', '100'), ('k2', '20990101', '20990110', '200')",
+    )?;
+    assert_eq!(compose(&connection, &pins(), None)?.rows, 2);
+    let mut statement =
+        connection.prepare("SELECT dong_name, ho_name FROM unit_prices ORDER BY mgm_bldrgst_pk")?;
+    let names = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?,
+                row.get::<_, Option<String>>(1)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(
+        names,
+        [
+            (None, None),
+            (Some(" 101".to_owned()), Some("1002".to_owned()))
+        ]
+    );
     Ok(())
 }

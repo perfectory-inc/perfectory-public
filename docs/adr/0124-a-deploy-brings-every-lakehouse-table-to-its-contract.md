@@ -189,3 +189,30 @@ aws-apply 가 `Apply lakekeeper-prod` 에서 멈췄다. 손으로 한 다시 짓
    PR 이 `lakekeeper-migration-check` 를 이 규칙으로 바꾸고, 12-10 에 철거멸실 레인이 code_version 변화에도 돌지 않은 원인을 찾는다.
 
 **막는 사고.** 재구성한 표를 다시 채우기 전에 읽는 쪽이 빈 표를 읽는 일. 진화로 될 칸 변경 때문에 판 이력을 버리는 일.
+
+
+## 2026-12-11 덧붙임 4: 필수 칸을 선택으로 바꾸는 것도 진화다 (W121g)
+
+**왜.** 세대 가격(`silver.unit_official_price`)의 `dong_name`·`ho_name` 은 계약에서 필수였지만, 원천인 전유부에 동·호 이름이 없는
+세대가 있다(202606 판에서 11,825,665 행). 첫 판 커밋을 관문이 거부했고, 없는 이름은 빈 문자열이 아니라 NULL 이어야 한다
+(코디네이터 12-11). 계약을 선택 칸으로 고치면 덧붙임 3 의 결정 1 로는 조정기가 못 하는 칸 변경이고, 결정 4 로 재구성도 선언할 수 없다.
+
+**확인한 것.**
+
+- Iceberg Java `UpdateSchema.makeColumnOptional` 은 "Update a column to be optional" 이고, 반대 방향 `requireColumn` 만
+  "an incompatible change that can break reading older data" 로 `allowIncompatibleChanges` 를 요구한다
+  (https://iceberg.apache.org/javadoc/latest/org/apache/iceberg/UpdateSchema.html). 필수 칸으로 쓴 행은 모두 값을 가지므로 선택 칸으로
+  그대로 읽힌다. 파일을 다시 쓰지 않는다.
+- 식별 칸은 필수여야 한다(규격 "Identifier Field IDs"). 우리 계약은 식별 칸을 두지 않지만, 조정기는 식별 칸을 선택으로 바꾸지 않는다.
+- 커밋 길은 덧붙임 2 와 같다. 필드 id 를 그대로 둔 새 스키마를 `add-schema`·`set-current-schema` 로 낸다. Lakekeeper 는 그
+  스키마를 Iceberg 메타데이터 빌더로 그대로 적용한다.
+
+**결정.**
+
+1. 살아 있는 칸과 계약 칸이 이름·타입이 같고, 살아 있는 쪽이 필수이고 계약 쪽이 선택이면, 조정기가 그 칸을 같은 필드 id 의 선택 칸으로
+   바꾼다(`lakehouse_catalog_reconcile` `evolved_schema`). 칸 추가와 한 스키마에 같이 들어갈 수 있다. 적용 기록 줄의 `optional` 에
+   바꾼 칸 이름이 찍힌다.
+2. 선택에서 필수로는 여전히 진화가 아니다(덧붙임 3 의 결정 1).
+3. `lakekeeper-migration-check.py` 의 `appended` 가 같은 규칙으로 판정한다.
+
+**막는 사고.** 원천에 없는 값을 NULL 로 두려고 판 이력을 가진 표를 재구성하거나, 빈 문자열 같은 가짜 값으로 필수 칸을 채우는 일.

@@ -171,8 +171,8 @@ fn ids(schema: &Schema) -> Vec<(i32, &str)> {
 fn the_reconciler_adds_optional_columns_at_their_declared_place() -> anyhow::Result<()> {
     let live = columns(&[("key", true), ("value", false)])?;
     let appended = columns(&[("key", true), ("value", false), ("row_state", false)])?;
-    let (schema, added) = evolved_schema(&live, &appended, 7)?.context("an appended column")?;
-    assert_eq!(added, ["row_state"]);
+    let (schema, evolution) = evolved_schema(&live, &appended, 7)?.context("an appended column")?;
+    assert_eq!(evolution.added, ["row_state"]);
     assert_eq!(ids(&schema), [(1, "key"), (2, "value"), (8, "row_state")]);
     let between = columns(&[
         ("key", true),
@@ -180,8 +180,8 @@ fn the_reconciler_adds_optional_columns_at_their_declared_place() -> anyhow::Res
         ("value", false),
         ("row_state", false),
     ])?;
-    let (schema, added) = evolved_schema(&live, &between, 2)?.context("columns between")?;
-    assert_eq!(added, ["method", "row_state"]);
+    let (schema, evolution) = evolved_schema(&live, &between, 2)?.context("columns between")?;
+    assert_eq!(evolution.added, ["method", "row_state"]);
     assert_eq!(
         ids(&schema),
         [(1, "key"), (3, "method"), (2, "value"), (4, "row_state")]
@@ -218,6 +218,42 @@ fn the_reconciler_adds_optional_columns_at_their_declared_place() -> anyhow::Res
         ])
         .build()?;
     assert!(evolved_schema(&live, &nested, 2)?.is_none());
+    Ok(())
+}
+
+/// Root ADR-0124 addendum 4 (2026-12-11, W121g): a required live column the contract has optional
+/// is made optional under its field id, as Iceberg's `makeColumnOptional`; the unit price's
+/// `dong_name`·`ho_name` are NULL where the source names none. Optional to required stays a
+/// rebuild's, and an identifier field stays required.
+#[test]
+fn the_reconciler_makes_a_required_column_optional_under_its_field_id() -> anyhow::Result<()> {
+    let live = columns(&[("key", true), ("name", true), ("value", false)])?;
+    let relaxed = columns(&[("key", true), ("name", false), ("value", false)])?;
+    let (schema, evolution) =
+        evolved_schema(&live, &relaxed, 3)?.context("a column made optional")?;
+    assert_eq!(evolution.optional, ["name"]);
+    assert!(evolution.added.is_empty());
+    assert_eq!(ids(&schema), [(1, "key"), (2, "name"), (3, "value")]);
+    assert_eq!(schema_drift(&schema, &relaxed), None);
+    let with_added = columns(&[
+        ("key", true),
+        ("name", false),
+        ("value", false),
+        ("row_state", false),
+    ])?;
+    let (schema, evolution) = evolved_schema(&live, &with_added, 3)?.context("both")?;
+    assert_eq!(
+        (evolution.added, evolution.optional),
+        (vec!["row_state".to_owned()], vec!["name".to_owned()])
+    );
+    assert_eq!(schema_drift(&schema, &with_added), None);
+    let now_required = columns(&[("key", true), ("name", true), ("value", true)])?;
+    assert!(evolved_schema(&live, &now_required, 3)?.is_none());
+    let identified = Schema::builder()
+        .with_fields(live.as_struct().fields().to_vec())
+        .with_identifier_field_ids([2])
+        .build()?;
+    assert!(evolved_schema(&identified, &relaxed, 3)?.is_none());
     Ok(())
 }
 

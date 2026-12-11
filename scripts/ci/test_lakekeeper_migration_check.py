@@ -40,6 +40,12 @@ class TheReconcilersStep(unittest.TestCase):
         self.assertEqual(judge(contract(("key", True), ("row_state", False), ("price", False))), [])
         self.assertEqual(judge(contract(("method", False), ("key", True), ("price", False), ("row_state", False))), [])
 
+    def test_a_required_column_made_optional_passes(self):
+        # Addendum 4 (W121g): the unit price's dong_name and ho_name became optional; Iceberg's makeColumnOptional.
+        self.assertEqual(judge(contract(("key", False), ("price", False))), [])
+        self.assertEqual(judge(contract(("key", False), ("price", False), ("row_state", False))), [])
+        self.assertEqual(len(judge(contract(("key", False), ("price", False), logical_type="long"))), 1)
+
     def test_any_other_column_change_without_a_new_rebuild_id_is_refused(self):
         changes = {
             "required": contract(("key", True), ("price", False), ("row_state", True)),
