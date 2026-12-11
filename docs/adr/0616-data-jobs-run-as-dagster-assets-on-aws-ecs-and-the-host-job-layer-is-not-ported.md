@@ -206,6 +206,12 @@ Iceberg 표로 두지 않고 쓸 때 Parquet 으로 바꾸지 않는다: 원천�
 커밋했고(물건 +974 행), 매각공고 2026-11-22(52 MiB)의 창(`QUALIFY`) 문장에서 메모리를 넘겼다. 노트북에서 그 순서 그대로(물건 검색, 물건상세
 part0001, 매각공고) 파일 단계로 재현했다. 앞 객체의 표 169 MiB 는 흘려 보내졌고(spill) 원인이 아니었다.
 
+- 고침 (2026-12-12, W129): ECS 작업의 `DuckDB` 는 작업의 vCPU(작업 메타데이터의 `Limits.CPU`, `process_memory::ecs_task_cpus`)를
+  넘지 않는다. Fargate 의 컨테이너는 제 cgroup 에 CPU 쿼터가 없고(작업의 쿼터는 그 위 cgroup 에 있다) 마이크로 VM 의 스레드를 본다.
+  그 수는 작업의 vCPU 보다 클 수 있다. 4 vCPU·16 GiB 의 실거래 Gold 빌드는 같은 크기인데 어떤 호스트에서는 8 스레드, 다른 호스트에서는
+  4 스레드로 열렸다(2026-12-11, run 10149764·dd8bb03d 는 8, 6ced60f3·ec9f2a2e 는 4). 8 스레드의 10149764 는 작업 메모리 초과로 죽었고,
+  4 스레드의 6ced60f3 은 최고 13 GB 였다. 메모리 한도를 이미 같은 엔드포인트의 `Limits.Memory` 에서 읽으므로 CPU 도 거기서 읽는다.
+
 **읽는 줄의 한도도 메모리다.** `read_json` 의 `maximum_object_size` 는 계약의 `silver_load.maximum_line_bytes` 하나다(16 MiB, `DuckDB` 의
 기본값). JSON 읽기는 읽기마다 그 두 배의 버퍼를 든다(v2.0.0 `extension/json/json_scan.cpp`). 32 MiB 이던 때 매각공고는 한 스레드에서
 1.4 GiB 를 넘었고, 16 MiB 에서 통과했다. 객체마다 가장 긴 줄은 물건상세 5.3 MiB 다. 역할마다 잰 비율은 이 모양에서 다시 잰다(아래 표):
