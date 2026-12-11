@@ -6,8 +6,8 @@
   "why_this_file_exists": "The exporter that converts the code table and the loader that reads its handoff must derive the same names from one place. The .xlsx sibling holds no member the rule names, so it is never a candidate: loading both would state the same fact twice in two formats (root ADR-0083).",
   "handoff_prefix": "work/vworldkr__land_use_zone_code",
   "handoff_prefix_reason": "Where the converted handoff lives — declared once here so the exporter and the loader cannot drift apart.",
-  "handoff_suffix": ".jsonl.gz",
-  "handoff_suffix_reason": "The converter names the object and the loader must derive the same name; .gz also tells the converter to compress and Spark to decompress.",
+  "handoff_suffix": ".parquet",
+  "handoff_suffix_reason": "The export names the object and the refresh derives the same name. Parquet in the table's types: DuckDB maps the member and writes it on every thread (W138, 2026-12-11; gzip JSON Lines before, written one row at a time on one core).",
   "silver_refresh": {
     "$comment": "foundation-silver-refresh@land-use-zone-code.service 의 실행 값(root ADR-0169 §3 ③). 판은 load branch 에 통째로 올린 뒤 main 에 발행하지 않고, compare 가 main 의 현재 행과 ucode 마다 비교해 바뀐 코드의 행과 사라진 코드의 삭제 표시만 changes branch 를 거쳐 main 에 올린다(ADR-0275, ADR-0318). source_snapshot_id 는 판 날짜가 아니라 파일 이름·체크섬이라 키의 최신은 적재 시각(ingested_at_utc)으로 고른다.",
     "table": "silver.land_use_zone_code",

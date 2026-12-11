@@ -1,4 +1,4 @@
-//! Land-attribute ZIP to Silver JSONL handoff commands (root ADR-0083).
+//! Land-attribute ZIP to Silver Parquet handoff commands (root ADR-0083).
 //!
 //! Seven lanes share this module: the D155 per-parcel land-use plan attribute CSV
 //! (`silver.land_use_plan`), the LMIS zone code table (`silver.land_use_zone_code`), and
@@ -9,10 +9,11 @@
 //! register of brokerage offices (`silver.real_estate_broker_office`) and the AL_D172 roster of
 //! their people (`silver.real_estate_broker_member`, root ADR-0511 §4).
 //! Either end may be a local path or an R2 object key; an R2 source is read by ranged
-//! request and the handoff is uploaded as it is produced. `DuckDB` reads the records
-//! (`provider_csv`, W126): the member is made UTF-8 by `encoding_rs` into the stage's
-//! directory, gzip level 1, the one file a province extract lands as on a disk (about the
-//! member's size in the ZIP). The row shape is the lakehouse contract's column list — the CSV
+//! request. The member is made UTF-8 by `encoding_rs` into the stage's directory (`provider_csv`,
+//! W126), and `DuckDB` maps its records onto the contract in one `SELECT` on every thread the
+//! engine has and writes the handoff as Parquet (W138, 2026-12-11: a land-use plan edition took
+//! four hours, its records mapped and gzipped one at a time on one core). The row shape is the
+//! lakehouse contract's column list — the CSV
 //! position mapping below is the only new fact, and a test holds it against the contract
 //! so the two cannot drift apart. Transport plumbing lives in `silver_handoff_io`,
 //! shared with the shapefile lane.
@@ -27,28 +28,26 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use chrono::Utc;
-use flate2::{write::GzEncoder, Compression as GzipCompression};
 use foundation_outbox::R2ObjectStorage;
-use foundation_shared_kernel::Pnu;
 use lakehouse_domain::{
-    LakehouseColumn, LakehouseTableContract, SILVER_LAND_CHARACTERISTIC, SILVER_LAND_FOREST_LEDGER,
+    LakehouseTableContract, SILVER_LAND_CHARACTERISTIC, SILVER_LAND_FOREST_LEDGER,
     SILVER_LAND_INDIVIDUAL_PRICE, SILVER_LAND_OWNERSHIP, SILVER_LAND_RIGHT_REGISTRATION,
     SILVER_LAND_TRANSFER_HISTORY, SILVER_LAND_USE_PLAN, SILVER_LAND_USE_ZONE_CODES,
 };
 use serde_json::json;
 
-use crate::duckdb_parquet_stage::DuckDbParquetStage;
+use crate::data_go_kr_file_data_stage::literal;
+use crate::duckdb_parquet_stage::{sql_path, DuckDbParquetStage};
 use crate::provider_csv;
 use crate::silver_handoff_io::{
     already_exported, bronze_reader, one_of_path_or_key, open_sink, open_source,
     refuse_existing_outputs, HandoffSink, InputSource, OutputSink, PathOrKey, SeekableSource,
-    GZIP_LEVEL,
 };
 use foundation_shared_kernel::settings::{self, setting};
 
-/// The gzip level of the member's UTF-8 copy `DuckDB` reads: the fastest, since the copy lives for
-/// one run (`GZIP_LEVEL` is the handoff's, which is kept).
-const MEMBER_GZIP_LEVEL: u32 = 1;
+/// What a handoff of these lanes is named with: Parquet in the table's types, which the release
+/// append reads (`release_compare_stage::copy_release`, W138).
+const HANDOFF_SUFFIX: &str = ".parquet";
 /// The cells a record is read with: more than any lane's layout, so a longer record is refused
 /// with its own count (`field_count_<n>`, up to this many).
 const READ_WIDTH: usize = 128;
@@ -575,6 +574,8 @@ use real_estate_broker_lanes::{REAL_ESTATE_BROKER_MEMBER_LANE, REAL_ESTATE_BROKE
 pub struct ExportCommand {
     pub env_prefix: &'static str,
     pub table: &'static str,
+    /// What its handoff is named with: the format it writes, which the lane's contract states.
+    pub handoff_suffix: &'static str,
     member_matches: fn(&str) -> bool,
 }
 
@@ -604,6 +605,7 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
             return Some(ExportCommand {
                 env_prefix: crate::land_use_zone_area_silver_export::ENV_PREFIX,
                 table: lakehouse_domain::SILVER_LAND_USE_ZONE_AREA.table_name,
+                handoff_suffix: ".jsonl.gz",
                 member_matches: crate::land_use_zone_area_silver_export::converts_member,
             })
         }
@@ -612,6 +614,7 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
     Some(ExportCommand {
         env_prefix: lane.env_prefix,
         table: lane.contract.table_name,
+        handoff_suffix: HANDOFF_SUFFIX,
         member_matches: lane.member_matches,
     })
 }
@@ -733,6 +736,7 @@ struct ExportReport {
     rejected_row_reasons: BTreeMap<String, u64>,
     output_bytes: u64,
     elapsed_milliseconds: u128,
+    transcode_milliseconds: u128,
 }
 
 fn convert(
@@ -742,6 +746,11 @@ fn convert(
     lane: &'static Lane,
 ) -> anyhow::Result<ExportReport> {
     let started = Instant::now();
+    ensure!(
+        config.output.describe().ends_with(HANDOFF_SUFFIX),
+        "a land-use handoff is Parquet ({HANDOFF_SUFFIX}), not {}",
+        config.output.describe()
+    );
     let mut archive =
         zip::ZipArchive::new(source).context("failed to open the land-use ZIP archive")?;
     let member_index = select_member(&mut archive, lane)?;
@@ -752,53 +761,52 @@ fn convert(
         .context("failed to decode the selected ZIP member name")?
         .into_owned();
 
-    // DuckDB reads the member (`provider_csv`), made UTF-8 into the stage's directory first: the
-    // only file the export lands on a disk, gzip level 1, about the size of the member in the ZIP.
+    // The member, made UTF-8 by `encoding_rs` (`provider_csv` says why not `DuckDB`'s encodings
+    // extension), is the one file the export lands on the stage's disk; `DuckDB` reads it on
+    // every thread the engine has (W138).
     let stage = DuckDbParquetStage::open(&std::env::temp_dir())?;
-    let member_utf8 = stage.directory().join("member.csv.gz");
+    let member_utf8 = stage.directory().join("member.csv");
     {
         let mut member = archive
             .by_index(member_index)
             .context("failed to open the selected ZIP member")?;
-        let file = fs::File::create(&member_utf8).context("failed to make the UTF-8 member")?;
-        let mut gzip = GzEncoder::new(
-            std::io::BufWriter::new(file),
-            GzipCompression::new(MEMBER_GZIP_LEVEL),
+        let mut file = std::io::BufWriter::new(
+            fs::File::create(&member_utf8).context("failed to make the UTF-8 member")?,
         );
-        provider_csv::transcode_lossy(&mut member, encoding_rs::EUC_KR, &mut gzip)?;
-        gzip.finish()
-            .context("failed to finish the UTF-8 member")?
-            .flush()
-            .context("failed to write the UTF-8 member")?;
+        provider_csv::transcode_lossy(&mut member, encoding_rs::EUC_KR, &mut file)?;
+        file.flush().context("failed to write the UTF-8 member")?;
     }
+    let transcode_milliseconds = started.elapsed().as_millis();
 
-    let compress = config.output.is_compressed();
-    let stream_report = {
-        let mut writer = std::io::BufWriter::new(&mut sink);
-        if compress {
-            let mut gzip = GzEncoder::new(&mut writer, GzipCompression::new(GZIP_LEVEL));
-            let report = stream_rows(&stage, &member_utf8, &mut gzip, config, lane)?;
-            // Explicit: a dropped encoder cannot report a failed trailer, and a truncated
-            // gzip member reads as a short file rather than as an error.
-            gzip.finish().context("failed to finish the gzip stream")?;
-            report
-        } else {
-            let report = stream_rows(&stage, &member_utf8, &mut writer, config, lane)?;
-            writer.flush().context("failed to flush land-use JSONL")?;
-            report
-        }
-    };
+    let delimiter = lane.delimiter.unwrap_or(b',');
+    let header =
+        provider_csv::first_record(stage.connection(), &member_utf8, delimiter, READ_WIDTH)?
+            .context("the CSV member is empty")?;
+    if header != lane.expected_header {
+        bail!(
+            "the CSV header is not the layout this lane maps (table {}): got {:?}",
+            lane.contract.table_name,
+            header
+        );
+    }
+    let handoff = stage.directory().join("handoff.parquet");
+    let mapped = map_member(&stage, &member_utf8, &handoff, config, lane)?;
+    fs::remove_file(&member_utf8).context("failed to remove the UTF-8 member")?;
+    let mut written = fs::File::open(&handoff).context("failed to open the Parquet handoff")?;
+    std::io::copy(&mut written, &mut sink).context("failed to write the Parquet handoff")?;
+    drop(written);
     drop(stage);
     let output_bytes = sink.finish()?;
 
     let report = ExportReport {
         dataset_name,
-        input_row_count: stream_report.input_row_count,
-        output_row_count: stream_report.output_row_count,
-        rejected_row_count: stream_report.rejected_row_count,
-        rejected_row_reasons: stream_report.rejected_row_reasons,
+        input_row_count: mapped.input_row_count,
+        output_row_count: mapped.output_row_count,
+        rejected_row_count: mapped.rejected_row_count,
+        rejected_row_reasons: mapped.rejected_row_reasons,
         output_bytes,
         elapsed_milliseconds: started.elapsed().as_millis(),
+        transcode_milliseconds,
     };
     if let Some(summary_path) = &config.summary_path {
         write_summary(summary_path, config, lane, &report)?;
@@ -835,190 +843,233 @@ fn select_member(
     }
 }
 
-struct StreamReport {
+struct MappedReport {
     input_row_count: u64,
     output_row_count: u64,
     rejected_row_count: u64,
     rejected_row_reasons: BTreeMap<String, u64>,
 }
 
-/// The rows of the member, read by `DuckDB` from its UTF-8 copy `member_utf8`
-/// (`provider_csv::for_each_record`), mapped onto the lane's contract and written to `writer` as
-/// JSON lines. The header must be the lane's layout exactly. A record holding U+FFFD held bytes
-/// EUC-KR cannot decode and is refused as `field_encoding`, as each field's decoding refused it
-/// before W126; a record of another width is refused as `field_count_<n>`.
-fn stream_rows(
+/// Maps the records of `member_utf8` past its header onto the lane's contract and writes the rows
+/// that pass to `handoff` as Parquet, in one `SELECT` (`mapping_select`): every record once,
+/// with the first reason it is refused for, into a file beside the handoff, whose passing rows are
+/// the handoff and whose reasons are counted.
+fn map_member(
     stage: &DuckDbParquetStage,
     member_utf8: &Path,
-    writer: &mut impl Write,
+    handoff: &Path,
     config: &ExportConfig,
     lane: &Lane,
-) -> anyhow::Result<StreamReport> {
-    let ingested_at_utc = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let source_record_id = config.source_record_id();
-    let mapped_columns: Vec<Option<&LakehouseColumn>> = lane
-        .csv_columns
-        .iter()
-        .map(|name| {
-            name.map(|name| {
-                lane.contract
-                    .columns
-                    .iter()
-                    .find(|c| c.name == name)
-                    .with_context(|| {
-                        format!("CSV column {name} is missing from the Silver contract")
-                    })
-            })
-            .transpose()
-        })
-        .collect::<anyhow::Result<_>>()?;
-    let mut report = StreamReport {
+) -> anyhow::Result<MappedReport> {
+    let ingested_at_utc = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let records = provider_csv::read_csv_after_header(
+        member_utf8,
+        lane.delimiter.unwrap_or(b','),
+        READ_WIDTH,
+    )?;
+    let select = mapping_select(lane, &records, config, &ingested_at_utc)?;
+    let mapped = handoff.with_extension("mapped.parquet");
+    let connection = stage.connection();
+    connection
+        .execute_batch(&format!(
+            "COPY ({select}) TO '{}' (FORMAT parquet, COMPRESSION zstd)",
+            sql_path(&mapped)?
+        ))
+        .with_context(|| {
+            format!(
+                "DuckDB failed to map the member onto {}",
+                lane.contract.table_name
+            )
+        })?;
+    connection
+        .execute_batch(&format!(
+            "COPY (SELECT * EXCLUDE ({REASON}) FROM read_parquet('{mapped}') WHERE {REASON} IS NULL) \
+             TO '{}' (FORMAT parquet, COMPRESSION zstd)",
+            sql_path(handoff)?,
+            mapped = sql_path(&mapped)?,
+        ))
+        .context("DuckDB failed to write the Parquet handoff")?;
+    let mut statement = connection.prepare(&format!(
+        "SELECT {REASON}, count(*) FROM read_parquet('{}') GROUP BY {REASON}",
+        sql_path(&mapped)?
+    ))?;
+    let mut report = MappedReport {
         input_row_count: 0,
         output_row_count: 0,
         rejected_row_count: 0,
         rejected_row_reasons: BTreeMap::new(),
     };
-    let mut header_read = false;
-    provider_csv::for_each_record(
-        stage.connection(),
-        member_utf8,
-        lane.delimiter.unwrap_or(b','),
-        READ_WIDTH,
-        |record, fields| {
-            if record == 1 {
-                if fields != lane.expected_header {
-                    bail!(
-                        "the CSV header is not the layout this lane maps (table {}): got {:?}",
-                        lane.contract.table_name,
-                        fields
-                    );
-                }
-                header_read = true;
-                return Ok(());
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let reason: Option<String> = row.get(0)?;
+        let count = u64::try_from(row.get::<_, i64>(1)?)?;
+        report.input_row_count += count;
+        match reason {
+            None => report.output_row_count += count,
+            Some(reason) => {
+                report.rejected_row_count += count;
+                report.rejected_row_reasons.insert(reason, count);
             }
-            report.input_row_count += 1;
-            if fields
-                .iter()
-                .any(|field| field.contains(char::REPLACEMENT_CHARACTER))
-            {
-                reject(&mut report, "field_encoding");
-                return Ok(());
-            }
-            if fields.len() != lane.csv_columns.len() {
-                reject(&mut report, &format!("field_count_{}", fields.len()));
-                return Ok(());
-            }
-            if let Some(position) = lane.pnu_position {
-                if Pnu::parse(fields[position].trim()).is_err() {
-                    reject(&mut report, &classify_rejected_pnu(fields[position].trim()));
-                    return Ok(());
-                }
-            }
-            let mut row = match map_fields(&mapped_columns, &fields, lane.positive_area) {
-                Ok(row) => row,
-                Err(reason) => {
-                    reject(&mut report, &reason);
-                    return Ok(());
-                }
-            };
-            row.insert("source_record_id".to_owned(), json!(source_record_id));
-            row.insert(
-                "source_snapshot_id".to_owned(),
-                json!(config.source_snapshot_id),
-            );
-            row.insert("ingested_at_utc".to_owned(), json!(ingested_at_utc));
-
-            serde_json::to_writer(&mut *writer, &serde_json::Value::Object(row))
-                .context("failed to write a land-use handoff row")?;
-            writer
-                .write_all(b"\n")
-                .context("failed to end a land-use handoff row")?;
-            report.output_row_count += 1;
-            Ok(())
-        },
-    )?;
-    ensure!(header_read, "the CSV member is empty");
+        }
+    }
+    drop(rows);
+    drop(statement);
+    fs::remove_file(&mapped).context("failed to remove the mapped records")?;
     Ok(report)
 }
 
-fn reject(report: &mut StreamReport, reason: &str) {
-    report.rejected_row_count += 1;
-    *report
-        .rejected_row_reasons
-        .entry(reason.to_owned())
-        .or_insert(0) += 1;
+/// The column a mapped record carries its refusal in (`NULL` for a row the handoff holds).
+const REASON: &str = "refused_for";
+
+/// What Rust's `str::trim` takes off both ends (Unicode `White_Space`), as an RE2 class: the
+/// mapping trims as the record-at-a-time export did. `trim(text, characters)` would say the same
+/// and took three times as long on 세종's 1.37 million records (W138).
+const WHITE_SPACE: &str = "[\\x{09}-\\x{0D}\\x{20}\\x{85}\\x{A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}]";
+
+/// The cell names [`provider_csv::read_csv`] gives a record.
+fn cell(position: usize) -> String {
+    format!("c{position:03}")
 }
 
-fn map_fields(
-    columns: &[Option<&LakehouseColumn>],
-    fields: &[String],
-    positive_area: bool,
-) -> Result<serde_json::Map<String, serde_json::Value>, String> {
-    let mut row = serde_json::Map::new();
-    for (column, value) in columns.iter().zip(fields) {
-        let Some(column) = column else { continue };
-        let trimmed = value.trim();
-        let value = if column.name == "right_serial_no" {
-            if value.is_empty() {
-                return Err("blank_right_serial_no".to_owned());
-            }
-            if !value.bytes().all(|byte| byte.is_ascii_digit()) {
-                return Err("invalid_right_serial_no".to_owned());
-            }
-            json!(value)
-        } else if matches!(
-            column.name,
-            "building_name" | "dong_name" | "floor_name" | "ho_name" | "room_name" | "right_ratio"
-        ) {
+fn trimmed(position: usize) -> String {
+    format!("t{position:03}")
+}
+
+/// The `SELECT` that maps every record of `records` (a [`provider_csv::read_csv_after_header`])
+/// onto the lane's contract: its columns, the lineage columns, and [`REASON`], the first reason
+/// it is refused for, in the order the record-at-a-time export checked them: a cell `encoding_rs`
+/// could not decode (U+FFFD), a record of another width, the PNU, then each column in CSV order.
+fn mapping_select(
+    lane: &Lane,
+    records: &str,
+    config: &ExportConfig,
+    ingested_at_utc: &str,
+) -> anyhow::Result<String> {
+    let all: Vec<String> = (0..READ_WIDTH).map(cell).collect();
+    let mut reasons = vec![
+        format!(
+            "CASE WHEN contains(concat_ws('', {}), chr(65533)) THEN 'field_encoding' END",
+            all.join(", ")
+        ),
+        format!(
+            "CASE WHEN width <> {count} THEN 'field_count_' || width END",
+            count = lane.csv_columns.len()
+        ),
+    ];
+    let mut trims = std::collections::BTreeSet::new();
+    if let Some(position) = lane.pnu_position {
+        trims.insert(position);
+        let pnu = trimmed(position);
+        reasons.push(format!(
+            "CASE WHEN strlen({pnu}) <> 19 THEN 'pnu_length_' || strlen({pnu}) \
+             WHEN NOT regexp_full_match({pnu}, '[0-9]{{19}}') THEN 'pnu_non_digit' \
+             WHEN substr({pnu}, 11, 1) NOT IN ('1', '2', '8', '9') \
+             THEN 'pnu_daejang_digit_' || substr({pnu}, 11, 1) END"
+        ));
+    }
+    let mut values = Vec::new();
+    for (position, name) in lane.csv_columns.iter().enumerate() {
+        let Some(name) = name else { continue };
+        let column = lane
+            .contract
+            .columns
+            .iter()
+            .find(|column| column.name == *name)
+            .with_context(|| format!("CSV column {name} is missing from the Silver contract"))?;
+        let (raw, text) = (cell(position), trimmed(position));
+        if column.name == "right_serial_no" {
+            reasons.push(format!(
+                "CASE WHEN {raw} = '' THEN 'blank_right_serial_no' \
+                 WHEN NOT regexp_full_match({raw}, '[0-9]+') THEN 'invalid_right_serial_no' END"
+            ));
+            values.push(format!("{raw} AS {name}"));
+            continue;
+        }
+        if VERBATIM_COLUMNS.contains(&column.name) {
             // Registered names and ratios are facts, including whitespace (ADR-0091).
-            if value.is_empty() {
-                serde_json::Value::Null
-            } else {
-                json!(value)
-            }
-        } else if trimmed.is_empty() {
-            if column.required {
-                return Err(format!("blank_{}", column.name));
-            }
-            serde_json::Value::Null
-        } else if column.logical_type == "int" {
-            let number = trimmed
-                .parse::<i32>()
-                .ok()
-                .filter(|v| column.name != "co_owner_count" || *v >= 0)
-                .ok_or_else(|| format!("invalid_{}", column.name))?;
-            json!(number)
-        } else if column.logical_type == "long" {
-            let number = trimmed
-                .parse::<i64>()
-                .map_err(|_| format!("invalid_{}", column.name))?;
-            json!(number)
-        } else if column.logical_type == "double" {
-            let number = trimmed
-                .parse::<f64>()
-                .ok()
-                .filter(|v| {
-                    v.is_finite() && (!positive_area || column.name != "area_m2" || *v > 0.0)
-                })
-                .ok_or_else(|| format!("invalid_{}", column.name))?;
-            json!(number)
-        } else {
-            json!(trimmed)
+            values.push(format!("nullif({raw}, '') AS {name}"));
+            continue;
+        }
+        trims.insert(position);
+        if column.required {
+            reasons.push(format!("CASE WHEN {text} = '' THEN 'blank_{name}' END"));
+        }
+        let valid = match column.logical_type {
+            "int" if column.name == "co_owner_count" => Some((
+                "INTEGER",
+                format!(
+                    "regexp_full_match({text}, '[+-]?[0-9]+') AND TRY_CAST({text} AS INTEGER) >= 0"
+                ),
+            )),
+            "int" => Some((
+                "INTEGER",
+                format!("regexp_full_match({text}, '[+-]?[0-9]+') AND TRY_CAST({text} AS INTEGER) IS NOT NULL"),
+            )),
+            "long" => Some((
+                "BIGINT",
+                format!("regexp_full_match({text}, '[+-]?[0-9]+') AND TRY_CAST({text} AS BIGINT) IS NOT NULL"),
+            )),
+            "double" => Some((
+                "DOUBLE",
+                format!(
+                    "regexp_full_match({text}, '[+-]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][+-]?[0-9]+)?') \
+                     AND isfinite(TRY_CAST({text} AS DOUBLE)){}",
+                    if lane.positive_area && column.name == "area_m2" {
+                        format!(" AND TRY_CAST({text} AS DOUBLE) > 0")
+                    } else {
+                        String::new()
+                    }
+                ),
+            )),
+            _ => None,
         };
-        row.insert(column.name.to_owned(), value);
+        match valid {
+            Some((read, valid)) => {
+                reasons.push(format!(
+                    "CASE WHEN {text} <> '' AND NOT coalesce({valid}, false) THEN 'invalid_{name}' END"
+                ));
+                values.push(format!("TRY_CAST(nullif({text}, '') AS {read}) AS {name}"));
+            }
+            None => values.push(format!("nullif({text}, '') AS {name}")),
+        }
     }
-    Ok(row)
+    let width = all
+        .iter()
+        .map(|cell| format!("({cell} IS NULL)::INTEGER"))
+        .collect::<Vec<_>>()
+        .join(" + ");
+    let trims = trims
+        .iter()
+        .map(|&position| {
+            format!(
+                "regexp_replace({}, '^{WHITE_SPACE}+|{WHITE_SPACE}+$', '', 'g') AS {}",
+                cell(position),
+                trimmed(position)
+            )
+        })
+        .collect::<Vec<_>>();
+    Ok(format!(
+        "SELECT coalesce({reasons}) AS {REASON}, {values}, {record} AS source_record_id, \
+         {snapshot} AS source_snapshot_id, TIMESTAMP '{ingested_at_utc}' AS ingested_at_utc \
+         FROM (SELECT *, {trims}{comma}{READ_WIDTH} - ({width}) AS width FROM {records})",
+        reasons = reasons.join(", "),
+        values = values.join(", "),
+        record = literal(&config.source_record_id()),
+        snapshot = literal(&config.source_snapshot_id),
+        trims = trims.join(", "),
+        comma = if trims.is_empty() { "" } else { ", " },
+    ))
 }
 
-fn classify_rejected_pnu(raw: &str) -> String {
-    if raw.len() != 19 {
-        return format!("pnu_length_{}", raw.len());
-    }
-    if !raw.bytes().all(|b| b.is_ascii_digit()) {
-        return "pnu_non_digit".to_owned();
-    }
-    format!("pnu_daejang_digit_{}", &raw[10..11])
-}
+/// Registered names and ratios: kept as written, whitespace included (ADR-0091).
+const VERBATIM_COLUMNS: [&str; 6] = [
+    "building_name",
+    "dong_name",
+    "floor_name",
+    "ho_name",
+    "room_name",
+    "right_ratio",
+];
 
 fn write_summary(
     summary_path: &Path,
@@ -1048,7 +1099,11 @@ fn write_summary(
         },
         "rejected_row_count": report.rejected_row_count,
         "rejected_row_reasons": report.rejected_row_reasons,
-        "performance": { "elapsed_milliseconds": report.elapsed_milliseconds },
+        // The part before `DuckDB` (inflating the member and making it UTF-8, one core) apart.
+        "performance": {
+            "elapsed_milliseconds": report.elapsed_milliseconds,
+            "transcode_milliseconds": report.transcode_milliseconds,
+        },
         "evidence_limitations": summary_limitations(config),
     });
     write_summary_json(summary_path, &summary)
@@ -1108,6 +1163,21 @@ fn write_summary_json(summary_path: &Path, summary: &serde_json::Value) -> anyho
         format!("{}\n", serde_json::to_string_pretty(summary)?),
     )
     .with_context(|| format!("failed to write summary {}", summary_path.display()))
+}
+
+/// A Parquet handoff's rows as JSON Lines, one object a row, for the tests to read as they read the
+/// gzip JSON Lines before W138.
+#[cfg(test)]
+fn handoff_body(path: &Path) -> anyhow::Result<String> {
+    let connection = duckdb::Connection::open_in_memory()?;
+    let mut statement = connection.prepare(&format!(
+        "SELECT CAST(to_json(h) AS VARCHAR) FROM read_parquet('{}') h",
+        sql_path(path)?
+    ))?;
+    let lines = statement
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(lines.iter().map(|line| format!("{line}\n")).collect())
 }
 
 #[cfg(test)]
@@ -1219,7 +1289,7 @@ mod tests {
     }
 
     #[test]
-    fn plan_rows_become_contract_shaped_jsonl_and_the_adjacent_row_is_refused_with_a_name() {
+    fn plan_rows_become_contract_shaped_parquet_and_the_adjacent_row_is_refused_with_a_name() {
         let temp = std::env::temp_dir().join(format!("land-use-export-{}", Uuid::new_v4()));
         fs::create_dir_all(&temp).expect("temp dir");
         let zip_path = temp.join("plan.zip");
@@ -1231,7 +1301,7 @@ mod tests {
             ]),
         )
         .expect("fixture zip");
-        let out_path = temp.join("plan.jsonl");
+        let out_path = temp.join("plan.parquet");
         let summary_path = temp.join("plan.summary.json");
 
         let config = ExportConfig {
@@ -1253,7 +1323,7 @@ mod tests {
         assert_eq!(report.rejected_row_count, 1);
         assert_eq!(report.rejected_row_reasons.get("pnu_length_17"), Some(&1));
 
-        let body = fs::read_to_string(&out_path).expect("handoff body");
+        let body = handoff_body(&out_path).expect("handoff body");
         let row: serde_json::Value = serde_json::from_str(body.trim()).expect("row json");
         assert_eq!(row["pnu"], "9999938029104450003");
         assert_eq!(row["zone_code"], "UEA110");
@@ -1293,7 +1363,7 @@ mod tests {
 
         let config = ExportConfig {
             input: InputSource::LocalPath(zip_path),
-            output: OutputSink::LocalPath(temp.join("out.jsonl")),
+            output: OutputSink::LocalPath(temp.join("out.parquet")),
             summary_path: None,
             source_snapshot_id: "iceberg:test".to_owned(),
         };
@@ -1305,6 +1375,48 @@ mod tests {
             .block_on(export_handoff(&config, &PLAN_LANE))
             .expect_err("a drifted header must refuse");
         assert!(error.to_string().contains("layout"), "{error}");
+
+        fs::remove_dir_all(&temp).expect("cleanup");
+    }
+
+    /// The mapping `SELECT` trims what Rust's `str::trim` trimmed (an ideographic space included)
+    /// and refuses a record of another width by its width, as the record-at-a-time export did.
+    #[test]
+    fn the_sql_mapping_trims_unicode_space_and_refuses_another_width_by_its_count() {
+        let row = "9999938029104450003,9999938029,세종특별자치시 금남면 도암리,1,토지대장,445-3,1380000,3,접함,UEA110,농업진흥구역,2026-06-04,2026-06-06,99999,";
+        let temp = std::env::temp_dir().join(format!("land-use-sql-{}", Uuid::new_v4()));
+        fs::create_dir_all(&temp).expect("temp dir");
+        let zip_path = temp.join("plan.zip");
+        fs::write(
+            &zip_path,
+            plan_zip(&[
+                &row.replace("UEA110", "\u{3000}UEA111 "),
+                &format!("{row},extra"),
+                &row.replace(",접함,", ","),
+            ]),
+        )
+        .expect("fixture zip");
+        let out_path = temp.join("plan.parquet");
+        let config = ExportConfig {
+            input: InputSource::LocalPath(zip_path),
+            output: OutputSink::LocalPath(out_path.clone()),
+            summary_path: None,
+            source_snapshot_id: "iceberg:test".to_owned(),
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        let report = runtime
+            .block_on(export_handoff(&config, &PLAN_LANE))
+            .expect("export");
+        assert_eq!((report.input_row_count, report.output_row_count), (3, 1));
+        assert_eq!(report.rejected_row_reasons.get("field_count_16"), Some(&1));
+        assert_eq!(report.rejected_row_reasons.get("field_count_14"), Some(&1));
+        let body = handoff_body(&out_path).expect("handoff body");
+        let row: serde_json::Value = serde_json::from_str(body.trim()).expect("row json");
+        assert_eq!(row["zone_code"], "UEA111");
+        assert_eq!(row["remark"], serde_json::Value::Null);
 
         fs::remove_dir_all(&temp).expect("cleanup");
     }
@@ -1330,7 +1442,7 @@ mod tests {
             plan_zip_bytes(&[euc_kr(row), bad, euc_kr(&row.replace("445-3", "445-4"))]),
         )
         .expect("fixture zip");
-        let out_path = temp.join("plan.jsonl");
+        let out_path = temp.join("plan.parquet");
         let config = ExportConfig {
             input: InputSource::LocalPath(zip_path),
             output: OutputSink::LocalPath(out_path.clone()),
@@ -1349,7 +1461,7 @@ mod tests {
         assert_eq!(report.output_row_count, 2);
         assert_eq!(report.rejected_row_count, 1);
         assert_eq!(report.rejected_row_reasons.get("field_encoding"), Some(&1));
-        let body = fs::read_to_string(&out_path).expect("handoff body");
+        let body = handoff_body(&out_path).expect("handoff body");
         assert!(!body.contains(char::REPLACEMENT_CHARACTER));
         assert_eq!(body.lines().count(), 2);
 

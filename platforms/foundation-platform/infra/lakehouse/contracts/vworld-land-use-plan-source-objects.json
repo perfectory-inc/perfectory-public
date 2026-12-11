@@ -6,8 +6,8 @@
   "why_this_file_exists": "The prefix piles up monthly vintages of the same provinces beside the D154 boundary shapefiles, and the object names (20171128DS00148-N.zip) say nothing about which month or province is inside. Loading two vintages would double every designation row, and loading all but one province would look complete while a province is silently missing.",
   "handoff_prefix": "work/vworldkr__land_use_plan",
   "handoff_prefix_reason": "Where the converted handoff objects live — declared once here so the exporter that writes them and the loader that reads them cannot drift apart (same reason as the parcel contract).",
-  "handoff_suffix": ".jsonl.gz",
-  "handoff_suffix_reason": "The converter names the object and the loader derives the same name; .gz also tells the converter to compress and Spark to decompress.",
+  "handoff_suffix": ".parquet",
+  "handoff_suffix_reason": "The export names the object and the refresh derives the same name. Parquet in the table's types: DuckDB maps the member and writes it on every thread (W138, 2026-12-11; gzip JSON Lines before, written one row at a time on one core).",
   "silver_refresh": {
     "$comment": "foundation-silver-refresh@land-use-plan.service 의 실행 값(root ADR-0169 §3 ③). 판은 load branch 에 통째로 올린 뒤(첫 묶음 overwrite, 나머지 append, ADR-0183) main 에 발행하지 않고, compare 가 시도(PNU 앞 두 자리)마다 따로 main 의 현재 행과 키마다 비교해 바뀐 키의 행 전부와 사라진 키의 삭제 표시만 changes branch 에 시도 하나씩 커밋하고, 시도가 다 끝나면 그 브랜치를 main 으로 한 번에 발행한다(ADR-0275, ADR-0318). 시간이 모자라면 남은 시도는 다음 실행이 잇는다. content_columns 는 판마다 바뀌는 열(data_reference_date, 적재 열)을 넣지 않는다. source_snapshot_id 는 source 의 slug 를 하이픈으로 쓴 것, ':' 와 판이다(손 적재가 쓴 값과 같다).",
     "table": "silver.land_use_plan",

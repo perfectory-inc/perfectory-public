@@ -1,5 +1,3 @@
-use std::io::Read as _;
-
 use super::*;
 
 const OFFICE_HEADER: &str = "법정동코드,법정동명,등록번호,사업자상호,중개업자명,상태구분코드,상태구분명,등록일자,전화번호,보증설정시작일,보증설정종료일,데이터기준일자,지번주소,도로명주소,도로명주소코드";
@@ -17,7 +15,7 @@ async fn export_csv(
     fs::create_dir_all(&temp)?;
     let result = async {
         let input = temp.join("source.zip");
-        let output = temp.join("handoff.jsonl.gz");
+        let output = temp.join("handoff.parquet");
         let mut zip = zip::ZipWriter::new(fs::File::create(&input)?);
         zip.start_file::<_, ()>(member, zip::write::FileOptions::default())?;
         let text = format!("{header}\r\n{rows}\r\n");
@@ -32,8 +30,7 @@ async fn export_csv(
             source_snapshot_id: "SYNTHETIC-test".into(),
         };
         let report = export_handoff(&config, lane).await?;
-        let mut body = String::new();
-        flate2::read::GzDecoder::new(fs::File::open(output)?).read_to_string(&mut body)?;
+        let body = handoff_body(&output)?;
         Ok((report, body))
     }
     .await;

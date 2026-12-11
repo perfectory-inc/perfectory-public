@@ -33,6 +33,52 @@ use duckdb::arrow::{
 /// The path holds a quote or a backslash, or the delimiter is not one ASCII punctuation byte other
 /// than a quote.
 pub fn read_csv(path: &Path, delimiter: u8, width: usize) -> anyhow::Result<String> {
+    read_csv_with(path, delimiter, width, "parallel = false")
+}
+
+/// The `read_csv(…)` of [`read_csv`] past the file's first line (a header [`first_record`] read),
+/// scanned on every thread the engine has: the records come in no particular order, so a lane that
+/// maps each record on its own (an export's `SELECT` that writes Parquet) reads them this way. The
+/// options are [`read_csv`]'s, so a record reads the same either way (W138, 2026-12-11: the land-use
+/// plan of 세종, 1,366,698 rows, the same rows as the one-record-at-a-time export).
+///
+/// # Errors
+/// As [`read_csv`].
+pub fn read_csv_after_header(path: &Path, delimiter: u8, width: usize) -> anyhow::Result<String> {
+    read_csv_with(path, delimiter, width, "skip = 1, parallel = true")
+}
+
+/// The first record of the UTF-8 file at `path` (its header), at most `width` cells; `None` for a
+/// file without one.
+///
+/// # Errors
+/// `DuckDB` cannot read the file.
+pub fn first_record(
+    connection: &duckdb::Connection,
+    path: &Path,
+    delimiter: u8,
+    width: usize,
+) -> anyhow::Result<Option<Vec<String>>> {
+    let mut first = None;
+    let mut statement = connection.prepare(&format!(
+        "SELECT * FROM {} LIMIT 1",
+        read_csv(path, delimiter, width)?
+    ))?;
+    let mut rows = statement.query([])?;
+    if let Some(row) = rows.next()? {
+        let mut cells = Vec::new();
+        for cell in 0..width {
+            match row.get::<_, Option<String>>(cell)? {
+                Some(value) => cells.push(value),
+                None => break,
+            }
+        }
+        first = Some(cells);
+    }
+    Ok(first)
+}
+
+fn read_csv_with(path: &Path, delimiter: u8, width: usize, scan: &str) -> anyhow::Result<String> {
     let path = path.to_string_lossy().replace('\\', "/");
     ensure!(
         !path.contains('\'') && !path.contains('\\'),
@@ -49,7 +95,7 @@ pub fn read_csv(path: &Path, delimiter: u8, width: usize) -> anyhow::Result<Stri
     Ok(format!(
         "read_csv('{path}', header = false, columns = {{{columns}}}, delim = '{}', quote = '\"', escape = '\"', \
          strict_mode = false, null_padding = true, nullstr = chr(0), allow_quoted_nulls = false, \
-         auto_detect = false, parallel = false)",
+         auto_detect = false, {scan})",
         char::from(delimiter)
     ))
 }

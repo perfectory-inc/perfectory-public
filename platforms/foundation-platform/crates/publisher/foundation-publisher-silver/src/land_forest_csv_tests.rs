@@ -1,5 +1,3 @@
-use std::io::Read as _;
-
 use super::*;
 
 const HEADER: &str = "고유번호,법정동코드,법정동명,지번,대장구분코드,대장구분명,지목코드,지목명,면적,소유구분코드,소유구분명,소유(공유)인수,축척구분코드,축척구분명,데이터기준일자,원천시도시군구코드";
@@ -13,7 +11,7 @@ async fn export_csv(
     let temp = std::env::temp_dir().join(format!("forest-csv-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&temp)?;
     let input = temp.join("source.zip");
-    let output = temp.join("handoff.jsonl.gz");
+    let output = temp.join("handoff.parquet");
     let mut zip = zip::ZipWriter::new(fs::File::create(&input)?);
     zip.start_file::<_, ()>(member, zip::write::FileOptions::default())?;
     let text = format!("{header}\r\n{rows}\r\n");
@@ -29,8 +27,7 @@ async fn export_csv(
     };
     let result = async {
         let report = export_handoff(&config, &LAND_FOREST_LANE).await?;
-        let mut body = String::new();
-        flate2::read::GzDecoder::new(fs::File::open(output)?).read_to_string(&mut body)?;
+        let body = handoff_body(&output)?;
         Ok((report, body))
     }
     .await;

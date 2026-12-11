@@ -128,3 +128,13 @@ ADR-0560 §4 는 이 레인들을 Spark 에 남겼다. 발행기의 커밋은 `m
 - **완료 표지 없이, 커밋이 기록되지 않았으면 언제나 다시 내보낸다.** 거부된 커밋마다 내보내기(전유부는 ZIP 셋을 다시 읽는다)를 되풀이한다.
 - **기하 등식을 Rust 로 직접 쓴다**(`geo` 로 WKB 를 읽고 꼭짓점을 돈다). `geo` 는 WKB 를 읽지 않아 읽기부터 새로 써야 한다. `spatial` 은 이미 실려 있다.
 - **Spark 를 남기고 계산만 옮긴다**(ADR-0559 §4 의 첫 단계). 세션이 남아 장부에서 빠지지 않고, 풀의 자리도 그대로 쓴다.
+
+## 덧붙임 2026-12-11: 토지 CSV 레인의 판은 Parquet handoff (W138)
+
+| 무엇 | 내용 |
+|---|---|
+| 바뀐 것 | 토지 CSV 레인 10개(`land_use_silver_export` 의 레인)의 handoff 가 gzip JSON Lines 에서 표의 타입으로 쓴 Parquet(`.parquet`)으로 바뀐다. 계약의 `handoff_suffix` 와 내보내기의 `ExportCommand::handoff_suffix` 가 같아야 레인이 읽힌다. |
+| 왜 | 토지이용계획 한 판이 4 vCPU 작업에서 약 4시간 걸렸다(run f362f864 실측). 그중 약 94% 가 내보내기였고, 행마다 Rust 로 매핑하고 gzip 6 으로 한 코어에서 썼다. |
+| 어떻게 | 회원은 `encoding_rs` 로 UTF-8 로 만든다(`provider_csv` 가 encodings 확장을 쓰지 않는 이유 그대로). 그다음 `DuckDB` 가 `read_csv` 를 모든 스레드로 읽고, 매핑 `SELECT` 하나(거절 사유 포함)로 Parquet 에 쓴다. 읽기는 `copy_release` 의 Parquet 경로(units 레인이 이미 쓰는 것)다. |
+| 실측(노트북 8코어, threads 4) | 세종(36) 1,366,698행: 지금 handoff 와 행이 같다(양쪽 EXCEPT ALL 0), 2.4초(Fargate 의 지금 경로 88초). 경기(41) 45,077,714행: 풀기 34초 + DuckDB 116초(지금 경로 2,510초). |
+| 남은 것 | Fargate 에서 판 하나 시간(추정 20~30분)은 배포 뒤 첫 판이 잰다. 판 루프를 Dagster 파티션으로 옮기는 것은 다음 PR. |

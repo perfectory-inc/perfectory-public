@@ -675,8 +675,10 @@ impl LaneContract {
                 .handoff_suffix
                 .context("a land lane's contract states handoff_suffix")?;
             ensure!(
-                handoff_suffix == ".jsonl.gz",
-                "a land handoff is gzip JSONL (.jsonl.gz), which the export compresses and the load reads"
+                handoff_suffix == export.handoff_suffix,
+                "{} writes its handoff as {}, not {handoff_suffix}",
+                block.export,
+                export.handoff_suffix
             );
             let rule = LandRule {
                 source,
