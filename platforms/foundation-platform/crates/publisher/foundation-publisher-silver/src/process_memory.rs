@@ -170,14 +170,31 @@ fn task_peak_bytes(stats: &str) -> Option<u64> {
     (!peaks.is_empty()).then(|| peaks.iter().sum())
 }
 
-/// The sum of every container's `memory_stats.usage` of a task stats answer.
+/// The sum of every container's working set in a task stats answer: `memory_stats.usage` less the
+/// file cache the kernel reclaims first (`stats.inactive_file` on cgroup v2, `total_inactive_file`
+/// on v1), as `docker stats` and the kubelet's working set count it. W121g 2026-12-11: `usage` held
+/// the page cache of the Parquet a vintage had written, so the next vintage's `DuckDB` opened with a
+/// 135 MiB limit in a 16 GB task and failed.
 fn task_usage_bytes(stats: &str) -> Option<u64> {
     let value: serde_json::Value = serde_json::from_str(stats).ok()?;
     let containers = value.as_object()?;
     Some(
         containers
             .values()
-            .filter_map(|container| container.get("memory_stats")?.get("usage")?.as_u64())
+            .filter_map(|container| {
+                let memory = container.get("memory_stats")?;
+                let usage = memory.get("usage")?.as_u64()?;
+                let inactive = memory
+                    .get("stats")
+                    .and_then(|stats| {
+                        stats
+                            .get("inactive_file")
+                            .or_else(|| stats.get("total_inactive_file"))
+                    })
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0);
+                Some(usage.saturating_sub(inactive))
+            })
             .sum(),
     )
 }
@@ -237,8 +254,12 @@ fn cgroup_headroom(self_cgroup: &str, read: &dyn Fn(&Path) -> Option<String>) ->
         .find_map(|line| line.strip_prefix("0::"))
     {
         let root = Path::new(CGROUP_V2_ROOT);
-        let hard = smallest_headroom(root, path, "memory.max", "memory.current", read);
-        let soft = smallest_headroom(root, path, "memory.high", "memory.current", read);
+        let usage = Usage {
+            file: "memory.current",
+            inactive_file: "inactive_file",
+        };
+        let hard = smallest_headroom(root, path, "memory.max", &usage, read);
+        let soft = smallest_headroom(root, path, "memory.high", &usage, read);
         return match (hard, soft) {
             (Some(hard), Some(soft)) => Some(hard.min(soft)),
             (one, other) => one.or(other),
@@ -259,16 +280,44 @@ fn cgroup_headroom(self_cgroup: &str, read: &dyn Fn(&Path) -> Option<String>) ->
         Path::new(CGROUP_V1_MEMORY_ROOT),
         path,
         "memory.limit_in_bytes",
-        "memory.usage_in_bytes",
+        &Usage {
+            file: "memory.usage_in_bytes",
+            inactive_file: "total_inactive_file",
+        },
         read,
     )
+}
+
+/// Where a cgroup level states its usage, and the `memory.stat` key of the file cache the kernel
+/// reclaims first: usage less that cache is the working set (the kubelet's count).
+struct Usage {
+    file: &'static str,
+    inactive_file: &'static str,
+}
+
+impl Usage {
+    /// The working set of the cgroup at `level`: its usage less its inactive file cache.
+    fn working_set(&self, level: &Path, read: &dyn Fn(&Path) -> Option<String>) -> u64 {
+        let usage = read(&level.join(self.file))
+            .and_then(|text| text.trim().parse::<u64>().ok())
+            .unwrap_or(0);
+        let inactive = read(&level.join("memory.stat"))
+            .and_then(|text| {
+                text.lines().find_map(|line| {
+                    let (key, value) = line.split_once(' ')?;
+                    (key == self.inactive_file).then(|| value.trim().parse::<u64>().ok())?
+                })
+            })
+            .unwrap_or(0);
+        usage.saturating_sub(inactive)
+    }
 }
 
 fn smallest_headroom(
     root: &Path,
     cgroup_path: &str,
     limit_file: &str,
-    usage_file: &str,
+    usage: &Usage,
     read: &dyn Fn(&Path) -> Option<String>,
 ) -> Option<u64> {
     let mut directory: PathBuf = root.to_path_buf();
@@ -289,10 +338,7 @@ fn smallest_headroom(
                 .parse::<u64>()
                 .ok()
                 .filter(|limit| *limit < CGROUP_V1_UNLIMITED)?;
-            let usage = read(&level.join(usage_file))
-                .and_then(|text| text.trim().parse::<u64>().ok())
-                .unwrap_or(0);
-            Some(limit.saturating_sub(usage))
+            Some(limit.saturating_sub(usage.working_set(level, read)))
         })
         .min()
 }
@@ -448,6 +494,33 @@ mod tests {
         assert_eq!(split_http_uri("https://169.254.170.2/v4/x"), None);
         assert_eq!(http_body("HTTP/1.1 200 OK\r\nA: b\r\n\r\n{}"), Some("{}"));
         assert_eq!(http_body("HTTP/1.1 404 Not Found\r\n\r\n{}"), None);
+    }
+
+    #[test]
+    fn the_file_cache_the_kernel_reclaims_first_is_not_usage() {
+        // W121g 2026-12-11: a vintage wrote its Parquet, the page cache filled the task's usage, and
+        // the next vintage's DuckDB opened with 135 MiB of a 16 GB task. Docker's stats as Fargate
+        // gives them: cgroup v2 `stats.inactive_file`, v1 `total_inactive_file`.
+        let cached = r#"{"a1":{"memory_stats":{"usage":12884901888,"stats":{"inactive_file":10737418240}}},"b2":{"memory_stats":{"usage":1073741824,"stats":{"total_inactive_file":536870912}}}}"#;
+        assert_eq!(task_usage_bytes(cached), Some(2 * GIB + GIB / 2));
+        let over = r#"{"a1":{"memory_stats":{"usage":1,"stats":{"inactive_file":2}}}}"#;
+        assert_eq!(task_usage_bytes(over), Some(0));
+        let read = files(&[
+            (
+                "/proc/self/cgroup",
+                "0::/system.slice/foundation-silver-refresh@x.service\n".to_owned(),
+            ),
+            (&unit("memory.max"), format!("{}\n", 16 * GIB)),
+            (&unit("memory.current"), format!("{}\n", 12 * GIB)),
+            (
+                &unit("memory.stat"),
+                format!(
+                    "anon 2147483648\nfile 10737418240\ninactive_file {}\n",
+                    10 * GIB
+                ),
+            ),
+        ]);
+        assert_eq!(available_bytes_from(&read), Some(14 * GIB));
     }
 
     #[test]
