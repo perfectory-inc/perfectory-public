@@ -92,8 +92,12 @@ impl Default for RecordingSwitchBoard {
     }
 }
 
+#[async_trait::async_trait]
 impl JobSwitchBoard for RecordingSwitchBoard {
-    fn ready(&self) -> Result<(), JobSwitchBoardError> {
+    async fn ready(
+        &self,
+        _action: catalog_domain::operator_action::OperatorAction,
+    ) -> Result<(), JobSwitchBoardError> {
         if self.ready {
             Ok(())
         } else {
@@ -103,8 +107,8 @@ impl JobSwitchBoard for RecordingSwitchBoard {
         }
     }
 
-    fn apply(&self, record: &OperatorActionRecord) -> Result<(), JobSwitchBoardError> {
-        self.ready()?;
+    async fn apply(&self, record: &OperatorActionRecord) -> Result<(), JobSwitchBoardError> {
+        self.ready(record.action).await?;
         self.applied
             .lock()
             .map_err(|_| JobSwitchBoardError::Unavailable("poisoned".to_owned()))?

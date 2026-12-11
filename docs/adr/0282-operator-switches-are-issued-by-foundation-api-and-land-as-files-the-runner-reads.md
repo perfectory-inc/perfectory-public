@@ -72,4 +72,11 @@ ADR-0270 §2 는 작업마다 `pause`·`pause --drop-pending`·`resume`·`run-no
 - 단계 f: 운영자 스크립트의 `job start`·`silver start` 를 지웠다. 작업과 Silver 레인은 더니어의 운영 단추로만 시작한다(꺼진 작업도). 두
   명령은 그 길을 알려 주며 거부한다. `job status`·`silver plan|status` 는 읽기라 남는다. 법원경매의 `job start-outside-quiet-hours`(루트 ADR-0281, 사장
   결정 2026-10-19)는 이 단계에서 남긴다: 같은 일을 더니어의 실행 창 바꾸기와 지금 한 번 돌리기가 하게 된 뒤 따로 은퇴시킨다.
-
+- 2026-12-11 (W130d, 서비스 이전): AWS 에는 스위치 폴더가 없다. 레인은 AWS Dagster 가 돌린다(루트 ADR-0616, ADR-0565 §4). 그래서
+  직원 태스크의 foundation-api 는 스위치를 웹서버의 GraphQL 로 보낸다. 웹서버는 Cloud Map 이름 `webserver.<namespace>` 이고, 포트는
+  직원 보안 그룹에서만 열린다. 고르는 순서는 스위치 폴더(호스트)가 먼저, 그다음 `FOUNDATION_PLATFORM_DAGSTER_API_URL`, 둘 다 없으면 거부다.
+  `run_now` 는 그 작업의 Dagster 잡(`<job>_job`)을 `launchRun` 한다. 잡의 runTags(레인 역할·크기)를 그대로 싣고,
+  `foundation/operator_request`(원장 행 id)와 `foundation/operator`(직원)를 더한다. `stop` 은 그 잡의 도는 run 을 `terminateRun` 한다.
+  나머지는 원장에 남기기 **전에** 거부한다. `pause`·`resume` 은 계약의 `paused` 로 한다(ADR-0616: 센서 상태가 코드와 다르면 사건이다).
+  실행 창은 조건으로 시작하는 레인에 뜻이 없다. 판 승격·묶음 전환·통째 굽기는 AWS 레인이 제 단계로 한다. 그래서 `JobSwitchBoard` 는
+  비동기가 되고 `ready` 가 동작을 받는다.

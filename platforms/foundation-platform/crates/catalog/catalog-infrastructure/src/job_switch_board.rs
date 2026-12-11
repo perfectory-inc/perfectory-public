@@ -13,6 +13,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+use async_trait::async_trait;
 use catalog_application::ports::{JobSwitchBoard, JobSwitchBoardError, OperatorActionRecord};
 use catalog_domain::operator_action::OperatorAction;
 
@@ -85,14 +86,14 @@ fn fields(record: &OperatorActionRecord) -> String {
     lines.join("\n") + "\n"
 }
 
-impl JobSwitchBoard for FileJobSwitchBoard {
-    fn ready(&self) -> Result<(), JobSwitchBoardError> {
+impl FileJobSwitchBoard {
+    fn writable(&self) -> Result<(), JobSwitchBoardError> {
         let probe = self.dir.join(".ready");
         fs::write(&probe, b"").map_err(|error| unavailable(&probe, &error))?;
         fs::remove_file(&probe).map_err(|error| unavailable(&probe, &error))
     }
 
-    fn apply(&self, record: &OperatorActionRecord) -> Result<(), JobSwitchBoardError> {
+    fn write(&self, record: &OperatorActionRecord) -> Result<(), JobSwitchBoardError> {
         let job = self.dir.join(&record.job_id);
         match record.action {
             OperatorAction::Pause => write_whole(&job, &format!("paused\n{}", fields(record)))?,
@@ -162,18 +163,32 @@ impl JobSwitchBoard for FileJobSwitchBoard {
     }
 }
 
+// A few small files under one directory: written in place rather than handed to a blocking pool.
+#[async_trait]
+impl JobSwitchBoard for FileJobSwitchBoard {
+    async fn ready(&self, _action: OperatorAction) -> Result<(), JobSwitchBoardError> {
+        self.writable()
+    }
+
+    async fn apply(&self, record: &OperatorActionRecord) -> Result<(), JobSwitchBoardError> {
+        self.write(record)
+    }
+}
+
 /// A switch board this deployment did not configure: every request is refused before the ledger.
 pub struct UnconfiguredJobSwitchBoard;
 
+const UNCONFIGURED: &str =
+    "neither FOUNDATION_PLATFORM_JOB_SWITCHES_DIR nor FOUNDATION_PLATFORM_DAGSTER_API_URL is set";
+
+#[async_trait]
 impl JobSwitchBoard for UnconfiguredJobSwitchBoard {
-    fn ready(&self) -> Result<(), JobSwitchBoardError> {
-        Err(JobSwitchBoardError::Unavailable(
-            "FOUNDATION_PLATFORM_JOB_SWITCHES_DIR is not set".to_owned(),
-        ))
+    async fn ready(&self, _action: OperatorAction) -> Result<(), JobSwitchBoardError> {
+        Err(JobSwitchBoardError::Unavailable(UNCONFIGURED.to_owned()))
     }
 
-    fn apply(&self, _record: &OperatorActionRecord) -> Result<(), JobSwitchBoardError> {
-        self.ready()
+    async fn apply(&self, _record: &OperatorActionRecord) -> Result<(), JobSwitchBoardError> {
+        Err(JobSwitchBoardError::Unavailable(UNCONFIGURED.to_owned()))
     }
 }
 
@@ -220,16 +235,16 @@ mod tests {
     fn a_pause_writes_the_job_file_and_a_resume_removes_it(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let (dir, board) = board()?;
-        board.ready()?;
-        board.apply(&record(OperatorAction::Pause))?;
+        board.writable()?;
+        board.write(&record(OperatorAction::Pause))?;
         let paused = fs::read_to_string(dir.path().join("shape_ledger_check"))?;
         assert!(paused.starts_with("paused\n"), "{paused}");
         assert!(paused.contains("drop_pending=true\n"));
         assert!(paused.contains("reason=a supervised run\n"));
-        board.apply(&record(OperatorAction::Resume))?;
+        board.write(&record(OperatorAction::Resume))?;
         assert!(!dir.path().join("shape_ledger_check").exists());
         // A resume of a job that is not paused changes nothing and is not an error.
-        board.apply(&record(OperatorAction::Resume))?;
+        board.write(&record(OperatorAction::Resume))?;
         let log = fs::read_to_string(dir.path().join(OPERATOR_LOG))?;
         assert_eq!(
             log.lines().count(),
@@ -247,9 +262,9 @@ mod tests {
     fn a_stop_and_a_run_now_leave_what_the_runner_and_the_gate_consume(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let (dir, board) = board()?;
-        board.apply(&record(OperatorAction::Stop))?;
+        board.write(&record(OperatorAction::Stop))?;
         assert!(dir.path().join("shape_ledger_check.stop").is_file());
-        board.apply(&record(OperatorAction::RunNow))?;
+        board.write(&record(OperatorAction::RunNow))?;
         let request =
             fs::read_to_string(dir.path().join(RUN_NOW_DIR).join(Uuid::nil().to_string()))?;
         assert!(request.contains("job=shape_ledger_check\n"), "{request}");
@@ -268,7 +283,7 @@ mod tests {
     fn a_window_override_is_set_with_its_end_and_cleared() -> Result<(), Box<dyn std::error::Error>>
     {
         let (dir, board) = board()?;
-        board.apply(&record(OperatorAction::SetWindow))?;
+        board.write(&record(OperatorAction::SetWindow))?;
         let window = fs::read_to_string(dir.path().join("shape_ledger_check.window"))?;
         assert!(
             window.starts_with("start=09:00\nend=18:00\nuntil=2026-10-19T09:10:00+00:00\n"),
@@ -278,9 +293,9 @@ mod tests {
             !window.contains("expires_at="),
             "a window is not a run-now request"
         );
-        board.apply(&record(OperatorAction::ClearWindow))?;
+        board.write(&record(OperatorAction::ClearWindow))?;
         assert!(!dir.path().join("shape_ledger_check.window").exists());
-        board.apply(&record(OperatorAction::ClearWindow))?;
+        board.write(&record(OperatorAction::ClearWindow))?;
         Ok(())
     }
 
@@ -288,7 +303,7 @@ mod tests {
     fn a_cut_over_approval_and_a_full_bake_leave_requests_the_host_uses_once(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let (dir, board) = board()?;
-        board.apply(&record(OperatorAction::ApproveCutover))?;
+        board.write(&record(OperatorAction::ApproveCutover))?;
         let approval =
             fs::read_to_string(dir.path().join(CUTOVER_DIR).join(Uuid::nil().to_string()))?;
         for line in [
@@ -303,7 +318,7 @@ mod tests {
         ] {
             assert!(approval.contains(line), "{line} in {approval}");
         }
-        board.apply(&record(OperatorAction::ForceFull))?;
+        board.write(&record(OperatorAction::ForceFull))?;
         let full =
             fs::read_to_string(dir.path().join(FULL_BAKE_DIR).join(Uuid::nil().to_string()))?;
         assert!(
@@ -325,7 +340,7 @@ mod tests {
     fn a_promotion_leaves_a_request_the_readiness_check_reads(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let (dir, board) = board()?;
-        board.apply(&record(OperatorAction::PromoteEdition))?;
+        board.write(&record(OperatorAction::PromoteEdition))?;
         let request =
             fs::read_to_string(dir.path().join(PROMOTE_DIR).join(Uuid::nil().to_string()))?;
         assert!(request.contains("edition=209910\n"), "{request}");
@@ -338,10 +353,13 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn a_board_that_cannot_be_written_is_not_ready() {
+    #[tokio::test]
+    async fn a_board_that_cannot_be_written_is_not_ready() {
         let board = FileJobSwitchBoard::new(PathBuf::from("/nonexistent/foundation-jobs/switches"));
-        assert!(board.ready().is_err());
-        assert!(UnconfiguredJobSwitchBoard.ready().is_err());
+        assert!(board.writable().is_err());
+        assert!(UnconfiguredJobSwitchBoard
+            .ready(OperatorAction::RunNow)
+            .await
+            .is_err());
     }
 }

@@ -1412,19 +1412,25 @@ pub enum JobSwitchBoardError {
     Unavailable(String),
 }
 
-/// Where the runner reads an operator's switches (root ADR-0282 §3): files on the host.
+/// Where an operator's switches go (root ADR-0282 §3): files the host's runner reads, or the AWS
+/// Dagster that runs the lanes (root ADR-0565 §4, ADR-0616).
+#[async_trait]
 pub trait JobSwitchBoard: Send + Sync {
-    /// Whether a switch can be written now; asked before the ledger records anything.
+    /// Whether `action` can be switched now; asked before the ledger records anything, so an
+    /// action this board does not carry is refused unrecorded.
     ///
     /// # Errors
     ///
     /// Returns [`JobSwitchBoardError`] when it cannot.
-    fn ready(&self) -> Result<(), JobSwitchBoardError>;
+    async fn ready(
+        &self,
+        action: catalog_domain::operator_action::OperatorAction,
+    ) -> Result<(), JobSwitchBoardError>;
 
-    /// Writes what a recorded request switches, and its line in the host's operator log.
+    /// Switches what a recorded request asks.
     ///
     /// # Errors
     ///
     /// Returns [`JobSwitchBoardError`] when the switch cannot be written.
-    fn apply(&self, record: &OperatorActionRecord) -> Result<(), JobSwitchBoardError>;
+    async fn apply(&self, record: &OperatorActionRecord) -> Result<(), JobSwitchBoardError>;
 }

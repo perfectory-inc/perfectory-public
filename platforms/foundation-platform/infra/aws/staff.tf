@@ -10,7 +10,7 @@
 # (contract staff.serving): Dawneer reads the issuer's discovery document when it starts and stops without it, and the
 # issuer's DNS is the cloudflare apply's, which may land after this apply. Until the window (W130 P3) nothing outside the VPC
 # reaches it: no tunnel, no port; staff reach it through ECS Exec port forwarding. The window adds the console tunnel,
-# the map-edit token and the operator switches' Dagster path, and moves the host's human-decision tables
+# the map-edit token and the operator switches' Dagster path (the webserver's private name), and moves the host's human-decision tables
 # (config/table-moves.contract.json).
 
 locals {
@@ -51,6 +51,26 @@ resource "aws_vpc_security_group_egress_rule" "staff_tunnel" {
   from_port         = 7844
   to_port           = 7844
   cidr_ipv4         = "0.0.0.0/0"
+}
+
+# foundation-api's operator switches go to the AWS Dagster's webserver (run-now, stop; root ADR-0565 §4, W130d):
+# out to its port from this group, in to it from this group only.
+resource "aws_vpc_security_group_egress_rule" "staff_dagster" {
+  count                        = local.staff_cutover ? 1 : 0
+  security_group_id            = aws_security_group.staff.id
+  ip_protocol                  = "tcp"
+  from_port                    = local.dagster_webserver_port
+  to_port                      = local.dagster_webserver_port
+  referenced_security_group_id = aws_security_group.webserver.id
+}
+
+resource "aws_vpc_security_group_ingress_rule" "webserver_from_staff" {
+  count                        = local.staff_cutover ? 1 : 0
+  security_group_id            = aws_security_group.webserver.id
+  ip_protocol                  = "tcp"
+  from_port                    = local.dagster_webserver_port
+  to_port                      = local.dagster_webserver_port
+  referenced_security_group_id = aws_security_group.staff.id
 }
 
 resource "aws_cloudwatch_log_group" "staff" {
@@ -178,8 +198,8 @@ resource "aws_ecs_task_definition" "staff" {
     },
     {
       # The host's foundation-api settings (docker-compose.yml), on the task's loopback: only the console calls it. Its
-      # password reaches sqlx as PGPASSWORD (the URL names none). Without the host's switch directory an operator
-      # switch is refused before the ledger records it (state.rs, root ADR-0282 §3) until the window's Dagster path.
+      # password reaches sqlx as PGPASSWORD (the URL names none). With no switch directory its operator switches go to
+      # the AWS Dagster's webserver (dagster_switch_board.rs): run-now and stop; the rest are refused unrecorded.
       name      = "api"
       image     = var.runtime_image
       essential = true
@@ -193,6 +213,8 @@ resource "aws_ecs_task_definition" "staff" {
         ], local.staff_cutover ? [
         # The map-edit gateway, with this caller's own token (contract staff.map_edit_write_slot).
         { name = "FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL", value = local.staff_map_edit_url },
+        # The operator switches' Dagster: the webserver's private name (dagster.tf); a run-now launches the lane's job.
+        { name = "FOUNDATION_PLATFORM_DAGSTER_API_URL", value = "http://${aws_service_discovery_service.webserver.name}.${local.dagster.namespace}:${local.dagster_webserver_port}" },
       ] : [])
       secrets = concat([
         { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_runtime.arn}:password::" },

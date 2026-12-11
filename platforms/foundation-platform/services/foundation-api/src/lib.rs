@@ -8,6 +8,7 @@ use std::time::Duration;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
 
+mod dagster_switch_board;
 mod environment;
 mod identity_authorization;
 mod identity_http_client;
