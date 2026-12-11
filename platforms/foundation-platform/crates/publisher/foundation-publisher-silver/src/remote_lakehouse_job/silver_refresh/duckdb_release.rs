@@ -442,12 +442,17 @@ pub async fn append_release(
     let (stages, copies) = (root.join("stage"), root.join("release-copy"));
     remove_dead_stages(&stages)?;
     // The staged files live as long as the stage: it is kept until the append is done.
+    // Asked before the stage opens (a DuckDB connection is not Send across an await), just before
+    // the copy, the only step that reads the handoffs.
+    let work_store = match release.work_store {
+        Some(store) => Some(work_store_secret(store).await?),
+        None => None,
+    };
     let stage = DuckDbParquetStage::open_reading_lakehouse(&stages, &LakehouseRead::from_env()?)?;
-    if let Some(store) = release.work_store {
-        // Asked now, just before the copy, the only step that reads the handoffs.
+    if let Some(secret) = work_store {
         stage
             .connection()
-            .execute_batch(&work_store_secret(store).await?)
+            .execute_batch(&secret)
             .map_err(|_| anyhow::anyhow!("DuckDB refused the work store's credentials"))?;
     }
     let started = Instant::now();

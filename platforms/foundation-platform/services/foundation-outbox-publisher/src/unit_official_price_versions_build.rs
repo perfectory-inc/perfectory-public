@@ -188,6 +188,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 objects: &objects,
                 handoffs: &parts,
                 expected_rows: None,
+                work_store: None,
             },
         )
         .await?;
