@@ -83,13 +83,7 @@ pub(super) fn convert_fixture_via(
         );
         let mut rows = Vec::<Value>::new();
         for part in &report.parts {
-            let file = std::fs::File::open(temp.join(&part.object_key))?;
-            let mut text = String::new();
-            flate2::read::GzDecoder::new(file).read_to_string(&mut text)?;
-            let decoded = text
-                .lines()
-                .map(serde_json::from_str::<Value>)
-                .collect::<Result<Vec<_>, _>>()?;
+            let decoded = parquet_rows(&temp.join(&part.object_key))?;
             assert_eq!(decoded.len() as u64, part.rows);
             rows.extend(decoded);
         }
@@ -110,4 +104,21 @@ pub(super) fn fixture_named(text: &str, member: &str) -> anyhow::Result<Vec<u8>>
     )?;
     archive.write_all(text.as_bytes())?;
     Ok(archive.finish()?.into_inner())
+}
+
+/// A Parquet part's rows as JSON, in the order written, with `ingested_at_utc` in the one form the
+/// load takes (`release_compare_stage::typed`).
+fn parquet_rows(path: &std::path::Path) -> anyhow::Result<Vec<Value>> {
+    let connection = duckdb::Connection::open_in_memory()?;
+    let mut statement = connection.prepare(&format!(
+        "SELECT to_json(t)::VARCHAR FROM (SELECT * REPLACE (strftime(ingested_at_utc, '%Y-%m-%dT%H:%M:%SZ') \
+         AS ingested_at_utc) FROM read_parquet('{}')) t ORDER BY source_line_number",
+        crate::duckdb_parquet_stage::sql_path(path)?
+    ))?;
+    let rows = statement
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    rows.iter()
+        .map(|text| Ok(serde_json::from_str(text)?))
+        .collect()
 }

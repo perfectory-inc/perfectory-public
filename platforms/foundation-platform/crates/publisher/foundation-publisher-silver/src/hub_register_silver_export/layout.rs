@@ -140,8 +140,9 @@ impl Layout {
             "invalid streaming bounds"
         );
         ensure!(
-            self.handoff_suffix == ".jsonl.gz",
-            "unsupported handoff suffix"
+            self.handoff_suffix == super::HANDOFF_SUFFIX,
+            "unsupported handoff suffix: a HUB handoff part is {}",
+            super::HANDOFF_SUFFIX
         );
         ensure!(
             self.columns.keys().cloned().collect::<BTreeSet<_>>() == self.expected_columns,
@@ -235,17 +236,5 @@ impl Layout {
             .filter(|name| !name.contains('/'))
             .with_context(|| format!("{object_key} is not an object of {}", self.source))?;
         Ok(crate::hub_provider_release::ProviderMonth::of_file(name)?.vintage())
-    }
-
-    pub(super) fn value<'a>(&self, fields: &[&'a str], name: &str) -> anyhow::Result<&'a str> {
-        let index = self
-            .columns
-            .get(name)
-            .context("missing consumed HUB column")?
-            .index;
-        fields
-            .get(index)
-            .copied()
-            .context("HUB column index outside row")
     }
 }

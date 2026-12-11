@@ -139,3 +139,12 @@ ADR-0560 §4 는 이 레인들을 Spark 에 남겼다. 발행기의 커밋은 `m
 | 실측(노트북 8코어, threads 4) | 세종(36) 1,366,698행: 지금 handoff 와 행이 같다(양쪽 EXCEPT ALL 0), 2.4초(Fargate 의 지금 경로 88초). 경기(41) 45,077,714행: 풀기 34초 + DuckDB 116초(지금 경로 2,510초). |
 | 남은 것 | Fargate 에서 판 하나 시간(추정 20~30분)은 배포 뒤 첫 판이 잰다. 판 루프를 Dagster 파티션으로 옮기는 것은 다음 PR. |
 | handoff 자리(같은 날 덧붙임) | 이 레인들의 handoff 는 R2 가 아니라 계정 리전의 S3 작업 저장소(`collect.work_store`, W140 #2340)에 쓰고 읽는다. 내보내기는 `R2ObjectStorage::work_store` 로 쓰고, 커밋은 `Release::work_store` 가 있으면 단계에 `work_store_secret` 을 복사 직전에 만든다(복사 몇 분, 작업 역할 자격 수명 안). R2 로 쓰면 AWS 밖으로 나가는 인터넷 이그레스다. |
+
+## 덧붙임 2026-12-11: HUB 부분 레인도 DuckDB 로 Parquet 부분을 쓴다 (W138)
+
+| 무엇 | 내용 |
+|---|---|
+| 바뀐 것 | HUB 대장·인허가·에너지 계열(`hub_register_silver_export`, 레인 21개 + hub-lane-family)의 부분이 gzip JSON Lines 에서 Parquet(`.parquet`)으로 바뀐다. 행마다 JSON 을 만들던 작업자 풀(`workers.rs`)은 지운다. |
+| 어떻게 | Rust 는 ZIP 을 한 번 읽으며 행을 자른다(줄 번호, 값 속 줄바꿈 잇기, 칸 수가 틀린 행 거절, CRC). 받은 행은 원문 그대로 `DuckDB` 표에 Appender 로 넣는다. 매핑 `SELECT` 하나가 모든 스레드에서 `string_split`, PNU 조립, `sha256` 키, `raw_columns` 를 만든다. 결과는 `rows_per_part` 행씩 `PARTITION_BY` 로 나눈 Parquet 부분이 되고, 각 부분을 작업 저장소에 올린다. manifest 검사는 한 내보내기의 부분이 모두 Parquet 이거나 모두 gzip JSON Lines(전유공용면적)인지 본다. |
+| 같음 확인 | 건축인허가 도로대장 202611 판(243,216 행)의 운영 handoff 와 비교했다. 키, `raw_columns`, 이름 붙은 칸은 모든 행이 같다. PNU 는 시군구 12xxx 행 11,386 개만 다르다. 옛 handoff(12-04)는 이 행들을 46·29 로 바꿔 썼고, 지금 main 의 `standard_pnu_from_hub_register_codes_via` 는 바꾸지 않는다(ADR-0646). 새 경로는 지금 코드와 같다. 매핑은 0.38 초였다. |
+| 왜 | 공동주택가격 한 판이 102~111 분 걸렸다. 내보내기(약 80 분 추정)와 jsonl.gz 복사(1,017~1,178 초)가 대부분이었다. |

@@ -924,11 +924,6 @@ fn map_member(
 /// The column a mapped record carries its refusal in (`NULL` for a row the handoff holds).
 const REASON: &str = "refused_for";
 
-/// What Rust's `str::trim` takes off both ends (Unicode `White_Space`), as an RE2 class: the
-/// mapping trims as the record-at-a-time export did. `trim(text, characters)` would say the same
-/// and took three times as long on 세종's 1.37 million records (W138).
-const WHITE_SPACE: &str = "[\\x{09}-\\x{0D}\\x{20}\\x{85}\\x{A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}]";
-
 /// The cell names [`provider_csv::read_csv`] gives a record.
 fn cell(position: usize) -> String {
     format!("c{position:03}")
@@ -1045,8 +1040,8 @@ fn mapping_select(
         .iter()
         .map(|&position| {
             format!(
-                "regexp_replace({}, '^{WHITE_SPACE}+|{WHITE_SPACE}+$', '', 'g') AS {}",
-                cell(position),
+                "{} AS {}",
+                provider_csv::unicode_trim(&cell(position)),
                 trimmed(position)
             )
         })
