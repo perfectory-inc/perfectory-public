@@ -185,9 +185,15 @@ pub(crate) const REHEARSAL_EDITION_ENV: &str =
 /// Where a rehearsal writes what it built (create-only: a rehearsal's files are evidence).
 pub(crate) const REHEARSAL_DIR_ENV: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_REHEARSAL_DIR";
 
+/// The unit price Gold's versions table, the unit official price (root ADR-0190, ADR-0204, ADR-0564
+/// §9 차례 4; its name root ADR-0626's): built on AWS from its inputs' heads since B5 of the Basin
+/// move (root ADR-0635 addendum, W136), the registers pinned to the building profile's build
+/// (`host_pins`). Its readers read it (`Serves::Table`), so no run is a shadow; the unit-price
+/// lane's bake still names the Spark `gold.unit_price` left in Basin until it moves with the
+/// building lane it follows (W129), and the verdict is the T17 compare of one 시도 against it.
 pub(crate) const UNIT_PRICE_BUILD: KindBuild = KindBuild {
-    table: "gold.unit_price_versions",
-    lane: Serves::ByPnuLane("unit-price"),
+    table: "gold.unit_official_price",
+    lane: Serves::Table("gold.unit_official_price"),
     replaced: "gold.unit_price",
     job: "build-unit-price-versions",
     partitioning: Partitioning::Sido {

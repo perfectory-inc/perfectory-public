@@ -88,18 +88,16 @@ class Declared(unittest.TestCase):
         with self.assertRaises(ValueError):
             check.declared(run(), [definition], {})
 
-    def test_the_repository_s_shadow_lanes_declare_the_check(self):
+    def test_no_lane_of_the_repository_shadows_any_more(self):
         definitions = [json.loads(path.read_text(encoding="utf-8"))
                        for path in sorted((PLATFORM / "definitions").glob("*.definition.json"))]
-        for table in ("gold.unit_price_versions",):
-            with self.subTest(table=table):
-                self.assertEqual(check.declared(run(table=table), definitions, {}), [(table, "41")])
-        # A lane that took its table over shadows nothing and declares the check no more (root ADR-0564 §6-4).
+        # A lane that took its table over shadows nothing and declares the check no more (root ADR-0564 §6-4);
+        # the unit prices were the last shadow, built on AWS since B5 of the Basin move (W136).
         for table in ("gold.parcel_energy_use", "gold.parcel_register_master",
                       "gold.parcel_demolition", "gold.parcel_factory",
                       "gold.parcel_sub_parcel", "gold.parcel_building_permit",
                       "gold.lineage_review_queue", "gold.industrial_complex_profile", "gold.parcel_boundary",
-                      "gold.parcel_profile", "silver.unit_official_price"):
+                      "gold.parcel_profile", "silver.unit_official_price", "gold.unit_official_price"):
             with self.subTest(taken_over=table):
                 self.assertEqual(check.declared(run(table=table, shadow_of=None), definitions, {}), [])
                 self.assertEqual(check.declared(run(table=table), definitions, {}), [])
@@ -111,15 +109,18 @@ class Declared(unittest.TestCase):
     def test_a_commit_clears_the_last_head_s_record(self):
         with tempfile.TemporaryDirectory() as work:
             work = pathlib.Path(work)
-            (work / "summary.json").write_text(json.dumps(run(table="gold.unit_price_versions")), encoding="utf-8")
+            (work / "summary.json").write_text(json.dumps(run()), encoding="utf-8")
+            definitions = work / "definitions"
+            definitions.mkdir()
+            (definitions / "lane.definition.json").write_text(json.dumps(DEFINITION), encoding="utf-8")
             state = work / "state.json"
             state.write_text(json.dumps({"completed": True}), encoding="utf-8")
-            done = cli("declared", str(work / "summary.json"), str(PLATFORM / "definitions"), str(state))
-            self.assertEqual(done.stdout.split(), ["gold.unit_price_versions", "41"])
+            done = cli("declared", str(work / "summary.json"), str(definitions), str(state))
+            self.assertEqual(done.stdout.split(), [TABLE, "11"])
             self.assertFalse(state.exists())
             judged = {"gold.parcel_energy_use": {"completed": True}, check.LAST: "gold.parcel_energy_use"}
             state.write_text(json.dumps(judged), encoding="utf-8")
-            cli("declared", str(work / "summary.json"), str(PLATFORM / "definitions"), str(state))
+            cli("declared", str(work / "summary.json"), str(definitions), str(state))
             self.assertEqual(json.loads(state.read_text(encoding="utf-8")), {check.LAST: "gold.parcel_energy_use"},
                              "a new head keeps only which table was judged last")
 

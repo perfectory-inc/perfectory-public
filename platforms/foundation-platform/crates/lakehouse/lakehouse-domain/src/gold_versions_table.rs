@@ -413,7 +413,7 @@ mod tests {
                 &crate::building_panel::GOLD_BUILDING_PANEL,
             ),
             (
-                "gold.unit_price_versions",
+                "gold.unit_official_price",
                 ["pnu", "building_id"].as_slice(),
                 &crate::unit_price_panel::GOLD_UNIT_PRICE_PANEL,
             ),

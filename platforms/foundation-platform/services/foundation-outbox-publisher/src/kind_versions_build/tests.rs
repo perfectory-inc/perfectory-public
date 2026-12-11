@@ -270,3 +270,22 @@ fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> any
     }
     Ok(())
 }
+
+/// The unit prices' registers follow the building Gold's build (root ADR-0190): its versions table,
+/// the building profile, serves its readers itself on AWS (root ADR-0646 PR 4a), so the pins are its
+/// own build's; the Spark `gold.building_panel` left in Basin is no build a run there can read.
+#[test]
+fn the_unit_prices_follow_the_building_profile_s_own_build() -> anyhow::Result<()> {
+    let contract: Value = serde_json::from_str(REBUILD_CONTRACT)?;
+    let followed = contract["tables"][UNIT_PRICE_BUILD.replaced]["pins_from"]["gold_table"]
+        .as_str()
+        .context("the unit prices follow no Gold")?;
+    assert_eq!(
+        lakehouse_domain::versions_of(followed),
+        Some(BUILDING_PROFILE_BUILD.table)
+    );
+    assert!(serves_itself(BUILDING_PROFILE_BUILD.table));
+    assert!(serves_itself(UNIT_PRICE_BUILD.table));
+    assert!(!serves_itself(followed), "{followed} is no versions table");
+    Ok(())
+}
