@@ -444,6 +444,44 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         tick(cursor)
         self.assertEqual(len(self.topic.messages), 1)
 
+    def test_the_checks_are_read_in_one_read_a_tick_and_a_running_one_alone(self):
+        # W136 2026-12-11: read one by one, each sensor's 160 checks held the code server's 0.25 vCPU at its limit and
+        # the incident sensor's tick past its 60 s.
+        from dagster import AssetCheckResult, AssetCheckSpec, MaterializeResult, asset, materialize
+
+        @asset(check_specs=[AssetCheckSpec(name, asset="fold") for name in ("one", "two")])
+        def fold():
+            yield MaterializeResult()
+            yield AssetCheckResult(check_name="one", passed=False)
+            yield AssetCheckResult(check_name="two", passed=True, metadata={"rows": 1})
+
+        materialize([fold], instance=self.instance)
+        keys = sorted(fold.check_keys, key=lambda key: key.name)
+        alone = [self.alerts.newest_evaluation(self.instance, key) for key in keys]
+        storage = self.instance.event_log_storage
+        with mock.patch.object(type(storage), "get_asset_check_execution_history",
+                               side_effect=AssertionError("a completed check is not read alone")):
+            together = self.alerts.newest_evaluations(self.instance, keys)
+        self.assertEqual([together[key] for key in keys], alone)
+        self.assertEqual([(passed, metadata) for _, passed, metadata, _ in alone], [(False, set()), (True, {"rows"})])
+
+    def test_a_tick_that_failed_does_not_make_the_next_minutes_judge_behind_again(self):
+        # W136 2026-12-11: a failed tick saves no cursor; the hour's judgement is due only in its first minutes.
+        from dagster import Definitions
+
+        repository = Definitions(assets=[]).get_repository_def()
+        hour = 1_800_000_000.0
+        state = {"open": {}}
+        with mock.patch.object(self.alerts, "behind_loads", return_value={}) as judged:
+            for at in (hour + 4 * 60, hour + 30 * 60):
+                self.alerts.judge_behind(self.instance, repository.asset_graph, dict(state), at)
+            self.assertEqual(judged.call_count, 0, "past the hour's first minutes, an unsaved cursor judges nothing")
+            self.alerts.judge_behind(self.instance, repository.asset_graph, dict(state), hour + 60)
+            self.assertEqual(judged.call_count, 1)
+            saved = {"open": {}, "behind_read": hour + 60}
+            self.alerts.judge_behind(self.instance, repository.asset_graph, saved, hour + 120)
+            self.assertEqual(judged.call_count, 1, "a saved hour is judged once")
+
     def test_the_location_loads_the_two_sensors(self):
         names = {sensor.name for sensor in self.alerts.definitions().sensors}
         self.assertEqual(names, {"alarm_on_lane_incidents", "alarm_on_check_failure"})
