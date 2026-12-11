@@ -54,7 +54,7 @@
     }
   },
   "handoff_prefix": "work/hubgokr__building_permit_annex_parking",
-  "handoff_suffix": ".jsonl.gz",
+  "handoff_suffix": ".parquet",
   "handoff_layout": "manifest_parts",
   "rows_per_part": 1000000,
   "max_row_bytes": 1048576,

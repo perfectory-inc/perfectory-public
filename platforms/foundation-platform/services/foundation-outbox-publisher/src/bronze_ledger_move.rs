@@ -5,8 +5,9 @@
 //! runs on AWS. The two are not connected (ADR-0616 A1b). A load that plans from the ledger
 //! (`plan-silver-load-objects`) on AWS must see the objects the host collected, so the rows move:
 //!
-//! - `export-bronze-ledger-rows` (the host job `bronze_ledger_export`): for each named source with no export
-//!   yet, while none of its writers is running, its rows as `to_jsonb` lines, one gzip JSON Lines object,
+//! - `export-bronze-ledger-rows` (the host job `bronze_ledger_export`): for every source the host's ledger
+//!   holds a Bronze object of and no export yet, while none of its writers is running (W136, coordinator
+//!   2026-12-11: the host retires, so a lane that moves after it imports the rows from their export), its rows as `to_jsonb` lines, one gzip JSON Lines object,
 //!   create-only, at `control/evidence/ledger_move/<date>-<source>.jsonl.gz` (a header line, then one line
 //!   per row; the evidence form of root ADR-0626 §6-2). A source the host never wrote gets a header alone.
 //! - `import-bronze-ledger-rows` (the rollout's one-off on AWS, `collect_lane.py import-ledger`): one export
@@ -48,7 +49,6 @@ use foundation_shared_kernel::settings;
 pub(crate) const EXPORT_PREFIX: &str = "control/evidence/ledger_move/";
 pub(crate) const EXPORT_SUFFIX: &str = ".jsonl.gz";
 const SCHEMA: &str = "foundation-platform.bronze_ledger_rows.v1";
-const SOURCES_ENV: &str = "FOUNDATION_PLATFORM_LEDGER_EXPORT_SOURCES";
 const OBJECT_ENV: &str = "FOUNDATION_PLATFORM_LEDGER_IMPORT_OBJECT";
 /// The ledger's tables an export holds, in the order an import writes them. An export written before the
 /// measurements moved holds none of the last two, and its header counts none.
@@ -241,19 +241,23 @@ async fn export_lines(pool: &PgPool, slug: &str) -> anyhow::Result<SourceExport>
     })
 }
 
-/// Exports every named source that has no export yet, then each moved table group once (`table_move`).
+/// Exports every source the host's ledger holds a Bronze object of that has no export yet, then each moved
+/// table group once (`table_move`).
 ///
 /// # Errors
 /// The configuration, the ledger or R2 cannot be read, a writer of a source is running, a source carries
 /// rows this move does not, foundation-api can still write a moved table, or an export cannot be written.
 pub async fn export() -> anyhow::Result<()> {
-    let slugs: BTreeSet<String> = settings::required(SOURCES_ENV)?
-        .split(',')
-        .map(str::trim)
-        .filter(|slug| !slug.is_empty())
-        .map(str::to_owned)
-        .collect();
     let pool = ledger_from_env().await?;
+    let slugs: BTreeSet<String> = sqlx::query_scalar(
+        "SELECT DISTINCT sc.slug FROM catalog.source_catalog sc \
+         WHERE EXISTS (SELECT 1 FROM catalog.bronze_object bo WHERE bo.source_catalog_id = sc.id)",
+    )
+    .fetch_all(&pool)
+    .await
+    .context("failed to list the ledger's sources")?
+    .into_iter()
+    .collect();
     let storage = R2ObjectStorage::from_config(
         R2ObjectStorageConfig::from_env()
             .context("the ledger export writes with the lakehouse writer key")?,

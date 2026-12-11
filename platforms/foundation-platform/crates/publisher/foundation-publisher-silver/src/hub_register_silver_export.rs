@@ -35,34 +35,42 @@ mod sub_parcel_tests;
 mod temporary_building_tests;
 #[cfg(test)]
 mod test_support;
-mod workers;
 mod zip_stream;
 
 use std::{
     collections::BTreeMap,
-    io::{BufRead, BufReader, Read, Seek, Write},
+    io::{BufRead, BufReader, Read, Seek},
     path::PathBuf,
 };
 
 use anyhow::{ensure, Context};
 use chrono::Utc;
-use flate2::{write::GzEncoder, Compression, Crc};
-use foundation_outbox::R2ObjectStorage;
-use foundation_shared_kernel::{
-    pnu::{standard_pnu_from_hub_register_codes_via, SigunguCrosswalk},
-    Pnu,
-};
+use flate2::Crc;
+use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
+use foundation_shared_kernel::pnu::SigunguCrosswalk;
 use serde::Serialize;
+#[cfg(test)]
 use serde_json::{json, Value};
+#[cfg(test)]
 use sha2::Digest;
+#[cfg(test)]
+use std::io::Write;
 use uuid::Uuid;
 
-use crate::silver_handoff_io::{
-    bronze_reader, open_sink, open_source, refuse_existing_outputs, HandoffSink, InputSource,
-    OutputSink, PendingOutput, SeekableSource, GZIP_LEVEL,
+use crate::{
+    data_go_kr_file_data_stage::literal,
+    duckdb_parquet_stage::{sql_path, DuckDbParquetStage},
+    provider_csv::unicode_trim as trimmed,
+    silver_handoff_io::{
+        bronze_reader, open_sink, open_source, refuse_existing_outputs, HandoffSink, InputSource,
+        OutputSink, PendingOutput, SeekableSource,
+    },
 };
 use foundation_shared_kernel::settings::{self, setting};
 pub use layout::Layout;
+
+/// Every HUB handoff part is Parquet (W138).
+const HANDOFF_SUFFIX: &str = ".parquet";
 
 const GENERATED_COLUMNS: [&str; 8] = [
     "pnu",
@@ -256,7 +264,9 @@ pub async fn run(env: &str, layout: Layout) -> anyhow::Result<()> {
     };
     let manifest = config.output(&format!("{}/manifest.json", config.object_stem()?));
     refuse_existing_outputs(&manifest, config.summary_path.as_deref())?;
-    let storage = R2ObjectStorage::from_env()?;
+    // The parts and their manifest go to the work store (W140): the run that wrote them reads them
+    // back, inside AWS.
+    let storage = R2ObjectStorage::work_store(&WorkStoreSettings::from_env()?).await?;
     ensure!(
         !storage.object_exists(&output_name(&manifest)).await?,
         "completed handoff manifest already exists; use it for loading"
@@ -291,137 +301,113 @@ pub async fn run(env: &str, layout: Layout) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn finish_part(writer: GzEncoder<HandoffSink>, key: String, rows: u64) -> anyhow::Result<Part> {
-    let bytes = writer
-        .finish()
-        .context("failed to finish handoff gzip")?
-        .finish()?;
-    Ok(Part {
-        object_key: key,
-        rows,
-        bytes,
-    })
-}
-
-/// The rows of one handoff part, as the reader cut them from the ZIP member.
+/// The rows of one chunk, as the reader cut them from the ZIP member.
 struct Chunk {
-    part_number: usize,
     /// The rows' bytes, without their line endings, one after another.
     bytes: Vec<u8>,
     /// Each row's source line number and where its bytes end in `bytes`.
     rows: Vec<(u64, usize)>,
 }
 
-/// What a worker wrote for one chunk.
-struct Written {
-    part_number: usize,
-    part: Part,
-    pnu_ok: u64,
-    extra_pnu_ok: BTreeMap<String, u64>,
-}
-
-/// Workers that encode and upload parts beside the reader, sized from the cores and the memory
-/// this process may use and the first chunk the reader cut (`workers`).
-fn export_workers(layout: &Layout, first: Option<&Chunk>) -> usize {
-    let Some(first) = first else {
-        return 1;
-    };
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
-    let available = crate::process_memory::available_bytes();
-    let chunk = workers::chunk_bytes(first.bytes.len(), first.rows.len());
-    let workers = workers::export_workers(
-        cores,
-        available,
-        chunk,
-        workers::worker_overhead_bytes(layout.max_row_bytes),
-    );
-    tracing::info!(
-        workers,
-        cores,
-        available_bytes = available,
-        chunk_bytes = chunk,
-        "HUB export workers sized"
-    );
-    workers
-}
-
+/// Converts the member on `DuckDB` (W138): the reader frames each row (its line, a value's line
+/// break joined, a wrong width refused, the member's CRC) and appends it as it is; one `SELECT`
+/// maps every row on every thread the engine has, into Parquet parts of `rows_per_part` rows.
 fn convert<R: Read + Seek>(
     source: R,
     config: &Config,
     layout: &Layout,
     sigungu_crosswalk: &SigunguCrosswalk,
-    open: impl Fn(&OutputSink) -> anyhow::Result<HandoffSink> + Sync,
+    open: impl Fn(&OutputSink) -> anyhow::Result<HandoffSink>,
 ) -> anyhow::Result<Report> {
     layout.validate()?;
     let member = zip_stream::open(source, |name| layout.accepts_member(name))?;
     let mut report = Report::new(config, layout);
     report.sigungu_crosswalk = sigungu_crosswalk.provenance().clone();
     let attempt = format!("{}/run={}", config.object_stem()?, Uuid::new_v4());
-    // To the second and `Z`, as every other export writes it: the load refuses any other form
-    // (2026-11-21: nine lanes failed on `...829434156+00:00`).
-    let ingested_at = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let stage = DuckDbParquetStage::open(&std::env::temp_dir())?;
+    let connection = stage.connection();
+    connection.execute_batch("CREATE TABLE staged (ordinal UBIGINT, line UBIGINT, row VARCHAR)")?;
     let mut chunks = ChunkReader::new(member.decoder, layout)?;
-    // The first chunk is cut before the workers start: its size is what sizes them.
-    let first = chunks.next_chunk(layout, &mut report)?;
-    let workers = export_workers(layout, first.as_ref());
-    let (sender, receiver) = std::sync::mpsc::sync_channel::<Chunk>(workers);
-    let receiver = std::sync::Mutex::new(receiver);
-    let encode = |chunk: Chunk| {
-        write_part(
-            &chunk,
-            config,
-            layout,
-            sigungu_crosswalk,
-            &attempt,
-            &ingested_at,
-            &open,
-        )
-    };
-    let (read, written) = std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..workers)
-            .map(|_| scope.spawn(|| work(&receiver, &encode)))
-            .collect();
-        let read = send_chunks(first, &mut chunks, layout, &mut report, &sender);
-        // Closing the channel lets every worker finish what was sent and stop.
-        drop(sender);
-        let mut written = Vec::new();
-        let mut failure = None;
-        for handle in handles {
-            match handle.join() {
-                Ok(Ok(parts)) => written.extend(parts),
-                Ok(Err(error)) => failure = failure.or(Some(error)),
-                Err(_) => {
-                    failure = failure.or(Some(anyhow::anyhow!("a HUB export worker panicked")));
-                }
+    {
+        let mut appender = connection.appender("staged")?;
+        let mut ordinal = 0_u64;
+        while let Some(chunk) = chunks.next_chunk(layout, &mut report)? {
+            let mut start = 0;
+            for &(line, end) in &chunk.rows {
+                let text = std::str::from_utf8(&chunk.bytes[start..end])
+                    .context("HUB row is not UTF-8")?;
+                start = end;
+                ordinal += 1;
+                appender.append_row(duckdb::params![ordinal, line, text])?;
             }
         }
-        (read, failure.map_or(Ok(written), Err))
-    });
-    read?;
+        appender.flush()?;
+    }
     let (decoder, crc) = chunks.finish();
-    let mut written = written?;
     ensure!(
         decoder.total_in() == member.compressed_bytes
             && decoder.total_out() == member.uncompressed_bytes
             && crc == member.crc32,
         "HUB ZIP CRC/size integrity check failed"
     );
-    written.sort_by_key(|part| part.part_number);
-    ensure!(
-        written
-            .iter()
-            .enumerate()
-            .all(|(index, part)| part.part_number == index + 1),
-        "HUB export parts are not contiguous"
-    );
-    for part in written {
-        report.rows_emitted += part.part.rows;
-        report.pnu_ok += part.pnu_ok;
-        report.pnu_bad += part.part.rows - part.pnu_ok;
-        for (name, ok) in part.extra_pnu_ok {
-            *report.extra_pnu_ok.entry(name).or_default() += ok;
+    let parts = stage.directory().join("parts");
+    let part_key = output_name(&config.output(&format!("{attempt}/part-")));
+    connection
+        .execute_batch(&format!(
+            "COPY ({}) TO '{}' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (part))",
+            mapping_select(layout, config, sigungu_crosswalk, &part_key)?,
+            sql_path(&parts)?
+        ))
+        .context("DuckDB could not map the HUB rows")?;
+    let extra: Vec<&String> = layout.extra_pnus.keys().collect();
+    let counts = std::iter::once(if layout.parcel_link.is_some() {
+        "0".to_owned()
+    } else {
+        "count(pnu)".to_owned()
+    })
+    .chain(extra.iter().map(|name| format!("count({name})")))
+    .collect::<Vec<_>>()
+    .join(", ");
+    let mut statement = connection.prepare(&format!(
+        "SELECT part, count(*), {counts} FROM read_parquet('{}/*/*.parquet', hive_partitioning = true) \
+         GROUP BY part ORDER BY part",
+        sql_path(&parts)?
+    ))?;
+    let tallies = statement
+        .query_map([], |row| {
+            let mut values = Vec::with_capacity(extra.len() + 3);
+            for index in 0..extra.len() + 3 {
+                values.push(row.get::<_, u64>(index)?);
+            }
+            Ok(values)
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    for (index, tally) in tallies.iter().enumerate() {
+        let number = tally[0];
+        ensure!(
+            usize::try_from(number)? == index + 1,
+            "HUB export parts are not contiguous"
+        );
+        let output = config.output(&format!("{attempt}/part-{number:04}{HANDOFF_SUFFIX}"));
+        let mut sink = open(&output)?;
+        let file = parts.join(format!("part={number}")).join("data_0.parquet");
+        std::io::copy(
+            &mut std::fs::File::open(&file)
+                .with_context(|| format!("the part file {} is missing", file.display()))?,
+            &mut sink,
+        )?;
+        let bytes = sink.finish()?;
+        report.rows_emitted += tally[1];
+        report.pnu_ok += tally[2];
+        report.pnu_bad += tally[1] - tally[2];
+        for (name, ok) in extra.iter().zip(&tally[3..]) {
+            *report.extra_pnu_ok.entry((*name).clone()).or_default() += ok;
         }
-        report.parts.push(part.part);
+        report.parts.push(Part {
+            object_key: output_name(&output),
+            rows: tally[1],
+            bytes,
+        });
     }
     ensure!(
         report.rows_read > 0 && report.rows_emitted > 0,
@@ -439,7 +425,6 @@ struct ChunkReader<D> {
     /// Physical lines read: a row's line number is its first line's.
     lines_read: u64,
     rows_per_part: usize,
-    next_part: usize,
 }
 
 impl<D: Read> ChunkReader<D> {
@@ -450,7 +435,6 @@ impl<D: Read> ChunkReader<D> {
             line: Vec::new(),
             lines_read: 0,
             rows_per_part: usize::try_from(layout.rows_per_part)?,
-            next_part: 1,
         })
     }
 
@@ -462,7 +446,6 @@ impl<D: Read> ChunkReader<D> {
         report: &mut Report,
     ) -> anyhow::Result<Option<Chunk>> {
         let mut chunk = Chunk {
-            part_number: self.next_part,
             bytes: Vec::new(),
             rows: Vec::new(),
         };
@@ -506,7 +489,6 @@ impl<D: Read> ChunkReader<D> {
         }
         chunk.bytes.shrink_to_fit();
         chunk.rows.shrink_to_fit();
-        self.next_part += 1;
         Ok(Some(chunk))
     }
 
@@ -540,95 +522,6 @@ impl<D: Read> ChunkReader<D> {
     }
 }
 
-/// Sends `first` and every later chunk to the workers, in order.
-fn send_chunks<D: Read>(
-    first: Option<Chunk>,
-    chunks: &mut ChunkReader<D>,
-    layout: &Layout,
-    report: &mut Report,
-    sender: &std::sync::mpsc::SyncSender<Chunk>,
-) -> anyhow::Result<()> {
-    let mut next = first;
-    while let Some(chunk) = next {
-        sender
-            .send(chunk)
-            .map_err(|_| anyhow::anyhow!("every HUB export worker stopped"))?;
-        next = chunks.next_chunk(layout, report)?;
-    }
-    Ok(())
-}
-
-/// One worker: writes every chunk it receives until the channel closes. After a failure it keeps
-/// receiving and dropping chunks, so the reader never waits on a channel nobody drains.
-fn work(
-    receiver: &std::sync::Mutex<std::sync::mpsc::Receiver<Chunk>>,
-    encode: &(impl Fn(Chunk) -> anyhow::Result<Written> + Sync),
-) -> anyhow::Result<Vec<Written>> {
-    let mut written = Vec::new();
-    let mut failure = None;
-    loop {
-        let next = receiver
-            .lock()
-            .map_err(|_| anyhow::anyhow!("a HUB export worker panicked"))?
-            .recv();
-        let Ok(chunk) = next else { break };
-        if failure.is_none() {
-            match encode(chunk) {
-                Ok(part) => written.push(part),
-                Err(error) => failure = Some(error),
-            }
-        }
-    }
-    failure.map_or(Ok(written), Err)
-}
-
-fn write_part(
-    chunk: &Chunk,
-    config: &Config,
-    layout: &Layout,
-    sigungu_crosswalk: &SigunguCrosswalk,
-    attempt: &str,
-    ingested_at: &str,
-    open: &impl Fn(&OutputSink) -> anyhow::Result<HandoffSink>,
-) -> anyhow::Result<Written> {
-    let output = config.output(&format!(
-        "{attempt}/part-{:04}{}",
-        chunk.part_number, layout.handoff_suffix
-    ));
-    let part_key = output_name(&output);
-    let mut writer = GzEncoder::new(open(&output)?, Compression::new(GZIP_LEVEL));
-    let mut pnu_ok = 0;
-    let mut extra_pnu_ok = BTreeMap::<String, u64>::new();
-    let mut start = 0;
-    for &(line_number, end) in &chunk.rows {
-        let text = std::str::from_utf8(&chunk.bytes[start..end]).context("HUB row is not UTF-8")?;
-        start = end;
-        let fields: Vec<_> = text.split('|').collect();
-        let (row, ok, extra) = make_row(
-            layout,
-            config,
-            sigungu_crosswalk,
-            &fields,
-            line_number,
-            &part_key,
-            ingested_at,
-        )?;
-        pnu_ok += u64::from(ok);
-        for name in extra {
-            *extra_pnu_ok.entry(name.to_owned()).or_default() += 1;
-        }
-        serde_json::to_writer(&mut writer, &row)?;
-        writer.write_all(b"\n")?;
-    }
-    let rows = u64::try_from(chunk.rows.len())?;
-    Ok(Written {
-        part_number: chunk.part_number,
-        part: finish_part(writer, part_key, rows)?,
-        pnu_ok,
-        extra_pnu_ok,
-    })
-}
-
 fn valid_width(
     layout: &Layout,
     count: usize,
@@ -655,100 +548,106 @@ fn valid_width(
     Ok(false)
 }
 
-/// One handoff row, whether it got its `pnu`, and the extra PNU columns that got one.
-fn make_row<'l>(
-    layout: &'l Layout,
-    config: &Config,
-    sigungu_crosswalk: &SigunguCrosswalk,
-    fields: &[&str],
-    line_number: u64,
-    part_key: &str,
-    ingested_at: &str,
-) -> anyhow::Result<(Value, bool, Vec<&'l str>)> {
-    // A linked layout composes no PNU (root ADR-0404): every row counts as `pnu_bad`, so the
-    // manifest's row accounting holds unchanged.
-    let pnu = match layout.parcel_link {
-        Some(_) => None,
-        None => compose_pnu(layout, sigungu_crosswalk, fields, PRIMARY_PNU)?,
-    };
-    let pnu_ok = pnu.is_some();
-    let mut row = serde_json::Map::new();
-    for name in layout.columns.keys() {
-        row.insert(name.clone(), json!(layout.value(fields, name)?));
-    }
-    match &layout.row_key {
-        None => {}
-        Some(layout::RowKey::Sha256OfRow) => {
-            // The fields joined back are the row's text exactly: it was split on every `|`.
-            let digest = sha2::Sha256::digest(fields.join("|").as_bytes());
-            row.insert("mgmt_key".into(), json!(format!("{digest:x}")));
-        }
-        Some(layout::RowKey::JoinedColumns(names)) => {
-            let parts = names
-                .iter()
-                .map(|name| layout.value(fields, name).map(str::trim))
-                .collect::<anyhow::Result<Vec<_>>>()?;
-            row.insert("mgmt_key".into(), json!(parts.join("|")));
-        }
-    }
-    let mut extra_ok = Vec::new();
-    for (name, inputs) in &layout.extra_pnus {
-        // Another parcel's 지번 often keeps a 시군구 code retired since (부속지번 2026-10: codes the
-        // registers' own 지번 never use). The crosswalk refusing one leaves this PNU null and
-        // counted, not the run failed; the raw codes stay for the resolver (root ADR-0395 §3).
-        let extra = compose_pnu(layout, sigungu_crosswalk, fields, inputs.names())
-            .ok()
-            .flatten();
-        if extra.is_some() {
-            extra_ok.push(name.as_str());
-        }
-        row.insert(name.clone(), json!(extra));
-    }
-    row.extend(GENERATED_COLUMNS.into_iter().map(str::to_owned).zip([
-        json!(pnu),
-        json!(fields),
-        json!(config.vintage),
-        json!(config.input_object_key),
-        json!(part_key),
-        json!(line_number),
-        json!(config.source_snapshot_id),
-        json!(ingested_at),
-    ]));
-    if layout.parcel_link.is_some() {
-        row.remove("pnu");
-    }
-    Ok((Value::Object(row), pnu_ok, extra_ok))
-}
-
 /// The row's own 지번, which every HUB layout consumes under these names (`Layout::validate`).
 const PRIMARY_PNU: [&str; 5] = ["sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"];
 
-fn compose_pnu(
+/// The `SELECT` that maps `staged` to the handoff's rows, with `part` (the rows' part number by
+/// their order) to cut the parts by. A field is the row split on every `|`, as the provider
+/// writes it; `raw_columns` is the whole split.
+fn mapping_select(
     layout: &Layout,
+    config: &Config,
     sigungu_crosswalk: &SigunguCrosswalk,
-    fields: &[&str],
-    [sigungu, bjdong, san, bon, bu]: [&str; 5],
-) -> anyhow::Result<Option<String>> {
-    let sigungu = layout.value(fields, sigungu)?.trim();
-    let bjdong = layout.value(fields, bjdong)?.trim();
-    let bon = layout.value(fields, bon)?.trim();
-    let bu = layout.value(fields, bu)?.trim();
-    if ![(sigungu, 5, 5), (bjdong, 5, 5), (bon, 1, 4), (bu, 1, 4)]
-        .into_iter()
-        .all(|(value, min, max)| {
-            (min..=max).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit())
-        })
-    {
-        return Ok(None);
+    part_key: &str,
+) -> anyhow::Result<String> {
+    let field = |name: &str| -> anyhow::Result<String> {
+        let index = layout
+            .columns
+            .get(name)
+            .context("missing consumed HUB column")?
+            .index;
+        ensure!(index < layout.column_count, "HUB column index outside row");
+        Ok(format!("f[{}]", index + 1))
+    };
+    let mut columns = layout
+        .columns
+        .keys()
+        .map(|name| Ok(format!("{} AS {name}", field(name)?)))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    match &layout.row_key {
+        None => {}
+        // The row's text exactly: the fields joined back are the row.
+        Some(layout::RowKey::Sha256OfRow) => columns.push("sha256(row) AS mgmt_key".to_owned()),
+        Some(layout::RowKey::JoinedColumns(names)) => {
+            let parts = names
+                .iter()
+                .map(|name| Ok(trimmed(&field(name)?)))
+                .collect::<anyhow::Result<Vec<_>>>()?;
+            columns.push(format!("concat_ws('|', {}) AS mgmt_key", parts.join(", ")));
+        }
     }
-    Ok(standard_pnu_from_hub_register_codes_via(
-        sigungu_crosswalk,
-        sigungu,
-        bjdong,
-        layout.value(fields, san)?,
-        bon,
-        bu,
-    )?
-    .and_then(|value| Pnu::parse(value).ok())
-    .map(String::from))
+    let placeholders = sigungu_crosswalk
+        .placeholders()
+        .map(literal)
+        .collect::<Vec<_>>();
+    let compose = |[sigungu, bjdong, san, bon, bu]: [&str; 5]| -> anyhow::Result<String> {
+        let [sigungu, bjdong, bon, bu] =
+            [sigungu, bjdong, bon, bu].map(|name| field(name).map(|f| trimmed(&f)));
+        let (sigungu, bjdong, bon, bu) = (sigungu?, bjdong?, bon?, bu?);
+        let san = trimmed(&field(san)?);
+        // `SigunguCrosswalk::is_placeholder`: a declared placeholder, or a 시도's own code (`…000`).
+        let placeholder = if placeholders.is_empty() {
+            format!("{sigungu} LIKE '%000'")
+        } else {
+            format!(
+                "{sigungu} IN ({}) OR {sigungu} LIKE '%000'",
+                placeholders.join(", ")
+            )
+        };
+        // standard_pnu_from_hub_register_codes_via: a placeholder, a part that is not its digits,
+        // or a 대지구분 other than 대지 (0) and 산 (1) composes none (ADR 0023, ADR-0142).
+        Ok(format!(
+            "CASE WHEN regexp_full_match({sigungu}, '[0-9]{{5}}') \
+             AND regexp_full_match({bjdong}, '[0-9]{{5}}') \
+             AND regexp_full_match({bon}, '[0-9]{{1,4}}') \
+             AND regexp_full_match({bu}, '[0-9]{{1,4}}') \
+             AND {san} IN ('0', '1') AND NOT ({placeholder}) \
+             THEN {sigungu} || {bjdong} || CASE {san} WHEN '0' THEN '1' ELSE '2' END \
+             || lpad({bon}, 4, '0') || lpad({bu}, 4, '0') END"
+        ))
+    };
+    // A linked layout composes no PNU (root ADR-0404).
+    if layout.parcel_link.is_none() {
+        columns.push(format!("{} AS pnu", compose(PRIMARY_PNU)?));
+    }
+    for (name, inputs) in &layout.extra_pnus {
+        columns.push(format!("{} AS {name}", compose(inputs.names())?));
+    }
+    columns.extend([
+        "f AS raw_columns".to_owned(),
+        format!("{} AS vintage", literal(&config.vintage)),
+        format!("{} AS source_record_id", literal(&config.input_object_key)),
+        format!(
+            "{} || printf('%04d', part) || {} AS source_part_id",
+            literal(part_key),
+            literal(HANDOFF_SUFFIX)
+        ),
+        "line::BIGINT AS source_line_number".to_owned(),
+        format!(
+            "{} AS source_snapshot_id",
+            literal(&config.source_snapshot_id)
+        ),
+        // To the second, as every other export writes it (2026-11-21: the load refused another form).
+        format!(
+            "TIMESTAMP {} AS ingested_at_utc",
+            literal(&Utc::now().format("%Y-%m-%d %H:%M:%S").to_string())
+        ),
+        "part".to_owned(),
+    ]);
+    Ok(format!(
+        "SELECT {} FROM (SELECT line, row, string_split(row, '|') AS f, \
+         (ordinal - 1) // {} + 1 AS part FROM staged)",
+        columns.join(", "),
+        layout.rows_per_part
+    ))
 }

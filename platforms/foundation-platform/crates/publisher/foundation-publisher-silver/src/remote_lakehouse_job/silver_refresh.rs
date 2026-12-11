@@ -553,6 +553,17 @@ pub(super) fn validate_manifest(
         .strip_suffix(".zip")
         .context("a hub source is a ZIP")?;
     let base = format!("{prefix}/{stem}/run=");
+    // One export writes every part in one form: Parquet (the HUB engine, W138) or gzip JSON Lines
+    // (the unit areas).
+    let suffix = [".parquet", ".jsonl.gz"]
+        .into_iter()
+        .find(|suffix| {
+            manifest
+                .parts
+                .first()
+                .is_some_and(|part| part.object_key.ends_with(suffix))
+        })
+        .context("a manifest part is neither Parquet nor gzip JSON Lines")?;
     let mut attempt = None;
     for (index, part) in manifest.parts.iter().enumerate() {
         let rest = part
@@ -563,7 +574,7 @@ pub(super) fn validate_manifest(
             .split_once('/')
             .context("a manifest part has no attempt")?;
         ensure!(
-            name == format!("part-{:04}.jsonl.gz", index + 1)
+            name == format!("part-{:04}{suffix}", index + 1)
                 && !this_attempt.is_empty()
                 && *attempt.get_or_insert(this_attempt) == this_attempt
                 && part.rows > 0
@@ -677,7 +688,11 @@ async fn refresh_parts(
         .as_deref()
         .context("a part lane has a handoff prefix")?;
     let key = manifest_key(prefix, release)?;
-    let storage = foundation_outbox::R2ObjectStorage::from_env().context("a part lane reads R2")?;
+    // W140: the parts and their manifest are in the work store, written and read inside AWS.
+    let work_store = foundation_outbox::object_storage::WorkStoreSettings::from_env()?;
+    let storage = foundation_outbox::R2ObjectStorage::work_store(&work_store)
+        .await
+        .context("a part lane reads the work store")?;
     let mut manifest = read_manifest(&storage, &key).await?;
     if let Some(manifest) = &manifest {
         validate_manifest(manifest, prefix, release)?;
@@ -719,15 +734,11 @@ async fn refresh_parts(
         manifest = Some(published);
     }
     let manifest = manifest.context("a part load has a manifest")?;
-    let bucket = super::required_lookup(
-        &mut |name: &str| settings::one(name).ok().flatten(),
-        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
-    )?;
     let evidence_name = release.run_identity(contract.lane.id());
     let urls: Vec<String> = manifest
         .parts
         .iter()
-        .map(|part| format!("s3://{bucket}/{}", part.object_key))
+        .map(|part| work_store.url(&part.object_key))
         .collect();
     let objects: Vec<String> = manifest
         .parts
@@ -743,7 +754,7 @@ async fn refresh_parts(
             objects: &objects,
             handoffs: &urls,
             expected_rows: Some(manifest.parts.iter().map(|part| part.rows).sum()),
-            work_store: None,
+            work_store: Some(&work_store),
         },
         &evidence_name,
         Vec::new(),

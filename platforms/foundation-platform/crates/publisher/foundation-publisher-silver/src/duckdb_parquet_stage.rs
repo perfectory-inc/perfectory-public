@@ -64,11 +64,13 @@ pub const STAGED_FILE_BYTES: u64 = 256 * 1024 * 1024;
 ///
 /// `memory_limit` is [`MEMORY_SHARE`] of `process_memory::available_bytes`, taken when the
 /// connection opens; a platform that publishes no limit (not Linux) keeps `DuckDB`'s own default.
-/// `threads` is `DuckDB`'s own count, at most one per [`MEMORY_PER_THREAD`] of that limit
-/// (`held_threads`): `DuckDB` reads the cgroup's CPU quota itself (`cpu.max`, or v1's CFS quota)
-/// and takes the hardware threads when there is none (v2.0.0 `DBConfig::GetSystemMaxThreads`,
-/// `CGroups::GetCPULimit`), so a task's vCPU count reaches it unchanged and only its memory can
-/// lower it. `max_temp_directory_size` is [`DISK_SHARE`] of what the filesystem of `spill` has
+/// `threads` is `DuckDB`'s own count, no more than an ECS task's vCPUs
+/// (`process_memory::ecs_task_cpus`), at most one per [`MEMORY_PER_THREAD`] of that limit
+/// (`held_threads`): `DuckDB` reads its own cgroup's CPU quota (`cpu.max`, or v1's CFS quota) and
+/// takes the hardware threads when there is none (v2.0.0 `DBConfig::GetSystemMaxThreads`,
+/// `CGroups::GetCPULimit`). On ECS Fargate the task's quota is on the cgroup above the container,
+/// so `DuckDB` sees the micro VM's threads, which can pass the task's vCPUs; the task metadata's
+/// `Limits.CPU` bounds them as its `Limits.Memory` bounds the memory. `max_temp_directory_size` is [`DISK_SHARE`] of what the filesystem of `spill` has
 /// free (on a task's own disk, what is free past the files its job declares), set on the live
 /// buffer manager: `DuckDB` bounds the spill by it and fails the query that would pass it. A cap
 /// given before the database starts went unenforced (duckdb#28211, fixed by #28333); one `SET` on
@@ -86,12 +88,12 @@ pub fn open_engine(database: Option<&Path>, spill: Option<&Path>) -> anyhow::Res
         None => Connection::open_in_memory_with_flags(config)?,
     };
     let memory_limit = line_parts::reported_memory_limit(&connection)?;
-    let threads = held_threads(
-        memory_limit,
+    let own: i64 =
         connection.query_row("SELECT current_setting('threads')::BIGINT", [], |row| {
             row.get(0)
-        })?,
-    );
+        })?;
+    let task_cpus = crate::process_memory::ecs_task_cpus();
+    let threads = held_threads(memory_limit, task_cpus.map_or(own, |cpus| own.min(cpus)));
     connection.execute("SET threads = ?", [threads])?;
     let ceiling = spill.map(spill_ceiling).transpose()?.flatten();
     if let Some(bytes) = ceiling {
@@ -102,6 +104,7 @@ pub fn open_engine(database: Option<&Path>, spill: Option<&Path>) -> anyhow::Res
     tracing::info!(
         memory_limit_bytes = memory_limit,
         threads,
+        ecs_task_cpus = ?task_cpus,
         spill_ceiling_bytes = ?ceiling,
         ecs_task_headroom_bytes = ?crate::process_memory::ecs_task_headroom(),
         "duckdb engine opened"
