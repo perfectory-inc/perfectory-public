@@ -1,5 +1,3 @@
-use std::io::Read as _;
-
 use super::*;
 
 const HEADER: &str = "고유번호,법정동코드,법정동명,대장구분코드,대장구분명,지번,집합건물일련번호,건물동명,건물층명,건물호명,건물실명,공유인일련번호,기준연월,지목코드,지목,토지면적,공시지가,소유구분코드,소유구분,거주지구분코드,거주지구분,국가기관구분코드,국가기관구분,소유권변동원인코드,소유권변동원인,소유권변동일자,공유인수,데이터기준일자,원천시도시군구코드";
@@ -17,7 +15,7 @@ async fn export_csv(
     fs::create_dir_all(&temp)?;
     let result = async {
         let input = temp.join("source.zip");
-        let output = temp.join("handoff.jsonl.gz");
+        let output = temp.join("handoff.parquet");
         let mut zip = zip::ZipWriter::new(fs::File::create(&input)?);
         zip.start_file::<_, ()>(member, zip::write::FileOptions::default())?;
         let text = format!("{header}\r\n{rows}\r\n");
@@ -32,8 +30,7 @@ async fn export_csv(
             source_snapshot_id: "SYNTHETIC-test".into(),
         };
         let report = export_handoff(&config, &LAND_OWNERSHIP_LANE).await?;
-        let mut body = String::new();
-        flate2::read::GzDecoder::new(fs::File::open(output)?).read_to_string(&mut body)?;
+        let body = handoff_body(&output)?;
         Ok((report, body))
     }
     .await;

@@ -1,5 +1,3 @@
-use std::io::Read as _;
-
 use super::*;
 
 const HEADER: &str = "고유번호,법정동코드,법정동명,대장구분코드,대장구분명,지번,토지일련번호,기준연도,기준월,지목코드,지목명,토지면적,용도지역코드1,용도지역명1,용도지역코드2,용도지역명2,토지이용상황코드,토지이용상황,지형높이코드,지형높이,지형형상코드,지형형상,도로접면코드,도로접면,공시지가,데이터기준일자";
@@ -13,7 +11,7 @@ async fn export_csv(
     let temp = std::env::temp_dir().join(format!("characteristic-csv-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&temp)?;
     let input = temp.join("source.zip");
-    let output = temp.join("handoff.jsonl.gz");
+    let output = temp.join("handoff.parquet");
     let mut zip = zip::ZipWriter::new(fs::File::create(&input)?);
     zip.start_file::<_, ()>(member, zip::write::FileOptions::default())?;
     let text = format!("{header}\r\n{rows}\r\n");
@@ -29,8 +27,7 @@ async fn export_csv(
     };
     let result = async {
         let report = export_handoff(&config, &LAND_CHARACTERISTIC_LANE).await?;
-        let mut body = String::new();
-        flate2::read::GzDecoder::new(fs::File::open(output)?).read_to_string(&mut body)?;
+        let body = handoff_body(&output)?;
         Ok((report, body))
     }
     .await;

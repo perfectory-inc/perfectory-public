@@ -40,7 +40,7 @@ fn rule() -> LandRule {
         listed_regions: Vec::new(),
         snapshot_label: "vworldkr-land-individual-price".to_owned(),
         handoff_prefix: format!("work/{PRICE}"),
-        handoff_suffix: ".jsonl.gz".to_owned(),
+        handoff_suffix: ".parquet".to_owned(),
     }
 }
 
@@ -52,7 +52,7 @@ fn zone_rule() -> LandRule {
         listed_regions: Vec::new(),
         snapshot_label: "vworldkr-land-use-zone-code".to_owned(),
         handoff_prefix: format!("work/{ZONE}"),
-        handoff_suffix: ".jsonl.gz".to_owned(),
+        handoff_suffix: ".parquet".to_owned(),
     }
 }
 
@@ -852,10 +852,10 @@ fn a_land_contract_that_names_a_release_or_would_misload_is_refused() -> anyhow:
             Lane::LandUsePlan,
             Box::new(|v| v["silver_refresh"]["source"] = "hubgokr__building_register_main".into()),
         ),
-        // a handoff the export would not compress or the loader not find
+        // a handoff in a format its export does not write (gzip JSON Lines until W138)
         (
             Lane::LandUsePlan,
-            Box::new(|v| v["handoff_suffix"] = ".jsonl".into()),
+            Box::new(|v| v["handoff_suffix"] = ".jsonl.gz".into()),
         ),
         (
             Lane::LandUsePlan,
@@ -886,7 +886,7 @@ fn each_object_is_exported_to_its_own_handoff_under_the_release_id() -> anyhow::
     let rule = contract.land.clone().context("a land rule")?;
     let object = ledger(PRICE, "SYNTHETIC-01", 1, None)?;
     let handoff = rule.handoff_key(&object)?;
-    assert_eq!(handoff, format!("work/{PRICE}/SYNTHETIC-01.jsonl.gz"));
+    assert_eq!(handoff, format!("work/{PRICE}/SYNTHETIC-01.parquet"));
     let ExportKind::Land { env_prefix } = contract.kind else {
         anyhow::bail!("a land kind");
     };
