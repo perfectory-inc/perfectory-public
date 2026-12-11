@@ -263,24 +263,47 @@ fn schema_drift(live: &Schema, declared: &Schema) -> Option<String> {
     (live != declared).then(|| format!("columns {live:?}, contract {declared:?}"))
 }
 
+/// The columns the reconciler changes in a live table's schema: those it adds and those it makes
+/// optional, by name.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Evolution {
+    added: Vec<String>,
+    optional: Vec<String>,
+}
+
+/// Whether the reconciler makes `live` the contract's `wanted` by making it optional: the same name
+/// and type, required where the contract has it optional (root ADR-0124, 2026-12-11 addendum 4).
+/// Iceberg's `UpdateSchema.makeColumnOptional` is that change and needs no
+/// `allowIncompatibleChanges`: every row written under the required column holds a value, which an
+/// optional one reads as it is. An identifier field stays required (spec, "Identifier Field IDs").
+fn made_optional(live: &NestedField, wanted: &NestedField, identifiers: &[i32]) -> bool {
+    live.required
+        && !wanted.required
+        && live.name == wanted.name
+        && live.field_type == wanted.field_type
+        && !identifiers.contains(&live.id)
+}
+
 /// The schema the reconciler gives a live table to bring it to its contract (root ADR-0124 §1, the
-/// 2026-12-10 addenda), and the names of the columns it adds: the contract's columns in order, each
-/// live one as it is (its field id kept) and each one the live table lacks as a new optional
-/// primitive column under the next field id after `last_column_id`. It is one when the live
-/// columns are the contract's in the contract's order and every column they lack is optional and
-/// primitive, wherever the contract places it. Iceberg's schema evolution adds a column at any
-/// place without rewriting a row: a file written before holds no column of the new id and reads it
-/// as null (spec, "Schema Evolution"). A required column, a removed or reordered one and a changed
-/// type are none: those take a declared rebuild. None when there is nothing to add or the change is
-/// not one.
+/// 2026-12-10 addenda and the 2026-12-11 addendum 4), and the columns it changes: the contract's
+/// columns in order, each live one as it is (its field id kept) or made optional where the
+/// contract has it optional, and each one the live table lacks as a new optional primitive column
+/// under the next field id after `last_column_id`. It is one when the live columns are the
+/// contract's in the contract's order, each the same or required where the contract has it
+/// optional, and every column they lack is optional and primitive, wherever the contract places it.
+/// Iceberg's schema evolution adds a column at any place without rewriting a row: a file written
+/// before holds no column of the new id and reads it as null (spec, "Schema Evolution"). A required
+/// column, a removed or reordered one, a changed type and an optional one made required are none:
+/// those take a declared rebuild. None when there is nothing to change or the change is not one.
 fn evolved_schema(
     live: &Schema,
     declared: &Schema,
     last_column_id: i32,
-) -> anyhow::Result<Option<(Schema, Vec<String>)>> {
+) -> anyhow::Result<Option<(Schema, Evolution)>> {
+    let identifiers: Vec<i32> = live.identifier_field_ids().collect();
     let mut held = live.as_struct().fields().iter().peekable();
     let mut fields: Vec<NestedFieldRef> = Vec::new();
-    let mut added = Vec::new();
+    let mut evolution = Evolution::default();
     let mut next_id = last_column_id;
     for wanted in declared.as_struct().fields() {
         if held
@@ -288,6 +311,13 @@ fn evolved_schema(
             .is_some_and(|field| column_shape(field) == column_shape(wanted))
         {
             fields.extend(held.next().cloned());
+        } else if let Some(field) = held.next_if(|field| made_optional(field, wanted, &identifiers))
+        {
+            fields.push(Arc::new(NestedField {
+                required: false,
+                ..(**field).clone()
+            }));
+            evolution.optional.push(wanted.name.clone());
         } else if !wanted.required && wanted.field_type.is_primitive() {
             next_id += 1;
             fields.push(Arc::new(NestedField::optional(
@@ -295,19 +325,19 @@ fn evolved_schema(
                 wanted.name.clone(),
                 (*wanted.field_type).clone(),
             )));
-            added.push(wanted.name.clone());
+            evolution.added.push(wanted.name.clone());
         } else {
             return Ok(None);
         }
     }
-    if added.is_empty() || held.next().is_some() {
+    if evolution == Evolution::default() || held.next().is_some() {
         return Ok(None);
     }
     let schema = Schema::builder()
         .with_fields(fields)
-        .with_identifier_field_ids(live.identifier_field_ids())
+        .with_identifier_field_ids(identifiers)
         .build()?;
-    Ok(Some((schema, added)))
+    Ok(Some((schema, evolution)))
 }
 
 /// Commits `schema` as `table`'s current schema through the one REST path for what iceberg-rust
@@ -746,18 +776,20 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 }
             }
             let (schema, _, _) = contract_layout(contract)?;
-            if let Some((evolved, names)) = evolved_schema(
+            if let Some((evolved, evolution)) = evolved_schema(
                 loaded.metadata().current_schema(),
                 &schema,
                 loaded.metadata().last_column_id(),
             )? {
                 commit_schema(&rest, &loaded, evolved)
                     .await
-                    .with_context(|| format!("failed to add the contract's columns to {table}"))?;
+                    .with_context(|| {
+                        format!("failed to evolve {table} to its contract's columns")
+                    })?;
                 loaded = catalog.load_table(loaded.identifier()).await?;
                 println!(
                     "{}",
-                    json!({"made": "columns", "table": table, "columns": names})
+                    json!({"made": "columns", "table": table, "columns": evolution.added, "optional": evolution.optional})
                 );
             }
             if let Some(found) = schema_drift(loaded.metadata().current_schema(), &schema) {

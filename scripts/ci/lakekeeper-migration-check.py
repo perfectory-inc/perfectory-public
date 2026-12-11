@@ -11,9 +11,10 @@ group's, or the pushed range's) to this tree; steps it allows one by one, the re
 
 The reconciler takes a step in two ways (services/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs):
 it adds the optional primitive columns the contract declares, each at its declared place (the live columns keep their
-order), and it makes again, empty, a table whose rebuild id (config/lakekeeper-prod.contract.json reconciler.rebuild)
-changed. Any other change of a declared table's columns (a required one, a list or other nested one, a changed type or
-required, a removed, renamed or reordered one), and any change of
+order), it makes optional a required column the contract has optional (2026-12-11 addendum 4, Iceberg's
+makeColumnOptional), and it makes again, empty, a table whose rebuild id (config/lakekeeper-prod.contract.json
+reconciler.rebuild) changed. Any other change of a declared table's columns (a required one, a list or other nested one,
+a changed type, an optional one made required, a removed, renamed or reordered one), and any change of
 the rule its rows pile up under (root ADR-0286: the rows written under one rule are not rows of another; #2204 turned
 an editions table into a latest-per-key one), must change the table's rebuild id in the same change. A rebuild names a declared table and never migrated state, whose ids are
 served (config/lakekeeper-prod.contract.json migrated_state). With no base (a dispatched or scheduled run) it says so
@@ -61,19 +62,23 @@ def primitive(logical_type: str) -> bool:
 
 
 def appended(before: list, after: list) -> bool:
-    """Whether `after` is `before` in its order with optional primitive columns added at any place: the change the
-    reconciler makes itself (root ADR-0124, 2026-12-10 second addendum)."""
+    """Whether `after` is `before` in its order with optional primitive columns added at any place and required
+    columns made optional: the change the reconciler makes itself (root ADR-0124, 2026-12-10 second addendum and
+    2026-12-11 addendum 4)."""
     held = iter(before)
     pending = next(held, None)
-    added = False
+    evolved = False
     for column in after:
         if column == pending:
             pending = next(held, None)
+        elif pending is not None and column[:2] == pending[:2] and pending[2] and not column[2]:
+            pending = next(held, None)
+            evolved = True
         elif not column[2] and primitive(column[1]):
-            added = True
+            evolved = True
         else:
             return False
-    return added and pending is None
+    return evolved and pending is None
 
 
 def refusals(base: dict, head: dict, base_rebuild: dict, head_rebuild: dict, declared: set[str],
@@ -94,8 +99,8 @@ def refusals(base: dict, head: dict, base_rebuild: dict, head_rebuild: dict, dec
         before, after = columns(base[table]), columns(head[table])
         changed = []
         if before != after and not appended(before, after):
-            changed.append(f"columns {before} become {after} (the reconciler adds only optional primitive columns, "
-                           "the live ones kept in their order)")
+            changed.append(f"columns {before} become {after} (the reconciler only adds optional primitive columns "
+                           "and makes required ones optional, the live ones kept in their order)")
         if row_rule(base[table]) != row_rule(head[table]):
             changed.append(f"its rows' rule {row_rule(base[table])} becomes {row_rule(head[table])}")
         if not changed or (head_rebuild.get(table) and head_rebuild.get(table) != base_rebuild.get(table)):
