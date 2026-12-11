@@ -26,7 +26,7 @@ async fn export_csv(
         source_snapshot_id: "SYNTHETIC-test".into(),
     };
     let result = async {
-        let report = export_handoff(&config, &LAND_FOREST_LANE).await?;
+        let report = export_handoff(&config, &LAND_FOREST_LANE, None).await?;
         let body = handoff_body(&output)?;
         Ok((report, body))
     }

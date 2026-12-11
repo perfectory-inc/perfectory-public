@@ -40,7 +40,7 @@ async fn export_csv(
             summary_path: None,
             source_snapshot_id: "SYNTHETIC-test".into(),
         };
-        let report = export_handoff(&config, &LAND_RIGHT_LANE).await?;
+        let report = export_handoff(&config, &LAND_RIGHT_LANE, None).await?;
         let body = handoff_body(&output)?;
         Ok((report, body))
     }

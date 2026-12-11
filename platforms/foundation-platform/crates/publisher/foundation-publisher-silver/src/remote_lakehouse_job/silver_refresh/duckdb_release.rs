@@ -35,7 +35,8 @@ use super::lane::LaneContract;
 use crate::{
     data_go_kr_file_data_stage::{epoch, literal},
     duckdb_parquet_stage::{
-        sql_path, with_contract_columns, DuckDbParquetStage, LakehouseRead, STAGED_FILE_BYTES,
+        sql_path, with_contract_columns, work_store_secret, DuckDbParquetStage, LakehouseRead,
+        STAGED_FILE_BYTES,
     },
     release_compare_stage::{
         buckets, check_pnu_null_share, check_release, compare_bucket, copy_release, edition_text,
@@ -101,6 +102,9 @@ pub struct Release<'a> {
     pub handoffs: &'a [String],
     /// The rows the exports said they wrote, when every export of this run said so.
     pub expected_rows: Option<u64>,
+    /// The work store the handoffs are in (W140), when they are there rather than in the lane's
+    /// bucket: the stage reads them with the task role's credentials, inside AWS.
+    pub work_store: Option<&'a foundation_outbox::object_storage::WorkStoreSettings>,
 }
 
 /// What a compare append needs of the table it appends to: a lane's contract says it
@@ -438,7 +442,19 @@ pub async fn append_release(
     let (stages, copies) = (root.join("stage"), root.join("release-copy"));
     remove_dead_stages(&stages)?;
     // The staged files live as long as the stage: it is kept until the append is done.
+    // Asked before the stage opens (a DuckDB connection is not Send across an await), just before
+    // the copy, the only step that reads the handoffs.
+    let work_store = match release.work_store {
+        Some(store) => Some(work_store_secret(store).await?),
+        None => None,
+    };
     let stage = DuckDbParquetStage::open_reading_lakehouse(&stages, &LakehouseRead::from_env()?)?;
+    if let Some(secret) = work_store {
+        stage
+            .connection()
+            .execute_batch(&secret)
+            .map_err(|_| anyhow::anyhow!("DuckDB refused the work store's credentials"))?;
+    }
     let started = Instant::now();
     let (copy, rows) = release_copy(&stage, table_contract, release, &copies)?;
     report.copy_seconds = seconds(started);
@@ -798,6 +814,7 @@ mod tests {
             objects: &objects,
             handoffs: &urls,
             expected_rows: None,
+            work_store: None,
         };
         let directory = work.join("release-copy");
         write("e1")?;
