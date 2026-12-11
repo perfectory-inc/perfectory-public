@@ -30,7 +30,7 @@ case "$1 $2" in
   "backup describe-backup-job")
     # As AWS answers: a backup job has State, and asking it for Status prints None.
     case "$*" in *RecoveryPointArn*) echo point-1 ;; *"--query State"*) echo COMPLETED ;; *) echo None ;; esac ;;
-  "backup get-recovery-point-restore-metadata") echo '{"DBInstanceIdentifier": "old", "Engine": "postgres"}' ;;
+  "backup get-recovery-point-restore-metadata") echo '{"DBInstanceIdentifier": "old", "DBSnapshotIdentifier": "awsbackup:job-1", "Port": "0", "InformationalOnly:Encrypted": "true", "DBParameterGroupName": "pg-1", "Engine": "postgres"}' ;;
   "backup start-restore-job") echo restore-1 ;;
   "backup describe-restore-job") echo "$RESTORE_STATE" ;;
   "rds delete-db-instance") echo deleting ;;
@@ -63,6 +63,9 @@ class TheFirstRestoreDrill(unittest.TestCase):
         self.assertIn(f"DeleteAfterDays={CONTRACT['database']['backup_retention_days']}", backup)
         [restore] = [call for call in calls if call.startswith("backup start-restore-job")]
         metadata = json.loads(restore.split("--metadata ", 1)[1].split(" --query", 1)[0])
+        # AWS Backup refuses what the metadata call echoes back (DBSnapshotIdentifier, Port "0", InformationalOnly:*).
+        self.assertEqual(set(metadata), {"DBParameterGroupName", "DBInstanceIdentifier", "DBInstanceClass", "DBSubnetGroupName",
+                                         "VpcSecurityGroupIds", "MultiAZ", "DeletionProtection"})
         self.assertTrue(metadata["DBInstanceIdentifier"].startswith(f"{CONTRACT['database']['identifier']}-restore-drill-"))
         self.assertEqual((metadata["DBInstanceClass"], metadata["DBSubnetGroupName"], json.loads(metadata["VpcSecurityGroupIds"])),
                          (CONTRACT["database"]["instance_class"], "platform-subnets", ["sg-1", "sg-2"]))
