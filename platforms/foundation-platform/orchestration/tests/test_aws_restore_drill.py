@@ -49,7 +49,7 @@ class TheFirstRestoreDrill(unittest.TestCase):
             fake.chmod(0o755)
             env = {**os.environ, "PATH": f"{work}{os.pathsep}{os.environ['PATH']}", "CALLS": str(work / "calls"),
                    "ACCOUNT": CONTRACT["account"]["id"], "RESTORE_STATE": restore_state}
-            result = subprocess.run([bash, str(SCRIPT)], env=env, capture_output=True, text=True)
+            result = subprocess.run([bash, str(SCRIPT)], env=env, capture_output=True, text=True, check=False)
             return result, (work / "calls").read_text(encoding="utf-8").splitlines()
 
     def test_it_backs_up_into_the_plan_s_vault_restores_with_the_selection_s_pieces_and_deletes_the_copy(self) -> None:
@@ -86,7 +86,7 @@ class TheFirstRestoreDrill(unittest.TestCase):
             (work / "aws").chmod(0o755)
             env = {**os.environ, "PATH": f"{work}{os.pathsep}{os.environ['PATH']}", "CALLS": str(work / "calls"),
                    "ACCOUNT": "000000000000", "RESTORE_STATE": "COMPLETED"}
-            result = subprocess.run([bash, str(SCRIPT)], env=env, capture_output=True, text=True)
+            result = subprocess.run([bash, str(SCRIPT)], env=env, capture_output=True, text=True, check=False)
             self.assertEqual(result.returncode, 1)
             self.assertNotIn("backup", (work / "calls").read_text(encoding="utf-8"))
 
