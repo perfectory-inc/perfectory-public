@@ -51,8 +51,9 @@ def export(counts=COUNTS, facts=FACTS):
 
 
 class TheContract(unittest.TestCase):
-    def test_it_waits_for_its_window_and_leaves_the_seeded_sources(self):
-        self.assertFalse(LEDGER["export"])
+    def test_it_exports_in_its_window_and_leaves_the_seeded_sources(self):
+        # W130c P3 (2026-12-11): the window is open, the host dumps the chain once.
+        self.assertTrue(LEDGER["export"])
         self.assertTrue(LEDGER["export_reason"].strip())
         self.assertEqual(LEDGER["schema"], "audit")
         self.assertIn("source", LEDGER["left_behind"])

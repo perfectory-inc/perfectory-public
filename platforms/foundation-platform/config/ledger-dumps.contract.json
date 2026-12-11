@@ -51,8 +51,8 @@
       "facts": {
         "event_rows_sha256": "SELECT encode(audit.rows_sha256(ARRAY(SELECT e FROM audit.event e ORDER BY e.seq)), 'hex')"
       },
-      "export": false,
-      "export_reason": "Only in the P3 window: after the host's audit writers stop and a last digest is made and witnessed (W136: an unwitnessed row fails audit.record_move). Once an export exists the host writes no other."
+      "export": true,
+      "export_reason": "The P3 window (W130c, 2026-12-11): the host's audit_import is off (#2284, deployed) and the last audit_digest digested every row and was witnessed (measured on the host before this PR left draft); this deploy dumps the chain once and turns audit_digest off. The host writes no other export."
     }
   }
 }
