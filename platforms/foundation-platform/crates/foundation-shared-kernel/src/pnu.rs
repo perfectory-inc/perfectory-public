@@ -288,6 +288,11 @@ impl SigunguCrosswalk {
         self.placeholders.contains(trimmed) || is_sido_level(trimmed)
     }
 
+    /// The declared placeholder codes (a 시도's own code is one too, by its form: [`Self::is_placeholder`]).
+    pub fn placeholders(&self) -> impl Iterator<Item = &str> {
+        self.placeholders.iter().map(String::as_str)
+    }
+
     /// Whether `sido` (2 digits) is a merged 시도 this crosswalk governs.
     #[must_use]
     pub fn governs_sido(&self, sido: &str) -> bool {
