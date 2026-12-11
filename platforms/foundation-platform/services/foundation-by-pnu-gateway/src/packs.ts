@@ -221,14 +221,33 @@ export class ReadTrace {
     this.sections.set(section, previous === undefined ? label : `${previous}+${label}`);
   }
 
-  waited(section: string, milliseconds: number): void {
-    this.sectionR2Ms.set(section, (this.sectionR2Ms.get(section) ?? 0) + milliseconds);
+  /// One R2 attempt of `section` from `started` to `ended` (`Date.now()`). A section's heads are read at
+  /// once (findDocument), so its time is the wall time some read of it was waiting, not their sum.
+  waited(section: string, started: number, ended: number): void {
+    const spans = this.spans.get(section) ?? [];
+    spans.push([started, ended]);
+    this.spans.set(section, spans);
+    this.sectionR2Ms.set(section, coveredMs(spans));
   }
+
+  private readonly spans = new Map<string, Array<[number, number]>>();
 
   /// The R2 wait on the request's critical path: sections are read at once, so the longest.
   get r2Ms(): number {
     return Math.max(0, ...this.sectionR2Ms.values());
   }
+}
+
+/// How long at least one of `spans` was open.
+function coveredMs(spans: ReadonlyArray<readonly [number, number]>): number {
+  let covered = 0;
+  let reach = Number.NEGATIVE_INFINITY;
+  for (const [start, end] of [...spans].sort((a, b) => a[0] - b[0])) {
+    if (end <= reach) continue;
+    covered += end - Math.max(start, reach);
+    reach = end;
+  }
+  return covered;
 }
 
 /// The policy a read runs under and what it may wait on. `sleep` and `random` are the clock and
@@ -453,7 +472,7 @@ export async function withRetry<T>(
       } else if (manifest) {
         reads.trace.manifestR2Ms += waited;
       } else {
-        reads.trace.waited(what.section, waited);
+        reads.trace.waited(what.section, started, started + waited);
       }
     }
     if (tried + 1 < readPolicy.r2_attempts) {
@@ -786,17 +805,34 @@ function pageEntry(head: PackHead, key: string, entry: Entry, page: number): Ent
 /// patches of a parted generation share its parts (root ADR-0163 §4), so a patch naming a parted
 /// dong by its bare dong was written under other part counts: an outage too. Every page of a paged
 /// document comes from the pack that holds its entry, so pages of two bakes never mix.
+///
+/// Every pack the answer may come from (each patch naming the unit, and the base) is read at once,
+/// then searched newest first: a cold PNU waits for one round of head reads and its range, not one
+/// round per patch. On 2026-12-11 a cold parcel read walked three patches and the base one after
+/// another (`r2-head+r2-head+r2-head+r2-head+range`, 141-1,593 ms of R2 waiting, W139b), which put the
+/// load test's cold panel p95 at 1.7 s. A read the walk never reaches decides nothing, as before: its
+/// failure is not the answer's.
 async function findDocument(reads: PackReads, plan: PackPlan, section: PackSection, pnu: string, page: number): Promise<Resolved> {
   const unit = partUnit(await partCounts(reads, section, plan.lane.unit), plan.unitLength, pnu);
   const dong = pnu.slice(0, plan.unitLength);
+  const patchKeys: string[] = [];
   for (const patch of plan.patches) {
     if (patch.patch <= section.patchFloor) continue;
     if (unit !== dong && patch.units.has(dong)) {
       throw new PackFormatError(`patch p${patch.patch} names parted dong ${dong} unparted`);
     }
-    if (!patch.units.has(unit)) continue;
-    const key = packKey(section, patch.patch, unit, plan.lane.packRoot);
-    const copy = await readPack(reads, section.name, key);
+    if (patch.units.has(unit)) patchKeys.push(packKey(section, patch.patch, unit, plan.lane.packRoot));
+  }
+  const baseKey = packKey(section, null, unit, plan.lane.packRoot);
+  const copies = await Promise.allSettled([...patchKeys, baseKey].map((key) => readPack(reads, section.name, key)));
+  const copyOf = (at: number): PackCopy | null => {
+    const read = copies[at];
+    if (read === undefined) throw new PackFormatError("a pack read went missing");
+    if (read.status === "rejected") throw read.reason;
+    return read.value;
+  };
+  for (const [at, key] of patchKeys.entries()) {
+    const copy = copyOf(at);
     if (copy === null) throw new PackFormatError(`listed patch pack ${key} is missing`);
     const entry = findEntry(copy.head, pnu);
     if (entry === null) continue;
@@ -805,15 +841,14 @@ async function findDocument(reads: PackReads, plan: PackPlan, section: PackSecti
     if (paged === null) return { kind: "absent" };
     return { kind: "document", ...(await readDocument(reads, section.name, key, copy, paged)) };
   }
-  const key = packKey(section, null, unit, plan.lane.packRoot);
-  const copy = await readPack(reads, section.name, key);
+  const copy = copyOf(patchKeys.length);
   if (copy === null) return { kind: "absent" };
   const entry = findEntry(copy.head, pnu);
   if (entry === null) return { kind: "absent" };
   if (entry.state === STATE_TOMBSTONE) throw new PackFormatError("tombstone in a base pack");
   const paged = pageEntry(copy.head, pnu, entry, page);
   if (paged === null) return { kind: "absent" };
-  return { kind: "document", ...(await readDocument(reads, section.name, key, copy, paged)) };
+  return { kind: "document", ...(await readDocument(reads, section.name, baseKey, copy, paged)) };
 }
 
 /// The PNU's answer, from the lane's one section (the contract's anchor, `documents`): page
