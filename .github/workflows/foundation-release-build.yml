@@ -43,7 +43,7 @@ jobs:
       # The AWS images take what nothing touched since this release from its record (the aws-images job's --base).
       base: ${{ steps.released.outputs.base }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin, ADR 0028)
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (SHA pin, ADR 0028)
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -90,7 +90,7 @@ jobs:
       attestations: write
       packages: write
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin, ADR 0028)
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (SHA pin, ADR 0028)
         with:
           persist-credentials: false
       - name: Generate the declared artifacts (root ADR-0418)
@@ -214,7 +214,7 @@ jobs:
       attestations: write
       packages: write
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin, ADR 0028)
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (SHA pin, ADR 0028)
         with:
           persist-credentials: false
       - name: Generate the declared artifacts (root ADR-0418)
@@ -283,7 +283,7 @@ jobs:
       packages: write
     steps:
       # The history: an image nothing touched since the newest whole release is that release's (--base).
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin, ADR 0028)
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (SHA pin, ADR 0028)
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -359,7 +359,7 @@ jobs:
       attestations: write
       packages: write
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin, ADR 0028)
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (SHA pin, ADR 0028)
         with:
           persist-credentials: false
       # The arm image has no skopeo (aws-images installs it the same way).
