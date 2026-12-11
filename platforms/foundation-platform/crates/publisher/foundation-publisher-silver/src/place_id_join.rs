@@ -9,9 +9,11 @@
 //! code reads its closed period's id, the same id its current code's line holds. A PNU whose region
 //! has not been released yet has none (null).
 
-use anyhow::ensure;
+use anyhow::{ensure, Context};
 use duckdb::Connection;
+use lakehouse_domain::industrial_complex_lakehouse_contracts;
 
+use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::parcel_nearby_stage::Source;
 
 /// The place-id release.
@@ -37,6 +39,59 @@ pub fn place_ids_sql(source: &Source<'_>, within: &str) -> anyhow::Result<String
          WHERE newest = 1",
         bridge = source.of(BRIDGE_SOURCE)?
     ))
+}
+
+/// The rule of [`official_pnus_sql`].
+///
+/// `@lines@` is the bridge's current parcel lines (`code`, `place_id`, `valid_to`), `@within@` a
+/// predicate on `code`. A code's own line is its open
+/// period, else its latest closed one (the rule of [`place_ids_sql`]); a code whose own line is
+/// closed takes the one code its place holds open, when the place holds exactly one open code.
+pub const OFFICIAL_PNUS_SQL: &str = "\
+WITH lines AS (@lines@), \
+own AS (SELECT code, place_id, valid_to FROM ( \
+  SELECT code, place_id, valid_to, row_number() OVER (PARTITION BY code \
+    ORDER BY valid_to IS NOT NULL, valid_to DESC, place_id) AS newest \
+  FROM lines WHERE (@within@)) WHERE newest = 1), \
+open AS (SELECT place_id, min(code) AS code FROM lines WHERE valid_to IS NULL \
+  GROUP BY place_id HAVING count(DISTINCT code) = 1) \
+SELECT own.code AS pnu, open.code AS official_pnu FROM own JOIN open USING (place_id) \
+WHERE own.valid_to IS NOT NULL AND open.code <> own.code";
+
+/// `pnu, official_pnu` of each parcel code whose place now stands under another code.
+///
+/// The codes are the bridge's at `source` among those `within`; the official PNU is the latest
+/// official form a document shows (root ADR-0646 §6, addendum 2026-12-11), along 1:1 official pairs
+/// only. The code has no open period
+/// of its own, and its place holds exactly one open parcel code, another one. A place a split or a
+/// merge retired holds no open line, and one holding several has no single latest form: neither
+/// is relabelled, and a document shows its own PNU.
+///
+/// The one reader of that form, beside [`place_ids_sql`]: every document, tile and API label asks
+/// it. It reads the bridge's current rows (its contract's newest row per key), not every version
+/// the bridge appended.
+///
+/// # Errors
+/// Returns an error when `source` does not pin the bridge, its contract keeps no versions per key,
+/// or `DuckDB` cannot describe it.
+pub fn official_pnus_sql(
+    connection: &Connection,
+    source: &Source<'_>,
+    within: &str,
+) -> anyhow::Result<String> {
+    let contract = industrial_complex_lakehouse_contracts()
+        .iter()
+        .find(|contract| contract.table_name == BRIDGE_SOURCE)
+        .with_context(|| format!("no lakehouse contract for {BRIDGE_SOURCE}"))?;
+    let latest = contract
+        .current_row_latest()
+        .with_context(|| format!("{BRIDGE_SOURCE} keeps no versions per key"))?;
+    let read = with_contract_columns(connection, contract, &source.of(BRIDGE_SOURCE)?)?;
+    let lines =
+        latest.current_rows_sql(&read, &["code", "place_id", "valid_to"], "unit = 'parcel'");
+    Ok(OFFICIAL_PNUS_SQL
+        .replace("@lines@", &lines)
+        .replace("@within@", within))
 }
 
 /// Refuses a bridge at `source` that holds no parcel line: a table made again before its first

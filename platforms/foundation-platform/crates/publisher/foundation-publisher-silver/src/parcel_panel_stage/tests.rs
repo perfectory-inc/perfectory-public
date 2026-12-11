@@ -100,6 +100,9 @@ INSERT INTO silver_legal_dong_code VALUES
   ('9999910100', ' 합성시 합성동 ', '존재', DATE '2099-02-01', '합성동'),
   ('9999910300', '합성시 새동', '존재', DATE '2099-02-01', NULL),
   ('9999910200', '합성시 옛동', '폐지', DATE '2099-02-01', '옛동');
+CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, code VARCHAR,
+  valid_from VARCHAR, valid_to VARCHAR, method VARCHAR, release_id VARCHAR, published_at_utc TIMESTAMPTZ,
+  row_digest VARCHAR, version_seq BIGINT, row_state VARCHAR);
 {extra}"
     ))?;
     Ok(())
@@ -374,4 +377,67 @@ fn the_code_version_moves_with_the_rules() {
     };
     assert_ne!(PANEL.code_version(), other.code_version());
     assert_eq!(PANEL.code_version(), PANEL.code_version());
+}
+
+/// A served PNU under a superseded code takes its place's latest official name.
+///
+/// Root ADR-0646 §6 addendum 2026-12-11: a served PNU under a code that no longer exists takes the
+/// name of the one code its place stands under now, read from the bridge's current rows (the older
+/// open version of its line is not its line); a place with no open line, or with several, keeps its
+/// own code and finds no current name, and the gate counts it.
+#[test]
+fn a_served_parcel_under_a_superseded_code_takes_its_place_s_latest_official_name(
+) -> anyhow::Result<()> {
+    const RELABELLED: &str = "9999910400100050000";
+    const RELABELLED_NOW: &str = "9999910500100050000";
+    const RETIRED: &str = "9999910400100060000";
+    const SPLIT: &str = "9999910400100070000";
+    let connection = Connection::open_in_memory()?;
+    load(
+        &connection,
+        &format!(
+            r"
+INSERT INTO silver_parcel_boundary VALUES ('{RELABELLED}', NULL, '{EDITION}', NULL),
+  ('{RETIRED}', NULL, '{EDITION}', NULL), ('{SPLIT}', NULL, '{EDITION}', NULL);
+INSERT INTO silver_legal_dong_code VALUES
+  ('9999910400', '합성시 사라진동', '폐지', DATE '2099-02-01', '사라진동'),
+  ('9999910500', '합성구 이어진동', '존재', DATE '2099-02-01', '이어진동');
+INSERT INTO gold_place_id_bridge VALUES
+  ('parcel', 's', 'pl-r', '{RELABELLED}', '2099-01-01', NULL, NULL, 'r1', NULL, NULL, 1, NULL),
+  ('parcel', 's', 'pl-r', '{RELABELLED}', '2099-01-01', '2099-02-01', 'code_change_official', 'r2', NULL,
+    NULL, 2, NULL),
+  ('parcel', 's', 'pl-r', '{RELABELLED_NOW}', '2099-02-01', NULL, 'code_change_official', 'r2', NULL, NULL,
+    2, NULL),
+  ('parcel', 's', 'pl-x', '{RETIRED}', '2099-01-01', '2099-02-01', NULL, 'r2', NULL, NULL, 2, NULL),
+  ('parcel', 's', 'pl-s', '{SPLIT}', '2099-01-01', '2099-02-01', NULL, 'r2', NULL, NULL, 2, NULL),
+  ('parcel', 's', 'pl-s', '9999910500100080000', '2099-02-01', NULL, NULL, 'r2', NULL, NULL, 2, NULL),
+  ('parcel', 's', 'pl-s', '9999910500100090000', '2099-02-01', NULL, NULL, 'r2', NULL, NULL, 2, NULL);
+"
+        ),
+    )?;
+    let read = read_for_test(&PANEL, &connection, EDITION, "")?;
+    assert_eq!(read.served_parcels, 7);
+    PANEL.build(
+        &connection,
+        true,
+        "999990000000000001",
+        "2099-03-01T00:00:00Z",
+    )?;
+    let counts: Vec<(String, i64, i64, i64)> = connection
+        .prepare(CURRENT_NAME_SQL)?
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    assert_eq!(counts, [("99".to_owned(), 7, 1, 2)]);
+    ensure_no_commit_tables(&connection)?;
+    let rows = built(&connection)?;
+    assert_eq!(
+        rows[RELABELLED]["legal_dong_json"],
+        json!({"name": "합성구 이어진동", "lowest_name": "이어진동"})
+    );
+    assert_eq!(rows[RETIRED]["legal_dong_json"], Value::Null);
+    assert_eq!(rows[SPLIT]["legal_dong_json"], Value::Null);
+    assert_eq!(rows[P3]["legal_dong_json"]["name"], "합성시 새동");
+    Ok(())
 }

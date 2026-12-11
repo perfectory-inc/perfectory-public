@@ -19,8 +19,12 @@
 //! - `land_rights_json`, `land_right_total`: one entry per (권리 일련번호, 동, 층, 호, 실) with a blank
 //!   designation as `''`, the smallest by its other fields, the first [`LAND_RIGHT_PAGE_BOUND`] in that
 //!   key's order and the count of all.
-//! - `legal_dong_json`: the name and lowest name the newest `silver.legal_dong_code`
-//!   gives the PNU's 법정동 code as existing (`존재`); none when it does not.
+//! - `legal_dong_json`: the name and lowest name the newest `silver.legal_dong_code` gives as
+//!   existing (`존재`) to the 법정동 code of the place's latest official PNU: the served PNU's own,
+//!   or the one code its place now stands under (`place_id_join::official_pnus_sql`, root ADR-0646
+//!   §6 addendum 2026-12-11: the served edition draws the shape, not the label); none when that
+//!   code does not exist. Each 시도 a build loads reports how many served parcels it left without
+//!   a current name (the acceptance gate [`CURRENT_NAME_GATE`]).
 //!
 //! The lineage is not read: the rebuild contract holds `silver.parcel_lineage` under
 //! `unmeasured_inputs` (`gold-panel-rebuild.contract.json`), so the Spark build this table shadows
@@ -37,7 +41,7 @@ use std::time::Instant;
 
 use anyhow::{bail, ensure, Context};
 use duckdb::Connection;
-use lakehouse_domain::GOLD_PARCEL_PANEL;
+use lakehouse_domain::{LakehouseRowVersions, GOLD_PARCEL_PANEL};
 use sha2::{Digest, Sha256};
 
 use crate::duckdb_parquet_stage::with_contract_columns;
@@ -47,6 +51,7 @@ use crate::kind_versions_stage::{
 };
 use crate::legal_dong_code_snapshot_stage::EXISTS;
 use crate::parcel_nearby_stage::Source;
+use crate::place_id_join::{official_pnus_sql, BRIDGE_SOURCE, OFFICIAL_PNUS_SQL};
 
 /// 용도지역·지구 verdicts per parcel.
 pub const ZONING_SOURCE: &str = "silver.land_use_plan";
@@ -73,12 +78,16 @@ pub const ZONING_ANCHORS: [&str; 7] = [
 /// The urban root, which stands for itself.
 pub const ZONING_URBAN_ROOT: &str = "UQA001";
 /// The longest parent walk (the loader's cycle guard).
+// acceptance-gates: the parent walk's cycle guard (the loader's), not a bound on data.
 pub const ZONING_ANCHOR_MAX_DEPTH: usize = 16;
 /// The land rights a document lists at most (the API's page bound); the total counts them all.
+// acceptance-gates: the API's page size, a shape of the document, not a bound on data.
 pub const LAND_RIGHT_PAGE_BOUND: u32 = 200;
 /// The zone codes a prepared table may hold: the list is about 2,540 codes (2026-11-22).
+// acceptance-gates: what a prepared table may hold in memory, not a bound on data.
 const ZONE_CODE_BOUND: i64 = 100_000;
 /// The 법정동 codes a prepared table may hold: about 20,000 exist at a time.
+// acceptance-gates: what a prepared table may hold in memory, not a bound on data.
 const LEGAL_DONG_BOUND: i64 = 1_000_000;
 
 /// The parcel panel.
@@ -92,6 +101,27 @@ pub struct ParcelPanel {
 pub const PANEL: ParcelPanel = ParcelPanel {
     rules_version: "parcel-panel-duckdb-v1",
 };
+
+/// The acceptance gate of the served parcels a build leaves without a current 법정동 name.
+///
+/// Root ADR-0646 §6 addendum 2026-12-11: a code change the bridge does not carry yet, said where the
+/// parcel profile is built and not by a person whose screen showed a raw code.
+pub const CURRENT_NAME_GATE: &str = "served_parcel_current_name";
+
+/// The latest official PNU of each PNU whose place stands under another code now.
+///
+/// From the place-id bridge (`place_id_join::official_pnus_sql`): `@official@` is that read.
+const RELABELS_SQL: &str = "CREATE OR REPLACE TABLE relabels@suffix@ AS @official@;";
+
+/// Per 시도 of the loaded served parcels: how many, how many are relabelled, how many are unnamed.
+///
+/// Relabelled parcels take another code's name; unnamed ones find no current name.
+const CURRENT_NAME_SQL: &str = "\
+SELECT substr(s.pnu, 1, 2) AS sido, count(*) AS served, count(r.pnu) AS relabelled, \
+  count(*) FILTER (WHERE names.code IS NULL) AS unnamed \
+FROM (SELECT DISTINCT pnu FROM served) s LEFT JOIN relabels r ON r.pnu = s.pnu \
+LEFT JOIN legal_dong_names names ON substr(coalesce(r.official_pnu, s.pnu), 1, 10) = names.code \
+GROUP BY 1 ORDER BY 1";
 
 /// The legal dong names of the newest code list, as a parcel's section: the code, and its name and
 /// lowest name (`null` when the list has none) as `{name, lowest_name}`.
@@ -197,7 +227,8 @@ documents AS ( \
   LEFT JOIN zonings_doc USING (pnu) LEFT JOIN price_doc USING (pnu) \
   LEFT JOIN characteristics_doc USING (pnu) LEFT JOIN forest_doc USING (pnu) \
   LEFT JOIN transfer_doc USING (pnu) LEFT JOIN rights_doc USING (pnu) \
-  LEFT JOIN legal_dong_names names ON substr(s.pnu, 1, 10) = names.code) \
+  LEFT JOIN relabels r ON r.pnu = s.pnu \
+  LEFT JOIN legal_dong_names names ON substr(coalesce(r.official_pnu, s.pnu), 1, 10) = names.code) \
 SELECT @columns@, @digest@ AS row_digest, '@source_snapshot_id@' AS source_snapshot_id, \
   '@published_at_utc@' AS published_at_utc \
 FROM documents";
@@ -225,8 +256,9 @@ SELECT (SELECT count(*) - count(DISTINCT pnu) FROM valid_characteristics), \
      AND (parcel_history_seq IS NULL OR trim(parcel_history_seq, ' ') = ''))";
 
 /// The PNUs a partial run rebuilds beside those whose rows or served parcel differ
-/// ([`KindVersionsStage::changed_keys_sql`]): the parcels zoned by a zone code whose anchor moved
-/// and the served parcels of a 법정동 whose name moved, on either side. It reads the two sides'
+/// ([`KindVersionsStage::changed_keys_sql`]): the parcels zoned by a zone code whose anchor moved,
+/// the served parcels of a 법정동 whose name moved, and the PNUs whose latest official PNU moved or
+/// whose official code's name moved, on either side. It reads the two sides'
 /// spools nationally (`@dir@`) and the lookups `prepare` left for both.
 const CHANGED_KEYS_SQL: &str = "\
 WITH moved_anchors AS (SELECT DISTINCT zone_code FROM ( \
@@ -234,8 +266,14 @@ WITH moved_anchors AS (SELECT DISTINCT zone_code FROM ( \
   UNION ALL (SELECT * FROM zone_anchors_old EXCEPT SELECT * FROM zone_anchors))), \
 moved_names AS (SELECT DISTINCT code FROM ( \
   (SELECT * FROM legal_dong_names EXCEPT SELECT * FROM legal_dong_names_old) \
-  UNION ALL (SELECT * FROM legal_dong_names_old EXCEPT SELECT * FROM legal_dong_names))) \
-SELECT pnu FROM read_parquet('@dir@/zonings/*/*.parquet', hive_partitioning = false) \
+  UNION ALL (SELECT * FROM legal_dong_names_old EXCEPT SELECT * FROM legal_dong_names))), \
+moved_relabels AS (SELECT DISTINCT pnu FROM ( \
+  (SELECT * FROM relabels EXCEPT SELECT * FROM relabels_old) \
+  UNION ALL (SELECT * FROM relabels_old EXCEPT SELECT * FROM relabels))) \
+SELECT pnu FROM moved_relabels \
+UNION ALL SELECT pnu FROM relabels WHERE substr(official_pnu, 1, 10) IN (SELECT code FROM moved_names) \
+UNION ALL SELECT pnu FROM relabels_old WHERE substr(official_pnu, 1, 10) IN (SELECT code FROM moved_names) \
+UNION ALL SELECT pnu FROM read_parquet('@dir@/zonings/*/*.parquet', hive_partitioning = false) \
   WHERE zone_code IN (SELECT zone_code FROM moved_anchors) \
 UNION ALL SELECT pnu FROM read_parquet('@dir@/zonings_old/*/*.parquet', hive_partitioning = false) \
   WHERE zone_code IN (SELECT zone_code FROM moved_anchors) \
@@ -401,6 +439,7 @@ impl KindVersionsStage for ParcelPanel {
             LAND_RIGHT_SOURCE,
             CODE_CHANGE_SOURCE,
             LEGAL_DONG_SOURCE,
+            BRIDGE_SOURCE,
         ]
     }
 
@@ -413,6 +452,9 @@ impl KindVersionsStage for ParcelPanel {
             &sets,
             &anchors,
             LEGAL_DONG_SQL,
+            RELABELS_SQL,
+            OFFICIAL_PNUS_SQL,
+            CURRENT_NAME_SQL,
             ZONE_ANCHORS_SQL,
             DOCUMENT_SQL,
             VALID_SQL,
@@ -518,6 +560,17 @@ impl KindVersionsStage for ParcelPanel {
              {LEGAL_DONG_BOUND} a prepared table may hold"
         );
         read_millis.insert(LEGAL_DONG_SOURCE.to_owned(), elapsed(at));
+
+        // The latest official PNU of each PNU whose place stands under another code now.
+        let at = Instant::now();
+        connection.execute_batch(&fill(
+            RELABELS_SQL,
+            &[
+                ("suffix", suffix),
+                ("official", &official_pnus_sql(connection, source, "TRUE")?),
+            ],
+        ))?;
+        read_millis.insert(BRIDGE_SOURCE.to_owned(), elapsed(at));
         Ok(read_millis)
     }
 
@@ -603,8 +656,51 @@ impl KindVersionsStage for ParcelPanel {
                 )
             })?;
         connection.execute_batch("DROP VIEW valid_characteristics; DROP VIEW valid_forests;")?;
-        Ok(())
+        judge_current_names(connection)
     }
+}
+
+/// Reports per 시도 how many served parcels the build leaves without a current 법정동 name.
+///
+/// The acceptance gate [`CURRENT_NAME_GATE`] on the parcel profile: a WARN, the documents served
+/// as built. It counts every served parcel of the 시도, not only the keys a
+/// partial run rebuilds.
+///
+/// # Errors
+/// The count cannot be read, the gate's bound is unreadable, or the verdict is not reported.
+#[allow(clippy::cast_precision_loss)] // parcel counts far below 2^52
+fn judge_current_names(connection: &Connection) -> anyhow::Result<()> {
+    let LakehouseRowVersions::Replaced {
+        twin: Some(table), ..
+    } = GOLD_PARCEL_PANEL.row_versions
+    else {
+        bail!("gold.parcel_panel names no versions table to report its gate on");
+    };
+    let bound = foundation_publisher_core::acceptance_gates::threshold(
+        CURRENT_NAME_GATE,
+        "unnamed_parcels",
+    )?;
+    let mut statement = connection.prepare(CURRENT_NAME_SQL)?;
+    let counts: Vec<(String, i64, i64, i64)> = statement
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    for (sido, served, relabelled, unnamed) in counts {
+        foundation_publisher_core::pipes::gate_verdict(
+            CURRENT_NAME_GATE,
+            table,
+            bound.admits(unnamed as f64),
+            [
+                ("sido".to_owned(), serde_json::json!(sido)),
+                ("served".to_owned(), serde_json::json!(served)),
+                ("relabelled".to_owned(), serde_json::json!(relabelled)),
+                ("unnamed".to_owned(), serde_json::json!(unnamed)),
+                ("bound".to_owned(), serde_json::json!(bound.to_string())),
+            ],
+        )?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
