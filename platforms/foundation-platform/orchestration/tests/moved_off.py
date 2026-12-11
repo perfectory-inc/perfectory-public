@@ -40,7 +40,6 @@ SWITCHED_ON = {
     "gold_public_auction_versions_build": "2026-11-23T00:00:00Z",
     "gold_unit_price_versions_build": "2026-11-23T00:00:00Z",
     "media_reconcile": "2026-11-03T18:51:10Z",
-    "real_estate_broker_lookup_load": "2026-11-13T00:00:00Z",
     "silver_refresh_real_estate_broker_member": "2026-11-12T03:00:00Z",
     "silver_refresh_real_estate_broker_office": "2026-11-12T03:00:00Z",
     "silver_unit_official_price_versions_build": "2026-11-23T00:00:00Z",
