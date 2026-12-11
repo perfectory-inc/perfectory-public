@@ -67,8 +67,8 @@ def sido_commits():
     root ADR-0615 §2-4: the head records each 시도's state and the next run builds the rest); a whole-table kind or a
     `false` is the one commit of the whole table."""
     kinds = {}
-    for body in KIND.findall(KINDS.read_text(encoding="utf-8")):
-        kinds[re.search(r'\bjob: "([^"]+)"', body).group(1)] = re.search(r"\bper_sido_commits: true\b", body) is not None
+    for block in KIND.findall(KINDS.read_text(encoding="utf-8")):
+        kinds[re.search(r'\bjob: "([^"]+)"', block).group(1)] = re.search(r"\bper_sido_commits: true\b", block) is not None
     return kinds
 
 
