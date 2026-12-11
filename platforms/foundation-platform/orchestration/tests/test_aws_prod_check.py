@@ -325,7 +325,7 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
             self.assertEqual(s3.put, [(results["bucket"], f"{results['prefix']}prod-check-123/0/summary.json")])
 
     def test_a_run_name_is_the_launcher_s_execution_name(self):
-        for run_name in ("x", "prod-check-", "prod-check-1/../../", 5):
+        for run_name in ("x", "prod-check-", "prod-check-1 x", "prod-check-1\nx", 5):
             fake, ran = self.k6()
             code, _ = run(["load-test", json.dumps({"scenario": "smoke", "run": run_name})], k6=fake)
             self.assertEqual((code, ran), (prod_check.REFUSED, []), run_name)
