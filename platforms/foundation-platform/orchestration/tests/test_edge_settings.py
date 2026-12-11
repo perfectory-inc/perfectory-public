@@ -68,7 +68,6 @@ class EdgeSettingsTest(unittest.TestCase):
         self.buckets = set()
         self.tofu_calls = []
         self.tofu_fails = False
-        self.console_starts = 0
         self.lock = None
         self.unlocked = []
         self.live_containers = set()
@@ -105,9 +104,6 @@ class EdgeSettingsTest(unittest.TestCase):
         kept = {**edge.values_in(path), **values}
         path.write_text("".join(f"{k}={v}\n" for k, v in kept.items()))
 
-    def console(self, *args, **kwargs):
-        self.console_starts += 1
-
     def run_edge(self):
         out = io.StringIO()
         with mock.patch.dict(os.environ, self.env), \
@@ -116,7 +112,6 @@ class EdgeSettingsTest(unittest.TestCase):
                 mock.patch.object(edge, "tofu", self.tofu), \
                 mock.patch.object(edge, "container_exists", lambda name: name in self.live_containers), \
                 mock.patch.object(edge, "set_group", self.set_group), \
-                mock.patch.object(edge.subprocess, "run", self.console), \
                 contextlib.redirect_stdout(out):
             status = edge.run(self.host)
         return status, out.getvalue()
@@ -126,7 +121,7 @@ class EdgeSettingsTest(unittest.TestCase):
 
     # --- tests ----------------------------------------------------------------------------------
 
-    def test_the_first_apply_makes_the_bucket_and_passphrase_writes_the_tunnel_token_and_starts_the_console(self):
+    def test_the_first_apply_makes_the_bucket_and_passphrase_writes_the_tunnel_token(self):
         status, out = self.run_edge()
         self.assertEqual(status, 0, out)
         self.assertEqual([call for call, _ in self.tofu_calls], ["init", "apply", "output"])
@@ -143,7 +138,6 @@ class EdgeSettingsTest(unittest.TestCase):
         self.assertIn(f'access_key = "token-id"\nsecret_key = "{hashlib.sha256(b"token-value").hexdigest()}"',
                       backend.read_text(), "the state bucket's key pair is the backend's, not the AWS_ environment's")
         self.assertEqual(backend.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(self.console_starts, 1)
         self.assertNotIn("tok\n", out)
         self.assertNotIn("owner@example.com", out, "the log names counts, never an address")
 
@@ -157,7 +151,6 @@ class EdgeSettingsTest(unittest.TestCase):
         edge.write_json(self.host.state / "applied.json", record)
         self.assertEqual(self.run_edge()[0], 0)
         self.assertEqual(self.applies(), ["apply"])
-        self.assertEqual(self.console_starts, 1, "the same tunnel token does not restart the console")
 
     def test_a_new_staff_member_applies_again(self):
         self.run_edge()

@@ -18,10 +18,8 @@ tracked=(
   platforms/identity-platform/config/identity-runtime-endpoints.contract.json
   platforms/identity-platform/infra/zitadel/docker-compose.yml
   platforms/identity-platform/compose.server.yml
-  platforms/foundation-platform/compose.identity-bridge.yml
   platforms/identity-platform/scripts/deploy/zitadel-runtime.sh
   platforms/identity-platform/scripts/deploy/identity-runtime.sh
-  platforms/foundation-platform/scripts/deploy/foundation-runtime.sh
 )
 
 fixture() {
@@ -58,18 +56,6 @@ expect() {
 
 root="$(fixture intact)"
 expect intact accept
-
-root="$(fixture drifted-bridge-default)"
-python3 - "$root/platforms/foundation-platform/compose.identity-bridge.yml" <<'PY'
-import io, sys
-path = sys.argv[1]
-text = io.open(path, encoding="utf-8", newline="").read()
-io.open(path, "w", encoding="utf-8", newline="").write(
-    text.replace("FOUNDATION_PLATFORM_IDENTITY_ISSUER_LOOPBACK_PORT:-18453",
-                 "FOUNDATION_PLATFORM_IDENTITY_ISSUER_LOOPBACK_PORT:-18999")
-)
-PY
-expect drifted-bridge-default reject "contract says"
 
 root="$(fixture restored-port-literal)"
 python3 - "$root/platforms/identity-platform/infra/zitadel/docker-compose.yml" <<'PY'

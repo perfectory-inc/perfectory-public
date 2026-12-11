@@ -85,27 +85,6 @@ if overlay is not None:
     if holder is None or 'entrypoint: ["sleep", "infinity"]' not in holder.group(1):
         failures.append("identity server overlay has no sleep-only identity-netns holding the namespace")
 
-bridge = read("platforms/foundation-platform/compose.identity-bridge.yml")
-if bridge is not None:
-    body = "\n".join(code_lines(bridge))
-    expected_defaults = {
-        "FOUNDATION_PLATFORM_IDENTITY_ISSUER_LOOPBACK_PORT": issuer_port,
-        "FOUNDATION_PLATFORM_IDENTITY_API_LOOPBACK_PORT": api_port,
-        "FOUNDATION_PLATFORM_IDENTITY_API_CONTAINER_PORT": api_container_port,
-    }
-    for variable, expected in expected_defaults.items():
-        defaults = set(re.findall(rf"\$\{{{variable}:-(\d+)\}}", body))
-        if not defaults:
-            failures.append(f"bridge overlay never uses {variable} with a guarded default")
-        elif defaults != {expected}:
-            failures.append(
-                f"bridge overlay default for {variable} is {sorted(defaults)}, contract says {expected}"
-            )
-    if f"TCP:{issuer_alias}:" not in body:
-        failures.append(f"bridge overlay does not target the issuer alias '{issuer_alias}'")
-    if f"TCP:{api_alias}:" not in body:
-        failures.append(f"bridge overlay does not target the identity api alias '{api_alias}'")
-
 for wrapper in (
     "platforms/identity-platform/scripts/deploy/zitadel-runtime.sh",
     "platforms/identity-platform/scripts/deploy/identity-runtime.sh",
@@ -113,13 +92,6 @@ for wrapper in (
     text = read(wrapper)
     if text is not None and "identity-runtime-endpoints.contract.json" not in text:
         failures.append(f"{wrapper} does not derive its ports from the contract")
-
-foundation_wrapper = read("platforms/foundation-platform/scripts/deploy/foundation-runtime.sh")
-if foundation_wrapper is not None:
-    body = "\n".join(code_lines(foundation_wrapper))
-    for key in ("ZITADEL_ISSUER_URL", "IDENTITY_API_BASE_URL"):
-        if key not in body:
-            failures.append(f"foundation-runtime.sh does not derive the bridge port from {key}")
 
 if failures:
     for failure in failures:

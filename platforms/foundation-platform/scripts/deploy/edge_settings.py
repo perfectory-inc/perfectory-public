@@ -16,8 +16,8 @@ Worker deploy, on every tick that finds the host on main's head. Each run:
   conditional PUT and encrypted with a passphrase made once on this host (runtime-secrets group
   edge-settings); its S3 key pair is derived from the account token (Cloudflare: the token's id and
   the SHA-256 of its value), so no second credential exists. The pair goes in a backend config file;
-- writes the tunnel token OpenTofu read back into the runtime-secrets group console-tunnel, and starts
-  the console (foundation-release.sh console) when that token changed. Nobody copies it;
+- writes the tunnel token OpenTofu read back into the runtime-secrets group console-tunnel. Nobody copies it,
+  and since W130e no host service runs with it: the AWS staff task's connector has its own copy;
 
 The production shape ledger's bucket (infra/shape-ledger) and the Seoul front door (infra/cdn), which this program
 applied until W123, are GitHub Actions' since (.github/workflows/cloudflare-apply.yml, root ADR-0637): their states
@@ -61,7 +61,7 @@ PLATFORM = "platforms/foundation-platform"
 MODULE = "infra/edge"
 # What the module reads and what applies it, under the repository root: a change to the first applies
 # again; a change to the second gives a failed apply fresh attempts.
-INPUTS = (f"{PLATFORM}/{MODULE}", f"{PLATFORM}/compose.console.yml",
+INPUTS = (f"{PLATFORM}/{MODULE}", f"{PLATFORM}/config/aws-platform.contract.json",
           "platforms/identity-platform/config/staff-console-applications.v1.json")
 TOOL_FILES = (f"{PLATFORM}/scripts/deploy/edge_settings.py", "tools/container-images.env",
               f"{PLATFORM}/config/worker-deploys.contract.json")
@@ -405,8 +405,6 @@ def apply(host: Host, tree: pathlib.Path, token: str, account: str, emails: list
         return
     set_group(host, tree, "console-tunnel", {"TUNNEL_TOKEN": tunnel})
     log(f"wrote the tunnel token into {tunnel_file}")
-    console = host.control_root / PLATFORM / "scripts/deploy/foundation-release.sh"
-    subprocess.run(["/bin/bash", str(console), "console"], check=False)
 
 
 def main() -> int:

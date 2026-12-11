@@ -178,13 +178,13 @@
           "path": "/var/lib/foundation-jobs/switches/run-now.d",
           "mode": "0755",
           "owner": "foundation-api",
-          "written_by": "foundation-api, the run-now requests (root ADR-0282 §4); foundation-run-now.path watches it and the gate reads it"
+          "written_by": "nobody since W130e (foundation-api runs in the AWS staff task, its run-now a ledger row); the gate still reads it until start-scheduled-job.sh goes (W136 S5)"
         },
         {
           "path": "/var/lib/foundation-jobs/switches/cutover.d",
           "mode": "0755",
           "owner": "foundation-api",
-          "written_by": "foundation-api, the by-PNU cut-overs an operator approved (root ADR-0433 §2); foundation-run-now.path watches it, the run-now dispatcher starts each once, at once (root ADR-0435), and the operator script checks it"
+          "written_by": "nobody since W130e (foundation-api runs in the AWS staff task); the operator script still checks it until the by-PNU cut-over retires with the takeover check"
         },
         {
           "path": "/var/lib/foundation-jobs/switches/full.d",
@@ -1025,15 +1025,10 @@
           "name": "foundation-platform-runtime",
           "files": [
             "platforms/foundation-platform/docker-compose.yml",
-            "platforms/foundation-platform/compose.recovery.yml",
-            "platforms/foundation-platform/compose.identity-bridge.yml",
-            "platforms/foundation-platform/compose.metadata-bridge.yml",
-            "platforms/foundation-platform/compose.orchestration-bridge.yml",
-            "platforms/foundation-platform/compose.console.yml"
+            "platforms/foundation-platform/compose.recovery.yml"
           ],
           "profiles": [
-            "recovery",
-            "console"
+            "recovery"
           ]
         },
         {
@@ -1239,11 +1234,6 @@
             "measured_peak": "42M",
             "measured": "journal `memory peak` 2026-10-18..11-08, 1 runs, highest 2026-11-07 (foundation-readiness-report)"
           },
-          "foundation-run-now.service": {
-            "class": "control",
-            "memory_max": "512M",
-            "measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as a shell dispatcher that starts other units; 1 run, CPU only; systemd logs the peak of every run under this cap"
-          },
           "foundation-silver-refresh-plan@.service": {
             "class": "batch",
             "memory_max": "1G",
@@ -1298,10 +1288,7 @@
           "datahub/zitadel-loopback": "critical",
           "foundation-platform-compute/spark": "batch",
           "foundation-platform-compute/spark-small": "batch",
-          "foundation-platform-runtime/console-tunnel": "critical",
           "foundation-platform-runtime/foundation-api": "critical",
-          "foundation-platform-runtime/identity-api-loopback": "critical",
-          "foundation-platform-runtime/identity-zitadel-loopback": "critical",
           "foundation-platform-runtime/postgres": "critical",
           "foundation-platform-runtime/spark": "batch",
           "foundation-platform-runtime/spark-small": "batch",
@@ -1334,7 +1321,7 @@
         },
         {
           "path_prefix": "consoles/",
-          "why": "A staff console's own compose file only builds its image, in CI, into the signed release (root ADR-0434); what a console runs on the host is a service of a host project above (compose.console.yml), counted there."
+          "why": "A staff console's own compose file only builds its image, in CI, into the signed release (root ADR-0434); no console runs on the host since W130e (the AWS staff task runs it)."
         },
         {
           "area": "intelligence",

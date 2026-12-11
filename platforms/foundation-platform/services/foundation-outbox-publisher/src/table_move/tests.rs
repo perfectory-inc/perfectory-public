@@ -145,16 +145,8 @@ fn a_decision_superseding_one_the_export_lacks_is_refused() {
 }
 
 #[test]
-fn the_tile_ledger_exports_the_serving_state_and_keeps_the_copied_tables_writable(
-) -> anyhow::Result<()> {
+fn the_tile_ledger_exports_the_serving_state() -> anyhow::Result<()> {
     let moved = group("vector-tile-ledger")?;
-    // The host keeps its write on the rows the move only copies; it takes it on the rest.
-    let kept: Vec<&str> = moved
-        .table_names()
-        .into_iter()
-        .filter(|table| !moved.moved_tables().contains(table))
-        .collect();
-    assert_eq!(kept, ["source_record", "file_asset"]);
     // Every selection is plain SQL once its sets are written out, and the releases it starts from are the units'.
     for table in moved.table_names() {
         let predicate = moved.predicate(table)?;

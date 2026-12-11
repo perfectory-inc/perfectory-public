@@ -125,10 +125,7 @@ services:
       PGPASSWORD: ${FOUNDATION_MIGRATOR_PASSWORD:?set FOUNDATION_MIGRATOR_PASSWORD}
     volumes:
       - ./infra/compose/grant-foundation-runtime.sql:/workspace/grant-foundation-runtime.sql:ro
-      - ./infra/compose/moved-tables-read-only-here.sql:/workspace/moved-tables-read-only-here.sql:ro
-    # The host narrows the blanket grant: the tables that moved to AWS are read-only here (root ADR-0635).
-    command: ["psql", "-X", "--set=ON_ERROR_STOP=1", "--file=/workspace/grant-foundation-runtime.sql",
-              "--file=/workspace/moved-tables-read-only-here.sql"]
+    command: ["psql", "-X", "--set=ON_ERROR_STOP=1", "--file=/workspace/grant-foundation-runtime.sql"]
     depends_on:
       foundation-migrate:
         condition: service_completed_successfully
@@ -181,12 +178,9 @@ services:
       FOUNDATION_PLATFORM_JOB_SWITCHES_DIR: /var/lib/foundation-jobs/switches
       # 승인한 by-PNU cut-over 의 호스트 진행(루트 ADR-0433 §6): 아래 읽기 전용 마운트와 같은 곳.
       FOUNDATION_PLATFORM_RELEASE_PROGRESS_DIR: /var/lib/foundation-jobs/releases
-    # 관리자 폴리곤 편집 저장소(ADR-0112)의 주소와 쓰기 토큰. 토큰은 비밀이라 environment 에
-    # 기본값으로 두지 않고, 커밋하지 않는 이 파일로만 나른다. 파일이 없으면 편집은 503 으로
-    # 거부되고 저장되지 않는다.
+    # 관리자 폴리곤 편집 저장소(ADR-0112)의 쓰기 토큰은 AWS 직원 작업만 가진다(aws-platform staff.map_edit_write_slot):
+    # 여기서는 나르지 않으니 편집은 503 으로 거부되고 저장되지 않는다.
     env_file:
-      - path: ${FOUNDATION_PLATFORM_MAP_EDIT_ENV_FILE:-./map-edit.env}
-        required: false
       # 중개사 가입 확인의 실시간 VWorld 확인 키(루트 ADR-0550 §5). 없으면 명부에 없는 사람을
       # VWorld 에 묻지 않고, 답의 checked 에 vworld_live 가 없다.
       - path: ${FOUNDATION_PLATFORM_VWORLD_LIVE_ENV_FILE:-./vworld-live.env}

@@ -42,8 +42,8 @@ consoles/dawneer/
 | 무엇 | 어디 |
 |---|---|
 | 이미지 | `Dockerfile`. CI 가 서명한 릴리스에 든다(ADR-0276), 호스트는 빌드하지 않는다 |
-| 컨테이너 | `platforms/foundation-platform/compose.console.yml` 의 `dawneer`·`console-tunnel`(프로필 `console`). foundation-api 의 네트워크 이름공간을 빌려 issuer·Foundation 을 루프백으로 부른다 |
-| 켜지는 조건 | 배포의 `migrate` 가 `/etc/identity-platform/secrets/dawneer-oidc-client.env` 와 `/etc/foundation-platform/console-tunnel.env` 가 둘 다 있을 때만 띄운다. 없으면 `console: off` 한 줄 |
+| 컨테이너 | AWS 직원 작업(`platforms/foundation-platform/infra/aws/staff.tf`, 계약 `aws-platform.contract.json` 의 `staff`)의 `console`. 같은 작업의 foundation-api·identity-api 를 루프백으로 부르고, 같은 작업의 cloudflared 가 콘솔 터널에 붙는다. 데이터 호스트의 콘솔은 W130e 에 은퇴했다 |
+| 켜지는 조건 | 계약 `staff.serving`(issuer 가 AWS 에서 답한 뒤) |
 | 설정 | `DAWNEER_PUBLIC_BASE_URL`, `DAWNEER_ZITADEL_ISSUER_URL`, `DAWNEER_ZITADEL_PROJECT_ID`, `DAWNEER_FOUNDATION_API_BASE_URL`, `DAWNEER_BIND`, `DAWNEER_WEB_DIR`, 그리고 `configure-zitadel.sh` 가 쓴 `OIDC_CLIENT_ID`·`OIDC_CLIENT_SECRET` |
 
 처음 한 번의 설정(Zero Trust·Access·터널 토큰·Zitadel)은 ADR-0434 「소유자가 한 번 하는 일」에 있다. 노트북 실행(ADR-0116 §5)은

@@ -288,7 +288,7 @@ pub struct LoadVerdict {
 
 #[allow(clippy::needless_pass_by_value)]
 fn map_sqlx(error: sqlx::Error) -> StewardshipError {
-    // The role's write privilege taken away (infra/compose/moved-tables-read-only-here.sql). The tables' own
+    // The role's write privilege taken away (the host's revoke while foundation-api ran there, until W130e). The tables' own
     // triggers raise the same SQLSTATE with their own words, so the code alone does not say which.
     let refused = error.as_database_error().is_some_and(|database| {
         database.code().as_deref() == Some("42501")

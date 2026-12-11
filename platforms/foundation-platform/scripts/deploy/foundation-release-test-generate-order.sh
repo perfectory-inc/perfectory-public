@@ -73,7 +73,6 @@ release_root="$1/opt"
 admission="$1/admission"
 export FOUNDATION_PLATFORM_SECRETS_ROOT="$2"
 assert_current_release() { :; }
-start_console() { :; }
 verify_runtime_schema() { :; }
 migrate_lakehouse() { :; }
 # shellcheck disable=SC1090
