@@ -1418,7 +1418,7 @@ async fn a_floor_edition_is_the_first_append_into_the_empty_table() -> anyhow::R
 }
 
 #[test]
-fn the_work_store_secret_is_scoped_to_its_bucket_in_its_region() {
+fn the_work_store_secret_is_scoped_to_its_bucket_in_its_region() -> anyhow::Result<()> {
     let store = foundation_outbox::object_storage::WorkStoreSettings {
         bucket: "perfectory-platform-work-000000000000".to_owned(),
         region: "ap-northeast-2".to_owned(),
@@ -1428,7 +1428,7 @@ fn the_work_store_secret_is_scoped_to_its_bucket_in_its_region() {
         secret_access_key: "secret-value".to_owned(),
         session_token: Some("token-value".to_owned()),
     };
-    let statement = super::work_store_secret_statement(&store, &credentials).unwrap();
+    let statement = super::work_store_secret_statement(&store, &credentials)?;
     assert!(statement.starts_with("CREATE OR REPLACE SECRET work_store (TYPE s3,"));
     assert!(statement.contains("SESSION_TOKEN 'token-value'"));
     assert!(statement.contains("REGION 'ap-northeast-2'"));
@@ -1442,4 +1442,5 @@ fn the_work_store_secret_is_scoped_to_its_bucket_in_its_region() {
         ..credentials
     };
     assert!(super::work_store_secret_statement(&store, &quoted).is_err());
+    Ok(())
 }

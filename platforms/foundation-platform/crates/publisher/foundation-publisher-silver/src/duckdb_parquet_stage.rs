@@ -322,9 +322,10 @@ fn object_secret(
     Ok(statements)
 }
 
-/// The secret a stage reads and writes its run's handoffs in the work store with (W140, contract
-/// `collect.work_store`): S3 in the tasks' Region, scoped to the bucket, with the credentials the SDK's default
-/// chain gives now (the task role's). A handoff kept on R2 left AWS as internet egress and came back.
+/// The secret a stage reads and writes its run's handoffs in the work store with.
+///
+/// W140, contract `collect.work_store`: S3 in the tasks' Region, scoped to the bucket, with the credentials the SDK's
+/// default chain gives now (the task role's). A handoff kept on R2 left AWS as internet egress and came back.
 ///
 /// shortcut: as [`object_secret`], the credentials are text in the secret, so a stage that outlives them (a task
 /// role's last hours) fails; upgrade to `DuckDB`'s `credential_chain` provider when the aws extension is bundled.
