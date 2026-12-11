@@ -352,6 +352,9 @@ test_actions_write_only_in_the_two_schedule_only_files if {
 	pruner := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "actions": "write"}}])
 	accepted(array.concat(one(valid), named("ci-cache-budget.yml", pruner)))
 	accepted(array.concat(one(valid), named("rerun-runner-failures.yml", pruner)))
+	# W136: the re-run also runs after each release build of main.
+	accepted(array.concat(one(valid), named("rerun-runner-failures.yml", after_release(pruner))))
+	refused(array.concat(one(valid), named("ci-cache-budget.yml", after_release(pruner))))
 	refused(array.concat(one(valid), named("other.yml", pruner)))
 	refused(array.concat(one(valid), named("ci-cache-budget.yml", object.union(pruner, {"true": {"push": {"branches": ["main"]}}}))))
 }
