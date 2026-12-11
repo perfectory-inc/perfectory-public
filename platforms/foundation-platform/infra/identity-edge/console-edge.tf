@@ -8,7 +8,7 @@
 locals {
   console_app    = one([for app in jsondecode(file("${path.module}/../../../identity-platform/config/staff-console-applications.v1.json")).applications : app if app.name == "dawneer"])
   console_host   = regex("^https://([^/:]+)/", local.console_app.redirect_uris[0])[0]
-  console_origin = "http://${yamldecode(file("${path.module}/../../compose.console.yml")).services.dawneer.environment.DAWNEER_BIND}"
+  console_origin = "http://127.0.0.1:${local.platform.staff.service.console_port}"
 }
 
 # Staff sign in at the AWS Zitadel (coordinator 2026-12-10, decision B, contract staff.access): the client the identity

@@ -41,6 +41,10 @@
       "$comment": "one-off: scripts/ops/retire-hand-started-martin.sh says when it ends. Runs once per host (and again only if the script changes, or while a container was kept): removes the two Martin containers started by hand with docker run in September 2026 (root ADR-0112 §10, ADR-0343 §5), each only while it has no Compose label, runs the Martin image and has no established connection on its port (measured 2026-11-18: none, and every served tile unit addressed to tiles.perfectory.io); then martin-static's hand-made config, the one host file with the tile reader's R2 key in plain text, once nothing mounts it (owner 2026-11-19: no rotation, delete the copy).",
       "inputs": ["scripts/ops/retire-hand-started-martin.sh"]
     },
+    "retire-host-staff-plane": {
+      "$comment": "one-off: scripts/ops/retire-host-staff-plane.sh says when it ends. Runs once per host (and again only if the script changes): removes the host's foundation-api, its two identity relays (identity-zitadel-loopback, identity-api-loopback) and the console's dawneer and console-tunnel containers by their Compose labels, since the AWS staff task serves the API and the console (aws-platform staff.serving and console_cutover, W130e). The database, the chain's one-shots and the volumes stay.",
+      "inputs": ["scripts/ops/retire-host-staff-plane.sh"]
+    },
     "confine-hand-installed-litellm": {
       "$comment": "one-off: scripts/ops/confine-hand-installed-litellm.sh says when it ends. Runs once per host (and again only if the script changes, or while it kept the unit or waited for a connection): the LiteLLM gateway installed by hand listened on 0.0.0.0:4000 with no master key (measured 2026-12-09, W133; every request in its journal came from 127.0.0.1), so a root drop-in binds it to 127.0.0.1 without editing the hand unit, the running service is restarted when no connection is open, and a listener left beyond loopback fails the step. The managed gateway behind the tunnel (orca W133 B2) replaces it.",
       "inputs": ["scripts/ops/confine-hand-installed-litellm.sh"]

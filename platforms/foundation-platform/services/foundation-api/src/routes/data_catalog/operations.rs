@@ -236,7 +236,7 @@ pub(super) fn read_registry() -> Result<(Arc<JobList>, Arc<Vec<JobDependencies>>
 }
 
 /// Where staff open the scheduler's and the data catalog's own screens: the runtime names them
-/// (`compose.orchestration-bridge.yml`, `compose.metadata-bridge.yml`), nothing here does.
+/// (the staff task's environment, `infra/aws/staff.tf`), nothing here does.
 fn links() -> OperationsLinks {
     let value = |name: &str| {
         std::env::var(name)

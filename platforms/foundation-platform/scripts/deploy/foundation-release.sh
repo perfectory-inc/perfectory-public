@@ -51,7 +51,6 @@ usage:
   foundation-release.sh datahub
   foundation-release.sh observability
   foundation-release.sh trino
-  foundation-release.sh console
   foundation-release.sh rollback
   foundation-release.sh prune
   foundation-release.sh host-retention
@@ -857,51 +856,6 @@ verify_runtime_secrets() {
   }
 }
 
-# The Dawneer console and its tunnel (root ADR-0434) start once both of their files exist: the
-# console's Zitadel credentials (identity-platform's configure-zitadel.sh) and the tunnel token
-# (runtime-secrets group console-tunnel, written by edge_settings.py from the tunnel it applies, root
-# ADR-0436). A release built before the
-# console's image existed carries none and leaves it off too. Not starting is a line, never a failed
-# deploy: the data host's serving does not wait on a staff screen.
-# Zitadel follows the console's app list and login policy (root ADR-0434 §3)
-# from the control checkout the host trusts, here and not by a person: identity-platform's
-# configure-zitadel.sh, idempotent. Only what changed runs: the inputs' digest is kept, and an
-# unchanged one skips the call. It runs only on the way to starting the console, so the laptop
-# sign-in keeps working until the hosted one is about to exist.
-console_zitadel_inputs=(
-  /opt/perfectory-control/current/platforms/identity-platform/infra/zitadel/configure-zitadel.sh
-  /opt/perfectory-control/current/platforms/identity-platform/config/staff-console-applications.v1.json
-  /opt/perfectory-control/current/platforms/identity-platform/config/staff-login-policy.v1.json
-  /opt/perfectory-control/current/platforms/identity-platform/config/workload-principal-policy.v1.json
-  /opt/perfectory-control/current/platforms/identity-platform/infra/zitadel/actions/principal-kind.js
-)
-configure_console_zitadel() {
-  local record="${state_root}/console-zitadel.sha256" digest
-  digest="$(cat "${console_zitadel_inputs[@]}" | sha256sum | cut -d' ' -f1)" || return 1
-  if [[ -s "${record}" && "$(cat "${record}")" == "${digest}" ]]; then
-    printf 'console: Zitadel already follows these inputs\n'
-    return 0
-  fi
-  if ! bash "${console_zitadel_inputs[0]}"; then
-    printf 'console: configure-zitadel.sh failed; the console is not started\n' >&2
-    return 1
-  fi
-  printf '%s\n' "${digest}" >"${record}"
-}
-
-console_files=(/etc/identity-platform/secrets/dawneer-oidc-client.env /etc/foundation-platform/console-tunnel.env)
-start_console() {
-  local runtime="$1" file
-  bash "${release_root}/current/scripts/deploy/console-on-aws.sh" "${runtime}" && return 0
-  for file in "${console_files[@]}"; do [[ -s "${file}" ]] || { printf 'console: off (%s is missing)\n' "${file}"; return 0; }; done
-  docker image inspect dawneer-console:local >/dev/null 2>&1 \
-    || { printf 'console: off (the release carries no dawneer-console image)\n'; return 0; }
-  configure_console_zitadel || return 0
-  # They borrow foundation-api's network namespace, so a recreated API recreates them here too.
-  "${runtime}" --profile console up -d --wait dawneer console-tunnel \
-    || printf 'console: did not start; the deploy goes on (see docker logs of dawneer, console-tunnel)\n' >&2
-}
-
 # What `migrate` exits with when a migration itself failed (root ADR-0597); deploy-start-once.sh
 # names the same number SCHEMA_NOT_APPLIED.
 schema_not_applied=77
@@ -938,10 +892,10 @@ migrate_runtime() {
   # `foundation-runtime-grants` never ran. Nothing said so — `/health` does not touch the
   # database, so the stack looked up for a day.
   #
-  # The chain runs to completion first, with the running API left alone, and the API is replaced
-  # only after it succeeded: a refused migration leaves the previous release serving (root
-  # ADR-0245). Asking for `foundation-api` alone replaced its container before the chain ran, and a
-  # refused migration on 2026-10-14 left it Created for 30 minutes.
+  # The host runs the chain and nothing after it: foundation-api and the Dawneer console serve from the AWS staff
+  # task (config/aws-platform.contract.json staff, W130e), and the deploy's one-off retire-host-staff-plane takes
+  # the host's containers away. The chain is still the one-shots foundation-api waits for in the compose file, the
+  # order the CI compose smoke runs too, so it is read from there and never written here (root ADR-0245).
   local in_order="${release_root}/current/scripts/deploy/runtime-up-in-order.sh"
   [[ -r "${in_order}" ]] || {
     printf 'runtime ordering helper is missing from the release: %s\n' "${in_order}" >&2
@@ -960,18 +914,9 @@ migrate_runtime() {
   move_postgres_data "${runtime}" "${release_root}/current/config/host-layout.contract.json" \
     || exit "${schema_not_applied}"
   runtime_chain_before "${runtime}" foundation-api || exit "${schema_not_applied}"
-  # `foundation-api` is the last link: requiring it requires all of them, in the compose file's
-  # order. `--wait` returns once the state is reached, not when the request was accepted.
-  "${runtime}" up -d --wait foundation-api
   # It runs on every deploy and says when it took longer than its budget (root ADR-0308).
   [[ ! -f "${steps}" ]] \
     || python3 -I -B "${steps}" budget "${release_root}/current" postgres-chain "$((SECONDS - started))" || true
-  # The identity loopback sidecars are asked for separately, and not redundantly: they depend
-  # on foundation-api, and compose only pulls dependencies in the direction of the arrow —
-  # asking for the api alone leaves its own loopback listeners down, which surfaced on the
-  # first identity bring-up as policy calls dying inside a healthy-looking container.
-  "${runtime}" up -d --wait identity-zitadel-loopback identity-api-loopback
-  start_console "${runtime}"
   ( verify_runtime_schema ) || exit "${schema_not_applied}"
   migrate_lakehouse "${lakehouse}"
 }
@@ -1187,6 +1132,8 @@ redact_logged_credentials() {
 #     hand-made config with the plain-text R2 key (root ADR-0112 §10, ADR-0343 §5).
 #   confine-hand-installed-litellm: the LiteLLM gateway installed by hand listened on 0.0.0.0:4000 with no key
 #     (W133, 2026-12-09); a drop-in binds it to loopback.
+#   retire-host-staff-plane: the host's foundation-api, its identity loopbacks and the console's containers, once the
+#     AWS staff task serves them (W130e).
 #   ai-node-boot-kernel: GRUB would have booted a kernel with no NVIDIA module (W133, 2026-12-09); it now boots a
 #     saved entry kept on a kernel that has the installed driver's module.
 run_one_off_step() {
@@ -1336,13 +1283,6 @@ case "${command}" in
     source "${release_root}/current/scripts/deploy/trino-follows-the-release.sh"
     apply_trino
     ;;
-  console)
-    # The console comes up as the deploy brings it up, once its files exist: edge_settings.py runs this
-    # after it wrote the tunnel token (root ADR-0436), so the console does not wait for the next deploy.
-    [[ "$#" == 1 ]] || usage
-    assert_current_release
-    start_console "${release_root}/current/scripts/deploy/foundation-runtime.sh"
-    ;;
   units)
     # Right after `activate` (foundation-deploy.sh step 4): the unit files of the release `current`
     # now names, before the lakehouse migration. 2026-11-21 b6ec2b68 (#1575, silver refresh 16G -> 8G)
@@ -1393,6 +1333,7 @@ for job in json.load(open(sys.argv[1]))["jobs"]:
     install_host_retention
     redact_logged_credentials
     run_one_off_step "retire-hand-started-martin"
+    run_one_off_step "retire-host-staff-plane"
     run_one_off_step "confine-hand-installed-litellm"
     run_one_off_step "ai-node-boot-kernel"
     run_one_off_step "register-ai-node"
@@ -1434,8 +1375,6 @@ for job in json.load(open(sys.argv[1]))["jobs"]:
     systemctl enable --now foundation-readiness-report.timer
     # Every unit measured against its limits every half hour (root ADR-0574): a host check too.
     systemctl enable --now foundation-unit-limits.timer
-    # An operator's run-now request is started when foundation-api writes it (root ADR-0282 §4).
-    systemctl enable --now foundation-run-now.path
     # The host deploys main by itself once it names its deployer (root ADR-0159); a host without
     # that file is deployed by hand, and its timer stays off. Deploying is not a data job either.
     autodeploy=off

@@ -273,9 +273,6 @@
   "platforms/foundation-platform/orchestration/tests/test_release_changes.py": {
    "PLW1510": 3
   },
-  "platforms/foundation-platform/orchestration/tests/test_run_now_dispatch.py": {
-   "PLW1510": 1
-  },
   "platforms/foundation-platform/orchestration/tests/test_runtime_database_url.py": {
    "PLW1510": 1
   },
@@ -595,9 +592,6 @@
   },
   "platforms/foundation-platform/scripts/ops/rt-molit-silver-load.sh": {
    "SC2312": 3
-  },
-  "platforms/foundation-platform/scripts/ops/run-now-dispatch.sh": {
-   "SC2312": 9
   },
   "platforms/foundation-platform/scripts/ops/staging-smoke.sh": {
    "SC2312": 4

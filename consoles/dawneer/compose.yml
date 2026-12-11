@@ -1,6 +1,6 @@
 # The one build of the console's image (root ADR-0434). The release build (scripts/deploy/
 # foundation-release-build.py) reads it and puts the image in the signed release; the data host never
-# builds it and runs that image from platforms/foundation-platform/compose.console.yml.
+# builds it; the AWS staff task runs that image (platforms/foundation-platform/infra/aws/staff.tf).
 x-log-cap: &log-cap
   driver: json-file
   options:

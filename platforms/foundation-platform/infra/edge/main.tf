@@ -4,7 +4,7 @@
 # host runs main; nobody clicks through the dashboard. The values are read from the files that
 # already decide them, never copied here: the public origin from the console's Zitadel app
 # (identity-platform staff-console-applications.v1.json), the origin the tunnel reaches from the
-# console's compose service (compose.console.yml DAWNEER_BIND).
+# console's port in the staff task (config/aws-platform.contract.json staff.service.console_port).
 
 terraform {
   required_version = "1.13.11"
@@ -68,7 +68,7 @@ locals {
   console_app = one([for app in jsondecode(file("${path.module}/../../../identity-platform/config/staff-console-applications.v1.json")).applications : app if app.name == "dawneer"])
   hostname    = regex("^https://([^/:]+)/", local.console_app.redirect_uris[0])[0]
   zone_name   = join(".", slice(split(".", local.hostname), length(split(".", local.hostname)) - 2, length(split(".", local.hostname))))
-  origin      = "http://${yamldecode(file("${path.module}/../../compose.console.yml")).services.dawneer.environment.DAWNEER_BIND}"
+  origin      = "http://127.0.0.1:${jsondecode(file("${path.module}/../../config/aws-platform.contract.json")).staff.service.console_port}"
 }
 
 provider "cloudflare" {}

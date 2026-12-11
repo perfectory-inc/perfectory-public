@@ -28,6 +28,7 @@ CALLERS = {
     "postgres-chain": PLATFORM / "scripts/deploy/foundation-release.sh",
     "redact-logged-credentials": PLATFORM / "scripts/deploy/foundation-release.sh",
     "retire-hand-started-martin": PLATFORM / "scripts/deploy/foundation-release.sh",
+    "retire-host-staff-plane": PLATFORM / "scripts/deploy/foundation-release.sh",
     "confine-hand-installed-litellm": PLATFORM / "scripts/deploy/foundation-release.sh",
 
     "ai-node-boot-kernel": PLATFORM / "scripts/deploy/foundation-release.sh",

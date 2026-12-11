@@ -50,6 +50,10 @@ test_a_new_link_is_covered_without_editing_the_policy if {
 
 test_no_wait_is_refused if refused(["docker compose up -d foundation-api"])
 
+test_running_the_chain_without_the_terminal_is_accepted if {
+	accepted(["runtime_chain_before \"${runtime}\" foundation-api || exit 77", "docker compose up -d postgres"])
+}
+
 test_a_short_chain_is_refused if {
 	count(deny) > 0 with input as {"services": {"postgres": {}, "foundation-api": needs(["postgres"])}} with data.context.commands as good
 }

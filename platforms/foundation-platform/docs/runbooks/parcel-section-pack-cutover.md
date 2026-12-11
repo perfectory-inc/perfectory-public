@@ -88,8 +88,8 @@ spark 풀을 claim 하고 용량을 기다린다(backfill 은 걸음 경계에�
 `/var/lib/foundation-run-now/auto-promote/<레인>.jsonl`.
 
 **더니어 승인은 예외 동작에만(루트 ADR-0433·0435).** 이미 cut-over 된 레인을 새 세대로 다시 전환할 때 데이터 흐름 →
-운영 → by-PNU cut-over 에서 레인·세대·이유를 적고 승인한다(원장 동작 `approve_cutover`). 호스트의 `run-now-dispatch.sh`
-가 바로 한 번 시작한다(다른 cut-over 가 돌면 다음 변경 때). 진행은 같은 화면과
+운영 → by-PNU cut-over 에서 레인·세대·이유를 적고 승인한다(원장 동작 `approve_cutover`). 콘솔이 AWS 직원 작업으로 간 뒤(W130e)
+호스트는 이 승인을 받지 않는다: 호스트의 디스패처(`run-now-dispatch.sh`)는 지워졌고, 넘겨받기 판정과 함께 이 예외 동작도 은퇴한다. 진행은 같은 화면과
 `/var/lib/foundation-jobs/releases/<승인 id>.jsonl`. 취소·중지는 같은 대상의 `stop`. 승인은 48시간 뒤 만료된다.
 
 ```bash

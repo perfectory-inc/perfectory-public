@@ -52,3 +52,11 @@ waits_for_terminal if {
 	some line in data.context.commands
 	regex.match(sprintf(`up[^|;&]*--wait[^|;&]*%s|up[^|;&]*%s[^|;&]*--wait`, [terminal, terminal]), line)
 }
+
+# A host that runs the chain and not the terminal (W130e: foundation-api serves from the AWS staff task) runs it
+# through scripts/deploy/runtime-up-in-order.sh, which reads the one-shots from the terminal's depends_on and waits
+# for each to exit 0.
+waits_for_terminal if {
+	some line in data.context.commands
+	regex.match(sprintf(`runtime_chain_before [^|;&]*%s`, [terminal]), line)
+}
