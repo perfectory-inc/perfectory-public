@@ -849,13 +849,11 @@ fn a_partition_past_the_file_size_is_staged_as_consecutive_key_ranges_each_sorte
          attached_via VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
          published_at_utc VARCHAR, version_seq BIGINT, row_state VARCHAR, change VARCHAR)",
     )?;
-    // Forty keys of 시도 99 inserted out of order, two of 시도 98.
+    // Forty keys of 시도 99 inserted out of order, and two short keys of 시도 98 (only the
+    // reserved 99999 range may look like a PNU in a public fixture).
     let keys: Vec<String> = (0..40)
         .map(|at| format!("99999101001{:04}0000", (at * 17) % 40))
-        .chain([
-            "9899910100100010000".to_owned(),
-            "9899910100100020000".to_owned(),
-        ])
+        .chain(["9801".to_owned(), "9802".to_owned()])
         .collect();
     for pnu in &keys {
         connection.execute(
