@@ -26,9 +26,10 @@ for project in identity-platform-runtime zitadel-platform; do
     echo "retire-host-identity ${project}: gone"
     continue
   fi
+  read -r -d '' -a listed <<<"${ids}" || true
   # shellcheck disable=SC2086 # one container id per word
   if docker rm -f ${ids} >/dev/null; then
-    echo "retire-host-identity ${project}: removed $(wc -w <<<"${ids}") container(s); volumes kept"
+    echo "retire-host-identity ${project}: removed ${#listed[@]} container(s); volumes kept"
   else
     echo "retire-host-identity ${project}: removal failed" >&2
     status=1
