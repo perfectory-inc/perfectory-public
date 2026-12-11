@@ -85,6 +85,11 @@ DRIFT_INCIDENT = "drift:"
 BEHIND_FOR = datetime.timedelta(days=1)
 # How often the loads' stale status is read: each read asks the event log of every load and its inputs.
 BEHIND_EVERY = datetime.timedelta(hours=1)
+# The first minutes of each BEHIND_EVERY in which a tick judges the loads behind (judge_behind), read off the clock as
+# well as the cursor: a tick that fails saves no cursor, so by the cursor alone every next minute judged again (from
+# 2026-12-10 19:50Z the incident sensor's tick ran past its 60 s every minute for 11 hours, W136). Some ticks of the
+# minute-apart sensor fall in it; if all of them fail, the hour's judgement is lost, not repeated.
+BEHIND_WINDOW = datetime.timedelta(minutes=3)
 # What a stored state says a hand set (dagster 1.13 instigation.py: DECLARED_IN_CODE, or no row, is the code's own).
 HAND_SET = (InstigatorStatus.RUNNING, InstigatorStatus.STOPPED)
 # The incidents a run's success does not end: each ends by its own state turning good again.
@@ -342,13 +347,13 @@ def judge_findings(instance, asset_graph, state):
     sensor's first tick, or one from before them) starts at their newest evaluations and sends nothing. Answers how
     many it sent."""
     keys = finding_checks(asset_graph)
+    newest_of = newest_evaluations(instance, keys)
     if state.get("checks") is None:
-        state["checks"] = {key.to_user_string(): newest[0] for key in keys
-                           if (newest := newest_evaluation(instance, key)) is not None}
+        state["checks"] = {key.to_user_string(): newest[0] for key, newest in newest_of.items()}
         return 0
     opened, sent = state["open"], 0
     for key in keys:
-        newest = newest_evaluation(instance, key)
+        newest = newest_of.get(key)
         check = key.to_user_string()
         if newest is None or newest[0] <= state["checks"].get(check, -1):
             continue
@@ -392,11 +397,14 @@ def behind_loads(instance, asset_graph):
     partition (dagster 1.13 data_version.py), and no load is partitioned."""
     lanes = collect_lane.contract()["collect"]["lanes"]
     resolver = CachingStaleStatusResolver(instance, asset_graph, TickReads(instance))
+    keys = sorted((key for key in asset_graph.materializable_asset_keys if not asset_graph.get(key).is_partitioned),
+                  key=lambda key: key.to_user_string())
+    # Every load's latest materialization in one read, not one an asset (newest_evaluations).
+    latest_of = {record.asset_entry.asset_key: record.asset_entry.last_materialization
+                 for record in instance.get_asset_records(keys)}
     found = {}
-    for key in sorted(asset_graph.materializable_asset_keys, key=lambda key: key.to_user_string()):
-        if asset_graph.get(key).is_partitioned:
-            continue
-        latest = instance.get_latest_materialization_event(key)
+    for key in keys:
+        latest = latest_of.get(key)
         if latest is None:
             continue
         if not waited(latest) and (resolver.get_status(key) != StaleStatus.STALE or all(
@@ -418,12 +426,13 @@ def waited(entry):
 
 
 def judge_behind(instance, asset_graph, state, now):
-    """Every BEHIND_EVERY, the loads' tables behind their inputs (behind_loads): one behind at every read since a day and
+    """Once a BEHIND_EVERY, in its first BEHIND_WINDOW, the loads' tables behind their inputs (behind_loads): one behind at every read since a day and
     not settled for a day opens its lane's incident unless one is open; it caught up (no longer behind) ends it.
     `state["behind"]` holds when each was first read behind; a read that finds it caught up forgets it. A settled
     materialization that leaves it behind (its inputs moved again during the run) restarts the day: the lane runs; one of
     a run that waited does not. Answers how many it sent."""
-    if now - state.get("behind_read", float("-inf")) < BEHIND_EVERY.total_seconds():
+    hour = now - now % BEHIND_EVERY.total_seconds()
+    if state.get("behind_read", float("-inf")) >= hour or now - hour >= BEHIND_WINDOW.total_seconds():
         return 0
     state["behind_read"] = now
     behind, since = behind_loads(instance, asset_graph), state.setdefault("behind", {})
@@ -481,24 +490,50 @@ def alarmed_checks(asset_graph):
                   key=lambda key: key.to_user_string())
 
 
+def evaluation_of(record):
+    """(storage id, passed, metadata keys, run id) of a check execution record's evaluation, or None without one."""
+    event = record.event.dagster_event if record.event else None
+    evaluation = event.event_specific_data if event is not None else None
+    if evaluation is None:
+        return None
+    return record.id, evaluation.passed, set((evaluation.metadata or {}).keys()), record.run_id
+
+
 def newest_evaluation(instance, check_key):
     """(storage id, passed, metadata keys, run id) of the check's newest completed evaluation, or None."""
     for record in instance.event_log_storage.get_asset_check_execution_history(
             check_key, limit=1, status=COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES):
-        event = record.event.dagster_event if record.event else None
-        evaluation = event.event_specific_data if event is not None else None
-        if evaluation is not None:
-            return record.id, evaluation.passed, set((evaluation.metadata or {}).keys()), record.run_id
+        return evaluation_of(record)
     return None
+
+
+def newest_evaluations(instance, check_keys):
+    """{check key: its newest_evaluation} of `check_keys` that have one: their latest executions in one read
+    (get_latest_asset_check_execution_by_key), and only a check whose latest is not complete (one running) read alone.
+    One read a tick, not one a check: read one by one, the 160 checks of each of the two sensors held the code server's
+    0.25 vCPU at its limit, and from 2026-12-10 19:50Z the incident sensor's tick ran past its 60 s every minute, so no
+    lane incident was sent and the server, too busy for its health check, was replaced every few minutes (W136)."""
+    latest = instance.event_log_storage.get_latest_asset_check_execution_by_key(list(check_keys))
+    found = {}
+    for key in check_keys:
+        record = latest.get(key)
+        if record is None:
+            continue
+        newest = (evaluation_of(record) if record.status in COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES
+                  else newest_evaluation(instance, key))
+        if newest is not None:
+            found[key] = newest
+    return found
 
 
 @sensor(name="alarm_on_check_failure", default_status=DefaultSensorStatus.RUNNING, minimum_interval_seconds=60)
 def alarm_on_check_failure(context: SensorEvaluationContext):
     seen = json.loads(context.cursor) if context.cursor else {}
     checks = alarmed_checks(context.repository_def.asset_graph)
+    newest_of = newest_evaluations(context.instance, checks)
     sent = 0
     for key in checks:
-        newest = newest_evaluation(context.instance, key)
+        newest = newest_of.get(key)
         if newest is None:
             continue
         record_id, passed, metadata, _ = newest
