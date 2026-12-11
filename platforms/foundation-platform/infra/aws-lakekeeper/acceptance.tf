@@ -1,6 +1,6 @@
 # Prod's acceptance task (root ADR-0624 A1, decisions 4-4 and 4-7; the contract's acceptance): the A1 tests that
 # need prod, T13 at 50 concurrent on prod's own database and T17 (the migration method), as one-off runs of
-# probes/acceptance.py (with probes/common.py and probes/measure.py). probe.sh runs one step (LAKEKEEPER_ENVIRONMENT=prod ./probe.sh operator <step> ...).
+# probes/acceptance.py (with probes/common.py and probes/measure.py), read from the image (probes.tf). probe.sh runs one step (LAKEKEEPER_ENVIRONMENT=prod ./probe.sh operator <step> ...).
 #
 # It is the current release's own code-location image by digest, the one the reconciler takes (reconciler.tf),
 # so it exists only when an apply gives one, like the reconciler. Its Python takes the pinned duckdb wheel by hash and loads the DuckDB extension
@@ -50,8 +50,6 @@ resource "aws_ecs_task_definition" "acceptance" {
     entryPoint = ["python", "-I", "-c", local.probe_program["acceptance.py"]]
     command    = ["health"]
     environment = [for key, value in merge(local.probe_environment, {
-      PROBE_STEPS          = base64gzip(file("${path.module}/probes/acceptance.py"))
-      PROBE_MEASURE        = base64gzip(file("${path.module}/probes/measure.py"))
       PRINCIPAL            = local.operator
       DECLARED             = "true"
       ACCEPTANCE_NAMESPACE = local.env.acceptance.namespace

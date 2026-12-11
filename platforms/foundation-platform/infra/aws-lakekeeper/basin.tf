@@ -96,7 +96,6 @@ resource "aws_ecs_task_definition" "basin" {
     entryPoint = ["python", "-I", "-c", local.probe_program["basin.py"]]
     command    = ["served-tables"]
     environment = [for key, value in merge(local.probe_environment, {
-      PROBE_STEPS     = base64gzip(file("${path.module}/probes/basin.py"))
       PRINCIPAL       = local.operator
       BASIN_LANES     = jsonencode(local.basin_lanes)
       BASIN_PARAMETER = local.basin_parameter

@@ -68,6 +68,10 @@ COPY infra/lakehouse/spark/jobs/acceptance_gates.py \
 # changes a lane's build re-runs that lane alone.
 COPY crates/publisher/foundation-publisher-silver/src /opt/foundation-platform/current/crates/publisher/foundation-publisher-silver/src
 COPY services/foundation-outbox-publisher/src /opt/foundation-platform/current/services/foundation-outbox-publisher/src
+# Prod's acceptance and Basin resolver tasks run their probe files from here, pinned by SHA-256 in their task
+# definitions (infra/aws-lakekeeper/probes.tf): inline, acceptance.py and measure.py passed the 64 KiB an ECS
+# container definition holds (2026-12-11, W121g).
+COPY infra/aws-lakekeeper/probes /opt/foundation-platform/current/infra/aws-lakekeeper/probes
 # The instance on AWS (root ADR-0616 A1): Postgres storage, EcsRunLauncher; the workspace is aws/workspace.yaml.
 COPY orchestration/dagster/aws/dagster.yaml /opt/dagster/home/dagster.yaml
 

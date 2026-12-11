@@ -1,9 +1,9 @@
 """What the Lakekeeper probes share (probes.tf, acceptance.tf): the environment, the printed lines, the token, the
 catalog call, the warehouse's names, the one load step both environments run (T13) and the step runner.
 
-The task definition hands this file in PROBE_COMMON and runs its step file (dev: probe.py, prod: acceptance.py)
-after a two-line loader that makes it the module `common` (local.probe_program): one ECS container definition holds
-at most 64 KiB, and dev's steps alone use most of it. The standard library only. Every line it prints is one JSON
+The task's loader (local.probe_program) makes this file the module `common` and runs its step file (dev: probe.py,
+prod: acceptance.py): the dev probe hands it in PROBE_COMMON, the release image's tasks read it from the image (one
+ECS container definition holds at most 64 KiB). The standard library only. Every line it prints is one JSON
 object: a check with what was expected, what came back and whether they agree, or a note. It never prints a token,
 a secret or a response body that could hold one: only status codes, error types and the claims named in CLAIMS.
 The exit code is 0 when every check agreed, 1 when one did not, 2 on a usage error.
