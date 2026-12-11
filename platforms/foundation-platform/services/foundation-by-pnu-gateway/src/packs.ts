@@ -56,6 +56,10 @@ export interface PackPlan {
   fingerprint: string;
   /// The lane the packs are of: their root and the unit their parts indexes name (root ADR-0193 §4).
   lane: ServedLane;
+  /// Whether pack heads come from and go to the colo's edge cache (root ADR-0154 2026-12-12
+  /// addendum): every published state, never a cut-over preview, whose gate measures first reads
+  /// from R2 (`cold_reads_not_from_r2_max_share`) and whose generation is not yet published.
+  edgeHeads: boolean;
 }
 
 function isPositive(value: unknown): value is number {
@@ -140,6 +144,7 @@ export function parseSectionPacks(raw: unknown, patchCeiling: number, lane: Serv
     unitLength,
     fingerprint: `${lane.cacheScope}packs-g${sections.map((section) => section.generation).join(".")}-p${newest}`,
     lane,
+    edgeHeads: true,
   };
 }
 
@@ -168,6 +173,7 @@ export function previewPlan(
       run === null ? "" : `-r${run}`
     }`,
     lane,
+    edgeHeads: false,
   };
 }
 
@@ -197,7 +203,7 @@ export interface PackCopy {
 export class ReadTrace {
   r2Gets = 0;
   retries = 0;
-  /// Per section: `{memory|r2}-{head|absent}`, and `+range` for the document's R2 read;
+  /// Per section: `{memory|edge|r2}-{head|absent}`, and `+range` for the document's R2 read;
   /// `edge-answer` when the PNU's answer came from its edge copy.
   readonly sections = new Map<string, string>();
   /// Per section: milliseconds waiting on R2, every attempt included.
@@ -485,31 +491,78 @@ export async function withRetry<T>(
   throw new PackReadUnavailable(`${what.section} ${what.phase}: R2 unavailable (${lastClass})`);
 }
 
-/// One pack's head: isolate memory, then R2 (root ADR-0233: one read rule). The head comes from one
+/// One pack's head: isolate memory, then the colo's edge cache, then R2 (root ADR-0233: one read rule). The head comes from one
 /// ranged GET of the pack's first `HEAD_READ_BYTES`, handed over by the runtime as one buffer, and a
 /// head longer than that from one more ranged GET of the rest. On 2026-10-14 the head streamed in
 /// chunks a JavaScript loop copied cost CPU in step with its size (heads of 200-500 KB: p90 10 ms,
 /// p99 up to 23 ms); one ranged read measured p90 4 ms whatever the size, at the same latency.
 /// `null` when the pack does not exist.
 ///
-/// No pack goes to the edge cache (ADR-0154): with the Worker placed beside the bucket an R2 read
-/// of a pack read before costs about what an edge lookup does (2026-10-06, Tokyo: 35-45 ms), while
-/// writing the copy cost more CPU than the rest of the read (cold CPU p99 8.2 ms with it, 5.7 ms
-/// without). What a reader reads again is its own PNU, and that is the answer's edge copy.
-export async function readPack(reads: PackReads, section: string, key: string): Promise<PackCopy | null> {
+/// The head's bytes also go to the edge cache (Cache API), which every isolate of the colo shares
+/// (root ADR-0154 2026-12-12 addendum, W139c): isolate memory alone left each new isolate to read a
+/// head R2 had already served, and on the 2026-12-11 cold load test the panel's Worker time was
+/// that first R2 read (edge p95 1.0 s). The copy is the head's bytes under the pack key, which
+/// names its section generation and is create-only, so it is never stale and the parse is this
+/// version's; an absent pack is not copied.
+export async function readPack(reads: PackReads, section: string, key: string, edgeHeads: boolean): Promise<PackCopy | null> {
   const remembered = recall(key);
   if (remembered !== undefined) {
     reads.trace.note(section, "memory-head");
     return remembered;
   }
-  const copy = await withRetry(reads, { section, key, phase: "pack" }, () => fetchPack(reads.bucket, key));
-  if (copy === null) {
+  const shared = edgeHeads ? await headFromEdge(key) : null;
+  if (shared !== null) {
+    remember(key, shared);
+    reads.trace.note(section, "edge-head");
+    return shared;
+  }
+  const head = await withRetry(reads, { section, key, phase: "pack" }, () => fetchHead(reads.bucket, key));
+  if (head === null) {
     reads.trace.note(section, "r2-absent");
     return null;
   }
+  const copy = { head: parsedHead(head.bytes, head.etag) };
   remember(key, copy);
+  if (edgeHeads) reads.ctx.waitUntil(caches.default.put(headCacheUrl(key), headCacheResponse(head)));
   reads.trace.note(section, "r2-head");
   return copy;
+}
+
+const headCacheOrigin = `${cacheOrigin}/pack-head/`;
+const HEAD_ETAG_HEADER = "X-Pack-Etag";
+
+/// The edge cache identity of a pack's head: the pack key itself, under the Worker's synthetic
+/// origin, so no client URL can name or shape it.
+export function headCacheUrl(key: string): string {
+  return `${headCacheOrigin}${key}`;
+}
+
+function headCacheResponse(head: HeadBytes): Response {
+  // A copy: the parsed head keeps views into these bytes, and a body must not share them.
+  return new Response(head.bytes.slice(), {
+    headers: { "Cache-Control": packPolicy.cache_control, [HEAD_ETAG_HEADER]: head.etag },
+  });
+}
+
+/// A pack's head from the edge cache, or `null` when the colo holds none (or it carries no tag).
+async function headFromEdge(key: string): Promise<PackCopy | null> {
+  const cached = await caches.default.match(headCacheUrl(key));
+  if (cached === undefined) return null;
+  const etag = cached.headers.get(HEAD_ETAG_HEADER);
+  if (etag === null || etag === "") return null;
+  return { head: parsedHead(new Uint8Array(await cached.arrayBuffer()), etag) };
+}
+
+/// A pack's head bytes as R2 served them, and the entity tag every later read must match.
+interface HeadBytes {
+  bytes: Uint8Array;
+  etag: string;
+}
+
+function parsedHead(bytes: Uint8Array, etag: string): PackHead {
+  const parsed = parseHead(bytes, etag);
+  if (parsed === null) throw new PackFormatError("pack head is shorter than declared");
+  return parsed;
 }
 
 /// The bytes the first head read asks for: the head of 97% of the served packs ends within them
@@ -517,7 +570,7 @@ export async function readPack(reads: PackReads, section: string, key: string): 
 /// served whole as HTTP ranges are.
 const HEAD_READ_BYTES = 262144;
 
-async function fetchPack(bucket: Pick<R2Bucket, "get">, key: string): Promise<PackCopy | null> {
+async function fetchHead(bucket: Pick<R2Bucket, "get">, key: string): Promise<HeadBytes | null> {
   const object = await bucket.get(key, { range: new Headers({ Range: `bytes=0-${HEAD_READ_BYTES - 1}` }) });
   if (object === null) return null;
   if (!("body" in object)) throw new PackFormatError("pack read returned no body");
@@ -525,11 +578,7 @@ async function fetchPack(bucket: Pick<R2Bucket, "get">, key: string): Promise<Pa
   if (first.byteLength < PREFIX_BYTES) throw new PackFormatError("short pack");
   const wanted = headLength(first);
   if (wanted > object.size) throw new PackFormatError("pack head is shorter than declared");
-  if (wanted <= first.byteLength) {
-    const parsed = parseHead(first.slice(0, wanted), object.etag);
-    if (parsed === null) throw new PackFormatError("pack head is shorter than declared");
-    return { head: parsed };
-  }
+  if (wanted <= first.byteLength) return { bytes: first.slice(0, wanted), etag: object.etag };
   const rest = await bucket.get(key, { range: { offset: first.byteLength, length: wanted - first.byteLength } });
   if (rest === null || !("body" in rest) || rest.etag !== object.etag) {
     // Pack keys are create-only: never join one version's head to another's.
@@ -538,9 +587,7 @@ async function fetchPack(bucket: Pick<R2Bucket, "get">, key: string): Promise<Pa
   const head = new Uint8Array(wanted);
   head.set(first);
   head.set(new Uint8Array(await rest.arrayBuffer()), first.byteLength);
-  const parsed = parseHead(head, object.etag);
-  if (parsed === null) throw new PackFormatError("pack head is shorter than declared");
-  return { head: parsed };
+  return { bytes: head, etag: object.etag };
 }
 
 /// FNV-1a, 32 bit, over the ASCII bytes of `text` (the contract's `parts.hash_definition`): the
@@ -824,7 +871,7 @@ async function findDocument(reads: PackReads, plan: PackPlan, section: PackSecti
     if (patch.units.has(unit)) patchKeys.push(packKey(section, patch.patch, unit, plan.lane.packRoot));
   }
   const baseKey = packKey(section, null, unit, plan.lane.packRoot);
-  const copies = await Promise.allSettled([...patchKeys, baseKey].map((key) => readPack(reads, section.name, key)));
+  const copies = await Promise.allSettled([...patchKeys, baseKey].map((key) => readPack(reads, section.name, key, plan.edgeHeads)));
   const copyOf = (at: number): PackCopy | null => {
     const read = copies[at];
     if (read === undefined) throw new PackFormatError("a pack read went missing");

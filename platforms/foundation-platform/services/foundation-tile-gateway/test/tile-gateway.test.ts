@@ -44,6 +44,9 @@ describe("foundation tile gateway", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
+  // The tile answers in the edge cache, apart from the archive's header and directory copies.
+  const answers = () => [...cached.keys()].filter((url) => !url.startsWith(`https://${policy.worker_name}.invalid/archive/`));
+
   it("serves MVT through bounded ranges with contract headers", async () => {
     const response = await request(TILE_URL, { headers: { Origin: ORIGIN } });
     expect(response.status).toBe(200);
@@ -68,6 +71,23 @@ describe("foundation tile gateway", () => {
     expect(bucket.reads.filter((read) => read.offset === 0)).toHaveLength(1);
   });
 
+  // 2026-12-12: a cold tile spent up to 680 ms in the Worker, a new isolate reading the header and directories again (W139c).
+  it("a new isolate takes the header and directories from the edge cache: only the tile bytes reach R2", async () => {
+    await request();
+    const archiveCopies = [...cached.keys()].filter((url) => url.startsWith(`https://${policy.worker_name}.invalid/archive/`));
+    expect(archiveCopies.length).toBeGreaterThan(0);
+    vi.resetModules();
+    worker = await import("../src/index");
+    const before = bucket.reads.length;
+    const next = await request(`${URL_ROOT}/1/0/0`);
+    expect(next.status).toBe(200);
+    expect(new Uint8Array(await next.arrayBuffer())).toEqual(TILE_BYTES[1]);
+    const after = bucket.reads.slice(before);
+    expect(after).toHaveLength(1);
+    expect(after[0]?.offset).toBeGreaterThan(0);
+    expect(after[0]?.length).toBe(TILE_BYTES[1]?.length);
+  });
+
   it("returns and caches an empty tile as 204, including zooms outside the archive", async () => {
     for (const path of ["1/1/1", "24/16777215/16777215"]) {
       const url = `${URL_ROOT}/${path}`;
@@ -86,7 +106,7 @@ describe("foundation tile gateway", () => {
   it("returns 404 for an absent archive and permits a later retry", async () => {
     bucket.objects.clear();
     expect((await request()).status).toBe(404);
-    expect(cached.size).toBe(0);
+    expect(answers()).toHaveLength(0);
     bucket.objects.set(KEY, syntheticArchive());
     expect((await request()).status).toBe(200);
   });
@@ -166,7 +186,7 @@ describe("foundation tile gateway", () => {
     expect(cold.status).toBe(200);
     expect(cold.headers.get("Content-Length")).toBe("3");
     expect(await cold.text()).toBe("");
-    expect(cached.size).toBe(0);
+    expect(answers()).toHaveLength(0);
     const get = await request();
     bucket.failure = new Error("must use edge cache");
     const warm = await request(TILE_URL, { method: "HEAD" });
@@ -206,7 +226,7 @@ describe("foundation tile gateway", () => {
       const response = await request();
       expect(response.status).toBe(500);
       expect(await response.text()).toBe("");
-      expect(cached.size).toBe(0);
+      expect(answers()).toHaveLength(0);
     },
   );
 
@@ -215,7 +235,7 @@ describe("foundation tile gateway", () => {
     const response = await request();
     expect(response.status).toBe(500);
     expect(await response.text()).toBe("");
-    expect(cached.size).toBe(0);
+    expect(answers()).toHaveLength(0);
   });
 
   it("fails closed on a malformed archive without poisoning retries", async () => {
