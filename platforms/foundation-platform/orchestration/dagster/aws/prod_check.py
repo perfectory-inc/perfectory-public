@@ -161,7 +161,7 @@ def service_metrics(args, context):
             while True:
                 answer = cloudwatch.get_metric_data(**request)
                 for result in answer["MetricDataResults"]:
-                    points[result["Id"]] += zip(result["Timestamps"], result["Values"])
+                    points[result["Id"]] += zip(result["Timestamps"], result["Values"], strict=True)
                 if not answer.get("NextToken"):
                     break
                 request["NextToken"] = answer["NextToken"]
