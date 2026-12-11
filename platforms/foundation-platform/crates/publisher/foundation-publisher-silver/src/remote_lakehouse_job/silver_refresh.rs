@@ -677,7 +677,11 @@ async fn refresh_parts(
         .as_deref()
         .context("a part lane has a handoff prefix")?;
     let key = manifest_key(prefix, release)?;
-    let storage = foundation_outbox::R2ObjectStorage::from_env().context("a part lane reads R2")?;
+    // W140: the parts and their manifest are in the work store, written and read inside AWS.
+    let work_store = foundation_outbox::object_storage::WorkStoreSettings::from_env()?;
+    let storage = foundation_outbox::R2ObjectStorage::work_store(&work_store)
+        .await
+        .context("a part lane reads the work store")?;
     let mut manifest = read_manifest(&storage, &key).await?;
     if let Some(manifest) = &manifest {
         validate_manifest(manifest, prefix, release)?;
@@ -719,15 +723,11 @@ async fn refresh_parts(
         manifest = Some(published);
     }
     let manifest = manifest.context("a part load has a manifest")?;
-    let bucket = super::required_lookup(
-        &mut |name: &str| settings::one(name).ok().flatten(),
-        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
-    )?;
     let evidence_name = release.run_identity(contract.lane.id());
     let urls: Vec<String> = manifest
         .parts
         .iter()
-        .map(|part| format!("s3://{bucket}/{}", part.object_key))
+        .map(|part| work_store.url(&part.object_key))
         .collect();
     let objects: Vec<String> = manifest
         .parts
@@ -743,7 +743,7 @@ async fn refresh_parts(
             objects: &objects,
             handoffs: &urls,
             expected_rows: Some(manifest.parts.iter().map(|part| part.rows).sum()),
-            work_store: None,
+            work_store: Some(&work_store),
         },
         &evidence_name,
         Vec::new(),

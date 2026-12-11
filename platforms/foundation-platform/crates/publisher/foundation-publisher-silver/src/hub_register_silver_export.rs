@@ -47,7 +47,7 @@ use std::{
 use anyhow::{ensure, Context};
 use chrono::Utc;
 use flate2::{write::GzEncoder, Compression, Crc};
-use foundation_outbox::R2ObjectStorage;
+use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
 use foundation_shared_kernel::{
     pnu::{standard_pnu_from_hub_register_codes_via, SigunguCrosswalk},
     Pnu,
@@ -256,7 +256,9 @@ pub async fn run(env: &str, layout: Layout) -> anyhow::Result<()> {
     };
     let manifest = config.output(&format!("{}/manifest.json", config.object_stem()?));
     refuse_existing_outputs(&manifest, config.summary_path.as_deref())?;
-    let storage = R2ObjectStorage::from_env()?;
+    // The parts and their manifest go to the work store (W140): the run that wrote them reads them
+    // back, inside AWS.
+    let storage = R2ObjectStorage::work_store(&WorkStoreSettings::from_env()?).await?;
     ensure!(
         !storage.object_exists(&output_name(&manifest)).await?,
         "completed handoff manifest already exists; use it for loading"
