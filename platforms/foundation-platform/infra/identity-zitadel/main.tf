@@ -144,44 +144,6 @@ locals {
   principals = { for principal in jsondecode(var.principal_policy).principals : principal.service_slug => principal }
 }
 
-# The console's sign-in relay (root ADR-0434 §2): Dawneer relays Zitadel's browser paths and names its own origin in
-# x-zitadel-public-host, which Zitadel honours only for a trusted domain of the instance; any other answers
-# QUERY-IuGh1 "public domain not trusted" (2026-12-11, the owner locked out of the console). The set is the host of
-# every https redirect URI of a console, from the same file the console apps' redirect URIs come from, so a new console
-# origin is trusted by construction. It is the host era's configure-zitadel.sh "trusted domains" step, which the move to
-# AWS had not carried.
-locals {
-  console_public_hosts = toset(flatten([
-    for app in local.consoles : [for uri in app.redirect_uris : regex("^https://([^/:?#]+)", uri)[0] if startswith(uri, "https://")]
-  ]))
-}
-
-resource "zitadel_instance_trusted_domain" "console" {
-  for_each = local.console_public_hosts
-  # Unset: the instance of the request's context, the provider's x-zitadel-instance-host (Zitadel instance v2
-  # AddTrustedDomainRequest). A set ID needs system.instance.write, which the instance's admin does not hold.
-  instance_id = ""
-  domain      = each.key
-}
-
-# The proof, each time the configuration runs: Zitadel answers a request the way the relay sends it (the instance's
-# host, the console's public host, https) for every console host. A host it does not trust fails the configuration,
-# and so the apply.
-resource "terraform_data" "console_relay_proof" {
-  for_each         = zitadel_instance_trusted_domain.console
-  triggers_replace = [each.value.id, plantimestamp()]
-  provisioner "local-exec" {
-    interpreter = ["/bin/sh", "-c"]
-    command     = "wget -q -O /dev/null --header \"x-zitadel-instance-host: $INSTANCE\" --header \"x-zitadel-public-host: $PUBLIC\" --header 'x-forwarded-proto: https' \"http://$HOST:$PORT/.well-known/openid-configuration\" && echo \"identity config: Zitadel accepts the console relay's public host $PUBLIC\""
-    environment = {
-      INSTANCE = var.issuer_host
-      PUBLIC   = each.value.domain
-      HOST     = var.zitadel_host
-      PORT     = tostring(var.zitadel_port)
-    }
-  }
-}
-
 data "zitadel_orgs" "staff" {
   name        = var.org_name
   name_method = "TEXT_QUERY_METHOD_EQUALS"

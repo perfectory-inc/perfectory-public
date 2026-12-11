@@ -1,4 +1,4 @@
-//! The whole sign-in → relay → sign-out path against a fake issuer and a fake Foundation.
+//! The whole sign-in → Foundation relay → sign-out path against a fake issuer and a fake Foundation.
 
 use std::net::SocketAddr;
 use std::sync::{Arc, OnceLock};
@@ -244,38 +244,6 @@ async fn userinfo(headers: HeaderMap) -> (StatusCode, Json<Value>) {
     }
 }
 
-/// A sign-in page: echoes what reached the issuer and answers with its own headers.
-async fn login_page(uri: axum::http::Uri, headers: HeaderMap) -> axum::response::Response {
-    use axum::response::IntoResponse as _;
-    let header = |name: &str| {
-        headers
-            .get(name)
-            .and_then(|v| v.to_str().ok())
-            .map(ToOwned::to_owned)
-    };
-    (
-        [
-            (
-                header::CONTENT_SECURITY_POLICY,
-                "script-src 'nonce-zitadel'",
-            ),
-            (
-                header::SET_COOKIE,
-                "zitadel.useragent=ua-2; Path=/; Domain=127.0.0.1; HttpOnly",
-            ),
-        ],
-        Json(json!({
-            "path": uri.path(),
-            "query": uri.query(),
-            "public_host": header("x-zitadel-public-host"),
-            "proto": header("x-forwarded-proto"),
-            "cookie": header("cookie"),
-            "authorization": header("authorization"),
-        })),
-    )
-        .into_response()
-}
-
 /// Echoes what reached Foundation.
 async fn foundation(method: Method, Path(path): Path<String>, headers: HeaderMap) -> Json<Value> {
     let header = |name: &str| {
@@ -314,7 +282,6 @@ async fn harness() -> Result<Harness, Box<dyn std::error::Error + Send + Sync>> 
             .route("/oauth/v2/token", post(token))
             .route("/oauth/v2/keys", get(keys))
             .route("/oidc/v1/userinfo", get(userinfo))
-            .route("/ui/login/{*rest}", any(login_page))
             .with_state(issuer.clone()),
     )
     .await?;
@@ -413,11 +380,10 @@ async fn begin_sign_in(
             .to_str()?,
     )?;
     assert_eq!(
-        location.origin().ascii_serialization(),
-        "http://127.0.0.1:3120",
-        "the browser signs in on the console's origin, never the issuer's (root ADR-0434)"
+        location.as_str().split('?').next(),
+        Some(format!("{}/oauth/v2/authorize", h.issuer.base.lock().await).as_str()),
+        "the browser signs in at the issuer's own authorization endpoint, from its discovery document (root ADR-0434 addendum 2026-12-11)"
     );
-    assert_eq!(location.path(), "/oauth/v2/authorize");
     let query: std::collections::HashMap<_, _> = location.query_pairs().into_owned().collect();
     assert_eq!(
         query.get("code_challenge_method").map(String::as_str),
@@ -649,9 +615,10 @@ async fn signing_out_ends_the_session() -> TestResult {
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.starts_with(&format!("{SESSION_COOKIE}=;")) && v.contains("Max-Age=0")));
     let end = body_json(out).await?;
+    let issuer_end = format!("{}/oidc/v1/end_session", h.issuer.base.lock().await);
     assert!(end["end_session_url"]
         .as_str()
-        .is_some_and(|u| u.starts_with("http://127.0.0.1:3120/oidc/v1/end_session")));
+        .is_some_and(|u| u.starts_with(&issuer_end)));
     let after = h
         .app
         .clone()
@@ -683,83 +650,6 @@ async fn every_response_carries_the_security_headers() -> TestResult {
             .get(header::X_CONTENT_TYPE_OPTIONS)
             .and_then(|v| v.to_str().ok()),
         Some("nosniff")
-    );
-    Ok(())
-}
-
-/// Security audit run-1 NV-1: a dot segment in a sign-in path would be resolved by the URL parser
-/// to another issuer path (for example its metrics); such a path is refused, not relayed.
-#[tokio::test]
-async fn a_sign_in_path_that_climbs_out_of_its_route_is_refused() -> TestResult {
-    let h = harness().await?;
-    for path in [
-        "/ui/login/../../debug/metrics",
-        "/ui/login/%2e%2e/%2e%2e/debug/metrics",
-        "/ui/login/.%2e/.%2E/oauth/v2/token",
-        "/oauth/v2/authorize/../../../debug/healthz",
-        "/ui/login/./login",
-    ] {
-        let response = h
-            .app
-            .clone()
-            .oneshot(Request::get(path).body(Body::empty())?)
-            .await?;
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path}");
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn sign_in_pages_are_relayed_on_the_console_origin_without_the_console_session() -> TestResult
-{
-    let h = harness().await?;
-    let page = h
-        .app
-        .clone()
-        .oneshot(
-            Request::get("/ui/login/login?authRequestID=999990001")
-                .header(
-                    header::COOKIE,
-                    format!("{SESSION_COOKIE}=console-secret; zitadel.useragent=ua-1"),
-                )
-                .header(header::AUTHORIZATION, "Bearer not-for-the-issuer")
-                .body(Body::empty())?,
-        )
-        .await?;
-    assert_eq!(page.status(), StatusCode::OK);
-    assert_eq!(
-        page.headers()
-            .get(header::CONTENT_SECURITY_POLICY)
-            .and_then(|v| v.to_str().ok()),
-        Some("script-src 'nonce-zitadel'"),
-        "Zitadel's pages keep their own security headers"
-    );
-    assert!(
-        page.headers()
-            .get(header::SET_COOKIE)
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|v| v == "zitadel.useragent=ua-2; Path=/; HttpOnly"),
-        "the issuer's cookie becomes host-only on the console origin"
-    );
-    let seen = body_json(page).await?;
-    assert_eq!(seen["path"], "/ui/login/login");
-    assert_eq!(seen["query"], "authRequestID=999990001");
-    assert_eq!(seen["public_host"], "127.0.0.1:3120");
-    assert_eq!(seen["proto"], "http");
-    assert_eq!(
-        seen["cookie"], "zitadel.useragent=ua-1",
-        "the console's session cookie never reaches the issuer"
-    );
-    assert_eq!(seen["authorization"], Value::Null);
-    let console = h
-        .app
-        .clone()
-        .oneshot(Request::get("/ui/console").body(Body::empty())?)
-        .await?;
-    let body = to_bytes(console.into_body(), usize::MAX).await?;
-    assert!(
-        body.starts_with(b"<!doctype html><title>Dawneer"),
-        "Zitadel's own console is not relayed; the path falls to the screens"
     );
     Ok(())
 }
