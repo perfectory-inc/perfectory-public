@@ -170,11 +170,90 @@ resource "aws_ecs_task_definition" "check" {
 }
 
 # The load test (root ADR-0649; contract checks.load, config/load-test.contract.json): its own task family, the check
-# task's image and entry point with no task role (k6 reads no AWS and no secret), out to HTTPS alone from a public
-# address in the public subnets (network.egress.exceptions), so the production loads' NAT carries none of it.
+# task's image and entry point with a task role that may only put its run's files into the results bucket, out to
+# HTTPS alone from a public address in the public subnets (network.egress.exceptions), so the production loads' NAT
+# carries none of it.
 locals {
+  load           = local.contract.checks.load
   load_scenarios = jsondecode(file("${path.module}/../../config/load-test.contract.json")).scenarios
   load_instances = { for name, scenario in local.load_scenarios : name => scenario.instances }
+  # The browser container (checks.load.browser): it opens the shared volume to the check container's user, waits for
+  # the runner's plan, skips when told to, else installs the package its image's browsers are for and runs the script
+  # the runner put beside the plan (orchestration/load/browser.cjs).
+  load_browser_command = join(" ", [
+    "chmod 0777 ${local.load.shared_volume.path} &&",
+    "until [ -f ${local.load.shared_volume.path}/browse.json ]; do sleep 1; done;",
+    "if grep -q '\"skip\"' ${local.load.shared_volume.path}/browse.json; then exit 0; fi;",
+    "mkdir -p ${local.load.shared_volume.path}/browser && cd /tmp &&",
+    "npm install --no-save --no-audit --no-fund --loglevel=error ${local.load.browser.package} > ${local.load.shared_volume.path}/browser/npm.log 2>&1 &&",
+    "NODE_PATH=/tmp/node_modules exec node ${local.load.shared_volume.path}/browser.cjs ${local.load.shared_volume.path}/browse.json",
+  ])
+}
+
+# What a load test leaves beside its log lines (checks.load.results): kept expire_days, then gone. No bucket policy (the
+# CI makes none, root ADR-0627 §4): the load task's role puts and perfectory-ops' check role reads, each by its IAM policy.
+resource "aws_s3_bucket" "load_results" {
+  bucket = local.load.results.bucket
+}
+
+resource "aws_s3_bucket_ownership_controls" "load_results" {
+  bucket = aws_s3_bucket.load_results.id
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "load_results" {
+  bucket                  = aws_s3_bucket.load_results.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "load_results" {
+  bucket = aws_s3_bucket.load_results.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "load_results" {
+  bucket = aws_s3_bucket.load_results.id
+  rule {
+    id     = "expire"
+    status = "Enabled"
+    filter {}
+    expiration {
+      days = local.load.results.expire_days
+    }
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+}
+
+# The load task's role: it puts its run's files under the results prefix and reads nothing.
+resource "aws_iam_role" "load" {
+  name                 = local.contract.checks.load.task_role
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+data "aws_iam_policy_document" "load" {
+  statement {
+    sid       = "PutItsRunsFiles"
+    actions   = ["s3:PutObject", "s3:AbortMultipartUpload"]
+    resources = ["${aws_s3_bucket.load_results.arn}/${local.load.results.prefix}*"]
+  }
+}
+
+resource "aws_iam_role_policy" "load" {
+  name   = "load-results"
+  role   = aws_iam_role.load.id
+  policy = data.aws_iam_policy_document.load.json
 }
 
 resource "aws_security_group" "load" {
@@ -198,18 +277,45 @@ resource "aws_ecs_task_definition" "load" {
   cpu                      = local.contract.checks.names[local.contract.checks.load.name].cpu
   memory                   = local.contract.checks.names[local.contract.checks.load.name].memory
   execution_role_arn       = aws_iam_role.check_execution.arn
+  task_role_arn            = aws_iam_role.load.arn
   runtime_platform {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
+  # The runner and the browser share one volume of the task's disk (checks.load.shared_volume).
+  volume {
+    name = local.load.shared_volume.name
+  }
   container_definitions = jsonencode([{
-    name        = local.contract.checks.container
-    image       = var.dagster_image
-    essential   = true
-    entryPoint  = local.contract.checks.entry_point
-    environment = [{ name = "AWS_REGION", value = local.contract.region }]
+    name       = local.contract.checks.container
+    image      = var.dagster_image
+    essential  = true
+    entryPoint = local.contract.checks.entry_point
+    environment = [
+      { name = "AWS_REGION", value = local.contract.region },
+      { name = "LOAD_SHARED", value = local.load.shared_volume.path },
+    ]
+    mountPoints = [{ sourceVolume = local.load.shared_volume.name, containerPath = local.load.shared_volume.path }]
+    dependsOn   = [{ containerName = local.load.browser.container, condition = "START" }]
     # The time between ECS's SIGTERM and its SIGKILL: k6 stops gracefully and writes its summary in it.
     stopTimeout = local.contract.checks.load.stop_timeout_seconds
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group         = aws_cloudwatch_log_group.check.name
+        awslogs-region        = local.contract.region
+        awslogs-stream-prefix = "check"
+      }
+    }
+    }, {
+    # Microsoft's Playwright image, mirrored by its pinned digest (images.mirrors); not essential, so its end ends nothing.
+    name        = local.load.browser.container
+    image       = "${local.contract.images.repository}@${local.versions.container_images[local.load.browser.image]}"
+    essential   = false
+    user        = "0"
+    entryPoint  = ["sh", "-c"]
+    command     = [local.load_browser_command]
+    mountPoints = [{ sourceVolume = local.load.shared_volume.name, containerPath = local.load.shared_volume.path }]
     logConfiguration = {
       logDriver = "awslogs"
       options = {
@@ -263,7 +369,7 @@ data "aws_iam_policy_document" "check_launcher" {
   statement {
     sid       = "HandItItsRoles"
     actions   = ["iam:PassRole"]
-    resources = [aws_iam_role.check.arn, aws_iam_role.check_execution.arn]
+    resources = [aws_iam_role.check.arn, aws_iam_role.check_execution.arn, aws_iam_role.load.arn]
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"
@@ -321,6 +427,7 @@ resource "aws_sfn_state_machine" "check" {
           instance  = "{% $states.context.Map.Item.Value %}"
           instances = "{% $lookup(${jsonencode(local.load_instances)}, $parse($states.input.args).scenario) %}"
           start_at  = "{% $toMillis($states.context.Execution.StartTime) + ${local.contract.checks.load.start_delay_seconds * 1000} %}"
+          run       = "{% $states.context.Execution.Name %}"
         }
         ItemProcessor = {
           ProcessorConfig = { Mode = "INLINE" }
@@ -343,7 +450,7 @@ resource "aws_sfn_state_machine" "check" {
                 Overrides = {
                   ContainerOverrides = [{
                     Name    = local.contract.checks.container
-                    Command = "{% ['${local.contract.checks.load.name}', $string($merge([$parse($states.input.args), {'instance': $states.input.instance, 'instances': $states.input.instances, 'start_at': $states.input.start_at}]))] %}"
+                    Command = "{% ['${local.contract.checks.load.name}', $string($merge([$parse($states.input.args), {'instance': $states.input.instance, 'instances': $states.input.instances, 'start_at': $states.input.start_at, 'run': $states.input.run}]))] %}"
                   }]
                 }
               }

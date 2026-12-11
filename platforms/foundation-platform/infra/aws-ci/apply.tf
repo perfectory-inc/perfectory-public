@@ -36,6 +36,13 @@ data "aws_iam_policy_document" "apply_services" {
     actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration"]
     resources = [local.audit_bucket]
   }
+  # The load test's results bucket (infra/aws check.tf, root ADR-0649 PR B), made and kept by its name, its objects
+  # expired by its lifecycle rule; no object in it is the apply role's.
+  statement {
+    sid       = "KeepTheLoadResultsBucket"
+    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
+    resources = [local.load_results_bucket]
+  }
   # No object in it: the GitHub events are written by their own role (audit.tf, root ADR-0642's 2026-12-09 addendum),
   # so the role the audit chain watches writes none of its own inputs.
 

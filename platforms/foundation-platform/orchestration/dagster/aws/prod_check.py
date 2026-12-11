@@ -24,17 +24,20 @@ artifact, where a worker reads them with gh.
   principal (contract checks.catalog_principal), which selects every declared table and writes none: the table's
   current snapshot and schema, then its snapshots newest first with their summaries. Nothing reads a row.
 - load-test (root ADR-0649): one instance of a load test scenario of config/load-test.contract.json (`scenario`; the
-  launcher adds `instance`, `instances` and `start_at`), run by k6 (the image's, pinned in
-  tools/technology-versions.contract.json) on orchestration/load/read-paths.js as execution segment instance/instances,
-  from start_at (epoch milliseconds, so every instance starts together). It prints each metric of k6's summary, then
-  the instance's verdict: k6's exit, whether the SLO held, the busiest the task's CPU was (a load generator at its
-  ceiling measures itself) and the last lines k6 logged. It runs in its own task (contract checks.load: no task role,
-  a public address), so it reaches nothing of the platform's.
+  launcher adds `instance`, `instances`, `start_at` and `run`, its execution's name), run by k6 (the image's, pinned
+  in tools/technology-versions.contract.json) on orchestration/load/read-paths.js as execution segment
+  instance/instances, from start_at (epoch milliseconds, so every instance starts together). It prints each metric of
+  k6's summary, the browser's rows on the browser's instance (contract checks.load.browser), then the instance's
+  verdict: k6's exit, whether the SLO held, the busiest the task's CPU was (a load generator at its ceiling measures
+  itself), the files it put under the run's prefix (checks.load.results: the summary, every sample, k6's web dashboard
+  report, the browser's rows, video and trace) and the last lines k6 logged. It runs in its own task (contract
+  checks.load: a role that only puts those files, a public address), so it reaches nothing else of the platform's.
 """
 
 import base64
 import datetime
 import json
+import math
 import os
 import pathlib
 import re
@@ -78,6 +81,11 @@ QUERY_WAIT_SECONDS = 600
 DONE = ("Complete", "Failed", "Cancelled", "Timeout", "Unknown")
 LOAD_CONTRACT = PLATFORM_ROOT / "config" / "load-test.contract.json"
 LOAD_SCRIPT = PLATFORM_ROOT / "orchestration" / "load" / "read-paths.js"
+BROWSER_SCRIPT = PLATFORM_ROOT / "orchestration" / "load" / "browser.cjs"
+CONNECTIONS_CONTRACT = PLATFORM_ROOT / "config" / "r2-connections.contract.json"
+DOORS_CONTRACT = PLATFORM_ROOT / "config" / "cdn-front-door.contract.json"
+# The launcher's execution name, which names a load test's results prefix (checks.load.results).
+RUN_NAME = re.compile(r"^prod-check-[0-9]{1,20}$")
 # How far from now the launcher's start_at may be: its delay is minutes, and a clock this far off is not one to trust.
 START_SKEW_SECONDS = 900
 # k6's exit codes (k6 errext/exitcodes): the run ended, a threshold failed, a signal stopped it (the task's SIGTERM,
@@ -279,7 +287,7 @@ def cpu_times():
     return sum(fields) - idle, sum(fields)
 
 
-def run_k6(command, sample_seconds=5):
+def run_k6(command, env=None, sample_seconds=5):
     """(k6's exit code, its output, the busiest share of CPU in any sample): k6 runs while /proc/stat is sampled.
 
     ECS stops a task with SIGTERM to its first process, this one (a Spot reclaim gives two minutes, the task's stop
@@ -287,7 +295,7 @@ def run_k6(command, sample_seconds=5):
     """
     with tempfile.TemporaryFile(mode="w+") as output:
         process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, text=True,
-                                   env={**os.environ, "K6_AUTO_EXTENSION_RESOLUTION": "false"})
+                                   env={**os.environ, "K6_AUTO_EXTENSION_RESOLUTION": "false", **(env or {})})
         previous = signal.signal(signal.SIGTERM, lambda number, frame: process.send_signal(signal.SIGTERM))
         try:
             busiest, before = 0.0, cpu_times()
@@ -303,8 +311,119 @@ def run_k6(command, sample_seconds=5):
         return process.returncode, output.read(), round(busiest, 3)
 
 
+def k6_seconds(text):
+    """A k6 duration ("1m", "15s", "1m30s", "500ms") in seconds, as the k6 script reads it."""
+    units = {"ms": 0.001, "s": 1, "m": 60, "h": 3600}
+    return sum(float(value) * units[unit] for value, unit in re.findall(r"(\d+(?:\.\d+)?)(ms|s|m|h)", str(text)))
+
+
+def stage_ends(scenario):
+    """Where each stage ends, in seconds from the scenario's start (one stage for a scenario of one rate)."""
+    ends, total = [], 0.0
+    for stage in scenario.get("stages") or [{"duration": scenario["duration"]}]:
+        total += k6_seconds(stage["duration"])
+        ends.append(total)
+    return ends
+
+
+def browser_plan(load, platform, name, instance, start_at, out):
+    """The browser's plan when this instance runs it (checks.load.browser), else None.
+
+    Everything the browser script needs, from the contracts: the page, our hosts (the gateways and the page's door),
+    the scenario's start, stages and end, and the look's steps by their journey names.
+    """
+    browser = platform["checks"]["load"]["browser"]
+    if name not in browser["scenarios"] or instance != browser["instance"]:
+        return None
+    look = load["browser"]
+    connections = json.loads(CONNECTIONS_CONTRACT.read_text(encoding="utf-8"))
+    doors = json.loads(DOORS_CONTRACT.read_text(encoding="utf-8"))
+    page_host = doors["doors"][load["tile_manifest"]["door"]]["public_hostname"]
+    # What the browser waits for: the gateways, and the page's door where the preview relays them (the relay's first
+    # segment: tiles, parcels and buildings alike) and serves the manifest; not the preview's own API, which has no
+    # backend there.
+    relay = "/" + load["tile_manifest"]["relay_prefix"].strip("/").split("/")[0] + "/"
+    watch = [f"https://{connections[gateway]['public_hostname']}/"
+             for gateway in ("vector_tile_gateway", "parcel_by_pnu_gateway", "building_by_pnu_gateway")]
+    watch += [f"https://{page_host}{relay}", f"https://{page_host}{load['tile_manifest']['path']}"]
+    expected = sorted({status for kind in load["slo"]["kinds"].values() for status in kind["expected_statuses"]})
+    ends = stage_ends(load["scenarios"][name])
+    names = load["flows"]["journey"]["steps"]
+    return {"scenario": name, "url": f"https://{page_host}{look['page_path']}", "watch": watch, "expected_statuses": expected,
+            "start_at_ms": int(start_at * 1000), "end_at_ms": int((start_at + ends[-1]) * 1000),
+            "stage_ends_ms": [int(end * 1000) for end in ends], "steps": [[key, names[key]] for key in look["steps"]],
+            "viewport": look["viewport"], "zoom_in": look["zoom_in"], "zoom_out_levels": look["zoom_out_levels"],
+            "pan_share": look["pan_share"], "think_seconds": look["think_seconds"], "settle_ms": look["settle_ms"],
+            "step_timeout_ms": look["step_timeout_ms"], "out": str(out), "stop": str(out.parent / "stop")}
+
+
+def share(shared, plan, context):
+    """Hand the browser container its script and its plan, or tell it to skip (checks.load.browser).
+
+    The volume is root's until the browser container opens it (it runs as root, this one as dagster): wait for that.
+    """
+    deadline = context.now() + 60
+    while not os.access(shared, os.W_OK):
+        if context.now() >= deadline:
+            raise Unfinished(f"the shared volume {shared} is not writable")
+        context.sleep(1)
+    if plan is not None:
+        (shared / BROWSER_SCRIPT.name).write_text(BROWSER_SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+    written = shared / "browse.json.part"
+    written.write_text(json.dumps(plan if plan is not None else {"skip": True}), encoding="utf-8")
+    written.replace(shared / "browse.json")
+
+
+def browser_rows(out, wait_seconds, context):
+    """The browser's rows once it is done (its done.json), waiting at most wait_seconds; and what done.json says."""
+    deadline = context.now() + wait_seconds
+    done = out / "done.json"
+    while not done.is_file() and context.now() < deadline:
+        context.sleep(5)
+    ended = json.loads(done.read_text(encoding="utf-8")) if done.is_file() else {"error": f"not done within {wait_seconds} s"}
+    rows = []
+    if (out / "rows.jsonl").is_file():
+        rows = [json.loads(line) for line in (out / "rows.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    return rows, ended
+
+
+def percentile(values, share):
+    """The nearest-rank percentile of a list of numbers."""
+    ordered = sorted(values)
+    return ordered[max(0, min(len(ordered) - 1, math.ceil(len(ordered) * share) - 1))] if ordered else None
+
+
+def browser_table(rows):
+    """The browser's rows of the owner's table: per step and stage, how many, the median, p95, p99 and the ok share."""
+    groups = {}
+    for row in rows:
+        groups.setdefault((row["step"], row["stage"]), []).append(row)
+    for (step, stage), group in sorted(groups.items(), key=lambda item: (int(item[0][1]), item[0][0])):
+        times = [row["ms"] for row in group]
+        yield {"browser": step, "stage": stage, "count": len(group), "p50_ms": percentile(times, 0.5),
+               "p95_ms": percentile(times, 0.95), "p99_ms": percentile(times, 0.99),
+               "ok_rate": round(sum(1 for row in group if row["ok"]) / len(group), 4)}
+
+
+def upload(files, run, instance, platform, context):
+    """Put this instance's files under the run's prefix (checks.load.results); the keys written, and the error that
+    stopped it if one did (the rows are printed either way)."""
+    results = platform["checks"]["load"]["results"]
+    keys = []
+    try:
+        s3 = context.client("s3")
+        for name, path in files:
+            key = f"{results['prefix']}{run}/{instance}/{name}"
+            s3.upload_file(str(path), results["bucket"], key)
+            keys.append(key)
+    except Exception as error:  # noqa: BLE001 - an upload that fails is reported beside the rows, never instead of them
+        return keys, f"{type(error).__name__}: {error}"[:300]
+    return keys, None
+
+
 def load_test(args, context):
     load = json.loads(LOAD_CONTRACT.read_text(encoding="utf-8"))
+    platform = context.contract
     name = args.get("scenario")
     if name not in load["scenarios"]:
         raise Refused(f"scenario is one of {', '.join(load['scenarios'])}")
@@ -313,10 +432,20 @@ def load_test(args, context):
     if instances != declared:
         raise Refused(f"{name} runs as {declared} instances (config/load-test.contract.json)")
     instance = bounded(args, "instance", 0, instances - 1, 0)
+    run = args.get("run")
+    if run is not None and not (isinstance(run, str) and RUN_NAME.fullmatch(run)):
+        raise Refused("run is the launcher's execution name, prod-check-<digits>")
     now = context.now()
     start_at = bounded(args, "start_at", 0, 2**53, int(now * 1000)) / 1000
     if abs(start_at - now) > START_SKEW_SECONDS:
         raise Refused(f"start_at is within {START_SKEW_SECONDS} seconds of now")
+    # The load task's shared volume (its task definition's LOAD_SHARED): the browser container waits on it.
+    shared = pathlib.Path(context.env["LOAD_SHARED"]) if context.env.get("LOAD_SHARED") else None
+    browser_out = shared / "browser" if shared else None
+    plan = browser_plan(load, platform, name, instance, start_at, browser_out) if shared else None
+    if shared:
+        share(shared, plan, context)
+    now = context.now()
     if start_at > now:
         context.sleep(start_at - now)
     own, sequence = segment(instance, instances)
@@ -325,19 +454,34 @@ def load_test(args, context):
         # Every sample as k6 takes it (its csv output, gzipped by the file's name), so an instance stopped part way
         # still has its samples up to the stop beside its summary.
         stream = pathlib.Path(directory) / f"{name}-{instance}.csv.gz"
+        # k6's web dashboard, served to this task alone and exported as one HTML report at the end.
+        dashboard = pathlib.Path(directory) / "dashboard.html"
         command = ["k6", "run", "--quiet", "--no-color", "--no-usage-report", "--execution-segment", own,
                    "--execution-segment-sequence", sequence, "--out", f"csv={stream}", "-e", f"SCENARIO={name}",
                    "-e", f"INSTANCES={instances}", "-e", f"SUMMARY_PATH={summary}", str(LOAD_SCRIPT)]
-        code, output, busiest = context.run(command)
+        code, output, busiest = context.run(command, {"K6_WEB_DASHBOARD": "true", "K6_WEB_DASHBOARD_HOST": "127.0.0.1",
+                                                      "K6_WEB_DASHBOARD_EXPORT": str(dashboard)})
+        if plan is not None:
+            # k6 has ended (its scenario's end, its budget or a stop): the browser ends its look too.
+            (shared / "stop").write_text("k6 ended", encoding="utf-8")
+        browsed, ended = (browser_rows(browser_out, platform["checks"]["load"]["browser"]["wait_seconds"], context)
+                          if plan is not None else ([], None))
+        files = [(path.name, path) for path in (summary, stream, dashboard) if path.is_file()]
+        if plan is not None:
+            files += [(f"browser/{path.relative_to(browser_out).as_posix()}", path)
+                      for path in sorted(browser_out.rglob("*")) if path.is_file()]
+        keys, upload_error = upload(files, run, instance, platform, context) if run else ([], None)
         if code not in K6_ENDED or not summary.is_file():
             raise Unfinished(f"k6 exited {code}: {' | '.join(output.strip().splitlines()[-3:])}")
         result = json.loads(summary.read_text(encoding="utf-8"))
         streamed = stream.stat().st_size if stream.is_file() else None
     for metric, value in sorted(result["metrics"].items()):
         yield {"instance": instance, "metric": metric, **value}
+    for row in browser_table(browsed):
+        yield {"instance": instance, **row}
     yield {"instance": instance, "scenario": name, "segment": own, "k6_exit": code, "ended": K6_ENDED[code],
            "slo_held": result["slo_held"], "duration_ms": result["state"].get("testRunDurationMs"), "cpu_busiest": busiest,
-           "stream_bytes": streamed,
+           "stream_bytes": streamed, "uploaded": keys, "upload_error": upload_error, "browser": ended,
            "k6_log": output.strip().splitlines()[-K6_LOG_LINES:]}
 
 
@@ -347,7 +491,7 @@ CHECKS = {
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
     "lake-snapshot": (lake_snapshot, ("table", "limit", "property")),
-    "load-test": (load_test, ("scenario", "instance", "instances", "start_at")),
+    "load-test": (load_test, ("scenario", "instance", "instances", "start_at", "run")),
 }
 
 

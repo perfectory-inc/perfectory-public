@@ -5,8 +5,10 @@
 #
 # GitHub Free gives a private repository neither an environment nor a branch rule, so the trust is main's ref subject,
 # which GitHub's token carries only for a run of main, and nothing there gates main as this repository's pull requests
-# do. So what the role can ever do is held here, not by a merged change of infra/aws-ci: start the check launcher and
-# read its runs and the check's log. It never calls RunTask: a RunTask caller may override a container's command,
+# do. So what the role can ever do is held here, not by a merged change of infra/aws-ci: start the check launcher, read
+# its runs and the check's log, and list and read a load test's files (root ADR-0649 PR B: one bucket, one prefix, which
+# only the load task writes and which expires; the files are a run's samples and reports, no workload's data). It
+# never calls RunTask: a RunTask caller may override a container's command,
 # environment and roles, and IAM has no condition on an override. The launcher (Step Functions' ECS RunTask
 # integration, infra/aws) fixes the task definition, its network and its capacity, admits only a declared check and
 # puts nothing into the task but that check's name and its arguments, which the task's fixed entry point, the check
@@ -17,6 +19,9 @@ locals {
   check_launcher   = "arn:aws:states:${local.region}:${local.account}:stateMachine:${local.ci.check.launcher}"
   check_executions = "arn:aws:states:${local.region}:${local.account}:execution:${local.ci.check.launcher}:*"
   check_log        = "arn:aws:logs:${local.region}:${local.account}:log-group:${local.ci.check.task.log_group}:log-stream:*"
+  # A load test's files (root ADR-0649 PR B, contract checks.load.results): the bucket, and the objects under its prefix.
+  check_results         = "arn:aws:s3:::${local.contract.checks.load.results.bucket}"
+  check_results_objects = "${local.check_results}/${local.contract.checks.load.results.prefix}*"
 }
 
 data "aws_iam_policy_document" "check_trust" {
@@ -54,7 +59,7 @@ data "aws_iam_policy_document" "check_guard" {
   statement {
     sid         = "OnlyStartACheckAndReadItsResult"
     effect      = "Deny"
-    not_actions = ["logs:GetLogEvents", "states:DescribeExecution", "states:StartExecution"]
+    not_actions = ["logs:GetLogEvents", "s3:GetObject", "s3:ListBucket", "states:DescribeExecution", "states:StartExecution"]
     resources   = ["*"]
   }
   statement {
@@ -75,12 +80,24 @@ data "aws_iam_policy_document" "check_guard" {
     actions       = ["logs:GetLogEvents"]
     not_resources = [local.check_log]
   }
+  statement {
+    sid           = "OnlyTheLoadResultsBucket"
+    effect        = "Deny"
+    actions       = ["s3:ListBucket"]
+    not_resources = [local.check_results]
+  }
+  statement {
+    sid           = "OnlyTheLoadResults"
+    effect        = "Deny"
+    actions       = ["s3:GetObject"]
+    not_resources = [local.check_results_objects]
+  }
 }
 
 resource "aws_iam_policy" "check_guard" {
   name        = "${trim(local.ci.root.path, "/")}-check-guard"
   path        = local.ci.root.path
-  description = "What the production checks' role can ever do: start the check launcher, read its runs and the check's log (root ADR-0648)."
+  description = "What the production checks' role can ever do: start the check launcher, read its runs, the check's log and the load test's files (root ADR-0648, ADR-0649)."
   policy      = data.aws_iam_policy_document.check_guard.json
 }
 

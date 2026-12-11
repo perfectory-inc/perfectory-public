@@ -94,6 +94,30 @@
       "mean_requests_per_iteration": 5.8
     }
   },
+  "browser": {
+    "page_path": "/listings",
+    "viewport": {
+      "width": 1280,
+      "height": 800
+    },
+    "zoom_in": 7,
+    "zoom_out_levels": 4,
+    "pan_share": 0.33,
+    "think_seconds": [
+      1,
+      3
+    ],
+    "settle_ms": 500,
+    "step_timeout_ms": 20000,
+    "steps": [
+      "open",
+      "zoom",
+      "pan",
+      "click",
+      "zoom_out"
+    ],
+    "reason": "The browser's look (checks.load.browser in config/aws-platform.contract.json; root ADR-0649 PR B): the preview's map page in Chromium at viewport, then with the mouse zoom_in double-clicks on the centre (a zoom each, from the page's own start), a drag of pan_share of the width, a click on the centre (the parcel under it and its panels) and zoom_out_levels wheel notches, each after a think time, repeated until the scenario ends. A step's time runs from the action to the last answer of ours it waited for (the gateways, and the page door's relay and manifest, where the preview asks them), once nothing of ours has been open for settle_ms after the action, at most step_timeout_ms (then the step is not ok); it is ok when it settled and every answer of ours had a status some kind expects (slo.kinds). The map is the page's largest canvas; the mouse acts on its centre. Chromium is the full build in its new headless mode: the map's WebGL layers do not start in the headless shell (measured 2026-12-11). Its steps are keys of the journey's (flows.journey.steps), in the order it takes them, and carry their names, so its rows stand beside k6's in the owner's table, by stage as k6's (stages)."
+  },
   "slo": {
     "kinds": {
       "tile": {

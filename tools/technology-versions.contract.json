@@ -46,6 +46,7 @@
     "confluentinc/cp-kafka:8.2.2": "sha256:8e01c0305844d6c05bfb8e86479f5f363bb6a53497625395943a9da780de67ce",
     "debian:bookworm-slim": "sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e",
     "grafana/k6:2.4.0": "sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276",
+    "mcr.microsoft.com/playwright:v1.66.0-noble": "sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe",
     "fsfe/reuse:6.2.0": "sha256:85462a75c0f8efda09ddd190b92816b70e7662577c8427429e11e1b9f25a992e",
     "ghcr.io/google/cadvisor:v0.60.6": "sha256:b8e7d1093144fd088f425ff003d75a4aa405de075db78dae3bc563730b1bd07a",
     "ghcr.io/google/osv-scanner-action:v2.7.1": "sha256:3fa25659351c9a5527b30d73b6f3c2ee0bcac106d6220948211d87379d08f243",
