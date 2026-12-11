@@ -198,6 +198,64 @@ impl CatalogSettings {
     }
 }
 
+/// A run's catalog token, handed down to the publisher processes it starts
+/// ([`crate::lakehouse_rest_catalog::HANDED_TOKENS_ENV`]): one token for the run instead of one a
+/// process. Renewed when it stops being attached; a process that outlives the one it was handed
+/// asks its own, as does every process of a run that holds no client or could not open its session.
+pub struct TokenHandover {
+    session: Option<crate::lakehouse_rest_catalog::CatalogSession>,
+    handed: tokio::sync::Mutex<Option<crate::lakehouse_rest_catalog::HandedTokens>>,
+}
+
+impl TokenHandover {
+    /// The handover of `settings`' client; one that hands nothing down on the current catalog,
+    /// whose token every process holds already.
+    ///
+    /// # Errors
+    /// Returns the catalog's refusal of the configuration.
+    pub async fn open(settings: &CatalogSettings) -> anyhow::Result<Self> {
+        let session = if settings.client.is_some() {
+            let (_, session) =
+                crate::lakehouse_rest_catalog::open_with_session(settings.properties(&[])).await?;
+            Some(session)
+        } else {
+            None
+        };
+        Ok(Self {
+            session,
+            handed: tokio::sync::Mutex::new(None),
+        })
+    }
+
+    /// One that hands nothing down: each process asks its own token.
+    #[must_use]
+    pub fn none() -> Self {
+        Self {
+            session: None,
+            handed: tokio::sync::Mutex::new(None),
+        }
+    }
+
+    /// The variable and value to start a process with; `None` when there is nothing to hand down
+    /// (no client, or the token endpoint refused: the process asks its own).
+    pub async fn env(&self) -> Option<(&'static str, String)> {
+        let session = self.session.as_ref()?;
+        let mut handed = self.handed.lock().await;
+        if !handed
+            .as_ref()
+            .is_some_and(crate::lakehouse_rest_catalog::HandedTokens::is_fresh)
+        {
+            *handed = session.handed_down().await.ok();
+        }
+        handed.as_ref().map(|tokens| {
+            (
+                crate::lakehouse_rest_catalog::HANDED_TOKENS_ENV,
+                tokens.value.clone(),
+            )
+        })
+    }
+}
+
 /// The run's catalog as its environment names it ([`CatalogSettings::from_env`]): in Lakekeeper mode
 /// opened with the lane's client, whose grants decide what it reads (root ADR-0624 P6); on the
 /// current catalog with its token. Every command opens its catalog here or through

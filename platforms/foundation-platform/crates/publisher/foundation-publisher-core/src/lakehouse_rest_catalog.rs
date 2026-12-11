@@ -100,6 +100,33 @@ impl CatalogSession {
         session.authenticate(&mut probe).await?;
         Ok(probe.headers().get(reqwest::header::AUTHORIZATION).cloned())
     }
+
+    /// The process's fresh tokens, this session's among them, as a process it starts takes them
+    /// ([`HANDED_TOKENS_ENV`]).
+    ///
+    /// # Errors
+    /// Returns the session's failure to authenticate (its token endpoint's refusal).
+    pub async fn handed_down(&self) -> anyhow::Result<HandedTokens> {
+        self.authorization().await?;
+        let tokens = TOKENS.lock().await;
+        let now = chrono::Utc::now().timestamp();
+        let mut value = serde_json::Map::new();
+        let mut until: Option<i64> = None;
+        for (key, (authorization, exp)) in tokens.iter().filter(|(_, (_, exp))| fresh(*exp, now)) {
+            value.insert(
+                key.clone(),
+                serde_json::json!({ "authorization": authorization.to_str()?, "exp": exp }),
+            );
+            if let Some(exp) = exp {
+                let stale = exp - RENEW_BEFORE_EXPIRY_SECONDS;
+                until = Some(until.map_or(stale, |until| until.min(stale)));
+            }
+        }
+        Ok(HandedTokens {
+            value: serde_json::Value::Object(value).to_string(),
+            until,
+        })
+    }
 }
 
 /// iceberg-catalog-rest's sessions of a catalog, both [`SharedSession`]s, keeping the catalog one.
@@ -145,10 +172,78 @@ const RENEW_BEFORE_EXPIRY_SECONDS: i64 = 120;
 /// refreshing", `auth/oauth2.rs`), and a lane's token lives 60 minutes
 /// (`lakekeeper-prod.contract.json` `lane_access_token_minutes`): a load longer than that failed its
 /// commit with 401 (W121e, `parcel_boundaries_silver` 2026-12-03, after 61 minutes). A token that is
-/// no JWT (a static one) has no `exp` and is kept.
+/// no JWT (a static one) has no `exp` and is kept. A process starts with the tokens its parent
+/// handed down ([`HANDED_TOKENS_ENV`]).
 static TOKENS: std::sync::LazyLock<
     tokio::sync::Mutex<HashMap<String, (reqwest::header::HeaderValue, Option<i64>)>>,
-> = std::sync::LazyLock::new(|| tokio::sync::Mutex::new(HashMap::new()));
+> = std::sync::LazyLock::new(|| {
+    tokio::sync::Mutex::new(handed(std::env::var(HANDED_TOKENS_ENV).ok().as_deref()))
+});
+
+/// The variable a process hands its tokens down in to the publisher processes it starts: a JSON
+/// object of each client's key in [`TOKENS`] and its `authorization` header and `exp`. A child
+/// asks its token endpoint for none while a handed token is fresh. `run-by-pnu-bake` starts every
+/// step and every shard as a process of its own, and each asked Cognito for a token: 20 to 35 a run.
+/// Of the 190 tokens of 2026-12-10 12-13Z, 164 were publisher processes' and 26 `DuckDB` stages'
+/// (`CloudTrail` `Token_POST` by user agent, W136).
+pub const HANDED_TOKENS_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_HANDED_TOKENS";
+
+/// The tokens `value` hands down ([`HANDED_TOKENS_ENV`]): none from no value, or from one that is
+/// not such an object, and the process exchanges its own.
+fn handed(value: Option<&str>) -> HashMap<String, (reqwest::header::HeaderValue, Option<i64>)> {
+    let Some(entries) = value.and_then(|value| {
+        serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(value).ok()
+    }) else {
+        return HashMap::new();
+    };
+    entries
+        .into_iter()
+        .filter_map(|(key, token)| {
+            let mut authorization =
+                reqwest::header::HeaderValue::from_str(token.get("authorization")?.as_str()?)
+                    .ok()?;
+            authorization.set_sensitive(true);
+            Some((
+                key,
+                (
+                    authorization,
+                    token.get("exp").and_then(serde_json::Value::as_i64),
+                ),
+            ))
+        })
+        .collect()
+}
+
+/// Whether a token that expires at `exp` is still attached at `now` (Unix seconds).
+fn fresh(exp: Option<i64>, now: i64) -> bool {
+    exp.is_none_or(|exp| now < exp - RENEW_BEFORE_EXPIRY_SECONDS)
+}
+
+/// The tokens a process hands down to one it starts ([`HANDED_TOKENS_ENV`]).
+#[derive(Clone)]
+pub struct HandedTokens {
+    /// [`HANDED_TOKENS_ENV`]'s value.
+    pub value: String,
+    /// When (Unix seconds) the soonest of them stops being attached, so the parent hands down
+    /// anew; `None` when none expires.
+    pub until: Option<i64>,
+}
+
+impl HandedTokens {
+    /// Whether every token in it is still attached now.
+    #[must_use]
+    pub fn is_fresh(&self) -> bool {
+        self.until
+            .is_none_or(|until| chrono::Utc::now().timestamp() < until)
+    }
+}
+
+impl std::fmt::Debug for HandedTokens {
+    // The value is the tokens themselves: never printed.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HandedTokens")
+    }
+}
 
 /// A catalog session attaching its client's token from [`TOKENS`].
 struct SharedSession {
@@ -196,9 +291,7 @@ impl AuthSession for SharedSession {
         // The lock is held across an exchange: the process's other calls wait and reuse its token.
         let mut tokens = TOKENS.lock().await;
         let now = chrono::Utc::now().timestamp();
-        let kept = tokens
-            .get(client_key)
-            .filter(|(_, exp)| exp.is_none_or(|exp| now < exp - RENEW_BEFORE_EXPIRY_SECONDS));
+        let kept = tokens.get(client_key).filter(|(_, exp)| fresh(*exp, now));
         if let Some((authorization, _)) = kept {
             request
                 .headers_mut()
@@ -231,7 +324,30 @@ fn token_expiry(header: &reqwest::header::HeaderValue) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
-    use super::token_expiry;
+    use super::{fresh, handed, token_expiry, RENEW_BEFORE_EXPIRY_SECONDS};
+
+    #[test]
+    fn a_process_starts_with_the_tokens_its_parent_handed_down() {
+        let tokens = handed(Some(
+            r#"{"k":{"authorization":"Bearer a.b.c","exp":1764774000},"s":{"authorization":"Bearer t","exp":null}}"#,
+        ));
+        let (authorization, exp) = &tokens["k"];
+        assert_eq!(authorization.to_str().ok(), Some("Bearer a.b.c"));
+        assert!(authorization.is_sensitive());
+        assert_eq!(*exp, Some(1_764_774_000));
+        assert_eq!(tokens["s"].1, None);
+        for unreadable in [None, Some(""), Some("[]"), Some(r#"{"k":{"exp":1}}"#)] {
+            assert!(handed(unreadable).is_empty(), "{unreadable:?}");
+        }
+    }
+
+    #[test]
+    fn a_token_is_attached_until_shortly_before_it_expires() {
+        let exp = 1_764_774_000;
+        assert!(fresh(Some(exp), exp - RENEW_BEFORE_EXPIRY_SECONDS - 1));
+        assert!(!fresh(Some(exp), exp - RENEW_BEFORE_EXPIRY_SECONDS));
+        assert!(fresh(None, i64::MAX));
+    }
 
     #[test]
     fn a_session_reads_its_tokens_expiry_from_the_jwt() {
