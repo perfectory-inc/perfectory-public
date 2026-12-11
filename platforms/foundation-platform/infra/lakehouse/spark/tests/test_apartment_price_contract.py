@@ -23,7 +23,11 @@ class ApartmentPriceContractTest(unittest.TestCase):
             "bonbeon": 11, "bubeon": 12, "base_date": 22, "price_won": 23, "notice_date": 24,
         })
         self.assertTrue(all(v["meaning"] for v in c["columns"].values()))
-        self.assertEqual(c["handoff_suffix"], ".jsonl.gz")
+        # One exporter (hub_register_silver_export) writes every HUB lane that names a handoff suffix, so the suffix
+        # is read from the contracts, never pinned here: each of them names the same one.
+        layouts = (json.loads(p.read_text(encoding="utf-8"))
+                   for p in (SPARK.parent / "contracts").glob("hub-*-source-objects.json"))
+        self.assertEqual({x["handoff_suffix"] for x in layouts if "handoff_suffix" in x}, {c["handoff_suffix"]})
 
     def test_the_release_is_the_ledgers_not_the_contracts(self):
         # Root ADR-0169 §2: the contract keeps rules; which month loads is the Bronze ledger's.
