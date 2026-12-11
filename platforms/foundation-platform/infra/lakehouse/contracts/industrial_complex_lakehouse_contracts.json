@@ -8392,12 +8392,12 @@
         {
           "name": "dong_name",
           "logical_type": "string",
-          "required": true
+          "required": false
         },
         {
           "name": "ho_name",
           "logical_type": "string",
-          "required": true
+          "required": false
         },
         {
           "name": "base_date",
@@ -8634,12 +8634,12 @@
         {
           "name": "dong_name",
           "logical_type": "string",
-          "required": true
+          "required": false
         },
         {
           "name": "ho_name",
           "logical_type": "string",
-          "required": true
+          "required": false
         },
         {
           "name": "base_date",

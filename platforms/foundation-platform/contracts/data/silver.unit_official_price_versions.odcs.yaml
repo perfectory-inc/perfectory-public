@@ -32,11 +32,11 @@ schema:
       - name: "dong_name"
         physicalType: "string"
         logicalType: "string"
-        required: true
+        required: false
       - name: "ho_name"
         physicalType: "string"
         logicalType: "string"
-        required: true
+        required: false
       - name: "base_date"
         physicalType: "string"
         logicalType: "string"
