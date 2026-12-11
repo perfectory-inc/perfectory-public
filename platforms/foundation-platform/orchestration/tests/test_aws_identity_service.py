@@ -57,6 +57,14 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn("${local.identity_smtp_secret}-*", body("local.identity_execution_secrets")["config"])
         egress = body("aws_vpc_security_group_egress_rule.identity_smtp")
         self.assertEqual((egress["from_port"], egress["to_port"]), ("${local.contract.identity.smtp.port}", "${local.contract.identity.smtp.port}"))
+        # 2026-12-11: every task that runs a Zitadel which sends carries the one mail group, the config one-off
+        # (its own Zitadel sends the test mail) as the service; the rule on the service's group alone stranded the test.
+        self.assertEqual(egress["security_group_id"], "${aws_security_group.identity_mail.id}")
+        infra = aws_stack.PLATFORM / "infra" / "aws"
+        self.assertIn("security_groups  = [aws_security_group.tasks.id, aws_security_group.identity.id, aws_security_group.identity_mail.id]",
+                      (infra / "identity.tf").read_text(encoding="utf-8"))
+        self.assertIn('SECURITY_GROUP  = join(",", [aws_security_group.tasks.id, aws_security_group.identity_mail.id])',
+                      (infra / "identity-config.tf").read_text(encoding="utf-8"))
         # W130c: the Cloudflare role (infra/aws-ci ReadTheAccessClient) is its one reader; the slot refuses the rest.
         only = statements("data.aws_iam_policy_document.access_client")["OnlyTheCloudflareRoleReads"]
         self.assertEqual((only["effect"], only["actions"], only["resources"]), ("Deny", ["secretsmanager:GetSecretValue"], ["*"]))

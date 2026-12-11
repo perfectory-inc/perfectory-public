@@ -121,13 +121,26 @@ resource "aws_vpc_security_group_egress_rule" "identity_tunnel" {
 }
 
 # Zitadel's mail goes to SES's SMTP endpoint on 587 with STARTTLS (contract identity.smtp; SES developer guide,
-# Connecting to an SES SMTP endpoint). SES's addresses are AWS's to change, so the port is the bound.
+# Connecting to an SES SMTP endpoint). SES's addresses are AWS's to change, so the port is the bound. One group for
+# every task that runs a Zitadel which sends: the service, and the configuration's one-off, whose test mail is sent
+# by its own Zitadel. With the rule on the service's group only, that test could not reach SES (identity-config:10,
+# 2026-12-11: EMAIL-sl39s, a dial that timed out) while the service's mail went out: the two cannot drift now.
+resource "aws_security_group" "identity_mail" {
+  name        = "perfectory-platform-identity-mail"
+  description = "A task running Zitadel: out to the SES SMTP endpoint only"
+  vpc_id      = aws_vpc.platform.id
+}
+
 resource "aws_vpc_security_group_egress_rule" "identity_smtp" {
-  security_group_id = aws_security_group.identity.id
+  security_group_id = aws_security_group.identity_mail.id
   ip_protocol       = "tcp"
   from_port         = local.contract.identity.smtp.port
   to_port           = local.contract.identity.smtp.port
   cidr_ipv4         = "0.0.0.0/0"
+  # Moved from the service's group: the new rule first, so the service's mail never loses its way out.
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 resource "aws_iam_role" "identity_config" {
@@ -240,7 +253,11 @@ resource "terraform_data" "identity_config" {
   provisioner "local-exec" {
     interpreter = ["bash"]
     command     = "${path.module}/pre-deploy.sh"
-    environment = merge(local.identity_run_environment, { TASK_DEFINITION = "${aws_ecs_task_definition.identity_config[0].family}:${aws_ecs_task_definition.identity_config[0].revision}" })
+    # Its own Zitadel sends the test mail, so it runs with the mail group too.
+    environment = merge(local.identity_run_environment, {
+      TASK_DEFINITION = "${aws_ecs_task_definition.identity_config[0].family}:${aws_ecs_task_definition.identity_config[0].revision}"
+      SECURITY_GROUP  = join(",", [aws_security_group.tasks.id, aws_security_group.identity_mail.id])
+    })
   }
   depends_on = [terraform_data.identity_setup, aws_iam_role_policy.identity_config, aws_iam_role_policy.identity_execution]
 }
