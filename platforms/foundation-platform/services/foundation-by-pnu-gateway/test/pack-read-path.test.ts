@@ -593,3 +593,70 @@ describe("an isolate's startup runs the request path once (root ADR-0233)", () =
     expect(warmRequestPath()).toBe(true);
   });
 });
+
+describe("a PNU's candidate packs are read at once, then searched newest first (W139b)", () => {
+  const patched = (): PackPlan => ({
+    ...unpartedPlan(),
+    patches: [
+      { patch: 2, units: new Set([UNIT]) },
+      { patch: 1, units: new Set([UNIT]) },
+    ],
+  });
+  const patchKey = (patch: number) => packKey({ name: PACKS.anchor_section, generation: 1 }, patch, UNIT);
+  async function withPatches(): Promise<Record<string, Uint8Array>> {
+    const objects = await goldenPacks();
+    const base = objects[key(PACKS.anchor_section)];
+    if (base === undefined) throw new Error("no fixture");
+    return { ...objects, [patchKey(2)]: base, [patchKey(1)]: base };
+  }
+
+  it("every head is asked before any answers: one round of R2, not one per patch", async () => {
+    const { bucket, asked } = strictBucket(await withPatches());
+    let askedWhenFirstAnswered = -1;
+    const gated = {
+      async get(...args: Parameters<Pick<R2Bucket, "get">["get"]>) {
+        const answer = bucket.get(...args);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        if (askedWhenFirstAnswered < 0) askedWhenFirstAnswered = asked.length;
+        return answer;
+      },
+    } as unknown as Pick<R2Bucket, "get">;
+    const trace = new ReadTrace();
+    const resolved = await resolvePacks(reads(gated, { trace }), patched(), PNU_A);
+    expect(resolved.kind).toBe("document");
+    expect(askedWhenFirstAnswered).toBe(3);
+    expect(asked.slice(0, 3).map((read) => read.key)).toEqual([patchKey(2), patchKey(1), key(PACKS.anchor_section)]);
+    // The newest patch holds the PNU, so its document is the one read by range.
+    expect(asked.slice(3).map((read) => [read.key, read.range?.offset !== undefined])).toEqual([[patchKey(2), true]]);
+    // The heads overlapped: the section waited about one read for them, not three.
+    const waited = trace.sectionR2Ms.get(PACKS.anchor_section) ?? 0;
+    expect(waited).toBeLessThan(3 * 20 + 20);
+  });
+
+  it("a read the walk never reaches decides nothing: an older patch failing leaves the newest one's answer", async () => {
+    const objects = await withPatches();
+    const { bucket } = strictBucket(objects);
+    const failing = {
+      async get(wanted: string, opts?: R2GetOptions) {
+        if (wanted === patchKey(1)) throw new Error("get: We encountered an internal error. Please try again. (10001)");
+        return bucket.get(wanted, opts);
+      },
+    } as unknown as Pick<R2Bucket, "get">;
+    const resolved = await resolvePacks(reads(failing, { sleep: async () => undefined }), patched(), PNU_A);
+    expect(resolved.kind).toBe("document");
+  });
+
+  it("a read the walk does reach still decides: the newest patch failing is an outage", async () => {
+    const objects = await withPatches();
+    const { bucket } = strictBucket(objects);
+    const failing = {
+      async get(wanted: string, opts?: R2GetOptions) {
+        if (wanted === patchKey(2)) throw new Error("get: We encountered an internal error. Please try again. (10001)");
+        return bucket.get(wanted, opts);
+      },
+    } as unknown as Pick<R2Bucket, "get">;
+    await expect(resolvePacks(reads(failing, { sleep: async () => undefined }), patched(), PNU_A)).rejects.toBeInstanceOf(
+      PackReadUnavailable,
+    );
+  });
+});
