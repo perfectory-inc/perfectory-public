@@ -177,7 +177,12 @@ const RENEW_BEFORE_EXPIRY_SECONDS: i64 = 120;
 static TOKENS: std::sync::LazyLock<
     tokio::sync::Mutex<HashMap<String, (reqwest::header::HeaderValue, Option<i64>)>>,
 > = std::sync::LazyLock::new(|| {
-    tokio::sync::Mutex::new(handed(std::env::var(HANDED_TOKENS_ENV).ok().as_deref()))
+    tokio::sync::Mutex::new(handed(
+        foundation_shared_kernel::settings::one(HANDED_TOKENS_ENV)
+            .ok()
+            .flatten()
+            .as_deref(),
+    ))
 });
 
 /// The variable a process hands its tokens down in to the publisher processes it starts: a JSON
