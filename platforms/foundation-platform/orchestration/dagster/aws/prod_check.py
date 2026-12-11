@@ -13,6 +13,10 @@ artifact, where a worker reads them with gh.
 
 - aws-describe: the platform cluster's services (desired, running and pending counts, rollout states, task
   definition) and the CloudWatch alarms in ALARM. No arguments.
+- service-metrics: each ECS service of one cluster (`cluster`: the platform's, the default, or Lakekeeper prod's) with its
+  task size and the busiest its tasks' CPU and memory were, in percent of that size, over the last `days` (1-60, default
+  14): AWS/ECS CPUUtilization and MemoryUtilization (free service metrics, no Container Insights), the Maximum of each
+  hour, and when that busiest hour was and when the first hour with data was. A task size comes from this measurement.
 - dagster-runs: the newest runs from the Dagster webserver's GraphQL (`limit` 1-100, `job`, `lane`, `statuses`,
   `hours` 1-720), with this file's one query text, which holds no mutation: it changes nothing.
 - logs-query: the newest lines of one of the reader's log groups (contract reader.log_groups, by exact name) that
@@ -79,6 +83,7 @@ RUNS_QUERY = """query Runs($filter: RunsFilter, $limit: Int) {
 }"""
 QUERY_WAIT_SECONDS = 600
 DONE = ("Complete", "Failed", "Cancelled", "Timeout", "Unknown")
+LAKEKEEPER_PROD_CONTRACT = PLATFORM_ROOT / "config" / "lakekeeper-prod.contract.json"
 LOAD_CONTRACT = PLATFORM_ROOT / "config" / "load-test.contract.json"
 LOAD_SCRIPT = PLATFORM_ROOT / "orchestration" / "load" / "read-paths.js"
 BROWSER_SCRIPT = PLATFORM_ROOT / "orchestration" / "load" / "browser.cjs"
@@ -131,6 +136,42 @@ def aws_describe(args, context):
     for page in context.client("cloudwatch").get_paginator("describe_alarms").paginate(StateValue="ALARM"):
         for alarm in page.get("MetricAlarms", []) + page.get("CompositeAlarms", []):
             yield {"alarm": alarm["AlarmName"], "since": str(alarm["StateUpdatedTimestamp"]), "reason": alarm.get("StateReason")}
+
+
+def service_metrics(args, context):
+    ecs, platform = context.client("ecs"), context.env["CHECK_CLUSTER"]
+    clusters = (platform, json.loads(LAKEKEEPER_PROD_CONTRACT.read_text(encoding="utf-8"))["name"])
+    cluster = args.get("cluster", platform)
+    if cluster not in clusters:
+        raise Refused(f"cluster is one of {', '.join(clusters)}")
+    days = bounded(args, "days", 1, 60, 14)
+    end = datetime.datetime.fromtimestamp(int(context.now()) // 3600 * 3600, datetime.timezone.utc)
+    services = [arn for page in ecs.get_paginator("list_services").paginate(cluster=cluster) for arn in page["serviceArns"]]
+    cloudwatch = context.client("cloudwatch")
+    for start in range(0, len(services), 10):
+        for service in ecs.describe_services(cluster=cluster, services=services[start:start + 10])["services"]:
+            name = service["serviceName"]
+            task = ecs.describe_task_definition(taskDefinition=service["taskDefinition"])["taskDefinition"]
+            queries = [{"Id": metric, "ReturnData": True, "MetricStat": {"Stat": "Maximum", "Period": 3600, "Metric": {
+                "Namespace": "AWS/ECS", "MetricName": metric,
+                "Dimensions": [{"Name": "ClusterName", "Value": cluster}, {"Name": "ServiceName", "Value": name}]}}}
+                       for metric in ("CPUUtilization", "MemoryUtilization")]
+            points = {"CPUUtilization": [], "MemoryUtilization": []}
+            request = {"MetricDataQueries": queries, "StartTime": end - datetime.timedelta(days=days), "EndTime": end}
+            while True:
+                answer = cloudwatch.get_metric_data(**request)
+                for result in answer["MetricDataResults"]:
+                    points[result["Id"]] += zip(result["Timestamps"], result["Values"], strict=True)
+                if not answer.get("NextToken"):
+                    break
+                request["NextToken"] = answer["NextToken"]
+            row = {"service": name, "task_definition": task["family"] + ":" + str(task["revision"]),
+                   "cpu": task.get("cpu"), "memory": task.get("memory"), "days": days,
+                   "first_hour": min((str(when) for when, _ in points["CPUUtilization"]), default=None)}
+            for metric, key in (("CPUUtilization", "cpu"), ("MemoryUtilization", "memory")):
+                busiest = max(points[metric], key=lambda point: point[1], default=(None, None))
+                row[f"{key}_max_percent"], row[f"{key}_max_at"] = busiest[1], busiest[0] and str(busiest[0])
+            yield row
 
 
 def webserver(context):
@@ -488,6 +529,7 @@ def load_test(args, context):
 # The arguments each check takes; a key outside them is refused.
 CHECKS = {
     "aws-describe": (aws_describe, ()),
+    "service-metrics": (service_metrics, ("cluster", "days")),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
     "lake-snapshot": (lake_snapshot, ("table", "limit", "property")),

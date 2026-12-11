@@ -63,6 +63,10 @@ class Ecs:
     def list_tasks(self, cluster, serviceName, desiredStatus):
         return {"taskArns": ["arn:task/1"] if self.webserver else []}
 
+    def describe_task_definition(self, taskDefinition):
+        family, revision = taskDefinition.rsplit("/", 1)[-1].split(":")
+        return {"taskDefinition": {"family": family, "revision": int(revision), "cpu": "1024", "memory": "2048"}}
+
     def describe_tasks(self, cluster, tasks):
         return {"tasks": [{"attachments": [{"details": [{"name": "subnetId", "value": "s"}, {"name": "privateIPv4Address", "value": "192.0.2.9"}]}]}]}
 
@@ -78,6 +82,13 @@ class S3:
 
 
 class Cloudwatch:
+    def __init__(self, pages=()):
+        self.pages, self.asked = list(pages), []
+
+    def get_metric_data(self, **request):
+        self.asked.append(request)
+        return self.pages.pop(0)
+
     def get_paginator(self, name):
         assert name == "describe_alarms"
         return Paginator([{"MetricAlarms": [{"AlarmName": "a", "StateUpdatedTimestamp": "t", "StateReason": "r"}], "CompositeAlarms": []}])
@@ -158,6 +169,27 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                                     "task_definition": "perfectory-platform-dagster-daemon:7", "rollouts": ["COMPLETED"]})
         self.assertEqual(lines[1], {"alarm": "a", "since": "t", "reason": "r"})
         self.assertEqual(lines[-1], {"check": "aws-describe", "ok": True, "rows": 2})
+
+    def test_service_metrics_prints_each_service_s_size_and_busiest_hour_across_pages(self):
+        service = {"serviceName": "perfectory-lakekeeper-prod-authz", "taskDefinition": "arn:aws:ecs:r:a:task-definition/authz:4"}
+        pages = [{"MetricDataResults": [{"Id": "CPUUtilization", "Timestamps": ["t1", "t2"], "Values": [12.5, 40.0]},
+                                        {"Id": "MemoryUtilization", "Timestamps": ["t1", "t2"], "Values": [9.0, 8.0]}],
+                  "NextToken": "n"},
+                 {"MetricDataResults": [{"Id": "CPUUtilization", "Timestamps": ["t0"], "Values": [30.0]},
+                                        {"Id": "MemoryUtilization", "Timestamps": [], "Values": []}]}]
+        cloudwatch = Cloudwatch(pages)
+        code, lines = run(["service-metrics", '{"cluster": "perfectory-lakekeeper-prod", "days": 7}'],
+                          clients={"ecs": Ecs([service]), "cloudwatch": cloudwatch})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[0], {"service": "perfectory-lakekeeper-prod-authz", "task_definition": "authz:4", "cpu": "1024",
+                                    "memory": "2048", "days": 7, "first_hour": "t0", "cpu_max_percent": 40.0,
+                                    "cpu_max_at": "t2", "memory_max_percent": 9.0, "memory_max_at": "t1"})
+        self.assertEqual(cloudwatch.asked[1]["NextToken"], "n")
+        dimensions = cloudwatch.asked[0]["MetricDataQueries"][0]["MetricStat"]["Metric"]["Dimensions"]
+        self.assertEqual(dimensions, [{"Name": "ClusterName", "Value": "perfectory-lakekeeper-prod"},
+                                      {"Name": "ServiceName", "Value": "perfectory-lakekeeper-prod-authz"}])
+        for argv in (["service-metrics", '{"cluster": "other"}'], ["service-metrics", '{"days": 61}']):
+            self.assertEqual(run(argv, clients={"ecs": Ecs(), "cloudwatch": Cloudwatch()})[0], prod_check.REFUSED, argv)
 
     def test_dagster_runs_sends_its_one_query_to_the_webserver_s_task(self):
         sent = []
