@@ -50,10 +50,9 @@ pub const SILVER_UNIT_OFFICIAL_PRICE_VERSIONS: LakehouseTableContract = Lakehous
             logical_type: "string",
             required: true,
         },
-        // The exclusive unit's names, empty where it has none (`compose.sql`, as the Spark join did):
-        // optional as in `silver.building_register_exclusive_unit`, since a required text column may
-        // not be empty (`release_compare_stage::check_release`; vintage 202606 holds 11,825,665 rows
-        // without a building name).
+        // The exclusive unit's names, null where it has none (`compose.sql`; the Spark join wrote an
+        // empty string): optional as in `silver.building_register_exclusive_unit` (vintage 202606
+        // holds 11,825,665 units without a building name).
         LakehouseColumn {
             name: "dong_name",
             logical_type: "string",

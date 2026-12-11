@@ -8,6 +8,9 @@
 --   `DuckDB`'s would fail, and `DuckDB` does not promise to test the conjuncts in order.
 -- - A (management key, reference date)'s correction notices resolve to the newest notice, then the
 --   higher price (Spark's `ROW_NUMBER` over `notice_date DESC, price_won DESC`: nulls last).
+-- - A unit the exclusive units name no 동 or 호 for (null, empty or spaces) has a null name, not the
+--   Spark job's empty string (W121g, coordinator 2026-12-11): an empty string is a value every reader
+--   would have to know is none. Its other names are kept as written.
 --
 -- Input (`unit_official_price_stage::load`): price_source(mgmt_key, base_date, notice_date,
 -- price_won), the vintage's rows of the price table at the batch's price pin; exclusive_source
@@ -19,7 +22,9 @@
 -- silver.unit_official_price in its order.
 
 CREATE OR REPLACE TEMP TABLE unit_dictionary AS
-SELECT DISTINCT mgmt_key, pnu, coalesce(dong_name, '') AS dong_name, coalesce(ho_name, '') AS ho_name
+SELECT DISTINCT mgmt_key, pnu,
+       CASE WHEN trim(dong_name) = '' THEN NULL ELSE dong_name END AS dong_name,
+       CASE WHEN trim(ho_name) = '' THEN NULL ELSE ho_name END AS ho_name
 FROM exclusive_source
 WHERE mgmt_key IS NOT NULL AND trim(mgmt_key) <> '';
 
