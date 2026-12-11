@@ -140,8 +140,20 @@ jobs:
       - name: Whether the build pushed its cache
         id: buildcache
         run: if [ -s "$RUNNER_TEMP/release/buildcache.sha256" ]; then echo pushed=true >>"$GITHUB_OUTPUT"; fi
+      # Every attestation runs once more when it fails, and the second must pass, so a release is never unattested:
+      # from 2026-12-11 07:50Z the public-good Sigstore transparency log answered 500 ("error creating tlog entry") to
+      # one attestation in a few, small provenance and SBOM alike, while the same payloads passed in the next run
+      # (W136; actions/attest v4.2.2 has no retry of its own).
       - name: Attest the build cache it pushed (NV-8)
+        id: attest_release_cache
+        continue-on-error: true
         if: ${{ steps.buildcache.outputs.pushed == 'true' }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
+        with:
+          subject-checksums: ${{ runner.temp }}/release/buildcache.sha256
+      - name: Attest the build cache it pushed (NV-8) (again, after a transparency log error)
+        if: ${{ steps.attest_release_cache.outcome == 'failure' }}
+        id: attest_release_cache_again
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
         with:
           subject-checksums: ${{ runner.temp }}/release/buildcache.sha256
@@ -154,12 +166,19 @@ jobs:
           key: spark-packages-v1-${{ runner.os }}-${{ hashFiles('platforms/foundation-platform/infra/lakehouse/contracts/lakehouse-engine.contract.json') }}
       - name: Attest the manifest and every blob
         id: attest
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
+        with:
+          subject-checksums: ${{ runner.temp }}/release/subjects.sha256
+      - name: Attest the manifest and every blob (again, after a transparency log error)
+        if: ${{ steps.attest.outcome == 'failure' }}
+        id: attest_again
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
         with:
           subject-checksums: ${{ runner.temp }}/release/subjects.sha256
       - name: Keep the bundle beside the manifest
         env:
-          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          BUNDLE: ${{ steps.attest_again.outputs.bundle-path || steps.attest.outputs.bundle-path }}
         run: cp "$BUNDLE" "$RUNNER_TEMP/release/manifest.sigstore.json"
       # What the release holds (root ADR-0300 P3, W126f): syft's CycloneDX of the tree it was built from, the same
       # SBOM foundation-ci makes (tools/syft.env), attested to the same manifest and blobs, so
@@ -172,6 +191,15 @@ jobs:
           "$RUNNER_TEMP/syft" "dir:platforms/foundation-platform" --exclude='./target/**' --source-name=foundation-platform --source-version="$GITHUB_SHA" \
             --output=cyclonedx-json="$RUNNER_TEMP/release-sbom.cdx.json"
       - name: Attest the SBOM to the manifest and every blob
+        id: attest_sbom
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2 (SHA pin, ADR 0028)
+        with:
+          subject-checksums: ${{ runner.temp }}/release/subjects.sha256
+          sbom-path: ${{ runner.temp }}/release-sbom.cdx.json
+      - name: Attest the SBOM to the manifest and every blob (again, after a transparency log error)
+        if: ${{ steps.attest_sbom.outcome == 'failure' }}
+        id: attest_sbom_again
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2 (SHA pin, ADR 0028)
         with:
           subject-checksums: ${{ runner.temp }}/release/subjects.sha256
@@ -249,11 +277,27 @@ jobs:
         id: buildcache
         run: if [ -s "$RUNNER_TEMP/raon/buildcache.sha256" ]; then echo pushed=true >>"$GITHUB_OUTPUT"; fi
       - name: Attest the build cache it pushed (NV-8)
+        id: attest_raon_cache
+        continue-on-error: true
         if: ${{ steps.buildcache.outputs.pushed == 'true' }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
         with:
           subject-checksums: ${{ runner.temp }}/raon/buildcache.sha256
+      - name: Attest the build cache it pushed (NV-8) (again, after a transparency log error)
+        if: ${{ steps.attest_raon_cache.outcome == 'failure' }}
+        id: attest_raon_cache_again
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
+        with:
+          subject-checksums: ${{ runner.temp }}/raon/buildcache.sha256
       - name: Attest the RAON task image
+        id: attest_raon
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
+        with:
+          subject-checksums: ${{ runner.temp }}/raon/subjects.sha256
+      - name: Attest the RAON task image (again, after a transparency log error)
+        if: ${{ steps.attest_raon.outcome == 'failure' }}
+        id: attest_raon_again
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
         with:
           subject-checksums: ${{ runner.temp }}/raon/subjects.sha256
@@ -330,7 +374,15 @@ jobs:
         id: buildcache
         run: if [ -s "$RUNNER_TEMP/aws/buildcache.sha256" ]; then echo pushed=true >>"$GITHUB_OUTPUT"; fi
       - name: Attest the build cache it pushed (NV-8)
+        id: attest_aws_cache
+        continue-on-error: true
         if: ${{ steps.buildcache.outputs.pushed == 'true' }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
+        with:
+          subject-checksums: ${{ runner.temp }}/aws/buildcache.sha256
+      - name: Attest the build cache it pushed (NV-8) (again, after a transparency log error)
+        if: ${{ steps.attest_aws_cache.outcome == 'failure' }}
+        id: attest_aws_cache_again
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
         with:
           subject-checksums: ${{ runner.temp }}/aws/buildcache.sha256
@@ -380,6 +432,14 @@ jobs:
           python3 scripts/deploy/aws-images-record.py --join --out "$RUNNER_TEMP/aws" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release" --release-publisher "$RELEASE_PUBLISHER" --raon-image "$RAON_IMAGE"
       # The images and their record (aws-images.json), under one attestation.
       - name: Attest the AWS images
+        id: attest_aws
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
+        with:
+          subject-checksums: ${{ runner.temp }}/aws/subjects.sha256
+      - name: Attest the AWS images (again, after a transparency log error)
+        if: ${{ steps.attest_aws.outcome == 'failure' }}
+        id: attest_aws_again
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
         with:
           subject-checksums: ${{ runner.temp }}/aws/subjects.sha256
