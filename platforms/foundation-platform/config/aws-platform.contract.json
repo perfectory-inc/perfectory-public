@@ -270,8 +270,10 @@
       },
       "address": "3.36.211.182",
       "address_reason": "The platform's one outbound address: the NAT instance's Elastic IP (infra/aws nat.tf), which every task in the private subnets goes out through. Written here from the stack's output nat_public_ip once the first apply has made it, so this is the one place a provider that allowlists is told the address.",
-      "exceptions": {},
-      "exceptions_reason": "A lane that must keep a public IP of its own would be named here with its reason (coordinator 2026-12-04, not ad hoc). None does: no AWS lane asks either known address-filtering provider (filtering_providers).",
+      "exceptions": {
+        "load-test": "Root ADR-0649 (W139, 2026-12-11): the load test's instances (checks.load) go out from public addresses of their own in the public subnets, not through the NAT instance. The NAT is the production loads' one way out, and a load test's answers alone (thousands of requests a second, tens of MB/s) are a large share of its baseline (alarms.nat_saturated); a load from one address is also not the many addresses of real visitors. The tasks have no task role and a security group that takes nothing in; their addresses cost 0.005 USD an hour each while they run."
+      },
+      "exceptions_reason": "A lane or a check that must keep a public IP of its own is named here with its reason (coordinator 2026-12-04, not ad hoc). No lane does: no AWS lane asks either known address-filtering provider (filtering_providers). The one check that does is the load test (root ADR-0649).",
       "filtering_providers": {
         "ca.kapanet.or.kr": "Drops 43.200-43.202 (W101c probe 2026-11-28: 43.202.14.36 timed out). No AWS lane asks it: the court lane's appraisal phase is off on AWS (root ADR-0635 section 7, owner 2026-12-02 (d)).",
         "rt.molit.go.kr": "Admits only 43.201-43.202 (W101c probe 2026-11-28: 43.202.14.36 got 200). No AWS lane asks it: the rt.molit collector is off (owner 2026-12-03, root ADR-0635's 2026-12-03 addendum)."
@@ -3081,7 +3083,15 @@
       "aws-describe": { "cpu": 256, "memory": 512 },
       "dagster-runs": { "cpu": 256, "memory": 512 },
       "logs-query": { "cpu": 256, "memory": 512 },
-      "lake-snapshot": { "cpu": 256, "memory": 512 }
+      "lake-snapshot": { "cpu": 256, "memory": 512 },
+      "load-test": { "cpu": 4096, "memory": 8192 }
+    },
+    "load": {
+      "name": "load-test",
+      "family": "perfectory-platform-load",
+      "security_group": "perfectory-platform-load",
+      "start_delay_seconds": 180,
+      "reason": "Root ADR-0649: the load test is a check of its own task. The launcher sends the check named here to a Map of its scenario's instances (config/load-test.contract.json scenarios.<name>.instances; every instance one execution segment of the scenario) instead of the one check task: each instance runs as the task family named here, the same image and entry point as the check task but with no task role (k6 reads no AWS and no secret), its own security group (out to HTTPS alone, nothing in) and a public address in the public subnets (network.egress.exceptions), at the size checks.names gives it. Every instance gets start_at, the execution's start plus start_delay_seconds, and waits for it, so Spot tasks that start minutes apart load together. Its rows go to the checks' log group under the same stream prefix, one stream per instance."
     },
     "catalog_principal": "checker",
     "container": "check",

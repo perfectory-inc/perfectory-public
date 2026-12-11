@@ -169,6 +169,56 @@ resource "aws_ecs_task_definition" "check" {
   }])
 }
 
+# The load test (root ADR-0649; contract checks.load, config/load-test.contract.json): its own task family, the check
+# task's image and entry point with no task role (k6 reads no AWS and no secret), out to HTTPS alone from a public
+# address in the public subnets (network.egress.exceptions), so the production loads' NAT carries none of it.
+locals {
+  load_scenarios = jsondecode(file("${path.module}/../../config/load-test.contract.json")).scenarios
+  load_instances = { for name, scenario in local.load_scenarios : name => scenario.instances }
+}
+
+resource "aws_security_group" "load" {
+  name        = local.contract.checks.load.security_group
+  description = "Load test instances: out to HTTPS, no inbound"
+  vpc_id      = aws_vpc.platform.id
+}
+
+resource "aws_vpc_security_group_egress_rule" "load_https" {
+  security_group_id = aws_security_group.load.id
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+resource "aws_ecs_task_definition" "load" {
+  family                   = local.contract.checks.load.family
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = local.contract.checks.names[local.contract.checks.load.name].cpu
+  memory                   = local.contract.checks.names[local.contract.checks.load.name].memory
+  execution_role_arn       = aws_iam_role.check_execution.arn
+  runtime_platform {
+    cpu_architecture        = "ARM64"
+    operating_system_family = "LINUX"
+  }
+  container_definitions = jsonencode([{
+    name        = local.contract.checks.container
+    image       = var.dagster_image
+    essential   = true
+    entryPoint  = local.contract.checks.entry_point
+    environment = [{ name = "AWS_REGION", value = local.contract.region }]
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group         = aws_cloudwatch_log_group.check.name
+        awslogs-region        = local.contract.region
+        awslogs-stream-prefix = "check"
+      }
+    }
+  }])
+}
+
 # The launcher's own role: it runs the check task with the task's two roles, follows it, and keeps the rule Step
 # Functions uses to hear that an ECS task stopped (the runTask.sync integration's IAM, Step Functions developer guide).
 data "aws_iam_policy_document" "states_assume" {
@@ -196,7 +246,7 @@ data "aws_iam_policy_document" "check_launcher" {
   statement {
     sid       = "RunTheCheckTask"
     actions   = ["ecs:RunTask"]
-    resources = ["arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${local.contract.ci.check.task.family}:*"]
+    resources = [for family in [local.contract.ci.check.task.family, local.contract.checks.load.family] : "arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${family}:*"]
     condition {
       test     = "ArnEquals"
       variable = "ecs:cluster"
@@ -245,7 +295,10 @@ resource "aws_sfn_state_machine" "check" {
       OnlyADeclaredCheck = {
         Type = "Choice"
         Choices = [{
-          Condition = "{% $type($states.input.check) = 'string' and $states.input.check in ${jsonencode(keys(local.contract.checks.names))} and $type($states.input.args) = 'string' %}"
+          Condition = "{% $states.input.check = '${local.contract.checks.load.name}' and $type($states.input.args) = 'string' and $parse($states.input.args).scenario in ${jsonencode(keys(local.load_instances))} %}"
+          Next      = "LoadFromEveryInstance"
+          }, {
+          Condition = "{% $type($states.input.check) = 'string' and $states.input.check in ${jsonencode(keys(local.contract.checks.names))} and $states.input.check != '${local.contract.checks.load.name}' and $type($states.input.args) = 'string' %}"
           Next      = "RunTheCheck"
         }]
         Default = "NotADeclaredCheck"
@@ -253,7 +306,51 @@ resource "aws_sfn_state_machine" "check" {
       NotADeclaredCheck = {
         Type  = "Fail"
         Error = "NotADeclaredCheck"
-        Cause = "A check is one of the contract's checks.names, with its arguments as one string."
+        Cause = "A check is one of the contract's checks.names, with its arguments as one string (a load test's naming one of config/load-test.contract.json's scenarios)."
+      }
+      # Root ADR-0649: one task per instance of the scenario, all at once, each told its segment and the moment to start;
+      # an instance that fails leaves the others running, and the collect reads every one.
+      LoadFromEveryInstance = {
+        Type                       = "Map"
+        Items                      = "{% [0..($lookup(${jsonencode(local.load_instances)}, $parse($states.input.args).scenario) - 1)] %}"
+        MaxConcurrency             = 0
+        ToleratedFailurePercentage = 100
+        ItemSelector = {
+          args      = "{% $states.input.args %}"
+          instance  = "{% $states.context.Map.Item.Value %}"
+          instances = "{% $lookup(${jsonencode(local.load_instances)}, $parse($states.input.args).scenario) %}"
+          start_at  = "{% $toMillis($states.context.Execution.StartTime) + ${local.contract.checks.load.start_delay_seconds * 1000} %}"
+        }
+        ItemProcessor = {
+          ProcessorConfig = { Mode = "INLINE" }
+          StartAt         = "RunALoadInstance"
+          States = {
+            RunALoadInstance = {
+              Type     = "Task"
+              Resource = "arn:aws:states:::ecs:runTask.sync"
+              Arguments = {
+                Cluster                  = aws_ecs_cluster.platform.arn
+                TaskDefinition           = aws_ecs_task_definition.load.arn
+                CapacityProviderStrategy = [for each in local.contract.ecs.run_capacity_provider_strategy : { CapacityProvider = each.capacityProvider, Weight = each.weight }]
+                NetworkConfiguration = {
+                  AwsvpcConfiguration = {
+                    Subnets        = [for subnet in aws_subnet.public : subnet.id]
+                    SecurityGroups = [aws_security_group.load.id]
+                    AssignPublicIp = "ENABLED"
+                  }
+                }
+                Overrides = {
+                  ContainerOverrides = [{
+                    Name    = local.contract.checks.container
+                    Command = "{% ['${local.contract.checks.load.name}', $string($merge([$parse($states.input.args), {'instance': $states.input.instance, 'instances': $states.input.instances, 'start_at': $states.input.start_at}]))] %}"
+                  }]
+                }
+              }
+              End = true
+            }
+          }
+        }
+        End = true
       }
       RunTheCheck = {
         Type     = "Task"

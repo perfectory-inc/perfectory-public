@@ -8,6 +8,8 @@ read-only check of production runs as the check task, which only the launcher st
   sends the webserver one GraphQL text, a query;
 - the reader policy only reads, and the check task's role holds it and, of its own, only its catalog client; the role
   CI's private repository assumes holds exactly what its fixed layer's guard leaves it;
+- load-test (root ADR-0649) runs one execution segment of a declared scenario with k6 and prints its summary, and the
+  launcher runs a scenario's instances in their own task (no task role, a public address, out to HTTPS alone);
 - lake-snapshot reads a declared table's metadata as the reader principal, which the catalog's stack makes where the
   catalog declares tables, gives `select` on every declared table and nothing else, lets the check task's role alone
   decrypt, and admits from the checks' security group.
@@ -102,10 +104,11 @@ class Answer(io.BytesIO):
         return False
 
 
-def run(argv, clients=None, urlopen=None, now=lambda: 1_000_000.0):
+def run(argv, clients=None, urlopen=None, now=lambda: 1_000_000.0, k6=None, slept=None):
     out = io.StringIO()
     clients = clients or {}
-    code = prod_check.main(argv, env=ENV, out=out, client=lambda name: clients[name], urlopen=urlopen, now=now, sleep=lambda _: None)
+    code = prod_check.main(argv, env=ENV, out=out, client=lambda name: clients[name], urlopen=urlopen, now=now,
+                           sleep=(slept.append if slept is not None else lambda _: None), run=k6)
     return code, [json.loads(line) for line in out.getvalue().splitlines()]
 
 
@@ -245,6 +248,65 @@ class LakeSnapshotReadsMetadataAsTheReader(unittest.TestCase):
         self.assertIn("client_secret", lines[-1]["unfinished"])
 
 
+class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
+    LOAD = json.loads(prod_check.LOAD_CONTRACT.read_text(encoding="utf-8"))
+
+    def k6(self, code=0, held=True, write=True):
+        ran = []
+
+        def fake(command):
+            ran.append(command)
+            path = next(arg.split("=", 1)[1] for arg in command if arg.startswith("SUMMARY_PATH="))
+            if write:
+                with open(path, "w", encoding="utf-8") as summary:
+                    json.dump({"scenario": "ramp", "slo_held": held, "state": {"testRunDurationMs": 5.0}, "metrics": {
+                        "http_reqs": {"type": "counter", "values": {"count": 10}, "thresholds": None}}}, summary)
+            return code, "line 1\nline 2\n", 0.42
+
+        return fake, ran
+
+    def test_it_runs_its_segment_from_the_shared_start_and_prints_the_summary(self):
+        fake, ran = self.k6()
+        slept = []
+        instances = self.LOAD["scenarios"]["ramp"]["instances"]
+        args = {"scenario": "ramp", "instance": 1, "instances": instances, "start_at": 1_000_060_000}
+        code, lines = run(["load-test", json.dumps(args)], k6=fake, slept=slept)
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(slept, [60.0])
+        [command] = ran
+        self.assertEqual(command[:2], ["k6", "run"])
+        self.assertEqual(command[command.index("--execution-segment") + 1], f"1/{instances}:2/{instances}")
+        self.assertEqual(command[command.index("--execution-segment-sequence") + 1],
+                         ",".join(["0"] + [f"{at}/{instances}" for at in range(1, instances)] + ["1"]))
+        self.assertIn("SCENARIO=ramp", command)
+        self.assertEqual(command[-1], str(prod_check.LOAD_SCRIPT))
+        self.assertTrue(prod_check.LOAD_SCRIPT.is_file())
+        self.assertEqual(lines[0], {"instance": 1, "metric": "http_reqs", "type": "counter", "values": {"count": 10}, "thresholds": None})
+        self.assertEqual({key: lines[1][key] for key in ("scenario", "k6_exit", "slo_held", "cpu_busiest", "k6_log")},
+                         {"scenario": "ramp", "k6_exit": 0, "slo_held": True, "cpu_busiest": 0.42, "k6_log": ["line 1", "line 2"]})
+        self.assertEqual(lines[-1], {"check": "load-test", "ok": True, "rows": 2})
+
+    def test_crossed_thresholds_and_a_spent_budget_are_results_and_anything_else_fails(self):
+        for k6_exit in (99, 108):
+            fake, _ = self.k6(code=k6_exit, held=False)
+            code, lines = run(["load-test", '{"scenario": "smoke"}'], k6=fake)
+            self.assertEqual((code, lines[-2]["slo_held"], lines[-2]["k6_exit"]), (0, False, k6_exit))
+        fake, _ = self.k6(code=107, write=False)
+        code, lines = run(["load-test", '{"scenario": "smoke"}'], k6=fake)
+        self.assertEqual(code, prod_check.FAILED)
+        self.assertIn("k6 exited 107", lines[-1]["unfinished"])
+
+    def test_it_refuses_a_scenario_or_a_fan_out_the_contract_does_not_declare(self):
+        instances = self.LOAD["scenarios"]["ramp"]["instances"]
+        for args in ({}, {"scenario": "nope"}, {"scenario": "ramp", "instances": instances + 1},
+                     {"scenario": "ramp", "instance": instances, "instances": instances},
+                     {"scenario": "ramp", "start_at": 1}, {"scenario": "ramp", "script": "x.js"}):
+            fake, ran = self.k6()
+            code, lines = run(["load-test", json.dumps(args)], k6=fake)
+            self.assertEqual(code, prod_check.REFUSED, args)
+            self.assertEqual(ran, [], args)
+
+
 class TheCatalogKnowsTheReader(unittest.TestCase):
     def test_a_reader_selects_every_declared_table_and_nothing_else(self):
         readers = body("local.readers", LAKEKEEPER)
@@ -304,10 +366,34 @@ class TheLauncherFixesWhatRuns(unittest.TestCase):
         # The webserver listens where the checks look for it.
         self.assertIn(f'"-p", "{CHECKS["webserver_port"]}"', (STACK / "dagster.tf").read_text(encoding="utf-8"))
 
+    def test_a_load_test_runs_each_instance_in_its_own_task_with_no_role(self):
+        definition = body("aws_sfn_state_machine.check", STACK)["definition"]
+        load = CHECKS["load"]
+        self.assertIn(load["name"], CHECKS["names"])
+        # The load test goes to its Map alone, and the Map only to the load task.
+        self.assertIn("$states.input.check = '${local.contract.checks.load.name}'", definition)
+        self.assertIn("$states.input.check != '${local.contract.checks.load.name}'", definition)
+        self.assertIn('Type                       = "Map"', definition)
+        self.assertIn("TaskDefinition           = aws_ecs_task_definition.load.arn", definition)
+        self.assertIn("SecurityGroups = [aws_security_group.load.id]", definition)
+        self.assertIn('AssignPublicIp = "ENABLED"', definition)
+        self.assertIn("Subnets        = [for subnet in aws_subnet.public : subnet.id]", definition)
+        task = body("aws_ecs_task_definition.load", STACK)
+        self.assertNotIn("task_role_arn", task)
+        self.assertEqual((task["family"], task["execution_role_arn"]), ("${local.contract.checks.load.family}", "${aws_iam_role.check_execution.arn}"))
+        self.assertIn("entryPoint  = local.contract.checks.entry_point", task["container_definitions"])
+        self.assertEqual(body("aws_security_group.load", STACK)["name"], "${local.contract.checks.load.security_group}")
+        egress = [rule for rule in aws_stack.stack(STACK)["resource"]["aws_vpc_security_group_egress_rule"].values()
+                  if rule["security_group_id"] == "${aws_security_group.load.id}"]
+        self.assertEqual([(rule["from_port"], rule["to_port"]) for rule in egress], [(443, 443)])
+        self.assertNotIn("aws_vpc_security_group_ingress_rule", {key for key, rule in aws_stack.stack(STACK)["resource"].items()
+                                                                   if any(r.get("security_group_id") == "${aws_security_group.load.id}" for r in rule.values())})
+        self.assertIn(load["name"], CONTRACT["network"]["egress"]["exceptions"])
+
     def test_the_launcher_s_role_runs_the_check_task_with_its_own_roles_only(self):
         role = statements("data.aws_iam_policy_document.check_launcher", STACK)
         self.assertEqual(role["RunTheCheckTask"]["resources"],
-                         ["arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${local.contract.ci.check.task.family}:*"])
+                         "${[for family in [local.contract.ci.check.task.family, local.contract.checks.load.family] : \"arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${family}:*\"]}")
         self.assertEqual(role["HandItItsRoles"]["resources"], ["${aws_iam_role.check.arn}", "${aws_iam_role.check_execution.arn}"])
         self.assertEqual(role["HandItItsRoles"]["condition"], [{"test": "StringEquals", "variable": "iam:PassedToService", "values": ["ecs-tasks.amazonaws.com"]}])
 

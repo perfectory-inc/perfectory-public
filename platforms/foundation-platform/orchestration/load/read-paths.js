@@ -1,0 +1,291 @@
+// The read paths' load test (root ADR-0649), one k6 script for every scenario of
+// config/load-test.contract.json. Everything it asks and every number it holds comes from the contracts:
+// the scenario's executor and shape, the SLO thresholds, the flows, the hosts (r2-connections.contract.json
+// and cdn-front-door.contract.json own them). No PNU or tile is written here: setup draws them from what is
+// served (the runtime manifest and the parcel tiles).
+//
+// The check runner (orchestration/dagster/aws/prod_check.py, check load-test) runs it as
+//   k6 run -e SCENARIO=<name> -e SUMMARY_PATH=<file> --execution-segment <i/n:(i+1)/n> read-paths.js
+// once per instance; k6 divides the scenario's rates and VUs among the segments. handleSummary writes the
+// metrics, their thresholds and whether the SLO held to SUMMARY_PATH, which the runner prints as JSON lines.
+import exec from "k6/execution";
+import http from "k6/http";
+import { Counter } from "k6/metrics";
+import { sleep } from "k6";
+
+const load = JSON.parse(open("../../config/load-test.contract.json"));
+const connections = JSON.parse(open("../../config/r2-connections.contract.json"));
+const doors = JSON.parse(open("../../config/cdn-front-door.contract.json"));
+
+const SCENARIO = __ENV.SCENARIO;
+const scenario = load.scenarios[SCENARIO];
+if (scenario === undefined) throw new Error("SCENARIO is not one of the contract's scenarios");
+const flow = load.flows[scenario.flow];
+
+const tilesHost = connections.vector_tile_gateway.public_hostname;
+const parcelGateway = connections.parcel_by_pnu_gateway;
+const buildingGateway = connections.building_by_pnu_gateway;
+const pageHost = doors.doors[load.tile_manifest.door].public_hostname;
+
+// A lane's path, as the gateway derives it: its kind before the last by-pnu segment (lane.ts withKind).
+function lanePrefix(lane) {
+  const entry = connections.by_pnu_lanes[lane];
+  if (entry === undefined || entry.host !== "parcel_by_pnu_gateway") throw new Error("not a parcel lane: " + lane);
+  const parts = parcelGateway.request_path.prefix.split("/");
+  parts.splice(parts.lastIndexOf("by-pnu"), 0, entry.kind);
+  return parts.join("/");
+}
+
+const panelPaths = [parcelGateway.request_path.prefix].concat((flow.parcel_lanes || []).map(lanePrefix));
+
+if (scenario.flow === "journey") {
+  const viewport = (2 * flow.viewport_radius + 1) ** 2;
+  const most = flow.units.length * (viewport + (2 * flow.viewport_radius + 1) + viewport) + panelPaths.length + (flow.building ? 1 : 0) + 1;
+  if (most > flow.max_requests_per_iteration) throw new Error("the journey could ask " + most + " requests, over its bound");
+}
+
+const edge = new Counter("edge_answers");
+
+// The SLO and the abort, from the contract alone.
+const thresholds = {
+  http_req_failed: [{ threshold: "rate<" + load.slo.abort_error_rate, abortOnFail: true, delayAbortEval: load.slo.abort_after }],
+};
+for (const [kind, slo] of Object.entries(load.slo.kinds)) {
+  thresholds["http_req_duration{kind:" + kind + "}"] = ["p(95)<" + slo.p95_ms, "p(99)<" + slo.p99_ms];
+  thresholds["http_req_failed{kind:" + kind + "}"] = ["rate<" + load.slo.error_rate];
+}
+// Report-only sub-metrics: k6 sums a tag only for a sub-metric a threshold declares.
+const kinds = Object.keys(load.slo.kinds).concat(["sample"]);
+const report = (tags) => { thresholds["edge_answers{" + tags + "}"] = ["count>=0"]; };
+for (const kind of kinds) {
+  for (const cache of load.report.caches) report("kind:" + kind + ",cache:" + cache);
+  for (const cache of load.report.cf_caches) report("kind:" + kind + ",cf_cache:" + cache);
+  for (const status of load.report.statuses) report("kind:" + kind + ",status:" + status);
+}
+for (const colo of load.report.colos) report("colo:" + colo);
+for (const pop of load.report.pops) report("pop:" + pop);
+
+const shape = Object.assign({}, scenario, { exec: scenario.flow });
+for (const own of ["instances", "flow", "budget_requests"]) delete shape[own];
+
+export const options = {
+  scenarios: { [SCENARIO]: shape },
+  thresholds,
+  setupTimeout: "5m",
+  summaryTrendStats: ["avg", "min", "med", "p(90)", "p(95)", "p(99)", "max"],
+  userAgent: "perfectory-load-test/" + load.schema_version,
+  discardResponseBodies: true,
+};
+
+// This instance's share of the scenario's budget, in iterations: past it the instance stops itself.
+const instances = Number(__ENV.INSTANCES || scenario.instances);
+const setupMost = load.sampling.max_probes + 1;
+const iterationCeiling = Math.floor((scenario.budget_requests / instances - setupMost) / flow.max_requests_per_iteration);
+
+function guardBudget() {
+  if (exec.instance.iterationsCompleted >= iterationCeiling) exec.test.abort("budget_requests reached");
+}
+
+function listed(value, list) {
+  return list.indexOf(value) >= 0 ? value : "other";
+}
+
+function count(response, kind) {
+  const xcache = response.headers["X-Cache"];
+  const cfCache = response.headers["Cf-Cache-Status"];
+  const ray = response.headers["Cf-Ray"];
+  const pop = response.headers["X-Amz-Cf-Pop"];
+  edge.add(1, {
+    kind,
+    cache: xcache ? listed(xcache.split(" ")[0].toLowerCase(), load.report.caches) : "none",
+    cf_cache: cfCache ? listed(cfCache.toLowerCase(), load.report.cf_caches) : "none",
+    colo: ray ? listed(ray.split("-").pop(), load.report.colos) : "none",
+    pop: pop ? listed(pop.slice(0, 3), load.report.pops) : "none",
+    status: listed(String(response.status), load.report.statuses),
+  });
+}
+
+function params(kind, binary) {
+  const expected = kind === "sample" ? [200, 204] : load.slo.kinds[kind].expected_statuses;
+  return {
+    tags: { kind, name: kind },
+    headers: { "Accept-Encoding": "br, gzip", Accept: kind === "page" ? "text/html" : "*/*" },
+    responseType: binary ? "binary" : "none",
+    responseCallback: http.expectedStatuses(...expected),
+  };
+}
+
+function batch(requests) {
+  const responses = http.batch(requests.map((r) => ["GET", r.url, null, params(r.kind, r.binary)]));
+  responses.forEach((response, at) => count(response, requests[at].kind));
+  return responses;
+}
+
+function tileOf(lon, lat, z) {
+  const n = 2 ** z;
+  const rad = (lat * Math.PI) / 180;
+  return {
+    x: Math.floor(((lon + 180) / 360) * n),
+    y: Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n),
+  };
+}
+
+function between(low, high) {
+  return low + Math.random() * (high - low);
+}
+
+function pick(list) {
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+// The 19-digit PNUs a decoded parcel tile carries (its pnu property values), without decoding the MVT.
+function pnusOf(body) {
+  if (!body) return [];
+  const bytes = new Uint8Array(body);
+  const found = [];
+  let run = 0;
+  for (let at = 0; at <= bytes.length; at++) {
+    const digit = at < bytes.length && bytes[at] >= 48 && bytes[at] <= 57;
+    if (digit) {
+      run++;
+      continue;
+    }
+    if (run === 19) {
+      let pnu = "";
+      for (let i = at - 19; i < at; i++) pnu += String.fromCharCode(bytes[i]);
+      found.push(pnu);
+    }
+    run = 0;
+  }
+  return found;
+}
+
+export function setup() {
+  const manifest = http.get("https://" + pageHost + load.tile_manifest.path, {
+    tags: { kind: "sample", name: "manifest" },
+    responseType: "text",
+    headers: { Accept: "application/json" },
+  });
+  if (manifest.status !== 200) throw new Error("the runtime manifest answered " + manifest.status);
+  const relay = "https://" + pageHost + load.tile_manifest.relay_prefix;
+  const units = {};
+  for (const [name, unit] of Object.entries(manifest.json().publication_units)) {
+    const template = unit.source.tiles_url_template.replace(relay, "https://" + tilesHost);
+    if (!template.startsWith("https://" + tilesHost + "/")) throw new Error("unit " + name + " is not on the tile host");
+    const layer = Object.values(unit.layers)[0];
+    units[name] = { template, min: layer.tile_min_zoom, max: layer.tile_max_zoom };
+  }
+  const seedUnit = units[load.sampling.seed_unit];
+  if (seedUnit === undefined) throw new Error("the manifest has no " + load.sampling.seed_unit);
+  const [west, south, east, north] = load.sampling.bbox;
+  const z = load.sampling.seed_zoom;
+  const seeds = [];
+  for (let probes = 0; probes < load.sampling.max_probes && seeds.length < load.sampling.seeds; probes += load.sampling.probe_batch) {
+    const tiles = [];
+    for (let i = 0; i < load.sampling.probe_batch; i++) tiles.push(tileOf(between(west, east), between(south, north), z));
+    const responses = batch(tiles.map((t) => ({ url: tileUrl(seedUnit, z, t.x, t.y), kind: "sample" })));
+    responses.forEach((response, at) => {
+      if (response.status === 200) seeds.push(tiles[at]);
+    });
+  }
+  if (seeds.length < load.sampling.min_seeds) throw new Error("only " + seeds.length + " seed tiles have parcels");
+  return { units, seeds };
+}
+
+function tileUrl(unit, z, x, y) {
+  return unit.template.replace("{z}", z).replace("{x}", x).replace("{y}", y);
+}
+
+// The tiles of a block of the map: every unit whose layer has this zoom, centre tile first.
+function viewport(data, z, cells, binaryCentre) {
+  const requests = [];
+  for (const name of flow.units) {
+    const unit = data.units[name];
+    if (unit === undefined || z < unit.min || z > unit.max) continue;
+    cells.forEach((cell, at) =>
+      requests.push({
+        url: tileUrl(unit, z, cell.x, cell.y),
+        kind: "tile",
+        binary: binaryCentre && at === 0 && name === load.sampling.seed_unit,
+      }),
+    );
+  }
+  return batch(requests);
+}
+
+function around(cx, cy, radius) {
+  const cells = [{ x: cx, y: cy }];
+  for (let dx = -radius; dx <= radius; dx++) {
+    for (let dy = -radius; dy <= radius; dy++) if (dx || dy) cells.push({ x: cx + dx, y: cy + dy });
+  }
+  return cells;
+}
+
+function think() {
+  sleep(between(flow.think_seconds[0], flow.think_seconds[1]));
+}
+
+export function journey(data) {
+  guardBudget();
+  const radius = flow.viewport_radius;
+  const seed = pick(data.seeds);
+  let z = flow.start_zoom;
+  let cx = seed.x;
+  const cy = seed.y;
+  viewport(data, z, around(cx, cy, radius), false);
+  think();
+  // A pan: the block moves one tile and one new column comes in.
+  const dx = Math.random() < 0.5 ? -1 : 1;
+  cx += dx;
+  const column = [];
+  for (let dy = -radius; dy <= radius; dy++) column.push({ x: cx + dx * radius, y: cy + dy });
+  viewport(data, z, column, false);
+  think();
+  // A zoom in around one of the four children of the centre.
+  z += 1;
+  const zx = 2 * cx + (Math.random() < 0.5 ? 0 : 1);
+  const zy = 2 * cy + (Math.random() < 0.5 ? 0 : 1);
+  const tiles = viewport(data, z, around(zx, zy, radius), true);
+  const centre = tiles.find((response) => response.request && response.body);
+  const pnus = pnusOf(centre ? centre.body : null);
+  think();
+  if (pnus.length === 0) return;
+  const pnu = pick(pnus);
+  const panels = panelPaths.map((prefix) => ({ url: "https://" + parcelGateway.public_hostname + prefix + pnu, kind: "panel" }));
+  if (flow.building) {
+    const query = buildingGateway.request_path.accepted_queries[0];
+    panels.push({ url: "https://" + buildingGateway.public_hostname + buildingGateway.request_path.prefix + pnu + (query ? "?" + query : ""), kind: "panel" });
+  }
+  batch(panels);
+  think();
+  batch([{ url: "https://" + pageHost + flow.page_path.replace("{pnu}", pnu), kind: "page" }]);
+}
+
+export function cold(data) {
+  guardBudget();
+  const seed = pick(data.seeds);
+  const scale = 2 ** (flow.zoom - load.sampling.seed_zoom);
+  const jitter = () => Math.floor(between(-flow.jitter_tiles, flow.jitter_tiles + scale));
+  const x = seed.x * scale + jitter();
+  const y = seed.y * scale + jitter();
+  const [tile] = batch([{ url: tileUrl(data.units[load.sampling.seed_unit], flow.zoom, x, y), kind: "tile", binary: true }]);
+  const pnus = pnusOf(tile.body);
+  const chosen = [];
+  for (let i = 0; i < flow.pnus_per_tile && pnus.length > 0; i++) chosen.push(pnus.splice(Math.floor(Math.random() * pnus.length), 1)[0]);
+  if (chosen.length > 0) {
+    batch(chosen.map((pnu) => ({ url: "https://" + parcelGateway.public_hostname + parcelGateway.request_path.prefix + pnu, kind: "panel" })));
+  }
+}
+
+export function handleSummary(data) {
+  const metrics = {};
+  let held = true;
+  for (const [name, metric] of Object.entries(data.metrics)) {
+    metrics[name] = { type: metric.type, values: metric.values, thresholds: metric.thresholds };
+    if (name.startsWith("http_req_") && metric.thresholds) {
+      for (const verdict of Object.values(metric.thresholds)) held = held && verdict.ok;
+    }
+  }
+  const summary = { scenario: SCENARIO, slo_held: held, state: data.state, metrics };
+  return { [__ENV.SUMMARY_PATH]: JSON.stringify(summary) };
+}

@@ -23,6 +23,13 @@ artifact, where a worker reads them with gh.
   `limit` 1-100 snapshots, `property`: only the snapshots whose summary has it), read as the check task's reader
   principal (contract checks.catalog_principal), which selects every declared table and writes none: the table's
   current snapshot and schema, then its snapshots newest first with their summaries. Nothing reads a row.
+- load-test (root ADR-0649): one instance of a load test scenario of config/load-test.contract.json (`scenario`; the
+  launcher adds `instance`, `instances` and `start_at`), run by k6 (the image's, pinned in
+  tools/technology-versions.contract.json) on orchestration/load/read-paths.js as execution segment instance/instances,
+  from start_at (epoch milliseconds, so every instance starts together). It prints each metric of k6's summary, then
+  the instance's verdict: k6's exit, whether the SLO held, the busiest the task's CPU was (a load generator at its
+  ceiling measures itself) and the last lines k6 logged. It runs in its own task (contract checks.load: no task role,
+  a public address), so it reaches nothing of the platform's.
 """
 
 import base64
@@ -31,7 +38,9 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -66,6 +75,13 @@ RUNS_QUERY = """query Runs($filter: RunsFilter, $limit: Int) {
 }"""
 QUERY_WAIT_SECONDS = 600
 DONE = ("Complete", "Failed", "Cancelled", "Timeout", "Unknown")
+LOAD_CONTRACT = PLATFORM_ROOT / "config" / "load-test.contract.json"
+LOAD_SCRIPT = PLATFORM_ROOT / "orchestration" / "load" / "read-paths.js"
+# How far from now the launcher's start_at may be: its delay is minutes, and a clock this far off is not one to trust.
+START_SKEW_SECONDS = 900
+# k6's exit codes (k6 errext/exitcodes): the run ended, a threshold failed, the script stopped itself (the budget).
+K6_ENDED = {0: "finished", 99: "thresholds crossed", 108: "stopped itself"}
+K6_LOG_LINES = 20
 
 
 class Refused(Exception):
@@ -245,20 +261,86 @@ def lake_snapshot(args, context):
                "committed_at": moment(snapshot["timestamp-ms"]), "summary": snapshot.get("summary") or {}}
 
 
+def segment(instance, instances):
+    """(this instance's k6 execution segment, the whole sequence): equal shares, instance i the i-th."""
+    cut = ["0"] + [f"{at}/{instances}" for at in range(1, instances)] + ["1"]
+    return f"{cut[instance]}:{cut[instance + 1]}", ",".join(cut)
+
+
+def cpu_times():
+    """(busy, total) jiffies of the task's CPUs, from /proc/stat's first line; None where there is none."""
+    try:
+        fields = [int(value) for value in pathlib.Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:]]
+    except (OSError, ValueError):
+        return None
+    idle = fields[3] + (fields[4] if len(fields) > 4 else 0)
+    return sum(fields) - idle, sum(fields)
+
+
+def run_k6(command, sample_seconds=5):
+    """(k6's exit code, its output, the busiest share of CPU in any sample): k6 runs while /proc/stat is sampled."""
+    with tempfile.TemporaryFile(mode="w+") as output:
+        process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, text=True,
+                                   env={**os.environ, "K6_AUTO_EXTENSION_RESOLUTION": "false"})
+        busiest, before = 0.0, cpu_times()
+        while process.poll() is None:
+            time.sleep(sample_seconds)
+            after = cpu_times()
+            if before and after and after[1] > before[1]:
+                busiest = max(busiest, (after[0] - before[0]) / (after[1] - before[1]))
+            before = after
+        output.seek(0)
+        return process.returncode, output.read(), round(busiest, 3)
+
+
+def load_test(args, context):
+    load = json.loads(LOAD_CONTRACT.read_text(encoding="utf-8"))
+    name = args.get("scenario")
+    if name not in load["scenarios"]:
+        raise Refused(f"scenario is one of {', '.join(load['scenarios'])}")
+    declared = load["scenarios"][name]["instances"]
+    instances = bounded(args, "instances", 1, 64, declared)
+    if instances != declared:
+        raise Refused(f"{name} runs as {declared} instances (config/load-test.contract.json)")
+    instance = bounded(args, "instance", 0, instances - 1, 0)
+    now = context.now()
+    start_at = bounded(args, "start_at", 0, 2**53, int(now * 1000)) / 1000
+    if abs(start_at - now) > START_SKEW_SECONDS:
+        raise Refused(f"start_at is within {START_SKEW_SECONDS} seconds of now")
+    if start_at > now:
+        context.sleep(start_at - now)
+    own, sequence = segment(instance, instances)
+    with tempfile.TemporaryDirectory() as directory:
+        summary = pathlib.Path(directory) / "summary.json"
+        command = ["k6", "run", "--quiet", "--no-color", "--no-usage-report", "--execution-segment", own,
+                   "--execution-segment-sequence", sequence, "-e", f"SCENARIO={name}", "-e", f"INSTANCES={instances}",
+                   "-e", f"SUMMARY_PATH={summary}", str(LOAD_SCRIPT)]
+        code, output, busiest = context.run(command)
+        if code not in K6_ENDED or not summary.is_file():
+            raise Unfinished(f"k6 exited {code}: {' | '.join(output.strip().splitlines()[-3:])}")
+        result = json.loads(summary.read_text(encoding="utf-8"))
+    for metric, value in sorted(result["metrics"].items()):
+        yield {"instance": instance, "metric": metric, **value}
+    yield {"instance": instance, "scenario": name, "segment": own, "k6_exit": code, "ended": K6_ENDED[code],
+           "slo_held": result["slo_held"], "duration_ms": result["state"].get("testRunDurationMs"), "cpu_busiest": busiest,
+           "k6_log": output.strip().splitlines()[-K6_LOG_LINES:]}
+
+
 # The arguments each check takes; a key outside them is refused.
 CHECKS = {
     "aws-describe": (aws_describe, ()),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
     "lake-snapshot": (lake_snapshot, ("table", "limit", "property")),
+    "load-test": (load_test, ("scenario", "instance", "instances", "start_at")),
 }
 
 
 class Context:
-    """What a check reaches: AWS (the task role), the webserver, the clock."""
+    """What a check reaches: AWS (the task role), the webserver, the clock, k6."""
 
-    def __init__(self, env, platform, client=None, urlopen=urllib.request.urlopen, now=time.time, sleep=time.sleep):
-        self.env, self.contract, self.urlopen, self.now, self.sleep = env, platform, urlopen, now, sleep
+    def __init__(self, env, platform, client=None, urlopen=urllib.request.urlopen, now=time.time, sleep=time.sleep, run=run_k6):
+        self.env, self.contract, self.urlopen, self.now, self.sleep, self.run = env, platform, urlopen, now, sleep, run
         self._client = client
 
     def client(self, service):
