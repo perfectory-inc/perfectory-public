@@ -1136,13 +1136,14 @@ async fn host_pins(
     // read (the build tag names it); while it shadows the host Gold, the host Gold's build-tag
     // commit, as the shadow reads it (root ADR-0564 §6).
     let (source, build, recorded) = if serves_itself(host_versions) {
+        // A followed table with no build yet is an input not ready: the run waits for its first
+        // build, as for an input with no snapshot.
+        let not_ready = || anyhow::Error::new(versions::InputNotReady(host_versions.to_owned()));
         let history = catalog
             .load_main_snapshot_history(host_versions)
             .await?
-            .with_context(|| format!("{host_versions} does not exist"))?;
-        let base = versions::base(&history)?.with_context(|| {
-            format!("{host_versions} has no build to pin {replaced}'s inputs to")
-        })?;
+            .ok_or_else(not_ready)?;
+        let base = versions::base(&history)?.ok_or_else(not_ready)?;
         (host_versions, base.snapshot_id, base.pins)
     } else {
         let shadow = versions::shadow_of(catalog, host_versions, host)
