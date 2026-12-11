@@ -10,7 +10,7 @@
 # RunTask answers that one case with a ClientException naming the role, and only that answer is asked
 # again, within the same declared wait.
 #
-# Environment (from foundation-database.tf): REGION, CLUSTER, SUBNETS (comma-separated), SECURITY_GROUP,
+# Environment (from foundation-database.tf): REGION, CLUSTER, SUBNETS (comma-separated), SECURITY_GROUP (comma-separated),
 # TASK_DEFINITION (family:revision) and WAIT_MINUTES (the contract's database.one_off_wait_minutes). OVERRIDES, when
 # set, is RunTask's overrides JSON: a retired Lakekeeper stack's drop runs its bootstrap definition with the drop SQL
 # (scripts/deploy/aws-stack.py, root ADR-0633).

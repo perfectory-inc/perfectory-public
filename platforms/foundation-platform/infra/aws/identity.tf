@@ -532,7 +532,7 @@ resource "aws_ecs_service" "identity" {
   }
   network_configuration {
     subnets          = [for subnet in aws_subnet.private : subnet.id]
-    security_groups  = [aws_security_group.tasks.id, aws_security_group.identity.id]
+    security_groups  = [aws_security_group.tasks.id, aws_security_group.identity.id, aws_security_group.identity_mail.id]
     assign_public_ip = false
   }
   # A green apply means the new task runs (see the Dagster services).
