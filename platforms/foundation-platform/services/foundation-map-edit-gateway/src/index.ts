@@ -1,3 +1,4 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
 import connectionContract from "../../../config/r2-connections.contract.json";
 
 // ADR-0112: edits not yet folded into the R2 base tiles live here. Customers read them as an
@@ -35,7 +36,9 @@ const rumMetrics: ReadonlySet<string> = new Set(rum.metrics);
 const rumLanePattern = new RegExp(`^(?:${rum.lane_pattern})$`);
 const countryPattern = /^[A-Z]{2}$/;
 /// A relay that fetches on the browser's behalf (the read-only web preview, root ADR-0249) names
-/// the browser's country here; Cloudflare's own value would be the relay's colo.
+/// the browser's country here; Cloudflare's own value would be the relay's colo. It is believed
+/// only through the RumRelay entrypoint, which a service binding alone reaches: on the public
+/// hostname anyone could send it and choose the recorded country (W125 NV-4).
 const relayCountryHeader = "X-Rum-Viewer-Country";
 
 type Position = [number, number];
@@ -432,14 +435,17 @@ function rumPoints(body: Record<string, unknown>): RumPoint[] {
   });
 }
 
-async function recordRealUserMetrics(request: Request, env: Env): Promise<Response> {
+function isRumPath(url: URL): boolean {
+  return url.pathname === rum.path && url.search === "" && url.hash === "";
+}
+
+async function recordRealUserMetrics(request: Request, env: Env, relayed: string | null): Promise<Response> {
   if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
   const dataset = env[rum.analytics_engine_binding];
   if (typeof dataset !== "object" || !("writeDataPoint" in dataset)) throw new Rejected(500, "misconfigured");
   const points = rumPoints(await readJson(request, rum.max_body_bytes));
-  const relayed = request.headers.get(relayCountryHeader) ?? "";
   const cfCountry = (request as Request & { cf?: { country?: unknown } }).cf?.country;
-  const country = countryPattern.test(relayed) ? relayed
+  const country = relayed !== null && countryPattern.test(relayed) ? relayed
     : typeof cfCountry === "string" && countryPattern.test(cfCountry) ? cfCountry : "XX";
   for (const point of points) {
     dataset.writeDataPoint({ indexes: [point.name], blobs: [point.name, point.lane, country], doubles: [point.value] });
@@ -450,7 +456,7 @@ async function recordRealUserMetrics(request: Request, env: Env): Promise<Respon
 
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
-  if (url.pathname === rum.path && url.search === "" && url.hash === "") return recordRealUserMetrics(request, env);
+  if (isRumPath(url)) return recordRealUserMetrics(request, env, null);
   const [, resource, unitName, ...rest] = url.pathname.split("/");
   const unit = unitOf(unitName);
   if (unit === null || rest.length !== 0 || url.hash !== "") return json(404, { error: "not_found" });
@@ -504,15 +510,28 @@ async function route(request: Request, env: Env): Promise<Response> {
   return appendEdit(request, env, unit);
 }
 
+async function answer(handle: () => Promise<Response>): Promise<Response> {
+  try {
+    return await handle();
+  } catch (error) {
+    if (error instanceof Rejected) return json(error.status, { error: error.code });
+    return json(500, { error: "internal" });
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    try {
-      return await route(request, env);
-    } catch (error) {
-      if (error instanceof Rejected) return json(error.status, { error: error.code });
-      return json(500, { error: "internal" });
-    }
+    return answer(() => route(request, env));
   },
 };
+
+/// The preview relay's beacon door (root ADR-0255 §3): the only place the relay's country header
+/// counts, because no public hostname routes here; the relay binds to it by name.
+export class RumRelay extends WorkerEntrypoint<Env> {
+  async fetch(request: Request): Promise<Response> {
+    if (!isRumPath(new URL(request.url))) return json(404, { error: "not_found" });
+    return answer(() => recordRealUserMetrics(request, this.env, request.headers.get(relayCountryHeader)));
+  }
+}
 
 export { corsHeaders, geometryOf, parseAllowedOrigins };
