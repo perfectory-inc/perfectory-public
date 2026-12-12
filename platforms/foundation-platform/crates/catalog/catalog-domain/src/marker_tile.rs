@@ -39,7 +39,7 @@ pub const PNU_ANCHOR_PBF_MARKER_TILE_CONTRACT: MarkerTileContract = MarkerTileCo
     bbox_marker_runtime_forbidden: true,
     dropped_marker_success_forbidden: true,
     launch_runtime_source: "r2_cdn_vector_tile_manifest",
-    runtime_manifest_endpoint: "/catalog/v1/vector-tiles/manifest",
+    runtime_manifest_endpoint: "/catalog/v1/vector-tiles/runtime-manifest",
     db_reference_endpoint_launch_forbidden: true,
     db_reference_endpoint_scope: "diagnostics_bounded_proof_admin",
     aggregate_anchor_max_zoom: 11,

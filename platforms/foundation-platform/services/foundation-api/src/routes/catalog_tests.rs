@@ -1,24 +1,19 @@
 use super::{
     db_reference_marker_tile_enabled_from_vars, get_marker_tile, get_marker_tile_contract,
-    get_vector_tile_manifest, industrial_complex_list_response, industrial_complex_response,
-    list_complex_blueprints, request_id_from_headers, require_exact_manifest_action_path,
-    vector_tile_artifact_response, ApiError, MarkerTilePath, MarkerTileQuery,
-    VECTOR_TILE_MANIFEST_PROMOTE_PATH, VECTOR_TILE_MANIFEST_ROLLBACK_PATH,
+    industrial_complex_list_response, industrial_complex_response, list_complex_blueprints,
+    request_id_from_headers, ApiError, MarkerTilePath, MarkerTileQuery,
 };
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue};
 use axum::Json;
-use catalog_domain::{
-    IndustrialComplex, IndustrialComplexKind, VectorTileArtifact, VectorTileLineage, ZoomRange,
-};
+use catalog_domain::{IndustrialComplex, IndustrialComplexKind};
 use chrono::Utc;
 use foundation_contracts::catalog::ManufacturerResponse;
 use foundation_shared_kernel::ids::{
-    ComplexId, FileAssetId, ManufacturerId, ParcelId, SourceRecordId, VectorTileArtifactId,
-    VectorTileManifestId,
+    ComplexId, FileAssetId, ManufacturerId, ParcelId, SourceRecordId,
 };
-use foundation_shared_kernel::{ObjectKey, ObjectKeyPrefix, ObjectUrlTemplate};
+use foundation_shared_kernel::{ObjectKey, ObjectUrlTemplate};
 use lakehouse_domain::IndustrialComplexGoldPointer;
 use sqlx::PgPool;
 use std::{collections::HashMap, sync::Arc};
@@ -50,65 +45,6 @@ fn request_id_from_headers_trims_empty_values() {
     );
 }
 
-#[test]
-fn vector_tile_artifact_response_advertises_reference_feature_filter_properties() {
-    let now = Utc::now();
-    let response = vector_tile_artifact_response(VectorTileArtifact {
-        id: VectorTileArtifactId::new(Uuid::now_v7()),
-        manifest_id: VectorTileManifestId::new(Uuid::now_v7()),
-        layer: "complex".to_owned(),
-        source_layer: "complex".to_owned(),
-        tile_zoom: ZoomRange::new(5, 16).expect("valid tile zoom"),
-        render_zoom: ZoomRange::new(5, 22).expect("valid render zoom"),
-        tilejson_object_key: ObjectKey::parse(
-            "gold/vector-tiles/artifacts/0196e7e0-3c20-7000-8000-000000000042/complex.json",
-        )
-        .expect("valid tilejson key"),
-        object_key_prefix: ObjectKeyPrefix::parse(
-            "gold/vector-tiles/artifacts/0196e7e0-3c20-7000-8000-000000000042/complex/",
-        )
-        .expect("valid object key prefix"),
-        flat_tile_count: 10,
-        flat_tile_total_bytes: 2048,
-        lineage: VectorTileLineage {
-            source_record_id: SourceRecordId::new(Uuid::now_v7()),
-            manifest_file_asset_id: FileAssetId::new(Uuid::now_v7()),
-            tilejson_file_asset_id: FileAssetId::new(Uuid::now_v7()),
-            source_file_asset_ids: vec![FileAssetId::new(Uuid::now_v7())],
-        },
-        created_at: now,
-        updated_at: now,
-        version: 1,
-    });
-
-    assert_eq!(
-        response
-            .feature_filter_properties
-            .get("official_complex_code")
-            .map(String::as_str),
-        Some("official_complex_code")
-    );
-}
-
-#[test]
-fn manifest_action_paths_are_exact() {
-    assert!(require_exact_manifest_action_path(
-        VECTOR_TILE_MANIFEST_ROLLBACK_PATH,
-        VECTOR_TILE_MANIFEST_ROLLBACK_PATH,
-    )
-    .is_ok());
-    assert!(require_exact_manifest_action_path(
-        VECTOR_TILE_MANIFEST_PROMOTE_PATH,
-        VECTOR_TILE_MANIFEST_PROMOTE_PATH,
-    )
-    .is_ok());
-    assert!(require_exact_manifest_action_path(
-        "/catalog/v1/vector-tiles/manifest:anything",
-        VECTOR_TILE_MANIFEST_PROMOTE_PATH,
-    )
-    .is_err());
-}
-
 #[tokio::test]
 async fn marker_tile_contract_handler_exposes_pnu_anchor_pbf_contract() {
     let Json(response) = get_marker_tile_contract().await;
@@ -123,7 +59,7 @@ async fn marker_tile_contract_handler_exposes_pnu_anchor_pbf_contract() {
     );
     assert_eq!(
         response.runtime_manifest_endpoint,
-        "/catalog/v1/vector-tiles/manifest"
+        "/catalog/v1/vector-tiles/runtime-manifest"
     );
     assert!(response.db_reference_endpoint_launch_forbidden);
     assert_eq!(
@@ -498,233 +434,6 @@ async fn list_complex_blueprints_returns_catalog_dto() {
         .execute(&pool)
         .await
         .expect("cleanup complex");
-}
-
-#[tokio::test]
-#[ignore = "requires local docker stack"]
-async fn vector_tile_manifest_endpoint_returns_runtime_contract() {
-    let pool = pool().await;
-    let fixture = VectorTileApiFixture::new();
-    let active_snapshot = ActiveManifestSnapshot::pause(&pool).await;
-    fixture.insert(&pool).await;
-
-    let state = Arc::new(AppState::bootstrap_for_test().expect("bootstrap app state"));
-    let response = get_vector_tile_manifest(State(state))
-        .await
-        .expect("vector tile manifest response");
-
-    assert_eq!(response.0.schema_version, 1);
-    assert_eq!(response.0.current_version, fixture.current_version);
-    assert_eq!(response.0.previous_version, fixture.previous_version);
-    assert_eq!(
-        response.0.tiles_url_template,
-        "https://static.example.com/{object_key_prefix}/{z}/{x}/{y}.pbf"
-    );
-    let artifact = response
-        .0
-        .artifacts
-        .get("parcels")
-        .expect("parcels artifact");
-    assert_eq!(artifact.source_layer, "parcels");
-    assert_eq!(artifact.tile_min_zoom, 8);
-    assert_eq!(artifact.tile_max_zoom, 16);
-    assert_eq!(artifact.render_min_zoom, 10);
-    assert_eq!(artifact.render_max_zoom, 22);
-    assert_eq!(artifact.tilejson_object_key, fixture.tilejson_object_key);
-    assert_eq!(artifact.object_key_prefix, fixture.object_key_prefix);
-    assert_eq!(
-        artifact.lineage.manifest_file_asset_id,
-        fixture.manifest_file_asset_id
-    );
-    assert_eq!(
-        artifact.lineage.tilejson_file_asset_id,
-        fixture.tilejson_file_asset_id
-    );
-    assert_eq!(
-        artifact.lineage.source_file_asset_ids,
-        vec![fixture.source_file_asset_id]
-    );
-
-    fixture.cleanup(&pool).await;
-    active_snapshot.restore(&pool).await;
-}
-
-struct ActiveManifestSnapshot {
-    active_manifest_ids: Vec<Uuid>,
-}
-
-impl ActiveManifestSnapshot {
-    async fn pause(pool: &PgPool) -> Self {
-        let active_manifest_ids = sqlx::query_scalar(
-            "SELECT id
-             FROM catalog.vector_tile_manifest
-             WHERE is_active = true
-             ORDER BY published_at DESC",
-        )
-        .fetch_all(pool)
-        .await
-        .expect("snapshot active manifests");
-
-        sqlx::query(
-            "UPDATE catalog.vector_tile_manifest
-             SET is_active = false
-             WHERE is_active = true",
-        )
-        .execute(pool)
-        .await
-        .expect("pause active manifests");
-
-        Self {
-            active_manifest_ids,
-        }
-    }
-
-    async fn restore(&self, pool: &PgPool) {
-        for manifest_id in &self.active_manifest_ids {
-            sqlx::query(
-                "UPDATE catalog.vector_tile_manifest
-                 SET is_active = true
-                 WHERE id = $1",
-            )
-            .bind(manifest_id)
-            .execute(pool)
-            .await
-            .expect("restore active manifest");
-        }
-    }
-}
-
-struct VectorTileApiFixture {
-    source_record_id: Uuid,
-    manifest_file_asset_id: Uuid,
-    tilejson_file_asset_id: Uuid,
-    source_file_asset_id: Uuid,
-    manifest_id: Uuid,
-    artifact_id: Uuid,
-    current_version: String,
-    previous_version: String,
-    manifest_object_key: String,
-    tilejson_object_key: String,
-    source_object_key: String,
-    object_key_prefix: String,
-}
-
-impl VectorTileApiFixture {
-    fn new() -> Self {
-        let manifest_id = Uuid::now_v7();
-        let suffix = Uuid::new_v4().simple().to_string();
-        Self {
-            source_record_id: Uuid::now_v7(),
-            manifest_file_asset_id: Uuid::now_v7(),
-            tilejson_file_asset_id: Uuid::now_v7(),
-            source_file_asset_id: Uuid::now_v7(),
-            manifest_id,
-            artifact_id: Uuid::now_v7(),
-            current_version: format!("v-{suffix}"),
-            previous_version: "v-previous".to_owned(),
-            manifest_object_key: format!("gold/manifest.{manifest_id}.json"),
-            tilejson_object_key: format!("gold/{suffix}/parcels.json"),
-            source_object_key: format!("gold/source/{manifest_id}.zip"),
-            object_key_prefix: format!("gold/{suffix}/parcels/"),
-        }
-    }
-
-    async fn insert(&self, pool: &PgPool) {
-        sqlx::query(
-            "INSERT INTO catalog.source_record
-             (id, source, source_url, external_id, checksum_sha256)
-             VALUES ($1, 'fixture-vector-tile-api', 'https://example.test/source.zip', $2, $3)",
-        )
-        .bind(self.source_record_id)
-        .bind(&self.current_version)
-        .bind("2".repeat(64))
-        .execute(pool)
-        .await
-        .expect("insert source record");
-
-        self.insert_file_asset(pool, self.manifest_file_asset_id, &self.manifest_object_key)
-            .await;
-        self.insert_file_asset(pool, self.tilejson_file_asset_id, &self.tilejson_object_key)
-            .await;
-        self.insert_file_asset(pool, self.source_file_asset_id, &self.source_object_key)
-            .await;
-
-        sqlx::query(
-            "INSERT INTO catalog.vector_tile_manifest
-             (id, current_version, previous_version, tiles_url_template,
-              source_snapshot_id, manifest_file_asset_id, source_record_id, is_active, version)
-             VALUES ($1, $2, $3,
-              'https://static.example.com/{object_key_prefix}/{z}/{x}/{y}.pbf',
-              'iceberg:fixture-manifest', $4, $5, true, 1)",
-        )
-        .bind(self.manifest_id)
-        .bind(&self.current_version)
-        .bind(&self.previous_version)
-        .bind(self.manifest_file_asset_id)
-        .bind(self.source_record_id)
-        .execute(pool)
-        .await
-        .expect("insert manifest");
-
-        sqlx::query(
-            "INSERT INTO catalog.vector_tile_artifact
-             (id, manifest_id, layer, source_layer, tile_min_zoom, tile_max_zoom,
-              render_min_zoom, render_max_zoom, tilejson_file_asset_id, object_key_prefix,
-              flat_tile_count, flat_tile_total_bytes, source_record_id, version)
-             VALUES ($1, $2, 'parcels', 'parcels', 8, 16, 10, 22, $3, $4, 11, 4096, $5, 1)",
-        )
-        .bind(self.artifact_id)
-        .bind(self.manifest_id)
-        .bind(self.tilejson_file_asset_id)
-        .bind(&self.object_key_prefix)
-        .bind(self.source_record_id)
-        .execute(pool)
-        .await
-        .expect("insert artifact");
-
-        sqlx::query(
-            "INSERT INTO catalog.vector_tile_artifact_source_file_asset
-             (artifact_id, file_asset_id)
-             VALUES ($1, $2)",
-        )
-        .bind(self.artifact_id)
-        .bind(self.source_file_asset_id)
-        .execute(pool)
-        .await
-        .expect("insert artifact source file");
-    }
-
-    async fn insert_file_asset(&self, pool: &PgPool, file_asset_id: Uuid, object_key: &str) {
-        sqlx::query(
-            "INSERT INTO catalog.file_asset
-             (id, object_key, mime_type, size_bytes, source_record_id, visibility, version)
-             VALUES ($1, $2, 'application/json', 10, $3, 'internal', 1)",
-        )
-        .bind(file_asset_id)
-        .bind(object_key)
-        .bind(self.source_record_id)
-        .execute(pool)
-        .await
-        .expect("insert file asset");
-    }
-
-    async fn cleanup(&self, pool: &PgPool) {
-        sqlx::query("DELETE FROM catalog.vector_tile_manifest WHERE id = $1")
-            .bind(self.manifest_id)
-            .execute(pool)
-            .await
-            .expect("cleanup manifest");
-        sqlx::query("DELETE FROM catalog.file_asset WHERE source_record_id = $1")
-            .bind(self.source_record_id)
-            .execute(pool)
-            .await
-            .expect("cleanup file assets");
-        sqlx::query("DELETE FROM catalog.source_record WHERE id = $1")
-            .bind(self.source_record_id)
-            .execute(pool)
-            .await
-            .expect("cleanup source record");
-    }
 }
 
 // Codex finding NEW-1: an internal error must not leak server detail (DB DSNs, provider URLs,

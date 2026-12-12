@@ -2,40 +2,28 @@
 /// `GET /catalog/v1/complexes` — the paged, filtered industrial-complex collection.
 pub mod complex_search;
 pub mod map_edits;
-use std::{
-    collections::{BTreeMap, HashMap},
-    sync::Arc,
-};
+use std::{collections::HashMap, sync::Arc};
 
-use axum::extract::{Extension, OriginalUri, Path, Query, State};
+use axum::extract::{Extension, Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use catalog_application::ports::{
-    CatalogRepository, VectorTileArtifactPromotionCommand, VectorTileFileAssetCommand,
-    VectorTileSourceRecordCommand,
-};
+use catalog_application::ports::CatalogRepository;
 use catalog_application::{
     archive_complex::ArchiveIndustrialComplexInput,
-    promote_vector_tile_manifest::PromoteVectorTileManifestInput,
-    register_complex::RegisterIndustrialComplexInput,
-    rollback_vector_tile_manifest::RollbackVectorTileManifestInput,
-    update_complex::UpdateIndustrialComplexInput,
+    register_complex::RegisterIndustrialComplexInput, update_complex::UpdateIndustrialComplexInput,
 };
 use catalog_domain::{
     Blueprint, CatalogError, ComplexNotice, DigitalTwinAsset, FileAsset, IndustrialComplex,
     IndustrialComplexKind, IndustryGroup, IndustryGroupMember, MarkerTileRequest,
-    ParcelIndustryAssignment, SpatialLayer, VectorTileArtifact, VectorTileManifest,
+    ParcelIndustryAssignment, SpatialLayer,
 };
 use foundation_contracts::catalog::{
     ArchiveComplexRequest, BlueprintResponse, ComplexNoticeResponse, DigitalTwinAssetResponse,
     FileAssetResponse, IndustrialComplexGoldPointerResponse, IndustrialComplexResponse,
     IndustryGroupMemberResponse, IndustryGroupResponse, MarkerTileContractResponse,
-    ParcelIndustryAssignmentResponse, PromoteFileAssetRequest, PromoteSourceRecordRequest,
-    PromoteVectorTileArtifactRequest, PromoteVectorTileManifestRequest, RegisterComplexRequest,
-    RollbackVectorTileManifestRequest, SpatialLayerResponse, UpdateComplexRequest,
-    VectorTileArtifactResponse, VectorTileLineageResponse, VectorTileManifestResponse,
-    VectorTileRuntimeManifestResponse,
+    ParcelIndustryAssignmentResponse, RegisterComplexRequest, SpatialLayerResponse,
+    UpdateComplexRequest, VectorTileRuntimeManifestResponse,
 };
 use foundation_shared_kernel::ids::{ComplexId, ParcelId, StaffId};
 use lakehouse_application::RecordLakehouseBatchRunInput;
@@ -49,8 +37,6 @@ use super::ApiError;
 use crate::identity_authorization::AuthorizedPrincipal;
 use crate::state::AppState;
 
-const VECTOR_TILE_MANIFEST_ROLLBACK_PATH: &str = "/catalog/v1/vector-tiles/manifest:rollback";
-const VECTOR_TILE_MANIFEST_PROMOTE_PATH: &str = "/catalog/v1/vector-tiles/manifest:promote";
 const MARKER_TILE_CONTENT_TYPE: &str = "application/x-protobuf";
 const MARKER_TILE_CACHE_CONTROL: &str = "public, max-age=30";
 const FOUNDATION_PLATFORM_RUNTIME_ENV: &str = "FOUNDATION_PLATFORM_RUNTIME_ENV";
@@ -395,24 +381,6 @@ pub async fn list_parcel_industry_assignments(
     ))
 }
 
-#[utoipa::path(
-    get,
-    path = "/catalog/v1/vector-tiles/manifest",
-    operation_id = "getVectorTileManifest",
-    responses((status = 200, body = VectorTileManifestResponse), (status = 404, description = "Active manifest not found"))
-)]
-pub async fn get_vector_tile_manifest(
-    State(state): State<Arc<AppState>>,
-) -> Result<Json<VectorTileManifestResponse>, ApiError> {
-    let manifest = state
-        .catalog_repo
-        .get_active_vector_tile_manifest()
-        .await?
-        .ok_or_else(|| ApiError::NotFound("active vector tile manifest".to_owned()))?;
-
-    Ok(Json(vector_tile_manifest_response(manifest)))
-}
-
 /// Returns the atomic v2 runtime manifest with a quoted `ETag` and conditional GET support.
 #[utoipa::path(
     get,
@@ -575,74 +543,6 @@ pub async fn record_lakehouse_batch_run(
             "source_snapshot_count": summary.source_snapshot_count,
         })),
     ))
-}
-
-#[utoipa::path(
-    post,
-    path = "/catalog/v1/vector-tiles/manifest:rollback",
-    operation_id = "rollbackVectorTileManifest",
-    request_body = RollbackVectorTileManifestRequest,
-    responses((status = 200, body = VectorTileManifestResponse)),
-    security(("bearerAuth" = []))
-)]
-pub async fn rollback_vector_tile_manifest(
-    State(state): State<Arc<AppState>>,
-    OriginalUri(uri): OriginalUri,
-    headers: HeaderMap,
-    Extension(principal): Extension<AuthorizedPrincipal>,
-    Json(body): Json<RollbackVectorTileManifestRequest>,
-) -> Result<Json<VectorTileManifestResponse>, ApiError> {
-    require_exact_manifest_action_path(uri.path(), VECTOR_TILE_MANIFEST_ROLLBACK_PATH)?;
-    let manifest = state
-        .rollback_vector_tile_manifest
-        .execute(RollbackVectorTileManifestInput {
-            to_version: body.to_version,
-            expected_current_version: body.expected_current_version,
-            reason: body.reason,
-            operator_staff_id: StaffId::new(principal.principal_id),
-            request_id: request_id_from_headers(&headers),
-        })
-        .await?;
-
-    Ok(Json(vector_tile_manifest_response(manifest)))
-}
-
-#[utoipa::path(
-    put,
-    path = "/catalog/v1/vector-tiles/manifest:promote",
-    operation_id = "promoteVectorTileManifest",
-    request_body = PromoteVectorTileManifestRequest,
-    responses((status = 200, body = VectorTileManifestResponse)),
-    security(("bearerAuth" = []))
-)]
-pub async fn promote_vector_tile_manifest(
-    State(state): State<Arc<AppState>>,
-    OriginalUri(uri): OriginalUri,
-    headers: HeaderMap,
-    Extension(principal): Extension<AuthorizedPrincipal>,
-    Json(body): Json<PromoteVectorTileManifestRequest>,
-) -> Result<Json<VectorTileManifestResponse>, ApiError> {
-    require_exact_manifest_action_path(uri.path(), VECTOR_TILE_MANIFEST_PROMOTE_PATH)?;
-    let manifest = state
-        .promote_vector_tile_manifest
-        .execute(PromoteVectorTileManifestInput {
-            current_version: body.current_version,
-            expected_current_version: body.expected_current_version,
-            tiles_url_template: body.tiles_url_template,
-            source_snapshot_id: body.source_snapshot_id,
-            source_record: source_record_command(body.source_record),
-            manifest_file_asset: file_asset_command(body.manifest_file_asset),
-            artifacts: body
-                .artifacts
-                .into_iter()
-                .map(|(layer, artifact)| (layer, artifact_command(artifact)))
-                .collect(),
-            operator_staff_id: StaffId::new(principal.principal_id),
-            request_id: request_id_from_headers(&headers),
-        })
-        .await?;
-
-    Ok(Json(vector_tile_manifest_response(manifest)))
 }
 
 fn industrial_complex_response(
@@ -829,105 +729,6 @@ fn parcel_industry_assignment_response(
     }
 }
 
-fn vector_tile_manifest_response(manifest: VectorTileManifest) -> VectorTileManifestResponse {
-    let artifacts = manifest
-        .artifacts
-        .into_iter()
-        .map(|artifact| {
-            let layer = artifact.layer.clone();
-            (layer, vector_tile_artifact_response(artifact))
-        })
-        .collect::<BTreeMap<_, _>>();
-
-    VectorTileManifestResponse {
-        schema_version: 1,
-        current_version: manifest.current_version,
-        previous_version: manifest.previous_version,
-        tiles_url_template: manifest.tiles_url_template.as_str().to_owned(),
-        source_snapshot_id: manifest.source_snapshot_id,
-        published_at: manifest.published_at,
-        artifacts,
-    }
-}
-
-fn vector_tile_artifact_response(artifact: VectorTileArtifact) -> VectorTileArtifactResponse {
-    let feature_filter_properties = artifact.feature_filter_properties();
-
-    VectorTileArtifactResponse {
-        source_layer: artifact.source_layer,
-        tile_min_zoom: artifact.tile_zoom.min(),
-        tile_max_zoom: artifact.tile_zoom.max(),
-        render_min_zoom: artifact.render_zoom.min(),
-        render_max_zoom: artifact.render_zoom.max(),
-        tilejson_object_key: artifact.tilejson_object_key.as_str().to_owned(),
-        object_key_prefix: artifact.object_key_prefix.as_str().to_owned(),
-        flat_tile_count: artifact.flat_tile_count,
-        flat_tile_total_bytes: artifact.flat_tile_total_bytes,
-        feature_filter_properties,
-        lineage: VectorTileLineageResponse {
-            source_record_id: artifact.lineage.source_record_id.as_uuid(),
-            manifest_file_asset_id: artifact.lineage.manifest_file_asset_id.as_uuid(),
-            tilejson_file_asset_id: artifact.lineage.tilejson_file_asset_id.as_uuid(),
-            source_file_asset_ids: artifact
-                .lineage
-                .source_file_asset_ids
-                .into_iter()
-                .map(|id| id.as_uuid())
-                .collect(),
-        },
-    }
-}
-
-fn source_record_command(request: PromoteSourceRecordRequest) -> VectorTileSourceRecordCommand {
-    VectorTileSourceRecordCommand {
-        source: request.source,
-        source_url: request.source_url,
-        external_id: request.external_id,
-        checksum_sha256: request.checksum_sha256,
-        raw_object_key: request.raw_object_key,
-    }
-}
-
-fn file_asset_command(request: PromoteFileAssetRequest) -> VectorTileFileAssetCommand {
-    VectorTileFileAssetCommand {
-        object_key: request.object_key,
-        mime_type: request.mime_type,
-        size_bytes: request.size_bytes,
-        checksum_sha256: request.checksum_sha256,
-        title: request.title,
-        visibility: request.visibility,
-    }
-}
-
-fn artifact_command(
-    request: PromoteVectorTileArtifactRequest,
-) -> VectorTileArtifactPromotionCommand {
-    VectorTileArtifactPromotionCommand {
-        source_layer: request.source_layer,
-        tile_min_zoom: request.tile_min_zoom,
-        tile_max_zoom: request.tile_max_zoom,
-        render_min_zoom: request.render_min_zoom,
-        render_max_zoom: request.render_max_zoom,
-        tilejson_file_asset: file_asset_command(request.tilejson_file_asset),
-        object_key_prefix: request.object_key_prefix,
-        flat_tile_count: request.flat_tile_count,
-        flat_tile_total_bytes: request.flat_tile_total_bytes,
-        source_file_assets: request
-            .source_file_assets
-            .into_iter()
-            .map(file_asset_command)
-            .collect(),
-    }
-}
-
-fn require_exact_manifest_action_path(path: &str, expected: &str) -> Result<(), ApiError> {
-    if path == expected {
-        Ok(())
-    } else {
-        Err(ApiError::NotFound(path.to_owned()))
-    }
-}
-
 fn parse_marker_tile_y_pbf(raw: &str) -> Result<u32, ApiError> {
     let y = raw
         .strip_suffix(".pbf")
@@ -972,23 +773,16 @@ impl From<CatalogError> for ApiError {
     fn from(err: CatalogError) -> Self {
         match err {
             CatalogError::ComplexNotFound(id)
-            | CatalogError::ParcelNotFound(id)
-            | CatalogError::VectorTileManifestNotFound(id) => Self::NotFound(id),
+            | CatalogError::ParcelNotFound(id) => Self::NotFound(id),
             CatalogError::ComplexOfficialCodeConflict(p) | CatalogError::ParcelPnuConflict(p) => {
                 Self::Conflict(p)
             }
             CatalogError::ComplexAlreadyArchived(id) | CatalogError::ComplexStateConflict(id) => {
                 Self::Conflict(id)
             }
-            CatalogError::VectorTileManifestAlreadyExists(version) => Self::Conflict(version),
             CatalogError::FileAssetObjectKeyConflict(object_key) => Self::Conflict(object_key),
             CatalogError::ComplexVersionConflict { .. } => {
                 Self::Conflict("version mismatch".into())
-            }
-            CatalogError::VectorTileManifestVersionConflict { expected, current } => {
-                Self::Conflict(format!(
-                    "vector tile manifest version mismatch: expected_current_version={expected}, current={current}"
-                ))
             }
             CatalogError::VectorTileServingStateConflict {
                 unit_key,
@@ -1018,9 +812,7 @@ impl From<CatalogError> for ApiError {
                 "idempotency key {idempotency_key} was recorded under request fingerprint {recorded}; this deployment computes {current}, so the two cannot be compared. Use a new key."
             )),
             CatalogError::InvalidPnu(e) => Self::BadRequest(e.to_string()),
-            CatalogError::InvalidVectorTileManifestRollback(msg)
-            | CatalogError::InvalidVectorTileManifestPromotion(msg)
-            | CatalogError::InvalidVectorTileRuntimeManifest(msg)
+            CatalogError::InvalidVectorTileRuntimeManifest(msg)
             | CatalogError::InvalidIndustrialComplexInput(msg) => Self::BadRequest(msg),
             CatalogError::Infrastructure(msg) => Self::Internal(msg),
         }

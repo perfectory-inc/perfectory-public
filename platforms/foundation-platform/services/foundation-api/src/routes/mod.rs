@@ -11,7 +11,7 @@ use axum::extract::{Path, State};
 use axum::http::{header, HeaderName, HeaderValue, Method, Request, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post, put, MethodRouter};
+use axum::routing::{get, patch, post, MethodRouter};
 use axum::{Json, Router};
 use metrics_exporter_prometheus::PrometheusBuilder;
 use serde::Serialize;
@@ -239,10 +239,6 @@ fn lakehouse_catalog_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
 fn map_catalog_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
     Router::new()
         .route(
-            "/catalog/v1/vector-tiles/manifest",
-            get(catalog::get_vector_tile_manifest),
-        )
-        .route(
             "/catalog/v1/vector-tiles/runtime-manifest",
             get(catalog::get_vector_tile_runtime_manifest),
         )
@@ -253,27 +249,6 @@ fn map_catalog_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .route(
             "/map/v1/marker-tiles/{layer}/{z}/{x}/{y_pbf}",
             get(catalog::get_marker_tile),
-        )
-        // axum 0.8 (matchit 0.8) treats `:` as a literal, so the custom-verb
-        // actions are registered as exact literal paths instead of the former
-        // `manifest:action` suffix-parameter wildcard.
-        .route(
-            "/catalog/v1/vector-tiles/manifest:rollback",
-            protected_route(
-                post(catalog::rollback_vector_tile_manifest),
-                state,
-                STAFF_SPATIAL_MANIFEST_ADMIN,
-                None,
-            ),
-        )
-        .route(
-            "/catalog/v1/vector-tiles/manifest:promote",
-            protected_route(
-                put(catalog::promote_vector_tile_manifest),
-                state,
-                STAFF_SPATIAL_MANIFEST_ADMIN,
-                None,
-            ),
         )
         .route(
             "/catalog/v1/map-edits/{unit}",
@@ -325,11 +300,6 @@ const STAFF_LAKEHOUSE_BATCH_AUDIT: IdentityRoutePolicy = IdentityRoutePolicy {
     required_principal_kind: RequiredPrincipalKind::Staff,
     resource: "foundation.lakehouse",
     action: "batch_audit",
-};
-const STAFF_SPATIAL_MANIFEST_ADMIN: IdentityRoutePolicy = IdentityRoutePolicy {
-    required_principal_kind: RequiredPrincipalKind::Staff,
-    resource: "foundation.spatial",
-    action: "manifest_admin",
 };
 const STAFF_SPATIAL_MAP_EDIT: IdentityRoutePolicy = IdentityRoutePolicy {
     required_principal_kind: RequiredPrincipalKind::Staff,
@@ -385,11 +355,10 @@ const SERVICE_REAL_ESTATE_BROKER_VERIFY: IdentityRoutePolicy = IdentityRoutePoli
 /// `config/identity-route-policies.contract.json` (checked by `routes::tests::route_policies`), and
 /// Identity checks its staff role matrix and workload policy against that file (root ADR-0214).
 #[cfg(test)]
-const ROUTE_POLICIES: [IdentityRoutePolicy; 13] = [
+const ROUTE_POLICIES: [IdentityRoutePolicy; 12] = [
     STAFF_CATALOG_WRITE,
     SERVICE_CATALOG_READ,
     STAFF_LAKEHOUSE_BATCH_AUDIT,
-    STAFF_SPATIAL_MANIFEST_ADMIN,
     STAFF_SPATIAL_MAP_EDIT,
     SERVICE_LAKEHOUSE_WRITE,
     STAFF_METADATA_READ,
@@ -875,15 +844,9 @@ fn canonical_route_label(path: &str) -> String {
         ["catalog", "v1", "lakehouse", "batch-runs"] => {
             "/catalog/v1/lakehouse/batch-runs".to_owned()
         }
-        ["catalog", "v1", "vector-tiles", "manifest"] => {
-            "/catalog/v1/vector-tiles/manifest".to_owned()
-        }
         ["map", "v1", "marker-tiles", "contract"] => "/map/v1/marker-tiles/contract".to_owned(),
         ["map", "v1", "marker-tiles", _, _, _, y_pbf] if is_pbf_tile_segment(y_pbf) => {
             "/map/v1/marker-tiles/{layer}/{z}/{x}/{y}.pbf".to_owned()
-        }
-        ["catalog", "v1", "vector-tiles", action] if action.starts_with("manifest:") => {
-            "/catalog/v1/vector-tiles/manifest:action".to_owned()
         }
         ["catalog", "v1", "map-edits", _] => "/catalog/v1/map-edits/{unit}".to_owned(),
         ["catalog", "v1", "parcels", _, "industry-assignments"] => {

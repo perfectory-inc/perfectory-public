@@ -196,54 +196,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/catalog/v1/vector-tiles/manifest": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getVectorTileManifest"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog/v1/vector-tiles/manifest:promote": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put: operations["promoteVectorTileManifest"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog/v1/vector-tiles/manifest:rollback": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["rollbackVectorTileManifest"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/catalog/v1/vector-tiles/runtime-manifest": {
         parameters: {
             query?: never;
@@ -1130,97 +1082,6 @@ export interface components {
             /** @description Korean zone name the source shipped, untranslated. Absent when the source was blank. */
             zone_name?: string | null;
         };
-        /** @description File asset payload supplied during vector tile manifest promote. */
-        PromoteFileAssetRequest: {
-            /** @description Optional SHA-256 checksum in lowercase hexadecimal form. */
-            checksum_sha256?: string | null;
-            /** @description MIME type recorded for the object. */
-            mime_type: string;
-            /** @description Provider-neutral object storage key. This intentionally avoids S3/R2-specific naming. */
-            object_key: string;
-            /**
-             * Format: int64
-             * @description Object size in bytes.
-             */
-            size_bytes: number;
-            /** @description Optional display title for UI surfaces. */
-            title?: string | null;
-            /** @description File visibility. Wire values: `public`, `internal`, `private`. */
-            visibility: string;
-        };
-        /** @description Source record payload supplied during vector tile manifest promote. */
-        PromoteSourceRecordRequest: {
-            /** @description Optional SHA-256 checksum in lowercase hexadecimal form. */
-            checksum_sha256?: string | null;
-            /** @description Optional source-side identifier. */
-            external_id?: string | null;
-            /** @description Optional provider-neutral object key for the raw source artifact. */
-            raw_object_key?: string | null;
-            /** @description Source system or pipeline name. */
-            source: string;
-            /** @description Optional source URL for traceability. */
-            source_url?: string | null;
-        };
-        /** @description Per-layer artifact payload supplied during vector tile manifest promote. */
-        PromoteVectorTileArtifactRequest: {
-            /**
-             * Format: int64
-             * @description Number of flat tile objects generated for this layer.
-             */
-            flat_tile_count: number;
-            /**
-             * Format: int64
-             * @description Total bytes across flat tile objects for this layer.
-             */
-            flat_tile_total_bytes: number;
-            /** @description Provider-neutral prefix that contains this layer's tile objects. */
-            object_key_prefix: string;
-            /**
-             * Format: int32
-             * @description Maximum zoom level where clients should render the layer.
-             */
-            render_max_zoom: number;
-            /**
-             * Format: int32
-             * @description Minimum zoom level where clients should render the layer.
-             */
-            render_min_zoom: number;
-            /** @description Source file assets used to build this layer. */
-            source_file_assets: components["schemas"]["PromoteFileAssetRequest"][];
-            /** @description Source layer name embedded in the vector tile payload. */
-            source_layer: string;
-            /**
-             * Format: int32
-             * @description Maximum zoom level available in stored tiles.
-             */
-            tile_max_zoom: number;
-            /**
-             * Format: int32
-             * @description Minimum zoom level available in stored tiles.
-             */
-            tile_min_zoom: number;
-            /** @description File asset metadata for this layer's `TileJSON` document. */
-            tilejson_file_asset: components["schemas"]["PromoteFileAssetRequest"];
-        };
-        /** @description Request body for promoting a vector tile build into the active manifest slot. */
-        PromoteVectorTileManifestRequest: {
-            /** @description Layer artifacts keyed by logical layer name. */
-            artifacts: {
-                [key: string]: components["schemas"]["PromoteVectorTileArtifactRequest"];
-            };
-            /** @description Version that should become active after promote. */
-            current_version: string;
-            /** @description Active version the caller expects before promote. */
-            expected_current_version: string;
-            /** @description File asset metadata for the manifest JSON artifact. */
-            manifest_file_asset: components["schemas"]["PromoteFileAssetRequest"];
-            /** @description Source record describing the build input. */
-            source_record: components["schemas"]["PromoteSourceRecordRequest"];
-            /** @description Immutable Gold/Iceberg snapshot that produced this tile build. */
-            source_snapshot_id: string;
-            /** @description URL template clients use to request vector tiles. */
-            tiles_url_template: string;
-        };
         ReadinessResponse: {
             database: string;
             /** @description How many shipped migrations the database is missing. Zero when `schema` is not `behind`. */
@@ -1246,15 +1107,6 @@ export interface components {
             official_complex_code: string;
             /** @description primary legal-dong code shared by parcels that belong to the complex, when one is known. */
             primary_bjdong_code?: string | null;
-        };
-        /** @description Request body for manually rolling back the active vector tile manifest. */
-        RollbackVectorTileManifestRequest: {
-            /** @description Active version the caller expects before rollback. */
-            expected_current_version: string;
-            /** @description Human-readable rollback reason for audit logs. */
-            reason: string;
-            /** @description Version that should become active after rollback. */
-            to_version: string;
         };
         /** @description Geospatial layer metadata assigned below an industrial complex. */
         SpatialLayerResponse: {
@@ -1357,51 +1209,6 @@ export interface components {
             /** @description Optional replacement human-readable industrial complex name. */
             name?: string | null;
         };
-        /** @description Per-layer vector tile artifact metadata inside the runtime manifest. */
-        VectorTileArtifactResponse: {
-            /** @description Logical filter properties mapped to concrete feature property names in the vector tile. */
-            feature_filter_properties?: {
-                [key: string]: string;
-            };
-            /**
-             * Format: int64
-             * @description Number of flat tile objects generated for this layer.
-             */
-            flat_tile_count: number;
-            /**
-             * Format: int64
-             * @description Total bytes across flat tile objects for this layer.
-             */
-            flat_tile_total_bytes: number;
-            /** @description Source and file lineage that produced this artifact. */
-            lineage: components["schemas"]["VectorTileLineageResponse"];
-            /** @description Provider-neutral prefix that contains this layer's tile objects. */
-            object_key_prefix: string;
-            /**
-             * Format: int32
-             * @description Maximum zoom level where clients should render the layer.
-             */
-            render_max_zoom: number;
-            /**
-             * Format: int32
-             * @description Minimum zoom level where clients should render the layer.
-             */
-            render_min_zoom: number;
-            /** @description Source layer name embedded in the vector tile payload. */
-            source_layer: string;
-            /**
-             * Format: int32
-             * @description Maximum zoom level available in stored tiles.
-             */
-            tile_max_zoom: number;
-            /**
-             * Format: int32
-             * @description Minimum zoom level available in stored tiles.
-             */
-            tile_min_zoom: number;
-            /** @description Provider-neutral object key for this layer's `TileJSON` document. */
-            tilejson_object_key: string;
-        };
         /** @description Dynamic `PostGIS` source response. */
         VectorTileDynamicPostgisResponse: {
             /** @description Must be `no_store` for the dynamic source. */
@@ -1409,51 +1216,6 @@ export interface components {
             /** @description Stable configured Martin source name. */
             martin_source_id: string;
             /** @description Complete Martin tile URL template. */
-            tiles_url_template: string;
-        };
-        /** @description Lineage links required to audit a vector tile artifact. */
-        VectorTileLineageResponse: {
-            /**
-             * Format: uuid
-             * @description File asset row for the manifest JSON file.
-             */
-            manifest_file_asset_id: string;
-            /** @description File asset rows for source files used to build the layer. */
-            source_file_asset_ids: string[];
-            /**
-             * Format: uuid
-             * @description Source record that describes the tile build input.
-             */
-            source_record_id: string;
-            /**
-             * Format: uuid
-             * @description File asset row for the layer `TileJSON` file.
-             */
-            tilejson_file_asset_id: string;
-        };
-        /** @description Runtime vector tile manifest consumed by Gongzzang map surfaces. */
-        VectorTileManifestResponse: {
-            /** @description Layer artifacts keyed by logical layer name, for example `parcels`. */
-            artifacts: {
-                [key: string]: components["schemas"]["VectorTileArtifactResponse"];
-            };
-            /** @description Active tile artifact version. */
-            current_version: string;
-            /** @description Previously active tile artifact version retained for rollback awareness. */
-            previous_version: string;
-            /**
-             * Format: date-time
-             * @description UTC timestamp when this manifest became active.
-             */
-            published_at: string;
-            /**
-             * Format: int32
-             * @description Manifest schema version.
-             */
-            schema_version: number;
-            /** @description Immutable Gold/Iceberg snapshot that produced this tile build. */
-            source_snapshot_id: string;
-            /** @description URL template for vector tile requests. */
             tiles_url_template: string;
         };
         /** @description One v2 publication unit response. */
@@ -1967,78 +1729,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ParcelIndustryAssignmentResponse"][];
-                };
-            };
-        };
-    };
-    getVectorTileManifest: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["VectorTileManifestResponse"];
-                };
-            };
-            /** @description Active manifest not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    promoteVectorTileManifest: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PromoteVectorTileManifestRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["VectorTileManifestResponse"];
-                };
-            };
-        };
-    };
-    rollbackVectorTileManifest: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RollbackVectorTileManifestRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["VectorTileManifestResponse"];
                 };
             };
         };

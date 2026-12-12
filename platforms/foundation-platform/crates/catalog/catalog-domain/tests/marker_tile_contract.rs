@@ -21,7 +21,7 @@ fn marker_tile_contract_is_mvt_pbf_with_pnu_anchor_positions() {
     );
     assert_eq!(
         contract.runtime_manifest_endpoint,
-        "/catalog/v1/vector-tiles/manifest"
+        "/catalog/v1/vector-tiles/runtime-manifest"
     );
     assert!(contract.db_reference_endpoint_launch_forbidden);
     assert_eq!(

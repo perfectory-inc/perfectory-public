@@ -2,7 +2,7 @@
 status: current
 owner: foundation-platform
 doc_type: runbook
-last_reviewed: 2026-11-05
+last_reviewed: 2026-12-12
 ---
 
 # R2 벡터 타일 매니페스트 점검
@@ -10,7 +10,6 @@ last_reviewed: 2026-11-05
 ## 목적
 
 `foundation-platform`가 Cloudflare R2 에 붙어 객체를 실제로 쓸 수 있는지 확인한다.
-이 점검은 실행 포인터인 `gold/manifest.json`을 건드리지 않는다.
 
 ## 필요한 환경 변수
 
@@ -60,19 +59,3 @@ cargo test -p foundation-outbox --test r2_smoke_contract \
 - 빈 문자열
 - `/`로 시작하는 키
 - `..` 또는 `\` 를 포함하는 키
-- `gold/manifest.json`
-
-`gold/manifest.json`은 카탈로그 아웃박스가 승격·되돌리기 이벤트를 처리할 때만 쓴다.
-
-## R2 없이 하는 내부 발행 점검
-
-R2 자격 증명이 없을 때도 DB 아웃박스에서 활성 매니페스트를 다시 읽고 정본 포인터
-쓰기 요청을 만드는 경로는 검증할 수 있다.
-
-```bash
-export DATABASE_URL="<platforms/foundation-platform/.env.local.example 형식의 로컬 DATABASE_URL>"
-cargo test -p foundation-outbox --test publish_roundtrip tick_publishes_active_vector_tile_manifest_pointer_from_catalog_outbox -- --ignored
-```
-
-이 시험은 실제 R2 에 쓰지 않는다. 기록용 객체 저장소 어댑터로
-`gold/manifest.json`, `application/json`, `no-cache, max-age=0`, 매니페스트 본문을 검증한다.

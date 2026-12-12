@@ -6,9 +6,8 @@ use std::time::Duration;
 use catalog_application::verify_real_estate_broker::{BrokerRegister, VerifyRealEstateBroker};
 use catalog_application::{
     ports::{JobSwitchBoard, MapEditStore, RuntimeManifestPublicationCapability},
-    AppendMapEdit, ArchiveIndustrialComplex, PromoteVectorTileManifest, RecordOperatorAction,
-    RegisterIndustrialComplex, RollbackVectorTileManifest, RuntimeManifestReleases,
-    UpdateIndustrialComplex,
+    AppendMapEdit, ArchiveIndustrialComplex, RecordOperatorAction, RegisterIndustrialComplex,
+    RuntimeManifestReleases, UpdateIndustrialComplex,
 };
 use catalog_infrastructure::{
     FileJobSwitchBoard, PgAuditEventStore, PgCatalogRepository, PgCatalogUnitOfWork,
@@ -341,8 +340,6 @@ pub struct AppState {
     pub register_complex: RegisterIndustrialComplex,
     pub update_complex: UpdateIndustrialComplex,
     pub archive_complex: ArchiveIndustrialComplex,
-    pub promote_vector_tile_manifest: PromoteVectorTileManifest,
-    pub rollback_vector_tile_manifest: RollbackVectorTileManifest,
     pub append_map_edit: AppendMapEdit,
     pub record_lakehouse_batch_run: RecordLakehouseBatchRun,
     pub register_lakehouse_object_artifact: RegisterLakehouseObjectArtifact,
@@ -873,9 +870,7 @@ impl AppState {
         let catalog_uow = Arc::new(PgCatalogUnitOfWork::new(pool.clone()));
         let register_complex = RegisterIndustrialComplex::new(catalog_uow.clone());
         let update_complex = UpdateIndustrialComplex::new(catalog_uow.clone());
-        let archive_complex = ArchiveIndustrialComplex::new(catalog_uow.clone());
-        let promote_vector_tile_manifest = PromoteVectorTileManifest::new(catalog_uow.clone());
-        let rollback_vector_tile_manifest = RollbackVectorTileManifest::new(catalog_uow);
+        let archive_complex = ArchiveIndustrialComplex::new(catalog_uow);
         let lakehouse_batch_audit = Arc::new(PgLakehouseBatchRunAudit::new(pool.clone()));
         let record_lakehouse_batch_run = RecordLakehouseBatchRun::new(lakehouse_batch_audit);
         let register_lakehouse_object_artifact =
@@ -921,8 +916,6 @@ impl AppState {
             register_complex,
             update_complex,
             archive_complex,
-            promote_vector_tile_manifest,
-            rollback_vector_tile_manifest,
             append_map_edit,
             record_lakehouse_batch_run,
             register_lakehouse_object_artifact,

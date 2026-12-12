@@ -607,11 +607,9 @@ the validated Martin URL to the source ID derived from `{publication_unit}-{rele
 승격은 새 변경 불가능 release 설명과 PMTiles 객체를 선택한다. 현재 archive를 덮어쓰거나
 이전 매니페스트를 변경하지 않는다.
 
-1. **Deploy the v2 contract first.** Foundation and Gongzzang must both pass strict v1/v2 contract
-   tests before Catalog may publish schema v2. Unknown schema versions fail closed. Keep the legacy
-   v1 endpoint and `gold/manifest.json` bytes unchanged for the two anchor sources; publish v2 only
-   from `/catalog/v1/vector-tiles/runtime-manifest` and
-   `gold/vector-tiles/runtime-manifest.json`. Publish every v2 manifest create-only to
+1. **Publish through the one manifest contract.** The tile manifest has one version, v2 (root
+   ADR-0225); unknown schema versions fail closed. Publish only from
+   `/catalog/v1/vector-tiles/runtime-manifest` and `gold/vector-tiles/runtime-manifest.json`. Publish every v2 manifest create-only to
    `gold/vector-tiles/manifests/<manifest-uuid>.json` before moving that mutable pointer.
 2. **Select canonical input.** Record the exact Catalog-selected Iceberg snapshot as a decimal
    string and the UUID `data_revision`. A build never follows an arbitrary Iceberg `main` head.

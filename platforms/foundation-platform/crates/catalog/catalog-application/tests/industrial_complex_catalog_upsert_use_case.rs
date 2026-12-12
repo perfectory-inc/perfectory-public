@@ -11,9 +11,7 @@ use catalog_application::{
     IndustrialComplexCatalogRow, UpsertIndustrialComplexCatalogRows,
     UpsertIndustrialComplexCatalogRowsInput,
 };
-use catalog_domain::{
-    CatalogError, ComplexMutation, IndustrialComplex, IndustrialComplexKind, VectorTileManifest,
-};
+use catalog_domain::{CatalogError, ComplexMutation, IndustrialComplex, IndustrialComplexKind};
 use foundation_shared_kernel::ids::{ComplexId, StaffId};
 use uuid::Uuid;
 
@@ -97,20 +95,6 @@ impl CatalogUnitOfWork for RecordingCatalogUnitOfWork {
         _request_id: Option<String>,
     ) -> Result<IndustrialComplex, CatalogError> {
         Err(unexpected_call("archive_complex"))
-    }
-
-    async fn rollback_vector_tile_manifest(
-        &self,
-        _command: catalog_application::ports::VectorTileManifestRollbackCommand,
-    ) -> Result<VectorTileManifest, CatalogError> {
-        Err(unexpected_call("rollback_vector_tile_manifest"))
-    }
-
-    async fn promote_vector_tile_manifest(
-        &self,
-        _command: catalog_application::ports::VectorTileManifestPromotionCommand,
-    ) -> Result<VectorTileManifest, CatalogError> {
-        Err(unexpected_call("promote_vector_tile_manifest"))
     }
 }
 

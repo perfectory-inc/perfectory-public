@@ -679,14 +679,6 @@ jobs:
           fi
           FOUNDATION_MIGRATOR_DATABASE_URL="$DATABASE_URL" cargo run --locked --quiet -p foundation-api --bin foundation-migrate
 
-      - name: Seed local vector tile manifest
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "No Foundation crate is verified; nothing is seeded."
-            exit 0
-          fi
-          psql "$DATABASE_URL" -f infra/db/seeds/local_vector_tile_manifest.sql
-
       # The integration test COMMAND is the single SSOT in xtask (ADR-0004), the
       # same one `scripts/verify/integration.sh foundation` runs locally against a
       # disposable DB. DATABASE_URL (set above) is the already-provisioned database.

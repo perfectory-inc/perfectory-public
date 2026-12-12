@@ -150,41 +150,30 @@ pub(super) fn catalog_broadcaster(
         runtime_environment::RuntimeEnvironment::from_env_with_execution_context()?;
     let object_storage_driver = object_storage_driver()?;
     runtime_environment::validate_catalog_driver(runtime_environment, &object_storage_driver)?;
-    // The second store is the tile edge's bucket, where the v2 runtime manifest goes (root ADR-0254).
-    let (object_storage, runtime_manifest_storage): (
-        Arc<dyn ObjectStorageService>,
-        Arc<dyn ObjectStorageService>,
-    ) = match object_storage_driver.as_str() {
-        "log" => (
-            Arc::new(LoggingObjectStorage),
-            Arc::new(LoggingObjectStorage),
-        ),
-        "none" => return Ok(fallback),
-        "r2" => {
-            validate_runtime_r2_bucket(runtime_environment)?;
-            let tiles = tile_derivative_object_storage::TileDerivativeR2Config::from_env()
-                .context(
+    // The tile edge's bucket, where the v2 runtime manifest goes (root ADR-0254).
+    let runtime_manifest_storage: Arc<dyn ObjectStorageService> =
+        match object_storage_driver.as_str() {
+            "log" => Arc::new(LoggingObjectStorage),
+            "none" => return Ok(fallback),
+            "r2" => {
+                let tiles = tile_derivative_object_storage::TileDerivativeR2Config::from_env()
+                    .context(
                     "the runtime manifest is written to the tile-derivative bucket (root ADR-0254)",
                 )?;
-            (
-                Arc::new(
-                    R2ObjectStorage::from_env().context("failed to configure R2 object storage")?,
-                ),
-                Arc::new(R2ObjectStorage::from_config(tiles.writer)),
-            )
-        }
-        driver => {
-            bail!(
+                Arc::new(R2ObjectStorage::from_config(tiles.writer))
+            }
+            driver => {
+                bail!(
                 "FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER must be 'log' or 'r2', got '{driver}'"
             );
-        }
-    };
+            }
+        };
 
-    let reader = Arc::new(PgVectorTileManifestReader::new(pool));
-    Ok(Arc::new(
-        CatalogEventBroadcaster::new(reader.clone(), object_storage, fallback)
-            .with_runtime_manifest(reader, runtime_manifest_storage),
-    ))
+    Ok(Arc::new(CatalogEventBroadcaster::new(
+        Arc::new(PgVectorTileManifestReader::new(pool)),
+        runtime_manifest_storage,
+        fallback,
+    )))
 }
 
 pub(super) fn fallback_broadcaster() -> anyhow::Result<Arc<dyn EventBroadcaster>> {

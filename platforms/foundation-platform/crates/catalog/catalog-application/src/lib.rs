@@ -33,9 +33,6 @@ pub mod ports;
 /// Use case for promoting a validated static build to the active serving source.
 pub mod promote_tile_layer_static;
 
-/// Use case for promoting the active static vector tile manifest.
-pub mod promote_vector_tile_manifest;
-
 /// Recording an operator switch of a scheduled job (root ADR-0282).
 pub mod record_operator_action;
 
@@ -44,9 +41,6 @@ pub mod register_complex;
 
 /// Use case for returning one publication unit to its preserved dynamic release.
 pub mod rollback_tile_layer_source;
-
-/// Use case for rolling back the active static vector tile manifest.
-pub mod rollback_vector_tile_manifest;
 
 /// Use case for checking one person against the 부동산중개업 roster (root ADR-0550).
 pub mod verify_real_estate_broker;
@@ -67,15 +61,11 @@ pub use complex_search::{
 };
 pub use mark_tile_layer_dynamic::MarkTileLayerDynamic;
 pub use promote_tile_layer_static::PromoteTileLayerStatic;
-pub use promote_vector_tile_manifest::{PromoteVectorTileManifest, PromoteVectorTileManifestInput};
 pub use record_operator_action::{
     RecordOperatorAction, RecordOperatorActionError, RecordOperatorActionInput,
 };
 pub use register_complex::{RegisterIndustrialComplex, RegisterIndustrialComplexInput};
 pub use rollback_tile_layer_source::RollbackTileLayerSource;
-pub use rollback_vector_tile_manifest::{
-    RollbackVectorTileManifest, RollbackVectorTileManifestInput,
-};
 pub use update_complex::{UpdateIndustrialComplex, UpdateIndustrialComplexInput};
 pub use upsert_industrial_complex_catalog_rows::{
     IndustrialComplexCatalogRow, UpsertIndustrialComplexCatalogRows,

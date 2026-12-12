@@ -180,32 +180,3 @@ pub fn vector_tile_feature_filter_properties(layer: &str) -> BTreeMap<String, St
         _ => BTreeMap::new(),
     }
 }
-
-/// Runtime vector tile manifest owned by foundation-platform Catalog.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct VectorTileManifest {
-    /// Stable foundation-platform vector tile manifest identifier.
-    pub id: VectorTileManifestId,
-    /// Active tile artifact version.
-    pub current_version: String,
-    /// Previously active tile artifact version.
-    pub previous_version: String,
-    /// URL template used by vector tile consumers.
-    pub tiles_url_template: TilesUrlTemplate,
-    /// UTC timestamp when this manifest became active.
-    pub published_at: DateTime<Utc>,
-    /// File asset row for the manifest JSON file.
-    pub manifest_file_asset_id: FileAssetId,
-    /// Source record that describes the tile build input.
-    pub source_record_id: SourceRecordId,
-    /// Immutable Gold/Iceberg snapshot that produced this tile build.
-    pub source_snapshot_id: String,
-    /// Layer artifacts contained in this manifest.
-    pub artifacts: Vec<VectorTileArtifact>,
-    /// UTC timestamp when the manifest was created.
-    pub created_at: DateTime<Utc>,
-    /// UTC timestamp when the manifest was last updated.
-    pub updated_at: DateTime<Utc>,
-    /// Monotonic version used for optimistic concurrency.
-    pub version: i64,
-}
