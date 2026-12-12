@@ -508,6 +508,26 @@ fn read_prices(
     refuse_prices(connection, "profile_price_rows")
 }
 
+/// Moves each of `tables` out of the engine into a Parquet file under `dir_text`, a view of the
+/// same name reading it.
+///
+/// The spool holds the national registers at once (19,902,649 units, 8,081,287 titles): kept as
+/// tables in the in-memory engine they are held uncompressed and leave the statements that join
+/// them no room; on 2026-12-12 three runs ran out of the 9.4 GiB spooling the units with the tables
+/// held. A file is compressed and read only by the statement that scans it.
+fn park(connection: &Connection, dir_text: &str, tables: &[&str]) -> anyhow::Result<()> {
+    for table in tables {
+        let file = format!("{dir_text}/{table}.parquet");
+        connection
+            .execute_batch(&format!(
+                "COPY {table} TO '{file}' (FORMAT parquet, COMPRESSION zstd); DROP TABLE {table}; \
+                 CREATE VIEW {table} AS SELECT * FROM read_parquet('{file}');"
+            ))
+            .with_context(|| format!("moving {table} into {file}"))?;
+    }
+    Ok(())
+}
+
 /// Reads every input at `source` and spools the build's tables into `dir_text`; returns each input's
 /// read time.
 ///
@@ -541,6 +561,11 @@ pub fn spool(
         "the floor counts must fit the canonical floor count ({bad_count} titles)"
     );
     connection.execute_batch(&titles_sql)?;
+    park(
+        connection,
+        dir_text,
+        &["profile_title_rows", "profile_titles"],
+    )?;
 
     let policy = building_unit_placement::policy()?;
     let mut unit_columns = UNIT_COLUMNS.to_vec();
@@ -558,32 +583,44 @@ pub fn spool(
         "profile_unit_rows",
     )?;
     read_millis.insert(UNIT_SOURCE.to_owned(), elapsed(at));
+    park(connection, dir_text, &["profile_unit_rows"])?;
     building_unit_placement::place(
         connection,
         "profile_unit_rows",
         "profile_titles",
         "profile_placed",
     )?;
+    park(connection, dir_text, &["profile_placed"])?;
 
     read_details(connection, source, &mut read_millis)?;
+    park(
+        connection,
+        dir_text,
+        &["profile_floor_rows", "profile_area_rows"],
+    )?;
 
     // Each table goes as soon as the last statement that reads it has run: the spool holds the
     // national registers at once, and what it keeps is memory the next statement does not have.
     connection.execute_batch(&format!(
-        "{unit_areas_sql}\n{roofs_sql}\nDROP TABLE profile_area_rows;"
+        "{unit_areas_sql}\n{roofs_sql}\nDROP VIEW profile_area_rows;"
     ))?;
+    park(
+        connection,
+        dir_text,
+        &["profile_unit_areas", "profile_roofs"],
+    )?;
     spool_by_sido(connection, &buildings_query, dir_text, BUILDINGS)?;
-    connection.execute_batch("DROP TABLE profile_roofs; DROP TABLE profile_title_rows;")?;
+    connection.execute_batch("DROP VIEW profile_roofs; DROP VIEW profile_title_rows;")?;
     spool_by_sido(connection, &floors_query, dir_text, FLOORS)?;
     let floors = count(connection, "SELECT count(*) FROM profile_floor_rows")?;
     let unlinked_floors = count(
         connection,
         "SELECT count(*) FROM profile_floor_rows WHERE mgm_bldrgst_pk NOT IN (SELECT mgm_bldrgst_pk FROM profile_titles)",
     )?;
-    connection.execute_batch("DROP TABLE profile_floor_rows;")?;
+    connection.execute_batch("DROP VIEW profile_floor_rows;")?;
     spool_by_sido(connection, &units_query, dir_text, UNITS)?;
     spool_by_sido(connection, UNIT_PNUS_QUERY, dir_text, UNIT_PNUS)?;
-    connection.execute_batch("DROP TABLE profile_unit_areas; DROP TABLE profile_unit_rows;")?;
+    connection.execute_batch("DROP VIEW profile_unit_areas; DROP VIEW profile_unit_rows;")?;
 
     read_prices(connection, source, dir_text, &mut read_millis)?;
     spool_by_sido(connection, PRICES_QUERY, dir_text, PRICES)?;
@@ -598,7 +635,7 @@ pub fn spool(
          INSERT INTO {READ_COUNTS} VALUES ('{WITHOUT_PNU}', {}, {}), \
            ('{UNLINKED_FLOORS}', {unlinked_floors}, {floors}), \
            ('{UNLINKED_UNITS}', {unlinked_units}, {units}); \
-         DROP VIEW profile_price_rows; DROP TABLE profile_placed; DROP TABLE profile_titles;",
+         DROP VIEW profile_price_rows; DROP VIEW profile_placed; DROP VIEW profile_titles;",
         titles_without_pnu + units_without_pnu,
         titles_read + units_read,
     ))?;
