@@ -241,7 +241,8 @@ data "aws_iam_policy_document" "apply_services" {
   }
 }
 
-# What watches the account and tells the team: the alarm channel, the budget and Cost Anomaly Detection (W141). Its own
+# What watches the account and tells the team: the alarm channel, the budget, Cost Anomaly Detection and IAM Access
+# Analyzer (W141). Its own
 # policy, apart from the services': the services' managed policy had reached 5,791 of its 6,144 characters with the
 # anomaly monitor's grant, past aws-stack.py's 90% margin, and every apply of the CI's own permissions failed from
 # 2026-12-12 until it moved here (roles.tf: a role takes 10 managed policies; the apply role holds 7 and the fixed
@@ -272,6 +273,15 @@ data "aws_iam_policy_document" "apply_watch" {
     actions = ["ce:CreateAnomalyMonitor", "ce:UpdateAnomalyMonitor", "ce:DeleteAnomalyMonitor", "ce:CreateAnomalySubscription",
     "ce:UpdateAnomalySubscription", "ce:DeleteAnomalySubscription", "ce:TagResource", "ce:UntagResource"]
     resources = ["arn:aws:ce::${local.account}:anomalymonitor/*", "arn:aws:ce::${local.account}:anomalysubscription/*"]
+  }
+
+  # IAM Access Analyzer's external-access analyzer of the account (infra/aws access-analyzer.tf, W141), by the managed
+  # names. Its findings are read with ReadOnlyAccess; the analyzer makes its
+  # service-linked role (apply_identity, LetTheServicesMakeTheirOwnRoles).
+  statement {
+    sid       = "KeepTheAccessAnalyzer"
+    actions   = ["access-analyzer:CreateAnalyzer", "access-analyzer:DeleteAnalyzer", "access-analyzer:GetAnalyzer", "access-analyzer:ListTagsForResource", "access-analyzer:TagResource", "access-analyzer:UntagResource"]
+    resources = [for name in local.ci.managed_names : "arn:aws:access-analyzer:${local.region}:${local.account}:analyzer/${name}-*"]
   }
 }
 
@@ -501,7 +511,7 @@ data "aws_iam_policy_document" "apply_identity" {
     condition {
       test     = "StringEquals"
       variable = "iam:AWSServiceName"
-      values   = ["autoscaling.amazonaws.com", "backup.amazonaws.com", "compute-optimizer.amazonaws.com", "ecs.amazonaws.com", "ecs.application-autoscaling.amazonaws.com", "rds.amazonaws.com", "management.chatbot.amazonaws.com", "restore-testing.backup.amazonaws.com"]
+      values   = ["access-analyzer.amazonaws.com", "autoscaling.amazonaws.com", "backup.amazonaws.com", "compute-optimizer.amazonaws.com", "ecs.amazonaws.com", "ecs.application-autoscaling.amazonaws.com", "rds.amazonaws.com", "management.chatbot.amazonaws.com", "restore-testing.backup.amazonaws.com"]
     }
   }
 }

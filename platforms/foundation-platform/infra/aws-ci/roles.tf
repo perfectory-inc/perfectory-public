@@ -17,7 +17,7 @@ locals {
     identity = { document = data.aws_iam_policy_document.apply_identity.json, purpose = "the stacks' roles and policies, under the boundary" }
     guards   = { document = data.aws_iam_policy_document.apply_guards.json, purpose = "what an apply may never do" }
     node     = { document = data.aws_iam_policy_document.apply_node.json, purpose = "the AI node's activation and association" }
-    watch    = { document = data.aws_iam_policy_document.apply_watch.json, purpose = "the alarm channel, the budget and Cost Anomaly Detection" }
+    watch    = { document = data.aws_iam_policy_document.apply_watch.json, purpose = "the alarm channel, the budget, Cost Anomaly Detection and Access Analyzer" }
   }
   # Each role's policies: the apply role applies.
   ci_attachments = {
