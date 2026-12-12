@@ -50,9 +50,18 @@ resource "aws_ecs_cluster" "platform" {
 # The capacity a run task may ask for (contract ecs.run_capacity_provider_strategy, W128): FARGATE for the services,
 # which name their launch_type, and every provider the runs' strategy names. No default strategy: every caller names
 # its launch type or its strategy.
+locals {
+  # The providers the always-on services name (contract ecs.service_capacity_reason), offered by the cluster too.
+  service_capacity_providers = distinct(concat(
+    [for process in local.dagster.services : process.capacity_provider],
+    [for location in local.code_locations : location.capacity_provider],
+    [local.identity_service.capacity_provider],
+  ))
+}
+
 resource "aws_ecs_cluster_capacity_providers" "platform" {
   cluster_name       = aws_ecs_cluster.platform.name
-  capacity_providers = distinct(concat(["FARGATE"], [for each in local.contract.ecs.run_capacity_provider_strategy : each.capacityProvider]))
+  capacity_providers = distinct(concat(["FARGATE"], [for each in local.contract.ecs.run_capacity_provider_strategy : each.capacityProvider], local.service_capacity_providers))
 }
 
 resource "aws_cloudwatch_log_group" "dagster" {
@@ -514,7 +523,7 @@ resource "aws_ecs_service" "dagster" {
   cluster                            = aws_ecs_cluster.platform.id
   task_definition                    = aws_ecs_task_definition.dagster[each.key].arn
   desired_count                      = try(each.value.scaling.min_tasks, 1)
-  launch_type                        = "FARGATE"
+  launch_type                        = each.value.capacity_provider == "FARGATE" ? "FARGATE" : null
   platform_version                   = "LATEST"
   enable_execute_command             = true
   propagate_tags                     = "SERVICE"
@@ -523,6 +532,13 @@ resource "aws_ecs_service" "dagster" {
   deployment_circuit_breaker {
     enable   = true
     rollback = true
+  }
+  dynamic "capacity_provider_strategy" {
+    for_each = each.value.capacity_provider == "FARGATE" ? [] : [each.value.capacity_provider]
+    content {
+      capacity_provider = capacity_provider_strategy.value
+      weight            = 1
+    }
   }
   network_configuration {
     subnets          = local.dagster_processes[each.key].subnets
@@ -543,10 +559,20 @@ resource "aws_ecs_service" "dagster" {
   # contract's run capacity (dagster.yaml run_task_kwargs), so the cluster offers it first.
   depends_on = [terraform_data.database_migrate, terraform_data.ledger_import, aws_ecs_cluster_capacity_providers.platform]
   # One daemon; the webserver starts at its scaling's minimum, then Application Auto Scaling sets its count within the
-  # contract's bounds (autoscaling.tf), so no apply resets it.
+  # contract's bounds (autoscaling.tf), so no apply resets it. A new capacity provider replaces the service: ECS does
+  # not move a service from the Fargate launch type to a Fargate capacity provider in place (UpdateService's valid
+  # transitions).
   lifecycle {
-    ignore_changes = [desired_count]
+    ignore_changes       = [desired_count]
+    replace_triggered_by = [terraform_data.service_capacity[each.key]]
   }
+}
+
+# Each Dagster service's capacity provider (contract ecs.service_capacity_reason), so a change of it replaces the
+# service.
+resource "terraform_data" "service_capacity" {
+  for_each = local.dagster.services
+  input    = each.value.capacity_provider
 }
 
 resource "aws_sns_topic" "alarms" {

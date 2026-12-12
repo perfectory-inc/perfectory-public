@@ -28,6 +28,10 @@ resource "aws_appautoscaling_target" "service" {
   min_capacity       = each.value.min_tasks
   max_capacity       = each.value.max_tasks
   depends_on         = [aws_ecs_service.dagster, aws_ecs_service.identity]
+  # A replaced Dagster service (a new capacity provider, dagster.tf) is registered again.
+  lifecycle {
+    replace_triggered_by = [terraform_data.service_capacity]
+  }
 }
 
 # Target tracking on the service's average CPU: Application Auto Scaling makes and owns the alarms that drive it.
@@ -38,6 +42,10 @@ resource "aws_appautoscaling_policy" "service_cpu" {
   service_namespace  = aws_appautoscaling_target.service[each.key].service_namespace
   scalable_dimension = aws_appautoscaling_target.service[each.key].scalable_dimension
   resource_id        = aws_appautoscaling_target.service[each.key].resource_id
+  # Deregistering a target deletes its policies: a new target gets its policy again.
+  lifecycle {
+    replace_triggered_by = [aws_appautoscaling_target.service[each.key]]
+  }
   target_tracking_scaling_policy_configuration {
     target_value       = each.value.cpu_target_percent
     scale_out_cooldown = local.contract.scaling.scale_out_cooldown_seconds

@@ -520,7 +520,7 @@ resource "aws_ecs_service" "identity" {
   cluster                            = aws_ecs_cluster.platform.id
   task_definition                    = aws_ecs_task_definition.identity[0].arn
   desired_count                      = local.identity_service.scaling.min_tasks
-  launch_type                        = "FARGATE"
+  launch_type                        = local.identity_service.capacity_provider == "FARGATE" ? "FARGATE" : null
   platform_version                   = "LATEST"
   enable_execute_command             = true
   propagate_tags                     = "SERVICE"
@@ -529,6 +529,13 @@ resource "aws_ecs_service" "identity" {
   deployment_circuit_breaker {
     enable   = true
     rollback = true
+  }
+  dynamic "capacity_provider_strategy" {
+    for_each = local.identity_service.capacity_provider == "FARGATE" ? [] : [local.identity_service.capacity_provider]
+    content {
+      capacity_provider = capacity_provider_strategy.value
+      weight            = 1
+    }
   }
   network_configuration {
     subnets          = [for subnet in aws_subnet.private : subnet.id]
