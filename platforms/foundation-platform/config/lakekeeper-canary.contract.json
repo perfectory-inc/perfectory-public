@@ -3,10 +3,10 @@
   "schema_version": "foundation-platform.lakekeeper_canary.v1",
   "images": {
     "postgres": "postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73",
-    "authz": "ghcr.io/openfga/openfga:v1.14.2@sha256:38857bdc425316ebe6dabd1cde52e05c48e6e8bff781713b7c36da8d5ed68205",
+    "authz": "ghcr.io/openfga/openfga:v1.23.1@sha256:f13741663ffebe9ad606fe9f6ed8b38120f55555cf91cdc6e7f322f642517f54",
     "catalog": "quay.io/lakekeeper/catalog:v0.15.1@sha256:22dcb6044c106a962c242b70051bd226bd50c9134c763121d8713c37fe9a70ec",
     "issuer": "ghcr.io/navikt/mock-oauth2-server:7.0.2@sha256:95966a61e512c003daa3c884623665c2bbf04f46f85ce97d7ee659384d804202",
-    "probe": "public.ecr.aws/docker/library/python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604",
+    "probe": "public.ecr.aws/docker/library/python:3.15.3-slim-trixie@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d",
     "reason": "The stack's own pins (infra/aws-lakekeeper: catalog.tf, authz.tf, probes.tf; the platform's postgres:17-alpine), so the canary runs what prod would run; the issuer is navikt/mock-oauth2-server, the open-source mock OIDC server (coordinator 2026-12-02, G1). Every reference is the version contract's (scripts/guard/container-images-match-the-contract.sh)."
   },
   "identity": {

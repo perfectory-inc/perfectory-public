@@ -4,7 +4,7 @@
 # is this: extend the reference image, never install at container start (_PIP_ADDITIONAL_REQUIREMENTS).
 # The DAGs, the job list and the code are the release's, mounted read-only as before; the image adds one
 # wheel and nothing else.
-FROM apache/airflow:3.3.2@sha256:e9982ad3f49a60418622e1baf80c34b0daf3fa5091a336cb5ee61f0cdd189371
+FROM apache/airflow:3.4.1@sha256:027275fd9c9e4a646b4a91e1b2a0cf4cf3bf04b3c6a7f22e7894f1d04ede55f7
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1
 

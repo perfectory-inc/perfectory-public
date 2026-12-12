@@ -8,7 +8,7 @@
 INTELLIGENCE_DOCUMENT_IMAGE="intelligence-document-text:local"
 # The pinned reference tools/technology-versions.contract.json lists (the parcel-number-change
 # collector's same image); the release subtree does not carry tools/.
-INTELLIGENCE_MEDIA_FETCH_IMAGE="amazon/aws-cli:2.17.0@sha256:643507c10ada7964ca6157b3d799f030b90577643da9955d319a77399ed80d73"
+INTELLIGENCE_MEDIA_FETCH_IMAGE="amazon/aws-cli:2.43.7@sha256:7c55c4b0a46756763006bc78766dcbcbb30f1642f26a5ec73b31af255bff12bd"
 
 # work: the run's directory on the host.
 intelligence_document_run_dir() {

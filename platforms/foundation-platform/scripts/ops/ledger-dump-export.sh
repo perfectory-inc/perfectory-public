@@ -59,7 +59,7 @@ if [[ "${spec[1]}" != "true" ]]; then
 fi
 name="$(date -u +%F)-${ledger}"
 # The pinned reference tools/technology-versions.contract.json lists: the first CLI here with put-object --if-none-match.
-LEDGER_AWS_IMAGE="public.ecr.aws/aws-cli/aws-cli:2.34.39@sha256:9718d8901c16f636fe9d135c52fd5e88d7788f25afee1f95049b15a8e458b474"
+LEDGER_AWS_IMAGE="public.ecr.aws/aws-cli/aws-cli:2.43.7@sha256:7c55c4b0a46756763006bc78766dcbcbb30f1642f26a5ec73b31af255bff12bd"
 # The bucket's address as the publisher takes it (lakehouse_settings.rs): the endpoint, or the account id.
 if [[ -n "${FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT:-}" ]]; then
     endpoint="${FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT}"

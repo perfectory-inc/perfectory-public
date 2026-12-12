@@ -7,7 +7,7 @@ IDENTITY_BACKUP_TARGETS=(
     "identity-platform-runtime identity-db identity"
 )
 # The pinned reference tools/technology-versions.contract.json lists.
-AWS_IMAGE="amazon/aws-cli:2.17.0@sha256:643507c10ada7964ca6157b3d799f030b90577643da9955d319a77399ed80d73"
+AWS_IMAGE="amazon/aws-cli:2.43.7@sha256:7c55c4b0a46756763006bc78766dcbcbb30f1642f26a5ec73b31af255bff12bd"
 # Object keys are postgres/<name>/<UTC yyyymmddHHMMSS>.dump.gpg; an upload is .partial until it is whole.
 DUMP_KEY_PATTERN='/[0-9]{14}\.dump\.gpg$'
 
