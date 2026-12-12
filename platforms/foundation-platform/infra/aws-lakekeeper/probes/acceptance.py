@@ -1034,7 +1034,7 @@ def t17_renumbering(ask, table, held):
         "Lakekeeper's codes")
     with open(f"{LEGAL_DONG_SQL}/renumbered_into.sql", encoding="utf-8") as file:
         ask(file.read(), "the renumbering")
-    moved = ask(f"SELECT count(*) FROM renumbering WHERE src IN ("
+    moved = ask("SELECT count(*) FROM renumbering WHERE src IN ("
                 + " UNION ".join(f"SELECT DISTINCT substr({c}, 1, 10) FROM basin.{table}" for c in columns) + ")",
                 "Basin's codes renumbered")[0][0]
     joins = " ".join(f"LEFT JOIN renumbering r{i} ON substr(o.{c}, 1, 10) = r{i}.src" for i, c in enumerate(columns))
@@ -1158,7 +1158,7 @@ def t17_one(run, contract, table, declared, limit):
             sources["old"], row["renumbered_codes"] = renumbered
         for _attempt in ("at the common release", "current against current"):
             relations = {}
-            for side, catalog in (("old", "basin"), ("new", "lk")):  # a side keeping no versions (Basin gold) is its rows
+            for side in ("old", "new"):  # a side keeping no versions (Basin gold) is its rows
                 rule = contract if not newest or newest[0] in held[side] else {**contract, "current_rows_sql": None}
                 relations[side] = (rule, sources[side])
             found = t17_aggregates(ask, relations, table, names, condition, chunks, part, edition, key)
