@@ -57,6 +57,7 @@ ENVIRONMENTS = json.loads((ROOT / "tools" / "github" / "environments.json").read
 # below: map it here and grant its service to the roles in infra/aws-ci.
 SERVICES = {
     "aws_autoscaling_": "autoscaling",
+    "aws_accessanalyzer_": "access-analyzer",
     "aws_backup_": "backup",
     "aws_budgets_": "budgets",
     "aws_chatbot_": "chatbot",

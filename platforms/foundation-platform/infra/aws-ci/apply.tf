@@ -249,6 +249,14 @@ data "aws_iam_policy_document" "apply_services" {
     actions   = ["budgets:ModifyBudget", "budgets:TagResource", "budgets:UntagResource"]
     resources = ["arn:aws:budgets::${local.account}:budget/${local.contract.budget.name}"]
   }
+
+  # IAM Access Analyzer's external-access analyzer of the account (infra/aws access-analyzer.tf, W141), by the managed
+  # names. Its findings are read with ReadOnlyAccess; the analyzer makes its service-linked role (below).
+  statement {
+    sid       = "KeepTheAccessAnalyzer"
+    actions   = ["access-analyzer:CreateAnalyzer", "access-analyzer:DeleteAnalyzer", "access-analyzer:GetAnalyzer", "access-analyzer:ListTagsForResource", "access-analyzer:TagResource", "access-analyzer:UntagResource"]
+    resources = [for name in local.ci.managed_names : "arn:aws:access-analyzer:${local.region}:${local.account}:analyzer/${name}-*"]
+  }
 }
 
 # The stacks' SSM parameters and the customer managed keys they make (root ADR-0627's 2026-12-04 notes).
@@ -477,7 +485,7 @@ data "aws_iam_policy_document" "apply_identity" {
     condition {
       test     = "StringEquals"
       variable = "iam:AWSServiceName"
-      values   = ["autoscaling.amazonaws.com", "backup.amazonaws.com", "ecs.amazonaws.com", "rds.amazonaws.com", "management.chatbot.amazonaws.com", "restore-testing.backup.amazonaws.com"]
+      values   = ["access-analyzer.amazonaws.com", "autoscaling.amazonaws.com", "backup.amazonaws.com", "ecs.amazonaws.com", "rds.amazonaws.com", "management.chatbot.amazonaws.com", "restore-testing.backup.amazonaws.com"]
     }
   }
 }
