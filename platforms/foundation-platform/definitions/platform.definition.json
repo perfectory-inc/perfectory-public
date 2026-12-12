@@ -830,6 +830,14 @@
         "load_token_header": "Foundation-Load-Token",
         "load_token_reason": "Our own load tests (root ADR-0649) are many visitors from a few task addresses: each Worker's minted token (aws-platform checks.load.load_tokens, minted by the Workers deploy into the Worker and its slot) sent in this header skips the count. The front door forwards it (not in the cache key)."
       },
+      "worker_observability": {
+        "wrangler": {
+          "enabled": true,
+          "head_sampling_rate": 1
+        },
+        "decision": "W141 (owner 2026-12-12, free features): every edge Worker of this contract (the tile, profile, map-edit and by-PNU gateways, the by-PNU previews too) keeps Workers Logs, Cloudflare's own store of each invocation's request, outcome, CPU time and console output, queried in the dashboard's Observability tab for seven days. Each renderer writes `wrangler` verbatim as the Worker's `observability` (https://developers.cloudflare.com/workers/observability/logs/workers-logs/).",
+        "cost_reason": "Workers Paid includes 50 GB of ingestion and 10 GB-month of storage a billing cycle for Workers Logs, Workers Traces and the other Observability datasets together; beyond that $0.25/GB and $0.10/GB-month (https://developers.cloudflare.com/observability/pricing/, from 2026-12-01). The storage allowance covers about 43 GB of ingestion a cycle, tens of millions of invocations at about 1 KB each, far above what reaches the Workers behind the Seoul front door's cache and the visitor allowance (visitor_rate_limit) before launch, so every request is kept (head_sampling_rate 1). Lower it here, for every Worker at once, when Billable Usage nears the allowance."
+      },
       "vector_tile_gateway": {
         "worker_name": "foundation-tile-gateway",
         "public_hostname": "tiles.perfectory.io",

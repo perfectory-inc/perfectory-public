@@ -28,6 +28,8 @@ describe("generated Wrangler configuration", () => {
         binding: gateway.real_user_metrics.analytics_engine_binding,
         dataset: gateway.real_user_metrics.analytics_engine_dataset,
       }],
+      // Workers Logs (r2-connections worker_observability, W141).
+      observability: connectionContract.worker_observability.wrangler,
     });
     expect(text).not.toMatch(/database_id|account_id|secret|token/i);
     expect(gateway.cors).toEqual(connectionContract.vector_tile_gateway.cors);

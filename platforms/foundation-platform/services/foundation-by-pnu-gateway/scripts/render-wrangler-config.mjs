@@ -102,6 +102,8 @@ export function render(contract, lane, frontDoor = { doors: {} }) {
       r2_buckets: [{ binding: gateway.r2_binding, bucket_name: bucket }],
       version_metadata: versionMetadata,
       ratelimits,
+      // Workers Logs (r2-connections worker_observability, W141): the contract's setting, verbatim.
+      observability: contract.worker_observability.wrangler,
       ...(preview === undefined
         ? {}
         : {
@@ -115,6 +117,7 @@ export function render(contract, lane, frontDoor = { doors: {} }) {
                 r2_buckets: [{ binding: gateway.r2_binding, bucket_name: bucket }],
                 version_metadata: versionMetadata,
                 ratelimits,
+                observability: contract.worker_observability.wrangler,
                 vars: { [packs.preview_binding]: "true" },
               },
             },

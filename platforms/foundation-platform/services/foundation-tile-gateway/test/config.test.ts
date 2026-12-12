@@ -35,6 +35,8 @@ describe("generated Wrangler configuration", () => {
       }],
       // Each visitor's allowance (visitor_rate_limit, W139b), derived from the load test's visitor.
       ratelimits: [rateLimitBinding(connectionContract, load, "vector_tile_gateway")],
+      // Workers Logs (r2-connections worker_observability, W141).
+      observability: connectionContract.worker_observability.wrangler,
     });
     expect(gateway.r2_binding).toMatch(/^FOUNDATION_PLATFORM_(?!R2_)[A-Z0-9_]+$/);
     expect(text).not.toMatch(/remote|account_id|access_key|secret/i);

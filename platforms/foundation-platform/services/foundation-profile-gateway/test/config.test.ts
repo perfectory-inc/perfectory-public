@@ -35,6 +35,8 @@ describe("generated Wrangler configuration", () => {
       },
     ]);
     expect(config.vars).toBeUndefined();
+    // Workers Logs (r2-connections worker_observability, W141).
+    expect(config.observability).toEqual(connectionContract.worker_observability.wrangler);
     expect(text).not.toMatch(/remote|account_id|access_key|secret/i);
     expect(text).not.toContain('"*"');
   });
