@@ -92,6 +92,33 @@ class Cloudwatch:
         return Paginator([{"MetricAlarms": [{"AlarmName": "a", "StateUpdatedTimestamp": "t", "StateReason": "r"}], "CompositeAlarms": []}])
 
 
+class Ce:
+    """Cost Explorer's anomaly listings, each in pages."""
+
+    def __init__(self, monitors=(), subscriptions=()):
+        self.pages = {"get_anomaly_monitors": list(monitors) or [{"AnomalyMonitors": []}],
+                      "get_anomaly_subscriptions": list(subscriptions) or [{"AnomalySubscriptions": []}]}
+        self.asked = []
+
+    def __getattr__(self, listing):
+        def answer(**request):
+            self.asked.append((listing, request))
+            return self.pages[listing].pop(0)
+        return answer
+
+
+class Optimizer:
+    def __init__(self, pages):
+        self.pages, self.asked = list(pages), []
+
+    def get_enrollment_status(self):
+        return {"status": "Active", "lastUpdatedTimestamp": "t"}
+
+    def get_ecs_service_recommendations(self, **request):
+        self.asked.append(request)
+        return self.pages.pop(0)
+
+
 class Logs:
     def __init__(self, statuses, results=()):
         self.statuses, self.results, self.started, self.stopped = list(statuses), list(results), None, False
@@ -174,35 +201,49 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         service = {"serviceName": "dagster-daemon", "desiredCount": 1, "runningCount": 1, "pendingCount": 0,
                    "taskDefinition": "arn:aws:ecs:r:a:task-definition/perfectory-platform-dagster-daemon:7",
                    "deployments": [{"rolloutState": "COMPLETED"}]}
-        code, lines = run(["aws-describe", "{}"], clients={"ecs": Ecs([service]), "cloudwatch": Cloudwatch()})
+        monitors = [{"AnomalyMonitors": [{"MonitorArn": "arn:m1", "MonitorName": "Default-Services-Monitor", "MonitorType": "DIMENSIONAL",
+                                          "MonitorDimension": "SERVICE", "CreationDate": "2026-11-20"}], "NextPageToken": "p"},
+                    {"AnomalyMonitors": []}]
+        subscriptions = [{"AnomalySubscriptions": [{"SubscriptionArn": "arn:s1", "SubscriptionName": "Default", "Frequency": "DAILY",
+                                                    "MonitorArnList": ["arn:m1"], "Threshold": 100.0,
+                                                    "Subscribers": [{"Type": "EMAIL", "Address": "someone@example.com"}]}]}]
+        ce = Ce(monitors, subscriptions)
+        code, lines = run(["aws-describe", "{}"], clients={"ecs": Ecs([service]), "cloudwatch": Cloudwatch(), "ce": ce})
         self.assertEqual(code, 0)
         self.assertEqual(lines[0], {"service": "dagster-daemon", "desired": 1, "running": 1, "pending": 0,
                                     "task_definition": "perfectory-platform-dagster-daemon:7", "rollouts": ["COMPLETED"]})
         self.assertEqual(lines[1], {"alarm": "a", "since": "t", "reason": "r"})
-        self.assertEqual(lines[-1], {"check": "aws-describe", "ok": True, "rows": 2})
+        self.assertEqual(lines[2], {"anomaly_monitor": "arn:m1", "name": "Default-Services-Monitor", "type": "DIMENSIONAL",
+                                    "dimension": "SERVICE", "created": "2026-11-20"})
+        # A subscriber is its kind alone: its address is a person's.
+        self.assertEqual(lines[3], {"anomaly_subscription": "arn:s1", "name": "Default", "frequency": "DAILY", "monitors": ["arn:m1"],
+                                    "subscribers": ["EMAIL"], "threshold": 100.0})
+        self.assertNotIn("someone@example.com", json.dumps(lines))
+        self.assertEqual(ce.asked[1], ("get_anomaly_monitors", {"NextPageToken": "p"}))
+        self.assertEqual(lines[-1], {"check": "aws-describe", "ok": True, "rows": 4})
 
-    def test_service_metrics_prints_each_service_s_size_and_busiest_hour_across_pages(self):
-        service = {"serviceName": "perfectory-lakekeeper-prod-authz", "taskDefinition": "arn:aws:ecs:r:a:task-definition/authz:4"}
-        pages = [{"MetricDataResults": [{"Id": "cpu", "Timestamps": ["t1", "t2"], "Values": [12.5, 40.0]},
-                                        {"Id": "memory", "Timestamps": ["t1", "t2"], "Values": [9.0, 8.0]}],
-                  "NextToken": "n"},
-                 {"MetricDataResults": [{"Id": "cpu", "Timestamps": ["t0"], "Values": [30.0]},
-                                        {"Id": "memory", "Timestamps": [], "Values": []}]}]
-        cloudwatch = Cloudwatch(pages)
-        code, lines = run(["service-metrics", '{"cluster": "perfectory-lakekeeper-prod", "days": 7}'],
-                          clients={"ecs": Ecs([service]), "cloudwatch": cloudwatch})
+    def test_rightsizing_prints_the_enrollment_and_each_service_s_recommendation_across_pages(self):
+        arn = "arn:aws:ecs:ap-northeast-2:111122223333:service/perfectory-platform/perfectory-platform-identity"
+        recommendation = {"serviceArn": arn, "finding": "Underprovisioned", "findingReasonCodes": ["CPUUnderprovisioned"],
+                          "currentPerformanceRisk": "High", "lookbackPeriodInDays": 14.0, "lastRefreshTimestamp": "t",
+                          "currentServiceConfiguration": {"cpu": 512, "memory": 1024, "autoScalingConfiguration": "TargetTrackingScalingCpu"},
+                          "utilizationMetrics": [{"name": "Cpu", "statistic": "Maximum", "value": 97.0},
+                                                 {"name": "Memory", "statistic": "Average", "value": 40.0}],
+                          "serviceRecommendationOptions": [{"cpu": 512, "memory": 2048,
+                                                            "savingsOpportunity": {"estimatedMonthlySavings": {"currency": "USD", "value": -3.0}}}]}
+        optimizer = Optimizer([{"ecsServiceRecommendations": [recommendation], "nextToken": "n"},
+                               {"ecsServiceRecommendations": [], "errors": [{"code": "c", "message": "m"}]}])
+        code, lines = run(["rightsizing", "{}"], clients={"compute-optimizer": optimizer})
         self.assertEqual(code, 0)
-        self.assertEqual(lines[0], {"service": "perfectory-lakekeeper-prod-authz", "task_definition": "authz:4", "cpu": "1024",
-                                    "memory": "2048", "days": 7, "first_hour": "t0", "cpu_max_percent": 40.0,
-                                    "cpu_max_at": "t2", "memory_max_percent": 9.0, "memory_max_at": "t1"})
-        self.assertEqual(cloudwatch.asked[1]["NextToken"], "n")
-        for query in cloudwatch.asked[0]["MetricDataQueries"]:
-            self.assertRegex(query["Id"], r"^[a-z][a-zA-Z0-9_]*$")
-        dimensions = cloudwatch.asked[0]["MetricDataQueries"][0]["MetricStat"]["Metric"]["Dimensions"]
-        self.assertEqual(dimensions, [{"Name": "ClusterName", "Value": "perfectory-lakekeeper-prod"},
-                                      {"Name": "ServiceName", "Value": "perfectory-lakekeeper-prod-authz"}])
-        for argv in (["service-metrics", '{"cluster": "other"}'], ["service-metrics", '{"days": 61}']):
-            self.assertEqual(run(argv, clients={"ecs": Ecs(), "cloudwatch": Cloudwatch()})[0], prod_check.REFUSED, argv)
+        self.assertEqual(lines[0], {"enrollment": "Active", "reason": None, "since": "t"})
+        self.assertEqual(lines[1], {"service": "perfectory-platform-identity", "cluster": "perfectory-platform", "finding": "Underprovisioned",
+                                    "reasons": ["CPUUnderprovisioned"], "risk": "High", "cpu": 512, "memory": 1024,
+                                    "scaling": "TargetTrackingScalingCpu", "lookback_days": 14.0, "refreshed": "t",
+                                    "utilization": {"cpu_maximum": 97.0, "memory_average": 40.0},
+                                    "options": [{"cpu": 512, "memory": 2048, "monthly_savings_usd": -3.0}]})
+        self.assertEqual(lines[2], {"error": "c", "message": "m"})
+        self.assertEqual(optimizer.asked, [{}, {"nextToken": "n"}])
+        self.assertEqual(run(["rightsizing", '{"days": 7}'], clients={"compute-optimizer": optimizer})[0], prod_check.REFUSED)
 
     def test_dagster_runs_sends_its_one_query_to_the_webserver_s_task(self):
         sent = []

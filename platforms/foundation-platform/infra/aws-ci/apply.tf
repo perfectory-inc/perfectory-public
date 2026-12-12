@@ -95,11 +95,19 @@ data "aws_iam_policy_document" "apply_services" {
   statement {
     sid = "ManageTheServices"
     actions = [
+      "application-autoscaling:DeleteScalingPolicy",
+      "application-autoscaling:DeregisterScalableTarget",
+      "application-autoscaling:PutScalingPolicy",
+      "application-autoscaling:RegisterScalableTarget",
+      "application-autoscaling:TagResource",
+      "application-autoscaling:UntagResource",
       "cloudwatch:DeleteAlarms",
       "cloudwatch:PutMetricAlarm",
       "cloudwatch:TagResource",
       "cloudwatch:UntagResource",
       "cognito-idp:*",
+      "compute-optimizer:GetEnrollmentStatus",
+      "compute-optimizer:UpdateEnrollmentStatus",
       "ecs:*",
       "events:*",
       "lambda:*",
@@ -477,7 +485,7 @@ data "aws_iam_policy_document" "apply_identity" {
     condition {
       test     = "StringEquals"
       variable = "iam:AWSServiceName"
-      values   = ["autoscaling.amazonaws.com", "backup.amazonaws.com", "ecs.amazonaws.com", "rds.amazonaws.com", "management.chatbot.amazonaws.com", "restore-testing.backup.amazonaws.com"]
+      values   = ["autoscaling.amazonaws.com", "backup.amazonaws.com", "compute-optimizer.amazonaws.com", "ecs.amazonaws.com", "ecs.application-autoscaling.amazonaws.com", "rds.amazonaws.com", "management.chatbot.amazonaws.com", "restore-testing.backup.amazonaws.com"]
     }
   }
 }

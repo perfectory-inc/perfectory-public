@@ -171,3 +171,27 @@ near 11 개: autodeploy 3,225M/3.5G·onbid-collect 2,489M/3G·industrial-complex
   코드 판이 바뀐다; 효과는 실패 중인 작업이 한 번씩 다시 시작하는 것뿐이다(ADR-0499).
 - 더니어(통합 콘솔)는 이 측정을 읽어 유닛마다 한도·잰 값·비율·상태·마지막 OOM/timeout·예산 합을 보여 줄 수 있다; 한도 변경은
   화면에서 직접 쓰지 않고 작업 정의를 바꾸는 PR 로 간다(#1450).
+
+## 2026-12-11 덧붙임: AWS 서비스의 크기와 수 (W136, 사장 승인)
+
+호스트 유닛의 규칙(§1~§5)은 그대로다. AWS 의 상시 서비스(ECS on Fargate)는 재발명 없이 AWS 의 표준 두 가지로 정한다.
+
+1. **크기(작업 하나의 CPU·메모리) = Compute Optimizer 의 추천.** 플랫폼 스택이 계정을 등록하고
+   (`aws_computeoptimizer_enrollment_status`, 계약 `sizing`), Compute Optimizer 가 지난 14 일 중 24 시간 이상 지표가 있는
+   모든 Fargate 서비스에 추천을 낸다(CloudWatch 의 ECS 사용률, Container Insights 없이; 표준 추천은 무료). prod-check
+   `rightsizing` 이 서비스마다 판정(Optimized·Underprovisioned·Overprovisioned)·이유·지금 크기·추천 크기를 읽는다. 같은
+   CloudWatch 최대값을 우리가 읽던 `service-metrics` 점검은 이것으로 대체해 지웠다. 크기를 바꾸는 것은 계약(`config/aws-platform.contract.json`)을
+   고치는 PR 이고, 돈이 늘면 그 금액을 사장 승인 뒤에 병합한다.
+2. **수(작업 몇 개) = ECS Service Auto Scaling 의 목표 추적.** 여러 벌이 안전한 서비스만, 서비스 평균 CPU 를 목표로
+   (`ECSServiceAverageCPUUtilization`) 계약의 `scaling`(`min_tasks`·`max_tasks`·`cpu_target_percent`, 늘릴 때 빨리·줄일 때
+   천천히)대로 늘고 준다(`infra/aws/autoscaling.tf`). 지금은 identity(지금 최소 1, 출시부터 2벌·두 구역: 계약 `at_launch`, 사장 12-11 — NAT 와 같은 틀)와 Dagster 웹서버(최소 1)다. 데몬은
+   배포마다 하나이고, 코드 서버와 staff 작업은 여러 벌이 안전함을 보이지 않아 하나다.
+3. **크기와 수는 싸우지 않는다: 수는 부하를 따르고, 크기는 한 벌이 필요한 만큼을 따른다.** AWS 문서(Compute Optimizer
+   사용자 안내서, Requirements for Amazon ECS services on Fargate): 서비스에 단계 조정 정책이 붙으면 추천이 없고, CPU 와
+   메모리 둘 다에 목표 추적이 붙어도 없다. CPU 에만 붙으면 메모리 크기만, 메모리에만 붙으면 CPU 크기만 추천한다. 그래서
+   CPU 로 늘고 주는 서비스의 CPU 는 크기 단계가 키우지 않는다 — 몰린 부하는 벌 수가 받는다. 그 서비스의 크기 단계는
+   메모리(와 한 벌이 혼자 버텨야 하는 최소, 예: 시작할 때의 최고점)만 본다. CPU 로 늘지 않는 서비스(하나뿐인 것)는
+   Compute Optimizer 가 CPU·메모리를 둘 다 추천한다. 목표 추적이 `max_tasks` 에 붙어 머무르면 그것은 크기 문제가 아니라
+   상한 문제이고, 상한을 올리는 것이 다음 단계다(그 금액은 사장 승인).
+4. **비용 이상 알림.** Cost Anomaly Detection 의 감시와 기존 경보 주제(Slack) 구독은 다음 PR 이다: 계정에 AWS 서비스 감시는
+   하나만 허용되므로(Billing 사용자 안내서, 할당량), AWS 가 미리 만든 기본 감시가 있으면 그것을 가져와(import) 쓴다.

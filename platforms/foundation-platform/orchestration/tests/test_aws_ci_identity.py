@@ -56,6 +56,7 @@ ENVIRONMENTS = json.loads((ROOT / "tools" / "github" / "environments.json").read
 # The IAM service of each provider type family, longest prefix first. A type no prefix covers fails the test
 # below: map it here and grant its service to the roles in infra/aws-ci.
 SERVICES = {
+    "aws_appautoscaling_": "application-autoscaling",
     "aws_autoscaling_": "autoscaling",
     "aws_backup_": "backup",
     "aws_budgets_": "budgets",
@@ -64,6 +65,7 @@ SERVICES = {
     "aws_cloudwatch_log_": "logs",
     "aws_cloudwatch_metric_alarm": "cloudwatch",
     "aws_cognito_": "cognito-idp",
+    "aws_computeoptimizer_": "compute-optimizer",
     "aws_db_": "rds",
     "aws_default_security_group": "ec2",
     "aws_ec2_instance_type": "ec2",

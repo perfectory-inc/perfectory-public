@@ -513,7 +513,7 @@ resource "aws_ecs_service" "dagster" {
   name                               = each.value.name
   cluster                            = aws_ecs_cluster.platform.id
   task_definition                    = aws_ecs_task_definition.dagster[each.key].arn
-  desired_count                      = 1
+  desired_count                      = try(each.value.scaling.min_tasks, 1)
   launch_type                        = "FARGATE"
   platform_version                   = "LATEST"
   enable_execute_command             = true
@@ -542,6 +542,11 @@ resource "aws_ecs_service" "dagster" {
   # migrate task (foundation-database.tf) and the ledger import (ledger-import.tf) exited 0. Its runs ask for the
   # contract's run capacity (dagster.yaml run_task_kwargs), so the cluster offers it first.
   depends_on = [terraform_data.database_migrate, terraform_data.ledger_import, aws_ecs_cluster_capacity_providers.platform]
+  # One daemon; the webserver starts at its scaling's minimum, then Application Auto Scaling sets its count within the
+  # contract's bounds (autoscaling.tf), so no apply resets it.
+  lifecycle {
+    ignore_changes = [desired_count]
+  }
 }
 
 resource "aws_sns_topic" "alarms" {
