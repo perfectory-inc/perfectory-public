@@ -15,7 +15,7 @@
 //! them with their versions: a change to one method in the contract derives again only the groups
 //! that method reaches (root ADR-0645, 2026-12-09 addendum).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
@@ -23,9 +23,7 @@ use duckdb::types::{TimeUnit, ValueRef};
 
 use crate::{
     duckdb_parquet_stage::{DuckDbParquetStage, LAKEHOUSE_CATALOG},
-    parcel_lineage_stage::{
-        in_sido, run_markers, LineageGroup, LineagePins, LinkMethod, LINEAGE_RUN_TABLE,
-    },
+    parcel_lineage_stage::{in_sido, LineageGroup, LineagePins, LinkMethod, LINEAGE_RUN_TABLE},
 };
 
 /// The tables a pair's inputs are pinned on, as the pins name them.
@@ -463,7 +461,9 @@ pub fn is_held(
 mod tests {
     use super::*;
 
-    use crate::parcel_lineage_stage::{rules_version, MethodKind};
+    use std::collections::BTreeMap;
+
+    use crate::parcel_lineage_stage::{rules_version, run_markers, MethodKind};
 
     fn set(prefixes: &[&str]) -> BTreeSet<String> {
         prefixes.iter().map(|&prefix| prefix.to_owned()).collect()
