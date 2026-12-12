@@ -45,7 +45,7 @@ fn staged() -> anyhow::Result<Connection> {
          CREATE TABLE profile_price_rows (mgm_bldrgst_pk VARCHAR, base_date VARCHAR, price_won BIGINT); \
          INSERT INTO profile_price_rows VALUES ('u1', '20240101', 100), ('u1', '20250101', 120);"
     ))?;
-    let [titles_sql, unit_areas_sql, roofs_sql, histories_sql, buildings_query, floors_query, units_query, _] =
+    let [titles_sql, unit_areas_sql, roofs_sql, buildings_query, floors_query, units_query, _] =
         filled()?;
     connection.execute_batch(&titles_sql)?;
     building_unit_placement::place(
@@ -55,9 +55,10 @@ fn staged() -> anyhow::Result<Connection> {
         "profile_placed",
     )?;
     connection.execute_batch(&format!(
-        "{unit_areas_sql}\n{roofs_sql}\n{histories_sql}\n\
+        "{unit_areas_sql}\n{roofs_sql}\n\
          CREATE TABLE {BUILDINGS} AS {buildings_query}; CREATE TABLE {FLOORS} AS {floors_query}; \
-         CREATE TABLE {UNITS} AS {units_query}; CREATE TABLE {UNIT_PNUS} AS {UNIT_PNUS_QUERY};"
+         CREATE TABLE {UNITS} AS {units_query}; CREATE TABLE {UNIT_PNUS} AS {UNIT_PNUS_QUERY}; \
+         CREATE TABLE {PRICES} AS {PRICES_QUERY};"
     ))?;
     BUILDING_PROFILE.create_built(&connection)?;
     build(&connection, "s1", "2026-12-10T00:00:00Z")?;
@@ -209,5 +210,16 @@ fn a_floor_of_no_title_is_in_no_document() -> anyhow::Result<()> {
 fn a_stamp_with_a_quote_is_refused() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     assert!(build(&connection, "s'1", "now").is_err());
+    Ok(())
+}
+
+/// A unit's history is an ordered list, which does not spill: it is aggregated in the build, a
+/// 시군구 at a time, and no statement of the national spool builds one (2026-12-11: the first
+/// production build ran out of its 9.4 GiB three times out of three aggregating every history at once).
+#[test]
+fn no_national_statement_aggregates_a_price_history() -> anyhow::Result<()> {
+    let [national @ .., _document] = filled()?;
+    assert!(national.iter().all(|sql| !sql.contains("price_won")));
+    assert!(BUILDING_PROFILE.pnu_spools().contains(&PRICES));
     Ok(())
 }

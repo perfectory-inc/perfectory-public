@@ -59,6 +59,7 @@ const BUILDINGS: &str = "profile_buildings";
 const FLOORS: &str = "profile_floors";
 const UNITS: &str = "profile_units";
 const UNIT_PNUS: &str = "profile_unit_pnus";
+const PRICES: &str = "profile_prices";
 /// What the read dropped, `(name, breaches, judged)`, for the checks that report it.
 const READ_COUNTS: &str = "building_profile_read";
 const WITHOUT_PNU: &str = "register_rows_without_pnu";
@@ -160,12 +161,12 @@ LEFT JOIN (SELECT mgm_bldrgst_pk AS unit_pk, CASE WHEN @valid@ THEN u.building_m
   FROM profile_unit_rows u) l ON l.unit_pk = a.mgm_bldrgst_pk \
 GROUP BY 1;";
 
-/// Each priced unit's history, newest reference date first.
-const HISTORIES_SQL: &str = "\
-CREATE OR REPLACE TABLE profile_price_histories AS \
-SELECT mgm_bldrgst_pk, to_json(list({'base_date': base_date, 'price_won': price_won} \
-  ORDER BY base_date DESC, price_won DESC))::VARCHAR AS official_price_history \
-FROM profile_price_rows GROUP BY mgm_bldrgst_pk;";
+/// The prices of the placed units, under the PNU whose document carries the unit: a unit's history
+/// is an ordered list, which does not spill, so it is aggregated in the build, one 시군구 at a time
+/// (`kind_versions_parts`), never nationally.
+const PRICES_QUERY: &str = "\
+SELECT pl.serving_pnu AS pnu, p.mgm_bldrgst_pk, p.base_date, p.price_won \
+FROM profile_price_rows p JOIN profile_placed pl USING (mgm_bldrgst_pk)";
 
 /// The buildings, under their title's PNU.
 const BUILDINGS_QUERY: &str = "\
@@ -199,18 +200,16 @@ SELECT pl.serving_pnu AS pnu, pl.building_id IS NOT NULL AS linked, pl.building_
        ELSE CAST(u.floor_number AS VARCHAR) || '층' END AS floor_label, \
   a.exclusive_area_m2, coalesce(a.usage_name, '') AS usage_name, \
   coalesce(a.structure_name, '') AS structure_name, \
-  coalesce(h.official_price_history, '[]') AS official_price_history, \
   to_json(@evidence@)::VARCHAR AS building_link_evidence, u.pnu AS unit_pnu \
 FROM (SELECT *, @parcel_digest@ AS pd FROM profile_unit_rows) u \
 JOIN profile_placed pl USING (mgm_bldrgst_pk) \
-LEFT JOIN profile_unit_areas a USING (mgm_bldrgst_pk) \
-LEFT JOIN profile_price_histories h USING (mgm_bldrgst_pk)";
+LEFT JOIN profile_unit_areas a USING (mgm_bldrgst_pk)";
 
 /// The PNUs the units name: a PNU whose units hang off another PNU's building still has a row.
 const UNIT_PNUS_QUERY: &str = "SELECT DISTINCT pnu FROM profile_unit_rows";
 
 /// A 시도's tables when its spool holds no row.
-const EMPTY_TABLES: [(&str, &str); 4] = [
+const EMPTY_TABLES: [(&str, &str); 5] = [
     (
         BUILDINGS,
         "pnu VARCHAR, register_pk VARCHAR, id VARCHAR, parcel_id VARCHAR, purpose_code VARCHAR, \
@@ -228,10 +227,13 @@ const EMPTY_TABLES: [(&str, &str); 4] = [
         "pnu VARCHAR, linked BOOLEAN, building_id VARCHAR, dong_name VARCHAR, ho_name VARCHAR, \
          id VARCHAR, parcel_id VARCHAR, register_pk VARCHAR, building_register_pk VARCHAR, \
          building_name VARCHAR, floor_label VARCHAR, exclusive_area_m2 DOUBLE, usage_name VARCHAR, \
-         structure_name VARCHAR, official_price_history VARCHAR, building_link_evidence VARCHAR, \
-         unit_pnu VARCHAR",
+         structure_name VARCHAR, building_link_evidence VARCHAR, unit_pnu VARCHAR",
     ),
     (UNIT_PNUS, "pnu VARCHAR"),
+    (
+        PRICES,
+        "pnu VARCHAR, mgm_bldrgst_pk VARCHAR, base_date VARCHAR, price_won BIGINT",
+    ),
 ];
 
 /// `built`: the content columns of `gold.building_panel` and its digest.
@@ -250,17 +252,24 @@ const UNIT_OBJECT: &str = "{'dong_name': dong_name, 'ho_name': ho_name, 'id': id
 /// content alone (root ADR-0099).
 const DOCUMENT_SQL: &str = "\
 INSERT INTO built \
-WITH floor_docs AS ( \
+WITH histories AS ( \
+  SELECT mgm_bldrgst_pk, to_json(list({'base_date': base_date, 'price_won': price_won} \
+    ORDER BY base_date DESC, price_won DESC))::VARCHAR AS official_price_history \
+  FROM profile_prices GROUP BY mgm_bldrgst_pk), \
+units AS ( \
+  SELECT u.*, coalesce(h.official_price_history, '[]') AS official_price_history \
+  FROM profile_units u LEFT JOIN histories h ON h.mgm_bldrgst_pk = u.register_pk), \
+floor_docs AS ( \
   SELECT mgm_bldrgst_pk, to_json(list({'floor_row_id': floor_row_id, 'floor_kind': floor_kind, \
     'floor_number': floor_number, 'floor_index': floor_index, 'floor_display_ko': floor_display_ko} \
     ORDER BY floor_row_id)) AS floors, coalesce(bool_or(floor_kind = 'rooftop'), FALSE) AS has_rooftop \
   FROM profile_floors GROUP BY mgm_bldrgst_pk), \
 linked_units AS ( \
   SELECT pnu, building_id, to_json(list(@unit@ ORDER BY dong_name, ho_name, id)) AS units \
-  FROM profile_units WHERE linked GROUP BY pnu, building_id), \
+  FROM units WHERE linked GROUP BY pnu, building_id), \
 unlinked AS ( \
   SELECT pnu, to_json(list(@unit@ ORDER BY dong_name, ho_name, id)) AS unlinked_units \
-  FROM profile_units WHERE NOT linked GROUP BY pnu), \
+  FROM units WHERE NOT linked GROUP BY pnu), \
 buildings AS ( \
   SELECT b.pnu, to_json(list({'register_pk': b.register_pk, 'id': b.id, 'parcel_id': b.parcel_id, \
     'purpose_code': b.purpose_code, 'purpose_name': b.purpose_name, \
@@ -315,7 +324,7 @@ fn evidence_sql() -> anyhow::Result<String> {
 }
 
 /// The statements as they run, the generated parts filled in.
-fn filled() -> anyhow::Result<[String; 8]> {
+fn filled() -> anyhow::Result<[String; 7]> {
     let valid = evidence_valid_sql("u")?;
     Ok([
         fill(
@@ -330,7 +339,6 @@ fn filled() -> anyhow::Result<[String; 8]> {
             ROOFS_SQL,
             &[("usage", &text("a.usage_name_raw")), ("valid", &valid)],
         ),
-        HISTORIES_SQL.to_owned(),
         fill(
             BUILDINGS_QUERY,
             &[
@@ -367,6 +375,7 @@ pub fn code_version() -> String {
         TITLE_REFUSALS_SQL,
         KEY_REFUSALS_SQL,
         UNIT_PNUS_QUERY,
+        PRICES_QUERY,
         BUILT_TABLE,
     ]
     .into_iter()
@@ -492,7 +501,7 @@ pub fn spool(
     source: &Source<'_>,
     dir_text: &str,
 ) -> anyhow::Result<BTreeMap<String, u64>> {
-    let [titles_sql, unit_areas_sql, roofs_sql, histories_sql, buildings_query, floors_query, units_query, _] =
+    let [titles_sql, unit_areas_sql, roofs_sql, buildings_query, floors_query, units_query, _] =
         filled()?;
     let mut read_millis = BTreeMap::new();
     let at = Instant::now();
@@ -541,11 +550,12 @@ pub fn spool(
 
     read_details(connection, source, &mut read_millis)?;
 
-    connection.execute_batch(&format!("{unit_areas_sql}\n{roofs_sql}\n{histories_sql}"))?;
+    connection.execute_batch(&format!("{unit_areas_sql}\n{roofs_sql}"))?;
     spool_by_sido(connection, &buildings_query, dir_text, BUILDINGS)?;
     spool_by_sido(connection, &floors_query, dir_text, FLOORS)?;
     spool_by_sido(connection, &units_query, dir_text, UNITS)?;
     spool_by_sido(connection, UNIT_PNUS_QUERY, dir_text, UNIT_PNUS)?;
+    spool_by_sido(connection, PRICES_QUERY, dir_text, PRICES)?;
 
     let floors = count(connection, "SELECT count(*) FROM profile_floor_rows")?;
     let unlinked_floors = count(
@@ -564,7 +574,7 @@ pub fn spool(
            ('{UNLINKED_UNITS}', {unlinked_units}, {units}); \
          DROP TABLE profile_title_rows; DROP TABLE profile_unit_rows; DROP TABLE profile_floor_rows; \
          DROP TABLE profile_area_rows; DROP TABLE profile_price_rows; DROP TABLE profile_unit_areas; \
-         DROP TABLE profile_roofs; DROP TABLE profile_price_histories; DROP TABLE profile_placed; \
+         DROP TABLE profile_roofs; DROP TABLE profile_placed; \
          DROP TABLE profile_titles;",
         titles_without_pnu + units_without_pnu,
         titles_read + units_read,
@@ -682,7 +692,7 @@ impl KindVersionsStage for BuildingProfile {
     }
 
     fn pnu_spools(&self) -> Vec<&'static str> {
-        vec![BUILDINGS, FLOORS, UNITS, UNIT_PNUS]
+        vec![BUILDINGS, FLOORS, UNITS, UNIT_PNUS, PRICES]
     }
 
     fn national_checks(&self) -> Vec<NationalCheck> {
