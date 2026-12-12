@@ -460,3 +460,26 @@ ID 집합은 내려놓은 파일만으로 나온다(굽기의 ID 관문은 그 �
   잘못된 PNU)는 전처럼 run 을 멈춘다.
 - 코드: `gold_versions_support::judge`(거부를 값으로 돌려줌; `judge_commit` 은 그 위에서 실패로 바꿈),
   `kind_versions_build::hold`, `gold_versions_lane::summary_line`.
+
+## 개정 주 (2026-12-12, W129): 다시 시작한 run 은 같은 입력의 스풀을 다시 읽지 않는다
+
+실거래 판 빌드는 시도마다 커밋해서 Fargate Spot 에 있었다. 그런데 run 이 시작할 때마다 모든 입력을 스풀로 읽느라 첫 시도까지
+25~50 분이 걸렸다. 2026-12-11 15:36 ~ 12-12 00:20 UTC 에 run 10 개가 13~118 분 만에 회수됐고, 22:55 뒤로는 시도가 하나도
+커밋되지 않았다.
+
+- **결정(코디네이터 2026-12-12).** 시도마다 커밋하는 판 빌드는 스풀을 읽은 직후 작업 저장소(contract `collect.work_store`)의
+  `work/<BUILD>/spool/<run 정체>/` 에 남긴다. 같은 정체의 run 은 그것을 받아 와 스풀 읽기를 건너뛴다. run 정체는
+  `run_id`(표·입력 핀·코드·서빙 판)이고, 시각 의존 종류는 기준 시각을 더한다. 기반 커밋(`base`)은 시도 커밋마다 움직이므로
+  정체에 넣지 않는다. 새 쪽 스풀은 기반 커밋과 무관하다.
+- **무엇을 남기나.** DuckDB 세션의 데이터베이스는 DuckDB 의 `EXPORT DATABASE` / `IMPORT DATABASE` 로 남긴다(표와 행, 뷰,
+  기본값·중복정의를 포함한 매크로). 임시 표는 내보낸 데이터베이스 안의 `kept_temp__<이름>` 사본으로, 임시 뷰는 그 SQL 로
+  남긴다. 스풀 폴더의 파일은 그대로 올린다. manifest 는 마지막에 쓴다. manifest 가 없으면 받아 올 것도 없다. 임시 매크로가 있는
+  세션은 남기지 않는다(카탈로그가 그 정의를 온전히 주지 않는다).
+- **실패는 run 을 멈추지 않는다.** 남기기에 실패하면 말만 하고 지나간다. 받아 오기나 가져오기에 실패하면 새 세션으로 입력을
+  읽는다. 결과는 스풀을 새로 읽은 run 과 같다.
+- **용량.** 레인이 `work/<BUILD>/` 를 쓰기 접두사로 선언하면 그 run 역할이 그 폴더를 얻는다(infra/aws collect.tf,
+  `test_aws_collect_roles` 가 BUILD 에서 끌어낸다). 남은 것은 버킷 수명주기가 7 일 뒤 지운다.
+- **Spot.** 재시작이 몇 분이면 끝나는 것을 실측하면 이 레인을 `commits: as_it_goes`(Spot)로 되돌린다. 그때까지는
+  `at_end`(on-demand)다(#2383).
+- 코드: `foundation_publisher_silver::kind_versions_spool_store`, `kind_versions_build::{fetch_kept, open_session, keep_spool}`,
+  `R2ObjectStorage::{put_file, get_file}`.
