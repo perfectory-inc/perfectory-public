@@ -3184,6 +3184,7 @@
       "dagster-runs": { "cpu": 256, "memory": 512 },
       "logs-query": { "cpu": 256, "memory": 512 },
       "lake-snapshot": { "cpu": 256, "memory": 512 },
+      "r2-list": { "cpu": 256, "memory": 512 },
       "load-test": { "cpu": 4096, "memory": 8192 }
     },
     "load": {
@@ -3208,6 +3209,11 @@
       "reason": "Root ADR-0649: the load test is a check of its own task. The launcher sends the check named here to a Map of its scenario's instances (config/load-test.contract.json scenarios.<name>.instances; every instance one execution segment of the scenario) instead of the one check task: each instance runs as the task family named here, the same image and entry point as the check task with a task role that may only put the run's files into the results bucket (results), its own security group (out to HTTPS alone, nothing in) and a public address in the public subnets (network.egress.exceptions), at the size checks.names gives it. Every instance gets start_at, the execution's start plus start_delay_seconds, and waits for it, so Spot tasks that start minutes apart load together. Its rows go to the checks' log group under the same stream prefix, one stream per instance. Each instance runs on demand (ecs.long_run_capacity_provider_strategy), the lanes' rule for a run that cannot resume: a Spot reclaim cut the cold scenario's instance 1 seven minutes in (2026-12-11). Its stop timeout is the most ECS allows, so the SIGTERM the runner passes to k6 leaves time for k6's graceful stop and its summary; and an instance that fails is caught in the Map as its result, so the others run on (an inline Map has no tolerated failure)."
     },
     "catalog_principal": "checker",
+    "r2_list": {
+      "vend_alias": "prod-check-r2-list",
+      "area": "serving",
+      "reason": "W134d (coordinator 2026-12-12): r2-list counts the objects and bytes under a prefix of the serving area (config/naming.contract.json areas.<area>.prefix), grouped by its first path segments, to measure what a rebake rewrites. The check task's role may invoke this one alias of the credential vendor (infra/aws collect.tf), which mints R2 temporary credentials object-read-only on the area's prefix alone (no writer): the platform's one way a job reaches R2 (root ADR-0623 §2), and no other role invokes it. The credentials stay in the task; a row holds keys' prefixes, counts and bytes, never a value."
+    },
     "container": "check",
     "entry_point": ["python", "orchestration/dagster/aws/prod_check.py"],
     "log_retention_days": 7,
