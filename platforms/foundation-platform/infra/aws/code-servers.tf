@@ -177,7 +177,7 @@ resource "aws_ecs_service" "code_server" {
   cluster                = aws_ecs_cluster.platform.id
   task_definition        = aws_ecs_task_definition.code_server[each.key].arn
   desired_count          = 1
-  launch_type            = "FARGATE"
+  launch_type            = each.value.capacity_provider == "FARGATE" ? "FARGATE" : null
   platform_version       = "LATEST"
   enable_execute_command = false
   propagate_tags         = "SERVICE"
@@ -187,6 +187,13 @@ resource "aws_ecs_service" "code_server" {
   deployment_circuit_breaker {
     enable   = true
     rollback = true
+  }
+  dynamic "capacity_provider_strategy" {
+    for_each = each.value.capacity_provider == "FARGATE" ? [] : [each.value.capacity_provider]
+    content {
+      capacity_provider = capacity_provider_strategy.value
+      weight            = 1
+    }
   }
   network_configuration {
     subnets          = [for subnet in aws_subnet.private : subnet.id]
@@ -203,7 +210,17 @@ resource "aws_ecs_service" "code_server" {
   }
   # A location's code reads the schema the release migrated (foundation-database.tf) and the ledger rows the
   # moved lanes brought (ledger-import.tf).
-  depends_on = [terraform_data.database_migrate, terraform_data.ledger_import]
+  depends_on = [terraform_data.database_migrate, terraform_data.ledger_import, aws_ecs_cluster_capacity_providers.platform]
+  # A new capacity provider replaces the service (see aws_ecs_service.dagster).
+  lifecycle {
+    replace_triggered_by = [terraform_data.code_server_capacity[each.key]]
+  }
+}
+
+# Each code location's capacity provider (contract ecs.service_capacity_reason).
+resource "terraform_data" "code_server_capacity" {
+  for_each = local.code_locations
+  input    = each.value.capacity_provider
 }
 
 output "code_servers" {
