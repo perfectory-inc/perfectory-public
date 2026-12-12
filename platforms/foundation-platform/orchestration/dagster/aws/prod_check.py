@@ -28,6 +28,11 @@ artifact, where a worker reads them with gh.
   `limit` 1-100 snapshots, `property`: only the snapshots whose summary has it), read as the check task's reader
   principal (contract checks.catalog_principal), which selects every declared table and writes none: the table's
   current snapshot and schema, then its snapshots newest first with their summaries. Nothing reads a row.
+- r2-list (W134d): the objects and bytes under one prefix of the serving area (`prefix`, under the area's prefix,
+  config/naming.contract.json; contract checks.r2_list), grouped by its first `depth` path segments past the prefix
+  (1-6, default 2), the `limit` largest groups (1-1000, default 200) and then their total. Its R2 credentials are the
+  credential vendor's, through its one read-only alias for the checks (object-read-only on the area's prefix, no
+  writer); they stay in the task, and a row holds key prefixes, counts and bytes alone.
 - load-test (root ADR-0649): one instance of a load test scenario of config/load-test.contract.json (`scenario`; the
   launcher adds `instance`, `instances`, `start_at` and `run`, its execution's name), run by k6 (the image's, pinned
   in tools/technology-versions.contract.json) on orchestration/load/read-paths.js as execution segment
@@ -85,6 +90,9 @@ QUERY_WAIT_SECONDS = 600
 DONE = ("Complete", "Failed", "Cancelled", "Timeout", "Unknown")
 LOAD_CONTRACT = PLATFORM_ROOT / "config" / "load-test.contract.json"
 LOAD_SCRIPT = PLATFORM_ROOT / "orchestration" / "load" / "read-paths.js"
+# The area r2-list reads (contract checks.r2_list.area), as the naming contract spells its prefix.
+SERVING_PREFIX = json.loads((PLATFORM_ROOT / "config" / "naming.contract.json").read_text(encoding="utf-8"))["areas"][
+    json.loads(CONTRACT.read_text(encoding="utf-8"))["checks"]["r2_list"]["area"]]["prefix"]
 # The launcher's execution name, which names a load test's results prefix (checks.load.results).
 RUN_NAME = re.compile(r"^prod-check-[0-9]{1,20}$")
 # How far from now the launcher's start_at may be: its delay is minutes, and a clock this far off is not one to trust.
@@ -316,6 +324,41 @@ def lake_snapshot(args, context):
                "committed_at": moment(snapshot["timestamp-ms"]), "summary": snapshot.get("summary") or {}}
 
 
+def r2_reader(context):
+    """(bucket, an S3 client of R2 as the serving area's reader): the vendor's read-only alias for the checks."""
+    platform = context.contract
+    alias = platform["checks"]["r2_list"]["vend_alias"]
+    answer = context.client("lambda").invoke(
+        FunctionName=f"{platform['tags']['project']}-r2-vend", Qualifier=alias,
+        Payload=json.dumps({"call": "credentials", "lane": alias, "run_id": f"prod-check-{int(context.now())}"}).encode())
+    vended = json.loads(answer["Payload"].read())
+    reader = vended.get("reader") if isinstance(vended, dict) else None
+    if not reader:
+        raise Unfinished(f"the vendor gave no reader: {vended.get('refused') or vended.get('inert') or 'no answer'}")
+    return vended["bucket"], context.r2(vended["account_id"], reader)
+
+
+def r2_list(args, context):
+    area = SERVING_PREFIX
+    prefix = args.get("prefix", area)
+    if not (isinstance(prefix, str) and LITERAL.fullmatch(prefix) and prefix.startswith(area) and ".." not in prefix):
+        raise Refused(f"prefix is a key prefix under {area}")
+    depth = bounded(args, "depth", 1, 6, 2)
+    limit = bounded(args, "limit", 1, 1000, 200)
+    bucket, s3 = r2_reader(context)
+    groups = {}
+    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
+        for item in page.get("Contents", []):
+            rest = item["Key"][len(prefix):].split("/")
+            group = prefix + "/".join(rest[:depth]) + ("/" if len(rest) > depth else "")
+            count, size = groups.get(group, (0, 0))
+            groups[group] = (count + 1, size + item["Size"])
+    for group, (count, size) in sorted(groups.items(), key=lambda entry: (-entry[1][1], entry[0]))[:limit]:
+        yield {"prefix": group, "objects": count, "bytes": size}
+    yield {"prefix": prefix, "total": True, "groups": len(groups), "objects": sum(count for count, _ in groups.values()),
+           "bytes": sum(size for _, size in groups.values())}
+
+
 def segment(instance, instances):
     """(this instance's k6 execution segment, the whole sequence): equal shares, instance i the i-th."""
     cut = ["0"] + [f"{at}/{instances}" for at in range(1, instances)] + ["1"]
@@ -447,16 +490,28 @@ CHECKS = {
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
     "lake-snapshot": (lake_snapshot, ("table", "limit", "property")),
+    "r2-list": (r2_list, ("prefix", "depth", "limit")),
     "load-test": (load_test, ("scenario", "instance", "instances", "start_at", "run")),
 }
 
 
 class Context:
-    """What a check reaches: AWS (the task role), the webserver, the clock, k6."""
+    """What a check reaches: AWS (the task role), R2 (a vended reader), the webserver, the clock, k6."""
 
-    def __init__(self, env, platform, client=None, urlopen=urllib.request.urlopen, now=time.time, sleep=time.sleep, run=run_k6):
+    def __init__(self, env, platform, client=None, urlopen=urllib.request.urlopen, now=time.time, sleep=time.sleep, run=run_k6,
+                 r2=None):
         self.env, self.contract, self.urlopen, self.now, self.sleep, self.run = env, platform, urlopen, now, sleep, run
-        self._client = client
+        self._client, self._r2 = client, r2
+
+    def r2(self, account, reader):
+        """An S3 client of R2 with the vended temporary credentials."""
+        if self._r2 is not None:
+            return self._r2(account, reader)
+        import boto3
+
+        return boto3.client("s3", endpoint_url=f"https://{account}.r2.cloudflarestorage.com", region_name="auto",
+                            aws_access_key_id=reader["access_key_id"], aws_secret_access_key=reader["secret_access_key"],
+                            aws_session_token=reader["session_token"])
 
     def client(self, service):
         if self._client is None:

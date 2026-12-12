@@ -90,6 +90,22 @@ resource "aws_iam_role_policy" "check_catalog" {
   policy = data.aws_iam_policy_document.check_catalog.json
 }
 
+# r2-list (contract checks.r2_list): the vendor's one read-only alias for the checks, which mints object-read-only on
+# the serving area alone; no other role invokes it.
+data "aws_iam_policy_document" "check_r2_list" {
+  statement {
+    sid       = "AskTheVendorForTheServingAreasReader"
+    actions   = ["lambda:InvokeFunction"]
+    resources = [aws_lambda_alias.check_r2_list.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "check_r2_list" {
+  name   = "r2-list"
+  role   = aws_iam_role.check.id
+  policy = data.aws_iam_policy_document.check_r2_list.json
+}
+
 resource "aws_iam_role_policy_attachment" "check_reader" {
   role       = aws_iam_role.check.name
   policy_arn = aws_iam_policy.reader.arn

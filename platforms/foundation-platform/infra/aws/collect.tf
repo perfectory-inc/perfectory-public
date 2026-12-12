@@ -17,6 +17,7 @@ locals {
   # A lane's own state prefix is generated from its id, beside the prefixes it declares (contract collect.state_reason).
   # The rollout's ledger import (ledger-import.tf) is one more alias: read-only on the host's ledger exports. The Worker
   # deploys' smoke in CI is another, read-only on the serving monitors' gate samples and nothing else (root ADR-0637).
+  # The production checks' r2-list is a third, read-only on the serving area alone (contract checks.r2_list).
   # A tile lane's tile prefixes (its unit's releases and prefix cache) are on the tile derivatives bucket (root ADR-0618
   # 2026-12-09 addendum 5); every other lane has none.
   # A by-PNU bake lane may also be minted read-only on the one Basin table its packs still answer from, as the resolver
@@ -35,6 +36,10 @@ locals {
       write_prefixes = []
       read_prefixes  = ["control/by-pnu-gate-sample/"]
     }
+    (local.check_r2_list) = {
+      write_prefixes = []
+      read_prefixes  = [local.check_r2_list_prefix]
+    }
   })
   # A lane's work/<source>/ prefixes (contract collect.work_store): the ones it writes and the ones it only reads, in the
   # work store's bucket (work.tf), not on R2.
@@ -45,6 +50,10 @@ locals {
   } }
   # Its caller is infra/aws-ci's role perfectory-ci-cloudflare, which may invoke this alias alone.
   by_pnu_smoke = local.contract.ci.cloudflare.vend_alias
+  # The production checks' r2-list (contract checks.r2_list, W134d): read-only on the serving area's prefix; its caller
+  # is the check task's role alone (check.tf).
+  check_r2_list        = local.contract.checks.r2_list.vend_alias
+  check_r2_list_prefix = jsondecode(file("${path.module}/../../config/naming.contract.json")).areas[local.contract.checks.r2_list.area].prefix
   # The lanes the Lakekeeper catalog grants a table (generated from the pipeline graph), and the catalog's name,
   # which names each one's client parameters (/<name>/principal/<lane>/..., /<name>/catalog/...,
   # infra/aws-lakekeeper/parameters.tf).
@@ -260,6 +269,12 @@ resource "aws_lambda_alias" "lane" {
 
 resource "aws_lambda_alias" "by_pnu_smoke" {
   name             = local.by_pnu_smoke
+  function_name    = aws_lambda_function.r2_vend.function_name
+  function_version = aws_lambda_function.r2_vend.version
+}
+
+resource "aws_lambda_alias" "check_r2_list" {
+  name             = local.check_r2_list
   function_name    = aws_lambda_function.r2_vend.function_name
   function_version = aws_lambda_function.r2_vend.version
 }
