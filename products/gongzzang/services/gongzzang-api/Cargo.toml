@@ -43,10 +43,10 @@ sentry = { workspace = true }
 sentry-tracing = { workspace = true }
 subtle = "2"
 # The Foundation webhook signature (routes/foundation_events.rs); the publisher's own is hmac 0.12.
-hmac = "0.12"
+hmac = "0.13"
 # Used by listing photo upload/download presigning.
-aws-sdk-s3 = { version = "=1.157.0", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
-aws-smithy-types = "=1.9.1"
+aws-sdk-s3 = { version = "=1.165.0", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
+aws-smithy-types = "=1.10.0"
 utoipa = { workspace = true }
 gongzzang-workspace-hack.workspace = true
 
