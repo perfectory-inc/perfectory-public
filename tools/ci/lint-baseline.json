@@ -27,9 +27,6 @@
   "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_land.py": {
    "B905": 1
   },
-  "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_lineage.py": {
-   "B905": 5
-  },
   "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_panel_silver_to_gold.py": {
    "F401": 1
   },
