@@ -23,5 +23,9 @@
       "binding": "GONGZZANG_WEB_RUM",
       "dataset": "gongzzang_web_rum"
     }
-  ]
+  ],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  }
 }

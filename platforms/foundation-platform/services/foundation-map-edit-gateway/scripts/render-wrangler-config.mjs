@@ -44,6 +44,8 @@ export function render(contract) {
       analytics_engine_datasets: [
         { binding: rum.analytics_engine_binding, dataset: rum.analytics_engine_dataset },
       ],
+      // Workers Logs (r2-connections worker_observability, W141): the contract's setting, verbatim.
+      observability: contract.worker_observability.wrangler,
     },
     null,
     2,

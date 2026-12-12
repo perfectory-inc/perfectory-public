@@ -41,7 +41,7 @@ export const TEST_ALLOWED_ORIGIN = "https://app.example.test";
 /// Keys of a Wrangler config section that bind nothing into the Worker's `env`.
 const NOT_BINDINGS = new Set([
   "$schema", "name", "main", "compatibility_date", "compatibility_flags", "workers_dev", "keep_vars",
-  "define", "limits", "placement", "routes", "route", "env",
+  "define", "limits", "placement", "routes", "route", "env", "observability",
 ]);
 /// The binding kinds the harness gives a Worker as production does. A config that declares any
 /// other kind is refused until the harness binds it too.

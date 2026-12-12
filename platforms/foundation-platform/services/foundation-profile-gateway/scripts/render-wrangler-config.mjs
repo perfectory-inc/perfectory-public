@@ -43,6 +43,8 @@ export function render(contract, frontDoor = { doors: {} }) {
       keep_vars: true,
       routes: hostnames.map((hostname) => ({ pattern: hostname, custom_domain: true })),
       r2_buckets: [{ binding: gateway.r2_binding, bucket_name: bucket }],
+      // Workers Logs (r2-connections worker_observability, W141): the contract's setting, verbatim.
+      observability: contract.worker_observability.wrangler,
     },
     null,
     2,

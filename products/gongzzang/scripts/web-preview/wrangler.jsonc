@@ -9,5 +9,8 @@
   "minify": true,
   "workers_dev": true,
   "preview_urls": false,
+  // Workers Logs as the platform's edge Workers keep them (r2-connections worker_observability, W141): each
+  // invocation's request, outcome and console output for seven days, within Workers Paid's included allowance.
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" }
 }

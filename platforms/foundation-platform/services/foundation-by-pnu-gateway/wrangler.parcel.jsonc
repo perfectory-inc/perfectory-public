@@ -39,6 +39,10 @@
       }
     }
   ],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
   "env": {
     "preview": {
       "name": "foundation-parcel-gateway-preview",
@@ -74,6 +78,10 @@
           }
         }
       ],
+      "observability": {
+        "enabled": true,
+        "head_sampling_rate": 1
+      },
       "vars": {
         "FOUNDATION_PLATFORM_PARCEL_PACK_PREVIEW": "true"
       }
