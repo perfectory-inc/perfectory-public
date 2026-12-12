@@ -166,6 +166,8 @@ pub mod factory_kind_stage;
 pub mod intelligence_documents_stage;
 /// The build of one 시도 a 시군구 at a time, for every such kind (root ADR-0615 §7).
 pub mod kind_versions_parts;
+/// A versions build's spool kept in the work store for a restarted run (W129).
+pub mod kind_versions_spool_store;
 /// What every parcel kind Gold of appended row versions shares (root ADR-0564 §6).
 pub mod kind_versions_stage;
 /// The parcel ownership kind's Gold in `DuckDB` (root ADR-0361).

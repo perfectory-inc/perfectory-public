@@ -772,7 +772,7 @@
         "read_prefixes": []
       },
       "gold_parcel_real_transaction_versions_build": {
-        "$comment": "B5 of the Basin move for the 실거래 kind (root ADR-0635 addendum, W129; coordinator 2026-12-10: the screen's deals stopped at 11-23 because the host build read Basin, whose Silver froze on 11-27). The shadow's one 시도 (대전, PARTITIONS 30) committed on 2026-12-10 (run 403fdd09): 151,702 keys at version 1 in 1,190 s, peak RSS 10.3 GiB of the xlarge task's 16, stage disk 7.9 GB; the run built all 17 시도 (16,679,805 rows) and committed the one, so the nation adds commits only. The national step removed PARTITIONS; a 시도 with no rows before is not judged (its first commit).",
+        "$comment": "B5 of the Basin move for the 실거래 kind (root ADR-0635 addendum, W129; coordinator 2026-12-10: the screen's deals stopped at 11-23 because the host build read Basin, whose Silver froze on 11-27). The shadow's one 시도 (대전, PARTITIONS 30) committed on 2026-12-10 (run 403fdd09): 151,702 keys at version 1 in 1,190 s, peak RSS 10.3 GiB of the xlarge task's 16, stage disk 7.9 GB; the run built all 17 시도 (16,679,805 rows) and committed the one, so the nation adds commits only. The national step removed PARTITIONS; a 시도 with no rows before is not judged (its first commit). Its write prefix work/<BUILD>/ is the work store folder its run keeps its spool in, so a restart of the same inputs takes it back instead of reading every input for 25 to 50 minutes again (kind_versions_spool_store, W129 2026-12-12).",
         "role": "gold-parcel-real-transaction",
         "command": "run-gold-versions",
         "env_prefix": "FOUNDATION_PLATFORM_GOLD_VERSIONS",
@@ -789,7 +789,7 @@
           "BUILD": "build-parcel-real-transaction-versions"
         },
         "work_dirs": [],
-        "write_prefixes": [],
+        "write_prefixes": ["work/build-parcel-real-transaction-versions/"],
         "read_prefixes": []
       },
       "parcel_tile_bake": {
