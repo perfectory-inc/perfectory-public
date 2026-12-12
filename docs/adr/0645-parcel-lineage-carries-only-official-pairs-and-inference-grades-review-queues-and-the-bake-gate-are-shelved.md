@@ -301,3 +301,11 @@ LADM 의 출처 원칙은 그대로다. 공식 링크는 원천 객체를, 추�
   등록부는 같은 id 를 잇는다(공식 근거가 따로 필요 없다). 새 번호 239 와 사라진 번호 1,117 은 공식 1:1 짝이 없어 §4(e) 대로 잇지 않는다.
 - **정한 것.** 30588 은 공식 링크 원천이 아니다. 수집(Bronze)은 그대로 둔다(사장 2026-12-09: 모든 원천 수집). §5 의 단서와
   이행 순서 8 은 이것으로 닫는다.
+
+> 2026-12-12 덧붙임 (W134d, 출시 전 한 판, 코디네이터 결정 A): `silver.parcel_lineage`·`silver.parcel_lineage_run` 을 조정기 rebuild
+> (`2026-12-12-lineage-rules-v3-only`)로 비우고 계보 레인이 rules v3 로만 다시 도출한다. 옛 규칙(v1·v2, 추정 링크와
+> `jurisdiction_transfer`)의 묶음은 표에 남지 않는다. 그래서 읽는 쪽(`current_lineage`)은 표식이 가리키는 실행과 스튜어드 행만 읽는다.
+> 표식 없는 묶음을 "가장 새 규칙"으로 읽던 대체 경로와, 표식 이전 묶음에 표식을 달던 `seed_markers` 는 지웠다. 스튜어드 행은 fold 가
+> Postgres 의 서 있는 결정을 전부 다시 내보내고 표가 가진 것만 빼므로(`without_held`) 다음 레인 실행에서 돌아온다. 그 실행의
+> `lineage-steward-fold-export-json.rows`(Postgres 결정 수)와 fold 요약의 `rows` 가 같아야 한다. 다르면 멈춘다.
+> `lineage_carry` 의 `jurisdiction_transfer` 는 그 결정들의 관계를 본 뒤 지운다(스튜어드 행의 관계는 옛 검토 항목 후보의 관계다).

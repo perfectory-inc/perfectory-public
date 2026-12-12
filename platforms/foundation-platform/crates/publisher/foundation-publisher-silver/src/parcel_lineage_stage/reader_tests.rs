@@ -7,46 +7,10 @@ use duckdb::Connection;
 
 use super::{current_lineage, LINEAGE_TABLE};
 
-/// Read with no marker, per edition pair and successor 시도 the newest derivation of the newest
-/// rules, and the stewards' rows beside them.
-#[test]
-fn a_reader_takes_each_groups_newest_derivation_and_the_stewards_rows() -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
-    connection.execute_batch(&format!(
-        "{LINEAGE};
-         INSERT INTO lineage VALUES
-           -- 99 was derived again under v3: its v2 row is not read
-           ('9999910100100010000', '9999920100100010000', 'code_pair', 'a', 'b', 'parcel-lineage.v2', to_timestamp(4070000900), 'r1'),
-           ('9999910100100010000', '9999920100100020000', 'code_pair', 'a', 'b', 'parcel-lineage.v3', to_timestamp(4070000000), 'r2'),
-           ('9999910100100030000', '9999920100100030000', 'steward', 'a', 'b', 'steward-v1', to_timestamp(4070000000), 's1'),
-           -- the pair a → d has not been reached by v3 yet: its v2 row is read
-           ('9999910100100040000', '9999940100100040000', 'code_pair', 'a', 'd', 'parcel-lineage.v2', to_timestamp(4070000000), 'r3'),
-           -- another pair of 99 is its own group
-           ('9999920100100010000', '9999930100100010000', 'code_pair', 'b', 'c', 'parcel-lineage.v10', to_timestamp(4070000000), 'r4'),
-           ('9999920100100020000', '9999930100100020000', 'code_pair', 'b', 'c', 'parcel-lineage.v9', to_timestamp(4070000000), 'r5'),
-           -- the pair a → e was derived twice under v3 with other link methods: only the newest
-           -- derivation is read, so the link it dropped is not
-           ('9999910100100050000', '9999950100100010000', 'code_change_by_name', 'a', 'e', 'parcel-lineage.v3+code_change_by_name.1', to_timestamp(4070000000), 'r6'),
-           ('9999910100100060000', '9999950100100020000', 'jibun_change', 'a', 'e', 'parcel-lineage.v3+code_change_by_name.1', to_timestamp(4070000000), 'r6'),
-           ('9999910100100060000', '9999950100100020000', 'jibun_change', 'a', 'e', 'parcel-lineage.v3+jibun_change.1', to_timestamp(4070000900), 'r7');"
-    ))?;
-    assert_eq!(
-        read(&connection, None)?,
-        [
-            "9999920100100020000",
-            "9999920100100030000",
-            "9999930100100010000",
-            "9999940100100040000",
-            "9999950100100020000",
-        ]
-    );
-    Ok(())
-}
-
 /// A bundle is read as the run of its latest marker whose rows the lineage holds (root ADR-0645
 /// 2026-12-09 addendum): switching off its only method leaves it no row, a marker written after
 /// the lineage was pinned is passed over, a run chosen again is read again, and a bundle no marker
-/// names is read as before.
+/// names has no derived row read; the stewards' rows are read beside them either way.
 #[test]
 fn switching_off_the_only_method_in_a_bundle_leaves_it_no_current_row() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
@@ -64,7 +28,7 @@ fn switching_off_the_only_method_in_a_bundle_leaves_it_no_current_row() -> anyho
            -- a → d: a method off, then on again: its first run is read again
            ('9999910100100040000', '9999940100100040000', 'jibun_change', 'a', 'd', 'parcel-lineage.v3+jibun_change.1,code_change_by_name.1', to_timestamp(4070000000), 'both'),
            ('9999910100100050000', '9999940100100050000', 'jibun_change', 'a', 'd', 'parcel-lineage.v3+jibun_change.1', to_timestamp(4070000600), 'one'),
-           -- a → e: no marker yet; the newest rules are read
+           -- a → e: no marker: no derived row is read
            ('9999910100100060000', '9999950100100060000', 'code_pair', 'a', 'e', 'parcel-lineage.v2', to_timestamp(4070000000), 'e2'),
            ('9999910100100070000', '9999950100100070000', 'code_pair', 'a', 'e', 'parcel-lineage.v1', to_timestamp(4070000000), 'e1');
          INSERT INTO runs VALUES
@@ -82,11 +46,10 @@ fn switching_off_the_only_method_in_a_bundle_leaves_it_no_current_row() -> anyho
             "9999920100100020000",
             "9999930100100030000",
             "9999940100100040000",
-            "9999950100100060000",
         ]
     );
-    // Without its markers the switched-off bundle would still read the link of its last run.
-    assert!(read(&connection, None)?.contains(&"9999920100100010000".to_owned()));
+    // Without markers only the stewards' rows are read.
+    assert_eq!(read(&connection, None)?, ["9999920100100020000"]);
     Ok(())
 }
 

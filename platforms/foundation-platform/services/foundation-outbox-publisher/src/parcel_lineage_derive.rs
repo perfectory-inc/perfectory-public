@@ -28,8 +28,8 @@ use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     parcel_lineage_schedule::{
         awaits_load, edition_pairs, is_held, methods_reaching, number_changes_since,
-        relations_since, seed_markers, sido_groups, sido_of_edition, superseded_since, Edition,
-        BOUNDARIES_TABLE, CODE_CHANGE_TABLE, NUMBER_CHANGE_TABLE, RELATION_TABLE,
+        relations_since, sido_groups, sido_of_edition, superseded_since, Edition, BOUNDARIES_TABLE,
+        CODE_CHANGE_TABLE, NUMBER_CHANGE_TABLE, RELATION_TABLE,
     },
     parcel_lineage_stage::{
         derivation_run_id, link_methods, load_inputs, rules_version, run_markers, stage_group,
@@ -185,26 +185,6 @@ async fn derive_one(
     }))
 }
 
-/// Marks a group derived before run markers were kept with its newest run under `rules`
-/// ([`seed_markers`]), so the group is held rather than derived again: the marker's id, or none
-/// when the group is to be derived.
-async fn seed(
-    run: &Run<'_>,
-    group: &LineageGroup,
-    rules: &str,
-    since: Option<chrono::DateTime<chrono::Utc>>,
-) -> anyhow::Result<Option<String>> {
-    let (file, marker_id) = {
-        let stage = run.stage()?;
-        let Some((marker_id, query)) = seed_markers(&stage, group, rules, since)? else {
-            return Ok(None);
-        };
-        (stage.write(run.run_shape, &query, &marker_id)?, marker_id)
-    };
-    append_once(run, LINEAGE_RUN_TABLE, run.run_contract, &file, &marker_id).await?;
-    Ok(Some(marker_id))
-}
-
 /// One pair's groups: held ones skipped, none started after `deadline`.
 async fn run_pair(
     run: &Run<'_>,
@@ -242,7 +222,7 @@ async fn run_pair(
             from_start,
         };
         let mut entry = group_json(&group.from_sido, &group.to_sido);
-        let (reaching, rules, since, is_held) = {
+        let (reaching, is_held) = {
             let stage = run.stage()?;
             // The methods the group's rows depend on: a change to another one leaves it as it is.
             let reaching = methods_reaching(&stage, pins, &group, run.methods)?;
@@ -255,17 +235,9 @@ async fn run_pair(
                 .max(number_changes_since(&stage, pins, &group)?)
                 .max(relations_since(&stage, pins, &group)?);
             let held = is_held(&stage, &group, &rules, since)?;
-            (reaching, rules, since, held)
+            (reaching, held)
         };
-        let seeded = if is_held {
-            None
-        } else {
-            seed(run, &group, &rules, since).await?
-        };
-        if let Some(marker_id) = &seeded {
-            entry.insert("seeded".to_owned(), json!(marker_id));
-        }
-        if is_held || seeded.is_some() {
+        if is_held {
             held.push(Value::Object(entry));
         } else if Instant::now() >= deadline {
             deferred.push(Value::Object(entry));
@@ -299,15 +271,6 @@ fn unpaired_lots(pairs: &[Value]) -> u64 {
         .flat_map(|pair| pair["derived"].as_array().into_iter().flatten())
         .map(|group| group["unpaired"]["lots"].as_u64().unwrap_or(0))
         .sum()
-}
-
-/// The held groups this run marked with their run from before markers were kept.
-fn seeded(pairs: &[Value]) -> usize {
-    pairs
-        .iter()
-        .flat_map(|pair| pair["held"].as_array().into_iter().flatten())
-        .filter(|group| group.get("seeded").is_some())
-        .count()
 }
 
 fn count(pairs: &[Value], key: &str) -> usize {
@@ -389,7 +352,6 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let totals = json!({
         "derived": count(&pairs, "derived"),
         "deferred": count(&pairs, "deferred"),
-        "seeded": seeded(&pairs),
         "unpaired": unpaired_lots(&pairs),
         "waiting": waiting,
         "link_methods": rules_version(&methods),
