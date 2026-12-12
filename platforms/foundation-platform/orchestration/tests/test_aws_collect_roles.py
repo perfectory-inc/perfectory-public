@@ -206,6 +206,10 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             # (root ADR-0193 §4), `serving/parcels/<kind>/` beside `.../by-pnu` and `.../packs`.
             if lane["command"] == "run-by-pnu-bake":
                 owned |= {bake_prefix(lane["environment"]["LANE"])}
+            # A versions build keeps its spool for a restart in its own work store folder, named by its build
+            # (W129, kind_versions_spool_store).
+            if lane["command"] == "run-gold-versions":
+                owned |= {f"work/{lane['environment']['BUILD']}/"}
             # The industrial-complex profile export writes the profile gateway's objects and the complex index with its
             # history only (W129; W134 2026-12-10: without the index folder every run's HEAD of the index was 403).
             if lane["command"] == "export-industrial-complex-gold-profiles":

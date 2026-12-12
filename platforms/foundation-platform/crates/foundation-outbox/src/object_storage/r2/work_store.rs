@@ -14,9 +14,13 @@ use aws_config::default_provider::credentials::DefaultCredentialsChain;
 use aws_credential_types::provider::{ProvideCredentials as _, SharedCredentialsProvider};
 use aws_sdk_s3::{
     config::{retry::RetryConfig, BehaviorVersion, Region},
+    primitives::{ByteStream, Length},
+    types::{CompletedMultipartUpload, CompletedPart},
     Client,
 };
 use foundation_shared_kernel::settings;
+use std::path::Path;
+use tokio::io::AsyncWriteExt as _;
 
 use crate::errors::PublishError;
 
@@ -156,7 +160,186 @@ impl R2ObjectStorage {
     pub async fn work_store_from_env() -> Result<Self, PublishError> {
         Self::work_store(&WorkStoreSettings::from_env()?).await
     }
+
+    /// Uploads the file at `path` as `key`, in parts of [`FILE_PART_BYTES`] past one part (S3's own
+    /// multipart upload, read from the file part by part), and returns its bytes. A failed part
+    /// aborts the upload, so no part outlives it.
+    ///
+    /// # Errors
+    ///
+    /// Returns `PublishError` when the file cannot be read or S3 refuses a request.
+    pub async fn put_file(&self, key: &str, path: &Path) -> Result<u64, PublishError> {
+        let failed = |what: &str, error: &dyn std::fmt::Display| {
+            PublishError::Infrastructure(format!("{what} {key} in the work store: {error}"))
+        };
+        let bytes = tokio::fs::metadata(path)
+            .await
+            .map_err(|error| failed("cannot read the file of", &error))?
+            .len();
+        if bytes <= FILE_PART_BYTES {
+            let body = ByteStream::from_path(path)
+                .await
+                .map_err(|error| failed("cannot read the file of", &error))?;
+            self.client
+                .put_object()
+                .bucket(&self.bucket_name)
+                .key(key)
+                .body(body)
+                .send()
+                .await
+                .map_err(|error| {
+                    failed("cannot put", &aws_sdk_s3::error::DisplayErrorContext(error))
+                })?;
+            return Ok(bytes);
+        }
+        let upload = self
+            .client
+            .create_multipart_upload()
+            .bucket(&self.bucket_name)
+            .key(key)
+            .send()
+            .await
+            .map_err(|error| {
+                failed(
+                    "cannot start the upload of",
+                    &aws_sdk_s3::error::DisplayErrorContext(error),
+                )
+            })?;
+        let id = upload
+            .upload_id()
+            .ok_or_else(|| failed("no upload id for", &"S3 answered none"))?
+            .to_owned();
+        let parts = self.put_parts(key, &id, path, bytes).await;
+        let completed = match parts {
+            Ok(parts) => self
+                .client
+                .complete_multipart_upload()
+                .bucket(&self.bucket_name)
+                .key(key)
+                .upload_id(&id)
+                .multipart_upload(
+                    CompletedMultipartUpload::builder()
+                        .set_parts(Some(parts))
+                        .build(),
+                )
+                .send()
+                .await
+                .map(|_| ())
+                .map_err(|error| {
+                    failed(
+                        "cannot complete the upload of",
+                        &aws_sdk_s3::error::DisplayErrorContext(error),
+                    )
+                }),
+            Err(error) => Err(error),
+        };
+        if completed.is_err() {
+            let _ = self
+                .client
+                .abort_multipart_upload()
+                .bucket(&self.bucket_name)
+                .key(key)
+                .upload_id(&id)
+                .send()
+                .await;
+        }
+        completed.map(|()| bytes)
+    }
+
+    async fn put_parts(
+        &self,
+        key: &str,
+        id: &str,
+        path: &Path,
+        bytes: u64,
+    ) -> Result<Vec<CompletedPart>, PublishError> {
+        let failed = |what: &str, error: &dyn std::fmt::Display| {
+            PublishError::Infrastructure(format!("{what} {key} in the work store: {error}"))
+        };
+        let mut parts = Vec::new();
+        let mut offset = 0;
+        while offset < bytes {
+            let length = FILE_PART_BYTES.min(bytes - offset);
+            let number = i32::try_from(parts.len() + 1)
+                .map_err(|error| failed("too many parts for", &error))?;
+            let body = ByteStream::read_from()
+                .path(path)
+                .offset(offset)
+                .length(Length::Exact(length))
+                .build()
+                .await
+                .map_err(|error| failed("cannot read a part of", &error))?;
+            let part = self
+                .client
+                .upload_part()
+                .bucket(&self.bucket_name)
+                .key(key)
+                .upload_id(id)
+                .part_number(number)
+                .body(body)
+                .send()
+                .await
+                .map_err(|error| {
+                    failed(
+                        "cannot upload a part of",
+                        &aws_sdk_s3::error::DisplayErrorContext(error),
+                    )
+                })?;
+            parts.push(
+                CompletedPart::builder()
+                    .part_number(number)
+                    .set_e_tag(part.e_tag().map(str::to_owned))
+                    .build(),
+            );
+            offset += length;
+        }
+        Ok(parts)
+    }
+
+    /// Downloads `key` into a new file at `path`, streamed (an object can pass the task's memory),
+    /// and returns its bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns `PublishError` when S3 refuses the read, the stream breaks, or the file cannot be
+    /// written.
+    pub async fn get_file(&self, key: &str, path: &Path) -> Result<u64, PublishError> {
+        let failed = |what: &str, error: &dyn std::fmt::Display| {
+            PublishError::Infrastructure(format!("{what} {key} from the work store: {error}"))
+        };
+        let mut body = self
+            .client
+            .get_object()
+            .bucket(&self.bucket_name)
+            .key(key)
+            .send()
+            .await
+            .map_err(|error| failed("cannot get", &aws_sdk_s3::error::DisplayErrorContext(error)))?
+            .body;
+        let mut file = tokio::fs::File::create(path)
+            .await
+            .map_err(|error| failed("cannot create the file for", &error))?;
+        let mut bytes = 0;
+        while let Some(chunk) = body
+            .try_next()
+            .await
+            .map_err(|error| failed("the stream broke reading", &error))?
+        {
+            file.write_all(&chunk)
+                .await
+                .map_err(|error| failed("cannot write the file of", &error))?;
+            bytes += chunk.len() as u64;
+        }
+        file.flush()
+            .await
+            .map_err(|error| failed("cannot write the file of", &error))?;
+        Ok(bytes)
+    }
 }
+
+/// The part size of [`R2ObjectStorage::put_file`]: S3 takes 5 MiB to 5 GiB a part and 10,000 parts,
+/// so a part of 256 MiB carries a file up to 2.5 TiB in requests a retry can repeat.
+pub const FILE_PART_BYTES: u64 = 256 * 1024 * 1024;
 
 #[cfg(test)]
 mod tests {

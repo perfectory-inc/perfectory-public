@@ -40,9 +40,10 @@ use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     factory_kind_stage::FACTORIES,
     industrial_complex_boundary_served_stage,
+    kind_versions_spool_store::{self, Exported, Manifest, SpoolStore},
     kind_versions_stage::{
         build_in_parts, ensure_no_commit_tables, load_ranged, load_region, spool, spool_base,
-        targets_from_spools, KindVersionsStage, NationalCheck, ResultCheck, PARCEL_SOURCE,
+        targets_from_spools, KindVersionsStage, NationalCheck, ResultCheck, Spooled, PARCEL_SOURCE,
     },
     land_ownership_stage::OWNERSHIP,
     onbid_kind_stage::PUBLIC_AUCTION,
@@ -427,7 +428,25 @@ async fn run_by_sido(
     } else {
         LakehouseRead::from_env()?
     };
-    let duck = DuckDbParquetStage::open_reading_lakehouse(work, &read)?;
+    // The spool a run of this identity kept in the work store (W129, `kind_versions_spool_store`):
+    // a restart takes it back instead of reading every input again. A rehearsal keeps nothing.
+    let kept = match &rehearsal {
+        None => {
+            let key = spool_key(
+                &versions::run_id(table, &pins, &code, &edition),
+                as_of.as_deref(),
+            );
+            SpoolStore::from_env(kind.job, &key).await?
+        }
+        Some(_) => None,
+    };
+    let spool_dir = Spool::new(work.join("spool"))?;
+    let session_dir = Spool::new(work.join("spool-session"))?;
+    let fetched = match &kept {
+        Some(store) => fetch_kept(store, &session_dir, &spool_dir).await?,
+        None => None,
+    };
+    let (duck, restored) = open_session(work, &read, fetched, &session_dir, &spool_dir)?;
     let memory_limit = duck.memory_limit_bytes()?;
     let connection = duck.connection();
     // The instant a time-dependent stage serves as of, in microseconds since the epoch: compared
@@ -440,7 +459,6 @@ async fn run_by_sido(
             "CREATE OR REPLACE TABLE as_of AS SELECT CAST({micros} AS BIGINT) AS instant_us;"
         ))?;
     }
-    let spool_dir = Spool::new(work.join("spool"))?;
     let new_pins = NearbyPins(pins.clone());
     let source = Source::Pinned {
         catalog: LAKEHOUSE_CATALOG,
@@ -462,7 +480,19 @@ async fn run_by_sido(
             )
         })
     });
-    let read = spool(stage, connection, &source, &edition, "", spool_dir.path())?;
+    let read = match restored {
+        Some(manifest) => manifest.spooled,
+        None => {
+            let read = spool(stage, connection, &source, &edition, "", spool_dir.path())?;
+            if let Some(store) = &kept {
+                let exported =
+                    kind_versions_spool_store::export_session(connection, session_dir.path());
+                keep_spool(store, exported, &read, &session_dir, &spool_dir).await;
+            }
+            read
+        }
+    };
+    let connection = duck.connection();
     versions::keep_renumbered_codes(connection)?;
     let mut sidos = read.sidos.clone();
     // What finding the changed keys took: once, nationally (root ADR-0615 §7).
@@ -1299,6 +1329,151 @@ impl Spool {
 
     pub(crate) fn path(&self) -> &Path {
         &self.0
+    }
+
+    /// Empties the directory.
+    pub(crate) fn clear(&self) -> anyhow::Result<()> {
+        std::fs::remove_dir_all(&self.0)
+            .with_context(|| format!("cannot clear {}", self.0.display()))?;
+        std::fs::create_dir_all(&self.0)
+            .with_context(|| format!("cannot create {}", self.0.display()))
+    }
+}
+
+/// The identity of a run's spool in the work store: the run's ([`versions::run_id`]: the table, its
+/// pins, the code and the edition) and, for a time-dependent kind, the instant it is built as of.
+fn spool_key(run: &str, as_of: Option<&str>) -> String {
+    use sha2::Digest as _;
+    match as_of {
+        None => run.to_owned(),
+        Some(instant) => {
+            let digest = format!("{:x}", sha2::Sha256::digest(instant.as_bytes()));
+            format!("{run}-{}", &digest[..12])
+        }
+    }
+}
+
+/// The spool a run of this identity kept, downloaded into `session` and `spool`; `None` when the
+/// store holds none or it cannot be read (the run reads its inputs, as a run with no store does).
+async fn fetch_kept(
+    store: &SpoolStore,
+    session: &Spool,
+    spool: &Spool,
+) -> anyhow::Result<Option<Manifest>> {
+    let at = Instant::now();
+    let fetched = async {
+        let Some(manifest) = store.manifest().await? else {
+            return anyhow::Ok(None);
+        };
+        store.fetch(&manifest, session.path(), spool.path()).await?;
+        Ok(Some(manifest))
+    }
+    .await;
+    match fetched {
+        Ok(Some(manifest)) => {
+            println!(
+                "gold-versions fetched the spool a run of these inputs kept: {} bytes in {:.0} s",
+                manifest.bytes,
+                at.elapsed().as_secs_f64()
+            );
+            Ok(Some(manifest))
+        }
+        Ok(None) => Ok(None),
+        Err(error) => {
+            eprintln!(
+                "gold-versions could not fetch its kept spool, so it reads its inputs again: {error:#}"
+            );
+            session.clear()?;
+            spool.clear()?;
+            Ok(None)
+        }
+    }
+}
+
+/// The run's `DuckDB` session: the kept spool's database imported into it when one was fetched.
+/// A kept database that does not import leaves a new empty session and an empty spool directory,
+/// and the run reads its inputs.
+fn open_session(
+    work: &Path,
+    read: &LakehouseRead,
+    fetched: Option<Manifest>,
+    session: &Spool,
+    spool: &Spool,
+) -> anyhow::Result<(DuckDbParquetStage, Option<Manifest>)> {
+    let duck = DuckDbParquetStage::open_reading_lakehouse(work, read)?;
+    let Some(manifest) = fetched else {
+        return Ok((duck, None));
+    };
+    let at = Instant::now();
+    let imported =
+        kind_versions_spool_store::import_session(duck.connection(), session.path(), &manifest);
+    session.clear()?;
+    match imported {
+        Ok(()) => {
+            println!(
+                "gold-versions took back its kept spool in {:.0} s",
+                at.elapsed().as_secs_f64()
+            );
+            Ok((duck, Some(manifest)))
+        }
+        Err(error) => {
+            eprintln!(
+                "gold-versions could not import its kept spool, so it reads its inputs again: {error:#}"
+            );
+            drop(duck);
+            spool.clear()?;
+            Ok((
+                DuckDbParquetStage::open_reading_lakehouse(work, read)?,
+                None,
+            ))
+        }
+    }
+}
+
+/// Keeps the spool just read in the work store for a restart of this run. A spool not kept costs a
+/// restart its reads, never the run: a failure is said and the run goes on.
+async fn keep_spool(
+    store: &SpoolStore,
+    exported: anyhow::Result<Option<Exported>>,
+    spooled: &Spooled,
+    session: &Spool,
+    spool: &Spool,
+) {
+    let at = Instant::now();
+    let kept = async {
+        let Some(exported) = exported? else {
+            println!("gold-versions keeps no spool: its session holds a temporary macro");
+            return anyhow::Ok(None);
+        };
+        let (session_files, session_bytes) =
+            kind_versions_spool_store::files_under(session.path())?;
+        let (spool_files, spool_bytes) = kind_versions_spool_store::files_under(spool.path())?;
+        let manifest = Manifest {
+            format: kind_versions_spool_store::FORMAT,
+            spooled: spooled.clone(),
+            temp_tables: exported.temp_tables,
+            temp_views: exported.temp_views,
+            session_files,
+            spool_files,
+            bytes: session_bytes + spool_bytes,
+        };
+        store.keep(&manifest, session.path(), spool.path()).await?;
+        Ok(Some(manifest.bytes))
+    }
+    .await;
+    match kept {
+        Ok(Some(bytes)) => println!(
+            "gold-versions kept its spool in the work store: {bytes} bytes in {:.0} s",
+            at.elapsed().as_secs_f64()
+        ),
+        Ok(None) => {}
+        Err(error) => eprintln!(
+            "gold-versions did not keep its spool, so a restart reads its inputs again: {error:#}"
+        ),
+    }
+    // The export's files are kept or no longer needed: the disk is the build's.
+    if let Err(error) = session.clear() {
+        eprintln!("gold-versions could not clear its spool export: {error:#}");
     }
 }
 
