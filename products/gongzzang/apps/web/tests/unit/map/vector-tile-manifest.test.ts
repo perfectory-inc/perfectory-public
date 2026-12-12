@@ -13,7 +13,8 @@ describe("foundation-platform vector tile runtime manifest consumer", () => {
   it("returns CSP origins for the Catalog and an environment's tile host", () => {
     const origins = resolveVectorTileAllowedOrigins({
       NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL: "https://foundation-platform.example.com/api",
-      NEXT_PUBLIC_TILES_MANIFEST_URL: "https://static.example.com/gold/vector-tiles/runtime-manifest.json",
+      NEXT_PUBLIC_TILES_MANIFEST_URL:
+        "https://static.example.com/gold/vector-tiles/runtime-manifest.json",
     });
 
     expect(origins).toEqual([

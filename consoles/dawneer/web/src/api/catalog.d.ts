@@ -1082,10 +1082,6 @@ export interface components {
             /** @description Korean zone name the source shipped, untranslated. Absent when the source was blank. */
             zone_name?: string | null;
         };
-        /** @description File asset payload supplied during vector tile manifest promote. */
-        /** @description Source record payload supplied during vector tile manifest promote. */
-        /** @description Per-layer artifact payload supplied during vector tile manifest promote. */
-        /** @description Request body for promoting a vector tile build into the active manifest slot. */
         ReadinessResponse: {
             database: string;
             /** @description How many shipped migrations the database is missing. Zero when `schema` is not `behind`. */
@@ -1112,7 +1108,6 @@ export interface components {
             /** @description primary legal-dong code shared by parcels that belong to the complex, when one is known. */
             primary_bjdong_code?: string | null;
         };
-        /** @description Request body for manually rolling back the active vector tile manifest. */
         /** @description Geospatial layer metadata assigned below an industrial complex. */
         SpatialLayerResponse: {
             /**
@@ -1214,7 +1209,6 @@ export interface components {
             /** @description Optional replacement human-readable industrial complex name. */
             name?: string | null;
         };
-        /** @description Per-layer vector tile artifact metadata inside the runtime manifest. */
         /** @description Dynamic `PostGIS` source response. */
         VectorTileDynamicPostgisResponse: {
             /** @description Must be `no_store` for the dynamic source. */
@@ -1224,8 +1218,6 @@ export interface components {
             /** @description Complete Martin tile URL template. */
             tiles_url_template: string;
         };
-        /** @description Lineage links required to audit a vector tile artifact. */
-        /** @description Runtime vector tile manifest consumed by Gongzzang map surfaces. */
         /** @description One v2 publication unit response. */
         VectorTilePublicationUnitResponse: {
             /**
