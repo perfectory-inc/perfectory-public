@@ -75,6 +75,34 @@ class CountFollowsTheLoad(unittest.TestCase):
             self.assertEqual(lifecycle["ignore_changes"], ["${desired_count}"], address)
 
 
+class EachServiceNamesItsCapacity(unittest.TestCase):
+    """Staff-only services on Fargate Spot, the sign-in and the daemon on demand (contract ecs.service_capacity_reason)."""
+
+    def test_the_contract_names_each_always_on_service_s_provider(self):
+        services = CONTRACT["dagster"]["services"]
+        providers = {
+            "webserver": services["webserver"]["capacity_provider"],
+            "daemon": services["daemon"]["capacity_provider"],
+            "code": CONTRACT["dagster"]["code_locations"]["foundation-aws"]["capacity_provider"],
+            "identity": CONTRACT["identity"]["service"]["capacity_provider"],
+        }
+        self.assertEqual(providers, {"webserver": "FARGATE_SPOT", "daemon": "FARGATE", "code": "FARGATE_SPOT", "identity": "FARGATE"})
+        self.assertIn("service_capacity_reason", CONTRACT["ecs"])
+
+    def test_a_service_runs_on_its_provider_and_a_new_one_replaces_it(self):
+        for address, provider, trigger in (
+                ("aws_ecs_service.dagster", "each.value.capacity_provider", "terraform_data.service_capacity"),
+                ("aws_ecs_service.code_server", "each.value.capacity_provider", "terraform_data.code_server_capacity"),
+                ("aws_ecs_service.identity", "local.identity_service.capacity_provider", None)):
+            service = body(address)
+            self.assertEqual(service["launch_type"], f'${{{provider} == "FARGATE" ? "FARGATE" : null}}', address)
+            self.assertIn(provider, references(service["dynamic"]), address)
+            if trigger:
+                [lifecycle] = service["lifecycle"]
+                self.assertIn(trigger, references(lifecycle["replace_triggered_by"]), address)
+        self.assertIn("local.service_capacity_providers", references(body("aws_ecs_cluster_capacity_providers.platform")["capacity_providers"]))
+
+
 class SizeFollowsWhatOneCopyNeeds(unittest.TestCase):
     def test_the_account_is_enrolled_as_the_contract_says(self):
         self.assertEqual(CONTRACT["sizing"]["compute_optimizer"], "Active")

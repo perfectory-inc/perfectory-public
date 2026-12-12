@@ -1,5 +1,6 @@
 """Every run task, and every task a run starts, runs on the contract's run capacity (aws-platform.contract.json
-ecs.run_capacity_provider_strategy; W128, owner 2026-12-04: Fargate Spot), and the always-on services on demand.
+ecs.run_capacity_provider_strategy; W128, owner 2026-12-04: Fargate Spot), and each always-on service on the provider
+its contract entry names (W136, owner 2026-12-11: the staff-only webserver and code server on Spot).
 
 The class this closes: a task placed on on-demand Fargate by a launch type no one chose. dagster-aws 0.29.27's
 get_task_kwargs_from_current_task copies the launch type of the task it runs in (ecs/tasks.py), so the run launcher
@@ -103,11 +104,16 @@ class RunCapacityTest(unittest.TestCase):
         self.assertTrue(all(each["capacityProvider"] in ("FARGATE", "FARGATE_SPOT") for each in STRATEGY), STRATEGY)
         self.assertNotIn("default_capacity_provider_strategy", body("aws_ecs_cluster_capacity_providers.platform"))
 
-    def test_the_always_on_services_stay_on_demand(self):
+    def test_each_always_on_service_runs_on_the_provider_its_contract_entry_names(self):
+        # On demand by a launch type, or the provider its contract entry names (ecs.service_capacity_reason, W136): no
+        # service takes a provider no one chose (test_aws_autoscaling.py holds the names and the wiring).
+        named = {"aws_ecs_service.dagster": "each.value.capacity_provider", "aws_ecs_service.code_server": "each.value.capacity_provider",
+                 "aws_ecs_service.identity": "local.identity_service.capacity_provider"}
         services = [address for address, _ in aws_stack.blocks() if address.startswith("aws_ecs_service.")]
-        self.assertTrue(services)
+        self.assertTrue(set(named) <= set(services))
         for address in services:
-            self.assertEqual(body(address).get("launch_type"), "FARGATE", address)
+            wanted = f'${{{named[address]} == "FARGATE" ? "FARGATE" : null}}' if address in named else "FARGATE"
+            self.assertEqual(body(address).get("launch_type"), wanted, address)
 
     def test_a_task_a_run_starts_takes_the_strategy_in_place_of_the_copied_launch_type(self):
         copied = {"cluster": "c", "launchType": "FARGATE",
