@@ -245,6 +245,10 @@
   "budget": {
     "name": "perfectory-platform-monthly",
     "limit_usd": "200",
+    "anomaly": {
+      "impact_usd": "10",
+      "reason": "W141 (owner 2026-12-12, free features): Cost Anomaly Detection (infra/aws cost-anomaly.tf) mails a service whose spend leaves its own daily pattern by at least this much in total, to the budget's address, once a day. 10 USD is about two days of the 92 to 200 USD a month the account runs at (above), so a runaway service is heard within days, not at the budget's 100, and a cent-sized wobble is not."
+    },
     "notifications": [
       { "type": "ACTUAL", "over_usd": "100" },
       { "type": "ACTUAL", "over_usd": "200" },

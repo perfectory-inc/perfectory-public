@@ -63,6 +63,7 @@ SERVICES = {
     "aws_cloudwatch_event_": "events",
     "aws_cloudwatch_log_": "logs",
     "aws_cloudwatch_metric_alarm": "cloudwatch",
+    "aws_ce_": "ce",
     "aws_cognito_": "cognito-idp",
     "aws_db_": "rds",
     "aws_default_security_group": "ec2",
