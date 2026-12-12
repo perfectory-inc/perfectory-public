@@ -1012,12 +1012,42 @@ T17_CHUNK_ROWS = 20_000_000  # rows of a side one aggregate pass reads
 T17_CELLS = 1024  # cells of a chunk's keys, each one aggregate
 
 
-def t17_relation(rule, catalog, table, names, condition, scope, edition):
-    """(a side's current rows of the chunk `scope` = (chunks, chunk, part) as a relation, the compared columns): the key
-    and the row hash, or the content columns when the rule needs a predicate; `edition` carried beside them."""
+LEGAL_DONG_SQL = "/opt/foundation-platform/current/crates/publisher/foundation-publisher-silver/src/legal_dong_code_change_stage"
+CODE_CHANGES = "lk.silver.legal_dong_code_change"
+
+
+def t17_renumbering(ask, table, held):
+    """(Basin's side of `table` with each PNU column under the code Lakekeeper's side holds for the same place, the codes
+    so moved), or None for a table without a PNU column (`pnu`, `*_pnu`). The official code change table renumbers,
+    read as every DuckDB stage reads it (legal_dong_code_change_stage: pair_rows.sql, then renumbered_into.sql with
+    Lakekeeper's codes as the served ones): a 1:1 change only, so 29 and 46 move to 12 (root ADR-0372, coordinator
+    2026-12-12 msg_4b03551dcdc9) and a split or merged dong stays and is a difference."""
+    columns = [c for c in held["old"] if (c == "pnu" or c.endswith("_pnu")) and c in held["new"]]
+    if not columns:
+        return None
+    ask(f"CREATE OR REPLACE TEMP TABLE code_changes AS SELECT kind, old_code, new_code, level, effective_date, source "
+        f"FROM {CODE_CHANGES} WHERE kind IN ('pair', 'supersession')", "the code change table")
+    with open(f"{LEGAL_DONG_SQL}/pair_rows.sql", encoding="utf-8") as file:
+        ask(file.read(), "the pairs in force")
+    ask("CREATE OR REPLACE TEMP TABLE served_codes AS " + " UNION ".join(
+        f"SELECT DISTINCT substr({c}, 1, 10) AS code FROM lk.{table} WHERE {c} IS NOT NULL" for c in columns),
+        "Lakekeeper's codes")
+    with open(f"{LEGAL_DONG_SQL}/renumbered_into.sql", encoding="utf-8") as file:
+        ask(file.read(), "the renumbering")
+    moved = ask("SELECT count(*) FROM renumbering WHERE src IN ("
+                + " UNION ".join(f"SELECT DISTINCT substr({c}, 1, 10) FROM basin.{table}" for c in columns) + ")",
+                "Basin's codes renumbered")[0][0]
+    joins = " ".join(f"LEFT JOIN renumbering r{i} ON substr(o.{c}, 1, 10) = r{i}.src" for i, c in enumerate(columns))
+    replaced = ", ".join(f"coalesce(r{i}.dst || substr(o.{c}, 11), o.{c}) AS {c}" for i, c in enumerate(columns))
+    return f"(SELECT o.* REPLACE ({replaced}) FROM basin.{table} o {joins}) renumbered", moved
+
+
+def t17_relation(rule, source, names, condition, scope, edition):
+    """(a side's current rows of the chunk `scope` = (chunks, chunk, part) of `source` as a relation, the compared
+    columns): the key and the row hash, or the content columns when the rule needs a predicate; `edition` carried beside."""
     chunks, chunk, part = scope
     below = condition + (f" AND {part} % {chunks} = {chunk}" if chunks > 1 else "")
-    sql, listed = current_hashed(rule, f"{catalog}.{table}", names, below, [edition] if edition else [])
+    sql, listed = current_hashed(rule, source, names, below, [edition] if edition else [])
     return f"({sql})", [column for column in listed if column != edition]
 
 
@@ -1033,8 +1063,8 @@ def t17_aggregates(ask, relations, table, names, condition, chunks, part, editio
     rows, differ = {"old": 0, "new": 0}, {}
     for chunk in range(chunks):
         sums = {}
-        for side, (rule, catalog) in relations.items():
-            relation, compared = t17_relation(rule, catalog, table, names, condition, (chunks, chunk, part), edition)
+        for side, (rule, source) in relations.items():
+            relation, compared = t17_relation(rule, source, names, condition, (chunks, chunk, part), edition)
             found = ask(f"SELECT {t17_cell(compared, key, chunks)}, {edition or 'NULL'}::VARCHAR, count(*), "
                         f"sum(hash({', '.join(compared)}))::VARCHAR FROM {relation} s GROUP BY ALL", f"{side} side's sums")
             sums[side] = {(cell, release): (count, total) for cell, release, count, total in found}
@@ -1050,8 +1080,8 @@ def t17_drill(ask, relations, table, names, condition, scope, cells, key, row, l
     """Adds the rows and keys of the chunk's differing `cells` one side holds and the other does not to `row`, with up to
     `limit` keys of each side's (sample_old_only, sample_new_only); only those cells' rows are held."""
     chunks = scope[0]
-    for side, (rule, catalog) in relations.items():
-        relation, compared = t17_relation(rule, catalog, table, names, condition, scope, None)
+    for side, (rule, source) in relations.items():
+        relation, compared = t17_relation(rule, source, names, condition, scope, None)
         ask(f"CREATE OR REPLACE TEMP TABLE t17_{side} AS SELECT {', '.join(compared)} FROM {relation} s "
             f"WHERE {t17_cell(compared, key, chunks)} IN ({', '.join(str(cell) for cell in cells)})", f"{side} side's cells")
     keyed = bool(key) and all(column in compared for column in key)
@@ -1122,17 +1152,21 @@ def t17_one(run, contract, table, declared, limit):
         sizes = [ask(f"SELECT count(*) FROM {c}.{table}", f"rows of {c}")[0][0] for c in ("basin", "lk")]
         chunks = 1 if contract.get("current_row_predicate") else max(1, -(-max(sizes) // T17_CHUNK_ROWS))
         part = f"hash({', '.join(key or names)})"
+        sources = {"old": f"basin.{table}", "new": f"lk.{table}"}
+        renumbered = t17_renumbering(ask, table, held)
+        if renumbered:
+            sources["old"], row["renumbered_codes"] = renumbered
         for _attempt in ("at the common release", "current against current"):
             relations = {}
-            for side, catalog in (("old", "basin"), ("new", "lk")):  # a side keeping no versions (Basin gold) is its rows
+            for side in ("old", "new"):  # a side keeping no versions (Basin gold) is its rows
                 rule = contract if not newest or newest[0] in held[side] else {**contract, "current_rows_sql": None}
-                relations[side] = (rule, catalog)
+                relations[side] = (rule, sources[side])
             found = t17_aggregates(ask, relations, table, names, condition, chunks, part, edition, key)
             row["old_rows"], row["new_rows"] = found["rows"]["old"], found["rows"]["new"]
             if row["upto"] is None or row["upto"].startswith("no common") or 0 not in (row["old_rows"], row["new_rows"]):
                 break
             row["upto"], condition = f"no common release: old {heads[0]}, new {heads[1]}", "TRUE"
-        compared = t17_relation(*relations["new"], table, names, condition, (chunks, 0, part), None)[1]
+        compared = t17_relation(*relations["new"], names, condition, (chunks, 0, part), None)[1]
         keyed = bool(key) and all(column in compared for column in key)
         row["cells_differ"] = sum(len(cells) for cells in found["differ"].values())
         for name in ("rows_old_only", "rows_new_only", *(("keys_old_only", "keys_new_only", "shared_keys_hash_differs")
