@@ -60,6 +60,8 @@ const FLOORS: &str = "profile_floors";
 const UNITS: &str = "profile_units";
 const UNIT_PNUS: &str = "profile_unit_pnus";
 const PRICES: &str = "profile_prices";
+/// The price table's current rows as the spool read them once (`read_prices`).
+const PRICE_ROWS_FILE: &str = "profile_price_rows.parquet";
 /// What the read dropped, `(name, breaches, judged)`, for the checks that report it.
 const READ_COUNTS: &str = "building_profile_read";
 const WITHOUT_PNU: &str = "register_rows_without_pnu";
@@ -437,11 +439,10 @@ fn refuse_keys(connection: &Connection, table: &str, key: &str, name: &str) -> a
     Ok(())
 }
 
-/// Reads the floors, the unit areas and the prices at `source`.
+/// Reads the floors and the unit areas at `source`.
 ///
-/// Each is read by its contract's current rows into `profile_floor_rows`, `profile_area_rows` and
-/// `profile_price_rows`, refusing what the Spark job refuses; each input's read time goes into
-/// `read_millis`.
+/// Each is read by its contract's current rows into `profile_floor_rows` and `profile_area_rows`,
+/// refusing what the Spark job refuses; each input's read time goes into `read_millis`.
 fn read_details(
     connection: &Connection,
     source: &Source<'_>,
@@ -476,10 +477,27 @@ fn read_details(
         bad_areas == 0,
         "area_m2 must be finite and non-negative ({bad_areas} areas)"
     );
+    Ok(())
+}
 
+/// Reads the prices at `source` once, by their contract's current rows, into a file under
+/// `dir_text` that `profile_price_rows` reads, refusing what the Spark job refuses; the read time
+/// goes into `read_millis`.
+///
+/// The price table's current rows are every unit's every reference date (188,703,587 rows of
+/// 202606, 2026-12-11): a table of them in the engine would hold the memory every other statement
+/// of the spool needs, so they are written once and read from the file.
+fn read_prices(
+    connection: &Connection,
+    source: &Source<'_>,
+    dir_text: &str,
+    read_millis: &mut BTreeMap<String, u64>,
+) -> anyhow::Result<()> {
     let at = Instant::now();
+    let file = format!("{dir_text}/{PRICE_ROWS_FILE}");
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE profile_price_rows AS {};",
+        "COPY ({}) TO '{file}' (FORMAT parquet, COMPRESSION zstd); \
+         CREATE OR REPLACE VIEW profile_price_rows AS SELECT * FROM read_parquet('{file}');",
         current_prices(
             connection,
             source,
@@ -487,8 +505,7 @@ fn read_details(
         )?
     ))?;
     read_millis.insert(PRICE_SOURCE.to_owned(), elapsed(at));
-    refuse_prices(connection, "profile_price_rows")?;
-    Ok(())
+    refuse_prices(connection, "profile_price_rows")
 }
 
 /// Reads every input at `source` and spools the build's tables into `dir_text`; returns each input's
@@ -550,18 +567,27 @@ pub fn spool(
 
     read_details(connection, source, &mut read_millis)?;
 
-    connection.execute_batch(&format!("{unit_areas_sql}\n{roofs_sql}"))?;
+    // Each table goes as soon as the last statement that reads it has run: the spool holds the
+    // national registers at once, and what it keeps is memory the next statement does not have.
+    connection.execute_batch(&format!(
+        "{unit_areas_sql}\n{roofs_sql}\nDROP TABLE profile_area_rows;"
+    ))?;
     spool_by_sido(connection, &buildings_query, dir_text, BUILDINGS)?;
+    connection.execute_batch("DROP TABLE profile_roofs; DROP TABLE profile_title_rows;")?;
     spool_by_sido(connection, &floors_query, dir_text, FLOORS)?;
-    spool_by_sido(connection, &units_query, dir_text, UNITS)?;
-    spool_by_sido(connection, UNIT_PNUS_QUERY, dir_text, UNIT_PNUS)?;
-    spool_by_sido(connection, PRICES_QUERY, dir_text, PRICES)?;
-
     let floors = count(connection, "SELECT count(*) FROM profile_floor_rows")?;
     let unlinked_floors = count(
         connection,
         "SELECT count(*) FROM profile_floor_rows WHERE mgm_bldrgst_pk NOT IN (SELECT mgm_bldrgst_pk FROM profile_titles)",
     )?;
+    connection.execute_batch("DROP TABLE profile_floor_rows;")?;
+    spool_by_sido(connection, &units_query, dir_text, UNITS)?;
+    spool_by_sido(connection, UNIT_PNUS_QUERY, dir_text, UNIT_PNUS)?;
+    connection.execute_batch("DROP TABLE profile_unit_areas; DROP TABLE profile_unit_rows;")?;
+
+    read_prices(connection, source, dir_text, &mut read_millis)?;
+    spool_by_sido(connection, PRICES_QUERY, dir_text, PRICES)?;
+
     let units = count(connection, "SELECT count(*) FROM profile_placed")?;
     let unlinked_units = count(
         connection,
@@ -572,10 +598,7 @@ pub fn spool(
          INSERT INTO {READ_COUNTS} VALUES ('{WITHOUT_PNU}', {}, {}), \
            ('{UNLINKED_FLOORS}', {unlinked_floors}, {floors}), \
            ('{UNLINKED_UNITS}', {unlinked_units}, {units}); \
-         DROP TABLE profile_title_rows; DROP TABLE profile_unit_rows; DROP TABLE profile_floor_rows; \
-         DROP TABLE profile_area_rows; DROP TABLE profile_price_rows; DROP TABLE profile_unit_areas; \
-         DROP TABLE profile_roofs; DROP TABLE profile_placed; \
-         DROP TABLE profile_titles;",
+         DROP VIEW profile_price_rows; DROP TABLE profile_placed; DROP TABLE profile_titles;",
         titles_without_pnu + units_without_pnu,
         titles_read + units_read,
     ))?;
