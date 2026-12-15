@@ -78,6 +78,7 @@
       },
       "readers": [
         {"path": "crates/publisher/foundation-publisher-by-pnu/src/by_pnu_serving_pins.rs", "reads": 1, "kept_by": "baking-", "reason": "load_baked_snapshot: the snapshot a generation pinned; pin_bake tags it first"},
+        {"path": "crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/bake.rs", "reads": 1, "kept_by": null, "reason": "plan_shards: the settled head (root ADR-0615 decision 2-7, partition_states::settled_head), read from the metadata it was chosen from; the shards that bake the plan pin it with baking- before they read it, and an expired one is refused (\"no longer holds snapshot\"), never planned"},
         {"path": "infra/lakehouse/spark/jobs/lakehouse_snapshot_pins.py", "reads": 1, "kept_by": "foundation-gold-input-", "reason": "read_pinned_iceberg: the current pins (heads this run) and the previous pins an incremental rebuild compares against"},
         {"path": "infra/lakehouse/spark/jobs/gold_incremental.py", "reads": 2, "kept_by": "foundation-gold-input-", "reason": "read_appended: the appends from the previous pin to the head; a chain with a gap is not an append span and the run compares the two snapshots instead"},
         {"path": "infra/lakehouse/spark/jobs/by_pnu_panel_delta.py", "reads": 1, "kept_by": "served-", "reason": "snapshot_frame: the reflected snapshot and the current one; a missing one refuses the change set (exit 3)"},

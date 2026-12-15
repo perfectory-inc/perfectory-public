@@ -241,7 +241,7 @@ async fn release() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gold_versions_commit::SidoState;
+    use foundation_publisher_core::partition_states::SidoState;
 
     #[test]
     fn a_sido_s_input_version_is_its_rows_and_sum_or_its_build_version() {

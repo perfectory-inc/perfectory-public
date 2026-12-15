@@ -324,7 +324,7 @@ pub struct PackEntry {
     pub outcome: String,
 }
 
-/// Prints the shards a generation bake of the lane's current Gold snapshot runs, planned from its
+/// Prints the shards a generation bake of the lane's settled Gold head runs, planned from its
 /// manifests (`lakehouse_snapshot_scan::shard_plan`), to `<lane>_PACK_SHARD_PLAN_PATH`: one JSON
 /// object with the snapshot it pins,
 /// the snapshot's record count, the export's row cap, and each shard's prefix and the most rows
@@ -337,10 +337,14 @@ pub async fn plan_shards(lane: ByPnuLane) -> anyhow::Result<()> {
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
         .await
         .context("failed to configure the Iceberg catalog")?;
-    let snapshot = catalog
-        .load_current_snapshot_manifest_list(table)
+    // The head the bake reflects (root ADR-0615 decision 2-7), as `by_pnu_serving_state` reads it.
+    let settled = foundation_publisher_core::partition_states::settled_head(&catalog, table)
         .await?
-        .with_context(|| format!("{table} has no current snapshot to plan"))?;
+        .with_context(|| format!("{table} has no snapshot to plan"))?;
+    let snapshot = catalog
+        .load_snapshot_manifest_list(table, settled)
+        .await?
+        .with_context(|| format!("{table} no longer holds snapshot {settled}"))?;
     let lakehouse = TableReader::for_table(table).await?;
     let max_rows = u64::try_from(MAX_ROWS_PER_RUN)?;
     let (shards, records) = crate::lakehouse_snapshot_scan::plan_snapshot_shards(

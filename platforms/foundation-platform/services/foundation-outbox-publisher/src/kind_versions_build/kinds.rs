@@ -11,7 +11,7 @@ pub(crate) const REGISTER_MASTERS_BUILD: KindBuild = KindBuild {
     job: "build-parcel-register-masters-versions",
     partitioning: Partitioning::Sido {
         stage: &REGISTER_MASTERS,
-        per_sido_commits: false,
+        per_sido_commits: true,
     },
 };
 
@@ -23,7 +23,7 @@ pub(crate) const DEMOLITIONS_BUILD: KindBuild = KindBuild {
     job: "build-parcel-demolitions-versions",
     partitioning: Partitioning::Sido {
         stage: &DEMOLITIONS,
-        per_sido_commits: false,
+        per_sido_commits: true,
     },
 };
 
@@ -35,7 +35,7 @@ pub(crate) const ENERGY_BUILD: KindBuild = KindBuild {
     job: "build-parcel-energy-versions",
     partitioning: Partitioning::Sido {
         stage: &ENERGY,
-        per_sido_commits: false,
+        per_sido_commits: true,
     },
 };
 
@@ -47,7 +47,7 @@ pub(crate) const SUB_PARCELS_BUILD: KindBuild = KindBuild {
     job: "build-parcel-sub-parcels-versions",
     partitioning: Partitioning::Sido {
         stage: &SUB_PARCELS,
-        per_sido_commits: false,
+        per_sido_commits: true,
     },
 };
 
@@ -59,7 +59,7 @@ pub(crate) const BUILDING_PERMITS_BUILD: KindBuild = KindBuild {
     job: "build-parcel-building-permits-versions",
     partitioning: Partitioning::Sido {
         stage: &BUILDING_PERMITS,
-        per_sido_commits: false,
+        per_sido_commits: true,
     },
 };
 
@@ -74,7 +74,7 @@ pub(crate) const PARCEL_PANEL_BUILD: KindBuild = KindBuild {
     job: "build-parcel-panel-versions",
     partitioning: Partitioning::Sido {
         stage: &PANEL,
-        per_sido_commits: false,
+        per_sido_commits: true,
     },
 };
 
@@ -114,7 +114,7 @@ pub(crate) const FACTORIES_BUILD: KindBuild = KindBuild {
     job: "build-parcel-factories-versions",
     partitioning: Partitioning::Sido {
         stage: &FACTORIES,
-        per_sido_commits: false,
+        per_sido_commits: true,
     },
 };
 
