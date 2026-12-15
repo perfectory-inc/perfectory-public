@@ -1018,12 +1018,13 @@ LEGAL_DONG_SQL = "/opt/foundation-platform/current/crates/publisher/foundation-p
 CODE_CHANGES = "lk.silver.legal_dong_code_change"
 
 
-def t17_renumbering(ask, table, held):
+def t17_renumbering(ask, contract, table, held, condition):
     """(Basin's side of `table` with each PNU column under the code Lakekeeper's side holds for the same place, the codes
     so moved), or None for a table without a PNU column (`pnu`, `*_pnu`). The official code change table renumbers,
     read as every DuckDB stage reads it (legal_dong_code_change_stage: pair_rows.sql, then renumbered_into.sql with
-    Lakekeeper's codes as the served ones): a 1:1 change only, so 29 and 46 move to 12 (root ADR-0372, coordinator
-    2026-12-12 msg_4b03551dcdc9) and a split or merged dong stays and is a difference."""
+    the codes of Lakekeeper's current rows, under `condition`, as the served ones: its removed rows still hold the
+    codes a renumbering left, and a served code is never translated): a 1:1 change only, so 29 and 46 move to 12 (root
+    ADR-0372, coordinator 2026-12-12 msg_4b03551dcdc9) and a split or merged dong stays and is a difference."""
     columns = [c for c in held["old"] if (c == "pnu" or c.endswith("_pnu")) and c in held["new"]]
     if not columns:
         return None
@@ -1031,9 +1032,12 @@ def t17_renumbering(ask, table, held):
         f"FROM {CODE_CHANGES} WHERE kind IN ('pair', 'supersession')", "the code change table")
     with open(f"{LEGAL_DONG_SQL}/pair_rows.sql", encoding="utf-8") as file:
         ask(file.read(), "the pairs in force")
+    newest = ((contract.get("current_row_latest") or {}).get("newest_first") or [None])[0]
+    rule = contract if contract.get("current_rows_sql") and newest in held["new"] else {**contract, "current_rows_sql": None}
+    current, _ = current_hashed(rule, f"lk.{table}", columns, condition)
     ask("CREATE OR REPLACE TEMP TABLE served_codes AS " + " UNION ".join(
-        f"SELECT DISTINCT substr({c}, 1, 10) AS code FROM lk.{table} WHERE {c} IS NOT NULL" for c in columns),
-        "Lakekeeper's codes")
+        f"SELECT DISTINCT substr({c}, 1, 10) AS code FROM ({current}) WHERE {c} IS NOT NULL" for c in columns),
+        "the codes of Lakekeeper's current rows")
     with open(f"{LEGAL_DONG_SQL}/renumbered_into.sql", encoding="utf-8") as file:
         ask(file.read(), "the renumbering")
     moved = ask("SELECT count(*) FROM renumbering WHERE src IN ("
@@ -1155,7 +1159,7 @@ def t17_one(run, contract, table, declared, limit):
         chunks = 1 if contract.get("current_row_predicate") else max(1, -(-max(sizes) // T17_CHUNK_ROWS))
         part = f"hash({', '.join(key or names)})"
         sources = {"old": f"basin.{table}", "new": f"lk.{table}"}
-        renumbered = t17_renumbering(ask, table, held)
+        renumbered = t17_renumbering(ask, contract, table, held, condition)
         if renumbered:
             sources["old"], row["renumbered_codes"] = renumbered
         for _attempt in ("at the common release", "current against current"):
