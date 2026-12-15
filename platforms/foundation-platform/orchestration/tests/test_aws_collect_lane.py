@@ -1122,8 +1122,53 @@ class TheCanonicalLoadFollowsItsGoldBuild(unittest.TestCase):
 
 
 class ADeclaredRebuild(unittest.TestCase):
-    """Root ADR-0124, 2026-12-10 addendum: the reconciler makes a table again, empty, in the apply that declares its
-    rebuild; the id is in the code version of the table's asset, so Dagster runs its lane, which loads it again."""
+    """Root ADR-0124, 2026-12-10 addendum and 2026-12-15 addendum 5: the reconciler starts a table's rebuild on a branch
+    in the apply that declares it; the id is in the code version of the table's asset, so Dagster runs its lane, which
+    loads the branch, and its contract step publishes it."""
+
+    DECLARATION = {"lanes": {"writer": {"write": ["silver.a_rebuilt_table", "silver.kept"], "select": ["silver.read"]},
+                             "reader": {"select": ["silver.a_rebuilt_table"]}}}
+
+    def test_only_the_lane_that_writes_a_rebuilt_table_sees_its_branch(self):
+        with mock.patch.object(collect_lane, "rebuilds", return_value={"silver.a_rebuilt_table": "2099-01-01",
+                                                                      "silver.other": "2099-01-02"}):
+            self.assertEqual(collect_lane.rebuild_branches("writer", self.DECLARATION),
+                             {"silver.a_rebuilt_table": "rebuild-2099-01-01"})
+            self.assertEqual(collect_lane.rebuild_setting("writer", self.DECLARATION),
+                             "silver.a_rebuilt_table=rebuild-2099-01-01")
+            self.assertEqual(collect_lane.rebuild_setting("reader", self.DECLARATION), "none",
+                             "a reader of the table reads main")
+            self.assertEqual(collect_lane.rebuild_setting("unknown", self.DECLARATION), "none")
+
+    def test_a_lane_that_rebuilds_nothing_publishes_nothing(self):
+        def never(*_args, **_kwargs):
+            raise AssertionError("no command for a lane that rebuilds nothing")
+
+        with mock.patch.object(collect_lane, "rebuild_branches", return_value={}):
+            self.assertEqual(collect_lane.publish_rebuilds("writer", None, program="publisher", run=never), [])
+
+    def test_the_publish_runs_the_publisher_with_the_lane_s_rebuilds_and_fails_on_a_refusal(self):
+        seen = []
+
+        def run(argv, **kwargs):
+            seen.append((argv, kwargs["env"][collect_lane.REBUILD_BRANCHES_ENV]))
+            return types.SimpleNamespace(returncode=0, stdout='{"published": {"table": "silver.a_rebuilt_table"}}\n',
+                                         stderr="")
+
+        with mock.patch.object(collect_lane, "rebuilds", return_value={"silver.a_rebuilt_table": "2099-01-01"}), \
+                mock.patch.object(collect_lane, "lakekeeper_declaration", return_value=self.DECLARATION), \
+                mock.patch.object(collect_lane, "catalog_client", return_value={}):
+            self.assertEqual(collect_lane.publish_rebuilds("writer", None, program="publisher", run=run),
+                             [{"published": {"table": "silver.a_rebuilt_table"}}])
+            self.assertEqual(seen, [(["publisher", "lakehouse-rebuild-publish"],
+                                     "silver.a_rebuilt_table=rebuild-2099-01-01")])
+
+            def refused(_argv, **_kwargs):
+                return types.SimpleNamespace(returncode=1, stdout="", stderr="it holds no row")
+
+            with self.assertRaises(collect_lane.RunFailed) as raised:
+                collect_lane.publish_rebuilds("writer", None, program="publisher", run=refused)
+            self.assertIn("it holds no row", str(raised.exception))
 
     def test_its_id_gives_the_table_s_asset_a_new_code_version(self):
         bare = {"platform_files": {}}

@@ -134,7 +134,7 @@ resource "aws_ecs_task_definition" "reconciler" {
 }
 
 # Runs when its definition changes: a new image, or a new declaration; and on every dispatched apply (rebuild_request is
-# its run id; rebuild-table.py dispatches one after dropping a table). A failed run (drift in
+# its run id). A failed run (drift in
 # fail mode, a refused call) fails the apply and stays tainted, so the next apply runs it again.
 resource "terraform_data" "reconcile" {
   count = var.code_location_image == null ? 0 : 1

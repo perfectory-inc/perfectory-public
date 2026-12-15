@@ -36,7 +36,7 @@ variable "code_location_image" {
 }
 
 variable "rebuild_request" {
-  description = "aws-apply's run id when it was dispatched (rebuild-table.py dispatches it after a drop): a new value runs the reconciler, which makes a dropped table again. Empty on a release's apply."
+  description = "aws-apply's run id when it was dispatched: a new value runs the reconciler again. Empty on a release's apply."
   type        = string
   default     = ""
 }

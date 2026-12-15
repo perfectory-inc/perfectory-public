@@ -12,13 +12,18 @@ group's, or the pushed range's) to this tree; steps it allows one by one, the re
 The reconciler takes a step in two ways (services/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs):
 it adds the optional primitive columns the contract declares, each at its declared place (the live columns keep their
 order), it makes optional a required column the contract has optional (2026-12-11 addendum 4, Iceberg's
-makeColumnOptional), and it makes again, empty, a table whose rebuild id (config/lakekeeper-prod.contract.json
-reconciler.rebuild) changed. Any other change of a declared table's columns (a required one, a list or other nested one,
-a changed type, an optional one made required, a removed, renamed or reordered one), and any change of
-the rule its rows pile up under (root ADR-0286: the rows written under one rule are not rows of another; #2204 turned
-an editions table into a latest-per-key one), must change the table's rebuild id in the same change. A rebuild names a declared table and never migrated state, whose ids are
-served (config/lakekeeper-prod.contract.json migrated_state). With no base (a dispatched or scheduled run) it says so
-and passes.
+makeColumnOptional), and it starts the rebuild of a table whose rebuild id (config/lakekeeper-prod.contract.json
+reconciler.rebuild) changed. A change of the rule a declared table's rows pile up under (root ADR-0286: the rows written
+under one rule are not rows of another; #2204 turned an editions table into a latest-per-key one) must change the
+table's rebuild id in the same change.
+
+A rebuild is built on a branch of the same table and published by its writer's contract step (2026-12-15 addendum 5),
+so it keeps the table's schema and needs that writer: any other change of a declared table's columns (a required one, a
+list or other nested one, a changed type, an optional one made required, a removed, renamed or reordered one) is
+refused, rebuild or not, and a new rebuild id is refused for a table whose one writer is not an AWS load lane that runs
+whole (no files, slices or task) with a data contract for the table. A rebuild names a declared table and never migrated
+state, whose ids are served (config/lakekeeper-prod.contract.json migrated_state). With no base (a dispatched or
+scheduled run) it says so and passes.
 """
 
 from __future__ import annotations
@@ -40,6 +45,8 @@ DEFINITIONS = f"{AREA}/definitions"
 FAMILIES = f"{AREA}/infra/lakehouse/contracts"
 CATALOG = f"{AREA}/config/lakekeeper-prod.contract.json"
 DECLARATION = f"{AREA}/config/lakekeeper-declaration.v1.json"
+PLATFORM = f"{AREA}/config/aws-platform.contract.json"
+DATA_CONTRACTS = f"{AREA}/contracts/data"
 
 
 def columns(contract: dict) -> list[tuple[str, str, bool]]:
@@ -81,13 +88,29 @@ def appended(before: list, after: list) -> bool:
     return evolved and pending is None
 
 
+def publishers(declaration: dict, platform: dict, contracts: set[str]) -> set[str]:
+    """The tables whose rebuild their writer publishes (2026-12-15 addendum 5): each written (the declaration's write
+    grant: one writer) by an AWS load lane that starts on its inputs and runs whole, no files, slices or task, so its
+    run writes the branch and its contract step, which needs the table's data contract in `contracts`, publishes it
+    (orchestration/dagster/aws/definitions.py contract_definitions)."""
+    lanes = platform["collect"]["lanes"]
+    found = set()
+    for job_id, grants in declaration["lanes"].items():
+        lane = lanes.get(job_id)
+        if lane is None or lane.get("started_by") != "inputs" or any(key in lane for key in ("files", "slices", "task")):
+            continue
+        found.update(table for table in grants.get("write", []) if table in contracts)
+    return found
+
+
 def refusals(base: dict, head: dict, base_rebuild: dict, head_rebuild: dict, declared: set[str],
-             migrated: set[str], held: set[str] | None = None) -> list[str]:
+             migrated: set[str], held: set[str] | None = None, published: set[str] | None = None) -> list[str]:
     """What the next apply could not do: each declared table's change of columns that is not appended optional
-    columns, or of its rows' rule, without a changed rebuild id; and each rebuild of an undeclared table or of
-    migrated state. `held` is what the catalog held at the base (None: every declared table): a declared table it
-    did not hold is made new from its contract, whatever an older contract under its name said (a by-PNU lane's
-    takeover gives its versions table the Basin Gold's name, root ADR-0564 §6-4, ADR-0635 B5)."""
+    columns, rebuild or not; each change of its rows' rule without a changed rebuild id; and each rebuild of an
+    undeclared table or of migrated state, and each new one no writer publishes (`published`, publishers(); None:
+    every table). `held` is what the catalog held at the base (None: every declared table): a declared table it did
+    not hold is made new from its contract, whatever an older contract under its name said (a by-PNU lane's takeover
+    gives its versions table the Basin Gold's name, root ADR-0564 §6-4, ADR-0635 B5)."""
     found = []
     judged = declared if held is None else declared & held
     for table in sorted(head_rebuild):
@@ -95,18 +118,23 @@ def refusals(base: dict, head: dict, base_rebuild: dict, head_rebuild: dict, dec
             found.append(f"{table}: a rebuild of a table the Lakekeeper declaration does not hold")
         if table in migrated:
             found.append(f"{table}: migrated state is never rebuilt from Bronze (its ids are served)")
+        if published is not None and table not in published and head_rebuild[table] != base_rebuild.get(table):
+            found.append(f"{table}: a rebuild is built on a branch and published by its writer's contract step, and "
+                         "the table's one writer is not an AWS load lane that runs whole (no files, slices or task) "
+                         "with the table's data contract (root ADR-0124, 2026-12-15 addendum 5)")
     for table in sorted(judged & base.keys() & head.keys()):
         before, after = columns(base[table]), columns(head[table])
-        changed = []
         if before != after and not appended(before, after):
-            changed.append(f"columns {before} become {after} (the reconciler only adds optional primitive columns "
-                           "and makes required ones optional, the live ones kept in their order)")
-        if row_rule(base[table]) != row_rule(head[table]):
-            changed.append(f"its rows' rule {row_rule(base[table])} becomes {row_rule(head[table])}")
-        if not changed or (head_rebuild.get(table) and head_rebuild.get(table) != base_rebuild.get(table)):
+            found.append(f"{table}: columns {before} become {after}: the reconciler only adds optional primitive "
+                         "columns and makes required ones optional, the live ones kept in their order, and a rebuild "
+                         "keeps the table's schema, since it is built on a branch of the same table (root ADR-0124, "
+                         "2026-12-15 addendum 5): make the change such an evolution, or give the reconciler the "
+                         "evolution Iceberg allows (a rename, a removal, a type promotion)")
+        if row_rule(base[table]) == row_rule(head[table]) or (
+                head_rebuild.get(table) and head_rebuild.get(table) != base_rebuild.get(table)):
             continue
-        found.append(f"{table}: {'; '.join(changed)}: this change declares the table's rebuild (a new id under "
-                     f"{CATALOG} reconciler.rebuild)")
+        found.append(f"{table}: its rows' rule {row_rule(base[table])} becomes {row_rule(head[table])}: this change "
+                     f"declares the table's rebuild (a new id under {CATALOG} reconciler.rebuild)")
     return found
 
 
@@ -167,9 +195,12 @@ def main(argv: list[str] | None = None) -> int:
     base_catalog = at_base(args.root, base, CATALOG) or {}
     head = json.loads((args.root / CONTRACTS).read_text(encoding="utf-8"))["contracts"]
     base_contracts = (at_base(args.root, base, CONTRACTS) or {}).get("contracts", {})
+    contracts = {path.name.removesuffix(".odcs.yaml") for path in (args.root / DATA_CONTRACTS).glob("*.odcs.yaml")}
+    published = publishers(json.loads(declaration.read_text(encoding="utf-8")),
+                           json.loads((args.root / PLATFORM).read_text(encoding="utf-8")), contracts)
     found = refusals(base_contracts, head, base_catalog.get("reconciler", {}).get("rebuild", {}),
                      head_catalog["reconciler"].get("rebuild", {}), declared,
-                     set(head_catalog.get("migrated_state", {}).get("tables", {})), held_at(args.root, base))
+                     set(head_catalog.get("migrated_state", {}).get("tables", {})), held_at(args.root, base), published)
     for line in found:
         print(f"lakekeeper-migration-check: {line}")
     print(f"lakekeeper-migration-check: {len(declared)} declared tables judged against {base[:9]}: "
