@@ -9,7 +9,10 @@
 //!    properties every declared table holds: its retention and target file size, which Iceberg's
 //!    own maintenance reads (`lakehouse-maintenance.contract.json` `aws.table_properties`, root
 //!    ADR-0632);
-//! 5. registers each lane's principal and grants it what the declaration says on each table.
+//! 5. registers each lane's principal and grants it what the declaration says on each table, and
+//!    takes back from a declared lane a grant its declaration no longer holds: a lane that stops
+//!    reading or writing a table loses it in the deploy that says so (W136, 2026-12-15: two lanes
+//!    whose host twins left kept a select they no longer declared, and the deploy failed on it).
 //!
 //! It brings a declared table to a changed contract in the deploy that carries the contract (root
 //! ADR-0124, 2026-12-10 addenda): it adds the optional columns the contract declares, each at its
@@ -21,8 +24,8 @@
 //! and publishes it when its contract passes. CI refuses any other change of a declared table's
 //! columns (`scripts/ci/lakekeeper-migration-check.py`).
 //!
-//! It removes nothing else. What it would have to remove or change is drift: a namespace, table or
-//! grant the declaration does not hold, a declared table whose schema is not its contract's or
+//! It removes nothing else. What it would have to remove or change is drift: a namespace or table
+//! the declaration does not hold, a grant to a principal that is no declared lane, a declared table whose schema is not its contract's or
 //! that holds a declared property at another value, a
 //! warehouse whose profile is not the declaration's (its key prefix cannot change). Drift fails
 //! the run in `fail` mode (prod) and is only printed in `report` mode (dev, whose probes make
@@ -227,20 +230,23 @@ fn declared_grants(declaration: &Declaration, table: &str) -> BTreeSet<Grant> {
         .collect()
 }
 
-/// The grants to make (declared, not live) and the drift (live, not declared). The operator's own
-/// assignments (its ownership of what it created) are neither.
+/// The grants to make (declared, not live), the grants to take back (live, not declared, held by a
+/// declared lane: the declaration is the whole of what a lane may do) and the drift (live, not
+/// declared, held by a principal no lane is). The operator's own assignments (its ownership of what
+/// it created) are none of them.
 fn grant_changes(
     live: &BTreeSet<Grant>,
-    declared: &BTreeSet<Grant>,
-    operator: &str,
-) -> (Vec<Grant>, Vec<Grant>) {
+    declaration: &Declaration,
+    table: &str,
+) -> (Vec<Grant>, Vec<Grant>, Vec<Grant>) {
+    let declared = declared_grants(declaration, table);
     let missing = declared.difference(live).cloned().collect();
-    let extra = live
-        .difference(declared)
-        .filter(|(_, user)| user != operator)
+    let (revoke, extra) = live
+        .difference(&declared)
+        .filter(|(_, user)| *user != declaration.operator)
         .cloned()
-        .collect();
-    (missing, extra)
+        .partition(|(_, user)| declaration.lanes.contains_key(user));
+    (missing, revoke, extra)
 }
 
 /// A column by name, type and required (its field id is the catalog's to assign).
@@ -813,11 +819,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 (item["type"].as_str().unwrap_or("").to_owned(), who)
             })
             .collect();
-        let (missing, extra) = grant_changes(
-            &live,
-            &declared_grants(&declaration, table),
-            &declaration.operator,
-        );
+        let (missing, revoke, extra) = grant_changes(&live, &declaration, table);
         if !missing.is_empty() {
             let writes: Vec<Value> = missing
                 .iter()
@@ -828,6 +830,23 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             println!(
                 "{}",
                 json!({"made": "grants", "table": table, "grants": missing})
+            );
+        }
+        if !revoke.is_empty() {
+            let deletes: Vec<Value> = revoke
+                .iter()
+                .map(|(kind, user)| json!({"type": kind, "user": user}))
+                .collect();
+            api.call(
+                Method::POST,
+                &path,
+                Some(&json!({"deletes": deletes})),
+                DONE,
+            )
+            .await?;
+            println!(
+                "{}",
+                json!({"revoked": "grants", "table": table, "grants": revoke})
             );
         }
         drift.extend(
