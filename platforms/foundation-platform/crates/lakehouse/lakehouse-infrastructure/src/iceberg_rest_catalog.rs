@@ -7,9 +7,14 @@
 mod allowed_tables;
 mod columns;
 mod commits;
+mod rebuild;
 mod table_source;
 
 pub use allowed_tables::{AllowedTables, AllowedTablesSetting, ALLOWED_TABLES_ENV, NO_TABLES};
+pub use rebuild::{
+    onto_branch, rebuild_branch, stale_durable_copies, RebuildBranches, RebuildBranchesSetting,
+    RebuildPublished, RebuildStart, REBUILD_BRANCHES_ENV, REBUILD_BRANCH_KEEPS, REBUILD_MARK,
+};
 pub use table_source::TableMetadataSource;
 
 pub use columns::IcebergColumn;
@@ -186,6 +191,8 @@ pub struct IcebergRestCatalog {
     audit: ResilienceAudit,
     source: Option<Arc<dyn TableMetadataSource>>,
     allowed: AllowedTables,
+    /// The declared rebuilds this run writes, each table's branch seen as its `main` (rebuild.rs).
+    rebuilds: RebuildBranches,
 }
 
 impl IcebergRestCatalog {
@@ -216,7 +223,16 @@ impl IcebergRestCatalog {
             audit: ResilienceAudit::new(PROVIDER),
             source: None,
             allowed: AllowedTables::from_env()?,
+            rebuilds: RebuildBranches::from_env()?,
         })
+    }
+
+    /// This client with `rebuilds` as the run's declared rebuilds in place of its environment's
+    /// (`RebuildBranches`).
+    #[must_use]
+    pub fn with_rebuild_branches(mut self, rebuilds: RebuildBranches) -> Self {
+        self.rebuilds = rebuilds;
+        self
     }
 
     /// This client with `allowed` as the run's list of tables in place of its environment's (`AllowedTables`).
@@ -478,8 +494,16 @@ impl IcebergRestCatalog {
         let Some(payload) = self.load_table_response(table_name).await? else {
             return Ok(None);
         };
-        let snapshot = payload
-            .metadata
+        Self::record_count_at(table_name, &payload.metadata, snapshot_id).map(Some)
+    }
+
+    /// [`Self::load_snapshot_record_count`] of `snapshot_id` in loaded `metadata`.
+    fn record_count_at(
+        table_name: &str,
+        metadata: &IcebergTableMetadata,
+        snapshot_id: i64,
+    ) -> Result<u64, LakehouseError> {
+        let snapshot = metadata
             .snapshots
             .iter()
             .find(|snapshot| snapshot.snapshot_id == snapshot_id)
@@ -496,7 +520,7 @@ impl IcebergRestCatalog {
         // A table of appended row versions holds every version of a key; its rows are the current
         // ones, which its producer records on each commit (root ADR-0564 §5). A compaction after it
         // (`replace`) records none and changes no row, so the commit it follows is read.
-        for commit in lineage(&payload.metadata, Some(snapshot_id)) {
+        for commit in lineage(metadata, Some(snapshot_id)) {
             if let Some(current) = commit.summary.get(CURRENT_RECORDS_KEY) {
                 let text = match current {
                     serde_json::Value::String(value) => value.clone(),
@@ -523,14 +547,14 @@ impl IcebergRestCatalog {
                 "{table_name} snapshot {snapshot_id} carries equality deletes; only position deletes are read"
             )));
         }
-        let dangling = dangling_position_deletes(&payload.metadata, snapshot_id)
+        let dangling = dangling_position_deletes(metadata, snapshot_id)
             .map_err(|reason| LakehouseError::Upstream(format!("{table_name}: {reason}")))?;
         let count = read("total-records").and_then(|records| {
             records
                 .checked_sub(read("total-position-deletes").unwrap_or(0))?
                 .checked_add(dangling)
         });
-        count.map(Some).ok_or_else(|| {
+        count.ok_or_else(|| {
             LakehouseError::Upstream(format!(
                 "{table_name} snapshot {snapshot_id} records no total-records in its summary"
             ))
@@ -829,7 +853,21 @@ impl IcebergRestCatalog {
             .unwrap_or_default())
     }
 
+    /// The table as this run sees it: as stored, but for a table whose declared rebuild this run writes,
+    /// whose rebuild branch is its `main` (rebuild.rs).
     async fn load_table_response(
+        &self,
+        table_name: &str,
+    ) -> Result<Option<LoadTableResponse>, LakehouseError> {
+        let mut loaded = self.load_table_as_stored(table_name).await?;
+        if let (Some(payload), Some(branch)) = (&mut loaded, self.rebuilds.branch_of(table_name)) {
+            rebuild::view_branch(&mut payload.metadata, branch);
+        }
+        Ok(loaded)
+    }
+
+    /// The table as the catalog holds it.
+    async fn load_table_as_stored(
         &self,
         table_name: &str,
     ) -> Result<Option<LoadTableResponse>, LakehouseError> {
@@ -1192,8 +1230,9 @@ fn dangling_position_deletes(
 }
 
 /// The snapshots from `head` back through each snapshot's parent, as far as the metadata still
-/// holds them (expiry removes the oldest). Bounded by the snapshot count, so a cycle in damaged
-/// metadata cannot loop.
+/// holds them (expiry removes the oldest), and no further than a rebuild's first commit
+/// ([`REBUILD_MARK`]): the rebuilt table's past starts there. Bounded by the snapshot count, so a
+/// cycle in damaged metadata cannot loop.
 fn lineage(
     metadata: &IcebergTableMetadata,
     head: Option<i64>,
@@ -1206,7 +1245,11 @@ fn lineage(
     let mut next = head;
     std::iter::from_fn(move || {
         let snapshot = by_id.get(&next?).copied()?;
-        next = snapshot.parent_snapshot_id;
+        next = if snapshot.summary.contains_key(REBUILD_MARK) {
+            None
+        } else {
+            snapshot.parent_snapshot_id
+        };
         Some(snapshot)
     })
     .take(metadata.snapshots.len())

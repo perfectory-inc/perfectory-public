@@ -6,9 +6,8 @@ lake-migrate-history <namespace.table> (a migrated-state table with its history)
 lake-compare <basin namespace.table> <lakekeeper namespace.table> [시도 code] (T17 of a rebuild, W109e); lake-probe-drop;
 lake-takeover-accounting <basin namespace.table> <lakekeeper namespace.table> (each one-side key of the 실거래 takeover
 by its cause, W129);
-lake-release-sets [moved|namespace.table,...] [skip] (the releases each catalog holds of each table, T17's first check);
-lake-rebuild-drop <namespace.table> (rebuild-table.sh's drop of a declared table, without purge, for the
-reconciler to make it again). The tables the steps make live in ACCEPTANCE_NAMESPACE only, never in a namespace the
+lake-release-sets [moved|namespace.table,...] [skip] (the releases each catalog holds of each table, T17's first check).
+The tables the steps make live in ACCEPTANCE_NAMESPACE only, never in a namespace the
 warehouse declares, and
 lake-probe-drop removes that namespace with every table and file in it right after, so the reconciler finds no drift.
 
@@ -1284,33 +1283,6 @@ def step_lake_diff_batch(tables="moved", skip="", limit="5"):
     check("T17 batch: every table PASS", 0, len(failing), failing=failing)
 
 
-def step_lake_rebuild_drop(table):
-    """As the operator, rebuild-table.sh's first step: the table's place and head as evidence, then a drop without purge
-    (upstream concepts, v0.15.1: soft deletion keeps the table and its files until the warehouse's expiry, restorable),
-    and it must be gone from the catalog and waiting for that expiry. The reconciler then makes it again under its name
-    at a place of its own (the layout's {name}-{uuid})."""
-    namespace, name = table.split(".", 1)
-    jwt = my_token()
-    path = f"/catalog/v1/{prefix(jwt)}/namespaces/{namespace}/tables/{name}"
-    status, kind, body = call("GET", path, jwt)
-    if not check(f"load {table}", 200, status, error=kind):
-        return
-    metadata = body.get("metadata") or {}
-    head = metadata.get("current-snapshot-id")
-    snapshot = next((item for item in metadata.get("snapshots") or [] if item.get("snapshot-id") == head), {})
-    emit(note="rebuild evidence", table=table, metadata_location=body.get("metadata-location"),
-         table_uuid=metadata.get("table-uuid"), location=metadata.get("location"), snapshot_id=head,
-         summary=snapshot.get("summary") or {})
-    status, kind, _ = call("DELETE", path, jwt)
-    if not check(f"drop {table} without purge", [200, 204], status, error=kind):
-        return
-    status, kind, _ = call("GET", path, jwt)
-    check(f"{table} is gone from the catalog", 404, status, error=kind)
-    status, kind, body = call("GET", f"/management/v1/warehouse/{warehouse_id(jwt)}/deleted-tabulars", jwt)
-    waiting = [item.get("id") for item in (body or {}).get("tabulars", []) if item.get("name") == name]
-    check(f"{table} waits for its expiry, restorable", True, bool(waiting), status=status, waiting=waiting)
-
-
 def measured(steps, *args):
     """A read-only measurement of measure.py on a session of both catalogs (measure.lake_session)."""
     session = measure.lake_session(duckdb_connect, attach_both, TABLE_CONTRACTS)
@@ -1332,7 +1304,6 @@ STEPS = {
                                                           t17_renumbering, current_rows),
     "lake-diff-batch": lambda tables="moved", skip="", limit="5": step_lake_diff_batch(tables, skip, limit),
     "lake-release-sets": lambda tables="moved", skip="": step_lake_release_sets(tables, skip),
-    "lake-rebuild-drop": lambda table: step_lake_rebuild_drop(table),
     "lake-probe-drop": lambda: step_lake_probe_drop(),
 }
 

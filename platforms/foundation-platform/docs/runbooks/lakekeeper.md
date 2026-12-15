@@ -252,32 +252,28 @@ LAKEKEEPER_ENVIRONMENT=prod ./probe.sh operator <걸음> [인자...]   # prod �
   넣는다. run 의 역할(`<project>-maintenance-run`)은 태스크를 띄우고 지켜보고 로그를 읽을 뿐이다.
 - 로그: CloudWatch `/perfectory-platform/dagster`, 줄기 `maintenance-spark/spark/<태스크 id>`(`maintenance-step` 줄). run 쪽은 run id 로 거른다.
 
-## 표 다시 짓기 (root ADR-0624 2026-12-04 덧붙임)
+## 표 다시 짓기 (root ADR-0124 2026-12-10 덧붙임 3·2026-12-15 덧붙임 5)
 
-Silver·Gold 표를 Bronze 에서 다시 지을 때(적재가 틀린 행을 쌓았을 때 등) 한 명령으로 한다. 손으로 행을 지우지 않는다.
+Silver·Gold 표를 Bronze 에서 다시 짓는 길은 하나다. 계약이 바뀌었든(행 규칙 변경) 그대로든(적재가 틀린 행을 쌓았을 때) PR 이
+`config/lakekeeper-prod.contract.json` 의 `reconciler.rebuild` 에 `{표: 새 id}` 를 적는다. 손으로 표를 내리거나 행을 지우지 않는다
+(옛 `rebuild-table.py` 는 표를 내린 뒤 다시 채워 그 사이 읽는 쪽이 빈 표를 읽었다. 지웠다).
 
-```bash
-cd platforms/foundation-platform/infra/aws-lakekeeper
-AWS_PROFILE=perfectory-platform-prod-admin python rebuild-table.py <.env.local 경로> silver.legal_dong_code
-```
+1. 그 적용의 조정기가 표를 내리지 않는다. main 의 머리에서 브랜치 `rebuild-<id>` 를 만들고, 파일 없는 시작 스냅숏(요약
+   `perfectory.rebuild`)을 그 브랜치에 커밋하고, 표 속성 `perfectory.rebuild` 에 id 를 적는다. 로그:
+   `{"rebuild": id, "table": …, "branch": "rebuild-<id>", "from": <main 머리>, "start": <시작 스냅숏>}`. main 은 그대로다.
+2. id 가 표 자산의 code_version 에 들어가므로 Dagster 가 그 표를 쓰는 레인(선언의 write 권한 하나)을 돌린다. 레인은
+   `FOUNDATION_PLATFORM_LAKEHOUSE_REBUILD_BRANCHES` 로 브랜치를 main 처럼 보고 빈 표에 싣듯 싣는다. 읽는 쪽은 옛 main 을 읽는다.
+3. 그 run 의 계약 단계가 브랜치를 판정하고, 막는 검사가 통과하면 `lakehouse-rebuild-publish` 가 감사(행이 있음, main 의 판을 모두
+   가짐, 시작 뒤 main 에 합치기 말고는 커밋 없음) 뒤 main 을 브랜치 머리로 한 커밋에 옮기고 브랜치를 지운다. 로그:
+   `{"published": {"table", "branch", "head", "replaced", "records", "editions", "removed_copies"}}`.
+4. 계약이나 감사가 거부하면 main 과 브랜치는 그대로 남고 run 이 실패한다(경보). 고친 뒤 레인의 다음 run 이 같은 브랜치에 이어 싣는다.
 
-1. 운영자 acceptance 작업이 표를 퍼지 없이 내린다: 7 일 동안 파일이 남고 `deleted-tabulars` 에서 되살릴 수 있다.
-2. 메타데이터 파일과 증거 줄을 `control/evidence/lakekeeper_rebuild/<표>/<시각>.*` 에 create-only 로 둔다.
-3. aws-apply 를 디스패치하고 기다린다(디스패치된 적용은 조정기를 돌린다): 조정기가 표를 새 자리(`<표>-<uuid>`)에 다시 만든다.
-4. 선언이 그 표를 쓰게 한 레인의 마지막 run 을 Dagster 로 다시 실행한다(SSM 포트 포워딩, Session Manager 플러그인 필요).
+확인: `prod-check lake-snapshot` 으로 표의 refs 에 `rebuild-<id>` 가 있는지(진행 중), 없고 main 이 바뀌었는지(공개됨)를 본다.
 
-이 명령은 계약이 바뀌지 않는 재구성(적재가 틀린 행을 쌓았을 때)만 한다. 디스패치한 적용은 체크아웃이 아니라 그 적용이
-고른 릴리스로 표를 만든다. 그래서 그 릴리스가 체크아웃의 표 계약을 아직 갖지 않으면 아무것도 내리기 전에 거부한다
-(2026-12-10: 가격 표가 #2204 이전 모양으로 다시 만들어져 모든 적용이 멈췄다).
-
-**계약 변경이 부르는 재구성은 그 PR 이 선언한다**(root ADR-0124 2026-12-10 덧붙임).
-- 끝에 붙는 선택 칸은 조정기가 스스로 붙인다. 로그에 `{"made":"columns",...}` 가 찍힌다.
-- 그 밖의 칸 변경과 행 규칙(`row_versions`, latest_per_key 의 키·삭제 표시 칸) 변경은 같은 PR 이 선언한다.
-  `config/lakekeeper-prod.contract.json` 의 `reconciler.rebuild` 에 `{표: 새 id}` 를 적는다.
-- 그 적용의 조정기가 `{"rebuild": id, "dropped": …, "metadata_location": …}` 증거 줄을 찍고, 퍼지 없이 내리고(7 일 복원),
-  다시 만들고, 표 속성 `perfectory.rebuild` 에 id 를 적는다.
-- id 가 표 자산의 code_version 에 들어가므로 Dagster 가 레인을 다시 돌린다.
-- 선언이 빠지면 CI(`scripts/ci/lakekeeper-migration-check.py`)가 PR 에서 거부한다.
+**CI 가 미리 거부하는 것**(`scripts/ci/lakekeeper-migration-check.py`):
+- 행 규칙(`row_versions`, latest_per_key 의 키·삭제 표시 칸)을 바꾸면서 새 id 를 적지 않은 PR.
+- 조정기가 하는 진화(선택 원시 칸 추가, 필수→선택)가 아닌 칸 변경: 재구성은 같은 표의 브랜치에 지으므로 스키마를 바꾸지 못한다.
+- 표를 쓰는 레인이 통째로 도는 AWS 적재(files·slices·task 없음)가 아니거나 표에 데이터 계약이 없는데 적은 새 id.
 
 ## 업그레이드 카나리아
 

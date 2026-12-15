@@ -46,7 +46,8 @@ class TheReconcilersStep(unittest.TestCase):
         self.assertEqual(judge(contract(("key", False), ("price", False), ("row_state", False))), [])
         self.assertEqual(len(judge(contract(("key", False), ("price", False), logical_type="long"))), 1)
 
-    def test_any_other_column_change_without_a_new_rebuild_id_is_refused(self):
+    def test_any_other_column_change_is_refused_since_a_rebuild_keeps_the_schema(self):
+        # 2026-12-15 addendum 5: a rebuild is built on a branch of the same table, so no rebuild id lets one through.
         changes = {
             "required": contract(("key", True), ("price", False), ("row_state", True)),
             "reordered": contract(("price", False), ("key", True)),
@@ -62,8 +63,8 @@ class TheReconcilersStep(unittest.TestCase):
             with self.subTest(change=name):
                 self.assertEqual(len(judge(head)), 1)
                 self.assertEqual(len(judge(head, {TABLE: "2099-01-01"}, {TABLE: "2099-01-01"})), 1)
-                self.assertEqual(judge(head, {TABLE: "2099-01-01"}, {TABLE: "2099-01-02"}), [])
-                self.assertEqual(judge(head, {}, {TABLE: "2099-01-01"}), [])
+                self.assertEqual(len(judge(head, {TABLE: "2099-01-01"}, {TABLE: "2099-01-02"})), 1)
+                self.assertEqual(len(judge(head, {}, {TABLE: "2099-01-01"})), 1)
 
     def test_a_change_of_the_rule_its_rows_pile_up_under_takes_a_rebuild(self):
         # #2204's step: an editions table became a latest-per-key one with a removal column; the rows it held were one
@@ -90,6 +91,21 @@ class TheReconcilersStep(unittest.TestCase):
         moved = contract(("key", True))
         self.assertEqual(check.refusals(BASE, moved, {}, {}, {TABLE}, set(), held=set()), [])
         self.assertEqual(len(check.refusals(BASE, moved, {}, {}, {TABLE}, set(), held={TABLE})), 1)
+
+    def test_a_new_rebuild_needs_a_writer_that_publishes_it(self):
+        rebuilt = {TABLE: "2099-01-02"}
+        self.assertEqual(check.refusals(BASE, BASE, {}, rebuilt, {TABLE}, set(), published={TABLE}), [])
+        self.assertEqual(len(check.refusals(BASE, BASE, {}, rebuilt, {TABLE}, set(), published=set())), 1)
+        # One the apply already started is not judged again.
+        self.assertEqual(check.refusals(BASE, BASE, rebuilt, rebuilt, {TABLE}, set(), published=set()), [])
+
+    def test_a_writer_publishes_when_it_is_a_whole_aws_load_with_the_tables_data_contract(self):
+        declaration = {"lanes": {"load": {"write": [TABLE, "silver.no_contract"]}, "files": {"write": ["silver.f"]},
+                                 "beat": {"write": ["silver.b"]}, "host": {"write": ["silver.h"]}}}
+        platform = {"collect": {"lanes": {"load": {"started_by": "inputs"},
+                                          "files": {"started_by": "inputs", "files": {}},
+                                          "beat": {"started_by": "beat"}}}}
+        self.assertEqual(check.publishers(declaration, platform, {TABLE, "silver.f", "silver.b", "silver.h"}), {TABLE})
 
     def test_a_rebuild_names_a_declared_table_and_never_migrated_state(self):
         self.assertEqual(len(check.refusals(BASE, BASE, {}, {"silver.not_declared": "2099-01-01"}, {TABLE}, set())), 1)

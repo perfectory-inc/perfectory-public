@@ -278,8 +278,31 @@ def files_version(files):
 @functools.cache
 def rebuilds():
     """{table: id} of the declared rebuilds (config/lakekeeper-prod.contract.json reconciler.rebuild): the reconciler
-    makes such a table again, empty, in the apply that declares it (lakehouse_catalog_reconcile.rs)."""
+    starts each on a branch of the table in the apply that declares it, `main` left as readers read it
+    (lakehouse_catalog_reconcile.rs; root ADR-0124, 2026-12-15 addendum 5)."""
     return json.loads(LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["reconciler"].get("rebuild", {})
+
+
+# The declared rebuilds a lane's run writes, as `<table>=<branch>` pairs (lakehouse-infrastructure rebuild.rs
+# REBUILD_BRANCHES_ENV): the run sees each branch as the table's `main` and writes it, and its contract step publishes
+# it when the contract passes (publish_rebuilds).
+REBUILD_BRANCHES_ENV = "FOUNDATION_PLATFORM_LAKEHOUSE_REBUILD_BRANCHES"
+
+
+def rebuild_branch(rebuild_id):
+    """The branch rebuild `rebuild_id` is built on (rebuild.rs rebuild_branch)."""
+    return f"rebuild-{rebuild_id}"
+
+
+def rebuild_branches(job_id, declaration=None):
+    """{table: branch} of the declared rebuilds of the tables lane `job_id` writes (its write grants: one writer each)."""
+    written = set((declaration or lakekeeper_declaration())["lanes"].get(job_id, {}).get("write", []))
+    return {table: rebuild_branch(rebuild_id) for table, rebuild_id in sorted(rebuilds().items()) if table in written}
+
+
+def rebuild_setting(job_id, declaration=None):
+    """The value of REBUILD_BRANCHES_ENV for lane `job_id`'s run: its rebuilds, or NO_TABLES."""
+    return ",".join(f"{table}={branch}" for table, branch in rebuild_branches(job_id, declaration).items()) or NO_TABLES
 
 
 def asset_code_version(lane, key, cut=None):
@@ -1116,7 +1139,8 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
                    **map_edit_environment(lane),
                    **work_environment(platform, lane),
                    **disk_environment(job_id),
-                   ALLOWED_TABLES_ENV: tables_setting(job_id)}
+                   ALLOWED_TABLES_ENV: tables_setting(job_id),
+                   REBUILD_BRANCHES_ENV: rebuild_setting(job_id)}
             if files is not None:
                 env[f"{lane['env_prefix']}_FILE_IDS"] = ",".join(files)
             if task:
@@ -1171,8 +1195,9 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None):
     argv = [*program, "lakehouse-query"] if isinstance(program, (list, tuple)) else [program, "lakehouse-query"]
     found = []
     with tempfile.TemporaryDirectory(prefix=f"{job_id}-checks-") as work:
+        # A table the lane rebuilds is judged on its branch, before it is published (publish_rebuilds).
         env = unblank({**os.environ, **client, "FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK": work,
-                       ALLOWED_TABLES_ENV: tables_setting(job_id)})
+                       ALLOWED_TABLES_ENV: tables_setting(job_id), REBUILD_BRANCHES_ENV: rebuild_setting(job_id)})
 
         def run(lines):
             return subprocess.run(argv, input="".join(f"{line}\n" for line in lines), capture_output=True, text=True,
@@ -1191,6 +1216,28 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None):
             module.check_region_codes(paths, totals, read=read, first_checked=first_checked, latest=latest,
                                       publish=publish)
     return found
+
+
+def publish_rebuilds(job_id, parameters_client, program=None, run=subprocess.run):
+    """The declared rebuilds lane `job_id` wrote, published (the publisher's `lakehouse-rebuild-publish`: each branch
+    audited and made the table's `main` in one commit, root ADR-0124 2026-12-15 addendum 5): one JSON record a table,
+    [] for a lane that rebuilds nothing. Its contract step calls it once the contract passed on the branches. RunFailed
+    when the command refused (an audit: `main` and the branch stay as they are, for the lane's next run)."""
+    if not rebuild_branches(job_id):
+        return []
+    program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
+    argv = [*program, PUBLISH_REBUILDS] if isinstance(program, (list, tuple)) else [program, PUBLISH_REBUILDS]
+    env = unblank({**os.environ, **catalog_client(parameters_client, job_id), ALLOWED_TABLES_ENV: tables_setting(job_id),
+                   REBUILD_BRANCHES_ENV: rebuild_setting(job_id)})
+    done = run(argv, capture_output=True, text=True, check=False, timeout=900, env=env)
+    if done.returncode != 0:
+        raise RunFailed(f"{PUBLISH_REBUILDS} failed with code {done.returncode}: "
+                        f"{redact((done.stdout or '') + (done.stderr or ''))[-2000:]}")
+    return [json.loads(line) for line in done.stdout.splitlines() if line.startswith("{")]
+
+
+# The publisher command that publishes a lane's declared rebuilds (lakehouse_rebuild_publish.rs).
+PUBLISH_REBUILDS = "lakehouse-rebuild-publish"
 
 
 def region_rule_here(declaration=None):

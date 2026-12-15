@@ -1142,8 +1142,22 @@ def contract_definitions(job_id, lane, platform, declaration):
             return AssetCheckResult(asset_key=table_key(table), check_name=check, passed=passed,
                                     severity=AssetCheckSeverity(severity), metadata=metadata)
 
-        yield from in_selection((verdict(table, check) for table, check in pairs), context,
+        judged = [(table, verdict(table, check)) for table, check in pairs]
+        yield from in_selection((result for _, result in judged), context,
                                 unjudged="the contract step gave no verdict of it")
+        # A table the lane rebuilds was judged on its rebuild's branch (collect_lane.contract_checks): published when
+        # none of its blocking checks refused it, `main` left as it is otherwise (root ADR-0124, 2026-12-15 addendum 5).
+        rebuilt = collect_lane.rebuild_branches(job_id, declaration)
+        refused = sorted({table for table, result in judged if table in rebuilt and not result.passed
+                          and result.severity == AssetCheckSeverity.ERROR})
+        if refused:
+            context.log.warning(f"{job_id}: the rebuilds of {refused} stay on their branches: their contract refused them")
+        elif rebuilt:
+            try:
+                for record in collect_lane.publish_rebuilds(job_id, parameters):
+                    context.log.info(f"{job_id}: {json.dumps(record, ensure_ascii=False)}")
+            except collect_lane.RunFailed as error:
+                raise Failure(f"{job_id}: {error}") from None
 
     return contract
 
