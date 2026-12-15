@@ -227,7 +227,7 @@ class EveryCheckAnOpIsAskedForHasAResult(unittest.TestCase):
         # the op judges the rest itself (no such table: ERROR), and its blocking checks fail the step.
         with mock.patch.object(module, "version_of", return_value=mock.ANY), \
                 mock.patch.object(collect_lane, "contract_checks", return_value=judged), \
-                mock.patch.object(module, "latest_evaluations", return_value={}):
+                mock.patch.object(module, "latest_evaluations", return_value=lambda wanted: {}):
             found = self.evaluations(module, check, succeeds=False)
         self.assertTrue(found[(first.asset_key, first.name)].passed)
         for key in keys[1:]:
