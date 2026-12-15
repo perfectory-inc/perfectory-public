@@ -1235,6 +1235,26 @@ class ARunsMemoryIsRecordedBesideItsTasks(unittest.TestCase):
         self.assertEqual(collect_lane.memory_facts(platform, lane, collect_lane.Report()), {})
         self.assertEqual(collect_lane.memory_facts(platform, lane, None), {})
 
+    def test_a_command_in_a_task_of_its_own_is_set_beside_that_task(self):
+        platform = {"collect": {"size_classes": {"small": {"cpu": 256, "memory": 1024}}}}
+        warned = []
+        report = collect_lane.Report(outcome="changed", peak_rss_kib=14 * 1024 * 1024, memory_mib=16384)
+        facts = collect_lane.memory_facts(platform, {"size": "small"}, report, warned.append, "tiles")
+        self.assertEqual(facts, {"peak_rss_mib": 14336, "task_memory_mib": 16384, "near_memory_limit": True})
+        self.assertEqual(len(warned), 1)
+        self.assertIn("tiles", warned[0])
+
+    def test_a_task_lane_answer_carries_its_task_s_peak_and_the_largest_of_its_tasks(self):
+        import task_lane
+
+        one = task_lane.answer("x", [{"outcome": "changed", "seconds": 1.0, "ran": True, "summary": {},
+                                      "peak_rss_kib": 2048}], 4096)
+        two = task_lane.answer("x", [{"outcome": "unchanged", "seconds": 1.0, "ran": True, "summary": {},
+                                      "peak_rss_kib": 4096}], 4096)
+        self.assertEqual((one["report"].peak_rss_kib, one["report"].memory_mib), (2048, 4096))
+        merged = task_lane.merged([one, two], "")
+        self.assertEqual((merged["report"].peak_rss_kib, merged["report"].memory_mib), (4096, 4096))
+
     def test_every_size_class_names_its_memory(self):
         sizes = collect_lane.contract()["collect"]["size_classes"]
         self.assertTrue(sizes)

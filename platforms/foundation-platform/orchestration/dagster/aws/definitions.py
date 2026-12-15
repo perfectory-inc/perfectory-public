@@ -498,9 +498,7 @@ def run_under_pipes(context, argv, env, extras, termination_timeout):
     own: the client raises on a non-zero exit inside its session and never hands the session back, so what a command
     reported before it failed (a refused acceptance gate's check) was lost; the session keeps it (root ADR-0647,
     addendum 2026-12-09 on stage 5). The third answer is the command's peak resident memory in KiB as the kernel
-    counted it (getrusage RUSAGE_CHILDREN: the largest of the run's reaped commands, root ADR-0574, W143)."""
-    import resource  # Unix only: the run's container, not the laptops that import this file for its tests.
-
+    counted it (collect_lane.peak_rss_kib, root ADR-0574, W143)."""
     with open_pipes_session(context=context, context_injector=PipesTempFileContextInjector(),
                             message_reader=PipesTempFileMessageReader(), extras=extras) as session:
         process = subprocess.Popen(argv, env={**os.environ, **env, **session.get_bootstrap_env_vars()})
@@ -511,7 +509,7 @@ def run_under_pipes(context, argv, env, extras, termination_timeout):
             process.send_signal(signal.SIGINT)
             process.wait(timeout=termination_timeout)
             raise
-    return session, process.returncode, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+    return session, process.returncode, collect_lane.peak_rss_kib()
 
 
 def pipes_launcher(context, platform, key, done, checks=True):
@@ -544,16 +542,6 @@ def pipes_launcher(context, platform, key, done, checks=True):
                                    summary=reported_summary(invocation), peak_rss_kib=peak)
 
     return launch
-
-
-def memory_named(context, job_id, facts):
-    """`facts` (collect_lane.memory_facts), with a run near its task's memory named in its log (root ADR-0574: a unit
-    near its limit is named before it fails)."""
-    if facts.get("near_memory_limit"):
-        context.log.warning(f"{job_id}: its command peaked at {facts['peak_rss_mib']} MiB of the task's "
-                            f"{facts['task_memory_mib']} MiB, near its limit (root ADR-0574): its size class is set "
-                            "from its runs' peak_rss_mib")
-    return facts
 
 
 def step_results(report, defaults, facts, version=None, decided=False):
@@ -786,7 +774,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                  metadata={"failed": str(error)}),
                 *not_checked({"not run": str(error)}), *reached(None, {"failed": str(error)}),
                 *unstopped(not (stopped or spent), {"failed": str(error), FAILED_RUNS: count, SPENT: spent}, seen)],
-                memory_named(context, job_id, collect_lane.memory_facts(platform, lane, error.report)),
+                collect_lane.memory_facts(platform, lane, error.report, context.log.warning, job_id),
                 decided=True), context)
             # Dagster's RetryPolicy passes over a Failure that allows no retry (1.13.27 plan/utils.py).
             raise Failure(str(error), allow_retries=retried and not (stopped or spent)) from None
@@ -797,7 +785,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         if read is not None:
             context.log_event(read)
         facts = {name: result[name] for name in ("state_read", "state_written", "seconds") if result[name] is not None}
-        facts.update(memory_named(context, job_id, collect_lane.memory_facts(platform, lane, result["report"])))
+        facts.update(collect_lane.memory_facts(platform, lane, result["report"], context.log.warning, job_id))
         metadata = {"outcome": word, **facts}
         wrote = word == collect_lane.MATERIALIZES
         if "files" in lane:

@@ -709,24 +709,43 @@ class Report(typing.NamedTuple):
     # 0 or did not run (retried_in_run).
     code: int | None = None
     # The command's peak resident memory in KiB, as the kernel counted it for the run's reaped commands (getrusage
-    # RUSAGE_CHILDREN ru_maxrss); None when it did not run.
+    # RUSAGE_CHILDREN ru_maxrss, peak_rss_kib()); None when it did not run.
     peak_rss_kib: int | None = None
+    # The memory in MiB of the ECS task the command ran in when that is a task of the lane's own (task_lane: its
+    # `task` or `files.task`); None for the run's own task, whose memory is the lane's size class.
+    memory_mib: int | None = None
 
 
 # A run whose command's peak reaches this share of its task's memory is near its limit (root ADR-0574 §1 near: 80%).
 NEAR_LIMIT_SHARE = 0.8
 
 
-def memory_facts(platform, lane, report):
+def peak_rss_kib():
+    """The peak resident memory in KiB of the commands this process ran and reaped, as the kernel counted it (getrusage
+    RUSAGE_CHILDREN ru_maxrss): every launcher of a lane's command reads it here (definitions.run_under_pipes, and
+    task_lane and tile_lane in their own tasks)."""
+    try:
+        import resource
+    except ImportError:  # Unix only: the run's container has it; a Windows laptop running the tests has no count.
+        return None
+    return resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+
+
+def memory_facts(platform, lane, report, warn=None, job_id=None):
     """The run's memory beside its task's (root ADR-0574, W143): the command's peak resident memory and the memory of
-    the lane's size class, in MiB, and whether the peak is near that limit. Every AWS run records them, so a lane's
-    size is read from its runs (Dagster's metadata plots per asset) rather than set by hand, and a lane near its
-    limit is named before it fails. Empty when the command did not run."""
+    the task it ran in (`report.memory_mib`, else the lane's size class), in MiB, and whether the peak is near that
+    limit. Every AWS run records them, so a lane's size is read from its runs (Dagster's metadata plots per asset)
+    rather than set by hand, and a lane near its limit is named (`warn`, a run's log) before it fails. Empty when the
+    command did not run."""
     if report is None or report.peak_rss_kib is None:
         return {}
-    memory = platform["collect"]["size_classes"][lane["size"]]["memory"]
+    memory = report.memory_mib or platform["collect"]["size_classes"][lane["size"]]["memory"]
     peak = report.peak_rss_kib // 1024
-    return {"peak_rss_mib": peak, "task_memory_mib": memory, "near_memory_limit": peak >= NEAR_LIMIT_SHARE * memory}
+    near = peak >= NEAR_LIMIT_SHARE * memory
+    if near and warn is not None:
+        warn(f"{job_id}: its command peaked at {peak} MiB of its task's {memory} MiB, near its limit (root ADR-0574): "
+             "its size is set from its runs' peak_rss_mib")
+    return {"peak_rss_mib": peak, "task_memory_mib": memory, "near_memory_limit": near}
 
 
 class RunFailed(Exception):
