@@ -13,19 +13,21 @@
 -- `relation_history_keys`), build (the build id), snapshot (the history snapshot read), ingested
 -- (the build's instant, epoch seconds).
 
--- The history read once, only the columns the lines need: a pinned R2 table read twice cost a
--- production run 46 minutes (2026-11-19, `parcel_nearby_stage::current_rows`).
-CREATE OR REPLACE TEMP TABLE relation_history AS
-SELECT pnu, transfer_history_seq, reason_code, reason, moved_at, source_snapshot_id,
-       ingested_at_utc, {history_removal}
-FROM {history};
+-- Only the keys that hold a line are held: the history is 245 million rows of 147 million keys, and
+-- 4.6 million rows hold a line (2026-12-15). Holding every row with its sentence (7 GB of text) ran
+-- the lane's task out of memory on every run from 2026-12-10, and `silver.parcel_lineage` stayed
+-- empty. The keys are read first in their narrow columns, then the versions of those keys; each
+-- read streams the pinned table and holds only what it keeps.
+CREATE OR REPLACE TEMP TABLE relation_keys AS
+SELECT DISTINCT pnu, transfer_history_seq FROM {history}
+WHERE reason_code IN ('10', '11', '43');
 
 -- Every version of each key that holds a line in any version: the newest row is chosen among all
 -- of them, so a line a later version replaced by another reason is not current.
-CREATE OR REPLACE TEMP VIEW relation_history_keys AS
-SELECT h.* FROM relation_history h
-SEMI JOIN (SELECT DISTINCT pnu, transfer_history_seq FROM relation_history
-           WHERE reason_code IN ('10', '11', '43')) k USING (pnu, transfer_history_seq);
+CREATE OR REPLACE TEMP TABLE relation_history_keys AS
+SELECT pnu, transfer_history_seq, reason_code, reason, moved_at, source_snapshot_id,
+       ingested_at_utc, {history_removal}
+FROM {history} SEMI JOIN relation_keys USING (pnu, transfer_history_seq);
 
 CREATE OR REPLACE TEMP TABLE relation_read AS
 SELECT pnu, transfer_history_seq, reason_code, reason, moved_at,
