@@ -1118,16 +1118,20 @@ pub fn changed_prefixes(
         );
         return Ok(None);
     }
-    stage.connection().execute_batch(
+    let moved = crate::row_fold::changed_keys_sql(
+        &["kind", "old_code", "new_code", "level"],
+        "file_changes_before",
+        "file_changes_after",
+    );
+    stage.connection().execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE file_prefixes AS
-         WITH moved AS ((SELECT * FROM file_changes_before EXCEPT SELECT * FROM file_changes_after)
-                        UNION (SELECT * FROM file_changes_after EXCEPT SELECT * FROM file_changes_before)),
+         WITH moved AS ({moved}),
               codes AS (SELECT old_code AS code FROM moved WHERE length(old_code) = 10
                         UNION SELECT new_code FROM moved WHERE length(new_code) = 10)
          SELECT DISTINCT left(code, CASE WHEN substr(code, 3) = '00000000' THEN 2 WHEN substr(code, 6) = '00000' THEN 5
                                          WHEN substr(code, 9) = '00' THEN 8 ELSE 10 END) AS prefix
-         FROM codes",
-    )?;
+         FROM codes"
+    ))?;
     count(stage, "file_prefixes").map(Some)
 }
 
