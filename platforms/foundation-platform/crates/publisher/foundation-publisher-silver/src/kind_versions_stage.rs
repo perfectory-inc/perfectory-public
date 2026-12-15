@@ -33,7 +33,7 @@ pub const CODE_CHANGE_SOURCE: &str = crate::parcel_nearby_stage::CODE_CHANGE_SOU
 
 /// What one [`spool`] left behind: the served parcels, the 시도 they lie in, and each input's read
 /// time.
-#[derive(Clone, Debug, Default, serde::Serialize)]
+#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct Spooled {
     /// PNUs of the served edition.
     pub served_parcels: u64,
