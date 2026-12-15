@@ -14,8 +14,18 @@ PLATFORM = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PLATFORM / "scripts/ops"))
 import serving_history_readiness as readiness  # noqa: E402
 
-sys.path.insert(0, str(PLATFORM / "infra/lakehouse/spark/jobs"))
-import real_transaction_silver_to_gold as gold  # noqa: E402
+# The 실거래 kind's windows, as its builder declares them (real_transaction_gold_stage.rs; the Spark Gold is gone).
+GOLD_STAGE = PLATFORM / "crates/publisher/foundation-publisher-silver/src/real_transaction_gold_stage.rs"
+
+
+def gold_months(name):
+    """The value of the builder's `pub const <name>: u32`."""
+    import re
+    found = re.search(rf"pub const {name}: u32 = (\d+);", GOLD_STAGE.read_text(encoding="utf-8"))
+    if found is None:
+        raise AssertionError(f"{GOLD_STAGE.name} declares no {name}")
+    return int(found.group(1))
+
 
 DATASETS = {"real_transaction_industrial_trade": {"first_month": "2098-01"},
             "real_transaction_land_trade": {"first_month": "2098-02"}}
@@ -78,10 +88,11 @@ class HistoryReadiness(unittest.TestCase):
         lanes = json.loads((PLATFORM / "config/r2-connections.contract.json").read_text(encoding="utf-8"))["by_pnu_lanes"]
         contract = json.loads((PLATFORM / "infra/lakehouse/contracts/rt-molit-real-transaction.contract.json")
                               .read_text(encoding="utf-8"))
+        # 공장창고 is the comparables' dataset (document.sql), 토지 the region statistics' (region_stats.sql).
         self.assertEqual(lanes["parcel-real-transaction"]["first_publish_waits_for_history"],
-                         list(gold.REGION_DATASETS))
-        self.assertIn(gold.INDUSTRIAL, gold.REGION_DATASETS)  # the comparables' dataset
-        self.assertGreaterEqual(contract["recent_history_months"], max(gold.COMPARABLE_MONTHS, gold.REGION_MONTHS))
+                         ["real_transaction_industrial_trade", "real_transaction_land_trade"])
+        self.assertGreaterEqual(contract["recent_history_months"],
+                                max(gold_months("COMPARABLE_MONTHS"), gold_months("REGION_MONTHS")))
 
 
 if __name__ == "__main__":

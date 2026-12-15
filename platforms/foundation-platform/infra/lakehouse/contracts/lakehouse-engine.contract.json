@@ -135,7 +135,11 @@
         "wave": 2
       },
       "court_auction_silver_to_gold": {
-        "wave": 3
+        "moved": {
+          "pull_request": 2238,
+          "rows": null,
+          "fingerprint": null
+        }
       },
       "courtauction_go_kr": {
         "moved": {
@@ -239,7 +243,11 @@
         }
       },
       "onbid_public_auction_silver_to_gold": {
-        "wave": 3
+        "moved": {
+          "pull_request": 2245,
+          "rows": null,
+          "fingerprint": null
+        }
       },
       "parcel_boundary_served_gold": {
         "wave": 5
@@ -286,7 +294,11 @@
         }
       },
       "real_transaction_silver_to_gold": {
-        "wave": 1
+        "moved": {
+          "pull_request": 2244,
+          "rows": null,
+          "fingerprint": null
+        }
       },
       "registered_factory_silver_to_gold": {
         "moved": {

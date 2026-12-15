@@ -412,18 +412,7 @@ class RowNeutral(unittest.TestCase):
                 # waits until every Gold has committed once with the declaration.
                 legacy = {k: v for k, v in json.loads(before[table]).items() if k != "row_parts"}
                 self.assertEqual(code.same(json.dumps(legacy), after), table not in moved, table)
-            self.assertIn("gold.parcel_real_transaction", moved)
             self.assertIn("gold.parcel_panel", moved)
-            # A number a row is computed by is no gate: changing it is the table's code.
-            rt = paths["contract_dirs"][0] / "rt-molit-real-transaction.contract.json"
-            document = json.loads(rt.read_text(encoding="utf-8"))
-            document["place_inference"]["min_measured_rows"] += 1
-            rt.write_text(json.dumps(document), encoding="utf-8")
-            entry = contract["tables"]["gold.parcel_real_transaction"]
-            after = code.value(entry["producer"], left, "gold.parcel_real_transaction", ["silver.x"], **paths)
-            self.assertFalse(code.same(before["gold.parcel_real_transaction"], after))
-            self.assertEqual(code.changed_parts(before["gold.parcel_real_transaction"], after),
-                             ["infra/lakehouse/contracts/rt-molit-real-transaction.contract.json"])
 
     def test_declaring_the_promotions_check_decision_time_rebuilds_no_gold(self):
         # Root ADR-0647 3b: the parcel source's readiness numbers leave its contract after the check that

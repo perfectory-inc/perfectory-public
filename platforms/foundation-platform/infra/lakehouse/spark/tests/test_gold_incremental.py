@@ -115,9 +115,10 @@ class PlanMode(unittest.TestCase):
         contract = rebuild.load_contract()
         for name, table in contract["tables"].items():
             # Root ADR-0312 §2: every table merges only its changed PNUs, a kind with its own producer
-            # (the 공매 kind) by its own key map, unless the contract says why it rebuilds whole.
+            # (the 규제 구역 kind; the 공매 one left Spark, W146) by its own key map, unless the contract says
+            # why it rebuilds whole.
             self.assertNotEqual("incremental" in table, bool(table.get("full_reason")), name)
-        self.assertIn("incremental", contract["tables"]["gold.parcel_public_auction"])
+        self.assertIn("incremental", contract["tables"]["gold.parcel_regulation_zones"])
         broken = json.loads(rebuild.CONTRACT_PATH.read_text(encoding="utf-8"))
         broken["tables"]["gold.building_panel"]["incremental"]["max_changed_key_fraction"] = 0
         path = Path(self.id().replace(".", "_") + ".json")
@@ -338,9 +339,9 @@ class UndeclaredFull(unittest.TestCase):
         def full(raw):
             raw["tables"]["gold.parcel_panel"].pop("incremental")
             raw["tables"]["gold.parcel_panel"]["full_reason"] = "fixture: whole on purpose"
-            raw["kind_tables"]["overrides"].setdefault("parcel-public-auction", {})["full_reason"] = "fixture: kind whole"
+            raw["kind_tables"]["overrides"].setdefault("parcel-regulation-zones", {})["full_reason"] = "fixture: kind whole"
         tables = self.load(full)["tables"]
-        self.assertNotIn("incremental", tables["gold.parcel_public_auction"])
+        self.assertNotIn("incremental", tables["gold.parcel_regulation_zones"])
         entry = {**ENTRY, "full_reason": "fixture: whole on purpose"}
         entry.pop("incremental")
         decision = rebuild.plan("gold.x", entry, INPUTS, gold(), silver())

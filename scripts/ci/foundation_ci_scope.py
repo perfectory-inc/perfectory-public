@@ -163,7 +163,6 @@ RULES = {
             "platforms/foundation-platform/infra/datahub/dataset_names.py",
             # The publish checks read the current-row rule and the photo producer (root ADR-0432).
             "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-            "platforms/foundation-platform/infra/lakehouse/spark/jobs/onbid_public_auction_document.py",
             "platforms/foundation-platform/infra/lakehouse/spark/jobs/platform_contracts.py",
             "platforms/foundation-platform/orchestration/dags/job_specs.py",
             # A proxied job's `run` task, run in the release's Airflow image (root ADR-0431 §5).
