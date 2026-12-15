@@ -15,9 +15,13 @@ fn at(text: &str) -> DateTime<Utc> {
 }
 
 fn code(region_cd: &str, status: &str) -> CodeRow {
+    named(region_cd, "synthetic", status)
+}
+
+fn named(region_cd: &str, full_name: &str, status: &str) -> CodeRow {
     CodeRow {
         region_cd: region_cd.to_owned(),
-        full_name: "synthetic".to_owned(),
+        full_name: full_name.to_owned(),
         status: status.to_owned(),
         parent_cd: String::new(),
         rank: String::new(),
@@ -69,19 +73,70 @@ fn the_history_is_one_contract_value() {
 #[test]
 fn districts_are_the_active_sigungu_and_a_si_with_gu_is_asked_by_its_gu() {
     let rows = [
-        code("1100000000", EXISTS), // 시도: not a 시군구
-        code("1168000000", EXISTS), // 강남구
-        code("1168010100", EXISTS), // a 동: not a 시군구
-        code("4111000000", EXISTS), // 수원시, has 구
-        code("4111100000", EXISTS), // 장안구
-        code("4111300000", EXISTS), // 권선구
-        code("4115000000", EXISTS), // 의정부시, no 구
-        code("4672000000", "폐지"), // abolished
-        code("3611000000", EXISTS), // 세종
+        named("1100000000", "서울특별시", EXISTS), // 시도: not a 시군구
+        named("1168000000", "서울특별시 강남구", EXISTS),
+        named("1168010100", "서울특별시 강남구 역삼동", EXISTS), // a 동: not a 시군구
+        named("4111000000", "경기도 수원시", EXISTS),            // has 구
+        named("4111100000", "경기도 수원시 장안구", EXISTS),
+        named("4111300000", "경기도 수원시 권선구", EXISTS),
+        named("4115000000", "경기도 의정부시", EXISTS), // no 구
+        named("4672000000", "전라남도 장흥군", "폐지"), // abolished
+        named("3611000000", "세종특별자치시", EXISTS),
+        // A code prefix two 군 share names no 구: 증평군 is no 구 of 영동군, and both are asked.
+        named("4374000000", "충청북도 영동군", EXISTS),
+        named("4374500000", "충청북도 증평군", EXISTS),
     ];
     assert_eq!(
         districts(&rows),
-        ["11680", "36110", "41111", "41113", "41150"]
+        ["11680", "36110", "41111", "41113", "41150", "43740", "43745"]
+    );
+}
+
+#[test]
+fn a_month_asked_for_other_districts_is_owed_again_at_once() {
+    let contract = source_contract().unwrap();
+    let first_months = contract.first_months().unwrap();
+    let now = at("2026-12-15T03:00:00Z");
+    let month = month_index("2010-05").unwrap();
+    let key = month_key("real_transaction_land_trade", month);
+    let owed = |asked: Option<&str>, recorded: Option<&str>| {
+        let mut state = State::default();
+        state.months.insert(
+            key.clone(),
+            MonthMark {
+                completed_utc: Some(at("2026-12-10T00:00:00Z")),
+                checksum_sha256: Some("0".repeat(64)),
+                provider_count: Some(1),
+                verified: true,
+                districts_sha256: recorded.map(str::to_owned),
+            },
+        );
+        plan_months(
+            &contract.plan,
+            first_months
+                .iter()
+                .map(|(name, first)| (name.as_str(), first.as_str())),
+            &state.months,
+            asked,
+            now,
+        )
+        .unwrap()
+        .into_iter()
+        .find(|item| item.dataset == "real_transaction_land_trade" && item.month == month)
+        .map(|item| item.stage)
+    };
+    // A history month read whole for today's list is not asked again.
+    assert_eq!(owed(Some("a"), Some("a")), None);
+    // Asked for another list, or before the list was recorded: owed again at once.
+    assert_eq!(owed(Some("b"), Some("a")), Some(Stage::Recheck));
+    assert_eq!(owed(Some("a"), None), Some(Stage::Recheck));
+    assert_eq!(
+        districts_digest(&["43740".to_owned()]),
+        districts_digest(&["43740".to_owned()])
+    );
+    assert_ne!(
+        districts_digest(&["43745".to_owned()]),
+        districts_digest(&["43740".to_owned(), "43745".to_owned()])
     );
 }
 
@@ -118,6 +173,7 @@ fn the_months_owed_are_the_export_s_plan_from_the_history_value() {
             .iter()
             .map(|(name, first)| (name.as_str(), first.as_str())),
         &State::default().months,
+        None,
         at("2026-11-30T15:40:00Z"),
     )
     .unwrap();

@@ -243,6 +243,10 @@ pub struct MonthMark {
     /// or by a run that stored an export the check would refuse, is owed again at once.
     #[serde(default)]
     pub verified: bool,
+    /// For a channel that asks by 시군구 (data.go.kr), the digest of the 시군구 the month was asked for:
+    /// a month asked for another list, or before the list was recorded, is owed again at once.
+    #[serde(default)]
+    pub districts_sha256: Option<String>,
 }
 
 /// The refusals in a row and when the provider is asked again (root ADR-0446).
@@ -332,8 +336,9 @@ impl State {
 pub enum Stage {
     /// A month of the first refresh tier (age 0-2), asked again daily.
     Recent,
-    /// A month whose stored export was never checked (root ADR-0364): asked again at once, whatever
-    /// its age, so a clean copy lands beside the earlier one.
+    /// A month whose stored export was never checked (root ADR-0364), or that was asked for other
+    /// 시군구 than a month is asked for now: asked again at once, whatever its age, so a clean copy
+    /// lands beside the earlier one.
     Recheck,
     /// A later refresh tier (`tier` is its index in the contract).
     Refresh { tier: usize },
@@ -368,11 +373,12 @@ pub fn plan_work(
         .datasets
         .iter()
         .map(|(name, dataset)| (name.as_str(), dataset.first_month.as_str()));
-    plan_months(&contract.plan, first_months, &state.months, now)
+    plan_months(&contract.plan, first_months, &state.months, None, now)
 }
 
 /// Every month owed now of the datasets `first_months` names (each from its first month), given the
-/// marks of the months read so far, in asking order.
+/// marks of the months read so far, in asking order. `districts` is the digest of the 시군구 a channel
+/// that asks by 시군구 asks a month for now (`MonthMark::districts_sha256`); `None` for the export.
 ///
 /// # Errors
 /// When a dataset's first month does not parse.
@@ -380,6 +386,7 @@ pub fn plan_months<'a>(
     plan: &MonthPlan,
     first_months: impl IntoIterator<Item = (&'a str, &'a str)>,
     months: &BTreeMap<String, MonthMark>,
+    districts: Option<&str>,
     now: DateTime<Utc>,
 ) -> anyhow::Result<Vec<WorkItem>> {
     let current = kst_month(now);
@@ -389,7 +396,12 @@ pub fn plan_months<'a>(
             let mark = months.get(&month_key(name, month));
             let completed = mark.and_then(|mark| mark.completed_utc);
             let tier = plan.tier_of(current - month);
-            let unchecked = completed.is_some() && !mark.is_some_and(|mark| mark.verified);
+            let unchecked = completed.is_some()
+                && !mark.is_some_and(|mark| {
+                    mark.verified
+                        && districts
+                            .is_none_or(|asked| mark.districts_sha256.as_deref() == Some(asked))
+                });
             let recent_history =
                 u32::try_from(current - month).is_ok_and(|age| age <= plan.recent_history_months);
             let stage = match (completed, tier) {
