@@ -475,16 +475,27 @@ class TheIamPipelineRole(unittest.TestCase):
 class EachRoleTrustsOneSubject(unittest.TestCase):
     """Every CI role and its trust are the fixed layer's (infra/aws-ci-root roles.tf, iam.tf)."""
 
-    def trust(self, document: str) -> dict:
-        [statement] = statements(document, ROOT_STACK).values()
-        self.assertEqual(statement["actions"], ["sts:AssumeRoleWithWebIdentity"])
-        self.assertEqual(statement["principals"], [{"identifiers": ["${aws_iam_openid_connect_provider.github.arn}"], "type": "Federated"}])
-        conditions = {resolve(condition["variable"], ROOT_STACK): (condition["test"], [resolve(v, ROOT_STACK) for v in condition["values"]])
-                      for condition in statement["condition"]}
-        self.assertEqual(conditions.pop("token.actions.githubusercontent.com:aud"), ("StringEquals", ["sts.amazonaws.com"]))
-        [(variable, (test, values))] = conditions.items()
-        self.assertEqual((variable, test), ("token.actions.githubusercontent.com:sub", "StringEquals"))
-        return values
+    def subjects(self, document: str) -> dict[str, list[str]]:
+        """Each statement's one subject condition, by its test: every statement GitHub's token for our audience."""
+        found: dict[str, list[str]] = {}
+        for statement in body(document, ROOT_STACK)["statement"]:
+            self.assertEqual(statement["actions"], ["sts:AssumeRoleWithWebIdentity"])
+            self.assertEqual(statement["principals"], [{"identifiers": ["${aws_iam_openid_connect_provider.github.arn}"], "type": "Federated"}])
+            conditions = {resolve(condition["variable"], ROOT_STACK): (condition["test"], [resolve(v, ROOT_STACK) for v in condition["values"]])
+                          for condition in statement["condition"]}
+            self.assertEqual(conditions.pop("token.actions.githubusercontent.com:aud"), ("StringEquals", ["sts.amazonaws.com"]))
+            [(variable, (test, values))] = conditions.items()
+            self.assertEqual(variable, "token.actions.githubusercontent.com:sub")
+            self.assertNotIn(test, found, f"{document}: one statement per test")
+            found[test] = values
+        return found
+
+    def trust(self, document: str) -> list[str]:
+        """The subjects a role trusts exactly; a pattern is the plan role's alone (test_the_merge_queue_...)."""
+        found = EachRoleTrustsOneSubject.subjects(self, document)
+        if document != "data.aws_iam_policy_document.plan_trust":
+            self.assertEqual(set(found), {"StringEquals"}, f"{document} trusts a pattern")
+        return found["StringEquals"]
 
     def test_the_subject_is_the_repository_s_immutable_one(self) -> None:
         self.assertEqual(resolve(body("local.subject", ROOT_STACK), ROOT_STACK), "repo:perfectory-inc@306911903/perfectory-public@1309434805")
@@ -497,6 +508,15 @@ class EachRoleTrustsOneSubject(unittest.TestCase):
         values = self.trust("data.aws_iam_policy_document.plan_trust")
         self.assertEqual(values, [f"{subject()}:pull_request", f"{subject()}:environment:{ci()['environment']}"])
         self.assertNotIn(f"{subject()}:environment:{ci()['iam']['environment']}", values)
+
+    def test_the_merge_queue_runs_the_plan_with_the_plan_role_by_its_own_branches_only(self) -> None:
+        # W136, 2026-12-15: a pull request's plan is made against the main it was opened on, so two changes that each
+        # fit broke main's apply together; the queue plans the pull request on the main it merges into.
+        patterns = self.subjects("data.aws_iam_policy_document.plan_trust")["StringLike"]
+        self.assertEqual(patterns, [f"{subject()}:ref:refs/heads/gh-readonly-queue/main/*"])
+        [pattern] = patterns
+        self.assertEqual((pattern.count("*"), pattern.count("?")), (1, 0))
+        self.assertTrue(pattern.endswith("/*"), "the wildcard reaches only the queue's own branch names")
 
     def test_the_apply_role_trusts_main_s_environment_only(self) -> None:
         self.assertEqual(self.trust("data.aws_iam_policy_document.apply_trust"), [f"{subject()}:environment:{ci()['environment']}"])
