@@ -113,6 +113,20 @@ fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<(
             assert!(national.is_empty(), "{}", kind.table);
             assert!(stage.batch_input().is_none(), "{}", kind.table);
             assert!(stage.change_explanation().is_none(), "{}", kind.table);
+        } else {
+            // W143: a table committed whole holds every 시도's staged files on the task's disk until
+            // its one commit, and a run that dies keeps nothing (the parcel profile's partial runs
+            // filled the disk, 2026-12-12..15). Only what judges every 시도 together keeps a lane
+            // whole, or a kind built as of an instant, whose every run rebuilds every 시도 anyway.
+            assert!(
+                !national.is_empty()
+                    || stage.batch_input().is_some()
+                    || stage.change_explanation().is_some()
+                    || stage.as_of_dependent(),
+                "{} is committed whole with nothing that judges every 시도 together: it commits a \
+                 시도 at a time (root ADR-0615 §6)",
+                kind.table
+            );
         }
         if let Some(explanation) = stage.change_explanation() {
             assert!(

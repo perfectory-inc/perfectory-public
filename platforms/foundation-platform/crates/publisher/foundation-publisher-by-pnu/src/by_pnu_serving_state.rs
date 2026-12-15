@@ -1,7 +1,7 @@
 //! Reports what a by-PNU serving lane has to do (root ADR-0122 scheduled jobs, ADR-0141).
 //!
 //! The scheduled bake (`scripts/ops/by-pnu-serving-bake.sh`) asks one question before it scans
-//! anything: has the published state already reflected the Gold table's current snapshot? The
+//! anything: has the published state already reflected the Gold table's settled head? The
 //! manifest in the bucket is the record (root ADR-0062), so the answer is read from there and
 //! from the Iceberg catalog, never from a file the job keeps beside them.
 //!
@@ -312,15 +312,19 @@ fn ascending(set: BTreeSet<u64>) -> Vec<u64> {
     set.into_iter().collect()
 }
 
+/// The Gold head the bake reflects: the newest snapshot whose 시도 all stand at one code version and
+/// served parcel edition (root ADR-0615 decision 2-7, `partition_states::settled_head`), so a run
+/// that committed some 시도 of a new code or edition is not served half way; the current snapshot
+/// of a table committed whole.
 async fn current_snapshot(table: &str) -> anyhow::Result<Option<String>> {
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
         .await
         .context("failed to configure the Iceberg catalog")?;
-    Ok(catalog
-        .load_current_snapshot_manifest_list(table)
-        .await
-        .with_context(|| format!("failed to resolve the {table} snapshot"))?
-        .map(|snapshot| snapshot.snapshot_id.to_string()))
+    Ok(
+        foundation_publisher_core::partition_states::settled_head(&catalog, table)
+            .await?
+            .map(|snapshot| snapshot.to_string()),
+    )
 }
 
 fn write_state(state: &LaneState) -> anyhow::Result<()> {
