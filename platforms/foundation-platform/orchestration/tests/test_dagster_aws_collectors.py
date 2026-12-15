@@ -197,13 +197,15 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         self.assertTrue(shipped)
         declaration = collect_lane.lakekeeper_declaration()
         for job_id, lane in shipped.items():
+            if "tiles" in lane:
+                continue  # a tile lane's assets are its bake's steps (test_dagster_aws_tile_lane.py holds their versions)
             with self.subTest(lane=job_id):
-                version = collect_lane.code_version(lane)
-                self.assertRegex(version, r"^[0-9a-f]{64}$")
-                # A slice carries the shared files' version with its own entry (collect_lane.slices).
+                self.assertRegex(collect_lane.code_version(lane), r"^[0-9a-f]{64}$")
+                # A slice carries the shared files' version with its own entry (collect_lane.slices), a rebuilt table
+                # its rebuild's (collect_lane.asset_code_version).
                 cuts = {module.slice_key(lane, cut): cut for cut in collect_lane.slices(lane)}
                 for key in module.lane_keys(job_id, lane, declaration):
-                    expected = collect_lane.code_version(lane, cuts[key]) if key in cuts else version
+                    expected = collect_lane.asset_code_version(lane, key, cuts.get(key))
                     self.assertRegex(expected, r"^[0-9a-f]{64}$")
                     self.assertEqual(graph.get(key).code_version, expected)
 
