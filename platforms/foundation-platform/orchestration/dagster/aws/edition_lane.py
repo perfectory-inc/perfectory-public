@@ -20,7 +20,7 @@ import json
 
 from dagster import (AllPartitionMapping, AssetDep, AssetKey, AssetRecordsFilter, AutomationCondition,
                      AutomationConditionSensorDefinition, DataVersion, DefaultSensorStatus, DynamicPartitionsDefinition,
-                     Failure, MaterializeResult, asset, define_asset_job)
+                     MaterializeResult, asset, define_asset_job)
 
 from dagster._core.definitions.data_version import CODE_VERSION_TAG
 
@@ -96,14 +96,14 @@ def commit_environment(instance, job_id, lane, version):
     return step_environment(lane, "commit", exported=json.dumps(exported(instance, job_id, version), sort_keys=True))
 
 
-def export_condition(platform, code_changed):
-    """A new partition exports (on_missing); a failed one again at the waiting cron's tick (contract
-    collect.waiting_load_cron_reason), as a failed load is asked again; every one again when the exports' code version
-    changes (`code_changed`, definitions.CODE_CHANGED): a declared rebuild of the lane's table (export_version)."""
-    retry = (AutomationCondition.execution_failed()
-             & AutomationCondition.cron_tick_passed(platform["collect"]["waiting_load_cron"], cron_timezone="UTC")
-             & ~AutomationCondition.in_progress()).with_label("failed_and_cron_ticked")
-    return (AutomationCondition.on_missing() | retry | code_changed).with_label("new_failed_retry_or_rebuilt")
+def export_condition(code_changed):
+    """A new partition exports (on_missing); a failed one again when its editions are listed again (the lane's inputs
+    changed), never on a clock: a passing failure was retried in its run (step_failure), and one that would meet the
+    same stop must not run every quarter hour (W145); every one again when the exports' code version changes
+    (`code_changed`, definitions.CODE_CHANGED): a declared rebuild of the lane's table (export_version)."""
+    retry = (AutomationCondition.execution_failed() & AutomationCondition.any_deps_updated()
+             & ~AutomationCondition.in_progress()).with_label("failed_and_listed_again")
+    return (AutomationCondition.on_missing() | retry | code_changed).with_label("new_failed_listed_again_or_rebuilt")
 
 
 def export_version(tables, rebuilds):
@@ -136,7 +136,9 @@ def definitions(job_id, lane, platform, job_list, deps, versions, conditions, la
                 boto3.client("ssm", region_name=region), boto3.client("lambda", region_name=region), context.log.info,
                 lambda argv, env: launch(argv, {**env, **collect_lane.engine_log_environment(), **environment}))
         except (collect_lane.NotReady, collect_lane.RunFailed) as error:
-            raise Failure(f"{job_id} {key.path[-1]}: {error}") from None
+            # Both steps are idempotent (an export finds its handoffs in the work store), so a failure retries in the
+            # run as a collector's does, unless it would meet the same stop (collect_lane.retried_in_run, W145).
+            raise collect_lane.step_failure(job_id, key.path[-1], error, load=False) from None
 
     @asset(key=owed_key, group_name=group, deps=deps, code_version=versions[0], retry_policy=retry_policy,
            automation_condition=started, kinds={"iceberg"},
@@ -145,7 +147,7 @@ def definitions(job_id, lane, platform, job_list, deps, versions, conditions, la
         answer = run(context, owed_key, step_environment(lane, EDITIONS))
         owed = (answer["report"].summary or {}).get(EDITIONS)
         if not isinstance(owed, list):
-            raise Failure(f"{job_id}: the editions step reported {answer['report'].summary!r}")
+            raise collect_lane.deterministic_failure(f"{job_id}: the editions step reported {answer['report'].summary!r}")
         known = set(context.instance.get_dynamic_partitions(parts.name))
         added = [edition for edition in owed if edition not in known]
         if added:
@@ -155,14 +157,14 @@ def definitions(job_id, lane, platform, job_list, deps, versions, conditions, la
                                  metadata={EDITIONS: owed, "added": added, "outcome": answer["outcome"]})
 
     @asset(key=export_key, group_name=group, partitions_def=parts, deps=[owed_key], code_version=versions[1],
-           retry_policy=retry_policy, automation_condition=export_condition(platform, code_changed), kinds={"parquet"},
+           retry_policy=retry_policy, automation_condition=export_condition(code_changed), kinds={"parquet"},
            description=f"One edition of {job_id} exported to the work store, in its own task.")
     def exports(context):
         edition = context.partition_key
         answer = run(context, export_key, step_environment(lane, "export", edition=edition))
         summary = answer["report"].summary or {}
         if summary.get("edition") != edition or not summary.get(HANDOFFS):
-            raise Failure(f"{job_id}: the export of {edition} reported {summary!r}")
+            raise collect_lane.deterministic_failure(f"{job_id}: the export of {edition} reported {summary!r}")
         reported = {ROWS: summary.get(ROWS), HANDOFFS: summary[HANDOFFS]}
         # The same handoffs and rows are the same version: a retry that found them starts no commit.
         return MaterializeResult(data_version=DataVersion(digest({"edition": edition, **reported})),

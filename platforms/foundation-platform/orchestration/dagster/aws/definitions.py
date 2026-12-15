@@ -1013,7 +1013,7 @@ def files_definitions(job_id, lane, platform, job_list):
             if tasked:
                 answers.append(task_lane.collect(context, job_id, lane, platform, tasked, endpoints))
         except (collect_lane.NotReady, collect_lane.RunFailed) as error:
-            raise Failure(f"{job_id} files: {error}") from None
+            raise collect_lane.step_failure(job_id, "files", error, load=False) from None
         result = answers[0] if len(answers) == 1 else task_lane.merged(answers, "")
         summary = result["report"].summary or {}
         reported = summary.get("files", {})
@@ -1033,7 +1033,7 @@ def files_definitions(job_id, lane, platform, job_list):
                 context.log_event(AssetMaterialization(asset_key=key, partition=file, metadata=file_metadata(entry),
                                                        tags={DATA_VERSION_TAG: version.value}))
             raise Failure(f"{job_id}: {len(failed)} of {len(wanted)} files failed, {unmeasured} objects unmeasured",
-                          metadata={"failed": failed, "unmeasured": unmeasured})
+                          metadata={"failed": failed, "unmeasured": unmeasured}, allow_retries=True)
         for file, entry in landed.items():
             context.add_asset_metadata(file_metadata(entry), asset_key=key, partition_key=file)
         # A step that ran a Pipes session yields its output (dagster 1.13.27 requires_typed_event_stream).
