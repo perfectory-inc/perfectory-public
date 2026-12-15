@@ -365,8 +365,6 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    const MIB: u64 = 1024 * 1024;
-
     #[test]
     fn the_peak_is_the_own_cgroups_memory_peak() {
         let files = BTreeMap::from([

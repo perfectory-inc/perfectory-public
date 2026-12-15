@@ -45,8 +45,8 @@ class ALaneByEdition(unittest.TestCase):
     def test_only_the_land_lanes_come_in_editions(self):
         by_edition = sorted(job for job, lane in CONTRACT["collect"]["lanes"].items() if lane.get("editions"))
         self.assertTrue(by_edition)
-        self.assertTrue(all(CONTRACT["collect"]["lanes"][job]["environment"]["LANE"].startswith("land-")
-                            for job in by_edition), by_edition)
+        # Which lanes are land lanes is the Rust lane contracts' (land_tests every_land_lane_on_aws_runs_by_edition).
+        self.assertTrue(all(CONTRACT["collect"]["lanes"][job]["command"] == "run-silver-refresh" for job in by_edition))
         self.assertIn("editions_reason", CONTRACT["collect"])
 
     def test_the_exports_are_one_dynamic_partition_per_edition_and_in_no_pool(self):
