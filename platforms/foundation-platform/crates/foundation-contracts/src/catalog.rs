@@ -845,6 +845,9 @@ pub struct VectorTileStaticPmtilesResponse {
     pub pmtiles_sha256: String,
     /// `PMTiles` object size in bytes.
     pub pmtiles_bytes: u64,
+    /// The cumulative patch archive over this base the tile URL names as `p<N>` (root ADR-0650);
+    /// `null` serves the base alone.
+    pub patch_generation: Option<u64>,
 }
 
 /// Layer metadata in a v2 runtime source.
@@ -951,6 +954,7 @@ impl From<catalog_domain::VectorTileRuntimeManifest> for VectorTileRuntimeManife
                                 pmtiles_file_asset_id: source.pmtiles_file_asset_id.as_uuid(),
                                 pmtiles_sha256: source.pmtiles_sha256,
                                 pmtiles_bytes: source.pmtiles_bytes,
+                                patch_generation: source.patch_generation,
                             },
                         )
                     }

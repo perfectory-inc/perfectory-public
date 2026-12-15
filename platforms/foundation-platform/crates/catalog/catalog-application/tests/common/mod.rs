@@ -150,6 +150,7 @@ fn promoted_manifest(
             pmtiles_file_asset_id: FileAssetId::new(Uuid::now_v7()),
             pmtiles_sha256: "e".repeat(64),
             pmtiles_bytes: 987_654_321,
+            patch_generation: None,
         }),
         layers: BTreeMap::from([("parcels".to_owned(), promoted_layer()?)]),
         lineage: RuntimeTileLineage {

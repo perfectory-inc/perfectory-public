@@ -62,6 +62,10 @@
           "release_id"
         ],
         [
+          "vector_tile_patch",
+          "release_id"
+        ],
+        [
           "vector_tile_runtime_manifest",
           "id"
         ],
@@ -95,6 +99,7 @@
         "vector_tile_release": "t.id IN {releases}",
         "vector_tile_release_layer": "t.release_id IN {releases}",
         "vector_tile_release_source_file_asset": "t.release_id IN {releases}",
+        "vector_tile_patch": "t.release_id IN {releases}",
         "vector_tile_runtime_manifest": "t.id IN {manifest}",
         "vector_tile_runtime_manifest_unit": "t.manifest_id IN {manifest}"
       },

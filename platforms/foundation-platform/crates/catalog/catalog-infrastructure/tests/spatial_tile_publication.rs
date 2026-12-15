@@ -46,6 +46,8 @@ use spatial_tile_publication_evidence::seed_parcel_source_evidence;
 mod idempotency;
 #[path = "spatial_tile_publication/lakehouse_bake.rs"]
 mod lakehouse_bake;
+#[path = "spatial_tile_publication/patch.rs"]
+mod patch;
 #[path = "spatial_tile_publication/readdress.rs"]
 mod readdress;
 #[path = "spatial_tile_publication/source_file_asset.rs"]

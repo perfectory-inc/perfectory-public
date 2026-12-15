@@ -99,6 +99,7 @@ pub(super) async fn register(
                 serving_generation: unit.serving_generation,
                 data_revision: selection.data_revision,
                 canonical_iceberg_snapshot_id: selection.canonical_iceberg_snapshot_id.clone(),
+                patch_publication_generation: selection.patch_publication_generation,
             })
         })
         .collect::<Result<Vec<_>, CatalogError>>()?;
@@ -115,6 +116,7 @@ pub(super) async fn register(
         serving_generation: 1,
         data_revision: revision_id,
         canonical_iceberg_snapshot_id: snapshot.to_owned(),
+        patch_publication_generation: None,
     });
     insert_manifest_units_tx(&mut tx, manifest_id, &selections).await?;
     sqlx::query_scalar::<_, i64>("SELECT catalog.promote_vector_tile_runtime_manifest($1, $2)")

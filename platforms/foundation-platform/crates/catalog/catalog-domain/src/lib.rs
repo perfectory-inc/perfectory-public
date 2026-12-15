@@ -109,6 +109,7 @@ pub use serving_publication::{
     ServingSourceKind, StaticPmtilesSource, ValidatedPmtilesArtifact, VectorTileBuildKind,
     VectorTileBuildOutcome, VectorTileBuildPromotionInput, VectorTileBuildPromotionVerdict,
     VectorTileBuildStatus, VectorTileRuntimeManifest, STATIC_RELEASE_OBJECT_ROOT,
+    TILE_PATCH_PATH_SEGMENT_PREFIX,
 };
 pub use source_record::SourceRecord;
 pub use spatial_layer::{ParseSpatialLayerKindError, SpatialLayer, SpatialLayerKind};

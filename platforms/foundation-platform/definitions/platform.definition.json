@@ -874,16 +874,14 @@
           ]
         },
         "patches": {
-          "decision": "docs/adr/0323-parcel-tiles-patch-only-the-tiles-changed-parcels-touch.md",
+          "decision": "docs/adr/0650-a-patched-tile-is-addressed-by-its-patch-generation-and-every-tile-answer-is-immutable.md",
           "units": [
             "parcels",
             "zoning"
           ],
-          "manifest_suffix": ".patches.json",
-          "manifest_schema_version": "foundation-platform.vector_tile_patches.v1",
           "patch_infix": ".patch-",
-          "manifest_cache_seconds": 60,
-          "cache_control": "public, max-age=3600, s-maxage=60",
+          "path_segment_prefix": "p",
+          "path_segment_reason": "Root ADR-0650: the runtime manifest names a patched unit's patch archive and its tile URL carries it, /<unit>-<release>/p<N>/{z}/{x}/{y}; the base alone is /<unit>-<release>/{z}/{x}/{y}. Both name bytes that never change (a release and a create-only cumulative patch, root ADR-0323 §4), so the Worker answers them with cache_control, a year immutable. A tile patch N does not hold is served from the base under the base URL's edge-cache key, so a new patch moves no edge copy of a tile it did not change.",
           "max_patched_tile_ratio": 0.05,
           "max_patched_tile_ratio_reason": "Root ADR-0111 §9's initial compaction point (5% of the base's tiles), under Mapbox Tiling Service's advice to retile in full above 15% changed. Above it the bake is a full one and makes a new base. The 202606 to 202609 editions moved 0.26% of PNUs in and out where no region was reorganized and 16.2% where one was (root ADR-0251): the first is a patch, the second a new base."
         }

@@ -58,6 +58,7 @@ pub use lakehouse_unit_birth::RELEASE_IS_LAKEHOUSE_MADE_SQL;
 mod mutation_claim;
 mod readdress;
 mod static_release;
+pub mod tile_patch;
 
 use dynamic_release::{
     advance_serving_generation, carried_release_ids, current_manifest_selections_tx,

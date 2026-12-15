@@ -534,10 +534,13 @@ pub(crate) async fn load_vector_tile_runtime_manifest_by_id(
                     mu.canonical_iceberg_snapshot_id, r.source_kind, r.martin_source_id,
                     r.tiles_url_template, r.pmtiles_object_key,
                     r.pmtiles_file_asset_id, r.pmtiles_sha256, r.pmtiles_bytes,
-                    r.source_record_id, r.source_file_asset_ids
+                    r.source_record_id, r.source_file_asset_ids, patch.patch_generation
              FROM catalog.vector_tile_runtime_manifest_unit mu
              JOIN catalog.vector_tile_publication_unit pu ON pu.id = mu.publication_unit_id
              JOIN catalog.vector_tile_release r ON r.id = mu.release_id
+             LEFT JOIN catalog.vector_tile_patch patch
+               ON patch.release_id = mu.release_id
+              AND patch.publication_generation = mu.patch_publication_generation
              WHERE mu.manifest_id = $1
              ORDER BY pu.unit_key",
     )
@@ -573,6 +576,19 @@ pub(crate) async fn load_vector_tile_runtime_manifest_by_id(
                 })
             }
             ServingSourceKind::StaticPmtiles => {
+                // Root ADR-0650: the patch archive the manifest selects is in the client's tile URL.
+                let patch_generation = row
+                    .try_get::<Option<i64>, _>("patch_generation")
+                    .map_err(map_sqlx)?
+                    .map(u64::try_from)
+                    .transpose()
+                    .map_err(|error| CatalogError::Infrastructure(error.to_string()))?;
+                let tiles_url_template = match patch_generation {
+                    Some(generation) => tiles_url_template
+                        .with_patch(generation)
+                        .map_err(CatalogError::InvalidVectorTileRuntimeManifest)?,
+                    None => tiles_url_template,
+                };
                 ActiveTileSource::StaticPmtiles(StaticPmtilesSource {
                     martin_source_id: row.try_get("martin_source_id").map_err(map_sqlx)?,
                     tiles_url_template,
@@ -585,6 +601,7 @@ pub(crate) async fn load_vector_tile_runtime_manifest_by_id(
                         row.try_get::<i64, _>("pmtiles_bytes").map_err(map_sqlx)?,
                     )
                     .map_err(|error| CatalogError::Infrastructure(error.to_string()))?,
+                    patch_generation,
                 })
             }
         };

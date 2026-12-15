@@ -1333,6 +1333,12 @@ export interface components {
             martin_source_id: string;
             /**
              * Format: int64
+             * @description The cumulative patch archive over this base the tile URL names as `p<N>` (root ADR-0650);
+             *     `null` serves the base alone.
+             */
+            patch_generation?: number | null;
+            /**
+             * Format: int64
              * @description `PMTiles` object size in bytes.
              */
             pmtiles_bytes: number;

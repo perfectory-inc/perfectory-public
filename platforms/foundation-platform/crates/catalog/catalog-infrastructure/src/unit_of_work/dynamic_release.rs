@@ -22,6 +22,8 @@ pub(super) struct CarriedSelection {
     pub(super) release_id: Uuid,
     pub(super) data_revision: Uuid,
     pub(super) canonical_iceberg_snapshot_id: String,
+    /// The patch publication over `release_id` the unit serves (root ADR-0650), carried with it.
+    pub(super) patch_publication_generation: Option<i64>,
 }
 
 /// One unit's row in the manifest being assembled.
@@ -31,6 +33,8 @@ pub(super) struct ManifestUnitSelection {
     pub(super) serving_generation: i64,
     pub(super) data_revision: Uuid,
     pub(super) canonical_iceberg_snapshot_id: String,
+    /// The patch publication over `release_id` (root ADR-0650); a newly selected release has none.
+    pub(super) patch_publication_generation: Option<i64>,
 }
 
 /// Maps the promotion gate's own refusals to the typed runtime-manifest error.
@@ -150,7 +154,8 @@ pub(super) async fn current_manifest_selections_tx(
         return Ok(BTreeMap::new());
     };
     let rows = sqlx::query(
-        "SELECT publication_unit_id, release_id, data_revision, canonical_iceberg_snapshot_id
+        "SELECT publication_unit_id, release_id, data_revision, canonical_iceberg_snapshot_id,
+                patch_publication_generation
          FROM catalog.vector_tile_runtime_manifest_unit
          WHERE manifest_id = $1
          ORDER BY publication_unit_id",
@@ -170,6 +175,9 @@ pub(super) async fn current_manifest_selections_tx(
                 data_revision: row.try_get("data_revision").map_err(map_sqlx)?,
                 canonical_iceberg_snapshot_id: row
                     .try_get("canonical_iceberg_snapshot_id")
+                    .map_err(map_sqlx)?,
+                patch_publication_generation: row
+                    .try_get("patch_publication_generation")
                     .map_err(map_sqlx)?,
             },
         );
@@ -223,6 +231,7 @@ pub(super) fn plan_dynamic_activation(
                         .canonical_iceberg_snapshot_id
                         .as_str()
                         .to_owned(),
+                    patch_publication_generation: None,
                 });
             }
             let selection = carried.get(&unit.id).ok_or_else(|| {
@@ -238,6 +247,7 @@ pub(super) fn plan_dynamic_activation(
                 serving_generation: unit.serving_generation,
                 data_revision: selection.data_revision,
                 canonical_iceberg_snapshot_id: selection.canonical_iceberg_snapshot_id.clone(),
+                patch_publication_generation: selection.patch_publication_generation,
             })
         })
         .collect()
@@ -496,8 +506,8 @@ pub(super) async fn insert_manifest_units_tx(
         sqlx::query(
             "INSERT INTO catalog.vector_tile_runtime_manifest_unit
              (manifest_id, publication_unit_id, release_id, serving_generation,
-              data_revision, canonical_iceberg_snapshot_id)
-             VALUES ($1, $2, $3, $4, $5, $6)",
+              data_revision, canonical_iceberg_snapshot_id, patch_publication_generation)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(manifest_id)
         .bind(selection.publication_unit_id)
@@ -505,6 +515,7 @@ pub(super) async fn insert_manifest_units_tx(
         .bind(selection.serving_generation)
         .bind(selection.data_revision)
         .bind(&selection.canonical_iceberg_snapshot_id)
+        .bind(selection.patch_publication_generation)
         .execute(&mut **tx)
         .await
         .map_err(map_sqlx)?;

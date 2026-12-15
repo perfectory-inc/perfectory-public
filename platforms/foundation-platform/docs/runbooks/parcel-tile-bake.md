@@ -43,7 +43,9 @@ last_reviewed: 2026-10-29
    - 핸드오프를 한 번 읽어 feature 색인(id·내용 해시·상자)을 만든다.
    - 서빙 중인 스냅숏의 색인 `<WORK_ROOT>/parcels-feature-index/<스냅숏>.<입력 해시>.idx` 와 비교해 더러운 타일을 낸다.
    - 그 이웃만 같은 GDAL·tippecanoe 로 굽고, 누적 패치 `…/parcels-<release>.patch-<n>.pmtiles` 를 create-only 로 올린다.
-   - 그 뒤 manifest `…/parcels-<release>.patches.json` 을 CAS 로 바꾼다. Catalog 의 활성 release 는 그대로다.
+   - 그 뒤 Catalog 에 발행 한 줄(`catalog.vector_tile_patch`)을 쌓고, 그것을 고른 runtime manifest 를 CAS 로 승격한다(루트 ADR-0650).
+     활성 release 와 serving generation 은 그대로이고, 클라이언트의 타일 URL 만 `…/parcels-<release>/p<n>/{z}/{x}/{y}` 로 옮긴다.
+     되돌리기는 이전 발행을 고른 manifest 로 승격하는 것이다(행은 지우지 않는다).
    - 저널 줄은 `lakehouse-tile-bake-patch-plan`(바뀐 수·더러운 타일·한도), `-patch-neighbourhood`, `-patch-gate`,
      `-patch-ok` 다.
    - 색인이 없거나, 굽기 입력이 바뀌었거나, 누적 패치가 기본판 타일의 5% 를 넘으면 `-patch-skipped reason=…` 을

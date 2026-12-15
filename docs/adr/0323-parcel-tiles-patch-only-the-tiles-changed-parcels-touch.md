@@ -1,6 +1,6 @@
 # ADR 0323: 필지 타일은 바뀐 필지가 닿는 타일만 패치로 굽고, 엣지가 기본판 위에 얹어 서빙한다
 
-- Status: Accepted
+- Status: Accepted — §5(R2 manifest)·§6 의 같은 URL·`max-age=3600` 은 [ADR-0650](./0650-a-patched-tile-is-addressed-by-its-patch-generation-and-every-tile-answer-is-immutable.md)이 대체(Superseded in part by ADR-0650)
 - Date: 2026-10-29
 - Implements: [ADR-0111](./0111-update-map-tiles-by-changed-tiles-served-from-the-edge.md) 12번 C 단계(패치)
 - Amends: ADR-0111 3번(패치 타일 만드는 법), 4번(변경 목록의 출처), 5번(R2 배치·세대 색인), 7번(캐시와 purge)

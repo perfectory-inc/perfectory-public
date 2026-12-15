@@ -13,6 +13,7 @@
       "evidence_refs": [],
       "tables": [
         "catalog.vector_tile_manifest",
+        "catalog.vector_tile_patch",
         "catalog.vector_tile_runtime_manifest",
         "catalog.vector_tile_runtime_manifest_pointer",
         "catalog.vector_tile_runtime_manifest_unit"

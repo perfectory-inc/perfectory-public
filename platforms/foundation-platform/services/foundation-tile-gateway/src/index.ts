@@ -5,8 +5,9 @@ import connectionContract from "../../../config/r2-connections.contract.json";
 import { tooManyRequests, type VisitorRateLimit, visitorRateLimitBinding, visitorSpent } from "../../edge-visitor/visitor";
 
 const policy = connectionContract.vector_tile_gateway;
-// Root ADR-0323: a unit listed here serves its base archive plus the patch its manifest names.
+// Root ADR-0650: a unit listed here also serves /<source>/p<N>/z/x/y, its base archive under patch archive N.
 const patches = policy.patches;
+const patchSegment = new RegExp(`^${patches.path_segment_prefix}([1-9][0-9]*)$`);
 const connection = connectionContract.connections[policy.connection as keyof typeof connectionContract.connections];
 const expectedValues: Readonly<Record<string, string>> = connection.expected_values;
 const objectRoot = expectedValues[policy.object_key.root.expected_value];
@@ -22,6 +23,8 @@ interface Env {
 
 interface TileAddress {
   sourceId: string;
+  /// The patch archive the URL names (root ADR-0650), or null for the base alone.
+  patch: number | null;
   z: number;
   x: number;
   y: number;
@@ -85,104 +88,25 @@ class R2Source implements Source {
   }
 }
 
-interface PatchState {
-  generation: number;
-  patchGeneration: number | null;
-}
-
-// The manifest is the one mutable object; each isolate rereads it after manifest_cache_seconds.
-const manifestCache = new Map<string, { at: number; state: PatchState | null }>();
-
-function positiveInteger(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-}
-
-// The manifest's checked state is also shared by every isolate of the colo (the edge cache), with the time R2 answered
-// it, so a state is never older than manifest_cache_seconds wherever it is read (root ADR-0470): each new isolate
-// otherwise read the manifest from R2 before its first patched tile (W139c).
-const manifestCacheOrigin = `https://${policy.worker_name}.invalid/patch-manifest/`;
-const READ_AT_HEADER = "X-Read-At";
-
-function rememberState(key: string, at: number, state: PatchState | null): void {
-  manifestCache.delete(key);
-  manifestCache.set(key, { at, state });
-  if (manifestCache.size > 64) manifestCache.delete(manifestCache.keys().next().value as string);
-}
-
-async function sharedState(key: string, now: number): Promise<{ at: number; state: PatchState | null } | null> {
-  const cached = await caches.default.match(new Request(`${manifestCacheOrigin}${key}`));
-  if (cached === undefined) return null;
-  const at = Number(cached.headers.get(READ_AT_HEADER));
-  if (!Number.isSafeInteger(at) || now - at >= patches.manifest_cache_seconds * 1000 || at > now) {
-    void cached.body?.cancel().catch(() => undefined);
-    return null;
-  }
-  return { at, state: (await cached.json()) as PatchState | null };
-}
-
-// The state, and `share`, which puts a state read from R2 in the edge cache once the tile it decided was served: a
-// manifest naming an absent patch is a broken publish and is never shared.
-async function patchState(
-  bucket: Pick<R2Bucket, "get">,
-  sourceId: string,
-  ctx: ExecutionContext,
-): Promise<{ state: PatchState | null; share: () => void }> {
-  const none = () => undefined;
-  const key = `${objectRoot}/${sourceId}${patches.manifest_suffix}`;
-  const now = Date.now();
-  const hit = manifestCache.get(key);
-  if (hit !== undefined && now - hit.at < patches.manifest_cache_seconds * 1000) return { state: hit.state, share: none };
-  const shared = await sharedState(key, now);
-  if (shared !== null) {
-    rememberState(key, shared.at, shared.state);
-    return { state: shared.state, share: none };
-  }
-  const object = await bucket.get(key);
-  let state: PatchState | null = null;
-  if (object !== null) {
-    if (!("body" in object)) throw new Error("Patch manifest has no body");
-    const manifest = JSON.parse(new TextDecoder().decode(await object.arrayBuffer())) as Record<string, unknown>;
-    const patch = manifest.patch as Record<string, unknown> | null;
-    if (
-      manifest.schema_version !== patches.manifest_schema_version || manifest.base_source_id !== sourceId ||
-      !positiveInteger(manifest.generation) ||
-      (patch !== null && (typeof patch !== "object" || !positiveInteger(patch.generation) ||
-        patch.generation > manifest.generation))
-    ) {
-      throw new Error("Patch manifest is not one the bake publishes");
-    }
-    state = { generation: manifest.generation, patchGeneration: patch === null ? null : patch.generation as number };
-  }
-  rememberState(key, now, state);
-  const share = () => ctx.waitUntil(caches.default.put(new Request(`${manifestCacheOrigin}${key}`), new Response(JSON.stringify(state), {
-    headers: { "Cache-Control": `max-age=${patches.manifest_cache_seconds}`, [READ_AT_HEADER]: String(now) },
-  })));
-  return { state, share };
-}
-
 // Whether the patch archive holds z/x/y, read from its (cached) directories without the tile bytes,
-// so an edge-cache hit costs no tile read.
+// so an edge-cache hit costs no tile read. A URL naming a patch no publish wrote is an absent
+// resource, like an absent base (MissingArchive, 404).
 async function patchHolds(source: R2Source, z: number, x: number, y: number): Promise<boolean> {
-  try {
-    const header = await archiveCache.getHeader(source);
-    source.tileDataOffset = header.tileDataOffset;
-    if (z < header.minZoom || z > header.maxZoom) {
+  const header = await archiveCache.getHeader(source);
+  source.tileDataOffset = header.tileDataOffset;
+  if (z < header.minZoom || z > header.maxZoom) {
+    source.share();
+    return false;
+  }
+  const tileId = zxyToTileId(z, x, y);
+  let [offset, length] = [header.rootDirectoryOffset, header.rootDirectoryLength];
+  for (let depth = 0; depth < 4; depth++) {
+    const entry = findTile(await archiveCache.getDirectory(source, offset, length, header), tileId);
+    if (entry === null || entry.runLength > 0) {
       source.share();
-      return false;
+      return entry !== null;
     }
-    const tileId = zxyToTileId(z, x, y);
-    let [offset, length] = [header.rootDirectoryOffset, header.rootDirectoryLength];
-    for (let depth = 0; depth < 4; depth++) {
-      const entry = findTile(await archiveCache.getDirectory(source, offset, length, header), tileId);
-      if (entry === null || entry.runLength > 0) {
-        source.share();
-        return entry !== null;
-      }
-      [offset, length] = [header.leafDirectoryOffset + entry.offset, entry.length];
-    }
-  } catch (error) {
-    // A manifest naming an absent patch is a broken publish, not an absent tile.
-    throw error instanceof MissingArchive ? new Error("Patch archive missing") : error;
+    [offset, length] = [header.leafDirectoryOffset + entry.offset, entry.length];
   }
   throw new Error("Patch directories nest too deep");
 }
@@ -200,9 +124,18 @@ function canonicalTile(url: URL): TileAddress | null {
   // URL.search is empty for a bare '?', which is still a noncanonical request.
   if (url.href.includes("?") || url.hash !== "") return null;
   const parts = url.pathname.split("/");
-  if (parts.length !== 5) return null;
-  const [, sourceId, zText, xText, yText] = parts;
+  if (parts.length !== 5 && parts.length !== 6) return null;
+  const sourceId = parts[1];
   if (sourceId === undefined || !sourcePattern.test(sourceId)) return null;
+  // Root ADR-0650: /<source>/p<N>/z/x/y names patch archive N of a unit the contract patches.
+  let patch: number | null = null;
+  if (parts.length === 6) {
+    const generation = patchSegment.exec(parts[2] ?? "")?.[1];
+    if (generation === undefined || !patches.units.includes(sourceId.slice(0, sourceId.indexOf("-")))) return null;
+    patch = Number(generation);
+    if (!Number.isSafeInteger(patch)) return null;
+  }
+  const [zText, xText, yText] = parts.slice(-3);
   if (![zText, xText, yText].every((part) => part !== undefined && /^(0|[1-9][0-9]*)$/.test(part))) {
     return null;
   }
@@ -213,7 +146,11 @@ function canonicalTile(url: URL): TileAddress | null {
     !Number.isSafeInteger(x) || !Number.isSafeInteger(y) || x >= 2 ** z || y >= 2 ** z) {
     return null;
   }
-  return url.pathname === `/${sourceId}/${z}/${x}/${y}` ? { sourceId, z, x, y } : null;
+  return url.pathname === tilePath(sourceId, patch, z, x, y) ? { sourceId, patch, z, x, y } : null;
+}
+
+function tilePath(sourceId: string, patch: number | null, z: number, x: number, y: number): string {
+  return patch === null ? `/${sourceId}/${z}/${x}/${y}` : `/${sourceId}/${patches.path_segment_prefix}${patch}/${z}/${x}/${y}`;
 }
 
 function parseAllowedOrigins(raw: string): ReadonlySet<string> | null {
@@ -321,31 +258,25 @@ async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Pro
   }
 
   let key = `${objectRoot}/${tile.sourceId}${policy.object_key.suffix}`;
-  const patched = patches.units.includes(tile.sourceId.slice(0, tile.sourceId.indexOf("-")));
   // The revision keys out entries stored under older response headers (contract cache_key_revision).
-  let cacheUrl = `${request.url}?v=${policy.cache_key_revision}`;
+  // A tile patch N does not hold is the base's, under the base URL's key: a new patch moves no edge copy
+  // of a tile it did not change (root ADR-0650).
+  const tileOrigin = new URL(request.url).origin;
+  let cacheUrl = `${tileOrigin}${tilePath(tile.sourceId, null, tile.z, tile.x, tile.y)}?v=${policy.cache_key_revision}`;
   let patchedTile = false;
-  if (patched) {
-    const { state, share } = await patchState(bucket, tile.sourceId, ctx);
-    if (state?.patchGeneration != null) {
-      const patchKey = `${objectRoot}/${tile.sourceId}${patches.patch_infix}${state.patchGeneration}${policy.object_key.suffix}`;
-      if (await patchHolds(new R2Source(bucket, patchKey, ctx), tile.z, tile.x, tile.y)) {
-        key = patchKey;
-        patchedTile = true;
-        // A patched tile is cached per patch generation; base tiles keep their cache entries.
-        cacheUrl = `${cacheUrl}&patch=${state.patchGeneration}`;
-      }
+  if (tile.patch !== null) {
+    const patchKey = `${objectRoot}/${tile.sourceId}${patches.patch_infix}${tile.patch}${policy.object_key.suffix}`;
+    if (await patchHolds(new R2Source(bucket, patchKey, ctx), tile.z, tile.x, tile.y)) {
+      key = patchKey;
+      patchedTile = true;
+      cacheUrl = `${tileOrigin}${tilePath(tile.sourceId, tile.patch, tile.z, tile.x, tile.y)}?v=${policy.cache_key_revision}`;
     }
-    // Reached only when the patch the state names was read (patchHolds throws on an absent one).
-    share();
   }
-  // A patched unit's tiles change under the same URL, so browsers and the front door revalidate
-  // (ADR-0323 §5, root ADR-0470). The edge copy below does not: its key names the release and the
-  // patch generation, and a patch is cumulative over its base (ADR-0323), so those bytes never change.
-  const clientCacheControl = patched ? patches.cache_control : policy.cache_control;
+  // Every address names bytes that never change: a release, or a release and a cumulative patch archive
+  // written create-only (root ADR-0323 §4), so every answer is immutable (root ADR-0650).
   const cacheRequest = new Request(cacheUrl);
   const cached = await caches.default.match(cacheRequest);
-  if (cached !== undefined) return clientResponse(cached, request, origin, allowed, clientCacheControl);
+  if (cached !== undefined) return clientResponse(cached, request, origin, allowed, policy.cache_control);
 
   // Directory decompression remains in archiveCache. Only tile bytes pass through unchanged.
   const source = new R2Source(bucket, key, ctx);
@@ -362,7 +293,7 @@ async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Pro
     data = undefined;
   }
   const headers = new Headers({
-    "Cache-Control": clientCacheControl,
+    "Cache-Control": policy.cache_control,
     "Content-Type": policy.content_type,
     ETag: `"${header.etag}-${tile.z}-${tile.x}-${tile.y}"`,
     "X-Content-Type-Options": "nosniff",
@@ -381,10 +312,6 @@ async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Pro
     // Store an empty 200 with a private marker; clientResponse restores 204 and strips it.
     const cacheHeaders = new Headers(headers);
     if (response.status === 204) cacheHeaders.set(emptyTileCacheHeader, "1");
-    // Kept for as long as the key's bytes live. On 2026-12-11 the copy took the client's s-maxage=60, so
-    // every front-door revalidation of a patched tile a minute later read R2 again (soak: 30% of tile
-    // answers were RefreshHits, p95 0.51 s, W139b).
-    cacheHeaders.set("Cache-Control", policy.cache_control);
     // workerd Response.clone() resets encodeBody to automatic. Reassert manual encoding on
     // the cache copy too, or a gzip archive becomes double-compressed on cache hits.
     ctx.waitUntil(caches.default.put(cacheRequest, new Response(response.clone().body, {
@@ -393,7 +320,7 @@ async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Pro
       encodeBody: "manual",
     })));
   }
-  return clientResponse(response, request, origin, allowed, clientCacheControl);
+  return clientResponse(response, request, origin, allowed, policy.cache_control);
 }
 
 export default {

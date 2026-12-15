@@ -43,7 +43,76 @@ function manifest(servingGeneration: number, url: string) {
   });
 }
 
+/** The parcels unit served from a static release, under patch archive `patch` when it is not null. */
+function staticManifest(patch: number | null) {
+  const release = "0196e7e0-3c20-7000-8000-000000000062";
+  const id = `parcels-${release}`;
+  const url =
+    patch === null
+      ? `https://tiles.example.com/${id}/{z}/{x}/{y}`
+      : `https://tiles.example.com/${id}/p${patch}/{z}/{x}/{y}`;
+  const base = manifest(3, "https://tiles.example.com/parcels/{z}/{x}/{y}");
+  const parcels = base.publication_units.parcels;
+  if (!parcels) throw new Error("test manifest must contain parcels");
+  return parseVectorTileRuntimeManifest({
+    ...base,
+    publication_units: {
+      parcels: {
+        ...parcels,
+        source: {
+          kind: "static_pmtiles",
+          martin_source_id: id,
+          tiles_url_template: url,
+          pmtiles_object_key: `gold/vector-tiles/releases/${id}.pmtiles`,
+          pmtiles_file_asset_id: "0196e7e0-3c20-7000-8000-000000000067",
+          pmtiles_sha256: "a".repeat(64),
+          pmtiles_bytes: 10,
+          patch_generation: patch,
+        },
+      },
+    },
+  });
+}
+
 describe("Foundation vector source refresh", () => {
+  // Root ADR-0650: a patch keeps the release and its serving generation and moves the immutable URL.
+  it("retargets a static unit when the manifest selects a new patch over the same release", () => {
+    const tiles: string[] = [];
+    const source = { setTiles: (next: string[]) => tiles.splice(0, tiles.length, ...next) };
+    const mapbox = { getSource: () => source };
+    const base = staticManifest(null);
+    expect(refreshFoundationVectorSources(mapbox, base, staticManifest(null))).toEqual([]);
+    const patched = staticManifest(2);
+    expect(refreshFoundationVectorSources(mapbox, base, patched)).toEqual(["parcels"]);
+    expect(tiles).toEqual([
+      "https://tiles.example.com/parcels-0196e7e0-3c20-7000-8000-000000000062/p2/{z}/{x}/{y}",
+    ]);
+    expect(refreshFoundationVectorSources(mapbox, patched, staticManifest(3))).toEqual(["parcels"]);
+    expect(tiles[0]).toContain("/p3/");
+  });
+
+  it("refuses a static URL that does not name the patch the manifest selects", () => {
+    const patched = staticManifest(2);
+    const parcels = patched.publication_units.parcels;
+    if (parcels?.source.kind !== "static_pmtiles") throw new Error("static parcels expected");
+    expect(() =>
+      parseVectorTileRuntimeManifest({
+        ...patched,
+        publication_units: {
+          parcels: { ...parcels, source: { ...parcels.source, patch_generation: 3 } },
+        },
+      }),
+    ).toThrow(/tile URL/);
+    expect(() =>
+      parseVectorTileRuntimeManifest({
+        ...patched,
+        publication_units: {
+          parcels: { ...parcels, source: { ...parcels.source, patch_generation: null } },
+        },
+      }),
+    ).toThrow(/tile URL/);
+  });
+
   it("retargets the existing source only when its serving generation changes", () => {
     const tiles = ["http://127.0.0.1:3110/parcels/{z}/{x}/{y}"];
     const source = { setTiles: (next: string[]) => tiles.splice(0, tiles.length, ...next) };
