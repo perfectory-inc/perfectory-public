@@ -1,0 +1,75 @@
+"""The account's CloudTrail trail (owner 2026-12-15, W136; contract trail, infra/aws-ci-root trail.tf)."""
+
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+
+import aws_stack
+from aws_stack import body, statements
+
+PLATFORM = Path(__file__).resolve().parents[2]
+ROOT_STACK = PLATFORM / "infra" / "aws-ci-root"
+CONTRACT = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
+
+
+class TheTrail(unittest.TestCase):
+    def test_it_records_every_management_event_of_every_region_and_no_data_event(self) -> None:
+        trail = body("aws_cloudtrail.management", ROOT_STACK)
+        self.assertEqual(trail["name"], "${local.trail.name}")
+        self.assertIs(trail["is_multi_region_trail"], True)
+        self.assertIs(trail["include_global_service_events"], True)
+        self.assertIs(trail["enable_log_file_validation"], True)
+        self.assertIs(trail["enable_logging"], True)
+        [selector] = trail["event_selector"]
+        self.assertEqual(selector, {"read_write_type": "All", "include_management_events": True})
+        # Data events are paid per event: none.
+        self.assertNotIn("data_resource", selector)
+        self.assertNotIn("advanced_event_selector", trail)
+
+    def test_its_bucket_keeps_a_log_file_for_the_contracts_retention_and_never_shares_it(self) -> None:
+        self.assertEqual(CONTRACT["trail"]["retention_days"], 365)
+        [rule] = body("aws_s3_bucket_lifecycle_configuration.trail", ROOT_STACK)["rule"]
+        self.assertEqual(rule["expiration"], [{"days": "${local.trail.retention_days}"}])
+        self.assertNotIn("transition", rule, "a log file is a few KB: a transition costs more than it saves")
+        self.assertEqual(body("aws_s3_bucket_server_side_encryption_configuration.trail", ROOT_STACK)["rule"][0]
+                         ["apply_server_side_encryption_by_default"], [{"sse_algorithm": "AES256"}])
+        block = body("aws_s3_bucket_public_access_block.trail", ROOT_STACK)
+        self.assertTrue(all(block[key] is True for key in ("block_public_acls", "block_public_policy", "ignore_public_acls", "restrict_public_buckets")))
+        self.assertEqual(body("aws_s3_bucket.trail", ROOT_STACK)["lifecycle"], [{"prevent_destroy": True}])
+
+    def test_only_cloudtrail_writes_and_only_for_this_trail(self) -> None:
+        policy = statements("data.aws_iam_policy_document.trail_bucket", ROOT_STACK)
+        self.assertEqual(set(policy), {"CloudTrailChecksTheAcl", "CloudTrailWritesThisAccountsLogs", "OnlyOverTls"})
+        for sid in ("CloudTrailChecksTheAcl", "CloudTrailWritesThisAccountsLogs"):
+            statement = policy[sid]
+            self.assertEqual(statement["principals"], [{"type": "Service", "identifiers": ["cloudtrail.amazonaws.com"]}], sid)
+            self.assertEqual(statement["condition"], [{"test": "StringEquals", "variable": "aws:SourceArn", "values": ["${local.trail_arn}"]}], sid)
+        self.assertEqual(policy["CloudTrailWritesThisAccountsLogs"]["resources"], ["${local.trail_bucket}/AWSLogs/${local.account}/*"])
+        self.assertEqual(policy["OnlyOverTls"]["effect"], "Deny")
+
+    def test_every_bucket_block_of_the_fixed_layer_is_the_trails(self) -> None:
+        # test_aws_ci_identity holds every aws_s3_bucket kind of the layer by NeverTheTrail, which names this bucket only.
+        made = aws_stack.stack(ROOT_STACK)["resource"]
+        for kind, blocks in made.items():
+            if kind.startswith("aws_s3_bucket"):
+                self.assertEqual(set(blocks), {"trail"}, kind)
+        self.assertEqual(set(made["aws_cloudtrail"]), {"management"})
+
+    def test_no_ci_role_may_stop_change_or_delete_the_trail_or_write_its_bucket(self) -> None:
+        guard = statements("data.aws_iam_policy_document.ai_node_guard", ROOT_STACK)["NeverTheTrail"]
+        self.assertEqual(guard["effect"], "Deny")
+        self.assertEqual(guard["resources"], ["${local.trail_arn}", "${local.trail_bucket}", "${local.trail_bucket}/*"])
+        for action in ("cloudtrail:Stop*", "cloudtrail:Delete*", "cloudtrail:Update*", "cloudtrail:Put*", "s3:Put*", "s3:Delete*"):
+            self.assertIn(action, guard["actions"])
+        # And on every workload role, whose policies a CI stack writes (2026-12-15 security review).
+        boundary = statements("data.aws_iam_policy_document.workload_boundary", ROOT_STACK)["NeverTheTrail"]
+        self.assertEqual({key: boundary[key] for key in ("effect", "actions", "resources")},
+                         {key: guard[key] for key in ("effect", "actions", "resources")})
+        # The guard is on every CI role (test_every_ci_role_carries_the_guard_and_none_can_take_it_off).
+        self.assertEqual(body("aws_iam_policy.ai_node_guard", ROOT_STACK)["policy"], "${data.aws_iam_policy_document.ai_node_guard.json}")
+
+
+if __name__ == "__main__":
+    unittest.main()

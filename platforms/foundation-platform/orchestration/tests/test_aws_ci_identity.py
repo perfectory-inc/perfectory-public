@@ -66,6 +66,7 @@ SERVICES = {
     "aws_cloudwatch_log_": "logs",
     "aws_cloudwatch_metric_alarm": "cloudwatch",
     "aws_ce_": "ce",
+    "aws_cloudtrail": "cloudtrail",
     "aws_cognito_": "cognito-idp",
     "aws_computeoptimizer_": "compute-optimizer",
     "aws_db_": "rds",
@@ -299,6 +300,8 @@ class TheFixedLayer(unittest.TestCase):
         # The AI node's document is held by the guard every CI role carries (no document is ever written) and its role,
         # policy and attachment by IamWritesOnlyOnTheManagedNames (its path is outside them): TheAiNode.
         holders["aws_ssm_document"] = []
+        # The trail and its bucket, by the same guard (NeverTheTrail; test_aws_trail.py holds every S3 block the trail's).
+        holders.update(dict.fromkeys([kind for kind in made if kind == "aws_cloudtrail" or kind.startswith("aws_s3_bucket")], []))
         self.assertEqual(set(made) - set(holders), set(), "a new kind in the fixed layer: hold it in the ceiling")
         for type_, names in holders.items():
             self.assertLessEqual(set(names), set(held), type_)

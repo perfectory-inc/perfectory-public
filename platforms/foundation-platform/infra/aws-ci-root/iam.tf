@@ -42,6 +42,13 @@ data "aws_iam_policy_document" "iam" {
     sid = "ReadTheCiIdentity"
     actions = [
       "access-analyzer:ValidatePolicy",
+      # The trail (trail.tf), as a refresh reads it.
+      "cloudtrail:DescribeTrails",
+      "cloudtrail:GetEventSelectors",
+      "cloudtrail:GetInsightSelectors",
+      "cloudtrail:GetTrail",
+      "cloudtrail:GetTrailStatus",
+      "cloudtrail:ListTags",
       "iam:Get*",
       "iam:List*",
       "kms:DescribeKey",
@@ -59,6 +66,12 @@ data "aws_iam_policy_document" "iam" {
       "ssm:ListTagsForResource",
     ]
     resources = ["*"]
+  }
+  # The trail bucket's configuration (trail.tf), never a log file in it.
+  statement {
+    sid       = "ReadTheTrailBucketsSettings"
+    actions   = ["s3:GetAccelerateConfiguration", "s3:GetBucket*", "s3:GetEncryptionConfiguration", "s3:GetLifecycleConfiguration", "s3:GetReplicationConfiguration", "s3:ListBucket"]
+    resources = [local.trail_bucket]
   }
   statement {
     sid       = "ReadTheStates"
