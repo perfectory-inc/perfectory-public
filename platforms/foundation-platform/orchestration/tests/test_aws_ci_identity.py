@@ -643,9 +643,9 @@ SIGNING = {"kms:DescribeKey", "kms:GetPublicKey", "kms:Sign"}
 
 
 # The services the apply role holds whole (`<service>:*`), each in the account's Region only: the stacks own every
-# resource of theirs there. Any other grant names its actions: the W128 L3 review (2026-12-04) found autoscaling:* and
-# RunInstances/TerminateInstances on '*' in the NAT instance's statement, which let an apply stop any instance.
-WHOLE_SERVICES = {"chatbot", "cognito-idp", "ecs", "events", "lambda", "rds", "secretsmanager", "servicediscovery", "sns"}
+# resource of theirs there (apigateway on its HTTP APIs only: IAM's validation lacks its tag action). Any other grant
+# names its actions: the W128 L3 review (2026-12-04) found autoscaling:* and RunInstances on '*' (the NAT instance).
+WHOLE_SERVICES = {"apigateway", "chatbot", "cognito-idp", "ecs", "events", "lambda", "rds", "secretsmanager", "servicediscovery", "sns"}
 
 
 class TheNatInstanceIsHeldToTheProject(unittest.TestCase):
