@@ -112,6 +112,38 @@
         "warm": "shadow documents (read again)"
       },
       "reason": "Root ADR-0651 (W142b): the by-PNU shadow read store against the packs, on the same keys. Seeds are drawn inside bbox (the sampling's input for the shadow 시도, the one config/aws-platform.contract.json names in shadow_lane's environment SHADOW_SIDO; not a place: public-repository-safety reviewed-runtime-coordinate-inputs), a parcel tile at zoom near one (jittered by jitter_tiles), and up to pnus_per_tile of its PNUs in that 시도. Each is read through the parcel gateway (the packs, behind the front door) and through the shadow read path (the runner's shadow_url, root ADR-0651) together, then both again: the first read is the cold one, the second the warm one. Every answer is a panel answer under the panel SLO; the script also keeps each path's and read's own latency (shadow_ms) and counts whether the two answers were the same bytes (shadow_compared). A bound of 1 + 4 x pnus_per_tile, and the mean is the bound (a tile in bbox nearly always has two PNUs of the 시도)."
+    },
+    "spread": {
+      "spread_lanes": [
+        "parcel-zoning",
+        "parcel-price",
+        "parcel-characteristics",
+        "parcel-forest-ledger",
+        "parcel-transfer-history",
+        "parcel-land-rights",
+        "parcel-public-auction",
+        "parcel-ownership",
+        "parcel-regulation-zones",
+        "parcel-sub-parcels",
+        "parcel-energy",
+        "parcel-demolitions",
+        "parcel-building-permits",
+        "parcel-court-auction",
+        "parcel-factories",
+        "parcel-nearby",
+        "parcel-real-transaction",
+        "parcel-register-masters"
+      ],
+      "zoom": 16,
+      "jitter_tiles": 32,
+      "pnus_per_tile": 1,
+      "max_requests_per_iteration": 20,
+      "mean_requests_per_iteration": 20,
+      "steps": {
+        "tile": "spread tile",
+        "first": "spread documents (first read)"
+      },
+      "reason": "Root ADR-0651 (W142b, the coordinator's reconciliation 2026-12-15): the packs' cold read where the keys are the real cold case, every 시도 and every lane. A seed tile of the whole country's sampling (load.sampling.bbox), a parcel tile at zoom near it (jittered by jitter_tiles), and pnus_per_tile of its PNUs; each is read once through the parcel gateway behind the front door, on the panel path (request_path.prefix, what the cold flow reads) and on every lane in spread_lanes (each a lane the parcel gateway serves). Every answer is a panel answer under the panel SLO; the script also keeps each answer's own latency by lane (spread_ms), so the shadow flow's one-시도 first read has its all-시도 counterpart per request. A bound of 1 + pnus_per_tile x (1 + spread_lanes), and the mean is the bound (a parcel tile nearly always has a PNU)."
     }
   },
   "slo": {
@@ -382,9 +414,20 @@
       "duration": "30m",
       "preAllocatedVUs": 20,
       "maxVUs": 80
+    },
+    "spread_cold": {
+      "instances": 1,
+      "flow": "spread",
+      "budget_requests": 19000,
+      "executor": "constant-arrival-rate",
+      "rate": 3,
+      "timeUnit": "1s",
+      "duration": "5m",
+      "preAllocatedVUs": 30,
+      "maxVUs": 120
     }
   },
-  "scenarios_reason": "Each scenario is one k6 scenario (executor and its shape as k6 names them, rates in looks per timeUnit across every instance), its flow, its instances (the launcher's fan-out, each instance one execution segment, so the rates divide among them) and budget_requests, the most requests it may send (its planned looks times the flow's mean_requests_per_iteration, plus every instance's setup). smoke and journey are the baseline; ramp doubles the rate each minute to 64 looks a second and stops at the abort error rate or its budget; spike goes from 1 to 10 looks a second (10x) in 30 s; cold is the cache-cold path; soak holds the baseline 30 minutes; shadow_cold and shadow_soak are cold's and soak's shapes on the shadow flow (root ADR-0651), at a rate that keeps every scenario inside request_budget. A running instance also stops itself once it has run its share of budget_requests (exec.test.abort). The rates were halved or lowered when the journey's mix added its exploration (2026-12-11), so the budgets stay.",
+  "scenarios_reason": "Each scenario is one k6 scenario (executor and its shape as k6 names them, rates in looks per timeUnit across every instance), its flow, its instances (the launcher's fan-out, each instance one execution segment, so the rates divide among them) and budget_requests, the most requests it may send (its planned looks times the flow's mean_requests_per_iteration, plus every instance's setup). smoke and journey are the baseline; ramp doubles the rate each minute to 64 looks a second and stops at the abort error rate or its budget; spike goes from 1 to 10 looks a second (10x) in 30 s; cold is the cache-cold path; soak holds the baseline 30 minutes; shadow_cold and shadow_soak are cold's and soak's shapes on the shadow flow (root ADR-0651), at a rate that keeps every scenario inside request_budget. A running instance also stops itself once it has run its share of budget_requests (exec.test.abort). The rates were halved or lowered when the journey's mix added its exploration (2026-12-11), so the budgets stay. spread_cold (root ADR-0651, W142b) is the packs' cold read on keys over every 시도 and lane, the counterpart of shadow_cold's one-시도 first read: one instance, three looks a second for five minutes.",
   "cost": {
     "cap_usd": 10,
     "request_budget": 1900000,

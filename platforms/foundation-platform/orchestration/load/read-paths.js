@@ -66,6 +66,10 @@ if (scenario.flow === "shadow") {
   const most = 1 + 4 * flow.pnus_per_tile;
   if (most > flow.max_requests_per_iteration) throw new Error("the shadow look could ask " + most + " requests, over its bound");
 }
+if (scenario.flow === "spread") {
+  const most = 1 + flow.pnus_per_tile * (1 + flow.spread_lanes.length);
+  if (most > flow.max_requests_per_iteration) throw new Error("the spread look could ask " + most + " requests, over its bound");
+}
 if (scenario.flow === "cold") {
   const most = 1 + flow.pnus_per_tile + 2 * flow.cache_pair.repeats * (2 * flow.cache_pair.viewport_radius + 1) ** 2;
   if (most > flow.max_requests_per_iteration) throw new Error("the cold look could ask " + most + " requests, over its bound");
@@ -505,6 +509,35 @@ export function shadow(data) {
       shadowCompared.add(1, { read, outcome: sameAnswer(answers[at], answers[at + 1]) });
     }
   }
+}
+
+// The packs' cold read on keys over every 시도 and lane (root ADR-0651, flows.spread): one tile of the country's
+// sampling, and each chosen PNU read once on the panel path and on every lane of spread_lanes, each answer's own latency
+// kept by lane (spread_ms).
+const spreadPaths = flow.spread_lanes === undefined ? [] : [["panel", parcelGateway.request_path.prefix]].concat(flow.spread_lanes.map((lane) => [lane, lanePrefix(lane)]));
+for (const [lane] of spreadPaths) thresholds["spread_ms{lane:" + lane + "}"] = ["max>=0"];
+const spreadMs = new Trend("spread_ms", true);
+
+export function spread(data) {
+  begin();
+  const seed = pick(data.seeds);
+  const scale = 2 ** (flow.zoom - load.sampling.seed_zoom);
+  const jitter = () => Math.floor(between(-flow.jitter_tiles, flow.jitter_tiles + scale));
+  const [tile] = step(flow.steps.tile, [{ url: tileUrl(data.units[load.sampling.seed_unit], flow.zoom, seed.x * scale + jitter(), seed.y * scale + jitter()), kind: "tile", binary: true }]);
+  const pnus = pnusOf(tile.body);
+  const chosen = [];
+  for (let i = 0; i < flow.pnus_per_tile && pnus.length > 0; i++) chosen.push(pnus.splice(Math.floor(Math.random() * pnus.length), 1)[0]);
+  if (chosen.length === 0) return;
+  const lanes = [];
+  const requests = [];
+  for (const pnu of chosen) {
+    for (const [lane, path] of spreadPaths) {
+      lanes.push(lane);
+      requests.push({ url: "https://" + parcelGateway.public_hostname + path + pnu, kind: "panel" });
+    }
+  }
+  const answers = step(flow.steps.first, requests);
+  answers.forEach((answer, at) => spreadMs.add(answer.timings.duration, { lane: lanes[at] }));
 }
 
 export function handleSummary(data) {
