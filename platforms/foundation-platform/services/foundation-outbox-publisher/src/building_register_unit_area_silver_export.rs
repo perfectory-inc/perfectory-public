@@ -820,12 +820,10 @@ mod tests {
         Ok(())
     }
 
-    /// Root ADR-0391 addendum: the release goes out as gzip JSONL parts under a manifest the hub
+    /// Root ADR-0391 addendum: the release goes out as Parquet parts under a manifest the hub
     /// part lanes load and resume, every row naming its part, the last part the only short one.
     #[test]
     fn exports_parts_under_a_manifest_the_part_lanes_load() -> anyhow::Result<()> {
-        use std::io::Read as _;
-
         let root = temp_root("foundation-platform-building-register-unit-area-r2-parts");
         let object_key =
             "bronze/source=hubgokr__building_register_exclusive_common_area/OPN209912310000000002.zip";
