@@ -11,6 +11,7 @@ scoped workflow starts on every pull request and reports its required context; i
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -392,6 +393,143 @@ def source_reads(
     for directory in dirs:
         joined = {_resolve(PurePosixPath(directory), name) for name in names} & tracked
         reads |= joined if joined else {directory}
+    if source.endswith(".py"):
+        reads |= computed_reads(source, text, tracked, tracked_dirs)
+    return reads
+
+
+# --- paths a Python source computes from its own file ------------------------------------------
+#
+# A test that builds a path from `Path(__file__)` (`.parents[N]`, `.parent`, `/ "segment"`) and reads it,
+# globs it or walks it names no quoted path the patterns above resolve. Twice it kept a change from the
+# test that reads it: #2361 changed contracts/hub-*-source-objects.json, which
+# test_apartment_price_contract.py globs from `SPARK.parent / "contracts"`; #2395 changed
+# probes/measure.py, which test_snapshot_readers_are_pinned.py reads through `os.walk(PLATFORM)`. Both
+# passed the queue and broke main (W136, 2026-12-15). So the module's own path expressions are evaluated:
+# a file it builds is read, a directory it globs reads what the pattern matches, one it walks reads all of
+# it, and a scan of a path derived from `__file__` that cannot be evaluated reads the whole area.
+PATH_TYPES = {"Path", "PurePath", "PurePosixPath"}
+PASS_THROUGH = {"resolve", "absolute", "expanduser"}
+WALKS = {"iterdir"}
+WALK_FUNCTIONS = {("os", "walk"), ("os", "scandir"), ("os", "listdir")}
+
+
+def _derived_path(node, env: dict, here: PurePosixPath):
+    """The repository-relative path `node` evaluates to, or None."""
+    if isinstance(node, ast.Name):
+        return here if node.id == "__file__" else env.get(node.id)
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return None
+    if isinstance(node, ast.Attribute) and node.attr == "parent":
+        base = _derived_path(node.value, env, here)
+        return base.parent if base is not None and base.parts else None
+    if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) and node.value.attr == "parents":
+        base = _derived_path(node.value.value, env, here)
+        index = node.slice
+        if base is not None and isinstance(index, ast.Constant) and isinstance(index.value, int):
+            return base.parents[index.value] if index.value < len(base.parents) - 1 else None
+        return None
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        base = _derived_path(node.left, env, here)
+        right = node.right
+        if base is not None and isinstance(right, ast.Constant) and isinstance(right.value, str):
+            joined = _resolve(base, right.value)
+            return PurePosixPath(joined) if joined else None
+        return None
+    if isinstance(node, ast.Call):
+        func = node.func
+        named = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
+        if named in PATH_TYPES | {"str", "fspath"} and len(node.args) == 1:
+            return _derived_path(node.args[0], env, here)
+        if isinstance(func, ast.Attribute) and func.attr in PASS_THROUGH and not node.args:
+            return _derived_path(func.value, env, here)
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Attribute) and func.value.attr == "path":
+            if func.attr in ("abspath", "realpath") and len(node.args) == 1:
+                return _derived_path(node.args[0], env, here)
+            if func.attr == "dirname" and len(node.args) == 1:
+                base = _derived_path(node.args[0], env, here)
+                return base.parent if base is not None and base.parts else None
+            if func.attr == "join" and node.args:
+                base = _derived_path(node.args[0], env, here)
+                for part in node.args[1:]:
+                    if base is None or not (isinstance(part, ast.Constant) and isinstance(part.value, str)):
+                        return None
+                    joined = _resolve(base, part.value)
+                    base = PurePosixPath(joined) if joined else None
+                return base
+    return None
+
+
+def _names_file(node, tainted: set[str]) -> bool:
+    return any(isinstance(n, ast.Name) and (n.id == "__file__" or n.id in tainted) for n in ast.walk(node))
+
+
+def computed_reads(source: str, text: str, tracked: set[str], tracked_dirs: set[str]) -> set[str]:
+    """What a Python source reads through paths it computes from its own file (above): tracked files, and
+    directories it walks."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return set()
+    here = PurePosixPath(source)
+    assigned = [(node.targets[0].id, node.value) for node in ast.walk(tree)
+                if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)]
+    assigned += [(node.target.id, node.value) for node in ast.walk(tree)
+                 if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None]
+    env: dict[str, PurePosixPath] = {}
+    tainted: set[str] = set()
+    for _ in range(3):  # a name may be assigned from one assigned later in the file
+        for name, value in assigned:
+            path = _derived_path(value, env, here)
+            if path is not None:
+                env[name] = path
+            if _names_file(value, tainted):
+                tainted.add(name)
+    area = "/".join(here.parts[:2]) if source.startswith(AREA_PREFIXES) else None
+    reads: set[str] = set()
+
+    def scanned(receiver, pattern: str | None, deep: bool) -> None:
+        directory = _derived_path(receiver, env, here)
+        if directory is None:
+            # A part it cannot evaluate (an f-string, a variable): what it scans is under the deepest base it can.
+            base = receiver
+            while directory is None and isinstance(base, ast.BinOp) and isinstance(base.op, ast.Div):
+                base = base.left
+                directory = _derived_path(base, env, here)
+            pattern, deep = None, True
+        if directory is None or str(directory) not in tracked_dirs:
+            if _names_file(receiver, tainted) and area:
+                reads.add(area)
+            return
+        prefix = f"{directory}/"
+        if pattern is None:
+            reads.add(str(directory))
+            return
+        match = glob_regex(("**/" if deep else "") + pattern)
+        reads.update(path for path in tracked if path.startswith(prefix) and match.match(path[len(prefix):]))
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            func = node.func
+            first = node.args[0] if node.args else None
+            literal = first.value if isinstance(first, ast.Constant) and isinstance(first.value, str) else None
+            if isinstance(func, ast.Attribute) and func.attr in ("glob", "rglob"):
+                if literal is not None:
+                    scanned(func.value, literal, func.attr == "rglob")
+                elif _names_file(func.value, tainted):
+                    scanned(func.value, None, True)
+                continue
+            if isinstance(func, ast.Attribute) and func.attr in WALKS and not node.args:
+                scanned(func.value, None, True)
+                continue
+            if (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)
+                    and (func.value.id, func.attr) in WALK_FUNCTIONS and first is not None):
+                scanned(first, None, True)
+                continue
+        if isinstance(node, (ast.BinOp, ast.Call, ast.Attribute, ast.Subscript)):
+            path = _derived_path(node, env, here)
+            if path is not None and str(path) in tracked:
+                reads.add(str(path))
     return reads
 
 
