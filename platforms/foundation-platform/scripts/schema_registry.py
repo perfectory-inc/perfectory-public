@@ -388,9 +388,6 @@ def evolved_since(platform: pathlib.Path, base: str) -> list[str]:
     if before_text is None:
         return []
     before = {entry["subject"]: entry for entry in json.loads(before_text)["subjects"]}
-    if any("revision" not in entry for entry in before.values()):
-        # The base before the registry kept one revision (2026-12-15) has none to evolve from.
-        return []
     now = {entry["subject"]: entry for entry in load(platform)["subjects"]}
     out = []
     for subject, entry in before.items():
