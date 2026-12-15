@@ -98,7 +98,7 @@
         "hubgokr__building_permit_temporary_building"
       ],
       "description": "가설건축물(mart_kcy_08) 23칸을 행마다 새 행·사라진 행만 append-only Silver 로 쌓는다(루트 ADR-0402).",
-      "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; parcels since merged, split or recoded are carried to the current pnu by the consumer through the place-identity resolver and views.changed_codes (ADR-0288, ADR-0329, ADR-0402)"
+      "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; parcels since merged, split or recoded reach their place through the one place-id bridge (root ADR-0646), not a rule of each consumer (ADR-0402)"
     },
     {
       "from": "reference-legal-dong-code-change",
