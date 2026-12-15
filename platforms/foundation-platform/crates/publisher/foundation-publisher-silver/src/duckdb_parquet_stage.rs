@@ -173,8 +173,8 @@ pub fn each_json_row(
 /// needs one says `ORDER BY` (an aggregate's own `ORDER BY` included). `DuckDB`'s first remedy for
 /// an import or export larger than memory (v2.0 "How to Tune Workloads", §The
 /// `preserve_insertion_order` Option): a `CREATE TABLE … AS` or a `COPY` that keeps the order holds
-/// the batches that come early until the ones before them arrive. A `COPY … PARTITION_BY` keeps no
-/// order either way. This is the only place the setting is written
+/// the batches that come early until the ones before them arrive. A `COPY` split into a directory per
+/// value keeps no order either way. This is the only place the setting is written
 /// (`tools/semgrep/rules/duckdb-settings.yml`); a read that needs its source's order (a provider's
 /// CSV records, `provider_csv`) runs on a session that keeps `DuckDB`'s default.
 ///
