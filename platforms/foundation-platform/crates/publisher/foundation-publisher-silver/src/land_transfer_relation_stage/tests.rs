@@ -186,6 +186,14 @@ fn a_first_build_reads_every_current_line_and_counts_what_it_cannot_read() -> an
     )?;
     assert_eq!(build.build_id, build_id(42));
     assert_eq!((build.lines, build.appended, build.removed), (8, 8, 0));
+    // Only the versions of the keys that hold a line are held: not the 분할 event (1-0, 2).
+    let held: i64 =
+        stage
+            .connection()
+            .query_row("SELECT count(*) FROM relation_history_keys", [], |row| {
+                row.get(0)
+            })?;
+    assert_eq!(held, 12);
     let count = |code: &str, status: &str| {
         build
             .parse
