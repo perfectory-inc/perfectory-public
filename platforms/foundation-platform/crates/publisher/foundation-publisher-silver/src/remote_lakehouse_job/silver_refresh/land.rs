@@ -889,79 +889,18 @@ pub(in crate::remote_lakehouse_job) async fn read_measured(
     Ok(objects.into_values().collect())
 }
 
-/// Runs `export` over every region, in region order of the result. The regions are independent
-/// exports (one child each, one core each: the transfer history's 17 took 60 minutes one after
-/// another on 2026-10-11, 61 minutes of CPU at a 296 MB peak). The first runs alone; the memory it
-/// took (`cgroup_peak_bytes`) and what is left size how many of the rest run at once
-/// (`workers_that_fit`), up to the cores. Without a measured peak they run one at a time. The first
-/// failure stops new exports and is the result.
-pub(in crate::remote_lakehouse_job) fn export_side_by_side<T: Sync, R: Send>(
-    items: &[T],
-    lane: &str,
-    export: impl Fn(&T) -> anyhow::Result<R> + Sync,
-) -> anyhow::Result<Vec<R>> {
-    let Some((first, rest)) = items.split_first() else {
-        return Ok(Vec::new());
-    };
-    let mut done = vec![export(first)?];
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
-    let peak = crate::process_memory::cgroup_peak_bytes();
-    let workers = crate::process_memory::workers_that_fit(
-        cores,
-        crate::process_memory::available_bytes(),
-        0,
-        peak.unwrap_or(u64::MAX),
-    )
-    .min(rest.len().max(1));
-    println!("silver-refresh lane={lane}: exporting {} more regions on {workers} workers (cores {cores}, peak {peak:?} bytes)", rest.len());
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let stop = std::sync::atomic::AtomicBool::new(false);
-    let results: Vec<std::sync::Mutex<Option<anyhow::Result<R>>>> =
-        rest.iter().map(|_| std::sync::Mutex::new(None)).collect();
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            scope.spawn(|| loop {
-                use std::sync::atomic::Ordering;
-                if stop.load(Ordering::SeqCst) {
-                    break;
-                }
-                let index = next.fetch_add(1, Ordering::SeqCst);
-                let Some(item) = rest.get(index) else { break };
-                let outcome = export(item);
-                if outcome.is_err() {
-                    stop.store(true, Ordering::SeqCst);
-                }
-                if let Ok(mut slot) = results[index].lock() {
-                    *slot = Some(outcome);
-                }
-            });
-        }
-    });
-    for slot in results {
-        match slot
-            .into_inner()
-            .map_err(|_| anyhow::anyhow!("a region export worker panicked"))?
-        {
-            Some(outcome) => done.push(outcome?),
-            // Not started: an earlier failure stopped the exports; that failure was returned above
-            // when it came first, and a later one is returned here otherwise.
-            None => bail!("lane {lane}: a region export did not run after another failed"),
-        }
-    }
-    Ok(done)
-}
-
-/// Exports and loads a release `decide` found the table lacks; returns the rows the loads hold and
-/// what the run did: `ExportAndLoad` when `main` holds the release now, `LoadInProgress` when the
-/// deadline passed before every batch was staged, `CompareInProgress` when a compare stopped at it
-/// with buckets left; the next run resumes either (root ADR-0318, ADR-0391).
-pub(in crate::remote_lakehouse_job) async fn load(
+/// Exports one edition (root ADR-0652): every region's object to its handoff in the work store, one after another, each
+/// export reading with every thread of the task. The editions are Dagster's dynamic partitions, each run in its own
+/// task (orchestration/dagster/aws/edition_lane.py), and the commit takes them in order ([`load`]): no run holds two
+/// editions, so none sizes a pool of its own (the regions' pool of 2026-10-11 went with W144). Keeps each region's
+/// export summary as the edition's evidence and returns the handoffs and the rows each converted, in region order (no
+/// rows: the handoff was already in the work store).
+pub(in crate::remote_lakehouse_job) fn export_edition(
     contract: &LaneContract,
     rule: &LandRule,
     release: &LandRelease,
     runtime: &Runtime,
-    catalog: &IcebergRestCatalog,
-) -> anyhow::Result<(u64, Decision)> {
+) -> anyhow::Result<Vec<(String, Option<u64>)>> {
     let ExportKind::Land { env_prefix } = contract.kind else {
         bail!("a land release runs a land export");
     };
@@ -969,39 +908,57 @@ pub(in crate::remote_lakehouse_job) async fn load(
     let lane = contract.lane.id();
     runtime.reset_work()?;
     let work = runtime.work();
-    let export_region =
-        |(region, object): &(String, LedgerObject)| -> anyhow::Result<(String, Option<u64>)> {
-            let handoff = rule.handoff_key(object)?;
-            let summary = work.join(format!("export-summary-{region}.json"));
-            println!(
-                "silver-refresh lane={lane} release={} region={region}: exporting {} to {handoff}",
-                release.vintage, object.object_key
-            );
-            execute::export(
-                runtime,
-                contract,
-                &export_environment(env_prefix, object, &handoff, &identity, &summary),
-            )?;
-            let raw = std::fs::read_to_string(&summary)
-                .with_context(|| format!("the export left no {}", summary.display()))?;
-            Ok((handoff, export_rows(&raw, &identity)?))
-        };
-    let handoffs = export_side_by_side(&release.objects, lane, export_region)?;
+    let mut handoffs = Vec::with_capacity(release.objects.len());
+    let mut evidence = Vec::with_capacity(release.objects.len());
+    for (region, object) in &release.objects {
+        let handoff = rule.handoff_key(object)?;
+        let name = format!("export-summary-{region}.json");
+        let summary = work.join(&name);
+        println!(
+            "silver-refresh lane={lane} release={} region={region}: exporting {} to {handoff}",
+            release.vintage, object.object_key
+        );
+        execute::export(
+            runtime,
+            contract,
+            &export_environment(env_prefix, object, &handoff, &identity, &summary),
+        )?;
+        let raw = std::fs::read_to_string(&summary)
+            .with_context(|| format!("the export left no {}", summary.display()))?;
+        handoffs.push((handoff, export_rows(&raw, &identity)?));
+        evidence.push(name);
+    }
+    execute::keep_files(
+        runtime,
+        &format!("{lane}-{}-export", release.vintage),
+        &evidence,
+    )?;
+    runtime.reset_work()?;
+    Ok(handoffs)
+}
+
+/// Loads a release its edition's export left in the work store ([`export_edition`]): the handoffs read where they
+/// are, the release compared from a local copy, its changes one commit (root ADR-0599). `exported_rows` is what the
+/// export converted, when it converted every region. Returns the rows the release holds.
+pub(in crate::remote_lakehouse_job) async fn load(
+    contract: &LaneContract,
+    rule: &LandRule,
+    release: &LandRelease,
+    exported_rows: Option<u64>,
+    runtime: &Runtime,
+    catalog: &IcebergRestCatalog,
+) -> anyhow::Result<u64> {
+    let identity = release.source_snapshot_id(rule)?;
+    runtime.reset_work()?;
     // W140: the exports wrote their handoffs to the work store, and the commit reads them there.
     let work_store = WorkStoreSettings::from_env()?;
-    let evidence_name = format!("{lane}-{}", release.vintage);
-    // Root ADR-0599: no load branch and no Spark. The handoffs are read where they are, the
-    // release is compared from a local copy, and its changes are one commit.
-    let urls: Vec<String> = handoffs
-        .iter()
-        .map(|(key, _)| work_store.url(key))
-        .collect();
-    let objects = release.object_keys();
-    let evidence: Vec<String> = release
+    let evidence_name = format!("{}-{}", contract.lane.id(), release.vintage);
+    let urls: Vec<String> = release
         .objects
         .iter()
-        .map(|(region, _)| format!("export-summary-{region}.json"))
-        .collect();
+        .map(|(_, object)| Ok(work_store.url(&rule.handoff_key(object)?)))
+        .collect::<anyhow::Result<_>>()?;
+    let objects = release.object_keys();
     let release_rows = super::append_on_duckdb(
         contract,
         runtime,
@@ -1010,16 +967,15 @@ pub(in crate::remote_lakehouse_job) async fn load(
             identity: &identity,
             objects: &objects,
             handoffs: &urls,
-            // Known only when every handoff was converted by this run.
-            expected_rows: handoffs.iter().map(|(_, converted)| *converted).sum(),
+            expected_rows: exported_rows,
             work_store: Some(&work_store),
         },
         &evidence_name,
-        evidence,
+        Vec::new(),
     )
     .await?;
     runtime.reset_work()?;
-    Ok((release_rows, Decision::ExportAndLoad))
+    Ok(release_rows)
 }
 
 /// The newest complete release ([`select_all`]'s last): what the selection tests read.

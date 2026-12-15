@@ -395,3 +395,17 @@ tick 마다 다시 요청되므로(12-10 덧붙임), 결정적인 실패 하나�
   릴리스가 정한 대로 그 수가 예산을 넘었으면 다 쓴 것으로 읽는다(`spent_budget`). `industrial_complex_edge_export` 는 12-10 12:20Z 에
   그렇게 멈춰 새 릴리스에도 다시 묻지 않았다. 그때의 규칙 멈춤이 예산을 넘는 수를 가졌으면 한 번 다시 묻고, 그 run 이 `SPENT` 를 써서
   다시는 묻지 않는다. 시험: `test_a_check_written_before_the_spent_marker_counts_its_failed_runs`.
+
+## 2026-12-15 덧붙임: OOM 은 결정적이고, 모든 단계의 실패는 한 길로 분류된다 (W145, 코디네이터 msg_9661165db0e4)
+
+12-11 덧붙임의 분류(`collect_lane.retried_in_run`)는 레인 자산(`definitions.lane_definitions`)만 거쳤다. 타일 레인의
+단계(`tile_lane.run_task`·`inputs`), 레인 파일 단계(`files_definitions`), 판 레인(ADR-0652)은 `Failure` 를 기본값
+(`allow_retries=True`)으로 던져, 결정적 실패도 RetryPolicy 가 네 번 더 돌렸다.
+
+- **OOM.** SIGKILL(`-9`, 셸을 거치면 `137`, `collect_lane.OOM_KILLED`)은 같은 태스크 크기에서 같은 한도에 닿는다. run 안에서
+  다시 하지 않는다. 더 큰 크기는 계약 변경이다. 다른 신호(작업자를 잃은 SIGTERM)는 여전히 플랫폼의 것이라 다시 한다.
+- **한 길.** 단계의 `NotReady`·`RunFailed` 는 `collect_lane.step_failure` 로만 `Failure` 가 된다(`allow_retries` 는
+  `retried_in_run`). 명령이 단계와의 약속을 어긴 보고(빠진 값, 다른 파티션)와 몇 분 안에 오지 않는 기다림은
+  `collect_lane.deterministic_failure`(재시도 없음)다.
+- **가드.** `test_dagster_aws_retry_classification`: `orchestration/dagster/aws/*.py` 의 모든 `Failure(...)` 는 `allow_retries` 를
+  밝힌다. 기본값의 `Failure` 가 다시 들어오면 실패한다.
