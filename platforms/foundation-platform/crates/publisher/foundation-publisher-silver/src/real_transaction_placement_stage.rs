@@ -361,10 +361,8 @@ fn evidence_sql(sql: &mut String, asked: &[&str], rules: &InferenceRules) {
         .any(|e| *e == "building_year" || *e == "floor_area")
     {
         sql.push_str(
-            "buildings AS (\n  SELECT coalesce(f._form10 || substr(t.pnu, 11), t.pnu) AS pnu, \
-             list(DISTINCT t.approval_year) AS _years, list(t.floor_area_m2) AS _floors,\n         \
-             sum(t.floor_area_m2) AS _floor_sum\n  FROM titles t LEFT JOIN served_forms f ON f._code10 = substr(t.pnu, 1, 10)\n  \
-             GROUP BY 1\n),\n\
+            "buildings AS (\n  SELECT pnu, list(DISTINCT approval_year) AS _years, list(floor_area_m2) AS _floors,\n         \
+             sum(floor_area_m2) AS _floor_sum\n  FROM titles GROUP BY 1\n),\n\
              with_buildings AS (\n  SELECT j.*, b._years, b._floors, b._floor_sum FROM joined j \
              LEFT JOIN buildings b ON b.pnu = j.candidate\n),\n",
         );
@@ -478,7 +476,7 @@ pub const PLACED_SQL: &str = include_str!("real_transaction_placement_stage/plac
 
 /// The placement's rules as text, for the build's code version: a change of any rebuilds every PNU.
 /// The lineage walk's are [`crate::lineage_carry_stage::SQL`].
-pub const CODE_TEXTS: [&str; 8] = [
+pub const CODE_TEXTS: [&str; 9] = [
     crate::place_identity_stage::REFERENCE_SQL,
     ADDRESS_KEY_MACRO,
     DEALS_SQL,
@@ -487,6 +485,7 @@ pub const CODE_TEXTS: [&str; 8] = [
     PLACED_SQL,
     INFERENCE_SETUP_SQL,
     CARRY_SOURCES_SQL,
+    REGISTERS_SQL,
 ];
 
 /// What one placement counted.
@@ -636,6 +635,12 @@ CREATE OR REPLACE TEMP TABLE carry_sources AS
   AND pnu_candidate NOT IN (SELECT pnu FROM parcels WHERE pnu IS NOT NULL);
 ";
 
+/// `registers.sql` for one register (`@table@`): its rows on the served parcels.
+pub const REGISTERS_SQL: &str = include_str!("real_transaction_placement_stage/registers.sql");
+
+/// The registers [`REGISTERS_SQL`] reads on the served parcels.
+const REGISTERS: [&str; 3] = ["land", "titles", "ownership"];
+
 const INFERENCE_SETUP_SQL: &str = "
 CREATE OR REPLACE TABLE land_parcels AS
   SELECT * FROM land WHERE pnu IN (SELECT pnu FROM parcels WHERE pnu IS NOT NULL);
@@ -650,7 +655,7 @@ CREATE OR REPLACE TABLE inferred (row_id VARCHAR, pnu VARCHAR, pnu_group VARCHAR
 /// `land_category`, `area_m2`, `zone_name_1`), `titles` (the main buildings' `pnu`, `approval_year`,
 /// `floor_area_m2`), `ownership` (`pnu`, `ownership_changed_on`, `ownership_change_reason`) and, to follow
 /// the lineage, `lineage` (`predecessor_pnu`, `successor_pnu`, `relation`, `grade`, `evidence_kind`,
-/// `evidence_ref`).
+/// `evidence_ref`). `land`, `titles` and `ownership` are left on the served parcels (`registers.sql`).
 ///
 /// # Errors
 /// A malformed `place_inference`, a lineage grade not known, or a SQL error.
@@ -674,6 +679,9 @@ pub fn place_from(
 ) -> anyhow::Result<PlacementCounts> {
     let (remap, ambiguous) = crosswalk_tables_from(connection, code_changes, code_names)?;
     address_code_table_from(connection, code_names, &remap, &ambiguous)?;
+    for register in REGISTERS {
+        connection.execute_batch(&REGISTERS_SQL.replace("@table@", register))?;
+    }
     connection.execute_batch(DEALS_SQL)?;
     connection.execute_batch(RESOLVE_SQL)?;
     connection.execute_batch(MASKED_SQL)?;
