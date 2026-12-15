@@ -124,45 +124,12 @@ fn rules_version(inference: &Value) -> String {
     format!("{:x}", hash.finalize())
 }
 
-/// The root of `node` in the union-find `parent`, every node on the way pointed at it.
-fn root(parent: &mut BTreeMap<String, String>, node: &str) -> String {
-    let mut at = node.to_owned();
-    while let Some(up) = parent.get(&at).filter(|up| **up != at).cloned() {
-        at = up;
-    }
-    let mut walk = node.to_owned();
-    while walk != at {
-        match parent.insert(walk.clone(), at.clone()) {
-            Some(up) => walk = up,
-            None => break,
-        }
-    }
-    at
-}
-
 /// `(node, part)` for every two different 시군구 of one linked group under `edges`: `part` reads
 /// the rows of `node`. The group is the connected component, so a chain of links is one group.
 #[must_use]
 pub fn readers(edges: &[(String, String)]) -> BTreeSet<(String, String)> {
-    let mut parent: BTreeMap<String, String> = BTreeMap::new();
-    for (a, b) in edges {
-        let (a, b) = (root(&mut parent, a), root(&mut parent, b));
-        if a != b {
-            parent.insert(a.clone(), b.clone());
-        }
-        parent.entry(a).or_insert_with(|| b.clone());
-        parent.entry(b.clone()).or_insert(b);
-    }
-    let nodes: Vec<String> = parent.keys().cloned().collect();
-    let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for node in nodes {
-        groups
-            .entry(root(&mut parent, &node))
-            .or_default()
-            .push(node);
-    }
     let mut pairs = BTreeSet::new();
-    for members in groups.values() {
+    for members in &crate::connected_groups::connected_groups([], edges) {
         for node in members {
             for part in members.iter().filter(|part| *part != node) {
                 pairs.insert((node.clone(), part.clone()));
