@@ -476,7 +476,8 @@ pub const PLACED_SQL: &str = include_str!("real_transaction_placement_stage/plac
 
 /// The placement's rules as text, for the build's code version: a change of any rebuilds every PNU.
 /// The lineage walk's are [`crate::lineage_carry_stage::SQL`].
-pub const CODE_TEXTS: [&str; 9] = [
+pub const CODE_TEXTS: [&str; 10] = [
+    crate::legal_dong_code_change_stage::PAIR_ROWS_SQL,
     crate::place_identity_stage::REFERENCE_SQL,
     ADDRESS_KEY_MACRO,
     DEALS_SQL,

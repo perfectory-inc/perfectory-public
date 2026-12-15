@@ -1,6 +1,7 @@
 //! The VWorld land lanes (root ADR-0169 step 3): release selection from the ledger's ZIP members,
 //! the table's own record, the contracts and what a changed run starts. Fixtures are synthetic:
 //! region codes 97–99, object keys and dates that name no real file.
+use crate::legal_dong_code_change_stage::PairInForce;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -290,23 +291,31 @@ fn after_a_merger_the_fewer_sido_are_a_release_and_the_old_ones_are_not() -> any
     Ok(())
 }
 
-/// A 시도-level row of `silver.legal_dong_code_change`, as the scan decodes it.
-fn pair_row(
-    kind: &str,
-    old: &str,
-    new: &str,
-    effective: &str,
-    source: &str,
-) -> serde_json::Map<String, serde_json::Value> {
-    let row = serde_json::json!({
-        "kind": kind,
-        "old_code": format!("{old}00000000"),
-        "new_code": format!("{new}00000000"),
-        "level": "sido",
-        "effective_date": effective,
-        "source": source,
-    });
-    row.as_object().cloned().unwrap_or_default()
+/// A 시도-level row of `silver.legal_dong_code_change`: kind, old, new, effective day, source.
+fn pair_row(kind: &str, old: &str, new: &str, effective: &str, source: &str) -> [String; 5] {
+    [
+        kind.to_owned(),
+        format!("{old}00000000"),
+        format!("{new}00000000"),
+        effective.to_owned(),
+        source.to_owned(),
+    ]
+}
+
+/// The pairs in force of `rows`, read as the lane reads them (the shared rule over a table).
+fn pairs_in_force(rows: &[[String; 5]]) -> anyhow::Result<Vec<PairInForce>> {
+    let connection = duckdb::Connection::open_in_memory()?;
+    connection.execute_batch(
+        "CREATE TABLE changes (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, level VARCHAR, \
+         effective_date VARCHAR, source VARCHAR);",
+    )?;
+    for [kind, old, new, effective, source] in rows {
+        connection.execute(
+            "INSERT INTO changes VALUES (?, ?, ?, 'sido', ?, ?)",
+            duckdb::params![kind, old, new, effective, source],
+        )?;
+    }
+    crate::legal_dong_code_change_stage::read_pairs_in_force(&connection, "changes", "TRUE")
 }
 
 #[test]
@@ -327,19 +336,19 @@ fn a_harvest_under_merged_codes_is_a_release_when_the_recorded_pairs_carry_it() 
         pair_row("pair", "98", "96", "20990601", "derived"),
         pair_row("pair", "99", "96", "20990601", "derived"),
     ];
-    let calendar = merger()?.with_pairs(&pairs);
+    let calendar = merger()?.with_pairs(&pairs_in_force(&pairs)?);
     let release = land::select(&rule(), &candidates.found, Some(&calendar))?;
     assert_eq!(release.vintage, "20990801");
     assert_eq!(regions(&release), ["97", "98", "99"]);
     assert!(release.skipped_incomplete.is_empty());
     let held = |codes: &[&'static str]| codes.iter().copied().collect::<BTreeSet<&str>>();
     // A pair a supersession withdrew carries nothing (root ADR-0329); a steward's pair stays.
-    let withdrawn = merger()?.with_pairs(&[
+    let withdrawn = merger()?.with_pairs(&pairs_in_force(&[
         pair_row("pair", "98", "96", "20990601", "derived"),
         pair_row("supersession", "98", "96", "20990601", "derived"),
         pair_row("pair", "99", "96", "20990601", "steward:someone"),
         pair_row("supersession", "99", "96", "20990601", "derived"),
-    ]);
+    ])?);
     assert_eq!(
         withdrawn.carried(&held(&["97", "98", "99"]), "20990801"),
         None
@@ -348,7 +357,9 @@ fn a_harvest_under_merged_codes_is_a_release_when_the_recorded_pairs_carry_it() 
         .carried(&held(&["97", "99"]), "20990801")
         .is_some());
     // A pair not yet in effect on the harvest's day carries nothing.
-    let late = merger()?.with_pairs(&[pair_row("pair", "98", "96", "20991001", "derived")]);
+    let late = merger()?.with_pairs(&pairs_in_force(&[pair_row(
+        "pair", "98", "96", "20991001", "derived",
+    )])?);
     assert_eq!(late.carried(&held(&["97", "98"]), "20990801"), None);
     // A 시도 held under its new code and carried onto too would load its parcels twice.
     assert_eq!(
@@ -372,7 +383,7 @@ fn a_sido_filed_again_under_its_new_code_is_read_from_the_later_filing() -> anyh
         pair_row("pair", "98", "96", "20990601", "derived"),
         pair_row("pair", "99", "96", "20990601", "derived"),
     ];
-    let calendar = merger()?.with_pairs(&pairs);
+    let calendar = merger()?.with_pairs(&pairs_in_force(&pairs)?);
     let harvest = |new: Option<u32>, old: Option<u32>| -> anyhow::Result<LandRelease> {
         let measured = [
             price("SYNTHETIC-01", "97", "20990701", Some(1))?,

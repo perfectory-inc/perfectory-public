@@ -198,7 +198,12 @@ pub fn build(
 #[must_use]
 pub fn code_version() -> String {
     let mut hash = Sha256::new();
-    for text in [BUILD_SQL, REFERENCE_SQL, PYTHON_VALUES_SQL] {
+    for text in [
+        BUILD_SQL,
+        crate::legal_dong_code_change_stage::PAIR_ROWS_SQL,
+        REFERENCE_SQL,
+        PYTHON_VALUES_SQL,
+    ] {
         hash.update(text.as_bytes());
         hash.update([0]);
     }

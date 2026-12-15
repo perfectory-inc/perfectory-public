@@ -25,10 +25,11 @@ use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
     administrative_boundary_stage::{
         corrected_successors, dong_predecessors, merge_round, newest_round, paired_old_codes,
-        resolve_unit_ids, stage_round, zip_features, zip_members, ChangeRow, CodeList, Merged,
+        resolve_unit_ids, stage_round, zip_features, zip_members, CodeList, Merged, PairInForce,
         LEAF_LEVELS, ROUND_ROWS, SOURCE_SLUG, TABLE,
     },
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
+    legal_dong_code_change_stage::read_pairs_in_force,
 };
 use serde_json::{json, Value};
 
@@ -122,24 +123,22 @@ fn previous_ids(
     Ok((ids, rounds))
 }
 
-/// The change table's 동·리 pairs and supersessions.
-fn change_rows(stage: &DuckDbParquetStage, table: &str) -> anyhow::Result<Vec<ChangeRow>> {
+/// The change table's 동·리 pairs in force (the shared rule, `legal_dong_code_change_stage`) and the
+/// (old, new) of its 동·리 `supersession` rows.
+fn change_rows(
+    stage: &DuckDbParquetStage,
+    table: &str,
+) -> anyhow::Result<(Vec<PairInForce>, BTreeSet<(String, String)>)> {
     let levels = LEAF_LEVELS.map(|level| format!("'{level}'")).join(", ");
+    let pairs = read_pairs_in_force(stage.connection(), table, &format!("level IN ({levels})"))?;
     let mut statement = stage.connection().prepare(&format!(
-        "SELECT kind, old_code, new_code, level, CAST(effective_date AS VARCHAR), coalesce(source, '') FROM {table} \
-         WHERE kind IN ('pair', 'supersession') AND level IN ({levels})"
+        "SELECT DISTINCT old_code, new_code FROM {table} WHERE kind = 'supersession' \
+         AND coalesce(old_code, '') <> '' AND coalesce(new_code, '') <> '' AND level IN ({levels})"
     ))?;
-    let rows = statement.query_map([], |row| {
-        Ok(ChangeRow {
-            kind: row.get(0)?,
-            old_code: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
-            new_code: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
-            level: row.get(3)?,
-            effective_date: row.get(4)?,
-            source: row.get(5)?,
-        })
-    })?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    let withdrawn = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    Ok((pairs, withdrawn))
 }
 
 /// The lots (distinct 지번) each of `olds` held in the parcel snapshot `snapshot`.
@@ -267,7 +266,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     };
     drop(features);
     let (previous, previous_round) = previous_ids(&*locked(&stage)?, &table)?;
-    let changes = change_rows(&*locked(&stage)?, &change_table)?;
+    let (changes, withdrawn) = change_rows(&*locked(&stage)?, &change_table)?;
     let parcels = served_snapshot_id()?;
     let lots = lots_before(
         &*locked(&stage)?,
@@ -276,7 +275,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         &paired_old_codes(&changes),
     )?;
     let predecessors = dong_predecessors(&changes, &lots);
-    let corrected = corrected_successors(&changes);
+    let corrected = corrected_successors(&changes, &withdrawn);
     let codes_of_round = rows.keys().cloned().collect();
     let (ids, counts) = resolve_unit_ids(&codes_of_round, &predecessors, &previous, &corrected)?;
 
