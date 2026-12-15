@@ -628,6 +628,7 @@ ACCOUNT_LAND = "silver.land_characteristic"
 ACCOUNT_POLYGONS = "silver.parcel_boundary"
 ACCOUNT_INDUSTRIAL = "('공장용지', '창고용지')"
 ACCOUNT_DEAL_KEY = "concat_ws(chr(31), dataset_slug, CAST(deal_ym AS VARCHAR), row_key)"
+ACCOUNT_GROUP_GRADES = "['inferred_same_main_lot_group', 'inferred_same_main_lot_group_below_bar']"
 # - old side: parcel_not_in_served_edition (no current polygon holds it: its deals follow the lineage);
 #   comparables_only:land_category_changed / :no_comparables_in_dong (a row without deals of its own, eligible no
 #   more); deals_placed_elsewhere_now / deals_withheld:<reason> / deals_dropped_from_input (what this catalog's
@@ -635,17 +636,25 @@ ACCOUNT_DEAL_KEY = "concat_ws(chr(31), dataset_slug, CAST(deal_ym AS VARCHAR), r
 # - new side: comparables_only:industrial_land (a row without deals, eligible by the land register);
 #   deals_added:history_months (a deal Basin's Silver never held, older than its first month of the dataset) /
 #   deals_added:new_rows / deals_newly_placed:was_<reason> / deals_placed_here_now:was_elsewhere.
+# A row whose deals are all 본번 group deals (ACCOUNT_GROUP_GRADES) has no Silver PNU to link them by, so it is
+# judged by its 본번 group on the other side: group_member_gone:not_in_new_group / group_member_new:not_in_old_group
+# (the other side links the group's deals, to a membership without this parcel); new side,
+# deals_newly_placed:group_old_build_linked_none (the old build linked no deal to the group while Basin's Silver
+# held masked deals of its 법정동 unplaced).
 # Anything else is the residual (NULL), counted by its facts with up to 20 sample keys.
 ACCOUNT_CAUSE = """CASE WHEN side = 'old' THEN CASE
     WHEN NOT served THEN 'parcel_not_in_served_edition'
     WHEN total = 0 AND NOT industrial THEN 'comparables_only:land_category_changed'
     WHEN total = 0 AND NOT dong_comparables THEN 'comparables_only:no_comparables_in_dong'
+    WHEN group_only AND group_other_rows > 0 AND NOT group_member THEN 'group_member_gone:not_in_new_group'
     WHEN total = 0 OR coalesce(linked, 0) = 0 OR other_same > 0 THEN NULL
     WHEN other_elsewhere > 0 THEN 'deals_placed_elsewhere_now'
     WHEN other_withheld > 0 THEN 'deals_withheld:' || coalesce(reason, 'none')
     WHEN other_absent > 0 THEN 'deals_dropped_from_input' END
   ELSE CASE
     WHEN total = 0 AND industrial THEN 'comparables_only:industrial_land'
+    WHEN group_only AND group_other_rows = 0 AND old_masked THEN 'deals_newly_placed:group_old_build_linked_none'
+    WHEN group_only AND group_other_rows > 0 AND NOT group_member THEN 'group_member_new:not_in_old_group'
     WHEN total = 0 OR coalesce(linked, 0) = 0 OR other_same > 0 THEN NULL
     WHEN other_history > 0 THEN 'deals_added:history_months'
     WHEN other_absent > 0 THEN 'deals_added:new_rows'
@@ -673,7 +682,8 @@ def step_lake_takeover_accounting(session, old, new, renumbering, current_rows):
         if described is None:
             return
         held[side] = [row[0] for row in described]
-    renumbered = renumbering(lambda sql, what: ask(what, sql) or [[0]], new, {"old": held["old"], "new": held["new"]})
+    renumbered = renumbering(lambda sql, what: ask(what, sql) or [[0]], contract, new, {"old": held["old"], "new": held["new"]},
+                             "TRUE")
     if renumbered is None:
         check("the takeover table has a PNU column", "pnu", None)
         return
@@ -697,6 +707,14 @@ def step_lake_takeover_accounting(session, old, new, renumbering, current_rows):
     new_one = current_rows(contract, f"lk.{new}", held["new"], "WHERE pnu IN (SELECT pnu FROM one_side WHERE side = 'new')")
     new_dongs = current_rows(contract, f"lk.{new}", held["new"], "WHERE substr(pnu, 1, 10) IN (SELECT substr(pnu, 1, 10) "
                              "FROM one_side WHERE side = 'old' AND total = 0)")
+    # A 본번 group's rows on the other side: the old side's by its keys after the move.
+    old_groups = current_rows(contract, f"basin.{old}", held["old"], "WHERE pnu IN (SELECT pnu_orig FROM old_keys WHERE "
+                              "substr(pnu, 1, 15) IN (SELECT grp FROM group_only WHERE side = 'new'))")
+    new_groups = current_rows(contract, f"lk.{new}", held["new"], "WHERE substr(pnu, 1, 15) IN (SELECT grp FROM group_only "
+                              "WHERE side = 'old')")
+    group_of = ("json_extract_string({t}.real_transaction_json, '$.transactions[*].place_identity_grade') AS g, "
+                "list_transform(coalesce(json_extract_string({t}.real_transaction_json, '$.main_lot_group_pnus[*]'), []), "
+                "lambda p: substr(p, 11)) AS m")
     statements = (
         ("the renumbering as a macro", "CREATE OR REPLACE TEMP MACRO renum(c) AS coalesce((SELECT dst FROM renumbering "
          "WHERE src = substr(c, 1, 10)) || substr(c, 11), c)"),
@@ -711,6 +729,19 @@ def step_lake_takeover_accounting(session, old, new, renumbering, current_rows):
          "list_sort(list_distinct(json_extract_string(d.real_transaction_json, '$.transactions[*].place_identity_grade'))), "
          f"'+') AS grades FROM one_side s JOIN (SELECT pnu, real_transaction_json, 'old' AS side FROM {old_one} o UNION ALL "
          f"SELECT pnu, real_transaction_json, 'new' FROM {new_one} n) d ON d.side = s.side AND d.pnu = coalesce(s.pnu_orig, s.pnu)"),
+        ("the one-side rows of 본번 group deals only", "CREATE OR REPLACE TEMP TABLE group_only AS SELECT side, pnu, "
+         "substr(pnu, 1, 15) AS grp FROM grades WHERE coalesce(grades, '') <> '' AND len(list_filter(string_split(grades, "
+         f"'+'), lambda x: NOT list_contains({ACCOUNT_GROUP_GRADES}, x))) = 0"),
+        # A member is its PNU after the 법정동 (the group key holds the 법정동, moved on the old side).
+        ("those groups on the other side", "CREATE OR REPLACE TEMP TABLE group_other AS SELECT side, grp, count(*) FILTER "
+         f"(list_has_any(g, {ACCOUNT_GROUP_GRADES})) AS linked_rows, list_distinct(flatten(list(m) FILTER "
+         f"(list_has_any(g, {ACCOUNT_GROUP_GRADES})))) AS members FROM (SELECT 'new' AS side, substr(renum(o.pnu), 1, 15) "
+         f"AS grp, {group_of.format(t='o')} FROM {old_groups} o UNION ALL SELECT 'old', substr(n.pnu, 1, 15), "
+         f"{group_of.format(t='n')} FROM {new_groups} n) GROUP BY ALL"),
+        ("the 법정동 whose masked deals Basin's Silver left unplaced", "CREATE OR REPLACE TEMP TABLE old_masked AS SELECT "
+         "DISTINCT renum(d.legal_dong_code) AS dong FROM "
+         f"{rule(ACCOUNT_DEALS, old_src, 'legal_dong_code, pnu, jibun_raw', 'legal_dong_code IN (SELECT DISTINCT substr(grp, 1, 10) FROM group_only)')} "
+         "d WHERE d.pnu IS NULL AND d.jibun_raw LIKE '%*%'"),
         ("the polygons' editions", f"CREATE OR REPLACE TEMP TABLE poly_edition AS SELECT sido_code, max(valid_from_utc) AS "
          f"edition FROM lk.{ACCOUNT_POLYGONS} GROUP BY sido_code"),
         ("the one-side keys a current polygon holds", "CREATE OR REPLACE TEMP TABLE served AS SELECT DISTINCT p.pnu FROM "
@@ -755,9 +786,14 @@ def step_lake_takeover_accounting(session, old, new, renumbering, current_rows):
         ("the one-side keys' facts", "CREATE OR REPLACE TEMP TABLE facts AS SELECT s.side, s.pnu, s.pnu_orig, s.total, "
          "s.pnu IN (SELECT pnu FROM served) AS served, s.pnu IN (SELECT pnu FROM industrial) AS industrial, "
          "substr(s.pnu, 1, 10) IN (SELECT dong FROM dong_comparables) AS dong_comparables, g.grades, k.linked, "
-         "k.other_absent, k.other_withheld, k.other_elsewhere, k.other_same, k.other_history, k.reason "
+         "k.other_absent, k.other_withheld, k.other_elsewhere, k.other_same, k.other_history, k.reason, "
+         "o.pnu IS NOT NULL AS group_only, coalesce(t.linked_rows, 0) AS group_other_rows, "
+         "list_contains(coalesce(t.members, []), substr(s.pnu, 11)) AS group_member, "
+         "substr(s.pnu, 1, 10) IN (SELECT dong FROM old_masked) AS old_masked "
          "FROM one_side s LEFT JOIN grades g ON g.side = s.side AND g.pnu = s.pnu "
-         "LEFT JOIN links k ON k.side = s.side AND k.pnu = s.pnu"),
+         "LEFT JOIN links k ON k.side = s.side AND k.pnu = s.pnu "
+         "LEFT JOIN group_only o ON o.side = s.side AND o.pnu = s.pnu "
+         "LEFT JOIN group_other t ON t.side = s.side AND t.grp = o.grp"),
         ("the causes", f"CREATE OR REPLACE TEMP TABLE caused AS SELECT *, {ACCOUNT_CAUSE} AS cause FROM facts"),
     )
     for label, sql in statements:
@@ -772,7 +808,8 @@ def step_lake_takeover_accounting(session, old, new, renumbering, current_rows):
     causes = ask("one-side keys by cause", "SELECT substr(pnu, 1, 2), side, coalesce(cause, 'RESIDUAL'), count(*) FROM caused "
                  "GROUP BY ALL ORDER BY ALL")
     residual = ask("the residual by its facts", "SELECT side, total = 0, served, industrial, dong_comparables, grades, "
-                   "linked IS NULL, other_same > 0, count(*) FROM caused WHERE cause IS NULL GROUP BY ALL ORDER BY 9 DESC LIMIT 60")
+                   "linked IS NULL, other_same > 0, group_only, group_other_rows > 0, group_member, old_masked, count(*) "
+                   "FROM caused WHERE cause IS NULL GROUP BY ALL ORDER BY 13 DESC LIMIT 60")
     samples = ask("the residual's sample keys", "SELECT side, pnu, pnu_orig, total, served, grades, linked, other_absent, "
                   "other_withheld, other_elsewhere, other_same FROM caused WHERE cause IS NULL ORDER BY hash(pnu) LIMIT 20")
     if None in (sides, moved, unique, causes, residual, samples):
