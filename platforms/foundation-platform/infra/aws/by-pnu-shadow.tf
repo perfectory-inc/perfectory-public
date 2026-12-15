@@ -129,6 +129,8 @@ resource "aws_lambda_function" "by_pnu_shadow_read" {
 # No aws:SourceAccount condition: API Gateway's assume for an integration's credentials did not pass it (2026-12-15:
 # every read answered 500, the reader was never invoked, and the role's policy allowed the invoke). Only a caller
 # that may pass this role (iam:PassRole, this account's apply role) can name it as an integration's credentials.
+# A trust is set only when its role is made (infra/aws-ci apply.tf, NeverATrustOrAnAssume), so the role that had the
+# condition (…-by-pnu-shadow-invoke) is replaced by a new one, not changed.
 data "aws_iam_policy_document" "apigateway_assume" {
   statement {
     actions = ["sts:AssumeRole"]
@@ -140,7 +142,7 @@ data "aws_iam_policy_document" "apigateway_assume" {
 }
 
 resource "aws_iam_role" "by_pnu_shadow_invoke" {
-  name                 = "${local.project}-by-pnu-shadow-invoke"
+  name                 = "${local.project}-by-pnu-shadow-gateway"
   assume_role_policy   = data.aws_iam_policy_document.apigateway_assume.json
   permissions_boundary = local.workload_boundary
 }
