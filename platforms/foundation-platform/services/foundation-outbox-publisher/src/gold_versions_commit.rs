@@ -36,8 +36,9 @@ pub(crate) const CODE_VERSION_PROPERTY: &str = "foundation.build-source-sha256";
 /// Where a lane's run gives its code version (root ADR-0653; `collect_lane.CODE_VERSION_ENV`).
 pub(crate) const CODE_VERSION_ENV: &str = "FOUNDATION_PLATFORM_CODE_VERSION";
 
-/// The code version this run builds under and records: its Dagster asset's, which the lane gives
-/// it (root ADR-0653), never one the binary computes. A build of another version than the head
+/// The code version this run builds under and records: its Dagster asset's (root ADR-0653).
+///
+/// The lane gives it; the binary never computes one. A build of another version than the head
 /// records builds whole and appends only the keys whose rows differ (root ADR-0321 §5).
 ///
 /// # Errors

@@ -26,9 +26,11 @@ use crate::place_id_join::{place_ids_sql, BRIDGE_SOURCE};
 
 pub use crate::kind_versions_parts::{build_in_parts, BUILD_PART, PART_DIGITS};
 
-/// The version of the rows this module shapes for the lanes that use it (root ADR-0653): raise it in the change
-/// that changes a row here. Every lane whose code reaches this module counts it in its code version, so Dagster
-/// re-runs them; CI fails a change that moves a lane's fixture output without raising it.
+/// The version of the rows this module shapes (root ADR-0653).
+///
+/// Raise it in the change that changes a row here. Every lane whose code reaches this module
+/// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
+/// lane's fixture output without raising it.
 pub const CODE_VERSION: &str = "1";
 
 /// The parcels; the served edition's are every kind's universe.
@@ -280,9 +282,10 @@ pub trait KindVersionsStage: Sync {
     fn whole_table_inputs(&self) -> Vec<&'static str> {
         vec![CODE_CHANGE_SOURCE]
     }
-    /// What besides the code moves every row of a time-dependent kind: its period (the real
-    /// transactions' build month), recorded after the run's code version (root ADR-0653), so a new
-    /// period rebuilds whole as a new code version does. None by default.
+    /// What besides the code moves every row of a time-dependent kind: its period.
+    ///
+    /// The real transactions' build month, recorded after the run's code version (root ADR-0653),
+    /// so a new period rebuilds whole as a new code version does. None by default.
     fn period(&self) -> Option<String> {
         None
     }

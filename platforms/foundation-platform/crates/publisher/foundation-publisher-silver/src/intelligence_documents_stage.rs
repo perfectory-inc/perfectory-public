@@ -25,9 +25,11 @@ use crate::{
     duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage},
 };
 
-/// The version of the rows this module shapes for the lanes that use it (root ADR-0653): raise it in the change
-/// that changes a row here. Every lane whose code reaches this module counts it in its code version, so Dagster
-/// re-runs them; CI fails a change that moves a lane's fixture output without raising it.
+/// The version of the rows this module shapes (root ADR-0653).
+///
+/// Raise it in the change that changes a row here. Every lane whose code reaches this module
+/// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
+/// lane's fixture output without raising it.
 pub const CODE_VERSION: &str = "1";
 
 /// The attachment index the text job plans from.
