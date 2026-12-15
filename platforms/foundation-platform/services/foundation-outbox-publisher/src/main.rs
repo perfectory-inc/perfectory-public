@@ -302,8 +302,6 @@ enum Command {
     StopLakehouseMaintenance,
     #[command(name = "run-silver-refresh")]
     RunSilverRefresh,
-    #[command(name = "stop-silver-refresh")]
-    StopSilverRefresh,
     #[command(name = "stop-parcel-tile-bake")]
     StopParcelTileBake,
     #[command(name = "export-building-register-apartment-price-silver-handoff")]
@@ -1034,9 +1032,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(async { remote_lakehouse_job::stop_lakehouse_maintenance() })
         }
         Command::RunSilverRefresh => Box::pin(remote_lakehouse_job::run_silver_refresh()),
-        Command::StopSilverRefresh => {
-            Box::pin(async { remote_lakehouse_job::stop_silver_refresh() })
-        }
         Command::StopParcelTileBake => {
             Box::pin(async { remote_lakehouse_job::stop_parcel_tile_bake() })
         }

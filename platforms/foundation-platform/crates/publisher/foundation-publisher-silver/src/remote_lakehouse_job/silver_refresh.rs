@@ -1,7 +1,7 @@
 //! A Silver lane that refreshes itself from the newest complete release in the Bronze ledger
 //! (root ADR-0169 §2–4), in the shape of the FLOOR cycle (root ADR-0128).
 //!
-//! One run of `foundation-silver-refresh@<lane>.service`:
+//! One run of the lane's AWS lane (`run-silver-refresh`, the lane in `LANE`):
 //!
 //! 1. reads the ledger (`catalog.bronze_object`) and takes every provider month in which every
 //!    source of the lane has an object, oldest first (`release::select_all`);
@@ -38,7 +38,6 @@ mod release;
 #[cfg(test)]
 mod tests;
 
-use super::invocation_cleanup::{self, Job};
 use execute::Runtime;
 use lane::{ExportKind, Lane, LaneContract};
 use release::Release;
@@ -58,7 +57,7 @@ const LANE_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_LANE";
 const STATE_ROOT_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_OUTPUT_DIR";
 /// The admitted release the host script runs from; an AWS run has none beside its work.
 const RELEASE_ROOT_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_RELEASE_ROOT";
-/// `silver-refresh.sh <lane> --plan`: decide, report, and do nothing else.
+/// Decide, report, and do nothing else.
 const PLAN_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_PLAN";
 /// A land lane's step ([`LandStep`]): `editions`, `export` or `commit` (orchestration/dagster/aws/edition_lane.py).
 const STEP_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_STEP";
@@ -69,7 +68,8 @@ const EXPORTED_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_EXPORTED";
 /// The tables Dagster selected for this run (comma-separated), set when it asks for some of a lane's tables:
 /// the family runs only the members that write them (orchestration/dagster/aws/definitions.py, W121g).
 const SELECTED_TABLES_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_SELECTED_TABLES";
-/// `TimeoutStartSec` of `infra/systemd/foundation-silver-refresh@.service` (a test reads the unit).
+/// A run's time limit: the compare buckets' deadline counts against it (root ADR-0318). The host unit that held it
+/// as its `TimeoutStartSec` left with the host (W136, 2026-12-15); the AWS lane runs under it.
 pub(super) const UNIT_TIME_LIMIT_MINUTES: i64 = 150;
 /// No compare bucket starts later than this into a run (root ADR-0318). The largest bucket of the
 /// largest compared table, 시도 41 of `silver.land_use_plan` (46,842,275 of 247,584,668 rows,
@@ -90,13 +90,6 @@ pub(super) enum Decision {
     ExportAndLoad,
     /// A part lane's complete handoff exists in R2 and some of its parts are not in the table.
     LoadOnly,
-}
-
-/// `ExecStopPost`: remove any container of this invocation's Compose project a killed run left
-/// (nothing else). A lane starts none since its load left Spark (root ADR-0599); the cleanup stays
-/// the unit's guarantee, not the lane's.
-pub(super) fn stop() -> anyhow::Result<()> {
-    invocation_cleanup::run(Job::SilverRefresh)
 }
 
 /// The instance that runs every HUB family lane in one run (root ADR-0551 §2): one job holds its

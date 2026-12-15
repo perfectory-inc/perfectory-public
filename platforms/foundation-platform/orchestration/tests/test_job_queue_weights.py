@@ -38,7 +38,7 @@ class AProducerOutranksItsConsumers(unittest.TestCase):
         pairs = [(writer, reader) for reader, writers in feeders.items() for writer in writers
                  if by_id[writer]["pool"] == by_id[reader]["pool"]
                  and not any({writer, reader} <= circle for circle in circles)]
-        self.assertGreater(len(pairs), 90)
+        self.assertGreater(len(pairs), 60)
         self.assertEqual([pair for pair in pairs if weights[pair[0]] <= weights[pair[1]]], [])
         self.assertEqual(weights["map_edit_fold_admin"], weights["map_edit_fold_complex"])
         # The incident's pair no longer shares a pool (the file data load left Spark, root ADR-0559): the

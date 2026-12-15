@@ -43,16 +43,10 @@ pub fn stop_parcel_tile_bake() -> anyhow::Result<()> {
     invocation_cleanup::run(invocation_cleanup::Job::ParcelTileBake)
 }
 
-/// `foundation-silver-refresh@<lane>.service`: refresh one Silver lane from the newest complete
-/// release in the Bronze ledger, or report it unchanged (root ADR-0169).
+/// A Silver lane's AWS run: refresh one Silver lane from the newest complete release in the Bronze
+/// ledger, or report it unchanged (root ADR-0169).
 pub async fn run_silver_refresh() -> anyhow::Result<()> {
     silver_refresh::run().await
-}
-
-/// `ExecStopPost` of `foundation-silver-refresh@.service`: remove the export container a
-/// timed-out or killed run left behind.
-pub fn stop_silver_refresh() -> anyhow::Result<()> {
-    silver_refresh::stop()
 }
 
 /// The shell quoting the cleanup's tests write their fake Docker with.

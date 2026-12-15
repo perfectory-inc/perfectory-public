@@ -30,16 +30,7 @@ fn silver_refresh_takes_its_lane_from_the_environment_not_an_argument() -> anyho
         "building-register-titles"
     ])
     .is_err());
-    assert_eq!(
-        parse_command(["publisher", "stop-silver-refresh"])?,
-        Command::StopSilverRefresh
-    );
-    assert!(parse_command([
-        "publisher",
-        "stop-silver-refresh",
-        "building-register-titles"
-    ])
-    .is_err());
+    assert!(parse_command(["publisher", "stop-silver-refresh"]).is_err());
     Ok(())
 }
 

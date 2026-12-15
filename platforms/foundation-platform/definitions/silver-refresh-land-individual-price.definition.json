@@ -2,68 +2,6 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "silver-refresh-land-individual-price",
-  "jobs": [
-    {
-      "id": "silver_refresh_land_individual_price",
-      "dagster_group": "silver",
-      "scope": "changed-keys",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "Silver refresh of the 개별공시지가 lane `land-individual-price` (root ADR-0169 ③): pick the newest vintage whose objects cover every 시도 the lane contract requires, read from the ZIP members measured beside the Bronze ledger, and, unless silver.land_individual_price already records it or a newer one (`unchanged`), export each object, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed keys' rows and a removal marker per vanished key (lane contract compare.content_columns; root ADR-0311, ADR-0318), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback (root ADR-0171). Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit (root ADR-0599, ADR-0605).",
-      "systemd_service": "foundation-silver-refresh@land-individual-price.service",
-      "check_service": "foundation-silver-refresh-plan@land-individual-price.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/data/foundation-platform/silver-refresh",
-        "/var/lib/foundation-platform/silver-refresh-duckdb"
-      ],
-      "schedule": "0 7 * * *",
-      "started_by": "inputs",
-      "stop_grace_minutes": 10,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 150,
-      "memory_max": "16G",
-      "memory_measured": "2026-11-21, building-register-units. Under 16G: three runs, export 6m47s-7m00s CPU and about 10 minutes of wall time, `memory peak` 13.3-13.4G. Under the 8G this cap was for one day: one run, 61 minutes (17:37:58-18:39:25Z), 10m35s CPU, `memory peak` 7.2G - the export child held 6.68G resident and the cgroup sat at MemoryHigh with 18,933 `high` events and no OOM kill: throttled, not killed. journal `memory peak` 2026-10-18..11-08, 84 runs under 16G: highest 15,668M on 2026-10-20 (building-register-unit-areas). The other lanes measured on the DuckDB path the same day: 0.3G-7.1G.",
-      "memory_headroom_why": "A measured working point, not 1.5 x a peak: the export sizes its workers to three quarters of what its cgroup has left, so its peak follows the cap, but about 7G of it does not shrink - at 8G nothing was left for it to work in. 16G is the cap under which the largest export is measured to finish in ten minutes. One number for all 54 lanes, because they share one unit template: it over-reserves for the small lanes (1-7G), and a request per lane comes with the Dagster resource tags that replace this admission (root ADR-0583 follow-up).",
-      "disk_max": "3G",
-      "disk_measured": "computed (W126, 2026-12-03): the export writes each region's ZIP member as UTF-8 gzip level 1 into its DuckDB stage directory for read_csv (root ADR-0616 2026-12-03 note), and a run exports up to as many regions side by side as the host has cores (20), so it can hold a whole release at once: the largest release read from the Bronze ZIP directories is 450 MiB of ZIP objects (vintage 20260526, 17 regions), x 2.1 (the largest copy/ZIP ratio measured over the ten land lanes' objects, 1.13-2.05) = 0.9 GiB, plus the 2G floor of a Silver release copy, its stage database and staged files. The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 4,
-          "p50": 4,
-          "p90": 4,
-          "max": 4,
-          "timeouts": 0,
-          "from": "2026-10-16T03:54:33Z",
-          "to": "2026-11-03T15:50:32Z"
-        }
-      },
-      "pool": "duckdb",
-      "memory_claim": {
-        "units": [
-          "foundation-silver-refresh@land-individual-price.service"
-        ]
-      },
-      "priority_weight": 4,
-      "retries": 0,
-      "pipeline_graph_edges": [
-        "source-vworld-dataset-to-silver-land-individual-price",
-        "reference-legal-dong-code-snapshot-to-silver-land-individual-price",
-        "reference-legal-dong-code-change-to-silver-land-individual-price"
-      ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, the gap root ADR-0616 §7 accepts, so no change is owed here meanwhile. Before the move: 10224 h (individual land prices are released yearly (expected_cadence yearly, 10,200 h) plus one daily fallback.)"
-      },
-      "disabled_reason": "On AWS since B1 of the Basin move (root ADR-0635 addendum, W121d): its table lives in the Lakekeeper catalog and its load runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, handover none); the host has no route to that catalog."
-    }
-  ],
   "assets": [
     {
       "id": "silver-land-individual-price",
@@ -93,7 +31,7 @@
       "status": "implemented",
       "via": [
         "export-land-individual-price-silver-handoff",
-        "platforms/foundation-platform/scripts/ops/silver-refresh.sh"
+        "run-silver-refresh"
       ],
       "source_slugs": [
         "vworldkr__land_individual_price"
@@ -120,6 +58,22 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs"
       ],
       "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it its release covers the code list's 시도 (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "silver_refresh_land_individual_price",
+      "dagster_group": "silver",
+      "description": "Silver refresh of the 개별공시지가 lane `land-individual-price` (root ADR-0169 ③): pick the newest vintage whose objects cover every 시도 the lane contract requires, read from the ZIP members measured beside the Bronze ledger, and, unless silver.land_individual_price already records it or a newer one (`unchanged`), export each object, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed keys' rows and a removal marker per vanished key (lane contract compare.content_columns; root ADR-0311, ADR-0318), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback (root ADR-0171). Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit (root ADR-0599, ADR-0605).",
+      "pipeline_graph_edges": [
+        "source-vworld-dataset-to-silver-land-individual-price",
+        "reference-legal-dong-code-snapshot-to-silver-land-individual-price",
+        "reference-legal-dong-code-change-to-silver-land-individual-price"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, the gap root ADR-0616 §7 accepts, so no change is owed here meanwhile. Before the move: 10224 h (individual land prices are released yearly (expected_cadence yearly, 10,200 h) plus one daily fallback.)"
+      }
     }
   ]
 }

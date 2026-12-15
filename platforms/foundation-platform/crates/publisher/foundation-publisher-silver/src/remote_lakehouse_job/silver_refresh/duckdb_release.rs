@@ -148,7 +148,7 @@ fn seconds(started: Instant) -> f64 {
 }
 
 /// Where a lane loaded by `DuckDB` keeps its release copy, its spill and its staged files: the SSD
-/// (`silver-refresh.sh` sets it), not the lane's state on the data disk, which is a slow disk.
+/// (the AWS lane sets it to its task's work disk), not the lane's state directory.
 const DUCKDB_ROOT_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_DUCKDB_ROOT";
 
 /// This lane's directory under [`DUCKDB_ROOT_ENV`].

@@ -63,11 +63,6 @@ JOB_TABLES_SCHEMA = "foundation-platform.job_tables.v1"
 # here, as its table and source contracts are in Rust (lakehouse-domain `hub_lane_family`).
 FAMILY_CONTRACTS = "platforms/foundation-platform/infra/lakehouse/contracts"
 FAMILY_GLOB = "hub-lane-family-*.v1.json"
-FAMILY_ON_AWS = ("On AWS since B2 of the Basin move (root ADR-0635 addendum, W121e): its tables live in the Lakekeeper "
-                 "catalog and its run is the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, "
-                 "handover none); the host has no route to that catalog.")
-FAMILY_UNMEASURED = ("switched off on the host in B2 of the Basin move (root ADR-0635 addendum, W121e): its runs are its "
-                     "AWS lane's, and the host measures nothing of them.")
 LANE_INDEX_SCHEMA = "foundation-platform.by_pnu_lane_index.v1"
 
 # Every slot: the artifact, the path of the item collection in it, its shape (a list of objects
@@ -794,8 +789,8 @@ def family_definitions(contracts):
 
     Each lane is a group of its own: its Silver table (asset) and the edge from the building HUB source
     (dependency). The family is one more group, `silver-refresh-hub-lane-family`: the one Silver
-    refresh job that runs every lane in one run (`foundation-silver-refresh@hub-lane-family`), so the
-    family holds its duckdb pool slot once, not once per lane. What the lanes share is each file's
+    refresh job that runs every lane in one run (the AWS lane `silver_refresh_hub_lane_family`), so the
+    family holds one run, not one per lane. What the lanes share is each file's
     `defaults.job`, the same in every file.
     """
     definitions = {}
@@ -836,7 +831,7 @@ def family_definitions(contracts):
                     "status": "partial",
                     "via": [
                         f"export-{lane}-silver-handoff",
-                        "platforms/foundation-platform/scripts/ops/silver-refresh.sh",
+                        "run-silver-refresh",
                     ],
                     "source_slugs": [f"hubgokr__{snake}"],
                     "description": (f"{entry['title']}({entry['inner_file'].removesuffix('.txt')}) "
@@ -859,65 +854,22 @@ def family_definitions(contracts):
             }
     if not edges:
         return definitions
-    job_id = "silver_refresh_hub_lane_family"
-    total = sum(estimates)
-    # A run starts no step after its deadline (root ADR-0391): the first load spans as many runs as it
-    # needs, each resuming where the last stopped.
-    one_run = min(total, shared["first_run_cap_seconds"])
     definitions["silver-refresh-hub-lane-family"] = {
         "definition": DEFINITION,
         "group": "silver-refresh-hub-lane-family",
-        "jobs": [{
-            "id": job_id,
-            "scope": "changed-keys",
-            "interruptible": True,
-            "commits": "as_it_goes",
+        "aws_jobs": [{
+            "id": "silver_refresh_hub_lane_family",
+            "dagster_group": "silver",
             "description": (
                 f"Silver refresh of the {len(estimates)} HUB family lanes (root ADR-0169 ②, ADR-0551; "
-                f"{', '.join(files)}), one run for all: for each lane in name order pick the newest complete "
-                "hub.go.kr release in the Bronze ledger and, unless its table already records it or a newer one "
-                "(seconds, nothing written), export it, compare it, in the publisher's DuckDB, with the table's "
-                "current rows and append to main only the changed rows and a removal marker per row it no "
-                "longer holds (root ADR-0318). The first lane that runs out of the run's time ends the run and "
-                "the next run resumes it. `changed` when any lane changed. Started when a source_sweep run lands "
-                "new files, and daily as the fallback (root ADR-0171); it holds one slot of the duckdb pool and a "
-                "memory_claim on its unit (root ADR-0599, ADR-0605)."),
-            "systemd_service": "foundation-silver-refresh@hub-lane-family.service",
-            "check_service": "foundation-silver-refresh-plan@hub-lane-family.service",
-            "systemd_timer": None,
-            # The unit's two write paths, as every lane of the unit states them: the lanes' state on the data
-            # disk, and the SSD folder a lane loaded by DuckDB works in (root ADR-0599).
-            "state_paths": ["/data/foundation-platform/silver-refresh",
-                            "/var/lib/foundation-platform/silver-refresh-duckdb"],
-            "schedule": shared["schedule"],
-            "started_by": "inputs",
-            "stop_grace_minutes": shared["stop_grace_minutes"],
-            "wait_limit_minutes": 0,
-            "time_limit_minutes": shared["time_limit_minutes"],
-            **{field: shared[field] for field in JOB_MEMORY if field in shared},
-            "per_run_cap": {
-                "unit": "run",
-                "limits": [],
-                "deadline": None,
-                "measured_run_seconds": None,
-                "unmeasured_reason": FAMILY_UNMEASURED,
-                "first_run": {
-                    "estimate_seconds": one_run,
-                    "estimated_from": (f"{shared['first_run_basis']}; the {len(estimates)} lanes sum to {total} s, and a run "
-                                       f"starts no step after its deadline, so the first load is {one_run} s per run "
-                                       f"over about {-(-total // one_run)} runs"),
-                },
-            },
-            "pool": "duckdb",
-            "memory_claim": {"units": ["foundation-silver-refresh@hub-lane-family.service"]},
-            "priority_weight": shared["priority_weight"],
-            "retries": 0,
+                f"{', '.join(files)}), one run for all, as the AWS lane of the same id (config/aws-platform.contract.json "
+                "collect.lanes, handover none; root ADR-0635 addendum B2): for each lane in name order pick the newest "
+                "complete hub.go.kr release in the Bronze ledger and, unless its table already records it or a newer one "
+                "(seconds, nothing written), export it, compare it, in the publisher's DuckDB, with the table's current "
+                "rows and append to main only the changed rows and a removal marker per row it no longer holds (root "
+                "ADR-0318). The first lane that runs out of the run's time ends the run and the next run resumes it. "
+                "`changed` when any lane changed."),
             "pipeline_graph_edges": edges,
-            "enabled": False,
-            "enabled_since": None,
-            "disabled_reason": FAMILY_ON_AWS,
-            "dagster_stage": "airflow",
-            "dagster_group": "silver",
             "expected_outcome": dict(shared["expected_outcome"]),
         }],
     }
