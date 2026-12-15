@@ -2,7 +2,6 @@
 
     python3 code_versions.py --write <path>     every lane's version and parts as JSON (the release image bakes it)
     python3 code_versions.py --explain <lane>   one lane's parts: the files and declared versions its version digests
-    python3 code_versions.py --record           write RECORD: each lane's fixture outputs beside its version
 
 Dagster's code_version is the version of the logic that makes an asset, not a hash of every source byte
 (https://docs.dagster.io/guides/build/assets/asset-versioning-and-caching). Every lane command is a subcommand of one
@@ -22,19 +21,22 @@ binary whose crate graph is the whole workspace, so a digest of that graph chang
   fields (job_code_version._lane_digest), digested where the lane runs (collect_lane.code_version).
 
 Shared Rust that declares nothing is plumbing (commits, memory, retries) and moves no version. A plumbing change that
-changes output anyway is caught in CI by the lanes' fixture outputs: RECORD holds the digest of each lane's entry
-stage tests beside its version, and a change of the tests under an unchanged version fails, naming the declarations to
-raise (fixture_verdicts). Comments and doc comments are not code: editing one moves no version.
+changes output anyway is caught in CI by the lanes' fixture outputs: the digest of each lane's entry tests and its
+version are taken at the change's base (tree_at, from git) and at its head, and a lane whose tests moved under an
+unchanged version fails, naming the declarations to raise (fixture_verdicts). Nothing is recorded in the tree. Comments and doc comments are not code: editing one moves no version.
 """
 
 from __future__ import annotations
 
 import functools
 import hashlib
+import io
 import json
 import pathlib
 import re
+import subprocess
 import sys
+import tarfile
 import tomllib
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -48,9 +50,6 @@ ENTRY_CRATE = "services/foundation-outbox-publisher"
 KIND_REGISTRY = "services/foundation-outbox-publisher/src/kind_versions_build/kinds.rs"
 # Where the release image bakes every lane's version (the image carries no Rust sources to compute it from).
 BAKED = HERE / "code-versions.json"
-# Each lane's fixture outputs (its entry stages' tests) beside the version they were last seen under (root ADR-0653
-# guard): written by --record, compared in CI (test_code_versions).
-RECORD = HERE / "code-version-record.json"
 SELECTOR = "BUILD"
 DECLARED = re.compile(r'\bpub(?:\([^)]*\))?\s+const\s+CODE_VERSION\s*:\s*&(?:\'static\s+)?str\s*=\s*"([^"]+)"\s*;')
 MOD_DECL = re.compile(r'^(\s*(?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?mod\s+([a-z_][a-z0-9_]*)\s*;', re.M)
@@ -388,23 +387,33 @@ def fixture_record(platform: pathlib.Path = PLATFORM_ROOT) -> dict:
     return record
 
 
-def fixture_verdicts(recorded: dict, current: dict, platform: pathlib.Path = PLATFORM_ROOT) -> list[str]:
-    """What is wrong with the committed record against the tree: a lane whose fixture outputs changed under the same
-    version (a change outside its entry moved its rows and raised no CODE_VERSION) names the declarations it reaches;
-    any other difference asks for the record to be written again."""
+def fixture_verdicts(was: dict, now: dict, platform: pathlib.Path = PLATFORM_ROOT) -> list[str]:
+    """The lanes whose fixture outputs moved from `was` to `now` (two fixture_records) under one version: a change
+    outside their entry moved their rows and raised no CODE_VERSION. Each names the declarations it reaches."""
     verdicts = []
-    for name in sorted(set(recorded) | set(current)):
-        was, now = recorded.get(name), current.get(name)
-        if was == now:
-            continue
-        if was and now and was["fixtures"] != now["fixtures"] and was["version"] == now["version"]:
+    for name in sorted(set(was) & set(now)):
+        if was[name]["fixtures"] != now[name]["fixtures"] and was[name]["version"] == now[name]["version"]:
             declared = sorted(parts(platform, lanes(platform)[name])["declared"])
             verdicts.append(f"{name}: its fixture outputs changed and its code version did not. Raise CODE_VERSION in "
                             f"the shared module whose change moved them (one of {', '.join(declared) or 'none yet'}), "
                             "or declare one in the module you changed (root ADR-0653)")
-        else:
-            verdicts.append(f"{name}: run python3 orchestration/dagster/aws/code_versions.py --record")
     return verdicts
+
+
+# What a tree's versions and fixtures read (Dockerfile.aws's code-versions stage copies the same, test_code_versions).
+SOURCES = ("Cargo.toml", "crates", "services", "infra/lakehouse/contracts", "contracts/schema-registry",
+           "config/aws-platform.contract.json")
+
+
+def tree_at(commit: str, into: pathlib.Path, platform: pathlib.Path = PLATFORM_ROOT) -> pathlib.Path:
+    """The platform's SOURCES as they were at `commit`, under `into`: the base a change's verdicts compare with, read
+    from git, so nothing is recorded in the tree to go stale."""
+    # Run inside the platform, git archive holds the paths relative to it.
+    archive = subprocess.run(["git", "archive", "--format=tar", commit, "--", *SOURCES], cwd=platform, check=True,
+                             capture_output=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        tar.extractall(into, filter="data")
+    return into
 
 
 def uncovered_stages(platform: pathlib.Path = PLATFORM_ROOT) -> list[str]:
@@ -450,10 +459,6 @@ def main(argv: list[str]) -> int:
     if len(argv) == 2 and argv[0] == "--write":
         pathlib.Path(argv[1]).write_text(json.dumps(computed(), indent=1, sort_keys=True) + "\n", encoding="utf-8")
         return 0
-    if argv == ["--record"]:
-        RECORD.write_text(json.dumps(fixture_record(), indent=1, sort_keys=True) + "\n", encoding="utf-8",
-                          newline="\n")
-        return 0
     if len(argv) == 2 and argv[0] == "--explain":
         lane = lanes(PLATFORM_ROOT).get(argv[1])
         if lane is None:
@@ -461,7 +466,7 @@ def main(argv: list[str]) -> int:
             return 64
         print(json.dumps({"rust_version": rust_version(PLATFORM_ROOT, lane), **parts(PLATFORM_ROOT, lane)}, indent=1))
         return 0
-    print("usage: code_versions.py --write <path> | --explain <lane> | --record", file=sys.stderr)
+    print("usage: code_versions.py --write <path> | --explain <lane>", file=sys.stderr)
     return 64
 
 

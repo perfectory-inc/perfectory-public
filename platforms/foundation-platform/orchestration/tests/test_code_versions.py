@@ -1,7 +1,9 @@
 """Each lane's code version from the Rust it runs (root ADR-0653, orchestration/dagster/aws/code_versions.py)."""
 
 import json
+import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -124,10 +126,17 @@ class AFixtureOutputMovesItsVersion(unittest.TestCase):
     """Root ADR-0653 guard (coordinator 2026-12-15): a change that moves a lane's fixture outputs (its entry stages'
     tests) and no version fails, naming the declarations to raise."""
 
-    def test_the_record_is_the_tree_s(self):
-        recorded = json.loads(code_versions.RECORD.read_text(encoding="utf-8"))
-        self.assertGreater(len(recorded), 30, "most lanes' entry stages hold fixture tests")
-        self.assertEqual(code_versions.fixture_verdicts(recorded, code_versions.fixture_record(PLATFORM), PLATFORM), [])
+    def test_no_lane_s_fixtures_moved_since_the_base_under_one_version(self):
+        # CI gives the change's base (CHANGE_SCOPE_BASE, fetch-depth 0); here, the merge base with origin/main.
+        base = os.environ.get("CHANGE_SCOPE_BASE") or subprocess.run(
+            ["git", "merge-base", "HEAD", "origin/main"], cwd=PLATFORM, capture_output=True, text=True).stdout.strip()
+        if not base:
+            self.skipTest("no base commit to compare with")
+        now = code_versions.fixture_record(PLATFORM)
+        self.assertGreater(len(now), 30, "most lanes' entry modules hold fixture tests")
+        with tempfile.TemporaryDirectory() as directory:
+            then = code_versions.fixture_record(code_versions.tree_at(base, pathlib.Path(directory), PLATFORM))
+        self.assertEqual(code_versions.fixture_verdicts(then, now, PLATFORM), [])
 
     def test_moved_fixtures_under_one_version_fail_and_name_the_module(self):
         lane = "gold_place_link_versions_build"
@@ -136,9 +145,9 @@ class AFixtureOutputMovesItsVersion(unittest.TestCase):
         self.assertEqual(len(verdicts), 1)
         self.assertIn("Raise CODE_VERSION", verdicts[0])
         self.assertIn("kind_versions_stage.rs", verdicts[0])
-        # A raised version with the moved fixtures only asks for the record again.
-        again = code_versions.fixture_verdicts(was, {lane: {"fixtures": "b", "version": "w"}}, PLATFORM)
-        self.assertIn("--record", again[0])
+        # A raised version, or a version another change moved, passes.
+        self.assertEqual(code_versions.fixture_verdicts(was, {lane: {"fixtures": "b", "version": "w"}}, PLATFORM), [])
+        self.assertEqual(code_versions.fixture_verdicts(was, {lane: {"fixtures": "a", "version": "w"}}, PLATFORM), [])
 
 
 class TheImageBakesTheVersions(unittest.TestCase):
