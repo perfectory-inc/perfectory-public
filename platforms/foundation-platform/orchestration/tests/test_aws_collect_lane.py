@@ -1173,3 +1173,25 @@ class AHandoffLaneGetsTheWorkStore(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ARunsMemoryIsRecordedBesideItsTasks(unittest.TestCase):
+    """Every AWS run records its command's peak resident memory beside its size class's memory, and a run at 80% of it
+    is near its limit (root ADR-0574, W143): a lane's size is read from its runs, not set by hand."""
+
+    def test_the_peak_is_set_beside_the_size_class_and_named_near_the_limit(self):
+        platform = {"collect": {"size_classes": {"xlarge": {"cpu": 4096, "memory": 16384}}}}
+        lane = {"size": "xlarge"}
+        fits = collect_lane.Report(outcome="changed", peak_rss_kib=10 * 1024 * 1024)
+        self.assertEqual(collect_lane.memory_facts(platform, lane, fits),
+                         {"peak_rss_mib": 10240, "task_memory_mib": 16384, "near_memory_limit": False})
+        near = collect_lane.Report(failed="exit 137", code=137, peak_rss_kib=14 * 1024 * 1024)
+        self.assertTrue(collect_lane.memory_facts(platform, lane, near)["near_memory_limit"])
+        self.assertEqual(collect_lane.memory_facts(platform, lane, collect_lane.Report()), {})
+        self.assertEqual(collect_lane.memory_facts(platform, lane, None), {})
+
+    def test_every_size_class_names_its_memory(self):
+        sizes = collect_lane.contract()["collect"]["size_classes"]
+        self.assertTrue(sizes)
+        for name, size in sizes.items():
+            self.assertIsInstance(size["memory"], int, name)
