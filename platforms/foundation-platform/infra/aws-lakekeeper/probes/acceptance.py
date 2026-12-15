@@ -1016,11 +1016,12 @@ T17_CELLS = 1024  # cells of a chunk's keys, each one aggregate
 
 LEGAL_DONG_SQL = "/opt/foundation-platform/current/crates/publisher/foundation-publisher-silver/src/legal_dong_code_change_stage"
 CODE_CHANGES = "lk.silver.legal_dong_code_change"
+DONG_NAMES = "lk.silver.legal_dong_code"  # the official 법정동 list; its newest snapshot names each code
 
 
 def t17_renumbering(ask, contract, table, held, condition):
-    """(Basin's side of `table` with each PNU column under the code Lakekeeper's side holds for the same place, the codes
-    so moved), or None for a table without a PNU column (`pnu`, `*_pnu`). The official code change table renumbers,
+    """(Basin's side of `table` with each PNU column under the code Lakekeeper's side holds for the same place and the
+    first one's source code as t17_source_code, the codes so moved, that column), or None for a table without a PNU column (`pnu`, `*_pnu`). The official code change table renumbers,
     read as every DuckDB stage reads it (legal_dong_code_change_stage: pair_rows.sql, then renumbered_into.sql with
     the codes of Lakekeeper's current rows, under `condition`, as the served ones: its removed rows still hold the
     codes a renumbering left, and a served code is never translated): a 1:1 change only, so 29 and 46 move to 12 (root
@@ -1043,9 +1044,12 @@ def t17_renumbering(ask, contract, table, held, condition):
     moved = ask("SELECT count(*) FROM renumbering WHERE src IN ("
                 + " UNION ".join(f"SELECT DISTINCT substr({c}, 1, 10) FROM basin.{table}" for c in columns) + ")",
                 "Basin's codes renumbered")[0][0]
+    ask(f"CREATE OR REPLACE TEMP TABLE t17_names AS SELECT region_cd, any_value(full_name) AS full_name FROM {DONG_NAMES} "
+        f"WHERE snapshot_date = (SELECT max(snapshot_date) FROM {DONG_NAMES}) GROUP BY region_cd", "the official dong names")
     joins = " ".join(f"LEFT JOIN renumbering r{i} ON substr(o.{c}, 1, 10) = r{i}.src" for i, c in enumerate(columns))
     replaced = ", ".join(f"coalesce(r{i}.dst || substr(o.{c}, 11), o.{c}) AS {c}" for i, c in enumerate(columns))
-    return f"(SELECT o.* REPLACE ({replaced}) FROM basin.{table} o {joins}) renumbered", moved
+    return (f"(SELECT o.* REPLACE ({replaced}), substr(o.{columns[0]}, 1, 10) AS t17_source_code "
+            f"FROM basin.{table} o {joins}) renumbered", moved, columns[0])
 
 
 def t17_relation(rule, source, names, condition, scope, edition):
@@ -1082,9 +1086,75 @@ def t17_aggregates(ask, relations, table, names, condition, chunks, part, editio
     return {"rows": rows, "differ": differ}
 
 
-def t17_drill(ask, relations, table, names, condition, scope, cells, key, row, limit):
+def t17_content(rule, source, columns, below):
+    """A side's current rows of `source` under `below` as `columns` (its rows when it keeps no versions)."""
+    newest = (rule.get("current_row_latest") or {}).get("newest_first") or []
+    if rule.get("current_rows_sql") and newest:
+        return rule["current_rows_sql"].replace("{columns}", ", ".join(columns)).replace("{source}", source).replace(
+            "{filter}", below)
+    return f"SELECT {', '.join(columns)} FROM {source} WHERE {below}"
+
+
+def t17_columns(ask, relations, names, condition, scope, key, row, limit, renumbered_by):
+    """What differs in the chunk's keys both sides hold whose rows differ (t17_old, t17_new), as data-diff tools report it
+    (coordinator 2026-12-15, msg_fbe2cb3017fa): columns_differ, the keys whose values of a column differ, by column. Where
+    the code change table moved Basin's codes (`renumbered_by`, t17_renumbering), each differing value of a row is held to
+    it, the rows paired by the key and every column that agrees: a code explained is the start of the row's own old and
+    new 10-digit codes, a name explained is the official name of its new code (t17_names). values_unexplained and
+    rows_unaligned count the rest, with up to `limit` of them (sample_unexplained: key, column, old, new)."""
+    k = ", ".join(key)
+    ask(f"CREATE OR REPLACE TEMP TABLE t17_keys AS SELECT DISTINCT {k} FROM "
+        f"(SELECT * FROM t17_old EXCEPT ALL SELECT * FROM t17_new) INTERSECT SELECT {k} FROM t17_new", "the differing keys")
+    if not ask("SELECT count(*) FROM t17_keys", "the differing keys")[0][0]:
+        return
+    content = [c for c in names if c not in key]
+    chunks, chunk, part = scope
+    below = condition + (f" AND {part} % {chunks} = {chunk}" if chunks > 1 else "")
+    for side, (rule, source) in relations.items():
+        extra = ["t17_source_code"] if side == "old" and renumbered_by else []
+        ask(f"CREATE OR REPLACE TEMP TABLE t17_c{side} AS SELECT * FROM "
+            f"({t17_content(rule, source, [*key, *content, *extra], below)}) s SEMI JOIN t17_keys USING ({k})",
+            f"{side} side's differing rows")
+    lists = {side: f"(SELECT {k}, " + ", ".join(f"list_sort(list({c}::VARCHAR)) AS {c}" for c in content)
+             + f" FROM t17_c{side} GROUP BY {k})" for side in ("old", "new")}
+    found = ask("SELECT " + ", ".join(f"count(*) FILTER (WHERE o.{c} IS DISTINCT FROM n.{c})" for c in content)
+                + f" FROM {lists['old']} o JOIN {lists['new']} n USING ({k})", "the columns that differ")[0]
+    differ = [c for c, count in zip(content, found) if count]
+    counts = row.setdefault("columns_differ", {})
+    for c, count in zip(content, found):
+        if count:
+            counts[c] = counts.get(c, 0) + count
+    if renumbered_by is None or not differ:
+        return
+    same = [*key, *(c for c in content if c not in differ)]
+    numbered = {side: f"(SELECT *, row_number() OVER (PARTITION BY {', '.join(same)} ORDER BY {', '.join(differ)}) AS t17_rn FROM t17_c{side})"
+                for side in ("old", "new")}
+    on = " AND ".join([*(f"o.{c} IS NOT DISTINCT FROM n.{c}" for c in same), "o.t17_rn = n.t17_rn"])
+    ask(f"CREATE OR REPLACE TEMP TABLE t17_pairs AS SELECT {', '.join(f'o.{c}' for c in key)}, o.t17_source_code, "
+        f"substr(n.{renumbered_by}, 1, 10) AS t17_new_code, "
+        + ", ".join(f"o.{c}::VARCHAR AS o_{c}, n.{c}::VARCHAR AS n_{c}" for c in differ)
+        + f" FROM {numbered['old']} o JOIN {numbered['new']} n ON {on}", "the paired rows")
+    paired = ask("SELECT count(*) FROM t17_pairs", "the paired rows")[0][0]
+    sizes = [ask(f"SELECT count(*) FROM t17_c{side}", side)[0][0] for side in ("old", "new")]
+    row["rows_unaligned"] = row.get("rows_unaligned", 0) + sum(sizes) - 2 * paired
+    unexplained = " UNION ALL ".join(
+        f"SELECT {k}, '{c}' AS t17_column, o_{c} AS t17_old, n_{c} AS t17_new FROM t17_pairs p "
+        f"LEFT JOIN t17_names m ON m.region_cd = p.t17_new_code WHERE o_{c} IS DISTINCT FROM n_{c} AND NOT coalesce("
+        f"(length(o_{c}) = length(n_{c}) AND o_{c} = substr(t17_source_code, 1, length(o_{c})) "
+        f"AND n_{c} = substr(t17_new_code, 1, length(n_{c}))) OR n_{c} = m.full_name, false)" for c in differ)
+    row["values_unexplained"] = row.get("values_unexplained", 0) + ask(
+        f"SELECT count(*) FROM ({unexplained})", "the values the table does not explain")[0][0]
+    held = row.get("sample_unexplained") or []
+    if len(held) < int(limit):
+        rows = ask(f"SELECT * FROM ({unexplained}) ORDER BY ALL LIMIT {int(limit) - len(held)}", "unexplained samples")
+        row["sample_unexplained"] = held + [[None if value is None else str(value) for value in item] for item in rows]
+    ask("DROP TABLE IF EXISTS t17_cold; DROP TABLE IF EXISTS t17_cnew; DROP TABLE IF EXISTS t17_pairs", "the differing rows")
+
+
+def t17_drill(ask, relations, names, condition, scope, cells, key, row, limit, renumbered_by):
     """Adds the rows and keys of the chunk's differing `cells` one side holds and the other does not to `row`, with up to
-    `limit` keys of each side's (sample_old_only, sample_new_only); only those cells' rows are held."""
+    `limit` keys of each side's (sample_old_only, sample_new_only), and what differs in the keys both hold (t17_columns);
+    only those cells' rows are held."""
     chunks = scope[0]
     for side, (rule, source) in relations.items():
         relation, compared = t17_relation(rule, source, names, condition, scope, None)
@@ -1105,6 +1175,8 @@ def t17_drill(ask, relations, table, names, condition, scope, cells, key, row, l
         if len(held) < int(limit):
             rows = ask(f"SELECT DISTINCT {k if keyed else '*'} FROM {relation} ORDER BY ALL LIMIT {int(limit) - len(held)}", side)
             row[f"sample_{side}"] = held + [[None if value is None else str(value) for value in item] for item in rows]
+    if keyed:
+        t17_columns(ask, relations, names, condition, scope, key, row, limit, renumbered_by)
     ask("DROP TABLE IF EXISTS t17_old; DROP TABLE IF EXISTS t17_new", "the cells' tables")
 
 
@@ -1160,8 +1232,9 @@ def t17_one(run, contract, table, declared, limit):
         part = f"hash({', '.join(key or names)})"
         sources = {"old": f"basin.{table}", "new": f"lk.{table}"}
         renumbered = t17_renumbering(ask, contract, table, held, condition)
+        renumbered_by = None
         if renumbered:
-            sources["old"], row["renumbered_codes"] = renumbered
+            sources["old"], row["renumbered_codes"], renumbered_by = renumbered
         for _attempt in ("at the common release", "current against current"):
             relations = {}
             for side in ("old", "new"):  # a side keeping no versions (Basin gold) is its rows
@@ -1179,14 +1252,19 @@ def t17_one(run, contract, table, declared, limit):
                                                          if keyed else ())):
             row[name] = 0
         for chunk, cells in sorted(found["differ"].items()):
-            t17_drill(ask, relations, table, names, condition, (chunks, chunk, part), cells, key, row, limit)
+            t17_drill(ask, relations, names, condition, (chunks, chunk, part), cells, key, row, limit, renumbered_by)
     except T17Unreadable as stop:
         row["verdict"] = str(stop)
         return row
     finally:
         run("DROP TABLE IF EXISTS t17_old; DROP TABLE IF EXISTS t17_new")
     across = " across releases" if str(row["upto"]).startswith("no common") else ""
-    row["verdict"] = ("DIFF" if row["rows_old_only"] or row["rows_new_only"] else "PASS") + across
+    # Rows that differ pass only where the code change table explains every difference (coordinator 2026-12-15): no key
+    # on one side, and each differing value of every paired row the table's mapping of its old one.
+    explained = (row.get("renumbered_codes") is not None and not row.get("keys_old_only") and not row.get("keys_new_only")
+                 and row.get("columns_differ") and not row.get("values_unexplained") and not row.get("rows_unaligned"))
+    differs = row["rows_old_only"] or row["rows_new_only"]
+    row["verdict"] = ("PASS by the code change table" if differs and explained else "DIFF" if differs else "PASS") + across
     return row
 
 
