@@ -5,8 +5,10 @@ name: aws-plan
 # (§6). Each plan is validated as the apply would meet it (W131): every policy document it renders held under its
 # size limit and checked by IAM's own validator (Access Analyzer ValidatePolicy, ERROR findings), the same step every
 # apply's plan runs (scripts/deploy/aws-stack.py oversized, invalid); the reconciler's checks of the generated
-# declaration run in Rust CI (foundation-outbox-publisher's test). The plan role trusts a pull request's run only, and the workflow asks for it only on a pull request from
-# a branch of this repository; the merge queue and the nightly full run get no role and validate every stack.
+# declaration run in Rust CI (foundation-outbox-publisher's test). The plan role trusts a pull request's run and the merge queue's, and the workflow asks for it
+# only on a pull request from a branch of this repository and in the merge queue, which plans the pull request on the main it merges into (W136,
+# 2026-12-15: #2368 and #2381 each fit the CI apply role's policy in their own plan and broke main's apply together); the nightly full run gets no role
+# and validates every stack.
 # main applies after the release build (aws-apply.yml).
 on:
   pull_request:
@@ -69,14 +71,14 @@ jobs:
       - name: Install OpenTofu
         run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
       - name: Assume the plan role
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        if: ${{ github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-plan
           aws-region: ap-northeast-2
           role-session-name: aws-plan-${{ github.run_id }}
           role-duration-seconds: 3600
-      - name: Plan every stack, or validate where there is no pull request
+      - name: Plan every stack, or validate where there is neither a pull request nor the merge queue
         env:
           GH_TOKEN: ${{ github.token }}
         run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py pull-request --ref origin/main
