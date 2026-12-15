@@ -147,6 +147,7 @@ def _with_children(platform: pathlib.Path, crate: str, path: tuple) -> set[str]:
     return files
 
 
+@functools.cache
 def _expand(text: str) -> str:
     """use a::{b, c::d} as a::b a::c::d, innermost first."""
     group = re.compile(r'((?:[A-Za-z_][A-Za-z0-9_]*::)+)\{([^{}]*)\}')
@@ -259,6 +260,9 @@ def arm_modules(platform: pathlib.Path, command: str) -> set[tuple]:
     return {target for target in _targets(platform, ENTRY_CRATE, (), arms[variant]) if target[1]}
 
 
+DEFINITION = re.compile(r'\b(?:const|static)\s+([A-Za-z_][A-Za-z0-9_]*)\s*:')
+
+
 @functools.cache
 def _kind_stages(platform: pathlib.Path) -> dict[str, str]:
     """{build command: the name of its stage} from the build registry's KindBuild literals."""
@@ -266,9 +270,10 @@ def _kind_stages(platform: pathlib.Path) -> dict[str, str]:
     return dict(re.findall(r'\bjob:\s*"([^"]+)"[^}]*?\bstage:\s*&\s*([A-Za-z_][A-Za-z0-9_:]*)', text, flags=re.S))
 
 
-def _defining_module(platform: pathlib.Path, name: str) -> tuple | None:
-    """The (crate, module) whose file defines the const or static `name` (its last path segment)."""
-    definition = re.compile(rf'\b(?:const|static)\s+{re.escape(name.split("::")[-1])}\s*:')
+@functools.cache
+def _definitions(platform: pathlib.Path) -> dict[str, tuple]:
+    """{const or static name: the first (crate, module) that defines it}, walked once for every stage asked."""
+    found = {}
     for crate in sorted(set(_crate_names(platform).values())):
         todo = [()]
         while todo:
@@ -276,10 +281,16 @@ def _defining_module(platform: pathlib.Path, name: str) -> tuple | None:
             own = _module_file(platform, crate, path)
             if own is None:
                 continue
-            if path and definition.search(_code(platform, own)):
-                return crate, path
+            if path:
+                for name in DEFINITION.findall(_code(platform, own)):
+                    found.setdefault(name, (crate, path))
             todo.extend(path + (child,) for child in _children(platform, crate, path))
-    return None
+    return found
+
+
+def _defining_module(platform: pathlib.Path, name: str) -> tuple | None:
+    """The (crate, module) whose file defines the const or static `name` (its last path segment)."""
+    return _definitions(platform).get(name.split("::")[-1])
 
 
 def _with_stages(platform: pathlib.Path, modules: set[tuple]) -> set[tuple]:
@@ -290,7 +301,7 @@ def _with_stages(platform: pathlib.Path, modules: set[tuple]) -> set[tuple]:
         for target in _module_targets(platform, crate, path):
             own = _module_file(platform, *target)
             if (target[1] and target[1][-1].endswith("_stage") and own is not None
-                    and not DECLARED.search(_code(platform, own))):
+                    and not _declared(platform, own)):
                 found.add(target)
     return found
 
@@ -315,19 +326,31 @@ def entry(platform: pathlib.Path, lane: dict) -> set[tuple]:
     return modules
 
 
+@functools.cache
+def _declared(platform: pathlib.Path, path: str) -> re.Match | None:
+    """The CODE_VERSION declaration in `path`, if any: read once, since every lane's reach asks again."""
+    return DECLARED.search(_code(platform, path))
+
+
 def parts(platform: pathlib.Path, lane: dict) -> dict:
     """What `lane`'s version digests: {"entry": files, "declared": {file: version}, "data": files}."""
+    return _parts(platform, json.dumps(lane, sort_keys=True))
+
+
+@functools.cache
+def _parts(platform: pathlib.Path, spec: str) -> dict:
+    lane = json.loads(spec)
     modules = entry(platform, lane)
     entry_files = set()
     for crate, path in modules:
         own = _module_file(platform, crate, path)
         # A shared runner (not a stage) that declares its version (run-silver-refresh's, 34 lanes) counts by it, not by
         # every byte; a stage's bytes are its lanes' rows.
-        if own is None or (path and path[-1].endswith("_stage")) or not DECLARED.search(_code(platform, own)):
+        if own is None or (path and path[-1].endswith("_stage")) or not _declared(platform, own):
             entry_files |= _with_children(platform, crate, path)
     declared = {}
     for each in reach(platform, modules):
-        if (found := DECLARED.search(_code(platform, each))):
+        if (found := _declared(platform, each)):
             declared[each] = found.group(1)
     included = set()
     for each in entry_files | set(declared):
@@ -424,7 +447,7 @@ def uncovered_stages(platform: pathlib.Path = PLATFORM_ROOT) -> list[str]:
         found = parts(platform, lane)
         counted |= set(found["entry"]) | set(found["declared"])
     stages = sorted(path.relative_to(platform).as_posix() for path in (platform / "crates").rglob("*_stage.rs"))
-    return [stage for stage in stages if stage not in counted and not DECLARED.search(_code(platform, stage))]
+    return [stage for stage in stages if stage not in counted and not _declared(platform, stage)]
 
 
 def lanes(platform: pathlib.Path) -> dict:
