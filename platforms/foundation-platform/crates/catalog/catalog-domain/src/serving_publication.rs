@@ -311,19 +311,18 @@ pub struct StaticPmtilesSource {
     pub patch_generation: Option<u64>,
 }
 
-/// Root ADR-0650: the tile URL path segment that names patch archive N is `p<N>`. The tile Worker reads
-/// the same prefix from `config/r2-connections.contract.json` `vector_tile_gateway.patches.path_segment_prefix`,
+/// Root ADR-0650: the tile URL path segment that names patch archive N is `p<N>`.
+///
+/// The tile Worker reads the same prefix from `config/r2-connections.contract.json` `vector_tile_gateway.patches.path_segment_prefix`,
 /// and the lakehouse patch publisher refuses a contract that says otherwise.
 pub const TILE_PATCH_PATH_SEGMENT_PREFIX: &str = "p";
 
 /// The path a tile URL template ends in for `source_id`, with the patch archive it names, if any.
 fn tile_route_suffix(source_id: &str, patch_generation: Option<u64>) -> String {
-    match patch_generation {
-        None => format!("/{source_id}/{{z}}/{{x}}/{{y}}"),
-        Some(generation) => {
-            format!("/{source_id}/{TILE_PATCH_PATH_SEGMENT_PREFIX}{generation}/{{z}}/{{x}}/{{y}}")
-        }
-    }
+    let patch = patch_generation
+        .map(|generation| format!("/{TILE_PATCH_PATH_SEGMENT_PREFIX}{generation}"))
+        .unwrap_or_default();
+    format!("/{source_id}{patch}/{{z}}/{{x}}/{{y}}")
 }
 
 /// Closed union selecting exactly one complete Martin source.

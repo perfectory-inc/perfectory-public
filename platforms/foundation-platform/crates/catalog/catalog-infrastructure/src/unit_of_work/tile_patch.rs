@@ -127,7 +127,7 @@ pub async fn publish_tile_patch(
     expected: Option<u64>,
     publication: &TilePatchPublication,
 ) -> Result<u64, CatalogError> {
-    let moved = |message: String| CatalogError::InvalidVectorTileRuntimeManifest(message);
+    let moved = CatalogError::InvalidVectorTileRuntimeManifest;
     let signed = |value: u64| {
         i64::try_from(value).map_err(|_| {
             CatalogError::Infrastructure(format!("tile patch value {value} overflows BIGINT"))
