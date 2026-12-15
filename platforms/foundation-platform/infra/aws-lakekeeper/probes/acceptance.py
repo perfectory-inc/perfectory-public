@@ -4,6 +4,8 @@ python -I -c <loader; this file> <step> [args]: the shared part (common.py) come
 health; lake-mints <count> [workers] [namespace.table] (T13, common); lake-migrate <namespace.table> (T17);
 lake-migrate-history <namespace.table> (a migrated-state table with its history);
 lake-compare <basin namespace.table> <lakekeeper namespace.table> [시도 code] (T17 of a rebuild, W109e); lake-probe-drop;
+lake-takeover-accounting <basin namespace.table> <lakekeeper namespace.table> (each one-side key of the 실거래 takeover
+by its cause, W129);
 lake-release-sets [moved|namespace.table,...] [skip] (the releases each catalog holds of each table, T17's first check);
 lake-rebuild-drop <namespace.table> (rebuild-table.sh's drop of a declared table, without purge, for the
 reconciler to make it again). The tables the steps make live in ACCEPTANCE_NAMESPACE only, never in a namespace the
@@ -1322,6 +1324,8 @@ STEPS = {
     "lake-migrate": lambda source: step_lake_migrate(source),
     "lake-migrate-history": lambda target: step_lake_migrate_history(target),
     "lake-compare": lambda old, new, sido=None: step_lake_compare(old, new, sido),
+    "lake-takeover-accounting": lambda old, new: measured(measure.step_lake_takeover_accounting, old, new,
+                                                          t17_renumbering, current_rows),
     "lake-diff-batch": lambda tables="moved", skip="", limit="5": step_lake_diff_batch(tables, skip, limit),
     "lake-release-sets": lambda tables="moved", skip="": step_lake_release_sets(tables, skip),
     "lake-rebuild-drop": lambda table: step_lake_rebuild_drop(table),
