@@ -197,17 +197,15 @@ data "aws_iam_policy_document" "ai_node_guard" {
   # webhook or a connection, or takes the connection's token (none of the stacks CI applies uses CodeBuild; reads stay,
   # for the fixed layer's plan), and none writes the runner's log group.
   statement {
-    sid    = "NeverTheCheckRunner"
-    effect = "Deny"
-    actions = ["codebuild:BatchDelete*", "codebuild:Create*", "codebuild:Delete*", "codebuild:Import*", "codebuild:Put*", "codebuild:Retry*",
-      "codebuild:Start*", "codebuild:Stop*", "codebuild:Update*", "codeconnections:Create*", "codeconnections:Delete*",
-    "codeconnections:GetConnectionToken", "codeconnections:Pass*", "codeconnections:Tag*", "codeconnections:Untag*", "codeconnections:Update*", "codeconnections:Use*"]
+    sid       = "NeverTheCheckRunner"
+    effect    = "Deny"
+    actions   = local.check_runner_writes
     resources = ["*"]
   }
   statement {
     sid       = "NeverTheCheckRunnersLog"
     effect    = "Deny"
-    actions   = ["logs:Associate*", "logs:Create*", "logs:Delete*", "logs:Disassociate*", "logs:Put*", "logs:Tag*", "logs:Untag*"]
+    actions   = local.check_runner_log_writes
     resources = [local.runner_log, "${local.runner_log}:*"]
   }
   # Its role goes to Systems Manager alone (an activation), never to a service a CI role could make run something;

@@ -70,17 +70,29 @@ class TheRunner(unittest.TestCase):
         guard = statements("data.aws_iam_policy_document.ai_node_guard", ROOT_STACK)
         runner, log = guard["NeverTheCheckRunner"], guard["NeverTheCheckRunnersLog"]
         self.assertEqual((runner["effect"], runner["resources"]), ("Deny", ["*"]))
+        writes_ = body("local.check_runner_writes", ROOT_STACK)
         for call in ("codebuild:CreateProject", "codebuild:UpdateProject", "codebuild:DeleteProject", "codebuild:CreateWebhook",
-                     "codebuild:UpdateWebhook", "codebuild:StartBuild", "codebuild:ImportSourceCredentials",
-                     "codeconnections:CreateConnection", "codeconnections:UseConnection", "codeconnections:PassConnection",
-                     "codeconnections:GetConnectionToken", "codeconnections:DeleteConnection"):
-            self.assertTrue(any(fnmatch.fnmatchcase(call, action) for action in runner["actions"]), call)
+                     "codebuild:UpdateWebhook", "codebuild:StartBuild", "codebuild:ImportSourceCredentials"):
+            self.assertTrue(any(fnmatch.fnmatchcase(call, action) for action in writes_), call)
         # Reads stay: the fixed layer's plan (aws-apply's ci-root job) reads them.
         for read in ("codebuild:BatchGetProjects", "codeconnections:GetConnection", "codeconnections:ListTagsForResource"):
-            self.assertFalse(any(fnmatch.fnmatchcase(read, action) for action in runner["actions"]), read)
+            self.assertFalse(any(fnmatch.fnmatchcase(read, action) for action in writes_), read)
         self.assertEqual((log["effect"], log["resources"]), ("Deny", ["${local.runner_log}", "${local.runner_log}:*"]))
+        # Both of the connection's service prefixes (codestar-connections is the older name of the same service).
+        writes = body("local.check_runner_writes", ROOT_STACK)
+        self.assertEqual(runner["actions"], "${local.check_runner_writes}")
+        for prefix in ("codeconnections", "codestar-connections"):
+            for call in ("CreateConnection", "UseConnection", "PassConnection", "GetConnectionToken", "UpdateConnectionInstallation"):
+                self.assertTrue(any(fnmatch.fnmatchcase(f"{prefix}:{call}", action) for action in writes), f"{prefix}:{call}")
+        # And every other workload role, whose policies a CI stack writes: the same lists, all but the runner's own role.
+        boundary = statements("data.aws_iam_policy_document.workload_boundary", ROOT_STACK)
+        for sid, held in (("NeverTheCheckRunner", runner), ("NeverTheCheckRunnersLog", log)):
+            self.assertEqual({key: boundary[sid][key] for key in ("effect", "actions", "resources")},
+                             {key: held[key] for key in ("effect", "actions", "resources")}, sid)
+            self.assertEqual(boundary[sid]["condition"], [{"test": "ArnNotEquals", "variable": "aws:PrincipalArn",
+                                                           "values": ["arn:aws:iam::${local.account}:role${local.ci.root.path}${local.runner.role}"]}], sid)
         for call in ("logs:DeleteLogGroup", "logs:PutRetentionPolicy", "logs:PutLogEvents", "logs:CreateLogStream"):
-            self.assertTrue(any(fnmatch.fnmatchcase(call, action) for action in log["actions"]), call)
+            self.assertTrue(any(fnmatch.fnmatchcase(call, action) for action in body("local.check_runner_log_writes", ROOT_STACK)), call)
 
     def test_its_budget_alarms_at_the_owners_ten_dollars_and_it_is_removable(self) -> None:
         budget = RUNNER["budget"]

@@ -18,6 +18,39 @@ locals {
   runner         = local.ci.check.runner
   runner_project = "arn:aws:codebuild:${local.region}:${local.account}:project/${local.runner.project}"
   runner_log     = "arn:aws:logs:${local.region}:${local.account}:log-group:${local.runner.log_group}"
+
+  # What no CI role (ai-node.tf NeverTheCheckRunner) and no other workload role (boundaries.tf) may do to the runner:
+  # make, change, start or delete a project, a webhook or a connection (by both of its prefixes), or take its token,
+  # and write the runner's log group. Reads stay, for the fixed layer's plan.
+  check_runner_writes = [
+    "codebuild:BatchDelete*",
+    "codebuild:Create*",
+    "codebuild:Delete*",
+    "codebuild:Import*",
+    "codebuild:Put*",
+    "codebuild:Retry*",
+    "codebuild:Start*",
+    "codebuild:Stop*",
+    "codebuild:Update*",
+    "codeconnections:Create*",
+    "codeconnections:Delete*",
+    "codeconnections:GetConnectionToken",
+    "codeconnections:Pass*",
+    "codeconnections:Tag*",
+    "codeconnections:Untag*",
+    "codeconnections:Update*",
+    "codeconnections:Use*",
+    "codestar-connections:Create*",
+    "codestar-connections:Delete*",
+    "codestar-connections:GetConnectionToken",
+    "codestar-connections:Pass*",
+    "codestar-connections:Tag*",
+    "codestar-connections:Untag*",
+    "codestar-connections:Update*",
+    "codestar-connections:Use*",
+  ]
+
+  check_runner_log_writes = ["logs:Associate*", "logs:Create*", "logs:Delete*", "logs:Disassociate*", "logs:Put*", "logs:Tag*", "logs:Untag*"]
 }
 
 resource "aws_codeconnections_connection" "check_runner" {
