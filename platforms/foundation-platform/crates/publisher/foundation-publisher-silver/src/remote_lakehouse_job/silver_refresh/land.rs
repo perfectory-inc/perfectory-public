@@ -107,7 +107,7 @@ impl LandRule {
 
     /// Where the export of `vintage` puts one object's handoff: the prefix, the release, the object's
     /// file stem and the suffix. The release is in the key because V-World names a region's ZIP the
-    /// same in every vintage (`20171128DS00148-1273.zip` is in 20251104 too), while the handoff holds
+    /// same in every vintage (`<date>DS<n>-<region>.zip` carries no vintage), while the handoff holds
     /// that release's identity: editions exported side by side (root ADR-0652) must not share a key,
     /// nor may one find another's handoff already present.
     pub(in crate::remote_lakehouse_job) fn handoff_key(
