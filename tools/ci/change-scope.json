@@ -139,6 +139,7 @@
     },
     "foundation-ci.yml": {
       "paths": [
+        "platforms/identity-platform/migrations/**",
         "consoles/dawneer/Dockerfile",
         "platforms/identity-platform/services/identity-api/Dockerfile",
         "platforms/identity-platform/docker-compose.yml",
@@ -204,6 +205,7 @@
     "aws-plan.yml": {
       "$comment": "Root ADR-0627 §5: the AWS plan. Its inputs are the AWS stacks (the CI identity's two layers among them, root ADR-0640), the edge stacks it validates (root ADR-0637: infra/cdn, infra/shape-ledger, infra/lakehouse-bucket, infra/identity-edge and the front door, lifecycle and identity endpoint contracts they read), and every file they read with file() (the contracts, the SQL the platform runs once, the Lakekeeper declaration), the version contract whose OpenTofu it installs, the repository identity the CI roles' subject is built from, the release-image check its script runs, and the apply workflow whose release rebuild-table.py asks aws-stack.py target for (a contract change the release does not carry yet is refused, root ADR-0124 2026-12-10). A code change that only changes the images is not one: a pull request plans with main's newest release.",
       "paths": [
+        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/aws/**",
         "platforms/foundation-platform/infra/aws-ci/**",
         "platforms/foundation-platform/infra/aws-ci-root/**",
@@ -239,6 +241,7 @@
     "foundation-release-build.yml": {
       "$comment": "Root ADR-0309: the release the host installs, and so whether there is one to install. Its inputs are the Foundation Platform tree and every repository-root file the host's control checkout runs or reads to admit, install and run a release (scripts/deploy, the transport and identity, the pinned verifier, the contracts under tools/), and every repository file a Foundation source names (checked). The AWS apply workflow too: it runs a release's own scripts, so a release older than it applies nothing (root ADR-0627 §5, 2026-12-02 W120 note), and the commit that changes it needs a release of its own. foundation-autodeploy.sh asks the same question of the commits after the release it runs, so a commit outside this scope is neither built nor deployed.",
       "paths": [
+        "platforms/identity-platform/migrations/**",
         "consoles/dawneer/Dockerfile",
         "platforms/identity-platform/services/identity-api/Dockerfile",
         "platforms/identity-platform/docker-compose.yml",

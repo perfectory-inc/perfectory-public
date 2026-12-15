@@ -256,3 +256,9 @@ hakari 효과(Foundation Rust 잡, clippy 빌드/시험 빌드): 이전 — 캐�
 - 드물게만 고르는 Windows static-release 잡은 rust-cache 를 저장하지 않는다(1.5 GB).
 - 저장 항목과 크기의 상한을 계약 하나에 적고, 주간 `ci-time-budget` 처럼 `gh cache list` 합이 그 상한을
   넘으면 실패하는 점검을 둔다.
+
+## 2026-12-15 덧붙임: 자기 경로로 만든 경로도 읽기다 (W136)
+
+- **사고(같은 부류 두 번)**: #2361 이 `contracts/hub-*-source-objects.json` 을 바꿨는데 그것을 `(SPARK.parent / "contracts").glob(...)` 로 읽는 `test_apartment_price_contract.py` 가 선택되지 않았고, #2395 가 `probes/measure.py` 를 바꿨는데 `os.walk(PLATFORM)` 으로 읽는 `test_snapshot_readers_are_pinned.py` 가 선택되지 않아 둘 다 대기열을 지나 main 을 깼다. 그래프는 따옴표 안 경로만 읽었고, `Path(__file__).parents[N] / "a"` 로 만든 경로는 보지 못했다.
+- **결정**: `scripts/ci/change_scope.py` `source_reads`(선택과 워크플로 입력 검사가 함께 쓰는 한 부품)가 Python 소스의 자기 경로 식을 계산한다(`computed_reads`): 만든 파일은 읽기, glob 한 디렉터리는 패턴에 맞는 파일, walk 한 디렉터리는 전부, `__file__` 에서 나왔지만 계산 못 한 스캔은 계산되는 가장 깊은 디렉터리(없으면 영역 전체). 실측: 두 사고 모두 선택되고, 보통 PR 의 선택은 7~17 모듈 늘었다.
+- **같은 원인이 남은 곳**: 같은 부품이 워크플로 입력에서 빈칸 11개를 찾아 채웠다(foundation-ci·release-build 가 identity 마이그레이션을, aws-plan 이 산단 계약을 입력으로). Rust 의 다른 크레이트를 `read_dir` 하는 시험(`publisher_crate_direction.rs`, `package_boundary.rs`, `source_slug_catalog_parity.rs`, gongzzang `repo-guard`)은 아직 같은 맹점이 있을 수 있다(W136 후속).

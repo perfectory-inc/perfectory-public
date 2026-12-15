@@ -604,6 +604,66 @@ class SuitesTest(unittest.TestCase):
         self.assertEqual(cs.suite_reads(root, self.WS, list(files)), {"platforms/ws/crates/kernel/fixtures/rows.json"})
 
 
+class ComputedPathsTest(unittest.TestCase):
+    """A test reads what it builds from its own file's path (W136, 2026-12-15: #2361 and #2395 broke main
+    because the tests that glob or walk those files were not selected)."""
+
+    WS = "platforms/ws"
+    FILES = {
+        "platforms/ws/contracts/hub-a-source-objects.json": "{}\n",
+        "platforms/ws/contracts/hub-b-source-objects.json": "{}\n",
+        "platforms/ws/spark/tests/test_globs_contracts.py": (
+            "from pathlib import Path\nSPARK = Path(__file__).resolve().parents[1]\n"
+            'LAYOUTS = (SPARK.parent / "contracts").glob("hub-*-source-objects.json")\n'
+        ),
+        "platforms/ws/spark/tests/test_reads_one.py": (
+            "import pathlib\nSPARK = pathlib.Path(__file__).resolve().parents[1]\n"
+            'TEXT = (SPARK.parent / "contracts/hub-b-source-objects.json").read_text()\n'
+        ),
+        "platforms/ws/spark/tests/test_walks_the_area.py": (
+            "import os\nfrom pathlib import Path\nPLATFORM = Path(__file__).resolve().parents[2]\n"
+            "FOUND = [f for _, _, f in os.walk(PLATFORM)]\n"
+        ),
+        "platforms/ws/probes/measure.py": "X = 1\n",
+        "platforms/ws/units/a.d/x.conf": "[Service]\n",
+        "platforms/ws/tests/test_fstring_join.py": (
+            "import pathlib\nUNITS = pathlib.Path(__file__).resolve().parents[1] / \"units\"\n"
+            'DROPS = (UNITS / f"{NAME}.d").glob("*.conf")\n'
+        ),
+        "platforms/ws/tests/test_temporary.py": "import tempfile, pathlib\nWORK = pathlib.Path(tempfile.mkdtemp())\nFILES = WORK.glob('*')\n",
+    }
+
+    def select(self, changed: set[str]):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        for path, text in self.FILES.items():
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text, encoding="utf-8")
+        tracked = sorted(self.FILES)
+        return cs.select_suite_modules(self.WS, changed, tracked, cs.dependency_graph(root, tracked))[0]
+
+    def test_a_contract_selects_the_test_that_globs_its_directory_from_its_own_path(self) -> None:
+        # #2361: test_apartment_price_contract.py globs (SPARK.parent / "contracts").
+        tests = self.select({"platforms/ws/contracts/hub-a-source-objects.json"})
+        self.assertIn("platforms/ws/spark/tests/test_globs_contracts.py", tests)
+        self.assertNotIn("platforms/ws/spark/tests/test_reads_one.py", tests, "it reads hub-b alone")
+        self.assertIn("platforms/ws/spark/tests/test_reads_one.py", self.select({"platforms/ws/contracts/hub-b-source-objects.json"}))
+
+    def test_any_file_selects_the_test_that_walks_the_area(self) -> None:
+        # #2395: test_snapshot_readers_are_pinned.py walks the platform (os.walk(PLATFORM)).
+        tests = self.select({"platforms/ws/probes/measure.py"})
+        self.assertEqual(tests, {"platforms/ws/spark/tests/test_walks_the_area.py"})
+
+    def test_a_join_it_cannot_evaluate_reads_the_deepest_directory_it_can(self) -> None:
+        tests = self.select({"platforms/ws/units/a.d/x.conf"})
+        self.assertIn("platforms/ws/tests/test_fstring_join.py", tests)
+        self.assertNotIn("platforms/ws/spark/tests/test_globs_contracts.py", tests)
+
+    def test_a_scan_of_a_path_not_built_from_its_own_file_reads_nothing(self) -> None:
+        tests = self.select({"platforms/ws/units/a.d/x.conf"})
+        self.assertNotIn("platforms/ws/tests/test_temporary.py", tests)
+
+
 class SuiteModulesTest(unittest.TestCase):
     """Which Python test modules and Node packages a pull request runs (root ADR-0269)."""
 
