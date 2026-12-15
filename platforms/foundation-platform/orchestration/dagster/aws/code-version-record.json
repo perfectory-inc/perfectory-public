@@ -1,1 +1,414 @@
-{}
+{
+ "admin_boundary_release": {
+  "fixtures": "30bc9cb36eb490ea6e3faa6bc2e93ecd7a700e23af2a83db7f622c157d65f8af",
+  "version": "9eddd8b2ef9e585cbb90304577e69592c66952ceeb4a6b565bff88d8ba79df74"
+ },
+ "building_register_floor": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "by_pnu_court_auction_bake": {
+  "fixtures": "7ace2e1531c78411e20515733f66b27018b103201cb0ed7851310025ad6f4bb0",
+  "version": "5faee79ee071b16dea7f8deb4c3141833f22f510c1541a83ecd29c9fec97dbd7"
+ },
+ "by_pnu_parcel_building_permits_bake": {
+  "fixtures": "7ace2e1531c78411e20515733f66b27018b103201cb0ed7851310025ad6f4bb0",
+  "version": "5faee79ee071b16dea7f8deb4c3141833f22f510c1541a83ecd29c9fec97dbd7"
+ },
+ "by_pnu_parcel_demolitions_bake": {
+  "fixtures": "7ace2e1531c78411e20515733f66b27018b103201cb0ed7851310025ad6f4bb0",
+  "version": "5faee79ee071b16dea7f8deb4c3141833f22f510c1541a83ecd29c9fec97dbd7"
+ },
+ "by_pnu_parcel_energy_bake": {
+  "fixtures": "7ace2e1531c78411e20515733f66b27018b103201cb0ed7851310025ad6f4bb0",
+  "version": "5faee79ee071b16dea7f8deb4c3141833f22f510c1541a83ecd29c9fec97dbd7"
+ },
+ "by_pnu_parcel_factories_bake": {
+  "fixtures": "7ace2e1531c78411e20515733f66b27018b103201cb0ed7851310025ad6f4bb0",
+  "version": "5faee79ee071b16dea7f8deb4c3141833f22f510c1541a83ecd29c9fec97dbd7"
+ },
+ "by_pnu_parcel_nearby_bake": {
+  "fixtures": "7ace2e1531c78411e20515733f66b27018b103201cb0ed7851310025ad6f4bb0",
+  "version": "5faee79ee071b16dea7f8deb4c3141833f22f510c1541a83ecd29c9fec97dbd7"
+ },
+ "by_pnu_parcel_ownership_bake": {
+  "fixtures": "7ace2e1531c78411e20515733f66b27018b103201cb0ed7851310025ad6f4bb0",
+  "version": "5faee79ee071b16dea7f8deb4c3141833f22f510c1541a83ecd29c9fec97dbd7"
+ },
+ "by_pnu_parcel_real_transaction_bake": {
+  "fixtures": "7ace2e1531c78411e20515733f66b27018b103201cb0ed7851310025ad6f4bb0",
+  "version": "5faee79ee071b16dea7f8deb4c3141833f22f510c1541a83ecd29c9fec97dbd7"
+ },
+ "by_pnu_parcel_register_masters_bake": {
+  "fixtures": "7ace2e1531c78411e20515733f66b27018b103201cb0ed7851310025ad6f4bb0",
+  "version": "5faee79ee071b16dea7f8deb4c3141833f22f510c1541a83ecd29c9fec97dbd7"
+ },
+ "by_pnu_parcel_sub_parcels_bake": {
+  "fixtures": "7ace2e1531c78411e20515733f66b27018b103201cb0ed7851310025ad6f4bb0",
+  "version": "5faee79ee071b16dea7f8deb4c3141833f22f510c1541a83ecd29c9fec97dbd7"
+ },
+ "by_pnu_public_auction_bake": {
+  "fixtures": "7ace2e1531c78411e20515733f66b27018b103201cb0ed7851310025ad6f4bb0",
+  "version": "5faee79ee071b16dea7f8deb4c3141833f22f510c1541a83ecd29c9fec97dbd7"
+ },
+ "complex_boundary_release": {
+  "fixtures": "e1ac776ee00b2636a4e5a537d3491adb41c401011d92216754b3bde56d4b0d42",
+  "version": "d27ccd024c9ad6c9043bf9a867b77bf0866f7807608fe9290f77d205111245d6"
+ },
+ "court_auction_collect": {
+  "fixtures": "e2999bcf789fff50bbfe979b8e56d4342b8b0b9170554837551baacd127b55b8",
+  "version": "68574a8fdb36284322e8901c993558019e1ab6304fec6320378f03698d96293a"
+ },
+ "court_auction_silver": {
+  "fixtures": "b1947afa6fda84a8c43a3057daade891cec9e46b9330f1fb6d45b3b4389a37c7",
+  "version": "c61184a5a9ff7b8c93e7d3087efa5bd2fa852296ff6c828eda4379407be91645"
+ },
+ "data_go_kr_file_data": {
+  "fixtures": "d97422d49209ca6b01fb5aa297755ca8ab799f90e0e28f1af49466f81e1ce992",
+  "version": "92e6fa643e651637a76802ce0a934315ebac5cd8f2c2f6fb947ae8b51c1e3500"
+ },
+ "data_go_kr_file_data_collect": {
+  "fixtures": "b82f6a0ead167ed41f1f09e2fc6f40c9aefe93349333f9b336d8c101814d805f",
+  "version": "e3031d679dc59eeb41755b4376f6abcf3794a6a03c5dcefa82b58e5473454af4"
+ },
+ "data_go_kr_rtms_collect": {
+  "fixtures": "092f13c373114ca73b653f8db1b18447eb819bc767663c9492093f8a07207870",
+  "version": "eefd21c0d02148da7d24e6789f9a5064409ce057a54a609aa0c9c417acc61eb3"
+ },
+ "employment_insurance_workplace_collect": {
+  "fixtures": "b82f6a0ead167ed41f1f09e2fc6f40c9aefe93349333f9b336d8c101814d805f",
+  "version": "e3031d679dc59eeb41755b4376f6abcf3794a6a03c5dcefa82b58e5473454af4"
+ },
+ "gold_administrative_boundary_versions_build": {
+  "fixtures": "7c7a589f0a8e9b578ababb8c9611cb9474a079a0e9e28b8a4d377c30f219b8e0",
+  "version": "87db7b5f0cb6f2dd3896c003822ca03a3f18e9bb8edac67e40389c0cae1e347e"
+ },
+ "gold_building_profile_versions_build": {
+  "fixtures": "4927905bc863a21cbbfb584eacfe5fa5fc2524cc25a94fa9f36bf6ba7f1ee2dd",
+  "version": "66a1091445f7da20c4f4b2aafde026f17db515d84b35d44bba2cf68de2d0dcf2"
+ },
+ "gold_complex_catalog_versions_build": {
+  "fixtures": "47a9e6644cc52d94d11cd565390c27b999384b6a31096f1734c51f5c618e5b5a",
+  "version": "1fa4d30637b93716241722daf96b5ce91773f7f05ef95dbe3b6f028602615d05"
+ },
+ "gold_court_auction_versions_build": {
+  "fixtures": "d788fa14c13c17789d92142e0dff5b48ac7343788fe6e6a9375d32daa751df65",
+  "version": "816884fd5839470f7564531374f02a93ddf497153bea86b8740dd3e95c057cbd"
+ },
+ "gold_industrial_complex_boundary_versions_build": {
+  "fixtures": "bd66603f8d8b78ff58fb59791c814be8785a0d743c2777fd69aa96a94ed6bb7b",
+  "version": "e600e1f3a3db68dd36ed8f08c581218daf0228471e2330f8224a833382574a3b"
+ },
+ "gold_parcel_boundary_served_versions_build": {
+  "fixtures": "1227415629e4fd104cc35480f317d254eeb43db2ec2eefe8e1cbf43f8281914e",
+  "version": "82f95e8bcc59a7f5793c32705a1f53a09da63d045c7306b33ff013c0ca6d4aa0"
+ },
+ "gold_parcel_building_permits_versions_build": {
+  "fixtures": "c54258694250ad2e5d4ed204fb061518673440db026ab4dbdbbc54ee5b81f5a4",
+  "version": "d556c2cd476ea61e9c5702a654b17ab32ac9abc0f6567649793483318058c59c"
+ },
+ "gold_parcel_demolitions_versions_build": {
+  "fixtures": "790b01f811f5878309a8d477aa6f840af0068b9173fb687669e5a58de9c354e6",
+  "version": "78ca5cccfd6ec0b8b80b2ef4c4e2dc0795071ddb78e41cb53edfd04ef16a46af"
+ },
+ "gold_parcel_energy_versions_build": {
+  "fixtures": "1a26a76058b07220abfc205a8cdc8881dfa7aa1dcd16040c70ff32ceaf7f7c5c",
+  "version": "2e5fcbc67f67b5ddebd18edf4d37ac7ad4811108ce5c1a5b6b0c3b3261e7c935"
+ },
+ "gold_parcel_factories_versions_build": {
+  "fixtures": "d0914b6ec39d1b5275070e3b828e1a982fade94470c8cba3903944ce5ee34a2a",
+  "version": "34b4b4445bc267ab5beabcc0edfbb94b147840f51279a361778cae8967aedd71"
+ },
+ "gold_parcel_nearby_rebuild": {
+  "fixtures": "47f5b202488e869dcca8ac97a49b96ae022e3ef56f7200de8347e8455bd80c17",
+  "version": "27a4c347f8fe3206f4fe9b21e17f1469f6cc61369b550016873684ddd5a55e3d"
+ },
+ "gold_parcel_ownership_versions_build": {
+  "fixtures": "dd9a02742e0da58cc35a462683c3e55dbbf7888dd1cce8eb61731baf088a3db6",
+  "version": "0f6556f3d3bd63b6c7fd7b7d97aba4d87e05f2ea07db39091e707e480e5ee8ff"
+ },
+ "gold_parcel_panel_versions_build": {
+  "fixtures": "c6f6333a41a610879e22613c345b0add33b049dc7c568579fdc8a48d3c8f8249",
+  "version": "cff02c29826e9f5df4831a4680c9504022414779b456b121d980e9bc164aaa89"
+ },
+ "gold_parcel_real_transaction_versions_build": {
+  "fixtures": "c801778c6ce841256d46c553bd6dc8dfe9289c37b7868e6dee5e72dc76632573",
+  "version": "5ffc23ec72020170ae5730e4e47da9f7061c72ede21142e16b847354835e5d8b"
+ },
+ "gold_parcel_register_masters_versions_build": {
+  "fixtures": "790b01f811f5878309a8d477aa6f840af0068b9173fb687669e5a58de9c354e6",
+  "version": "78ca5cccfd6ec0b8b80b2ef4c4e2dc0795071ddb78e41cb53edfd04ef16a46af"
+ },
+ "gold_parcel_sub_parcels_versions_build": {
+  "fixtures": "3d79c8eda03f882ed406ca1bd9e2a7f5af5e31ad5f0e64009ada3f7967f88344",
+  "version": "c44479ec90e050370df0b608a867508dc778b825a6b144bd244aa96f750f0c2b"
+ },
+ "gold_place_id_versions_build": {
+  "fixtures": "a066de9d3e853fbae9c43b2c109a27ad8884e56c549d74d80bf8f6347d83d083",
+  "version": "c26231460a57f90f48f76fc1de10457eaae3a83e3f8e3abe1c7241ddfa841e30"
+ },
+ "gold_place_link_versions_build": {
+  "fixtures": "b80bcef594197bfe93210082684ab07ffa62550c8eec2b637003698e3bc4de66",
+  "version": "fc61dd669c160fa64fd85b562a82972a42de066cb4a596b1eb9a8f247299f8e4"
+ },
+ "gold_public_auction_versions_build": {
+  "fixtures": "bd91afcae256c82c48045bf319091f5abeb5cfef4803126164cdfb866026c186",
+  "version": "d7d71e5338531232b7133e4bd8963a87dd0bed0347c54468d56572946e341880"
+ },
+ "gold_unit_price_versions_build": {
+  "fixtures": "1e79ca83d0690602876d08cce5472afd3356a8035aeacdc0577340a7c02311cb",
+  "version": "58f00844b073c37bec8952b864006dd744a638af6825be1b15baa41c23a00d2f"
+ },
+ "industrial_complex_address_source_collect": {
+  "fixtures": "4ec074e4e9f5b46d092f9fd06525b0bbe31beb87347a915331ecdeb6650d0f45",
+  "version": "2f344f6286457ef2133d11aaadc3fecbaf9a58961436e428881fea87c8c986da"
+ },
+ "industrial_complex_canonical_load": {
+  "fixtures": "f6505ed894b2b43ec650e033ace148c5fe74f374405cdeea46e24a198ed8ce94",
+  "version": "1b4bcaec44d8587466078ef55043bc07e9800154350519d6da0625b2c22622ec"
+ },
+ "industrial_complex_edge_export": {
+  "fixtures": "0f406ef6c7bd33f19226aff5f1365a16a9752bd69f0b66a81e92ad0e932f5b6c",
+  "version": "b52bc0cf1d5b88c4c2afbffdebeaa0d217cff67c2b698b6a64e66c760602988c"
+ },
+ "industrial_complex_notice_collect": {
+  "fixtures": "f36d040d5362d7905e3dbc17715e6e7216426f3f2f0d9660ea086644d1acb89d",
+  "version": "8734d828012138a0353e60326bba98c7f3b686e8038f282e010bb63ba4e7c4e3"
+ },
+ "industrial_complex_notice_silver": {
+  "fixtures": "a37f2acc8d514e2f66563496b34c90b378f113b0a0e843d323371107534d8f8b",
+  "version": "bd9c6b32fd23a32bf1e47ece0b60532493bbd5d16218df4302bd40d97081df2c"
+ },
+ "industrial_land_sale_notice_factoryon_collect": {
+  "fixtures": "6ed29a59d2e4aa90f65bb5d0e7a497c24216fe01d55a61e867c38bd430f5e62d",
+  "version": "c6f5c75a40f17fa2bf4ea9dcf6ae23ca1fd23a997ab4ab0e8c3eb92c58e1e0d5"
+ },
+ "industrial_land_sale_notice_ilis_collect": {
+  "fixtures": "6ed29a59d2e4aa90f65bb5d0e7a497c24216fe01d55a61e867c38bd430f5e62d",
+  "version": "c6f5c75a40f17fa2bf4ea9dcf6ae23ca1fd23a997ab4ab0e8c3eb92c58e1e0d5"
+ },
+ "industrial_land_sale_notice_kicox_collect": {
+  "fixtures": "6ed29a59d2e4aa90f65bb5d0e7a497c24216fe01d55a61e867c38bd430f5e62d",
+  "version": "c6f5c75a40f17fa2bf4ea9dcf6ae23ca1fd23a997ab4ab0e8c3eb92c58e1e0d5"
+ },
+ "industrial_land_sale_notice_silver": {
+  "fixtures": "2cd58c9456af025976382f30ec902145a826415d009860bd8b71279b8bd2fac5",
+  "version": "1dcac70f7d950b2741fe4fc875165fe811993d16b98b07d648d498e452dd83c1"
+ },
+ "juso_electronic_map": {
+  "fixtures": "1a08b779b36c04564be825597d296244c42063eee7cdfa5497a6a2f7a3e302ad",
+  "version": "aa807e76f4fed17d927cfd54e8bbbbd2a25a0db055d9265f6648a1dc29541312"
+ },
+ "legal_dong_code_changes": {
+  "fixtures": "f10b4ee220d96e74716b037f7bfc5dccc415cf91f5e3457627da55687b5a5112",
+  "version": "b372f7d261a46e95b398dff749a059d2f7bf9795debf5b5fcc5f32e16c2daa2d"
+ },
+ "legal_dong_code_snapshot_silver": {
+  "fixtures": "3971feb44157b9a0d8247fe5c4e86d3e5f655ffca74a430a5da0048da80bbc78",
+  "version": "cca6a026eb83e23e58df4e4210b456103b4c74c282ceae9807fae159fdf923eb"
+ },
+ "lineage_derive": {
+  "fixtures": "e1a77996ca4ff73b966076fefd97041a79b3d855bc425ec91c2b04f44bca8b6e",
+  "version": "c4d4a976f4cac7f627b4118178aa132ac1b18b2189ab8868382b86140ea08993"
+ },
+ "lineage_stewardship": {
+  "fixtures": "e1a77996ca4ff73b966076fefd97041a79b3d855bc425ec91c2b04f44bca8b6e",
+  "version": "c4d4a976f4cac7f627b4118178aa132ac1b18b2189ab8868382b86140ea08993"
+ },
+ "map_edit_ledger": {
+  "fixtures": "a1ecd0529ff363623ce56e17dd82337f223844ed51b304a0ff6a2055a8f80b02",
+  "version": "008436f64e60e7974bd4dae3059a81be4da9872476e07a1417c4519bc4d089af"
+ },
+ "map_edit_stale": {
+  "fixtures": "a1ecd0529ff363623ce56e17dd82337f223844ed51b304a0ff6a2055a8f80b02",
+  "version": "008436f64e60e7974bd4dae3059a81be4da9872476e07a1417c4519bc4d089af"
+ },
+ "onbid_public_auction_collect": {
+  "fixtures": "6407f41e8d556ca6a1806242eee4f6361977ef61318a6284441a15ce228aaceb",
+  "version": "79e19463dafba5b84d8c764b83fd9cc76d2a4533728dc53f73205aff6d9952b4"
+ },
+ "onbid_public_auction_silver": {
+  "fixtures": "6367a35e1ead4baf615727ddab832fd61286d9744939ead9fc4da16832573f2a",
+  "version": "59c39f5b911c15dd0fb21ddfe8cd5f2c482ad58e40c39f7e12df69e554e272c4"
+ },
+ "parcel_boundaries_silver": {
+  "fixtures": "ba3058a9ee80b4fdbf77404cd55cf9b6704cdcf23b281ade9b1848ce4a18c959",
+  "version": "30680c720dc1c9bbb18703d839fb0f05740374a6730409dfbbde27320bd99de7"
+ },
+ "parcel_number_change_history": {
+  "fixtures": "deaf3275b0a558e0cff982ad74ac2266b476d12424b611a3f816b6a3ed41d746",
+  "version": "0ab18a1b1830dffeea56548489a725a5fa5d8446aeead934ff69192e9385c004"
+ },
+ "parcel_number_change_history_silver": {
+  "fixtures": "cc00ed9d77ec3d0c01d7e06c95798edf852cd62ef72b4b570871b54b147a5338",
+  "version": "374601b3842e9442afe61167434ecd8f9b511aaf243eda2909a7202f90f75ac9"
+ },
+ "parcel_registry": {
+  "fixtures": "2b3fcfea380bae97f7e4d570db8c377e99ff78b5e7ccf3b857d7d848cc0d322a",
+  "version": "ca39453055baae502c7c4a48e1d6b6855de6e186a63581ad4bb4e478c634c869"
+ },
+ "pension_workplace_collect": {
+  "fixtures": "b82f6a0ead167ed41f1f09e2fc6f40c9aefe93349333f9b336d8c101814d805f",
+  "version": "e3031d679dc59eeb41755b4376f6abcf3794a6a03c5dcefa82b58e5473454af4"
+ },
+ "registered_factory": {
+  "fixtures": "1f0cc61ec88a78f815118d676532038f06fbaaa4a5fa66f9501dec39c42653cd",
+  "version": "e1cbf067a290c0ecdac2abbdc4927e6020e58bc9cdc843daca11515283adef35"
+ },
+ "registered_factory_collect": {
+  "fixtures": "b82f6a0ead167ed41f1f09e2fc6f40c9aefe93349333f9b336d8c101814d805f",
+  "version": "e3031d679dc59eeb41755b4376f6abcf3794a6a03c5dcefa82b58e5473454af4"
+ },
+ "rt_molit_real_transaction_silver": {
+  "fixtures": "136df05b9faf554e4c0e8778f9fe913ce72469c25a8de376c65fbcfbf95a4bd5",
+  "version": "303f7efecb1dfe8fa29a689fed6ad7a81a05989cdf2e44228c245803e53475d9"
+ },
+ "silver_industrial_complexes": {
+  "fixtures": "df3964546bb1642d795a597b8ca363e0ff35a8978c5f338fc2f4e0ca7f820d94",
+  "version": "0b23c06e3aeb495e63c2a861f217db0674e8b45befd850ffc20827f3bdfe44a7"
+ },
+ "silver_refresh_building_energy_monthly_electricity": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_building_energy_monthly_gas": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_building_maintenance_regular_inspection_history": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_building_permit_annex_parking": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_building_permit_basis_outline": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_building_permit_building_outline": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_building_permit_demolition_loss": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_building_permit_floor_overview": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_building_permit_major_repair": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_building_permit_parking": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_building_permit_site_location": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_building_permit_structure_ledger": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_building_permit_temporary_building": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_building_register_apartment_price": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_building_register_exclusive_unit": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_building_register_master": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_building_register_sub_parcel": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_building_register_titles": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_building_register_unit_areas": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_building_register_units": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_housing_permit_basis_outline": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_hub_lane_family": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_land_characteristic": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_land_forest_ledger": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_land_individual_price": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_land_ownership": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_land_right_registration": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_land_transfer_history": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_land_use_plan": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_land_use_zone_area": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_land_use_zone_code": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_real_estate_broker_member": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_refresh_real_estate_broker_office": {
+  "fixtures": "6a3a46b5f8f9ae6efc418bd4d543d8f47fe6d45883b7c547b010a4257a8ee167",
+  "version": "f33b7ef26c29755c1c0e621973c7799c0a2abf639eaf5c7fc58a25b693bae0bc"
+ },
+ "silver_unit_official_price_versions_build": {
+  "fixtures": "bfaa025aca4c8459216b41a3b791088836a200aa6f55eda46073653f9f2e3eaa",
+  "version": "3672f90e51d65230a3caca318f92587b9d5d2428939ea726dce24330d397729f"
+ },
+ "vworld_dataset_sweep": {
+  "fixtures": "7ebaf49ed0d076da31b769af397c03449063bc77a806a54d9868d934a07e3b9a",
+  "version": "abbf1e75c57b6de1fb35556e7e636b57d32d60cdd861a3acbcf7250243aff236"
+ },
+ "vworld_parcel_edition": {
+  "fixtures": "356c83469b72496069c80751c00bd4768fed6d7efcaa1902c271cd7d0e67cd23",
+  "version": "8ef15b7c08bdb11bf71c9af41180c233918822d280fec1bd0fe0b68810d9e5b0"
+ }
+}

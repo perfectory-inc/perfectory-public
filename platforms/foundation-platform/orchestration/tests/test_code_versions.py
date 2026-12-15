@@ -126,6 +126,7 @@ class AFixtureOutputMovesItsVersion(unittest.TestCase):
 
     def test_the_record_is_the_tree_s(self):
         recorded = json.loads(code_versions.RECORD.read_text(encoding="utf-8"))
+        self.assertGreater(len(recorded), 30, "most lanes' entry stages hold fixture tests")
         self.assertEqual(code_versions.fixture_verdicts(recorded, code_versions.fixture_record(PLATFORM), PLATFORM), [])
 
     def test_moved_fixtures_under_one_version_fail_and_name_the_module(self):

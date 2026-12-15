@@ -368,8 +368,11 @@ def fixture_files(platform: pathlib.Path, lane: dict) -> list[str]:
     """The test files of `lane`'s entry modules (and their child modules): the fixture outputs its rows are held to."""
     found = set()
     for crate, path in entry(platform, lane):
-        found |= {each for each in _with_children(platform, crate, path) if TEST_FILE.search(each)}
-    return sorted(found)
+        for each in _with_children(platform, crate, path):
+            beside = (platform / each).with_suffix("")
+            tests = beside.rglob("*.rs") if each.endswith(".rs") and beside.is_dir() else []
+            found |= {test.relative_to(platform).as_posix() for test in tests}
+    return sorted(each for each in found if TEST_FILE.search(each))
 
 
 def fixture_record(platform: pathlib.Path = PLATFORM_ROOT) -> dict:
