@@ -241,6 +241,22 @@ data "aws_iam_policy_document" "apply_services" {
   }
 }
 
+# The by-PNU shadow read store and its read path (root ADR-0651, infra/aws by-pnu-shadow.tf): the project's DynamoDB
+# tables and the Region's HTTP APIs. Its own policy, the apply role's tenth and last managed one (roles.tf): the
+# services' is at its size margin.
+data "aws_iam_policy_document" "apply_serving" {
+  statement {
+    sid       = "ManageTheProjectsTables"
+    actions   = ["dynamodb:CreateTable", "dynamodb:DeleteTable", "dynamodb:TagResource", "dynamodb:UntagResource", "dynamodb:UpdateContinuousBackups", "dynamodb:UpdateTable", "dynamodb:UpdateTimeToLive"]
+    resources = ["arn:aws:dynamodb:${local.contract.region}:${local.contract.account.id}:table/${local.contract.tags.project}-*"]
+  }
+  statement {
+    sid       = "ManageTheHttpApis"
+    actions   = ["apigateway:DELETE", "apigateway:GET", "apigateway:PATCH", "apigateway:POST", "apigateway:PUT"]
+    resources = ["arn:aws:apigateway:${local.contract.region}::/apis", "arn:aws:apigateway:${local.contract.region}::/apis/*", "arn:aws:apigateway:${local.contract.region}::/tags/*"]
+  }
+}
+
 # What watches the account and tells the team: the alarm channel, the budget, Cost Anomaly Detection and IAM Access
 # Analyzer (W141). Its own
 # policy, apart from the services': the services' managed policy had reached 5,791 of its 6,144 characters with the
@@ -485,7 +501,7 @@ data "aws_iam_policy_document" "apply_identity" {
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"
-      values   = ["backup.amazonaws.com", "chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com", "restore-testing.backup.amazonaws.com", "states.amazonaws.com"]
+      values   = ["backup.amazonaws.com", "chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com", "apigateway.amazonaws.com", "restore-testing.backup.amazonaws.com", "states.amazonaws.com"]
     }
   }
   # An instance takes its role through an instance profile of the same managed names (the NAT instance's).

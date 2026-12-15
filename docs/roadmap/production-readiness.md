@@ -104,6 +104,7 @@ last_reviewed: 2026-11-07
   Proposed) · ADR-0336(스키마 레지스트리, Accepted).
 - 진행: ADR-0333 1단계(#940)·조정기(#950) 병합. 스키마 레지스트리는 공매 주제 하나만(#939).
   Dagster airlift 관찰 0단계 #946 초안.
+- by-PNU 읽기 저장소: [ADR-0651](../adr/0651-by-pnu-documents-may-be-read-from-a-seoul-dynamodb-table-measured-first-by-a-one-lane-one-sido-shadow.md)(Proposed, W142b). 소유자 레인·대전 하나를 서울 DynamoDB 섀도로 실측한 뒤 사장이 넓힐지 정한다.
 
 ### 5. 전체 수집 (사장 승인 2026-10-30: 미수집 원천 전부, 벌크 우선)
 

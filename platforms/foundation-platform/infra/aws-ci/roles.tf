@@ -18,6 +18,7 @@ locals {
     guards   = { document = data.aws_iam_policy_document.apply_guards.json, purpose = "what an apply may never do" }
     node     = { document = data.aws_iam_policy_document.apply_node.json, purpose = "the AI node's activation and association" }
     watch    = { document = data.aws_iam_policy_document.apply_watch.json, purpose = "the alarm channel, the budget, Cost Anomaly Detection and Access Analyzer" }
+    serving  = { document = data.aws_iam_policy_document.apply_serving.json, purpose = "the by-PNU shadow table and its HTTP API" }
   }
   # Each role's policies: the apply role applies.
   ci_attachments = {
@@ -28,6 +29,7 @@ locals {
     apply-guards   = { role = local.ci.apply.role, policy = "guards" }
     apply-node     = { role = local.ci.apply.role, policy = "node" }
     apply-watch    = { role = local.ci.apply.role, policy = "watch" }
+    apply-serving  = { role = local.ci.apply.role, policy = "serving" }
   }
 }
 
