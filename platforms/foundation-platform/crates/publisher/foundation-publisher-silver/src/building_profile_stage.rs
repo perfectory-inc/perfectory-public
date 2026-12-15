@@ -168,7 +168,7 @@ GROUP BY 1;";
 /// (`kind_versions_parts`), never nationally.
 const PRICES_QUERY: &str = "\
 SELECT pl.serving_pnu AS pnu, p.mgm_bldrgst_pk, p.base_date, p.price_won \
-FROM profile_price_rows p JOIN profile_placed pl USING (mgm_bldrgst_pk)";
+FROM profile_price_rows p JOIN profile_placed_part pl USING (mgm_bldrgst_pk)";
 
 /// The buildings, under their title's PNU.
 const BUILDINGS_QUERY: &str = "\
@@ -204,7 +204,7 @@ SELECT pl.serving_pnu AS pnu, pl.building_id IS NOT NULL AS linked, pl.building_
   coalesce(a.structure_name, '') AS structure_name, \
   to_json(@evidence@)::VARCHAR AS building_link_evidence, u.pnu AS unit_pnu \
 FROM (SELECT *, @parcel_digest@ AS pd FROM profile_unit_rows) u \
-JOIN profile_placed pl USING (mgm_bldrgst_pk) \
+JOIN profile_placed_part pl USING (mgm_bldrgst_pk) \
 LEFT JOIN profile_unit_areas a USING (mgm_bldrgst_pk)";
 
 /// The PNUs the units name: a PNU whose units hang off another PNU's building still has a row.
@@ -508,6 +508,59 @@ fn read_prices(
     refuse_prices(connection, "profile_price_rows")
 }
 
+/// What the engine holds before `step` (`duckdb_memory()`: in memory and spilled), logged.
+fn log_memory(connection: &Connection, step: &str) -> anyhow::Result<()> {
+    let (held, spilled): (i64, i64) = connection.query_row(
+        "SELECT sum(memory_usage_bytes)::BIGINT, sum(temporary_storage_bytes)::BIGINT FROM duckdb_memory()",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    tracing::info!(step, held, spilled, "building profile spool");
+    Ok(())
+}
+
+/// Writes `query` as the spool `name` one 시도 of the placed units at a time, the layout
+/// [`spool_by_sido`] writes.
+///
+/// `query` joins `profile_placed_part`: the placed units of one 시도, the view taking each 시도 in
+/// turn. A unit's rows (its document's fields, its prices) are joined from the national files,
+/// and one statement over every unit held the joins and the 시도 buffers of 19,902,649 units at
+/// once: on 2026-12-12 nine runs ran out of the 9.4 GiB spooling the units.
+fn spool_by_placed_sido(
+    connection: &Connection,
+    query: &str,
+    dir_text: &str,
+    name: &str,
+) -> anyhow::Result<()> {
+    let unplaced = count(
+        connection,
+        "SELECT count(*) FROM profile_placed WHERE serving_pnu IS NULL",
+    )?;
+    ensure!(unplaced == 0, "{unplaced} placed units have no serving PNU");
+    let sidos: Vec<String> = connection
+        .prepare("SELECT DISTINCT substr(serving_pnu, 1, 2) FROM profile_placed ORDER BY 1")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    for sido in sidos {
+        ensure!(
+            sido.len() == 2 && sido.bytes().all(|byte| byte.is_ascii_digit()),
+            "{sido:?} is not a 시도 code"
+        );
+        let part = format!("{dir_text}/{name}/sido={sido}");
+        std::fs::create_dir_all(&part).with_context(|| format!("cannot create {part}"))?;
+        log_memory(connection, &format!("{name} {sido}"))?;
+        connection
+            .execute_batch(&format!(
+                "CREATE OR REPLACE VIEW profile_placed_part AS \
+                 SELECT * FROM profile_placed WHERE substr(serving_pnu, 1, 2) = '{sido}'; \
+                 COPY ({query}) TO '{part}/data_0.parquet' (FORMAT parquet, COMPRESSION zstd);"
+            ))
+            .with_context(|| format!("spooling {name} of 시도 {sido}"))?;
+    }
+    connection.execute_batch("DROP VIEW IF EXISTS profile_placed_part;")?;
+    Ok(())
+}
+
 /// Moves each of `tables` out of the engine into a Parquet file under `dir_text`, a view of the
 /// same name reading it.
 ///
@@ -609,8 +662,10 @@ pub fn spool(
         dir_text,
         &["profile_unit_areas", "profile_roofs"],
     )?;
+    log_memory(connection, BUILDINGS)?;
     spool_by_sido(connection, &buildings_query, dir_text, BUILDINGS)?;
     connection.execute_batch("DROP VIEW profile_roofs; DROP VIEW profile_title_rows;")?;
+    log_memory(connection, FLOORS)?;
     spool_by_sido(connection, &floors_query, dir_text, FLOORS)?;
     let floors = count(connection, "SELECT count(*) FROM profile_floor_rows")?;
     let unlinked_floors = count(
@@ -618,12 +673,12 @@ pub fn spool(
         "SELECT count(*) FROM profile_floor_rows WHERE mgm_bldrgst_pk NOT IN (SELECT mgm_bldrgst_pk FROM profile_titles)",
     )?;
     connection.execute_batch("DROP VIEW profile_floor_rows;")?;
-    spool_by_sido(connection, &units_query, dir_text, UNITS)?;
+    spool_by_placed_sido(connection, &units_query, dir_text, UNITS)?;
     spool_by_sido(connection, UNIT_PNUS_QUERY, dir_text, UNIT_PNUS)?;
     connection.execute_batch("DROP VIEW profile_unit_areas; DROP VIEW profile_unit_rows;")?;
 
     read_prices(connection, source, dir_text, &mut read_millis)?;
-    spool_by_sido(connection, PRICES_QUERY, dir_text, PRICES)?;
+    spool_by_placed_sido(connection, PRICES_QUERY, dir_text, PRICES)?;
 
     let units = count(connection, "SELECT count(*) FROM profile_placed")?;
     let unlinked_units = count(
