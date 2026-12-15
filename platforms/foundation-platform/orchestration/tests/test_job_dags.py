@@ -214,7 +214,6 @@ class TheDagsTheJobListBuilds(unittest.TestCase):
                     dag_run = types.SimpleNamespace(run_type=run_type, conf=conf)
                     self.assertEqual(template.render(dag_run=dag_run), expected, (run_type, conf))
                 self.assertIs(run.kwargs["do_xcom_push"], False, "the journal is not kept as an XCom")
-                tasks.pop("check", None)  # its own test below
                 if spec.reconciles:  # the asset reconciler, its own test below
                     self.assertEqual(set(tasks), {"run", "select", "start"})
                     self.assertEqual(run.downstream, ["select"])
@@ -403,59 +402,6 @@ class TheReconcilerStartsWhatIsOwed(unittest.TestCase):
         runtime.RuntimeTaskInstance.get_dr_count.assert_called_once()
 
 
-class TheCheckBeforeThePool(unittest.TestCase):
-    """Root ADR-0277: a job with a check_service asks it, in default_pool, before its run waits for a pool."""
-
-    @classmethod
-    def setUpClass(cls):
-        modules, built = stand_ins()
-        with run_by_airflow():
-            load_dag_file(modules)
-        cls.dags = {dag.dag_id: dag for dag in built["dags"]}
-        cls.specs = job_specs.load_specs()
-
-    def check_of(self, spec):
-        return next((task for task in self.dags[spec.dag_id].tasks if task.task_id == "check"), None)
-
-    def test_every_silver_lane_checks_first_and_nothing_else_does(self):
-        checked = {spec.job_id for spec in self.specs if self.check_of(spec)}
-        self.assertEqual(checked, {spec.job_id for spec in self.specs if spec.check_service})
-        self.assertEqual(checked, {spec.job_id for spec in self.specs if spec.job_id.startswith("silver_refresh_")})
-        for spec in self.specs:
-            check = self.check_of(spec)
-            if check is None:
-                continue
-            with self.subTest(spec.job_id):
-                self.assertEqual(check.kwargs["command"], f"{spec.job_id} check")
-                self.assertEqual(check.kwargs["pool"], "default_pool")
-                self.assertNotIn("pool_slots", check.kwargs)
-                self.assertEqual(check.kwargs["retries"], 0)
-                self.assertEqual(check.downstream, ["run"])
-                self.assertEqual(check.lineage_flags, {"emit_task_events": False})
-
-    def test_only_unchanged_skips_the_run(self):
-        spec = next(spec for spec in self.specs if spec.check_service)
-        check = self.check_of(spec)
-        check.output = b"silver-refresh-plan lane=x outcome=unchanged\nfoundation-job-check unchanged\n"
-        with self.assertRaises(SkipRun):
-            check.execute({})
-        for output in [b"foundation-job-check would_change\n", b"", b"foundation-job-check unchanged but more\n",
-                       b"note: foundation-job-check unchanged\n",
-                       b"foundation-job-check unchanged\nfoundation-job-check would_change\n"]:
-            with self.subTest(output=output):
-                check.output = output
-                self.assertIsNone(check.execute({}))
-
-    def test_a_check_that_cannot_answer_lets_the_run_decide(self):
-        spec = next(spec for spec in self.specs if spec.check_service)
-        check = self.check_of(spec)
-        check.error = RuntimeError("SSH command timed out")
-        try:
-            self.assertIsNone(check.execute({}))
-        finally:
-            check.error = None
-
-
 def proxied(spec_ids):
     """job_specs.load_specs with the jobs `spec_ids`, and no other, at `dagster_stage: proxied`."""
     return staged(lambda spec: "proxied" if spec.job_id in spec_ids
@@ -543,7 +489,7 @@ class AProxiedJobsRunIsDagsters(unittest.TestCase):
                         "requests": types.SimpleNamespace(Session=lambda: "session", post=mock.Mock())})
         everything = job_specs.load_specs()
         cls.reconciler = next(spec for spec in everything if spec.reconciles)
-        cls.job = next(spec for spec in everything if spec.outputs and not spec.reconciles and spec.check_service)
+        cls.job = next(spec for spec in everything if spec.outputs and not spec.reconciles)
         with proxied({cls.job.job_id, cls.reconciler.job_id}):
             cls.module = load_dag_file(modules)
         cls.dags = {dag.dag_id: dag for dag in built["dags"]}
@@ -567,7 +513,7 @@ class AProxiedJobsRunIsDagsters(unittest.TestCase):
                                ("priority_weight", self.job.priority_weight), ("retries", self.job.retries)):
             self.assertEqual(run.kwargs[name], expected, name)
         tasks = {task.task_id for task in self.dags[self.job.dag_id].tasks}
-        self.assertEqual(tasks, {"check", "run", "publish_outputs"})
+        self.assertEqual(tasks, {"run", "publish_outputs"})
         others = [spec for spec in job_specs.load_specs() if spec.job_id not in (self.job.job_id, self.reconciler.job_id)]
         self.assertFalse(any(isinstance(self.run_of(spec), self.module.ProxyRunJob) for spec in others))
 

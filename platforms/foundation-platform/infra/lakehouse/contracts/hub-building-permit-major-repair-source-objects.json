@@ -63,7 +63,7 @@
   "rows_per_part": 1000000,
   "max_row_bytes": 1048576,
   "silver_refresh": {
-    "$comment": "foundation-silver-refresh@building-permit-major-repair.service 의 실행 값(root ADR-0169 §3, ADR-0402). 판은 장부가 정한다. 칸 0(관리허가대장PK)은 모든 행에 있지만 113,817 행에 79,523 값이라 행을 가르지 못해 mgmt_key 는 행 글자의 SHA-256 이다(row_key, ADR-0397). 허가 키는 permit_mgmt_key 로 남긴다. compare 가 main 의 현재 행과 키마다 비교해 새 행과 사라진 행의 삭제 표시만 changes branch 에 한 묶음으로 커밋하고(전국 11만 행이라 나누지 않는다), 다 되면 main 으로 한 번에 발행한다(ADR-0318). 2026-09 → 2026-10 은 새 행 876·사라진 행 286 이다.",
+    "$comment": "AWS 레인 silver_refresh_building_permit_major_repair 의 실행 값(root ADR-0169 §3, ADR-0402). 판은 장부가 정한다. 칸 0(관리허가대장PK)은 모든 행에 있지만 113,817 행에 79,523 값이라 행을 가르지 못해 mgmt_key 는 행 글자의 SHA-256 이다(row_key, ADR-0397). 허가 키는 permit_mgmt_key 로 남긴다. compare 가 main 의 현재 행과 키마다 비교해 새 행과 사라진 행의 삭제 표시만 changes branch 에 한 묶음으로 커밋하고(전국 11만 행이라 나누지 않는다), 다 되면 main 으로 한 번에 발행한다(ADR-0318). 2026-09 → 2026-10 은 새 행 876·사라진 행 286 이다.",
     "table": "silver.building_permit_major_repair",
     "roles": {
       "source": "hubgokr__building_permit_major_repair"

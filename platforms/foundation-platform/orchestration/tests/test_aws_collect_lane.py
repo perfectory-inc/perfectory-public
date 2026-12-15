@@ -850,7 +850,7 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertEqual((lane["command"], lane["handover"], lane["started_by"]), ("run-silver-refresh", "none", "inputs"))
         self.assertNotIn("paused", lane)
         self.assertIn("silver_refresh_building_register_titles", collect_lane.lanes_here())
-        self.assertFalse(collect_lane.job("silver_refresh_building_register_titles")["enabled"], "its host copy is off")
+        self.assertNotIn("enabled", collect_lane.job("silver_refresh_building_register_titles"), "it has no host copy")
 
     def test_a_build_records_its_asset_s_version_and_a_task_the_one_its_run_gave_it(self):
         # Root ADR-0653: the version comes from the baked file where the run is; a lane's task runs in an image without

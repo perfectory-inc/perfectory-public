@@ -117,12 +117,6 @@ OUTCOME_LINE = re.compile(rb"^foundation-job-outcome (changed|unchanged|(?:waiti
 # else, it failed, or it was skipped (an operator paused the job, or a run-now that could not be
 # used; root ADR-0282).
 WITHHOLDS_EVENTS = ("unchanged", "waiting", "failed", "skipped")
-# The line a job's check service prints last (jobs.v1.json `check_service`, root ADR-0277). Only
-# `unchanged` skips the run; any other word, or none, lets the run decide for itself.
-CHECK_LINE = re.compile(r"^foundation-job-check (\S+)\r?$", re.MULTILINE)
-# A job's check and its bound: the slowest lane's took 4.2 s (2026-10-14..18), the unit's own
-# TimeoutStartSec is 5 minutes. Airflow's `check` task and Dagster's run of a job it decides both keep it.
-CHECK_TIMEOUT_MINUTES = 6
 # The run's output is the journal of a run that can last a day; the line is at its end.
 OUTCOME_TAIL_BYTES = 64 * 1024
 # What the asset reconciler prints for each job it finds owed a run (root ADR-0333 §7): the job and
@@ -150,7 +144,6 @@ class JobSpec:
     outputs: list  # (namespace, name)
     started_by: str = "schedule"  # STARTED_BY
     producers: tuple = ()  # the other jobs whose outputs are among its inputs
-    check_service: str | None = None  # decides, without a pool slot, whether the run has work
     enabled_since: str | None = None  # jobs.v1.json `enabled_since` (root ADR-0239)
     reconciles: tuple = ()  # the jobs this one starts by state, not by event (root ADR-0333 §7)
     requeues: tuple = ()  # the jobs whose refused starts it starts again from the start queue (root ADR-0462)
@@ -253,12 +246,6 @@ def owed_runs(output, reconciled):
         if job in reconciled:
             found.setdefault(job, key)
     return list(found.items())
-
-
-def check_says_unchanged(output):
-    """Whether what a check printed (text) ends `foundation-job-check unchanged`: the run has nothing to do."""
-    found = CHECK_LINE.findall(output or "")
-    return bool(found) and found[-1] == "unchanged"
 
 
 def job_outcome(output):
@@ -1266,15 +1253,6 @@ def load_specs(jobs=None, graph=None):
         if service in seen_services:
             raise JobListError(f"{job_id}: {service} already belongs to another job")
         seen_services.add(service)
-        check = job.get("check_service")
-        if check is not None:
-            if not (isinstance(check, str) and SERVICE_NAME.fullmatch(check)):
-                raise JobListError(f"{job_id}: check_service {check!r} is not a foundation-*.service name")
-            if not service_unit_file(check).is_file():
-                raise JobListError(f"{job_id}: infra/systemd has no unit for {check}")
-            if check in seen_services:
-                raise JobListError(f"{job_id}: {check} already belongs to another job")
-            seen_services.add(check)
         timer = job["systemd_timer"]
         if timer is not None and not TIMER_NAME.fullmatch(timer):
             raise JobListError(f"{job_id}: {timer!r} is not a foundation-*.timer name")
@@ -1336,7 +1314,6 @@ def load_specs(jobs=None, graph=None):
                 outputs=outputs,
                 started_by=start,
                 producers=tuple(feeders[job_id]),
-                check_service=check,
                 enabled_since=since,
                 reconciles=reconciles,
                 requeues=requeues,

@@ -356,14 +356,11 @@ fn every_lane_parses_by_its_instance_name_and_its_contract_is_valid() -> anyhow:
     Ok(())
 }
 
-/// The job list starts `foundation-silver-refresh@<lane>.service` on the host and the AWS contract's
-/// `run-silver-refresh` lanes start `LANE=<lane>`; this enum runs `<lane>`. A lane only one of them
-/// knows is a job the publisher refuses, or a lane nothing ever starts. The floors' lane has no host
-/// instance: its host job was the floor cycle (root ADR-0635 2026-12-10 addendum).
+/// The AWS contract's `run-silver-refresh` lanes start `LANE=<lane>`; this enum runs `<lane>`. A lane
+/// only one of them knows is a job the publisher refuses, or a lane nothing ever starts. The host's
+/// `foundation-silver-refresh@<lane>` units left with the host (W136, 2026-12-15).
 #[test]
-fn the_lanes_are_the_silver_refresh_jobs_of_the_job_list() -> anyhow::Result<()> {
-    let jobs: serde_json::Value =
-        serde_json::from_str(include_str!("../../../../../../orchestration/jobs.v1.json"))?;
+fn the_lanes_are_the_silver_refresh_lanes_of_the_aws_contract() -> anyhow::Result<()> {
     let aws: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../../config/aws-platform.contract.json"
     ))?;
@@ -373,15 +370,7 @@ fn the_lanes_are_the_silver_refresh_jobs_of_the_job_list() -> anyhow::Result<()>
         .values()
         .filter(|lane| lane["command"] == "run-silver-refresh")
         .filter_map(|lane| lane["environment"]["LANE"].as_str());
-    let scheduled: BTreeSet<&str> = jobs["jobs"]
-        .as_array()
-        .context("jobs.v1.json lists jobs")?
-        .iter()
-        .filter_map(|job| job["systemd_service"].as_str())
-        .filter_map(|service| service.strip_prefix("foundation-silver-refresh@"))
-        .map(|instance| instance.strip_suffix(".service").unwrap_or(instance))
-        .chain(on_aws)
-        .collect();
+    let scheduled: BTreeSet<&str> = on_aws.collect();
     // A hand lane is its own instance; the HUB family lanes run in one (root ADR-0551).
     let known: BTreeSet<&str> = Lane::all()
         .into_iter()
@@ -391,7 +380,7 @@ fn the_lanes_are_the_silver_refresh_jobs_of_the_job_list() -> anyhow::Result<()>
         .collect();
     assert_eq!(
         scheduled, known,
-        "the silver refresh instances and AWS lanes, and the hand lanes with the family, differ"
+        "the AWS silver refresh lanes, and the hand lanes with the family, differ"
     );
     assert!(
         Lane::parse(FAMILY_INSTANCE).is_err(),

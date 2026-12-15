@@ -106,8 +106,8 @@ impl Lane {
         Self::RealEstateBrokerMember,
     ];
 
-    /// The systemd instance name (`foundation-silver-refresh@<id>.service`): hyphens, because
-    /// the job list and the release admission accept no other instance spelling.
+    /// The lane's name in `LANE` (the AWS lane passes it): hyphens, the spelling its contract and
+    /// evidence use.
     pub(in crate::remote_lakehouse_job) const fn id(self) -> &'static str {
         match self {
             Self::Family(lane) => lane.0.id,

@@ -210,7 +210,6 @@ class TheHostScope(unittest.TestCase):
         for job in self.jobs["aws_jobs"]:
             self.assertNotIn(job["id"], self.classes, job["id"])
         self.assertEqual(self.classes["gold_panel_rebuild"], "derived")
-        self.assertEqual(self.classes["silver_refresh_land_ownership"], "derived")
 
     def test_the_bronze_epoch_runs_here(self):
         # Root ADR-0626 §8 N2: the epoch moves Bronze and the host ledger's rows, which only this host reaches.
@@ -565,12 +564,6 @@ class WhatTheJobListMayNotSay(unittest.TestCase):
     def test_two_jobs_on_one_service(self):
         self.refused(lambda jobs: jobs["jobs"][1].update(systemd_service=jobs["jobs"][0]["systemd_service"]))
 
-    def test_a_check_service_the_release_does_not_ship_or_another_job_owns(self):
-        # Root ADR-0277: the scheduler is granted exactly the services the list names.
-        self.refused(lambda jobs: jobs["jobs"][0].update(check_service="foundation-no-such-check.service"))
-        self.refused(lambda jobs: jobs["jobs"][0].update(check_service="ssh.service"))
-        self.refused(lambda jobs: jobs["jobs"][0].update(check_service=jobs["jobs"][1]["systemd_service"]))
-
     def test_an_enabled_flag_that_is_not_a_boolean(self):
         self.refused(lambda jobs: jobs["jobs"][0].update(enabled="yes"))
 
@@ -609,23 +602,6 @@ def plant_host_reader(jobs):
     return jobs
 
 
-def silver_refresh_lanes(*instances):
-    """The Silver refresh lanes of the job list, read from their host unit (foundation-silver-refresh@<lane>), those
-    whose lane starts with one of `instances` when given. Read, not listed: a list of them was edited by every PR that
-    moved one (W121d, the class of test_jobs_moved_to_aws.py's lists)."""
-    found = []
-    for entry in real_inputs()[0]["jobs"]:
-        lane = re.fullmatch(r"foundation-silver-refresh@(.+)\.service", entry.get("systemd_service") or "")
-        if lane and (not instances or lane.group(1).startswith(instances)):
-            found.append(entry["id"])
-    return found
-
-
-# Every Silver refresh lane (root ADR-0169, ADR-0355, ADR-0551), and the VWorld land lanes of root ADR-0169 step 3.
-ALL_LANES = silver_refresh_lanes()
-LAND_LANES = silver_refresh_lanes("land-", "real-estate-broker-")
-
-
 class JobsStartedByTheirInputs(unittest.TestCase):
     """Jobs chained by what their runs changed, read from the edges they carry out (root ADR-0171)."""
 
@@ -638,19 +614,7 @@ class JobsStartedByTheirInputs(unittest.TestCase):
 
     def test_the_chain_from_source_to_serving(self):
         specs = {spec.job_id: spec for spec in job_specs.load_specs()}
-        jobs, graph = real_inputs()
-        written_on_aws = job_specs.written_on_aws(jobs, graph)
-        for lane in ALL_LANES:
-            self.assertEqual(specs[lane].started_by, "inputs")
-            # The AWS sweep lanes land their Bronze (W123k: the host sweep is gone); the code tables' writers
-            # place their PNUs (W109g edges: the 시군구 crosswalk and the 시도 list, root ADR-0624 A1), on AWS
-            # too. The one host producer left is the stewardship cycle; a lane with no new input of its own skips.
-            self.assertEqual(specs[lane].producers, ("lineage_stewardship",), lane)
-            self.assertTrue(written_on_aws & set(job_specs.datasets(jobs, graph)[lane][0]), lane)
         self.assertIn("building_register_floor", specs["gold_panel_rebuild"].producers)
-        self.assertLessEqual({"silver_refresh_building_register_titles", "silver_refresh_building_register_units",
-                              "silver_refresh_building_register_unit_areas"},
-                             set(specs["gold_panel_rebuild"].producers))
         # The bake serves the panel-section kinds, whose versions tables AWS lanes build (root ADR-0193 addendum
         # 2026-12-16); the panels bake on AWS from their versions tables (W129). So no host job feeds it. The
         # own-producer public-auction kind bakes in its own job (root ADR-0303), so gold_public_auction_rebuild feeds
@@ -680,33 +644,14 @@ class JobsStartedByTheirInputs(unittest.TestCase):
         unit_price = ("iceberg", "silver.unit_official_price")
         self.assertIn(unit_price, gold.starting_inputs)
         self.assertNotIn(unit_price, gold.outputs)
-        self.assertIn("silver_unit_official_price_versions_build", gold.producers)
+        # Their lane is AWS-only since the host's Silver left (W136): no host job produces them.
+        self.assertIn("silver_unit_official_price_versions_build", {job["id"] for job in real_inputs()[0]["aws_jobs"]})
+        self.assertNotIn("silver_unit_official_price_versions_build", gold.producers)
         self.assertNotIn("gold_panel_rebuild", gold.producers)
         # What the outside world or staff drive stays on the clock.
         for root in ["outbox_publish", "map_edit_fold_admin", "map_edit_fold_complex",
                      "lineage_stewardship", "data_quality"]:
             self.assertEqual(specs[root].started_by, "schedule", root)
-
-    def test_a_lane_is_off_only_until_its_supervised_first_run(self):
-        # A lane is switched on once its first supervised run on the data host has loaded or
-        # confirmed the newest release (runbook silver-refresh.md); until then it says so.
-        jobs, _ = real_inputs()
-        for lane in ALL_LANES:
-            entry = job(jobs, lane)
-            instance = lane.removeprefix("silver_refresh_").replace("_", "-")
-            self.assertEqual(entry["systemd_service"], f"foundation-silver-refresh@{instance}.service")
-            if entry["enabled"]:
-                continue
-            aws_lanes = json.loads((ORCHESTRATION.parent / "config" / "aws-platform.contract.json").read_text(
-                encoding="utf-8"))["collect"]["lanes"]
-            if lane in aws_lanes:
-                # Off on the host because its AWS lane runs it (root ADR-0635 §2: the HUB titles load).
-                self.assertIn("AWS lane", entry["disabled_reason"], lane)
-                continue
-            self.assertIn("supervised", entry["disabled_reason"], lane)
-            if lane in LAND_LANES:
-                # A land lane refuses a run while an object it could load is unmeasured (ADR-0169 §1).
-                self.assertIn("bronze-object-members.sh", entry["disabled_reason"], lane)
 
     def test_an_enabled_job_says_since_when_and_a_disabled_one_does_not(self):
         # Root ADR-0239: a job switched on today was called late for yesterday's slot (2026-10-14).
@@ -782,8 +727,6 @@ class ThePoolsByResource(unittest.TestCase):
         jobs = real_inputs()[0]
         self.assertEqual(job_specs.declared_pools(jobs), {"spark": 1, "duckdb": 2, "gpu": 1})
         pools = {entry["id"]: entry["pool"] for entry in jobs["jobs"]}
-        for lane in ALL_LANES:
-            self.assertEqual(pools[lane], "duckdb", lane)
         for job_id in ("building_register_floor", "by_pnu_serving_bake", *publisher_gold_builds(jobs), *own_lane_bakes()):
             self.assertEqual(pools[job_id], "duckdb", job_id)
         self.assertEqual({job_id for job_id, pool in pools.items() if pool == "gpu"},
@@ -805,7 +748,7 @@ class ThePoolsByResource(unittest.TestCase):
         job_specs.memory_claims(jobs)
         # Planted: a claimed unit name that is no service name.
         broken = copy.deepcopy(jobs)
-        job(broken, ALL_LANES[0])["memory_claim"] = {"units": ["foundation-silver-refresh@.service"]}
+        job(broken, "building_register_floor")["memory_claim"] = {"units": ["foundation-building-register-floor@.service"]}
         with self.assertRaises(job_specs.JobListError):
             job_specs.memory_claims(broken)
 
@@ -815,8 +758,6 @@ class ThePoolsByResource(unittest.TestCase):
         # the clock to pass that bound. Nothing in the list computes a wait now.
         jobs, graph = (copy.deepcopy(value) for value in real_inputs())
         self.assertEqual(job(jobs, "gold_parcel_boundary_served_versions_build")["started_by"], "inputs")
-        for lane in ALL_LANES[:3]:
-            job(jobs, lane)["started_by"] = "inputs"
         job(jobs, "lineage_stewardship")["schedule"] = "40 * * * *"
         self.assertTrue(job_specs.load_specs(jobs, graph))
 

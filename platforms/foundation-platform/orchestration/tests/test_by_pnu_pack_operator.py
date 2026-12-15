@@ -222,23 +222,6 @@ class OperatorHarness(unittest.TestCase):
 
 
 class PackOperator(OperatorHarness):
-    def test_silver_plan_runs_the_lanes_plan_as_the_service_with_its_contract_environment(self):
-        # 2026-10-10: the owner had to run and paste a sudo loop for every lane plan (root ADR-0178).
-        result, calls = self.run_operator("silver", "plan", "land-individual-price")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        args, _, props = self.unit(calls)
-        self.assertIn("--wait", args)
-        self.assertIn("--pipe", args)
-        self.assertEqual(args[-2:], ["land-individual-price", "--plan"])
-        self.assertTrue(args[-3].endswith("/scripts/ops/silver-refresh.sh"))
-        self.assertTrue(any(prop.startswith("EnvironmentFile=") for prop in props), props)
-
-    def test_silver_status_names_the_lanes_scheduled_unit(self):
-        result, calls = self.run_operator("silver", "status", "building-register-titles")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue(any(c["tool"] == "journalctl" and
-                            "foundation-silver-refresh@building-register-titles.service" in c["args"] for c in calls))
-
     def test_a_running_spark_pool_job_holds_the_pool(self):
         # 2026-11-04: a unit beside the job list ran beside the Spark jobs the pool did not know it
         # shared with and was killed at 8 h. A job of the pool, while it runs, counts for every other
@@ -247,11 +230,10 @@ class PackOperator(OperatorHarness):
                                       activating=["foundation-lakehouse-maintenance.service"])
         self.assertEqual(result.returncode, 75, result.stderr)
 
-    def test_a_job_or_a_lane_is_started_from_the_console_not_here(self):
+    def test_a_job_is_started_from_the_console_not_here(self):
         # Root ADR-0282 stage f: a shell can start them at any time; a console request expires.
         self.switch_off("legal_dong_code_changes")
-        for args in (("job", "start", "legal_dong_code_changes"), ("job", "start", "lakehouse_maintenance"),
-                     ("silver", "start", "land-characteristic")):
+        for args in (("job", "start", "legal_dong_code_changes"), ("job", "start", "lakehouse_maintenance")):
             for flags in (True, False):
                 with self.subTest(args=args, flags=flags):
                     self.log.unlink(missing_ok=True)
@@ -405,7 +387,7 @@ class PackOperator(OperatorHarness):
                 self.assertFalse([c for c in calls if c["tool"] == "systemctl" and c["args"][0] == "start"])
 
     def test_every_action_that_starts_or_writes_is_attended_and_a_read_is_not(self):
-        # Root ADR-0270 §2b: the rule of job and silver start, for every other action too.
+        # Root ADR-0270 §2b: the rule of job start, for every other action too.
         self.work()
         for args in (("parcel", "bake", "1"), ("parcel", "publish", "1"), ("parcel", "equality", "1"),
                      ("parcel", "monitor-sample", "1"), ("parcel", "gold-rebuild"), ("parcel", "kind-sizes"),
@@ -475,23 +457,13 @@ class PackOperator(OperatorHarness):
         result, _ = self.run_operator(*starts[0])
         self.assertEqual(result.returncode, 0, "a hold its deploy left behind holds nothing: " + result.stderr)
 
-    def test_job_takes_only_an_off_job_that_is_not_a_silver_lane(self):
-        self.switch_off("silver_refresh_land_use_plan")
+    def test_job_takes_only_an_off_job(self):
         # An on job: the ledger export, which stays on the host (the rt.molit collector it named went off in B3, W121f).
         for args in (("job", "status", "bronze_ledger_export"), ("job", "status", "silver_refresh_land_use_plan"),
                      ("job", "status", "no_such_job"), ("job", "status", "../../etc/passwd"), ("job", "status"),
                      ("job", "drop", "bronze_ledger_export"), ("job", "status", "bronze_ledger_export", "extra")):
             with self.subTest(args=args):
                 self.log.unlink(missing_ok=True)
-                result, calls = self.run_operator(*args)
-                self.assertEqual(result.returncode, 64, result.stderr)
-                self.assertFalse([c for c in calls if c["tool"] in ("systemd-run", "systemctl")])
-
-    def test_silver_takes_only_a_listed_lane_and_a_known_action(self):
-        for args in (("silver", "plan", "not-a-lane"), ("silver", "plan", "../../etc/passwd"),
-                     ("silver", "plan"), ("silver", "drop", "land-use-plan"),
-                     ("silver", "plan", "land-use-plan", "extra")):
-            with self.subTest(args=args):
                 result, calls = self.run_operator(*args)
                 self.assertEqual(result.returncode, 64, result.stderr)
                 self.assertFalse([c for c in calls if c["tool"] in ("systemd-run", "systemctl")])

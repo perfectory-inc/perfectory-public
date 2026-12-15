@@ -113,8 +113,7 @@ class TheProxiedRunInAirflow(unittest.TestCase):
         self.assertIsInstance(task, BaseProxyTaskToDagsterOperator)
         self.assertEqual((task.pool, task.pool_slots, task.priority_weight), (self.spec.pool, 1,
                                                                             self.spec.priority_weight))
-        self.assertEqual(sorted(self.dag.task_dict), sorted(["check", "run", "publish_outputs"]
-                                                            if self.spec.check_service else ["run", "publish_outputs"]))
+        self.assertEqual(sorted(self.dag.task_dict), ["publish_outputs", "run"])
 
     def test_it_launches_the_jobs_dagster_job_and_passes_its_outcome_on(self):
         task, ti, context = self.execute(("SUCCESS", {"foundation/job-outcome": "changed"}), run_type="asset_triggered")

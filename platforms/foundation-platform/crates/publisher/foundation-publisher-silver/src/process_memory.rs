@@ -1,9 +1,8 @@
 //! How much more memory this process may allocate, read from the kernel at run time.
 //!
 //! A command that sizes its working set (`DuckDB`'s `memory_limit`) must follow the limit of
-//! whatever runs it, not a number written beside the code: the Silver lane unit's
-//! `MemoryMax=16G` (`infra/systemd/foundation-silver-refresh@.service`, counted by
-//! `tools/host-memory-budget.contract.json`), a container's `--memory`, or a host with no cap.
+//! whatever runs it, not a number written beside the code: a systemd unit's `MemoryMax`, a
+//! container's `--memory` (an AWS lane's task), or a host with no cap.
 //! Linux publishes that limit as the process's cgroup: `memory.max` and the soft `memory.high`
 //! (cgroup v2), or `memory.limit_in_bytes` (v1) on the cgroup `/proc/self/cgroup` names, and on every ancestor,
 //! since a slice's cap bounds everything under it. A limit is a share of the whole cgroup, so what

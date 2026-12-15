@@ -2,7 +2,7 @@
 status: current
 owner: foundation-platform
 doc_type: runbook
-last_reviewed: 2026-10-10
+last_reviewed: 2026-12-15
 ---
 
 # Silver 레인 새로 고침 — 건축HUB·VWorld 토지 레인 런북
@@ -17,12 +17,9 @@ VWorld 토지 레인의 판은 장부 옆 ZIP 안 이름(`catalog.bronze_object_
 | 레인 목록과 레인이 하는 일 | 발행기 `run-silver-refresh` (`remote_lakehouse_job/silver_refresh/`) |
 | 레인의 원천 역할·내보내기·Spark 크기·쓰기 방식 | 레인 계약의 `silver_refresh` 블록 (`infra/lakehouse/contracts/hub-building-register-*-source-objects.json`, `vworld-land-*-source-objects.json`) |
 | 판 규칙 | 같은 계약의 `release_rule` (ADR-0169 §2) |
-| 실행 계정·환경 파일·시간·메모리 한계 | `infra/systemd/foundation-silver-refresh@.service` → `scripts/ops/silver-refresh.sh` |
-| 환경 파일 | `config/runtime-secrets.contract.json` 의 유닛 `foundation-silver-refresh@.service`·`foundation-silver-refresh-plan@.service`, 실행 `silver-refresh-plan` |
-| 칸 없는 확인 | `infra/systemd/foundation-silver-refresh-plan@.service`: 레인 DAG 의 `check` task 가 `default_pool` 에서 plan 을 돌리고, `foundation-job-check unchanged` 면 `run` 을 skip 해 spark 풀을 기다리지 않는다(루트 ADR-0277) |
-| 작업 폴더·증거 | `/data/foundation-platform/silver-refresh/<레인>/work`(실행마다 비운다), `…/<레인>/evidence/<identity>/`(요약, 쌓기만) |
+| 실행 | AWS 레인(`config/aws-platform.contract.json` collect.lanes 의 `silver_refresh_*`, 명령 `run-silver-refresh`, 환경 `LANE`), Dagster 코드 위치 `orchestration/dagster/aws/collect_lane.py` |
 
-| 레인 (유닛 인스턴스) | Silver 표 | 원천 | 쓰기 |
+| 레인 (`LANE`) | Silver 표 | 원천 | 쓰기 |
 | --- | --- | --- | --- |
 | `building-register-titles` | `silver.building_register_title` | 표제부 | load branch 에 한 묶음 overwrite, 바뀐 대장만 main 에 (`compare`, ADR-0318) |
 | `building-register-units` | `silver.building_register_unit` | 전유부 + 같은 날 표제부·기본개요 | load branch 에 한 묶음 overwrite, 바뀐 대장만 main 에 (`compare`) |
@@ -75,86 +72,17 @@ VWorld 토지 레인의 판은 장부 옆 ZIP 안 이름(`catalog.bronze_object_
 레인은 한 번에 하나만 돈다. 각 레인이 compose `spark` 의 상한(20g) 전부를 쓰기 때문이다. 두 번째 레인은
 `refused: another lane holds …/refresh.lock` 로 75 를 내고 끝난다.
 
-## 2. 예약 작업으로서 (꺼진 채 등록)
+## 2. AWS 레인으로서
 
-레인 열둘은 `orchestration/jobs.v1.json` 의 작업 `silver_refresh_building_register_*`·`silver_refresh_land_*` 다
-([루트 ADR-0171](../../../../docs/adr/0171-scheduled-jobs-are-chained-by-the-data-their-runs-changed.md)).
-`started_by: inputs` 라서 매일 확인 레인(AWS `vworld_dataset_sweep`·`building_hub_bulk_sweep`)이 새 파일을 받은 실행(`foundation-job-outcome changed`) 뒤에 곧 시작하고,
-07:00 UTC 에도 시작한다(대체 시각). `spark` 3 슬롯이라 한 번에 하나씩 돈다. 실행은 마지막 줄에
-`foundation-job-outcome changed|unchanged` 를 찍고, `changed` 면 Airflow 가 Gold 재생성을 시작한다.
-
-레인은 꺼진 채(`enabled: false`) 등록되고, 3 절의 첫 감독 실행을 마친 뒤 켠다(2026-10-14 열두 레인 모두 켜짐). 그때까지 Airflow 는 이 유닛을 시작하지
-않는다. 운영자가 다른 Spark 작업이 돌지 않을 때 시작한다. 예약 작업 DAG 를 멈추는 법은
-[예약 작업 운영](./production-orchestrator-cutover.md)에 있다.
-
-시간 한계는 150 분(유닛 `TimeoutStartSec`, 작업 `timeout_minutes` 160)이다. 이보다 길면 매시 접기가 굶주림 상한을
-넘는다(ADR-0171 §5). 첫 감독 실행이 150 분 가까이 걸리면 켜지 말고 그 수치로 결정을 다시 연다.
+레인마다 AWS 레인 `silver_refresh_<레인>` 하나가 있고(HUB 계열 레인은 `silver_refresh_hub_lane_family` 하나), 작업 목록에는
+그 레인의 AWS 전용 작업(`aws_jobs`)으로 있다([루트 ADR-0635](../../../../docs/adr/0635-the-root-switch-moves-the-place-identity-tables-and-every-load-that-pins-them-to-lakekeeper-in-one-release-and-rebuilds-them-from-bronze.md) 덧붙임 B1·B2). 호스트의 유닛
+`foundation-silver-refresh@<레인>`·확인 유닛·`silver-refresh.sh` 는 2026-12-15 호스트 은퇴 때 지웠다(W136). 레인은
+`started_by: inputs` 다: 매일 확인 레인(AWS `vworld_dataset_sweep`·`building_hub_bulk_sweep`)이 새 파일을 받으면 Dagster 가
+시작한다. 한 번 손으로 돌리려면 더니어의 데이터 흐름 → 예약 작업 → 지금 한 번 돌리기(Dagster run-now)로 한다.
 
 run 은 시작 + 110 분이 지나면 다음 레인을 시작하지 않는다. 그때 `reason=load_resumes_next_run` 으로 끝나고 다음 run 이
-이어 간다. 레인마다 잰 가장 긴 단계(`run_budget`, 루트
-[ADR-0391](../../../../docs/adr/0391-a-silver-refresh-run-starts-no-step-its-measured-time-cannot-finish-and-a-batch-reads-back-only-its-own-commit.md))는
-Spark 단계의 측정이었고, 레인의 적재가 발행기 안의 DuckDB 한 커밋이 된 뒤(루트 ADR-0599) 읽는 곳이 없어 계약에서 빠졌다.
+이어 간다([루트 ADR-0391](../../../../docs/adr/0391-a-silver-refresh-run-starts-no-step-its-measured-time-cannot-finish-and-a-batch-reads-back-only-its-own-commit.md)).
 모든 레인은 판을 현재 행과 비교해 바뀐 키와 사라진 키의 삭제 표시만 한 커밋으로 쌓는다(`silver_refresh.compare`).
-판을 어떻게 쓰는지 고르는 칸(`load.write_mode`·`input_file_batch_size`)은 Spark 적재의 것이었고 2026-12 에 지웠다(W121g).
-
-## 3. 레인의 첫 감독 실행
-
-레인마다 한 번, 이 순서로 한다. 권하는 첫 순서는 표제부 → 전유부 → 면적 → 공동주택가격 → 전유부 다리다.
-
-**먼저 알 것: 첫 `changed` 는 Gold 재생성과 굽기를 부른다.** 지금 Silver 의 판은 손 적재가 다른
-`source_snapshot_id` 로 넣었다. 그래서 첫 실행은 같은 월이어도 `changed` 다. 세 overwrite 레인은 표를 다시
-쓰고, 다음 `gold_panel_rebuild` 가 그것을 보고 Gold 를 다시 만든다. 그다음 by-PNU 굽기가 돈다(R2 쓰기 비용).
-`systemctl` 로 손수 시작한 실행은 Airflow 이벤트를 남기지 않으므로 Gold 는 대체 시각(08:45)에 돈다. 원치 않으면
-확인이 끝날 때까지 `gold_panel_rebuild` DAG 를 멈춘다.
-
-1. 릴리스가 상태 폴더와 승인을 만들었는지, 호스트에 환경 파일이 다 있는지 본다.
-
-   ```bash
-   ls -ld /data/foundation-platform/silver-refresh
-   ls /etc/systemd/system/foundation-silver-refresh@.service.d/
-   sudo python3 /opt/foundation-platform/current/scripts/deploy/runtime_secrets.py host
-   ```
-
-   폴더가 없으면 `foundation-release.sh timers` 를 다시 돌린다. 허브 내보내기는 대응표 투영이 있어야 돈다
-   ([법정동 코드 변경 런북 2 절](./legal-dong-code-changes.md#2-before-a-hub-export)).
-
-2. 계획만 본다. 받기·내보내기·쓰기는 없다.
-
-   ```bash
-   lane=building-register-titles
-   sudo systemd-run --wait --pipe --collect -p User=foundation-platform -p Group=foundation-platform \
-     $(python3 /opt/foundation-platform/current/scripts/deploy/runtime_secrets.py properties silver-refresh-plan) \
-     /opt/foundation-platform/current/scripts/ops/silver-refresh.sh "${lane}" --plan
-   ```
-
-   마지막 줄은 `silver-refresh-plan lane=… outcome=would_change|unchanged release=<YYYYMM> …` 다. `release` 가 장부의
-   기대한 월인지, 건너뛴 월(`skipped_incomplete_release`)이 있으면 그 까닭이 맞는지 본다.
-
-3. 돌린다. oneshot 이라 `--no-block` 으로 시작하고 journal 을 본다.
-
-   ```bash
-   sudo systemctl start --no-block "foundation-silver-refresh@${lane}.service"
-   journalctl -fu "foundation-silver-refresh@${lane}.service" -o cat
-   ```
-
-4. 확인한다.
-
-   ```bash
-   journalctl -u "foundation-silver-refresh@${lane}.service" --since -6h -o cat \
-     | grep -a -E '^silver-refresh|silver-scalar-handoff-(pnu-null-share|iceberg)' | tail -8
-   ls "/data/foundation-platform/silver-refresh/${lane}/evidence/"
-   ```
-
-   - 마지막 줄이 `outcome=changed` 이고 `rows` 가 0 이 아니다.
-   - 세 overwrite 레인에서 `silver-scalar-handoff-pnu-null-share` 가 `within_bounds` 다(ADR-0142).
-   - `evidence/<identity>/` 에 `export-summary.json`·`spark-summary-*.json` 이 있다.
-   - 3 을 다시 돌리면 수 초 만에 `outcome=unchanged reason=already_loaded` 다. 이것이 "이미 반영" 판단이 실물에서
-     도는 증거다.
-   - 첫 실행의 시간과 유닛의 최대 메모리(`memory peak`)를 적는다. 내보내기와 DuckDB 적재가 같은 유닛 상한 안에서 돈다.
-
-5. 측정한 시간이 150 분 안이면 그 레인의 `enabled` 를 `true` 로, `disabled_reason` 을 지우고 `enabled_since` 에 병합 시각(UTC)을 적는 PR 을 낸다(루트 ADR-0239: 그 전 회차는 늦음이 아니다)
-   (ADR-0122 §4). 마지막 줄 `foundation-job-outcome changed|unchanged` 가 `silver-refresh-outcome` 바로 뒤에
-   찍혔는지도 본다.
 
 세대 공시가격(`silver.unit_official_price`)은 손으로 돌리지 않는다: AWS 레인 `silver_unit_official_price_versions_build`
 (run-gold-versions, `build-unit-official-price-versions`)가 공동주택가격이 기록한 판 가운데 표가 아직 없는 것을 오래된
@@ -178,13 +106,6 @@ Spark 단계의 측정이었고, 레인의 적재가 발행기 안의 DuckDB 한
 | `the ledger holds no vintage of … covering the 시도 the code list lists on its day` | 어느 판도 그 날짜의 법정동코드 목록 시도를 빠짐없이 덮지 않는다 | `skipped_incomplete_release=<판> regions=<코드,…>` 줄을 그 날짜의 `silver.legal_dong_code` 시도와 견준다. 시도 수는 계약에 적지 않는다(루트 ADR-0248). 원천이 옛 코드로 늦게 오면 기다린다 |
 | `refused_object=… members the lane's rule reads …` | 한 ZIP 에 레인이 읽을 CSV 가 둘이거나 날짜가 아니다 | 그 객체는 후보에서 빠진다. 그 때문에 판이 불완전하면 원천을 조사한다 |
 | `load batch … holds the source_snapshot_ids …` | 버킷에 이미 있던 토지 핸드오프가 다른 `source_snapshot_id` 로 쓰였다 | 그 판의 핸드오프를 누가 썼는지 본다. gold.parcel_panel 은 표마다 id 하나만 읽는다 |
-
-중간에 끊긴 실행: systemd 로 시작했으면 `ExecStopPost` 가 Spark 컨테이너를 치운다. 손으로 스크립트를 돌렸으면
-처음에 찍힌 `INVOCATION_ID` 로 치운다.
-
-```bash
-INVOCATION_ID=<찍힌 값> /opt/foundation-platform/current/scripts/ops/silver-refresh.sh cleanup
-```
 
 ## 5. VWorld 토지 레인 (③)
 

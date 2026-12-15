@@ -17,7 +17,6 @@
 #   by-pnu-pack-operator.sh <a by_pnu_lanes lane> cutover <generation> --auto
 #   by-pnu-pack-operator.sh gold rebuild <a table's unit of gold-panel-rebuild.contract.json> [--dry-run]
 #   by-pnu-pack-operator.sh <building|parcel> kind-sizes
-#   by-pnu-pack-operator.sh silver plan|status <silver-lane>
 #   by-pnu-pack-operator.sh job status <disabled job id>
 #   by-pnu-pack-operator.sh parcel-tiles rehearse gold <YYYYMM> | parcel-tiles rehearse bake | parcel-tiles status
 #
@@ -50,17 +49,11 @@
 # every check, nothing committed, and an input listed under unmeasured_inputs may be read. That is
 # the measured run an input must pass before it leaves that list.
 #
-# `silver` drives one Silver refresh lane (root ADR-0169, ADR-0178): `plan` runs its
-# `silver-refresh.sh <lane> --plan` (reads the ledger and the catalog, writes nothing) and prints
-# the outcome; `status` shows the unit and the end of its journal. A lane's run is started from the
-# console (root ADR-0282), not here.
-# The lanes are the jobs.v1.json jobs whose service is that template; nothing else is accepted.
-#
 # `parcel-tiles rehearse gold <YYYYMM>` starts the Gold half of the parcel tile rehearsal (root
 # ADR-0253, ADR-0265) for that edition of the source contract, as
 # foundation-parcel-tile-bake@rehearsal-gold-<YYYYMM>.service; `rehearse bake` then bakes what it made
 # ready (@rehearsal-bake). Nothing is served. Like a spark-pool job, never while a deploy holds it,
-# beside the Gold rebuilds, a Silver lane or another instance of the bake.
+# beside the Gold rebuilds or another instance of the bake.
 # `status` shows the four instances and the end of the bake's journal.
 #
 # `job status` shows the unit of a job that jobs.v1.json lists as off (`enabled: false`, ADR-0122
@@ -124,7 +117,7 @@ record_start() {
   logger -t foundation-operator-start -- "start $1 ${START_REQUEST}" || refuse "cannot record the start of $1 in the journal" 70
 }
 ATTENDED_FLAGS="--requested-at <epoch second> --reason <why>"
-USAGE="usage: by-pnu-pack-operator.sh <lane> <action> <arguments> ${ATTENDED_FLAGS}, where every action but status, plan and health takes the two flags last: parcel-tiles rehearse gold <YYYYMM> | parcel-tiles rehearse bake | parcel-tiles status | <building|parcel> bake|equality|latency|publish|monitor-sample|status <generation> | <building|parcel> rollback-rehearsal | gold-rebuild | kind-sizes | <lane|lanes|lane,lane,...> cutover <generation> [--dry-run] | gold rebuild <unit> [--dry-run] | health <new-version> [<old-version>] | health --preflight | silver plan|status <silver-lane> | job status <disabled job id>"
+USAGE="usage: by-pnu-pack-operator.sh <lane> <action> <arguments> ${ATTENDED_FLAGS}, where every action but status, plan and health takes the two flags last: parcel-tiles rehearse gold <YYYYMM> | parcel-tiles rehearse bake | parcel-tiles status | <building|parcel> bake|equality|latency|publish|monitor-sample|status <generation> | <building|parcel> rollback-rehearsal | gold-rebuild | kind-sizes | <lane|lanes|lane,lane,...> cutover <generation> [--dry-run] | gold rebuild <unit> [--dry-run] | health <new-version> [<old-version>] | health --preflight | job status <disabled job id>"
 
 # The pack-only lanes the contract this script ships with names (root ADR-0190).
 mapfile -t PACK_LANES < <(python3 -I - "$(dirname "${BASH_SOURCE[0]}")/../../config/r2-connections.contract.json" <<'PY'
@@ -145,7 +138,7 @@ LANE="${1:-}" ACTION="${2:-}"
 # then on it is watched and canaried like the other lanes. Its gateway block is `by_pnu_lanes.<lane>`,
 # or, for a lane written as a host and a kind (root ADR-0193 §4), its host's: the same Worker and
 # preview serve it by path.
-[[ "${LANE}" == building || "${LANE}" == parcel || "${LANE}" == silver || "${LANE}" == job || "${LANE}" == parcel-tiles ]] || is_pack_lane "${LANE}" \
+[[ "${LANE}" == building || "${LANE}" == parcel || "${LANE}" == job || "${LANE}" == parcel-tiles ]] || is_pack_lane "${LANE}" \
   || { [[ "${ACTION}" == cutover ]] && { [[ "${LANE}" == lanes ]] || is_lane_list "${LANE}"; }; } \
   || [[ "${LANE}" == gold && "${ACTION}" == rebuild ]] \
   || refuse "${USAGE}"
@@ -214,10 +207,10 @@ if [[ "${here}" != "${release_ops}" ]]; then
   [[ -x "${release_ops}/by-pnu-pack-operator.sh" ]] || refuse "the current release has no ${0##*/}; it is older than this script" 65
   exec "${release_ops}/by-pnu-pack-operator.sh" "${LANE}" "${ACTION}" "$@"
 fi
-# A job and a Silver lane are started by an operator from the console, under their staff identity:
+# A job is started by an operator from the console, under their staff identity:
 # 더니어 데이터 흐름 → 예약 작업 → 운영 → 지금 한 번 돌리기 (root ADR-0282; a job that is off too).
 # Starting them here ended with it: a shell can start them at any time, a console request expires.
-if [[ ("${LANE}" == job || "${LANE}" == silver) && "${ACTION}" == start ]]; then
+if [[ "${LANE}" == job && "${ACTION}" == start ]]; then
   refuse "${LANE} start is retired: start it from 더니어 (데이터 흐름 → 예약 작업 → 운영 → 지금 한 번 돌리기), root ADR-0282"
 fi
 # A console approval of a cut-over (root ADR-0433 §4) is its attended start: who and why are the
@@ -380,49 +373,18 @@ refuse_while_baking() {
   done
 }
 
-if [[ "${LANE}" == silver ]]; then
-  SILVER_LANE="${1:-}"
-  (($# == 1)) || refuse "silver ${ACTION} takes one Silver refresh lane"
-  # The lanes are the jobs that run the template unit (orchestration/jobs.v1.json, root ADR-0169).
-  mapfile -t silver_lanes < <(python3 -I - "${RELEASE}/orchestration/jobs.v1.json" <<'PY'
-import json, re, sys
-for job in json.load(open(sys.argv[1], encoding="utf-8"))["jobs"]:
-    match = re.fullmatch(r"foundation-silver-refresh@([a-z0-9-]+)\.service", job["systemd_service"])
-    if match:
-        print(match.group(1))
-PY
-  )
-  grep -qxF -- "${SILVER_LANE}" < <(printf '%s\n' "${silver_lanes[@]}") \
-    || refuse "${SILVER_LANE:-<none>} is not a Silver refresh lane (${silver_lanes[*]})"
-  SILVER_UNIT="foundation-silver-refresh@${SILVER_LANE}.service"
-  case "${ACTION}" in
-    plan)
-      mapfile -t plan_props < <(python3 -I "${RELEASE}/scripts/deploy/runtime_secrets.py" properties silver-refresh-plan | tr ' ' '\n' | grep -v '^$')
-      ((${#plan_props[@]} > 0)) || refuse "the runtime-secrets contract names no environment for silver-refresh-plan" 65
-      log "planning ${SILVER_LANE} (writes nothing)"
-      exec "${SYSTEMD_RUN}" ${PIN[@]+"${PIN[@]}"} --wait --pipe --collect --quiet -p User="${SERVICE_OWNER}" -p Group="${SERVICE_GROUP}" \
-        "${plan_props[@]}" "${RELEASE}/scripts/ops/silver-refresh.sh" "${SILVER_LANE}" --plan
-      ;;
-    status)
-      systemctl status --no-pager --lines=0 "${SILVER_UNIT}" || true
-      exec journalctl -u "${SILVER_UNIT}" --no-pager -o short-iso -n 40
-      ;;
-    *) refuse "${USAGE}" ;;
-  esac
-fi
-
 if [[ "${LANE}" == job ]]; then
   JOB_ID="${1:-}"
   (($# == 1)) || refuse "job ${ACTION} takes one job id"
-  # The job's service and state directory, only when the release lists it as off and it is not a Silver lane.
+  # The job's service and state directory, only when the release lists it as off.
   read -r JOB_UNIT _ JOB_STATE < <(python3 -I - "${RELEASE}/orchestration/jobs.v1.json" "${JOB_ID}" <<'PY'
 import json, sys
 for job in json.load(open(sys.argv[1], encoding="utf-8"))["jobs"]:
-    if job["id"] == sys.argv[2] and job["enabled"] is False             and not job["systemd_service"].startswith("foundation-silver-refresh@"):
+    if job["id"] == sys.argv[2] and job["enabled"] is False:
         print(job["systemd_service"], job["pool"], (job.get("state_paths") or ["-"])[0])
 PY
   ) || true
-  [[ -n "${JOB_UNIT:-}" ]] || refuse "${JOB_ID:-<none>} is not a job jobs.v1.json lists as off (an enabled job is Airflow's; a Silver lane takes 'silver')"
+  [[ -n "${JOB_UNIT:-}" ]] || refuse "${JOB_ID:-<none>} is not a job jobs.v1.json lists as off (an enabled job is Airflow's)"
   case "${ACTION}" in
     status)
       systemctl status --no-pager --lines=0 "${JOB_UNIT}" || true

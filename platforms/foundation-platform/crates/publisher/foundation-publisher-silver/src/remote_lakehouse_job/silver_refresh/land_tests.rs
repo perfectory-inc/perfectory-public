@@ -1199,14 +1199,7 @@ fn a_sido_lane_compares_by_the_pnus_sido_and_a_national_lane_in_one_piece() -> a
 
 #[test]
 fn no_compare_bucket_starts_too_late_for_the_unit_to_finish() {
-    // ADR-0318: the deadline is counted against the unit's own limit, read from the unit file.
-    let unit = include_str!("../../../../../../infra/systemd/foundation-silver-refresh@.service");
-    assert!(
-        unit.lines()
-            .any(|line| line.trim()
-                == format!("TimeoutStartSec={}m", super::UNIT_TIME_LIMIT_MINUTES)),
-        "UNIT_TIME_LIMIT_MINUTES is not the unit's TimeoutStartSec"
-    );
+    // ADR-0318: the deadline is counted against the run's own limit.
     const _: () = assert!(super::LAST_BUCKET_START_MINUTES + 30 <= super::UNIT_TIME_LIMIT_MINUTES);
 }
 

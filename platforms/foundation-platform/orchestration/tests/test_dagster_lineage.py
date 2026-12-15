@@ -47,7 +47,7 @@ class ARunDagsterDecidesReportsItself(unittest.TestCase):
 
         spec = next(spec for spec in observe_assets.job_specs.load_specs()
                     if spec.enabled and spec.inputs and spec.outputs)
-        return dataclasses.replace(spec, dagster_stage=stage, retries=retries, check_service=None)
+        return dataclasses.replace(spec, dagster_stage=stage, retries=retries)
 
     def execute(self, spec, lines, status=0, client=None):
         import run_jobs

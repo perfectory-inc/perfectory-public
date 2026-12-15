@@ -36,6 +36,10 @@ def load(path, name):
 outcomes = load(PLATFORM / "scripts/ops/job_outcomes.py", "job_outcomes")
 job_units = load(PLATFORM / "scripts/deploy/job_units.py", "job_units")
 BY_ID = {job["id"]: job for job in JOBS["jobs"]}
+# A daily Silver lane as the host ran one (2026-11): the Silver lanes left the host's list for their AWS lanes (W136,
+# 2026-12-15), and the replays below are of the days they ran here.
+SILVER_LANE = {"id": "silver_lane", "schedule": "0 7 * * *", "time_limit_minutes": 150, "wait_limit_minutes": 0,
+               "expected_outcome": {"changes_within_hours": None}, "systemd_service": "foundation-silver-lane.service"}
 
 
 def at(stamp):
@@ -49,6 +53,11 @@ def record(job, stamp, outcome, reason=""):
 def enabled(job_id, since):
     """The real definition of `job_id`, switched on at `since` (a replay of a day it was on)."""
     return {**BY_ID[job_id], "enabled": True, "enabled_since": since}
+
+
+def silver_lane(job_id, since):
+    """SILVER_LANE as `job_id`, switched on at `since`."""
+    return {**SILVER_LANE, "id": job_id, "enabled": True, "enabled_since": since}
 
 
 def missed(jobs, records, now, ledger_from):
@@ -97,7 +106,7 @@ class EveryJobDeclaresItsOutcome(unittest.TestCase):
             if endpoint.get("expected_cadence") and "__" in slug:
                 cadence.setdefault(slug.split("__", 1)[1], []).append(endpoint["expected_cadence"])
         checked = 0
-        for job in JOBS["jobs"]:
+        for job in JOBS["aws_jobs"]:
             name = job["id"].removeprefix("silver_refresh_")
             if name == job["id"] or len(cadence.get(name, [])) != 1:
                 continue
@@ -203,7 +212,7 @@ class TheVerdicts(unittest.TestCase):
                          {(self.HOURLY, "change")})
 
     def test_a_check_that_found_nothing_to_do_is_done(self):
-        job = enabled("silver_refresh_land_use_plan", "2026-10-01T00:00:00Z")
+        job = silver_lane("silver_refresh_land_use_plan", "2026-10-01T00:00:00Z")
         records = [record(job["id"], "2026-11-10T07:00:30Z", "unchanged")]
         self.assertEqual(missed([job], records, "2026-11-11T07:30:00Z", "2026-11-01T00:00:00Z"), set())
 
@@ -236,7 +245,7 @@ class TheVerdicts(unittest.TestCase):
 
     def test_no_job_is_judged_for_the_time_before_the_ledger(self):
         # The ledger begins on its first deploy: a monthly lane is not reported for the month before.
-        job = enabled("silver_refresh_land_use_plan", "2026-01-01T00:00:00Z")
+        job = silver_lane("silver_refresh_land_use_plan", "2026-01-01T00:00:00Z")
         self.assertEqual(missed([job], [], "2026-11-11T12:00:00Z", "2026-11-11T07:00:00Z"), set())
 
     def test_the_textfile_names_the_owner_and_runbook_of_the_unit(self):
@@ -281,10 +290,11 @@ class TheFiveIncidentsWouldHaveFired(unittest.TestCase):
         # `waiting`; none was started again (root ADR-0462). A lane whose check found nothing to do is done.
         # The refused were the HUB permit family's loads and the maintenance inspection's, read from the job list by
         # their prefix: they moved to AWS in B2, and a literal of moved jobs is a hand list (NoHandListOfWhereJobsRun).
-        refused = [job["id"] for job in JOBS["jobs"] if job["id"].startswith(
+        refused = [job["id"] for job in JOBS["aws_jobs"] if job["id"].startswith(
             ("silver_refresh_building_permit_", "silver_refresh_building_maintenance_regular_inspection"))]
         self.assertGreaterEqual(len(refused), 10)
-        jobs = [enabled(job_id, "2026-11-09T06:00:00Z") for job_id in refused] + [enabled("silver_refresh_land_use_plan", "2026-10-10T00:00:00Z")]
+        jobs = ([silver_lane(job_id, "2026-11-09T06:00:00Z") for job_id in refused]
+                + [silver_lane("silver_refresh_land_use_plan", "2026-10-10T00:00:00Z")])
         records = [record(job_id, "2026-11-09T07:00:27Z", "waiting", "the spark pool is kept for claims queued before: by_pnu_lane_cutover")
                    for job_id in refused] + [record("silver_refresh_land_use_plan", f"2026-11-{day}T07:00:30Z", "unchanged")
                                              for day in ("09", "10")]

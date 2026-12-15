@@ -25,8 +25,6 @@ pub(super) enum Job {
     GoldPanelRebuild,
     /// `lakehouse-maintenance.sh`, which passes `-p` with the same prefix (root ADR-0238).
     LakehouseMaintenance,
-    /// `silver-refresh.sh`: the publisher passes `-p` with this prefix (root ADR-0169).
-    SilverRefresh,
     /// `parcel-tile-bake.sh`, which passes `-p` with the same prefix (root ADR-0133 §7).
     ParcelTileBake,
 }
@@ -36,7 +34,6 @@ impl Job {
         match self {
             Self::GoldPanelRebuild => "foundation-gold-rebuild",
             Self::LakehouseMaintenance => "foundation-lakehouse-maintenance",
-            Self::SilverRefresh => "foundation-silver-refresh",
             Self::ParcelTileBake => "foundation-parcel-tile-bake",
         }
     }

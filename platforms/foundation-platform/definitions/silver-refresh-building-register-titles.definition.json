@@ -2,69 +2,6 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "silver-refresh-building-register-titles",
-  "jobs": [
-    {
-      "id": "silver_refresh_building_register_titles",
-      "dagster_group": "silver",
-      "scope": "changed-keys",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "Silver refresh of the 표제부 lane `building-register-titles` (root ADR-0169 ②): pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_register_title already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed keys' rows and a removal marker per vanished key (lane contract compare.content_columns; root ADR-0311, ADR-0318), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback (root ADR-0171). Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit (root ADR-0599, ADR-0605).",
-      "systemd_service": "foundation-silver-refresh@building-register-titles.service",
-      "check_service": "foundation-silver-refresh-plan@building-register-titles.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/data/foundation-platform/silver-refresh",
-        "/var/lib/foundation-platform/silver-refresh-duckdb"
-      ],
-      "schedule": "0 7 * * *",
-      "started_by": "inputs",
-      "stop_grace_minutes": 10,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 150,
-      "memory_max": "16G",
-      "memory_measured": "2026-11-21, building-register-units. Under 16G: three runs, export 6m47s-7m00s CPU and about 10 minutes of wall time, `memory peak` 13.3-13.4G. Under the 8G this cap was for one day: one run, 61 minutes (17:37:58-18:39:25Z), 10m35s CPU, `memory peak` 7.2G - the export child held 6.68G resident and the cgroup sat at MemoryHigh with 18,933 `high` events and no OOM kill: throttled, not killed. journal `memory peak` 2026-10-18..11-08, 84 runs under 16G: highest 15,668M on 2026-10-20 (building-register-unit-areas). The other lanes measured on the DuckDB path the same day: 0.3G-7.1G.",
-      "memory_headroom_why": "A measured working point, not 1.5 x a peak: the export sizes its workers to three quarters of what its cgroup has left, so its peak follows the cap, but about 7G of it does not shrink - at 8G nothing was left for it to work in. 16G is the cap under which the largest export is measured to finish in ten minutes. One number for all 54 lanes, because they share one unit template: it over-reserves for the small lanes (1-7G), and a request per lane comes with the Dagster resource tags that replace this admission (root ADR-0583 follow-up).",
-      "disk_max": "2G",
-      "disk_measured": "silver-refresh.sh reports in the unit's journal 2026-10-12..11-26 (read 2026-11-26): staged_bytes at most 1643104 for a release of 8066413 rows. Computed from it: 3x for the release copy and the stage database beside the staged files (they are not logged), at least 2G. The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 5,
-          "p50": 2,
-          "p90": 414,
-          "max": 414,
-          "timeouts": 0,
-          "from": "2026-10-16T03:55:14Z",
-          "to": "2026-11-03T15:50:32Z"
-        }
-      },
-      "pool": "duckdb",
-      "memory_claim": {
-        "units": [
-          "foundation-silver-refresh@building-register-titles.service"
-        ]
-      },
-      "priority_weight": 4,
-      "retries": 0,
-      "pipeline_graph_edges": [
-        "source-building-hub-bulk-to-silver-building-register-titles",
-        "reference-legal-dong-code-change-to-silver-building-register-titles",
-        "silver-sigungu-crosswalk-to-silver-building-register-titles",
-        "reference-legal-dong-code-snapshot-to-silver-building-register-titles"
-      ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "expected_outcome": {
-        "changes_within_hours": 1104,
-        "basis": "building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed once, on the 10-20 release."
-      },
-      "disabled_reason": "Off on the host for the release before it moves: its AWS lane (config/aws-platform.contract.json collect.lanes, same id, handover none, run-silver-refresh) runs it once the root switch S gives it its Lakekeeper table (root ADR-0635 §2). The host had not run it since host_scope became collection (root ADR-0625; read-only check 2026-12-02: 0 of 33 silver_refresh jobs run there). S moves the job to aws_jobs once a release that lists it off is live (the activation refuses a release that drops an enabled job)."
-    }
-  ],
   "assets": [
     {
       "id": "silver-building-register-titles",
@@ -94,7 +31,7 @@
       "status": "implemented",
       "via": [
         "export-building-register-title-silver-handoff",
-        "platforms/foundation-platform/scripts/ops/silver-refresh.sh"
+        "run-silver-refresh"
       ],
       "source_slugs": [
         "hubgokr__building_register_main"
@@ -129,6 +66,23 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
       ],
       "description": "The export reads the newest code.go.kr full table to show the crosswalk build was made from it (root ADR-0635)."
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "silver_refresh_building_register_titles",
+      "dagster_group": "silver",
+      "description": "Silver refresh of the 표제부 lane `building-register-titles` (root ADR-0169 ②): pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_register_title already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed keys' rows and a removal marker per vanished key (lane contract compare.content_columns; root ADR-0311, ADR-0318), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback (root ADR-0171). Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit (root ADR-0599, ADR-0605).",
+      "pipeline_graph_edges": [
+        "source-building-hub-bulk-to-silver-building-register-titles",
+        "reference-legal-dong-code-change-to-silver-building-register-titles",
+        "silver-sigungu-crosswalk-to-silver-building-register-titles",
+        "reference-legal-dong-code-snapshot-to-silver-building-register-titles"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": 1104,
+        "basis": "building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed once, on the 10-20 release."
+      }
     }
   ]
 }

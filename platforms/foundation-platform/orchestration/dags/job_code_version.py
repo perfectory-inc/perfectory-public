@@ -17,7 +17,7 @@ computed from the tree the way Pants infers a target's dependencies, so nothing 
   docstrings are not code. A contract or other data file (JSON, YAML, TOML, SQL) is reached but not
   followed: what its prose names is not what the run executes (the job list names every script);
 - the local modules a reached Python file imports, beside it;
-- for a template unit's instance (`foundation-silver-refresh@<lane>`, whose script takes the lane as
+- for a template unit's instance (`foundation-gold-versions@<lane>`, whose script takes the lane as
   its argument): the contracts (under infra/lakehouse/contracts and config) that hold the instance as
   a key or a value, and the producer the Gold rebuild contract gives a Gold of that unit
   (gold_rebuild.load_contract, as gold-panel-rebuild.sh picks it), followed as code;

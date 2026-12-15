@@ -376,7 +376,7 @@ fn source_document(
         "rows_per_part": file.defaults.rows_per_part,
         "max_row_bytes": file.defaults.max_row_bytes,
         "silver_refresh": {
-            "$comment": format!("Run by foundation-silver-refresh@hub-lane-family.service, derived from {family_file} (root ADR-0551)."),
+            "$comment": format!("Run by the AWS lane silver_refresh_hub_lane_family, derived from {family_file} (root ADR-0551)."),
             "table": table.table_name,
             "roles": {"source": source_slug},
             "export": export,

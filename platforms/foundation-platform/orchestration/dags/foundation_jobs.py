@@ -11,9 +11,6 @@ fallback. The run's last `foundation-job-outcome` line says whether it changed i
 `publish_outputs` then records the output asset events, or is skipped when the run changed nothing,
 so nothing downstream starts.
 
-A job that names a `check_service` runs it first, as task `check` in Airflow's default_pool: when it
-says the run has nothing to do, `run` is skipped before it waits for the job's pool (root ADR-0277).
-
 The asset reconciler (a job that names `reconciles`, root ADR-0333 §7) runs like any job; what its run
 says each reconciled job is owed (`foundation-asset-owed <job> <key>`) goes to task `select`, which
 keeps the jobs with no run queued or running, and task `start` triggers each once per key: the run id
@@ -40,10 +37,8 @@ from openlineage.client.event_v2 import Dataset
 
 from dagster_writes import TERMINATE_RUN
 from job_specs import (
-    CHECK_TIMEOUT_MINUTES,
     DAGSTER_LOCATION,
     DAGSTER_REPOSITORY,
-    DEFAULT_POOL,
     OUTCOME_TAG,
     OWED_TAG,
     PUBLISH_TASK_ID,
@@ -51,7 +46,6 @@ from job_specs import (
     RUN_TASK_ID,
     WITHHOLDS_EVENTS,
     asset_uri,
-    check_says_unchanged,
     job_outcome,
     load_specs,
     owed_runs,
@@ -71,8 +65,6 @@ RUN_KIND = (
     "if dag_run.conf and dag_run.conf.get('operator_request') "
     "else ('' if dag_run.run_type == 'scheduled' else ' triggered') }}"
 )
-# A job's check (jobs.v1.json `check_service`, root ADR-0277), bounded by job_specs.CHECK_TIMEOUT_MINUTES.
-CHECK_TASK_ID = "check"
 # The reconciler's XCom from `run` to `select`: [[job id, key]], never the journal (root ADR-0333 §7).
 OWED_KEY = "owed"
 # A run of a reconciled job that is queued or running already covers what it is owed.
@@ -104,30 +96,6 @@ class RunJob(SSHOperator):
             # the reason from this log (root ADR-0260); a paused job or an unusable run-now is
             # skipped too (root ADR-0282). publish_outputs is skipped with it.
             raise AirflowSkipException(f"the run ended {outcome}; its last foundation-job-outcome line says why")
-        return b""
-
-
-class CheckJob(SSHOperator):
-    """Asks the job's check service, without a pool slot, whether the run has work (root ADR-0277).
-
-    `unchanged` skips the run, and with it publish_outputs. Anything else, a failed check included,
-    lets the run start: the run decides again for itself, so the check only saves its pool wait.
-    """
-
-    def execute(self, context):
-        try:
-            super().execute(context)
-            return None  # the answer is the task's state, not an XCom
-        except AirflowSkipException:
-            raise
-        except Exception as error:  # noqa: BLE001 - a check that cannot answer must not stop the run
-            self.log.warning("the check did not answer (%s); the run decides for itself", error)
-            return None
-
-    def run_ssh_client_command(self, ssh_client, command, context=None):
-        output = super().run_ssh_client_command(ssh_client, command, context=context)
-        if check_says_unchanged(output.decode("utf-8", "replace")):
-            raise AirflowSkipException("the check found nothing to do: the run is skipped and takes no pool slot")
         return b""
 
 
@@ -318,19 +286,4 @@ for spec in SPECS:
             for task in (select, start):
                 extend_global_openlineage_emission_policy(task, emit_task_events=False)
             run >> select
-        if spec.check_service:
-            check = CheckJob(
-                task_id=CHECK_TASK_ID,
-                ssh_conn_id=CONNECTION,
-                command=f"{spec.job_id} check",
-                cmd_timeout=CHECK_TIMEOUT_MINUTES * 60,
-                do_xcom_push=False,
-                # Airflow's own pool, never the job's: the point is to decide before taking it.
-                pool=DEFAULT_POOL,
-                retries=0,
-                execution_timeout=pendulum.duration(minutes=CHECK_TIMEOUT_MINUTES),
-            )
-            # Reports nothing to the data catalog; the run reports the job (root ADR-0165).
-            extend_global_openlineage_emission_policy(check, emit_task_events=False)
-            check >> run
     globals()[spec.dag_id] = dag
