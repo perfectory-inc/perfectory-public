@@ -2,7 +2,8 @@ use serde_json::json;
 
 use super::{
     asset_check, asset_key, child_of_the_run, decode_param, done_check, gate_check,
-    materialization, relayed, Judgment, Session, Severity, BOOTSTRAP_ENV, GATE_RELAY_ENV,
+    materialization, record, recorded, relayed, Judgment, Session, Severity, BOOTSTRAP_ENV,
+    GATE_RELAY_ENV,
 };
 
 #[test]
@@ -264,6 +265,23 @@ fn a_materialization_names_a_null_data_version() {
             },
         })
     );
+}
+
+#[test]
+fn what_a_run_records_of_a_table_is_on_its_asset_the_last_commit_winning() {
+    record(
+        "silver.recorded_example",
+        [("current_records".to_owned(), json!(10))],
+    );
+    record(
+        "silver.recorded_example",
+        [("current_records".to_owned(), json!(12))],
+    );
+    assert_eq!(
+        recorded("iceberg/silver/recorded_example"),
+        vec![("current_records".to_owned(), json!(12))]
+    );
+    assert!(recorded("iceberg/silver/never_recorded").is_empty());
 }
 
 #[test]

@@ -21,7 +21,8 @@
 //! `check_asset_key`) and, for a run that read to the end, a materialization of each of the run's
 //! assets with the run's summary as metadata. Every such run materializes (Dagster Pipes wants every
 //! output of the step); the step gives each its data version, which changes only when the run wrote
-//! (root ADR-0616 §6, 2026-12-02 addendum).
+//! (root ADR-0616 §6, 2026-12-02 addendum). What a run measured of one table on the way (the shared
+//! commit's `current_records`) joins that table's materialization ([`record`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
@@ -315,6 +316,34 @@ impl Drop for GateRelay {
     }
 }
 
+/// What the run measured of each table, by asset key, for its materialization ([`record`]).
+static RECORDED: Mutex<BTreeMap<String, Map<String, Value>>> = Mutex::new(BTreeMap::new());
+
+/// Records `entries` of the Iceberg table `table` (`silver.x`) for its materialization: the run's
+/// outcome reports them on that table's asset, a later entry of a name replacing an earlier one,
+/// so a run that commits a table twice reports its last commit. Nothing is written here: a run
+/// without a session, or one that does not materialize the table, reports none of it. The shared
+/// data commit records each table's `current_records` (`lakehouse_data_commit`), which the table
+/// checks of the tables that read it compare their rows with (`table_health.py`, W121g).
+pub fn record(table: &str, entries: impl IntoIterator<Item = (String, Value)>) {
+    RECORDED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(asset_key(table))
+        .or_default()
+        .extend(entries);
+}
+
+/// What [`record`] holds of `asset_key`.
+fn recorded(asset_key: &str) -> Vec<(String, Value)> {
+    RECORDED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(asset_key)
+        .map(|entries| entries.clone().into_iter().collect())
+        .unwrap_or_default()
+}
+
 /// The `report_asset_materialization` message of the asset `asset_key`, with `metadata`.
 pub fn materialization(
     asset_key: &str,
@@ -529,7 +558,7 @@ pub fn outcome_warned(word: &str, summary: Option<&Value>, warning: Option<&str>
     }
     if read_to_the_end {
         for key in &session.asset_keys {
-            session.write(&materialization(key, entries()));
+            session.write(&materialization(key, entries().chain(recorded(key))));
         }
     }
     session.close();

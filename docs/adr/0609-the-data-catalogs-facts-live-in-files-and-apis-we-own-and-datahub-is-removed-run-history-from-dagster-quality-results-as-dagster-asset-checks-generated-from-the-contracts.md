@@ -221,7 +221,21 @@ ADR-0145)에 짝이 없는 코드 아래의 행을 센다. 하나라도 있으�
 - `place_identity_checks.judge` 는 `table_health.judge` 로 옮겼다. 해석 판정은 한 곳이다.
 
 **아직 하지 않은 것.**
-- 시도별 행 수를 입력과 견주는 것: 다음 PR. 입력이 표인 레인에서만 셀 수 있어, 레인 선언의 읽는 표가 필요하다.
+- 시도별 행 수를 입력과 견주는 것: 다음 PR. 입력이 표인 레인에서만 셀 수 있어, 레인 선언의 읽는 표가 필요하다. → 아래 2026-12-16 덧붙임에서 했다.
 - `table_key_unique` 는 WARN 으로 시작한다. 첫 평가들로 오늘의 동률을 본 뒤 ERROR 로 올린다(관문 목록의 `severity` 한 줄).
 - `table_rows_by_sido` 의 2%·100행은 측정 없이 정했다. 첫 몇 주의 평가로 다시 읽는다(이유는 관문 목록에 있다).
 
+## 덧붙임 2026-12-16: 시도별 행 수를 입력과도 견준다 — 입력의 행 수는 Dagster 인스턴스에서 (W121g, 코디네이터 msg_82323774ebb0)
+
+**결정.**
+- 공용 데이터 커밋(`lakehouse_data_commit`, #2441 의 `lakehouse-commit` 줄)이 커밋한 표의 `current_records`·`snapshot_id` 를 `pipes::record` 로 남긴다. run 의 결과(`pipes::outcome`)가 그 표의 Dagster 실체화 metadata 에 싣는다. 한 run 이 같은 표에 두 번 커밋하면 마지막 커밋의 값이다.
+- `contract_rows_by_sido` 는 직전 평가뿐 아니라 레인이 읽는 Lakekeeper 표(`collect_lane.input_tables`, 자기가 쓰는 표는 뺀다)와도 견준다. 입력의 행 수는 표를 읽지 않고 Dagster 인스턴스에서 읽는다(`aws/definitions.input_rows`, 새 읽기 권한 없음):
+  - 입력 표 자신의 `contract_rows_by_sido` 최신 평가의 `rows_by_group`(시도별),
+  - 그것이 아직 없으면 최신 실체화의 `current_records`(표 전체).
+- 판정(`table_health.input_verdict`): 시도마다 "이 표의 행 ÷ 입력의 행" 비율을 metadata `input_rows_by_group` 에 남긴다. 직전 평가의 비율보다 관문의 `input_ratio_drop`(2%)보다 더 떨어지고, 직전 비율로 기대한 행보다 `shrink_floor_rows`(100)보다 더 모자라면 그 시도는 실패한다(`input_shrunk_groups`). 양쪽이 모두 시도로 셀 때만 시도별로, 아니면 표 전체끼리 견준다. 처음 보는 입력·시도는 다음 평가의 기준이 된다.
+- 입력을 따라가지 못한 적재(입력은 새 판을 가졌는데 이 표는 일부만 실은 것)를 잡는다. 같은 막음(ERROR) 검사 안이다: 선언된 검사는 그대로다.
+
+**아직 하지 않은 것.**
+- Bronze 객체만 읽는 Silver 레인은 입력 표가 없어 직전 평가하고만 견준다.
+- 입력의 행 수를 자식 프로세스가 커밋한 run(세션이 없는 자식)은 `current_records` 를 남기지 않는다. 그 입력은 자기 행 수 검사의 `rows_by_group` 으로 견준다.
+- `input_ratio_drop` 2% 는 측정 없이 정했다(이유는 관문 목록에 있다).
