@@ -342,7 +342,7 @@ def metric_stats(args, context):
         page = cloudwatch.get_metric_data(MetricDataQueries=queries, StartTime=end - datetime.timedelta(minutes=minutes),
                                           EndTime=end, ScanBy="TimestampAscending", **({"NextToken": token} if token else {}))
         for result in page["MetricDataResults"]:
-            for at, value in zip(result["Timestamps"], result["Values"]):
+            for at, value in zip(result["Timestamps"], result["Values"], strict=True):
                 yield {"stat": result["Label"], "at": str(at), "value": value}
         token = page.get("NextToken")
         if not token:
