@@ -17,8 +17,10 @@ const RELOADED: i64 = 22;
 const LOADED: i64 = 23;
 
 fn snapshot(id: i64, parent: Option<i64>, summary: Value) -> Value {
-    json!({"snapshot-id": id, "parent-snapshot-id": parent, "timestamp-ms": id * 1000,
-           "manifest-list": format!("s3://lake/t/metadata/snap-{id}.avro"), "summary": summary})
+    let mut snapshot = json!({"snapshot-id": id, "parent-snapshot-id": parent, "timestamp-ms": id * 1000,
+           "manifest-list": format!("s3://lake/t/metadata/snap-{id}.avro")});
+    snapshot["summary"] = summary;
+    snapshot
 }
 
 /// `main` at `OLD` (an edition 202610 load, its batch record and edition copied) and the rebuild's
@@ -136,7 +138,7 @@ fn a_table_whose_branch_is_gone_is_seen_as_stored() -> Outcome {
 }
 
 #[test]
-fn the_committers_commit_for_main_is_made_a_commit_of_the_branch() -> Outcome {
+fn the_committers_commit_for_main_is_made_a_commit_of_the_branch() {
     let (requirements, updates) = onto_branch(
         vec![
             json!({"type": "assert-table-uuid", "uuid": "4f7e0bd6-1d0e-4a51-9f39-0b8f5b6c2a10"}),
@@ -158,11 +160,10 @@ fn the_committers_commit_for_main_is_made_a_commit_of_the_branch() -> Outcome {
         updates[2],
         json!({"action": "set-properties", "updates": {"k": "v"}})
     );
-    Ok(())
 }
 
 #[test]
-fn a_rebuild_starts_on_mains_head_with_an_empty_marked_snapshot() -> Outcome {
+fn a_rebuild_starts_on_mains_head_with_an_empty_marked_snapshot() {
     let body = start_body(
         "r1",
         &RebuildStart {
@@ -188,7 +189,6 @@ fn a_rebuild_starts_on_mains_head_with_an_empty_marked_snapshot() -> Outcome {
     assert_eq!(added["summary"]["total-records"], "0");
     assert_eq!(body["updates"][1]["ref-name"], "rebuild-r1");
     assert_eq!(body["updates"][2]["updates"]["perfectory.rebuild"], "r1");
-    Ok(())
 }
 
 #[test]
