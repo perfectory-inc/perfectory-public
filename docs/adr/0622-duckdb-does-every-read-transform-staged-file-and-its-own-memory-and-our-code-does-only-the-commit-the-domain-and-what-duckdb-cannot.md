@@ -181,3 +181,18 @@ ADR 의 결정), 유지보수 컨테이너 하나가 남는다. 자세한 것은
   - 데이터베이스가 뜨기 전에 준 값은 지켜지지 않았다(duckdb#28211, #28333 이 고침). 엔진을 연 뒤 `SET` 으로 준 값은 2.0.0 에서도 지켜진다.
 - 검사가 아직 맡던 일은 하나였다. "태스크 디스크가 작업이 선언한 파일(`disk_max`)을 담는가"다. AWS 에서는 레인 크기의 디스크와 작업의 `disk_max` 로 미리 정해지는 사실이다. 그래서 계약 시험(`test_aws_collect_lane` `test_a_lanes_task_disk_holds_what_its_job_declares`)이 CI 에서 본다. 2026-12-10 기준 `disk_max` 를 선언한 레인 73개 모두 16 GiB 이상 남는다.
 - 대가: 호스트의 공유 디스크가 이미 가득 찼다면, 이제 여는 때가 아니라 쓰는 중에 ENOSPC 로 드러난다.
+
+## 2026-12-15 덧붙임: 메모리는 가장 큰 부분을 따르고, 순서가 필요 없는 국가 읽기는 순서를 두지 않는다 (W143)
+
+**측정.**
+- 12-10..15 의 메모리·디스크 실패는 모두 엔진 설정이 아니라 문장의 모양에서 났다. 엔진은 이미 `open_engine` 하나로 열린다(테스트 밖에서 `Connection::open*` 을 직접 부르는 곳은 없다). Python Dagster 자산은 DuckDB 를 열지 않는다.
+  - 건물 프로필(`gold_building_profile_versions_build`): 전국 정렬 목록 집계, 그 뒤 전국 조인 넷이 한 문장. 메모리 9.3~9.4 GiB/9.4 GiB, 12-12 에 14번, 12-15 01:52Z 에도 한 번(#2393 배포 전인지는 확인하지 못함; #2386·#2387·#2388·#2393).
+  - 필지 프로필 부분 실행: 두 읽기의 `EXCEPT ALL` 이 스필 디스크를 채웠다(#2402).
+  - `lineage_derive`: 스필 상한 15.3 GiB/15.3 GiB, 12-14..15 에 15번(W129 가 고친다).
+- DuckDB 2.0 공식 문서("How to Tune Workloads" §Limitations)가 디스크로 내리지 못한다고 적은 것: 정렬하는 집계(`list(… ORDER BY …)` 등, 집계 안의 `ORDER BY`), `string_agg`, 그리고 한 문장 안의 여러 blocking 연산자가 함께 넘치는 경우. 같은 문서가 큰 가져오기·내보내기의 첫 처방으로 `preserve_insertion_order = false` 를 든다.
+
+**결정.**
+- 위 연산자를 쓰는 문장은 한 부분(시군구, `kind_versions_parts`) 위에서만 돈다. 시도나 전국 위에서는 돌지 않는다. 그래서 엔진 한도는 나라가 아니라 가장 큰 부분을 따른다. 그 이름과 규칙은 `open_engine` 의 문서에 있다.
+- 두 읽기의 비교는 키마다 행 수와 행 해시 합으로 한다. `EXCEPT ALL` 양쪽은 쓰지 않는다. 크레이트의 두 쪽 비교는 접기 부품 하나(`row_fold`, #2415, W138)로 모였다.
+- 판 빌드의 국가 읽기(`kind_versions_stage::spool`·`spool_base`)는 순서 없이 돈다(`duckdb_parquet_stage::in_any_order`). 그 결과는 시도로 나뉜 스풀과 시도 적재가 다시 읽는 표뿐이다. 순서가 필요한 문장은 `ORDER BY` 를 적는다. 장소 두 레인이 각자 쓰던 `SET preserve_insertion_order` 는 `any_order` 로 옮긴다. 이 설정을 쓰는 곳도 `duckdb_parquet_stage` 하나다(`tools/semgrep/rules/duckdb-settings.yml` 이 막는다).
+- 원천 순서가 필요한 읽기(제공자 CSV, `provider_csv`)는 DuckDB 기본값을 그대로 쓴다. `in_any_order` 는 끝나면(실패해도) 세션의 설정을 되돌린다.
