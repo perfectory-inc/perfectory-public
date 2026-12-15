@@ -49,6 +49,11 @@ data "aws_iam_policy_document" "iam" {
       "cloudtrail:GetTrail",
       "cloudtrail:GetTrailStatus",
       "cloudtrail:ListTags",
+      # The production checks' runner (check-runner.tf): the project with its webhook, the connection (never its token)
+      # and the log group, as a refresh reads them.
+      "codebuild:BatchGetProjects",
+      "codeconnections:GetConnection",
+      "codeconnections:ListTagsForResource",
       "iam:Get*",
       "iam:List*",
       "kms:DescribeKey",
@@ -56,6 +61,9 @@ data "aws_iam_policy_document" "iam" {
       "kms:GetKeyRotationStatus",
       "kms:ListAliases",
       "kms:ListResourceTags",
+      "logs:DescribeLogGroups",
+      "logs:ListTagsForResource",
+      "logs:ListTagsLogGroup",
       "secretsmanager:DescribeSecret",
       "secretsmanager:GetResourcePolicy",
       "secretsmanager:ListSecretVersionIds",

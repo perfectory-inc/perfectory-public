@@ -193,6 +193,21 @@ data "aws_iam_policy_document" "ai_node_guard" {
     actions   = ["cloudtrail:Delete*", "cloudtrail:Put*", "cloudtrail:Remove*", "cloudtrail:Stop*", "cloudtrail:Update*", "s3:Delete*", "s3:Put*", "s3:Replicate*", "s3:Restore*"]
     resources = [local.trail_arn, local.trail_bucket, "${local.trail_bucket}/*"]
   }
+  # The production checks' runner (check-runner.tf): no CI role makes, changes, starts or deletes a build project, a
+  # webhook or a connection, or takes the connection's token (none of the stacks CI applies uses CodeBuild; reads stay,
+  # for the fixed layer's plan), and none writes the runner's log group.
+  statement {
+    sid       = "NeverTheCheckRunner"
+    effect    = "Deny"
+    actions   = local.check_runner_writes
+    resources = ["*"]
+  }
+  statement {
+    sid       = "NeverTheCheckRunnersLog"
+    effect    = "Deny"
+    actions   = local.check_runner_log_writes
+    resources = [local.runner_log, "${local.runner_log}:*"]
+  }
   # Its role goes to Systems Manager alone (an activation), never to a service a CI role could make run something;
   # IamWritesOnlyOnTheManagedNames already keeps its writes off.
   statement {

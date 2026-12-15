@@ -99,3 +99,11 @@ R2 Bronze 표본은 로그인이 아니라 `.env.local` 의 만료 없는 R2 읽
 > 2026-12-12 덧붙임 (W134d, 코디네이터 결정): 검사 `r2-list` 를 더한다. serving 영역(`config/naming.contract.json` areas.serving, `serving/`)의 한 접두사 아래 객체 수와 바이트를 앞쪽 경로 조각(`depth`)별로 센다. 재굽기 비용 측정용이다.
 > R2 자격은 플랫폼의 유일한 경로인 자격 발급기(root ADR-0623 §2)에서 받는다. 검사 전용 읽기 별칭 `prod-check-r2-list` 하나(contract checks.r2_list)가 serving 접두사에만 object-read-only 를 발급하고 쓰기는 주지 않는다. 그 별칭은 check 작업 역할만 invoke 한다.
 > 자격은 작업 안에만 있고, 행에는 접두사·개수·바이트만 담긴다. 적용은 ci 층(SSO)에서 코디네이터가 한다.
+
+> 2026-12-15 덧붙임 (W136, 사장 승인 B): prod-check 의 잡은 GitHub 호스트 러너가 아니라 이 계정의 CodeBuild 호스트 GitHub Actions 러너에서 돈다(계약 `ci.check.runner`, `infra/aws-ci-root` check-runner.tf).
+> 원인: Free 조직의 동시 잡 20개를 공개 저장소의 CI 가 함께 쓴다. 12-15 에 공개 CI 가 그것을 채워(대기 82) start 잡이 몇 시간 러너를 못 받았다. 분 한도(12월 1,233/2,000)나 GitHub 장애는 아니었다. 자가 호스트 러너는 그 한도 밖이다.
+> 러너는 0층이다. perfectory-ops 의 main 에는 PR 관문이 없으므로, 거기서 도는 것을 CI 스택의 병합된 변경이 넓히지 못하게 한다(가드 `NeverTheCheckRunner`·`NeverTheCheckRunnersLog`).
+> 러너의 역할은 자기 빌드 로그 쓰기와 연결 사용뿐이다. 점검이 읽는 것은 그대로 점검 역할(OIDC, main 만)과 점검 작업의 것이다. 그래서 다른 브랜치의 잡이 러너에 와도 읽을 수 있는 것이 없다.
+> 가장 작은 ARM(arm1.small, 서울 빌드 분당 0.00385 USD), 잡마다 새 컨테이너, VPC·특권 모드 없음, 동시 2개, 대기 5분 뒤 버림이다. 서울에는 Lambda 컴퓨트가 없다. 월 예산 경보 10 USD(`infra/aws` main.tf)를 따로 둔다.
+> GitHub 연결은 CodeConnections(AWS Connector for GitHub 앱)라 저장된 토큰이 없다. 처음 한 번 조직 소유자가 콘솔에서 대기 중인 연결을 끝내고 앱을 perfectory-ops 에만 설치한다.
+> 사장은 이것을 개발 기간용으로 본다(계약 `removable: true`). 지울 때는 check-runner.tf·예산·가드 문장을 지우고 prod-check 를 호스트 러너로 돌린다. 한 주 뒤 실제 비용을 보고한다.
