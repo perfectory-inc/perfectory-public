@@ -10,6 +10,7 @@ the rules that keep a breaking change, a hand-written version list and a lying c
 
 import copy
 import importlib.util
+import atexit
 import json
 import os
 import pathlib
@@ -44,6 +45,7 @@ class Fixture:
 
     def __init__(self) -> None:
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="schema-registry-"))
+        atexit.register(shutil.rmtree, self.tmp, True)
         self.platform = self.tmp / "platforms/foundation-platform"
         for part in ("contracts/schema-registry", "contracts/by-pnu-documents"):
             shutil.copytree(PLATFORM / part, self.platform / part)
