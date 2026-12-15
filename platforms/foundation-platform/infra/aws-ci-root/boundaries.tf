@@ -232,6 +232,14 @@ data "aws_iam_policy_document" "workload_boundary" {
     actions   = ["s3:*"]
     resources = [local.state_bucket, "${local.state_bucket}/*"]
   }
+  # The account's trail (trail.tf): a workload role's policy is a CI stack's, so a merged change could grant one a
+  # write to it; the guard holds the CI roles the same way (ai-node.tf NeverTheTrail).
+  statement {
+    sid       = "NeverTheTrail"
+    effect    = "Deny"
+    actions   = ["cloudtrail:Delete*", "cloudtrail:Put*", "cloudtrail:Remove*", "cloudtrail:Stop*", "cloudtrail:Update*", "s3:Delete*", "s3:Put*", "s3:Replicate*", "s3:Restore*"]
+    resources = [local.trail_arn, local.trail_bucket, "${local.trail_bucket}/*"]
+  }
   statement {
     sid       = "NoSharing"
     effect    = "Deny"

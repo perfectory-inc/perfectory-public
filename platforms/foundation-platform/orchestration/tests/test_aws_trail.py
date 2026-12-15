@@ -63,6 +63,10 @@ class TheTrail(unittest.TestCase):
         self.assertEqual(guard["resources"], ["${local.trail_arn}", "${local.trail_bucket}", "${local.trail_bucket}/*"])
         for action in ("cloudtrail:Stop*", "cloudtrail:Delete*", "cloudtrail:Update*", "cloudtrail:Put*", "s3:Put*", "s3:Delete*"):
             self.assertIn(action, guard["actions"])
+        # And on every workload role, whose policies a CI stack writes (2026-12-15 security review).
+        boundary = statements("data.aws_iam_policy_document.workload_boundary", ROOT_STACK)["NeverTheTrail"]
+        self.assertEqual({key: boundary[key] for key in ("effect", "actions", "resources")},
+                         {key: guard[key] for key in ("effect", "actions", "resources")})
         # The guard is on every CI role (test_every_ci_role_carries_the_guard_and_none_can_take_it_off).
         self.assertEqual(body("aws_iam_policy.ai_node_guard", ROOT_STACK)["policy"], "${data.aws_iam_policy_document.ai_node_guard.json}")
 
