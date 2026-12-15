@@ -13,10 +13,8 @@ last_reviewed: 2026-10-14
 
 | 무엇 | 정본 |
 | --- | --- |
-| 작업 | `orchestration/jobs.v1.json` 의 `parcel_registry`(spark 3 자리, 매일 10:10 UTC) |
-| 실행 | `infra/systemd/foundation-parcel-registry.service`(150 분) → `scripts/ops/parcel-registry-cycle.sh` |
+| 작업 | AWS 레인 `parcel_registry`(`config/aws-platform.contract.json` `collect.lanes`, `run-parcel-registry`, handover none; 루트 ADR-0635 덧붙임 B4). 호스트 유닛·스크립트는 2026-12-15 에 지웠다(호스트 은퇴 B2) |
 | 등록 | 발행기의 `probe-parcel-registry` · `load-parcel-registry` (발행기 안의 DuckDB, `parcel_registry_stage`; Spark 없음) |
-| journal | `/var/lib/foundation-platform/lineage-stewardship/parcel-registry/journal.log`(시도마다 `region= parcels= seconds=`) |
 
 ## 예상 (2026-10-14, 실측 전)
 
@@ -28,18 +26,9 @@ last_reviewed: 2026-10-14
 | 시간 | 큰 시도 5–15 분 추정, 전체 1.5–3 시간. 100 분 뒤에는 새 시도를 시작하지 않고 다음 실행이 잇는다 |
 | R2 | 약 4 천만 행(zstd 1.5–2.5 GB). 저장 월 수십 원, 쓰기·읽기 요청 1 원 미만 |
 
-## 감독 실행
+## 실행 확인
 
-시도가 작은 것부터 돈다(첫 실행에서 시간·메모리를 잰다). 감독 실행: 더니어 데이터 흐름 → 예약 작업 → 이 작업 줄의 운영 → "지금 한 번 돌리기", 이유를 적고 누른다(루트 ADR-0282; 꺼진 작업도 된다. 10분 안에 시작하고, 대기열·빌드는 예약 실행처럼 기다린다). 진행은:
-
-```bash
-sudo /opt/perfectory-control/current/platforms/foundation-platform/scripts/ops/by-pnu-pack-operator.sh job status parcel_registry
-```
-
-마지막 줄 `parcel-registry-outcome outcome=changed edition=… registered=<시도들> remaining=<n>`. journal 의 시도별
-`seconds=` 와 Spark 컨테이너의 최대 메모리를 이 표에 실측으로 바꿔 적는다. 가장 큰 시도가 메모리로 죽으면(137) 켜지 않고
-드라이버로 모으는 구조를 다시 연다. 모든 시도가 끝나면 다음 실행은 `unchanged reason=all_registered` 다. 그 뒤
-`enabled: true` PR 을 낸다(ADR-0122 §4).
+AWS 레인의 Dagster 실행 기록과 `/perfectory-platform/dagster` 로그에서 `parcel-registry-outcome` 줄을 본다.
 
 ## 후보 판의 한 걸음 (root ADR-0490 §4a)
 

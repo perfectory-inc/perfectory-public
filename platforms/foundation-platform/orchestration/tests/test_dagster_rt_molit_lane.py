@@ -10,7 +10,6 @@ import importlib.util
 import json
 import os
 import pathlib
-import subprocess
 import sys
 import tempfile
 import textwrap
@@ -24,7 +23,6 @@ sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster"))
 HAS_DAGSTER = importlib.util.find_spec("dagster") is not None
 NEEDS_DAGSTER = "requires dagster (the CI dagster-observe lane runs it)"
 DAGSTER = PLATFORM / "orchestration" / "dagster"
-SPARK_JOB = PLATFORM / "infra" / "lakehouse" / "spark" / "jobs" / "rt_molit_real_transaction.py"
 
 
 def pipes_line(method, params):
@@ -38,18 +36,6 @@ class NoHostTest(unittest.TestCase):
             code = "\n".join(line for line in text.split('"""')[2].splitlines() if not line.lstrip().startswith("#"))
             for forbidden in ("/var/lib", "/opt/", "/etc/", "/data/", "systemctl", "journal", ".service", "ssh"):
                 self.assertNotIn(forbidden, code, f"{module} names {forbidden}")
-
-    @unittest.skipUnless(HAS_DAGSTER, NEEDS_DAGSTER)
-    def test_the_plan_is_the_spark_jobs(self):
-        # Until the Spark job is deleted the two must plan the same table and sources.
-        import rt_molit_lane as lane
-
-        made = subprocess.run([sys.executable, "-I", str(SPARK_JOB), "tables"], capture_output=True, text=True,
-                              encoding="utf-8", check=True)
-        table, slugs = made.stdout.split()
-        self.assertEqual([(t, s) for _name, t, s in lane.plans()], [(table, slugs)])
-        contract = json.loads(lane.CONTRACT.read_text(encoding="utf-8"))
-        self.assertEqual(lane.window(), (contract["silver_load"]["window_days"], contract["silver_load"]["max_objects"]))
 
 
 @unittest.skipUnless(HAS_DAGSTER, NEEDS_DAGSTER)

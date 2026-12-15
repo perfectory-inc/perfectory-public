@@ -7,9 +7,9 @@ last_reviewed: 2026-10-14
 
 # 행정경계 원천 변환 레인
 
-2026-09-05 첫 발행 때 ai-server 셸에서 손으로 돌던 단계의 저장소 사본이다. 2026-10-14 부터 아래 순서 전부를
-예약 작업 `admin_boundary_release`(`scripts/ops/admin-boundary-release.sh`, 루트 ADR-0236)가 돈다: 매일 수집이
-`boundary_emd` 를 받고, 작업이 새 회차를 알아보고 1–4 를 한다. 손으로 돌릴 일은 아래 "예약 작업"의 감독 실행뿐이다.
+2026-09-05 첫 발행 때 ai-server 셸에서 손으로 돌던 단계의 저장소 사본이다. 호스트 예약 작업 `admin_boundary_release` 는
+2026-12-15 에 지웠다(호스트 은퇴 B2). 새 회차는 같은 id 의 AWS 레인(`run-administrative-boundary`, 루트 ADR-0635 덧붙임 B4c)이
+발행기 안의 이식본으로 받는다. 아래 순서는 그 이식본이 옮긴 단계의 기록이다.
 
 ## 순서
 
@@ -29,35 +29,10 @@ last_reviewed: 2026-10-14
    — `silver.administrative_boundary` 에 회차 스냅숏을 덧붙인다. 코드가 바뀐 동은 옛 동의 id 를 잇는다.
    "새 법정동코드 ← 옛 법정동코드"는 코드 변경표의 view 로 읽는다(루트 ADR-0145, 리→읍면 올림 포함).
    손으로 만드는 선행 코드 파일은 없다. 동 둘이 하나로 합쳐졌으면 필지 스냅숏에서 필지를 더 많이 가진 쪽이 id 를 잇는다.
-   그다음 `infra/lakehouse/spark/jobs/place_id_release_to_gold.py --unit admin --release-id admin-<UTC 시각> --previous-release-id <앞 release_id> --allow-non-smoke-write`
-   — 그 회차의 발행 ID 목록·ID↔코드 연결표·ID 변경 내역을 Gold 에 낸다(루트 ADR-0113 8항). 앞 `release_id` 는
-   `gold.place_id_registry` 의 `unit = 'admin'` 행에 있다(2026-09 회차: `admin-<YYYYMMDD>T<HHMMSS>Z` 꼴).
-   예약 작업은 `--previous-release-id` 없이 돈다: 스크립트가 Silver 의 모든 회차를 차례로 읽어 변경 내역을 만든다.
+   발행 ID 는 place-id 판 레인(`gold_place_id_versions_build`)이 낸다(W129).
 4. `scripts/ops/map-edit-fold.sh admin` 을 `FOUNDATION_MAP_EDIT_FOLD_FORCE=1` 로 — Gold 서빙본과 타일을 새로 굽는다.
 
 2026-09 회차 실측: 5,067개 동(7월과 같은 수), 16개 시도 파일(29·46 대신 12), 개편 동 703개 전부 옛 id 상속.
-
-## 예약 작업
-
-`orchestration/jobs.v1.json` 의 `admin_boundary_release`(spark 3 자리, `started_by: inputs` — 매일 수집이 새 파일을 받은
-실행 뒤, 대체 09:30 UTC). 2026-10-14 감독 실행(40 초, `unchanged reason=already_loaded round=202609`) 뒤 켰다. 감독 실행은
-그때는 운영자 스크립트의 `job start` 로 했다. 이제는 더니어 데이터 흐름 → 예약 작업 → 이 작업 줄의 운영 → "지금 한 번 돌리기", 이유를 적고 누른다(루트 ADR-0282; 꺼진 작업도 된다. 10분 안에 시작하고, 대기열·빌드는 예약 실행처럼 기다린다). 진행은:
-
-```bash
-sudo /opt/perfectory-control/current/platforms/foundation-platform/scripts/ops/by-pnu-pack-operator.sh job status admin_boundary_release
-```
-
-마지막 줄 `admin-boundary-release-outcome outcome=… reason=…` 과 `foundation-job-outcome …` 를 본다.
-
-| reason | 뜻 |
-| --- | --- |
-| `already_loaded round=<YYYYMM>` | Silver 가 그 회차를 이미 가졌다. 받은 ZIP·변환본은 지운다 |
-| `incomplete_round` | 공식 코드 목록의 시도 중 그 회차 파일이 없는 곳이 있다. 다음 날 다시 본다 |
-| `no_round` | 경계 레이어를 가진 ZIP 이 없다(수집 전) |
-| (changed) `round=… snapshot=… rows=…` | 덧붙이고, 발행 ID 를 내고, 타일을 다시 구웠다 |
-
-통과하면 `enabled: true` PR 을 낸다(ADR-0122 §4). 작업 폴더는
-`/var/lib/foundation-platform/map-edit-fold/lakehouse/admin-boundary-release/<시각>`, journal 은 그 위 `admin-boundary-release/journal.log`.
 
 ## 매개변수
 

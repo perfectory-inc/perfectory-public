@@ -19,12 +19,11 @@ SCHEMA_VERSION = 2
 DATA_RELATION = "feeds"
 # ADR-0288 §1: a parcel source (a silver table carrying `pnu`, fed from a source) reaches the current
 # pnu only through the one place-identity resolver, never by copying the source code. These are the
-# via steps that count as that resolver (address_pnu is 경매's path, converging under ADR-0288 §3).
+# via step that counts as that resolver: the place-identity stage in DuckDB inside the publisher (root
+# ADR-0559, ADR-0646). Its Spark forms (place_identity_resolver.py, address_pnu.py) were deleted with the
+# host's Spark loads (host retirement B2, 2026-12-15).
 RESOLVER_VIA = {
-    "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_identity_resolver.py",
-    # The same resolver in DuckDB inside the publisher (root ADR-0559): the loads that left Spark.
     "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs",
-    "platforms/foundation-platform/infra/lakehouse/spark/jobs/address_pnu.py",
 }
 # ADR-0483 (ADR-0288 §5): the stable place id is the join key of every parcel source. A PNU-keyed Gold
 # that a resolver-placed Silver feeds carries `place_id`, read from the place-id bridge by a feeds edge.

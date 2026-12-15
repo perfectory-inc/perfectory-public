@@ -284,7 +284,11 @@
         }
       },
       "place_id_release_to_gold": {
-        "wave": 3
+        "moved": {
+          "pull_request": 1630,
+          "rows": null,
+          "fingerprint": null
+        }
       },
       "place_reference_queue_to_gold": {
         "moved": {
@@ -311,7 +315,11 @@
         "wave": 2
       },
       "rt_molit_real_transaction": {
-        "wave": 1
+        "moved": {
+          "pull_request": 1741,
+          "rows": null,
+          "fingerprint": null
+        }
       },
       "silver_scalar_handoff_to_lakehouse": {
         "moved": {
