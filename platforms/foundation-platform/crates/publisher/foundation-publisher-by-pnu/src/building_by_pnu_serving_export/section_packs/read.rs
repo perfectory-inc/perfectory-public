@@ -98,7 +98,7 @@ impl PackView {
 }
 
 /// A section generation's parts index, holding it to the key and bytes the manifest names.
-async fn read_parts(
+pub(super) async fn read_parts(
     store: &ByPnuServingStore,
     lane: ByPnuLane,
     section: &str,

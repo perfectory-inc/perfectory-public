@@ -321,10 +321,6 @@ pub struct PackEntry {
     /// counted, not listed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pnus: Vec<String>,
-    /// The pack's first key: a request for it reads this pack's head, so the run's publish warms
-    /// the head through the live hostname with it (root ADR-0154, 2026-12-15 addendum).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub first_key: Option<String>,
     pub outcome: String,
 }
 
@@ -1467,10 +1463,11 @@ async fn write_pack(run: &Run<'_>, laid: LaidOut) -> anyhow::Result<PackEntry> {
     let (unit, documents, deleted) = (unit.as_str(), documents.as_slice(), deleted.as_slice());
     let patch = run.config.patch.as_ref().map(|patch| patch.patch);
     let generation = run.plan.generation(&section)?;
-    let keys = entries(documents, deleted);
-    let first_key = keys.first().map(|(pnu, _)| (*pnu).to_owned());
     let pnus = if patch.is_some() {
-        keys.iter().map(|(pnu, _)| (*pnu).to_owned()).collect()
+        entries(documents, deleted)
+            .iter()
+            .map(|(pnu, _)| (*pnu).to_owned())
+            .collect()
     } else {
         Vec::new()
     };
@@ -1491,7 +1488,6 @@ async fn write_pack(run: &Run<'_>, laid: LaidOut) -> anyhow::Result<PackEntry> {
         documents: u64::try_from(documents.len())?,
         tombstones: u64::try_from(deleted.len())?,
         pnus,
-        first_key,
         outcome: if created { "created" } else { "reused" }.to_owned(),
     })
 }
