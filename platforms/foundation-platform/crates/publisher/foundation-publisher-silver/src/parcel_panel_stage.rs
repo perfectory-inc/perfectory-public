@@ -259,17 +259,10 @@ SELECT (SELECT count(*) - count(DISTINCT pnu) FROM valid_characteristics), \
 /// ([`KindVersionsStage::changed_keys_sql`]): the parcels zoned by a zone code whose anchor moved,
 /// the served parcels of a 법정동 whose name moved, and the PNUs whose latest official PNU moved or
 /// whose official code's name moved, on either side. It reads the two sides'
-/// spools nationally (`@dir@`) and the lookups `prepare` left for both.
+/// spools nationally (`@dir@`) and the lookups `prepare` left for both; `@anchors@`, `@names@` and
+/// `@relabels@` are each lookup's keys that moved ([`crate::row_fold::changed_keys_sql`]).
 const CHANGED_KEYS_SQL: &str = "\
-WITH moved_anchors AS (SELECT DISTINCT zone_code FROM ( \
-  (SELECT * FROM zone_anchors EXCEPT SELECT * FROM zone_anchors_old) \
-  UNION ALL (SELECT * FROM zone_anchors_old EXCEPT SELECT * FROM zone_anchors))), \
-moved_names AS (SELECT DISTINCT code FROM ( \
-  (SELECT * FROM legal_dong_names EXCEPT SELECT * FROM legal_dong_names_old) \
-  UNION ALL (SELECT * FROM legal_dong_names_old EXCEPT SELECT * FROM legal_dong_names))), \
-moved_relabels AS (SELECT DISTINCT pnu FROM ( \
-  (SELECT * FROM relabels EXCEPT SELECT * FROM relabels_old) \
-  UNION ALL (SELECT * FROM relabels_old EXCEPT SELECT * FROM relabels))) \
+WITH moved_anchors AS (@anchors@), moved_names AS (@names@), moved_relabels AS (@relabels@) \
 SELECT pnu FROM moved_relabels \
 UNION ALL SELECT pnu FROM relabels WHERE substr(official_pnu, 1, 10) IN (SELECT code FROM moved_names) \
 UNION ALL SELECT pnu FROM relabels_old WHERE substr(official_pnu, 1, 10) IN (SELECT code FROM moved_names) \
@@ -479,7 +472,17 @@ impl KindVersionsStage for ParcelPanel {
     }
 
     fn changed_keys_sql(&self) -> Option<String> {
-        Some(CHANGED_KEYS_SQL.to_owned())
+        let moved = |key: &str, lookup: &str| {
+            crate::row_fold::changed_keys_sql(&[key], lookup, &format!("{lookup}_old"))
+        };
+        Some(fill(
+            CHANGED_KEYS_SQL,
+            &[
+                ("anchors", &moved("zone_code", "zone_anchors")),
+                ("names", &moved("code", "legal_dong_names")),
+                ("relabels", &moved("pnu", "relabels")),
+            ],
+        ))
     }
 
     fn row_sets(&self) -> Vec<RowSet> {

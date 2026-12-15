@@ -1,0 +1,36 @@
+# Two sides are compared in the Silver publisher only through `row_fold::changed_keys_sql`: each side
+# folded per key to its row count and the sum of its rows' hashes. No SQL of the crate takes a
+# row-wise difference of two sides with `EXCEPT` (or `EXCEPT ALL`).
+#
+# Prevents: 2026-12-12..15 the parcel profile's partial runs (gold_parcel_panel_versions_build) failed
+# four times after 70+ minutes each: `kind_versions_stage::targets_from_spools` compared the two
+# reads of each spool with a symmetric `EXCEPT ALL`, which held every row of a 시도 from both sides
+# at once and spilled the zonings of 시도 41 until the 50 GiB task disk was full (#2402). The same
+# shape sat in five other places of the crate (the editions compare of the court auction load, the
+# parcel panel's anchor, name and relabel compares, the real transaction months, the 법정동 change
+# table), each safe only while its sides stayed small.
+#
+# Threat model: honest-mistake detection (root ADR-0027). The prevention is the shared fold and its
+# tests (`row_fold/tests.rs`); this rule only stops the row-wise form being written again. Does not
+# prevent: a difference built at run time from pieces, an anti-join that holds one whole side, or a
+# comparison outside this crate (the Lakekeeper acceptance probes and the unit price publication in
+# Postgres are listed in the PR that added this rule). Comment lines and test files are left out.
+rules:
+  - id: two-sides-are-compared-by-the-shared-fold
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This compares two sides row by row with EXCEPT, which holds every row of both in the engine
+      and filled the parcel profile's task disk (2026-12-12..15, #2402). Use
+      row_fold::changed_keys_sql(keys, left, right): per key, the row count and the sum of row hashes.
+    paths:
+      include:
+        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/**/*.rs
+        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/**/*.sql
+        - /tools/semgrep/rules/two-sides-are-compared-by-the-shared-fold.rs
+      exclude:
+        - "**/tests.rs"
+        - "**/tests/**"
+        - "**/*_tests.rs"
+        - "**/fixtures/**"
+    pattern-regex: (?m)^(?![ \t]*(?://|--)).*\bEXCEPT\b

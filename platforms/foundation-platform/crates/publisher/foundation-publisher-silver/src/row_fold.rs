@@ -1,0 +1,49 @@
+//! The keys whose rows differ between two relations, found by folding each side, never by a
+//! row-wise difference of both.
+//!
+//! Each side is folded per key to its row count and the sum of its rows' hashes, and the keys whose
+//! folds differ, or that one side lacks, are kept. A row-wise `EXCEPT` of two sides holds every row
+//! of both in the engine at once: on 2026-12-12..15 the parcel profile's partial runs filled their
+//! 50 GiB task disk spilling the zonings of 시도 41 that way (#2402). The fold holds one row per key
+//! and side instead. Every comparison of two sides in this crate goes through here; the rule
+//! `tools/semgrep/rules/two-sides-are-compared-by-the-shared-fold.yml` refuses an `EXCEPT`
+//! anywhere else.
+//!
+//! The sides are stacked `UNION ALL BY NAME`, so their columns take one type as `EXCEPT` gave them
+//! (an `INTEGER` and a `BIGINT` of the same value hash alike) and a column one side lacks reads as
+//! null on it. Keys group with nulls equal, as `EXCEPT` matched them. Duplicates count: a row held
+//! twice on one side and once on the other differs. Two different row multisets of one key whose
+//! hash sums collide read as unchanged, the price of not holding the rows.
+
+/// The query of `keys` of every key whose rows differ between `left` and `right`.
+///
+/// `left` and `right` are relations as `FROM` takes them: a table, a table function such as
+/// `read_parquet(...)` or a parenthesized query. With no `keys` the sides are compared whole: the
+/// query gives one row (`changed`) when they differ and none when they hold the same rows.
+#[must_use]
+pub fn changed_keys_sql(keys: &[&str], left: &str, right: &str) -> String {
+    let grouped = if keys.is_empty() {
+        String::new()
+    } else {
+        format!("{}, ", keys.join(", "))
+    };
+    let folds = format!(
+        "SELECT {grouped}fold_side, count(*) AS fold_rows, \
+         sum(hash(*COLUMNS(* EXCLUDE (fold_side)))::HUGEINT) AS fold_hash \
+         FROM (SELECT *, 0 AS fold_side FROM {left} \
+               UNION ALL BY NAME SELECT *, 1 AS fold_side FROM {right}) \
+         GROUP BY {grouped}fold_side"
+    );
+    let (out, group) = if keys.is_empty() {
+        ("1 AS changed".to_owned(), String::new())
+    } else {
+        (keys.join(", "), format!("GROUP BY {} ", keys.join(", ")))
+    };
+    format!(
+        "SELECT {out} FROM ({folds}) {group}\
+         HAVING count(*) = 1 OR min(fold_rows) <> max(fold_rows) OR min(fold_hash) <> max(fold_hash)"
+    )
+}
+
+#[cfg(test)]
+mod tests;

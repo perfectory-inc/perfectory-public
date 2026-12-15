@@ -537,8 +537,8 @@ impl KindVersionsStage for RealTransactionKind {
         Some(format!(
             "SELECT s.pnu FROM read_parquet('@dir@/served/*/*.parquet', hive_partitioning = false) s \
              WHERE substr(s.pnu, 1, {digits}) IN ({parts}) \
-                OR EXISTS (SELECT * FROM {MONTHS} EXCEPT SELECT * FROM {MONTHS}_old) \
-                OR EXISTS (SELECT * FROM {MONTHS}_old EXCEPT SELECT * FROM {MONTHS})"
+                OR EXISTS ({months})",
+            months = crate::row_fold::changed_keys_sql(&[], MONTHS, &format!("{MONTHS}_old"))
         ))
     }
 

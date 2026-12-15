@@ -1,13 +1,15 @@
 -- The staged rows of an editions table compared by whole list (root ADR-0540 §3): a group (`per`)
 -- whose staged list is new or differs from the rows of its newest edition is appended whole, an
 -- unchanged one appends nothing, so a group's newest edition is always its last read's list. It was
--- the Spark load's `changed_editions`, which compared the sorted hashes of each row's null-ness and
--- values: the two `EXCEPT ALL` (which take nulls as equal) are the same comparison without the hash.
+-- the Spark load's `changed_editions`, which compared the hashes of each group's rows; {moved} is the
+-- crate's one fold of two sides (`row_fold::changed_keys_sql`): per group, the row count and the sum
+-- of the rows' hashes, with nulls equal.
 -- The newest edition is `platform_contracts.newest_edition`'s: per group, the edition with the
 -- greatest maxima of `newest_first`, compared in turn; a tie refuses the load (checked by the caller).
 -- Parameters: {source} (the table at the pinned head, or a query of none), {staged}, {out}, {per},
 -- {edition}, {maxima} (`max(x) AS m0, …`), {order} (`m0 DESC NULLS LAST, …`), {content},
--- {per_match} (`r.x IS NOT DISTINCT FROM s.x` per group column), {columns}.
+-- {per_match} (`r.x IS NOT DISTINCT FROM s.x` per group column), {columns}, {moved} (the groups whose
+-- {content} differs between {staged} and {out}_current).
 -- {source} is read inside a subquery: the caller names the table at its pinned head with DuckDB's
 -- time travel clause, which takes no alias after it (2026-11-23: the first load onto a table that already
 -- held editions failed on `... r`). This file reads no snapshot itself: the caller's read is the one the
@@ -29,11 +31,7 @@ WHERE EXISTS (SELECT 1 FROM {out}_editions s WHERE {per_match}
               AND r.{edition} IS NOT DISTINCT FROM s.{edition});
 
 CREATE OR REPLACE TEMP TABLE {out}_moved AS
-SELECT DISTINCT {per} FROM (
-  (SELECT {per}, {content} FROM {staged} EXCEPT ALL SELECT {per}, {content} FROM {out}_current)
-  UNION ALL
-  (SELECT {per}, {content} FROM {out}_current EXCEPT ALL SELECT {per}, {content} FROM {staged})
-);
+{moved};
 
 CREATE OR REPLACE TEMP TABLE {out} AS
 SELECT s.* FROM {staged} s

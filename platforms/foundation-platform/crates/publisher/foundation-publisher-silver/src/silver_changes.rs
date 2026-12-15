@@ -240,10 +240,23 @@ pub(crate) fn changed_editions_of(
         .map(|index| format!("m{index} DESC NULLS LAST"))
         .collect::<Vec<_>>()
         .join(", ");
+    let compared = |side: &str| {
+        format!(
+            "(SELECT {}, {} FROM {side})",
+            per.join(", "),
+            content.join(", ")
+        )
+    };
+    let moved = crate::row_fold::changed_keys_sql(
+        per,
+        &compared(staged),
+        &compared(&format!("{out}_current")),
+    );
     stage
         .connection()
         .execute_batch(
             &EDITIONS_SQL
+                .replace("{moved}", &moved)
                 .replace("{source}", &source)
                 .replace("{staged}", staged)
                 .replace("{out}", out)
