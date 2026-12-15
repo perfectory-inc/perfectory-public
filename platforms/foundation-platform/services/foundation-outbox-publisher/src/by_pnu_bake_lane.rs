@@ -31,7 +31,9 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::takeover_report;
+use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::{
+    takeover_report, warm,
+};
 use foundation_publisher_by_pnu::by_pnu_serving_manifest_publish;
 use foundation_publisher_core::{
     by_pnu_gateway_contract::{ByPnuLane, BASIN_SETTINGS},
@@ -105,7 +107,12 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
                 TokenHandover::none()
             }),
     };
-    let mut findings = pipes::Findings::default();
+    // A run that publishes no pack leaves no head cold: its heads_warm check passes on 0 of 0.
+    let mut findings = pipes::Findings {
+        heads_warmed: Some(0),
+        heads_unwarmed: Some(0),
+        ..pipes::Findings::default()
+    };
     let mut takeover = None;
     let word = bake.run(&mut findings, &mut takeover)?;
     // The Gold head it read and what the served packs reflect at its end: the shared check
@@ -433,6 +440,10 @@ impl Lane {
         ));
         self.publish(&publish_env)?;
         findings.served_snapshot = Some(gold.clone());
+        self.warm(
+            &warm::warm_keys(shards.iter().map(|(_, summary)| summary)),
+            findings,
+        );
         let withheld: Vec<String> = shards
             .iter()
             .flat_map(|(_, summary)| summary["withheld"].as_array().cloned().unwrap_or_default())
@@ -563,6 +574,33 @@ impl Lane {
             std::thread::sleep(std::time::Duration::from_secs(RETRY_SECONDS));
         }
         bail!("shard {prefix} did not bake in {ATTEMPTS} attempts; nothing was published")
+    }
+
+    /// Reads the head of every pack the run published through the live hostname, now that the lane
+    /// serves them (root ADR-0154, 2026-12-15 addendum). The packs are served either way: a failed
+    /// read is the `heads_warm` check's warning, not the run's failure.
+    fn warm(&self, keys: &[String], findings: &mut pipes::Findings) {
+        let started = std::time::Instant::now();
+        let warmed = block_on(warm::warm(self.lane, keys)).unwrap_or_else(|error| {
+            self.log(&format!(
+                "could not warm the published pack heads: {error:#}"
+            ));
+            warm::Warmed {
+                unwarmed: u64::try_from(keys.len()).unwrap_or(u64::MAX),
+                ..warm::Warmed::default()
+            }
+        });
+        self.log(&format!(
+            "warmed {} of {} published pack heads through the live hostname in {:.0} s",
+            warmed.warmed,
+            keys.len(),
+            started.elapsed().as_secs_f64()
+        ));
+        for failure in &warmed.failures {
+            self.log(&format!("  not warmed: {failure}"));
+        }
+        findings.heads_warmed = Some(warmed.warmed);
+        findings.heads_unwarmed = Some(warmed.unwarmed);
     }
 
     fn publish(&self, env: &[(String, OsString)]) -> anyhow::Result<()> {
