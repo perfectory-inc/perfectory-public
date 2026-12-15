@@ -1,7 +1,7 @@
 """Every Lakekeeper table carries three checks after each load (scripts/ops/data-quality-check.py check_table_health,
 orchestration/dagster/table_health.py, root ADR-0609 addendum 2026-12-15): one current row per key, no 시도 losing its
-rows, and the resolver's placed and inferred rows not worsening. The SQL runs here on DuckDB over synthetic rows (codes
-99…, 98…): the lakehouse is a fake of `lakehouse-query`, Dagster's previous evaluation a fake of its event log.
+rows, and the resolver's placed and inferred rows not worsening. The SQL runs here on DuckDB over synthetic rows (PNUs in the
+repository-reserved 99999 range, 시도 codes 98 and 97 in their own column): the lakehouse is a fake of `lakehouse-query`, Dagster's previous evaluation a fake of its event log.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ def contract(rules):
 
 
 KEYED = {"type": "library", "metric": "duplicateValues", "arguments": {"properties": ["pnu"]}, "mustBe": 0}
-ROWS = {"type": "custom", "engine": "foundation", "implementation": {"check": "rows_by_sido", "property": "pnu"}}
+ROWS = {"type": "custom", "engine": "foundation", "implementation": {"check": "rows_by_sido", "property": "sido_code"}}
 PLACED = {"type": "custom", "engine": "foundation",
           "implementation": {"check": "resolution", "identity": "place_id", "estimated": "method_kind", "group": "source"}}
 
@@ -46,9 +46,11 @@ class TheTableChecks(unittest.TestCase):
         """One check_table_health run: `rows` (pnu, place_id, method_kind, source, row_state) as the table at
         `snapshot`, `previous` {check: (passed, metadata)} as Dagster's newest evaluations."""
         con = duckdb.connect()
-        con.execute("CREATE TABLE t (pnu VARCHAR, place_id VARCHAR, method_kind VARCHAR, source VARCHAR, row_state VARCHAR)")
+        con.execute("CREATE TABLE t (pnu VARCHAR, place_id VARCHAR, method_kind VARCHAR, source VARCHAR, row_state VARCHAR, "
+                    "sido_code VARCHAR)")
         if rows:
-            con.executemany("INSERT INTO t VALUES (?, ?, ?, ?, ?)", rows)
+            con.executemany("INSERT INTO t VALUES (?, ?, ?, ?, ?, ?)", [(*row, row[0][:2]) if len(row) == 5 else row
+                                                                      for row in rows])
         con.execute("CREATE TABLE c (kind VARCHAR, old_code VARCHAR, new_code VARCHAR)")
         if changes:
             con.executemany("INSERT INTO c VALUES ('pair', ?, ?)", changes)
@@ -75,8 +77,8 @@ class TheTableChecks(unittest.TestCase):
         return {check: (passed, severity, metadata) for _table, check, passed, severity, metadata in reports}, queries
 
     def test_a_load_that_loses_a_sido_is_refused_and_one_renumbered_is_not(self):
-        before = [(f"99{i:017d}", None, None, None, "current") for i in range(1000)]
-        before += [(f"98{i:017d}", None, None, None, "current") for i in range(1000)]
+        before = [(f"99999{i:014d}", None, None, None, "current", "99") for i in range(1000)]
+        before += [(f"99999{i + 1000:014d}", None, None, None, "current", "98") for i in range(1000)]
         first, _ = self.run_checks(before, [ROWS])
         passed, _, metadata = first["contract_rows_by_sido"]
         self.assertTrue(passed, "the first evaluation has nothing to compare")
@@ -90,14 +92,14 @@ class TheTableChecks(unittest.TestCase):
         self.assertEqual(severity, "ERROR", "a lost region blocks what reads the table")
         self.assertEqual(json.loads(metadata["shrunk_groups"]), {"98": [1000, 400]})
 
-        moved = before[:1000] + [("97" + pnu[2:], *rest) for pnu, *rest in before[1000:]]
+        moved = before[:1000] + [(*row[:5], "97") for row in before[1000:]]
         found, _ = self.run_checks(moved, [ROWS], previous, changes=[("9800000000", "9700000000")])
         self.assertTrue(found["contract_rows_by_sido"][0], "the change table moved 98 to 97")
         found, _ = self.run_checks(moved, [ROWS], previous)
         self.assertFalse(found["contract_rows_by_sido"][0], "no pair: a 시도 gone is a 시도 lost")
 
     def test_a_few_removals_pass(self):
-        before = [(f"99{i:017d}", None, None, None, "current") for i in range(10_000)]
+        before = [(f"99999{i:014d}", None, None, None, "current") for i in range(10_000)]
         first, _ = self.run_checks(before, [ROWS])
         previous = {(TABLE, "contract_rows_by_sido"): (True, {**first["contract_rows_by_sido"][2], "snapshot_id": "6"})}
         removed = before[:9_950] + [(pnu, None, None, None, "removed") for pnu, *_ in before[9_950:]]
@@ -112,16 +114,16 @@ class TheTableChecks(unittest.TestCase):
         self.assertEqual([sql for _, sql in queries if not sql.startswith("DESCRIBE")], [])
 
     def test_shared_keys_are_counted_and_named(self):
-        rows = [("9900000000000000001", None, None, None, "current")] * 2 + [("9900000000000000002", None, None, None, "current")]
+        rows = [("9999900000000000001", None, None, None, "current")] * 2 + [("9999900000000000002", None, None, None, "current")]
         found, _ = self.run_checks(rows, [KEYED])
         passed, severity, metadata = found["contract_key_unique"]
         self.assertFalse(passed)
         self.assertEqual(severity, "WARN")
         self.assertEqual((metadata["duplicated_keys"], metadata["duplicated_rows"]), (1, 2))
-        self.assertIn("9900000000000000001", metadata["sample"])
+        self.assertIn("9999900000000000001", metadata["sample"])
 
     def test_more_inferred_places_of_a_source_fail(self):
-        official = [(f"99{i:017d}", f"p{i}", "official", "land", "current") for i in range(1000)]
+        official = [(f"99999{i:014d}", f"p{i}", "official", "land", "current") for i in range(1000)]
         first, _ = self.run_checks(official, [PLACED])
         self.assertTrue(first["contract_resolution"][0])
         previous = {(TABLE, "contract_resolution"): (True, {**first["contract_resolution"][2], "snapshot_id": "6"})}
