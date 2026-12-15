@@ -6,6 +6,7 @@ import json
 import unittest
 from pathlib import Path
 
+import aws_stack
 from aws_stack import body, statements
 
 PLATFORM = Path(__file__).resolve().parents[2]
@@ -47,6 +48,14 @@ class TheTrail(unittest.TestCase):
             self.assertEqual(statement["condition"], [{"test": "StringEquals", "variable": "aws:SourceArn", "values": ["${local.trail_arn}"]}], sid)
         self.assertEqual(policy["CloudTrailWritesThisAccountsLogs"]["resources"], ["${local.trail_bucket}/AWSLogs/${local.account}/*"])
         self.assertEqual(policy["OnlyOverTls"]["effect"], "Deny")
+
+    def test_every_bucket_block_of_the_fixed_layer_is_the_trails(self) -> None:
+        # test_aws_ci_identity holds every aws_s3_bucket kind of the layer by NeverTheTrail, which names this bucket only.
+        made = aws_stack.stack(ROOT_STACK)["resource"]
+        for kind, blocks in made.items():
+            if kind.startswith("aws_s3_bucket"):
+                self.assertEqual(set(blocks), {"trail"}, kind)
+        self.assertEqual(set(made["aws_cloudtrail"]), {"management"})
 
     def test_no_ci_role_may_stop_change_or_delete_the_trail_or_write_its_bucket(self) -> None:
         guard = statements("data.aws_iam_policy_document.ai_node_guard", ROOT_STACK)["NeverTheTrail"]
