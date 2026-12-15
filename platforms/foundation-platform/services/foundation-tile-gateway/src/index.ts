@@ -97,11 +97,46 @@ function positiveInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
-async function patchState(bucket: Pick<R2Bucket, "get">, sourceId: string): Promise<PatchState | null> {
+// The manifest's checked state is also shared by every isolate of the colo (the edge cache), with the time R2 answered
+// it, so a state is never older than manifest_cache_seconds wherever it is read (root ADR-0470): each new isolate
+// otherwise read the manifest from R2 before its first patched tile (W139c).
+const manifestCacheOrigin = `https://${policy.worker_name}.invalid/patch-manifest/`;
+const READ_AT_HEADER = "X-Read-At";
+
+function rememberState(key: string, at: number, state: PatchState | null): void {
+  manifestCache.delete(key);
+  manifestCache.set(key, { at, state });
+  if (manifestCache.size > 64) manifestCache.delete(manifestCache.keys().next().value as string);
+}
+
+async function sharedState(key: string, now: number): Promise<{ at: number; state: PatchState | null } | null> {
+  const cached = await caches.default.match(new Request(`${manifestCacheOrigin}${key}`));
+  if (cached === undefined) return null;
+  const at = Number(cached.headers.get(READ_AT_HEADER));
+  if (!Number.isSafeInteger(at) || now - at >= patches.manifest_cache_seconds * 1000 || at > now) {
+    void cached.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  return { at, state: (await cached.json()) as PatchState | null };
+}
+
+// The state, and `share`, which puts a state read from R2 in the edge cache once the tile it decided was served: a
+// manifest naming an absent patch is a broken publish and is never shared.
+async function patchState(
+  bucket: Pick<R2Bucket, "get">,
+  sourceId: string,
+  ctx: ExecutionContext,
+): Promise<{ state: PatchState | null; share: () => void }> {
+  const none = () => undefined;
   const key = `${objectRoot}/${sourceId}${patches.manifest_suffix}`;
   const now = Date.now();
   const hit = manifestCache.get(key);
-  if (hit !== undefined && now - hit.at < patches.manifest_cache_seconds * 1000) return hit.state;
+  if (hit !== undefined && now - hit.at < patches.manifest_cache_seconds * 1000) return { state: hit.state, share: none };
+  const shared = await sharedState(key, now);
+  if (shared !== null) {
+    rememberState(key, shared.at, shared.state);
+    return { state: shared.state, share: none };
+  }
   const object = await bucket.get(key);
   let state: PatchState | null = null;
   if (object !== null) {
@@ -118,10 +153,11 @@ async function patchState(bucket: Pick<R2Bucket, "get">, sourceId: string): Prom
     }
     state = { generation: manifest.generation, patchGeneration: patch === null ? null : patch.generation as number };
   }
-  manifestCache.delete(key);
-  manifestCache.set(key, { at: now, state });
-  if (manifestCache.size > 64) manifestCache.delete(manifestCache.keys().next().value as string);
-  return state;
+  rememberState(key, now, state);
+  const share = () => ctx.waitUntil(caches.default.put(new Request(`${manifestCacheOrigin}${key}`), new Response(JSON.stringify(state), {
+    headers: { "Cache-Control": `max-age=${patches.manifest_cache_seconds}`, [READ_AT_HEADER]: String(now) },
+  })));
+  return { state, share };
 }
 
 // Whether the patch archive holds z/x/y, read from its (cached) directories without the tile bytes,
@@ -290,7 +326,7 @@ async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Pro
   let cacheUrl = `${request.url}?v=${policy.cache_key_revision}`;
   let patchedTile = false;
   if (patched) {
-    const state = await patchState(bucket, tile.sourceId);
+    const { state, share } = await patchState(bucket, tile.sourceId, ctx);
     if (state?.patchGeneration != null) {
       const patchKey = `${objectRoot}/${tile.sourceId}${patches.patch_infix}${state.patchGeneration}${policy.object_key.suffix}`;
       if (await patchHolds(new R2Source(bucket, patchKey, ctx), tile.z, tile.x, tile.y)) {
@@ -300,6 +336,8 @@ async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Pro
         cacheUrl = `${cacheUrl}&patch=${state.patchGeneration}`;
       }
     }
+    // Reached only when the patch the state names was read (patchHolds throws on an absent one).
+    share();
   }
   // A patched unit's tiles change under the same URL, so browsers and the front door revalidate
   // (ADR-0323 §5, root ADR-0470). The edge copy below does not: its key names the release and the
