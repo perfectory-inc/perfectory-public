@@ -31,12 +31,17 @@ class GoldInputReadiness(unittest.TestCase):
         self.assertIn("gold.place_id_bridge", nearby)
         self.assertEqual(len(nearby), 10)
         # An optional input the contract accepts absent is not waited for; one it does not accept is,
-        # because the planner refuses without it (2026-11-09 parcel-court-auction, its photo table).
-        entry = gold_rebuild.load_contract()["tables"]["gold.parcel_court_auction"]
-        court = readiness.required_inputs("gold.parcel_court_auction")
-        for name in entry.get("absent_inputs_accepted", {}):
-            self.assertNotIn(name, court)
-        self.assertIn("silver.court_auction_item", court)
+        # because the planner refuses without it (2026-11-09 parcel-court-auction, its photo table). The
+        # court Spark Gold has left (W146), so a producer stands in for it.
+        entry = {"producer": "court_fixture", "absent_inputs_accepted": {"silver.court_auction_photo": "fixture"}}
+        inputs = (("silver.court_auction_item",),
+                  {"silver.court_auction_photo": "--no-photos", "silver.parcel_lineage": "--no-carry-lineage"},
+                  "silver.court_auction_item")
+        with unittest.mock.patch.object(gold_rebuild, "load_contract", return_value={"tables": {"gold.x": entry}}), \
+                unittest.mock.patch.object(gold_rebuild, "producer_inputs", return_value=inputs), \
+                unittest.mock.patch.object(readiness.importlib, "import_module", return_value=object()):
+            self.assertEqual(readiness.required_inputs("gold.x"),
+                             ("silver.court_auction_item", "silver.parcel_lineage"))
         with self.assertRaises(ValueError):
             readiness.required_inputs("gold.no_such_table")
 

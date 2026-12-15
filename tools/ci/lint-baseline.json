@@ -15,9 +15,6 @@
   "platforms/foundation-platform/infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py": {
    "B905": 1
   },
-  "platforms/foundation-platform/infra/lakehouse/spark/jobs/court_auction_silver_to_gold.py": {
-   "B007": 1
-  },
   "platforms/foundation-platform/infra/lakehouse/spark/jobs/gold_code_version.py": {
    "B007": 1
   },

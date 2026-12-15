@@ -535,10 +535,29 @@ pub(crate) const REGIONAL_SQL: [&str; 2] = [REGIONAL_SPOOL_QUERY, REGIONAL_LOAD_
 /// (`<name><suffix>/sido=<시도>`), and leaves `renumbering<suffix>(src, dst)`. `suffix` (`_old`)
 /// reads the base's pins beside the new ones for a partial run.
 ///
+/// The read is national, so it runs in any order (`duckdb_parquet_stage::in_any_order`): what it
+/// leaves are spools split by 시도 and tables a 시도's load reads again, and every statement that
+/// needs an order says `ORDER BY`. A national `CREATE TABLE … AS` that kept the order held its early
+/// batches in memory (W143).
+///
 /// # Errors
 /// Returns an error when the edition or suffix is not plain, an input cannot be read or ties where
 /// its contract forbids it, or the edition holds no served parcel.
 pub fn spool(
+    stage: &dyn KindVersionsStage,
+    connection: &Connection,
+    source: &Source<'_>,
+    edition: &str,
+    suffix: &str,
+    dir: &Path,
+) -> anyhow::Result<Spooled> {
+    crate::duckdb_parquet_stage::in_any_order(connection, || {
+        spool_in_any_order(stage, connection, source, edition, suffix, dir)
+    })
+}
+
+/// [`spool`]'s read, on a session in any order.
+fn spool_in_any_order(
     stage: &dyn KindVersionsStage,
     connection: &Connection,
     source: &Source<'_>,
@@ -744,16 +763,19 @@ pub fn spool_base(
         "CREATE OR REPLACE TEMP TABLE renumbering{BASE_SUFFIX} AS SELECT src, dst FROM renumbering;"
     ))?;
     let mut base = BaseSpool::default();
-    for set in sets.iter().filter(|set| moved.contains(set.source)) {
-        let at = Instant::now();
-        if stage.current_rows_per_region() {
-            spool_regional_row_set(connection, source, set, BASE_SUFFIX, &dir_text)?;
-        } else {
-            spool_row_set(connection, source, set, BASE_SUFFIX, &dir_text)?;
+    crate::duckdb_parquet_stage::in_any_order(connection, || {
+        for set in sets.iter().filter(|set| moved.contains(set.source)) {
+            let at = Instant::now();
+            if stage.current_rows_per_region() {
+                spool_regional_row_set(connection, source, set, BASE_SUFFIX, &dir_text)?;
+            } else {
+                spool_row_set(connection, source, set, BASE_SUFFIX, &dir_text)?;
+            }
+            base.read_millis.insert(set.source.to_owned(), elapsed(at));
+            base.compared.push(set.name.to_owned());
         }
-        base.read_millis.insert(set.source.to_owned(), elapsed(at));
-        base.compared.push(set.name.to_owned());
-    }
+        Ok(())
+    })?;
     Ok(base)
 }
 

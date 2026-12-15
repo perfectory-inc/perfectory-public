@@ -107,6 +107,7 @@ mod lakehouse_partitions;
 mod lakehouse_quality_rules_evaluate;
 mod lakehouse_query;
 mod lakehouse_reader;
+mod lakehouse_rebuild_publish;
 mod lakehouse_registry_control;
 #[cfg(test)]
 mod test_crosswalk;
@@ -595,6 +596,8 @@ enum Command {
     LakehousePartitions,
     #[command(name = "lakehouse-query")]
     LakehouseQuery,
+    #[command(name = "lakehouse-rebuild-publish")]
+    LakehouseRebuildPublish,
     #[command(name = "seed-lakehouse-registry")]
     SeedLakehouseRegistry,
     #[command(name = "smoke-r2")]
@@ -1220,6 +1223,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::LakehouseFileShapes => Box::pin(lakehouse_file_shapes::run()),
         Command::LakehousePartitions => Box::pin(lakehouse_partitions::run()),
         Command::LakehouseQuery => Box::pin(lakehouse_query::run()),
+        Command::LakehouseRebuildPublish => Box::pin(lakehouse_rebuild_publish::run()),
         Command::SeedLakehouseRegistry => Box::pin(lakehouse_registry_control::seed()),
         Command::SmokeR2 => Box::pin(run_r2_smoke()),
         Command::VerifyStaticReleaseToolchain => Box::pin(async {

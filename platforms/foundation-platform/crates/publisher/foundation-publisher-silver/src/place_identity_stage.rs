@@ -119,9 +119,19 @@ pub fn load_reference(stage: &DuckDbParquetStage, pins: &PlacePins) -> anyhow::R
              SELECT kind, old_code, new_code, level, effective_date, source FROM {changes};\n\
              CREATE OR REPLACE TEMP TABLE place_dong_names AS \
              SELECT region_cd, full_name, status FROM {names} \
-             WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names});\n{REFERENCE_SQL}"
+             WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names});\n{}",
+            reference_sql()
         ))
         .context("DuckDB failed to read the place-identity reference tables")
+}
+
+/// What the resolver runs over `place_code_changes` and `place_dong_names`: the pairs in force by the
+/// shared rule (`pair_rows.sql` leaving `place_pair_rows`), then [`REFERENCE_SQL`].
+pub(crate) fn reference_sql() -> String {
+    format!(
+        "{}\n{REFERENCE_SQL}",
+        crate::legal_dong_code_change_stage::pair_rows_sql("place_code_changes", "place_pair_rows")
+    )
 }
 
 /// Builds the crosswalk and the address readings (`reference.sql`) from tables already loaded.
@@ -134,8 +144,9 @@ pub fn load_reference(stage: &DuckDbParquetStage, pins: &PlacePins) -> anyhow::R
 pub fn reference_from_loaded(connection: &duckdb::Connection) -> anyhow::Result<()> {
     connection
         .execute_batch(&format!(
-            "{}\n{REFERENCE_SQL}",
-            crate::duckdb_parquet_stage::PYTHON_VALUES_SQL
+            "{}\n{}",
+            crate::duckdb_parquet_stage::PYTHON_VALUES_SQL,
+            reference_sql()
         ))
         .context("DuckDB failed to build the place-identity reference tables")
 }

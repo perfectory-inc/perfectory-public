@@ -49,6 +49,7 @@ use crate::{
 use foundation_shared_kernel::settings;
 
 mod plan;
+mod shadow;
 
 use plan::{Bake, ChangeSet, LaneState, Mode, Progress, Served};
 
@@ -113,6 +114,16 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
     };
     let mut takeover = None;
     let word = bake.run(&mut findings, &mut takeover)?;
+    // The shadow read store (root ADR-0651), after the run whatever it did, so the first run fills it
+    // and every later one writes only what the manifest moved. Its failure is the shadow's alone.
+    match shadow::Shadow::from_env() {
+        Ok(None) => {}
+        Ok(Some(target)) => match block_on(target.project(lane)) {
+            Ok(said) => println!("by-pnu-bake {name}: shadow {said}"),
+            Err(error) => println!("by-pnu-bake {name}: shadow not projected: {error:#}"),
+        },
+        Err(error) => println!("by-pnu-bake {name}: shadow not projected: {error:#}"),
+    }
     // The Gold head it read and what the served packs reflect at its end: the shared check
     // served_current fails when a run left them apart (orchestration/dagster/aws/findings.py, W134).
     // A takeover's switch: what it compared, kept with the run (root ADR-0564 §6-5).

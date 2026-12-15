@@ -497,7 +497,10 @@ def run_under_pipes(context, argv, env, extras, termination_timeout):
     `termination_timeout` seconds. The session is Dagster's own open_pipes_session, documented for a launch of one's
     own: the client raises on a non-zero exit inside its session and never hands the session back, so what a command
     reported before it failed (a refused acceptance gate's check) was lost; the session keeps it (root ADR-0647,
-    addendum 2026-12-09 on stage 5)."""
+    addendum 2026-12-09 on stage 5). The third answer is the command's peak resident memory in KiB as the kernel
+    counted it (getrusage RUSAGE_CHILDREN: the largest of the run's reaped commands, root ADR-0574, W143)."""
+    import resource  # Unix only: the run's container, not the laptops that import this file for its tests.
+
     with open_pipes_session(context=context, context_injector=PipesTempFileContextInjector(),
                             message_reader=PipesTempFileMessageReader(), extras=extras) as session:
         process = subprocess.Popen(argv, env={**os.environ, **env, **session.get_bootstrap_env_vars()})
@@ -508,7 +511,7 @@ def run_under_pipes(context, argv, env, extras, termination_timeout):
             process.send_signal(signal.SIGINT)
             process.wait(timeout=termination_timeout)
             raise
-    return session, process.returncode
+    return session, process.returncode, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
 
 
 def pipes_launcher(context, platform, key, done, checks=True):
@@ -525,10 +528,10 @@ def pipes_launcher(context, platform, key, done, checks=True):
     extras = {"check_asset_key": key.to_escaped_user_string(), "ready_check": READY, "done_check": done} if checks else {}
 
     def launch(argv, env):
-        invocation, code = run_under_pipes(context, argv, env, extras, termination_timeout)
+        invocation, code, peak = run_under_pipes(context, argv, env, extras, termination_timeout)
         if code != 0:
             return collect_lane.Report(failed=f"External execution process failed with code {code}", record=invocation,
-                                       code=code)
+                                       code=code, peak_rss_kib=peak)
         results = invocation.get_results(implicit_materializations=False)
         checks = {result.check_name: result for result in results if isinstance(result, AssetCheckResult)}
         ready = checks.get(READY)
@@ -538,9 +541,19 @@ def pipes_launcher(context, platform, key, done, checks=True):
         # A step without checks (a lane's files) reads the outcome from the materialization the command reported.
         said = checks.get(done) or next((result for result in results if isinstance(result, MaterializeResult)), None)
         return collect_lane.Report(outcome=reported_text(said, "outcome"), waiting=waiting, record=invocation,
-                                   summary=reported_summary(invocation))
+                                   summary=reported_summary(invocation), peak_rss_kib=peak)
 
     return launch
+
+
+def memory_named(context, job_id, facts):
+    """`facts` (collect_lane.memory_facts), with a run near its task's memory named in its log (root ADR-0574: a unit
+    near its limit is named before it fails)."""
+    if facts.get("near_memory_limit"):
+        context.log.warning(f"{job_id}: its command peaked at {facts['peak_rss_mib']} MiB of the task's "
+                            f"{facts['task_memory_mib']} MiB, near its limit (root ADR-0574): its size class is set "
+                            "from its runs' peak_rss_mib")
+    return facts
 
 
 def step_results(report, defaults, facts, version=None, decided=False):
@@ -772,7 +785,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
                                  metadata={"failed": str(error)}),
                 *not_checked({"not run": str(error)}), *reached(None, {"failed": str(error)}),
-                *unstopped(not (stopped or spent), {"failed": str(error), FAILED_RUNS: count, SPENT: spent}, seen)], {},
+                *unstopped(not (stopped or spent), {"failed": str(error), FAILED_RUNS: count, SPENT: spent}, seen)],
+                memory_named(context, job_id, collect_lane.memory_facts(platform, lane, error.report)),
                 decided=True), context)
             # Dagster's RetryPolicy passes over a Failure that allows no retry (1.13.27 plan/utils.py).
             raise Failure(str(error), allow_retries=retried and not (stopped or spent)) from None
@@ -783,6 +797,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         if read is not None:
             context.log_event(read)
         facts = {name: result[name] for name in ("state_read", "state_written", "seconds") if result[name] is not None}
+        facts.update(memory_named(context, job_id, collect_lane.memory_facts(platform, lane, result["report"])))
         metadata = {"outcome": word, **facts}
         wrote = word == collect_lane.MATERIALIZES
         if "files" in lane:
@@ -1142,8 +1157,22 @@ def contract_definitions(job_id, lane, platform, declaration):
             return AssetCheckResult(asset_key=table_key(table), check_name=check, passed=passed,
                                     severity=AssetCheckSeverity(severity), metadata=metadata)
 
-        yield from in_selection((verdict(table, check) for table, check in pairs), context,
+        judged = [(table, verdict(table, check)) for table, check in pairs]
+        yield from in_selection((result for _, result in judged), context,
                                 unjudged="the contract step gave no verdict of it")
+        # A table the lane rebuilds was judged on its rebuild's branch (collect_lane.contract_checks): published when
+        # none of its blocking checks refused it, `main` left as it is otherwise (root ADR-0124, 2026-12-15 addendum 5).
+        rebuilt = collect_lane.rebuild_branches(job_id, declaration)
+        refused = sorted({table for table, result in judged if table in rebuilt and not result.passed
+                          and result.severity == AssetCheckSeverity.ERROR})
+        if refused:
+            context.log.warning(f"{job_id}: the rebuilds of {refused} stay on their branches: their contract refused them")
+        elif rebuilt:
+            try:
+                for record in collect_lane.publish_rebuilds(job_id, parameters):
+                    context.log.info(f"{job_id}: {json.dumps(record, ensure_ascii=False)}")
+            except collect_lane.RunFailed as error:
+                raise Failure(f"{job_id}: {error}") from None
 
     return contract
 

@@ -14,11 +14,12 @@
 //! It brings a declared table to a changed contract in the deploy that carries the contract (root
 //! ADR-0124, 2026-12-10 addenda): it adds the optional columns the contract declares, each at its
 //! declared place (Iceberg schema evolution: a new schema of the same field ids and new ones for
-//! the added columns, no row rewritten), and it makes again, empty, a table whose
-//! declared rebuild (the environment contract's `reconciler.rebuild`) it was not made under,
-//! dropping the old one without purge. The lane that writes it loads it from Bronze: the rebuild's
-//! id is in its asset's code version (`collect_lane.code_version`). CI refuses any other change of
-//! a declared table's columns (`scripts/ci/lakekeeper-migration-check.py`).
+//! the added columns, no row rewritten), and it starts the rebuild of a table whose declared rebuild
+//! (the environment contract's `reconciler.rebuild`) it was not made under: on a branch of the same
+//! table, `main` left as readers read it (2026-12-15 addendum 5). The lane that writes it loads the
+//! branch from Bronze (the rebuild's id is in its asset's code version, `collect_lane.code_version`)
+//! and publishes it when its contract passes. CI refuses any other change of a declared table's
+//! columns (`scripts/ci/lakekeeper-migration-check.py`).
 //!
 //! It removes nothing else. What it would have to remove or change is drift: a namespace, table or
 //! grant the declaration does not hold, a declared table whose schema is not its contract's or
@@ -50,6 +51,7 @@ use iceberg::{
 };
 use lakehouse_domain::naming::naming_registry;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
+use lakehouse_infrastructure::iceberg_rest_catalog::{rebuild_branch, REBUILD_MARK};
 use lakehouse_infrastructure::{
     AllowedTables, IcebergRestCatalog, LakehouseCatalogClient, LakehouseCatalogConfig,
     LakehouseCatalogProvider,
@@ -68,7 +70,7 @@ const R2_CREDENTIAL_ENV: &str = "LAKEHOUSE_RECONCILE_R2_CREDENTIAL";
 const MAINTENANCE_CONTRACT: &str =
     include_str!("../../../infra/lakehouse/contracts/lakehouse-maintenance.contract.json");
 /// The table property naming the declared rebuild a table was made under.
-const REBUILD_PROPERTY: &str = "perfectory.rebuild";
+const REBUILD_PROPERTY: &str = REBUILD_MARK;
 
 /// What the catalog holds: the environment contract's warehouse and reconciler blocks, with the
 /// lanes named by their Lakekeeper user ids (`oidc~<client id>`).
@@ -357,14 +359,15 @@ async fn commit_schema(
     Ok(())
 }
 
-/// A declared rebuild (root ADR-0124, 2026-12-10 addendum): `live` made again from its contract,
-/// empty, and marked with the rebuild's `id` so a later run leaves it. The old table is dropped
-/// without purge: Lakekeeper's soft deletion keeps it and its files until the warehouse's expiry,
-/// restorable (upstream concepts, v0.15.1), and where it was is printed first as the evidence. A
-/// table with no snapshot holds nothing to keep: it is only marked.
+/// A declared rebuild (root ADR-0124, 2026-12-10 addendum 3, 2026-12-15 addendum 5), started
+/// without taking anything from readers: one commit on the rebuild's branch whose snapshot holds no
+/// file, made on `main`'s head and marked with the rebuild's `id`, which also marks the table so a
+/// later run leaves it (`IcebergRestCatalog::start_rebuild`). `main` keeps its rows until the lane
+/// that writes the table has loaded the branch from Bronze and its contract passed
+/// (`lakehouse-rebuild-publish`). A table with no snapshot holds nothing for readers to lose: it is
+/// only marked, and its lane loads it as it is.
 async fn rebuild(
-    api: &Management,
-    warehouse_id: &str,
+    rest: &IcebergRestCatalog,
     committer: &LakehouseDataCommitter,
     catalog: &dyn Catalog,
     contract: &LakehouseTableContract,
@@ -372,51 +375,26 @@ async fn rebuild(
     id: &str,
 ) -> anyhow::Result<Table> {
     let table = contract.table_name;
-    let ident = live.identifier().clone();
-    let live = if let Some(snapshot) = live.metadata().current_snapshot() {
-        let uuid = live.metadata().uuid().to_string();
-        println!(
-            "{}",
-            json!({"rebuild": id, "table": table, "dropped": uuid,
-                   "metadata_location": live.metadata_location(), "snapshot_id": snapshot.snapshot_id()})
-        );
-        catalog
-            .drop_table(&ident)
+    let Some(start) = committer.rebuild_start(table).await? else {
+        let transaction = Transaction::new(&live);
+        return transaction
+            .update_table_properties()
+            .set(REBUILD_PROPERTY.to_owned(), id.to_owned())
+            .apply(transaction)?
+            .commit(catalog)
             .await
-            .with_context(|| format!("failed to drop {table} for its rebuild"))?;
-        let deleted = api
-            .call(
-                Method::GET,
-                &format!("/management/v1/warehouse/{warehouse_id}/deleted-tabulars?pageSize=1000"),
-                None,
-                OK,
-            )
-            .await?;
-        ensure!(
-            deleted["tabulars"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|item| item["id"] == uuid.as_str()),
-            "{table}: dropped, but not waiting for the warehouse's expiry"
-        );
-        ensure!(
-            committer.create_table_if_absent(contract).await?,
-            "{table}: made again by another run during its rebuild"
-        );
-        println!("{}", json!({"made": "table", "name": table, "rebuild": id}));
-        catalog.load_table(&ident).await?
-    } else {
-        live
+            .with_context(|| format!("failed to mark {table} with its rebuild"));
     };
-    let transaction = Transaction::new(&live);
-    transaction
-        .update_table_properties()
-        .set(REBUILD_PROPERTY.to_owned(), id.to_owned())
-        .apply(transaction)?
-        .commit(catalog)
+    rest.start_rebuild(table, id, &start)
         .await
-        .with_context(|| format!("failed to mark {table} with its rebuild"))
+        .with_context(|| format!("failed to start {table}'s rebuild"))?;
+    println!(
+        "{}",
+        json!({"rebuild": id, "table": table, "branch": rebuild_branch(id),
+               "from": start.parent_snapshot_id, "start": start.snapshot_id,
+               "metadata_location": live.metadata_location()})
+    );
+    Ok(catalog.load_table(live.identifier()).await?)
 }
 
 /// Every declared field of `declared` that the live object `live` does not hold as it is.
@@ -763,16 +741,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             let mut loaded = catalog.load_table(&ident).await?;
             if let Some(id) = declaration.rebuild.get(&table) {
                 if loaded.metadata().properties().get(REBUILD_PROPERTY) != Some(id) {
-                    loaded = rebuild(
-                        &api,
-                        &warehouse_id,
-                        &committer,
-                        catalog.as_ref(),
-                        contract,
-                        loaded,
-                        id,
-                    )
-                    .await?;
+                    loaded =
+                        rebuild(&rest, &committer, catalog.as_ref(), contract, loaded, id).await?;
                 }
             }
             let (schema, _, _) = contract_layout(contract)?;

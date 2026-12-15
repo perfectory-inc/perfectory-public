@@ -541,6 +541,25 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
             self.assertEqual(code, prod_check.REFUSED, args)
             self.assertEqual(ran, [], args)
 
+    def test_only_a_shadow_scenario_takes_the_shadow_read_path_and_only_the_regions_http_api(self):
+        # Root ADR-0651: the shadow read path's address reaches k6 for a shadow flow alone, and only an HTTP API endpoint
+        # of the account's Region, so no argument can point the run's requests elsewhere.
+        good = f"https://abcdefghij.execute-api.{prod_check.contract()['region']}.amazonaws.com"
+        for args in ({"scenario": "shadow_cold"}, {"scenario": "smoke", "shadow_url": good},
+                     {"scenario": "shadow_cold", "shadow_url": "https://example.invalid"},
+                     {"scenario": "shadow_cold", "shadow_url": good + "/x"},
+                     {"scenario": "shadow_cold", "shadow_url": good.replace("ap-northeast-2", "us-east-1")}):
+            fake, ran = self.k6()
+            code, _ = run(["load-test", json.dumps(args)], k6=fake)
+            self.assertEqual(code, prod_check.REFUSED, args)
+            self.assertEqual(ran, [], args)
+        fake, ran = self.k6()
+        code, lines = run(["load-test", json.dumps({"scenario": "shadow_cold", "shadow_url": good})], k6=fake)
+        self.assertEqual(code, 0, lines)
+        [command] = ran
+        self.assertIn(f"SHADOW_URL={good}", command)
+        self.assertEqual(command[-1], str(prod_check.LOAD_SCRIPT))
+
 
 @unittest.skipUnless(os.name == "posix", "a POSIX signal")
 class TheTasksSigtermReachesK6(unittest.TestCase):

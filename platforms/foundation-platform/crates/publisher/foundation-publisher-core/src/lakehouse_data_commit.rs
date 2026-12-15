@@ -15,6 +15,11 @@
 //! A table of appended row versions (root ADR-0564 §3) is appended to with
 //! [`LakehouseDataCommitter::append_at_head`]: its rows were diffed against one snapshot of `main`,
 //! so they are appended only while `main` is still that snapshot.
+//!
+//! A run that writes a declared rebuild (root ADR-0124, 2026-12-15 addendum 5) sees the rebuild's
+//! branch as `main` and appends to the branch (`rebuild_view`).
+
+mod rebuild_view;
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -41,6 +46,7 @@ use iceberg::{
     Catalog, Namespace, NamespaceIdent, TableCommit, TableCreation, TableIdent,
 };
 use lakehouse_domain::LakehouseTableContract;
+use lakehouse_infrastructure::iceberg_rest_catalog::{RebuildBranches, RebuildStart, REBUILD_MARK};
 use lakehouse_infrastructure::IcebergSnapshotManifestList;
 use parquet::{
     basic::{ConvertedType, LogicalType, TimeUnit, Type as PhysicalType},
@@ -334,9 +340,61 @@ impl LakehouseDataCommitter {
                 ("s3.disable-config-load".to_owned(), "true".to_owned()),
             ]
         };
-        Ok(Self::new(
-            crate::lakehouse_rest_catalog::open(settings.properties(&storage)).await?,
-        ))
+        let catalog = crate::lakehouse_rest_catalog::open(settings.properties(&storage)).await?;
+        // A run that writes no declared rebuild opens no second client.
+        if RebuildBranches::from_env()?.is_empty() {
+            return Ok(Self::new(catalog));
+        }
+        Ok(Self::new(Arc::new(rebuild_view::RebuildBranchView::new(
+            catalog,
+            settings.rest_catalog().await?,
+        ))))
+    }
+
+    /// The first commit of a rebuild of `table_name` (root ADR-0124, 2026-12-15 addendum 5), written
+    /// but not committed: a snapshot on `main`'s head whose manifest list holds no manifest, which
+    /// `IcebergRestCatalog::start_rebuild` commits on the rebuild's branch. `None` for a table with no
+    /// snapshot: readers lose nothing there, and the lane loads the table as it is.
+    ///
+    /// # Errors
+    /// Returns the catalog's or the store's refusal.
+    pub async fn rebuild_start(&self, table_name: &str) -> anyhow::Result<Option<RebuildStart>> {
+        let table = self.load(table_name).await?;
+        let metadata = table.metadata();
+        let Some(parent_snapshot_id) = metadata.current_snapshot_id() else {
+            return Ok(None);
+        };
+        let snapshot_id = loop {
+            let drawn = uuid::Uuid::new_v4().as_u64_pair().0 & 0x7fff_ffff_ffff_ffff;
+            let drawn = i64::try_from(drawn)?;
+            if drawn != 0 && metadata.snapshot_by_id(drawn).is_none() {
+                break drawn;
+            }
+        };
+        let sequence_number = metadata.last_sequence_number() + 1;
+        let manifest_list = format!(
+            "{}/metadata/snap-{snapshot_id}-rebuild-{}.avro",
+            metadata.location().trim_end_matches('/'),
+            uuid::Uuid::new_v4()
+        );
+        let output = table.file_io().new_output(&manifest_list)?;
+        iceberg::spec::ManifestListWriter::v2(
+            output.writer().await?,
+            snapshot_id,
+            Some(parent_snapshot_id),
+            sequence_number,
+        )
+        .close()
+        .await
+        .with_context(|| format!("failed to write the start of {table_name}'s rebuild"))?;
+        Ok(Some(RebuildStart {
+            snapshot_id,
+            parent_snapshot_id,
+            sequence_number,
+            timestamp_ms: chrono::Utc::now().timestamp_millis(),
+            manifest_list,
+            schema_id: metadata.current_schema_id(),
+        }))
     }
 
     /// Creates `contract`'s table when the catalog does not hold it yet, as Spark's
@@ -888,6 +946,10 @@ fn durable_records(table: &Table, batch: &[String]) -> BTreeMap<String, String> 
             if !by_token && !properties.contains_key(&by_snapshot) {
                 records.insert(by_snapshot, recorded.clone());
             }
+        }
+        // The rebuilt table's past starts at its rebuild's mark (`IcebergRestCatalog`'s lineage).
+        if summary.contains_key(REBUILD_MARK) {
+            break;
         }
         snapshot = current
             .parent_snapshot_id()

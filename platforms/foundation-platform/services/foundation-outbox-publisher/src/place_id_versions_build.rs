@@ -259,7 +259,7 @@ async fn build() -> anyhow::Result<()> {
     let duck = DuckDbParquetStage::open_reading_lakehouse(work, &LakehouseRead::from_env()?)?;
     let memory_limit = duck.memory_limit_bytes()?;
     let connection = duck.connection();
-    connection.execute_batch("SET preserve_insertion_order = false;")?;
+    foundation_publisher_silver::duckdb_parquet_stage::any_order(connection)?;
     let new_pins = NearbyPins(pins.clone());
     let source = Source::Pinned {
         catalog: LAKEHOUSE_CATALOG,

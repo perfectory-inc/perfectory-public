@@ -17,7 +17,6 @@ import pathlib
 import re
 import subprocess
 import sys
-import tempfile
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 ROOT = PLATFORM.parents[1]
@@ -32,10 +31,9 @@ TRAVERSAL = re.compile(r"(?<![\w.])((?:data\.)?[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-
 def _conftest() -> str:
     """The pinned conftest for this machine, from the one pinned fetcher (what scripts/ci/conftest.sh runs)."""
     member = "conftest.exe" if sys.platform == "win32" else "conftest"
-    output = pathlib.Path(tempfile.mkdtemp(prefix="aws-stack-")) / member
-    subprocess.run([sys.executable, "-I", "-B", str(ROOT / "scripts" / "ci" / "fetch_pinned.py"), "tool", "conftest",
-                    "--member", member, "--output", str(output)], cwd=ROOT, check=True, capture_output=True)
-    return str(output)
+    found = subprocess.run([sys.executable, "-I", "-B", str(ROOT / "scripts" / "ci" / "fetch_pinned.py"), "path", "conftest",
+                            "--member", member], cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8")
+    return found.stdout.strip().splitlines()[-1]
 
 
 def _parse(parser: str, paths: list[pathlib.Path]) -> list[dict]:

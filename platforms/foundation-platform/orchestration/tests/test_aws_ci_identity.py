@@ -56,6 +56,7 @@ ENVIRONMENTS = json.loads((ROOT / "tools" / "github" / "environments.json").read
 # The IAM service of each provider type family, longest prefix first. A type no prefix covers fails the test
 # below: map it here and grant its service to the roles in infra/aws-ci.
 SERVICES = {
+    "aws_apigatewayv2_": "apigateway",
     "aws_appautoscaling_": "application-autoscaling",
     "aws_autoscaling_": "autoscaling",
     "aws_accessanalyzer_": "access-analyzer",
@@ -69,7 +70,7 @@ SERVICES = {
     "aws_cloudtrail": "cloudtrail",
     "aws_cognito_": "cognito-idp",
     "aws_computeoptimizer_": "compute-optimizer",
-    "aws_db_": "rds",
+    "aws_db_": "rds", "aws_dynamodb_": "dynamodb",
     "aws_default_security_group": "ec2",
     "aws_ec2_instance_type": "ec2",
     "aws_ecs_": "ecs",
@@ -94,7 +95,7 @@ SERVICES = {
     "aws_vpc": "ec2",
 }
 # The services a role of the stacks may be assumed by (each role's assume_role_policy).
-TRUSTED_SERVICES = {"backup.amazonaws.com", "chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com",
+TRUSTED_SERVICES = {"apigateway.amazonaws.com", "backup.amazonaws.com", "chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com",
                     "lambda.amazonaws.com", "monitoring.rds.amazonaws.com", "restore-testing.backup.amazonaws.com", "states.amazonaws.com"}
 # Calls that return a workload's data or run inside it: no plan action may match one.
 DATA_CALLS = [

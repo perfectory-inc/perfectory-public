@@ -315,11 +315,13 @@ class PriceHistoryShrink(unittest.TestCase):
         for where, field in ((("tables", "gold.unit_price"), "max_price_history_shrink_fraction"),
                              (("tables", "gold.parcel_panel"), "max_row_loss_fraction"),
                              (("kind_tables",), "max_row_loss_reason"),
+                             # A lane's override, made here when none is declared (the 실거래 one left with its
+                             # Spark Gold, W146).
                              (("kind_tables", "overrides", "parcel-real-transaction"), "max_row_loss_fraction")):
             bad = json.loads(json.dumps(good))
             block = bad
             for key in where:
-                block = block[key]
+                block = block.setdefault(key, {})
             block[field] = 0.5
             with self.subTest(where=where, field=field), tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / "c.json"
@@ -511,7 +513,7 @@ class OwnProducerKind(unittest.TestCase):
         # gives its table a wider bound and its reason; other kinds keep the default (root ADR-0647).
         lines = {**self.LINES, "parcel-public-auction": {
             "host": "parcel_by_pnu_gateway", "kind": "public-auction", "section": "public_auction",
-            "columns": ["public_auction_json"], "producer": "onbid_public_auction_silver_to_gold"}}
+            "columns": ["public_auction_json"], "producer": "v_silver_to_gold"}}  # a Spark producer: the real one moved (W146)
         tables = rebuild.load_contract(kinds=self.kinds(lines))["tables"]
         public_auction, zoning = tables["gold.parcel_public_auction"], tables["gold.parcel_zoning"]
         declared = acceptance_gates.thresholds(rebuild.ROW_LOSS_GATE)

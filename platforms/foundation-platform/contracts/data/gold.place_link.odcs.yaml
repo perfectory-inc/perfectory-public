@@ -142,5 +142,6 @@ customProperties:
       - "gold.place_id_registry"
       - "silver.building_register_title"
       - "silver.land_characteristic"
+      - "silver.land_forest_ledger"
   - property: "currentRowsSql"
     value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY source, scope, row_key ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"

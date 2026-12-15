@@ -216,3 +216,50 @@ aws-apply 가 `Apply lakekeeper-prod` 에서 멈췄다. 손으로 한 다시 짓
 3. `lakekeeper-migration-check.py` 의 `appended` 가 같은 규칙으로 판정한다.
 
 **막는 사고.** 원천에 없는 값을 NULL 로 두려고 판 이력을 가진 표를 재구성하거나, 빈 문자열 같은 가짜 값으로 필수 칸을 채우는 일.
+
+## 2026-12-15 덧붙임 5: 브랜치에서 짓고 한 번에 넘기는 구현 — 모든 재구성이 한 길로 간다 (W134d, 코디네이터)
+
+**사고.** #2375 가 덧붙임 3 의 결정 4(구현 전까지 재구성을 선언하지 않는다)를 어기고 `silver.parcel_lineage`·`silver.parcel_lineage_run`
+의 재구성을 선언했다. 조정기는 덧붙임 1 의 옛 길대로 두 표를 내리고 빈 표로 다시 만들었고(스냅숏 0), 다시 채울 `lineage_derive` 는
+12-10 부터 DuckDB 메모리 초과로 실패하고 있어서, 실거래·공매·경매 빌드가 빈 계보를 읽을 처지가 되었다. 12-10 의 토지 8표·철거멸실과
+같은 원인이다. 손으로 하는 `rebuild-table.py` 도 표를 내린 뒤 다시 채우는 같은 길이었다.
+
+**같은 원인이 또 어디 있나(트리 전체 검색).** 살아 있는 Lakekeeper 표를 비우는 길은 둘이었다. 조정기의 `rebuild`(선언된 재구성)와
+`infra/aws-lakekeeper/rebuild-table.py`(운영자 acceptance 걸음 `lake-rebuild-drop`). 그 밖에 `DROP TABLE`·`CREATE OR REPLACE` 는 모두
+DuckDB 작업 공간의 임시 표다. 이 PR 이 두 길을 한 공용 부품으로 바꾼다.
+
+**확인한 것(고정 버전).**
+- Iceberg 의 write-audit-publish 는 브랜치에 쓰고 검증 뒤 main 을 그 머리로 옮긴다. REST 규격의 커밋은 `set-snapshot-ref` 와
+  `assert-ref-snapshot-id`(snapshot-id 가 null 이면 그 참조가 없어야 함)다(https://github.com/apache/iceberg/blob/main/open-api/rest-catalog-open-api.yaml).
+  브랜치의 `min-snapshots-to-keep` 은 만료가 브랜치 조상을 얼마나 남길지 정한다(https://iceberg.apache.org/spec/#snapshot-references).
+- iceberg-rust 0.11.0 은 모든 덧붙이기를 `main` 에 짓는다(`SetSnapshotRef`·`AssertRefSnapshotId` 가 `MAIN_BRANCH`). `TableCommit` 빌더는
+  crate 안에만 열려 있지만 `take_requirements`·`take_updates` 는 공개다(`catalog/mod.rs`). 그래서 커밋을 풀어 브랜치 이름으로 바꿔
+  덧붙임 2 의 REST 길 한 곳으로 낸다.
+- 스키마는 표에 하나다. 브랜치에 지은 재구성은 표의 스키마를 바꾸지 못한다.
+
+**결정.**
+
+1. **조정기는 표를 내리지 않는다.** 선언된 id 로 시작하지 않은 표는 main 의 머리를 부모로 한, 파일 없는 시작 스냅숏(요약 `operation`
+   delete, `perfectory.rebuild` = id, 합계 0)을 브랜치 `rebuild-<id>` 에 커밋한다. 같은 커밋이 표 속성 `perfectory.rebuild` 를 적고,
+   요구는 main 이 그 부모이고 브랜치가 없을 것이다(`IcebergRestCatalog::start_rebuild`). 스냅숏 없는 표는 표시만 한다.
+2. **표의 과거는 재구성의 시작에서 끝난다.** 계보를 걷는 모든 읽기(`lineage`: 적재 기록·판·행 수)는 시작 스냅숏에서 멈춘다. 그 앞 커밋의
+   영속 사본(`foundation.ingest-batch-objects.<스냅숏|토큰>`, `foundation.edition.<판>`)은 재구성한 표의 것이 아니다.
+3. **쓰는 레인만 브랜치를 main 으로 본다.** `collect_lane.rebuild_setting` 이 레인이 쓰는 표(선언의 write 권한)의 재구성을
+   `FOUNDATION_PLATFORM_LAKEHOUSE_REBUILD_BRANCHES` 로 넘긴다. 그 run 에서 `IcebergRestCatalog` 의 표 읽기와 커밋기
+   (`LakehouseDataCommitter` 의 `RebuildBranchView`)가 브랜치 머리를 main 으로, 위 2 의 옛 사본을 없는 것으로 본다. 커밋은 브랜치로
+   간다(참조마다 `min-snapshots-to-keep` 100000: 공개 전엔 만료가 브랜치 조상을 지우지 않는다). 읽는 레인은 옛 main 을 읽는다.
+4. **감사 뒤 한 커밋으로 넘긴다.** 그 run 의 계약 단계가 같은 보기로 브랜치를 판정하고, 막는 검사가 모두 통과하면
+   `lakehouse-rebuild-publish` 가 감사한다. 브랜치가 재구성의 시작에서 출발하고, 시작 뒤 main 에는 합치기(`replace`)만 있었고, 행이
+   있고, main 이 가진 판을 모두 가진다. 통과하면 한 커밋이 main 을 브랜치 머리로 옮기고, 브랜치와 옛 사본을 지우고, 브랜치가 기록한 판을
+   사본으로 적는다(요구: main 의 옛 머리와 브랜치 머리).
+5. **감사나 계약이 거부하면 main 과 브랜치를 그대로 둔다**(덧붙임 3 의 "브랜치만 지운다"를 바꾼다). 브랜치를 지우면 레인의 다음 run 이
+   옛 규칙의 main 에 새 규칙의 행을 쌓기 때문이다. run 은 실패해 경보가 가고, 고친 뒤 다음 run 이 같은 브랜치에 이어 싣는다.
+6. **한 길.** 계약이 그대로인 재구성도 같은 선언으로 한다. `rebuild-table.py`·acceptance 걸음 `lake-rebuild-drop` 은 지운다.
+7. **CI(`lakekeeper-migration-check.py`)가 미리 거부한다.** (a) 조정기의 진화가 아닌 칸 변경은 재구성이 있든 없든 거부한다(스키마는 표에
+   하나다. 이름 바꾸기·지우기·타입 승격처럼 Iceberg 가 허용하는 진화는 처음 필요한 PR 이 조정기에 더한다). (b) 행 규칙 변경엔 새 id 가
+   있어야 한다. (c) 새 id 는 그 표의 쓰기 레인 하나가 통째로 도는 AWS 적재(입력으로 시작, files·slices·task 없음)이고 표에 데이터 계약이
+   있을 때만 받는다(계약 단계가 공개하므로).
+8. 덧붙임 3 의 결정 4 는 이 구현이 배포되면 풀린다. 이미 옛 길로 비워진 표(위의 계보 두 표, 12-10 의 아홉 표)는 표 속성이 id 를 가져
+   조정기가 다시 건드리지 않는다. 그 표들은 레인이 다시 채운다.
+
+**막는 사고.** 재구성을 선언한 적용부터 다시 채우기까지 읽는 쪽이 빈 표를 읽는 일. 채우기가 실패해도 읽는 쪽은 옛 행을 계속 읽는다.
