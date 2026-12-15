@@ -80,8 +80,9 @@ conditional_steps := {
 	["Save apt package cache", apt_cache_save_if],
 	["Restore Spark packages", foundation_gate_if],
 	["Save Spark packages", spark_packages_save_if],
-	# Root ADR-0627: the plan role only on a pull request from a branch of this repository; the alarm when an AWS job failed.
-	["Assume the plan role", "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}"],
+	# Root ADR-0627: the plan role only on a pull request from a branch of this repository and in the merge queue (its
+	# 2026-12-15 addendum, W136); the alarm when an AWS job failed.
+	["Assume the plan role", "${{ github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}"],
 	["Tell the alarm channel the apply failed", "${{ failure() }}"],
 	# Root ADR-0633: the Lakekeeper canary reads its secret and runs only when prod's plan changes its inputs
 	# (terraform_data.canary_inputs, the 2026-12-03 addendum); the apply role again, for the alarm, when it failed (the
