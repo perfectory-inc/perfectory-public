@@ -797,7 +797,10 @@ fn spool_sidos(dir: &Path, name: &str) -> anyhow::Result<BTreeSet<String>> {
 ///
 /// For each spool of `compared` (`<name>` and `<name>_old` under `dir`) and each 시도 either side
 /// holds, the PNUs of the rows one side has and the other has not, as a multiset (a row twice is
-/// another total); a 시도 only one side holds gives every PNU of it. A 시도 whose two sides hold the
+/// another total); a 시도 only one side holds gives every PNU of it. Each side is folded to one row
+/// per PNU (its row count and the sum of its rows' hashes) and the folds are compared: a row-wise
+/// `EXCEPT ALL` of both sides held every row of the 시도 twice, and on 2026-12-12..15 the parcel
+/// profile's partial runs filled their disk spilling the zonings of 시도 41 that way. A 시도 whose two sides hold the
 /// same rows gives none, and the build never loads it. The stage's own rule
 /// ([`KindVersionsStage::changed_keys_sql`]) adds its PNUs. Only PNUs a side serves are kept (the
 /// spools hold rows of unserved PNUs too, which have no document on either side). For a kind whose
@@ -829,8 +832,9 @@ pub fn targets_from_spools(
                 (true, true) => {
                     let (a, b) = (read(name, sido), read(&base_name, sido));
                     format!(
-                        "SELECT pnu FROM (SELECT * FROM {a} EXCEPT ALL SELECT * FROM {b}) \
-                         UNION ALL SELECT pnu FROM (SELECT * FROM {b} EXCEPT ALL SELECT * FROM {a})"
+                        "SELECT pnu FROM (SELECT pnu, count(*) AS c, sum(hash(t)::HUGEINT) AS h FROM {a} t GROUP BY pnu) x \
+                         FULL JOIN (SELECT pnu, count(*) AS c, sum(hash(t)::HUGEINT) AS h FROM {b} t GROUP BY pnu) y \
+                         USING (pnu) WHERE x.c IS DISTINCT FROM y.c OR x.h IS DISTINCT FROM y.h"
                     )
                 }
                 (true, false) => format!("SELECT pnu FROM {}", read(name, sido)),
