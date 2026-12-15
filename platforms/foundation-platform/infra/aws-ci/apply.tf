@@ -279,7 +279,7 @@ data "aws_iam_policy_document" "apply_watch" {
   statement {
     sid       = "ManageTheBudget"
     actions   = ["budgets:ModifyBudget", "budgets:TagResource", "budgets:UntagResource"]
-    resources = ["arn:aws:budgets::${local.account}:budget/${local.contract.budget.name}"]
+    resources = [for name in [local.contract.budget.name, local.contract.ci.check.runner.budget.name] : "arn:aws:budgets::${local.account}:budget/${name}"]
   }
 
   # Cost Anomaly Detection's monitor and its subscription (infra/aws cost-anomaly.tf, W141). Cost Explorer is global:
