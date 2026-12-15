@@ -27,10 +27,11 @@ pub struct PairInForce {
     pub level: String,
 }
 
-/// [`PAIR_ROWS_SQL`] reading the relation `input` (the code change table's columns) and leaving the
-/// table `output`, for a stage whose connection holds another `code_changes` or `pair_rows` (the
-/// versions build keeps its own; the resolver reads its own pin). The text is the one file, so the rule
-/// of which pairs are in force stays written once (root ADR-0329 §1; W146: three stages had copied it).
+/// [`PAIR_ROWS_SQL`] reading the relation `input` and leaving the table `output`.
+///
+/// For a stage whose connection holds another `code_changes` or `pair_rows` (the versions build keeps
+/// its own; the resolver reads its own pin). The text is the one file, so the rule of which pairs are
+/// in force stays written once (root ADR-0329 §1; W146: three stages had copied it).
 #[must_use]
 pub fn pair_rows_sql(input: &str, output: &str) -> String {
     PAIR_ROWS_SQL
@@ -131,13 +132,16 @@ mod tests {
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or_default();
-            let text_file = name.ends_with(".rs") || name.ends_with(".sql");
-            let test_file = name == "tests.rs"
+            let source = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("rs") || e.eq_ignore_ascii_case("sql"));
+            let a_test = name == "tests.rs"
                 || name.ends_with("_tests.rs")
                 || name.starts_with("test_")
                 || path.components().any(|c| c.as_os_str() == "tests");
-            if !text_file
-                || test_file
+            if !source
+                || a_test
                 || name == "pair_rows.sql"
                 || name == "legal_dong_code_change_stage.rs"
             {
