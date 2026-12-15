@@ -448,7 +448,8 @@ def main(argv: list[str]) -> int:
         pathlib.Path(argv[1]).write_text(json.dumps(computed(), indent=1, sort_keys=True) + "\n", encoding="utf-8")
         return 0
     if argv == ["--record"]:
-        RECORD.write_text(json.dumps(fixture_record(), indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        RECORD.write_text(json.dumps(fixture_record(), indent=1, sort_keys=True) + "\n", encoding="utf-8",
+                          newline="\n")
         return 0
     if len(argv) == 2 and argv[0] == "--explain":
         lane = lanes(PLATFORM_ROOT).get(argv[1])
