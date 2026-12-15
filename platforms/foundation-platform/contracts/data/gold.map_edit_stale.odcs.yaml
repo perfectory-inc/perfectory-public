@@ -64,6 +64,11 @@ schema:
         description: "a row is appended only when an edit's outcome changes; an edit with no row was applied"
       - type: "text"
         description: "append_only"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "gold-map-edit-stale"

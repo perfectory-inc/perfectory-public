@@ -133,6 +133,7 @@ class TheContractsDeclareTheChecks(unittest.TestCase):
                          for field in script.allowed_values(table)}
             if script.has_region_rule(table):
                 reported.add(("/".join(script.asset_key(physical)), script.REGION_CODES_PAIRED))
+            reported |= {("/".join(script.asset_key(physical)), check) for check in script.health_rules(table)}
         self.assertEqual(reported, declared)
 
     def test_every_real_contract_is_a_check_of_the_code_location(self):

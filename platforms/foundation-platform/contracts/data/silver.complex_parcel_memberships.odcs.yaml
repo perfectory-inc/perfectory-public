@@ -100,6 +100,18 @@ schema:
         description: "overlap_ratio is between 0 and 1 when present"
       - type: "text"
         description: "excluded rows include source method and lineage"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+          property: "pnu"
+        description: "no 시도 loses its current rows to a load"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "resolution"
+          identity: "pnu"
+        description: "the rows with a pnu and those placed by an inferred method do not worsen"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-complex-parcel-memberships"

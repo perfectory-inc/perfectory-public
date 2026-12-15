@@ -29,6 +29,8 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 1
       - name: "complex_name"
         physicalType: "string"
         logicalType: "string"
@@ -227,6 +229,19 @@ schema:
         description: "business_period months are yyyy-MM"
       - type: "text"
         description: "current_row_latest leaves one current row per official_complex_code"
+      - type: "library"
+        metric: "duplicateValues"
+        arguments:
+          properties:
+            - "official_complex_code"
+        mustBe: 0
+        description: "one current row per key"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+          property: "sigungu_code"
+        description: "no 시도 loses its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-industrial-complexes"
@@ -244,3 +259,5 @@ customProperties:
     value:
       - "source-ilis-address"
       - "source-vworld-dataset"
+  - property: "currentRowsSql"
+    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY official_complex_code ORDER BY valid_from_utc DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter} AND (valid_to_utc IS NULL)) WHERE foundation_current_rank = 1"

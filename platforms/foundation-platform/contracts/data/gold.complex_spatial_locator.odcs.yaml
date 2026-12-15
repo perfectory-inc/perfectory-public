@@ -70,6 +70,11 @@ schema:
         description: "object_key points to a source GeoParquet artifact"
       - type: "text"
         description: "iceberg_snapshot_id is present"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "gold-complex-spatial-locator"

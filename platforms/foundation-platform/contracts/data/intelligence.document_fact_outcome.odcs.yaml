@@ -25,10 +25,14 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 1
       - name: "extractor_version"
         physicalType: "string"
         logicalType: "string"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 2
       - name: "text_extractor_version"
         physicalType: "string"
         logicalType: "string"
@@ -68,6 +72,19 @@ schema:
         description: "one current row per (sha256, extractor_version); a document read again appends its newer run (root ADR-0593)"
       - type: "text"
         description: "appended after the run's facts, so an outcome never names facts that are missing"
+      - type: "library"
+        metric: "duplicateValues"
+        arguments:
+          properties:
+            - "sha256"
+            - "extractor_version"
+        mustBe: 0
+        description: "one current row per key"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "intelligence-document-fact-outcome"
@@ -84,3 +101,5 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "intelligence.document_text_page"
+  - property: "currentRowsSql"
+    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY sha256, extractor_version ORDER BY run_id DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1"

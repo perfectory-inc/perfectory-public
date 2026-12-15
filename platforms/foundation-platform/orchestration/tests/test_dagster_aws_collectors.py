@@ -812,8 +812,22 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         self.assertTrue(wanted)
         self.assertEqual(declared, wanted)
 
-    def run_load(self, word, judged, instance=None):
+    def run_load(self, word, verdict, instance=None):
+        """`verdict(table)`: (passed, severity, findings) of each rule of the table, as contract_checks reports every
+        rule of each table it judges."""
         module, collect_lane = load(hosted=set())
+        sys.path.insert(0, str(AWS.parent))
+        import contract_rules
+
+        rules = contract_rules.contract_rules(collect_lane.CONTRACTS)
+        region = collect_lane.region_rule_here(collect_lane.lakekeeper_declaration())
+        self.reported = []
+
+        def judged(tables):
+            self.reported = [(table, check, *verdict(table)) for table in tables for check in rules[table]
+                             if region or check != contract_rules.REGION_CODES_PAIRED]
+            return self.reported
+
         definitions = [definition for definition in module.defs.assets
                        if getattr(definition, "node_def", None) and definition.node_def.name == self.LOAD]
         checks = [definition for definition in module.defs.asset_checks if definition.node_def.name == f"{self.LOAD}_contract"]
@@ -829,25 +843,23 @@ class TheContractHoldsTheLoad(unittest.TestCase):
                 and event.asset_check_evaluation_data.check_name.startswith("contract_")}
 
     def test_a_load_that_wrote_runs_them_and_passes(self):
-        result = self.run_load("changed", lambda tables: [(table, "contract_columns_present", True, "ERROR", {})
-                                                          for table in tables])
+        result = self.run_load("changed", lambda table: (True, "ERROR", {}))
         self.assertTrue(result.success)
         self.assertEqual(set(self.evaluations(result).values()), {True})
-        self.assertEqual(len(self.evaluations(result)), 2)
+        self.assertEqual(len(self.evaluations(result)), len(self.reported))
+        self.assertIn("contract_rows_by_sido", {check for _, check, *_ in self.reported})
 
     def test_a_failed_rule_fails_the_run_so_the_alarm_reports_it(self):
-        result = self.run_load("changed", lambda tables: [(table, "contract_columns_present", table.endswith("attempt"),
-                                                           "ERROR", {"missing_columns": "x"}) for table in tables])
+        result = self.run_load("changed", lambda table: (table.endswith("attempt"), "ERROR", {"missing_columns": "x"}))
         self.assertFalse(result.success)
         self.assertIn(False, self.evaluations(result).values())
 
     def test_a_load_that_wrote_nothing_gives_them_not_judged(self):
-        def never(tables):
+        def never(table):
             raise AssertionError("no table changed, so nothing is judged")
 
         instance = dagster.DagsterInstance.ephemeral()
-        judged = self.run_load("changed", lambda tables: [(table, "contract_columns_present", True, "ERROR", {})
-                                                          for table in tables], instance)
+        judged = self.run_load("changed", lambda table: (True, "ERROR", {}), instance)
         result = self.run_load("unchanged", never, instance)
         self.assertTrue(result.success)
         self.assertEqual(self.evaluations(result), {check: False for check in self.evaluations(judged)})

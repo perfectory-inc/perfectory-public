@@ -94,6 +94,11 @@ schema:
         description: "(source_record_id, source_line_number) unique"
       - type: "text"
         description: "changed_on is null only where quarantine_reason is set"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-parcel-number-change-history"

@@ -142,6 +142,12 @@ schema:
         description: "a property's rows of one read are appended together, only when its list changed"
       - type: "text"
         description: "no share text (it names its holders, root ADR-0540 §4)"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+          property: "legal_dong_code"
+        description: "no 시도 loses its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-court-auction-item-object"

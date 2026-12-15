@@ -60,6 +60,11 @@ schema:
         description: "(source_record_id, source_line_number) unique"
       - type: "text"
         description: "line 0 is an export refused whole"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-real-transaction-rejected"

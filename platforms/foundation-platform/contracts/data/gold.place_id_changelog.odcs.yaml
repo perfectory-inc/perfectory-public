@@ -70,6 +70,17 @@ schema:
         description: "append_only"
       - type: "text"
         description: "change is added, retired, renumbered or redirected"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "resolution"
+          identity: "place_id"
+        description: "the rows with a place_id and those placed by an inferred method do not worsen"
 customProperties:
   - property: "pipelineGraphNode"
     value: "gold-place-id-changelog"

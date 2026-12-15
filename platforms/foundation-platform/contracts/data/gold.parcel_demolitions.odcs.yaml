@@ -62,6 +62,18 @@ schema:
         description: "row_digest contains content only"
       - type: "text"
         description: "published_at_utc is present"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+          property: "pnu"
+        description: "no 시도 loses its current rows to a load"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "resolution"
+          identity: "pnu"
+        description: "the rows with a pnu and those placed by an inferred method do not worsen"
 customProperties:
   - property: "pipelineGraphNode"
     value: "gold-parcel-demolitions"

@@ -25,7 +25,8 @@ from dagster import AssetCheckKey, AssetCheckResult
 import contract_rules as rules_module
 import observe_assets
 from asset_checks import Declared, Kind
-from contract_rules import ALLOWED_VALUES, COLUMNS_PRESENT, PREFIX, REGION_CODES_PAIRED, allowed_values_check  # noqa: F401
+from contract_rules import (ALLOWED_VALUES, COLUMNS_PRESENT, KEY_UNIQUE, PREFIX, REGION_CODES_PAIRED,  # noqa: F401
+                            RESOLUTION, ROWS_BY_SIDO, allowed_values_check)
 from takeover_checks import RESTATED_FROM, reported_evaluation
 
 # The definition group the checks are declared under, and the one job whose unit reports them.
@@ -47,7 +48,7 @@ def kind_of(check):
     """The kind a contract check is of, or None for any other check. Every check named `contract_*` is
     one: no definition may declare such a name (asset_checks.declared), so the prefix is the rule
     foundation-api reads them by too (facts/dagster.rs)."""
-    if check in (COLUMNS_PRESENT, REGION_CODES_PAIRED):
+    if check in (COLUMNS_PRESENT, REGION_CODES_PAIRED, KEY_UNIQUE, ROWS_BY_SIDO, RESOLUTION):
         return check
     if check.startswith(ALLOWED_VALUES + "_"):
         return ALLOWED_VALUES
@@ -95,6 +96,24 @@ KINDS = {
                      "change table? A row under an abolished code with no pair is the bridge's to place "
                      "(registry_pending, root ADR-0646 §1-6): reported at WARN, never stopping a load. Reported by "
                      "the quality job (data-quality-check.py); run alone, it re-states the newest report."),
+        evaluate=restate,
+    ),
+    KEY_UNIQUE: Kind(
+        description=("Does each current row have its own key (in a table that keeps tied rows, is each current row its "
+                     "own row)? The gate table_key_unique (root ADR-0609 addendum 2026-12-15). Reported by the quality "
+                     "job; run alone, it re-states the newest report."),
+        evaluate=restate,
+    ),
+    ROWS_BY_SIDO: Kind(
+        description=("Did no 시도 lose its current rows to the load, against the previous evaluation? The gate "
+                     "table_rows_by_sido (root ADR-0609 addendum 2026-12-15). Reported by the quality job; run alone, it "
+                     "re-states the newest report."),
+        evaluate=restate,
+    ),
+    RESOLUTION: Kind(
+        description=("Did the rows the resolver placed, and those it placed by an inferred method, not worsen against "
+                     "the previous evaluation? The gate parcel_source_resolution's numbers (root ADR-0646, ADR-0609 "
+                     "addendum 2026-12-15). Reported by the quality job; run alone, it re-states the newest report."),
         evaluate=restate,
     ),
 }

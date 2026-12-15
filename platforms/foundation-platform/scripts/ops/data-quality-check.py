@@ -66,8 +66,10 @@ import internal_http  # beside this file: the daily jobs' one retry for the serv
 
 # The one reading of the contracts' rules, which the code locations declare their checks from too (root ADR-0609 §2).
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "orchestration" / "dagster"))
-from contract_rules import (ALLOWED_VALUES, COLUMNS_PRESENT, PNU, REGION_CODES_PAIRED,  # noqa: E402,F401
-                            allowed_values_check, has_region_rule, is_allowed_values)
+from contract_rules import (ALLOWED_VALUES, COLUMNS_PRESENT, KEY_UNIQUE, PNU, REGION_CODES_PAIRED,  # noqa: E402,F401
+                            RESOLUTION, ROWS_BY_SIDO, allowed_values_check, has_region_rule, health_rules,
+                            is_allowed_values)
+import table_health  # noqa: E402  (the checks every table carries, root ADR-0609 addendum 2026-12-15)
 
 RELEASE = pathlib.Path(os.environ.get("FOUNDATION_DATA_QUALITY_RELEASE", "/opt/foundation-platform/current"))
 CONTRACTS = RELEASE / "contracts" / "data"
@@ -446,6 +448,106 @@ def check_contracts(paths, totals, read=lakehouse, first_checked=None, now=None,
             outcome(totals, bad == 0, enforce, f"{contract['id']}.{field} invalid={bad}")
 
 
+# The gate each table check is held to (table_health.py).
+HEALTH_GATES = {KEY_UNIQUE: table_health.KEY, ROWS_BY_SIDO: table_health.ROWS, RESOLUTION: table_health.RESOLUTION}
+# The contract's custom property that holds the table's current rows (render-data-contracts.py).
+CURRENT_ROWS = "currentRowsSql"
+
+
+def current_rows_of(contract):
+    """The FROM item of the table's current rows, the contract's one SQL rule (root ADR-0564 §4) over `{source}`; the
+    table itself when it keeps no versions per key."""
+    template = next((item["value"] for item in contract.get("customProperties") or []
+                     if item["property"] == CURRENT_ROWS), None)
+    if template is None:
+        return "{source}"
+    return "(" + template.replace("{columns}", "*").replace("{filter}", "TRUE") + ")"
+
+
+def health_sql(check, spec, current):
+    return {KEY_UNIQUE: table_health.key_sql, ROWS_BY_SIDO: table_health.rows_sql,
+            RESOLUTION: table_health.resolution_sql}[check](spec, current)
+
+
+def previous_groups(previous, label):
+    """The groups the previous evaluation counted (its metadata's `label`, JSON), or None."""
+    if previous is None or label not in previous[1]:
+        return None
+    return json.loads(previous[1][label])
+
+
+def health_verdict(check, rows, previous, renumbered):
+    """(passed, findings) of one table check's answer `rows`."""
+    if check == KEY_UNIQUE:
+        (row,) = rows
+        return table_health.key_verdict(int(row["keys"]), int(row["rows"]), row["sample"])
+    if check == ROWS_BY_SIDO:
+        return table_health.rows_verdict({row["grp"]: int(row["n"]) for row in rows},
+                                         previous_groups(previous, "rows_by_group"), renumbered)
+    return table_health.resolution_verdict(
+        {row["grp"]: [int(row["n"]), int(row["resolved"]), int(row["estimated"])] for row in rows},
+        previous_groups(previous, "resolution_by_group"))
+
+
+def check_table_health(paths, totals, read=lakehouse, latest=last_evaluations, publish=report):
+    """The checks every table in `paths` carries (its contract's table-level rules, table_health.py), at its `main`
+    snapshot; each against its newest evaluation, which stands again when it counted this snapshot under the same rule.
+    A 시도 the code change table renumbered is compared under its new code; when that table is not readable here, a gone
+    시도 fails and says so."""
+    ruled = [(contract, physical, health_rules(table)) for contract, table, physical in map(contract_of, paths)]
+    ruled = [item for item in ruled if item[2]]
+    if not ruled:
+        return
+    described = read([(physical, "DESCRIBE {table}", None) for _, physical, _ in ruled])
+    try:
+        previous_of = latest([(physical, check) for _, physical, rules in ruled for check in rules])
+    except (OSError, RuntimeError, ValueError) as error:
+        print(f"data-quality: Dagster's last evaluations could not be read ({type(error).__name__}); "
+              "every table check starts again", file=sys.stderr)
+        previous_of = {}
+    counted = []
+    for (contract, physical, rules), answer in zip(ruled, described, strict=True):
+        if answer.get("absent"):
+            continue
+        if answer.get("error"):
+            raise RuntimeError(f"{physical} could not be described: {answer['error']}")
+        snapshot = answer["snapshot_id"]
+        for check, spec in rules.items():
+            fingerprint = hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()[:16]
+            previous = previous_of.get((physical, check))
+            severity = table_health.severity(HEALTH_GATES[check])
+            if (snapshot is not None and previous is not None and previous[1].get("snapshot_id") == str(snapshot)
+                    and previous[1].get("rules") == fingerprint):
+                passed, values = previous
+                publish(physical, check, passed, severity,
+                        {name: value for name, value in values.items() if name != RESTATED_FROM})
+                outcome(totals, passed, severity == "ERROR", f"{contract['id']} {check} (unchanged since snapshot {snapshot})")
+                continue
+            counted.append((contract, physical, snapshot, check, spec, fingerprint, previous, severity,
+                            health_sql(check, spec, current_rows_of(contract))))
+    renumbered, renumbering = {}, "read"
+    if any(item[3] == ROWS_BY_SIDO for item in counted):
+        (changes,) = read([(CODE_CHANGE_TABLE, table_health.MOVES_SQL, None)])
+        if changes.get("error") or changes.get("absent"):
+            renumbering = f"not read: {changes.get('error') or 'absent'}"
+        else:
+            renumbered = table_health.moves(changes["rows"])
+    for start in range(0, len(counted), REGION_TABLES_PER_RUN):
+        batch = counted[start:start + REGION_TABLES_PER_RUN]
+        answers = read([(physical, sql, snapshot) for _, physical, snapshot, *_, sql in batch])
+        for (contract, physical, snapshot, check, _spec, fingerprint, previous, severity, _), answer in zip(
+                batch, answers, strict=True):
+            if answer.get("error"):
+                raise RuntimeError(f"{physical} could not be counted for {check}: {answer['error']}")
+            passed, findings = health_verdict(check, answer["rows"], previous, renumbered)
+            if check == ROWS_BY_SIDO:
+                findings["renumbering"] = renumbering
+            publish(physical, check, passed, severity,
+                    {"contract": contract["id"], **findings, "acceptance_gate": HEALTH_GATES[check],
+                     "snapshot_id": "none" if snapshot is None else str(snapshot), "rules": fingerprint})
+            outcome(totals, passed, severity == "ERROR", f"{contract['id']} {check} {'passed' if passed else 'failed'}")
+
+
 def read_first_checked():
     """Contract id -> when it was first checked here (epoch seconds)."""
     try:
@@ -482,6 +584,7 @@ def main():
     try:
         check_contracts(contracts, totals, first_checked=first_checked)
         check_region_codes(contracts, totals, first_checked=first_checked)
+        check_table_health(contracts, totals)
     finally:
         write_first_checked(first_checked)
     print(

@@ -25,14 +25,20 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 1
       - name: "extractor_version"
         physicalType: "string"
         logicalType: "string"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 2
       - name: "page_number"
         physicalType: "int"
         logicalType: "integer"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 3
       - name: "char_start"
         physicalType: "long"
         logicalType: "integer"
@@ -60,6 +66,20 @@ schema:
         description: "(sha256, extractor_version, page_number) unique"
       - type: "text"
         description: "method is text_layer or ocr"
+      - type: "library"
+        metric: "duplicateValues"
+        arguments:
+          properties:
+            - "sha256"
+            - "extractor_version"
+            - "page_number"
+        mustBe: 0
+        description: "one current row per key"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "intelligence-document-text-page"
@@ -77,3 +97,5 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "silver.industrial_complex_notice_attachment"
+  - property: "currentRowsSql"
+    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY sha256, extractor_version, page_number ORDER BY run_id DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1"

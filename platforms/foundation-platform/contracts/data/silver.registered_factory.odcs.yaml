@@ -86,6 +86,18 @@ schema:
         description: "pnu is set exactly when pnu_basis is set and pnu_unresolved_reason is not"
       - type: "text"
         description: "(source_record_id, source_line_number) unique"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+          property: "pnu"
+        description: "no 시도 loses its current rows to a load"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "resolution"
+          identity: "pnu"
+        description: "the rows with a pnu and those placed by an inferred method do not worsen"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-registered-factory"
