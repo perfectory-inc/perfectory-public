@@ -115,3 +115,4 @@ customProperties:
       - "silver.building_register_title"
       - "silver.land_characteristic"
       - "silver.land_forest_ledger"
+      - "silver.land_individual_price"
