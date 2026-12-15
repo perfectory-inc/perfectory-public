@@ -56,16 +56,14 @@
         "lane": "parcel-transfer-history",
         "producer": "infra/lakehouse/spark/jobs/by_pnu_kind_silver_to_gold.py"
       },
-      "revisions": [
-        {
-          "major": 1,
-          "revision": 1,
-          "schema_version": "foundation-platform.parcel_transfer_history_by_pnu.v1",
-          "legacy": true,
-          "decision": "docs/adr/0090-a-transfer-event-is-named-by-three-sequences.md",
-          "reason": "the first served document: the parcel panel's transfer_history section, the Gold JSON column as written"
-        }
-      ],
+      "revision": {
+        "major": 1,
+        "revision": 1,
+        "schema_version": "foundation-platform.parcel_transfer_history_by_pnu.v1",
+        "legacy": true,
+        "decision": "docs/adr/0090-a-transfer-event-is-named-by-three-sequences.md",
+        "reason": "the first served document: the parcel panel's transfer_history section, the Gold JSON column as written"
+      },
       "consumers": [
         {
           "name": "pack-lane-document",

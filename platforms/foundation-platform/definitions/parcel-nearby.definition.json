@@ -324,15 +324,13 @@
         "lane": "parcel-nearby",
         "producer": "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs"
       },
-      "revisions": [
-        {
-          "major": 1,
-          "revision": 1,
-          "schema_version": "foundation-platform.parcel_nearby_by_pnu.v1",
-          "decision": "docs/adr/0465-a-parcel-shows-what-is-near-it-computed-in-gold-with-sedona-and-h3.md",
-          "reason": "the first document: the parcel's nearest 공항, 철도역, 도시철도역, 초중등학교 and 대학 with the spheroid distance from its centroid, the 상가(상권) stores in the H3 rings around it, and the 고속도로 출입시설 of its 시군구"
-        }
-      ],
+      "revision": {
+        "major": 1,
+        "revision": 1,
+        "schema_version": "foundation-platform.parcel_nearby_by_pnu.v1",
+        "decision": "docs/adr/0465-a-parcel-shows-what-is-near-it-computed-in-gold-with-sedona-and-h3.md",
+        "reason": "the first document: the parcel's nearest 공항, 철도역, 도시철도역, 초중등학교 and 대학 with the spheroid distance from its centroid, the 상가(상권) stores in the H3 rings around it, and the 고속도로 출입시설 of its 시군구"
+      },
       "consumers": [
         {
           "name": "pack-lane-document",

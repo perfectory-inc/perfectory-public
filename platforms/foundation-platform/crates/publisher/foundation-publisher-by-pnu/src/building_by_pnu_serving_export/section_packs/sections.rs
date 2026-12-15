@@ -134,10 +134,11 @@ impl Renderer {
         }
     }
 
-    /// One row's served document.
+    /// One row's served document, held to its lane's registered schema (root ADR-0336, 2026-12-15
+    /// addendum): every document the bake writes passes here.
     ///
     /// # Errors
-    /// Refuses a row the lane's object export would refuse.
+    /// Refuses a row the lane's object export would refuse, or whose document its schema refuses.
     pub fn render(
         &self,
         provenance: &PackProvenance,
@@ -181,6 +182,11 @@ impl Renderer {
                     manifest_list_location: provenance.manifest_list_location.clone(),
                 };
                 let artifact = parcel_document::build(&provenance, row)?;
+                crate::schema_registry::hold_lane_document(
+                    ByPnuLane::Parcel.name(),
+                    &artifact.pnu,
+                    &artifact.body,
+                )?;
                 Ok(PackDocument::whole(artifact.pnu, artifact.body))
             }
             Self::Pack(lane) => {
@@ -189,6 +195,11 @@ impl Renderer {
                     &provenance.table,
                     &provenance.iceberg_snapshot_id,
                     row,
+                )?;
+                crate::schema_registry::hold_lane_document(
+                    ByPnuLane::Pack(lane).name(),
+                    &pnu,
+                    &bytes,
                 )?;
                 Ok(PackDocument::whole(pnu, bytes))
             }

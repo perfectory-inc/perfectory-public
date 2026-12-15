@@ -67,7 +67,7 @@ export function generate(repository = REPOSITORY) {
   const files = [];
   for (const entry of registry.subjects) {
     for (const consumer of entry.consumers.filter((c) => c.name === CONSUMER)) {
-      const current = entry.revisions.filter((r) => r.major === entry.major).at(-1);
+      const current = entry.revision;
       const short = entry.subject.replace(/^foundation-platform\./, "");
       const file = `${short}/${current.major}/${current.revision}.schema.json`;
       const schema = JSON.parse(readFileSync(resolve(repository, REGISTRY, file), "utf8"));

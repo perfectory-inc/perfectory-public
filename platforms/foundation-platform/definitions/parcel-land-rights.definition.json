@@ -57,16 +57,14 @@
         "lane": "parcel-land-rights",
         "producer": "infra/lakehouse/spark/jobs/by_pnu_kind_silver_to_gold.py"
       },
-      "revisions": [
-        {
-          "major": 1,
-          "revision": 1,
-          "schema_version": "foundation-platform.parcel_land_rights_by_pnu.v1",
-          "legacy": true,
-          "decision": "docs/adr/0093-a-land-right-belongs-to-a-unit.md",
-          "reason": "the first served document: the parcel panel's land_rights section and its land_right_total, the Gold columns as written"
-        }
-      ],
+      "revision": {
+        "major": 1,
+        "revision": 1,
+        "schema_version": "foundation-platform.parcel_land_rights_by_pnu.v1",
+        "legacy": true,
+        "decision": "docs/adr/0093-a-land-right-belongs-to-a-unit.md",
+        "reason": "the first served document: the parcel panel's land_rights section and its land_right_total, the Gold columns as written"
+      },
       "consumers": [
         {
           "name": "pack-lane-document",

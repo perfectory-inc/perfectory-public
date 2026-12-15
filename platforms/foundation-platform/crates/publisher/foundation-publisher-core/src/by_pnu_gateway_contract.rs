@@ -385,7 +385,7 @@ fn insert_registry_schema(
     };
     let current = &subject.current().schema_version;
     let expands = subject
-        .wire_versions(subject.major)
+        .wire_versions()
         .into_iter()
         .filter(|version| version != current)
         .collect::<Vec<_>>();

@@ -414,22 +414,13 @@
         "lane": "parcel-real-transaction",
         "producer": "crates/publisher/foundation-publisher-silver/src/real_transaction_gold_stage.rs"
       },
-      "revisions": [
-        {
-          "major": 1,
-          "revision": 1,
-          "schema_version": "foundation-platform.parcel_real_transaction_by_pnu.v1",
-          "decision": "docs/adr/0371-the-real-transaction-kind-is-built-by-legal-dong-and-its-first-publish-waits-for-the-industrial-history.md",
-          "reason": "the first document: a parcel's 실거래 deals of all 12 datasets, the 공장창고 comparables of its 법정동 and the 법정동's 12-month counts and m² price quartiles, from silver.real_transaction placed again on every build; the Gold JSON column as written, nulls included"
-        },
-        {
-          "major": 1,
-          "revision": 2,
-          "schema_version": "foundation-platform.parcel_real_transaction_by_pnu.v1",
-          "decision": "docs/adr/0479-the-real-transaction-history-fills-every-category-s-recent-years-first-and-the-lane-publishes-before-it-is-whole-saying-from-when.md",
-          "reason": "real_transaction.coverage, an optional array: the datasets whose history is not held whole yet, each with the month it is held from, so the lane publishes while the history fills newest first and the screen says from when (root ADR-0479)"
-        }
-      ],
+      "revision": {
+        "major": 1,
+        "revision": 2,
+        "schema_version": "foundation-platform.parcel_real_transaction_by_pnu.v1",
+        "decision": "docs/adr/0479-the-real-transaction-history-fills-every-category-s-recent-years-first-and-the-lane-publishes-before-it-is-whole-saying-from-when.md",
+        "reason": "real_transaction.coverage, an optional array: the datasets whose history is not held whole yet, each with the month it is held from, so the lane publishes while the history fills newest first and the screen says from when (root ADR-0479)"
+      },
       "consumers": [
         {
           "name": "web",

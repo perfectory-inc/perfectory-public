@@ -1305,10 +1305,7 @@ pub async fn require_gateway_reads_documents<'a>(
         return Ok(());
     };
     let major = subject.major;
-    if recorded
-        .into_iter()
-        .any(|version| subject.major_of(version) == Some(major))
-    {
+    if recorded.into_iter().any(|version| subject.reads(version)) {
         return Ok(());
     }
     gateway_capabilities(

@@ -207,15 +207,13 @@
         "lane": "parcel-regulation-zones",
         "producer": "infra/lakehouse/spark/jobs/regulation_zones_silver_to_gold.py"
       },
-      "revisions": [
-        {
-          "major": 1,
-          "revision": 1,
-          "schema_version": "foundation-platform.parcel_regulation_zones_by_pnu.v1",
-          "decision": "docs/adr/0375-a-parcel-s-regulation-zones-are-their-own-by-pnu-kind.md",
-          "reason": "the first document: the zones of silver.land_use_zone_area whose polygon covers part of the parcel's, in the provider's words (layer, zone code and name) with the release date of each zone's current row; the Gold JSON column as written, nulls included"
-        }
-      ],
+      "revision": {
+        "major": 1,
+        "revision": 1,
+        "schema_version": "foundation-platform.parcel_regulation_zones_by_pnu.v1",
+        "decision": "docs/adr/0375-a-parcel-s-regulation-zones-are-their-own-by-pnu-kind.md",
+        "reason": "the first document: the zones of silver.land_use_zone_area whose polygon covers part of the parcel's, in the provider's words (layer, zone code and name) with the release date of each zone's current row; the Gold JSON column as written, nulls included"
+      },
       "consumers": [
         {
           "name": "web",

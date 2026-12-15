@@ -402,16 +402,14 @@
         "lane": "parcel-zoning",
         "producer": "infra/lakehouse/spark/jobs/by_pnu_kind_silver_to_gold.py"
       },
-      "revisions": [
-        {
-          "major": 1,
-          "revision": 1,
-          "schema_version": "foundation-platform.parcel_zoning_by_pnu.v1",
-          "legacy": true,
-          "decision": "docs/adr/0083-a-parcel-learns-its-zoning-from-the-land-use-ledger.md",
-          "reason": "the first served document: the parcel panel's zonings section, the Gold JSON column as written"
-        }
-      ],
+      "revision": {
+        "major": 1,
+        "revision": 1,
+        "schema_version": "foundation-platform.parcel_zoning_by_pnu.v1",
+        "legacy": true,
+        "decision": "docs/adr/0083-a-parcel-learns-its-zoning-from-the-land-use-ledger.md",
+        "reason": "the first served document: the parcel panel's zonings section, the Gold JSON column as written"
+      },
       "consumers": [
         {
           "name": "pack-lane-document",
