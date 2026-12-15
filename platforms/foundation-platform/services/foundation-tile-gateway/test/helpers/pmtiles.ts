@@ -71,13 +71,6 @@ export class FakeBucket {
   async get(key: string, options?: R2GetOptions): Promise<R2ObjectBody | null> {
     if (this.failure !== undefined) throw this.failure;
     const range = options?.range;
-    // A patch manifest is a small JSON object read whole (ADR-0323); archives are read by range only.
-    if (range === undefined && key.endsWith(".patches.json")) {
-      this.reads.push({ key, offset: 0, length: -1 });
-      const object = this.objects.get(key);
-      if (object === undefined) return null;
-      return { etag: this.etag, body: new Response(object).body, arrayBuffer: async () => object.slice().buffer } as R2ObjectBody;
-    }
     if (range === undefined || !("offset" in range) || range.offset === undefined ||
       !("length" in range) || range.length === undefined) {
       throw new Error("The gateway must use bounded R2 range reads");

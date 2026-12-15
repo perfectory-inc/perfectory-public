@@ -91,10 +91,6 @@ fn the_contract_patches_parcels_and_derives_keys_beside_the_base() -> anyhow::Re
     assert!(!policy.covers("complex"));
     let base = "gold/vector-tiles/releases/parcels-00000000-0000-7000-8000-000000000001.pmtiles";
     assert_eq!(
-        policy.manifest_key(base)?,
-        "gold/vector-tiles/releases/parcels-00000000-0000-7000-8000-000000000001.patches.json"
-    );
-    assert_eq!(
         policy.patch_key(base, 3)?,
         "gold/vector-tiles/releases/parcels-00000000-0000-7000-8000-000000000001.patch-3.pmtiles"
     );
@@ -102,6 +98,10 @@ fn the_contract_patches_parcels_and_derives_keys_beside_the_base() -> anyhow::Re
     assert!(policy.patch_key("gold/x.patch-1.pmtiles", 2).is_err());
     let mut contract: serde_json::Value = serde_json::from_str(CONTRACT_JSON)?;
     contract["vector_tile_gateway"]["patches"]["max_patched_tile_ratio"] = json!(0.9);
+    assert!(PatchPolicy::parse(&contract.to_string()).is_err());
+    // Root ADR-0650: the Worker parses the URL segment the Catalog writes; the two cannot differ.
+    let mut contract: serde_json::Value = serde_json::from_str(CONTRACT_JSON)?;
+    contract["vector_tile_gateway"]["patches"]["path_segment_prefix"] = json!("g");
     assert!(PatchPolicy::parse(&contract.to_string()).is_err());
     Ok(())
 }
@@ -454,48 +454,6 @@ fn the_patch_gate_refuses_a_removed_feature_an_unserved_one_and_an_unexplained_m
         subpixel,
     )?;
     assert_eq!(allowed.subpixel, vec![A.to_owned()]);
-    Ok(())
-}
-
-#[test]
-fn a_manifest_for_another_base_or_with_unknown_fields_is_refused() -> anyhow::Result<()> {
-    let policy = PatchPolicy::load()?;
-    let manifest = Manifest {
-        schema_version: policy.manifest_schema_version.clone(),
-        base_source_id: "parcels-00000000-0000-7000-8000-000000000001".to_owned(),
-        generation: 2,
-        gold_snapshot: "7".to_owned(),
-        folded_through_change_seq: 0,
-        patch: Some(PatchObject {
-            generation: 2,
-            sha256: "0".repeat(64),
-            bytes: 9,
-            tiles: 3,
-            empty_tiles: 1,
-        }),
-    };
-    let bytes = serde_json::to_vec(&manifest)?;
-    assert_eq!(
-        Manifest::parse(&bytes, &policy, &manifest.base_source_id)?,
-        manifest
-    );
-    assert!(Manifest::parse(
-        &bytes,
-        &policy,
-        "parcels-00000000-0000-7000-8000-000000000002"
-    )
-    .is_err());
-    let mut extra: serde_json::Value = serde_json::from_slice(&bytes)?;
-    extra["unexpected"] = json!(1);
-    assert!(Manifest::parse(
-        &serde_json::to_vec(&extra)?,
-        &policy,
-        &manifest.base_source_id
-    )
-    .is_err());
-    let mut ahead = manifest.clone();
-    ahead.generation = 1;
-    assert!(Manifest::parse(&serde_json::to_vec(&ahead)?, &policy, &ahead.base_source_id).is_err());
     Ok(())
 }
 

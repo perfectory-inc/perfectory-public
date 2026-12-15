@@ -131,14 +131,27 @@ pub async fn run(unit: &UnitPromotion) -> anyhow::Result<()> {
     .await
     .with_context(|| format!("failed to create the {} runtime manifest", unit.label))?;
 
+    // A carried unit keeps the patch publication it serves (root ADR-0650); the promoted one has none.
     let units = sqlx::query(
-        "SELECT id, active_release_id, active_data_revision, serving_generation
-           FROM catalog.vector_tile_publication_unit ORDER BY unit_key",
+        "SELECT unit.id, unit.active_release_id, unit.active_data_revision, unit.serving_generation,
+                current.patch_publication_generation
+           FROM catalog.vector_tile_publication_unit AS unit
+           LEFT JOIN catalog.vector_tile_runtime_manifest_unit AS current
+             ON current.manifest_id = $1
+            AND current.publication_unit_id = unit.id
+            AND current.release_id = unit.active_release_id
+          ORDER BY unit.unit_key",
     )
+    .bind(current_manifest)
     .fetch_all(&mut *transaction)
     .await?;
     for row in units {
         let unit_id: Uuid = row.try_get("id")?;
+        let patch_publication_generation = if unit_id == publication_unit_id {
+            None
+        } else {
+            row.try_get::<Option<i64>, _>("patch_publication_generation")?
+        };
         let (release_id, data_revision, serving_generation) = if unit_id == publication_unit_id {
             let active_release = row.try_get::<Option<Uuid>, _>("active_release_id")?;
             let current_serving_generation = row.try_get::<i64, _>("serving_generation")?;
@@ -182,8 +195,8 @@ pub async fn run(unit: &UnitPromotion) -> anyhow::Result<()> {
         sqlx::query(
             "INSERT INTO catalog.vector_tile_runtime_manifest_unit
                 (manifest_id, publication_unit_id, release_id, serving_generation,
-                 data_revision, canonical_iceberg_snapshot_id)
-             VALUES ($1, $2, $3, $4, $5, $6)",
+                 data_revision, canonical_iceberg_snapshot_id, patch_publication_generation)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(config.manifest_id)
         .bind(unit_id)
@@ -191,6 +204,7 @@ pub async fn run(unit: &UnitPromotion) -> anyhow::Result<()> {
         .bind(serving_generation)
         .bind(data_revision)
         .bind(canonical_snapshot)
+        .bind(patch_publication_generation)
         .execute(&mut *transaction)
         .await?;
     }

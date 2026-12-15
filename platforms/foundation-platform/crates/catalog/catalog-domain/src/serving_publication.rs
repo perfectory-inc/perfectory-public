@@ -124,6 +124,24 @@ impl<'de> Deserialize<'de> for CanonicalIcebergSnapshotId {
 pub struct RuntimeTilesUrlTemplate(String);
 
 impl RuntimeTilesUrlTemplate {
+    /// This base template with patch archive `generation` in its path, `…/<source>/p<N>/{z}/{x}/{y}`
+    /// (root ADR-0650): the address of the base plus that cumulative patch, whose bytes never change.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for generation 0 or a template that does not end in `/{z}/{x}/{y}`.
+    pub fn with_patch(&self, generation: u64) -> Result<Self, String> {
+        if generation == 0 {
+            return Err("patch generations start at 1".to_owned());
+        }
+        let base = self.0.strip_suffix("/{z}/{x}/{y}").ok_or_else(|| {
+            "a patched tile URL extends a template ending in /{z}/{x}/{y}".to_owned()
+        })?;
+        Self::new(format!(
+            "{base}/{TILE_PATCH_PATH_SEGMENT_PREFIX}{generation}/{{z}}/{{x}}/{{y}}"
+        ))
+    }
+
     /// Validates a production URL or the loopback HTTP URL used by the local proof harness.
     ///
     /// # Errors
@@ -287,6 +305,25 @@ pub struct StaticPmtilesSource {
     pub pmtiles_sha256: String,
     /// `PMTiles` object byte size.
     pub pmtiles_bytes: u64,
+    /// The cumulative patch archive the runtime manifest selects over this base (root ADR-0650), which
+    /// `tiles_url_template` names as `…/<source>/p<N>/{z}/{x}/{y}`; `None` serves the base alone.
+    #[serde(default)]
+    pub patch_generation: Option<u64>,
+}
+
+/// Root ADR-0650: the tile URL path segment that names patch archive N is `p<N>`. The tile Worker reads
+/// the same prefix from `config/r2-connections.contract.json` `vector_tile_gateway.patches.path_segment_prefix`,
+/// and the lakehouse patch publisher refuses a contract that says otherwise.
+pub const TILE_PATCH_PATH_SEGMENT_PREFIX: &str = "p";
+
+/// The path a tile URL template ends in for `source_id`, with the patch archive it names, if any.
+fn tile_route_suffix(source_id: &str, patch_generation: Option<u64>) -> String {
+    match patch_generation {
+        None => format!("/{source_id}/{{z}}/{{x}}/{{y}}"),
+        Some(generation) => {
+            format!("/{source_id}/{TILE_PATCH_PATH_SEGMENT_PREFIX}{generation}/{{z}}/{{x}}/{{y}}")
+        }
+    }
 }
 
 /// Closed union selecting exactly one complete Martin source.
@@ -955,6 +992,7 @@ impl PublicationUnit {
                     || !martin_route_matches_source_id(
                         &source.tiles_url_template,
                         &source.martin_source_id,
+                        None,
                     )
                 {
                     return Err(format!(
@@ -967,9 +1005,11 @@ impl PublicationUnit {
                     || source.pmtiles_object_key.trim().is_empty()
                     || source.pmtiles_bytes == 0
                     || !is_sha256(&source.pmtiles_sha256)
+                    || source.patch_generation == Some(0)
                     || !martin_route_matches_source_id(
                         &source.tiles_url_template,
                         &source.martin_source_id,
+                        source.patch_generation,
                     )
                     || !static_pmtiles_identity_matches(
                         unit_name,
@@ -1098,10 +1138,14 @@ fn static_pmtiles_identity_matches(
         && object_key.trim() == static_release_pmtiles_object_key(unit_name, release_id)
 }
 
-fn martin_route_matches_source_id(template: &RuntimeTilesUrlTemplate, source_id: &str) -> bool {
+fn martin_route_matches_source_id(
+    template: &RuntimeTilesUrlTemplate,
+    source_id: &str,
+    patch_generation: Option<u64>,
+) -> bool {
     template
         .as_str()
-        .ends_with(&format!("/{source_id}/{{z}}/{{x}}/{{y}}"))
+        .ends_with(&tile_route_suffix(source_id, patch_generation))
 }
 
 fn is_martin_identifier(value: &str) -> bool {

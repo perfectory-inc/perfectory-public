@@ -13,8 +13,9 @@ type RefreshMapboxBridge = {
 };
 
 /**
- * Retargets only units whose serving generation changed. The source id remains stable for dynamic
- * PostGIS; static sources are immutable URLs. Unfolded admin edits are not a tile source: they
+ * Retargets only units whose serving generation or tile URL changed. The source id remains stable for
+ * dynamic PostGIS; static sources are immutable URLs, and a new patch over the same static release
+ * keeps its serving generation and moves its URL to the patch (`/p<N>/`, root ADR-0650). Unfolded admin edits are not a tile source: they
  * arrive through the separate map edit overlay (root ADR-0112, `map-edit-overlay.ts`).
  */
 export function refreshFoundationVectorSources(
@@ -27,7 +28,14 @@ export function refreshFoundationVectorSources(
   for (const [unitName, definition] of Object.entries(FOUNDATION_VECTOR_LAYER_REGISTRY)) {
     const before = previous.publication_units[unitName];
     const after = next.publication_units[unitName];
-    if (!after || !before || after.serving_generation === before.serving_generation) continue;
+    if (
+      !after ||
+      !before ||
+      (after.serving_generation === before.serving_generation &&
+        after.source.tiles_url_template === before.source.tiles_url_template)
+    ) {
+      continue;
+    }
     const source = mapbox.getSource?.(definition.sourceId);
     const nextSource = buildFoundationVectorSource(next, unitName, definition.layerName);
     if (source?.setTiles) {

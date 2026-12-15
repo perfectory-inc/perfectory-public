@@ -14,8 +14,9 @@
 //!    empty, the tile tombstone (ADR-0111 §3).
 //! 4. The patch is **cumulative**: the previous generation's tiles that are not dirty again are
 //!    copied over byte for byte, so a request reads at most the patch and the base.
-//! 5. Gate, create-only upload, then the manifest — the one mutable object — moves by
-//!    compare-and-swap (ADR-0141 §4, Revision 3). The Worker serves patch, tombstone or base.
+//! 5. Gate, create-only upload, then one append-only Catalog publication the runtime manifest
+//!    selects by its compare-and-swap (root ADR-0650). The client's tile URL names the patch
+//!    archive, `/<unit>-<release>/p<N>/{z}/{x}/{y}`; the Worker serves patch, tombstone or base.
 //!
 //! A unit falls back to a full bake (a new base, ADR-0111 §9) when the served snapshot has no
 //! index under the same bake inputs, or the patch would hold more than the contract's share of the
@@ -28,7 +29,7 @@ use std::io::{BufReader, BufWriter, Read, Seek, Write as _};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, ensure, Context as _};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 
 use pmtiles::{Compression, Header, PmTilesWriter, SyncBackend, TileCoord, TileId, TileType};
@@ -58,9 +59,8 @@ const MAX_LATITUDE: f64 = 85.051_128_779_806_59;
 #[derive(Debug, Clone, Deserialize)]
 pub struct PatchPolicy {
     pub units: Vec<String>,
-    pub manifest_suffix: String,
-    pub manifest_schema_version: String,
     pub patch_infix: String,
+    pub path_segment_prefix: String,
     pub max_patched_tile_ratio: f64,
 }
 
@@ -82,19 +82,21 @@ impl PatchPolicy {
             "max_patched_tile_ratio is a share of the base's tiles below one half"
         );
         ensure!(
-            policy.manifest_suffix.starts_with('.') && policy.patch_infix.starts_with('.'),
-            "the patch key parts start with a dot, which no source id holds"
+            policy.patch_infix.starts_with('.'),
+            "the patch key part starts with a dot, which no source id holds"
+        );
+        // The Catalog writes the URL the Worker parses (root ADR-0650): one prefix for both.
+        ensure!(
+            policy.path_segment_prefix == catalog_domain::TILE_PATCH_PATH_SEGMENT_PREFIX,
+            "the contract's patch path segment {:?} is not the one the Catalog writes, {:?}",
+            policy.path_segment_prefix,
+            catalog_domain::TILE_PATCH_PATH_SEGMENT_PREFIX
         );
         Ok(policy)
     }
 
     pub fn covers(&self, unit: &str) -> bool {
         self.units.iter().any(|patched| patched == unit)
-    }
-
-    /// The manifest beside a base archive: `<root>/<unit>-<release>.patches.json`.
-    pub fn manifest_key(&self, base_key: &str) -> anyhow::Result<String> {
-        Ok(format!("{}{}", base_stem(base_key)?, self.manifest_suffix))
     }
 
     /// One patch generation's archive: `<root>/<unit>-<release>.patch-<n>.pmtiles`.
@@ -115,54 +117,11 @@ fn base_stem(base_key: &str) -> anyhow::Result<&str> {
         .with_context(|| format!("{base_key} is not a base release archive key"))
 }
 
-/// The serving state of one base archive, the only object the patch path rewrites (ADR-0141 §4).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Manifest {
-    pub schema_version: String,
-    pub base_source_id: String,
-    /// Moves on every publish, a patch or a snapshot with no tile change.
-    pub generation: u64,
-    /// The Gold snapshot the base plus this patch serves.
-    pub gold_snapshot: String,
-    pub folded_through_change_seq: u64,
-    pub patch: Option<PatchObject>,
-}
-
-/// The cumulative patch archive the manifest serves.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PatchObject {
-    pub generation: u64,
-    pub sha256: String,
-    pub bytes: u64,
-    pub tiles: u64,
-    pub empty_tiles: u64,
-}
-
-impl Manifest {
-    pub fn parse(bytes: &[u8], policy: &PatchPolicy, base_source_id: &str) -> anyhow::Result<Self> {
-        let manifest: Self = serde_json::from_slice(bytes).context("tile patch manifest")?;
-        ensure!(
-            manifest.schema_version == policy.manifest_schema_version,
-            "tile patch manifest schema {}",
-            manifest.schema_version
-        );
-        ensure!(
-            manifest.base_source_id == base_source_id,
-            "the tile patch manifest is for {}, the active base is {base_source_id}",
-            manifest.base_source_id
-        );
-        ensure!(
-            manifest
-                .patch
-                .as_ref()
-                .is_none_or(|patch| patch.generation > 0 && patch.generation <= manifest.generation),
-            "the manifest's patch generation is not one it published"
-        );
-        Ok(manifest)
-    }
-}
+/// One patch publication over a base release and the cumulative archive it serves: rows of
+/// `catalog.vector_tile_patch`, which the runtime manifest selects (root ADR-0650).
+pub use catalog_infrastructure::{
+    TilePatchArchive as PatchObject, TilePatchPublication as Publication,
+};
 
 /// One feature of a served snapshot, as the change detection needs it.
 #[derive(Debug, Clone, Copy, PartialEq)]

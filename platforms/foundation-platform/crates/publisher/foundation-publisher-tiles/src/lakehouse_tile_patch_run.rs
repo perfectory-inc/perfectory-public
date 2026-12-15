@@ -1,22 +1,19 @@
 //! Root ADR-0323: the patch path of a lakehouse bake, end to end — index the handoff, choose patch
 //! or full, bake the neighbourhood, assemble and gate the cumulative patch, upload it create-only
-//! and move the manifest by compare-and-swap. The pure parts are in `lakehouse_tile_patch.rs`.
+//! and record it in the Catalog, whose runtime manifest selects it by compare-and-swap (root
+//! ADR-0650). The pure parts are in `lakehouse_tile_patch.rs`.
 
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::{bail, ensure, Context as _};
-use catalog_domain::static_release_martin_source_id;
-use foundation_outbox::errors::PublishError;
-use foundation_outbox::object_storage::{
-    ConditionalWrite, ObjectStorageService as _, ObjectWriteMode, PutObjectRequest, R2ObjectStorage,
-};
-use sha2::{Digest as _, Sha256};
+use anyhow::{ensure, Context as _};
+use catalog_infrastructure::{next_tile_patch_generation, publish_tile_patch, served_tile_patch};
+use foundation_outbox::object_storage::R2ObjectStorage;
 use sqlx::PgPool;
 
-use super::patch::{self, Manifest, PatchObject, PatchPolicy};
+use super::patch::{self, PatchObject, PatchPolicy, Publication};
 use super::pmtiles_feature_ids;
 use super::{
     bake_inputs, bake_unit, create_only_upload_and_rehash, gate::classify_missing, prepare_handoff,
@@ -27,7 +24,7 @@ use foundation_shared_kernel::settings::{self, Database};
 
 /// Range reads of a base or patch archive: a directory or a few tiles per request.
 const READ_CHUNK_BYTES: usize = 256 * 1024;
-/// Patch generations a rollback may have left above the manifest's; the next one goes past them.
+/// Patch archives an aborted publish may have left above the Catalog's; the next one goes past them.
 const MAX_SKIPPED_GENERATIONS: u64 = 1000;
 
 /// The new snapshot's feature index: written beside the work directory's other files, kept under
@@ -77,28 +74,6 @@ fn full(unit: &str, reason: &str) -> anyhow::Result<bool> {
     Ok(false)
 }
 
-/// The served manifest of the active base, with the version a compare-and-swap must still find.
-async fn read_manifest(
-    reader: &R2ObjectStorage,
-    policy: &PatchPolicy,
-    key: &str,
-    base_source_id: &str,
-) -> anyhow::Result<Option<(Manifest, String)>> {
-    // Absent is the state of a base no patch was published on; a later create-only write still
-    // refuses a manifest that appears in between.
-    if !reader.object_exists(key).await? {
-        return Ok(None);
-    }
-    let (bytes, e_tag) = reader
-        .get_object_bytes_and_e_tag(key)
-        .await
-        .with_context(|| format!("tile patch manifest {key}"))?;
-    Ok(Some((
-        Manifest::parse(&bytes, policy, base_source_id)?,
-        e_tag,
-    )))
-}
-
 async fn base_header(reader: &R2ObjectStorage, key: &str) -> anyhow::Result<patch::BaseHeader> {
     let base = reader.open_seekable_object(key, READ_CHUNK_BYTES).await?;
     tokio::task::spawn_blocking(move || {
@@ -135,13 +110,11 @@ pub async fn try_patch(
     }
     let storage = TileDerivativeR2Config::from_env()?;
     let reader = R2ObjectStorage::from_config(storage.reader_config());
-    let base_source_id = static_release_martin_source_id(unit, active.release_id);
-    let manifest_key = policy.manifest_key(&active.pmtiles_object_key)?;
-    let current = read_manifest(&reader, policy, &manifest_key, &base_source_id).await?;
+    let current = served_tile_patch(&pool, active.release_id).await?;
     let served = current
         .as_ref()
-        .map_or(active.snapshot.as_str(), |(manifest, _)| {
-            manifest.gold_snapshot.as_str()
+        .map_or(active.snapshot.as_str(), |publication| {
+            publication.gold_snapshot.as_str()
         });
     let inputs = bake_inputs(
         &contract.images,
@@ -180,7 +153,7 @@ pub async fn try_patch(
     let limit = (policy.max_patched_tile_ratio * base.addressed_tiles as f64) as usize;
     let previous_tiles = current
         .as_ref()
-        .and_then(|(manifest, _)| manifest.patch.as_ref())
+        .and_then(|publication| publication.patch.as_ref())
         .map_or(0, |patch| patch.tiles as usize);
     if let Some(partial) = summary
         .partial
@@ -252,28 +225,24 @@ pub async fn try_patch(
         changes.deleted.len(),
         dirty.len()
     );
-    let generation = current
-        .as_ref()
-        .map_or(0, |(manifest, _)| manifest.generation)
-        + 1;
+    let generation = next_tile_patch_generation(&pool, active.release_id).await?;
     let publish = Publish {
         config,
         policy,
         writer: R2ObjectStorage::from_config(storage.writer.clone()),
         reader,
         active: &active,
-        base_source_id,
-        manifest_key,
+        pool,
         current,
         generation,
         summary,
     };
     let patch_object = if changes.is_empty() {
-        // Nothing the tiles show changed: the manifest moves to the snapshot, the patch stays.
+        // Nothing the tiles show changed: the publication moves to the snapshot, the patch stays.
         publish
             .current
             .as_ref()
-            .and_then(|(manifest, _)| manifest.patch.clone())
+            .and_then(|publication| publication.patch.clone())
     } else {
         let built = build_patch(
             config, contract, &publish, &base, work, indexed, &changes, &dirty,
@@ -295,14 +264,14 @@ pub async fn try_patch(
         println!("lakehouse-tile-bake-patch-rehearsal unit={unit} tiles=0 (no change)");
         return Ok(true);
     }
-    publish.manifest(patch_object.clone()).await?;
+    let manifest_generation = publish.publish(patch_object.clone()).await?;
     // Only after the tiles that contain the edits are served may the overlay forget them.
     record_fold(config, summary.edits_through_change_seq, active.release_id).await?;
     indexed.keep(config, &summary.canonical_iceberg_snapshot_id, &inputs)?;
     println!(
-        "lakehouse-tile-bake-patch-ok unit={unit} base_release_id={} manifest_generation={generation} patch={} gold_snapshot={}",
+        "lakehouse-tile-bake-patch-ok unit={unit} base_release_id={} publication_generation={generation} manifest_generation={manifest_generation} patch={} gold_snapshot={}",
         active.release_id,
-        serde_json::to_string(&patch_object)?,
+        patch_object.as_ref().map_or_else(|| "none".to_owned(), |patch| format!("{patch:?}")),
         summary.canonical_iceberg_snapshot_id
     );
     Ok(true)
@@ -388,7 +357,7 @@ async fn build_patch(
     let previous = match publish
         .current
         .as_ref()
-        .and_then(|(manifest, _)| manifest.patch.as_ref())
+        .and_then(|publication| publication.patch.as_ref())
     {
         Some(patch) => {
             let key = publish
@@ -464,16 +433,16 @@ async fn build_patch(
     Ok(Some((path, tile_count, empty)))
 }
 
-/// What a patch publish writes to: the base's manifest and its next patch generation.
+/// What a patch publish writes to: the base's next patch archive and the Catalog publication.
 struct Publish<'a> {
     config: &'a Config,
     policy: &'a PatchPolicy,
     writer: R2ObjectStorage,
     reader: R2ObjectStorage,
     active: &'a ActiveStatic,
-    base_source_id: String,
-    manifest_key: String,
-    current: Option<(Manifest, String)>,
+    pool: PgPool,
+    /// The publication served when the bake read it, which the publish still has to find.
+    current: Option<Publication>,
     generation: u64,
     summary: &'a Arc<ServedSummary>,
 }
@@ -512,56 +481,30 @@ impl Publish<'_> {
         })
     }
 
-    /// Moves the manifest by compare-and-swap over the version read at the start.
-    async fn manifest(&self, patch: Option<PatchObject>) -> anyhow::Result<()> {
+    /// Records the publication and selects it in a new runtime manifest (root ADR-0650), refused when
+    /// the unit's selection moved since the bake read it. Returns the promoted manifest generation.
+    async fn publish(&self, patch: Option<PatchObject>) -> anyhow::Result<u64> {
         let generation = patch.as_ref().map_or(self.generation, |patch| {
             patch.generation.max(self.generation)
         });
-        let manifest = Manifest {
-            schema_version: self.policy.manifest_schema_version.clone(),
-            base_source_id: self.base_source_id.clone(),
+        let publication = Publication {
             generation,
             gold_snapshot: self.summary.canonical_iceberg_snapshot_id.clone(),
             folded_through_change_seq: self.summary.edits_through_change_seq,
             patch,
         };
-        let body = serde_json::to_vec_pretty(&manifest)?;
-        let request = |write_mode| PutObjectRequest {
-            key: self.manifest_key.clone(),
-            body: body.clone(),
-            content_type: "application/json".to_owned(),
-            cache_control: "no-store".to_owned(),
-            write_mode,
-            sha256: Some(format!("{:x}", Sha256::digest(&body))),
-        };
-        match &self.current {
-            None => match self
-                .writer
-                .put_object(request(ObjectWriteMode::CreateOnly))
-                .await
-            {
-                Ok(()) => Ok(()),
-                Err(PublishError::ObjectAlreadyExists { .. }) => {
-                    bail!(
-                        "another publish wrote the {} tile patch manifest first",
-                        self.config.unit_key
-                    )
-                }
-                Err(error) => Err(error.into()),
-            },
-            Some((_, e_tag)) => match self
-                .writer
-                .put_object_if_match(request(ObjectWriteMode::OverwriteAllowed), e_tag)
-                .await?
-            {
-                ConditionalWrite::Written => Ok(()),
-                ConditionalWrite::VersionChanged => {
-                    bail!(
-                        "the {} tile patch manifest moved since it was read",
-                        self.config.unit_key
-                    )
-                }
-            },
-        }
+        publish_tile_patch(
+            &self.pool,
+            self.active.release_id,
+            self.current.as_ref().map(|current| current.generation),
+            &publication,
+        )
+        .await
+        .with_context(|| {
+            format!(
+                "the {} tile patch publication {generation}",
+                self.config.unit_key
+            )
+        })
     }
 }

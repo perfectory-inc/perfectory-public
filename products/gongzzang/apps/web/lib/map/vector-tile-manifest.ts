@@ -22,6 +22,9 @@ const uuidSchema = z.string().uuid();
 
 const safeGenerationSchema = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
+/** The tile URL path segment naming patch archive N is `p<N>` (Catalog OpenAPI `patch_generation`, root ADR-0650). */
+const PATCH_PATH_SEGMENT_PREFIX = "p";
+
 const runtimeTilesUrlTemplateSchema = z
   .string()
   .min(1)
@@ -132,6 +135,7 @@ const StaticPmtilesSourceSchema = contract<
       pmtiles_file_asset_id: uuidSchema,
       pmtiles_sha256: z.string().regex(/^[0-9a-f]{64}$/),
       pmtiles_bytes: z.number().int().positive(),
+      patch_generation: safeGenerationSchema.nullable().optional(),
     })
     .strict(),
 );
@@ -205,7 +209,13 @@ function validateRuntimePublicationUnit(
   unit: z.infer<typeof RuntimePublicationUnitSchema>,
   ctx: z.RefinementCtx,
 ): void {
-  const routeSuffix = `/${unit.source.martin_source_id}/{z}/{x}/{y}`;
+  // Root ADR-0650: a static unit's URL names the patch archive the manifest selects, `p<N>`.
+  const patchGeneration =
+    unit.source.kind === "static_pmtiles" ? unit.source.patch_generation : null;
+  const routeSuffix =
+    patchGeneration == null
+      ? `/${unit.source.martin_source_id}/{z}/{x}/{y}`
+      : `/${unit.source.martin_source_id}/${PATCH_PATH_SEGMENT_PREFIX}${patchGeneration}/{z}/{x}/{y}`;
   if (!unit.source.tiles_url_template.endsWith(routeSuffix)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
