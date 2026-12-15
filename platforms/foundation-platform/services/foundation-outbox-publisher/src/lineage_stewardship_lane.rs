@@ -1,6 +1,6 @@
 //! `run-lineage-stewardship`: the lineage stewardship as one AWS lane command (root ADR-0635).
 //!
-//! The host ran it as `lineage-stewardship-cycle.sh`: the 법정동 pairing (`legal-dong-code-load.sh`
+//! The host ran it as the AWS lane's `run-lineage-stewardship`: the 법정동 pairing (the AWS lane's `run-lineage-stewardship`
 //! `legal_dong_pair`), then the lineage derive, the steward fold and the review queue. Each step
 //! stays what it was: a publisher command, started here as a child of this one with this run's
 //! environment and the step's variables as the host set them, or the pairing's rules as plain

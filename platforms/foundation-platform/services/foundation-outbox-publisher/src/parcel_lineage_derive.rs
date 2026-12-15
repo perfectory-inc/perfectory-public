@@ -1,6 +1,6 @@
 //! `derive-parcel-lineage`: the scheduled parcel lineage derivation (root ADR-0113 §1, ADR-0148).
 //!
-//! `lineage-stewardship-cycle.sh` runs it once a day. For each consecutive pair of the parcel
+//! the AWS lane's `run-lineage-stewardship` runs it once a day. For each consecutive pair of the parcel
 //! editions the source contract holds it pins the current heads of the inputs once, groups the
 //! sido prefixes, and derives each group `silver.parcel_lineage` does not hold yet: `DuckDB` inside
 //! the publisher reads the pinned inputs and applies the rules

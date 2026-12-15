@@ -15,7 +15,7 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 CATALOG = json.loads((PLATFORM / "docs/catalog/public-source-endpoint-catalog.v1.json").read_text(encoding="utf-8"))
 FILE_DATA = json.loads((PLATFORM / "infra/lakehouse/contracts/data-go-kr-file-data.contract.json").read_text(encoding="utf-8"))
 ONBID = json.loads((PLATFORM / "infra/lakehouse/contracts/data-go-kr-onbid.contract.json").read_text(encoding="utf-8"))
-JOBS = json.loads((PLATFORM / "orchestration/jobs.v1.json").read_text(encoding="utf-8"))["jobs"]
+COURT = json.loads((PLATFORM / "infra/lakehouse/contracts/courtauction-go-kr.contract.json").read_text(encoding="utf-8"))
 RELEASES = {"continuous", "daily", "monthly", "bimonthly", "quarterly", "yearly", "irregular"}
 
 
@@ -29,6 +29,15 @@ def every_hours(value):
         return ([value["every_hours"]] if "every_hours" in value else []) + [h for v in value.values() for h in every_hours(v)]
     if isinstance(value, list):
         return [h for v in value for h in every_hours(v)]
+    return []
+
+
+def budgets(value):
+    """Every run_time_budget_seconds the court auction contract names, wherever it nests them."""
+    if isinstance(value, dict):
+        return ([value["run_time_budget_seconds"]] if "run_time_budget_seconds" in value else []) + [s for v in value.values() for s in budgets(v)]
+    if isinstance(value, list):
+        return [s for v in value for s in budgets(v)]
     return []
 
 
@@ -69,11 +78,14 @@ class ExpectedCadenceTest(unittest.TestCase):
                 with self.subTest(endpoint=endpoint["endpoint_slug"]):
                     self.assertGreaterEqual(endpoint["expected_cadence"]["max_age_hours"], 2 * max(hours))
 
-    def test_a_run_bound_is_within_the_collecting_jobs_time_limit(self):
-        court = next(job for job in JOBS if job["id"] == "court_auction_collect")
+    def test_a_run_bound_outlasts_the_collectors_own_run_budget(self):
+        # The court auction collector runs as its AWS lane (W136, 2026-12-15): its runs end on the contract's
+        # run_time_budget_seconds, so the bound that calls a run too long is never shorter than the longest of them.
+        longest = max(budgets(COURT))
         for endpoint in collected():
             if endpoint["group"] == "court_auction":
-                self.assertEqual(endpoint["expected_cadence"]["max_run_minutes"], court["time_limit_minutes"])
+                with self.subTest(endpoint=endpoint["endpoint_slug"]):
+                    self.assertGreaterEqual(endpoint["expected_cadence"]["max_run_minutes"] * 60, longest)
 
 
 if __name__ == "__main__":

@@ -26,9 +26,9 @@ class EveryJobUnitCarriesItsTables(unittest.TestCase):
         self.assertEqual(unit_tables.problems(REPOSITORY), [])
 
     def test_a_host_load_with_a_hidden_read_now_names_it(self):
-        listed = unit_tables.expected(REPOSITORY)["foundation-court-auction-silver-load.service"]
+        listed = unit_tables.expected(REPOSITORY)["foundation-gold-panel-rebuild.service"]
         for table in ("silver.legal_dong_code_change", "silver.legal_dong_code",
-                      "silver.parcel_boundary", "silver.building_register_title", "silver.court_auction_item"):
+                      "silver.parcel_boundary", "silver.building_register_title", "silver.parcel_lineage"):
             self.assertIn(table, listed)
 
     def test_an_empty_list_is_rendered_none_and_a_stray_drop_in_is_removed(self):

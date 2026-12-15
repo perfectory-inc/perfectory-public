@@ -2,7 +2,7 @@
 //! `parcel_number_change_history`, V-World 토지고유번호 변경이력 (MK/30527; root ADR-0144 §4,
 //! ADR-0145; W101e 2026-12-03, for the S switch, root ADR-0635).
 //!
-//! One run is the collection half of the host's `parcel-number-change-collect.sh`, Bronze only:
+//! One run is the collection half of the host's the AWS lane's `collect-vworld-parcel-number-change`, Bronze only:
 //!
 //! 1. List the dataset (`plan-vworld-dataset-collection` and `inventory-vworld-dataset-files` over
 //!    the endpoint catalog cut to 30527 and the contract's expected listing).

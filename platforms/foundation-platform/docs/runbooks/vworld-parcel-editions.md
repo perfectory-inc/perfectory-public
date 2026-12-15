@@ -198,7 +198,7 @@ FROM r2.silver.parcel_boundaries GROUP BY 1;
 
 ## 5. 짝 맞추기의 판 쌍
 
-`lineage_stewardship` 의 0a 단계(`scripts/ops/legal-dong-code-load.sh`)가 `--jibun-evidence editions` 로 돈다. 폐지된
+`lineage_stewardship` 의 0a 단계(AWS 레인 `run-lineage-stewardship`)가 `--jibun-evidence editions` 로 돈다. 폐지된
 동마다 계약에서 폐지일 전에 다 뽑힌 마지막 판과 뒤에 다 뽑힌 첫 판을 고른다(`vworld_parcel_editions.bracketing`).
 추출일이 폐지일에 걸친 판은 어느 쪽도 아니다.
 

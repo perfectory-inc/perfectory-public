@@ -24,12 +24,12 @@ last_reviewed: 2026-10-05
 | 표 크기 한계(`legal_dong_full_table_size`)·다각형 아닌 경계 몫(`legal_dong_pairing_land_polygons`) | 받아들임 관문 목록 `infra/lakehouse/contracts/acceptance-gates.contract.json` (루트 ADR-0647) |
 | 수집 작업 일정·풀·켜짐 | `orchestration/jobs.v1.json` 의 `legal_dong_code_changes`, `parcel_number_change_history` (둘 다 default_pool, Spark 없음) |
 | 수집 실행 | AWS 레인만(`aws_jobs`, 호스트 유닛 없음; root ADR-0623 덧붙임 2026-12-02): 레인 `legal_dong_code_changes`, 명령 `collect-code-go-kr-legal-dong`, 상태는 `collector-state/legal_dong_code_changes/aws/` |
-| 적재·짝 맞추기 | `lineage_stewardship` 단위의 첫 단계, `scripts/ops/legal-dong-code-load.sh` |
+| 적재·짝 맞추기 | AWS 레인 `lineage_stewardship`(`run-lineage-stewardship`)의 첫 단계 |
 | 응답 원본 | Bronze `codegokr__legal_dong_code` |
 | 파서·짝 규칙 | `infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py` (지번 집합은 `parcel_lineage.py` 의 것을 쓴다) |
 | 표 | `silver.legal_dong_code`(원본), `silver.legal_dong_code_change`(정본, 유일하게 쓰는 표) |
 | 지번 근거 | `silver.parcel_boundary` 의 스냅숏 둘(개편 전·후). 필지 계보는 근거가 아니다(계보가 이 표를 읽는다) |
-| 필지 번호 공식 이력 | `silver.parcel_number_change_history` (VWorld 필지고유번호변동연혁 MK/30527). 형식·격리 규칙은 `infra/lakehouse/contracts/vworld-parcel-number-change-history.contract.json`, 격리·줄어듦 한계는 받아들임 관문 `parcel_number_change_history_file`(`acceptance-gates.contract.json`), 수집은 `parcel_number_change_history` 작업(`scripts/ops/parcel-number-change-collect.sh`), 상태는 `/var/lib/foundation-platform/parcel-number-change/` |
+| 필지 번호 공식 이력 | `silver.parcel_number_change_history` (VWorld 필지고유번호변동연혁 MK/30527). 형식·격리 규칙은 `infra/lakehouse/contracts/vworld-parcel-number-change-history.contract.json`, 격리·줄어듦 한계는 받아들임 관문 `parcel_number_change_history_file`(`acceptance-gates.contract.json`), 수집은 AWS 레인 `parcel_number_change_history`(`collect-vworld-parcel-number-change`), 상태는 그 레인의 R2 상태 |
 | 저장하면 안 되는 곳 | `infra/lakehouse/contracts/region-code-holders.json` (폐기된 보관처, 짝 모양; `scripts/guard/region-code-pairs-have-one-home.sh` 가 지킨다) |
 | 내보내기가 읽는 대조 | 선언된 표 `silver.sigungu_crosswalk`(짝짓기 레인이 짝짓기마다 빌드 하나를 쓴다, 루트 ADR-0635). 호스트의 짝짓기가 쓰던 투영 파일은 내보내기가 더는 읽지 않는다 |
 | 스튜어드 목록 | `/var/lib/foundation-platform/legal-dong-code/steward-review.json` |
@@ -54,7 +54,7 @@ parcel_number_change_history (05:25, default_pool; 감독 실행 전까지 꺼�
   3. stage-handoff                             Bronze 에서 읽기 키로 되읽어 형식·격리·줄어듦 검사 → pending/<넘김>/
                                                바뀐 파일이 없으면 넘기지 않는다(journal 에 unchanged)
 lineage_stewardship (06:50, spark 3자리)
-  0a. legal-dong-code-load.sh                  먼저 30527 대기 넘김을 silver.parcel_number_change_history 에 쌓는다.
+  0a. run-lineage-stewardship                 먼저 30527 대기 넘김을 silver.parcel_number_change_history 에 쌓는다.
                                                그다음 대기 넘김마다: 스냅숏 적재 → 최신 표지 → 짝 맞추기 → 투영·목록 교체
                                                → loaded/ 로 옮김. 실패하면 단위 전체가 실패(계보로 넘어가지 않음)
                                                어느 넘김이든 적재 전에 pairing-owed.json 을 쓰고, 짝 맞추기가 성공해야 지운다(4 절)
@@ -192,7 +192,7 @@ lineage_stewardship (06:50, spark 3자리)
 원천) 말한다. ADR-0144 §4
 대로 이름 규칙으로 추정하지 않고, 스튜어드도 이 항목은 승인할 수 없다. 데이터가 들어오면 다음 실행이 정한다.
 
-- **2 단계**는 켜져 있다(`legal-dong-code-load.sh` 의 `--jibun-evidence editions`, 루트 ADR-0148). 폐지된 동마다
+- **2 단계**는 켜져 있다(`run-lineage-stewardship` 의 `--jibun-evidence editions`, 루트 ADR-0148). 폐지된 동마다
   원천 계약(`vworld-parcel-source-objects.json`)의 판 중 폐지일 전에 다 뽑힌 마지막 판과 뒤에 다 뽑힌 첫 판을 고르고,
   `silver.parcel_boundary` 에서 그 두 판의 PNU 를 읽는다(뒤 판은 폐지된 동이 가졌던 지번만). 개편마다 제 판 쌍을
   쓴다. 후보는 같은 단계의 새 코드 중 옛 코드와 같은 시도(또는 시도 짝이 옮겨 간 시도)에 있고 폐지일이나 그 다음 날
@@ -203,7 +203,7 @@ lineage_stewardship (06:50, spark 3자리)
   판이 계약에 없거나 표에 적재되지 않았으면 그 동은 `awaiting_data` 이고 `jibun` 칸이 필요한 판을 이름으로
   말한다. 판의 수집·적재는 [VWorld 연속지적도 판 런북](./vworld-parcel-editions.md)이다. 환경 변수
   `LEGAL_DONG_PARCELS_BEFORE/AFTER` 는 없어졌다.
-- **공식 이력**은 `silver.parcel_number_change_history` 가 행을 가지면 켜진다: `legal-dong-code-load.sh` 가 그 넘김을
+- **공식 이력**은 `silver.parcel_number_change_history` 가 행을 가지면 켜진다: `run-lineage-stewardship` 이 그 넘김을
   하나라도 적재했으면(`/var/lib/foundation-platform/parcel-number-change/loaded/`) `--official-history-table` 을 넘긴다
   (루트 ADR-0150). 그 전까지 지번이 모두 떠난 동은 판단 대기다. 필지 계보(`silver.parcel_lineage`)를 대신 읽지 않는다:
   계보가 이 표의 동 짝을 읽으므로, 계보를 근거로 읽으면 서로가 서로를 읽는다(루트 ADR-0145 §2). 짝 맞추기 작업에는 그
@@ -222,9 +222,7 @@ lineage_stewardship (06:50, spark 3자리)
   2. 수집을 손으로 한 번 돌린다. 첫 실행은 목록의 시도 zip 전부(2026-10-05 측정 19개, 약 8MB)와 테이블 정의서를 받는다.
 
      ```bash
-     sudo systemctl start foundation-parcel-number-change.service
-     journalctl -u foundation-parcel-number-change.service --since today -o cat | tail -20  # journal.log 와 같은 줄(ADR-0174)
-     ls /var/lib/foundation-platform/parcel-number-change/pending/
+     # AWS 레인 parcel_number_change_history 를 더니어(Dagster 지금 한 번 돌리기)로 한 번 돌린다(호스트 유닛은 W136 에 지움).
      ```
 
   3. 계보 단위를 한 번 돌린다. journal 에 `parcel-number-change loaded` 가 남고, 짝 맞추기 요약
@@ -239,26 +237,9 @@ lineage_stewardship (06:50, spark 3자리)
 
 ### 운영 데이터로 미리 보기 (`--validate-only`)
 
-짝 맞추기를 바꾼 릴리스가 `current` 가 된 뒤, 정기 실행이 변경표에 쌓기 전에 같은 판단을 운영 데이터로 한 번 본다.
-최신 스냅숏·기록된 짝·`silver.parcel_boundary` 의 판 PNU 를 정기 실행과 똑같이 읽고 아무것도 쓰지 않는다.
-규칙은 `lineage_stewardship` 과 같은 계산 컨테이너에서 돌므로(Spark 세션은 없다) 그 단위가 돌지 않을 때 돌린다(Airflow 화면에서 확인).
-
-```bash
-# ai-server
-sudo systemd-run --wait --pipe --collect -p User=foundation-platform -p Group=foundation-platform \
-  $(python3 /opt/foundation-platform/current/scripts/deploy/runtime_secrets.py properties legal-dong-code-validate) \
-  /opt/foundation-platform/current/scripts/ops/legal-dong-code-validate.sh
-```
-
-출력 첫 줄이 실행 폴더(`/var/lib/foundation-platform/lineage-stewardship/lakehouse/runs/validate-<시각>/`)다. 그 다음
-요약 한 줄과 `would append <level> <옛 코드> -> <새 코드> <근거> <상세>` 줄이 쌓였을 짝마다 하나씩 나온다. 볼 것:
-
-- `derived:parcel-jibun:` 짝의 옛 코드와 새 코드가 같은 시도이거나, 옛 시도가 시도 짝으로 옮겨 간 시도다(예: 29·46 →
-  전남광주). 다른 시도로 가는 짝이 하나라도 있으면 정기 실행을 멈추고(`legal_dong_code_changes` 를 끈다) 알린다.
-- 나뉜 동은 짝이 아니라 `steward-review.json` 의 `status = split` 이고 `split_into` 가 같은 시도의 새 동들이다.
-- 요약 줄의 `awaiting_by_sido`·`awaiting_by_evidence` 가 판단 대기를 시도별·기다리는 근거(어느 판, 또는 공식 이력)별로
-  센다. 정기 실행의 `pairs-summary.json` 과 `steward-review.json` 에도 같은 칸이 있다.
-- `run.log` 에 오류가 없다(발행기의 내보내기 두 번과 규칙 한 번). 실패하면 `run.log` 의 끝 20줄이 화면에 나오고 요약은 없다.
+호스트의 미리 보기(`legal-dong-code-validate.sh`, 계산 컨테이너의 Spark 규칙)는 2026-12-15 호스트 은퇴 때 지웠다(W136).
+짝 맞추기 규칙을 바꾼 PR 은 CI 의 규칙 시험(`infra/lakehouse/spark/tests/test_parcel_edition_pairs.py`)과 AWS 레인
+`lineage_stewardship` 의 다음 실행 요약(`pairs-summary.json`)으로 본다.
 
 ## 4. 알림이 뜻하는 것
 

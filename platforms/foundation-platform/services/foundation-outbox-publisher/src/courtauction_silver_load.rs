@@ -2,7 +2,7 @@
 //!
 //! The documents are root ADR-0280, ADR-0540 and ADR-0575's.
 //!
-//! `court-auction-silver-load.sh` runs it over the plan directories of its tables; the run's objects
+//! the AWS lane's `run-court-auction-silver` runs it over the plan directories of its tables; the run's objects
 //! are one pass (root ADR-0631). `run-court-auction-silver` is the AWS lane's one command
 //! (`silver_load_lane::run_passes` over the same plans, root ADR-0635 §2). For each object, oldest first, `DuckDB` inside the publisher builds
 //! the rows of every table its document writes (`foundation_publisher_silver::courtauction_silver_stage`),
@@ -54,7 +54,7 @@ const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_COURT_AUCTION_PLAN_ROOT";
 const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_COURT_AUCTION_SILVER_OUTPUT_DIR";
 
 /// Each table whose records decide what is owed, with the roles whose objects it records: the plans of
-/// `court-auction-silver-load.sh`. The 사건 문서 share one read record; the item detail is owed to its read
+/// the AWS lane's `run-court-auction-silver`. The 사건 문서 share one read record; the item detail is owed to its read
 /// record and to the appraisal points.
 const PLANS: [(&str, &[Role]); 10] = [
     ("silver.court_auction_code", &[Role::CommonCodes]),

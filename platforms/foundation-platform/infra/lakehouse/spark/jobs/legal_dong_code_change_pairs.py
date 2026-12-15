@@ -39,8 +39,8 @@ The 코드변경안내 notice board is not a source (ADR-0144).
 `--validate-only` does all of it and writes nothing to the lakehouse, only the output files. With
 `--table-html` it reads a local full-table file (and `--edition-pnus` files for the parcel table);
 with `--inputs` it reads the lakehouse as a scheduled run does (the snapshot, the recorded changes and
-the parcel editions, as the publisher exported them) — the real-data check
-(`scripts/ops/legal-dong-code-validate.sh`).
+the parcel editions, as the publisher exported them) — the real-data check (its host wrapper left
+with the host, W136).
 
 The steward list reaches the people who decide it through the steward API (root ADR-0263): the run
 writes it as a review handoff (`--review-handoff-output`, unit `legal_dong`) that
@@ -355,7 +355,7 @@ def rules_version() -> str:
     """The version of the rules a pairing applies: SHA-256 over every module this job loaded from its own
     directory (its whole import closure: this job, the pairing rules, the views, the edition and
     official-history readers) and the two contracts it reads. A deploy that changes any of them owes a
-    re-pairing (`scripts/ops/legal-dong-code-load.sh`), so a fixed rule reaches the record the same day,
+    re-pairing (the AWS lane `run-lineage-stewardship`), so a fixed rule reaches the record the same day,
     not only when new data arrives. Walked from this module's own top-level imports, so the host and
     the compute container compute the same value and a new import is covered by itself.
     """

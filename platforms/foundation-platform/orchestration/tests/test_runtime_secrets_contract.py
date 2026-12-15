@@ -26,7 +26,7 @@ sys.path.insert(0, str(AREA / "scripts/deploy"))
 import runtime_secrets  # noqa: E402
 
 CONTRACT = AREA / "config/runtime-secrets.contract.json"
-NUMBER_CHANGE = "foundation-parcel-number-change.service"
+READER_UNIT = "foundation-intelligence-document-text.service"
 READER = "FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID"
 READER_SECRET = "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SECRET_ACCESS_KEY"
 CATALOG_WRITER = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_WRITER_TOKEN"
@@ -69,7 +69,7 @@ class TheRepository(unittest.TestCase):
         self.assertEqual(reader.holds - {READER, READER_SECRET}, reader.fills)
         self.assertEqual(contract.tokens["foundation-platform-lakehouse-reader-prod"], [READER, READER_SECRET])
         self.assertEqual(reader.mode, 0o600)
-        lines = runtime_secrets.rendered_lines(contract, contract.consumer(NUMBER_CHANGE))
+        lines = runtime_secrets.rendered_lines(contract, contract.consumer(READER_UNIT))
         self.assertEqual(lines[-1], reader.path)
 
 
@@ -127,14 +127,15 @@ class PlantedDefects(unittest.TestCase):
         return "\n".join(runtime_secrets.check(self.area))
 
     def test_a_unit_whose_script_needs_a_name_its_files_do_not_hold(self):
-        # 2026-10-05: the collection script required the reader key; the unit's files did not hold it.
+        # 2026-10-05: the collection script required the reader key; the unit's files did not hold it (that unit
+        # left with the host in W136; a reader that stays plays it).
         contract = self.contract()
-        needs = self.consumer(contract, NUMBER_CHANGE)["needs"]
+        needs = self.consumer(contract, "bronze-object-members")["needs"]
         for name in [n for n, g in needs.items() if g == "lakehouse-reader"]:
             del needs[name]
         self.write_contract(contract)
         runtime_secrets.render(self.area)
-        self.assertIn(f"{NUMBER_CHANGE}: its ExecStart requires {READER}", self.findings())
+        self.assertIn(f"bronze-object-members: {READER} is required by its script but not in its needs", self.findings())
 
     def test_a_run_whose_script_needs_a_name_the_contract_does_not_give_it(self):
         # 2026-10-04: the measurement ran without the Gold read's key pair.
@@ -145,13 +146,13 @@ class PlantedDefects(unittest.TestCase):
                       self.findings())
 
     def test_a_hand_edited_environment_file_line(self):
-        unit = self.area / "infra/systemd" / NUMBER_CHANGE
+        unit = self.area / "infra/systemd" / READER_UNIT
         text = unit.read_text(encoding="utf-8")
         unit.write_text(text.replace("EnvironmentFile=/etc/foundation-platform/recovery.env\n",
                                      "EnvironmentFile=/etc/foundation-platform/recovery.env\n"
                                      "EnvironmentFile=/etc/foundation-platform/parcel-publication.env\n"), encoding="utf-8")
-        self.assertIn(f"{NUMBER_CHANGE}: EnvironmentFile lines", self.findings())
-        self.assertEqual(runtime_secrets.render(self.area), [NUMBER_CHANGE])
+        self.assertIn(f"{READER_UNIT}: EnvironmentFile lines", self.findings())
+        self.assertEqual(runtime_secrets.render(self.area), [READER_UNIT])
         self.assertEqual(self.findings(), "", "render writes the contract's lines back")
         self.assertEqual(unit.read_text(encoding="utf-8"), text)
 
@@ -163,7 +164,7 @@ class PlantedDefects(unittest.TestCase):
 
     def test_a_need_from_a_group_that_does_not_hold_it(self):
         contract = self.contract()
-        self.consumer(contract, NUMBER_CHANGE)["needs"][READER] = "source-sweep"
+        self.consumer(contract, READER_UNIT)["needs"][READER] = "source-sweep"
         self.write_contract(contract)
         self.assertIn(f"needs {READER} from source-sweep, which does not hold it", self.findings())
 
@@ -176,7 +177,7 @@ class PlantedDefects(unittest.TestCase):
                       self.findings())
 
     def test_a_unit_the_contract_does_not_name(self):
-        shutil.copy(self.area / "infra/systemd" / NUMBER_CHANGE, self.area / "infra/systemd/foundation-planted.service")
+        shutil.copy(self.area / "infra/systemd" / READER_UNIT, self.area / "infra/systemd/foundation-planted.service")
         self.assertIn("foundation-planted.service: the unit is not in", self.findings())
 
     def test_a_group_loaded_without_a_reason(self):
@@ -473,7 +474,7 @@ class TheCommandLine(unittest.TestCase):
         from unittest import mock  # noqa: PLC0415
 
         with mock.patch.object(runtime_secrets, "AREA", pathlib.Path("/area")):
-            self.assertEqual(runtime_secrets.main(["--area", str(AREA), "names", NUMBER_CHANGE]), 0)
+            self.assertEqual(runtime_secrets.main(["--area", str(AREA), "names", READER_UNIT]), 0)
 
     def test_a_run_gets_its_systemd_run_properties_from_the_contract(self):
         contract = runtime_secrets.load(AREA)

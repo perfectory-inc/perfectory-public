@@ -44,7 +44,7 @@ last_reviewed: 2026-10-16
 법정동 짝(ADR-0263)은 `export-legal-dong-steward-decisions` 가 서 있는 승인을 내보내고, 짝 맞추기
 (`legal_dong_code_change_pairs.py --steward-decision-export`)가 다시 검사해 `silver.legal_dong_code_change` 에
 쌓은 뒤, 같은 `record-lineage-steward-folds` 로 접힘을 기록한다. 목록은 짝 맞추기의 `--review-handoff-output` 을
-`load-lineage-review-items` 가 적재한다(`scripts/ops/legal-dong-code-load.sh`).
+`load-lineage-review-items` 가 적재한다(AWS 레인 `lineage_stewardship`).
 
 계보를 읽는 넷(검토 목록·검문·패널 속성 붙이기·필지 ID 원장)은 모두 `lineage_review_queue.steward_resolved` 로 읽는다:
 근거가 그대로인 결정은 그 필지의 도출 행을 대신하고, 근거가 바뀐 결정은 효력을 잃어 필지가 검토 목록에 다시 오른다.

@@ -50,8 +50,23 @@ def record(job, stamp, outcome, reason=""):
     return {"job": job, "at": int(at(stamp)), "outcome": outcome, "via": "run", "reason": reason}
 
 
+# Collectors the host ran until they moved to their AWS lanes (W136, 2026-12-15), and the replays below are of days
+# they ran here: their host shape (schedule, limit, unit) beside the expectation their AWS entry still declares.
+HOST_RAN = {"court_auction_collect": {"schedule": "5 16 * * *", "time_limit_minutes": 300},
+            "data_go_kr_file_data": {"schedule": "40 11 * * *", "time_limit_minutes": 90}}
+BY_ID.update({job["id"]: {"id": job["id"], "wait_limit_minutes": 0, **HOST_RAN[job["id"]],
+                          "expected_outcome": job["expected_outcome"],
+                          "systemd_service": f"foundation-{job['id'].replace('_', '-')}.service"}
+              for job in JOBS["aws_jobs"] if job["id"] in HOST_RAN})
+# An hourly host collector as rt.molit.go.kr's was (its provider drops AWS addresses, root ADR-0616 section 7; its
+# entry left the list with the host, W136): one change a day bounds it.
+BY_ID["hourly_collect"] = {"id": "hourly_collect", "schedule": "25 * * * *", "time_limit_minutes": 30,
+                           "wait_limit_minutes": 0, "expected_outcome": {"changes_within_hours": 30},
+                           "systemd_service": "foundation-hourly-collect.service"}
+
+
 def enabled(job_id, since):
-    """The real definition of `job_id`, switched on at `since` (a replay of a day it was on)."""
+    """The definition of `job_id`, switched on at `since` (a replay of a day it was on)."""
     return {**BY_ID[job_id], "enabled": True, "enabled_since": since}
 
 
@@ -190,8 +205,7 @@ class TheLedger(unittest.TestCase):
 
 
 class TheVerdicts(unittest.TestCase):
-    # An hourly host collector (rt.molit.go.kr, whose provider drops AWS addresses; root ADR-0616 section 7).
-    HOURLY = "rt_molit_real_transaction_collect"
+    HOURLY = "hourly_collect"
 
     def hourly(self, first, hours, outcome):
         start = datetime.fromisoformat(first.replace("Z", "+00:00"))
@@ -423,7 +437,7 @@ class ASourceWhoseProviderDropsWhatEndedIsHeldToItsReads(unittest.TestCase):
     def test_a_board_with_nothing_new_has_still_been_read(self):
         # An hourly board collector with the one-day landing bound the AWS notice lanes hold (synthetic: every
         # notice board's collector is AWS-only since root ADR-0623 note 2026-12-02).
-        job = {**enabled("rt_molit_real_transaction_collect", "2026-11-10T21:00:00Z"), "id": "x_board_collect",
+        job = {**enabled("hourly_collect", "2026-11-10T21:00:00Z"), "id": "x_board_collect",
                "schedule": "55 * * * *",
                "expected_outcome": {"changes_within_hours": None, "no_change_bound_reason": "irregular board",
                                     "landed_within_hours": 24, "landed_basis": "one day unread"}}

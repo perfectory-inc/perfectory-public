@@ -1,7 +1,7 @@
 //! `load-parcel-number-change-history`: one handoff of `VWorld` 필지고유번호변동연혁 into
 //! `silver.parcel_number_change_history` (root ADR-0144 §4, ADR-0145).
 //!
-//! `legal-dong-code-load.sh` runs it for each handoff the collection left. The publisher reads
+//! the AWS lane's `run-lineage-stewardship` runs it for each handoff the collection left. The publisher reads
 //! each file again against its checksum and the source contract
 //! (`foundation_publisher_silver::parcel_number_change_history_stage`), `DuckDB` inside the
 //! publisher keeps the rows whose event the table does not hold yet: each file, in the handoff's

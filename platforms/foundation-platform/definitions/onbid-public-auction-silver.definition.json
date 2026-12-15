@@ -2,76 +2,6 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "onbid-public-auction-silver",
-  "jobs": [
-    {
-      "id": "onbid_public_auction_silver",
-      "dagster_group": "silver",
-      "scope": "new-objects",
-      "interruptible": false,
-      "commits": "at_end",
-      "description": "Silver load of 차세대 온비드 public sale (root ADR-0280; the publisher's load-data-go-kr-onbid-silver, DuckDB inside the publisher and its own Iceberg append, root ADR-0559): the Bronze objects no commit of their table records (plan-silver-load-objects, R2 alone), oldest first, each in its own commit, append to silver.onbid_real_estate_item the item conditions whose content changed and, when the pass was complete, a removal marker for each condition that left the list (root ADR-0275), each placed on a served parcel by the place-identity stage (the code first, then the item name's address, root ADR-0288 §1, ADR-0482), and to silver.onbid_item_bid_result each result answer; and (root ADR-0340) to the announcement, announcement bid-result, announcement detail, item detail and item bid-info tables the keys whose content changed, every column mapped from data-go-kr-onbid.fields.json. Hourly, after the collector (minute 7, at most 40 minutes); `unchanged` without starting the load when nothing is owed; no Spark.",
-      "systemd_service": "foundation-onbid-silver-load.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-platform/onbid"
-      ],
-      "schedule": "50 * * * *",
-      "started_by": "schedule",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 40,
-      "memory_max": "3G",
-      "memory_measured_peak": "542M",
-      "memory_measured": "journal `memory peak` 2026-10-18..11-08, 433 runs, highest 2026-10-29 (foundation-onbid-silver-load), when the load ran in the spark-small container (2560m, its own cap). Since root ADR-0559 the load is the publisher's DuckDB inside this unit: the stage's buffer is half the execution profile (2048 MiB, lakehouse-engine.contract.json), and the engine-equality harness on ai-server peaked at 1795 MiB anonymous over three production item list objects (62,235 conditions each, R2 reads and the place-identity inputs included); 3G holds the buffer and the process, and is under the 2560m container plus 1G unit it replaces",
-      "disk_max": "4G",
-      "disk_measured": "not measured: computed bound for a job whose command opens a DuckDB stage over tables of thousands to millions of rows (its stage database and staged files). The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "object",
-        "limits": [
-          "infra/lakehouse/contracts/data-go-kr-onbid.contract.json#/silver_load/max_objects"
-        ],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 329,
-          "p50": 66,
-          "p90": 655,
-          "max": 2401,
-          "timeouts": 5,
-          "from": "2026-10-19T05:07:18Z",
-          "to": "2026-11-03T15:50:32Z"
-        },
-        "open_exception": {
-          "why": "Five runs reached the 40-minute limit, 2026-10-29T22:29Z to 2026-10-30T01:50Z, catching up after #943 and #945 widened the Silver rows; since then the longest run is 1,418 s. max_objects 24 is a count with no measured object time and no deadline, so the next backlog of large objects can outlive the unit again.",
-          "tracked_by": "root ADR-0386 §5: give silver_load a run_time_budget_seconds and measured_object_seconds, as rt-molit's (#988)"
-        }
-      },
-      "pool": "default_pool",
-      "priority_weight": 100,
-      "retries": 0,
-      "pipeline_graph_edges": [
-        "source-data-go-kr-onbid-to-silver-onbid-real-estate-item",
-        "source-data-go-kr-onbid-to-silver-onbid-item-bid-result",
-        "source-data-go-kr-onbid-to-silver-onbid-real-estate-item-photo",
-        "source-data-go-kr-onbid-to-silver-onbid-announcement",
-        "source-data-go-kr-onbid-to-silver-onbid-announcement-bid-result",
-        "source-data-go-kr-onbid-to-silver-onbid-announcement-detail",
-        "source-data-go-kr-onbid-to-silver-onbid-real-estate-item-detail",
-        "source-data-go-kr-onbid-to-silver-onbid-item-bid-info",
-        "reference-legal-dong-code-change-to-silver-onbid-real-estate-item",
-        "reference-legal-dong-code-snapshot-to-silver-onbid-real-estate-item",
-        "silver-parcel-boundaries-to-silver-onbid-real-estate-item",
-        "silver-building-register-titles-to-silver-onbid-real-estate-item"
-      ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "expected_outcome": {
-        "changes_within_hours": 24,
-        "basis": "its collector changes every hour; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed 198 of 341 runs, longest gap 93.8 h, which this bound reports."
-      },
-      "disabled_reason": "On AWS since the root switch (root ADR-0635, ADR-0624 A1, ADR-0616 §7 handoff, W121): its tables live in the Lakekeeper catalog, whose endpoint only the platform's VPC reaches, so the job runs only as its AWS lane (config/aws-platform.contract.json collect.lanes, same id) and the generator refuses it here while it touches them (scripts/catalog/declared_definitions.py lakekeeper_declaration). Back to the host is the same switch reversed: the tables' catalog marker goes, and this job is turned on."
-    }
-  ],
   "dependencies": [
     {
       "from": "reference-legal-dong-code-change",
@@ -112,6 +42,31 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "The load reads silver.building_register_title at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "onbid_public_auction_silver",
+      "dagster_group": "silver",
+      "description": "Silver load of 차세대 온비드 public sale (root ADR-0280; the publisher's load-data-go-kr-onbid-silver, DuckDB inside the publisher and its own Iceberg append, root ADR-0559): the Bronze objects no commit of their table records (plan-silver-load-objects, R2 alone), oldest first, each in its own commit, append to silver.onbid_real_estate_item the item conditions whose content changed and, when the pass was complete, a removal marker for each condition that left the list (root ADR-0275), each placed on a served parcel by the place-identity stage (the code first, then the item name's address, root ADR-0288 §1, ADR-0482), and to silver.onbid_item_bid_result each result answer; and (root ADR-0340) to the announcement, announcement bid-result, announcement detail, item detail and item bid-info tables the keys whose content changed, every column mapped from data-go-kr-onbid.fields.json. Hourly, after the collector (minute 7, at most 40 minutes); `unchanged` without starting the load when nothing is owed; no Spark.",
+      "pipeline_graph_edges": [
+        "source-data-go-kr-onbid-to-silver-onbid-real-estate-item",
+        "source-data-go-kr-onbid-to-silver-onbid-item-bid-result",
+        "source-data-go-kr-onbid-to-silver-onbid-real-estate-item-photo",
+        "source-data-go-kr-onbid-to-silver-onbid-announcement",
+        "source-data-go-kr-onbid-to-silver-onbid-announcement-bid-result",
+        "source-data-go-kr-onbid-to-silver-onbid-announcement-detail",
+        "source-data-go-kr-onbid-to-silver-onbid-real-estate-item-detail",
+        "source-data-go-kr-onbid-to-silver-onbid-item-bid-info",
+        "reference-legal-dong-code-change-to-silver-onbid-real-estate-item",
+        "reference-legal-dong-code-snapshot-to-silver-onbid-real-estate-item",
+        "silver-parcel-boundaries-to-silver-onbid-real-estate-item",
+        "silver-building-register-titles-to-silver-onbid-real-estate-item"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": 24,
+        "basis": "its collector changes every hour; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed 198 of 341 runs, longest gap 93.8 h, which this bound reports."
+      }
     }
   ]
 }

@@ -50,7 +50,6 @@
       "status": "partial",
       "via": [
         "collect-rt-molit-real-transaction",
-        "platforms/foundation-platform/scripts/ops/rt-molit-collect.sh",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/rt_molit_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"

@@ -52,11 +52,6 @@ class TheJob(unittest.TestCase):
         self.assertLessEqual({"intelligence_document_fact", "gold_complex_catalog_versions_build"},
                              set(entry["producers"]))
 
-    def test_the_lineage_cycle_no_longer_exports(self):
-        cycle = (PLATFORM / "scripts/ops/lineage-stewardship-cycle.sh").read_text(encoding="utf-8")
-        self.assertNotIn("export-industrial-complex-gold-profiles", cycle)
-
-
 class TheAwsLane(unittest.TestCase):
     """On AWS the export's R2 credential is minted on its lane's write_prefixes (config/aws-platform.contract.json),
     and the export probes and replaces the index outside the profiles' prefix: every run's HEAD of

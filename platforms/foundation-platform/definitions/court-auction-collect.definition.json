@@ -2,91 +2,6 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "court-auction-collect",
-  "jobs": [
-    {
-      "id": "court_auction_collect",
-      "dagster_group": "collect",
-      "scope": "full",
-      "full_reason": "Every night it walks every list search page by page: the site offers no changed-since query.",
-      "full_cost": "measured from the unit journal: 2026-10-19 one pass at one request every 3 seconds took 78 minutes (16:02-17:20 UTC); 2026-11-06 the same collector read ipcheck=false as a refusal after 1,528 requests in 87 minutes and every later run refused to start (root ADR-0289 replaces both: a list pass is about 2,500 pages at the contract's adaptive pace, measured on 2026-10-21 by the prototype at about 8 minutes).",
-      "full_tracked_by": "root ADR-0352: the recrawl frontier is computed each run from the lakehouse, so a night asks only for what is not yet known or is due again",
-      "interruptible": false,
-      "commits": "at_end",
-      "description": "법원경매정보 list searches (root ADR-0280, ADR-0289; scripts/ops/court-auction-collect.sh): the item search's four combinations and the sale-result search's two, every page, asked as a browser on a pool of sessions at the adaptive pace of the contract (courtauction-go-kr.contract.json collection.session and collection.pace). A block (the site's ipcheck=false, a redirect, HTML where JSON belongs) is not a refusal: the blocked session is renewed after the contract's wait and the page asked again, with no bound and no person to clear anything. Any hour, unless an operator narrows the hours for a bounded time (switches/court_auction_collect.window, root ADR-0282). When the list pass was not cut short, the same run asks the due 물건상세 on the same pool at the goods_detail pace (root ADR-0384), stores each photo once in the shared media store and, after the run's Bronze lands, makes their display ladders within the contract's budget, whose seconds the detail asking leaves free inside the run's time budget (root ADR-0427 §7). The run's time budget is its only early end; a run that got no answer at all fails. Hands nothing on: court_auction_silver finds what it owes in R2. No Spark.",
-      "systemd_service": "foundation-court-auction-collect.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-platform/court-auction"
-      ],
-      "schedule": "5 16 * * *",
-      "started_by": "schedule",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 300,
-      "memory_max": "2G",
-      "memory_measured_peak": "1024M",
-      "memory_measured": "journal `memory peak` 2026-10-18..11-12: 534M on 2026-11-11 (lists + 1,800 물건상세), then 1,023.9M and oom-kill at the 1G cap on 2026-11-12 after 2 h 9 min, the first night that asked every in-progress property (root ADR-0540 §2) while holding its lines as text; the lines now go gzipped to the one Bronze line writer as they come, which commits an object every close_after_seconds (bronze-line-objects.contract.json), and the cap leaves the lists (~0.5G) plus one open object's compressed lines and in-flight answers room (foundation-court-auction-collect)",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": "infra/lakehouse/contracts/courtauction-go-kr.contract.json#/collection/session/run_time_budget_seconds",
-        "measured_run_seconds": {
-          "runs": 2,
-          "p50": 610,
-          "p90": 4666,
-          "max": 4666,
-          "timeouts": 0,
-          "from": "2026-10-19T16:02:34Z",
-          "to": "2026-11-03T15:50:32Z"
-        }
-      },
-      "pool": "default_pool",
-      "retries": 0,
-      "pipeline_graph_edges": [
-        "source-courtauction-go-kr-to-silver-court-auction-item",
-        "source-courtauction-go-kr-to-silver-court-auction-sale-result",
-        "source-courtauction-go-kr-to-silver-court-auction-item-detail",
-        "source-courtauction-go-kr-to-silver-court-auction-item-photo",
-        "silver-court-auction-item-detail-to-source-courtauction-go-kr",
-        "source-courtauction-go-kr-to-silver-court-auction-code",
-        "source-courtauction-go-kr-to-silver-court-auction-case-document-read",
-        "source-courtauction-go-kr-to-silver-court-auction-case-related",
-        "source-courtauction-go-kr-to-silver-court-auction-case-object",
-        "source-courtauction-go-kr-to-silver-court-auction-case-party",
-        "source-courtauction-go-kr-to-silver-court-auction-survey",
-        "source-courtauction-go-kr-to-silver-court-auction-survey-object",
-        "source-courtauction-go-kr-to-silver-court-auction-appraisal",
-        "silver-court-auction-case-document-read-to-source-courtauction-go-kr",
-        "source-courtauction-go-kr-to-silver-court-auction-appraisal-report",
-        "source-courtauction-go-kr-to-silver-court-auction-appraisal-report-read",
-        "silver-court-auction-appraisal-to-source-courtauction-go-kr",
-        "silver-court-auction-appraisal-report-to-source-courtauction-go-kr",
-        "silver-court-auction-appraisal-report-read-to-source-courtauction-go-kr",
-        "source-courtauction-go-kr-to-silver-court-auction-sale-specification-read",
-        "silver-court-auction-sale-specification-read-to-source-courtauction-go-kr",
-        "source-courtauction-go-kr-to-silver-court-auction-case-filing",
-        "source-courtauction-go-kr-to-silver-court-auction-case-delivery",
-        "source-courtauction-go-kr-to-silver-court-auction-survey-tenant",
-        "source-courtauction-go-kr-to-silver-court-auction-sale-notice",
-        "source-courtauction-go-kr-to-silver-court-auction-sale-notice-item",
-        "source-courtauction-go-kr-to-silver-court-auction-dividend-notice",
-        "source-courtauction-go-kr-to-silver-court-auction-dividend-object",
-        "silver-court-auction-dividend-object-to-source-courtauction-go-kr"
-      ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "expected_outcome": {
-        "changes_within_hours": 54,
-        "basis": "court sale notices change every day (expected_cadence daily, 30 h); two daily turns. measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): longest gap 479.1 h, the 10-19..11-07 refusal (root ADR-0446), which this bound reports on its third day.",
-        "landed_within_hours": 30,
-        "landed_basis": "the site drops a listing once its sale ends (endpoint catalog provider_retention, group court_auction): a night not read is lost for good. 30 h = one daily turn + the 300-minute limit + an hour, the catalog's own bound for these sources. 2026-10-21..11-05 (switched off, 16 nights), 11-07 (latch) and 11-12 (out of memory) landed nothing and those nights' ended listings cannot be read again (root ADR-0614)."
-      },
-      "disabled_reason": "On AWS since the root switch (root ADR-0635, ADR-0624 A1, ADR-0616 §7 handoff, W121): its tables live in the Lakekeeper catalog, whose endpoint only the platform's VPC reaches, so the job runs only as its AWS lane (config/aws-platform.contract.json collect.lanes, same id) and the generator refuses it here while it touches them (scripts/catalog/declared_definitions.py lakekeeper_declaration). Back to the host is the same switch reversed: the tables' catalog marker goes, and this job is turned on."
-    }
-  ],
   "assets": [
     {
       "id": "silver-court-auction-item",
@@ -657,8 +572,7 @@
       "status": "partial",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
@@ -675,8 +589,7 @@
       "status": "partial",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
@@ -693,8 +606,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
@@ -710,8 +622,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
@@ -737,8 +648,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
@@ -754,8 +664,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
@@ -771,8 +680,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
@@ -788,8 +696,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
@@ -805,8 +712,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
@@ -822,8 +728,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
@@ -839,8 +744,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/codes.rs"
@@ -857,8 +761,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
@@ -877,8 +780,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
@@ -895,8 +797,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
@@ -913,8 +814,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
@@ -931,8 +831,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/notices.rs"
@@ -949,8 +848,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/dividends.rs"
@@ -967,8 +865,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/dividends.rs"
@@ -985,8 +882,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/notices.rs"
@@ -1003,8 +899,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
@@ -1021,8 +916,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
@@ -1039,8 +933,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
@@ -1057,8 +950,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
@@ -1075,8 +967,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
@@ -1093,8 +984,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
@@ -1111,8 +1001,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/reports.rs"
@@ -1129,8 +1018,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/reports.rs"
@@ -1147,8 +1035,7 @@
       "status": "implemented",
       "via": [
         "collect-courtauction-go-kr",
-        "platforms/foundation-platform/scripts/ops/court-auction-collect.sh",
-        "platforms/foundation-platform/scripts/ops/court-auction-silver-load.sh",
+        "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/specs.rs"
@@ -1723,6 +1610,50 @@
       "check": "silver_load_required_present",
       "blocking": false,
       "reads": []
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "court_auction_collect",
+      "dagster_group": "collect",
+      "description": "법원경매정보 list searches (root ADR-0280, ADR-0289; the AWS lane's collect-courtauction-go-kr): the item search's four combinations and the sale-result search's two, every page, asked as a browser on a pool of sessions at the adaptive pace of the contract (courtauction-go-kr.contract.json collection.session and collection.pace). A block (the site's ipcheck=false, a redirect, HTML where JSON belongs) is not a refusal: the blocked session is renewed after the contract's wait and the page asked again, with no bound and no person to clear anything. Any hour, unless an operator narrows the hours for a bounded time (switches/court_auction_collect.window, root ADR-0282). When the list pass was not cut short, the same run asks the due 물건상세 on the same pool at the goods_detail pace (root ADR-0384), stores each photo once in the shared media store and, after the run's Bronze lands, makes their display ladders within the contract's budget, whose seconds the detail asking leaves free inside the run's time budget (root ADR-0427 §7). The run's time budget is its only early end; a run that got no answer at all fails. Hands nothing on: court_auction_silver finds what it owes in R2. No Spark.",
+      "pipeline_graph_edges": [
+        "source-courtauction-go-kr-to-silver-court-auction-item",
+        "source-courtauction-go-kr-to-silver-court-auction-sale-result",
+        "source-courtauction-go-kr-to-silver-court-auction-item-detail",
+        "source-courtauction-go-kr-to-silver-court-auction-item-photo",
+        "silver-court-auction-item-detail-to-source-courtauction-go-kr",
+        "source-courtauction-go-kr-to-silver-court-auction-code",
+        "source-courtauction-go-kr-to-silver-court-auction-case-document-read",
+        "source-courtauction-go-kr-to-silver-court-auction-case-related",
+        "source-courtauction-go-kr-to-silver-court-auction-case-object",
+        "source-courtauction-go-kr-to-silver-court-auction-case-party",
+        "source-courtauction-go-kr-to-silver-court-auction-survey",
+        "source-courtauction-go-kr-to-silver-court-auction-survey-object",
+        "source-courtauction-go-kr-to-silver-court-auction-appraisal",
+        "silver-court-auction-case-document-read-to-source-courtauction-go-kr",
+        "source-courtauction-go-kr-to-silver-court-auction-appraisal-report",
+        "source-courtauction-go-kr-to-silver-court-auction-appraisal-report-read",
+        "silver-court-auction-appraisal-to-source-courtauction-go-kr",
+        "silver-court-auction-appraisal-report-to-source-courtauction-go-kr",
+        "silver-court-auction-appraisal-report-read-to-source-courtauction-go-kr",
+        "source-courtauction-go-kr-to-silver-court-auction-sale-specification-read",
+        "silver-court-auction-sale-specification-read-to-source-courtauction-go-kr",
+        "source-courtauction-go-kr-to-silver-court-auction-case-filing",
+        "source-courtauction-go-kr-to-silver-court-auction-case-delivery",
+        "source-courtauction-go-kr-to-silver-court-auction-survey-tenant",
+        "source-courtauction-go-kr-to-silver-court-auction-sale-notice",
+        "source-courtauction-go-kr-to-silver-court-auction-sale-notice-item",
+        "source-courtauction-go-kr-to-silver-court-auction-dividend-notice",
+        "source-courtauction-go-kr-to-silver-court-auction-dividend-object",
+        "silver-court-auction-dividend-object-to-source-courtauction-go-kr"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": 54,
+        "basis": "court sale notices change every day (expected_cadence daily, 30 h); two daily turns. measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): longest gap 479.1 h, the 10-19..11-07 refusal (root ADR-0446), which this bound reports on its third day.",
+        "landed_within_hours": 30,
+        "landed_basis": "the site drops a listing once its sale ends (endpoint catalog provider_retention, group court_auction): a night not read is lost for good. 30 h = one daily turn + the 300-minute limit + an hour, the catalog's own bound for these sources. 2026-10-21..11-05 (switched off, 16 nights), 11-07 (latch) and 11-12 (out of memory) landed nothing and those nights' ended listings cannot be read again (root ADR-0614)."
+      }
     }
   ]
 }

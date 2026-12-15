@@ -48,23 +48,23 @@ expect_fail() {
 fresh
 expect_pass "the repository's own tree"
 
-# 2026-10-05: the unit loses the reader file its script needs.
+# 2026-10-05: the unit loses the reader file its script needs (an operator run that reads Bronze plays it now).
 python3 - "$area/config/runtime-secrets.contract.json" <<'PY'
 import json, sys
 path = sys.argv[1]
 contract = json.load(open(path, encoding="utf-8"))
-unit = next(c for c in contract["consumers"] if c.get("unit") == "foundation-parcel-number-change.service")
+unit = next(c for c in contract["consumers"] if c.get("run") == "bronze-object-members")
 unit["needs"] = {k: v for k, v in unit["needs"].items() if v != "lakehouse-reader"}
 json.dump(contract, open(path, "w", encoding="utf-8"), indent=2)
 PY
 python3 "$area/scripts/deploy/runtime_secrets.py" --area "$area" render >/dev/null
-expect_fail "a unit without the reader key its script requires" \
-  "its ExecStart requires FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID"
+expect_fail "a run without the reader key its script requires" \
+  "FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID is required by its script but not in its needs"
 
 fresh
 sed -i 's|^EnvironmentFile=/etc/foundation-platform/recovery.env$|&\nEnvironmentFile=/etc/foundation-platform/parcel-publication.env|' \
-  "$area/infra/systemd/foundation-parcel-number-change.service"
-expect_fail "a hand-edited EnvironmentFile line" "foundation-parcel-number-change.service: EnvironmentFile lines"
+  "$area/infra/systemd/foundation-intelligence-document-text.service"
+expect_fail "a hand-edited EnvironmentFile line" "foundation-intelligence-document-text.service: EnvironmentFile lines"
 
 fresh
 printf 'sudo systemd-run -p EnvironmentFile=/etc/foundation-platform/recovery.env x\n' > "$area/docs/runbooks/planted.md"

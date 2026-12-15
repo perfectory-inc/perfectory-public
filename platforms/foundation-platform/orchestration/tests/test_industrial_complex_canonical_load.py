@@ -53,12 +53,6 @@ class TheJob(unittest.TestCase):
         self.assertEqual({read["node_id"] for read in entry["reads"]}, {"gold-complex-catalog-versions"})
         self.assertIn("gold_complex_catalog_versions_build", entry["producers"])
 
-    def test_the_lineage_cycle_no_longer_loads_or_merges(self):
-        cycle = (PLATFORM / "scripts/ops/lineage-stewardship-cycle.sh").read_text(encoding="utf-8")
-        self.assertNotIn("load-industrial-complex-canonical", cycle)
-        self.assertNotIn("--follow-region-codes", cycle)
-
-
 class TheRun(unittest.TestCase):
     def run_script(self, summary):
         with tempfile.TemporaryDirectory(prefix="complex-canonical-") as directory:

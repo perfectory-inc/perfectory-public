@@ -71,11 +71,11 @@ class OnAws(unittest.TestCase):
     def test_rt_molit_never_runs_on_aws(self):
         # rt.molit.go.kr drops TCP connections from AWS addresses (2026-11-27, root ADR-0616 section 7): it has no
         # lane. B3 (W121f) turned its host job off: the RTMS API lane collects the same kinds, and the Silver load
-        # plans both sources, so a lane that would start it on AWS (a handoff) would only be refused.
+        # plans both sources, so a lane that would start it on AWS (a handoff) would only be refused. Its entry left
+        # the list with the host (W136, 2026-12-15).
         listed = collect_lane.jobs()
         self.assertNotIn(RT_MOLIT, collect_lane.contract()["collect"]["lanes"])
-        self.assertFalse(collect_lane.job(RT_MOLIT, listed)["enabled"])
-        self.assertNotIn(RT_MOLIT, job_specs.on_aws(listed))
+        self.assertNotIn(RT_MOLIT, {job["id"] for job in [*listed["jobs"], *listed["aws_jobs"]]})
 
 
 class NoHandListOfWhereJobsRun(unittest.TestCase):

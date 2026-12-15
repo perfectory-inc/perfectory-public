@@ -14,7 +14,7 @@
 //! `MERGE` kept it (`WHEN MATCHED AND t.evidence_etag <> v.evidence_etag`): its snapshot pair stays
 //! the one it was first found under.
 //!
-//! The steward cycle (`scripts/ops/lineage-stewardship-cycle.sh`) runs it after it folds the
+//! The steward cycle (the AWS lane's `run-lineage-stewardship`) runs it after it folds the
 //! stewards' decisions, at the heads of its inputs, and loads the steward database from the handoff
 //! files it writes: one per unit (`<unit>.json`, `stewardship_domain::handoff`, the type the load
 //! parses), from the table's current rows after the commit (root ADR-0564 §6-9, the takeover). It
