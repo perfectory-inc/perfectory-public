@@ -50,7 +50,7 @@ KIND_REGISTRY = "services/foundation-outbox-publisher/src/kind_versions_build/ki
 BAKED = HERE / "code-versions.json"
 # Each lane's fixture outputs (its entry stages' tests) beside the version they were last seen under (root ADR-0653
 # guard): written by --record, compared in CI (test_code_versions).
-RECORD = HERE / "code-version-fixtures.json"
+RECORD = HERE / "code-version-record.json"
 SELECTOR = "BUILD"
 DECLARED = re.compile(r'\bpub(?:\([^)]*\))?\s+const\s+CODE_VERSION\s*:\s*&(?:\'static\s+)?str\s*=\s*"([^"]+)"\s*;')
 MOD_DECL = re.compile(r'^(\s*(?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?mod\s+([a-z_][a-z0-9_]*)\s*;', re.M)

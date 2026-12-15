@@ -27,7 +27,7 @@
    - 선언하지 않은 공유 코드는 배관이고 판을 움직이지 않는다.
 2. **한 곳에서 계산하고 바이너리는 받기만 한다.** 릴리스 이미지(`Dockerfile.aws` 의 `code-versions` 단계)가 모든 레인의 판을 `code-versions.json` 으로 굽는다. Dagster 자산의 `code_version` 은 이 Rust 판과 레인의 런타임 자료 파일(`platform_files`) digest 를 합친 값이다(`collect_lane.code_version`). 런은 같은 값을 `FOUNDATION_PLATFORM_CODE_VERSION` 으로 넘기고, 판 기록(gold-versions·kind-versions·place_id·place_link·세대 가격·관계 build id)은 그것을 쓴다(`gold_versions_commit::code_version`). 시간에 따라 달라지는 부분(실거래 빌드 달)만 단계가 덧붙인다(`KindVersionsStage::period`).
 3. **단계의 손 해시를 지운다.** `fn code_version` 26 곳, 두 트레잇 메서드, 그것만 쓰던 SQL 목록·`RULES_VERSION` 상수, 계약 `platform_files` 의 Rust·SQL 항목을 지운다. 이미지는 판 계산 때문에 실어 나르던 Rust 소스를 더 싣지 않는다.
-4. **배관이 출력을 바꾸면 CI 가 잡는다.** `code-version-fixtures.json` 에 레인마다 진입 모듈 시험 파일(fixture 기대 출력)의 digest 와 그 레인의 판을 함께 적는다(`code_versions.py --record` 가 생성, 손으로 쓰지 않는다). 시험 파일은 바뀌었는데 판이 그대로면 `test_code_versions` 가 실패하고, 올릴 선언 모듈 목록을 이름으로 댄다. 판이 바뀌었으면 기록만 다시 쓰라고 한다.
+4. **배관이 출력을 바꾸면 CI 가 잡는다.** `code-version-record.json` 에 레인마다 진입 모듈 시험 파일(fixture 기대 출력)의 digest 와 그 레인의 판을 함께 적는다(`code_versions.py --record` 가 생성, 손으로 쓰지 않는다). 시험 파일은 바뀌었는데 판이 그대로면 `test_code_versions` 가 실패하고, 올릴 선언 모듈 목록을 이름으로 댄다. 판이 바뀌었으면 기록만 다시 쓰라고 한다.
 5. **빠진 단계가 없게 한다.** 어떤 레인의 진입도 아니고 선언도 없는 `*_stage.rs` 는 CI 가 거부한다(`uncovered_stages`).
 6. **호스트 쪽 두 갈래**(Spark `gold_code_version.py`, 호스트 `job_code_version.py`)는 호스트 퇴역과 함께 지운다. 지금 켜진 호스트 잡은 넷(outbox_publish·asset_reconcile·bronze_epoch·bronze_ledger_export)이고 레인을 다시 돌리지 않는다.
 
