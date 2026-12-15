@@ -103,6 +103,14 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
         for name, scenario in LOAD["scenarios"].items():
             self.assertEqual(scenario["flow"] == "shadow", name.startswith("shadow_"), name)
 
+    def test_the_spread_flow_s_bound_is_its_own_count_and_its_lanes_are_the_parcel_gateway_s(self):
+        # Root ADR-0651: a look is one tile and, for each PNU, the panel path and every lane read once.
+        spread = LOAD["flows"]["spread"]
+        self.assertEqual(1 + spread["pnus_per_tile"] * (1 + len(spread["spread_lanes"])), spread["max_requests_per_iteration"])
+        self.assertEqual(spread["max_requests_per_iteration"], spread["mean_requests_per_iteration"])
+        served = sorted(lane for lane, entry in CONNECTIONS["by_pnu_lanes"].items() if entry.get("host") == "parcel_by_pnu_gateway")
+        self.assertEqual(sorted(spread["spread_lanes"]), served)
+
     def test_every_lane_gateway_and_door_is_the_contracts(self):
         for lane in LOAD["flows"]["journey"]["parcel_lanes"]:
             self.assertEqual(CONNECTIONS["by_pnu_lanes"][lane]["host"], "parcel_by_pnu_gateway", lane)

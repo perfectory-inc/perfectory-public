@@ -24,6 +24,10 @@ artifact, where a worker reads them with gh.
   contain a text (`log_group`, `contains`, `stream`: a text the line's stream name contains, `minutes` 1-1440,
   `limit` 1-1000), by this file's own Logs Insights query: a caller's query could reshape a secret past redact
   (replace, substr, concat), so none is taken.
+- metric-stats: one CloudWatch metric's statistics over a window (`namespace`, `metric`, `dimensions`: an object of
+  names to values, `stats`: 1-5 of Average, Sum, SampleCount, Minimum, Maximum and pNN, `minutes` 1-1440, `period` in
+  seconds, a whole number of minutes, the whole window by default), by this file's own GetMetricData query; the reader
+  policy reads every metric, and a metric holds numbers, never a line.
 - lake-snapshot: one declared table's metadata from the Lakekeeper catalog (`table`, one of the generated declaration's,
   `limit` 1-100 snapshots, `property`: only the snapshots whose summary has it), read as the check task's reader
   principal (contract checks.catalog_principal), which selects every declared table and writes none: the table's
@@ -305,6 +309,46 @@ def moment(milliseconds):
     return datetime.datetime.fromtimestamp(milliseconds / 1000, tz=datetime.UTC).isoformat()
 
 
+METRIC_NAME = re.compile(r"^[A-Za-z0-9/_.#:-]{1,255}$")
+METRIC_STATISTICS = ("Average", "Sum", "SampleCount", "Minimum", "Maximum")
+METRIC_PERCENTILE = re.compile(r"^p(?:[0-9]{1,2}(?:\.[0-9]{1,2})?|100)$")
+
+
+def metric_stats(args, context):
+    namespace, metric = args.get("namespace"), args.get("metric")
+    for key, value in (("namespace", namespace), ("metric", metric)):
+        if not isinstance(value, str) or not METRIC_NAME.match(value):
+            raise Refused(f"{key} is a CloudWatch name of 1 to 255 letters, digits and / _ . # : -")
+    dimensions = args.get("dimensions", {})
+    if not (isinstance(dimensions, dict) and len(dimensions) <= 30
+            and all(isinstance(name, str) and METRIC_NAME.match(name) and isinstance(value, str) and LITERAL.match(value)
+                    for name, value in dimensions.items())):
+        raise Refused("dimensions is an object of at most 30 CloudWatch names to texts")
+    stats = args.get("stats", ["Average"])
+    if not (isinstance(stats, list) and 1 <= len(stats) <= 5
+            and all(isinstance(stat, str) and (stat in METRIC_STATISTICS or METRIC_PERCENTILE.match(stat)) for stat in stats)):
+        raise Refused(f"stats is 1 to 5 of {', '.join(METRIC_STATISTICS)} and pNN")
+    minutes = bounded(args, "minutes", 1, 1440, 60)
+    period = bounded(args, "period", 60, 86400, minutes * 60)
+    if period % 60:
+        raise Refused("period is a whole number of minutes, in seconds")
+    end = datetime.datetime.fromtimestamp(int(context.now()), datetime.timezone.utc)
+    queries = [{"Id": f"m{at}", "Label": stat, "MetricStat": {
+        "Metric": {"Namespace": namespace, "MetricName": metric,
+                   "Dimensions": [{"Name": name, "Value": value} for name, value in sorted(dimensions.items())]},
+        "Period": period, "Stat": stat}} for at, stat in enumerate(stats)]
+    cloudwatch, token = context.client("cloudwatch"), None
+    while True:
+        page = cloudwatch.get_metric_data(MetricDataQueries=queries, StartTime=end - datetime.timedelta(minutes=minutes),
+                                          EndTime=end, ScanBy="TimestampAscending", **({"NextToken": token} if token else {}))
+        for result in page["MetricDataResults"]:
+            for at, value in zip(result["Timestamps"], result["Values"], strict=True):
+                yield {"stat": result["Label"], "at": str(at), "value": value}
+        token = page.get("NextToken")
+        if not token:
+            return
+
+
 def lake_snapshot(args, context):
     table = args.get("table")
     if table not in collect_lane.lakekeeper_declaration()["tables"]:
@@ -503,6 +547,7 @@ CHECKS = {
     "rightsizing": (rightsizing, ()),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
+    "metric-stats": (metric_stats, ("namespace", "metric", "dimensions", "stats", "minutes", "period")),
     "lake-snapshot": (lake_snapshot, ("table", "limit", "property")),
     "r2-list": (r2_list, ("prefix", "depth", "limit")),
     "load-test": (load_test, ("scenario", "instance", "instances", "start_at", "run", "shadow_url")),

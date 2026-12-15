@@ -294,6 +294,38 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         code, lines = run(["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "x"}'], clients={"logs": Logs(["Failed"])})
         self.assertEqual((code, lines[-1]["unfinished"]), (prod_check.FAILED, "the query ended Failed"))
 
+    def test_metric_stats_reads_one_metric_by_its_own_query_and_refuses_a_shape_it_does_not_take(self):
+        cloudwatch = CloudWatch([{"MetricDataResults": [{"Id": "m0", "Label": "p95", "Timestamps": ["t"], "Values": [12.5]}], "NextToken": "n"},
+                                 {"MetricDataResults": [{"Id": "m1", "Label": "SampleCount", "Timestamps": ["t"], "Values": [3.0]}]}])
+        args = {"namespace": "AWS/DynamoDB", "metric": "SuccessfulRequestLatency", "dimensions": {"TableName": "t", "Operation": "GetItem"},
+                "stats": ["p95", "SampleCount"], "minutes": 90}
+        code, lines = run(["metric-stats", json.dumps(args)], clients={"cloudwatch": cloudwatch})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[:2], [{"stat": "p95", "at": "t", "value": 12.5}, {"stat": "SampleCount", "at": "t", "value": 3.0}])
+        first = cloudwatch.asked[0]
+        self.assertEqual([query["MetricStat"]["Stat"] for query in first["MetricDataQueries"]], ["p95", "SampleCount"])
+        self.assertEqual(first["MetricDataQueries"][0]["MetricStat"]["Period"], 5400)
+        self.assertEqual(first["MetricDataQueries"][0]["MetricStat"]["Metric"]["Dimensions"],
+                         [{"Name": "Operation", "Value": "GetItem"}, {"Name": "TableName", "Value": "t"}])
+        self.assertEqual((first["EndTime"] - first["StartTime"]).total_seconds(), 5400)
+        self.assertEqual(cloudwatch.asked[1]["NextToken"], "n")
+        for bad in ({"namespace": "AWS/DynamoDB"}, {**args, "stats": ["p95", "Median"]}, {**args, "period": 90},
+                    {**args, "dimensions": {"TableName": 'a"b'}}, {**args, "stats": []}):
+            code, lines = run(["metric-stats", json.dumps(bad)], clients={"cloudwatch": CloudWatch([])})
+            self.assertEqual(code, prod_check.REFUSED, bad)
+            self.assertEqual(cloudwatch.asked[2:], [])
+
+
+class CloudWatch:
+    """CloudWatch's GetMetricData: the pages it answers, and what it was asked."""
+
+    def __init__(self, pages):
+        self.pages, self.asked = list(pages), []
+
+    def get_metric_data(self, **request):
+        self.asked.append(request)
+        return self.pages.pop(0)
+
 
 class Lambda:
     """The vendor: the answer it gives, and what it was asked."""
@@ -696,7 +728,9 @@ class TheReadsAreOneSet(unittest.TestCase):
         self.assertEqual(body("aws_iam_policy.reader", STACK)["name"], "${local.contract.reader.policy}")
         # Each log group by its exact name, and the identity service's is not one of them.
         self.assertNotIn("/perfectory-platform/identity", CONTRACT["reader"]["log_groups"])
-        self.assertTrue(all(group.count("/") == 1 or group.startswith("/perfectory-platform/") for group in CONTRACT["reader"]["log_groups"]))
+        # The platform's own groups: its services', and its Lambda functions' (/aws/lambda/<project>-..., root ADR-0651's reader).
+        self.assertTrue(all(group.count("/") == 1 or group.startswith(("/perfectory-platform/", "/aws/lambda/perfectory-platform-"))
+                            for group in CONTRACT["reader"]["log_groups"]))
         attached = body("aws_iam_role_policy_attachment.check_reader", STACK)
         self.assertEqual((attached["role"], attached["policy_arn"]), ("${aws_iam_role.check.name}", "${aws_iam_policy.reader.arn}"))
         made = aws_stack.stack(STACK)["resource"]
