@@ -1,5 +1,6 @@
-//! A versions build's spool kept in the work store, so a restarted run takes it back instead of
-//! reading every input again (W129, coordinator 2026-12-12).
+//! The spool a restarted run takes back (W129, coordinator 2026-12-12).
+//!
+//! A restarted run takes the spool back from the work store instead of reading every input again.
 //!
 //! [`spool`](crate::kind_versions_stage::spool) reads every input of a kind once, which on AWS took
 //! 25 to 50 minutes of the real-transaction build before its first 시도. A run cut short (a Spot
