@@ -106,8 +106,6 @@ data "aws_iam_policy_document" "apply_services" {
       "cloudwatch:TagResource",
       "cloudwatch:UntagResource",
       "cognito-idp:*",
-      "compute-optimizer:GetEnrollmentStatus",
-      "compute-optimizer:UpdateEnrollmentStatus",
       "ecs:*",
       "events:*",
       "lambda:*",
@@ -190,15 +188,6 @@ data "aws_iam_policy_document" "apply_services" {
     }
   }
 
-  # Cost Anomaly Detection's monitor and its subscription (infra/aws cost-anomaly.tf, W141). Cost Explorer is global:
-  # its calls are made in us-east-1, so no Region condition; its ARNs carry an id AWS picks, not a name.
-  statement {
-    sid = "KeepTheCostAnomalyMonitor"
-    actions = ["ce:CreateAnomalyMonitor", "ce:UpdateAnomalyMonitor", "ce:DeleteAnomalyMonitor", "ce:CreateAnomalySubscription",
-    "ce:UpdateAnomalySubscription", "ce:DeleteAnomalySubscription", "ce:TagResource", "ce:UntagResource"]
-    resources = ["arn:aws:ce::${local.account}:anomalymonitor/*", "arn:aws:ce::${local.account}:anomalysubscription/*"]
-  }
-
   # A private DNS namespace is a Route 53 private hosted zone that Cloud Map makes with the caller's rights.
   statement {
     sid = "ManageThePrivateNamespaces"
@@ -214,6 +203,19 @@ data "aws_iam_policy_document" "apply_services" {
       "route53:UpdateHealthCheck",
     ]
     resources = ["*"]
+  }
+}
+
+# The account's own services (W136, 2026-12-15: `services` outgrew 90 % of a managed policy's 6,144 characters): its
+# backups, its budget, its cost anomaly monitor, its Compute Optimizer enrollment and its alarm channel.
+data "aws_iam_policy_document" "apply_account" {
+  # Cost Anomaly Detection's monitor and its subscription (infra/aws cost-anomaly.tf, W141). Cost Explorer is global:
+  # its calls are made in us-east-1, so no Region condition; its ARNs carry an id AWS picks, not a name.
+  statement {
+    sid = "KeepTheCostAnomalyMonitor"
+    actions = ["ce:CreateAnomalyMonitor", "ce:UpdateAnomalyMonitor", "ce:DeleteAnomalyMonitor", "ce:CreateAnomalySubscription",
+    "ce:UpdateAnomalySubscription", "ce:DeleteAnomalySubscription", "ce:TagResource", "ce:UntagResource"]
+    resources = ["arn:aws:ce::${local.account}:anomalymonitor/*", "arn:aws:ce::${local.account}:anomalysubscription/*"]
   }
 
   # The platform's backups (contract backup, infra/aws/backup.tf): its vaults, plan, selection and restore testing, in
@@ -265,6 +267,18 @@ data "aws_iam_policy_document" "apply_services" {
     sid       = "ManageTheBudget"
     actions   = ["budgets:ModifyBudget", "budgets:TagResource", "budgets:UntagResource"]
     resources = ["arn:aws:budgets::${local.account}:budget/${local.contract.budget.name}"]
+  }
+
+  # Compute Optimizer's enrollment (infra/aws autoscaling.tf, contract sizing), in the account's Region.
+  statement {
+    sid       = "EnrollInComputeOptimizer"
+    actions   = ["compute-optimizer:GetEnrollmentStatus", "compute-optimizer:UpdateEnrollmentStatus"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = local.regional
+    }
   }
 }
 

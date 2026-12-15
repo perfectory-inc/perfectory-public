@@ -17,6 +17,7 @@ locals {
     identity = { document = data.aws_iam_policy_document.apply_identity.json, purpose = "the stacks' roles and policies, under the boundary" }
     guards   = { document = data.aws_iam_policy_document.apply_guards.json, purpose = "what an apply may never do" }
     node     = { document = data.aws_iam_policy_document.apply_node.json, purpose = "the AI node's activation and association" }
+    account  = { document = data.aws_iam_policy_document.apply_account.json, purpose = "the account's backups, budget, cost anomaly monitor, Compute Optimizer enrollment and alarm channel" }
   }
   # Each role's policies: the apply role applies.
   ci_attachments = {
@@ -26,6 +27,7 @@ locals {
     apply-identity = { role = local.ci.apply.role, policy = "identity" }
     apply-guards   = { role = local.ci.apply.role, policy = "guards" }
     apply-node     = { role = local.ci.apply.role, policy = "node" }
+    apply-account  = { role = local.ci.apply.role, policy = "account" }
   }
 }
 
