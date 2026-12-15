@@ -53,6 +53,8 @@ ONBID_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckd
                     "an_onbid_object_is_the_first_append_into_each_empty_table")
 FILE_DATA_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
                         "a_file_data_edition_is_the_first_append_into_each_empty_table")
+RT_MOLIT_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
+                       "a_real_transaction_export_is_the_first_append_into_each_empty_table")
 FACTORY_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
                       "a_registered_factory_edition_is_the_first_append_into_the_empty_table")
 COMPLEX_BOUNDARY_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests/"
@@ -92,6 +94,9 @@ OWN_WRITERS = {
     "silver.industrial_complex": ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
                                     "an_industrial_complex_export_is_the_first_append_into_the_empty_table"),
     # The 차세대 온비드 Silver load's eight tables, appended by the publisher the same way (root ADR-0559).
+    # The 실거래가 Silver load's two tables, appended by the publisher the same way since its Spark job was deleted.
+    "silver.real_transaction": RT_MOLIT_FIRST_LOAD,
+    "silver.real_transaction_rejected": RT_MOLIT_FIRST_LOAD,
     "silver.onbid_real_estate_item": ONBID_FIRST_LOAD,
     "silver.onbid_item_bid_result": ONBID_FIRST_LOAD,
     "silver.onbid_real_estate_item_photo": ONBID_FIRST_LOAD,
