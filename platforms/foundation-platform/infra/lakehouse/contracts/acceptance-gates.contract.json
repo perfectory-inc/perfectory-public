@@ -71,7 +71,6 @@
       ],
       "implementation": {
         "evaluatedBy": [
-          "platforms/foundation-platform/infra/lakehouse/spark/jobs/rt_molit_real_transaction.py",
           "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs"
         ],
         "tables": [

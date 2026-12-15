@@ -2,62 +2,23 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "parcel-registry",
-  "jobs": [
+  "aws_jobs": [
     {
       "id": "parcel_registry",
       "dagster_group": "gold",
-      "scope": "changed-keys",
-      "interruptible": false,
-      "commits": "at_end",
-      "description": "Register the served cadastral edition's regions in silver.parcel_registry (root ADR-0243; scripts/ops/parcel-registry-cycle.sh): ask which sido prefixes of the edition the registry holds nothing for, smallest first, and bootstrap them one region at a time, starting no new region after 100 minutes so the run ends inside the unit's limit; the next run takes the rest (`unchanged` once every region is registered). Then the readiness candidate (the newest edition newer than the served one whose source and Silver passed, root ADR-0490 §4a): each region no row registers it for yet advances from the newest edition registered there over silver.parcel_lineage (lineage_stewardship derives it; a region whose pair has no lineage waits), the 시도 a link joins read as one region, as joins with only changed parcels written; its rows carry to_snapshot_id, so readers of the served edition fold as of it (parcel_registry_frames.registry_through) and do not move before a promotion. Then, inside the same budget, publish the parcel unit's place ids (root ADR-0481): ask which regions' inputs moved since their last release (registry rows recorded after it, or a 법정동 code change under the region's open PNUs by views.changed_codes), smallest first, and write each one's gold.place_id_registry and gold.place_id_bridge partitions (unit parcel, scope its sido) and its changelog, one Spark run a region; a region that did not move is not read. Daily; it holds every spark slot (the largest region needs the 20g Spark).",
-      "systemd_service": "foundation-parcel-registry.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-platform/lineage-stewardship"
-      ],
-      "schedule": "10 10 * * *",
-      "started_by": "schedule",
-      "stop_grace_minutes": 10,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 150,
-      "memory_max": "3G",
-      "memory_measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting). Since root ADR-0559 the registry's step is the publisher's DuckDB inside this unit (it was the spark container, 16g driver): DuckDB spills past half the engine profile (2048 MiB), so the unit is sized as the onbid Silver load, the same stage (2.4G measured 2026-11-20); no registry step has run under this cap yet; systemd logs the peak of every run under this cap",
-      "disk_max": "4G",
-      "disk_measured": "not measured: computed bound for a job whose command opens a DuckDB stage over tables of thousands to millions of rows (its stage database and staged files). The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 2,
-          "p50": 1,
-          "p90": 1429,
-          "max": 1429,
-          "timeouts": 0,
-          "from": "2026-10-16T03:55:46Z",
-          "to": "2026-11-03T15:50:32Z"
-        }
-      },
-      "pool": "spark",
-      "priority_weight": 10,
-      "retries": 0,
+      "description": "Register the served cadastral edition's regions in silver.parcel_registry (root ADR-0243), as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-parcel-registry, B4 of the Basin move, root ADR-0635 addendum): the regions the registry holds nothing for, smallest first, one region at a time, and then the readiness candidate's regions over silver.parcel_lineage (root ADR-0490 §4a). Its place ids are the place-id versions lane's (gold_place_id_versions_build); the host's cycle and its Spark place-id release are gone (W136, host retirement B2).",
       "pipeline_graph_edges": [
         "silver-parcel-boundaries-to-silver-parcel-registry",
         "silver-parcel-lineage-to-silver-parcel-registry",
         "silver-land-forest-ledger-to-silver-parcel-registry",
         "silver-parcel-lineage-run-to-silver-parcel-registry",
-        "silver-parcel-registry-to-gold-place-id-changelog",
         "reference-legal-dong-code-snapshot-to-silver-parcel-registry",
         "reference-legal-dong-code-change-to-silver-parcel-registry"
       ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      },
-      "disabled_reason": "On AWS since B4 of the Basin move (root ADR-0635 addendum, W121g): its table lives in the Lakekeeper catalog and its load runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-parcel-registry, handover none); the host has no route to that catalog. Its place-id release (Spark place_id_release_to_gold.py, the old gold.place_id_* tables) stops with it: the *_versions twins take over (W129). The candidate edition's advance waits for the parcel-edition promotion controller (parcel_edition_readiness) to move to AWS as a whole, after its inputs (coordinator 2026-12-04: no bridge)."
+      }
     }
   ],
   "assets": [
@@ -146,20 +107,11 @@
       "from": "silver-parcel-registry",
       "to": "gold-place-id-changelog",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "disabled",
       "via": [
-        "platforms/foundation-platform/scripts/ops/parcel-registry-cycle.sh",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_id_release_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_place_id_release.py"
-      ]
+        "docs/adr/0481-the-parcel-place-id-release-runs-region-by-region-inside-the-parcel-registry-cycle-for-the-regions-whose-inputs-moved.md"
+      ],
+      "description": "호스트 은퇴 B2(W136, 2026-12-15)로 Spark 발행을 지웠다. *_versions 쌍(gold_place_id_versions_build)이 넘겨받았다."
     }
-  ],
-  "host_memory": {
-    "parcel_registry": [
-      {
-        "project": "foundation-platform-compute",
-        "service": "spark"
-      }
-    ]
-  }
+  ]
 }

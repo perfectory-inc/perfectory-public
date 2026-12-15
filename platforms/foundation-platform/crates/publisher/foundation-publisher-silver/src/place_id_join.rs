@@ -1,4 +1,4 @@
-//! The `DuckDB` twin of `place_id_join.py`.
+//! The place-id join of every parcel kind (it replaced the Spark `place_id_join.py`, deleted 2026-12-15).
 //!
 //! Every parcel kind's Gold row carries its parcel's stable place id (root ADR-0483, ADR-0288 §5),
 //! read by every kind stage that joins it.

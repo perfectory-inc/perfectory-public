@@ -4,9 +4,9 @@
 #   convert.sh download            every boundary ZIP under the Bronze prefix -> zips/
 #   convert.sh convert <zip>...    each named zips/<zip> -> out/<zip without .zip>.geojson
 #
-# The scheduled release job (scripts/ops/admin-boundary-release.sh, root ADR-0236) runs both: it
-# downloads, picks the newest round from the members (rounds.py), and converts that round's ZIPs
-# only. This first ran by hand on ai-server (2026-09-05) and lived in that machine's shell history.
+# The host's scheduled release job (root ADR-0236; deleted 2026-12-15, host retirement B2) ran both:
+# it downloaded, picked the newest round from the members (rounds.py), and converted that round's ZIPs
+# only; the AWS lane run-administrative-boundary carries the port. This first ran by hand on ai-server (2026-09-05) and lived in that machine's shell history.
 # The traps it encodes, learned live:
 #   - alpine-small GDAL has no GEOS, so `-makevalid` fails: use ubuntu-small.
 #   - busybox unzip cannot read Zip64: read the archive through /vsizip instead.

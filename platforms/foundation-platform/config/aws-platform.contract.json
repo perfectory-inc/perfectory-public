@@ -2674,7 +2674,7 @@
         "env_prefix": "FOUNDATION_PLATFORM_RT_MOLIT_REAL_TRANSACTION_SILVER",
         "started_by": "inputs",
         "size": "xlarge",
-        "handover": "handoff",
+        "handover": "none",
         "state": "table",
         "platform_files": {
           "STAGE_SOURCE": "crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs",

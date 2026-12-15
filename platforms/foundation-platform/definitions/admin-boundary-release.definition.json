@@ -4,61 +4,6 @@
   "group": "admin-boundary-release",
   "jobs": [
     {
-      "id": "admin_boundary_release",
-      "dagster_group": "gold",
-      "scope": "skip-if-unchanged",
-      "interruptible": false,
-      "commits": "at_end",
-      "description": "The newest 읍면동 boundary round into silver.administrative_boundary, forward only, as the AWS lane of this id (run-administrative-boundary, B4c of the Basin move, root ADR-0635 addendum): the host's rounds.py, convert.sh, merge.py and Spark handoff ported to the publisher. Its place ids are the place-id versions lane's and its admin tile fold map_edit_fold_admin's.",
-      "systemd_service": "foundation-admin-boundary-release.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-platform/map-edit-fold"
-      ],
-      "schedule": "30 9 * * *",
-      "started_by": "inputs",
-      "stop_grace_minutes": 10,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 120,
-      "memory_max": "512M",
-      "memory_measured_peak": "308M",
-      "memory_measured": "journal `memory peak` 2026-10-18..11-08, 45 runs, highest 2026-11-08 (foundation-admin-boundary-release)",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 43,
-          "p50": 47,
-          "p90": 85,
-          "max": 393,
-          "timeouts": 0,
-          "from": "2026-10-16T03:56:08Z",
-          "to": "2026-11-03T15:50:32Z"
-        }
-      },
-      "pool": "spark",
-      "priority_weight": 20,
-      "retries": 0,
-      "pipeline_graph_edges": [
-        "source-vworld-dataset-to-silver-administrative-boundary",
-        "reference-legal-dong-code-change-to-silver-administrative-boundary",
-        "reference-legal-dong-code-snapshot-to-silver-administrative-boundary",
-        "silver-parcel-boundaries-to-silver-administrative-boundary",
-        "silver-administrative-boundary-to-gold-place-id-changelog"
-      ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Its provider publishes on no fixed day (expected_cadence `irregular` in docs/catalog/public-source-endpoint-catalog.v1.json), so a run that finds nothing new is healthy. That it keeps finishing is the done bound."
-      },
-      "disabled_reason": "On AWS since B4c of the Basin move (root ADR-0635 addendum, W121g): silver.administrative_boundary lives in the Lakekeeper catalog, copied from Basin with its history (config/lakekeeper-prod.contract.json migrated_state: its ids are served, coordinator 2026-12-04), and the host has no route to that catalog. New rounds are its AWS lane's of the same id (run-administrative-boundary, the port of rounds.py, convert.sh, merge.py and the handoff), paused until the copy's T17; its old place-id release stops with it (the *_versions twins take over, W129); its admin tile fold is map_edit_fold_admin's. No bridge (owner 2026-12-04): the gap is a row of the cleanup ledger."
-    },
-    {
       "id": "gold_place_id_versions_build",
       "dagster_group": "gold",
       "scope": "changed-keys",
@@ -116,6 +61,23 @@
       "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W129): its tables live in the Lakekeeper catalog and its build runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-gold-versions, handover none); the host has no route to that catalog."
     }
   ],
+  "aws_jobs": [
+    {
+      "id": "admin_boundary_release",
+      "dagster_group": "gold",
+      "description": "The newest 읍면동 boundary round into silver.administrative_boundary, forward only, as the AWS lane of this id (run-administrative-boundary, B4c of the Basin move, root ADR-0635 addendum): the host's rounds.py, convert.sh, merge.py and Spark handoff ported to the publisher. Its place ids are the place-id versions lane's and its admin tile fold map_edit_fold_admin's; the host's release script and its Spark place-id release are gone (W136, host retirement B2).",
+      "pipeline_graph_edges": [
+        "source-vworld-dataset-to-silver-administrative-boundary",
+        "reference-legal-dong-code-change-to-silver-administrative-boundary",
+        "reference-legal-dong-code-snapshot-to-silver-administrative-boundary",
+        "silver-parcel-boundaries-to-silver-administrative-boundary"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Its provider publishes on no fixed day (expected_cadence `irregular` in docs/catalog/public-source-endpoint-catalog.v1.json), so a run that finds nothing new is healthy. That it keeps finishing is the done bound."
+      }
+    }
+  ],
   "assets": [
     {
       "id": "silver-administrative-boundary",
@@ -140,7 +102,7 @@
       "id": "gold-place-id-changelog",
       "type": "gold_table",
       "title": "ID 변경 내역",
-      "description": "발행마다 생김·사라짐·번호 바뀜·넘겨줌을 쌓는다(루트 ADR-0113 8항).",
+      "description": "발행마다 생김·사라짐·번호 바뀜·넘겨줌을 쌓았다(루트 ADR-0113 8항). 호스트 은퇴 B2(W136, 2026-12-15)로 Spark 발행(place_id_release_to_gold.py)을 지웠고 *_versions 쌍(gold_place_id_versions_build)이 넘겨받았다. 읽던 것은 지운 Spark Gold 뿐이었다(W146 #2428). 옛 표는 쌓인 채 남는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -152,7 +114,8 @@
           "kind": "lakehouse_contract",
           "value": "gold.place_id_changelog"
         }
-      ]
+      ],
+      "unscheduled": "replaced"
     },
     {
       "id": "gold-place-id-registry",
@@ -243,10 +206,11 @@
       "from": "silver-administrative-boundary",
       "to": "gold-place-id-changelog",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "disabled",
       "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_id_release_to_gold.py"
-      ]
+        "docs/adr/0481-the-parcel-place-id-release-runs-region-by-region-inside-the-parcel-registry-cycle-for-the-regions-whose-inputs-moved.md"
+      ],
+      "description": "호스트 은퇴 B2(W136, 2026-12-15)로 Spark 발행을 지웠다. *_versions 쌍(gold_place_id_versions_build)이 넘겨받았다."
     },
     {
       "from": "silver-parcel-registry",
@@ -308,19 +272,5 @@
       ],
       "description": "변경표의 짝으로 옛 코드를 오늘의 코드에 잇는다(루트 ADR-0288 §3, place_identity_stage 의 crosswalk). 이 표가 바뀌면 두 unit 을 모두 다시 짓는다."
     }
-  ],
-  "host_memory": {
-    "admin_boundary_release": [
-      {
-        "project": "foundation-platform-compute",
-        "service": "spark"
-      },
-      {
-        "contract": "platforms/foundation-platform/config/tile-bake-containers.contract.json",
-        "containers": [
-          "images"
-        ]
-      }
-    ]
-  }
+  ]
 }

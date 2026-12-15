@@ -15,7 +15,6 @@ platforms/foundation-platform/scripts/deploy/runtime-up-in-order.sh,54,true,depl
 platforms/foundation-platform/scripts/deploy/worker-wrangler.sh,51,true,deploy,runner,Part of the foundation-deploy/release pipeline
 platforms/foundation-platform/scripts/load/lakehouse-batch-load.sh,213,true,systemd-job,runner,Lakehouse batch load invoked by the scheduled Spark job
 platforms/foundation-platform/scripts/load/vworld-parcel-handoff-export.sh,187,true,systemd-job,runner,Lakehouse batch load invoked by the scheduled Spark job
-platforms/foundation-platform/scripts/ops/admin-boundary-release.sh,125,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/admitted-writer-runtime.sh,87,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/bronze-object-members.sh,63,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/building-register-floor-cycle.sh,48,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
@@ -42,7 +41,6 @@ platforms/foundation-platform/scripts/ops/map-edit-fold.sh,153,true,systemd-job,
 platforms/foundation-platform/scripts/ops/measure-building-section-packs.sh,124,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/notify-unit-failure.sh,90,true,systemd-job,keep,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/parcel-number-change-collect.sh,126,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
-platforms/foundation-platform/scripts/ops/parcel-registry-cycle.sh,95,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/parcel-tile-bake.sh,243,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/postgres-production-shape.sh,30,true,ci,xtask,Called from scripts/ci/foundation-postgres-production-shape.sh
 platforms/foundation-platform/scripts/ops/publish-outbox.sh,21,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
@@ -57,7 +55,7 @@ platforms/foundation-platform/scripts/recovery/postgres-restore-drill.sh,82,true
 platforms/foundation-platform/scripts/recovery/run-identity-backup.sh,68,true,systemd-job,runner,Backup/restore drill started by a systemd unit
 platforms/foundation-platform/scripts/recovery/run-postgres-backup.sh,27,true,systemd-job,runner,Backup/restore drill started by a systemd unit
 platforms/foundation-platform/scripts/smoke/identity-foundation-signed-oidc.sh,1423,true,deploy,runner,Post-deploy smoke suite asserted by deploy_contract.rs
-platforms/foundation-platform/scripts/tiles/admin-boundary/convert.sh,57,true,systemd-job,runner,Converter called from admin-boundary-release.sh systemd job
+platforms/foundation-platform/scripts/tiles/admin-boundary/convert.sh,57,true,systemd-job,runner,Converter of the retired host admin-boundary job; its AWS lane carries the port
 platforms/foundation-platform/services/foundation-provider-acquisition-worker/scripts/raon-agent-container-proof.sh,57,true,deploy,runner,Dockerfile ENTRYPOINT for the worker container
 platforms/foundation-platform/services/foundation-provider-acquisition-worker/scripts/raon-batch-entrypoint.sh,104,true,deploy,runner,Dockerfile ENTRYPOINT for the worker container
 platforms/identity-platform/infra/zitadel/configure-zitadel.sh,310,true,deploy,runner,Run during zitadel compose setup/deploy

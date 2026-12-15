@@ -33,14 +33,8 @@
   "platforms/foundation-platform/infra/lakehouse/spark/jobs/regulation_zones_silver_to_gold.py": {
    "B905": 1
   },
-  "platforms/foundation-platform/infra/lakehouse/spark/jobs/rt_molit_real_transaction.py": {
-   "B905": 2
-  },
   "platforms/foundation-platform/infra/lakehouse/spark/jobs/served_gold_common.py": {
    "F401": 1
-  },
-  "platforms/foundation-platform/infra/lakehouse/spark/jobs/silver_release_compare.py": {
-   "B905": 4
   },
   "platforms/foundation-platform/infra/lakehouse/spark/jobs/vworld_parcel_number_change_history.py": {
    "B905": 1
@@ -133,9 +127,6 @@
   "platforms/foundation-platform/infra/lakehouse/spark/tests/test_register_sub_parcel_contract.py": {
    "E402": 1
   },
-  "platforms/foundation-platform/infra/lakehouse/spark/tests/test_rt_molit_real_transaction.py": {
-   "PLW1510": 1
-  },
   "platforms/foundation-platform/infra/lakehouse/spark/tests/test_unit_price_panel_iceberg.py": {
    "F841": 1
   },
@@ -147,9 +138,6 @@
   },
   "platforms/foundation-platform/orchestration/dagster/place_identity_checks.py": {
    "F541": 1
-  },
-  "platforms/foundation-platform/orchestration/tests/test_admin_boundary_release.py": {
-   "PLW1510": 1
   },
   "platforms/foundation-platform/orchestration/tests/test_admitted_writer_runtime.py": {
    "PLW1510": 2
@@ -248,9 +236,6 @@
   },
   "platforms/foundation-platform/orchestration/tests/test_parcel_number_change_collect_command.py": {
    "PLW1510": 2
-  },
-  "platforms/foundation-platform/orchestration/tests/test_parcel_registry_cycle.py": {
-   "PLW1510": 1
   },
   "platforms/foundation-platform/orchestration/tests/test_parcel_tile_bake.py": {
    "PLW1510": 1
@@ -455,9 +440,6 @@
   "platforms/foundation-platform/scripts/load/vworld-parcel-handoff-export.sh": {
    "SC2312": 1
   },
-  "platforms/foundation-platform/scripts/ops/admin-boundary-release.sh": {
-   "SC2312": 3
-  },
   "platforms/foundation-platform/scripts/ops/admitted-writer-runtime.sh": {
    "SC2034": 3,
    "SC2312": 2
@@ -570,9 +552,6 @@
   "platforms/foundation-platform/scripts/ops/parcel-number-change-collect.sh": {
    "SC2312": 3
   },
-  "platforms/foundation-platform/scripts/ops/parcel-registry-cycle.sh": {
-   "SC2312": 3
-  },
   "platforms/foundation-platform/scripts/ops/parcel-tile-bake.sh": {
    "SC2034": 1,
    "SC2100": 3,
@@ -583,9 +562,6 @@
   },
   "platforms/foundation-platform/scripts/ops/registered-factory-cycle.sh": {
    "SC2312": 1
-  },
-  "platforms/foundation-platform/scripts/ops/rt-molit-silver-load.sh": {
-   "SC2312": 3
   },
   "platforms/foundation-platform/scripts/ops/staging-smoke.sh": {
    "SC2312": 4

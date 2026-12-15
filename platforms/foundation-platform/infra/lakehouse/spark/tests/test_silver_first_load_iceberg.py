@@ -14,7 +14,6 @@ case its writer needs:
 | case | lanes | first load must |
 |---|---|---|
 | release | every `silver_refresh` lane (`*-source-objects.json`) | be one append of the whole release by the publisher's DuckDB load, compared against an empty main when the table has no snapshot (root ADR-0599) |
-| object | a job that writes through `append_source_object` | commit each object once, recording it, even with no rows |
 | batch | a job that writes through `append_batch_once` on main | commit the batch once; the same batch again writes nothing |
 | own | `OWN_WRITERS`: a writer of its own, with the test that loads its empty table | (that test) |
 | none | no job writes the table yet | nothing to load |
@@ -45,14 +44,17 @@ PIPELINE_GRAPH = AREA / "docs" / "catalog" / "pipeline-graph.v1.json"
 JOBS = "platforms/foundation-platform/infra/lakehouse/spark/jobs/"
 
 # The call that makes a job's write one of the shared cases; the first that matches wins.
-SHARED_WRITERS = (("object", "append_source_object("), ("batch", "append_batch_once("),
-                  ("batch", "append_and_read_back("))
+# The Spark object writer (append_source_object) has no Silver lane since the 실거래가 load left Spark (host retirement
+# B2, 2026-12-15): its case went with it.
+SHARED_WRITERS = (("batch", "append_batch_once("), ("batch", "append_and_read_back("))
 NOTICE_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
                      "a_notice_object_is_the_first_append_into_each_empty_table_and_one_with_no_row_is_recorded")
 ONBID_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
                     "an_onbid_object_is_the_first_append_into_each_empty_table")
 FILE_DATA_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
                         "a_file_data_edition_is_the_first_append_into_each_empty_table")
+RT_MOLIT_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
+                       "a_real_transaction_export_is_the_first_append_into_each_empty_table")
 FACTORY_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
                       "a_registered_factory_edition_is_the_first_append_into_the_empty_table")
 COMPLEX_BOUNDARY_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests/"
@@ -92,6 +94,9 @@ OWN_WRITERS = {
     "silver.industrial_complex": ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
                                     "an_industrial_complex_export_is_the_first_append_into_the_empty_table"),
     # The 차세대 온비드 Silver load's eight tables, appended by the publisher the same way (root ADR-0559).
+    # The 실거래가 Silver load's two tables, appended by the publisher the same way since its Spark job was deleted.
+    "silver.real_transaction": RT_MOLIT_FIRST_LOAD,
+    "silver.real_transaction_rejected": RT_MOLIT_FIRST_LOAD,
     "silver.onbid_real_estate_item": ONBID_FIRST_LOAD,
     "silver.onbid_item_bid_result": ONBID_FIRST_LOAD,
     "silver.onbid_real_estate_item_photo": ONBID_FIRST_LOAD,
@@ -270,7 +275,7 @@ class FirstLoadCaseTableTest(unittest.TestCase):
     def test_a_lane_whose_writer_fits_no_case_is_refused(self):
         with self.assertRaisesRegex(ValueError, "silver.synthetic_lane: written by"):
             self.synthetic("spark.sql('INSERT INTO silver.synthetic_lane SELECT * FROM staged')")
-        self.assertEqual(self.synthetic("x = append_source_object(spark, frame)"), {"silver.synthetic_lane": "object"})
+        self.assertEqual(self.synthetic("x = append_batch_once(spark, frame)"), {"silver.synthetic_lane": "batch"})
         self.assertEqual(self.synthetic("INSERT INTO", own={"silver.synthetic_lane": "t.C.m"}),
                          {"silver.synthetic_lane": "own"})
         self.assertEqual(self.synthetic("", edges=False), {"silver.synthetic_lane": "none"})
@@ -359,41 +364,6 @@ def main_snapshots(spark, table):
     import lakehouse_ingest as ingest
 
     return ingest.ref_lineage(spark, table, ingest.MAIN)
-
-
-@unittest.skipUnless(os.getenv("RUN_ICEBERG_TESTS") == "1", "requires the pinned Iceberg runtime")
-class ObjectFirstLoadTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.spark, cls.directory = session("silver-first-load-object")
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.spark.stop()
-        cls.directory.cleanup()
-
-    def test_every_object_lane_commits_each_first_object_once(self):
-        import lakehouse_ingest as ingest
-        from platform_contracts import column_names, ensure_contract_table, load_lakehouse_contract
-
-        lanes = tables_of("object")
-        self.assertIn("silver.real_transaction", lanes)
-        for contract_name in lanes:
-            with self.subTest(table=contract_name):
-                table, unquoted = target(contract_name)
-                contract = load_lakehouse_contract(contract_name)
-                self.spark.sql(f"DROP TABLE IF EXISTS {table}")
-                ensure_contract_table(self.spark, table, contract)
-                columns = column_names(contract)
-                with_rows = frame(self.spark, contract, "bronze/first-a.json.gz", [1, 2])
-                self.assertTrue(ingest.append_source_object(self.spark, with_rows, columns, table, "bronze/first-a.json.gz", contract_table=contract_name))
-                # An object with nothing new is still recorded, so it is not fetched again.
-                self.assertTrue(ingest.append_source_object(self.spark, with_rows.limit(0), columns, table, "bronze/first-b.json.gz", contract_table=contract_name))
-                self.assertEqual(set(ingest.read_ingested_objects(self.spark, table, unquoted)),
-                                 {"bronze/first-a.json.gz", "bronze/first-b.json.gz"})
-                self.assertEqual(len(main_snapshots(self.spark, table)), 2, "one commit per object")
-                self.assertFalse(ingest.append_source_object(self.spark, with_rows, columns, table, "bronze/first-a.json.gz", contract_table=contract_name))
-                self.assertEqual(self.spark.table(table).count(), 2)
 
 
 @unittest.skipUnless(os.getenv("RUN_ICEBERG_TESTS") == "1", "requires the pinned Iceberg runtime")

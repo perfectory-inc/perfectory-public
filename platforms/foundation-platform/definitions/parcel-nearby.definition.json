@@ -289,8 +289,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_id_join.py"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs"
       ],
       "description": "행마다 그 필지의 안정 place_id 를 싣는다(루트 ADR-0483, ADR-0288 §5): 다리의 필지 단위 열린 기간(없으면 마지막 기간)의 id. 짓는 PNU 의 다리 행만 읽는다."
     }
