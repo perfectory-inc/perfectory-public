@@ -34,8 +34,12 @@ data "aws_iam_policy_document" "plan_trust" {
   # opened on, so two changes that each fit passed alone and broke main's apply together (#2368 and #2381 filled the CI
   # apply role's services policy past 90 %, aws-apply red from 2026-12-12 01:36Z for three days). The queue's run plans
   # the pull request on the main it merges into. Its subject names a branch GitHub's merge queue makes, one per entry
-  # (gh-readonly-queue/main/pr-<number>-<sha>), so only that prefix matches; it runs the code a pull request's run of
-  # this repository already runs with this role, and the role reads only.
+  # (gh-readonly-queue/main/pr-<number>-<sha>), so only that prefix matches. What it widens, and why that is no more
+  # reach (2026-12-15 security review): whoever can push could name such a branch, and already gets this role by
+  # opening a pull request; a fork's pull request never gets a token for its own run (GitHub gives none), but in the
+  # queue its change runs with this role, because a maintainer put it there to land on main, where the apply role, a
+  # superset of this one, runs it minutes later. No check in the workflow could narrow it: the queue runs the
+  # workflow of the change itself. The role reads only.
   statement {
     actions = ["sts:AssumeRoleWithWebIdentity"]
     principals {
