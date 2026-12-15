@@ -164,14 +164,21 @@ impl PartitionStates {
 /// The newest snapshot of `history` (`main`'s lineage, newest first) a reader of the whole table
 /// may pin (root ADR-0615 decision 2-7): one whose newest commit of the table records no 시도 states
 /// (a commit of the whole table) or states that are [settled](PartitionStates::settled). The
-/// snapshots after a commit that is not settled are skipped with it: they hold its rows. `None` when
-/// the history holds none: no snapshot, or every one a run left part way.
+/// snapshots after a commit that is not settled are skipped with it: they hold its rows. A
+/// compaction is never the one pinned (`lakehouse_infrastructure::data_head`): it changes no row,
+/// so pinning it would move the reader's pin and rebuild what it built. `None` when the history
+/// holds none: no snapshot, or every one a run left part way.
 ///
 /// # Errors
 /// Returns an error when a commit's states are not the states' JSON.
 pub fn settled_snapshot(history: &[IcebergSnapshotSummary]) -> anyhow::Result<Option<i64>> {
+    if history.iter().all(|snapshot| !snapshot.changes_rows()) {
+        return Ok(
+            lakehouse_infrastructure::data_head(history).map(|snapshot| snapshot.snapshot_id)
+        );
+    }
     let mut candidate = None;
-    for snapshot in history {
+    for snapshot in history.iter().filter(|snapshot| snapshot.changes_rows()) {
         let first = *candidate.get_or_insert(snapshot.snapshot_id);
         if !snapshot.summary.contains_key(VERSION_SEQ_PROPERTY) {
             continue;
@@ -252,6 +259,17 @@ mod tests {
         }
     }
 
+    fn compaction(id: i64) -> IcebergSnapshotSummary {
+        IcebergSnapshotSummary {
+            snapshot_id: id,
+            timestamp_ms: None,
+            summary: BTreeMap::from([(
+                "operation".to_owned(),
+                lakehouse_infrastructure::COMPACTION_OPERATION.to_owned(),
+            )]),
+        }
+    }
+
     #[test]
     fn a_head_is_settled_when_every_sido_has_one_code_and_edition() {
         assert!(PartitionStates::default().settled());
@@ -278,6 +296,11 @@ mod tests {
         // A whole-table commit, and history from before the table's first versions commit.
         assert_eq!(settled_snapshot(&[commit(7, None)?])?, Some(7));
         assert_eq!(settled_snapshot(&[other(8), other(1)])?, Some(8));
+        // A compaction changes no row: the commit under it stays pinned, so the reader rebuilds
+        // nothing; with only compactions held, the oldest of them.
+        let history = vec![compaction(7), compaction(6), commit(2, Some(&whole))?];
+        assert_eq!(settled_snapshot(&history)?, Some(2));
+        assert_eq!(settled_snapshot(&[compaction(8), compaction(1)])?, Some(1));
         // Nothing settled, nothing at all.
         assert_eq!(settled_snapshot(&[commit(4, Some(&part))?])?, None);
         assert_eq!(settled_snapshot(&[])?, None);

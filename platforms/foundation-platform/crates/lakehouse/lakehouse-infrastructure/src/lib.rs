@@ -28,10 +28,10 @@ pub use gold_publication::{
     PgIndustrialComplexGoldPointerReader, PgLakehousePublicationUnitOfWork,
 };
 pub use iceberg_rest_catalog::{
-    AllowedTables, AllowedTablesSetting, IcebergColumn, IcebergRegisteredSnapshot,
+    data_head, AllowedTables, AllowedTablesSetting, IcebergColumn, IcebergRegisteredSnapshot,
     IcebergRestCatalog, IcebergSnapshotManifestList, IcebergSnapshotRef, IcebergSnapshotRefs,
     IcebergSnapshotRegistry, IcebergSnapshotSummary, IngestCommitLog, TableMetadataSource,
-    ALLOWED_TABLES_ENV, NO_TABLES,
+    ALLOWED_TABLES_ENV, COMPACTION_OPERATION, NO_TABLES,
 };
 pub use lakehouse_batch_audit::{PgLakehouseBatchRunAudit, PgLakehouseBatchRunRepository};
 pub use lakehouse_config::{

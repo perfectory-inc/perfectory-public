@@ -130,9 +130,9 @@ pub(crate) async fn export(request: Request) -> anyhow::Result<serde_json::Value
         (None, None) => Some(
             foundation_publisher_core::lakehouse_catalog::catalog_from_env()
                 .await?
-                .load_main_snapshot_history(table)
+                .load_input_pin(table)
                 .await?
-                .and_then(|history| history.first().map(|snapshot| snapshot.snapshot_id))
+                .flatten()
                 .with_context(|| format!("{table} holds no snapshot to hand off"))?,
         ),
     };

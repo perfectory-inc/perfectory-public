@@ -128,6 +128,32 @@ impl IcebergSnapshotSummary {
             })
             .unwrap_or_default()
     }
+
+    /// Whether the commit changed rows: every operation but a compaction
+    /// ([`COMPACTION_OPERATION`]).
+    #[must_use]
+    pub fn changes_rows(&self) -> bool {
+        self.summary.get("operation").map(String::as_str) != Some(COMPACTION_OPERATION)
+    }
+}
+
+/// Iceberg's operation of a commit that rewrites data files and changes no row: a compaction (the
+/// maintenance job's `rewrite_data_files`, R2's own).
+pub const COMPACTION_OPERATION: &str = "replace";
+
+/// The snapshot of `history` (`main`'s lineage, newest first:
+/// [`IcebergRestCatalog::load_main_snapshot_history`]) a reader pins an input to: the newest that
+/// changed rows. It holds the head's rows, and a compaction after it moves no pin, so maintenance
+/// starts no rebuild (W129 2026-12-15: compacting `silver.parcel_lineage` moved the real
+/// transaction build's pin, and its retry built 시도 11 again for 70 minutes with no row changed).
+/// When the metadata holds only compactions (the commit before them expired), the oldest of them,
+/// which a later compaction does not move either. `None` for an empty history.
+#[must_use]
+pub fn data_head(history: &[IcebergSnapshotSummary]) -> Option<&IcebergSnapshotSummary> {
+    history
+        .iter()
+        .find(|snapshot| snapshot.changes_rows())
+        .or_else(|| history.last())
 }
 
 /// Every snapshot a table's metadata holds, with what a writer recorded of each: the register a
@@ -537,7 +563,7 @@ impl IcebergRestCatalog {
                 .summary
                 .get("operation")
                 .and_then(serde_json::Value::as_str)
-                != Some("replace")
+                != Some(COMPACTION_OPERATION)
             {
                 break;
             }
@@ -596,6 +622,23 @@ impl IcebergRestCatalog {
                 })
                 .collect()
         }))
+    }
+
+    /// The snapshot a reader pins `table_name` to as an input: [`data_head`] of its `main`
+    /// lineage. `Ok(None)` when the table does not exist, `Ok(Some(None))` when it holds no
+    /// snapshot.
+    ///
+    /// # Errors
+    ///
+    /// Returns `LakehouseError` when the catalog cannot be reached.
+    pub async fn load_input_pin(
+        &self,
+        table_name: &str,
+    ) -> Result<Option<Option<i64>>, LakehouseError> {
+        Ok(self
+            .load_main_snapshot_history(table_name)
+            .await?
+            .map(|history| data_head(&history).map(|snapshot| snapshot.snapshot_id)))
     }
 
     /// The table's UUID, its `main` head and every snapshot its metadata holds with its parent and
@@ -1208,7 +1251,7 @@ fn dangling_position_deletes(
             .get("operation")
             .and_then(serde_json::Value::as_str);
         let removed = summary_number(snapshot, "removed-position-deletes");
-        if operation == Some("replace") {
+        if operation == Some(COMPACTION_OPERATION) {
             let dropped = summary_number(snapshot, "deleted-records")
                 .saturating_sub(summary_number(snapshot, "added-records"));
             let folded = removed.saturating_sub(summary_number(snapshot, "added-position-deletes"));

@@ -124,8 +124,8 @@ async fn head() -> anyhow::Result<Head> {
         .load_main_snapshot_history(table)
         .await?
         .with_context(|| format!("{table} is not in the catalog"))?;
-    let snapshot = history
-        .first()
+    // Where its rows last changed: a compaction moves no tile input (data_head).
+    let snapshot = lakehouse_infrastructure::data_head(&history)
         .with_context(|| format!("{table} holds no snapshot"))?
         .snapshot_id;
     let unit = setting("UNIT")?;

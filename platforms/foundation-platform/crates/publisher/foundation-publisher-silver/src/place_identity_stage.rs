@@ -87,15 +87,31 @@ pub async fn head(
         .map(|snapshot| snapshot.snapshot_id))
 }
 
-/// [`head`], refusing a table with no snapshot to place rows by.
+/// The snapshot an input `table` is read and pinned at: the newest that changed its rows
+/// (`lakehouse_infrastructure::data_head`), so a compaction moves no pin; `None` for a table with
+/// none. A table's own head, which a commit follows, is [`head`].
 ///
 /// # Errors
-/// As [`head`], and a table with no snapshot.
+/// A table that is missing or outside the run's list, or a catalog that cannot be asked.
+pub async fn input_pin(
+    catalog: &lakehouse_infrastructure::IcebergRestCatalog,
+    table: &str,
+) -> anyhow::Result<Option<i64>> {
+    catalog
+        .load_input_pin(table)
+        .await?
+        .with_context(|| format!("{table} does not exist"))
+}
+
+/// [`input_pin`], refusing a table with no snapshot to place rows by.
+///
+/// # Errors
+/// As [`input_pin`], and a table with no snapshot.
 pub async fn pinned(
     catalog: &lakehouse_infrastructure::IcebergRestCatalog,
     table: &str,
 ) -> anyhow::Result<i64> {
-    head(catalog, table)
+    input_pin(catalog, table)
         .await?
         .with_context(|| format!("{table} has no snapshot to place rows by"))
 }

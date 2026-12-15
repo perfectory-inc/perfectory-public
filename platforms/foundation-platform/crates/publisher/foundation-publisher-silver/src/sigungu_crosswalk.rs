@@ -126,8 +126,7 @@ pub const SNAPSHOT_TABLE: &str = crate::legal_dong_pairing_stage::SNAPSHOT_TABLE
 /// The Iceberg table the crosswalk is a view of, and whose snapshot a build names (root ADR-0145).
 pub const CHANGE_TABLE: &str = crate::legal_dong_pairing_stage::CHANGE_TABLE;
 const RUNBOOK: &str = "docs/runbooks/legal-dong-code-changes.md";
-/// The operation of an Iceberg compaction: it rewrites files and changes no row.
-const COMPACTION: &str = "replace";
+use lakehouse_infrastructure::COMPACTION_OPERATION as COMPACTION;
 
 /// The change table's 시도 level and 시군구 level, as a build's `level` column names them.
 const SIDO_LEVEL: &str = "sido";

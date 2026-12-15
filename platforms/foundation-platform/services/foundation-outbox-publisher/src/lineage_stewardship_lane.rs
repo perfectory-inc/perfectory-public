@@ -459,12 +459,10 @@ fn child(mut command: Command, what: &str) -> anyhow::Result<()> {
     taken
 }
 
-/// The snapshot `main` of `table` is at; `None` for a table that is absent or holds none.
+/// The snapshot input `table` is read at (`IcebergRestCatalog::load_input_pin`: a compaction moves
+/// none); `None` for a table that is absent or holds none.
 async fn main_head(catalog: &IcebergRestCatalog, table: &str) -> anyhow::Result<Option<i64>> {
-    Ok(catalog
-        .load_main_snapshot_history(table)
-        .await?
-        .and_then(|history| history.first().map(|snapshot| snapshot.snapshot_id)))
+    Ok(catalog.load_input_pin(table).await?.flatten())
 }
 
 /// The projection as one build of the crosswalk, in the table's one commit: its id, rows and
