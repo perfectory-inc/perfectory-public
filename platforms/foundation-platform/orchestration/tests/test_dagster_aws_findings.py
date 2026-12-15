@@ -6,6 +6,8 @@ run, the `findings` its command would put in its outcome's summary; what the che
 - a run that reports no Gold head judges it not;
 - served_current warns when a serving run ended with the served packs reflecting another snapshot than the Gold head it
   read, none included (a lane not cut over);
+- heads_warm warns when a bake that published packs left some of their heads unread by the live hostname, and judges
+  nothing of a run that published none;
 - base_pins_held warns when a versions build's inputs no longer held a pin its base recorded (root ADR-0624 addendum
   2026-12-10), and passes when it lost none.
 Snapshots here are made up.
@@ -47,12 +49,13 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
 
         self.lane = lane
 
-    def judged(self, found, lane=None):
-        """(passed, severity) of the one check of one run whose summary reports `found`."""
+    def judged(self, found, lane=None, check=None):
+        """(passed, severity) of the check (the one judged, or `check`) of one run whose summary reports `found`."""
         self.reported["summary"] = {self.findings.SUMMARY_KEY: found}
         result = dagster.materialize([lane or self.lane], instance=self.instance, raise_on_error=False)
         [verdict] = [event.asset_check_evaluation_data for event in result.all_events
-                     if event.event_type_value == "ASSET_CHECK_EVALUATION"]
+                     if event.event_type_value == "ASSET_CHECK_EVALUATION"
+                     and check in (None, event.asset_check_evaluation_data.check_name)]
         return verdict.passed, verdict.severity.value
 
     def test_a_run_that_reports_no_gold_head_judges_it_not(self):
@@ -64,6 +67,14 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
         self.assertEqual(self.judged({"gold_snapshot": "900", "served_snapshot": "900"}), (True, "WARN"))
         self.assertEqual(self.judged({"gold_snapshot": "901", "served_snapshot": "900"}), (False, "WARN"))
         self.assertEqual(self.judged({"gold_snapshot": "901"}), (False, "WARN"), "not cut over: none served")
+
+    def test_a_bake_that_left_published_pack_heads_cold_warns(self):
+        warm = self.findings.HEADS_WARM
+        self.assertEqual(self.judged({"heads_warmed": 19000, "heads_unwarmed": 0}), (True, "WARN"))
+        self.assertEqual(self.judged({"gold_snapshot": "900", "served_snapshot": "900", "heads_warmed": 18990,
+                                      "heads_unwarmed": 10}, check=warm), (False, "WARN"))
+        [result] = self.findings.results(self.key, {self.findings.SUMMARY_KEY: {"heads_warmed": 3, "heads_unwarmed": 1}})
+        self.assertEqual((result.metadata["warmed"].value, result.metadata["not warmed"].value), (3, 1))
 
     def test_a_versions_build_whose_inputs_lost_its_base_pins_warns(self):
         findings, key, reported = self.findings, dagster.AssetKey(["iceberg", "gold", "x"]), self.reported

@@ -398,7 +398,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         from dagster import AssetKey, AssetSpec, Definitions, MaterializeResult, multi_asset
 
         findings, key = self.alerts.findings, AssetKey(["collect", "x_bake"])
-        found = {"gold_snapshot": "900", "served_snapshot": "900"}
+        found = {"gold_snapshot": "900", "served_snapshot": "900", "heads_warmed": 0, "heads_unwarmed": 0}
 
         @multi_asset(specs=[AssetSpec(key)], check_specs=findings.specs(key, findings.COMMAND))
         def lane():

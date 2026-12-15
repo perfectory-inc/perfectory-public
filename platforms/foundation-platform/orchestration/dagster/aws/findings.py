@@ -14,7 +14,12 @@ maintenance job kept it (2026-12-10: a reconciler rebuild dropped and recreated 
 실거래 build read it at the old pin five times). The lane command (`run-gold-versions`, gold_versions_lane.rs) reports
 it for every build, none lost from one that reads no base side.
 
-Only the bake's command reports served_current (COMMAND), and only the versions command base_pins_held
+heads_warm: WARN when a by-PNU bake published packs and the live hostname did not read some of their heads right after
+the publish (root ADR-0154, 2026-12-15 addendum, W139d): those packs are served, and their first visitor reads the head
+from R2 (the 2026-12-11 cold panel). The bake reports `heads_warmed` and `heads_unwarmed` in its findings, 0 and 0 from a
+run that published no pack.
+
+Only the bake's command reports served_current and heads_warm (COMMAND), and only the versions command base_pins_held
 (VERSIONS_COMMAND), so only their lanes declare them: a check no run of a lane could judge would
 stand there without a result (root ADR-0647, addendum 2026-12-11). A bake run that reports no Gold head (a waiting run)
 judges nothing: the check is not judged (definitions.in_selection), as the step gives every check it was asked for. A failure is the lane's incident
@@ -29,7 +34,8 @@ from dagster import AssetCheckResult, AssetCheckSeverity, AssetCheckSpec
 
 SERVED_CURRENT = "served_current"
 BASE_PINS_HELD = "base_pins_held"
-CHECKS = (SERVED_CURRENT, BASE_PINS_HELD)
+HEADS_WARM = "heads_warm"
+CHECKS = (SERVED_CURRENT, BASE_PINS_HELD, HEADS_WARM)
 # The summary's entry a command reports them in.
 SUMMARY_KEY = "findings"
 # The command that reports them: the by-PNU bake's (by_pnu_bake_lane.rs, foundation_publisher_core::pipes::Findings).
@@ -42,7 +48,10 @@ def specs(key, command):
     """The check of a lane's own asset `key` when the lane's `command` reports it: not blocking, as the packs it speaks
     of are already served, and a build that lost a pin built every key."""
     return [AssetCheckSpec(SERVED_CURRENT, asset=key, description=(
-        "At the end of a serving run the served packs reflect the Gold head it read (findings.py)."))] * (command == COMMAND) + [
+        "At the end of a serving run the served packs reflect the Gold head it read (findings.py).")),
+        AssetCheckSpec(HEADS_WARM, asset=key, description=(
+            "Every pack a serving run published had its head read through the live hostname right after the publish "
+            "(findings.py)."))] * (command == COMMAND) + [
         AssetCheckSpec(BASE_PINS_HELD, asset=key, description=(
             "The versions build's inputs still held the pins its base commit recorded (findings.py)."))] * (
         command == VERSIONS_COMMAND)
@@ -60,6 +69,12 @@ def results(key, summary):
         results.append(AssetCheckResult(check_name=SERVED_CURRENT, asset_key=key, passed=served == gold,
                                         severity=AssetCheckSeverity.WARN,
                                         metadata={"gold snapshot": str(gold), "served snapshot": str(served or "none")}))
+    warmed = found.get("heads_warmed")
+    if warmed is not None:
+        unwarmed = found.get("heads_unwarmed") or 0
+        results.append(AssetCheckResult(check_name=HEADS_WARM, asset_key=key, passed=not unwarmed,
+                                        severity=AssetCheckSeverity.WARN,
+                                        metadata={"warmed": int(warmed), "not warmed": int(unwarmed)}))
     lost = found.get("lost_base_pins")
     if isinstance(lost, dict):
         results.append(AssetCheckResult(check_name=BASE_PINS_HELD, asset_key=key, passed=not lost,
