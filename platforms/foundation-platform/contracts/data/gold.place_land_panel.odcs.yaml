@@ -85,3 +85,4 @@ customProperties:
     value:
       - "gold.place_link"
       - "silver.land_characteristic"
+      - "silver.land_forest_ledger"

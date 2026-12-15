@@ -15,6 +15,8 @@
     {"source": "building_register_title", "table": "silver.building_register_title", "row_key": "mgm_bldrgst_pk", "code": "register_parcel_key", "recipe": "hub_register_key", "vintage": null, "panel": "gold.place_building_panel",
      "document": [["mgm_bldrgst_pk", "mgm_bldrgst_pk"], ["dong_name", "dong_name_raw"], ["register_kind", "register_kind_name_raw"], ["main_or_annex", "main_or_annex_kind"], ["purpose", "purpose_name_raw"], ["building_area_m2", "building_area_m2"], ["floor_area_m2", "floor_area_m2"], ["ground_floors", "ground_floor_count"], ["basement_floors", "basement_floor_count"], ["approval_date", "approval_date_raw"]]},
     {"source": "land_characteristic", "table": "silver.land_characteristic", "row_key": "pnu", "code": "pnu", "recipe": "pnu_as_given", "vintage": "data_reference_date", "panel": "gold.place_land_panel",
-     "document": [["source_pnu", "pnu"], ["land_category", "land_category"], ["area_m2", "area_m2"], ["land_use_situation", "land_use_situation"], ["terrain_height", "terrain_height"], ["terrain_shape", "terrain_shape"], ["road_contact", "road_contact"]]}
+     "document": [["source_pnu", "pnu"], ["land_category", "land_category"], ["area_m2", "area_m2"], ["land_use_situation", "land_use_situation"], ["terrain_height", "terrain_height"], ["terrain_shape", "terrain_shape"], ["road_contact", "road_contact"]]},
+    {"source": "land_forest_ledger", "table": "silver.land_forest_ledger", "row_key": "pnu", "code": "pnu", "recipe": "pnu_as_given", "vintage": "data_reference_date", "panel": "gold.place_land_panel",
+     "document": [["source_pnu", "pnu"], ["land_category", "land_category"], ["area_m2", "area_m2"], ["ownership_kind", "ownership_kind_code"], ["ownership_kind_name", "ownership_kind_name"], ["co_owner_count", "co_owner_count"]]}
   ]
 }
