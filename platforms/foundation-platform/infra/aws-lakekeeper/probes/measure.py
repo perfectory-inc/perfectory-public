@@ -682,8 +682,13 @@ def step_lake_takeover_accounting(session, old, new, renumbering, current_rows):
         if described is None:
             return
         held[side] = [row[0] for row in described]
+<<<<<<< ours
     renumbered = renumbering(lambda sql, what: ask(what, sql) or [[0]], contract, new, {"old": held["old"], "new": held["new"]},
                              "TRUE")
+=======
+    renumbered = renumbering(lambda sql, what: ask(what, sql) or [[0]], contract, new,
+                             {"old": held["old"], "new": held["new"]}, "TRUE")
+>>>>>>> theirs
     if renumbered is None:
         check("the takeover table has a PNU column", "pnu", None)
         return
