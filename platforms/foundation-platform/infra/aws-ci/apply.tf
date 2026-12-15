@@ -190,15 +190,6 @@ data "aws_iam_policy_document" "apply_services" {
     }
   }
 
-  # Cost Anomaly Detection's monitor and its subscription (infra/aws cost-anomaly.tf, W141). Cost Explorer is global:
-  # its calls are made in us-east-1, so no Region condition; its ARNs carry an id AWS picks, not a name.
-  statement {
-    sid = "KeepTheCostAnomalyMonitor"
-    actions = ["ce:CreateAnomalyMonitor", "ce:UpdateAnomalyMonitor", "ce:DeleteAnomalyMonitor", "ce:CreateAnomalySubscription",
-    "ce:UpdateAnomalySubscription", "ce:DeleteAnomalySubscription", "ce:TagResource", "ce:UntagResource"]
-    resources = ["arn:aws:ce::${local.account}:anomalymonitor/*", "arn:aws:ce::${local.account}:anomalysubscription/*"]
-  }
-
   # A private DNS namespace is a Route 53 private hosted zone that Cloud Map makes with the caller's rights.
   statement {
     sid = "ManageThePrivateNamespaces"
@@ -248,7 +239,14 @@ data "aws_iam_policy_document" "apply_services" {
       values   = [local.region, local.contract.backup.copy_region]
     }
   }
+}
 
+# What watches the account and tells the team: the alarm channel, the budget and Cost Anomaly Detection (W141). Its own
+# policy, apart from the services': the services' managed policy had reached 5,791 of its 6,144 characters with the
+# anomaly monitor's grant, past aws-stack.py's 90% margin, and every apply of the CI's own permissions failed from
+# 2026-12-12 until it moved here (roles.tf: a role takes 10 managed policies; the apply role holds 7 and the fixed
+# layer's 2 reads).
+data "aws_iam_policy_document" "apply_watch" {
   # The alarm channel's configuration lives in the service's control Region (contract alarms.chatbot).
   statement {
     sid       = "ManageTheAlarmChannel"
@@ -265,6 +263,15 @@ data "aws_iam_policy_document" "apply_services" {
     sid       = "ManageTheBudget"
     actions   = ["budgets:ModifyBudget", "budgets:TagResource", "budgets:UntagResource"]
     resources = ["arn:aws:budgets::${local.account}:budget/${local.contract.budget.name}"]
+  }
+
+  # Cost Anomaly Detection's monitor and its subscription (infra/aws cost-anomaly.tf, W141). Cost Explorer is global:
+  # its calls are made in us-east-1, so no Region condition; its ARNs carry an id AWS picks, not a name.
+  statement {
+    sid = "KeepTheCostAnomalyMonitor"
+    actions = ["ce:CreateAnomalyMonitor", "ce:UpdateAnomalyMonitor", "ce:DeleteAnomalyMonitor", "ce:CreateAnomalySubscription",
+    "ce:UpdateAnomalySubscription", "ce:DeleteAnomalySubscription", "ce:TagResource", "ce:UntagResource"]
+    resources = ["arn:aws:ce::${local.account}:anomalymonitor/*", "arn:aws:ce::${local.account}:anomalysubscription/*"]
   }
 }
 
