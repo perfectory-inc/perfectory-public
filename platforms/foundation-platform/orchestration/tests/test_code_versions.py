@@ -129,7 +129,8 @@ class AFixtureOutputMovesItsVersion(unittest.TestCase):
     def test_no_lane_s_fixtures_moved_since_the_base_under_one_version(self):
         # CI gives the change's base (CHANGE_SCOPE_BASE, fetch-depth 0); here, the merge base with origin/main.
         base = os.environ.get("CHANGE_SCOPE_BASE") or subprocess.run(
-            ["git", "merge-base", "HEAD", "origin/main"], cwd=PLATFORM, capture_output=True, text=True).stdout.strip()
+            ["git", "merge-base", "HEAD", "origin/main"], cwd=PLATFORM, capture_output=True, text=True,
+            check=False).stdout.strip()
         if not base:
             self.skipTest("no base commit to compare with")
         now = code_versions.fixture_record(PLATFORM)
