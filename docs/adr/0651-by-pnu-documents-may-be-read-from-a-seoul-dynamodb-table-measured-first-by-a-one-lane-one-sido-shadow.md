@@ -32,7 +32,7 @@ W142 가 보지 못한 제약(코디네이터, 2026-12-15)도 있다.
 4. **읽기 길은 서울의 HTTP API 다.** `GET /parcels/<kind>/by-pnu/<pnu>` 로, 게이트웨이와 같은 경로다.
    - Lambda 연동은 자격 역할(`credentials_arn`)을 쓴다. API Gateway 가 그 역할로 함수를 부르므로 리소스 정책이 필요 없다.
    - Lambda(python3.14, arm64, 512 MB)는 `GetItem`(최종 일관 읽기) 하나로, 게이트웨이와 같은 답을 낸다: gzip 멤버 그대로, `Content-Encoding: gzip`, 계약의 content type·cache control. 없는 PNU 는 404, 쪽 나뉨·초과 문서는 404 에 `X-Shadow-Skip` 이다.
-   - 스테이지 스로틀(초당 200, 순간 400)이 주소를 찾은 남이 쓸 수 있는 돈을 묶는다.
+   - 스테이지 스로틀(초당 50, 순간 100)이 주소를 찾은 남이 쓸 수 있는 돈을 묶는다. 시험의 가장 높은 섀도 속도는 초당 약 40 번이다. 하루 최악은 약 430만 건, 약 7 USD 다. Worker 의 방문자 한도(`visitor_rate_limit`) 같은 방문자별 통제는 없다. 그래서 섀도 API 는 측정하는 동안만 둔다. 판정을 보고한 뒤 따로 PR 을 내서 API·스테이지·함수를 지운다. 표는 사장이 결정할 때까지 남긴다.
    - CI 적용 역할은 이 표와 HTTP API 만 관리하는 정책 하나를 더 받는다(`apply_serving`). 관리형 정책 열 칸 중 마지막 칸이다.
 5. **측정은 W139 의 cold·soak 모양이다.** `load-test.contract.json` 의 `shadow` 흐름과 `shadow_cold`·`shadow_soak` 시나리오로 잰다.
    - 한 번 볼 때 대전 안의 필지 타일 하나를 고르고, 그 타일의 대전 PNU 두 개를 두 길로 함께 읽은 뒤 한 번 더 읽는다. 처음 읽기가 cold, 다시 읽기가 warm 이다.
@@ -56,3 +56,5 @@ W142 가 보지 못한 제약(코디네이터, 2026-12-15)도 있다.
 - **대전에서 R2 길은 빨리 데워진다.** 같은 동의 둘째 PNU 부터 머리가 Worker 에 남는다(W139c). 그래서 섀도의 R2 cold 는 전국 cold(1.1 s)보다 낮게 나올 수 있다. 보고서는 두 숫자를 함께 적는다.
 - **비교 길이가 다르다.** R2 길은 서울 앞문(다른 계정의 CloudFront)을 거치고, 섀도 길은 HTTP API 로 바로 간다. 서울 안 한 번의 경유 차이다.
 - **넓힐 때.** 함수 대신 기존 ECS API 에 붙이면 Lambda cold start 가 사라진다. 나머지 레인은 `SHADOW_TABLE` 한 줄로 따라온다. 호스트 굽기 레인은 AWS 로 옮긴 뒤에 따라온다.
+
+2026-12-15: 구현 점검 — Proposed 유지. 남은 것: 섀도 실측(shadow_cold·shadow_soak의 바이트 비교, cold·warm p95, Lambda cold start), 출시 트래픽 비용 차이, 사장의 넓히기 결정.
