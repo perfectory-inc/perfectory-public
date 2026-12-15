@@ -19,6 +19,7 @@
 //! A run that writes a declared rebuild (root ADR-0124, 2026-12-15 addendum 5) sees the rebuild's
 //! branch as `main` and appends to the branch (`rebuild_view`).
 
+mod commit_line;
 mod rebuild_view;
 
 use std::{
@@ -740,6 +741,7 @@ impl LakehouseDataCommitter {
             .metadata()
             .current_snapshot()
             .with_context(|| format!("{table_name} has no current snapshot after the append"))?;
+        commit_line::report(table_name, snapshot, added_records);
         Ok(AppendOutcome::Appended {
             snapshot: IcebergSnapshotManifestList {
                 table_name: table_name.to_owned(),
