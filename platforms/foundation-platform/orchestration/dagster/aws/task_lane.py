@@ -116,13 +116,15 @@ def lane_task_params(lane, job_id, run_id, network, environment):
     return {**network, "taskDefinition": task["family"], "overrides": {"containerOverrides": [override]}}
 
 
-def answer(job_id, messages):
-    """collect_lane.collect's answer from the task's custom messages (its last), or its NotReady or RunFailed."""
+def answer(job_id, messages, memory=None):
+    """collect_lane.collect's answer from the task's custom messages (its last), or its NotReady or RunFailed; its
+    report holds the command's peak memory and the task's `memory` (MiB), which collect_lane.memory_facts compares."""
     if not messages:
         raise collect_lane.RunFailed(f"{job_id}: its task reported nothing")
     message = messages[-1]
     report = collect_lane.Report(outcome=message.get("outcome"), waiting=message.get("waiting"),
-                                 failed=message.get("failed"), summary=message.get("summary"), code=message.get("code"))
+                                 failed=message.get("failed"), summary=message.get("summary"), code=message.get("code"),
+                                 peak_rss_kib=message.get("peak_rss_kib"), memory_mib=memory)
     ran = report if message.get("ran") else None
     if message.get("failed"):
         raise collect_lane.RunFailed(message["failed"], ran)
@@ -142,7 +144,9 @@ def merged(answers, prefix):
             measured[name] = measured.get(name, 0) + value
     word = collect_lane.MATERIALIZES if any(each["outcome"] == collect_lane.MATERIALIZES for each in answers) \
         else answers[-1]["outcome"]
-    report = collect_lane.Report(outcome=word, waiting=None, failed=None, summary={"files": files, "measured": measured})
+    peaks = [each["report"].peak_rss_kib for each in answers if each["report"].peak_rss_kib is not None]
+    report = collect_lane.Report(outcome=word, waiting=None, failed=None, summary={"files": files, "measured": measured},
+                                 peak_rss_kib=max(peaks) if peaks else None, memory_mib=answers[-1]["report"].memory_mib)
     return {"outcome": word, "seconds": sum(each["seconds"] or 0 for each in answers), "report": report}
 
 
@@ -171,7 +175,7 @@ def collect(context, job_id, lane, platform, releases, endpoints=None):
         invocation = client.run(context=context, extras={}, pipes_container_name=lane["files"]["task"]["container"],
                                 run_task_params=task_params(platform, lane, job_id, context.run.run_id, network, chunk,
                                                             endpoints))
-        answers.append(answer(job_id, invocation.get_custom_messages()))
+        answers.append(answer(job_id, invocation.get_custom_messages(), lane["files"]["task"]["memory"]))
     return merged(answers, lane["files"]["task"]["key_prefix"])
 
 
@@ -188,7 +192,7 @@ def run(context, job_id, lane, platform, environment):
         client=boto3.client("logs", region_name=region)))
     invocation = client.run(context=context, extras={}, pipes_container_name=lane["task"]["container"],
                             run_task_params=lane_task_params(lane, job_id, context.run.run_id, network, environment))
-    return answer(job_id, invocation.get_custom_messages())
+    return answer(job_id, invocation.get_custom_messages(), lane["task"]["memory"])
 
 
 def encoded(value):
@@ -235,7 +239,8 @@ def session_launch(argv, env, asset_keys, run=subprocess.run):
                    MESSAGES_ENV: encoded({"path": str(messages)})}
         completed = run(argv, env=session, check=False)
         lines = [json.loads(line) for line in messages.read_text(encoding="utf-8").splitlines() if line.strip()]
-    return report_of(lines, completed.returncode)
+    # The command's peak memory in this task, which the task's message carries to the run (root ADR-0574, W143).
+    return report_of(lines, completed.returncode)._replace(peak_rss_kib=collect_lane.peak_rss_kib())
 
 
 def main(argv):
@@ -260,12 +265,13 @@ def main(argv):
                                           files=releases, task=True)
             message = {"outcome": result["outcome"], "seconds": result["seconds"], "ran": True,
                        "state_read": result["state_read"], "state_written": result["state_written"],
-                       "summary": result["report"].summary}
+                       "summary": result["report"].summary, "peak_rss_kib": result["report"].peak_rss_kib}
         except (collect_lane.NotReady, collect_lane.RunFailed) as stopped:
             said = stopped.report
             key = "waiting" if isinstance(stopped, collect_lane.NotReady) else "failed"
             message = {key: str(stopped), "ran": said is not None, "summary": None if said is None else said.summary,
-                       "code": None if said is None else said.code}
+                       "code": None if said is None else said.code,
+                       "peak_rss_kib": None if said is None else said.peak_rss_kib}
         pipes.report_custom_message(message)
 
 
