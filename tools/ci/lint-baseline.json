@@ -467,7 +467,7 @@
    "SC2128": 4,
    "SC2153": 1,
    "SC2178": 5,
-   "SC2312": 34
+   "SC2312": 30
   },
   "platforms/foundation-platform/scripts/ops/by-pnu-serving-bake.sh": {
    "SC2034": 1,

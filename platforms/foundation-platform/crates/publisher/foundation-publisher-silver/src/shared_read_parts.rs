@@ -73,9 +73,9 @@ fn generated(path: &str) -> anyhow::Result<Value> {
     Ok(serde_json::from_str(&text)?)
 }
 
-/// The jobs one of whose edges reads a table through `part` (a file of this crate): an edge from a
-/// table node whose `via` names the part. A collector carries its load's source edges too, whose
-/// `via` may name the part though they read no table.
+/// The jobs, the host's and the AWS lanes' (`aws_jobs`), one of whose edges reads a table through
+/// `part` (a file of this crate): an edge from a table node whose `via` names the part. A collector
+/// carries its load's source edges too, whose `via` may name the part though they read no table.
 pub fn jobs_reading_through(part: &str) -> anyhow::Result<Vec<String>> {
     let graph = generated("docs/catalog/pipeline-graph.v1.json")?;
     let jobs = generated("orchestration/jobs.v1.json")?;
@@ -103,10 +103,9 @@ pub fn jobs_reading_through(part: &str) -> anyhow::Result<Vec<String>> {
         })
         .filter_map(|edge| edge["id"].as_str())
         .collect();
-    let found: Vec<String> = jobs["jobs"]
-        .as_array()
+    let found: Vec<String> = ["jobs", "aws_jobs"]
         .into_iter()
-        .flatten()
+        .flat_map(|list| jobs[list].as_array().into_iter().flatten())
         .filter(|job| {
             job["pipeline_graph_edges"]
                 .as_array()
