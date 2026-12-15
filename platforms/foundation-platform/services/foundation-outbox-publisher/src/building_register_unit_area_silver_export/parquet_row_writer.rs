@@ -14,13 +14,30 @@ use foundation_publisher_silver::bounded_parquet_writer::BoundedParquetWriter;
 
 use super::{create_file_writer, prepare_clean_output_dir};
 
+/// A row and the part it is written to: the table's load identity (`source_part_id`, root
+/// ADR-0391 addendum), which the row itself does not hold.
+#[derive(Clone, serde::Serialize)]
+pub(crate) struct PartRow {
+    row: BuildingRegisterUnitAreaSilverRow,
+    /// The part's object key; a release written whole is one part, named by its snapshot id.
+    #[serde(skip)]
+    part: Option<Arc<str>>,
+}
+
 pub(crate) struct ParquetUnitAreaRowWriter {
-    inner: BoundedParquetWriter<BuildingRegisterUnitAreaSilverRow>,
+    inner: BoundedParquetWriter<PartRow>,
+    part: Option<Arc<str>>,
 }
 
 impl ParquetUnitAreaRowWriter {
-    pub(crate) fn new(path: PathBuf, chunk_rows: Option<usize>) -> Result<Self> {
+    /// `part` names the handoff part every row is written to; `None` for a release written whole.
+    pub(crate) fn new(
+        path: PathBuf,
+        chunk_rows: Option<usize>,
+        part: Option<&str>,
+    ) -> Result<Self> {
         Ok(Self {
+            part: part.map(Arc::from),
             inner: BoundedParquetWriter::new(
                 path,
                 chunk_rows,
@@ -33,7 +50,14 @@ impl ParquetUnitAreaRowWriter {
     }
 
     pub(crate) fn write_rows(&mut self, rows: &[BuildingRegisterUnitAreaSilverRow]) -> Result<()> {
-        self.inner.write_rows(rows)
+        let rows: Vec<PartRow> = rows
+            .iter()
+            .map(|row| PartRow {
+                row: row.clone(),
+                part: self.part.clone(),
+            })
+            .collect();
+        self.inner.write_rows(&rows)
     }
 
     pub(crate) fn flush(&mut self) -> Result<()> {
@@ -88,10 +112,7 @@ fn build_schema() -> Schema {
     ])
 }
 
-fn rows_to_batch(
-    rows: &[BuildingRegisterUnitAreaSilverRow],
-    schema: Arc<Schema>,
-) -> Result<RecordBatch> {
+fn rows_to_batch(rows: &[PartRow], schema: Arc<Schema>) -> Result<RecordBatch> {
     let mut area_row_id = StringBuilder::new();
     let mut mgm_bldrgst_pk = StringBuilder::new();
     let mut register_kind_name_raw = StringBuilder::new();
@@ -126,7 +147,7 @@ fn rows_to_batch(
     let mut ingested_at_utc = TimestampMillisecondBuilder::new();
     let mut row_checksum_sha256 = StringBuilder::new();
 
-    for row in rows {
+    for PartRow { row, part } in rows {
         area_row_id.append_value(&row.area_row_id);
         mgm_bldrgst_pk.append_value(&row.mgm_bldrgst_pk);
         register_kind_name_raw.append_value(&row.register_kind_name_raw);
@@ -154,7 +175,7 @@ fn rows_to_batch(
         normalization_reason.append_value(&row.normalization_reason);
         source_record_id.append_value(&row.source_record_id);
         source_snapshot_id.append_value(&row.source_snapshot_id);
-        source_part_id.append_value(&row.source_snapshot_id);
+        source_part_id.append_value(part.as_deref().unwrap_or(&row.source_snapshot_id));
         bronze_object_key.append_value(&row.bronze_object_key);
         append_optional_i64(
             &mut source_line_number,

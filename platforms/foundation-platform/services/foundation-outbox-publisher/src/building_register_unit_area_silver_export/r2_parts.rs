@@ -1,19 +1,19 @@
-//! 전유공용면적 Silver rows as gzip JSONL handoff parts under an R2 manifest, the layout the hub
+//! 전유공용면적 Silver rows as Parquet handoff parts under an R2 manifest, the layout the hub
 //! part lanes load part by part and resume (root ADR-0391 addendum; ADR-0092, ADR-0357).
 //!
 //! The manifest is the one `silver_refresh::validate_manifest` checks: every part full but the
-//! last, named `part-NNNN.jsonl.gz` under one `run=`, rows that add up, published after the
-//! last part so a reader never sees an incomplete release.
+//! last, named `part-NNNN.parquet` under one `run=`, rows that add up, published after the
+//! last part so a reader never sees an incomplete release. A part is written by the shared
+//! Parquet writer into a local file and then copied to its object, as the HUB parts are (W138).
 
-use std::io::Write as _;
+use std::{fs, path::PathBuf};
 
 use anyhow::{ensure, Context};
-use flate2::{write::GzEncoder, Compression};
 use foundation_publisher_silver::silver_handoff_io::{HandoffSink, OutputSink};
-use lakehouse_application::{
-    building_register_unit_area_silver_part_row_to_jsonl, BuildingRegisterUnitAreaSilverRow,
-};
+use lakehouse_application::BuildingRegisterUnitAreaSilverRow;
 use serde::Serialize;
+
+use super::parquet_row_writer::ParquetUnitAreaRowWriter;
 
 #[derive(Debug, Serialize)]
 pub(super) struct Part {
@@ -67,7 +67,7 @@ impl Layout {
 
     fn part_key(&self, number: usize) -> anyhow::Result<String> {
         Ok(format!(
-            "{}/{}/{}/part-{number:04}.jsonl.gz",
+            "{}/{}/{}/part-{number:04}.parquet",
             self.prefix,
             self.stem()?,
             self.attempt
@@ -75,11 +75,21 @@ impl Layout {
     }
 }
 
+/// One part being written: its local file and the object it goes to.
+struct OpenPart {
+    writer: ParquetUnitAreaRowWriter,
+    path: PathBuf,
+    key: String,
+    rows: u64,
+}
+
 /// Writes rows into parts of `rows_per_part` and, on `finish`, the manifest after the last part.
 pub(super) struct PartWriter<O> {
     layout: Layout,
     open: O,
-    current: Option<(GzEncoder<HandoffSink>, String, u64)>,
+    /// Where a part is written before it is copied to its object.
+    directory: tempfile::TempDir,
+    current: Option<OpenPart>,
     parts: Vec<Part>,
     pnu_ok: u64,
     rows: u64,
@@ -96,6 +106,10 @@ impl<O: FnMut(&OutputSink) -> anyhow::Result<HandoffSink>> PartWriter<O> {
         Ok(Self {
             layout,
             open,
+            directory: tempfile::Builder::new()
+                .prefix(".unit-area-parts-")
+                .tempdir()
+                .context("failed to make the unit-area part directory")?,
             current: None,
             parts: Vec::new(),
             pnu_ok: 0,
@@ -103,42 +117,59 @@ impl<O: FnMut(&OutputSink) -> anyhow::Result<HandoffSink>> PartWriter<O> {
         })
     }
 
-    pub fn write_rows(&mut self, rows: &[BuildingRegisterUnitAreaSilverRow]) -> anyhow::Result<()> {
-        for row in rows {
+    pub fn write_rows(
+        &mut self,
+        mut rows: &[BuildingRegisterUnitAreaSilverRow],
+    ) -> anyhow::Result<()> {
+        while !rows.is_empty() {
             if self
                 .current
                 .as_ref()
-                .is_none_or(|(_, _, written)| *written >= self.layout.rows_per_part)
+                .is_none_or(|part| part.rows >= self.layout.rows_per_part)
             {
                 self.finish_part()?;
-                let key = self.layout.part_key(self.parts.len() + 1)?;
-                let sink = (self.open)(&OutputSink::R2Object(key.clone()))?;
-                // Fast compression: one thread writes the whole release, and R2 bytes are cheap.
-                self.current = Some((GzEncoder::new(sink, Compression::fast()), key, 0));
+                let number = self.parts.len() + 1;
+                let key = self.layout.part_key(number)?;
+                let path = self
+                    .directory
+                    .path()
+                    .join(format!("part-{number:04}.parquet"));
+                self.current = Some(OpenPart {
+                    writer: ParquetUnitAreaRowWriter::new(path.clone(), None, Some(&key))?,
+                    path,
+                    key,
+                    rows: 0,
+                });
             }
-            let (writer, key, written) = self.current.as_mut().context("no open part")?;
-            let line = building_register_unit_area_silver_part_row_to_jsonl(row, key)
-                .context("failed to serialize a building-register unit-area Silver row")?;
-            writer.write_all(line.as_bytes())?;
-            writer.write_all(b"\n")?;
-            *written += 1;
-            self.rows += 1;
-            if row.pnu.is_some() {
-                self.pnu_ok += 1;
-            }
+            let part = self.current.as_mut().context("no open part")?;
+            let room = usize::try_from(self.layout.rows_per_part - part.rows)?;
+            let (now, rest) = rows.split_at(room.min(rows.len()));
+            part.writer.write_rows(now)?;
+            let written = u64::try_from(now.len())?;
+            part.rows += written;
+            self.rows += written;
+            self.pnu_ok += u64::try_from(now.iter().filter(|row| row.pnu.is_some()).count())?;
+            rows = rest;
         }
         Ok(())
     }
 
     fn finish_part(&mut self) -> anyhow::Result<()> {
-        if let Some((writer, key, rows)) = self.current.take() {
-            let bytes = writer
-                .finish()
-                .context("failed to finish a unit-area handoff part")?
-                .finish()?;
+        if let Some(mut part) = self.current.take() {
+            part.writer
+                .flush()
+                .context("failed to finish a unit-area handoff part")?;
+            let mut sink = (self.open)(&OutputSink::R2Object(part.key.clone()))?;
+            let mut file = fs::File::open(&part.path)
+                .with_context(|| format!("failed to open {}", part.path.display()))?;
+            std::io::copy(&mut file, &mut sink).context("failed to write a unit-area part")?;
+            drop(file);
+            let bytes = sink.finish()?;
+            fs::remove_file(&part.path)
+                .with_context(|| format!("failed to remove {}", part.path.display()))?;
             self.parts.push(Part {
-                object_key: key,
-                rows,
+                object_key: part.key,
+                rows: part.rows,
                 bytes,
             });
         }

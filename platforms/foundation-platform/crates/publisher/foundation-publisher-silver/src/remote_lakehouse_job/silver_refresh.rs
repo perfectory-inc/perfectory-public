@@ -553,17 +553,8 @@ pub(super) fn validate_manifest(
         .strip_suffix(".zip")
         .context("a hub source is a ZIP")?;
     let base = format!("{prefix}/{stem}/run=");
-    // One export writes every part in one form: Parquet (the HUB engine, W138) or gzip JSON Lines
-    // (the unit areas).
-    let suffix = [".parquet", ".jsonl.gz"]
-        .into_iter()
-        .find(|suffix| {
-            manifest
-                .parts
-                .first()
-                .is_some_and(|part| part.object_key.ends_with(suffix))
-        })
-        .context("a manifest part is neither Parquet nor gzip JSON Lines")?;
+    // Every part lane writes Parquet: the HUB engine and the unit areas (W138).
+    let suffix = ".parquet";
     let mut attempt = None;
     for (index, part) in manifest.parts.iter().enumerate() {
         let rest = part
