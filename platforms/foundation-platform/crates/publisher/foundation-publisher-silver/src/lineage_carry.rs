@@ -25,11 +25,11 @@ pub const NOT_IN_EFFECT: [&str; 2] = ["needs_review", "pending"];
 pub const MAX_HOPS: usize = 8;
 /// Relations that keep the parcel the same land: a code, register or number change, not a split.
 ///
-/// The four official ones of root ADR-0645, and the earlier rules' `jurisdiction_transfer`, which a
-/// group not derived again yet still holds.
-pub const IDENTITY_RELATIONS: [&str; 5] = [
+/// The four official ones of root ADR-0645. The earlier rules' `jurisdiction_transfer` is gone: the
+/// lineage was rebuilt under the rules v3 alone (2026-12-15, no steward decision folded before or
+/// after it), so no group holds it.
+pub const IDENTITY_RELATIONS: [&str; 4] = [
     "code_change",
-    "jurisdiction_transfer",
     "registration_conversion",
     "jibun_change",
     "parcel_number_change",
@@ -237,7 +237,7 @@ mod tests {
             link(
                 &pnu(MID, 1),
                 &pnu(NEW, 1),
-                "jurisdiction_transfer",
+                "parcel_number_change",
                 "evidence_strong",
             ),
         ];
