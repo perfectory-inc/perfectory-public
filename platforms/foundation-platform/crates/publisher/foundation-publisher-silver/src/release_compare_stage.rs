@@ -738,15 +738,14 @@ fn named(url: &str, extension: &str) -> bool {
 /// instant is taken by its microseconds, whichever of the two timestamp types the file names.
 fn typed_parquet(name: &str, logical_type: &str) -> anyhow::Result<String> {
     Ok(match logical_type {
-        "string" | "array<string>" => name.to_owned(),
+        // A binary column is the WKB of a shapefile export, written as the table holds it.
+        "string" | "array<string>" | "binary" => name.to_owned(),
         "timestamp" => format!("to_timestamp(epoch_us({name}) // 1000000) AS {name}"),
         "date" => format!("CAST({name} AS DATE) AS {name}"),
         "int" => format!("CAST({name} AS INTEGER) AS {name}"),
         "long" => format!("CAST({name} AS BIGINT) AS {name}"),
         "double" => format!("CAST({name} AS DOUBLE) AS {name}"),
         "boolean" => format!("CAST({name} AS BOOLEAN) AS {name}"),
-        // The WKB of a shapefile export, written as the table holds it.
-        "binary" => name.to_owned(),
         other => bail!("a Parquet handoff column of type {other} has no reader"),
     })
 }
