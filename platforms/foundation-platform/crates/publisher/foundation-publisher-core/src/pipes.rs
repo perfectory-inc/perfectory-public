@@ -478,12 +478,12 @@ pub struct Findings {
     /// The Gold snapshot the served packs reflect at the run's end; none while the lane's store serves none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub served_snapshot: Option<String>,
-    /// The packs a run published whose head the live hostname read after the publish (root ADR-0154, 2026-12-15
-    /// addendum); 0 from a bake that published no pack, none from a command that bakes none. The `heads_warm` check
+    /// The served units whose heads the live hostname read right after the run's publish (root ADR-0154, 2026-12-15
+    /// addendum); 0 from a bake that published nothing, none from a command that bakes none. The `heads_warm` check
     /// judges it with [`Self::heads_unwarmed`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub heads_warmed: Option<u64>,
-    /// The packs a run published whose warming read failed: their first visitor reads the head from R2.
+    /// The served units whose warming read failed: their first visitor reads the heads from R2.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub heads_unwarmed: Option<u64>,
 }

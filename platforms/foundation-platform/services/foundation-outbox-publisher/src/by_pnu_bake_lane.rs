@@ -31,9 +31,7 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::{
-    takeover_report, warm,
-};
+use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::takeover_report;
 use foundation_publisher_by_pnu::by_pnu_serving_manifest_publish;
 use foundation_publisher_core::{
     by_pnu_gateway_contract::{ByPnuLane, BASIN_SETTINGS},
@@ -263,7 +261,7 @@ impl Lane {
                 ),
             ];
             env.extend(change_paths(&delta));
-            self.publish(&env)?;
+            self.publish(&env, findings)?;
             findings.served_snapshot = Some(gold.clone());
             self.log(&format!(
                 "published: the served packs now reflect Gold snapshot {gold}; nothing was baked"
@@ -438,12 +436,8 @@ impl Lane {
         self.log(&format!(
             "complete: {documents} documents and {tombstones} tombstones; publishing"
         ));
-        self.publish(&publish_env)?;
+        self.publish(&publish_env, findings)?;
         findings.served_snapshot = Some(gold.clone());
-        self.warm(
-            &warm::warm_keys(shards.iter().map(|(_, summary)| summary)),
-            findings,
-        );
         let withheld: Vec<String> = shards
             .iter()
             .flat_map(|(_, summary)| summary["withheld"].as_array().cloned().unwrap_or_default())
@@ -576,39 +570,27 @@ impl Lane {
         bail!("shard {prefix} did not bake in {ATTEMPTS} attempts; nothing was published")
     }
 
-    /// Reads the head of every pack the run published through the live hostname, now that the lane
-    /// serves them (root ADR-0154, 2026-12-15 addendum). The packs are served either way: a failed
-    /// read is the `heads_warm` check's warning, not the run's failure.
-    fn warm(&self, keys: &[String], findings: &mut pipes::Findings) {
-        let started = std::time::Instant::now();
-        let warmed = block_on(warm::warm(self.lane, keys)).unwrap_or_else(|error| {
-            self.log(&format!(
-                "could not warm the published pack heads: {error:#}"
-            ));
-            warm::Warmed {
-                unwarmed: u64::try_from(keys.len()).unwrap_or(u64::MAX),
-                ..warm::Warmed::default()
-            }
-        });
-        self.log(&format!(
-            "warmed {} of {} published pack heads through the live hostname in {:.0} s",
-            warmed.warmed,
-            keys.len(),
-            started.elapsed().as_secs_f64()
-        ));
-        for failure in &warmed.failures {
-            self.log(&format!("  not warmed: {failure}"));
-        }
-        findings.heads_warmed = Some(warmed.warmed);
-        findings.heads_unwarmed = Some(warmed.unwarmed);
-    }
-
-    fn publish(&self, env: &[(String, OsString)]) -> anyhow::Result<()> {
+    /// The publish, and what it warmed: right after the switch the publish reads every served unit
+    /// through the live hostname (root ADR-0154, 2026-12-15 addendum) and reports it here, for the
+    /// `heads_warm` check. A report it could not write leaves the counts as they were.
+    fn publish(
+        &self,
+        env: &[(String, OsString)],
+        findings: &mut pipes::Findings,
+    ) -> anyhow::Result<()> {
+        let report = self.work.join("warm-report.json");
+        let mut env = env.to_vec();
+        env.push((self.env("PACK_WARM_REPORT_PATH"), report.clone().into()));
         self.step(
             &format!("publish-{}-by-pnu-section-packs", self.lane.name()),
-            env,
+            &env,
             "publish",
-        )
+        )?;
+        if let Ok(warmed) = read_json(&report) {
+            findings.heads_warmed = warmed["heads_warmed"].as_u64();
+            findings.heads_unwarmed = warmed["heads_unwarmed"].as_u64();
+        }
+        Ok(())
     }
 
     /// The lane's superseded generations, retired as the host's `all` run did after its lanes.

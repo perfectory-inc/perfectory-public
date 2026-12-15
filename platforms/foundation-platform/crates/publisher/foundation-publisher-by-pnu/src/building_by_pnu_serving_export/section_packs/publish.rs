@@ -130,6 +130,19 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     let store = ByPnuServingStore::open(lane, &config.output)?;
     let gateway = format!("https://{}", lane.worker_hostname()?);
     let state = publish(&config, &store, &gateway).await?;
+    let warmed = super::warm::after_publish(lane, &store, &state).await;
+    tracing::info!(
+        heads_warmed = warmed.heads_warmed,
+        heads_unwarmed = warmed.heads_unwarmed,
+        failures = ?warmed.failures,
+        lane = lane.unit(),
+        "served pack heads warmed through the live hostname"
+    );
+    // The bake lane reads it into its findings, which the heads_warm check judges (findings.py).
+    if let Some(path) = settings::one(&lane.env("PACK_WARM_REPORT_PATH"))? {
+        std::fs::write(&path, serde_json::to_vec(&warmed)?)
+            .with_context(|| format!("cannot write the warm report {path}"))?;
+    }
     tracing::info!(
         reflected_gold_iceberg_snapshot_id = %state.reflected_gold_iceberg_snapshot_id,
         document_count = state.document_count,
