@@ -117,7 +117,7 @@ platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/r
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/record_kind_stage/tests.rs:2
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/release_compare_stage.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/floor_cycle/native_runtime.rs:1
-platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land_tests.rs:1
+platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land_tests.rs:2
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/lane.rs:15
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/tests.rs:3
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/tests.rs:2
