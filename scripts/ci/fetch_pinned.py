@@ -351,6 +351,16 @@ def extract_member(archive: pathlib.Path, member: str, output: pathlib.Path) -> 
     os.replace(staging, output)
 
 
+def cached_member(archive: pathlib.Path, member: str) -> pathlib.Path:
+    """One file of a verified archive, written once beside it in the content-addressed cache and reused by every
+    later caller: a caller that needs the tool runs it from here instead of copying it out. A copy per process
+    left a 75 MB conftest in %TEMP% each time the AWS tests ran (W136, 2026-12-15: 1,652 copies, 64 GB)."""
+    output = archive.parent / "members" / member
+    if not output.is_file():
+        extract_member(archive, member, output)
+    return output
+
+
 def _copy_out(source: pathlib.Path, output: pathlib.Path) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     staging = output.with_name(f".{output.name}.{os.getpid()}.partial")
@@ -379,6 +389,11 @@ def _parser() -> argparse.ArgumentParser:
     distribution.add_argument("contract", type=pathlib.Path)
     distribution.add_argument("name")
     distribution.add_argument("--output", type=pathlib.Path, required=True)
+    path = commands.add_parser(
+        "path", help="print the cached path of one registered tool (or one file inside it) for this platform"
+    )
+    path.add_argument("name")
+    path.add_argument("--member", help="the one file from inside the (zip or tar.gz) archive")
     commands.add_parser("list", help="print every pin for this platform")
     return parser
 
@@ -397,6 +412,12 @@ def main(argv: Iterable[str] | None = None) -> int:
                 extract_member(archive, arguments.member, arguments.output)
             else:
                 _copy_out(archive, arguments.output)
+        elif arguments.command == "path":
+            pin = tool_pin(registry, arguments.name, system, machine)
+            if pin is None:
+                raise FetchError(f"{arguments.name} is not pinned for {system}-{machine}")
+            archive = fetch(*pin)
+            print(cached_member(archive, arguments.member) if arguments.member else archive)
         elif arguments.command == "distribution":
             url, sha256, file = distribution_pin(arguments.contract, arguments.name, system, machine)
             archive = fetch(url, sha256)

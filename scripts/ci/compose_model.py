@@ -39,14 +39,13 @@ def work() -> pathlib.Path:
 
 
 def pinned_tool(tool: str, member: str | None = None) -> pathlib.Path:
-    binary = work() / (f"{tool}.exe" if sys.platform == "win32" else tool)
-    if not binary.exists():
-        command = [sys.executable, str(REPOSITORY / "scripts/ci/fetch_pinned.py"), "tool", tool,
-                   "--output", str(binary)]
-        if member:
-            command += ["--member", member]
-        subprocess.run(command, check=True, stdout=subprocess.DEVNULL, timeout=300)
-        binary.chmod(0o755)
+    """The pinned tool where the pinned cache keeps it (fetch_pinned.py path): nothing is copied per run."""
+    command = [sys.executable, str(REPOSITORY / "scripts/ci/fetch_pinned.py"), "path", tool]
+    if member:
+        command += ["--member", member]
+    found = subprocess.run(command, check=True, capture_output=True, text=True, encoding="utf-8", timeout=300)
+    binary = pathlib.Path(found.stdout.strip().splitlines()[-1])
+    binary.chmod(binary.stat().st_mode | 0o755)
     return binary
 
 

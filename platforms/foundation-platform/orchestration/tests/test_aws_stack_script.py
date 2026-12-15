@@ -35,6 +35,13 @@ SCRIPT = ROOT / "scripts" / "deploy" / "aws-stack.py"
 SECRET_VALUES = ["198.51.100.0/24", "owner@example.invalid", "T0SECRET00", "C0SECRET00", "hunter2"]
 
 
+def scratch(test: unittest.TestCase) -> pathlib.Path:
+    """A directory the test removes when it ends."""
+    directory = pathlib.Path(tempfile.mkdtemp(prefix="aws-stack-test-"))
+    test.addCleanup(shutil.rmtree, directory, True)
+    return directory
+
+
 def load():
     spec = importlib.util.spec_from_file_location("aws_stack_script", SCRIPT)
     module = importlib.util.module_from_spec(spec)
@@ -679,7 +686,7 @@ class ThePullRequestAndTheAlarm(unittest.TestCase):
             calls.append((str(directory.relative_to(module.PLATFORM)).replace("\\", "/"), command))
             return 0
 
-        with mock.patch.object(module, "tofu", side_effect=tofu), mock.patch.object(module, "work_root", return_value=pathlib.Path(tempfile.mkdtemp())), \
+        with mock.patch.object(module, "tofu", side_effect=tofu), mock.patch.object(module, "work_root", return_value=scratch(self)), \
                 redirect_stdout(io.StringIO()):
             self.assertTrue(module.validate_every_stack(edge_only=True))
         self.assertIn(("infra/identity-zitadel", "validate"), calls)
@@ -714,9 +721,7 @@ class ThePullRequestAndTheAlarm(unittest.TestCase):
         self.assertEqual(calls[1][0][:3], ("repos/o/r/issues/7/comments", "--method", "POST"))
 
     def event_file(self, number: int) -> pathlib.Path:
-        import tempfile
-        directory = pathlib.Path(tempfile.mkdtemp(prefix="aws-stack-event-"))
-        path = directory / "event.json"
+        path = scratch(self) / "event.json"
         path.write_text(json.dumps({"pull_request": {"number": number}}), encoding="utf-8")
         return path
 

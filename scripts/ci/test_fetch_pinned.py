@@ -184,6 +184,27 @@ class ExtractMemberTest(unittest.TestCase):
             self.assertFalse((root / "out" / "other").exists())
 
 
+class CachedMemberTest(unittest.TestCase):
+    """A caller runs a tool from the cache; one copy per process filled the laptop disk (W136, 2026-12-15)."""
+
+    def test_the_member_is_written_once_beside_its_archive_and_reused(self) -> None:
+        import zipfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            entry = pathlib.Path(directory) / ("0" * 64)
+            entry.mkdir()
+            archive = entry / "tool.zip"
+            with zipfile.ZipFile(archive, "w") as zipped:
+                zipped.writestr("tool.exe", b"binary")
+            first = fetch_pinned.cached_member(archive, "tool.exe")
+            self.assertEqual(first, entry / "members" / "tool.exe")
+            self.assertEqual(first.read_bytes(), b"binary")
+            stamp = first.stat().st_mtime_ns
+            self.assertEqual(fetch_pinned.cached_member(archive, "tool.exe"), first)
+            self.assertEqual(first.stat().st_mtime_ns, stamp, "a second caller writes nothing")
+            self.assertEqual(sorted(path.name for path in pathlib.Path(directory).iterdir()), [entry.name])
+
+
 class PinnedFileTest(unittest.TestCase):
     """A download that unpacks to one file (a DuckDB extension, root ADR-0559 §6) is held to that
     file's own pin: the published .gz and the file the publisher loads are both named."""
