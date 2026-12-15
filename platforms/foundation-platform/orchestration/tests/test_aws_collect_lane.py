@@ -840,8 +840,8 @@ class TheLaneAsDeclared(unittest.TestCase):
                                     for source in copied), f"{job_id} {name}: Dockerfile.aws does not copy {relative}")
 
 
-# The publisher's `lakehouse-query`: DESCRIBE answers the columns in FAKE_COLUMNS, at snapshot 7; every other query
-# a count of none. It records the catalog client it was given, never a value.
+# The publisher's `lakehouse-query`: DESCRIBE answers the columns in FAKE_COLUMNS, at snapshot 7; the table checks'
+# queries (table_health.py) no groups, no shared key and no renumbered 시도; every other query a count of none. It records the catalog client it was given, never a value.
 QUERY = r"""
 import json, os, sys
 columns = os.environ["FAKE_COLUMNS"].split(",")
@@ -850,7 +850,15 @@ open(os.environ["FAKE_SEEN"], "a").write(json.dumps({"argv": sys.argv[1:], "clie
     "work": bool(os.environ.get("FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK"))}) + "\n")
 for line in sys.stdin:
     query = json.loads(line)
-    rows = [{"column_name": name} for name in columns] if query["sql"].startswith("DESCRIBE") else [{"total": 0}]
+    sql = query["sql"]
+    if sql.startswith("DESCRIBE"):
+        rows = [{"column_name": name} for name in columns]
+    elif " AS grp" in sql or " AS old" in sql:
+        rows = []
+    elif sql.startswith("SELECT count(*) AS keys"):
+        rows = [{"keys": 0, "rows": 0, "sample": "[]"}]
+    else:
+        rows = [{"total": 0}]
     print(json.dumps({"table": query["table"], "snapshot_id": 7, "rows": rows}))
 """
 
@@ -885,14 +893,18 @@ class AContractCheckedLoad(unittest.TestCase):
 
     def test_every_column_present_passes_through_the_lane_s_client(self):
         found, calls = self.judge(lambda names: names)
-        self.assertEqual([(table, check, passed, severity) for table, check, passed, severity, _ in found],
-                         [(self.TABLE, "contract_columns_present", True, "ERROR")])
+        self.assertEqual([(table, check, passed, severity) for table, check, passed, severity, _ in found
+                          if check == "contract_columns_present"], [(self.TABLE, "contract_columns_present", True, "ERROR")])
+        # The checks every table carries (root ADR-0609 addendum 2026-12-15) pass on a table that lost nothing.
+        health = {check: passed for _, check, passed, _, _ in found if check != "contract_columns_present"}
+        self.assertTrue(health and all(health.values()), health)
+        self.assertIn("contract_rows_by_sido", health)
         self.assertEqual(calls[0], {"argv": ["lakehouse-query"], "work": True,
                                     "client": ["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_ID"]})
 
     def test_a_missing_column_fails_at_error(self):
         found, _ = self.judge(lambda names: names[1:])
-        ((table, check, passed, severity, metadata),) = found
+        ((table, check, passed, severity, metadata),) = [item for item in found if item[1] == "contract_columns_present"]
         self.assertEqual((check, passed, severity), ("contract_columns_present", False, "ERROR"))
         self.assertEqual(metadata["missing_columns"], "notice_source")
 
