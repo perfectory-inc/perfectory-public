@@ -1,7 +1,6 @@
 {
   "$comment": "Shrink-only (scripts/guard/every-job-declares-its-scope.py, root ADR-0314). A job that becomes partial leaves this list; never add one.",
   "jobs": [
-    "court_auction_collect",
     "gold_panel_rebuild",
     "gold_public_auction_rebuild",
     "parcel_served_gold",

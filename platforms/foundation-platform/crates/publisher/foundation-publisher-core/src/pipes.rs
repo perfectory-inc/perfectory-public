@@ -12,7 +12,7 @@
 //!   file of the run's context: its asset keys and the client's extras). Messages go to that file,
 //!   the first after an `opened`, the last followed by `closed`.
 //! - Elsewhere (the host's units) there is no session: the host's readers take these lines and the
-//!   two plain lines below from stdout (`systemd_pipes.py`, `court_auction_lane.py`, `job_specs.py`).
+//!   two plain lines below from stdout (`systemd_pipes.py`, `job_specs.py`).
 //!
 //! A command's outcome and its not-ready go through [`outcome`] and [`not_ready`] only (the semgrep
 //! rule `job-outcome-goes-through-pipes` refuses another printer). They print the host's line

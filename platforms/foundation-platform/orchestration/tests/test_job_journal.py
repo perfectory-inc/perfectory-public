@@ -154,8 +154,7 @@ class AFailureInAFunctionReachesTheTrap(unittest.TestCase):
 class EveryJobUsesIt(unittest.TestCase):
     def test_the_check_sees_the_scripts_that_keep_a_journal(self):
         names = {path.name for path in job_scripts()}
-        self.assertLessEqual({"map-edit-fold.sh", "lineage-stewardship-cycle.sh",
-                              "legal-dong-code-load.sh", "parcel-number-change-collect.sh"}, names)
+        self.assertLessEqual({"intelligence-document-text.sh", "intelligence-document-fact.sh", "media-reconcile.sh"}, names)
 
     def test_journal_lines_go_through_the_helper(self):
         for path in job_scripts():

@@ -997,11 +997,11 @@ class TheRunsListOfTables(unittest.TestCase):
 class TheRootFileDataInOverlap(unittest.TestCase):
     """W109g (root switch PR-A): the data.go.kr files the root's two host jobs collect have AWS lanes, Bronze only,
     under the ids of the two collection jobs split out of their cycles. They were in overlap, starting from the host
-    copy's state (collector-state-publish.sh); since 2026-12-02 (owner: go now) they have no host copy and may start
+    copy's published state; since 2026-12-02 (owner: go now) they have no host copy and may start
     empty, and their jobs are AWS-only (`aws_jobs`)."""
 
     def test_the_shared_lane_asks_exactly_the_files_the_host_cycle_asks(self):
-        # data-go-kr-file-data-cycle.sh collects every file that names no own_job; the lane names the same files.
+        # The host cycle collected every file that names no own_job; the lane names the same files.
         files = json.loads((collect_lane.LAKEHOUSE_CONTRACTS / "data-go-kr-file-data.contract.json")
                            .read_text(encoding="utf-8"))["files"]
         host = sorted(slug for slug, entry in files.items() if "own_job" not in entry)
@@ -1014,12 +1014,6 @@ class TheRootFileDataInOverlap(unittest.TestCase):
             self.assertEqual(lanes[lane]["handover"], collect_lane.NONE)
             self.assertIn(lane, collect_lane.lanes_here())
             self.assertIn(lane, {job["id"] for job in collect_lane.jobs()["aws_jobs"]}, f"{lane} is AWS-only")
-
-    def test_each_host_copy_publishes_the_state_its_lane_starts_from(self):
-        for script, lane in (("data-go-kr-file-data-cycle.sh", "data_go_kr_file_data_collect"),
-                             ("registered-factory-cycle.sh", "registered_factory_collect")):
-            text = (PLATFORM / "scripts/ops" / script).read_text(encoding="utf-8")
-            self.assertIn(f"collector_state_publish {lane} ", text, script)
 
 
 class EveryEnabledJobRunsSomewhere(unittest.TestCase):

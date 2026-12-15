@@ -529,12 +529,6 @@ class WhatTheJobListMayNotSay(unittest.TestCase):
         # Root ADR-0605: the bake runs in the two-slot duckdb pool, so FLOOR and lineage no longer wait behind
         # it and it takes no turns (the mechanism goes with the host path, root ADR-0583's last PR).
         self.assertNotIn("takes_turns", bake(real_inputs()[0]))
-        weights = {spec.job_id: spec.priority_weight for spec in job_specs.load_specs() if spec.pool == "spark"}
-        # Lineage names no tier: its place is just above the Gold rebuilds that read what it writes
-        # (root ADR-0558). It writes the code change table the placing Silvers read and reads those Silvers
-        # (their edges since W109g, root ADR-0624 A1). Since the root switch it is the pairing alone (the derive and
-        # the queue are lineage_derive's, root ADR-0635).
-        self.assertGreater(weights["lineage_stewardship"], weights["gold_panel_rebuild"])
 
     def test_invalid_retries_weight_or_turn_taking(self):
         self.refused(lambda jobs: bake(jobs).update(retries=4))
@@ -649,8 +643,7 @@ class JobsStartedByTheirInputs(unittest.TestCase):
         self.assertNotIn("silver_unit_official_price_versions_build", gold.producers)
         self.assertNotIn("gold_panel_rebuild", gold.producers)
         # What the outside world or staff drive stays on the clock.
-        for root in ["outbox_publish", "map_edit_fold_admin", "map_edit_fold_complex",
-                     "lineage_stewardship", "data_quality"]:
+        for root in ["outbox_publish", "map_edit_fold_admin", "map_edit_fold_complex"]:
             self.assertEqual(specs[root].started_by, "schedule", root)
 
     def test_an_enabled_job_says_since_when_and_a_disabled_one_does_not(self):
@@ -731,7 +724,7 @@ class ThePoolsByResource(unittest.TestCase):
             self.assertEqual(pools[job_id], "duckdb", job_id)
         self.assertEqual({job_id for job_id, pool in pools.items() if pool == "gpu"},
                          {"intelligence_document_text", "intelligence_document_fact"})
-        for job_id in ("lineage_stewardship", "gold_panel_rebuild", "map_edit_fold_admin", "map_edit_fold_complex"):
+        for job_id in ("gold_panel_rebuild", "map_edit_fold_admin", "map_edit_fold_complex"):
             self.assertEqual(pools[job_id], "spark", job_id)
 
     def test_every_duckdb_run_is_admitted_by_the_memory_of_its_own_unit(self):
@@ -758,7 +751,7 @@ class ThePoolsByResource(unittest.TestCase):
         # the clock to pass that bound. Nothing in the list computes a wait now.
         jobs, graph = (copy.deepcopy(value) for value in real_inputs())
         self.assertEqual(job(jobs, "gold_parcel_boundary_served_versions_build")["started_by"], "inputs")
-        job(jobs, "lineage_stewardship")["schedule"] = "40 * * * *"
+        job(jobs, "gold_panel_rebuild")["schedule"] = "40 * * * *"
         self.assertTrue(job_specs.load_specs(jobs, graph))
 
 
@@ -780,9 +773,7 @@ class EveryJobSaysItsOutcome(unittest.TestCase):
     # the one table gold_public_auction_rebuild runs). Each such program's own test runs every registered
     # job's arguments and reads the run's last line.
     RUN_FOR_EVERY_JOB = {"gold-panel-rebuild.sh": "test_gold_panel_rebuild.py",
-                         "by-pnu-serving-bake.sh": "test_by_pnu_serving_bake.py",
-                         "data-go-kr-file-data-cycle.sh": "test_data_go_kr_file_data_command.py",
-                         "registered-factory-cycle.sh": "test_registered_factory_command.py"}
+                         "by-pnu-serving-bake.sh": "test_by_pnu_serving_bake.py"}
 
     def test_a_program_jobs_run_in_several_modes_is_run_in_each(self):
         modes = {}
@@ -994,8 +985,8 @@ class EveryDatasetSaysHowItIsMade(unittest.TestCase):
     def unwritten(jobs):
         # The industrial-complex Silver load was the last dataset made by hand (until 2026-11-22): taking its
         # job's edges away makes it one again, the case these refusals are about.
-        job(jobs, "silver_industrial_complexes")["pipeline_graph_edges"].clear()
-        job(jobs, "silver_industrial_complexes")["reads_data_contracts"] = True
+        # Its load is an AWS-only job since W136 (host retirement C2).
+        next(entry for entry in jobs["aws_jobs"] if entry["id"] == "silver_industrial_complexes")["pipeline_graph_edges"].clear()
 
     def test_a_dataset_that_says_nothing_is_refused(self):
         problems = self.problems(mutate_jobs=self.unwritten)
@@ -1337,10 +1328,10 @@ class EveryJobWritesInsideItsSandbox(unittest.TestCase):
 
 
     def test_a_literal_default_outside_what_the_unit_may_write_is_refused(self):
-        script = (job_specs.PLATFORM_ROOT / "scripts/ops/parcel-number-change-collect.sh").read_text(encoding="utf-8")
+        script = (job_specs.PLATFORM_ROOT / "scripts/ops/gold-panel-rebuild.sh").read_text(encoding="utf-8")
         planted = 'OTHER_STATE_ROOT="${FOUNDATION_SYNTHETIC_STATE_ROOT:-/var/lib/foundation-platform/elsewhere}"\n' + script
-        problems = self.problems(files={"parcel-number-change-collect.sh": planted})
-        self.assertTrue(any("parcel_number_change_history" in p and "/var/lib/foundation-platform/elsewhere" in p
+        problems = self.problems(files={"gold-panel-rebuild.sh": planted})
+        self.assertTrue(any("gold_panel_rebuild" in p and "/var/lib/foundation-platform/elsewhere" in p
                             for p in problems), problems)
 
 

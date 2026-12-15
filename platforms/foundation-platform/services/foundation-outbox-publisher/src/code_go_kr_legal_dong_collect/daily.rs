@@ -13,8 +13,8 @@
 //!    record the confirmation and anchor this probe: `unchanged`. Other rows go to Bronze with their
 //!    ledger row, and become the accepted table: `changed`.
 //!
-//! `accepted.json` is the host's file, in the host's format: the AWS lane starts from the copy the
-//! host publishes (scripts/ops/collector-state-publish.sh), so the rows' digest is the host's
+//! `accepted.json` is the host's file, in the host's format: the AWS lane started from the copy the
+//! host published before it left (W136), so the rows' digest is the host's
 //! ([`rows_digest`]) and a key this run does not read (the host's `handoff`) is kept as it was. A
 //! dry run (no `..._LIVE_WRITE=1`) commits nothing and accepts nothing.
 

@@ -13,7 +13,7 @@ DAGSTER = PLATFORM / "orchestration" / "dagster"
 
 class NoHostTest(unittest.TestCase):
     def test_no_lane_module_names_a_host_path_unit_or_journal(self):
-        for module in ("publisher_lane.py", "court_auction_lane.py"):
+        for module in ("publisher_lane.py",):
             text = (DAGSTER / module).read_text(encoding="utf-8")
             code = "\n".join(line for line in text.split('"""')[2].splitlines() if not line.lstrip().startswith("#"))
             for forbidden in ("/var/lib", "/opt/", "/etc/", "/data/", "systemctl", "journal", ".service", "ssh"):

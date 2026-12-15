@@ -1,6 +1,6 @@
 //! `load-data-go-kr-onbid-silver`: the Silver half of 차세대 온비드 public sale (root ADR-0280, ADR-0340).
 //!
-//! `onbid-silver-load.sh` runs it after `plan-silver-load-objects` fetched, per table, the Bronze
+//! the AWS lane's `run-onbid-public-auction-silver` runs it after `plan-silver-load-objects` fetched, per table, the Bronze
 //! objects its commits do not record; the run's objects are one pass (root ADR-0631). For each
 //! object, oldest first, `DuckDB` inside the publisher builds its rows
 //! (`foundation_publisher_silver::onbid_silver_stage`), compared with the table's rows the pass shows

@@ -419,7 +419,7 @@ root ADR-0238)가 Iceberg 의 표준 프로시저로 한다. 한때 있던 Rust 
 ## 9. Silver 적재 (Spark 를 떠남, 2026-11-22)
 
 Bronze -> Silver 변환은 작업 `silver_industrial_complexes` 가 발행기 안의 DuckDB 로 한다
-(`scripts/ops/industrial-complex-silver-load.sh`, `industrial_complex_silver_stage`). 아래의 Spark run summary 와
+(AWS 레인 `run-industrial-complex-silver`, `industrial_complex_silver_stage`). 아래의 Spark run summary 와
 감사·승격 경로는 그 전에 Spark 잡이 남긴 기록을 읽는 길로 남아 있다.
 
 Spark job 의 성공 handoff 는 `foundation-platform.spark_run_summary.v1` JSON 이다. 이 summary 는

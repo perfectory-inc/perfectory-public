@@ -92,22 +92,6 @@
           "mode": "0777"
         },
         {
-          "path": "/var/lib/foundation-platform/lineage-stewardship",
-          "mode": "0755"
-        },
-        {
-          "path": "/var/lib/foundation-platform/lineage-stewardship/lakehouse",
-          "mode": "0777"
-        },
-        {
-          "path": "/var/lib/foundation-platform/court-auction",
-          "mode": "0755"
-        },
-        {
-          "path": "/var/lib/foundation-platform/court-auction/lakehouse",
-          "mode": "0777"
-        },
-        {
           "path": "/var/lib/foundation-platform/industrial-complex-canonical",
           "mode": "0755"
         },
@@ -116,53 +100,13 @@
           "mode": "0755"
         },
         {
-          "path": "/var/lib/foundation-platform/industrial-complex-silver",
-          "mode": "0755"
-        },
-        {
           "path": "/var/lib/foundation-platform/industrial-complex-address-source",
           "mode": "0755"
-        },
-        {
-          "path": "/var/lib/foundation-platform/registered-factory",
-          "mode": "0755"
-        },
-        {
-          "path": "/var/lib/foundation-platform/registered-factory/lakehouse",
-          "mode": "0777"
-        },
-        {
-          "path": "/var/lib/foundation-platform/data-go-kr-file-data",
-          "mode": "0755"
-        },
-        {
-          "path": "/var/lib/foundation-platform/data-go-kr-file-data/lakehouse",
-          "mode": "0777"
-        },
-        {
-          "path": "/var/lib/foundation-platform/onbid",
-          "mode": "0755"
-        },
-        {
-          "path": "/var/lib/foundation-platform/onbid/lakehouse",
-          "mode": "0777"
-        },
-        {
-          "path": "/var/lib/foundation-platform/real-transaction",
-          "mode": "0755"
-        },
-        {
-          "path": "/var/lib/foundation-platform/real-transaction/lakehouse",
-          "mode": "0777"
         },
         {
           "path": "/var/lib/foundation-jobs/metrics",
           "mode": "0755",
           "written_by": "the scheduled jobs' own Prometheus textfiles, each job one <name>.prom it replaces whole (root ADR-0330 §4); node-exporter reads the directory beside the deploy's (root ADR-0321 §5)"
-        },
-        {
-          "path": "/var/lib/foundation-platform/legal-dong-code",
-          "mode": "0755"
         },
         {
           "path": "/var/lib/foundation-jobs/switches",
@@ -198,10 +142,6 @@
           "mode": "0755"
         },
         {
-          "path": "/var/lib/foundation-platform/parcel-number-change",
-          "mode": "0755"
-        },
-        {
           "path": "/data/foundation-platform/by-pnu-bake",
           "mode": "0755"
         },
@@ -219,10 +159,6 @@
         },
         {
           "path": "/var/lib/foundation-platform/media-reconcile",
-          "mode": "0755"
-        },
-        {
-          "path": "/var/lib/foundation-platform/media-ladder-backlog",
           "mode": "0755"
         }
       ],
@@ -1686,17 +1622,8 @@
       "outbox_publish",
       "map_edit_fold_admin",
       "map_edit_fold_complex",
-      "lineage_stewardship",
-      "court_auction_collect",
-      "court_auction_silver",
       "industrial_complex_address_source_collect",
-      "silver_industrial_complexes",
-      "registered_factory",
-      "onbid_public_auction_silver",
-      "rt_molit_real_transaction_collect",
       "parcel_edition_readiness",
-      "parcel_number_change_history",
-      "data_quality",
       "shape_ledger_check",
       "gold_panel_rebuild",
       "gold_unit_price_rebuild",
@@ -2041,7 +1968,6 @@
       "unit-price"
     ],
     "host_memory": [
-      "lineage_stewardship",
       "gold_panel_rebuild",
       "gold_public_auction_rebuild",
       "gold_parcel_ownership_rebuild",

@@ -2,57 +2,6 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "parcel-number-change-history",
-  "jobs": [
-    {
-      "id": "parcel_number_change_history",
-      "dagster_group": "collect",
-      "scope": "skip-if-unchanged",
-      "interruptible": false,
-      "commits": "at_end",
-      "description": "VWorld 필지고유번호변동연혁 (MK/30527; root ADR-0144 §4, ADR-0145), the collection half: list the dataset's 시도 files, and only when a file's provider update date changed (the provider reuses file numbers), land it in Bronze, read it back with the reader key, refuse a file whose shape changed, that shrank past the contract's bound or whose dateless rows exceed it, and write a pending-load handoff. No Spark: lineage_stewardship loads the handoff into silver.parcel_number_change_history under its spark slots and the 법정동 code pairing reads the window's links as its official step. Its AWS lane (config/aws-platform.contract.json collect.lanes, same id; a handoff, W101e 2026-12-03) runs while this job is off: the publisher's collect-vworld-parcel-number-change lists the dataset, refuses a file the contract has not read and puts every listed release the ledger does not hold into Bronze, content-addressed; it writes no handoff, since the AWS load reads the Bronze objects.",
-      "systemd_service": "foundation-parcel-number-change.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-platform/parcel-number-change"
-      ],
-      "schedule": "25 5 * * *",
-      "started_by": "schedule",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 60,
-      "time_limit_minutes": 45,
-      "memory_max": "256M",
-      "memory_measured_peak": "11M",
-      "memory_measured": "journal `memory peak` 2026-10-18..11-08, 12 runs, highest 2026-10-21 (foundation-parcel-number-change)",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 19,
-          "p50": 1,
-          "p90": 1,
-          "max": 1,
-          "timeouts": 0,
-          "from": "2026-10-16T05:27:43Z",
-          "to": "2026-11-03T15:50:32Z"
-        }
-      },
-      "pool": "default_pool",
-      "pipeline_graph_edges": [
-        "source-vworld-dataset-to-silver-parcel-number-change-history"
-      ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "expected_outcome": {
-        "changes_within_hours": 2952,
-        "basis": "parcel number changes are released quarterly (expected_cadence quarterly, 2928 h) plus one daily turn."
-      },
-      "disabled_reason": "On AWS since the root switch (root ADR-0635, ADR-0624 A1, ADR-0616 §7 handoff, W121): its tables live in the Lakekeeper catalog, whose endpoint only the platform's VPC reaches, so the job runs only as its AWS lane (config/aws-platform.contract.json collect.lanes, same id) and the generator refuses it here while it touches them (scripts/catalog/declared_definitions.py lakekeeper_declaration). Back to the host is the same switch reversed: the tables' catalog marker goes, and this job is turned on."
-    }
-  ],
   "aws_jobs": [
     {
       "id": "parcel_number_change_history_silver",
@@ -64,6 +13,18 @@
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its collector wrote a notice object; that it is not behind its inputs is the asset reconciler's lag (root ADR-0333)."
+      }
+    },
+    {
+      "id": "parcel_number_change_history",
+      "dagster_group": "collect",
+      "description": "VWorld 필지고유번호변동연혁 (MK/30527; root ADR-0144 §4, ADR-0145), the collection half: list the dataset's 시도 files, and only when a file's provider update date changed (the provider reuses file numbers), land it in Bronze, read it back with the reader key, refuse a file whose shape changed, that shrank past the contract's bound or whose dateless rows exceed it, and write a pending-load handoff. No Spark: lineage_stewardship loads the handoff into silver.parcel_number_change_history under its spark slots and the 법정동 code pairing reads the window's links as its official step. Its AWS lane (config/aws-platform.contract.json collect.lanes, same id; a handoff, W101e 2026-12-03) runs while this job is off: the publisher's collect-vworld-parcel-number-change lists the dataset, refuses a file the contract has not read and puts every listed release the ledger does not hold into Bronze, content-addressed; it writes no handoff, since the AWS load reads the Bronze objects.",
+      "pipeline_graph_edges": [
+        "source-vworld-dataset-to-silver-parcel-number-change-history"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": 2952,
+        "basis": "parcel number changes are released quarterly (expected_cadence quarterly, 2928 h) plus one daily turn."
       }
     }
   ]

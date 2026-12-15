@@ -210,7 +210,7 @@ Linux bind mount 는 host directory 가 root 소유로 자동 생성될 수 있�
 `tools/semgrep/rules/batch-containers.yml`).
 
 산업단지 Bronze -> Silver 변환은 Spark 를 떠났다(2026-11-22, root ADR-0559). 작업 `silver_industrial_complexes`
-(`scripts/ops/industrial-complex-silver-load.sh`)가 입력마다 가장 새 Bronze 객체를 고르고, 주소 해석과 내보내기를 거쳐
+(AWS 레인 `silver_industrial_complexes`, `run-industrial-complex-silver`)가 입력마다 가장 새 Bronze 객체를 고르고, 주소 해석과 내보내기를 거쳐
 발행기 안의 DuckDB(`foundation-publisher-silver` 의 `industrial_complex_silver_stage`)로 행을 만든 뒤 바뀐 단지만 붙인다.
 변환 규칙과 관문의 시험은 `cargo test -p foundation-publisher-silver industrial_complex_silver_stage` 다.
 
@@ -705,8 +705,7 @@ readlink /opt/foundation-platform/current                                  # rel
 sudo find /etc/systemd/system -name 10-release-admission.conf | wc -l      # 0
 systemctl cat foundation-building-register-floor.service | grep -c foundation-floor.env   # 1
 for svc in foundation-outbox-publish.service \
-    'foundation-map-edit-fold@admin.service' 'foundation-map-edit-fold@complex.service' \
-    foundation-lineage-stewardship.service foundation-data-quality.service; do
+    'foundation-map-edit-fold@admin.service' 'foundation-map-edit-fold@complex.service'; do
   sudo systemctl start "$svc"
   printf '%s %s\n' "$svc" "$(systemctl show -p Result --value "$svc")"   # 각 줄 success
 done

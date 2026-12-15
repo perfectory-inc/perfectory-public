@@ -1,7 +1,7 @@
 //! The Silver load of the industrial complexes (root ADR-0033, ADR-0559): it was the Spark job
 //! `industrial_complex_bronze_to_silver.py`, started by hand.
 //!
-//! Two commands, run by `industrial-complex-silver-load.sh` around the two that already build the
+//! Two commands, run by the AWS lane's `run-industrial-complex-silver` around the two that already build the
 //! export:
 //!
 //! 1. `plan-industrial-complex-silver-inputs` reads the Bronze objects of the export's inputs from

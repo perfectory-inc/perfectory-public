@@ -488,7 +488,7 @@ class TheJobReadsEditionsFromTheContractTest(unittest.TestCase):
             pairs_job.parse_args(base + ["--jibun-evidence", "editions", "--edition-pnus", "2099-2=x"])
 
     def test_validate_only_reads_the_lakehouse_when_given_no_local_table(self):
-        # 운영 미리 보기(legal-dong-code-validate.sh): 표 파일 없이 --validate-only 는 발행기가 내보낸 레이크하우스 행을
+        # 운영 미리 보기(호스트 래퍼는 W136 에 지움): 표 파일 없이 --validate-only 는 발행기가 내보낸 레이크하우스 행을
         # 읽고(--inputs) 아무것도 쓰지 않는다.
         lake = pairs_job.parse_args(["--snapshot-date", "2099-11-01", "--table-source-record-id", "k", "--validate-only",
                                      "--jibun-evidence", "editions", "--inputs", "d"])

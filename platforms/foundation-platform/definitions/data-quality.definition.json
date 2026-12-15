@@ -1,54 +1,5 @@
 {
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
-  "group": "data-quality",
-  "jobs": [
-    {
-      "id": "data_quality",
-      "dagster_group": "operations",
-      "scope": "skip-if-unchanged",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "Run the data contracts' executable checks (allowed values, schema) against the lakehouse and report each result as the Dagster asset check its contract declares (root ADR-0609 §2, ADR-0123).",
-      "systemd_service": "foundation-data-quality.service",
-      "systemd_timer": null,
-      "state_paths": [],
-      "schedule": "20 7 * * *",
-      "started_by": "schedule",
-      "stop_grace_minutes": 10,
-      "wait_limit_minutes": 60,
-      "time_limit_minutes": 30,
-      "memory_max": "512M",
-      "memory_measured_peak": "308M",
-      "memory_measured": "journal `memory peak` 2026-10-18..11-08, 21 runs, highest 2026-11-08 (foundation-data-quality)",
-      "disk_max": "4G",
-      "disk_measured": "not measured: computed bound for a job whose command opens a DuckDB stage over tables of thousands to millions of rows (its stage database and staged files). The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 171,
-          "p50": 56,
-          "p90": 63,
-          "max": 159,
-          "timeouts": 0,
-          "from": "2026-10-16T02:57:25Z",
-          "to": "2026-11-03T15:50:32Z"
-        }
-      },
-      "pool": "default_pool",
-      "pipeline_graph_edges": [],
-      "reads_data_contracts": true,
-      "enabled": false,
-      "disabled_reason": "retired: replaced by each AWS load lane's contract step (orchestration/dagster/aws/definitions.py contract_definitions, root ADR-0609 §2): the data contracts' executable checks run on the tables a load wrote, in its run, as blocking Dagster asset checks. Deleted in the host-removal PR (coordinator 2026-12-10, msg_c1207a4f4874).",
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "started_once_after_deploy": false,
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "An operation, not a data producer: `unchanged` is its normal outcome. That it keeps finishing is the done bound."
-      }
-    }
-  ]
+  "group": "data-quality"
 }

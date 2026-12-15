@@ -28,17 +28,11 @@ class AProducerOutranksItsConsumers(unittest.TestCase):
         feeders = job_specs.producers(jobs, graph)
         by_id = {entry["id"]: entry for entry in jobs["jobs"]}
         weights = job_specs.queue_weights(jobs, feeders)
-        circles = [{"map_edit_fold_admin", "map_edit_fold_complex"},  # they share one ledger
-                   # The court auction collector asks the read records which cases and documents are due; the
-                   # Silver load reads what it landed. Both are default_pool since the load left Spark (root ADR-0559).
-                   {"court_auction_collect", "court_auction_silver"},
-                   # Both land data.go.kr files in the one file data source node and each loads only its
-                   # own files (the registered factory's is its own job's, root ADR-0280 §4, ADR-0625).
-                   {"data_go_kr_file_data", "registered_factory"}]
+        circles = [{"map_edit_fold_admin", "map_edit_fold_complex"}]  # they share one ledger
         pairs = [(writer, reader) for reader, writers in feeders.items() for writer in writers
                  if by_id[writer]["pool"] == by_id[reader]["pool"]
                  and not any({writer, reader} <= circle for circle in circles)]
-        self.assertGreater(len(pairs), 60)
+        self.assertTrue(pairs, "the real list holds same-pool writer and reader pairs to order")
         self.assertEqual([pair for pair in pairs if weights[pair[0]] <= weights[pair[1]]], [])
         self.assertEqual(weights["map_edit_fold_admin"], weights["map_edit_fold_complex"])
         # The incident's pair no longer shares a pool (the file data load left Spark, root ADR-0559): the

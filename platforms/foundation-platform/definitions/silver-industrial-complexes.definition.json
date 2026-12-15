@@ -48,58 +48,6 @@
       "enabled": false,
       "started_once_after_deploy": null,
       "disabled_reason": "Off: its AWS lane (config/aws-platform.contract.json collect.lanes, same id, handover handoff) runs while this job is off, from the release that turns the host sweep off (W123g, coordinator 2026-12-03): it reads the newest industrial-complex profile, a source_sweep dataset, through the AWS ledger. It waits until that ledger holds the host's rows of its list, its notices and the profile (root ADR-0616 A4). The entry stays off: a handoff lane runs only while its host job is off."
-    },
-    {
-      "id": "silver_industrial_complexes",
-      "dagster_group": "silver",
-      "scope": "changed-keys",
-      "interruptible": false,
-      "commits": "at_end",
-      "description": "Silver load of the industrial complexes (root ADR-0033; started by a new object of its inputs (the ILIS address sources the daily collector lands, source-ilis-address, apart from the hourly notice details of source-ilis; the profile workbook the daily sweep lands), the schedule being the fallback; scripts/ops/industrial-complex-silver-load.sh; the publisher's plan-industrial-complex-silver-inputs and load-industrial-complex-silver, DuckDB inside the publisher and its own Iceberg append, root ADR-0559; it was the Spark job industrial_complex_bronze_to_silver.py, started by hand): the newest Bronze object of each input (the vworldkr__industrial_complex_profile workbook, the ILIS complex list and notice list, the ILIS detail of each complex the list lacks, the vworldkr__boundary_sigungu archive whose .dbf is the district authority), `unchanged` without fetching anything when the table's commits record every one; otherwise the address resolution and the export (build-industrial-complex-address-resolution, export-industrial-complex-bronze-raw-jsonl, unchanged), the Spark job's gates, and one commit that appends only the complexes whose content differs from their current row and records every input, even when no complex changed. One pass over the nation: the input is one 1,442-row workbook and a 98 MB boundary archive (the declared exception to a regional split). No Spark.",
-      "systemd_service": "foundation-industrial-complex-silver-load.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-platform/industrial-complex-silver"
-      ],
-      "schedule": "10 5 * * *",
-      "started_by": "inputs",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 30,
-      "memory_max": "1G",
-      "memory_measured": "no run yet (new 2026-11-22, root ADR-0033); sized as the ILIS notice Silver load (512M), the same DuckDB stage reading the lakehouse, and twice that for the 98 MB district boundary archive the address resolution reads whole; systemd logs the peak of every run under this cap",
-      "disk_max": "4G",
-      "disk_measured": "not measured: computed bound for a job whose command opens a DuckDB stage over tables of thousands to millions of rows (its stage database and staged files). The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": null,
-        "unmeasured_reason": "Off on the host (W123g, coordinator 2026-12-03 D3): every feeder of this input-started load is off, so it has no measured host run to come until its load moves to AWS (root ADR-0616 §7); first_run below is the estimate.",
-        "first_run": {
-          "estimate_seconds": 240,
-          "estimated_from": "computed from its inputs: five R2 listings and, when owed, about 115 MB fetched (the 98 MB boundary archive, the 13.5 MB notice list, the 412 KB workbook, the complex list and four details), then the resolution and export of 1,442 rows and one DuckDB pass over them; the Spark job's three hand loads of the same rows (2026-08-18, 10-01) took minutes. 240 s stays the bound until a production run is measured, inside the 30-minute limit."
-        }
-      },
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when an input changed what a complex says: the profile workbook (last new 2026-04-20 by the provider), or an ILIS answer that moves an address; that it is not behind its inputs is the asset reconciler's lag (root ADR-0333)."
-      },
-      "pool": "duckdb",
-      "memory_claim": {
-        "units": [
-          "foundation-industrial-complex-silver-load.service"
-        ]
-      },
-      "priority_weight": 40,
-      "retries": 0,
-      "pipeline_graph_edges": [
-        "source-ilis-address-to-silver-industrial-complexes",
-        "source-vworld-dataset-to-silver-industrial-complexes"
-      ],
-      "enabled": false,
-      "started_once_after_deploy": null,
-      "disabled_reason": "On AWS since B4a of the Basin move (root ADR-0635 addendum, W121f): its table lives in the Lakekeeper catalog and its load runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-industrial-complex-silver: the host script's four steps in one process), started by its inputs' lanes (the source sweep and the ILIS address source, on AWS since W123g); the host has no route to that catalog."
     }
   ],
   "assets": [
@@ -155,7 +103,7 @@
       "via": [
         "build-industrial-complex-address-resolution",
         "export-industrial-complex-bronze-raw-jsonl",
-        "platforms/foundation-platform/scripts/ops/industrial-complex-silver-load.sh",
+        "run-industrial-complex-silver",
         "load-industrial-complex-silver"
       ],
       "source_slugs": [
@@ -177,10 +125,25 @@
       "via": [
         "build-industrial-complex-address-resolution",
         "export-industrial-complex-bronze-raw-jsonl",
-        "platforms/foundation-platform/scripts/ops/industrial-complex-silver-load.sh",
+        "run-industrial-complex-silver",
         "load-industrial-complex-silver"
       ],
       "description": "산업단지 프로필 원본을 변환하며 시군구 경계의 DBF를 주소 행정구역 판정에 사용한다."
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "silver_industrial_complexes",
+      "dagster_group": "silver",
+      "description": "Silver load of the industrial complexes (root ADR-0033; started by a new object of its inputs (the ILIS address sources the daily collector lands, source-ilis-address, apart from the hourly notice details of source-ilis; the profile workbook the daily sweep lands), the schedule being the fallback; the AWS lane's run-industrial-complex-silver; the publisher's plan-industrial-complex-silver-inputs and load-industrial-complex-silver, DuckDB inside the publisher and its own Iceberg append, root ADR-0559; it was the Spark job industrial_complex_bronze_to_silver.py, started by hand): the newest Bronze object of each input (the vworldkr__industrial_complex_profile workbook, the ILIS complex list and notice list, the ILIS detail of each complex the list lacks, the vworldkr__boundary_sigungu archive whose .dbf is the district authority), `unchanged` without fetching anything when the table's commits record every one; otherwise the address resolution and the export (build-industrial-complex-address-resolution, export-industrial-complex-bronze-raw-jsonl, unchanged), the Spark job's gates, and one commit that appends only the complexes whose content differs from their current row and records every input, even when no complex changed. One pass over the nation: the input is one 1,442-row workbook and a 98 MB boundary archive (the declared exception to a regional split). No Spark.",
+      "pipeline_graph_edges": [
+        "source-ilis-address-to-silver-industrial-complexes",
+        "source-vworld-dataset-to-silver-industrial-complexes"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when an input changed what a complex says: the profile workbook (last new 2026-04-20 by the provider), or an ILIS answer that moves an address; that it is not behind its inputs is the asset reconciler's lag (root ADR-0333)."
+      }
     }
   ]
 }

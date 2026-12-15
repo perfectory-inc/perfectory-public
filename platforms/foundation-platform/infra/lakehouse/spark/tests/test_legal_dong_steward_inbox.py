@@ -182,7 +182,7 @@ class ValidateOnlyRunTest(unittest.TestCase):
 
 
 class RulesVersionTest(unittest.TestCase):
-    """The load owes a re-pairing when this value changes (scripts/ops/legal-dong-code-load.sh)."""
+    """The load owes a re-pairing when this value changes (the AWS lane run-lineage-stewardship)."""
 
     def test_the_host_and_the_spark_run_compute_the_same_version(self):
         before = pairs_job.rules_version()

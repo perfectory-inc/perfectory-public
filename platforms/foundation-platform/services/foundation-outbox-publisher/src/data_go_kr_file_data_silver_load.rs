@@ -1,7 +1,7 @@
 //! `load-data-go-kr-file-data-silver`: the Silver half of the data.go.kr bulk files (root ADR-0401
 //! §3–4).
 //!
-//! `data-go-kr-file-data-cycle.sh` runs it after `plan-silver-load-objects` fetched, per table, the
+//! the AWS lane's `run-data-go-kr-file-data-silver` runs it after `plan-silver-load-objects` fetched, per table, the
 //! Bronze files its commits do not record. For each file, in plan order, `DuckDB` inside the
 //! publisher builds the edition's rows (`foundation_publisher_silver::data_go_kr_file_data_stage`)
 //! and compares them with the table's pass: its head and the rows the editions before it in the run
@@ -15,7 +15,7 @@
 //!
 //! `run-data-go-kr-file-data-silver` is the lane's one command on AWS (config/aws-platform.contract.json
 //! collect.lanes, root ADR-0635): a plan per file of the contract (`silver_load_lane::run_passes`, each file's own
-//! window and bound), this load, the late check and the outcome line, as `data-go-kr-file-data-cycle.sh` does on
+//! window and bound), this load, the late check and the outcome line, as the AWS lane's `run-data-go-kr-file-data-silver` does on
 //! the host. The load runs even when no file is owed: it also follows the 법정동 code changes, which start the
 //! lane as a new edition does.
 //!

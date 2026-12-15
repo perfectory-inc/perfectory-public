@@ -1,7 +1,7 @@
 //! `export-legal-dong-pairing-inputs` and `append-legal-dong-code-changes`: the lakehouse side of
 //! the 법정동 code-change pairing (root ADR-0143, ADR-0145).
 //!
-//! `legal-dong-code-load.sh` runs the pairing's rules (`legal_dong_code_change_pairs.py`, plain
+//! the AWS lane's `run-lineage-stewardship` runs the pairing's rules (`legal_dong_code_change_pairs.py`, plain
 //! Python) between these two: `DuckDB` inside the publisher writes the tables the rules read into
 //! the run's work folder, then appends the rows they decided to `silver.legal_dong_code_change`
 //! in the table's one commit of the pass, which records every load unit

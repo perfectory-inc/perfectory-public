@@ -195,7 +195,7 @@
       "status": "partial",
       "via": [
         "collect-data-go-kr-onbid",
-        "platforms/foundation-platform/scripts/ops/onbid-silver-load.sh",
+        "run-onbid-public-auction-silver",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -211,7 +211,7 @@
       "status": "partial",
       "via": [
         "collect-data-go-kr-onbid",
-        "platforms/foundation-platform/scripts/ops/onbid-silver-load.sh",
+        "run-onbid-public-auction-silver",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs"
       ],
       "source_slugs": [
@@ -226,7 +226,7 @@
       "status": "partial",
       "via": [
         "collect-data-go-kr-onbid",
-        "platforms/foundation-platform/scripts/ops/onbid-silver-load.sh",
+        "run-onbid-public-auction-silver",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs"
       ],
       "source_slugs": [
@@ -241,7 +241,7 @@
       "status": "partial",
       "via": [
         "collect-data-go-kr-onbid",
-        "platforms/foundation-platform/scripts/ops/onbid-silver-load.sh",
+        "run-onbid-public-auction-silver",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs"
       ],
       "source_slugs": [
@@ -256,7 +256,7 @@
       "status": "partial",
       "via": [
         "collect-data-go-kr-onbid",
-        "platforms/foundation-platform/scripts/ops/onbid-silver-load.sh",
+        "run-onbid-public-auction-silver",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs"
       ],
       "source_slugs": [
@@ -271,7 +271,7 @@
       "status": "partial",
       "via": [
         "collect-data-go-kr-onbid",
-        "platforms/foundation-platform/scripts/ops/onbid-silver-load.sh",
+        "run-onbid-public-auction-silver",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs"
       ],
       "source_slugs": [
@@ -286,7 +286,7 @@
       "status": "partial",
       "via": [
         "collect-data-go-kr-onbid",
-        "platforms/foundation-platform/scripts/ops/onbid-silver-load.sh",
+        "run-onbid-public-auction-silver",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs"
       ],
       "source_slugs": [
@@ -301,7 +301,7 @@
       "status": "partial",
       "via": [
         "collect-data-go-kr-onbid",
-        "platforms/foundation-platform/scripts/ops/onbid-silver-load.sh",
+        "run-onbid-public-auction-silver",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs"
       ],
       "source_slugs": [

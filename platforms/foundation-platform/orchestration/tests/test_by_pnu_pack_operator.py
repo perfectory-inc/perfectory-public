@@ -258,7 +258,7 @@ class PackOperator(OperatorHarness):
             for unit, args in (("foundation-gold-panel-rebuild.service", ("parcel", "bake", "1")),
                                ("foundation-building-pack-bake-g7.service", ("parcel", "gold-rebuild")),
                                ("foundation-parcel-pack-equality-g1.service", ("parcel", "equality", "1")),
-                               ("foundation-lineage-stewardship.service",
+                               ("foundation-gold-kind-rebuild.service",
                                 ("parcel-tiles", "rehearse", "bake"))):
                 with self.subTest(state=state, unit=unit):
                     self.log.unlink(missing_ok=True)
@@ -286,11 +286,11 @@ class PackOperator(OperatorHarness):
         path.write_text(json.dumps(jobs), encoding="utf-8")
 
     def test_job_status_names_the_off_jobs_unit(self):
-        self.switch_off("parcel_number_change_history")
-        result, calls = self.run_operator("job", "status", "parcel_number_change_history")
+        self.switch_off("shape_ledger_check")
+        result, calls = self.run_operator("job", "status", "shape_ledger_check")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(any(c["tool"] == "journalctl" and
-                            "foundation-parcel-number-change.service" in c["args"] for c in calls))
+                            "foundation-shape-ledger-check.service" in c["args"] for c in calls))
 
     def test_the_court_auction_collector_has_no_person_step_to_clear_or_waive(self):
         # Root ADR-0289: a block renews the session and the job asks at any hour, so the actions of
@@ -308,9 +308,9 @@ class PackOperator(OperatorHarness):
         for args in (("parcel-tiles", "rehearse", "bake"), ("parcel-tiles", "rehearse", "gold", "202609")):
             with self.subTest(args=args):
                 self.log.unlink(missing_ok=True)
-                result, calls = self.run_operator(*args, activating=["foundation-lineage-stewardship.service"])
+                result, calls = self.run_operator(*args, activating=["foundation-gold-kind-rebuild.service"])
                 self.assertEqual(result.returncode, 75, result.stderr)
-                self.assertIn("foundation-lineage-stewardship.service holds 1", result.stderr)  # a run takes one slot (root ADR-0605)
+                self.assertIn("foundation-gold-kind-rebuild.service holds 1", result.stderr)  # a run takes one slot (root ADR-0605)
                 self.assertFalse([c for c in calls if c["tool"] == "systemctl" and c["args"][0] == "start"])
 
     def test_a_parcel_tile_rehearsal_starts_its_half_and_never_beside_spark_work(self):
@@ -325,7 +325,7 @@ class PackOperator(OperatorHarness):
                                  [["start", "--no-block", unit]])
         for active in (["foundation-parcel-tile-bake@rehearsal-gold-202609.service"],
                        ["foundation-parcel-tile-bake@gold.service"], ["foundation-gold-panel-rebuild.service"],
-                       ["foundation-lineage-stewardship.service"]):
+                       ["foundation-gold-kind-rebuild.service"]):
             with self.subTest(active=active):
                 self.log.unlink(missing_ok=True)
                 result, calls = self.run_operator("parcel-tiles", "rehearse", "bake", activating=active)

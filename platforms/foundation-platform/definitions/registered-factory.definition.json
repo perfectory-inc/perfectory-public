@@ -2,71 +2,29 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "registered-factory",
-  "jobs": [
+  "aws_jobs": [
+    {
+      "id": "registered_factory_collect",
+      "dagster_group": "collect",
+      "description": "The collection of the registered factory file (data.go.kr 15105482) (root ADR-0401; the publisher's collect-data-go-kr-file-data): the portal's metadata once per file, and a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json), each into its Bronze source as received. Split out of registered_factory's cycle (W109g, root switch PR-A) so that its AWS lane (config/aws-platform.contract.json collect.lanes, same id) runs beside it in overlap, Bronze only (root ADR-0616 §7); the load follows as registered_factory, started by this job's Bronze.",
+      "pipeline_graph_edges": [
+        "data-go-kr-file-collection-to-source-data-go-kr-file-data"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": 10224,
+        "basis": "the factory register file is released yearly (expected_cadence yearly, 10,200 h) plus one daily turn."
+      }
+    },
     {
       "id": "registered_factory",
       "dagster_group": "silver",
-      "scope": "skip-if-unchanged",
-      "interruptible": false,
-      "commits": "at_end",
-      "description": "The Silver load of the registered factory file (data.go.kr 15105482) (scripts/ops/registered-factory-cycle.sh load), started by registered_factory_collect's Bronze (W109g split the cycle; the collection and its AWS overlap lane are that job). 한국산업단지공단 전국등록공장현황 from data.go.kr (root ADR-0280 §4; scripts/ops/registered-factory-cycle.sh): ask the portal once which file is current and, only when it is not the last one landed, land the zip in Bronze, check its member against the source contract (name, CP949, header, row bounds), give each row the PNU its address resolves to (jibun address through the 법정동 code table and silver.parcel_boundary, else road address through silver.building_register_title) and append the edition to silver.registered_factory with its match rate (the data.go.kr file data part for the job registered_factory, root ADR-0654: DuckDB inside the publisher and its own Iceberg append, root ADR-0559; no Spark). `unchanged` without a load on the days the file is the same (the provider publishes about once a year).",
-      "systemd_service": "foundation-registered-factory.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-platform/registered-factory"
-      ],
-      "schedule": "20 11 * * *",
-      "started_by": "inputs",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 90,
-      "memory_max": "3G",
-      "memory_measured": "13M on the days the file is the same (journal `memory peak` 2026-10-18..11-08, 13 runs). Since root ADR-0559 the Silver load is the publisher's DuckDB inside this unit (it was the spark container, 8g driver): sized as the onbid Silver load, the same stage (2.1G measured 2026-11-20 on 48 objects); an edition (220,000 rows, yearly) has not run under this cap yet; systemd logs the peak of every run under this cap",
-      "disk_max": "4G",
-      "disk_measured": "not measured: computed bound for a job whose command opens a DuckDB stage over tables of thousands to millions of rows (its stage database and staged files). The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "object",
-        "limits": [
-          "infra/lakehouse/contracts/data-go-kr-file-data.contract.json#/files/registered_factory/silver_load/max_objects"
-        ],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 16,
-          "p50": 2,
-          "p90": 2,
-          "max": 112,
-          "timeouts": 0,
-          "from": "2026-10-19T14:48:25Z",
-          "to": "2026-11-03T15:50:32Z"
-        }
-      },
-      "pool": "default_pool",
-      "priority_weight": 10,
-      "retries": 0,
+      "description": "The Silver load of the registered factory file (data.go.kr 15105482) (the AWS lane registered_factory: run-data-go-kr-file-data-silver with JOB=registered_factory), started by registered_factory_collect's Bronze (W109g split the cycle; the collection and its AWS overlap lane are that job). 한국산업단지공단 전국등록공장현황 from data.go.kr (root ADR-0280 §4; the AWS lanes registered_factory_collect and registered_factory): ask the portal once which file is current and, only when it is not the last one landed, land the zip in Bronze, check its member against the source contract (name, CP949, header, row bounds), give each row the PNU its address resolves to (jibun address through the 법정동 code table and silver.parcel_boundary, else road address through silver.building_register_title) and append the edition to silver.registered_factory with its match rate (the data.go.kr file data part for the job registered_factory, root ADR-0654: DuckDB inside the publisher and its own Iceberg append, root ADR-0559; no Spark). `unchanged` without a load on the days the file is the same (the provider publishes about once a year).",
       "pipeline_graph_edges": [
         "source-data-go-kr-file-data-to-silver-registered-factory",
         "reference-legal-dong-code-change-to-silver-registered-factory",
         "reference-legal-dong-code-snapshot-to-silver-registered-factory",
         "silver-parcel-boundaries-to-silver-registered-factory",
         "silver-building-register-titles-to-silver-registered-factory"
-      ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "expected_outcome": {
-        "changes_within_hours": 10224,
-        "basis": "the factory register file is released yearly (expected_cadence yearly, 10,200 h) plus one daily turn."
-      },
-      "disabled_reason": "On AWS since the root switch (root ADR-0635, ADR-0624 A1, ADR-0616 §7 handoff, W121): its tables live in the Lakekeeper catalog, whose endpoint only the platform's VPC reaches, so the job runs only as its AWS lane (config/aws-platform.contract.json collect.lanes, same id) and the generator refuses it here while it touches them (scripts/catalog/declared_definitions.py lakekeeper_declaration). Back to the host is the same switch reversed: the tables' catalog marker goes, and this job is turned on."
-    }
-  ],
-  "aws_jobs": [
-    {
-      "id": "registered_factory_collect",
-      "dagster_group": "collect",
-      "description": "The collection of the registered factory file (data.go.kr 15105482) (root ADR-0401; scripts/ops/registered-factory-cycle.sh collect, the publisher's collect-data-go-kr-file-data): the portal's metadata once per file, and a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json), each into its Bronze source as received. Split out of registered_factory's cycle (W109g, root switch PR-A) so that its AWS lane (config/aws-platform.contract.json collect.lanes, same id) runs beside it in overlap, Bronze only (root ADR-0616 §7); the load follows as registered_factory, started by this job's Bronze.",
-      "pipeline_graph_edges": [
-        "data-go-kr-file-collection-to-source-data-go-kr-file-data"
       ],
       "expected_outcome": {
         "changes_within_hours": 10224,
@@ -104,7 +62,7 @@
       "status": "partial",
       "via": [
         "collect-data-go-kr-file-data",
-        "platforms/foundation-platform/scripts/ops/registered-factory-cycle.sh",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/data_go_kr_file_data_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],

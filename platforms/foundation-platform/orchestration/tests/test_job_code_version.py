@@ -193,14 +193,14 @@ class TheRealTree(unittest.TestCase):
 
     def test_the_jobs_reach_what_their_fixes_changed(self):
         cases = {
-            "data_go_kr_file_data": "scripts/ops/data-go-kr-file-data-cycle.sh",  # #1230 fixed its Spark job; the load is the publisher's now
+            "gold_panel_rebuild": "scripts/ops/gold-panel-rebuild.sh",
             "zoning_tile_bake": "scripts/ops/zoning-tile-bake.sh",  # #1234
         }
         for job_id, fixed in cases.items():
             with self.subTest(job_id):
                 self.assertIn(fixed, self.files(job_id))
-        self.assertNotIn("scripts/ops/zoning-tile-bake.sh", self.files("data_go_kr_file_data"))
-        self.assertFalse({path for path in self.files("data_go_kr_file_data") if path.startswith("docs/")})
+        self.assertNotIn("scripts/ops/zoning-tile-bake.sh", self.files("gold_panel_rebuild"))
+        self.assertFalse({path for path in self.files("gold_panel_rebuild") if path.startswith("docs/")})
 
     def test_the_command_line_prints_the_version_and_the_files(self):
         import contextlib
@@ -208,7 +208,7 @@ class TheRealTree(unittest.TestCase):
 
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(job_code_version.main(["data_go_kr_file_data"]), 0)
+            self.assertEqual(job_code_version.main(["gold_panel_rebuild"]), 0)
         self.assertRegex(out.getvalue().strip(), r"^[0-9a-f]{64}$")
         self.assertEqual(job_code_version.main(["no_such_job"]), 64)
 
