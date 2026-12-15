@@ -33,6 +33,7 @@ use lakehouse_infrastructure::IcebergSnapshotManifestList;
 use super::DuckDbParquetStage;
 use first_load::{empty_table, first_append, short_name, synthetic_row};
 
+mod admin_boundary_first_load;
 mod checkpoint;
 mod complex_boundary_first_load;
 mod engine_config;

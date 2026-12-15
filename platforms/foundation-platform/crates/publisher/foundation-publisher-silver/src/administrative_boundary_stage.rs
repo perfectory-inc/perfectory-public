@@ -1,7 +1,7 @@
 //! `silver.administrative_boundary`: one collection round of the 읍면동 boundaries (V-World dataset
 //! 30603), the work of the AWS lane `admin_boundary_release` (B4c of the Basin move, root ADR-0635
 //! addendum). It ports the host's `rounds.py`, `convert.sh`, `merge.py` and
-//! `administrative_boundaries_handoff_to_silver.py` (root ADR-0236, ADR-0113 §9). The code change
+//! `administrative_boundaries_handoff_to_silver.py` (root ADR-0236, ADR-0113 §9), deleted with the host (W136). The code change
 //! table's pairs in force come from the shared rule (`legal_dong_code_change_stage`).
 //!
 //! The table is migrated state (`config/lakekeeper-prod.contract.json` `migrated_state`): its ids are

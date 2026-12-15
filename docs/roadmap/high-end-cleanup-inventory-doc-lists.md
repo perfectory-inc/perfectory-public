@@ -249,7 +249,6 @@ last_reviewed: 2026-11-04
 - platforms/foundation-platform/crates/stewardship/README.md (50줄)
 - platforms/foundation-platform/crates/technical/README.md (14줄)
 - platforms/foundation-platform/docs/canonical-property-data-platform-northstar.md (141줄)
-- platforms/foundation-platform/scripts/tiles/admin-boundary/README.md (66줄)
 - platforms/foundation-platform/services/foundation-api/README.md (16줄)
 - platforms/foundation-platform/services/foundation-by-pnu-gateway/README.md (164줄)
 - platforms/foundation-platform/services/foundation-map-edit-gateway/README.md (73줄)
@@ -352,4 +351,3 @@ last_reviewed: 2026-11-04
 - platforms/foundation-platform/docs/runbooks/silver-refresh.md (234줄)
 - platforms/foundation-platform/docs/runbooks/vworld-parcel-editions.md (184줄)
 - platforms/foundation-platform/docs/runbooks/worker-autodeploy.md (104줄)
-- platforms/foundation-platform/scripts/tiles/admin-boundary/README.md (66줄)

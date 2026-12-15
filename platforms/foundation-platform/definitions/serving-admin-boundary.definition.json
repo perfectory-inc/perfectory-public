@@ -23,8 +23,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/scripts/tiles/admin-boundary/convert.sh",
-        "platforms/foundation-platform/scripts/tiles/admin-boundary/merge.py",
+        "run-administrative-boundary",
         "write-official-administrative-boundary-source-snapshot",
         "register-serving-source-lineage",
         "publish-administrative-boundary-postgis"

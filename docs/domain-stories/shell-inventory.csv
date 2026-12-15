@@ -55,7 +55,6 @@ platforms/foundation-platform/scripts/recovery/postgres-restore-drill.sh,82,true
 platforms/foundation-platform/scripts/recovery/run-identity-backup.sh,68,true,systemd-job,runner,Backup/restore drill started by a systemd unit
 platforms/foundation-platform/scripts/recovery/run-postgres-backup.sh,27,true,systemd-job,runner,Backup/restore drill started by a systemd unit
 platforms/foundation-platform/scripts/smoke/identity-foundation-signed-oidc.sh,1423,true,deploy,runner,Post-deploy smoke suite asserted by deploy_contract.rs
-platforms/foundation-platform/scripts/tiles/admin-boundary/convert.sh,57,true,systemd-job,runner,Converter of the retired host admin-boundary job; its AWS lane carries the port
 platforms/foundation-platform/services/foundation-provider-acquisition-worker/scripts/raon-agent-container-proof.sh,57,true,deploy,runner,Dockerfile ENTRYPOINT for the worker container
 platforms/foundation-platform/services/foundation-provider-acquisition-worker/scripts/raon-batch-entrypoint.sh,104,true,deploy,runner,Dockerfile ENTRYPOINT for the worker container
 platforms/identity-platform/infra/zitadel/configure-zitadel.sh,310,true,deploy,runner,Run during zitadel compose setup/deploy

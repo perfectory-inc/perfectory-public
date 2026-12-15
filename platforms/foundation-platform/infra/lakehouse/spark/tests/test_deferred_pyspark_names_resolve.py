@@ -51,7 +51,6 @@ MODULES = (
     "vworld_parcel_boundaries_handoff_to_silver",
     "industrial_complex_boundaries_handoff_to_silver",
     "industrial_complex_boundary_served_gold",
-    "administrative_boundaries_handoff_to_silver",
     "administrative_boundary_served_gold",
     "parcel_boundary_served_gold",
     "served_gold_common",
