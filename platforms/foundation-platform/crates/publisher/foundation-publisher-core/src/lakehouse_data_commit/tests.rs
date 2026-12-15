@@ -179,3 +179,38 @@ fn every_written_table_has_a_layout_and_a_bucket_is_iceberg_s_bucket() -> anyhow
     );
     Ok(())
 }
+
+#[test]
+fn a_commit_reports_the_rows_its_table_holds() {
+    use super::commit_line::current_records;
+    use lakehouse_infrastructure::iceberg_rest_catalog::CURRENT_RECORDS_KEY;
+
+    let summary = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect()
+    };
+    assert_eq!(
+        current_records(&summary(&[
+            ("total-records", "107"),
+            ("added-records", "7")
+        ])),
+        Some(107)
+    );
+    assert_eq!(
+        current_records(&summary(&[
+            ("total-records", "39932094"),
+            ("total-position-deletes", "70583")
+        ])),
+        Some(39_861_511)
+    );
+    assert_eq!(
+        current_records(&summary(&[
+            ("total-records", "120"),
+            (CURRENT_RECORDS_KEY, "100")
+        ])),
+        Some(100)
+    );
+    assert_eq!(current_records(&summary(&[("added-records", "7")])), None);
+}

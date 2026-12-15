@@ -126,17 +126,15 @@ resource "aws_lambda_function" "by_pnu_shadow_read" {
 }
 
 # What API Gateway assumes to invoke the reader: the integration's credentials, in place of a resource policy.
+# No aws:SourceAccount condition: API Gateway's assume for an integration's credentials did not pass it (2026-12-15:
+# every read answered 500, the reader was never invoked, and the role's policy allowed the invoke). Only a caller
+# that may pass this role (iam:PassRole, this account's apply role) can name it as an integration's credentials.
 data "aws_iam_policy_document" "apigateway_assume" {
   statement {
     actions = ["sts:AssumeRole"]
     principals {
       type        = "Service"
       identifiers = ["apigateway.amazonaws.com"]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "aws:SourceAccount"
-      values   = [local.contract.account.id]
     }
   }
 }

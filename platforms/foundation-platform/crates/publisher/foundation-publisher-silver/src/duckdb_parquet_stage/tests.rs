@@ -740,6 +740,29 @@ async fn an_onbid_object_is_the_first_append_into_each_empty_table() -> anyhow::
     Ok(())
 }
 
+/// The 국토교통부 실거래가 Silver load's first export into each of its two empty tables (root
+/// ADR-0389), as `load-rt-molit-real-transaction-silver` appends it: the lines not loaded commit first
+/// (root ADR-0364), then the rows. It was the Spark job's until that was deleted (host retirement B2).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_real_transaction_export_is_the_first_append_into_each_empty_table() -> anyhow::Result<()>
+{
+    let tables = [
+        contract("silver.real_transaction_rejected")?,
+        contract("silver.real_transaction")?,
+    ];
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
+    for table in tables {
+        let (catalog, shape) = empty_table(root.path(), table).await?;
+        let name = format!("{}-first", short_name(table)?);
+        let file = stage.write(&shape, &synthetic_row(table)?, &name)?;
+        let object = "bronze/source=synthetic/rtmolitgokr-20990102t030405z.csv";
+        let first = first_append(&catalog, table, file, object).await?;
+        assert_eq!(first, (None, 1), "{}", table.table_name);
+    }
+    Ok(())
+}
+
 /// The 법원경매정보 `DuckDB` load's first object into each of the tables its documents write, as
 /// `load-courtauction-go-kr-silver` appends it.
 ///

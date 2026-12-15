@@ -1709,7 +1709,6 @@
       "registered_factory",
       "onbid_public_auction_silver",
       "rt_molit_real_transaction_collect",
-      "rt_molit_real_transaction_silver",
       "parcel_edition_readiness",
       "parcel_number_change_history",
       "data_quality",
@@ -1737,8 +1736,6 @@
       "silver_refresh_land_use_zone_code",
       "gold_panel_rebuild",
       "gold_unit_price_rebuild",
-      "admin_boundary_release",
-      "parcel_registry",
       "complex_boundary_release",
       "parcel_served_gold",
       "zoning_tile_bake",
@@ -2108,8 +2105,6 @@
     ],
     "host_memory": [
       "lineage_stewardship",
-      "parcel_registry",
-      "rt_molit_real_transaction_silver",
       "gold_panel_rebuild",
       "gold_kind_rebuild",
       "gold_public_auction_rebuild",
@@ -2121,7 +2116,6 @@
       "parcel_served_gold",
       "parcel_tile_bake",
       "zoning_tile_bake",
-      "admin_boundary_release",
       "complex_boundary_release",
       "map_edit_fold_admin",
       "map_edit_fold_complex"

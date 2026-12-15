@@ -189,7 +189,8 @@ def definitions(tables, platform=None, maintenance=None, spark=run_spark, materi
         yield from invocation.get_results()
         failed = failed_tables(invocation.get_custom_messages())
         if failed:
-            raise Failure(f"maintenance failed on {failed}; the other tables are done and the next beat tries again")
+            raise Failure(f"maintenance failed on {failed}; the other tables are done and the next beat tries again",
+                          allow_retries=True)
 
     sensor = AutomationConditionSensorDefinition(
         "lakehouse_maintenance_automation", target=[spec.key for spec in specs], run_tags=run_tags(platform),

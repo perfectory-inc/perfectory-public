@@ -2,50 +2,11 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "rt-molit-real-transaction-silver",
-  "jobs": [
+  "aws_jobs": [
     {
       "id": "rt_molit_real_transaction_silver",
       "dagster_group": "silver",
-      "scope": "new-objects",
-      "interruptible": false,
-      "commits": "at_end",
-      "description": "Silver load of 국토교통부 실거래가 (root ADR-0349; scripts/ops/rt-molit-silver-load.sh, infra/lakehouse/spark/jobs/rt_molit_real_transaction.py): the Bronze exports no commit of silver.real_transaction records (plan-silver-load-objects, R2 alone), oldest landing first, each in its own commit: for its (dataset, 계약 달) the rows whose name is new or whose content changed (a cancellation is a new version of the same row) and a removal marker for a name the month's export no longer holds, compared with that month's current rows only; the 법정동 code and PNU of each row from the one place-identity resolver (root ADR-0288). Hourly, after the collector; `unchanged` without starting Spark when nothing is owed. A load whose unmasked lots link below the contract's bound lands its rows and fails so it is seen.",
-      "systemd_service": "foundation-rt-molit-silver-load.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-platform/real-transaction",
-        "/var/lib/foundation-jobs/metrics"
-      ],
-      "schedule": "55 * * * *",
-      "started_by": "schedule",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 40,
-      "memory_max": "512M",
-      "memory_measured_peak": "308M",
-      "memory_measured": "journal `memory peak` 2026-10-18..11-08, 141 runs, highest 2026-11-08 (foundation-rt-molit-silver-load)",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "object",
-        "limits": [
-          "infra/lakehouse/contracts/rt-molit-real-transaction.contract.json#/silver_load/max_objects"
-        ],
-        "deadline": "infra/lakehouse/contracts/rt-molit-real-transaction.contract.json#/silver_load/run_time_budget_seconds",
-        "measured_run_seconds": {
-          "runs": 86,
-          "p50": 4,
-          "p90": 189,
-          "max": 314,
-          "timeouts": 0,
-          "from": "2026-10-31T00:55:02Z",
-          "to": "2026-11-03T15:50:32Z",
-          "from_change": "#988 merged 2026-10-31T00:50:11Z, the cap measured after the 2026-10-30 40-minute kills"
-        }
-      },
-      "pool": "spark",
-      "priority_weight": 100,
-      "retries": 0,
+      "description": "Silver load of 국토교통부 실거래가 (root ADR-0349) as the AWS lane of this id (run-rt-molit-real-transaction-silver, B3 of the Basin move, root ADR-0635 addendum; the publisher's DuckDB, rt_molit_silver_load.rs): the Bronze exports no commit of silver.real_transaction records, oldest landing first, each in its own commit, for its (dataset, 계약 달) the rows whose name is new or whose content changed (a cancellation is a new version of the same row) and a removal marker for a name the month's export no longer holds; the 법정동 code and PNU of each row from the one place-identity stage (root ADR-0288, ADR-0646). The host's load script and its Spark job are gone (W136, host retirement B2).",
       "pipeline_graph_edges": [
         "source-rt-molit-bulk-to-silver-real-transaction",
         "source-rt-molit-bulk-to-silver-real-transaction-rejected",
@@ -53,14 +14,10 @@
         "reference-legal-dong-code-snapshot-to-silver-real-transaction",
         "silver-parcel-boundaries-to-silver-real-transaction"
       ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": 30,
         "basis": "it loads what the collector changed, hourly; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): longest gap 107.0 h, the 11-05..07 run of 51 hours without a success (root ADR-0442), which this bound reports."
-      },
-      "disabled_reason": "On AWS since B3 of the Basin move (root ADR-0635 addendum, W121f): its tables live in the Lakekeeper catalog and its load runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-rt-molit-real-transaction-silver, the DuckDB port of the Spark job); the host has no route to that catalog."
+      }
     }
   ],
   "assets": [
@@ -94,9 +51,9 @@
       "via": [
         "collect-rt-molit-real-transaction",
         "platforms/foundation-platform/scripts/ops/rt-molit-collect.sh",
-        "platforms/foundation-platform/scripts/ops/rt-molit-silver-load.sh",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/rt_molit_real_transaction.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/place_identity_resolver.py"
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/rt_molit_silver_load.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "source_slugs": [
         "rtmolitgokr__real_transaction_apartment_presale",
@@ -144,13 +101,5 @@
       ],
       "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each deal (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     }
-  ],
-  "host_memory": {
-    "rt_molit_real_transaction_silver": [
-      {
-        "project": "foundation-platform-compute",
-        "service": "spark-small"
-      }
-    ]
-  }
+  ]
 }

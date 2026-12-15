@@ -266,26 +266,26 @@ class AirliftParityTest(unittest.TestCase):
             if job.get("dagster_stage") == "dagster":
                 job["dagster_stage"] = "shadow"
         by_id = {job["id"]: job for job in jobs["jobs"]}
-        # A host collector and its Silver load, as the 실거래가 pair ran on the host until B3 of the Basin move (W121f)
-        # took both off it: no host collector feeds a host load any more.
-        for name in ("rt_molit_real_transaction_collect", "rt_molit_real_transaction_silver"):
+        # A host collector and its Silver load, as the 법원경매 pair ran on the host until the Basin move took both
+        # off it: no host collector feeds a host load any more.
+        for name in ("court_auction_collect", "court_auction_silver"):
             by_id[name].update(enabled=True, dagster_stage="shadow", enabled_since="2026-10-30T15:00:00Z",
                                disabled_reason=None)
-        by_id["rt_molit_real_transaction_collect"]["dagster_stage"] = "proxied"
+        by_id["court_auction_collect"]["dagster_stage"] = "proxied"
         prefix = jobs["dag_id_prefix"]
         defs = definitions.build(self.instance, jobs, graph)
         repository = defs.get_repository_def()
-        self.assertTrue(repository.has_job("foundation_job__rt_molit_real_transaction_collect"))
+        self.assertTrue(repository.has_job("foundation_job__court_auction_collect"))
         mapped = {}
         for spec in observe_assets.observed_assets(jobs, graph):
             for handle in spec.metadata.get(TASK_MAPPING_METADATA_KEY, []):
                 mapped.setdefault(handle["dag_id"], set()).add(spec.key)
-        self.assertNotIn(prefix + "rt_molit_real_transaction_collect", mapped)
+        self.assertNotIn(prefix + "court_auction_collect", mapped)
         (collector,) = [spec for spec in observe_assets.job_specs.load_specs(jobs, graph)
-                        if spec.job_id == "rt_molit_real_transaction_collect"]
+                        if spec.job_id == "court_auction_collect"]
         collected = {observe_assets.asset_key(dataset) for dataset in collector.outputs}
-        self.assertFalse(repository.has_job("foundation_job__rt_molit_real_transaction_silver"))
-        self.assertTrue(collected & mapped[prefix + "rt_molit_real_transaction_silver"])
+        self.assertFalse(repository.has_job("foundation_job__court_auction_silver"))
+        self.assertTrue(collected & mapped[prefix + "court_auction_silver"])
         # Its decisions are still compared: Airflow decides a proxied job (root ADR-0458 §4).
         checked = {key.asset_key for key in defs.resolve_asset_graph().asset_check_keys}
         self.assertIn(definitions.dual_run.dag_key(collector), checked)

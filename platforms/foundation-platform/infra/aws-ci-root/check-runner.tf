@@ -11,13 +11,17 @@
 # GitHub reaches the project through the AWS Connector for GitHub app (CodeConnections, no stored token). The
 # connection is made PENDING; an owner of the organization completes it once in the console (Developer Tools,
 # Connections, "Update pending connection"), installing the app on perfectory-ops alone. The project and its webhook
-# need it AVAILABLE: the first apply makes the connection and stops at the project's precondition, and the apply after
-# the handshake makes the rest.
+# need it AVAILABLE, so they follow its status (count): the apply after the handshake makes them, with no second
+# change. A plan never fails on that status (a precondition did, and stopped every pull request's ci-root plan while
+# the connection was PENDING, 2026-12-15 17:40Z). The connection is in the state since 2026-12-15, so its status is
+# known when a plan reads it; an account without it applies the connection first (-target), as the runbook says.
 
 locals {
   runner         = local.ci.check.runner
   runner_project = "arn:aws:codebuild:${local.region}:${local.account}:project/${local.runner.project}"
   runner_log     = "arn:aws:logs:${local.region}:${local.account}:log-group:${local.runner.log_group}"
+  # GitHub accepted the connection (the owner's one console handshake).
+  runner_connected = aws_codeconnections_connection.check_runner.connection_status == "AVAILABLE"
 
   # What no CI role (ai-node.tf NeverTheCheckRunner) and no other workload role (boundaries.tf) may do to the runner:
   # make, change, start or delete a project, a webhook or a connection (by both of its prefixes), or take its token,
@@ -121,6 +125,7 @@ resource "aws_iam_role_policy_attachment" "check_runner" {
 # start (CodeBuild user guide, "Tutorial: Configure a CodeBuild-hosted GitHub Actions runner"). No VPC, no privileged
 # mode, no cache, no artifact.
 resource "aws_codebuild_project" "check_runner" {
+  count                  = local.runner_connected ? 1 : 0
   name                   = local.runner.project
   description            = "The production checks' GitHub Actions runner: jobs of ${local.ci.check.repository.full_name}'s ${local.runner.workflow} workflow (root ADR-0648)."
   service_role           = aws_iam_role.check_runner.arn
@@ -157,19 +162,12 @@ resource "aws_codebuild_project" "check_runner" {
   }
 
   depends_on = [aws_iam_role_policy_attachment.check_runner]
-
-  # The first apply makes the connection and stops here: GitHub's side is a console handshake (above).
-  lifecycle {
-    precondition {
-      condition     = aws_codeconnections_connection.check_runner.connection_status == "AVAILABLE"
-      error_message = "The GitHub connection ${local.runner.connection} is not AVAILABLE: an owner of the organization completes it in the console (Developer Tools, Connections, Update pending connection; the app on perfectory-ops alone), then apply ci-root again."
-    }
-  }
 }
 
 # A queued job of the workflow, and nothing else, starts a build.
 resource "aws_codebuild_webhook" "check_runner" {
-  project_name = aws_codebuild_project.check_runner.name
+  count        = local.runner_connected ? 1 : 0
+  project_name = aws_codebuild_project.check_runner[0].name
   build_type   = "BUILD"
   filter_group {
     filter {

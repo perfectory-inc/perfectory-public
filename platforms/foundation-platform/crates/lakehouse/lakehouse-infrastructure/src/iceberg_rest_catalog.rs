@@ -90,7 +90,7 @@ pub struct IcebergSnapshotSummary {
 const SOURCE_SNAPSHOTS_KEY: &str = "foundation.source-iceberg-snapshots";
 /// The current rows a commit of a table of appended row versions leaves (root ADR-0564 §5); its
 /// `total-records` counts every version.
-const CURRENT_RECORDS_KEY: &str = "foundation.current-records";
+pub const CURRENT_RECORDS_KEY: &str = "foundation.current-records";
 
 impl IcebergSnapshotSummary {
     /// Rows the commit added (Iceberg's `added-records`).

@@ -12,9 +12,9 @@
 //! A unit is rebuilt when one of its inputs, the served edition or the code moved. The parcel unit
 //! reads its registry whole: an id's region is the 시도 of its first row, whichever 시도 its later
 //! rows are in (the Spark job read it whole once a region). A region no registry row names is not
-//! diffed, so its rows stay, as the Spark job never rewrites a region it does not read. The
-//! changelog stays with the Spark job: only the Spark Golds' `place_id_join.py` reads it, and they
-//! retire with their versions tables' moves.
+//! diffed, so its rows stay, as the Spark job never rewrites a region it does not read. No
+//! changelog is built: only the Spark Golds read the old one, and they and the Spark release were
+//! deleted (W146; host retirement B2, 2026-12-15).
 //!
 //! The tables took the replaced Golds' names in the Lakekeeper catalog (root ADR-0626 rule 7, B5 of
 //! the Basin move, root ADR-0635 addendum): the build is no shadow and reads its inputs at their

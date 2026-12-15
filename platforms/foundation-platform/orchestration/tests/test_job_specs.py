@@ -326,14 +326,14 @@ class AnEventAPausedReaderMissedIsOwed(unittest.TestCase):
         self.assertEqual(owed, {spec.job_id for spec in self.specs if spec.enabled and spec.started_by == "inputs"})
         # A job that writes an input it reads (root ADR-0182) is owed nothing by its own event alone, and is owed
         # a run by any other input. The ones in the list are switched off, so one is switched on here.
-        writer = dataclasses.replace(self.by_id["admin_boundary_release"], enabled=True, enabled_since=None)
+        writer = dataclasses.replace(self.by_id["zoning_tile_bake"], enabled=True, enabled_since=None)
         own = set(writer.inputs) & set(writer.outputs)
         self.assertTrue(own)
         events = {job_specs.asset_uri(dataset): self.CHANGE for dataset in own}
         self.assertEqual(job_specs.owed_by_inputs([writer], events, runs, set()), [])
         other = next(dataset for dataset in writer.inputs if dataset not in own)
         events[job_specs.asset_uri(other)] = self.CHANGE
-        self.assertEqual(job_specs.owed_by_inputs([writer], events, runs, set()), ["admin_boundary_release"])
+        self.assertEqual(job_specs.owed_by_inputs([writer], events, runs, set()), ["zoning_tile_bake"])
 
     def test_a_reader_dagster_decides_is_owed_nothing_by_the_deploy(self):
         everything = {job_specs.asset_uri(dataset): self.CHANGE for spec in self.specs for dataset in spec.inputs}
@@ -533,13 +533,10 @@ class WhatTheJobListMayNotSay(unittest.TestCase):
         # it and it takes no turns (the mechanism goes with the host path, root ADR-0583's last PR).
         self.assertNotIn("takes_turns", bake(real_inputs()[0]))
         weights = {spec.job_id: spec.priority_weight for spec in job_specs.load_specs() if spec.pool == "spark"}
-        self.assertGreater(weights["rt_molit_real_transaction_silver"],
-                           max(weights["map_edit_fold_admin"], weights["map_edit_fold_complex"]))
         # Lineage names no tier: its place is just above the Gold rebuilds that read what it writes
         # (root ADR-0558). It writes the code change table the placing Silvers read and reads those Silvers
         # (their edges since W109g, root ADR-0624 A1). Since the root switch it is the pairing alone (the derive and
-        # the queue are lineage_derive's, root ADR-0635), upstream of rt_molit's placing: one above it.
-        self.assertGreater(weights["lineage_stewardship"], weights["rt_molit_real_transaction_silver"])
+        # the queue are lineage_derive's, root ADR-0635).
         self.assertGreater(weights["lineage_stewardship"], weights["gold_panel_rebuild"])
 
     def test_invalid_retries_weight_or_turn_taking(self):
@@ -1393,14 +1390,6 @@ class EveryJobWritesInsideItsSandbox(unittest.TestCase):
         return job_specs.state_path_problems(
             jobs=jobs, read=lambda path: files.get(path.name, path.read_text(encoding="utf-8")))
 
-    def test_a_state_root_taken_from_an_environment_file_is_refused(self):
-        # The 2026-10-16 failure: map-edit-fold.env sets FOUNDATION_PLATFORM_LAKEHOUSE_STATE_ROOT.
-        script = (job_specs.PLATFORM_ROOT / "scripts/ops/parcel-registry-cycle.sh").read_text(encoding="utf-8")
-        planted = script.replace("${FOUNDATION_PARCEL_REGISTRY_LAKEHOUSE_ROOT:-",
-                                 "${FOUNDATION_PLATFORM_LAKEHOUSE_STATE_ROOT:-", 1)
-        self.assertNotEqual(planted, script)
-        problems = self.problems(files={"parcel-registry-cycle.sh": planted})
-        self.assertTrue(any("parcel_registry" in p and "EnvironmentFile" in p for p in problems), problems)
 
     def test_a_literal_default_outside_what_the_unit_may_write_is_refused(self):
         script = (job_specs.PLATFORM_ROOT / "scripts/ops/parcel-number-change-collect.sh").read_text(encoding="utf-8")

@@ -335,7 +335,9 @@ class AFailureIsRetriedInItsRunOnlyWhenARetryCanPass(unittest.TestCase):
         cases = {
             "an AWS call before the command": (None, True, True),
             "a command not known to have exited": (report(failed="x"), True, True),
-            "a command ended by a signal": (report(failed="x", code=-9), True, True),
+            "a command ended by a signal": (report(failed="x", code=-15), True, True),
+            # W145: an OOM kill meets the same limit at the same size.
+            "a command killed for its memory": (report(failed="x", code=-9), False, False),
             "a refusal of the inputs": (report(failed="x", code=collect_lane.REFUSED_EXIT), False, False),
             "any other exit": (report(failed="x", code=1), False, True),
         }
@@ -1210,7 +1212,9 @@ class ADeclaredRebuild(unittest.TestCase):
         source = (collect_lane.PLATFORM_ROOT / "orchestration" / "dagster" / "aws" / "definitions.py").read_text(
             encoding="utf-8")
         self.assertNotIn("collect_lane.code_version(", source, "both read collect_lane.asset_code_version")
-        self.assertEqual(source.count("collect_lane.asset_code_version("), 2)
+        # The spec, the re-derivation, and a lane by edition's editions (lane_code_version, W144: a rebuilt table lists
+        # every edition again) read the one version.
+        self.assertEqual(source.count("collect_lane.asset_code_version("), 3)
 
 
 class AHandoffLaneGetsTheWorkStore(unittest.TestCase):

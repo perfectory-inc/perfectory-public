@@ -60,6 +60,12 @@ const STATE_ROOT_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_OUTPUT_DIR";
 const RELEASE_ROOT_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_RELEASE_ROOT";
 /// `silver-refresh.sh <lane> --plan`: decide, report, and do nothing else.
 const PLAN_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_PLAN";
+/// A land lane's step ([`LandStep`]): `editions`, `export` or `commit` (orchestration/dagster/aws/edition_lane.py).
+const STEP_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_STEP";
+/// The edition an export step exports: its Dagster partition.
+const EDITION_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_EDITION";
+/// The editions a commit step may commit: `{edition: rows or null}`, each exported partition's materialization.
+const EXPORTED_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_EXPORTED";
 /// The tables Dagster selected for this run (comma-separated), set when it asks for some of a lane's tables:
 /// the family runs only the members that write them (orchestration/dagster/aws/definitions.py, W121g).
 const SELECTED_TABLES_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_SELECTED_TABLES";
@@ -105,19 +111,22 @@ pub(super) async fn run() -> anyhow::Result<()> {
     if instance == FAMILY_INSTANCE {
         return run_family(&mut lookup, plan, started).await;
     }
-    let line = run_lane(Lane::parse(&instance)?, &mut lookup, plan)
-        .await?
-        .0;
-    finish(&line, plan, None);
+    let lane = Lane::parse(&instance)?;
+    if lane.contract()?.land.is_some() {
+        return run_land(lane, &mut lookup, plan).await;
+    }
+    let line = run_lane(lane, &mut lookup, plan).await?.0;
+    finish(&line, plan, serde_json::json!({ "line": line }));
     Ok(())
 }
 
 /// Prints the run's line. A run's outcome (not a plan's) is also the job's, reported as every lane reports it
 /// (`pipes::outcome`): the host's `foundation-job-outcome` line, and under a Dagster Pipes session the lane's done check
 /// and its tables' materializations (root ADR-0635, W101d).
-/// `tables`, when given, are the tables the run finished: a family run that stopped at its time limit names only the
-/// members it ran, so Dagster materializes those and asks for the others again (definitions.py, W121g).
-fn finish(line: &str, plan: bool, tables: Option<&[String]>) {
+/// `summary` holds the line and what else the run reports: a family run's `tables`, the tables it finished (a run that
+/// stopped at its time limit names only the members it ran, so Dagster materializes those and asks for the others
+/// again, definitions.py, W121g); a land step's editions, export or commits (edition_lane.py).
+fn finish(line: &str, plan: bool, summary: serde_json::Value) {
     if plan {
         println!("{}", as_plan(line));
         return;
@@ -127,10 +136,6 @@ fn finish(line: &str, plan: bool, tables: Option<&[String]>) {
         "changed"
     } else {
         "unchanged"
-    };
-    let summary = match tables {
-        Some(tables) => serde_json::json!({ "line": line, "tables": tables }),
-        None => serde_json::json!({ "line": line }),
     };
     foundation_publisher_core::pipes::outcome(word, Some(&summary));
 }
@@ -197,7 +202,11 @@ async fn run_family(
         if changed.is_empty() { "-".to_owned() } else { changed.join(",") },
         resumes.unwrap_or("-")
     );
-    finish(&line, plan, Some(&finished));
+    finish(
+        &line,
+        plan,
+        serde_json::json!({ "line": line, "tables": finished }),
+    );
     Ok(())
 }
 
@@ -222,11 +231,10 @@ async fn run_lane(
     )?)
     .await
     .context("cannot connect to the Bronze ledger")?;
-    if let Some(rule) = &contract.land {
-        let measured = land::read_measured(&pool, &rule.source).await;
-        pool.close().await;
-        return refresh_land(&contract, rule, &measured?, &runtime, plan).await;
-    }
+    ensure!(
+        contract.land.is_none(),
+        "a land lane runs by its editions (run_land), never in a family"
+    );
     let ledger = release::read_ledger(&pool, &contract.roles).await;
     pool.close().await;
     let ledger = ledger?;
@@ -303,14 +311,72 @@ async fn lakehouse_catalog() -> anyhow::Result<IcebergRestCatalog> {
         .context("cannot build the Iceberg catalog client")
 }
 
-/// A land lane's run after its ledger read: the release, the table's record, and the load.
+/// What a land lane's run does, which Dagster names (root ADR-0652, orchestration/dagster/aws/edition_lane.py): list
+/// the editions the table lacks, export one of them, or commit the exported ones in order.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum LandStep {
+    /// The complete releases the table lacks, oldest first: Dagster's dynamic partitions of the lane's exports.
+    Editions,
+    /// One edition's exports to the work store (one partition, one task).
+    Export(String),
+    /// Every release the table lacks, oldest first, each whose export Dagster recorded (with the rows it converted,
+    /// when it converted every region); the first without one ends the run, so no edition commits before an older one.
+    Commit(std::collections::BTreeMap<String, Option<u64>>),
+}
+
+/// The step of a land lane's run: `<prefix>_STEP`, an export's `<prefix>_EDITION`, a commit's `<prefix>_EXPORTED`
+/// (`{edition: rows or null}`).
+pub(super) fn land_step(
+    lookup: &mut impl FnMut(&str) -> Option<String>,
+) -> anyhow::Result<LandStep> {
+    Ok(match lookup(STEP_ENV).as_deref() {
+        Some("editions") => LandStep::Editions,
+        Some("export") => LandStep::Export(super::required_lookup(lookup, EDITION_ENV)?),
+        Some("commit") => LandStep::Commit(
+            serde_json::from_str(&super::required_lookup(lookup, EXPORTED_ENV)?)
+                .with_context(|| format!("{EXPORTED_ENV} is not {{edition: rows or null}}"))?,
+        ),
+        other => anyhow::bail!(
+            "a land lane runs the step Dagster names (editions, export or commit), not {other:?}"
+        ),
+    })
+}
+
+/// A land lane's run: its ledger read, then the step Dagster named ([`LandStep`]).
+async fn run_land(
+    lane: Lane,
+    lookup: &mut impl FnMut(&str) -> Option<String>,
+    plan: bool,
+) -> anyhow::Result<()> {
+    let contract = lane.contract()?;
+    let rule = contract
+        .land
+        .as_ref()
+        .context("a land lane states its land rule")?;
+    let runtime = runtime(lane, lookup)?;
+    let step = land_step(lookup)?;
+    let pool = foundation_publisher_core::ledger_pool::connect(&super::required_lookup(
+        lookup,
+        "DATABASE_URL",
+    )?)
+    .await
+    .context("cannot connect to the Bronze ledger")?;
+    let measured = land::read_measured(&pool, &rule.source).await;
+    pool.close().await;
+    let (line, summary) = refresh_land(&contract, rule, &measured?, &runtime, plan, &step).await?;
+    finish(&line, plan, summary);
+    Ok(())
+}
+
+/// A land lane's step after its ledger read: its line and its summary.
 async fn refresh_land(
     contract: &LaneContract,
     rule: &land::LandRule,
     measured: &[land::MeasuredObject],
     runtime: &Runtime,
     plan: bool,
-) -> anyhow::Result<(String, Decision)> {
+    step: &LandStep,
+) -> anyhow::Result<(String, serde_json::Value)> {
     let lane = contract.lane.id();
     let export = crate::land_use_silver_export::export_command(&contract.export)
         .context("a land lane runs a land export")?;
@@ -332,39 +398,142 @@ async fn refresh_land(
             println!("silver-refresh lane={lane} skipped_incomplete_release={skipped}");
         }
     }
-    // The run's line: the newest release it loaded, else the newest release.
+    match step {
+        LandStep::Editions => {
+            let ingested = catalog
+                .load_ingested_batch_objects(&contract.table)
+                .await?
+                .unwrap_or_default();
+            let editions: Vec<&str> = releases
+                .iter()
+                .filter(|release| {
+                    land::decide(release, &candidates.found, &ingested) == Decision::ExportAndLoad
+                })
+                .map(|release| release.vintage.as_str())
+                .collect();
+            let line = editions_line(contract.lane, &editions);
+            Ok((
+                line.clone(),
+                serde_json::json!({ "line": line, "editions": editions }),
+            ))
+        }
+        LandStep::Export(edition) => {
+            let release = releases
+                .iter()
+                .find(|release| &release.vintage == edition)
+                .with_context(|| {
+                    format!("lane {lane}: the ledger holds no complete release {edition}")
+                })?;
+            log_release(lane, release);
+            let identity = release.source_snapshot_id(rule)?;
+            let handoffs = land::export_edition(contract, rule, release, runtime)?;
+            let rows: Option<u64> = handoffs.iter().map(|(_, rows)| *rows).sum();
+            let line = format!(
+                "silver-refresh-outcome lane={lane} outcome=changed reason=exported release={edition} identity={identity} rows={}",
+                rows.map_or_else(|| "-".to_owned(), |rows| rows.to_string())
+            );
+            let keys: Vec<&str> = handoffs.iter().map(|(key, _)| key.as_str()).collect();
+            Ok((
+                line.clone(),
+                serde_json::json!({ "line": line, "edition": edition, "rows": rows, "handoffs": keys }),
+            ))
+        }
+        LandStep::Commit(exported) => {
+            commit_land(
+                contract,
+                rule,
+                &candidates.found,
+                &releases,
+                exported,
+                runtime,
+                &catalog,
+                plan,
+            )
+            .await
+        }
+    }
+}
+
+/// The editions step's line: `changed` when the table lacks an edition.
+pub(super) fn editions_line(lane: Lane, editions: &[&str]) -> String {
+    format!(
+        "silver-refresh-outcome lane={} outcome={} reason=editions editions={}",
+        lane.id(),
+        if editions.is_empty() {
+            "unchanged"
+        } else {
+            "changed"
+        },
+        if editions.is_empty() {
+            "-".to_owned()
+        } else {
+            editions.join(",")
+        }
+    )
+}
+
+fn log_release(lane: &str, release: &land::LandRelease) {
+    for region in &release.superseded {
+        println!("silver-refresh lane={lane} superseded_by_a_later_filing={region}");
+    }
+    for (region, object) in &release.objects {
+        println!(
+            "silver-refresh lane={lane} release={} region={region} object={}",
+            release.vintage, object.object_key
+        );
+    }
+}
+
+/// Commits, oldest first, every release the table lacks whose export Dagster recorded (`exported`); the first it
+/// lacks without one ends the run (`waits_for_export`), so the editions commit in their order. The run's line is the
+/// newest release it loaded, else the newest it decided.
+#[allow(clippy::too_many_arguments)]
+async fn commit_land(
+    contract: &LaneContract,
+    rule: &land::LandRule,
+    candidates: &[land::Candidate],
+    releases: &[land::LandRelease],
+    exported: &std::collections::BTreeMap<String, Option<u64>>,
+    runtime: &Runtime,
+    catalog: &IcebergRestCatalog,
+    plan: bool,
+) -> anyhow::Result<(String, serde_json::Value)> {
+    let lane = contract.lane.id();
     let (mut loaded, mut held) = (None, None);
-    for release in &releases {
+    let mut committed = Vec::new();
+    for release in releases {
         // Read again after each load: the release just committed is the newest the table holds.
         let ingested = catalog
             .load_ingested_batch_objects(&contract.table)
             .await?
             .unwrap_or_default();
-        let decision = land::decide(release, &candidates.found, &ingested);
+        let decision = land::decide(release, candidates, &ingested);
         let identity = release.source_snapshot_id(rule)?;
-        let last = std::ptr::eq(release, releases.last().unwrap_or(release));
-        if decision == Decision::ExportAndLoad || last {
-            for region in &release.superseded {
-                println!("silver-refresh lane={lane} superseded_by_a_later_filing={region}");
-            }
-            for (region, object) in &release.objects {
-                println!(
-                    "silver-refresh lane={lane} release={} region={region} object={}",
-                    release.vintage, object.object_key
-                );
-            }
-        }
         if decision != Decision::ExportAndLoad {
-            let line = outcome_line(contract.lane, &release.vintage, &decision, &identity, None);
-            held = Some((line, decision));
+            held = Some(outcome_line(
+                contract.lane,
+                &release.vintage,
+                &decision,
+                &identity,
+                None,
+            ));
             continue;
         }
+        let Some(rows) = exported.get(&release.vintage) else {
+            let line = format!(
+                "silver-refresh-outcome lane={lane} outcome=unchanged reason=waits_for_export release={} identity={identity} rows=0",
+                release.vintage
+            );
+            held = Some(line);
+            break;
+        };
         if plan {
             // A plan names the first release a run would load.
             let line = outcome_line(contract.lane, &release.vintage, &decision, &identity, None);
-            return Ok((line, decision));
+            return Ok((line.clone(), serde_json::json!({ "line": line })));
         }
-        let (rows, decision) = land::load(contract, rule, release, runtime, &catalog).await?;
+        log_release(lane, release);
+        let rows = land::load(contract, rule, release, *rows, runtime, catalog).await?;
         let line = outcome_line(
             contract.lane,
             &release.vintage,
@@ -373,11 +542,17 @@ async fn refresh_land(
             Some(rows),
         );
         println!("{line}");
-        loaded = Some((line, decision));
+        committed.push(release.vintage.clone());
+        loaded = Some(line);
     }
-    loaded
+    // A run that loaded reports that, even when a later edition then waits for its export.
+    let line = loaded
         .or(held)
-        .context("the ledger holds no complete release")
+        .context("the ledger holds no complete release")?;
+    Ok((
+        line.clone(),
+        serde_json::json!({ "line": line, "committed": committed }),
+    ))
 }
 
 /// A plan stages, exports and writes nothing, so its line must not read as a run's outcome.

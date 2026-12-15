@@ -58,9 +58,7 @@ MODULES = (
     "land_use_zone_area_tile_handoff",
     "legal_dong_code_snapshot_to_reference",
     "parcel_registry_frames",
-    "place_id_release_to_gold",
     "vworld_parcel_number_change_history",
-    "address_pnu",
     "gold_incremental",
     "changelog",
 )
@@ -241,8 +239,8 @@ class DeferredPysparkNamesResolveTest(unittest.TestCase):
     def test_the_check_catches_a_local_import_of_a_name_its_module_does_not_have(self) -> None:
         planted = (
             "def a_planted_function(frame):\n"
-            "    from silver_release_compare import a_name_it_does_not_have, release_changes\n"
-            "    return release_changes(frame, a_name_it_does_not_have)\n"
+            "    from changelog import a_name_it_does_not_have, recorded_steps\n"
+            "    return recorded_steps(frame, a_name_it_does_not_have)\n"
         )
 
         problems = unresolved(SHARED_MODULE, planted)

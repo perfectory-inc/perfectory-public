@@ -957,40 +957,99 @@ fn an_export_summary_says_its_rows_or_that_the_handoff_was_there() -> anyhow::Re
 }
 
 #[test]
-fn regions_exported_side_by_side_come_back_in_region_order() -> anyhow::Result<()> {
-    // 2026-10-11: the transfer history's 17 regions ran one after another for 60 minutes.
-    let regions: Vec<u64> = (0..12).collect();
-    let exported = land::export_side_by_side(&regions, "synthetic", |region| {
-        // Later regions finish first, as a slower large region would let them.
-        std::thread::sleep(std::time::Duration::from_millis(12 - region));
-        Ok(region * 10)
-    })?;
+fn a_land_run_takes_the_step_dagster_names() -> anyhow::Result<()> {
+    // W144: the editions are Dagster's partitions; no run picks a step or an edition by itself.
+    fn env(pairs: &'static [(&'static str, &'static str)]) -> impl FnMut(&str) -> Option<String> {
+        move |name: &str| {
+            pairs
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| (*value).to_owned())
+        }
+    }
     assert_eq!(
-        exported,
-        (0..12).map(|region| region * 10).collect::<Vec<_>>()
+        super::land_step(&mut env(&[(
+            "FOUNDATION_PLATFORM_SILVER_REFRESH_STEP",
+            "editions"
+        )]))?,
+        super::LandStep::Editions
     );
-    assert!(land::export_side_by_side(&Vec::<u64>::new(), "synthetic", |_| Ok(0))?.is_empty());
+    assert_eq!(
+        super::land_step(&mut env(&[
+            ("FOUNDATION_PLATFORM_SILVER_REFRESH_STEP", "export"),
+            ("FOUNDATION_PLATFORM_SILVER_REFRESH_EDITION", "20990101"),
+        ]))?,
+        super::LandStep::Export("20990101".to_owned())
+    );
+    assert_eq!(
+        super::land_step(&mut env(&[
+            ("FOUNDATION_PLATFORM_SILVER_REFRESH_STEP", "commit"),
+            (
+                "FOUNDATION_PLATFORM_SILVER_REFRESH_EXPORTED",
+                r#"{"20990101": 7, "20990201": null}"#
+            ),
+        ]))?,
+        super::LandStep::Commit(
+            [
+                ("20990101".to_owned(), Some(7)),
+                ("20990201".to_owned(), None)
+            ]
+            .into()
+        )
+    );
+    // No step, an export without its edition, or a commit without its exports: refused, never guessed.
+    assert!(super::land_step(&mut env(&[])).is_err());
+    assert!(super::land_step(&mut env(&[(
+        "FOUNDATION_PLATFORM_SILVER_REFRESH_STEP",
+        "export"
+    )]))
+    .is_err());
+    assert!(super::land_step(&mut env(&[(
+        "FOUNDATION_PLATFORM_SILVER_REFRESH_STEP",
+        "commit"
+    )]))
+    .is_err());
     Ok(())
 }
 
 #[test]
-fn a_failed_region_export_fails_the_release() {
-    let regions: Vec<u64> = (0..8).collect();
-    let failed = land::export_side_by_side(&regions, "synthetic", |region| {
-        anyhow::ensure!(*region != 5, "region {region} export failed");
-        Ok(*region)
-    });
-    assert!(
-        failed.is_err(),
-        "a failed region was dropped from the release"
-    );
-    let first = land::export_side_by_side(&regions, "synthetic", |region| {
-        anyhow::ensure!(*region != 0, "the first region failed");
-        Ok(*region)
-    });
-    assert!(first
-        .err()
-        .is_some_and(|error| error.to_string().contains("the first region failed")));
+fn the_editions_line_changes_only_while_the_table_lacks_an_edition() {
+    let lane = LAND_LANES[0];
+    let owed = super::editions_line(lane, &["20990101", "20990201"]);
+    assert!(owed.contains(" outcome=changed ") && owed.ends_with(" editions=20990101,20990201"));
+    let none = super::editions_line(lane, &[]);
+    assert!(none.contains(" outcome=unchanged ") && none.ends_with(" editions=-"));
+}
+
+#[test]
+fn every_land_lane_on_aws_runs_by_edition() -> anyhow::Result<()> {
+    // W144: a land lane runs the step Dagster names (land_step refuses none), so an AWS lane of a land contract
+    // without `editions` would run no step, and one of another contract with it would be asked for steps it lacks.
+    // Read at run time, not compiled in: the AWS contract changes often and is no input of this crate's build.
+    let platform: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config/aws-platform.contract.json"),
+    )?)?;
+    let lanes = platform["collect"]["lanes"]
+        .as_object()
+        .context("the contract lists its lanes")?;
+    let mut land = 0;
+    for (id, lane) in lanes {
+        let Some(name) = lane["environment"]["LANE"].as_str() else {
+            continue;
+        };
+        if lane["command"] != "run-silver-refresh" || name == super::FAMILY_INSTANCE {
+            continue;
+        }
+        let by_land = Lane::parse(name)?.contract()?.land.is_some();
+        assert_eq!(
+            lane["editions"].as_bool().unwrap_or(false),
+            by_land,
+            "{id}: editions must be true exactly for a land lane"
+        );
+        land += usize::from(by_land);
+    }
+    assert!(land > 0, "the contract runs no land lane");
+    Ok(())
 }
 
 // ---- a lane that appends a release's changes (root ADR-0275) --------------------------------
