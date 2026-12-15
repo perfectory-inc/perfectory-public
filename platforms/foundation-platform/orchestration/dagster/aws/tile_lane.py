@@ -119,13 +119,23 @@ def compact(value):
     return json.dumps(value, separators=(",", ":"), sort_keys=True)
 
 
-def partition_condition(lane):
-    """A prefix bakes when its input version moves (eager), and again at the lane's cron tick after a run of it
-    failed (§4: else a prefix out of retries stays failed until its input moves, and every merge refuses)."""
+# What a prefix keeps beside its archive and the handoff its step writes (root ADR-0618 addendum 9): their digest is the
+# prefixes' code version, so a release that changes either re-materializes every prefix (code_changed) and none is left
+# under a name or a summary the merge no longer reads (#2370 renamed the summary; zoning's merge then refused every
+# night, 2026-12-12 to 14, as no prefix of it ran again). A cached archive is not baked again: its side files are written
+# again.
+PARTITION_SHAPE = ("crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_cache.rs",
+                   "services/foundation-outbox-publisher/src/served_handoff.rs")
+
+
+def partition_condition(lane, code_changed):
+    """A prefix bakes when its input version moves (eager), again at the lane's cron tick after a run of it failed (§4:
+    else a prefix out of retries stays failed until its input moves, and every merge refuses), and when its code version
+    (PARTITION_SHAPE) changes (`code_changed`, definitions.CODE_CHANGED)."""
     retry = (AutomationCondition.execution_failed()
              & AutomationCondition.cron_tick_passed(lane["tiles"]["inputs_cron"], cron_timezone="UTC")
              & ~AutomationCondition.in_progress()).with_label("failed_and_cron_ticked")
-    return (AutomationCondition.eager() | retry).with_label("eager_or_failed_retry")
+    return (AutomationCondition.eager() | retry | code_changed).with_label("eager_failed_retry_or_code_changed")
 
 
 def downstream_condition(lane):
@@ -140,8 +150,9 @@ def downstream_condition(lane):
     return (AutomationCondition.eager() | retry).with_label("eager_or_failed_retry_deps_ready")
 
 
-def definitions(job_id, lane, platform, job_list):
-    """The four assets of tile lane `job_id`, its automation sensor and its job: [assets], sensor, job."""
+def definitions(job_id, lane, platform, job_list, code_changed):
+    """The four assets of tile lane `job_id`, its automation sensor and its job: [assets], sensor, job. A prefix starts
+    again on `code_changed` (partition_condition)."""
     partitions_def = prefixes(job_id)
     inputs_key, partitions_key, merged_key, release_key = keys(lane)
     description = collect_lane.description(job_id, lane, job_list)
@@ -178,7 +189,8 @@ def definitions(job_id, lane, platform, job_list):
         return DataVersionsByPartition(held)
 
     @asset(key=partitions_key, partitions_def=partitions_def, group_name=GROUP, deps=[inputs_key],
-           kinds={"pmtiles"}, automation_condition=partition_condition(lane),
+           kinds={"pmtiles"}, automation_condition=partition_condition(lane, code_changed),
+           code_version=collect_lane.files_version(PARTITION_SHAPE),
            description="One prefix's archive, cached on R2 by its rows and the recipe (root ADR-0618 §3).")
     def partitions(context):
         outcome, partition = run_task(context, "partition", prefix=context.partition_key)

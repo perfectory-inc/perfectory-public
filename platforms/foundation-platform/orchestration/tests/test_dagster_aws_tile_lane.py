@@ -65,7 +65,8 @@ class TheFourAssets(unittest.TestCase):
         self.assertIsNone(self.graph.get(self.key("merged")).partitions_def)
         # Observed by its schedule's one run, not by a condition judged per partition (none before the first one).
         self.assertIsNone(inputs.automation_condition)
-        self.assertEqual(partitions.automation_condition.get_label(), "eager_or_failed_retry")
+        self.assertEqual(partitions.automation_condition.get_label(), "eager_failed_retry_or_code_changed")
+        self.assertIn("code_changed", {child.get_label() for child in partitions.automation_condition.children})
         # W135: a failed merge or release asks again at the lane's cron once every prefix is there; eager alone waited
         # for a prefix to move.
         for part in ("merged", "release"):
@@ -83,6 +84,27 @@ class TheFourAssets(unittest.TestCase):
         check = self.graph.get_check_spec(check_key)
         self.assertEqual((check.name, check.blocking), ("gated", True))
         self.assertEqual(set(self.graph.get(self.key("release")).parent_keys), {self.key("merged")})
+
+    def test_a_change_of_the_prefix_shape_re_materializes_every_prefix(self):
+        """Root ADR-0618 addendum 9: the prefixes' code version is the digest of what a prefix keeps beside its archive
+        and of the handoff its step writes, so a release that renames the summary (#2370) runs every prefix again by
+        itself; the code location's image holds both files, or the digest would not move."""
+        partitions = self.graph.get(self.key("partitions"))
+        self.assertEqual(partitions.code_version, self.collect_lane.files_version(self.tile_lane.PARTITION_SHAPE))
+        self.assertIsNotNone(partitions.code_version)
+        dockerfile = (PLATFORM / "orchestration" / "dagster" / "Dockerfile.aws").read_text(encoding="utf-8")
+        copied = [line.split()[1] for line in dockerfile.splitlines() if line.startswith("COPY ") and "--from=" not in line]
+        for relative in self.tile_lane.PARTITION_SHAPE:
+            self.assertTrue((PLATFORM / relative).is_file(), relative)
+            self.assertTrue(any(relative.startswith(source.rstrip("/") + "/") for source in copied), relative)
+        # What a prefix keeps is named in the shape file alone: a name kept elsewhere would change no code version.
+        tiles = PLATFORM / "crates/publisher/foundation-publisher-tiles/src"
+        shape = (tiles / "lakehouse_tile_bake_cache.rs").read_text(encoding="utf-8")
+        for name in ("served-summary.json", '".ids"', '".gate.json"', "const CACHE_ROOT"):
+            named = {path.name for path in tiles.glob("*.rs") if name in path.read_text(encoding="utf-8")}
+            with self.subTest(name=name):
+                self.assertIn(name, shape)
+                self.assertEqual(named, {"lakehouse_tile_bake_cache.rs"})
 
     def test_only_the_merge_and_the_release_are_in_the_lane_s_pool(self):
         pool = self.collect_lane.pool(JOB_ID, self.lane)
@@ -131,11 +153,11 @@ class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
 
     def test_the_prefixes_are_the_unit_s_releases_and_cache_as_the_publisher_names_them(self):
         domain = (PLATFORM / "crates/catalog/catalog-domain/src/serving_publication.rs").read_text(encoding="utf-8")
-        assets = (PLATFORM / "crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs").read_text(
+        cache = (PLATFORM / "crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_cache.rs").read_text(
             encoding="utf-8")
         self.assertIn(f'pub const STATIC_RELEASE_OBJECT_ROOT: &str = "{self.collect_lane.TILE_RELEASE_ROOT}";', domain)
         self.assertIn('format!("{}-{release_id}", unit_key.trim())', domain)
-        self.assertIn('const CACHE_ROOT: &str = "tiles";', assets)
+        self.assertIn('const CACHE_ROOT: &str = "tiles";', cache)
         edited = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))[
             "map_edit_gateway"]["units"]
         for job_id, lane in CONTRACT["collect"]["lanes"].items():

@@ -259,7 +259,7 @@ def code_version(lane, cut=None, rebuild=None):
     it, which loads it from Bronze (root ADR-0124, 2026-12-10 addendum)."""
     files = sorted(lane.get("platform_files", {}).values())
     if cut is None:
-        version = _dags("job_code_version").lane_version(files, PLATFORM_ROOT)
+        version = files_version(files)
     else:
         declared = lane["slices"]
         version = _dags("job_code_version").lane_version(files, PLATFORM_ROOT,
@@ -267,6 +267,12 @@ def code_version(lane, cut=None, rebuild=None):
     if rebuild is None:
         return version
     return hashlib.sha256(f"{version or ''}\nrebuild {rebuild}".encode()).hexdigest()
+
+
+def files_version(files):
+    """The digest of `files` (platform-relative) and the modules they import (job_code_version.lane_version); None for
+    none."""
+    return _dags("job_code_version").lane_version(sorted(files), PLATFORM_ROOT)
 
 
 @functools.cache
