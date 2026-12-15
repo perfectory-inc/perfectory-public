@@ -1186,7 +1186,8 @@ def contract_definitions(job_id, lane, platform, declaration):
                 for record in collect_lane.publish_rebuilds(job_id, parameters):
                     context.log.info(f"{job_id}: {json.dumps(record, ensure_ascii=False)}")
             except collect_lane.RunFailed as error:
-                raise Failure(f"{job_id}: {error}") from None
+                # A publish is a lakehouse write as a load is: its own exit is not retried in the run (W145).
+                raise collect_lane.step_failure(job_id, "publish", error, load=True) from None
 
     return contract
 
