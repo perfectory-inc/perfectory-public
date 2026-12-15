@@ -191,17 +191,13 @@ impl SectionPacksState {
     /// both lanes failed "the documents fragment is not a ...v1 document".
     ///
     /// A lane whose subject the schema registry lists (root ADR-0336) is read by its subject and
-    /// major alone: every string of every major the registry lists, whatever the state records,
-    /// and nothing else; a revision added to the same major changes neither.
+    /// major alone: every string of the major the registry lists, whatever the state records, and
+    /// nothing else; a revision added to the same major changes neither.
     pub fn servable_document_schema_versions(&self, lane: ByPnuLane) -> BTreeSet<String> {
         // The registry is compiled in and read before any lane exists (resolve_lane_entry), so an
         // unreadable one never reaches here.
         if let Ok(Some(subject)) = crate::schema_registry::subject_of_lane(lane.name()) {
-            return subject
-                .majors()
-                .into_iter()
-                .flat_map(|major| subject.wire_versions(major))
-                .collect();
+            return subject.wire_versions().into_iter().collect();
         }
         let mut schemas = self
             .served_document_schema_versions()

@@ -3,9 +3,10 @@
 //! bytes, and every document it serves validates against its subject's schema).
 //!
 //! Each row is rendered by the lane's own renderer (the one the bake runs,
-//! `section_packs::sections::Renderer`) and the document is validated against the JSON Schema of the
-//! subject's current revision as the release compiled it in (`schema_registry::lane_document_schema`).
-//! A row the renderer refuses, or a document the schema refuses, is counted and named.
+//! `section_packs::sections::Renderer`), which holds every document it renders to the JSON Schema of
+//! the subject's current revision as the release compiled it in (`schema_registry::hold_lane_document`,
+//! the one place, root ADR-0336 2026-12-15 addendum). A row the renderer refuses, or a document the
+//! schema refuses, is counted and named.
 //!
 //! Two callers. The versions build, on every commit: the rows a 시도 is about to append
 //! ([`DocumentRules::changed_documents_hold_their_schema`]); a refused document stops that 시도's
@@ -46,12 +47,11 @@ pub(crate) struct DocumentCheck {
     pub samples: Vec<String>,
 }
 
-/// The lane's renderer and its schema's validator, loaded before the `DuckDB` session opens (the
-/// session is not `Send` across an await).
+/// The lane's renderer, which holds each document to its schema, loaded before the `DuckDB` session
+/// opens (the session is not `Send` across an await).
 pub(crate) struct DocumentRules {
     lane: ByPnuLane,
     renderer: Renderer,
-    validator: jsonschema::Validator,
 }
 
 impl DocumentRules {
@@ -81,18 +81,15 @@ impl DocumentRules {
     /// bakes it, or the registry lists no document schema for the lane.
     ///
     /// # Errors
-    /// Returns an error when the contract cannot be read, the schema does not compile, or the
-    /// renderer's inputs cannot be read.
+    /// Returns an error when the contract cannot be read or the renderer's inputs cannot be read.
     pub(crate) async fn load(table: &str) -> anyhow::Result<Result<Self, String>> {
         let lane = match Self::checked_lane(table)? {
             Ok(lane) => lane,
             Err(why) => return Ok(Err(why)),
         };
-        let validator = validator(lane)?;
         Ok(Ok(Self {
             lane,
             renderer: Renderer::load(lane).await?,
-            validator,
         }))
     }
 
@@ -164,38 +161,11 @@ impl DocumentRules {
             .and_then(JsonValue::as_str)
             .unwrap_or("-")
             .to_owned();
-        let document = self
-            .renderer
+        self.renderer
             .render(provenance, &row)
-            .map_err(|error| format!("{pnu}: the renderer refuses the row: {error:#}"))?;
-        let value: JsonValue = serde_json::from_slice(&document.bytes)
-            .map_err(|error| format!("{pnu}: the document is not JSON: {error}"))?;
-        // The first error, as text, before `value` goes: an error borrows the value it is about.
-        let refused = self
-            .validator
-            .iter_errors(&value)
-            .next()
-            .map(|error| format!("{pnu}: {error} at {}", error.instance_path()));
-        refused.map_or(Ok(()), Err)
+            .map(drop)
+            .map_err(|error| format!("{pnu}: the renderer refuses the row: {error:#}"))
     }
-}
-
-/// The validator of `lane`'s documents: the registry's schema of its subject's current revision.
-fn validator(lane: ByPnuLane) -> anyhow::Result<jsonschema::Validator> {
-    let text = schema_registry::lane_document_schema(lane.name()).with_context(|| {
-        format!(
-            "the schema registry lists no document schema for the {} lane",
-            lane.name()
-        )
-    })?;
-    let schema: JsonValue = serde_json::from_str(text)
-        .with_context(|| format!("the {} lane's schema is not JSON", lane.name()))?;
-    jsonschema::validator_for(&schema).map_err(|error| {
-        anyhow::anyhow!(
-            "the {} lane's schema does not compile: {error}",
-            lane.name()
-        )
-    })
 }
 
 #[cfg(test)]
@@ -215,7 +185,6 @@ mod tests {
         Ok(DocumentRules {
             lane: ByPnuLane::Parcel,
             renderer: Renderer::Parcel,
-            validator: validator(ByPnuLane::Parcel)?,
         })
     }
 
@@ -307,24 +276,6 @@ mod tests {
             "{:?}",
             found.samples
         );
-        Ok(())
-    }
-
-    #[test]
-    fn a_document_outside_its_schema_is_refused() -> anyhow::Result<()> {
-        let validator = validator(ByPnuLane::Parcel)?;
-        let wrong = serde_json::json!({"schema_version": 2, "pnu": "9999910100100010000"});
-        assert!(validator.iter_errors(&wrong).next().is_some());
-        Ok(())
-    }
-
-    #[test]
-    fn every_pack_lane_s_schema_compiles() -> anyhow::Result<()> {
-        for lane in ByPnuLane::all()? {
-            if schema_registry::lane_document_schema(lane.name()).is_some() {
-                validator(lane)?;
-            }
-        }
         Ok(())
     }
 }

@@ -25,7 +25,7 @@ const registry = JSON.parse(
   subjects: {
     subject: string;
     owner: { lane: string };
-    revisions: { major: number; schema_version: string }[];
+    revision: { major: number; schema_version: string; aliases?: string[] };
   }[];
 };
 const buildingVersion = readFileSync(
@@ -75,11 +75,12 @@ describe("the web reads what the foundation publishes", () => {
     expect(lanes[name].document_schema_version).toBeUndefined();
     const entry = registry.subjects.find((subject) => subject.owner.lane === name);
     expect(entry).toBeDefined();
-    const servable = new Set<string>();
-    for (const revision of entry?.revisions ?? []) {
-      servable.add(`${entry?.subject}.v${revision.major}`);
-      servable.add(revision.schema_version);
-    }
+    const revision = entry?.revision;
+    const servable = new Set<string>(
+      revision === undefined
+        ? []
+        : [`${entry?.subject}.v${revision.major}`, revision.schema_version, ...(revision.aliases ?? [])],
+    );
     for (const version of servable) {
       expect(schema.shape.schema_version.options).toContain(version);
     }

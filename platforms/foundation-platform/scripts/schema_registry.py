@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
 """The schema registry's checker and its can-i-deploy (root ADR-0336).
 
-`contracts/schema-registry/registry.json` lists each published subject, its revisions (each a JSON
+`contracts/schema-registry/registry.json` lists each published subject, its one current revision (a JSON
 Schema 2020-12 file under `<subject>/<major>/<revision>.schema.json`) and its consumers' pacts.
 `check` holds the registry to its rules; `can_i_deploy` answers whether a deployed consumer reads a
 subject's major.
 
-Compatibility. A subject's mode is FULL_TRANSITIVE: a revision is readable by a reader of every
-earlier revision of its major, and reads every document they wrote. "Readable" is the reader of a
+One revision (root ADR-0336, 2026-12-15 addendum: the best version is the first, nothing keeps an
+older one beside it). A subject keeps only the schema its producer writes; a change replaces it
+under the next revision number, as standard schema evolution does. A change within the major
+must be FULL compatible with the one it replaces (`check --base`): an optional field added leaves
+stored documents as they are, and readers take a missing field as empty. A rename or a removal is
+not compatible, so it is a new major, which the bake writes as a whole generation. The strings
+documents were served under before the registry stay readable as the revision's `aliases`.
+
+Compatibility. A subject's mode is FULL_TRANSITIVE: a revision is readable by a reader of the
+revision it replaced, and reads every document it wrote. "Readable" is the reader of a
 JSON document that ignores members it does not declare, as every consumer here does (zod strips,
 serde and the Worker ignore): a writer may add an optional field, never a required one, never change
 a type, narrow an enum a reader holds closed (`x-open-enum`), or drop a field a reader requires.
@@ -21,8 +29,8 @@ checker over the keyword subset the registry admits (`ALLOWED_KEYWORDS`); any ot
 refused rather than ignored.
 
 Run `python3 scripts/schema_registry.py check [--base <ref>]` from the platform directory or name it
-with `--platform`; with a base, merged revisions and their files must be unchanged
-(append-only) and no new revision may be legacy. `generate` writes `HOST_SCHEMAS`, the Rust
+with `--platform`; with a base, a subject's schema is replaced only by the next
+revision, FULL compatible within its major, its strings still readable, and never by a legacy one. `generate` writes `HOST_SCHEMAS`, the Rust
 constants of the host lanes' subjects (the parcel and building documents and the building pages),
 which the publisher compiles in and `check` holds to the registry, as the web's generated zod
 schemas are held (apps/web/codegen/gen-schemas.mjs).
@@ -89,19 +97,20 @@ def canonical(subject: str, major: int) -> str:
     return f"{subject}.v{major}"
 
 
-def identities(entry: dict[str, Any], major: int) -> list[str]:
-    """Every `schema_version` a document of `major` may carry: the canonical one, then the legacy
-    strings its revisions were served under before the registry."""
-    found = [canonical(entry["subject"], major)]
-    for revision in entry["revisions"]:
-        if revision["major"] == major and revision["schema_version"] not in found:
-            found.append(revision["schema_version"])
+def identities(entry: dict[str, Any]) -> list[str]:
+    """Every `schema_version` a document of the subject may carry: the canonical one, the one the
+    producer writes, then the strings documents were served under before the registry (`aliases`)."""
+    revision = current(entry)
+    found = [canonical(entry["subject"], revision["major"])]
+    for string in [revision["schema_version"], *(revision.get("aliases") or [])]:
+        if string not in found:
+            found.append(string)
     return found
 
 
 def current(entry: dict[str, Any]) -> dict[str, Any]:
-    """The revision the producer writes: the newest of the subject's major."""
-    return [r for r in entry["revisions"] if r["major"] == entry["major"]][-1]
+    """The subject's one revision: the one its producer writes."""
+    return entry["revision"]
 
 
 def subject_of_lane(registry: dict[str, Any], lane: str) -> dict[str, Any] | None:
@@ -234,59 +243,37 @@ def check_subject(platform: pathlib.Path, entry: dict[str, Any], connections: di
         fail("format must be JSON (root ADR-0336 §2; Avro events join later)")
     if entry.get("compatibility") not in COMPATIBILITY_MODES:
         fail(f"compatibility must be one of {COMPATIBILITY_MODES}")
-    revisions = entry.get("revisions") or []
-    if not revisions:
+    revision = entry.get("revision")
+    if not isinstance(revision, dict):
         return out + [f"{subject}: names no revision"]
-    keys = [(r.get("major"), r.get("revision")) for r in revisions]
-    if not all(isinstance(m, int) and isinstance(n, int) and m >= 1 and n >= 1 for m, n in keys):
-        return out + [f"{subject}: each revision names a major and a revision number, both from 1"]
-    if keys != sorted(keys) or len({n for _, n in keys}) != len(keys) or [n for _, n in keys] != sorted(n for _, n in keys):
-        fail("revisions are listed in order, each revision number once and increasing")
-    majors = sorted({m for m, _ in keys})
-    if entry.get("major") != majors[-1]:
-        fail(f"major {entry.get('major')} is not its newest major {majors[-1]}")
-    legacy = {r["schema_version"]: r["major"] for r in revisions if r.get("legacy")}
-    seen_canonical = False
-    for revision in revisions:
-        number, major = revision["revision"], revision["major"]
-        label = f"revision {number}"
-        if revision.get("legacy"):
-            if seen_canonical:
-                fail(f"{label}: a legacy revision follows a registered one; only the strings served before the registry are legacy")
-        else:
-            seen_canonical = True
-            if revision["schema_version"] != canonical(subject, major):
-                fail(f"{label}: schema_version must be {canonical(subject, major)}; the revision goes in schema_revision")
-        if not (revision.get("decision") or "").startswith("docs/adr/") or not (revision.get("reason") or "").strip():
-            fail(f"{label}: names no decision (docs/adr/...) and reason")
-        path = platform / schema_file(subject, revision)
-        if not path.is_file():
-            fail(f"{label}: no schema file {schema_file(subject, revision)}")
-            continue
-        schema = json.loads(path.read_text(encoding="utf-8"))
-        out += [f"{subject} {label}: {why}" for why in keyword_violations(schema, "")]
-        if schema.get("$schema") != "https://json-schema.org/draft/2020-12/schema" or types(schema) != {"object"}:
-            fail(f"{label}: a document schema is a JSON Schema 2020-12 object")
-        version = (schema.get("properties") or {}).get("schema_version", {})
-        if "schema_version" not in schema.get("required", []) or sorted(version.get("enum", [])) != sorted(identities(entry, major)):
-            fail(f"{label}: schema_version is required and admits exactly the major's strings {identities(entry, major)}")
-        if not revision.get("legacy"):
-            declared = (schema.get("properties") or {}).get("schema_revision")
-            if declared is None or types(declared) != {"integer"} or "schema_revision" in schema.get("required", []):
-                fail(f"{label}: declares schema_revision, an optional integer (old documents have none)")
-        if revision.get("record"):
-            record = json.loads((platform / revision["record"]).read_text(encoding="utf-8"))
-            if record_of(schema) != sorted(record, key=lambda e: e["path"]):
-                fail(f"{label}: translates to other fields than its record {revision['record']}")
-        for earlier in revisions:
-            if earlier["major"] == major and earlier["revision"] < number:
-                old = schema_of(platform, subject, earlier)
-                for why in full(old, schema):
-                    fail(f"{label} is not FULL compatible with revision {earlier['revision']}: {why}")
-    for major in majors:
-        for string, other in legacy.items():
-            if other != major and string == canonical(subject, major):
-                fail(f"major {major}'s string {string} is a legacy string of major {other}; take a major above every legacy number")
+    number, major = revision.get("revision"), revision.get("major")
+    if not all(isinstance(n, int) and n >= 1 for n in (number, major)):
+        return out + [f"{subject}: its revision names a major and a revision number, both from 1"]
+    if entry.get("major") != major:
+        fail(f"major {entry.get('major')} is not its revision's major {major}")
+    label = f"revision {number}"
+    if not revision.get("legacy") and revision["schema_version"] != canonical(subject, major):
+        fail(f"{label}: schema_version must be {canonical(subject, major)}; the revision goes in schema_revision")
+    aliases = revision.get("aliases") or []
+    if not isinstance(aliases, list) or any(not isinstance(a, str) or not a.startswith(f"{subject}.v") for a in aliases) \
+            or len(set(aliases)) != len(aliases) or set(aliases) & {canonical(subject, major), revision["schema_version"]}:
+        fail(f"{label}: aliases are the other {subject}.v<n> strings documents were served under, each once")
+    if not (revision.get("decision") or "").startswith("docs/adr/") or not (revision.get("reason") or "").strip():
+        fail(f"{label}: names no decision (docs/adr/...) and reason")
+    path = platform / schema_file(subject, revision)
+    if not path.is_file():
+        return out + [f"{subject}: {label}: no schema file {schema_file(subject, revision)}"]
+    schema = json.loads(path.read_text(encoding="utf-8"))
+    out += [f"{subject} {label}: {why}" for why in keyword_violations(schema, "")]
+    if schema.get("$schema") != "https://json-schema.org/draft/2020-12/schema" or types(schema) != {"object"}:
+        fail(f"{label}: a document schema is a JSON Schema 2020-12 object")
+    version = (schema.get("properties") or {}).get("schema_version", {})
+    if "schema_version" not in schema.get("required", []) or sorted(version.get("enum", [])) != sorted(identities(entry)):
+        fail(f"{label}: schema_version is required and admits exactly the subject's strings {identities(entry)}")
+    if not revision.get("legacy"):
+        declared = (schema.get("properties") or {}).get("schema_revision")
+        if declared is None or types(declared) != {"integer"} or "schema_revision" in schema.get("required", []):
+            fail(f"{label}: declares schema_revision, an optional integer (old documents have none)")
     out += check_consumers(platform, entry)
     owner = entry.get("owner") or {}
     if "surface" in owner:
@@ -316,14 +303,14 @@ def check_subject(platform: pathlib.Path, entry: dict[str, Any], connections: di
 
 
 def check_consumers(platform: pathlib.Path, entry: dict[str, Any]) -> list[str]:
-    """The pacts (Pact's consumer-driven contracts): every revision of the subject's major
-    guarantees each path a consumer requires, and the current revision declares every path a
-    consumer reads at all."""
+    """The pacts (Pact's consumer-driven contracts): the subject's revision declares every path a
+    consumer reads and guarantees each path it requires."""
     subject = entry["subject"]
     out = []
-    live = [r for r in entry["revisions"] if r["major"] == entry["major"]]
-    schemas = {r["revision"]: schema_of(platform, subject, r) for r in live if (platform / schema_file(subject, r)).is_file()}
-    newest = schemas.get(current(entry)["revision"])
+    revision = current(entry)
+    schemas = ({revision["revision"]: schema_of(platform, subject, revision)}
+               if (platform / schema_file(subject, revision)).is_file() else {})
+    newest = schemas.get(revision["revision"])
     names = set()
     for consumer in entry.get("consumers") or []:
         name = consumer.get("name", "")
@@ -374,9 +361,10 @@ def wire_strings_by_hand(root: pathlib.Path, registry: dict[str, Any]) -> list[s
     return out
 
 
-def unchanged_since(platform: pathlib.Path, base: str) -> list[str]:
-    """Append-only against `base`: its revisions and their files are unchanged, none is removed, and
-    a revision added to a subject it already had is not legacy."""
+def evolved_since(platform: pathlib.Path, base: str) -> list[str]:
+    """Standard schema evolution against `base`: a subject stays, and a changed schema is the next
+    revision of its major, FULL compatible with the one it replaces and reading every string that one
+    read (a rename or a removal is a new major), or a new major; a new revision is never legacy."""
     root = pathlib.Path(subprocess.run(["git", "-C", str(platform), "rev-parse", "--show-toplevel"],
                                        capture_output=True, text=True, check=True).stdout.strip())
     prefix = platform.resolve().relative_to(root.resolve()).as_posix()
@@ -400,22 +388,39 @@ def unchanged_since(platform: pathlib.Path, base: str) -> list[str]:
     if before_text is None:
         return []
     before = {entry["subject"]: entry for entry in json.loads(before_text)["subjects"]}
+    if any("revision" not in entry for entry in before.values()):
+        # The base before the registry kept one revision (2026-12-15) has none to evolve from.
+        return []
     now = {entry["subject"]: entry for entry in load(platform)["subjects"]}
     out = []
     for subject, entry in before.items():
         if subject not in now:
             out.append(f"{subject}: removed from the registry; a subject is retired, never deleted")
             continue
-        kept = now[subject]["revisions"][: len(entry["revisions"])]
-        if kept != entry["revisions"]:
-            out.append(f"{subject}: a merged revision changed; add a new revision instead")
-        for revision in now[subject]["revisions"][len(entry["revisions"]):]:
-            if revision.get("legacy"):
-                out.append(f"{subject}: revision {revision['revision']} is added as legacy; only strings served before the registry are")
-        for revision in entry["revisions"]:
-            path = schema_file(subject, revision)
-            if show(path) != ((platform / path).read_text(encoding="utf-8") if (platform / path).is_file() else None):
-                out.append(f"{subject}: {path} changed; a merged revision's file never changes")
+        old, new = current(entry), current(now[subject])
+        old_path, new_path = schema_file(subject, old), schema_file(subject, new)
+        old_text = show(old_path)
+        new_text = (platform / new_path).read_text(encoding="utf-8") if (platform / new_path).is_file() else None
+        if old == new and old_text == new_text:
+            continue
+        if new["major"] < old["major"] or (new["major"] == old["major"] and new["revision"] != old["revision"] + 1):
+            out.append(f"{subject}: revision {old['major']}.{old['revision']} is replaced by {new['major']}.{new['revision']}; "
+                       "a change is the next revision of its major or a new major")
+            continue
+        if new.get("legacy"):
+            out.append(f"{subject}: revision {new['revision']} is added as legacy; only strings served before the registry are")
+        if new["major"] > old["major"]:
+            if (string := canonical(subject, new["major"])) in identities(entry):
+                out.append(f"{subject}: major {new['major']}'s string {string} is one stored documents of major "
+                           f"{old['major']} carry; take a major above every string they carry")
+            continue
+        if old_text is None or new_text is None:
+            continue
+        if missing := sorted(set(identities(entry)) - set(identities(now[subject]))):
+            out.append(f"{subject}: revision {new['revision']} no longer reads {missing}, which stored documents carry")
+        for why in full(json.loads(old_text), json.loads(new_text)):
+            out.append(f"{subject}: revision {new['revision']} is not FULL compatible with revision {old['revision']} "
+                       f"(a rename or a removal is a new major): {why}")
     return out
 
 
@@ -439,8 +444,9 @@ def check(platform: pathlib.Path = PLATFORM, base: str | None = None) -> list[st
     for lane, line in connections["by_pnu_lanes"].items():
         if isinstance(line, dict) and lane not in owned:
             out.append(f"by_pnu_lanes.{lane} is a pack lane whose subject the registry does not list; declare it in the lane's definition (published_schemas)")
-    listed = {schema_file(e["subject"], r).as_posix() for e in registry["subjects"] for r in e.get("revisions") or []
-              if isinstance(r.get("major"), int) and isinstance(r.get("revision"), int)}
+    listed = {schema_file(e["subject"], current(e)).as_posix() for e in registry["subjects"]
+              if isinstance(e.get("revision"), dict) and isinstance(current(e).get("major"), int)
+              and isinstance(current(e).get("revision"), int)}
     for path in sorted((platform / REGISTRY).rglob("*.schema.json")):
         if path.relative_to(platform).as_posix() not in listed:
             out.append(f"{path.relative_to(platform).as_posix()}: a schema file no revision names")
@@ -449,7 +455,7 @@ def check(platform: pathlib.Path = PLATFORM, base: str | None = None) -> list[st
     if not written.is_file() or written.read_text(encoding="utf-8") != host_schemas(registry):
         out.append(f"{HOST_SCHEMAS.as_posix()} is not what the registry generates; run `python3 scripts/schema_registry.py generate`")
     if base:
-        out += unchanged_since(platform, base)
+        out += evolved_since(platform, base)
     return out
 
 
@@ -460,7 +466,7 @@ def host_schemas(registry: dict[str, Any]) -> str:
     lines = [
         "//! Generated by `scripts/schema_registry.py generate` from contracts/schema-registry (root",
         "//! ADR-0336): the document schemas of the host lanes, whose documents the publisher's Rust types",
-        "//! write. Do not edit; change the subject's revisions in its definition (published_schemas) and",
+        "//! write. Do not edit; change the subject's revision in its definition (published_schemas) and",
         "//! regenerate. `scripts/schema_registry.py check` holds this file to the registry.",
     ]
     for entry in sorted(registry["subjects"], key=lambda e: (owner_key(e)[0] or "", owner_key(e)[1] or "")):
@@ -469,7 +475,7 @@ def host_schemas(registry: dict[str, Any]) -> str:
             continue
         name = f"{lane}_{part or 'document'}".upper()
         now = current(entry)
-        expands = [s for s in identities(entry, entry["major"]) if s != now["schema_version"]]
+        expands = [s for s in identities(entry) if s != now["schema_version"]]
         revision = "None" if now.get("legacy") else f"Some({now['revision']})"
         lines += [
             "",
@@ -518,7 +524,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("command", choices=("check", "generate"))
     parser.add_argument("--platform", type=pathlib.Path, default=PLATFORM)
-    parser.add_argument("--base", help="the pull request base: merged revisions must be unchanged")
+    parser.add_argument("--base", help="the pull request base: a changed schema must evolve from it")
     args = parser.parse_args(argv)
     if args.command == "generate":
         (args.platform / HOST_SCHEMAS).write_text(host_schemas(load(args.platform)), encoding="utf-8", newline="\n")

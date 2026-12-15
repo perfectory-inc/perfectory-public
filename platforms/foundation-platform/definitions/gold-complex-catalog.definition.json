@@ -143,15 +143,13 @@
         "surface": "industrial_complex_documents",
         "producer": "platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_gold_profile_export.rs"
       },
-      "revisions": [
-        {
-          "major": 1,
-          "revision": 1,
-          "schema_version": "foundation-platform.industrial_complex_index.v1",
-          "decision": "docs/adr/0456-industrial-complexes-are-served-from-the-catalog-edge-as-one-index-and-per-complex-profiles.md",
-          "reason": "the first document: every complex's list fields and the key of its current profile, so the list and the panel read the parcel edge and not a product API's copy"
-        }
-      ],
+      "revision": {
+        "major": 1,
+        "revision": 1,
+        "schema_version": "foundation-platform.industrial_complex_index.v1",
+        "decision": "docs/adr/0456-industrial-complexes-are-served-from-the-catalog-edge-as-one-index-and-per-complex-profiles.md",
+        "reason": "the first document: every complex's list fields and the key of its current profile, so the list and the panel read the parcel edge and not a product API's copy"
+      },
       "consumers": [
         {
           "name": "web",
@@ -223,22 +221,13 @@
         "surface": "profile_gateway",
         "producer": "platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_gold_profile_export.rs"
       },
-      "revisions": [
-        {
-          "major": 1,
-          "revision": 1,
-          "schema_version": "foundation-platform.industrial_complex_gold_profile.v1",
-          "decision": "docs/adr/0456-industrial-complexes-are-served-from-the-catalog-edge-as-one-index-and-per-complex-profiles.md",
-          "reason": "the profile written since root ADR-0036 (gold.complex_catalog's row verbatim), registered when the parcel edge starts serving it; from this revision on it carries schema_revision"
-        },
-        {
-          "major": 1,
-          "revision": 2,
-          "schema_version": "foundation-platform.industrial_complex_gold_profile.v1",
-          "decision": "docs/adr/0477-foundation-hands-intelligence-documents-and-place-ids-and-takes-back-cited-facts-in-tables-only-intelligence-writes.md",
-          "reason": "document_facts, optional: the facts the complex's notice attachments state that foundation admits for the panel (gold.complex_document_facts), each with its notice and page, so the panel shows them labelled AI 추출 with their source (root ADR-0477 §5)"
-        }
-      ],
+      "revision": {
+        "major": 1,
+        "revision": 2,
+        "schema_version": "foundation-platform.industrial_complex_gold_profile.v1",
+        "decision": "docs/adr/0477-foundation-hands-intelligence-documents-and-place-ids-and-takes-back-cited-facts-in-tables-only-intelligence-writes.md",
+        "reason": "document_facts, optional: the facts the complex's notice attachments state that foundation admits for the panel (gold.complex_document_facts), each with its notice and page, so the panel shows them labelled AI 추출 with their source (root ADR-0477 §5)"
+      },
       "consumers": [
         {
           "name": "web",

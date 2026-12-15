@@ -240,15 +240,13 @@
         "lane": "parcel-register-masters",
         "producer": "crates/publisher/foundation-publisher-silver/src/record_kind_stage.rs"
       },
-      "revisions": [
-        {
-          "major": 1,
-          "revision": 1,
-          "schema_version": "foundation-platform.parcel_register_masters_by_pnu.v1",
-          "decision": "docs/adr/0450-a-parcel-shows-its-building-register-master-as-its-own-by-pnu-kind.md",
-          "reason": "the first document: the parcel's 건축물대장 총괄표제부 sites (대지면적, 건축면적, 연면적, 주용도명, 주건축물수, 부속건축물수, 총주차수, 허가일, 착공일, 사용승인일), from the current rows of silver.building_register_master"
-        }
-      ],
+      "revision": {
+        "major": 1,
+        "revision": 1,
+        "schema_version": "foundation-platform.parcel_register_masters_by_pnu.v1",
+        "decision": "docs/adr/0450-a-parcel-shows-its-building-register-master-as-its-own-by-pnu-kind.md",
+        "reason": "the first document: the parcel's 건축물대장 총괄표제부 sites (대지면적, 건축면적, 연면적, 주용도명, 주건축물수, 부속건축물수, 총주차수, 허가일, 착공일, 사용승인일), from the current rows of silver.building_register_master"
+      },
       "consumers": [
         {
           "name": "pack-lane-document",

@@ -240,15 +240,13 @@
         "lane": "parcel-demolitions",
         "producer": "crates/publisher/foundation-publisher-silver/src/record_kind_stage.rs"
       },
-      "revisions": [
-        {
-          "major": 1,
-          "revision": 1,
-          "schema_version": "foundation-platform.parcel_demolitions_by_pnu.v1",
-          "decision": "docs/adr/0399-a-parcel-shows-its-demolished-buildings-and-the-buildings-that-also-stand-on-it.md",
-          "reason": "the first document: a parcel's 철거·멸실 reports from silver.building_permit_demolition_loss in the provider's words"
-        }
-      ],
+      "revision": {
+        "major": 1,
+        "revision": 1,
+        "schema_version": "foundation-platform.parcel_demolitions_by_pnu.v1",
+        "decision": "docs/adr/0399-a-parcel-shows-its-demolished-buildings-and-the-buildings-that-also-stand-on-it.md",
+        "reason": "the first document: a parcel's 철거·멸실 reports from silver.building_permit_demolition_loss in the provider's words"
+      },
       "consumers": [
         {
           "name": "pack-lane-document",

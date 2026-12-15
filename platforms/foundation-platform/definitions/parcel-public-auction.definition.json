@@ -393,40 +393,16 @@
         "lane": "parcel-public-auction",
         "producer": "infra/lakehouse/spark/jobs/onbid_public_auction_silver_to_gold.py"
       },
-      "revisions": [
-        {
-          "major": 1,
-          "revision": 1,
-          "schema_version": "foundation-platform.parcel_public_auction_by_pnu.v1",
-          "legacy": true,
-          "record": "contracts/by-pnu-documents/foundation-platform.parcel_public_auction_by_pnu.v1.json",
-          "decision": "docs/adr/0287-public-sale-is-a-parcel-kind-built-from-its-own-silver.md",
-          "reason": "the first served document: a parcel's open onbid rounds, the Gold JSON column as written"
-        },
-        {
-          "major": 1,
-          "revision": 2,
-          "schema_version": "foundation-platform.parcel_public_auction_by_pnu.v2",
-          "legacy": true,
-          "record": "contracts/by-pnu-documents/foundation-platform.parcel_public_auction_by_pnu.v2.json",
-          "decision": "docs/adr/0296-public-auction-serves-full-info-and-shares-one-content-addressed-media-store.md",
-          "reason": "each round gains its media index (rounds[].photos[], content-addressed by sha256), an optional field: an expansion of revision 1 served under its own string before the registry existed"
-        },
-        {
-          "major": 1,
-          "revision": 3,
-          "schema_version": "foundation-platform.parcel_public_auction_by_pnu.v1",
-          "decision": "docs/adr/0340-every-onbid-field-is-carried-to-the-screen-or-says-why-not.md",
-          "reason": "every collected Onbid field a buyer reads, all optional: each round gains the rest of its list row (the provider's code names, bid conditions, organisations); the document gains items[] (detail with the 공매재산명세서, tenancy, occupancy, rights, areas, corrections and appraisals; bid information with earlier rounds and every round's schedule; closed rounds' results; maps) and announcements[] (text, attachments, organisation, opening), once each for the rounds that name them"
-        },
-        {
-          "major": 1,
-          "revision": 4,
-          "schema_version": "foundation-platform.parcel_public_auction_by_pnu.v1",
-          "decision": "docs/adr/0424-a-public-auction-photo-is-stored-at-its-original-size-beside-the-providers-thumbnail.md",
-          "reason": "each round photo gains its full-size original (rounds[].photos[].original: sha256, media_format, size_bytes), an optional object: the photo's own file is the provider's 178x134 thumbnail (measured 2026-11-06)"
-        }
-      ],
+      "revision": {
+        "major": 1,
+        "revision": 4,
+        "schema_version": "foundation-platform.parcel_public_auction_by_pnu.v1",
+        "decision": "docs/adr/0424-a-public-auction-photo-is-stored-at-its-original-size-beside-the-providers-thumbnail.md",
+        "reason": "each round photo gains its full-size original (rounds[].photos[].original: sha256, media_format, size_bytes), an optional object: the photo's own file is the provider's 178x134 thumbnail (measured 2026-11-06)",
+        "aliases": [
+          "foundation-platform.parcel_public_auction_by_pnu.v2"
+        ]
+      },
       "consumers": [
         {
           "name": "web",

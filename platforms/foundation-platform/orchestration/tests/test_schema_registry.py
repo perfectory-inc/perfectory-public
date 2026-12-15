@@ -4,8 +4,9 @@ The incidents it stands for (2026-10-27..29): the public auction document went f
 optional media index per round, #877) and four consumers broke, each on its own copy of the version
 string: the hourly serving monitor, the manifest record a whole generation copied (#929), the web
 preview's z.enum, and the Worker deploy whose smoke is that monitor. These tests hold the registry
-to the rule that makes such a bump invisible to consumers (FULL_TRANSITIVE within a major), and to
-the rules that keep a breaking change, a hand-written version list and a lying consumer out.
+to the rule that makes such a bump invisible to consumers (a subject keeps one revision, and a change
+is the next one, FULL compatible within its major), and to the rules that keep a breaking change, a
+hand-written version list and a lying consumer out.
 """
 
 import copy
@@ -78,21 +79,32 @@ class Fixture:
         return json.loads((self.platform / f"contracts/schema-registry/parcel_public_auction_by_pnu/1/{revision}.schema.json").read_text(encoding="utf-8"))
 
     def current(self) -> int:
-        """The subject's newest revision number (the one the next is registered after)."""
+        """The subject's revision number (the one the next replaces)."""
         return registry_tool.current(self.registry()["subjects"][0])["revision"]
 
-    def register(self, schema: dict, **revision) -> None:
-        """Adds the subject's next revision: `schema` under the canonical string unless told otherwise,
-        and regenerates the compiled-in schemas as the change's author does (`generate`)."""
+    def register(self, schema: dict, major: int = 1, step: int = 1, **revision) -> None:
+        """Replaces the subject's revision with the next (`step` on): `schema` under the canonical
+        string of `major` unless told otherwise, keeping the aliases, and regenerates the compiled-in
+        schemas as the change's author does (`generate`)."""
         registry = self.registry()
         entry = registry["subjects"][0]
-        number = self.current() + 1
-        entry["revisions"].append({"major": 1, "revision": number, "schema_version": f"{SUBJECT}.v1",
-                                   "decision": "docs/adr/0336-x.md", "reason": "a test revision", **revision})
+        old = registry_tool.current(entry)
+        (self.platform / registry_tool.schema_file(SUBJECT, old)).unlink()
+        number = old["revision"] + step
+        entry["major"] = major
+        entry["revision"] = {"major": major, "revision": number, "schema_version": f"{SUBJECT}.v{major}",
+                             "aliases": old.get("aliases", []), "decision": "docs/adr/0336-x.md",
+                             "reason": "a test revision", **revision}
+        if not entry["revision"]["aliases"]:
+            entry["revision"].pop("aliases")
         self.write("contracts/schema-registry/registry.json", registry)
-        self.write(f"contracts/schema-registry/parcel_public_auction_by_pnu/{entry['revisions'][-1]['major']}/{number}.schema.json", schema)
+        self.write(f"contracts/schema-registry/parcel_public_auction_by_pnu/{major}/{number}.schema.json", schema)
         (self.platform / registry_tool.HOST_SCHEMAS).write_text(
             registry_tool.host_schemas(registry_tool.load(self.platform)), encoding="utf-8", newline="\n")
+
+    def head(self) -> str:
+        return subprocess.run(["git", "-C", str(self.tmp), "rev-parse", "HEAD"],
+                              capture_output=True, text=True, check=True).stdout.strip()
 
     def check(self, base: str | None = None) -> list[str]:
         return registry_tool.check(self.platform, base)
@@ -102,7 +114,7 @@ class Fixture:
 
 
 def revision_three(schema: dict) -> dict:
-    """The current revision re-registered as the next: the same fields plus the optional schema_revision."""
+    """The current revision registered again as the next: the same fields plus the optional schema_revision."""
     schema = copy.deepcopy(schema)
     schema["properties"]["schema_revision"] = {"type": "integer"}
     return schema
@@ -116,28 +128,27 @@ class TheRegistryOnMain(unittest.TestCase):
     def test_the_committed_registry_passes_its_own_check(self):
         self.assertEqual(registry_tool.check(PLATFORM), [])
 
-    def test_revisions_one_and_two_are_their_records_translated(self):
-        # The legacy revisions are the field records the publisher's test held the documents to.
-        registry = registry_tool.load(PLATFORM)
-        entry = next(e for e in registry["subjects"] if e["subject"] == SUBJECT)
-        for revision in (r for r in entry["revisions"] if r.get("legacy")):
-            record = json.loads((PLATFORM / revision["record"]).read_text(encoding="utf-8"))
-            self.assertEqual(registry_tool.record_of(registry_tool.schema_of(PLATFORM, SUBJECT, revision)),
-                             sorted(record, key=lambda e: e["path"]))
-
-    def test_one_major_with_the_legacy_v2_as_its_alias(self):
+    def test_one_revision_with_the_legacy_v2_as_its_alias(self):
         entry = next(e for e in registry_tool.load(PLATFORM)["subjects"] if e["subject"] == SUBJECT)
         self.assertEqual(entry["major"], 1)
-        self.assertEqual(registry_tool.identities(entry, 1), [f"{SUBJECT}.v1", f"{SUBJECT}.v2"])
+        self.assertNotIn("revisions", entry)
+        self.assertEqual(registry_tool.identities(entry), [f"{SUBJECT}.v1", f"{SUBJECT}.v2"])
         self.assertGreaterEqual(registry_tool.current(entry)["revision"], 2)
+
+    def test_no_schema_file_but_the_current_revisions(self):
+        files = sorted(p.relative_to(PLATFORM).as_posix() for p in (PLATFORM / registry_tool.REGISTRY).rglob("*.schema.json"))
+        self.assertEqual(files, sorted(registry_tool.schema_file(e["subject"], registry_tool.current(e)).as_posix()
+                                       for e in registry_tool.load(PLATFORM)["subjects"]))
 
 
 class Compatibility(unittest.TestCase):
-    """FULL within a major, for a reader that ignores the members it does not declare."""
+    """FULL against the revision a change replaces, for a reader that ignores the members it does
+    not declare."""
 
     def setUp(self):
         self.fixture = Fixture()
-        # The newest revision, which the next one is held to (named v2 when revision 2 was the newest).
+        self.base = self.fixture.head()
+        # The current revision, which the next one is held to (named v2 when revision 2 was current).
         self.v2 = self.fixture.schema(self.fixture.current())
 
     def tearDown(self):
@@ -149,65 +160,56 @@ class Compatibility(unittest.TestCase):
     def test_v1_to_v2_registered_again_passes(self):
         # The 10-27 expansion, now a revision of the same major: no consumer changes.
         self.fixture.register(revision_three(self.v2))
-        self.assertEqual(self.fixture.check(), [])
+        self.assertEqual(self.fixture.check(self.base), [])
 
     def test_an_added_optional_field_passes(self):
         schema = revision_three(self.v2)
         round_of(schema)["properties"]["bid_result"] = {"type": ["string", "null"]}
         self.fixture.register(schema)
-        self.assertEqual(self.fixture.check(), [])
+        self.assertEqual(self.fixture.check(self.base), [])
 
     def test_an_added_required_field_fails(self):
         schema = revision_three(self.v2)
         round_of(schema)["properties"]["bid_result"] = {"type": "string"}
         round_of(schema)["required"].append("bid_result")
         self.fixture.register(schema)
-        self.assertRefused(self.fixture.check(), "bid_result", "the reader requires it")
+        self.assertRefused(self.fixture.check(self.base), "bid_result", "the reader requires it")
 
     def test_an_optional_field_made_required_fails(self):
         schema = revision_three(self.v2)
         round_of(schema)["required"].append("item_name")
         self.fixture.register(schema)
-        self.assertRefused(self.fixture.check(), "item_name", "not FULL compatible")
+        self.assertRefused(self.fixture.check(self.base), "item_name", "not FULL compatible")
 
     def test_a_changed_type_fails(self):
         schema = revision_three(self.v2)
         round_of(schema)["properties"]["pbct_cdtn_no"] = {"type": "string"}
         self.fixture.register(schema)
-        self.assertRefused(self.fixture.check(), "pbct_cdtn_no", "the writer admits")
+        self.assertRefused(self.fixture.check(self.base), "pbct_cdtn_no", "the writer admits")
 
     def test_a_value_added_to_a_closed_enum_fails_and_to_an_open_one_passes(self):
         schema = revision_three(self.v2)
         photo = round_of(schema)["properties"]["photos"]["items"]["properties"]
         photo["media_format"]["enum"].append("webp")
         self.fixture.register(schema)
-        self.assertRefused(self.fixture.check(), "media_format", "closed enum")
+        self.assertRefused(self.fixture.check(self.base), "media_format", "closed enum")
 
     def test_a_field_dropped_that_a_consumer_requires_fails(self):
         schema = revision_three(self.v2)
         round_of(schema)["properties"].pop("bid_ends_at")
         round_of(schema)["required"].remove("bid_ends_at")
         self.fixture.register(schema)
-        self.assertRefused(self.fixture.check(), "requires public_auction.rounds[].bid_ends_at")
+        self.assertRefused(self.fixture.check(self.base), "requires public_auction.rounds[].bid_ends_at")
 
     def test_a_registered_revision_carries_the_major_not_its_own_number(self):
         self.fixture.register(revision_three(self.v2), schema_version=f"{SUBJECT}.v3")
-        self.assertRefused(self.fixture.check(), "schema_version must be", f"{SUBJECT}.v1")
+        self.assertRefused(self.fixture.check(self.base), "schema_version must be", f"{SUBJECT}.v1")
 
     def test_a_registered_revision_declares_its_optional_schema_revision(self):
         schema = copy.deepcopy(self.v2)
         schema["properties"].pop("schema_revision", None)
         self.fixture.register(schema)
-        self.assertRefused(self.fixture.check(), "schema_revision")
-
-    def test_no_legacy_revision_after_a_registered_one(self):
-        self.fixture.register(revision_three(self.v2))
-        registry = self.fixture.registry()
-        number = self.fixture.current() + 1
-        registry["subjects"][0]["revisions"].append({**registry["subjects"][0]["revisions"][1], "revision": number})
-        self.fixture.write("contracts/schema-registry/registry.json", registry)
-        self.fixture.write(f"contracts/schema-registry/parcel_public_auction_by_pnu/1/{number}.schema.json", self.v2)
-        self.assertRefused(self.fixture.check(), "legacy revision follows")
+        self.assertRefused(self.fixture.check(self.base), "schema_revision")
 
     def test_an_owner_surface_is_a_serving_block_and_never_a_lane_too(self):
         # Root ADR-0456: a document not by PNU is owned by a top-level block of the connection contract.
@@ -216,39 +218,32 @@ class Compatibility(unittest.TestCase):
             registry = self.fixture.registry()
             registry["subjects"][0]["owner"] = owner
             self.fixture.write("contracts/schema-registry/registry.json", registry)
-            self.assertRefused(self.fixture.check(), "owner.surface")
+            self.assertRefused(self.fixture.check(self.base), "owner.surface")
 
-    def test_a_new_major_may_not_take_a_legacy_string(self):
-        # Major 2 would be `...v2`, the string revision 2 of major 1 was served under.
-        registry = self.fixture.registry()
-        entry = registry["subjects"][0]
-        entry["major"] = 2
-        number = registry_tool.current({**entry, "major": 1})["revision"] + 1
-        entry["revisions"].append({"major": 2, "revision": number, "schema_version": f"{SUBJECT}.v2",
-                                   "decision": "docs/adr/0336-x.md", "reason": "a breaking change"})
-        self.fixture.write("contracts/schema-registry/registry.json", registry)
+    def test_a_new_major_may_not_take_a_string_stored_documents_carry(self):
+        # Major 2 would be `...v2`, the string the documents of major 1's revision 2 were served under.
         schema = revision_three(self.v2)
         schema["properties"]["schema_version"]["enum"] = [f"{SUBJECT}.v2"]
-        self.fixture.write(f"contracts/schema-registry/parcel_public_auction_by_pnu/2/{number}.schema.json", schema)
-        self.assertRefused(self.fixture.check(), "is a legacy string of major 1")
+        self.fixture.register(schema, major=2, aliases=[])
+        self.assertRefused(self.fixture.check(self.base), "is one stored documents of major 1 carry")
 
     def test_a_keyword_outside_the_subset_fails(self):
         schema = revision_three(self.v2)
         schema["additionalProperties"] = False
         self.fixture.register(schema)
-        self.assertRefused(self.fixture.check(), "additionalProperties", "outside the registry's subset")
+        self.assertRefused(self.fixture.check(self.base), "additionalProperties", "outside the registry's subset")
 
     def test_a_lane_line_that_states_its_version_by_hand_fails(self):
         contract = json.loads((self.fixture.platform / "config/r2-connections.contract.json").read_text(encoding="utf-8"))
         contract["by_pnu_lanes"]["parcel-public-auction"]["document_schema_version"] = f"{SUBJECT}.v2"
         self.fixture.write("config/r2-connections.contract.json", contract)
-        self.assertRefused(self.fixture.check(), "states ['document_schema_version']")
+        self.assertRefused(self.fixture.check(self.base), "states ['document_schema_version']")
 
     def test_a_source_file_that_spells_the_wire_string_fails(self):
         (self.fixture.tmp / "web.ts").write_text(f'z.enum(["{SUBJECT}.v1", "{SUBJECT}.v2"])\n', encoding="utf-8")
         (self.fixture.tmp / "web.test.ts").write_text(f'"{SUBJECT}.v1"\n', encoding="utf-8")
         git(self.fixture.tmp, "add", "-A")
-        failures = self.fixture.check()
+        failures = self.fixture.check(self.base)
         self.assertRefused(failures, "web.ts", "by hand")
         self.assertFalse(any("web.test.ts" in f for f in failures), failures)
 
@@ -259,7 +254,7 @@ class Compatibility(unittest.TestCase):
         hosts = self.fixture.platform / registry_tool.HOST_SCHEMAS
         self.assertIn("pub const PARCEL_DOCUMENT_SCHEMA_VERSION", hosts.read_text(encoding="utf-8"))
         hosts.write_text("// edited by hand\n", encoding="utf-8")
-        self.assertRefused(self.fixture.check(), "is not what the registry generates")
+        self.assertRefused(self.fixture.check(self.base), "is not what the registry generates")
 
     def test_a_lane_s_new_revision_is_compiled_in_for_the_verdict(self):
         # A takeover verdict validates every document against its lane's current revision, compiled
@@ -271,52 +266,66 @@ class Compatibility(unittest.TestCase):
         after = hosts.read_text(encoding="utf-8")
         self.assertIn(f"parcel_public_auction_by_pnu/1/{self.fixture.current()}.schema.json", after)
         hosts.write_text(before, encoding="utf-8")
-        self.assertRefused(self.fixture.check(), "is not what the registry generates")
+        self.assertRefused(self.fixture.check(self.base), "is not what the registry generates")
 
     def test_only_a_host_lane_has_parts_and_one_subject_each(self):
         registry = self.fixture.registry()
         registry["subjects"][0]["owner"]["part"] = "page"
         self.fixture.write("contracts/schema-registry/registry.json", registry)
-        self.assertRefused(self.fixture.check(), "only a host lane's documents have parts")
+        self.assertRefused(self.fixture.check(self.base), "only a host lane's documents have parts")
         registry = self.fixture.registry()
         parcel = next(e for e in registry["subjects"] if e["owner"].get("lane") == "parcel")
         registry["subjects"].append({**copy.deepcopy(parcel), "subject": "foundation-platform.parcel_twice"})
         self.fixture.write("contracts/schema-registry/registry.json", registry)
-        self.assertRefused(self.fixture.check(), "two subjects name the same owner lane")
+        self.assertRefused(self.fixture.check(self.base), "two subjects name the same owner lane")
 
 
-class AppendOnly(unittest.TestCase):
+class Evolution(unittest.TestCase):
+    """A subject keeps one revision; a change replaces it with the next (standard schema evolution)."""
+
     def setUp(self):
         self.fixture = Fixture()
-        self.base = subprocess.run(["git", "-C", str(self.fixture.tmp), "rev-parse", "HEAD"],
-                                   capture_output=True, text=True, check=True).stdout.strip()
+        self.base = self.fixture.head()
 
     def tearDown(self):
         self.fixture.close()
 
-    def test_a_new_revision_passes(self):
-        self.fixture.register(revision_three(self.fixture.schema(self.fixture.current())))
+    def refused(self, *words):
+        failures = self.fixture.check(self.base)
+        self.assertTrue(any(all(w in f for w in words) for f in failures), failures)
+
+    def test_the_next_revision_replaces_the_current_one(self):
+        old = self.fixture.current()
+        self.fixture.register(revision_three(self.fixture.schema(old)))
         self.fixture.commit()
         self.assertEqual(self.fixture.check(self.base), [])
+        self.assertFalse((self.fixture.platform / f"contracts/schema-registry/parcel_public_auction_by_pnu/1/{old}.schema.json").exists())
 
-    def test_an_edited_schema_file_fails(self):
-        schema = self.fixture.schema(2)
+    def test_a_schema_edited_under_its_own_revision_fails(self):
+        schema = self.fixture.schema(self.fixture.current())
         schema["description"] = "edited"
-        self.fixture.write("contracts/schema-registry/parcel_public_auction_by_pnu/1/2.schema.json", schema)
-        self.fixture.commit()
-        self.assertTrue(any("never changes" in f for f in self.fixture.check(self.base)))
+        self.fixture.write(f"contracts/schema-registry/parcel_public_auction_by_pnu/1/{self.fixture.current()}.schema.json", schema)
+        self.refused("a change is the next revision")
 
-    def test_an_edited_revision_entry_fails(self):
-        registry = self.fixture.registry()
-        registry["subjects"][0]["revisions"][1]["reason"] = "rewritten"
-        self.fixture.write("contracts/schema-registry/registry.json", registry)
-        self.fixture.commit()
-        self.assertTrue(any("merged revision changed" in f for f in self.fixture.check(self.base)))
+    def test_a_skipped_revision_number_fails(self):
+        self.fixture.register(revision_three(self.fixture.schema(self.fixture.current())), step=2)
+        self.refused("a change is the next revision")
 
     def test_a_revision_added_as_legacy_fails(self):
         self.fixture.register(revision_three(self.fixture.schema(self.fixture.current())), legacy=True)
-        self.fixture.commit()
-        self.assertTrue(any("added as legacy" in f for f in self.fixture.check(self.base)))
+        self.refused("added as legacy")
+
+    def test_a_dropped_alias_fails(self):
+        schema = revision_three(self.fixture.schema(self.fixture.current()))
+        schema["properties"]["schema_version"]["enum"] = [f"{SUBJECT}.v1"]
+        self.fixture.register(schema, aliases=[])
+        self.refused("no longer reads", f"{SUBJECT}.v2")
+
+    def test_a_removed_subject_fails(self):
+        registry = self.fixture.registry()
+        registry["subjects"] = registry["subjects"][1:]
+        self.fixture.write("contracts/schema-registry/registry.json", registry)
+        self.refused("removed from the registry")
 
 
 class CanIDeploy(unittest.TestCase):

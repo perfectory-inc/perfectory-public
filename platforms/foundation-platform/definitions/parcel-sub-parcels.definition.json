@@ -284,15 +284,13 @@
         "lane": "parcel-sub-parcels",
         "producer": "crates/publisher/foundation-publisher-silver/src/building_sub_parcel_stage.rs"
       },
-      "revisions": [
-        {
-          "major": 1,
-          "revision": 1,
-          "schema_version": "foundation-platform.parcel_sub_parcels_by_pnu.v1",
-          "decision": "docs/adr/0399-a-parcel-shows-its-demolished-buildings-and-the-buildings-that-also-stand-on-it.md",
-          "reason": "the first document: a parcel's 부속지번 links from both ends, from silver.building_register_sub_parcel"
-        }
-      ],
+      "revision": {
+        "major": 1,
+        "revision": 1,
+        "schema_version": "foundation-platform.parcel_sub_parcels_by_pnu.v1",
+        "decision": "docs/adr/0399-a-parcel-shows-its-demolished-buildings-and-the-buildings-that-also-stand-on-it.md",
+        "reason": "the first document: a parcel's 부속지번 links from both ends, from silver.building_register_sub_parcel"
+      },
       "consumers": [
         {
           "name": "pack-lane-document",

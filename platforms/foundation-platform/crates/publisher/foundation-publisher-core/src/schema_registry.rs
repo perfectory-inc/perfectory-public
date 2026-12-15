@@ -2,15 +2,17 @@
 //! connection contract is, from the bytes compiled in.
 //!
 //! A registered subject's document names its subject and major in `schema_version`
-//! (`<subject>.v<major>`) and its revision in `schema_revision`; a revision served before the
-//! registry keeps its old string as a frozen alias of its major. Every reader here (the bake's
+//! (`<subject>.v<major>`) and its revision in `schema_revision`; the strings documents were served
+//! under before the registry stay readable as the revision's `aliases`. A subject keeps one revision,
+//! the one its producer writes (root ADR-0336, 2026-12-15 addendum). Every reader here (the bake's
 //! patch decision, the serving monitor, the manifest record, the gateway ask before a new major)
 //! takes the subject and the major from this file and nothing else, so a revision of the same major
-//! changes no reader. `scripts/schema_registry.py check` holds the file to its rules (FULL
-//! compatibility within a major, append-only revisions); this module trusts what that check passed.
+//! changes no reader. `scripts/schema_registry.py check` holds the file to its rules (a change is
+//! the next revision, FULL compatible within the major); this module trusts what that check passed.
 
-use std::sync::OnceLock;
+use std::{collections::BTreeMap, sync::OnceLock};
 
+use anyhow::Context;
 use serde::Deserialize;
 
 const REGISTRY: &str = include_str!("../../../../contracts/schema-registry/registry.json");
@@ -29,9 +31,7 @@ pub struct Subject {
     /// The major the producer writes now.
     pub major: u32,
     owner: Owner,
-    revisions: Vec<Revision>,
-    #[serde(skip)]
-    current: Revision,
+    revision: Revision,
 }
 
 /// Who writes the subject's documents: a by-PNU lane, or a serving surface that is a top-level block
@@ -45,7 +45,7 @@ struct Owner {
     part: Option<String>,
 }
 
-/// One revision of a subject.
+/// The revision of a subject its producer writes.
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Revision {
     pub major: u32,
@@ -55,48 +55,35 @@ pub struct Revision {
     /// Served before the registry under its own string, which stays an alias of its major.
     #[serde(default)]
     pub legacy: bool,
+    /// The other strings of the major that stored documents were served under before the registry.
+    #[serde(default)]
+    pub aliases: Vec<String>,
 }
 
 impl Subject {
-    /// The revision the producer writes: the newest of the subject's major (found when the
-    /// registry is read, which refuses a major without one).
+    /// The revision the producer writes, the subject's only one.
     #[must_use]
     pub const fn current(&self) -> &Revision {
-        &self.current
+        &self.revision
     }
 
-    /// Every `schema_version` a document of `major` may carry: `<subject>.v<major>`, then the
-    /// legacy strings its revisions were served under.
+    /// Every `schema_version` a document of the subject may carry: `<subject>.v<major>`, the string
+    /// the producer writes, then the aliases documents were served under before the registry.
     #[must_use]
-    pub fn wire_versions(&self, major: u32) -> Vec<String> {
-        let mut found = vec![format!("{}.v{major}", self.subject)];
-        for revision in self.revisions.iter().filter(|r| r.major == major) {
-            if !found.contains(&revision.schema_version) {
-                found.push(revision.schema_version.clone());
+    pub fn wire_versions(&self) -> Vec<String> {
+        let mut found = vec![format!("{}.v{}", self.subject, self.major)];
+        for string in std::iter::once(&self.revision.schema_version).chain(&self.revision.aliases) {
+            if !found.contains(string) {
+                found.push(string.clone());
             }
         }
         found
     }
 
-    /// Every major the registry lists: what a reader of the subject reads.
-    ///
-    /// shortcut: one live major per subject until a breaking change; a second major then lists both
-    /// until the old one's documents are gone, and the registry gains a way to retire one.
+    /// Whether a `schema_version` is one of this subject's.
     #[must_use]
-    pub fn majors(&self) -> Vec<u32> {
-        let mut majors = self.revisions.iter().map(|r| r.major).collect::<Vec<_>>();
-        majors.dedup();
-        majors
-    }
-
-    /// The major a `schema_version` names, when it is one of this subject's.
-    #[must_use]
-    pub fn major_of(&self, schema_version: &str) -> Option<u32> {
-        self.majors().into_iter().find(|major| {
-            self.wire_versions(*major)
-                .iter()
-                .any(|v| v == schema_version)
-        })
+    pub fn reads(&self, schema_version: &str) -> bool {
+        self.wire_versions().iter().any(|v| v == schema_version)
     }
 
     /// What the producer writes in `schema_revision`: the current revision, once it is one the
@@ -112,21 +99,17 @@ fn registry() -> anyhow::Result<&'static Registry> {
     static PARSED: OnceLock<Result<Registry, String>> = OnceLock::new();
     PARSED
         .get_or_init(|| {
-            let mut registry: Registry = serde_json::from_str(REGISTRY)
+            let registry: Registry = serde_json::from_str(REGISTRY)
                 .map_err(|error| format!("invalid schema registry: {error}"))?;
-            for subject in &mut registry.subjects {
-                subject.current = subject
-                    .revisions
-                    .iter()
-                    .rev()
-                    .find(|revision| revision.major == subject.major)
-                    .cloned()
-                    .ok_or_else(|| {
-                        format!(
-                            "{}: major {} has no revision",
-                            subject.subject, subject.major
-                        )
-                    })?;
+            if let Some(subject) = registry
+                .subjects
+                .iter()
+                .find(|subject| subject.revision.major != subject.major)
+            {
+                return Err(format!(
+                    "{}: major {} is not its revision's major {}",
+                    subject.subject, subject.major, subject.revision.major
+                ));
             }
             if registry.schema_version != 1 {
                 return Err(format!(
@@ -161,9 +144,59 @@ pub fn lane_document_schema(lane: &str) -> Option<&'static str> {
         .map(|(_, schema)| *schema)
 }
 
-/// What a gateway that reads every major the registry lists for `lane` answers in its
+/// Holds one rendered document of `lane` to the JSON Schema of its subject's current revision (root
+/// ADR-0336, 2026-12-15 addendum): every document the bake renders passes here before it is written,
+/// so a document the registry does not promise fails the run with its key. A lane the registry lists
+/// no document schema for (the building lane) is not held.
+///
+/// # Errors
+/// Refuses a document that is not JSON or that the schema refuses, naming `key`, the first refusal
+/// and where it is; or a lane schema that does not compile.
+pub fn hold_lane_document(lane: &str, key: &str, document: &[u8]) -> anyhow::Result<()> {
+    let Some(validator) = lane_validators()?.get(lane) else {
+        return Ok(());
+    };
+    let value: serde_json::Value = serde_json::from_slice(document)
+        .with_context(|| format!("{lane} {key}: the document is not JSON"))?;
+    // The first refusal, as text, before `value` goes: a refusal borrows the value it is about.
+    let refused = validator
+        .iter_errors(&value)
+        .next()
+        .map(|error| format!("{error} at {}", error.instance_path()));
+    refused.map_or(Ok(()), |why| {
+        Err(anyhow::anyhow!(
+            "{lane} {key}: the document is not what its schema promises: {why}"
+        ))
+    })
+}
+
+/// Each listed lane's validator, compiled once from the schemas the release compiled in.
+fn lane_validators() -> anyhow::Result<&'static BTreeMap<&'static str, jsonschema::Validator>> {
+    static COMPILED: OnceLock<Result<BTreeMap<&'static str, jsonschema::Validator>, String>> =
+        OnceLock::new();
+    COMPILED
+        .get_or_init(|| {
+            crate::host_document_schemas::LANE_DOCUMENT_SCHEMAS
+                .iter()
+                .map(|(lane, text)| {
+                    let schema: serde_json::Value =
+                        serde_json::from_str(text).map_err(|error| {
+                            format!("the {lane} lane's schema is not JSON: {error}")
+                        })?;
+                    let validator = jsonschema::validator_for(&schema).map_err(|error| {
+                        format!("the {lane} lane's schema does not compile: {error}")
+                    })?;
+                    Ok((*lane, validator))
+                })
+                .collect()
+        })
+        .as_ref()
+        .map_err(|error| anyhow::anyhow!("{error}"))
+}
+
+/// What a gateway that reads the major the registry lists for `lane` answers in its
 /// capabilities' `document_schemas` (the Worker's `documentSchemas`): the subject's name to its
-/// majors, empty for a lane the registry does not list.
+/// major, empty for a lane the registry does not list.
 ///
 /// # Errors
 /// Returns an error when the registry cannot be read.
@@ -171,7 +204,7 @@ pub fn document_schemas(
     lane: &str,
 ) -> anyhow::Result<std::collections::BTreeMap<String, Vec<u32>>> {
     Ok(subject_of_lane(lane)?
-        .map(|subject| (subject.subject.clone(), subject.majors()))
+        .map(|subject| (subject.subject.clone(), vec![subject.major]))
         .into_iter()
         .collect())
 }
@@ -200,15 +233,16 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("the registry lists the public auction subject"))?;
         let name = "foundation-platform.parcel_public_auction_by_pnu";
         assert_eq!(subject.subject, name);
-        assert_eq!(subject.majors(), [1]);
+        assert_eq!(subject.major, 1);
         assert_eq!(
-            subject.wire_versions(1),
+            subject.wire_versions(),
             [format!("{name}.v1"), format!("{name}.v2")]
         );
-        // 2026-10-29: v2 was an optional field added to v1, so it is major 1, revision 2.
-        assert_eq!(subject.major_of(&format!("{name}.v2")), Some(1));
-        assert_eq!(subject.major_of(&format!("{name}.v1")), Some(1));
-        assert_eq!(subject.major_of(&format!("{name}.v3")), None);
+        // 2026-10-29: v2 was an optional field added to v1, so it is major 1, and its stored
+        // documents keep their string as an alias.
+        assert!(subject.reads(&format!("{name}.v2")));
+        assert!(subject.reads(&format!("{name}.v1")));
+        assert!(!subject.reads(&format!("{name}.v3")));
         // 2026-10-29 (root ADR-0340): revision 3 is the first the registry made, so it is written
         // as `<subject>.v1` and its documents carry schema_revision 3; 2026-11-06 (root ADR-0424)
         // revision 4 adds each photo's original, written the same way.
@@ -237,6 +271,29 @@ mod tests {
             );
         }
         assert!(lane_document_schema("building").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn a_document_its_schema_refuses_fails_with_its_key() -> anyhow::Result<()> {
+        assert_eq!(
+            lane_validators()?.len(),
+            crate::host_document_schemas::LANE_DOCUMENT_SCHEMAS.len()
+        );
+        let refused = hold_lane_document(
+            "parcel-public-auction",
+            "9999900000000000001",
+            br#"{"schema_version":"other"}"#,
+        )
+        .err()
+        .ok_or_else(|| anyhow::anyhow!("a wrong schema_version is refused"))?;
+        assert!(
+            refused.to_string().contains("9999900000000000001"),
+            "{refused}"
+        );
+        assert!(hold_lane_document("parcel-public-auction", "k", b"not json").is_err());
+        // A lane the registry lists no schema for is not held.
+        hold_lane_document("building", "k", b"{}")?;
         Ok(())
     }
 }
