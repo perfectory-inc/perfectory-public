@@ -25,10 +25,14 @@ schema:
         physicalType: "long"
         logicalType: "integer"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 1
       - name: "sha256"
         physicalType: "string"
         logicalType: "string"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 2
       - name: "file_sequence"
         physicalType: "int"
         logicalType: "integer"
@@ -94,6 +98,19 @@ schema:
         description: "append_only"
       - type: "text"
         description: "(notice_sequence, sha256, source_snapshot_id) unique"
+      - type: "library"
+        metric: "duplicateValues"
+        arguments:
+          properties:
+            - "notice_sequence"
+            - "sha256"
+        mustBe: 0
+        description: "one current row per key"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-industrial-complex-notice-attachment"
@@ -110,3 +127,5 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "source-ilis"
+  - property: "currentRowsSql"
+    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY notice_sequence, sha256 ORDER BY source_snapshot_id DESC NULLS LAST, source_line_number DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1"

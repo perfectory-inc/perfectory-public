@@ -198,3 +198,30 @@ ADR-0145)에 짝이 없는 코드 아래의 행을 센다. 하나라도 있으�
   - 이력 원천(멸실은 2003 년까지)이 이 규칙에 걸려 제 적재 전체를 멈추는 것은 그 결정과 맞지 않는다.
 - 셈은 사라지지 않는다. 같은 보고(검사의 metadata)에 `unplaced_reason: registry_pending` 과 행 수(`unpaired_rows`)·코드(`codes`)가 그대로 남는다.
 - 원천이 다리를 지나면 그 행의 이유별 셈은 다리의 보고(`place_link_stage::link_counts`, 시도마다 `reason:<이유>`)가 낸다.
+
+## 덧붙임 2026-12-15: 모든 표가 늘 지니는 검사 셋 — 옛·새 비교(T17) 관문을 대신한다 (W121g, 코디네이터 msg_4b9253c52941)
+
+**배경.**
+- 사장(12-15): 옛(Basin)·새(Lakekeeper) 비교는 더 이상 관문이 아니다. AWS 가 쓴 것이 정본이다.
+- 대신 모든 표가 새 쪽에서 표준 Dagster 자산 검사를 영원히 지닌다. 표마다 코드를 쓰지 않고 공유 부품 하나로 한다.
+
+**결정.**
+- 계약 생성기(`scripts/catalog/render-data-contracts.py`)가 레이크하우스 계약에서 표 단위 규칙 셋을 ODCS 에 적는다. `contract_rules.health_rules` 가 그것을 읽고, 검사를 선언하는 곳은 지금처럼 그 한 곳이다.
+
+  | 검사 | ODCS 규칙 | 붙는 표 | 관문(수치 정본) | 심각도 |
+  |---|---|---|---|---|
+  | `contract_key_unique` | library `duplicateValues`. 키 칸은 `primaryKey` | 현재 행 키가 있는 표(134). `keep_ties` 표는 행 전체가 키 | `table_key_unique` | WARN |
+  | `contract_rows_by_sido` | custom `rows_by_sido` | 전부(185). 코드 칸(`pnu`·`legal_dong_code`·`sigungu_code`·`sido_code`)의 앞 두 자리로 시도를 가린다. 없으면 표 하나가 한 무리 | `table_rows_by_sido` | ERROR(막음) |
+  | `contract_resolution` | custom `resolution` | 해석기 칸(`place_id` 또는 `pnu`)이 있는 표(110). `gold.place_link` 는 `source` 마다, `method_kind = inferred` 를 추정으로 센다 | `parcel_source_resolution` | WARN |
+
+- 평가는 공유 부품 하나다. `orchestration/dagster/table_health.py` 가 SQL 과 판정을 맡고, `data-quality-check.check_table_health` 가 그것을 부른다. AWS 적재 레인의 계약 검사(`collect_lane.contract_checks`)가 적재 뒤에 돌린다.
+- 현재 행은 계약의 SQL 규칙 하나(`current_rows_sql`, ODCS `customProperties.currentRowsSql`)로 센다.
+- 직전 평가는 Dagster 이벤트 기록의 검사 metadata 다. 따로 저장하지 않는다. 같은 스냅숏을 같은 규칙으로 센 평가가 있으면 다시 세지 않고 그 결과를 다시 낸다.
+- 공식 코드 변경표가 시도를 옮겼으면(전남·광주 → 12) 사라진 옛 시도의 행을 새 시도로 센다. 레인이 변경표를 읽지 못하면 사라진 시도는 실패하고, metadata `renumbering` 이 그 이유를 적는다.
+- `place_identity_checks.judge` 는 `table_health.judge` 로 옮겼다. 해석 판정은 한 곳이다.
+
+**아직 하지 않은 것.**
+- 시도별 행 수를 입력과 견주는 것: 다음 PR. 입력이 표인 레인에서만 셀 수 있어, 레인 선언의 읽는 표가 필요하다.
+- `table_key_unique` 는 WARN 으로 시작한다. 첫 평가들로 오늘의 동률을 본 뒤 ERROR 로 올린다(관문 목록의 `severity` 한 줄).
+- `table_rows_by_sido` 의 2%·100행은 측정 없이 정했다. 첫 몇 주의 평가로 다시 읽는다(이유는 관문 목록에 있다).
+

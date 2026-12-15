@@ -96,6 +96,11 @@ schema:
         description: "row_digest contains content only"
       - type: "text"
         description: "published_at_utc is present"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "gold-real-transaction-region-stats"

@@ -96,6 +96,12 @@ schema:
         description: "(court_office_code, case_no, object_seq, source_snapshot_id) unique"
       - type: "text"
         description: "a case's rows of one read are appended together, only when its list changed"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+          property: "legal_dong_code"
+        description: "no 시도 loses its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-court-auction-case-object"

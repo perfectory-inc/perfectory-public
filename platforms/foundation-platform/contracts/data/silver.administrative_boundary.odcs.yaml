@@ -81,6 +81,11 @@ schema:
         description: "geometry_checksum_sha256 is 64 lowercase hex"
       - type: "text"
         description: "append_only"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-administrative-boundary"

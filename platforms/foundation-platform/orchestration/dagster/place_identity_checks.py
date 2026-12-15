@@ -22,16 +22,15 @@ The current rows are the contract's (publish_checks.current_rows_sql); no table 
 
 import datetime
 import json
-import math
 
 from dagster import AssetCheckKey, AssetCheckResult, DagsterEventType, MetadataValue
 
 import dual_run
 import publish_checks
+import table_health
 import unit_price_checks
 from asset_checks import Kind
 
-import acceptance_gates  # noqa: E402  (publish_checks puts the Spark jobs directory on the path)
 import platform_contracts  # noqa: E402
 
 REASON = "pnu_unresolved_reason"
@@ -52,30 +51,10 @@ def resolution_sql(table):
             f"(SELECT pnu IS NOT NULL AS resolved, {reason} AS reason, count(*) AS n FROM ({current}) GROUP BY 1, 2)")
 
 
-def noise_bound(added, previous_share):
-    """Newly unresolved rows the added rows explain as chance, at the previous rate."""
-    spread = math.sqrt(max(added, 0) * previous_share * (1 - previous_share))
-    return max(acceptance_gates.argument(GATE, "newly_unresolved_floor"),
-               acceptance_gates.argument(GATE, "noise_sigmas") * spread)
-
-
-def judge(now, previous):
-    """(passed, findings) of this evaluation (rows, resolved) against the previous one or None."""
-    rows, resolved = now
-    share = resolved / rows if rows else 0.0
-    findings = {"rows": rows, "resolved": resolved, "resolved_share": round(share, 4)}
-    if previous is None or not previous[0]:
-        return True, findings
-    before_rows, before_resolved = previous
-    before_share = before_resolved / before_rows
-    added = rows - before_rows
-    # Rows unresolved now beyond those the previous unresolved and the added rows at its rate explain.
-    newly = (rows - resolved) - (before_rows - before_resolved) - max(added, 0) * (1 - before_share)
-    findings.update(previous_rows=before_rows, previous_resolved=before_resolved,
-                    previous_share=round(before_share, 4), newly_unresolved=round(newly),
-                    noise_bound=round(noise_bound(added, before_share)))
-    dropped = not acceptance_gates.threshold(GATE, "resolved_share_drop").admits(before_share - share)
-    return not (dropped or newly > noise_bound(added, before_share)), findings
+# The judgment of one evaluation against the one before is the shared table checks' (table_health.py, root ADR-0609
+# addendum 2026-12-15): every Lakekeeper table's resolution check reads the same numbers the same way.
+judge = table_health.judge
+noise_bound = table_health.noise_bound
 
 
 def previous_counts(instance, key):

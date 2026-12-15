@@ -86,6 +86,11 @@ schema:
         description: "predecessor_pnu is empty only for pending"
       - type: "text"
         description: "polygon overlap is never evidence"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-parcel-lineage"

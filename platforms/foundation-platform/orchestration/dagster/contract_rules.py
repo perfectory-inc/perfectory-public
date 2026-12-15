@@ -8,7 +8,9 @@ location, whose load lanes run them after each materialization of a table of the
 - `contract_allowed_values_<column>`, one per `invalidValues` rule: every present value of the column is one of its
   `validValues`;
 - `contract_region_codes_paired`, when it is a Silver table keyed by `pnu`: no row's PNU is under an abolished
-  법정동 code the change table has no pair for.
+  법정동 code the change table has no pair for;
+- `contract_key_unique`, `contract_rows_by_sido` and `contract_resolution`, its table-level rules (health_rules): the
+  checks every table carries after each load (table_health.py, root ADR-0609 addendum 2026-12-15).
 """
 
 import functools
@@ -21,6 +23,10 @@ PREFIX = "contract_"
 COLUMNS_PRESENT = PREFIX + "columns_present"
 ALLOWED_VALUES = PREFIX + "allowed_values"
 REGION_CODES_PAIRED = PREFIX + "region_codes_paired"
+# The checks every table carries (root ADR-0609 addendum 2026-12-15; table_health.py): its schema-level rules.
+KEY_UNIQUE = PREFIX + "key_unique"
+ROWS_BY_SIDO = PREFIX + "rows_by_sido"
+RESOLUTION = PREFIX + "resolution"
 PNU = "pnu"
 
 
@@ -39,6 +45,22 @@ def has_region_rule(table):
         prop["name"] == PNU for prop in table.get("properties") or [])
 
 
+def health_rules(table):
+    """{check: what it reads} of a contract's table-level rules: `duplicateValues` (its key columns), and this
+    platform's custom rules (engine `foundation`) by their `implementation.check`."""
+    found = {}
+    for rule in table.get("quality") or []:
+        if rule.get("type") == "library" and rule.get("metric") == "duplicateValues":
+            found[KEY_UNIQUE] = {"properties": list(rule["arguments"]["properties"])}
+        elif rule.get("type") == "custom" and rule.get("engine") == "foundation":
+            implementation = dict(rule["implementation"])
+            check = PREFIX + implementation.pop("check")
+            if check not in (ROWS_BY_SIDO, RESOLUTION):
+                raise ValueError(f"{table['physicalName']}: no check reads the rule {check}")
+            found[check] = implementation
+    return found
+
+
 def rules_of(contract):
     """(physical table, the checks its contract's machine rules make), in the file's column order; a
     column with two allowed-values rules is one check."""
@@ -48,6 +70,7 @@ def rules_of(contract):
     checks += [allowed_values_check(prop["name"]) for prop in properties
                for rule in prop.get("quality") or [] if is_allowed_values(rule)]
     checks += [REGION_CODES_PAIRED] if has_region_rule(table) else []
+    checks += list(health_rules(table))
     return table["physicalName"], list(dict.fromkeys(checks))
 
 

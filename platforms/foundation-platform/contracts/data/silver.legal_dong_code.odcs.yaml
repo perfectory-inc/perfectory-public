@@ -78,6 +78,11 @@ schema:
         description: "region_cd is 10 digits"
       - type: "text"
         description: "status is 존재 or 폐지"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "reference-legal-dong-code-snapshot"

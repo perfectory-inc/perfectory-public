@@ -84,6 +84,11 @@ schema:
         description: "(court_office_code, case_no, property_seq, object_seq, annex_seq, source_snapshot_id) unique"
       - type: "text"
         description: "a property's rows of one read are appended together, only when its list changed"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-court-auction-item-annex"

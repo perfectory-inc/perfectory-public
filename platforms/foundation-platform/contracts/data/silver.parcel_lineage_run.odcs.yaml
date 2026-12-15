@@ -60,6 +60,11 @@ schema:
         description: "one marker per bundle (an edition pair and one sido of the later edition) and derivation, written after its rows, a row_count of 0 included"
       - type: "text"
         description: "a bundle's readers read the rows of its latest marker whose rows the lineage holds in full (parcel_lineage_stage::current_lineage, root ADR-0645 2026-12-09 addendum)"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-parcel-lineage-run"

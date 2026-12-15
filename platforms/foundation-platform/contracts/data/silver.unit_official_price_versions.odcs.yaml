@@ -25,6 +25,8 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 1
       - name: "pnu"
         physicalType: "string"
         logicalType: "string"
@@ -41,6 +43,8 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 2
       - name: "price_won"
         physicalType: "long"
         logicalType: "integer"
@@ -82,6 +86,26 @@ schema:
         description: "source_snapshot_id_not_null"
       - type: "text"
         description: "source_record_id_not_null"
+      - type: "library"
+        metric: "duplicateValues"
+        arguments:
+          properties:
+            - "mgm_bldrgst_pk"
+            - "base_date"
+        mustBe: 0
+        description: "one current row per key"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+          property: "pnu"
+        description: "no 시도 loses its current rows to a load"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "resolution"
+          identity: "pnu"
+        description: "the rows with a pnu and those placed by an inferred method do not worsen"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-unit-official-price-versions"
@@ -99,3 +123,5 @@ customProperties:
       - "base_date"
   - property: "upstreamDatasets"
     value: []
+  - property: "currentRowsSql"
+    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgm_bldrgst_pk, base_date ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"

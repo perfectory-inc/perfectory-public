@@ -108,6 +108,11 @@ schema:
         description: "(court_office_code, case_no, round_seq, tenant_seq, source_snapshot_id) unique"
       - type: "text"
         description: "no person's name or resident number (root ADR-0575 §6)"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-court-auction-survey-tenant"

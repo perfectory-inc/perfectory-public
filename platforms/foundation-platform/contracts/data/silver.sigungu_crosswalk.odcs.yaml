@@ -72,6 +72,11 @@ schema:
         description: "a sido row names 2-digit codes and a sigungu row 5-digit codes"
       - type: "text"
         description: "one build names one change table snapshot"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-sigungu-crosswalk"

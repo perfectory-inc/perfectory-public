@@ -74,6 +74,11 @@ schema:
         description: "a case's rows of one read are appended together, only when its list changed"
       - type: "text"
         description: "free text masked by courtauction-go-kr.contract.json personal_names (root ADR-0540 §4)"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-court-auction-appraisal-point"

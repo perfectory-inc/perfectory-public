@@ -25,18 +25,24 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 1
         partitioned: true
         partitionKeyPosition: 1
       - name: "scope"
         physicalType: "string"
         logicalType: "string"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 2
         partitioned: true
         partitionKeyPosition: 2
       - name: "row_key"
         physicalType: "string"
         logicalType: "string"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 3
       - name: "vintage_date"
         physicalType: "date"
         logicalType: "date"
@@ -96,6 +102,28 @@ schema:
         description: "of the current rows: method_kind is official or inferred"
       - type: "text"
         description: "of the current rows: row_digest contains content only"
+      - type: "library"
+        metric: "duplicateValues"
+        arguments:
+          properties:
+            - "source"
+            - "scope"
+            - "row_key"
+        mustBe: 0
+        description: "one current row per key"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "resolution"
+          identity: "place_id"
+          estimated: "method_kind"
+          group: "source"
+        description: "the rows with a place_id and those placed by an inferred method do not worsen"
 customProperties:
   - property: "pipelineGraphNode"
     value: "gold-place-link"
@@ -114,3 +142,5 @@ customProperties:
       - "gold.place_id_registry"
       - "silver.building_register_title"
       - "silver.land_characteristic"
+  - property: "currentRowsSql"
+    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY source, scope, row_key ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"

@@ -110,6 +110,11 @@ schema:
         description: "append_only"
       - type: "text"
         description: "(court_office_code, department_code, sale_date, bid_kind_code, list, list_seq, source_snapshot_id) unique"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-court-auction-sale-notice-item"

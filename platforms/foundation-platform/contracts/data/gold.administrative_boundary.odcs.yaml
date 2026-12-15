@@ -25,6 +25,8 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 1
       - name: "scope_kind"
         physicalType: "string"
         logicalType: "string"
@@ -97,6 +99,18 @@ schema:
         description: "of the current rows: geometry_checksum_sha256 is 64 lowercase hex"
       - type: "text"
         description: "of the current rows: row_digest contains content only"
+      - type: "library"
+        metric: "duplicateValues"
+        arguments:
+          properties:
+            - "administrative_unit_id"
+        mustBe: 0
+        description: "one current row per key"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "gold-administrative-boundary-served-versions"
@@ -114,3 +128,5 @@ customProperties:
       - "silver.administrative_boundary"
       - "silver.legal_dong_code"
       - "silver.map_edit_ledger"
+  - property: "currentRowsSql"
+    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY administrative_unit_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"

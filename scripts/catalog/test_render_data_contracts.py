@@ -62,7 +62,35 @@ class TheRenderedContracts(unittest.TestCase):
             (table,) = doc["schema"]
             self.assertEqual([p["name"] for p in table["properties"]], [c["name"] for c in contract["columns"]])
             self.assertEqual([p["physicalType"] for p in table["properties"]], [c["logical_type"] for c in contract["columns"]])
-            self.assertEqual([q["description"] for q in table.get("quality", [])], contract.get("quality_gates", []))
+            self.assertEqual([q["description"] for q in table.get("quality", []) if q["type"] == "text"],
+                             contract.get("quality_gates", []))
+
+    def test_every_table_carries_the_table_checks_its_contract_allows(self):
+        """Root ADR-0609 addendum 2026-12-15: every table its rows per 시도; a table with a current-row key one row per
+        key (a tied table: one per row) and that key as its primary key; a table with the resolver's column its
+        resolution, grouped by source and counting inferred places where the bridge's output says so."""
+        for doc in self.documents.values():
+            contract = self.lakehouse["contracts"][doc["id"]]
+            (table,) = doc["schema"]
+            rules = {q.get("metric") or q["implementation"]["check"]: q for q in table.get("quality", [])
+                     if q["type"] != "text"}
+            self.assertIn("rows_by_sido", rules, doc["id"])
+            latest = contract.get("current_row_latest")
+            self.assertEqual("duplicateValues" in rules, bool(latest), doc["id"])
+            keyed = [p["name"] for p in sorted((p for p in table["properties"] if p.get("primaryKey")),
+                                               key=lambda p: p["primaryKeyPosition"])]
+            if latest and not latest.get("keep_ties"):
+                self.assertEqual(keyed, list(latest["key"]), doc["id"])
+                self.assertEqual(rules["duplicateValues"]["arguments"]["properties"], list(latest["key"]))
+            else:
+                self.assertEqual(keyed, [], doc["id"])
+        link = self.documents["gold.place_link.odcs.yaml"]["schema"][0]
+        (resolution,) = [q for q in link["quality"] if q.get("implementation", {}).get("check") == "resolution"]
+        self.assertEqual(resolution["implementation"],
+                         {"check": "resolution", "identity": "place_id", "estimated": "method_kind", "group": "source"})
+        owners = self.documents["silver.land_ownership.odcs.yaml"]["schema"][0]
+        (rows,) = [q for q in owners["quality"] if q.get("implementation", {}).get("check") == "rows_by_sido"]
+        self.assertEqual(rows["implementation"], {"check": "rows_by_sido", "property": "pnu"})
 
     def test_allowed_values_come_from_the_value_domains(self):
         for doc in self.documents.values():

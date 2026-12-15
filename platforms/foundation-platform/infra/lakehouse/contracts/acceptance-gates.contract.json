@@ -20,7 +20,8 @@
       ],
       "implementation": {
         "evaluatedBy": [
-          "platforms/foundation-platform/orchestration/dagster/place_identity_checks.py"
+          "platforms/foundation-platform/orchestration/dagster/place_identity_checks.py",
+          "platforms/foundation-platform/orchestration/dagster/table_health.py"
         ],
         "tables": [
           "silver.court_auction_item",
@@ -34,6 +35,12 @@
             "mustBeLessThan": 0.01,
             "unit": "share",
             "reason": "A fall of one point of the whole table's share is a broken resolver or a lost code change, not a day's mix: measured 2026-11-11 (read-only Trino, current rows) court items 88.5%, registered factories 81.5%, 공매 items 53.3%, 실거래 4.2% (most lots masked), each moving well under a point a day."
+          },
+          "estimated_share_rise": {
+            "measure": "this evaluation's share of a group's rows placed by an inferred method minus the previous evaluation's",
+            "mustBeLessThan": 0.01,
+            "unit": "share",
+            "reason": "The same one point the resolved share may fall by: an inferred place stands in for an official one, so a point more of them is the official path lost (a code change unread, a register late), not a day's mix (ADR-0646 §2: official before inferred)."
           }
         },
         "arguments": {
@@ -735,6 +742,71 @@
             "mustBeLessOrEqualTo": 0,
             "unit": "parcels",
             "reason": "A served parcel has a current name once its place's latest official form is read through the bridge: measured 2026-12-11 (read-only, lake-table-history) on the served edition 202606, 6,483,504 served parcels had none (46: 5,925,255, 29: 387,255, 28: 148,273, 27: 22,719, 41 and 44: 1 each), each of 29, 46, 28 and 27 under a superseded code whose place holds an open line in the bridge. Any one left is a code change the bridge does not carry or a place a split retired under an abolished code, and both are worth a look."
+          }
+        }
+      }
+    },
+    {
+      "id": "table_key_unique",
+      "name": "Each current row of a table is its own key",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "uniqueness",
+      "severity": "warning",
+      "description": "Of a Lakekeeper table's current rows (its contract's current_rows_sql), the keys two or more rows share: the contract's current-row key, or in a table that keeps every row tied as newest, the whole row. Declared on every table by its data contract (duplicateValues), judged after each load that changed it.",
+      "businessImpact": "The Dagster asset check fails (WARN: a reader still reads the rows) and shows the duplicated keys.",
+      "authoritativeDefinitions": [
+        {
+          "type": "decision",
+          "url": "docs/adr/0609-the-data-catalogs-facts-live-in-files-and-apis-we-own-and-datahub-is-removed-run-history-from-dagster-quality-results-as-dagster-asset-checks-generated-from-the-contracts.md"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/orchestration/dagster/table_health.py"
+        ],
+        "thresholds": {
+          "duplicated_keys": {
+            "measure": "the keys two or more current rows share",
+            "mustBeLessOrEqualTo": 0,
+            "unit": "keys",
+            "reason": "A reader that needs one row per key cannot choose between two (platform_contracts.current_rows_sql keeps ties for a check to count): any shared key is a defect of the load. A warning until the first evaluations of every table show where ties stand today (2026-12-15, no measurement yet)."
+          }
+        }
+      }
+    },
+    {
+      "id": "table_rows_by_sido",
+      "name": "No load loses a 시도's rows",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "completeness",
+      "severity": "error",
+      "description": "Of a Lakekeeper table's current rows per 시도 (the first two digits of its code column; the table as one group without one), the rows each lost against the check's previous evaluation, read from Dagster's event log; a 시도 the official code change table renumbered counts under its new code. Declared on every table by its data contract, judged after each load that changed it.",
+      "businessImpact": "The Dagster asset check fails with ERROR: it blocks, so nothing downstream reads a load that lost a region's rows.",
+      "authoritativeDefinitions": [
+        {
+          "type": "decision",
+          "url": "docs/adr/0609-the-data-catalogs-facts-live-in-files-and-apis-we-own-and-datahub-is-removed-run-history-from-dagster-quality-results-as-dagster-asset-checks-generated-from-the-contracts.md"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/orchestration/dagster/table_health.py"
+        ],
+        "thresholds": {
+          "group_shrink_share": {
+            "measure": "the share of a 시도's previous current rows it lost",
+            "mustBeLessOrEqualTo": 0.02,
+            "unit": "share",
+            "reason": "A partial load loses a file, a 시군구 or a 시도 (tens of percent of a group); the current rows of an append-only table fall only by removals, which a source reports a few at a time. Two percent is above a day's removals and far below a lost file; set 2026-12-15 without a per-table measurement, to be read again against the first weeks of evaluations."
+          }
+        },
+        "arguments": {
+          "shrink_floor_rows": {
+            "value": 100,
+            "unit": "rows",
+            "reason": "The fewest lost rows that fail, however small the 시도: a group of a few hundred rows moves by more than two percent with a handful of removals."
           }
         }
       }

@@ -64,6 +64,11 @@ schema:
         description: "(court_office_code, case_no, party_seq, source_snapshot_id) unique"
       - type: "text"
         description: "no person's name (root ADR-0540 §4)"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-court-auction-case-party"

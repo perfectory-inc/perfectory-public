@@ -25,10 +25,14 @@ schema:
         physicalType: "long"
         logicalType: "integer"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 1
       - name: "pbct_no"
         physicalType: "long"
         logicalType: "integer"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 2
       - name: "pbanc_mng_no"
         physicalType: "string"
         logicalType: "string"
@@ -114,6 +118,19 @@ schema:
         description: "append_only"
       - type: "text"
         description: "(onbid_pbanc_no, pbct_no, source_snapshot_id) unique"
+      - type: "library"
+        metric: "duplicateValues"
+        arguments:
+          properties:
+            - "onbid_pbanc_no"
+            - "pbct_no"
+        mustBe: 0
+        description: "one current row per key"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-onbid-announcement-bid-result"
@@ -130,3 +147,5 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "source-data-go-kr-onbid"
+  - property: "currentRowsSql"
+    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY onbid_pbanc_no, pbct_no ORDER BY source_snapshot_id DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1"

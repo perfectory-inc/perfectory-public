@@ -25,6 +25,8 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 1
       - name: "register_masters_json"
         physicalType: "string"
         logicalType: "string"
@@ -72,6 +74,25 @@ schema:
         description: "of the current rows: row_digest contains content only"
       - type: "text"
         description: "of the current rows: published_at_utc is present"
+      - type: "library"
+        metric: "duplicateValues"
+        arguments:
+          properties:
+            - "pnu"
+        mustBe: 0
+        description: "one current row per key"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+          property: "pnu"
+        description: "no 시도 loses its current rows to a load"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "resolution"
+          identity: "pnu"
+        description: "the rows with a pnu and those placed by an inferred method do not worsen"
 customProperties:
   - property: "pipelineGraphNode"
     value: "gold-parcel-register-masters-versions"
@@ -89,3 +110,5 @@ customProperties:
       - "silver.building_register_master"
       - "silver.legal_dong_code_change"
       - "silver.parcel_boundary"
+  - property: "currentRowsSql"
+    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"

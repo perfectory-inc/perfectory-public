@@ -25,24 +25,34 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 1
         partitioned: true
         partitionKeyPosition: 1
       - name: "region_level"
         physicalType: "string"
         logicalType: "string"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 2
       - name: "region_code"
         physicalType: "string"
         logicalType: "string"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 3
       - name: "period_kind"
         physicalType: "string"
         logicalType: "string"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 4
       - name: "period"
         physicalType: "string"
         logicalType: "string"
         required: true
+        primaryKey: true
+        primaryKeyPosition: 5
       - name: "deal_count"
         physicalType: "long"
         logicalType: "integer"
@@ -108,6 +118,22 @@ schema:
         description: "of the current rows: row_digest contains content only"
       - type: "text"
         description: "of the current rows: published_at_utc is present"
+      - type: "library"
+        metric: "duplicateValues"
+        arguments:
+          properties:
+            - "dataset_slug"
+            - "region_level"
+            - "region_code"
+            - "period_kind"
+            - "period"
+        mustBe: 0
+        description: "one current row per key"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "rows_by_sido"
+        description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
     value: "gold-real-transaction-region-stats-versions"
@@ -123,3 +149,5 @@ customProperties:
       - "period"
   - property: "upstreamDatasets"
     value: []
+  - property: "currentRowsSql"
+    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY dataset_slug, region_level, region_code, period_kind, period ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"
