@@ -177,8 +177,8 @@ Cognito 클라이언트와 SSM 매개변수(`/perfectory-lakekeeper-prod/princip
 
 순서(병합 뒤, 노트북; 플랫폼 스택은 `docs/runbooks/aws-platform.md` 의 적용):
 
-1. 호스트: 병합이 자동 배포되면 그 작업들이 꺼지고, 원장 내보내기(`bronze_ledger_export`, 배포 뒤 한 번)가 원천마다
-   `control/evidence/ledger_move/<날짜>-<원천>.jsonl.gz` 를 쓴다. 그 객체들이 있는지 읽기 키로 본다.
+1. 호스트: 병합이 자동 배포되면 그 작업들이 꺼진다. 호스트 원장 내보내기(`bronze_ledger_export`)는 모든 원천의
+   `control/evidence/ledger_move/<날짜>-<원천>.jsonl.gz` 를 쓰고 호스트와 함께 은퇴했다(W136, 2026-12-16). 그 객체들이 있는지 읽기 키로 본다.
 2. 이 스택 prod 적용(`code_location_image` = 그 커밋의 `dagster_image`): 클라이언트·매개변수·보안 그룹 규칙, 그리고 조정기가 표 둘을 비게 만들고 권한을
    주며 드리프트 0 이어야 적용이 끝난다.
 3. 플랫폼 스택 적용(같은 이미지): 레인 역할·창구 alias, 배포 전 사슬의 셋째 걸음 `ledger-import`(원장 내보내기를 AWS 원장에 들인다; 한 번 들인

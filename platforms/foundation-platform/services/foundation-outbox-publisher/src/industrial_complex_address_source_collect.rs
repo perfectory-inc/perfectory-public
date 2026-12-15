@@ -177,23 +177,6 @@ pub async fn run() -> anyhow::Result<()> {
     } else {
         None
     };
-    // Its AWS lane took over the host's job (W123g): until the ledger holds the host's rows of the sources every run
-    // writes and of the profile it reads, it asks nothing (the import comes first, root ADR-0616 A4). The detail
-    // source is not waited for: the host may have asked no detail, and a detail asked again lands as the same object.
-    if let Some(target) = target.as_ref() {
-        let sources = ILIS_DATASETS
-            .iter()
-            .map(|dataset| source_slug(PROVIDER, dataset.dataset_slug))
-            .chain([Ok(PROFILE_SOURCE_SLUG.to_owned())])
-            .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
-        if let Some(outstanding) =
-            foundation_publisher_core::ledger_pool::awaiting_import(&target.pool, &sources).await?
-        {
-            foundation_publisher_core::pipes::not_ready(&outstanding);
-            foundation_publisher_core::pipes::outcome("waiting", None);
-            return Ok(());
-        }
-    }
     let uow = target
         .as_ref()
         .map(|target| PgBronzeIngestUnitOfWork::new(target.pool.clone()));

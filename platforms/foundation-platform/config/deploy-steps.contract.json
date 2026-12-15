@@ -68,15 +68,6 @@
     "start-once.outbox_publish": {
       "inputs": ["scripts/ops/publish-outbox.sh", "scripts/ops/admitted-writer-runtime.sh", "scripts/ops/database-url.sh",
                  "infra/systemd/foundation-outbox-publish.service", "crates/foundation-outbox", "migrations"]
-    },
-    "start-once.bronze_ledger_export": {
-      "inputs": ["scripts/ops/bronze-ledger-export.sh", "scripts/ops/admitted-writer-runtime.sh", "scripts/ops/database-url.sh",
-                 "infra/systemd/foundation-bronze-ledger-export.service",
-                 "services/foundation-outbox-publisher/src/bronze_ledger_move.rs",
-                 "services/foundation-outbox-publisher/src/table_move.rs",
-                 "config/table-moves.contract.json",
-                 "config/lakekeeper-declaration.v1.json",
-                 "scripts/ops/ledger-dump-export.sh", "config/ledger-dumps.contract.json"]
     }
   }
 }

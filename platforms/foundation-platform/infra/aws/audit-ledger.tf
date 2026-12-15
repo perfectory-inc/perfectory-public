@@ -1,7 +1,7 @@
 # The audit chain's move to AWS (W130 P3 with W136, root ADR-0584; config/ledger-dumps.contract.json `audit-ledger`).
 #
-# In the P3 window the host's audit writers stop, a last digest is made and witnessed, and the host job
-# bronze_ledger_export dumps the chain once (scripts/ops/ledger-dump-export.sh): a data-only pg_dump of audit.event,
+# In the P3 window the host's audit writers stopped, a last digest was made and witnessed, and the host job
+# bronze_ledger_export dumped the chain once (2026-12-11; the job retired with the host, W136): a data-only pg_dump of audit.event,
 # digest, digest_witness and import_cursor, with their counts and the events' rows_sha256. This one-off restores the
 # export `audit_ledger_export` names into the AWS foundation database, after the migrations (the tables and W136's
 # audit.record_move are there):

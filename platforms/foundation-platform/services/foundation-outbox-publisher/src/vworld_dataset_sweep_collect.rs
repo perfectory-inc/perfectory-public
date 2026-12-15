@@ -13,7 +13,7 @@
 //!   listed file whatever the limits (`unfetched`: files, bytes, the oldest provider date and each file,
 //!   `unfetched_by_source`),
 //!   which the lane's Dagster check holds to the contract's bound (root ADR-0514 §3, the host's "listed but not in
-//!   Bronze" page). It no longer waits for the host ledger's import (`ledger_pool::awaiting_import`): every host
+//!   Bronze" page). It waits for no host ledger import (the wait left with `bronze_ledger_export`, W136 2026-12-16): every host
 //!   export is imported (root ADR-0616 A4, note 2026-12-09), so a source the host never collected starts from nothing.
 //! - `collect-vworld-dataset-files`, the run of the partitions Dagster starts once they are added: the listing
 //!   again, cut to the releases `..._FILE_IDS` names (comma separated), collected into Bronze by

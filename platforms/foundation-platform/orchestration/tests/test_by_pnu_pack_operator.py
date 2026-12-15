@@ -459,9 +459,9 @@ class PackOperator(OperatorHarness):
 
     def test_job_takes_only_an_off_job(self):
         # An on job: the ledger export, which stays on the host (the rt.molit collector it named went off in B3, W121f).
-        for args in (("job", "status", "bronze_ledger_export"), ("job", "status", "silver_refresh_land_use_plan"),
+        for args in (("job", "status", "bronze_epoch"), ("job", "status", "silver_refresh_land_use_plan"),
                      ("job", "status", "no_such_job"), ("job", "status", "../../etc/passwd"), ("job", "status"),
-                     ("job", "drop", "bronze_ledger_export"), ("job", "status", "bronze_ledger_export", "extra")):
+                     ("job", "drop", "bronze_epoch"), ("job", "status", "bronze_epoch", "extra")):
             with self.subTest(args=args):
                 self.log.unlink(missing_ok=True)
                 result, calls = self.run_operator(*args)

@@ -1,5 +1,5 @@
-"""The ledgers that move by dump and restore (config/ledger-dumps.contract.json, W130): the host dumps each once with its
-counts (scripts/ops/ledger-dump-export.sh), the AWS one-off fetches the export a stack names (ledger_dump.py) and
+"""The ledgers that move by dump and restore (config/ledger-dumps.contract.json, W130): the host dumped each once with its
+counts (its job retired with the host, W136), the AWS one-off fetches the export a stack names (ledger_dump.py) and
 restores it with the ledger's SQL: the identity ledger re-links the owner and compares the counts (owner D2 2026-12-08;
 root ADR-0644 2026-12-09 addendum; infra/aws/identity-ledger.tf), the audit chain closes the host's epoch and compares
 the counts and the events' hash (W130 P3 with W136; infra/aws/audit-ledger.tf). Nothing runs before a window names an
@@ -22,8 +22,6 @@ sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
 import collect_lane  # noqa: E402
 import ledger_dump  # noqa: E402
 
-EXPORT_SCRIPT = PLATFORM / "scripts" / "ops" / "ledger-dump-export.sh"
-BRONZE_EXPORT = PLATFORM / "scripts" / "ops" / "bronze-ledger-export.sh"
 TABLES = tuple(ledger_dump.ledgers()["identity-ledger"]["tables"])
 RESTORE_SQL = PLATFORM / "infra" / "aws" / "identity-ledger-restore.sql"
 MIGRATIONS = PLATFORM.parent / "identity-platform" / "migrations"
@@ -149,29 +147,6 @@ class OneListOfTables(unittest.TestCase):
         for old in ("staff_session", "revoked_jti"):
             self.assertNotIn(old, TABLES)
             self.assertIn(old, ledger_dump.ledgers()["identity-ledger"]["left_behind"])
-
-    def test_the_host_dumps_every_ledger_of_the_contract_and_only_in_its_window(self):
-        script = EXPORT_SCRIPT.read_text(encoding="utf-8")
-        self.assertIn('if [[ "${spec[1]}" != "true" ]]; then', script)
-        self.assertLess(script.index('!= "true"'), script.index('--data-only --format=custom "$@"'))
-        caller = BRONZE_EXPORT.read_text(encoding="utf-8")
-        self.assertIn('config/ledger-dumps.contract.json"); do', caller)
-        self.assertIn('ledger-dump-export.sh" "${ledger}"', caller)
-        steps = json.loads((PLATFORM / "config" / "deploy-steps.contract.json").read_text(encoding="utf-8"))
-        inputs = steps["steps"]["start-once.bronze_ledger_export"]["inputs"] if "steps" in steps else None
-        if inputs is not None:
-            self.assertLessEqual({"scripts/ops/ledger-dump-export.sh", "config/ledger-dumps.contract.json"}, set(inputs))
-
-    def test_the_host_writes_create_only_and_the_counts_last(self):
-        script = EXPORT_SCRIPT.read_text(encoding="utf-8")
-        puts = re.findall(r"put-object .*?--key \"\$\{prefix\}\$\{name\}(\.[a-z.]+)\"(.*?)--body", script, re.DOTALL)
-        self.assertEqual([suffix for suffix, _ in puts], [".dump", ".counts.json"])
-        for _, options in puts:
-            self.assertIn("--if-none-match '*'", options)
-        self.assertIn("--data-only --format=custom", script)
-        image = re.search(r'^LEDGER_AWS_IMAGE="([^"@]+)@([^"]+)"$', script, re.MULTILINE)
-        versions = json.loads((PLATFORM.parent.parent / "tools" / "technology-versions.contract.json").read_text(encoding="utf-8"))
-        self.assertEqual(versions["container_images"][image.group(1)], image.group(2))
 
 
 class TheRestoreOnAws(unittest.TestCase):

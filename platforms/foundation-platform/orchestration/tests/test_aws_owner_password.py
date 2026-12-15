@@ -89,7 +89,6 @@ class TheKeyGoesAfterTheGate(unittest.TestCase):
     def test_the_move_s_set_path_is_gone(self):
         for path in ("scripts/ops/owner-password-export.sh", "config/owner-password-move.contract.json"):
             self.assertFalse((PLATFORM / path).exists(), path)
-        self.assertNotIn("owner-password", (PLATFORM / "scripts" / "ops" / "bronze-ledger-export.sh").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

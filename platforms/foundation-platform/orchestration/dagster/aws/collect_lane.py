@@ -1352,9 +1352,9 @@ def import_ledger(run_id, secrets_client, lambda_client, log, program=None, stor
     publisher's `import-bronze-ledger-rows`, which keeps every row already there (so a second run imports
     nothing). Returns the export keys; RunFailed on the first that does not import, and before any import while a
     source the declaration moves (ledger_sources) or a table group that moves (config/table-moves.contract.json) has
-    no export yet: the host job bronze_ledger_export may run after
-    this apply, so the step stays tainted and the next apply imports it (infra/aws/ledger-import.tf runs it only when
-    ledger_sources or the importer changes, W126h)."""
+    no export yet (infra/aws/ledger-import.tf runs it only when ledger_sources or the importer changes, W126h). The
+    host job bronze_ledger_export that wrote the exports retired with the host (W136, 2026-12-16) after writing every
+    one; the step goes in its own pull request."""
     platform = contract()
     credentials = vended(lambda_client, vendor_function(platform), LEDGER_IMPORT, run_id)
     reader = credentials.get("reader")
@@ -1371,7 +1371,7 @@ def import_ledger(run_id, secrets_client, lambda_client, log, program=None, stor
     missing = sorted(declared - {key[len(LEDGER_EXPORTS) + 11:-len(".jsonl.gz")] for key in exports})
     if missing:
         raise RunFailed(f"no export yet under {LEDGER_EXPORTS} of {', '.join(missing)}: the host job "
-                        "bronze_ledger_export writes it, and the next apply imports it")
+                        "bronze_ledger_export that wrote them retired (W136): a source the host never held needs no import")
     program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
     command = "import-bronze-ledger-rows"
     argv = [*program, command] if isinstance(program, (list, tuple)) else [program, command]
