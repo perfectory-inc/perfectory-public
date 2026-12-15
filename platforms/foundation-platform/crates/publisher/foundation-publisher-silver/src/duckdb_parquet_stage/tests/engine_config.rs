@@ -3,8 +3,8 @@
 //! than its memory holds at `DuckDB`'s own sizing.
 
 use super::super::{
-    disk_share, held_threads, memory_limit, DuckDbParquetStage, DISK_SHARE, MEMORY_PER_THREAD,
-    MEMORY_SHARE,
+    disk_share, held_threads, in_any_order, memory_limit, DuckDbParquetStage, DISK_SHARE,
+    MEMORY_PER_THREAD, MEMORY_SHARE,
 };
 
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -109,4 +109,28 @@ fn reported_bytes(text: &str) -> anyhow::Result<u64> {
     };
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     Ok((number.parse::<f64>()? * scale) as u64)
+}
+
+/// W143: a national read runs in any order and hands the session back as it found it, also when it
+/// fails, so a read that needs its source's order (`provider_csv`) on the same session keeps it.
+#[test]
+fn a_read_in_any_order_gives_back_the_order_it_found() -> anyhow::Result<()> {
+    let connection = duckdb::Connection::open_in_memory()?;
+    let ordered = |connection: &duckdb::Connection| -> anyhow::Result<bool> {
+        Ok(connection.query_row(
+            "SELECT current_setting('preserve_insertion_order')::BOOLEAN",
+            [],
+            |row| row.get(0),
+        )?)
+    };
+    assert!(ordered(&connection)?, "DuckDB's default keeps the order");
+    assert!(!in_any_order(&connection, || ordered(&connection))?);
+    assert!(ordered(&connection)?);
+    let refused: anyhow::Result<()> = in_any_order(&connection, || anyhow::bail!("refused"));
+    assert!(refused.is_err());
+    assert!(
+        ordered(&connection)?,
+        "a failed read gives the order back too"
+    );
+    Ok(())
 }

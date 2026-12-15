@@ -79,6 +79,18 @@ pub const STAGED_FILE_BYTES: u64 = 256 * 1024 * 1024;
 /// (`test_aws_collect_lane`). This is the only place a memory limit, a thread count or a spill
 /// ceiling is written (`tools/semgrep/rules/duckdb-settings.yml`).
 ///
+/// What the memory limit does not bound. `DuckDB` spills every blocking operator (`GROUP BY`,
+/// `JOIN`, `ORDER BY`, a window) to `spill`, but not all of them (v2.0 "How to Tune Workloads",
+/// §Limitations, <https://duckdb.org/docs/2.0/guides/performance/how_to_tune_workloads>): an
+/// aggregate that sorts (`list(… ORDER BY …)`, `string_agg(… ORDER BY …)`, any aggregate with its
+/// own `ORDER BY`) holds its whole input, `string_agg` never spills, and a
+/// statement of several blocking operators can still run out together. Such a statement is run
+/// over one part (a 시군구, `kind_versions_parts`), never over a 시도 or the nation: the limit is the
+/// largest part's, not the country's (W143; the building profile's national ordered list,
+/// 2026-12-12, #2386). A comparison of two whole reads is a count and a hash sum per key, never
+/// `EXCEPT ALL` of both sides, which spills every row twice (2026-12-15, #2402; the
+/// crate's one fold of two sides, `row_fold`, #2415).
+///
 /// # Errors
 /// The free space of `spill` cannot be measured, or `DuckDB` refuses a setting.
 pub fn open_engine(database: Option<&Path>, spill: Option<&Path>) -> anyhow::Result<Connection> {
@@ -152,6 +164,48 @@ pub fn each_json_row(
         }
     }
     Ok(())
+}
+
+/// Lets `DuckDB` hand the rows of every statement on `connection` to their table, file or result in
+/// any order (`preserve_insertion_order = false`), from now on.
+///
+/// For a session none of whose statements reads an order it did not ask for: every statement that
+/// needs one says `ORDER BY` (an aggregate's own `ORDER BY` included). `DuckDB`'s first remedy for
+/// an import or export larger than memory (v2.0 "How to Tune Workloads", §The
+/// `preserve_insertion_order` Option): a `CREATE TABLE … AS` or a `COPY` that keeps the order holds
+/// the batches that come early until the ones before them arrive. A `COPY … PARTITION_BY` keeps no
+/// order either way. This is the only place the setting is written
+/// (`tools/semgrep/rules/duckdb-settings.yml`); a read that needs its source's order (a provider's
+/// CSV records, `provider_csv`) runs on a session that keeps `DuckDB`'s default.
+///
+/// # Errors
+/// `DuckDB` refuses the setting.
+pub fn any_order(connection: &Connection) -> anyhow::Result<()> {
+    connection.execute_batch("SET preserve_insertion_order = false")?;
+    Ok(())
+}
+
+/// `work` with [`any_order`] on `connection`, which then holds the order setting it held before,
+/// also when `work` fails.
+///
+/// # Errors
+/// `work`'s error, or `DuckDB` refuses the setting.
+pub fn in_any_order<T>(
+    connection: &Connection,
+    work: impl FnOnce() -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    let held: bool = connection.query_row(
+        "SELECT current_setting('preserve_insertion_order')::BOOLEAN",
+        [],
+        |row| row.get(0),
+    )?;
+    any_order(connection)?;
+    let done = work();
+    connection.execute(
+        "SET preserve_insertion_order = ?",
+        [if held { "true" } else { "false" }],
+    )?;
+    done
 }
 
 /// The environment variable a job's unit sets to its definition's `disk_max`, in bytes.
