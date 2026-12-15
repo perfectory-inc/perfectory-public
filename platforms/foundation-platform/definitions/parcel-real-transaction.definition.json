@@ -9,7 +9,7 @@
       "scope": "changed-keys",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "실거래 kind Gold (root ADR-0350, ADR-0371; scripts/ops/gold-panel-rebuild.sh parcel-real-transaction): gold.parcel_real_transaction from silver.real_transaction, every deal placed again from its address and lot through the one place-identity resolver (never the Silver's pnu), daily at 09:50, as the 공매 kind's Gold: its Silver loads hourly, and an input-started Gold would wait in the spark pool behind every job within 20 of those hourly cycles; a run whose inputs did not move past the pins the current Gold recorded does nothing. It recomputes only the PNUs of the 법정동s a change reaches (the deals the load appended, both codes of a changed code pair through views.changed_codes, changed parcels, registers, owners and lineage, and the 법정동s whose window lost a month) and merges them; nothing rebuilds it whole. Its own job because an own-producer kind is never a table of `kinds` (root ADR-0287 §9). by_pnu_parcel_real_transaction_bake bakes its commit.",
+      "description": "Retired (root ADR-0635 B5 takeover; W146 deleted its Spark producer): the host Spark build of gold.parcel_real_transaction, whose job file is gone. The lane's AWS build (real_transaction_gold_stage) builds the versions table and follows legal-dong code changes through the one place-id bridge (root ADR-0646). Listed off, never to run again; the entry goes with the host retirement.",
       "systemd_service": "foundation-gold-lane-rebuild@parcel-real-transaction.service",
       "systemd_timer": null,
       "state_paths": [],
@@ -196,7 +196,7 @@
       "unscheduled": "replaced",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/real_transaction_silver_to_gold.py"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_gold_stage.rs"
       ],
       "table_name": "gold.real_transaction_region_stats",
       "runtime_bindings": [
@@ -388,12 +388,12 @@
       "versions_twin": "gold.parcel_real_transaction",
       "gold_table": "gold.parcel_real_transaction",
       "decision": "docs/adr/0479-the-real-transaction-history-fills-every-category-s-recent-years-first-and-the-lane-publishes-before-it-is-whole-saying-from-when.md",
-      "spark_held_test": "infra/lakehouse/spark/tests/test_real_transaction_gold.py",
+      "spark_held_test": "crates/publisher/foundation-publisher-silver/src/real_transaction_gold_stage/document_tests.rs",
       "first_publish_waits_for_history": [
         "real_transaction_industrial_trade",
         "real_transaction_land_trade"
       ],
-      "first_publish_waits_for_history_reason": "root ADR-0479, superseding ADR-0371 §5: the lane's first cutover (by-pnu-pack-operator.sh <lane> cutover) is refused until silver.real_transaction's commits record the recent history (recent_history_months of rt-molit-real-transaction.contract.json, 36 whole months to the last whole month) of the datasets the document computes windows from: 공장창고 (the comparables, 36 months, and the region statistics) and 토지 (the region statistics, 12 months), REGION_DATASETS of real_transaction_silver_to_gold.py; a window short of months would show wrong counts and medians with nothing to say so (scripts/ops/serving_history_readiness.py). The older history of every dataset is not waited for: the document says from when each dataset not held whole is held (real_transaction.coverage) and the panel shows 'YYYY-MM 이후'. Measured 2026-11-11: both whole (251 months each)"
+      "first_publish_waits_for_history_reason": "root ADR-0479, superseding ADR-0371 §5: the lane's first cutover (by-pnu-pack-operator.sh <lane> cutover) is refused until silver.real_transaction's commits record the recent history (recent_history_months of rt-molit-real-transaction.contract.json, 36 whole months to the last whole month) of the datasets the document computes windows from: 공장창고 (the comparables, 36 months, and the region statistics) and 토지 (the region statistics, 12 months), the windows of real_transaction_gold_stage.rs; a window short of months would show wrong counts and medians with nothing to say so (scripts/ops/serving_history_readiness.py). The older history of every dataset is not waited for: the document says from when each dataset not held whole is held (real_transaction.coverage) and the panel shows 'YYYY-MM 이후'. Measured 2026-11-11: both whole (251 months each)"
     }
   },
   "host_memory": {
@@ -412,7 +412,7 @@
       "major": 1,
       "owner": {
         "lane": "parcel-real-transaction",
-        "producer": "infra/lakehouse/spark/jobs/real_transaction_silver_to_gold.py"
+        "producer": "crates/publisher/foundation-publisher-silver/src/real_transaction_gold_stage.rs"
       },
       "revisions": [
         {

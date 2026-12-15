@@ -134,9 +134,6 @@
       "by_pnu_panel_delta": {
         "wave": 2
       },
-      "court_auction_silver_to_gold": {
-        "wave": 3
-      },
       "courtauction_go_kr": {
         "moved": {
           "pull_request": 1638,
@@ -238,9 +235,6 @@
           "fingerprint": null
         }
       },
-      "onbid_public_auction_silver_to_gold": {
-        "wave": 3
-      },
       "parcel_boundary_served_gold": {
         "wave": 5
       },
@@ -284,9 +278,6 @@
           "rows": 22580,
           "fingerprint": "rows:22580;content_hash_sum:208812642035275285272996"
         }
-      },
-      "real_transaction_silver_to_gold": {
-        "wave": 1
       },
       "registered_factory_silver_to_gold": {
         "moved": {

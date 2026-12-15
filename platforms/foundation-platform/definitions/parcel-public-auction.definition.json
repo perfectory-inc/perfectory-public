@@ -12,7 +12,7 @@
       "full_tracked_by": "justified while gold.parcel_public_auction is under 10,000 rows and its run under 10 minutes: the run is mostly Spark start and the lineage walk (about 85 s, root ADR-0312), which a partial build pays too; past either bound, map the item Silver's appended rows to PNUs (root ADR-0312 §2)",
       "interruptible": true,
       "commits": "as_it_goes",
-      "description": "공매 kind Gold (root ADR-0287; scripts/ops/gold-panel-rebuild.sh parcel-public-auction): gold.parcel_public_auction from the Onbid item history, once a day after the night's item passes, the rounds open as of the build placed on their PNUs, each carried to the current legal-dong code on every build through silver.legal_dong_code_change (root ADR-0383; lineage and merges followed, lineage_missing kept). Its own job because its Silver commits hourly: as an input of gold_kind_rebuild it would start that job, and the bake, every hour. by_pnu_serving_bake serves its commit.",
+      "description": "Retired (root ADR-0635 B5 takeover; W146 deleted its Spark producer): the host Spark build of gold.parcel_public_auction, whose job file is gone. The lane's AWS build (onbid_kind_stage) builds the versions table and follows legal-dong code changes through the one place-id bridge (root ADR-0646). Listed off, never to run again; the entry goes with the host retirement.",
       "systemd_service": "foundation-gold-public-auction-rebuild.service",
       "systemd_timer": null,
       "state_paths": [],
@@ -372,7 +372,7 @@
       "versions_twin": "gold.parcel_public_auction",
       "gold_table": "gold.parcel_public_auction",
       "decision": "docs/adr/0295-the-public-auction-kind-takes-its-official-english-name.md",
-      "spark_held_test": "infra/lakehouse/spark/tests/test_onbid_public_auction_gold.py"
+      "spark_held_test": "crates/publisher/foundation-publisher-silver/src/onbid_kind_stage/tests.rs"
     }
   },
   "host_memory": {
@@ -391,7 +391,7 @@
       "major": 1,
       "owner": {
         "lane": "parcel-public-auction",
-        "producer": "infra/lakehouse/spark/jobs/onbid_public_auction_silver_to_gold.py"
+        "producer": "crates/publisher/foundation-publisher-silver/src/onbid_kind_stage.rs"
       },
       "revisions": [
         {

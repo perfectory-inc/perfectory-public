@@ -60,7 +60,6 @@ MODULES = (
     "parcel_registry_frames",
     "place_id_release_to_gold",
     "vworld_parcel_number_change_history",
-    "onbid_public_auction_document",
     "address_pnu",
     "gold_incremental",
     "changelog",
