@@ -14,9 +14,12 @@
 //!   into this ledger in one transaction. A source row is matched by its id (the slug: root ADR-0626 rule 1,
 //!   `ON CONFLICT (slug)` would make a second row), runs and objects keep their ids and every timestamp, and
 //!   what is already there stays: a second import inserts nothing. An object whose dedupe key this ledger
-//!   already holds under another row is the older collection of the two, so it is kept as a replaced row
-//!   (`bronze_object_version`, change `update`), the record a re-collection leaves (root ADR-0264); a host row
-//!   newer than this ledger's is refused, never guessed.
+//!   already holds under another row is one more collection of it, and the ledger keeps every collection
+//!   (root ADR-0264): the older of the two is kept as a replaced row (`bronze_object_version`, change
+//!   `update`) and the newer is the current row. A host row newer than this ledger's replaces it as a
+//!   re-collection does (the row keeps its id and takes the export's values; the version trigger keeps the
+//!   row it replaced), so a source both sides collected imports whichever side collected last (W136,
+//!   2026-12-15: refusing it blocked every deploy for 7 hours on datagokr__pension_workplace).
 //!
 //! Neither moves bytes: the objects are in R2 already, under the keys the rows name. An object's ZIP
 //! measurement and its members move with it (`bronze_object_measurement`, `bronze_object_member`;
@@ -358,6 +361,7 @@ struct Imported {
     objects_inserted: u64,
     objects_already: u64,
     objects_kept_as_replaced: u64,
+    objects_replacing: u64,
     versions_inserted: u64,
     measurements_inserted: u64,
     measurements_not_placed: u64,
@@ -422,8 +426,9 @@ async fn place_measurements(
     Ok(())
 }
 
-/// An object that did not insert: already here (same id), or the older collection of a dedupe key this
-/// ledger holds under another row (kept as its replaced row).
+/// An object that did not insert: already here (same id), or another collection of a dedupe key this ledger
+/// holds under another row. Every collection is kept (root ADR-0264): the older of the two becomes the replaced
+/// row and the newer the current one, whichever side collected it.
 async fn place_object(
     tx: &mut Transaction<'_, Postgres>,
     row: &JsonValue,
@@ -442,26 +447,35 @@ async fn place_object(
         imported.objects_already += 1;
         return Ok(());
     }
-    let holder: Option<(Uuid, chrono::DateTime<Utc>, chrono::DateTime<Utc>)> = sqlx::query_as(
-        "SELECT bo.id, bo.collected_at, bo.created_at FROM catalog.bronze_object bo \
+    let holder: Option<(Uuid, chrono::DateTime<Utc>, chrono::DateTime<Utc>, String, String)> = sqlx::query_as(
+        "SELECT bo.id, bo.collected_at, bo.created_at, bo.object_key, bo.checksum_sha256 FROM catalog.bronze_object bo \
          WHERE bo.source_catalog_id = ($1->>'source_catalog_id')::uuid \
            AND (bo.dedupe_key = $1->>'dedupe_key' OR bo.object_key = $1->>'object_key')",
     )
     .bind(row)
     .fetch_optional(&mut **tx)
     .await?;
-    let Some((holder, collected_here, replaced_at)) = holder else {
+    let Some((holder, collected_here, replaced_at, key_here, checksum_here)) = holder else {
         bail!("object {id} neither inserted nor conflicts with a row here");
     };
     let collected_there: chrono::DateTime<Utc> = row["collected_at"]
         .as_str()
         .context("an object without collected_at")?
         .parse()?;
-    ensure!(
-        collected_there <= collected_here,
-        "object {id} of the export is newer ({collected_there}) than row {holder} here ({collected_here}); \
-         this move keeps the newest collection current and refuses to guess"
-    );
+    if collected_there > collected_here {
+        // The newer collection: the row takes it as a re-collection does, and the trigger keeps this one.
+        replace_with(tx, holder, row).await?;
+        imported.objects_replacing += 1;
+        return Ok(());
+    }
+    if collected_there == collected_here
+        && row["object_key"].as_str() == Some(key_here.as_str())
+        && row["checksum_sha256"].as_str() == Some(checksum_here.as_str())
+    {
+        // The collection a former import made current: nothing to add.
+        imported.objects_already += 1;
+        return Ok(());
+    }
     let inserted = sqlx::query(
         "INSERT INTO catalog.bronze_object_version (bronze_object_id, source_catalog_id, dedupe_key, change, superseded_at, prior_row) \
          SELECT $2, ($1->>'source_catalog_id')::uuid, $1->>'dedupe_key', 'update', $3, $1 \
@@ -474,6 +488,34 @@ async fn place_object(
     .execute(&mut **tx)
     .await?;
     imported.objects_kept_as_replaced += inserted.rows_affected();
+    Ok(())
+}
+
+/// Row `holder` takes the export's collection `row` in place, every column but its id (a re-collection keeps the
+/// row's id: the collector's upsert, `bronze_repository.rs`); `catalog.keep_replaced_bronze_object` keeps the row
+/// it replaced. The columns are the table's own, so one added later is carried without a change here.
+async fn replace_with(
+    tx: &mut Transaction<'_, Postgres>,
+    holder: Uuid,
+    row: &JsonValue,
+) -> anyhow::Result<()> {
+    let assignments: String = sqlx::query_scalar(
+        "SELECT string_agg(format('%I = r.%I', column_name, column_name), ', ' ORDER BY ordinal_position) \
+         FROM information_schema.columns \
+         WHERE table_schema = 'catalog' AND table_name = 'bronze_object' AND column_name <> 'id'",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    let replaced = sqlx::query(&format!(
+        "UPDATE catalog.bronze_object bo SET {assignments} \
+         FROM jsonb_populate_record(NULL::catalog.bronze_object, $1) r WHERE bo.id = $2"
+    ))
+    .bind(row)
+    .bind(holder)
+    .execute(&mut **tx)
+    .await
+    .context("failed to make the export's newer collection the current row")?;
+    ensure!(replaced.rows_affected() == 1, "row {holder} is gone");
     Ok(())
 }
 
@@ -594,6 +636,7 @@ pub async fn import() -> anyhow::Result<()> {
             "objects_inserted": imported.objects_inserted,
             "objects_already": imported.objects_already,
             "objects_kept_as_replaced": imported.objects_kept_as_replaced,
+            "objects_replacing": imported.objects_replacing,
             "versions_inserted": imported.versions_inserted,
             "measurements_inserted": imported.measurements_inserted,
             "measurements_not_placed": imported.measurements_not_placed,
