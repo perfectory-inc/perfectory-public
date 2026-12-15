@@ -390,6 +390,33 @@ Python 자산이 저마다 들고 있어서 생긴다. 이 표가 관심사마�
 **주인 없는 관심사(착수하지 않음, 제안만).** 9 재시도 분류 → W144(풀·순서와 같은 run 제어 자리), 10 법정동 따라가기 → W129(ADR-0646 해석기),
 13 실행 계보 → 주인 없이 정리 원장 줄.
 
+### 13. 호스트 은퇴 마감 — 2026-12-28 (W136)
+
+날짜를 기다리지 않는 은퇴 일은 그 전에 끝내고, 12-28 에는 `bronze_epoch` 의 잠금 풀림만 남긴다. 날짜는 계산이다: 옛
+Bronze 키는 2026-11-28 전에 쓰였고 `bronze/` 의 30일 잠금이 마지막 키를 12-28 에 놓는다(`bronze_epoch` 정의). 호스트
+데이터·Bronze·옛 사본은 사장이 지우라고 할 때까지 그대로 두고 읽기만 한다(지우는 것은 코드뿐).
+
+**그 전에 (날짜 없음)**
+
+| 단계 | 할 일 | 끝난 증거 | 상태 |
+| --- | --- | --- | --- |
+| A1 | Silver 레인 서른넷을 `aws_jobs` 로, 유닛·확인 유닛 삭제 | main 의 `orchestration/jobs.v1.json` `jobs` 에 `silver_refresh_*` 없음, 배포 뒤 호스트 `systemctl list-unit-files 'foundation-silver-refresh*'` 가 빈다 | #2447 |
+| A2 | 수집·적재 레인 여덟을 `aws_jobs` 로, 꺼진 셋 삭제, 스크립트 13·상태 폴더 18 삭제 | 같은 두 확인(작업 id 로) | #2449(#2447 뒤) |
+| A3 | `outbox_publish`·`bronze_ledger_export` 삭제(호스트 DB 를 쓰는 생산자 0: outbox 마지막 사건 2026-11-20, 호스트 API 쓰기 72시간 0; 24시간 동안 AWS 레인의 호스트 원장 가져오기 기다림 0) | main 에 두 작업이 없고 호스트 타이머가 없다 | W136 |
+| A4 | `asset_reconcile` 과 꺼진 호스트 Gold·by-PNU·타일 작업의 코드: 마지막 호스트 Gold 와 같은 PR 에서 지운다(그 작업 자신의 은퇴 조건) | main 의 `jobs` 에 `bronze_epoch` 만 남는다 | W138 |
+| A5 | 핸드셰이크 apply·ops #9 | 코디네이터가 알림 | 코디네이터·사장 |
+| A6 | 호스트 DB 덤프·복원 리허설 | 2026-12-15 23:28Z: `pg_dump -Fc` 96.6 MB(8초, sha256 `229fc05f2e196e23e712db9204cacab40d4ca0e23424d318c9929b11dab5558a`), 버리는 컨테이너에 `pg_restore`(8초), 표 88 개·행 1,469,599 가 표마다 정확히 같다(불일치 0). 은퇴한 PostGIS 두 표(`serving_postgis.parcel_boundary_mirror` 62 GB·`parcel_boundary_publication` 50 GB)는 스키마만 담았다: 레이크하우스에서 다시 만들 수 있고, 전체는 pgBackRest 물리 백업이 담는다 | 끝 |
+
+**2026-12-28 당일**
+
+| 단계 | 할 일 | 끝난 증거 |
+| --- | --- | --- |
+| D1 | `bronze_epoch` 의 실행이 남은 키 0 으로 `unchanged` 로 끝난다 | 호스트 `journalctl -u foundation-bronze-epoch` 끝 줄 `foundation-job-outcome unchanged`, R2 `control/evidence/r2_move/<날짜>-bronze-epoch` 확인 보고서의 남은 키 0 |
+| D2 | PR 하나가 `bronze_epoch` 를 끈다(`enabled: false`) | 그 릴리스 배포 뒤 호스트 `systemctl is-enabled foundation-bronze-epoch.timer` 가 `disabled` |
+| D3 | 그 릴리스가 산 뒤 다음 PR 이 항목·유닛·`rekey-bronze-epoch` 명령을 지운다 | main 의 `jobs` 가 빈다 |
+| D4 | 덤프·복원 리허설을 A6 와 같은 방법으로 한 번 더 | 표마다 행 수가 같다는 줄과 sha256 |
+| D5 | 호스트 데이터·Bronze·옛 사본은 그대로(읽기만) | 지운 것 0. R2 `bronze/` 삭제 권한은 어디에도 없다 |
+
 ## 우선순위 0 — 출시 전 필수 게이트
 
 ### 데이터 원장·복구
