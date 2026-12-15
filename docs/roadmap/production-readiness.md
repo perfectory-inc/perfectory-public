@@ -378,7 +378,7 @@ Python 자산이 저마다 들고 있어서 생긴다. 이 표가 관심사마�
 | 도구 | 11 월 뒤 바뀐 상류 사실 | 위 관심사 가운데 덜어 주는 것 |
 | --- | --- | --- |
 | SQLMesh | v0.237.0(2026-12-11)도 `duckdb>=0.10.0,!=0.10.3,<2`(`pyproject.toml` l.12, https://github.com/SQLMesh/sqlmesh/blob/v0.237.0/pyproject.toml). 새 Iceberg 일(DYNAMIC_TABLE, #6352 병합 없이 닫힘·#6353·#6354 열림)은 Trino 기준 | 돌면 셋(빈 표=가상 환경 뷰 바꾸기, 비교=`table_diff`, 스키마=forward-only)을 덜 수 있으나 우리 엔진 DuckDB 2.0 에서 돌지 않는다. 다시 보는 조건 1 미충족 |
-| dbt | dbt v2 main 의 드라이버 목록에 `duckdb-2.0.1` 이 2026-12-03~04 에 들어왔으나(커밋 `539743ca7` 에 있고 태그 v2.0.15 에 없음, https://github.com/dbt-labs/dbt-core/blob/main/crates/dbt-adbc/drivers.toml) **릴리스 전**이다. dbt-duckdb 1.12.0(2026-12-14): DuckDB 2.0 확장 저장소(#871·#987), 카탈로그별 능력(#964: 이름 바꾸기 없는 카탈로그는 지우고 다시 짓기), Iceberg REST 생성 충돌 수정(#975); CTAS+이름 바꾸기 수정 #747·#725 는 병합 없이 닫힘 | 0: 바뀐 것은 여전히 코드만 안다(`state:modified`), 표 비교·가지 바꾸기가 없고, #964 의 다시 짓기는 2 번(빈 표)을 오히려 만든다. 메모리·풀·CI 범위·Spot 재시작은 SQL 프레임워크의 일이 아니다 |
+| dbt | dbt v2 main 의 드라이버 목록에 `duckdb-2.0.1` 이 2026-12-03~04 에 들어왔으나(2026-12-04 커밋부터 있고 태그 v2.0.15 에는 없음, https://github.com/dbt-labs/dbt-core/blob/main/crates/dbt-adbc/drivers.toml) **릴리스 전**이다. dbt-duckdb 1.12.0(2026-12-14): DuckDB 2.0 확장 저장소(#871·#987), 카탈로그별 능력(#964: 이름 바꾸기 없는 카탈로그는 지우고 다시 짓기), Iceberg REST 생성 충돌 수정(#975); CTAS+이름 바꾸기 수정 #747·#725 는 병합 없이 닫힘 | 0: 바뀐 것은 여전히 코드만 안다(`state:modified`), 표 비교·가지 바꾸기가 없고, #964 의 다시 짓기는 2 번(빈 표)을 오히려 만든다. 메모리·풀·CI 범위·Spot 재시작은 SQL 프레임워크의 일이 아니다 |
 
 다시 보는 때: (a) dbt v2 릴리스가 DuckDB 2.x 드라이버를 싣거나, (b) SQLMesh 릴리스가 `duckdb<2` 를 푼다. 그때의 얇은 조각은 표 하나
 (`gold.real_transaction_region_stats`, 시범 2 절과 같은 입력)로, (a) 는 시범의 열세 실행을 되풀이하고 (b) 는 Lakekeeper(v0.15.1, 뷰 지원) 위에서
