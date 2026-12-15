@@ -906,8 +906,14 @@ fn each_object_is_exported_to_its_own_handoff_under_the_release_id() -> anyhow::
     let contract = Lane::LandIndividualPrice.contract()?;
     let rule = contract.land.clone().context("a land rule")?;
     let object = ledger(PRICE, "SYNTHETIC-01", 1, None)?;
-    let handoff = rule.handoff_key(&object)?;
-    assert_eq!(handoff, format!("work/{PRICE}/SYNTHETIC-01.parquet"));
+    let handoff = rule.handoff_key("20991231", &object)?;
+    assert_eq!(
+        handoff,
+        format!("work/{PRICE}/20991231/SYNTHETIC-01.parquet")
+    );
+    // V-World names a region's ZIP the same in every vintage: another edition's handoff is elsewhere.
+    assert_ne!(rule.handoff_key("20991130", &object)?, handoff);
+    assert!(rule.handoff_key("../x", &object).is_err());
     let ExportKind::Land { env_prefix } = contract.kind else {
         anyhow::bail!("a land kind");
     };
