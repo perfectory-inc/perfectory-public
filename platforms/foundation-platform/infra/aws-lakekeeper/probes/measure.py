@@ -4,7 +4,8 @@ The task's loader reads this file from the release image and loads it as the mod
 does common.py; acceptance.py opens the session (`measured`) and runs a step on it. Steps: lake-parcel-coverage (today's
 parcels against the sources that describe them); lake-place-inference-shape (what the declared placing rules leave);
 lake-table-history <namespace.table> [column] (a table on each catalog); lake-court-unit-area (whether a court auction
-unit's area text carries the unit's exclusive area). Each step takes the session as its first argument.
+unit's area text carries the unit's exclusive area); lake-takeover-accounting <old> <new> (each one-side key of the 실거래
+takeover by its cause). Each step takes the session as its first argument.
 """
 
 import json
@@ -618,3 +619,173 @@ def step_lake_court_unit_area(session):
         by_shape.setdefault(shape, {}).setdefault(area_shape, {})[by_area] = n
     emit(note="court units: area", table=table, register="silver.building_register_unit_area", by_shape=by_shape,
          examples=[{"area_shape": area_shape, "text": masked} for area_shape, masked in examples])
+
+
+# The 실거래 takeover's accounting (coordinator 2026-12-15 msg_61b9909e34c1, W129): the key-level verdict cannot pass
+# when the two sides read different inputs, so every one-side key is given its cause, by side, first that holds:
+ACCOUNT_DEALS = "silver.real_transaction"
+ACCOUNT_LAND = "silver.land_characteristic"
+ACCOUNT_POLYGONS = "silver.parcel_boundary"
+ACCOUNT_INDUSTRIAL = "('공장용지', '창고용지')"
+ACCOUNT_DEAL_KEY = "concat_ws(chr(31), dataset_slug, CAST(deal_ym AS VARCHAR), row_key)"
+# - old side: parcel_not_in_served_edition (no current polygon holds it: its deals follow the lineage);
+#   comparables_only:land_category_changed / :no_comparables_in_dong (a row without deals of its own, eligible no
+#   more); deals_placed_elsewhere_now / deals_withheld:<reason> / deals_dropped_from_input (what this catalog's
+#   Silver holds now for the deals Basin's Silver placed on it);
+# - new side: comparables_only:industrial_land (a row without deals, eligible by the land register);
+#   deals_added:history_months (a deal Basin's Silver never held, older than its first month of the dataset) /
+#   deals_added:new_rows / deals_newly_placed:was_<reason> / deals_placed_here_now:was_elsewhere.
+# Anything else is the residual (NULL), counted by its facts with up to 20 sample keys.
+ACCOUNT_CAUSE = """CASE WHEN side = 'old' THEN CASE
+    WHEN NOT served THEN 'parcel_not_in_served_edition'
+    WHEN total = 0 AND NOT industrial THEN 'comparables_only:land_category_changed'
+    WHEN total = 0 AND NOT dong_comparables THEN 'comparables_only:no_comparables_in_dong'
+    WHEN total = 0 OR coalesce(linked, 0) = 0 OR other_same > 0 THEN NULL
+    WHEN other_elsewhere > 0 THEN 'deals_placed_elsewhere_now'
+    WHEN other_withheld > 0 THEN 'deals_withheld:' || coalesce(reason, 'none')
+    WHEN other_absent > 0 THEN 'deals_dropped_from_input' END
+  ELSE CASE
+    WHEN total = 0 AND industrial THEN 'comparables_only:industrial_land'
+    WHEN total = 0 OR coalesce(linked, 0) = 0 OR other_same > 0 THEN NULL
+    WHEN other_history > 0 THEN 'deals_added:history_months'
+    WHEN other_absent > 0 THEN 'deals_added:new_rows'
+    WHEN other_withheld > 0 THEN 'deals_newly_placed:was_' || coalesce(reason, 'none')
+    WHEN other_elsewhere > 0 THEN 'deals_placed_here_now:was_elsewhere' END
+  END"""
+
+
+def step_lake_takeover_accounting(session, old, new, renumbering, current_rows):
+    """The accounting of the 실거래 takeover (coordinator 2026-12-15, W129), read only: per 시도 of the served codes,
+    each side's current rows, the keys both hold, Basin's keys the code change table moved (acceptance's
+    t17_renumbering, given as `renumbering`), and every key one side holds by its cause (ACCOUNT_CAUSE); the residual
+    must be 0, else its facts and 20 sample keys.
+
+    Basin's Silver is read at its newest snapshot no later than Basin's Gold head: the deals the old build read."""
+    contracts, _relation, ask = session
+    contract = contracts[new]
+
+    def rule(table, source, columns="*", condition="TRUE"):
+        return "(" + contracts[table]["current_rows_sql"].format(columns=columns, source=source, filter=condition) + ")"
+
+    held = {}
+    for side, catalog, table in (("old", "basin", old), ("new", "lk", new), ("old_deals", "basin", ACCOUNT_DEALS)):
+        described = ask(f"columns of {catalog}.{table}", f"DESCRIBE {catalog}.{table}")
+        if described is None:
+            return
+        held[side] = [row[0] for row in described]
+    renumbered = renumbering(lambda sql, what: ask(what, sql) or [[0]], new, {"old": held["old"], "new": held["new"]})
+    if renumbered is None:
+        check("the takeover table has a PNU column", "pnu", None)
+        return
+    head = ask("Basin's Gold head", f"SELECT max(timestamp_ms)::VARCHAR FROM iceberg_snapshots(basin.{old})")
+    pin = ask("Basin's Silver read by the old build", "SELECT snapshot_id, timestamp_ms::VARCHAR FROM "
+              f"iceberg_snapshots(basin.{ACCOUNT_DEALS}) WHERE timestamp_ms <= (SELECT max(timestamp_ms) FROM "
+              f"iceberg_snapshots(basin.{old})) ORDER BY timestamp_ms DESC LIMIT 1")
+    if not head or not pin:
+        return
+    emit(note="takeover accounting: inputs", basin_gold_head=head[0][0], basin_silver_snapshot=pin[0][0],
+         basin_silver_at=pin[0][1], codes_renumbered=renumbered[1])
+    old_cur = current_rows(contract, f"basin.{old}", held["old"], None)
+    new_cur = current_rows(contract, f"lk.{new}", held["new"], None)
+    old_src, new_src = f"basin.{ACCOUNT_DEALS} AT (VERSION => {int(pin[0][0])})", f"lk.{ACCOUNT_DEALS}"
+    reason = ("pnu_unresolved_reason" if "pnu_unresolved_reason" in held["old_deals"] else "place_identity_grade"
+              if "place_identity_grade" in held["old_deals"] else "NULL")
+    old_cols = f"pnu, {ACCOUNT_DEAL_KEY} AS deal, CAST(deal_ym AS VARCHAR) AS deal_ym, dataset_slug, {reason} AS reason"
+    new_cols = old_cols.replace(f"{reason} AS reason", "pnu_unresolved_reason AS reason")
+    # A deal's key is the Silver's key, so a filter on it goes below the current-row rule; so does the Gold's PNU.
+    old_one = current_rows(contract, f"basin.{old}", held["old"], "WHERE pnu IN (SELECT pnu_orig FROM one_side WHERE side = 'old')")
+    new_one = current_rows(contract, f"lk.{new}", held["new"], "WHERE pnu IN (SELECT pnu FROM one_side WHERE side = 'new')")
+    new_dongs = current_rows(contract, f"lk.{new}", held["new"], "WHERE substr(pnu, 1, 10) IN (SELECT substr(pnu, 1, 10) "
+                             "FROM one_side WHERE side = 'old' AND total = 0)")
+    statements = (
+        ("the renumbering as a macro", "CREATE OR REPLACE TEMP MACRO renum(c) AS coalesce((SELECT dst FROM renumbering "
+         "WHERE src = substr(c, 1, 10)) || substr(c, 11), c)"),
+        ("the old side's keys", "CREATE OR REPLACE TEMP TABLE old_keys AS SELECT o.pnu AS pnu_orig, coalesce(r.dst || "
+         f"substr(o.pnu, 11), o.pnu) AS pnu, o.transaction_total AS total FROM {old_cur} o LEFT JOIN renumbering r ON "
+         "substr(o.pnu, 1, 10) = r.src"),
+        ("the new side's keys", f"CREATE OR REPLACE TEMP TABLE new_keys AS SELECT pnu, transaction_total AS total FROM {new_cur} s"),
+        ("the one-side keys", "CREATE OR REPLACE TEMP TABLE one_side AS SELECT 'old' AS side, o.pnu, o.pnu_orig, o.total "
+         "FROM old_keys o ANTI JOIN new_keys n USING (pnu) UNION ALL SELECT 'new', n.pnu, NULL, n.total FROM new_keys n "
+         "ANTI JOIN old_keys o USING (pnu)"),
+        ("the one-side rows' grades", "CREATE OR REPLACE TEMP TABLE grades AS SELECT s.side, s.pnu, array_to_string("
+         "list_sort(list_distinct(json_extract_string(d.real_transaction_json, '$.transactions[*].place_identity_grade'))), "
+         f"'+') AS grades FROM one_side s JOIN (SELECT pnu, real_transaction_json, 'old' AS side FROM {old_one} o UNION ALL "
+         f"SELECT pnu, real_transaction_json, 'new' FROM {new_one} n) d ON d.side = s.side AND d.pnu = coalesce(s.pnu_orig, s.pnu)"),
+        ("the polygons' editions", f"CREATE OR REPLACE TEMP TABLE poly_edition AS SELECT sido_code, max(valid_from_utc) AS "
+         f"edition FROM lk.{ACCOUNT_POLYGONS} GROUP BY sido_code"),
+        ("the one-side keys a current polygon holds", "CREATE OR REPLACE TEMP TABLE served AS SELECT DISTINCT p.pnu FROM "
+         f"lk.{ACCOUNT_POLYGONS} p JOIN poly_edition e ON p.sido_code = e.sido_code AND p.valid_from_utc = e.edition "
+         "WHERE p.pnu IN (SELECT pnu FROM one_side)"),
+        ("the industrial land among the rows without deals", "CREATE OR REPLACE TEMP TABLE industrial AS SELECT DISTINCT pnu "
+         f"FROM {rule(ACCOUNT_LAND, f'lk.{ACCOUNT_LAND}', 'pnu, land_category', 'pnu IN (SELECT pnu FROM one_side WHERE total = 0)')} "
+         f"l WHERE land_category IN {ACCOUNT_INDUSTRIAL}"),
+        ("the 법정동 with comparables now", "CREATE OR REPLACE TEMP TABLE dong_comparables AS SELECT DISTINCT substr(pnu, 1, 10) "
+         f"AS dong FROM {new_dongs} n WHERE json_array_length(real_transaction_json, '$.comparables') > 0"),
+        # The old side's deals: Basin's Silver rows on its keys, then what this catalog's Silver says of those deals.
+        ("the old keys' deals in Basin's Silver, any version", f"CREATE OR REPLACE TEMP TABLE old_cand AS SELECT DISTINCT "
+         f"{ACCOUNT_DEAL_KEY} AS deal FROM {old_src} WHERE pnu IN (SELECT pnu_orig FROM one_side WHERE side = 'old' AND total > 0)"),
+        ("the old keys' deals in Basin's Silver", "CREATE OR REPLACE TEMP TABLE old_links AS SELECT s.pnu, d.deal FROM "
+         f"{rule(ACCOUNT_DEALS, old_src, old_cols, f'{ACCOUNT_DEAL_KEY} IN (SELECT deal FROM old_cand)')} d JOIN one_side s "
+         "ON s.side = 'old' AND s.total > 0 AND d.pnu = s.pnu_orig"),
+        ("those deals in this catalog's Silver", "CREATE OR REPLACE TEMP TABLE old_now AS SELECT d.deal, renum(d.pnu) AS pnu, "
+         f"d.reason FROM {rule(ACCOUNT_DEALS, new_src, new_cols, f'{ACCOUNT_DEAL_KEY} IN (SELECT deal FROM old_links)')} d"),
+        # The new side's deals: this catalog's Silver rows on its keys, then what Basin's Silver said of those deals.
+        ("the new keys' deals in this catalog's Silver, any version", "CREATE OR REPLACE TEMP TABLE new_cand AS SELECT DISTINCT "
+         f"{ACCOUNT_DEAL_KEY} AS deal FROM {new_src} d LEFT JOIN renumbering m ON substr(d.pnu, 1, 10) = m.src WHERE "
+         "coalesce(m.dst || substr(d.pnu, 11), d.pnu) IN (SELECT pnu FROM one_side WHERE side = 'new' AND total > 0)"),
+        ("the new keys' deals in this catalog's Silver", "CREATE OR REPLACE TEMP TABLE new_links AS SELECT s.pnu, d.deal, "
+         f"d.dataset_slug, d.deal_ym FROM (SELECT *, renum(pnu) AS placed FROM "
+         f"{rule(ACCOUNT_DEALS, new_src, new_cols, f'{ACCOUNT_DEAL_KEY} IN (SELECT deal FROM new_cand)')} c) d "
+         "JOIN one_side s ON s.side = 'new' AND s.total > 0 AND d.placed = s.pnu"),
+        ("those deals in Basin's Silver", "CREATE OR REPLACE TEMP TABLE new_before AS SELECT d.deal, renum(d.pnu) AS pnu, "
+         f"d.reason FROM {rule(ACCOUNT_DEALS, old_src, old_cols, f'{ACCOUNT_DEAL_KEY} IN (SELECT deal FROM new_links)')} d"),
+        ("Basin's first month by dataset", "CREATE OR REPLACE TEMP TABLE first_month AS SELECT dataset_slug, "
+         f"min(CAST(deal_ym AS VARCHAR)) AS first FROM {old_src} GROUP BY 1"),
+        ("the links by key", "CREATE OR REPLACE TEMP TABLE links AS "
+         "SELECT 'old' AS side, l.pnu, count(*) AS linked, count(*) FILTER (n.deal IS NULL) AS other_absent, "
+         "count(*) FILTER (n.deal IS NOT NULL AND n.pnu IS NULL) AS other_withheld, "
+         "count(*) FILTER (n.pnu IS NOT NULL AND n.pnu <> l.pnu) AS other_elsewhere, count(*) FILTER (n.pnu = l.pnu) AS other_same, "
+         "0 AS other_history, mode(n.reason) FILTER (n.deal IS NOT NULL AND n.pnu IS NULL) AS reason "
+         "FROM old_links l LEFT JOIN old_now n USING (deal) GROUP BY ALL "
+         "UNION ALL SELECT 'new', l.pnu, count(*), count(*) FILTER (b.deal IS NULL), "
+         "count(*) FILTER (b.deal IS NOT NULL AND b.pnu IS NULL), count(*) FILTER (b.pnu IS NOT NULL AND b.pnu <> l.pnu), "
+         "count(*) FILTER (b.pnu = l.pnu), count(*) FILTER (b.deal IS NULL AND l.deal_ym < f.first), "
+         "mode(b.reason) FILTER (b.deal IS NOT NULL AND b.pnu IS NULL) "
+         "FROM new_links l LEFT JOIN new_before b USING (deal) LEFT JOIN first_month f USING (dataset_slug) GROUP BY ALL"),
+        ("the one-side keys' facts", "CREATE OR REPLACE TEMP TABLE facts AS SELECT s.side, s.pnu, s.pnu_orig, s.total, "
+         "s.pnu IN (SELECT pnu FROM served) AS served, s.pnu IN (SELECT pnu FROM industrial) AS industrial, "
+         "substr(s.pnu, 1, 10) IN (SELECT dong FROM dong_comparables) AS dong_comparables, g.grades, k.linked, "
+         "k.other_absent, k.other_withheld, k.other_elsewhere, k.other_same, k.other_history, k.reason "
+         "FROM one_side s LEFT JOIN grades g ON g.side = s.side AND g.pnu = s.pnu "
+         "LEFT JOIN links k ON k.side = s.side AND k.pnu = s.pnu"),
+        ("the causes", f"CREATE OR REPLACE TEMP TABLE caused AS SELECT *, {ACCOUNT_CAUSE} AS cause FROM facts"),
+    )
+    for label, sql in statements:
+        if ask(label, sql) is None:
+            return
+    sides = ask("rows by 시도", "SELECT sido, sum(o), sum(n), sum(b) FROM (SELECT substr(pnu, 1, 2) AS sido, 1 AS o, 0 AS n, "
+                "0 AS b FROM old_keys UNION ALL SELECT substr(pnu, 1, 2), 0, 1, 0 FROM new_keys UNION ALL SELECT "
+                "substr(pnu, 1, 2), 0, 0, 1 FROM old_keys WHERE pnu IN (SELECT pnu FROM new_keys)) GROUP BY 1 ORDER BY 1")
+    moved = ask("Basin's keys the code change table moved", "SELECT substr(pnu_orig, 1, 2), substr(pnu, 1, 2), count(*) "
+                "FROM old_keys WHERE pnu <> pnu_orig GROUP BY ALL ORDER BY ALL")
+    unique = ask("keys unique after the move", "SELECT count(*), count(DISTINCT pnu) FROM old_keys")
+    causes = ask("one-side keys by cause", "SELECT substr(pnu, 1, 2), side, coalesce(cause, 'RESIDUAL'), count(*) FROM caused "
+                 "GROUP BY ALL ORDER BY ALL")
+    residual = ask("the residual by its facts", "SELECT side, total = 0, served, industrial, dong_comparables, grades, "
+                   "linked IS NULL, other_same > 0, count(*) FROM caused WHERE cause IS NULL GROUP BY ALL ORDER BY 9 DESC LIMIT 60")
+    samples = ask("the residual's sample keys", "SELECT side, pnu, pnu_orig, total, served, grades, linked, other_absent, "
+                  "other_withheld, other_elsewhere, other_same FROM caused WHERE cause IS NULL ORDER BY hash(pnu) LIMIT 20")
+    if None in (sides, moved, unique, causes, residual, samples):
+        return
+    by_sido = {sido: {"old_rows": o, "new_rows": n, "both": b, "old_only": {}, "new_only": {}} for sido, o, n, b in sides}
+    for sido, side, cause, count in causes:
+        by_sido.setdefault(sido, {"old_only": {}, "new_only": {}})[f"{side}_only"][cause] = count
+    emit(note="takeover accounting: by 시도", table=new, by_sido=by_sido,
+         moved={f"{source}->{target}": count for source, target, count in moved})
+    emit(note="takeover accounting: the residual by its facts", rows=[list(row) for row in residual])
+    emit(note="takeover accounting: the residual's sample keys", rows=[[None if v is None else str(v) for v in row]
+                                                                        for row in samples])
+    total_residual = sum(count for _, _, cause, count in causes if cause == "RESIDUAL")
+    check("takeover accounting: keys unique after the move", unique[0][0], unique[0][1])
+    check("takeover accounting: every one-side key has its cause", 0, total_residual)
+
