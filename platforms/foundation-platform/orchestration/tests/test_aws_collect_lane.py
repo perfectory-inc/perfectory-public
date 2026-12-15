@@ -719,10 +719,13 @@ class TheLaneAsDeclared(unittest.TestCase):
     def test_the_rt_lane_s_code_version_is_its_derivation_s_texts_and_moves_with_the_address_key(self):
         # Coordinator 2026-12-10 (msg_8b2e04e71312): the 실거래 lane's version hashes the texts it derives rows with,
         # the rt_address_key macro among them, and no shared text, so another lane's change re-derives nothing here.
-        files = LANES["rt_molit_real_transaction_silver"]["platform_files"]
-        self.assertTrue(any("CREATE OR REPLACE MACRO rt_address_key"
-                            in (collect_lane.PLATFORM_ROOT / path).read_text(encoding="utf-8") for path in files.values()))
-        for path in files.values():
+        # Root ADR-0653: its entry's texts and the CODE_VERSION of the shared placement that holds the macro.
+        found = collect_lane.code_versions.parts(collect_lane.PLATFORM_ROOT, LANES["rt_molit_real_transaction_silver"])
+        placement = "crates/publisher/foundation-publisher-silver/src/real_transaction_placement_stage.rs"
+        self.assertIn("CREATE OR REPLACE MACRO rt_address_key",
+                      (collect_lane.PLATFORM_ROOT / placement).read_text(encoding="utf-8"))
+        self.assertIn(placement, found["declared"])
+        for path in found["entry"]:
             self.assertNotIn("silver_load_", path, "the shared plan and commit are not the lane's derivation")
         self.assertRegex(collect_lane.code_version(LANES["rt_molit_real_transaction_silver"]), r"^[0-9a-f]{64}$")
 
@@ -798,6 +801,8 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SESSION_TOKEN"], "t")
         self.assertEqual(env[f"{lane['env_prefix']}_LIVE_WRITE"], "1")
         self.assertEqual(env["FOUNDATION_PLATFORM_RUN_USAGE"], "1", "measured as the host copy is measured")
+        # Root ADR-0653: the version a build records is its lane's, given by the run, never computed by the binary.
+        self.assertEqual(env[collect_lane.CODE_VERSION_ENV], collect_lane.code_version(lane))
         self.assertEqual(env[f"{lane['env_prefix']}_METRICS_DIR"], str(work / "metrics_dir"))
         self.assertFalse([value for value in env.values() if value.startswith(("/var/lib", "/etc/foundation", "/data/"))])
 
@@ -1185,15 +1190,12 @@ class ADeclaredRebuild(unittest.TestCase):
             self.assertIn("it holds no row", str(raised.exception))
 
     def test_its_id_gives_the_table_s_asset_a_new_code_version(self):
-        bare = {"platform_files": {}}
-        self.assertIsNone(collect_lane.code_version(bare))
-        rebuilt = collect_lane.code_version(bare, rebuild="2099-01-01")
-        self.assertRegex(rebuilt, r"^[0-9a-f]{64}$")
-        self.assertNotEqual(rebuilt, collect_lane.code_version(bare, rebuild="2099-01-02"))
         lane = collect_lane.contract()["collect"]["lanes"]["gold_parcel_ownership_versions_build"]
         version = collect_lane.code_version(lane)
         self.assertRegex(version, r"^[0-9a-f]{64}$")
-        self.assertNotIn(collect_lane.code_version(lane, rebuild="2099-01-01"), (version, rebuilt))
+        rebuilt = collect_lane.code_version(lane, rebuild="2099-01-01")
+        self.assertRegex(rebuilt, r"^[0-9a-f]{64}$")
+        self.assertNotIn(rebuilt, (version, collect_lane.code_version(lane, rebuild="2099-01-02")))
 
     def test_the_rebuilds_are_the_prod_contract_s(self):
         catalog = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))

@@ -312,9 +312,3 @@ fn a_build_that_shrinks_many_histories_is_refused() -> anyhow::Result<()> {
     assert_eq!((breaches, of), (1, 1));
     Ok(())
 }
-
-#[test]
-fn the_code_version_is_stable() {
-    assert_eq!(code_version(), code_version());
-    assert_eq!(code_version().len(), 64);
-}

@@ -37,13 +37,12 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use anyhow::ensure;
-use sha2::{Digest, Sha256};
 
 use duckdb::Connection;
 
 use crate::kind_versions_stage::{
     current_rows_query, elapsed, fill, is_plain, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE,
-    PARCEL_SOURCE, SHARED_SQL,
+    PARCEL_SOURCE,
 };
 use crate::parcel_nearby_stage::Source;
 use crate::record_kind_stage::text;
@@ -356,30 +355,6 @@ impl KindVersionsStage for PermitKind {
         inputs.extend(DETAILS.iter().map(|detail| detail.source));
         inputs.extend([TITLE_SOURCE, CODE_CHANGE_SOURCE]);
         inputs
-    }
-
-    fn code_version(&self) -> String {
-        let mut hash = Sha256::new();
-        let sets = format!("{:?}", self.row_sets());
-        let spec = format!("{LATEST_DATES:?}{INSPECTION_COLUMNS:?}{DETAILS:?}");
-        for text in [
-            RULES_VERSION,
-            &sets,
-            &spec,
-            PARKING_SQL,
-            INSPECTION_LINKS_SQL,
-            TITLE_FILTER,
-            FOLD_SQL,
-            DOCUMENT_SQL,
-        ]
-        .into_iter()
-        .chain(SHARED_SQL)
-        {
-            hash.update(text.as_bytes());
-            hash.update([0]);
-        }
-        hash.update(RECORD_BOUND.to_le_bytes());
-        format!("{:x}", hash.finalize())
     }
 
     fn row_sets(&self) -> Vec<RowSet> {

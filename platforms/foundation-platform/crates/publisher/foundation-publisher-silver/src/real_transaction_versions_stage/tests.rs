@@ -167,13 +167,10 @@ fn each_part_builds_the_documents_one_build_of_everything_makes() -> anyhow::Res
 }
 
 #[test]
-fn the_code_version_names_the_build_month_and_is_a_plain_id() {
-    let code = REAL_TRANSACTION.code_version();
+fn the_period_is_the_build_month_and_a_plain_id() {
+    let period = REAL_TRANSACTION.period().unwrap_or_default();
     let month = build_month();
-    assert!(
-        code.ends_with(&format!(".{:04}-{:02}", month.year(), month.month())),
-        "{code}"
-    );
-    assert!(is_plain(&code), "{code}");
+    assert_eq!(period, format!("{:04}-{:02}", month.year(), month.month()));
+    assert!(is_plain(&period), "{period}");
     assert_eq!(REAL_TRANSACTION.part_tables().len(), PART_TABLES.len());
 }

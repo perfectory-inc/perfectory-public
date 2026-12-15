@@ -22,6 +22,11 @@ use crate::{
     silver_changes::REMOVED,
 };
 
+/// The version of the rows this module shapes for the lanes that use it (root ADR-0653): raise it in the change
+/// that changes a row here. Every lane whose code reaches this module counts it in its code version, so Dagster
+/// re-runs them; CI fails a change that moves a lane's fixture output without raising it.
+pub const CODE_VERSION: &str = "1";
+
 const COMPARE_SQL: &str = include_str!("release_compare_stage/compare.sql");
 /// Written by the load, never by the source: comparing them would make every row look changed.
 const LOAD_COLUMNS: [&str; 3] = ["source_record_id", "source_snapshot_id", "ingested_at_utc"];

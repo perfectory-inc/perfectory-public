@@ -75,7 +75,13 @@ import urllib.parse
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "dags"))
 from redact import redact  # noqa: E402
 
+# Each lane's Rust version (root ADR-0653), beside this file.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import code_versions  # noqa: E402
+
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[3]
+# The environment variable a run's command reads its lane's code version from (root ADR-0653).
+CODE_VERSION_ENV = "FOUNDATION_PLATFORM_CODE_VERSION"
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
 JOBS = PLATFORM_ROOT / "orchestration" / "jobs.v1.json"
 GRAPH = PLATFORM_ROOT / "docs" / "catalog" / "pipeline-graph.v1.json"
@@ -251,22 +257,24 @@ def started_by_inputs(lane):
 
 
 def code_version(lane, cut=None, rebuild=None):
-    """The lane's Dagster code version: the digest of its platform_files and the modules they import
-    (job_code_version.lane_version, root ADR-0635); None for a lane that runs no release file. A slice's (`cut`, one of
-    `slices`): its contract counts without the list of slices and with the slice's own entry, so a change of one
+    """The lane's Dagster code version (root ADR-0653): the version of the Rust its command runs (code_versions.of: its
+    entry modules' code and the CODE_VERSION its shared modules declare, baked by the release image) with the digest of
+    its platform_files and the modules they import (job_code_version.lane_version, root ADR-0635). A slice's (`cut`,
+    one of `slices`): its contract counts without the list of slices and with the slice's own entry, so a change of one
     source's entry re-runs that slice alone. A table's asset counts its declared rebuild (`rebuild`, its id in
     rebuilds()): the apply that makes the table again, empty, gives its asset a new version, so Dagster runs the lane for
     it, which loads it from Bronze (root ADR-0124, 2026-12-10 addendum)."""
     files = sorted(lane.get("platform_files", {}).values())
     if cut is None:
-        version = files_version(files)
+        data = files_version(files)
     else:
         declared = lane["slices"]
-        version = _dags("job_code_version").lane_version(files, PLATFORM_ROOT,
-                                                         (declared["contract"], declared["list"], cut["entry"]))
+        data = _dags("job_code_version").lane_version(files, PLATFORM_ROOT,
+                                                      (declared["contract"], declared["list"], cut["entry"]))
+    version = hashlib.sha256(f"{code_versions.of(lane)}\n{data or ''}".encode()).hexdigest()
     if rebuild is None:
         return version
-    return hashlib.sha256(f"{version or ''}\nrebuild {rebuild}".encode()).hexdigest()
+    return hashlib.sha256(f"{version}\nrebuild {rebuild}".encode()).hexdigest()
 
 
 def files_version(files):
@@ -1125,6 +1133,8 @@ def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None
         "FOUNDATION_PLATFORM_EXECUTION_CONTEXT": "service",
         # Its last line: time, peak RSS and bytes landed, measured as the host copy measures them.
         "FOUNDATION_PLATFORM_RUN_USAGE": "1",
+        # The version a build records and compares (root ADR-0653): its asset's, never one the binary computes.
+        CODE_VERSION_ENV: code_version(lane),
         "FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER": "r2",
         "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT": endpoint(credentials),
         "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET": credentials["bucket"],

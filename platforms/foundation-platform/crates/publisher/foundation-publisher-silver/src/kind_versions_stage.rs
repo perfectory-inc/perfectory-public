@@ -26,6 +26,11 @@ use crate::place_id_join::{place_ids_sql, BRIDGE_SOURCE};
 
 pub use crate::kind_versions_parts::{build_in_parts, BUILD_PART, PART_DIGITS};
 
+/// The version of the rows this module shapes for the lanes that use it (root ADR-0653): raise it in the change
+/// that changes a row here. Every lane whose code reaches this module counts it in its code version, so Dagster
+/// re-runs them; CI fails a change that moves a lane's fixture output without raising it.
+pub const CODE_VERSION: &str = "1";
+
 /// The parcels; the served edition's are every kind's universe.
 pub const PARCEL_SOURCE: &str = crate::parcel_nearby_stage::PARCEL_SOURCE;
 /// The code change table a renumbering is read from.
@@ -275,8 +280,12 @@ pub trait KindVersionsStage: Sync {
     fn whole_table_inputs(&self) -> Vec<&'static str> {
         vec![CODE_CHANGE_SOURCE]
     }
-    /// The build's code version: a change of it rebuilds every PNU.
-    fn code_version(&self) -> String;
+    /// What besides the code moves every row of a time-dependent kind: its period (the real
+    /// transactions' build month), recorded after the run's code version (root ADR-0653), so a new
+    /// period rebuilds whole as a new code version does. None by default.
+    fn period(&self) -> Option<String> {
+        None
+    }
     /// The tables of the kind's rows (each loaded per 시도 by [`load_region`]).
     fn row_sets(&self) -> Vec<RowSet>;
     /// Whether each row carries its parcel's place id (the kind line's `place_identity`, root
@@ -525,9 +534,6 @@ const REGIONAL_SPOOL_QUERY: &str = "SELECT @pnu@ AS pnu, @kept@, @rule@ \
 /// `foundation_kept_<n>`), so a set column named like a key column does not shadow it.
 const REGIONAL_LOAD_SOURCE: &str =
     "(SELECT pnu AS foundation_served_pnu, @kept@, @rule@ FROM @part@)";
-/// The texts the per-시도 rule adds to a stage's code version beside [`SHARED_SQL`].
-pub(crate) const REGIONAL_SQL: [&str; 2] = [REGIONAL_SPOOL_QUERY, REGIONAL_LOAD_SOURCE];
-
 /// Reads every input of `stage` at `source` once, for the served `edition`, into `dir`.
 ///
 /// It writes the served
@@ -1415,9 +1421,6 @@ pub fn ensure_no_commit_tables(connection: &Connection) -> anyhow::Result<()> {
     );
     Ok(())
 }
-
-/// The SQL texts every kind's code version folds in beside its own: the code views and the spool.
-pub(crate) const SHARED_SQL: [&str; 3] = [PAIR_ROWS_SQL, RENUMBERED_INTO_SQL, SPOOL_SQL];
 
 #[cfg(test)]
 mod test_reads;

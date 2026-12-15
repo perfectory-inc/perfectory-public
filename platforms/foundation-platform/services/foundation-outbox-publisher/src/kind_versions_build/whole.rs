@@ -61,7 +61,7 @@ pub(super) async fn run(
     let shadow_build = shadow
         .as_ref()
         .map(|shadow| json!({"table": shadow.replaced, "build": shadow.build}));
-    let code = stage.code_version();
+    let code = crate::gold_versions_commit::code_version()?;
     if let Some(base) = &base {
         versions::pin(&catalog, table, base.snapshot_id, &base.pins).await?;
     }

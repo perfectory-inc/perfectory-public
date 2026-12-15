@@ -18,14 +18,16 @@
 //! false), and `row_digest` the SHA-256 of `to_json` of the content columns with the null
 //! `attached_via` left out (Spark's default `ignoreNullFields`).
 
-use sha2::{Digest, Sha256};
-
 use duckdb::Connection;
 
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE, PARCEL_SOURCE,
-    SHARED_SQL,
 };
+
+/// The version of the rows this module shapes for the lanes that use it (root ADR-0653): raise it in the change
+/// that changes a row here. Every lane whose code reaches this module counts it in its code version, so Dagster
+/// re-runs them; CI fails a change that moves a lane's fixture output without raising it.
+pub const CODE_VERSION: &str = "1";
 
 /// One register kind: its Silver, its record fields and how its Spark job folds them.
 #[derive(Clone, Copy, Debug)]
@@ -141,19 +143,6 @@ impl KindVersionsStage for RecordKind {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![PARCEL_SOURCE, self.source, CODE_CHANGE_SOURCE]
-    }
-
-    fn code_version(&self) -> String {
-        let mut hash = Sha256::new();
-        let spec = format!("{self:?}");
-        for text in [self.rules_version, &spec, DOCUMENT_SQL]
-            .into_iter()
-            .chain(SHARED_SQL)
-        {
-            hash.update(text.as_bytes());
-            hash.update([0]);
-        }
-        format!("{:x}", hash.finalize())
     }
 
     fn row_sets(&self) -> Vec<RowSet> {

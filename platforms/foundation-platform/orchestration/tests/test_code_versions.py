@@ -1,0 +1,167 @@
+"""Each lane's code version from the Rust it runs (root ADR-0653, orchestration/dagster/aws/code_versions.py)."""
+
+import json
+import pathlib
+import sys
+import tempfile
+import textwrap
+import unittest
+from unittest import mock
+
+AWS = pathlib.Path(__file__).resolve().parents[1] / "dagster" / "aws"
+sys.path.insert(0, str(AWS))
+
+import code_versions  # noqa: E402
+
+PLATFORM = code_versions.PLATFORM_ROOT
+LANES = code_versions.lanes(PLATFORM)
+
+
+def tree(root: pathlib.Path, files: dict) -> pathlib.Path:
+    for relative, text in files.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(textwrap.dedent(text), encoding="utf-8")
+    return root
+
+
+def synthetic(root: pathlib.Path, rules="1", thing_comment="", plumbing="1") -> pathlib.Path:
+    """A workspace of one command (run-thing) whose module reaches a shared module that declares a version and one
+    that declares none."""
+    return tree(root, {
+        "Cargo.toml": """
+            [workspace]
+            members = ["services/foundation-outbox-publisher", "crates/shared"]
+            [workspace.dependencies]
+            shared = { path = "crates/shared" }
+        """,
+        "services/foundation-outbox-publisher/Cargo.toml": """
+            [package]
+            name = "foundation-outbox-publisher"
+            [dependencies]
+            shared = { workspace = true }
+        """,
+        "services/foundation-outbox-publisher/src/main.rs": """
+            mod thing;
+            enum Command {
+                #[command(name = "run-thing")]
+                RunThing,
+            }
+            async fn run(command: Command) {
+                let future = match command {
+                    Command::RunThing => Box::pin(thing::run()),
+                };
+            }
+        """,
+        "services/foundation-outbox-publisher/src/thing.rs": f"""
+            // {thing_comment}
+            use shared::rules::apply;
+            pub async fn run() {{ apply(); shared::plumbing::commit(); }}
+        """,
+        "crates/shared/Cargo.toml": '[package]\nname = "shared"\n',
+        "crates/shared/src/lib.rs": "pub mod plumbing;\npub mod rules;\n",
+        "crates/shared/src/rules.rs": f'pub const CODE_VERSION: &str = "{rules}";\npub fn apply() {{}}\n',
+        "crates/shared/src/plumbing.rs": f'pub fn commit() {{ let _ = "{plumbing}"; }}\n',
+        "config/aws-platform.contract.json": json.dumps({"collect": {"lanes": {"thing": {"command": "run-thing"}}}}),
+    })
+
+
+class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
+    LANE = {"command": "run-thing"}
+
+    def version(self, **edits):
+        with tempfile.TemporaryDirectory() as directory:
+            return code_versions.rust_version(synthetic(pathlib.Path(directory), **edits), self.LANE)
+
+    def test_the_entry_and_a_reached_declaration_move_it_and_plumbing_and_comments_do_not(self):
+        base = self.version()
+        self.assertRegex(base, r"^[0-9a-f]{64}$")
+        self.assertNotEqual(self.version(rules="2"), base, "a raised CODE_VERSION re-runs the lane")
+        self.assertEqual(self.version(thing_comment="reworded"), base, "a comment is not code")
+        self.assertEqual(self.version(plumbing="2"), base, "shared code that declares nothing is plumbing")
+
+    def test_the_parts_name_what_it_digests(self):
+        with tempfile.TemporaryDirectory() as directory:
+            found = code_versions.parts(synthetic(pathlib.Path(directory)), self.LANE)
+        self.assertEqual(found["entry"], ["services/foundation-outbox-publisher/src/thing.rs"])
+        self.assertEqual(found["declared"], {"crates/shared/src/rules.rs": "1"})
+
+    def test_comments_go_and_strings_stay(self):
+        source = 'let a = "s3://x"; // gone\nlet b = r#"-- a // b"#; /* gone */ let c = \'/\';\n/// doc\nfn x() {}'
+        self.assertEqual(code_versions.code_text(source),
+                         'let a = "s3://x";\nlet b = r#"-- a // b"#;  let c = \'/\';\nfn x() {}')
+
+
+class EveryLaneHasItsVersion(unittest.TestCase):
+    def test_every_lane_resolves_to_an_entry_and_a_build_to_its_stage(self):
+        stages = code_versions._kind_stages(PLATFORM)
+        for name, lane in LANES.items():
+            with self.subTest(lane=name):
+                found = code_versions.parts(PLATFORM, lane)
+                self.assertTrue(found["entry"], f"{name} resolves to no Rust module")
+                build = lane.get("environment", {}).get(code_versions.SELECTOR)
+                if build in stages:
+                    self.assertTrue(any(path.endswith("_stage.rs") for path in found["entry"]), found["entry"])
+
+    def test_two_builds_of_different_stages_have_different_versions(self):
+        self.assertNotEqual(code_versions.rust_version(PLATFORM, LANES["gold_place_link_versions_build"]),
+                            code_versions.rust_version(PLATFORM, LANES["gold_court_auction_versions_build"]))
+
+    def test_a_shared_runner_that_declares_counts_by_its_declaration(self):
+        # run-silver-refresh's 34 lanes share one runner: its plumbing re-runs none of them, its raise all.
+        found = code_versions.parts(PLATFORM, LANES["silver_refresh_land_use_plan"])
+        runner = "crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job.rs"
+        self.assertIn(runner, found["declared"])
+        self.assertFalse([path for path in found["entry"] if path.startswith(runner.removesuffix(".rs"))])
+
+    def test_no_stage_module_is_counted_by_no_lane(self):
+        # A *_stage module in no lane's entry that declares no CODE_VERSION would move no version when its rows
+        # change (root ADR-0653): declare one in it, or make it a lane's entry.
+        self.assertEqual(code_versions.uncovered_stages(PLATFORM), [])
+
+
+class AFixtureOutputMovesItsVersion(unittest.TestCase):
+    """Root ADR-0653 guard (coordinator 2026-12-15): a change that moves a lane's fixture outputs (its entry stages'
+    tests) and no version fails, naming the declarations to raise."""
+
+    def test_the_record_is_the_tree_s(self):
+        recorded = json.loads(code_versions.RECORD.read_text(encoding="utf-8"))
+        self.assertEqual(code_versions.fixture_verdicts(recorded, code_versions.fixture_record(PLATFORM), PLATFORM), [])
+
+    def test_moved_fixtures_under_one_version_fail_and_name_the_module(self):
+        lane = "gold_place_link_versions_build"
+        was = {lane: {"fixtures": "a", "version": "v"}}
+        verdicts = code_versions.fixture_verdicts(was, {lane: {"fixtures": "b", "version": "v"}}, PLATFORM)
+        self.assertEqual(len(verdicts), 1)
+        self.assertIn("Raise CODE_VERSION", verdicts[0])
+        self.assertIn("kind_versions_stage.rs", verdicts[0])
+        # A raised version with the moved fixtures only asks for the record again.
+        again = code_versions.fixture_verdicts(was, {lane: {"fixtures": "b", "version": "w"}}, PLATFORM)
+        self.assertIn("--record", again[0])
+
+
+class TheImageBakesTheVersions(unittest.TestCase):
+    def test_a_lane_reads_its_baked_version_by_its_contract_entry(self):
+        lane = LANES["gold_court_auction_versions_build"]
+        with tempfile.TemporaryDirectory() as directory:
+            baked = pathlib.Path(directory) / "code-versions.json"
+            baked.write_text(json.dumps({"by_spec": {code_versions.spec_key(lane): "baked"}}), encoding="utf-8")
+            code_versions._baked.cache_clear()
+            try:
+                with mock.patch.object(code_versions, "BAKED", baked):
+                    self.assertEqual(code_versions.of(lane), "baked")
+                    # A lane the image did not bake (a test's) is computed where the sources are.
+                    self.assertEqual(code_versions.of({**lane, "size": "other"}),
+                                     code_versions.rust_version(PLATFORM, {**lane, "size": "other"}))
+            finally:
+                code_versions._baked.cache_clear()
+
+    def test_the_dockerfile_bakes_it_where_code_versions_reads_it(self):
+        dockerfile = (PLATFORM / "orchestration" / "dagster" / "Dockerfile.aws").read_text(encoding="utf-8")
+        self.assertIn("code_versions.py --write /code-versions.json", dockerfile)
+        target = "/opt/foundation-platform/current/" + code_versions.BAKED.relative_to(PLATFORM).as_posix()
+        self.assertIn(f"COPY --from=code-versions /code-versions.json {target}", dockerfile)
+
+
+if __name__ == "__main__":
+    unittest.main()

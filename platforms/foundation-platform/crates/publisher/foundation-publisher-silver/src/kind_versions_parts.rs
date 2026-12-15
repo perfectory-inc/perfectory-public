@@ -162,10 +162,6 @@ mod part_table_tests {
             vec![PARCEL_SOURCE]
         }
 
-        fn code_version(&self) -> String {
-            "test".to_owned()
-        }
-
         fn row_sets(&self) -> Vec<RowSet> {
             Vec::new()
         }

@@ -33,6 +33,20 @@ pub(crate) const CURRENT_RECORDS_PROPERTY: &str = "foundation.current-records";
 pub(crate) const SOURCE_SNAPSHOTS_PROPERTY: &str = "foundation.source-iceberg-snapshots";
 /// The producer's code version (`gold_code_version.PROPERTY`).
 pub(crate) const CODE_VERSION_PROPERTY: &str = "foundation.build-source-sha256";
+/// Where a lane's run gives its code version (root ADR-0653; `collect_lane.CODE_VERSION_ENV`).
+pub(crate) const CODE_VERSION_ENV: &str = "FOUNDATION_PLATFORM_CODE_VERSION";
+
+/// The code version this run builds under and records: its Dagster asset's, which the lane gives
+/// it (root ADR-0653), never one the binary computes. A build of another version than the head
+/// records builds whole and appends only the keys whose rows differ (root ADR-0321 §5).
+///
+/// # Errors
+/// Returns an error when the run was given no code version.
+pub(crate) fn code_version() -> anyhow::Result<String> {
+    Ok(foundation_shared_kernel::settings::required(
+        CODE_VERSION_ENV,
+    )?)
+}
 /// The served parcel edition the rows were built from (`gold_rebuild.SERVED_EDITION_PROPERTY`).
 pub(crate) const SERVED_EDITION_PROPERTY: &str = "foundation.served-parcel-edition";
 /// The current rows' fingerprint (`gold_fingerprint.PROPERTY`).

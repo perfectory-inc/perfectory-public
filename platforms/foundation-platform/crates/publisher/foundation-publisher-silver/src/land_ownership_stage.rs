@@ -19,13 +19,10 @@
 //! (`ignoreNullFields` false), and `row_digest` the SHA-256 of `to_json` of the content columns with
 //! the null `attached_via` left out (Spark's default `ignoreNullFields`).
 
-use sha2::{Digest, Sha256};
-
 use duckdb::Connection;
 
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE, PARCEL_SOURCE,
-    SHARED_SQL,
 };
 
 /// The owner Silver.
@@ -159,26 +156,6 @@ impl KindVersionsStage for OwnershipKind {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![PARCEL_SOURCE, OWNERSHIP_SOURCE, CODE_CHANGE_SOURCE]
-    }
-
-    fn code_version(&self) -> String {
-        let mut hash = Sha256::new();
-        let bound = OWNER_PAGE_BOUND.to_string();
-        let fields = OWNER_FIELDS.join(",");
-        for text in [
-            RULES_VERSION,
-            LAND_ROW_SERIAL,
-            &bound,
-            &fields,
-            DOCUMENT_SQL,
-        ]
-        .into_iter()
-        .chain(SHARED_SQL)
-        {
-            hash.update(text.as_bytes());
-            hash.update([0]);
-        }
-        format!("{:x}", hash.finalize())
     }
 
     fn row_sets(&self) -> Vec<RowSet> {

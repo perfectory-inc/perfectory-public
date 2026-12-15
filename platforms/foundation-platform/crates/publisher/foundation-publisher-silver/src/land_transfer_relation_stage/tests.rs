@@ -3,6 +3,9 @@
 use super::*;
 use crate::duckdb_parquet_stage::{contract_table, create_contract_table};
 
+/// The lane code version the builds run under (root ADR-0653).
+const CODE: &str = "0123456789abcdef0123";
+
 /// A history row: PNU, sequence, reason code, reason, the release it came in, its row state.
 type HistoryRow = (
     String,
@@ -182,9 +185,10 @@ fn a_first_build_reads_every_current_line_and_counts_what_it_cannot_read() -> an
         "history_rows",
         "relation_current",
         42,
+        CODE,
         4_102_444_800,
     )?;
-    assert_eq!(build.build_id, build_id(42));
+    assert_eq!(build.build_id, build_id(42, CODE));
     assert_eq!((build.lines, build.appended, build.removed), (8, 8, 0));
     // Only the versions of the keys that hold a line are held: not the 분할 event (1-0, 2).
     let held: i64 =
@@ -233,7 +237,7 @@ fn a_first_build_reads_every_current_line_and_counts_what_it_cannot_read() -> an
         [],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
-    assert_eq!(stamped, (build_id(42), "42".to_owned(), None));
+    assert_eq!(stamped, (build_id(42, CODE), "42".to_owned(), None));
     Ok(())
 }
 
@@ -246,6 +250,7 @@ fn a_later_build_appends_only_the_lines_that_moved_and_a_marker_per_line_gone() 
         "history_rows",
         "relation_current",
         42,
+        CODE,
         4_102_444_800,
     )?;
     committed(&stage)?;
@@ -279,6 +284,7 @@ fn a_later_build_appends_only_the_lines_that_moved_and_a_marker_per_line_gone() 
         "history_rows",
         "relation_current",
         43,
+        CODE,
         4_102_531_200,
     )?;
     assert_eq!((build.lines, build.appended, build.removed), (7, 2, 1));
@@ -296,7 +302,7 @@ fn a_later_build_appends_only_the_lines_that_moved_and_a_marker_per_line_gone() 
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    assert_eq!(marker, (pnu(1, 3, 0), build_id(43)));
+    assert_eq!(marker, (pnu(1, 3, 0), build_id(43, CODE)));
 
     // The same history read again by the same rules: nothing to append.
     committed(&stage)?;
@@ -305,6 +311,7 @@ fn a_later_build_appends_only_the_lines_that_moved_and_a_marker_per_line_gone() 
         "history_rows",
         "relation_current",
         43,
+        CODE,
         4_102_617_600,
     )?;
     assert_eq!((again.lines, again.appended, again.removed), (7, 0, 0));

@@ -282,18 +282,6 @@ pub fn parse_place_sources(contract: &serde_json::Value) -> anyhow::Result<Vec<P
     Ok(sources)
 }
 
-/// The SHA-256 of the rules: this file and the method list.
-#[must_use]
-pub fn code_version() -> String {
-    use sha2::{Digest, Sha256};
-    let mut hash = Sha256::new();
-    for text in [include_str!("place_link_stage.rs"), METHODS_CONTRACT] {
-        hash.update(text.as_bytes());
-        hash.update([0]);
-    }
-    format!("{:x}", hash.finalize())
-}
-
 /// Seoul's offset from UTC in microseconds: Korea keeps no daylight saving, so the Seoul day of an
 /// instant is the UTC day of the instant nine hours on (no time zone database needed).
 const SEOUL_OFFSET_US: i64 = 9 * 3_600 * 1_000_000;

@@ -29,7 +29,6 @@ use anyhow::{ensure, Context as _};
 use chrono::{Datelike as _, NaiveDate};
 use duckdb::Connection;
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
 
 use crate::kind_versions_stage::{
     elapsed, is_plain, KindVersionsStage, RowSet, BUILD_PART, PART_DIGITS,
@@ -38,9 +37,6 @@ use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
 use crate::real_transaction_gold_stage as gold;
 use crate::real_transaction_placement_stage as placement;
-
-/// The rules version a change of which, with the SQL texts, rebuilds every PNU.
-const RULES_VERSION: &str = "rt-versions-2";
 
 /// `rt-molit-real-transaction.contract.json`: the placement's inference rules and each dataset's
 /// first month.
@@ -93,35 +89,14 @@ fn rt_contract() -> anyhow::Result<&'static Value> {
 }
 
 /// The build month's first day, taken once: every document names it (`as_of_month`, and the
-/// windows it opens), so the code version carries it and a new month rebuilds every PNU.
+/// windows it opens), so its period ([`KindVersionsStage::period`]) is the month and a new month
+/// rebuilds every PNU.
 fn build_month() -> NaiveDate {
     static MONTH: OnceLock<NaiveDate> = OnceLock::new();
     *MONTH.get_or_init(|| {
         let today = chrono::Utc::now().date_naive();
         today.with_day(1).unwrap_or(today)
     })
-}
-
-/// The rules' version: the placement's and the document's SQL, this stage's and the rules.
-fn rules_version(inference: &Value) -> String {
-    let mut hash = Sha256::new();
-    let document = gold::code_texts();
-    let inference = inference.to_string();
-    for text in placement::CODE_TEXTS
-        .into_iter()
-        .chain(crate::lineage_carry_stage::SQL)
-        .chain(document.iter().map(String::as_str))
-        .chain([
-            RULES_VERSION,
-            SPOOL_SQL,
-            CHANGED_PARTS_SQL,
-            inference.as_str(),
-        ])
-    {
-        hash.update(text.as_bytes());
-        hash.update([0]);
-    }
-    format!("{:x}", hash.finalize())
 }
 
 /// `(node, part)` for every two different 시군구 of one linked group under `edges`: `part` reads
@@ -336,17 +311,10 @@ impl KindVersionsStage for RealTransactionKind {
         vec![placement::CODE_CHANGE_SOURCE, placement::LEGAL_DONG_SOURCE]
     }
 
-    /// The rules' version and the build month.
-    fn code_version(&self) -> String {
-        let inference =
-            rt_contract().map_or(Value::Null, |contract| contract["place_inference"].clone());
+    /// The build month: a new month moves every deal's age.
+    fn period(&self) -> Option<String> {
         let month = build_month();
-        format!(
-            "{}.{:04}-{:02}",
-            rules_version(&inference),
-            month.year(),
-            month.month()
-        )
+        Some(format!("{:04}-{:02}", month.year(), month.month()))
     }
 
     /// None: no input is keyed by the parcel its document is on before the placement.

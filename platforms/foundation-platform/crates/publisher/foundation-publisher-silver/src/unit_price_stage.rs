@@ -35,16 +35,20 @@ use std::{collections::BTreeMap, path::Path, time::Instant};
 use anyhow::{ensure, Context};
 use duckdb::Connection;
 use lakehouse_infrastructure::IngestCommitLog;
-use sha2::{Digest, Sha256};
 
 use crate::building_unit_placement::{self, catalog_digest_sql, catalog_id_sql};
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::kind_versions_stage::{
     current_rows_query, elapsed, fill, is_plain, renumbering_join, served_pnu, spool_by_sido,
     BatchInput, KindVersionsStage, NationalCheck, ResultCheck, RowSet, CODE_CHANGE_SOURCE,
-    PARCEL_SOURCE, SHARED_SQL,
+    PARCEL_SOURCE,
 };
 use crate::parcel_nearby_stage::Source;
+
+/// The version of the rows this module shapes for the lanes that use it (root ADR-0653): raise it in the change
+/// that changes a row here. Every lane whose code reaches this module counts it in its code version, so Dagster
+/// re-runs them; CI fails a change that moves a lane's fixture output without raising it.
+pub const CODE_VERSION: &str = "1";
 
 /// The register titles a building is.
 pub const TITLE_SOURCE: &str = "silver.building_register_title";
@@ -66,8 +70,6 @@ const READ_COUNTS: &str = "unit_price_read";
 const WITHOUT_PNU: &str = "register_rows_without_pnu";
 /// The check that reports the priced units no unit row is placed for.
 const UNPLACED: &str = "priced_units_not_placed";
-/// What the rules are; part of the build's code version.
-const RULES_VERSION: &str = "unit-price-duckdb-v1";
 /// Why the lane reads no base side.
 const WHOLE_RUNS: &str =
     "the unit price lane builds every row on every run (any input moves every document): it reads no base side";
@@ -177,38 +179,6 @@ pub fn pnu_pattern() -> anyhow::Result<&'static str> {
             .object_key
             .pnu_pattern,
     )
-}
-
-/// The build's code version: a change of it rebuilds every row.
-///
-/// It folds the SQL as it runs, the generated parts filled in (the placement, the evidence rule, the
-/// catalog ids, the PNU grammar), and the shared renumbering and split.
-#[must_use]
-pub fn code_version() -> String {
-    let mut hash = Sha256::new();
-    let generated = [
-        pnu_pattern().map_or_else(|error| error.to_string(), str::to_owned),
-        catalog_digest_sql("building", "mgm_bldrgst_pk"),
-        catalog_id_sql("d"),
-    ];
-    let texts = [
-        RULES_VERSION,
-        REGISTER_SQL,
-        TITLES_SQL,
-        PRICE_QUERY,
-        PRICE_REFUSALS_SQL,
-        DOCUMENT_SQL,
-    ]
-    .into_iter()
-    .chain(SHARED_SQL)
-    .map(str::to_owned)
-    .chain(generated)
-    .chain(building_unit_placement::code_texts());
-    for text in texts {
-        hash.update(text.as_bytes());
-        hash.update([0]);
-    }
-    format!("{:x}", hash.finalize())
 }
 
 fn count(connection: &Connection, sql: &str) -> anyhow::Result<u64> {
@@ -425,10 +395,6 @@ impl KindVersionsStage for UnitPrice {
     // Every run builds every row (the module's first lines): any input moves every document.
     fn whole_table_inputs(&self) -> Vec<&'static str> {
         self.inputs()
-    }
-
-    fn code_version(&self) -> String {
-        code_version()
     }
 
     // The registers are prepared and the prices spooled by the lane's own read; no Silver is a row

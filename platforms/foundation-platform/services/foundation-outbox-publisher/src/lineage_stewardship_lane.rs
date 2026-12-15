@@ -261,7 +261,8 @@ async fn relations(work: &Path) -> anyhow::Result<Value> {
     let Some(history) = main_head(&catalog, relation::HISTORY_TABLE).await? else {
         return Ok(json!({"waiting_for": relation::HISTORY_TABLE}));
     };
-    let build_id = relation::build_id(history);
+    let code = crate::gold_versions_commit::code_version()?;
+    let build_id = relation::build_id(history, &code);
     let recorded = catalog
         .load_ingested_batch_objects(relation::RELATION_TABLE)
         .await?
@@ -280,6 +281,7 @@ async fn relations(work: &Path) -> anyhow::Result<Value> {
         &table_at(relation::HISTORY_TABLE, history)?,
         pass.current(),
         history,
+        &code,
         chrono::Utc::now().timestamp(),
     )?;
     pass.add(

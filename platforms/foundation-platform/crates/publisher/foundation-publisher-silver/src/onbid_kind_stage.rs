@@ -29,13 +29,12 @@ use anyhow::{ensure, Context};
 use duckdb::Connection;
 use lakehouse_domain::LakehouseTableContract;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::auction_placement_stage as placement;
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, KindVersionsStage, ResultCheck, RowSet, CODE_CHANGE_SOURCE,
-    PARCEL_SOURCE, PLACE_IDS, SHARED_SQL, SPOOL_SQL,
+    PARCEL_SOURCE, PLACE_IDS, SPOOL_SQL,
 };
 use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
@@ -634,29 +633,6 @@ impl KindVersionsStage for PublicAuctionKind {
 
     fn whole_table_inputs(&self) -> Vec<&'static str> {
         self.inputs()
-    }
-
-    fn code_version(&self) -> String {
-        let mut hash = Sha256::new();
-        let rendered = [
-            entry(),
-            item_blocks(),
-            announcement_blocks(),
-            round_photos(),
-        ]
-        .into_iter()
-        .map(|part| part.unwrap_or_else(|error| format!("unrenderable: {error}")))
-        .collect::<Vec<_>>();
-        for text in [RULES_VERSION, DOCUMENT_SQL, SCHEMA]
-            .into_iter()
-            .chain(rendered.iter().map(String::as_str))
-            .chain(placement::SQL)
-            .chain(SHARED_SQL)
-        {
-            hash.update(text.as_bytes());
-            hash.update([0]);
-        }
-        format!("{:x}", hash.finalize())
     }
 
     fn row_sets(&self) -> Vec<RowSet> {

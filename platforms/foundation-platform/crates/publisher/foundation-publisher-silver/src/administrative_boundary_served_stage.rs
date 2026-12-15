@@ -12,7 +12,6 @@ use std::collections::BTreeMap;
 use anyhow::{ensure, Context};
 use duckdb::Connection;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
-use sha2::{Digest, Sha256};
 
 use crate::duckdb_parquet_stage::{table_at, with_contract_columns};
 use crate::kind_versions_stage::ResultCheck;
@@ -47,10 +46,6 @@ const SILVER_COLUMNS: &[&str] = &[
     "geometry_checksum_sha256",
     "source_snapshot_id",
 ];
-/// The rules this module builds by; a commit records it.
-const RULES_VERSION: &str =
-    "administrative-boundary-served v1: the newest round with every applied admin edit";
-
 fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
     industrial_complex_lakehouse_contracts()
         .iter()
@@ -134,17 +129,6 @@ pub fn build(connection: &Connection, silver: i64, published_at_utc: &str) -> an
     Ok(u64::try_from(rows)?)
 }
 
-/// The build's code version (`foundation.build-source-sha256`).
-#[must_use]
-pub fn code_version() -> String {
-    let mut hash = Sha256::new();
-    for text in [RULES_VERSION, BUILD_SQL, map_edit_fold_stage::JUDGE_SQL] {
-        hash.update(text.as_bytes());
-        hash.update([0]);
-    }
-    format!("{:x}", hash.finalize())
-}
-
 fn check(name: &'static str, sql: &str, samples_sql: &str) -> ResultCheck {
     ResultCheck {
         name,
@@ -213,10 +197,6 @@ pub const SERVED_ADMINISTRATIVE_BOUNDARIES: ServedAdministrativeBoundaries =
 impl WholeTableStage for ServedAdministrativeBoundaries {
     fn inputs(&self) -> Vec<&'static str> {
         INPUTS.to_vec()
-    }
-
-    fn code_version(&self) -> String {
-        code_version()
     }
 
     fn build(

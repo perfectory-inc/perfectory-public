@@ -340,14 +340,13 @@ fn a_tie_the_contract_forbids_is_refused() -> anyhow::Result<()> {
 }
 
 #[test]
-fn the_inputs_and_the_code_version_are_the_builds() {
+fn the_inputs_are_the_builds() {
     assert_eq!(inputs().len(), 10);
     assert!(whole_table_inputs()
         .iter()
         .all(|table| inputs().contains(table)));
     assert!(!whole_table_inputs().contains(&PARCEL_SOURCE));
     assert!(!whole_table_inputs().contains(&STORE_SOURCE));
-    assert_eq!(code_version().len(), 64);
     assert!(is_sido("11") && !is_sido("1") && !is_sido("1a"));
 }
 

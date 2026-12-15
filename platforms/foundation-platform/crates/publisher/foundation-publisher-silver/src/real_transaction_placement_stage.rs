@@ -19,6 +19,11 @@ use serde_json::Value;
 
 use crate::parcel_nearby_stage::Source;
 
+/// The version of the rows this module shapes for the lanes that use it (root ADR-0653): raise it in the change
+/// that changes a row here. Every lane whose code reaches this module counts it in its code version, so Dagster
+/// re-runs them; CI fails a change that moves a lane's fixture output without raising it.
+pub const CODE_VERSION: &str = "1";
+
 /// The 실거래 Silver.
 pub const RT_SOURCE: &str = "silver.real_transaction";
 /// The parcels; the served edition's are the ones a deal is placed on.
@@ -473,21 +478,6 @@ fn outcome_sql(sql: &mut String, last: usize, tried: &[String]) {
 
 /// `placed.sql`: every deal with the PNU it is placed on.
 pub const PLACED_SQL: &str = include_str!("real_transaction_placement_stage/placed.sql");
-
-/// The placement's rules as text, for the build's code version: a change of any rebuilds every PNU.
-/// The lineage walk's are [`crate::lineage_carry_stage::SQL`].
-pub const CODE_TEXTS: [&str; 10] = [
-    crate::legal_dong_code_change_stage::PAIR_ROWS_SQL,
-    crate::place_identity_stage::REFERENCE_SQL,
-    ADDRESS_KEY_MACRO,
-    DEALS_SQL,
-    RESOLVE_SQL,
-    MASKED_SQL,
-    PLACED_SQL,
-    INFERENCE_SETUP_SQL,
-    CARRY_SOURCES_SQL,
-    REGISTERS_SQL,
-];
 
 /// What one placement counted.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

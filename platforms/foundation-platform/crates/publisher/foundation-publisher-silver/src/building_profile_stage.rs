@@ -34,7 +34,6 @@ use std::{collections::BTreeMap, time::Instant};
 
 use anyhow::{ensure, Context};
 use duckdb::Connection;
-use sha2::{Digest, Sha256};
 
 use crate::building_unit_placement::{
     self, catalog_digest_sql, catalog_id_sql, evidence_valid_sql,
@@ -42,11 +41,11 @@ use crate::building_unit_placement::{
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, spool_by_sido, KindVersionsStage, NationalCheck, RowSet,
-    CODE_CHANGE_SOURCE, PARCEL_SOURCE, SHARED_SQL,
+    CODE_CHANGE_SOURCE, PARCEL_SOURCE,
 };
 use crate::parcel_nearby_stage::Source;
 use crate::unit_price_stage::{
-    current_prices, pnu_pattern, refuse_prices, register, PRICE_SOURCE, TITLE_SOURCE, UNIT_SOURCE,
+    current_prices, refuse_prices, register, PRICE_SOURCE, TITLE_SOURCE, UNIT_SOURCE,
 };
 
 /// The floors of a title: every floor of a register's newest version (its contract keeps the ties).
@@ -67,8 +66,6 @@ const READ_COUNTS: &str = "building_profile_read";
 const WITHOUT_PNU: &str = "register_rows_without_pnu";
 const UNLINKED_FLOORS: &str = "floors_without_a_title";
 const UNLINKED_UNITS: &str = "units_without_an_evidenced_building";
-/// What the rules are; part of the build's code version.
-const RULES_VERSION: &str = "building-profile-duckdb-v1";
 const WHOLE_RUNS: &str =
     "the building profile builds every row on every run (any input moves every document): it reads no base side";
 
@@ -365,32 +362,6 @@ fn filled() -> anyhow::Result<[String; 7]> {
         ),
         fill(DOCUMENT_SQL, &[("unit", UNIT_OBJECT)]),
     ])
-}
-
-/// The build's code version: a change of it rebuilds every row.
-#[must_use]
-pub fn code_version() -> String {
-    let mut hash = Sha256::new();
-    let generated = filled().map_or_else(|error| vec![error.to_string()], |texts| texts.to_vec());
-    let texts = [
-        RULES_VERSION,
-        TITLE_REFUSALS_SQL,
-        KEY_REFUSALS_SQL,
-        UNIT_PNUS_QUERY,
-        PRICES_QUERY,
-        BUILT_TABLE,
-    ]
-    .into_iter()
-    .chain(SHARED_SQL)
-    .map(str::to_owned)
-    .chain(generated)
-    .chain([pnu_pattern().map_or_else(|error| error.to_string(), str::to_owned)])
-    .chain(building_unit_placement::code_texts());
-    for text in texts {
-        hash.update(text.as_bytes());
-        hash.update([0]);
-    }
-    format!("{:x}", hash.finalize())
 }
 
 fn count(connection: &Connection, sql: &str) -> anyhow::Result<u64> {
@@ -760,10 +731,6 @@ impl KindVersionsStage for BuildingProfile {
     // Every run builds every row (the module's first lines): any input moves every document.
     fn whole_table_inputs(&self) -> Vec<&'static str> {
         self.inputs()
-    }
-
-    fn code_version(&self) -> String {
-        code_version()
     }
 
     // Every input is read and placed by the lane's own read; no Silver is a row set of it.

@@ -370,15 +370,6 @@ fn a_zone_code_walks_up_to_its_anchor_or_dies() {
     assert_eq!(anchor_of("UNKNOWN", &parents), None);
 }
 
-#[test]
-fn the_code_version_moves_with_the_rules() {
-    let other = ParcelPanel {
-        rules_version: "parcel-panel-duckdb-v0",
-    };
-    assert_ne!(PANEL.code_version(), other.code_version());
-    assert_eq!(PANEL.code_version(), PANEL.code_version());
-}
-
 /// A served PNU under a superseded code takes its place's latest official name.
 ///
 /// Root ADR-0646 §6 addendum 2026-12-11: a served PNU under a code that no longer exists takes the

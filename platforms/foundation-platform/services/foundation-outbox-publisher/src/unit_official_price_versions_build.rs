@@ -180,7 +180,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     write_summary(
         &summary_path,
         &json!({
-            "job": JOB, "engine": "duckdb", "table": TABLE, "code_version": stage::code_version(),
+            "job": JOB, "engine": "duckdb", "table": TABLE, "code_version": crate::gold_versions_commit::code_version()?,
             "outcome": if committed { "committed" } else { "unchanged" },
             "pins": last["pins"], "vintages": vintages, "children": turn,
             "without_units": last["without_units"], "waiting": last["waiting"],
@@ -277,7 +277,7 @@ async fn build(one: bool) -> anyhow::Result<()> {
     write_summary(
         &summary_path,
         &json!({
-            "job": JOB, "engine": "duckdb", "table": TABLE, "code_version": stage::code_version(),
+            "job": JOB, "engine": "duckdb", "table": TABLE, "code_version": crate::gold_versions_commit::code_version()?,
             "outcome": if committed { "committed" } else { "unchanged" },
             "pins": {PRICE_TABLE: price, EXCLUSIVE_TABLE: exclusive}, "owed": owed,
             "vintages": appended.iter().map(|report| json!(report)).collect::<Vec<Value>>(),

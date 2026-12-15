@@ -4,6 +4,11 @@
 //! table runs these texts, so the rule of which pairs are in force and which codes a renumbering
 //! translates is written once on this side.
 
+/// The version of the rows this module shapes for the lanes that use it (root ADR-0653): raise it in the change
+/// that changes a row here. Every lane whose code reaches this module counts it in its code version, so Dagster
+/// re-runs them; CI fails a change that moves a lane's fixture output without raising it.
+pub const CODE_VERSION: &str = "1";
+
 /// `pair_rows`: the pairs in force of `code_changes` (`legal_dong_code_change_views.pair_rows`).
 pub const PAIR_ROWS_SQL: &str = include_str!("legal_dong_code_change_stage/pair_rows.sql");
 

@@ -42,16 +42,15 @@ use std::time::Instant;
 use anyhow::{bail, ensure, Context};
 use duckdb::Connection;
 use lakehouse_domain::{LakehouseRowVersions, GOLD_PARCEL_PANEL};
-use sha2::{Digest, Sha256};
 
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::kind_versions_stage::{
     current_rows_query, elapsed, fill, is_plain, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE,
-    PARCEL_SOURCE, REGIONAL_SQL, SHARED_SQL,
+    PARCEL_SOURCE,
 };
 use crate::legal_dong_code_snapshot_stage::EXISTS;
 use crate::parcel_nearby_stage::Source;
-use crate::place_id_join::{official_pnus_sql, BRIDGE_SOURCE, OFFICIAL_PNUS_SQL};
+use crate::place_id_join::{official_pnus_sql, BRIDGE_SOURCE};
 
 /// 용도지역·지구 verdicts per parcel.
 pub const ZONING_SOURCE: &str = "silver.land_use_plan";
@@ -434,37 +433,6 @@ impl KindVersionsStage for ParcelPanel {
             LEGAL_DONG_SOURCE,
             BRIDGE_SOURCE,
         ]
-    }
-
-    fn code_version(&self) -> String {
-        let mut hash = Sha256::new();
-        let sets = format!("{:?}", self.row_sets());
-        let anchors = format!("{ZONING_ANCHORS:?}{ZONING_URBAN_ROOT}{ZONING_ANCHOR_MAX_DEPTH}");
-        for text in [
-            self.rules_version,
-            &sets,
-            &anchors,
-            LEGAL_DONG_SQL,
-            RELABELS_SQL,
-            OFFICIAL_PNUS_SQL,
-            CURRENT_NAME_SQL,
-            ZONE_ANCHORS_SQL,
-            DOCUMENT_SQL,
-            VALID_SQL,
-            REFUSED_SQL,
-            CHANGED_KEYS_SQL,
-            TRIMMED_OR_NULL,
-            INTEGER_TEXT,
-            &row_digest_sql(),
-        ]
-        .into_iter()
-        .chain(SHARED_SQL)
-        .chain(REGIONAL_SQL)
-        {
-            hash.update(text.as_bytes());
-            hash.update([0]);
-        }
-        format!("{:x}", hash.finalize())
     }
 
     fn current_rows_per_region(&self) -> bool {

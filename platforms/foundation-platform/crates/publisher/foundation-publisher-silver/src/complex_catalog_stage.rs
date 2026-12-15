@@ -14,12 +14,9 @@ use lakehouse_domain::{
     industrial_complex_lakehouse_contracts, LakehouseTableContract, CURRENT_ROWS_COLUMNS,
     CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE,
 };
-use sha2::{Digest, Sha256};
 
-use crate::duckdb_parquet_stage::{table_at, with_contract_columns, PYTHON_VALUES_SQL};
-use crate::place_identity_stage::{
-    reference_from_loaded, CODE_CHANGE_TABLE, DONG_NAME_TABLE, REFERENCE_SQL,
-};
+use crate::duckdb_parquet_stage::{table_at, with_contract_columns};
+use crate::place_identity_stage::{reference_from_loaded, CODE_CHANGE_TABLE, DONG_NAME_TABLE};
 use crate::whole_table_stage::{WholeBuilt, WholeTableStage};
 
 /// The table the catalog is built from.
@@ -194,22 +191,6 @@ pub fn build(
     Ok(u64::try_from(rows)?)
 }
 
-/// The build's code version (`foundation.build-source-sha256`).
-#[must_use]
-pub fn code_version() -> String {
-    let mut hash = Sha256::new();
-    for text in [
-        BUILD_SQL,
-        crate::legal_dong_code_change_stage::PAIR_ROWS_SQL,
-        REFERENCE_SQL,
-        PYTHON_VALUES_SQL,
-    ] {
-        hash.update(text.as_bytes());
-        hash.update([0]);
-    }
-    format!("{:x}", hash.finalize())
-}
-
 /// The catalog as a whole-table lane of the shared versions build (root ADR-0615, revision
 /// 2026-11-26).
 pub struct CatalogStage;
@@ -220,10 +201,6 @@ pub const CATALOG: CatalogStage = CatalogStage;
 impl WholeTableStage for CatalogStage {
     fn inputs(&self) -> Vec<&'static str> {
         INPUTS.to_vec()
-    }
-
-    fn code_version(&self) -> String {
-        code_version()
     }
 
     fn build(
