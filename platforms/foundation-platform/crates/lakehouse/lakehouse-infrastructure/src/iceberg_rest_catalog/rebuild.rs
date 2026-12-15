@@ -22,8 +22,8 @@ use serde_json::{json, Map, Value};
 
 use super::{
     branch_head, lineage, main_head, IcebergRefMetadata, IcebergRestCatalog,
-    IcebergSnapshotMetadata, IcebergTableMetadata, EDITION_KEY, EDITION_PROPERTY_PREFIX,
-    INGEST_OBJECTS_PROPERTY_PREFIX, NO_TABLES,
+    IcebergSnapshotMetadata, IcebergTableMetadata, COMPACTION_OPERATION, EDITION_KEY,
+    EDITION_PROPERTY_PREFIX, INGEST_OBJECTS_PROPERTY_PREFIX, NO_TABLES,
 };
 
 /// The variable a run's declared rebuilds arrive in: `<table>=<branch>` pairs, comma separated, or
@@ -397,7 +397,7 @@ fn only_compacted_since(
         let commit = at.and_then(|id| by_id.get(&id)).ok_or_else(|| {
             format!("main ({main:?}) is not on the snapshot ({base:?}) the rebuild started from")
         })?;
-        if operation(commit) != Some("replace") {
+        if operation(commit) != Some(COMPACTION_OPERATION) {
             return Err(format!(
                 "main took commit {} ({}) after the rebuild started",
                 commit.snapshot_id,

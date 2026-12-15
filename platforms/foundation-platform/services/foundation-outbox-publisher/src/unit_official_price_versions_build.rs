@@ -80,12 +80,10 @@ fn plan(prices: &BTreeSet<String>, units: &BTreeSet<String>, held: &BTreeSet<Str
     plan
 }
 
-/// The head `table` is read at, or `None` while it holds no snapshot.
+/// The snapshot `table` is read at (`IcebergRestCatalog::load_input_pin`: a compaction moves
+/// none), or `None` while it holds no snapshot.
 async fn head(catalog: &IcebergRestCatalog, table: &str) -> anyhow::Result<Option<i64>> {
-    Ok(catalog
-        .load_main_snapshot_history(table)
-        .await?
-        .and_then(|history| history.first().map(|snapshot| snapshot.snapshot_id)))
+    Ok(catalog.load_input_pin(table).await?.flatten())
 }
 
 /// The editions `table`'s commits record (none while it does not exist).

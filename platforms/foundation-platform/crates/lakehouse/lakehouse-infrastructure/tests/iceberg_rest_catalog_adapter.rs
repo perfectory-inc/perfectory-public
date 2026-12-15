@@ -1256,3 +1256,40 @@ async fn a_table_never_written_has_an_empty_history() -> Result<(), Box<dyn Erro
     assert_eq!(history, Some(Vec::new()));
     Ok(())
 }
+
+fn snapshot(id: i64, operation: &str) -> lakehouse_infrastructure::IcebergSnapshotSummary {
+    lakehouse_infrastructure::IcebergSnapshotSummary {
+        snapshot_id: id,
+        timestamp_ms: None,
+        summary: std::collections::BTreeMap::from([("operation".to_owned(), operation.to_owned())]),
+    }
+}
+
+#[test]
+fn an_input_is_pinned_where_its_rows_last_changed_not_at_a_compaction() {
+    use lakehouse_infrastructure::{data_head, COMPACTION_OPERATION};
+    let pinned = |history: &[lakehouse_infrastructure::IcebergSnapshotSummary]| {
+        data_head(history).map(|snapshot| snapshot.snapshot_id)
+    };
+    // Newest first: two compactions over an append keep the append pinned.
+    let history = [
+        snapshot(3, COMPACTION_OPERATION),
+        snapshot(2, COMPACTION_OPERATION),
+        snapshot(1, "append"),
+    ];
+    assert_eq!(pinned(&history), Some(1));
+    // A commit that changed rows after a compaction is the pin.
+    let history = [
+        snapshot(4, "overwrite"),
+        snapshot(3, COMPACTION_OPERATION),
+        snapshot(1, "append"),
+    ];
+    assert_eq!(pinned(&history), Some(4));
+    // Only compactions held (the commit under them expired): the oldest, which the next keeps.
+    let history = [
+        snapshot(6, COMPACTION_OPERATION),
+        snapshot(5, COMPACTION_OPERATION),
+    ];
+    assert_eq!(pinned(&history), Some(5));
+    assert_eq!(pinned(&[]), None);
+}

@@ -69,14 +69,13 @@ impl Run<'_> {
     }
 }
 
-/// The Iceberg snapshot `main` of `table` is at now.
+/// The snapshot input `table` is read at now (`IcebergRestCatalog::load_input_pin`: a compaction
+/// moves none).
 async fn current_snapshot(catalog: &IcebergRestCatalog, table: &str) -> anyhow::Result<i64> {
     catalog
-        .load_main_snapshot_history(table)
+        .load_input_pin(table)
         .await?
         .with_context(|| format!("{table} does not exist"))?
-        .first()
-        .map(|snapshot| snapshot.snapshot_id)
         .with_context(|| format!("{table} holds no snapshot"))
 }
 

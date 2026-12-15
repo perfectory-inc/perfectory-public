@@ -37,7 +37,7 @@ use serde_json::json;
 
 use crate::{
     onbid_silver_load::{
-        contract, head, locked, pinned, seconds, served_snapshot_id, PARCEL_SOURCE,
+        contract, head, input_pin, locked, pinned, seconds, served_snapshot_id, PARCEL_SOURCE,
     },
     silver_load_lane::TablePass,
 };
@@ -102,13 +102,13 @@ async fn open(stage_dir: &Path) -> anyhow::Result<Opened> {
     let pins = Pins {
         registry: head(&catalog, TABLE).await?,
         boundaries: pinned(&catalog, BOUNDARY_TABLE).await?,
-        lineage: head(&catalog, LINEAGE_TABLE).await?,
-        ledger: head(
+        lineage: input_pin(&catalog, LINEAGE_TABLE).await?,
+        ledger: input_pin(
             &catalog,
             lakehouse_domain::SILVER_LAND_FOREST_LEDGER.table_name,
         )
         .await?,
-        lineage_run: head(&catalog, LINEAGE_RUN_TABLE).await?,
+        lineage_run: input_pin(&catalog, LINEAGE_RUN_TABLE).await?,
     };
     Ok(Opened {
         committer,

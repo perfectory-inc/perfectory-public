@@ -1267,7 +1267,11 @@ pub(crate) async fn planned_inputs(
         .collect();
     for input in unpinned {
         let history = catalog.load_main_snapshot_history(input).await?;
-        match history.as_deref().and_then(<[_]>::first) {
+        // Pinned where its rows last changed: a compaction moves no pin (data_head).
+        match history
+            .as_deref()
+            .and_then(lakehouse_infrastructure::data_head)
+        {
             Some(head) => {
                 pins.insert(input.to_owned(), head.snapshot_id);
             }

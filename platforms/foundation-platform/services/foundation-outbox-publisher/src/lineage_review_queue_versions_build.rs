@@ -117,10 +117,7 @@ async fn input_heads(
         if input != LINEAGE_SOURCE && named.check(input).is_err() {
             continue;
         }
-        let head = catalog
-            .load_main_snapshot_history(input)
-            .await?
-            .and_then(|history| history.first().map(|snapshot| snapshot.snapshot_id));
+        let head = catalog.load_input_pin(input).await?.flatten();
         match head {
             Some(head) => {
                 heads.insert(input.to_owned(), head);
