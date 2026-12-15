@@ -1,5 +1,6 @@
-//! Root ADR-0650: a patched tile unit's patch publications are append-only Catalog facts, and the
-//! runtime manifest selects one per base release the way it selects the release. The lakehouse
+//! Root ADR-0650: a patched tile unit's patch publications are append-only Catalog facts.
+//!
+//! The runtime manifest selects one per base release the way it selects the release. The lakehouse
 //! patch publisher records one and selects it here; the manifest read derives the client's tile URL
 //! (`…/<unit>-<release>/p<N>/{z}/{x}/{y}`) from the selection.
 
@@ -112,9 +113,10 @@ pub async fn next_tile_patch_generation(
         .map_err(|error| CatalogError::Infrastructure(error.to_string()))
 }
 
-/// Records `publication` over `release` and selects it in a new runtime manifest that carries every
-/// other unit's selection, in one transaction, through the compare-and-swap gate every publication
-/// passes. `expected` is the publication generation served when the caller read it; the publish is
+/// Records `publication` over `release` and selects it in a new runtime manifest.
+///
+/// The manifest carries every other unit's selection, in one transaction, through the
+/// compare-and-swap gate every publication passes. `expected` is the publication generation served when the caller read it; the publish is
 /// refused when the release is no longer served or another publication was selected since.
 /// Returns the promoted manifest generation.
 ///

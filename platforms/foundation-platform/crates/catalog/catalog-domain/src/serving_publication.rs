@@ -124,8 +124,10 @@ impl<'de> Deserialize<'de> for CanonicalIcebergSnapshotId {
 pub struct RuntimeTilesUrlTemplate(String);
 
 impl RuntimeTilesUrlTemplate {
-    /// This base template with patch archive `generation` in its path, `…/<source>/p<N>/{z}/{x}/{y}`
-    /// (root ADR-0650): the address of the base plus that cumulative patch, whose bytes never change.
+    /// This base template with patch archive `generation` in its path (root ADR-0650).
+    ///
+    /// `…/<source>/p<N>/{z}/{x}/{y}` addresses the base plus that cumulative patch, whose bytes never
+    /// change.
     ///
     /// # Errors
     ///
