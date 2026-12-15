@@ -250,9 +250,11 @@ data "aws_iam_policy_document" "apply_serving" {
     actions   = ["dynamodb:CreateTable", "dynamodb:DeleteTable", "dynamodb:TagResource", "dynamodb:UntagResource", "dynamodb:UpdateContinuousBackups", "dynamodb:UpdateTable", "dynamodb:UpdateTimeToLive"]
     resources = ["arn:aws:dynamodb:${local.contract.region}:${local.contract.account.id}:table/${local.contract.tags.project}-*"]
   }
+  # API Gateway authorizes a resource's tags as their own actions too, besides the HTTP verbs: a stage made with the
+  # provider's default tags asks apigateway:TagResource (aws-apply 2026-12-15 16:09Z, AccessDenied on /apis/<id>/stages).
   statement {
     sid       = "ManageTheHttpApis"
-    actions   = ["apigateway:DELETE", "apigateway:GET", "apigateway:PATCH", "apigateway:POST", "apigateway:PUT"]
+    actions   = ["apigateway:DELETE", "apigateway:GET", "apigateway:PATCH", "apigateway:POST", "apigateway:PUT", "apigateway:TagResource", "apigateway:UntagResource"]
     resources = ["arn:aws:apigateway:${local.contract.region}::/apis", "arn:aws:apigateway:${local.contract.region}::/apis/*", "arn:aws:apigateway:${local.contract.region}::/tags/*"]
   }
 }
