@@ -62,7 +62,7 @@ struct UnitAreaExportReport {
 enum OutputFormat {
     Jsonl,
     Parquet,
-    /// Gzip JSONL parts under an R2 manifest, loaded part by part (root ADR-0391 addendum).
+    /// Parquet parts under an R2 manifest, loaded part by part (root ADR-0391 addendum).
     R2Parts,
 }
 
@@ -528,6 +528,7 @@ impl SilverRowWriter<'_> {
             OutputFormat::Parquet => Ok(Self::Parquet(Box::new(ParquetUnitAreaRowWriter::new(
                 path.to_path_buf(),
                 chunk_rows,
+                None,
             )?))),
             OutputFormat::R2Parts => bail!("an r2-parts export opens its part writer itself"),
         }
@@ -903,16 +904,21 @@ mod tests {
             let key = part["object_key"].as_str().context("part key")?;
             assert!(
                 key.starts_with(&format!("{prefix}/OPN209912310000000002/run="))
-                    && key.ends_with(&format!("/part-{:04}.jsonl.gz", index + 1)),
+                    && key.ends_with(&format!("/part-{:04}.parquet", index + 1)),
                 "{key}"
             );
-            let mut text = String::new();
-            flate2::read::GzDecoder::new(fs::File::open(outputs.join(key))?)
-                .read_to_string(&mut text)?;
-            for line in text.lines() {
-                let row: serde_json::Value = serde_json::from_str(line)?;
-                assert_eq!(
-                    row["source_part_id"], key,
+            let batches = parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::try_new(
+                fs::File::open(outputs.join(key))?,
+            )?
+            .build()?;
+            for batch in batches {
+                let batch = batch?;
+                let parts = batch
+                    .column_by_name("source_part_id")
+                    .and_then(|column| column.as_any().downcast_ref::<arrow_array::StringArray>())
+                    .context("a part holds source_part_id")?;
+                assert!(
+                    parts.iter().all(|part| part == Some(key)),
                     "a row names the part it is loaded from"
                 );
             }

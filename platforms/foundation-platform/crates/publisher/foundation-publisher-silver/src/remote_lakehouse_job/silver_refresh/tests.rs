@@ -652,7 +652,7 @@ fn hub_manifest(release: &Release, parts: &[u64]) -> anyhow::Result<HubManifest>
             .enumerate()
             .map(|(index, rows)| HubPart {
                 object_key: format!(
-                    "{PRICE_PREFIX}/{stem}/run=synthetic/part-{:04}.jsonl.gz",
+                    "{PRICE_PREFIX}/{stem}/run=synthetic/part-{:04}.parquet",
                     index + 1
                 ),
                 rows: *rows,
