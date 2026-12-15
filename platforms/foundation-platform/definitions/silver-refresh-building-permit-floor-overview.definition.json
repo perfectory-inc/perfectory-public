@@ -98,7 +98,7 @@
         "hubgokr__building_permit_floor_overview"
       ],
       "description": "건축인허가 층별개요(mart_kcy_03) 24칸을 관리층별개요PK 마다 바뀐 층만 append-only Silver 로 쌓는다(루트 ADR-0402).",
-      "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; HUB 대지구분 2 (블록) composes none (FP-ADR-0023); merged, split or recoded parcels are carried to the current pnu by the consumer through the place-identity resolver and views.changed_codes (ADR-0288, ADR-0329, ADR-0402)"
+      "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; HUB 대지구분 2 (블록) composes none (FP-ADR-0023); merged, split or recoded parcels reach their place through the one place-id bridge (root ADR-0646), not a rule of each consumer (ADR-0402)"
     },
     {
       "from": "reference-legal-dong-code-change",

@@ -9,8 +9,8 @@
 //! `.cpg` and is CP949; the geometry is the national UTM-K grid (the zip's top-level `.prj`),
 //! reprojected to EPSG:4326 by the shared reader and written as WKB hex. Every DBF column is kept
 //! under its provider name in lower case, beside the row's key (`base.keys`, else the kind's
-//! linkage key) and its legal-code column, which the Silver load follows through
-//! `views.changed_codes` (root ADR-0329 §3). A key that repeats within the layer fails the export:
+//! linkage key) and its legal-code column, kept as the layer gave it: a code change reaches it
+//! through the one place-id bridge (root ADR-0646). A key that repeats within the layer fails the export:
 //! the replay of the daily changes is keyed by it.
 
 use std::{
