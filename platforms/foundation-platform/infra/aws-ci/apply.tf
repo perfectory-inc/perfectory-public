@@ -250,12 +250,20 @@ data "aws_iam_policy_document" "apply_serving" {
     actions   = ["dynamodb:CreateTable", "dynamodb:DeleteTable", "dynamodb:TagResource", "dynamodb:UntagResource", "dynamodb:UpdateContinuousBackups", "dynamodb:UpdateTable", "dynamodb:UpdateTimeToLive"]
     resources = ["arn:aws:dynamodb:${local.contract.region}:${local.contract.account.id}:table/${local.contract.tags.project}-*"]
   }
-  # API Gateway authorizes a resource's tags as their own actions too, besides the HTTP verbs: a stage made with the
+  # API Gateway authorizes a resource's tags as their own action too, besides the HTTP verbs: a stage made with the
   # provider's default tags asks apigateway:TagResource (aws-apply 2026-12-15 16:09Z, AccessDenied on /apis/<id>/stages).
+  # IAM's policy validation does not know that action yet (INVALID_ACTION for apigateway:TagResource and
+  # UntagResource, plan 2026-12-15 16:23Z), so the grant is the service's wildcard on the same resources: the HTTP verbs
+  # already give every write on them, and the wildcard adds the tag actions the runtime asks for.
   statement {
     sid       = "ManageTheHttpApis"
-    actions   = ["apigateway:DELETE", "apigateway:GET", "apigateway:PATCH", "apigateway:POST", "apigateway:PUT", "apigateway:TagResource", "apigateway:UntagResource"]
+    actions   = ["apigateway:*"]
     resources = ["arn:aws:apigateway:${local.contract.region}::/apis", "arn:aws:apigateway:${local.contract.region}::/apis/*", "arn:aws:apigateway:${local.contract.region}::/tags/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = [local.contract.region]
+    }
   }
 }
 
