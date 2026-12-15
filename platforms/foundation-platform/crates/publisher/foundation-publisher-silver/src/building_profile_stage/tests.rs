@@ -56,6 +56,7 @@ fn staged() -> anyhow::Result<Connection> {
     )?;
     connection.execute_batch(&format!(
         "{unit_areas_sql}\n{roofs_sql}\n\
+         CREATE VIEW profile_placed_part AS SELECT * FROM profile_placed; \
          CREATE TABLE {BUILDINGS} AS {buildings_query}; CREATE TABLE {FLOORS} AS {floors_query}; \
          CREATE TABLE {UNITS} AS {units_query}; CREATE TABLE {UNIT_PNUS} AS {UNIT_PNUS_QUERY}; \
          CREATE TABLE {PRICES} AS {PRICES_QUERY};"
