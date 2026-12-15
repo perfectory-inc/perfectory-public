@@ -122,7 +122,7 @@ pub struct BuildingRegisterUnitAreaSilverRowsInput<'a> {
 }
 
 /// Silver `silver.building_register_unit_area` row prepared from one source row.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct BuildingRegisterUnitAreaSilverRow {
     /// Stable Silver row id: the row's natural key, not its file position (root ADR-0331).
     pub area_row_id: String,

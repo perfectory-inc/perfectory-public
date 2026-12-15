@@ -81,7 +81,7 @@ pub struct BuildingRegisterUnitSilverRowsInput<'a> {
 }
 
 /// Silver `silver.building_register_unit` row prepared from one source row.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct BuildingRegisterUnitSilverRow {
     /// Stable Silver row id.
     pub unit_row_id: String,
