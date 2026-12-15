@@ -14,9 +14,17 @@
 
 # Every lane's Rust version (root ADR-0653), baked from the platform tree this image does not carry: the entry modules a
 # lane's command resolves to, the files they include and the CODE_VERSION its shared modules declare
-# (aws/code_versions.py). The stage reads only; a file an entry includes that the context lacks fails the build.
+# (aws/code_versions.py). It copies only what the versions read (test_code_versions holds every lane's parts under
+# these sources), so a change elsewhere does not rebuild this image; an included file it lacks fails the build.
 FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS code-versions
-COPY . /platform
+COPY Cargo.toml /platform/Cargo.toml
+COPY crates /platform/crates
+COPY services /platform/services
+COPY infra/lakehouse/contracts /platform/infra/lakehouse/contracts
+COPY contracts/schema-registry /platform/contracts/schema-registry
+COPY config/aws-platform.contract.json /platform/config/aws-platform.contract.json
+COPY orchestration/dags/job_code_version.py /platform/orchestration/dags/job_code_version.py
+COPY orchestration/dagster/aws/code_versions.py /platform/orchestration/dagster/aws/code_versions.py
 RUN python3 /platform/orchestration/dagster/aws/code_versions.py --write /code-versions.json
 
 FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604

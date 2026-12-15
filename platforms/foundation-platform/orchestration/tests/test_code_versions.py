@@ -159,6 +159,15 @@ class TheImageBakesTheVersions(unittest.TestCase):
     def test_the_dockerfile_bakes_it_where_code_versions_reads_it(self):
         dockerfile = (PLATFORM / "orchestration" / "dagster" / "Dockerfile.aws").read_text(encoding="utf-8")
         self.assertIn("code_versions.py --write /code-versions.json", dockerfile)
+        # The baking stage copies only what the versions read, so a change elsewhere reuses the image: every file a
+        # lane's version reads is under one of its sources.
+        stage = dockerfile.split(" AS code-versions", 1)[1].split("\nFROM ", 1)[0]
+        sources = [line.split()[1] for line in stage.splitlines() if line.startswith("COPY ")]
+        for name, lane in LANES.items():
+            found = code_versions.parts(PLATFORM, lane)
+            for path in [*found["entry"], *found["declared"]]:
+                self.assertTrue(any(path == source or path.startswith(source + "/") for source in sources),
+                                f"{name}: the code-versions stage does not copy {path}")
         target = "/opt/foundation-platform/current/" + code_versions.BAKED.relative_to(PLATFORM).as_posix()
         self.assertIn(f"COPY --from=code-versions /code-versions.json {target}", dockerfile)
 
