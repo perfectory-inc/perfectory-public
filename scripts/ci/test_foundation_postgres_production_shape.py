@@ -45,6 +45,9 @@ class TheGapListOnlyShrinks(unittest.TestCase):
     def test_a_named_gap_is_not_a_problem(self):
         self.assertEqual(shape.seed_problems(["catalog.a: ERROR x"], {"catalog.a": "why"}, self.TABLES), [])
 
+    def test_a_parent_production_holds_no_rows_in_is_no_gap_of_its_own(self):
+        self.assertEqual(shape.seed_problems(["catalog.parent_only: ERROR x"], {}, self.TABLES), [])
+
     def test_an_unnamed_failure_is_one(self):
         self.assertIn("catalog.b: ERROR x", shape.seed_problems(["catalog.b: ERROR x"], {}, self.TABLES)[0])
 

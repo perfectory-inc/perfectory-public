@@ -316,8 +316,11 @@ def seed(db: Database, tables: list[str], hints: dict, settings: dict, made_by: 
 
 def seed_problems(failures: list[str], not_yet_seeded: dict[str, str], tables: list[str]) -> list[str]:
     """A table the seed cannot fill is a gap only where not_yet_seeded names it; a named table that
-    seeds now, or one production no longer holds rows in, is a stale entry. The list only shrinks."""
-    failed = {failure.split(":", 1)[0]: failure for failure in failures}
+    seeds now, or one production no longer holds rows in, is a stale entry. The list only shrinks.
+    A parent production holds no rows in is seeded only for its children: its failure is not a gap of
+    its own, since a child left without it either seeds with an empty key or fails and is named."""
+    failed = {failure.split(":", 1)[0]: failure for failure in failures
+              if failure.split(":", 1)[0] in tables}
     problems = [f"{failure} (give its column a value in {HINTS.name})"
                 for table, failure in sorted(failed.items()) if table not in not_yet_seeded]
     problems += [f"{table} seeds now; remove it from not_yet_seeded"
