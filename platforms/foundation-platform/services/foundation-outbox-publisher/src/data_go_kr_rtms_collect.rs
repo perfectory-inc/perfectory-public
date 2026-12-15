@@ -148,9 +148,11 @@ pub(crate) fn source_contract() -> anyhow::Result<SourceContract> {
 
 /// The `LAWD_CD` a month is asked for: the active 시군구-level codes of the 법정동 table (5 digits, its
 /// last five zero and the 시군구 part not), except a 시 whose 구 are listed (`41110` 수원시 when `41111`
-/// 장안구 is), which is asked by its 구.
+/// 장안구 is), which is asked by its 구. A 구 is told by its name, the 시's full name and one more word:
+/// not by a shared code prefix, since `43745` 증평군 shares `4374` with `43740` 영동군 and is no 구 of it
+/// (영동군 was asked by no month until 2026-12-15, W129).
 pub(crate) fn districts(rows: &[CodeRow]) -> Vec<String> {
-    let sigungu: BTreeSet<&str> = rows
+    let sigungu: BTreeMap<&str, &str> = rows
         .iter()
         .filter(|row| {
             row.status == EXISTS
@@ -158,18 +160,27 @@ pub(crate) fn districts(rows: &[CodeRow]) -> Vec<String> {
                 && &row.region_cd[5..] == "00000"
                 && &row.region_cd[2..5] != "000"
         })
-        .map(|row| &row.region_cd[..5])
+        .map(|row| (&row.region_cd[..5], row.full_name.trim()))
         .collect();
     sigungu
         .iter()
-        .filter(|code| {
-            !(code.ends_with('0')
-                && sigungu
-                    .iter()
-                    .any(|other| other != *code && other[..4] == code[..4]))
+        .filter(|(code, name)| {
+            !sigungu.iter().any(|(other, other_name)| {
+                other != *code
+                    && other_name
+                        .strip_prefix(**name)
+                        .is_some_and(|rest| rest.starts_with(' '))
+            })
         })
-        .map(|code| (*code).to_owned())
+        .map(|(code, _)| (*code).to_owned())
         .collect()
+}
+
+/// The digest of the 시군구 a month is asked for, recorded on its mark: a month read whole for
+/// another list is owed again (`plan_months`).
+pub(crate) fn districts_digest(districts: &[String]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(districts.join(",").as_bytes()))
 }
 
 /// The newest code.go.kr 법정동 table in Bronze, through the lane's read-only key.
@@ -557,6 +568,7 @@ pub async fn run() -> anyhow::Result<()> {
         "the 법정동 table {table_key} names no 시군구"
     );
 
+    let asked_for = districts_digest(&districts);
     let first_months = contract.first_months()?;
     let work = plan_months(
         &contract.plan,
@@ -564,6 +576,7 @@ pub async fn run() -> anyhow::Result<()> {
             .iter()
             .map(|(name, first)| (name.as_str(), first.as_str())),
         &state.months,
+        Some(&asked_for),
         now,
     )?;
     let mut fetcher = Fetcher {
@@ -651,6 +664,7 @@ pub async fn run() -> anyhow::Result<()> {
                 checksum_sha256: Some(object.checksum_sha256.clone()),
                 provider_count: Some(object.rows),
                 verified: true,
+                districts_sha256: Some(asked_for.clone()),
             },
         );
         state.calls_per_month.insert(key, asked.calls);

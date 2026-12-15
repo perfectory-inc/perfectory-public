@@ -23,6 +23,7 @@ fn complete(state: &mut State, dataset: &str, month: &str, when: &str) {
             checksum_sha256: Some("0".repeat(64)),
             provider_count: Some(1),
             verified: true,
+            districts_sha256: None,
         },
     );
 }
