@@ -4,7 +4,7 @@
 # make one trust anything but this repository's subject on main or a pull request (2026-12-05 review of PR-1: a role
 # the pipeline could make would take whatever trust the change gave it).
 #
-# Each trusts GitHub's token for one subject: the plan role a pull request's run (and main's apply environment, for the
+# Each trusts GitHub's token for one subject: the plan role a pull request's run and the merge queue's (and main's apply environment, for the
 # self-check after an apply of infra/aws-ci, root ADR-0640 D4: it reads only what the apply role there reads already,
 # and never the IAM pipeline's environment, whose job runs no third-party provider), the apply and canary roles main's
 # environment, the Cloudflare, alarm and audit writer roles their own environments on main (tools/github/environments.json). The plan workflow asks for no token on a fork's pull request,
@@ -27,6 +27,34 @@ data "aws_iam_policy_document" "plan_trust" {
       test     = "StringEquals"
       variable = "${local.ci.oidc.issuer}:sub"
       values   = ["${local.subject}:${local.ci.plan.event}", "${local.subject}:environment:${local.ci.environment}"]
+    }
+  }
+
+  # The merge queue's run of the same plan (W136, 2026-12-15): a pull request's plan is made against the main it was
+  # opened on, so two changes that each fit passed alone and broke main's apply together (#2368 and #2381 filled the CI
+  # apply role's services policy past 90 %, aws-apply red from 2026-12-12 01:36Z for three days). The queue's run plans
+  # the pull request on the main it merges into. Its subject names a branch GitHub's merge queue makes, one per entry
+  # (gh-readonly-queue/main/pr-<number>-<sha>), so only that prefix matches. What it widens, and why that is no more
+  # reach (2026-12-15 security review): whoever can push could name such a branch, and already gets this role by
+  # opening a pull request; a fork's pull request never gets a token for its own run (GitHub gives none), but in the
+  # queue its change runs with this role, because a maintainer put it there to land on main, where the apply role, a
+  # superset of this one, runs it minutes later. No check in the workflow could narrow it: the queue runs the
+  # workflow of the change itself. The role reads only.
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github.arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "${local.ci.oidc.issuer}:aud"
+      values   = [local.ci.oidc.audience]
+    }
+    condition {
+      test     = "StringLike"
+      variable = "${local.ci.oidc.issuer}:sub"
+      values   = ["${local.subject}:ref:${local.ci.plan.merge_queue_ref}"]
     }
   }
 }

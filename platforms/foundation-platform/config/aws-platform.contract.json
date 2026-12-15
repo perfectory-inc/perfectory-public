@@ -59,6 +59,7 @@
     "plan": {
       "role": "perfectory-ci-plan",
       "event": "pull_request",
+      "merge_queue_ref": "refs/heads/gh-readonly-queue/main/*",
       "session_minutes": 60
     },
     "apply": {
