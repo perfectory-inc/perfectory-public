@@ -92,6 +92,33 @@ resource "aws_budgets_budget" "monthly" {
   }
 }
 
+# The production checks' runner's own alarm (owner 2026-12-15, W136; contract ci.check.runner.budget): the runner is
+# the fixed layer's (infra/aws-ci-root check-runner.tf), its spend is CodeBuild's, the account's only project, and it
+# mails the same address as the account's budget.
+resource "aws_budgets_budget" "check_runner" {
+  name         = local.contract.ci.check.runner.budget.name
+  budget_type  = "COST"
+  limit_amount = local.contract.ci.check.runner.budget.limit_usd
+  limit_unit   = "USD"
+  time_unit    = "MONTHLY"
+
+  cost_filter {
+    name   = "Service"
+    values = [local.contract.ci.check.runner.budget.service]
+  }
+
+  dynamic "notification" {
+    for_each = local.contract.ci.check.runner.budget.notifications
+    content {
+      comparison_operator        = "GREATER_THAN"
+      notification_type          = notification.value.type
+      threshold                  = tonumber(notification.value.over_usd)
+      threshold_type             = "ABSOLUTE_VALUE"
+      subscriber_email_addresses = var.budget_alert_emails
+    }
+  }
+}
+
 resource "aws_s3_bucket" "state" {
   bucket = local.contract.state.bucket
   lifecycle {

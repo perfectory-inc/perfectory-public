@@ -547,85 +547,13 @@
         "lane": "parcel-court-auction",
         "producer": "crates/publisher/foundation-publisher-silver/src/court_kind_stage.rs"
       },
-      "revisions": [
-        {
-          "major": 1,
-          "revision": 1,
-          "schema_version": "foundation-platform.parcel_court_auction_by_pnu.v1",
-          "decision": "docs/adr/0353-court-auction-is-a-parcel-kind-built-partially-and-baked-in-its-own-job.md",
-          "reason": "the first served document: a parcel's court auction items in progress, the list search's values and the court's attribution, registered before its first bake"
-        },
-        {
-          "major": 1,
-          "revision": 2,
-          "schema_version": "foundation-platform.parcel_court_auction_by_pnu.v1",
-          "decision": "docs/adr/0384-court-auction-photos-are-read-from-the-item-detail-within-the-night-and-stored-once-by-content.md",
-          "reason": "each round gains its case's photos (rounds[].photos[], content-addressed by sha256, from the 물건상세), an optional field"
-        },
-        {
-          "major": 1,
-          "revision": 3,
-          "schema_version": "foundation-platform.parcel_court_auction_by_pnu.v1",
-          "decision": "docs/adr/0454-a-parcel-court-auction-document-carries-its-sale-results.md",
-          "reason": "the document gains the parcel's 매각결과 (court_auction.sale_results, newest sale date first, at most 50, and court_auction.sale_result_total, both optional), from silver.court_auction_sale_result; a parcel with results and no item in progress has a document with empty rounds"
-        },
-        {
-          "major": 1,
-          "revision": 4,
-          "schema_version": "foundation-platform.parcel_court_auction_by_pnu.v1",
-          "decision": "docs/adr/0540-court-auction-loads-every-document-of-a-case-and-keeps-personal-names-in-bronze.md",
-          "reason": "each round gains its detail from the 물건상세 (rounds[].detail: case, 매각물건명세서 summary, 기일내역, 목록내역, 제시외건물, 감정요항표; codes stay codes), an optional field, null until read"
-        },
-        {
-          "major": 1,
-          "revision": 5,
-          "schema_version": "foundation-platform.parcel_court_auction_by_pnu.v1",
-          "decision": "docs/adr/0540-court-auction-loads-every-document-of-a-case-and-keeps-personal-names-in-bronze.md",
-          "reason": "each code of a round's detail gains the site's name beside it (*_name: 기일종류·기일결과·목록구분·물건종류·입찰구분·감정요항표 표와 항목), from the 공통코드 the collector asks each run (silver.court_auction_code); optional fields, null while a code has no name"
-        },
-        {
-          "major": 1,
-          "revision": 6,
-          "schema_version": "foundation-platform.parcel_court_auction_by_pnu.v1",
-          "decision": "docs/adr/0540-court-auction-loads-every-document-of-a-case-and-keeps-personal-names-in-bronze.md",
-          "reason": "each round's detail gains its case's own documents: related_cases, parties (kinds and counts, no names), objects[].closure_kind_name, survey (the newest 현황조사 round with its 목록, names masked) and appraisal (the newest 감정평가 round); optional fields"
-        },
-        {
-          "major": 1,
-          "revision": 7,
-          "schema_version": "foundation-platform.parcel_court_auction_by_pnu.v1",
-          "decision": "docs/adr/0540-court-auction-loads-every-document-of-a-case-and-keeps-personal-names-in-bronze.md",
-          "reason": "the newest 감정평가 round gains its 감정평가서 (detail.appraisal.report: sha256, media_format, size_bytes), stored once in the shared content-addressed store the parcel edge serves; an optional field, null until the report is stored"
-        },
-        {
-          "major": 1,
-          "revision": 8,
-          "schema_version": "foundation-platform.parcel_court_auction_by_pnu.v1",
-          "decision": "docs/adr/0575-court-auction-also-collects-the-sale-specification-pdf-per-version-and-the-filings-and-deliveries-per-changed-case.md",
-          "reason": "each round's detail gains its case's 문건·송달 (detail.filings and detail.deliveries: dates, the role and the document kind around the name the site masks, the action and the result; never a name), optional lists"
-        },
-        {
-          "major": 1,
-          "revision": 9,
-          "schema_version": "foundation-platform.parcel_court_auction_by_pnu.v1",
-          "decision": "docs/adr/0575-court-auction-also-collects-the-sale-specification-pdf-per-version-and-the-filings-and-deliveries-per-changed-case.md",
-          "reason": "the newest 현황조사 round gains its 임대차 list (detail.survey.tenants: the 목록, use, deposit, rent, move-in and fixed dates as the site writes them; never a name), an optional list"
-        },
-        {
-          "major": 1,
-          "revision": 10,
-          "schema_version": "foundation-platform.parcel_court_auction_by_pnu.v1",
-          "decision": "docs/adr/0575-court-auction-also-collects-the-sale-specification-pdf-per-version-and-the-filings-and-deliveries-per-changed-case.md",
-          "reason": "each round's detail gains its 매각공고 changes (detail.notice_changes: the 정정공고 and 취소·변경공고 that name its case and property, their date and text), an optional list"
-        },
-        {
-          "major": 1,
-          "revision": 11,
-          "schema_version": "foundation-platform.parcel_court_auction_by_pnu.v1",
-          "decision": "docs/adr/0575-court-auction-also-collects-the-sale-specification-pdf-per-version-and-the-filings-and-deliveries-per-changed-case.md",
-          "reason": "each round's detail gains its case's 배당요구종기공고 (detail.dividend_notice: commencement, notice and deadline dates), an optional object"
-        }
-      ],
+      "revision": {
+        "major": 1,
+        "revision": 11,
+        "schema_version": "foundation-platform.parcel_court_auction_by_pnu.v1",
+        "decision": "docs/adr/0575-court-auction-also-collects-the-sale-specification-pdf-per-version-and-the-filings-and-deliveries-per-changed-case.md",
+        "reason": "each round's detail gains its case's 배당요구종기공고 (detail.dividend_notice: commencement, notice and deadline dates), an optional object"
+      },
       "consumers": [
         {
           "name": "web",

@@ -240,6 +240,31 @@ data "aws_iam_policy_document" "workload_boundary" {
     actions   = ["cloudtrail:Delete*", "cloudtrail:Put*", "cloudtrail:Remove*", "cloudtrail:Stop*", "cloudtrail:Update*", "s3:Delete*", "s3:Put*", "s3:Replicate*", "s3:Restore*"]
     resources = [local.trail_arn, local.trail_bucket, "${local.trail_bucket}/*"]
   }
+  # The production checks' runner (check-runner.tf): a workload role's policy is a CI stack's, so a merged change could
+  # grant one a write to it; the guard holds the CI roles the same way (ai-node.tf). The runner's own role carries this
+  # boundary and uses its connection and writes its log, so it alone is let through.
+  statement {
+    sid       = "NeverTheCheckRunner"
+    effect    = "Deny"
+    actions   = local.check_runner_writes
+    resources = ["*"]
+    condition {
+      test     = "ArnNotEquals"
+      variable = "aws:PrincipalArn"
+      values   = ["arn:aws:iam::${local.account}:role${local.ci.root.path}${local.runner.role}"]
+    }
+  }
+  statement {
+    sid       = "NeverTheCheckRunnersLog"
+    effect    = "Deny"
+    actions   = local.check_runner_log_writes
+    resources = [local.runner_log, "${local.runner_log}:*"]
+    condition {
+      test     = "ArnNotEquals"
+      variable = "aws:PrincipalArn"
+      values   = ["arn:aws:iam::${local.account}:role${local.ci.root.path}${local.runner.role}"]
+    }
+  }
   statement {
     sid       = "NoSharing"
     effect    = "Deny"

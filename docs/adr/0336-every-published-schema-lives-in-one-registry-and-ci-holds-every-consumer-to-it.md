@@ -153,3 +153,33 @@ ADR-0334 의 Audit 를, ADR-0335 의 이전 단위는 ADR-0333 의 자산 파티
 - 새 필드 `schema_revision` 과 `schema_version` 의 major 고정은 문서 자체의 확장이므로 이행 2단계에서 한 주제씩 FULL
   호환으로 들어간다. 옛 문자열(`...v2`)은 contract 단계에서 사라진다.
 - 비용: 생성기·검사기 유지, CI 에 레지스트리 검사 한 잡(변경이 있을 때만, ADR-0324). 운영 비용 0.
+
+## 2026-12-15 덧붙임: 주제마다 revision 하나 — 표준 스키마 진화, 쓸 때 검증 (W134d, 사장 12-12·코디네이터)
+
+**왜.** 사장 12-12: 출시 전엔 옛 판을 곁에 두지 않는다(제일 잘 만든 것이 첫 판). 레지스트리는 주제마다 지난 revision 을 모두 쌓고(법원 경매
+11 개, 건축 인허가 4 개, 공매 4 개 …) 독자는 그 목록을 걸었다(`majors`·`wire_versions(major)`·`major_of`, Worker 의 `subjectOfLane`).
+
+**확인한 것(정적 근거, 코디네이터 결정 B).** 22 주제 모두 major 1 이고 `FULL_TRANSITIVE` 를 CI 가 모든 이전 revision 에 대해 잡아 왔다.
+현재 스키마의 `schema_version` enum 은 옛 legacy 문자열을 담고 `schema_revision` 은 제약 없는 정수다. 그래서 자기 revision 에 맞게
+쓰인 문서는 현재 revision 에도 맞는다. 접기는 위험을 더하지 않는다(쓸 때 틀린 문서는 어느 쪽이든 틀리다). 저장된 문서 전수 읽기는
+하지 않았다. 대신 빠진 곳, 쓸 때 검증을 닫는다(아래 3).
+
+**결정.**
+
+1. **주제마다 revision 하나.** 정의의 `published_schemas[].revisions` 목록이 `revision` 하나(생산자가 쓰는 것)가 된다. 지난 revision 의
+   스키마 파일 20 개를 지웠다. 등록 전에 서빙된 문자열 가운데 저장된 문서가 지닌 것은 그 revision 의 `aliases` 로 남는다(공매의
+   `…v2`). 독자는 `<subject>.v<major>`, 쓰는 문자열, `aliases` 를 읽는다(Rust `Subject::wire_versions`·`reads`, Worker
+   `subjectOfLane`, 웹 시험, `worker_autodeploy`).
+2. **표준 스키마 진화**(`scripts/schema_registry.py check --base`). 바뀐 스키마는 같은 major 의 다음 revision 이고, 바꾸는 revision 과
+   FULL 호환이며, 저장된 문서가 지닌 문자열을 모두 읽는다. 선택 칸 추가는 저장된 문서를 그대로 두고 독자는 빠진 칸을 빈 값으로 읽는다.
+   이름 바꾸기·지우기는 호환이 아니므로 새 major 다. 새 major 는 저장된 문서가 지닌 문자열(`aliases` 포함)을 가질 수 없다. 새 major 의
+   문서는 옛 major 문서를 패치하지 않으므로 bake 가 세대 전체를 새로 쓴다(ADR-0320 의 확장 판정). 같은 revision 아래 스키마를 고치는
+   것, revision 건너뛰기, 새 legacy 는 거부한다. "병합된 revision 은 바뀌지 않는다"는 append-only 규칙은 이 규칙으로 바뀐다.
+3. **쓸 때 검증, 한 곳.** `schema_registry::hold_lane_document` 가 레인 문서를 그 주제의 현재 스키마(릴리스가 컴파일해 넣은 것)로
+   검증한다. 모든 bake 가 문서를 만드는 `section_packs::sections::Renderer::render` 가 부르므로 레인이 저마다 하지 않는다. 틀린
+   문서는 레인·키와 첫 거부를 말하며 run 을 실패시킨다. `gold_documents_check` 가 따로 들던 검증기는 지우고 같은 렌더러를 쓴다.
+   레지스트리가 스키마를 갖지 않는 레인(건물)은 검증하지 않는다.
+
+**같은 원인이 또 어디 있나.** 여러 판을 곁에 두고 독자가 그 목록을 거는 곳: 레지스트리 독자 4 곳(Rust·Worker·웹 시험·자동 배포)은 이
+PR 이 모두 바꿨다. 레지스트리 밖에서 판 목록을 쓰는 곳은 호스트 레인(필지·건물·단가)의 `document_schema_expands`·
+`contracts/by-pnu-documents` 기록이다(ADR-0320, 한 레인씩 레지스트리로 옮김, 주인 W134c). 문서 검증은 이제 렌더러 한 곳이다.

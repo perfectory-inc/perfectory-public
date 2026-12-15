@@ -67,6 +67,8 @@ SERVICES = {
     "aws_cloudwatch_log_": "logs",
     "aws_cloudwatch_metric_alarm": "cloudwatch",
     "aws_ce_": "ce",
+    "aws_codebuild_": "codebuild",
+    "aws_codeconnections_": "codeconnections",
     "aws_cloudtrail": "cloudtrail",
     "aws_cognito_": "cognito-idp",
     "aws_computeoptimizer_": "compute-optimizer",
@@ -105,7 +107,8 @@ DATA_CALLS = [
 ]
 # IAM access level Read: a describe, get, list or view, and Access Analyzer's ValidatePolicy, which takes a document and
 # reads nothing of the account (scripts/deploy/aws-stack.py invalid, W131).
-READ_VERB = re.compile(r"^([a-z0-9-]+:(Describe|Get|List|View)|access-analyzer:ValidatePolicy$)")
+# IAM's Read access level by its verbs (codebuild:BatchGetProjects is how a refresh reads a project).
+READ_VERB = re.compile(r"^([a-z0-9-]+:(BatchGet|Describe|Get|List|View)|access-analyzer:ValidatePolicy$)")
 
 
 def contract() -> dict:
@@ -231,8 +234,8 @@ def iam_statements() -> dict[str, dict]:
     attachments = aws_stack.stack(ROOT_STACK)["resource"]["aws_iam_role_policy_attachment"]
     # The other attachment is the AI node's own policy on its role (TheAiNode).
     # And the reads: ReadOnlyAccess and its floor on the plan and apply roles (TheReadsUnderReadOnlyAccess).
-    # And the production checks' guard on their role (TheCheckRole).
-    assert set(attachments) == {"iam", "ai_node", "ai_node_guard", "reads", "check_guard"}, set(attachments)
+    # And the production checks' guard on their role, and their runner's policy on its role (test_aws_check_runner.py).
+    assert set(attachments) == {"iam", "ai_node", "ai_node_guard", "reads", "check_guard", "check_runner"}, set(attachments)
     attachment = attachments["iam"]
     assert (attachment["role"], attachment["policy_arn"]) == ("${aws_iam_role.iam.name}", "${aws_iam_policy.iam.arn}")
     assert body("aws_iam_policy.iam", ROOT_STACK)["policy"] == "${data.aws_iam_policy_document.iam.json}"
@@ -264,6 +267,9 @@ class TheFixedLayer(unittest.TestCase):
         roles = dict(aws_stack.stack(ROOT_STACK)["resource"]["aws_iam_role"])
         # The AI node's role carries the workload boundary under its own path (TheAiNode).
         self.assertEqual(roles.pop("ai_node")["permissions_boundary"], "${aws_iam_policy.workload_boundary.arn}")
+        # So does the production checks' runner's role, CodeBuild's (test_aws_check_runner.py).
+        runner = roles.pop("check_runner")
+        self.assertEqual((runner["permissions_boundary"], runner["path"]), ("${aws_iam_policy.workload_boundary.arn}", "${local.ci.root.path}"))
         self.assertEqual(set(roles), self.CI_ROLES | {"iam"})
         for address, role in roles.items():
             self.assertEqual(role.get("permissions_boundary"), "${aws_iam_policy.ceiling.arn}", f"aws_iam_role.{address}")
@@ -303,6 +309,8 @@ class TheFixedLayer(unittest.TestCase):
         holders["aws_ssm_document"] = []
         # The trail and its bucket, by the same guard (NeverTheTrail; test_aws_trail.py holds every S3 block the trail's).
         holders.update(dict.fromkeys([kind for kind in made if kind == "aws_cloudtrail" or kind.startswith("aws_s3_bucket")], []))
+        # The production checks' runner, by the same guard (NeverTheCheckRunner, NeverTheCheckRunnersLog; test_aws_check_runner.py).
+        holders.update(dict.fromkeys(["aws_cloudwatch_log_group", "aws_codebuild_project", "aws_codebuild_webhook", "aws_codeconnections_connection"], []))
         self.assertEqual(set(made) - set(holders), set(), "a new kind in the fixed layer: hold it in the ceiling")
         for type_, names in holders.items():
             self.assertLessEqual(set(names), set(held), type_)
@@ -1451,49 +1459,6 @@ class TheEdgeRoles(unittest.TestCase):
                          (["kms:*"], [{"type": "AWS", "identifiers": ["arn:aws:iam::${local.account}:root"]}]))
         self.assertNotIn("dynamic", policy)
         self.assertNotIn("temporary_key_users", ci()["cloudflare"])
-
-
-class TheCheckRole(unittest.TestCase):
-    """Root ADR-0648: the production checks' role, which main of the private operations repository assumes, can ever
-    only start the check launcher and read its runs and the check's log (infra/aws-ci-root check.tf). That repository has no environment and no branch rule on GitHub Free, so this is held by the fixed
-    layer, never by a merged change of infra/aws-ci."""
-
-    def test_it_trusts_a_run_of_main_of_the_operations_repository_and_nothing_else(self) -> None:
-        check, owner = ci()["check"], IDENTITY["owner"]
-        values = EachRoleTrustsOneSubject.trust(self, "data.aws_iam_policy_document.check_trust")
-        self.assertEqual(values, [f"repo:{owner['login']}@{owner['id']}/perfectory-ops@1421644466:ref:refs/heads/main"])
-        # The same organization as this repository, by its id (the subject is the immutable one, as this repository's).
-        self.assertEqual(check["repository"]["full_name"], f"{owner['login']}/{check['repository']['name']}")
-        role = body("aws_iam_role.check", ROOT_STACK)
-        self.assertEqual((role["name"], role["path"], role["assume_role_policy"]),
-                         ("${local.ci.check.role}", "${local.ci.path}", "${data.aws_iam_policy_document.check_trust.json}"))
-
-    def test_its_guard_holds_it_to_starting_the_launcher_and_reading_the_result(self) -> None:
-        guard = statements("data.aws_iam_policy_document.check_guard", ROOT_STACK)
-        account, region, check = contract()["account"]["id"], contract()["region"], ci()["check"]
-        self.assertEqual({sid: each["effect"] for sid, each in guard.items()}, dict.fromkeys(guard, "Deny"))
-        only = guard["OnlyStartACheckAndReadItsResult"]
-        self.assertEqual(only["resources"], ["*"])
-        # Reads, and starting the launcher. Never RunTask: its caller may override a container's command, environment
-        # and roles, and IAM has no condition on an override (the launcher puts in only a declared check's name and
-        # arguments), nor PassRole.
-        self.assertEqual([action for action in only["not_actions"] if not READ_VERB.match(action)], ["states:StartExecution"])
-        for refused in ("ecs:RunTask", "ecs:StartTask", "iam:PassRole", "states:StartSyncExecution", "states:UpdateStateMachine"):
-            self.assertFalse(any(fnmatch.fnmatchcase(refused, action) for action in only["not_actions"]), refused)
-        self.assertEqual(arns(guard["OnlyTheCheckLauncher"]["not_resources"], ROOT_STACK),
-                         [f"arn:aws:states:{region}:{account}:stateMachine:{check['launcher']}"])
-        self.assertEqual(arns(guard["OnlyItsRuns"]["not_resources"], ROOT_STACK),
-                         [f"arn:aws:states:{region}:{account}:execution:{check['launcher']}:*"])
-        self.assertEqual(arns(guard["OnlyTheChecksLog"]["not_resources"], ROOT_STACK),
-                         [f"arn:aws:logs:{region}:{account}:log-group:{check['task']['log_group']}:log-stream:*"])
-        # The guard stays on: this layer's policy on this layer's attachment, which the IAM pipeline role never detaches.
-        policy = body("aws_iam_policy.check_guard", ROOT_STACK)
-        self.assertEqual((policy["path"], policy["policy"]), ("${local.ci.root.path}", "${data.aws_iam_policy_document.check_guard.json}"))
-        attached = body("aws_iam_role_policy_attachment.check_guard", ROOT_STACK)
-        self.assertEqual((attached["role"], attached["policy_arn"]), ("${aws_iam_role.check.name}", "${aws_iam_policy.check_guard.arn}"))
-        # The launcher and the task's roles are under the managed names, the only ones the apply role may make.
-        for name in (check["launcher"], check["task"]["role"], check["task"]["execution_role"]):
-            self.assertTrue(any(name.startswith(f"{prefix}-") for prefix in ci()["managed_names"]), name)
 
 
 if __name__ == "__main__":

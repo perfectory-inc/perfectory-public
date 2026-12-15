@@ -56,16 +56,14 @@
         "lane": "parcel-price",
         "producer": "infra/lakehouse/spark/jobs/by_pnu_kind_silver_to_gold.py"
       },
-      "revisions": [
-        {
-          "major": 1,
-          "revision": 1,
-          "schema_version": "foundation-platform.parcel_price_by_pnu.v1",
-          "legacy": true,
-          "decision": "docs/adr/0085-a-parcel-learns-its-price-from-the-assessment-ledger.md",
-          "reason": "the first served document: the parcel panel's price section, the Gold JSON column as written"
-        }
-      ],
+      "revision": {
+        "major": 1,
+        "revision": 1,
+        "schema_version": "foundation-platform.parcel_price_by_pnu.v1",
+        "legacy": true,
+        "decision": "docs/adr/0085-a-parcel-learns-its-price-from-the-assessment-ledger.md",
+        "reason": "the first served document: the parcel panel's price section, the Gold JSON column as written"
+      },
       "consumers": [
         {
           "name": "pack-lane-document",

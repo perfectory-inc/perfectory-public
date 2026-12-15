@@ -299,15 +299,13 @@
         "lane": "parcel-factories",
         "producer": "crates/publisher/foundation-publisher-silver/src/factory_kind_stage.rs"
       },
-      "revisions": [
-        {
-          "major": 1,
-          "revision": 1,
-          "schema_version": "foundation-platform.parcel_factories_by_pnu.v1",
-          "decision": "docs/adr/0449-a-parcel-shows-the-registered-factories-on-it-as-its-own-by-pnu-kind.md",
-          "reason": "the first document: the registered factories whose 공장주소 resolves to the parcel (회사명, 단지명, 생산품), from the newest edition of silver.registered_factory"
-        }
-      ],
+      "revision": {
+        "major": 1,
+        "revision": 1,
+        "schema_version": "foundation-platform.parcel_factories_by_pnu.v1",
+        "decision": "docs/adr/0449-a-parcel-shows-the-registered-factories-on-it-as-its-own-by-pnu-kind.md",
+        "reason": "the first document: the registered factories whose 공장주소 resolves to the parcel (회사명, 단지명, 생산품), from the newest edition of silver.registered_factory"
+      },
       "consumers": [
         {
           "name": "pack-lane-document",

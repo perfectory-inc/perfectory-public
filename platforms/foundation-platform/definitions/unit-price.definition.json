@@ -218,16 +218,14 @@
         "lane": "unit-price",
         "producer": "infra/lakehouse/spark/jobs/unit_price_panel_silver_to_gold.py"
       },
-      "revisions": [
-        {
-          "major": 1,
-          "revision": 1,
-          "schema_version": "foundation-platform.unit_price_by_pnu.v1",
-          "legacy": true,
-          "decision": "docs/adr/0204-a-unit-price-document-is-one-building-of-one-pnu.md",
-          "reason": "the first served document: one building's priced units on one PNU, gold.unit_price.units_json as written"
-        }
-      ],
+      "revision": {
+        "major": 1,
+        "revision": 1,
+        "schema_version": "foundation-platform.unit_price_by_pnu.v1",
+        "legacy": true,
+        "decision": "docs/adr/0204-a-unit-price-document-is-one-building-of-one-pnu.md",
+        "reason": "the first served document: one building's priced units on one PNU, gold.unit_price.units_json as written"
+      },
       "consumers": [
         {
           "name": "web",
