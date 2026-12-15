@@ -479,7 +479,8 @@ ID 집합은 내려놓은 파일만으로 나온다(굽기의 ID 관문은 그 �
   읽는다. 결과는 스풀을 새로 읽은 run 과 같다.
 - **용량.** 레인이 `work/<BUILD>/` 를 쓰기 접두사로 선언하면 그 run 역할이 그 폴더를 얻는다(infra/aws collect.tf,
   `test_aws_collect_roles` 가 BUILD 에서 끌어낸다). 남은 것은 버킷 수명주기가 7 일 뒤 지운다.
-- **Spot.** 재시작이 몇 분이면 끝나는 것을 실측하면 이 레인을 `commits: as_it_goes`(Spot)로 되돌린다. 그때까지는
-  `at_end`(on-demand)다(#2383).
+- **Spot.** 이 레인은 `commits: as_it_goes`(Spot)에 그대로 둔다. 2026-12-12 의 전량 빌드는 Spot 재시도 끝에 run
+  475b85f0 이 02:06 UTC 에 마쳤다. on-demand 로 옮기는 안(#2383)은 `at_end` 작업은 중단 가능일 수 없다는 규칙과 부딪혀 닫았다.
+  이 PR 뒤로는 재시작이 스풀 읽기를 건너뛴다.
 - 코드: `foundation_publisher_silver::kind_versions_spool_store`, `kind_versions_build::{fetch_kept, open_session, keep_spool}`,
   `R2ObjectStorage::{put_file, get_file}`.

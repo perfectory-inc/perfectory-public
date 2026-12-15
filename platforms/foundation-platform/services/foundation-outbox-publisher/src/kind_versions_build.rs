@@ -1340,8 +1340,10 @@ impl Spool {
     }
 }
 
-/// The identity of a run's spool in the work store: the run's ([`versions::run_id`]: the table, its
-/// pins, the code and the edition) and, for a time-dependent kind, the instant it is built as of.
+/// The identity of a run's spool in the work store.
+///
+/// The run's ([`versions::run_id`]: the table, its pins, the code and the edition) and, for a
+/// time-dependent kind, the instant it is built as of.
 fn spool_key(run: &str, as_of: Option<&str>) -> String {
     use sha2::Digest as _;
     match as_of {
@@ -1353,8 +1355,10 @@ fn spool_key(run: &str, as_of: Option<&str>) -> String {
     }
 }
 
-/// The spool a run of this identity kept, downloaded into `session` and `spool`; `None` when the
-/// store holds none or it cannot be read (the run reads its inputs, as a run with no store does).
+/// The spool a run of this identity kept, downloaded into `session` and `spool`.
+///
+/// `None` when the store holds none or it cannot be read: the run reads its inputs, as a run with
+/// no store does.
 async fn fetch_kept(
     store: &SpoolStore,
     session: &Spool,
@@ -1390,7 +1394,8 @@ async fn fetch_kept(
     }
 }
 
-/// The run's `DuckDB` session: the kept spool's database imported into it when one was fetched.
+/// The run's `DuckDB` session, with the kept spool's database when one was fetched.
+///
 /// A kept database that does not import leaves a new empty session and an empty spool directory,
 /// and the run reads its inputs.
 fn open_session(
@@ -1430,8 +1435,9 @@ fn open_session(
     }
 }
 
-/// Keeps the spool just read in the work store for a restart of this run. A spool not kept costs a
-/// restart its reads, never the run: a failure is said and the run goes on.
+/// Keeps the spool just read in the work store for a restart of this run.
+///
+/// A spool not kept costs a restart its reads, never the run: a failure is said and the run goes on.
 async fn keep_spool(
     store: &SpoolStore,
     exported: anyhow::Result<Option<Exported>>,

@@ -60,8 +60,10 @@ pub struct SpoolStore {
 }
 
 impl SpoolStore {
-    /// The store of `job`'s spool of the run identity `key`, when the lane has the work store
-    /// (`collect_lane` names it for a lane that declares a `work/` prefix); `None` otherwise.
+    /// The store of `job`'s spool of the run identity `key`.
+    ///
+    /// `None` when the lane has no work store (`collect_lane` names it for a lane that declares a
+    /// `work/` prefix).
     ///
     /// # Errors
     /// The job or the key is not a plain name, or the work store's settings are unusable.
@@ -224,9 +226,10 @@ pub struct Exported {
     pub temp_views: Vec<String>,
 }
 
-/// Exports the session's database into `dir` (`EXPORT DATABASE`), its temporary tables as
-/// `kept_temp__<name>` copies in it; `None`, with nothing exported, when the session holds a
-/// temporary macro.
+/// Exports the session's database into `dir` (`EXPORT DATABASE`).
+///
+/// Its temporary tables go as `kept_temp__<name>` copies in it. `None`, with nothing exported,
+/// when the session holds a temporary macro.
 ///
 /// # Errors
 /// A name is not plain or `DuckDB` refuses a statement.

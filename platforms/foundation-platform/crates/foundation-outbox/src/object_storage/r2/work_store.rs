@@ -161,9 +161,10 @@ impl R2ObjectStorage {
         Self::work_store(&WorkStoreSettings::from_env()?).await
     }
 
-    /// Uploads the file at `path` as `key`, in parts of [`FILE_PART_BYTES`] past one part (S3's own
-    /// multipart upload, read from the file part by part), and returns its bytes. A failed part
-    /// aborts the upload, so no part outlives it.
+    /// Uploads the file at `path` as `key` and returns its bytes.
+    ///
+    /// Past one part of [`FILE_PART_BYTES`] it is S3's own multipart upload, read from the file part by
+    /// part. A failed part aborts the upload, so no part outlives it.
     ///
     /// # Errors
     ///
@@ -337,8 +338,10 @@ impl R2ObjectStorage {
     }
 }
 
-/// The part size of [`R2ObjectStorage::put_file`]: S3 takes 5 MiB to 5 GiB a part and 10,000 parts,
-/// so a part of 256 MiB carries a file up to 2.5 TiB in requests a retry can repeat.
+/// The part size of [`R2ObjectStorage::put_file`].
+///
+/// S3 takes 5 MiB to 5 GiB a part and 10,000 parts, so a part of 256 MiB carries a file up to
+/// 2.5 TiB in requests a retry can repeat.
 pub const FILE_PART_BYTES: u64 = 256 * 1024 * 1024;
 
 #[cfg(test)]
