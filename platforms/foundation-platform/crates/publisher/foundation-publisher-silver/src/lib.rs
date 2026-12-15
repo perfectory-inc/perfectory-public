@@ -161,6 +161,8 @@ pub mod building_sub_parcel_stage;
 pub mod building_unit_placement;
 /// The industrial-complex catalog in `DuckDB` (root ADR-0426).
 pub mod complex_catalog_stage;
+/// The connected groups of a graph by its edges (petgraph's union-find).
+pub mod connected_groups;
 /// The registered-factory kind's Gold in `DuckDB` (root ADR-0449).
 pub mod factory_kind_stage;
 pub mod intelligence_documents_stage;

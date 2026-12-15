@@ -330,16 +330,6 @@ pub struct AdvanceRegion {
     pub parcels: i64,
 }
 
-fn root(parent: &mut BTreeMap<String, String>, start: &str) -> String {
-    let mut at = start.to_owned();
-    while parent[&at] != at {
-        let up = parent[&parent[&at]].clone();
-        parent.insert(at.clone(), up.clone());
-        at = up;
-    }
-    at
-}
-
 /// The regions one advance must read together (`parcel_registry_frames.advance_groups`).
 ///
 /// The 시도 a link joins (predecessor 시도 → successor 시도, 29·46 → 12 on 2026-07-01) are one
@@ -350,26 +340,10 @@ pub fn advance_groups(
     to_sido: &[String],
     from_sido: &[String],
 ) -> Vec<(String, String)> {
-    let mut parent = to_sido
-        .iter()
-        .chain(from_sido)
-        .chain(links.iter().flat_map(|(a, b)| [a, b]))
-        .map(|sido| (sido.clone(), sido.clone()))
-        .collect::<BTreeMap<_, _>>();
-    for (a, b) in links {
-        let (a, b) = (root(&mut parent, a), root(&mut parent, b));
-        parent.insert(a, b);
-    }
-    let mut groups: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    // Collected first: finding a root rewrites the map it walks.
-    #[allow(clippy::needless_collect)]
-    let members = parent.keys().cloned().collect::<Vec<_>>();
-    for sido in members {
-        groups
-            .entry(root(&mut parent, &sido))
-            .or_default()
-            .insert(sido);
-    }
+    let groups = crate::connected_groups::connected_groups(
+        to_sido.iter().chain(from_sido).map(String::as_str),
+        links,
+    );
     let to_set = to_sido.iter().collect::<BTreeSet<_>>();
     let read_set = from_sido.iter().chain(to_sido).collect::<BTreeSet<_>>();
     let join = |members: &BTreeSet<String>, keep: &BTreeSet<&String>| {
@@ -381,7 +355,7 @@ pub fn advance_groups(
             .join(",")
     };
     let mut out = groups
-        .values()
+        .iter()
         .filter_map(|members| {
             let to = join(members, &to_set);
             (!to.is_empty()).then(|| (to, join(members, &read_set)))
