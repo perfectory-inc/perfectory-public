@@ -12,4 +12,11 @@
 resource "cloudflare_zone_dnssec" "front" {
   zone_id = data.cloudflare_zone.front.zone_id
   status  = "active"
+  # Cloudflare reads the status back as pending from the time DNSSEC is turned on until the registry publishes the DS,
+  # and as active after; so the plan saw active against pending and cloudflare-apply's drift check failed every run
+  # from 2026-12-12 (#2378), which skipped the Workers deploy. The apply sets active once, at creation; what the zone
+  # serves (DNSKEY, CDS, CDNSKEY) and what the registry delegates (DS) are read with DNS, not through this attribute.
+  lifecycle {
+    ignore_changes = [status]
+  }
 }
