@@ -108,7 +108,7 @@ impl RebuildBranches {
 
     /// Whether this run writes no declared rebuild.
     #[must_use]
-    pub const fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 

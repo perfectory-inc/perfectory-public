@@ -526,7 +526,7 @@ impl IcebergRestCatalog {
                     serde_json::Value::String(value) => value.clone(),
                     other => other.to_string(),
                 };
-                return text.parse::<u64>().map(Some).map_err(|_| {
+                return text.parse::<u64>().map_err(|_| {
                     LakehouseError::Upstream(format!(
                         "{table_name} snapshot {} records {CURRENT_RECORDS_KEY} {text:?}, not a count",
                         commit.snapshot_id
