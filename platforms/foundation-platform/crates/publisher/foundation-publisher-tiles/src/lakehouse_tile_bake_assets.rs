@@ -26,9 +26,10 @@ use serde::{Deserialize, Serialize};
 use super::upload::{gate_built, upload_gated, Archive, Classify, Facts, Upload};
 use super::*;
 
-/// The R2 root of a unit's cached prefix archives and merged archives (root ADR-0618 §3). Never
-/// served: the Worker reads only release keys.
-const CACHE_ROOT: &str = "tiles";
+#[path = "lakehouse_tile_bake_cache.rs"]
+mod cache;
+use cache::*;
+
 /// The bytes one ranged read of a cached object fetches.
 const DOWNLOAD_CHUNK_BYTES: usize = 8 << 20;
 
@@ -87,25 +88,6 @@ fn behind(head: &Head, partitions: &[Partition]) -> Option<String> {
     (!found.is_empty()).then(|| found.join("; "))
 }
 
-/// Where the served summary of `partition`'s rows at its snapshot is kept: beside the archive, one
-/// per snapshot, as the same rows (one archive) may be served by many. The name is the one handoff
-/// shape's (root ADR-0618 addendum 8): a summary kept under another name is never read.
-fn summary_key(partition: &Partition) -> anyhow::Result<String> {
-    ensure!(
-        !partition.snapshot.is_empty()
-            && partition
-                .snapshot
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-'),
-        "{:?} is not a snapshot id",
-        partition.snapshot
-    );
-    Ok(sibling(
-        &partition.key,
-        &format!(".{}.served-summary.json", partition.snapshot),
-    ))
-}
-
 /// The served summaries of `partitions`, as their prefixes' bakes kept them.
 async fn summaries(
     reader: &R2ObjectStorage,
@@ -120,17 +102,6 @@ async fn summaries(
         );
     }
     Ok(out)
-}
-
-/// What a prefix's own gate kept beside its archive.
-#[derive(Debug, Serialize, Deserialize)]
-struct PartitionGate {
-    /// The tile properties, the feature id first.
-    columns: Vec<String>,
-    /// The bake recipe (`bake_inputs`) the archive was baked under.
-    recipe_inputs: String,
-    /// The served ids the maxzoom tiles may miss: sub-pixel at `render_max_zoom` (ADR-0262).
-    subpixel: Vec<String>,
 }
 
 /// The merge's evidence, written to R2 beside the merged archive.
@@ -158,77 +129,6 @@ pub struct MergeEvidence {
     pub subpixel: Vec<String>,
     /// The first-release equivalence verdict, or why it was skipped (`tile_equivalence::skipped`).
     pub equivalence: Value,
-}
-
-fn cache_key(unit: &str, tail: &str) -> anyhow::Result<String> {
-    ensure!(
-        !unit.is_empty()
-            && unit
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'),
-        "{unit:?} is not a unit key"
-    );
-    Ok(format!("{CACHE_ROOT}/{unit}/{tail}"))
-}
-
-fn sibling(key: &str, suffix: &str) -> String {
-    format!("{}{suffix}", key.trim_end_matches(".pmtiles"))
-}
-
-/// The cached archive of `prefix`: named after the SHA-256 of its served CSV and the recipe, so a
-/// prefix whose rows and recipe did not move names the archive already there (root ADR-0618 §3).
-fn partition_key(
-    unit: &str,
-    prefix: &str,
-    csv: &Path,
-    recipe_inputs: &str,
-) -> anyhow::Result<String> {
-    ensure!(
-        !prefix.is_empty() && prefix.bytes().all(|byte| byte.is_ascii_alphanumeric()),
-        "{prefix:?} is not a prefix"
-    );
-    let mut hash = Sha256::new();
-    hash.update(recipe_inputs.as_bytes());
-    hash.update([0]);
-    let mut file = File::open(csv).with_context(|| format!("{}", csv.display()))?;
-    let mut buffer = vec![0_u8; 1 << 20];
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        hash.update(&buffer[..read]);
-    }
-    cache_key(
-        unit,
-        &format!("partitions/{prefix}/{:x}.pmtiles", hash.finalize()),
-    )
-}
-
-/// The merged archive of `partitions`: named after the partition keys it holds.
-fn merged_key(unit: &str, partitions: &[Partition]) -> anyhow::Result<String> {
-    let mut hash = Sha256::new();
-    for partition in partitions {
-        hash.update(partition.key.as_bytes());
-        hash.update([0]);
-    }
-    cache_key(unit, &format!("merged/{:x}.pmtiles", hash.finalize()))
-}
-
-fn ids_bytes(ids: &ServedIds) -> Vec<u8> {
-    ids.sorted
-        .iter()
-        .flat_map(|hash| hash.to_le_bytes())
-        .collect()
-}
-
-fn ids_of(bytes: &[u8]) -> anyhow::Result<Vec<u128>> {
-    let (hashes, rest) = bytes.as_chunks::<16>();
-    ensure!(rest.is_empty(), "an id file is not whole id hashes");
-    Ok(hashes
-        .iter()
-        .map(|hash| u128::from_le_bytes(*hash))
-        .collect())
 }
 
 /// The tile derivative bucket's writer and reader.
@@ -465,7 +365,7 @@ pub async fn bake_partition(
         // The side files first: the archive's presence says its prefix is whole.
         let ids_file = work.join("ids.bin");
         std::fs::write(&ids_file, ids_bytes(&ids))?;
-        put((&writer, &reader), &sibling(&key, ".ids"), &ids_file).await?;
+        put((&writer, &reader), &sibling(&key, IDS), &ids_file).await?;
         let gate_file = work.join("gate.json");
         std::fs::write(
             &gate_file,
@@ -475,7 +375,7 @@ pub async fn bake_partition(
                 subpixel: gate.subpixel,
             })?,
         )?;
-        put((&writer, &reader), &sibling(&key, ".gate.json"), &gate_file).await?;
+        put((&writer, &reader), &sibling(&key, GATE), &gate_file).await?;
         let _ = create_only_upload_and_rehash(&writer, &reader, &archive, &key).await?;
     }
     if let Err(error) = std::fs::remove_dir_all(&work) {
@@ -582,12 +482,12 @@ async fn gate_merge(
     for partition in partitions {
         hashes.extend(ids_of(
             &reader
-                .get_object_bytes(&sibling(&partition.key, ".ids"))
+                .get_object_bytes(&sibling(&partition.key, IDS))
                 .await?,
         )?);
         let gate: PartitionGate = serde_json::from_slice(
             &reader
-                .get_object_bytes(&sibling(&partition.key, ".gate.json"))
+                .get_object_bytes(&sibling(&partition.key, GATE))
                 .await?,
         )?;
         for id in &gate.subpixel {

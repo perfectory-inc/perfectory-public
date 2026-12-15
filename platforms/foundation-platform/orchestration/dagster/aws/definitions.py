@@ -1171,7 +1171,8 @@ def definitions():
     for job_id, lane in sorted(lanes.items()):
         if job_id in tile_lane.tile_lanes(lanes):
             # A tile lane is the four assets of root ADR-0618 §2 (tile_lane.py), not one lane asset.
-            tile_assets, tile_sensor, tile_jobs, tile_schedule = tile_lane.definitions(job_id, lane, platform, job_list)
+            tile_assets, tile_sensor, tile_jobs, tile_schedule = tile_lane.definitions(job_id, lane, platform, job_list,
+                                                                                         CODE_CHANGED)
             assets.extend(tile_assets)
             sensors.append(tile_sensor)
             jobs.extend(tile_jobs)
