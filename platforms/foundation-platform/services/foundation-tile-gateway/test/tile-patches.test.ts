@@ -107,6 +107,24 @@ describe("foundation tile gateway patches", () => {
     expect(await body(await request("1/0/0"))).toEqual(REPATCHED);
   });
 
+  // W139c: each new isolate read the manifest from R2 before its first patched tile.
+  it("a new isolate takes the manifest state another read within the window, and rereads R2 past it", async () => {
+    bucket.objects.set(patchKey(2), archiveOf([[ID.patched, PATCHED]], { tileCompression: 2 }));
+    bucket.objects.set(MANIFEST, manifest(2, 2));
+    expect(await body(await request("1/0/0"))).toEqual(PATCHED);
+    const manifestReads = () => bucket.reads.filter((read) => read.key === MANIFEST).length;
+    expect(manifestReads()).toBe(1);
+    vi.resetModules();
+    worker = await import("../src/index");
+    await request("0/0/0");
+    expect(manifestReads()).toBe(1);
+    vi.resetModules();
+    worker = await import("../src/index");
+    vi.setSystemTime(Date.now() + (patches.manifest_cache_seconds + 1) * 1000);
+    await request("0/0/0");
+    expect(manifestReads()).toBe(2);
+  });
+
   it.each([
     ["a manifest for another base", () => manifest(2, 2, `${UNIT}-00000000-0000-4000-8000-000000000005`)],
     ["a patch ahead of its manifest", () => manifest(1, 2)],
