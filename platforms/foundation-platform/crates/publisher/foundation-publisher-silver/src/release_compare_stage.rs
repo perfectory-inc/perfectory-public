@@ -745,6 +745,8 @@ fn typed_parquet(name: &str, logical_type: &str) -> anyhow::Result<String> {
         "long" => format!("CAST({name} AS BIGINT) AS {name}"),
         "double" => format!("CAST({name} AS DOUBLE) AS {name}"),
         "boolean" => format!("CAST({name} AS BOOLEAN) AS {name}"),
+        // The WKB of a shapefile export, written as the table holds it.
+        "binary" => name.to_owned(),
         other => bail!("a Parquet handoff column of type {other} has no reader"),
     })
 }

@@ -1,25 +1,26 @@
-//! 용도지역지구 도형 ZIP to Silver JSONL handoff (root ADR-0362).
+//! 용도지역지구 도형 ZIP to Silver Parquet handoff (root ADR-0362).
 //!
 //! One VWorld NA/24 full-data ZIP holds one layer as `AL_D<layer>_00_<YYYYMMDD>.shp/.dbf/.prj` (no
 //! `.cpg`; the DBF is CP949). The Silver refresh runs this export once per layer of a release, as it
 //! runs the land CSV exports once per 시도 (`land_use_silver_export`, same environment names). Both
 //! members stream from the archive feature by feature (`SequentialShapefileReader`), so the largest
 //! served layer never sits in memory whole; the geometry is reprojected to EPSG:4326 by the shared
-//! reader and written as WKB hex, which the lane's `DuckDB` load decodes (`duckdb_release`,
-//! root ADR-0599).
+//! reader. Each area is appended to a `DuckDB` stage as it is read, and the stage writes the layer as
+//! one Parquet handoff in the work store, as the land CSV exports do (W138, W140): the WKB is a
+//! binary column and its checksum is `DuckDB`'s `sha256`, no hex text and no gzip JSON Lines.
 
 use std::{
     collections::BTreeMap,
-    fmt::Write as _,
-    io::{BufWriter, Read, Write},
+    fs,
+    io::Read,
     path::{Path, PathBuf},
     time::Instant,
 };
 
 use anyhow::{bail, ensure, Context};
 use chrono::Utc;
-use flate2::{write::GzEncoder, Compression as GzipCompression};
-use foundation_outbox::R2ObjectStorage;
+use duckdb::params;
+use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
 use foundation_shapefile::{SequentialShapefileReader, ShapefileFeature};
 use lakehouse_application::{
     geometry_bounding_box, geometry_to_wkb, parse_geojson_polygonal_geometry,
@@ -27,12 +28,12 @@ use lakehouse_application::{
 use lakehouse_domain::SILVER_LAND_USE_ZONE_AREA;
 use regex::Regex;
 use serde_json::json;
-use sha2::{Digest as _, Sha256};
 
+use crate::data_go_kr_file_data_stage::literal;
+use crate::duckdb_parquet_stage::{sql_path, DuckDbParquetStage};
 use crate::silver_handoff_io::{
-    already_exported, bronze_reader, one_of_path_or_key, open_sink, open_source,
+    already_exported_in, bronze_reader, one_of_path_or_key, open_sink, open_source,
     refuse_existing_outputs, HandoffSink, InputSource, OutputSink, PathOrKey, SeekableSource,
-    GZIP_LEVEL,
 };
 use foundation_shared_kernel::settings::{self, setting};
 
@@ -46,6 +47,13 @@ const MEMBER: &str = r"^AL_D(?P<layer>[0-9]{3})_00_(?P<vintage>[0-9]{8})\.shp$";
 const GEOMETRY_SRID: i32 = 4326;
 /// The DBF has no `.cpg`; its text is CP949, which the provider's other land files are too.
 const DBF_ENCODING: &str = "cp949";
+/// The handoff's form, which the lane's contract states (`handoff_suffix`).
+pub const HANDOFF_SUFFIX: &str = ".parquet";
+/// The areas as the reader yields them; the layer and the lineage are added when the stage writes.
+const AREAS: &str = "CREATE TABLE areas (zone_feature_id VARCHAR, layer_name VARCHAR, \
+    sigungu_code VARCHAR, zone_code VARCHAR, zone_name VARCHAR, field_a7 VARCHAR, \
+    field_a8 VARCHAR, field_a9 VARCHAR, geometry_wkb BLOB, geometry_srid INTEGER, \
+    bbox_min_x DOUBLE, bbox_min_y DOUBLE, bbox_max_x DOUBLE, bbox_max_y DOUBLE)";
 
 /// Whether a ZIP member is one this export converts: any shapefile. A ZIP with two (a layer the
 /// provider split, `…(2).shp`) is refused by the Silver refresh rather than half loaded.
@@ -60,12 +68,23 @@ pub fn converts_member(name: &str) -> bool {
 /// Refuses a ZIP that is not one full-release layer, an unreadable shapefile, and failed IO.
 pub async fn run() -> anyhow::Result<()> {
     let config = ExportConfig::from_env()?;
-    if already_exported(&config.output).await? {
-        write_summary(&config, None)?;
-        tracing::info!(output = %config.output.describe(), "zone-area handoff already exists; nothing to do");
-        return Ok(());
+    // The handoff lives in the work store (W140): the run that wrote it reads it back, inside AWS.
+    let work = match &config.output {
+        OutputSink::R2Object(_) => Some(
+            R2ObjectStorage::work_store(&WorkStoreSettings::from_env()?)
+                .await
+                .context("failed to configure the work store for the handoff")?,
+        ),
+        OutputSink::LocalPath(_) => None,
+    };
+    if let Some(work) = &work {
+        if already_exported_in(&config.output, work).await? {
+            write_summary(&config, None)?;
+            tracing::info!(output = %config.output.describe(), "zone-area handoff already exists; nothing to do");
+            return Ok(());
+        }
     }
-    let report = export_handoff(&config).await?;
+    let report = export_handoff(&config, work.as_ref()).await?;
     tracing::info!(
         layer = %report.layer_code,
         input_feature_count = report.input_feature_count,
@@ -137,13 +156,11 @@ struct ExportReport {
     elapsed_milliseconds: u128,
 }
 
-async fn export_handoff(config: &ExportConfig) -> anyhow::Result<ExportReport> {
+async fn export_handoff(
+    config: &ExportConfig,
+    work: Option<&R2ObjectStorage>,
+) -> anyhow::Result<ExportReport> {
     refuse_existing_outputs(&config.output, config.summary_path.as_deref())?;
-    let storage = if config.input.is_r2() || config.output.is_r2() {
-        Some(R2ObjectStorage::from_env().context("failed to configure R2 for a streamed handoff")?)
-    } else {
-        None
-    };
     // Two readers of the one object: the SHP and DBF members stream side by side.
     let reader = if config.input.is_r2() {
         Some(bronze_reader()?)
@@ -152,7 +169,7 @@ async fn export_handoff(config: &ExportConfig) -> anyhow::Result<ExportReport> {
     };
     let shapes = open_source(&config.input, reader.as_ref()).await?;
     let attributes = open_source(&config.input, reader.as_ref()).await?;
-    let sink = open_sink(&config.output, storage.as_ref()).await?;
+    let sink = open_sink(&config.output, work).await?;
     let owned = config.clone();
     let report = tokio::task::spawn_blocking(move || convert(shapes, attributes, sink, &owned))
         .await
@@ -168,6 +185,11 @@ fn convert(
     config: &ExportConfig,
 ) -> anyhow::Result<ExportReport> {
     let started = Instant::now();
+    ensure!(
+        config.output.describe().ends_with(HANDOFF_SUFFIX),
+        "a zone-area handoff is Parquet ({HANDOFF_SUFFIX}), not {}",
+        config.output.describe()
+    );
     let mut shape_zip = zip::ZipArchive::new(shapes).context("failed to open the zone-area ZIP")?;
     let mut attribute_zip =
         zip::ZipArchive::new(attributes).context("failed to open the zone-area ZIP")?;
@@ -208,61 +230,66 @@ fn convert(
         dataset_name: stem.to_owned(),
         ..ExportReport::default()
     };
-    let ingested_at_utc = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let source_record_id = config.source_record_id();
+    let stage = DuckDbParquetStage::open(&std::env::temp_dir())?;
+    let connection = stage.connection();
+    connection.execute_batch(AREAS)?;
+    let (mut rows, mut rejected) = (0_u64, BTreeMap::<String, u64>::new());
     {
-        let mut writer = BufWriter::new(&mut sink);
-        let mut gzip = config
-            .output
-            .is_compressed()
-            .then(|| GzEncoder::new(Vec::new(), GzipCompression::new(GZIP_LEVEL)));
-        let (mut rows, mut rejected) = (0_u64, BTreeMap::<String, u64>::new());
+        let mut appender = connection.appender("areas")?;
         report.input_feature_count = reader.for_each_feature(|feature| {
-            match area_row(&feature, &layer_code) {
-                Ok(mut row) => {
-                    row.insert("source_record_id".to_owned(), json!(source_record_id));
-                    row.insert(
-                        "source_snapshot_id".to_owned(),
-                        json!(config.source_snapshot_id),
-                    );
-                    row.insert("ingested_at_utc".to_owned(), json!(ingested_at_utc));
-                    let mut line = serde_json::to_vec(&serde_json::Value::Object(row))?;
-                    line.push(b'\n');
-                    match gzip.as_mut() {
-                        // Compressed in step with the rows and flushed to the sink as it fills.
-                        Some(encoder) => {
-                            encoder.write_all(&line)?;
-                            writer.write_all(&std::mem::take(encoder.get_mut()))?;
-                        }
-                        None => writer.write_all(&line)?,
-                    }
+            match area(&feature) {
+                Ok(area) => {
+                    appender.append_row(params![
+                        area.zone_feature_id,
+                        area.layer_name,
+                        area.sigungu_code,
+                        area.zone_code,
+                        area.zone_name,
+                        area.field_a7,
+                        area.field_a8,
+                        area.field_a9,
+                        area.geometry_wkb,
+                        GEOMETRY_SRID,
+                        area.bbox[0],
+                        area.bbox[1],
+                        area.bbox[2],
+                        area.bbox[3],
+                    ])?;
                     rows += 1;
                 }
                 Err(reason) => *rejected.entry(reason).or_insert(0) += 1,
             }
             Ok(())
         })?;
-        report.output_row_count = rows;
-        report.rejected_row_reasons = rejected;
-        if let Some(encoder) = gzip {
-            // Explicit: a dropped encoder cannot report a failed trailer.
-            writer.write_all(
-                &encoder
-                    .finish()
-                    .context("failed to finish the gzip stream")?,
-            )?;
-        }
-        writer
-            .flush()
-            .context("failed to flush the zone-area handoff")?;
+        appender.flush().context("failed to append the areas")?;
     }
-    report.output_bytes = sink.finish()?;
-    report.elapsed_milliseconds = started.elapsed().as_millis();
+    report.output_row_count = rows;
+    report.rejected_row_reasons = rejected;
     ensure!(
         report.output_row_count > 0,
         "{stem} produced no area at all; {} features were read",
         report.input_feature_count
     );
+    let handoff = stage.directory().join("handoff.parquet");
+    connection
+        .execute_batch(&format!(
+            "COPY (SELECT {layer} AS layer_code, *, sha256(geometry_wkb) AS geometry_checksum_sha256, \
+             {record} AS source_record_id, {snapshot} AS source_snapshot_id, \
+             TIMESTAMP '{ingested}' AS ingested_at_utc FROM areas) \
+             TO '{path}' (FORMAT parquet, COMPRESSION zstd)",
+            layer = literal(&layer_code),
+            record = literal(&config.source_record_id()),
+            snapshot = literal(&config.source_snapshot_id),
+            ingested = Utc::now().format("%Y-%m-%d %H:%M:%S"),
+            path = sql_path(&handoff)?,
+        ))
+        .context("DuckDB failed to write the zone-area Parquet handoff")?;
+    let mut written = fs::File::open(&handoff).context("failed to open the Parquet handoff")?;
+    std::io::copy(&mut written, &mut sink).context("failed to write the Parquet handoff")?;
+    drop(written);
+    drop(stage);
+    report.output_bytes = sink.finish()?;
+    report.elapsed_milliseconds = started.elapsed().as_millis();
     Ok(report)
 }
 
@@ -279,11 +306,24 @@ fn cell(feature: &ShapefileFeature, field: &str) -> anyhow::Result<Option<String
         .filter(|value| !value.is_empty()))
 }
 
-/// One area's contract columns (lineage added by the caller), or the reason it is refused.
-fn area_row(
-    feature: &ShapefileFeature,
-    layer_code: &str,
-) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+/// One area as the reader yields it.
+struct Area {
+    zone_feature_id: String,
+    layer_name: Option<String>,
+    sigungu_code: String,
+    zone_code: Option<String>,
+    zone_name: Option<String>,
+    field_a7: Option<String>,
+    field_a8: Option<String>,
+    field_a9: Option<String>,
+    geometry_wkb: Vec<u8>,
+    /// Min x, min y, max x, max y.
+    bbox: [f64; 4],
+}
+
+/// One area's contract columns (the layer and the lineage are the stage's), or the reason it is
+/// refused.
+fn area(feature: &ShapefileFeature) -> Result<Area, String> {
     let text =
         |field: &str| cell(feature, field).map_err(|error| format!("unreadable_{field}: {error}"));
     let Some(zone_feature_id) = text("A1")? else {
@@ -296,40 +336,19 @@ fn area_row(
     let geometry = parse_geojson_polygonal_geometry(feature.geometry(), &zone_feature_id)
         .map_err(|_| "invalid_geometry".to_owned())?;
     let bbox = geometry_bounding_box(&geometry).map_err(|_| "empty_geometry".to_owned())?;
-    let wkb = geometry_to_wkb(&geometry).map_err(|_| "unencodable_geometry".to_owned())?;
-    let hex = |bytes: &[u8]| {
-        bytes
-            .iter()
-            .fold(String::with_capacity(bytes.len() * 2), |mut out, byte| {
-                let _ = write!(out, "{byte:02x}");
-                out
-            })
-    };
-    let mut row = serde_json::Map::new();
-    for (column, value) in [
-        ("layer_code", json!(layer_code)),
-        ("zone_feature_id", json!(zone_feature_id)),
-        ("layer_name", json!(text("A2")?)),
-        ("sigungu_code", json!(sigungu_code)),
-        ("zone_code", json!(text("A5")?)),
-        ("zone_name", json!(text("A6")?)),
-        ("field_a7", json!(text("A7")?)),
-        ("field_a8", json!(text("A8")?)),
-        ("field_a9", json!(text("A9")?)),
-        (
-            "geometry_checksum_sha256",
-            json!(hex(&Sha256::digest(&wkb))),
-        ),
-        ("geometry_wkb", json!(hex(&wkb))),
-        ("geometry_srid", json!(GEOMETRY_SRID)),
-        ("bbox_min_x", json!(bbox.min_x)),
-        ("bbox_min_y", json!(bbox.min_y)),
-        ("bbox_max_x", json!(bbox.max_x)),
-        ("bbox_max_y", json!(bbox.max_y)),
-    ] {
-        row.insert(column.to_owned(), value);
-    }
-    Ok(row)
+    let geometry_wkb = geometry_to_wkb(&geometry).map_err(|_| "unencodable_geometry".to_owned())?;
+    Ok(Area {
+        zone_feature_id,
+        layer_name: text("A2")?,
+        sigungu_code,
+        zone_code: text("A5")?,
+        zone_name: text("A6")?,
+        field_a7: text("A7")?,
+        field_a8: text("A8")?,
+        field_a9: text("A9")?,
+        geometry_wkb,
+        bbox: [bbox.min_x, bbox.min_y, bbox.max_x, bbox.max_y],
+    })
 }
 
 /// The summary `land::export_rows` reads: the outcome, the snapshot id and the rows.
@@ -393,7 +412,9 @@ fn write_json(path: &Path, value: &serde_json::Value) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Cursor;
+    use std::io::{Cursor, Write as _};
+
+    use sha2::Digest as _;
 
     use shapefile::{
         dbase::{self, encoding::EncodingRs, FieldName, FieldValue},
@@ -497,88 +518,111 @@ mod tests {
         Ok(zip.finish()?.into_inner())
     }
 
-    async fn export(zip: Vec<u8>, gzip: bool) -> anyhow::Result<(ExportReport, String)> {
+    /// The export of `zip` and, when it converted, its handoff's rows: each column as text, the
+    /// WKB as hex.
+    async fn export(
+        zip: Vec<u8>,
+    ) -> anyhow::Result<(ExportReport, Vec<BTreeMap<String, Option<String>>>)> {
         let root = std::env::temp_dir().join(format!("zone-area-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root)?;
         let input = root.join("layer.zip");
         std::fs::write(&input, zip)?;
-        let output = root.join(if gzip {
-            "layer.jsonl.gz"
-        } else {
-            "layer.jsonl"
-        });
+        let output = root.join("layer.parquet");
         let config = ExportConfig {
             input: InputSource::LocalPath(input),
             output: OutputSink::LocalPath(output.clone()),
             summary_path: Some(root.join("summary.json")),
             source_snapshot_id: "vworldkr-land-use-zone:20991231".to_owned(),
         };
-        let result = export_handoff(&config).await;
-        let body = match &result {
-            Ok(_) if gzip => {
-                let mut text = String::new();
-                flate2::read::GzDecoder::new(std::fs::File::open(&output)?)
-                    .read_to_string(&mut text)?;
-                text
+        let result = export_handoff(&config, None).await;
+        let rows = match &result {
+            Ok(_) => {
+                let connection = duckdb::Connection::open_in_memory()?;
+                let mut statement = connection.prepare(&format!(
+                    "SELECT * REPLACE (hex(geometry_wkb) AS geometry_wkb) FROM read_parquet('{}')",
+                    sql_path(&output)?
+                ))?;
+                let mut found = statement.query([])?;
+                let names: Vec<String> = found
+                    .as_ref()
+                    .context("a query has columns")?
+                    .column_names();
+                let mut rows = Vec::new();
+                while let Some(row) = found.next()? {
+                    let mut values = BTreeMap::new();
+                    for (index, name) in names.iter().enumerate() {
+                        let value: duckdb::types::Value = row.get(index)?;
+                        let text = match value {
+                            duckdb::types::Value::Null => None,
+                            duckdb::types::Value::Text(text) => Some(text),
+                            other => Some(format!("{other:?}")),
+                        };
+                        values.insert(name.clone(), text);
+                    }
+                    rows.push(values);
+                }
+                rows
             }
-            Ok(_) => std::fs::read_to_string(&output)?,
-            Err(_) => String::new(),
+            Err(_) => Vec::new(),
         };
         std::fs::remove_dir_all(&root)?;
-        Ok((result?, body))
+        Ok((result?, rows))
     }
 
     #[tokio::test]
     async fn a_layer_becomes_contract_rows_and_an_area_without_its_id_is_counted(
     ) -> anyhow::Result<()> {
-        for gzip in [false, true] {
-            let (report, body) = export(layer_zip("AL_D999_00_20991231", false)?, gzip).await?;
-            assert_eq!(
-                (report.input_feature_count, report.output_row_count),
-                (3, 2)
-            );
-            assert_eq!(
-                report.rejected_row_reasons.get("blank_zone_feature_id"),
-                Some(&1)
-            );
-            let rows: Vec<serde_json::Value> = body
-                .lines()
-                .map(serde_json::from_str)
-                .collect::<Result<_, _>>()?;
-            assert_eq!(rows[0]["layer_code"], "D999");
-            assert_eq!(rows[0]["zone_code"], "UDV100");
-            assert!(rows[0]["field_a7"].is_null(), "NUL padding is no value");
-            assert!(rows[0]["field_a8"].is_null());
-            assert_eq!(rows[0]["field_a9"], "비고");
-            assert_eq!(rows[0]["geometry_srid"], 4326);
-            let wkb = rows[0]["geometry_wkb"].as_str().unwrap_or_default();
-            // The shared reader returns every shape as a MultiPolygon (WKB type 6).
-            assert!(
-                wkb.starts_with("0106000000"),
-                "little-endian WKB multipolygon: {wkb}"
-            );
-            let keys: std::collections::BTreeSet<&str> = rows[0]
-                .as_object()
-                .map(|row| row.keys().map(String::as_str).collect())
-                .unwrap_or_default();
-            let contract: std::collections::BTreeSet<&str> = SILVER_LAND_USE_ZONE_AREA
-                .columns
-                .iter()
-                .map(|column| column.name)
-                .filter(|name| {
-                    crate::silver_changes::removal_column(&SILVER_LAND_USE_ZONE_AREA) != Some(*name)
-                })
-                .collect();
-            assert_eq!(keys, contract);
-        }
+        let (report, rows) = export(layer_zip("AL_D999_00_20991231", false)?).await?;
+        assert_eq!(
+            (report.input_feature_count, report.output_row_count),
+            (3, 2)
+        );
+        assert_eq!(
+            report.rejected_row_reasons.get("blank_zone_feature_id"),
+            Some(&1)
+        );
+        let text = |column: &str| rows[0].get(column).cloned().flatten();
+        assert_eq!(text("layer_code").as_deref(), Some("D999"));
+        assert_eq!(text("zone_code").as_deref(), Some("UDV100"));
+        assert_eq!(text("field_a7"), None, "NUL padding is no value");
+        assert_eq!(text("field_a8"), None);
+        assert_eq!(text("field_a9").as_deref(), Some("비고"));
+        assert_eq!(text("geometry_srid").as_deref(), Some("Int(4326)"));
+        let wkb = text("geometry_wkb").unwrap_or_default();
+        // The shared reader returns every shape as a MultiPolygon (WKB type 6).
+        assert!(
+            wkb.starts_with("0106000000"),
+            "little-endian WKB multipolygon: {wkb}"
+        );
+        // The checksum the export wrote before W138: the lowercase hex SHA-256 of the WKB bytes.
+        let bytes = (0..wkb.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&wkb[at..at + 2], 16))
+            .collect::<Result<Vec<u8>, _>>()?;
+        let expected: String = sha2::Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!(text("geometry_checksum_sha256"), Some(expected));
+        let columns: std::collections::BTreeSet<&str> =
+            rows[0].keys().map(String::as_str).collect();
+        let contract: std::collections::BTreeSet<&str> = SILVER_LAND_USE_ZONE_AREA
+            .columns
+            .iter()
+            .map(|column| column.name)
+            .filter(|name| {
+                crate::silver_changes::removal_column(&SILVER_LAND_USE_ZONE_AREA) != Some(*name)
+            })
+            .collect();
+        assert_eq!(columns, contract);
         Ok(())
     }
 
     #[tokio::test]
     async fn a_change_file_or_a_split_layer_is_refused() -> anyhow::Result<()> {
-        let change = export(layer_zip("CH_D999_00_20991231", false)?, false).await;
+        let change = export(layer_zip("CH_D999_00_20991231", false)?).await;
         assert!(change.is_err_and(|error| error.to_string().contains("full release")));
-        let split = export(layer_zip("AL_D999_00_20991231", true)?, false).await;
+        let split = export(layer_zip("AL_D999_00_20991231", true)?).await;
         assert!(split.is_err_and(|error| error.to_string().contains("2 shapefiles")));
         assert!(
             converts_member("AL_D032_00_20260609.shp")

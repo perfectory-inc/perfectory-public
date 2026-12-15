@@ -605,7 +605,7 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
             return Some(ExportCommand {
                 env_prefix: crate::land_use_zone_area_silver_export::ENV_PREFIX,
                 table: lakehouse_domain::SILVER_LAND_USE_ZONE_AREA.table_name,
-                handoff_suffix: ".jsonl.gz",
+                handoff_suffix: crate::land_use_zone_area_silver_export::HANDOFF_SUFFIX,
                 member_matches: crate::land_use_zone_area_silver_export::converts_member,
             })
         }
