@@ -87,9 +87,10 @@ pub async fn head(
         .map(|snapshot| snapshot.snapshot_id))
 }
 
-/// The snapshot an input `table` is read and pinned at: the newest that changed its rows
-/// (`lakehouse_infrastructure::data_head`), so a compaction moves no pin; `None` for a table with
-/// none. A table's own head, which a commit follows, is [`head`].
+/// The snapshot an input `table` is read and pinned at.
+///
+/// The newest that changed its rows (`lakehouse_infrastructure::data_head`), so a compaction moves
+/// no pin; `None` for a table with none. A table's own head, which a commit follows, is [`head`].
 ///
 /// # Errors
 /// A table that is missing or outside the run's list, or a catalog that cannot be asked.

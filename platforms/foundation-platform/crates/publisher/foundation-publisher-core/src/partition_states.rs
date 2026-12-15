@@ -164,10 +164,11 @@ impl PartitionStates {
 /// The newest snapshot of `history` (`main`'s lineage, newest first) a reader of the whole table
 /// may pin (root ADR-0615 decision 2-7): one whose newest commit of the table records no 시도 states
 /// (a commit of the whole table) or states that are [settled](PartitionStates::settled). The
-/// snapshots after a commit that is not settled are skipped with it: they hold its rows. A
-/// compaction is never the one pinned (`lakehouse_infrastructure::data_head`): it changes no row,
-/// so pinning it would move the reader's pin and rebuild what it built. `None` when the history
-/// holds none: no snapshot, or every one a run left part way.
+/// snapshots after a commit that is not settled are skipped with it: they hold its rows. `None` when
+/// the history holds none: no snapshot, or every one a run left part way.
+///
+/// A compaction is never the one pinned (`lakehouse_infrastructure::data_head`): it changes no row,
+/// so pinning it would move the reader's pin and rebuild what it built.
 ///
 /// # Errors
 /// Returns an error when a commit's states are not the states' JSON.

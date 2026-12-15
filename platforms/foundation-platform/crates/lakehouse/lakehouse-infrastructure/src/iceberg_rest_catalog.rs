@@ -141,9 +141,11 @@ impl IcebergSnapshotSummary {
 /// maintenance job's `rewrite_data_files`, R2's own).
 pub const COMPACTION_OPERATION: &str = "replace";
 
-/// The snapshot of `history` (`main`'s lineage, newest first:
-/// [`IcebergRestCatalog::load_main_snapshot_history`]) a reader pins an input to: the newest that
-/// changed rows. It holds the head's rows, and a compaction after it moves no pin, so maintenance
+/// The snapshot a reader pins an input to: the newest that changed rows.
+///
+/// `history` is `main`'s lineage, newest first
+/// ([`IcebergRestCatalog::load_main_snapshot_history`]). The snapshot holds the head's rows, and a
+/// compaction after it moves no pin, so maintenance
 /// starts no rebuild (W129 2026-12-15: compacting `silver.parcel_lineage` moved the real
 /// transaction build's pin, and its retry built 시도 11 again for 70 minutes with no row changed).
 /// When the metadata holds only compactions (the commit before them expired), the oldest of them,
@@ -624,9 +626,10 @@ impl IcebergRestCatalog {
         }))
     }
 
-    /// The snapshot a reader pins `table_name` to as an input: [`data_head`] of its `main`
-    /// lineage. `Ok(None)` when the table does not exist, `Ok(Some(None))` when it holds no
-    /// snapshot.
+    /// The snapshot a reader pins `table_name` to as an input.
+    ///
+    /// [`data_head`] of its `main` lineage. `Ok(None)` when the table does not exist,
+    /// `Ok(Some(None))` when it holds no snapshot.
     ///
     /// # Errors
     ///
