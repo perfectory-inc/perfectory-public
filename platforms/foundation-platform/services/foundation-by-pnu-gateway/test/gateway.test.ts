@@ -121,16 +121,22 @@ describe.each(LANES)("foundation $lane gateway", ({ lane, gateway: GATEWAY, docu
   });
 
   it("a visitor past the period's allowance is answered 429 before any read, our load test's token is not counted (W139b)", async () => {
-    const limit = wranglerConfig(lane).ratelimits?.[0]?.simple.limit ?? 0;
+    const { limit, period } = wranglerConfig(lane).ratelimits?.[0]?.simple ?? { limit: 0, period: 0 };
     expect(limit).toBeGreaterThan(0);
     const visitor = { Origin: ALLOWED_ORIGIN, "CF-Connecting-IP": "198.51.100.9" };
-    const answers = [];
-    for (let at = 0; at <= limit; at += 1) answers.push((await get(URL_OF_PNU, { headers: visitor })).status);
-    expect(answers.slice(0, limit).every((status) => status === 200)).toBe(true);
-    const spent = await get(URL_OF_PNU, { headers: visitor });
-    expect(spent.status).toBe(429);
-    expect(spent.headers.get("cache-control")).toBe("no-store");
-    expect(spent.headers.get("access-control-allow-origin")).toBe(ALLOWED_ORIGIN);
+    // The emulated limiter counts in windows aligned to the wall clock (miniflare ratelimit-object.worker.ts:
+    // epoch = floor(now / period)). One by one from any moment, the requests could cross a window's end and be
+    // counted in two, and the last was answered 200 (#2422, 2026-12-15). They start as a window opens and go at once.
+    const windowMs = period * 1000;
+    await new Promise((resolve) => setTimeout(resolve, windowMs - (Date.now() % windowMs) + 50));
+    const opened = Math.floor(Date.now() / windowMs);
+    const answers = await Promise.all(Array.from({ length: limit + 1 }, () => get(URL_OF_PNU, { headers: visitor })));
+    expect(Math.floor(Date.now() / windowMs), "every request inside one window").toBe(opened);
+    expect(answers.filter((answer) => answer.status === 200)).toHaveLength(limit);
+    const [spent] = answers.filter((answer) => answer.status !== 200);
+    expect(spent?.status).toBe(429);
+    expect(spent?.headers.get("cache-control")).toBe("no-store");
+    expect(spent?.headers.get("access-control-allow-origin")).toBe(ALLOWED_ORIGIN);
     // Another visitor is counted apart.
     expect((await get(URL_OF_PNU, { headers: { ...visitor, "CF-Connecting-IP": "198.51.100.10" } })).status).toBe(200);
   });
