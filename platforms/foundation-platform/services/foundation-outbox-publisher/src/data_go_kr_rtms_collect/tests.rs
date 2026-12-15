@@ -14,10 +14,6 @@ fn at(text: &str) -> DateTime<Utc> {
         .with_timezone(&Utc)
 }
 
-fn code(region_cd: &str, status: &str) -> CodeRow {
-    named(region_cd, "synthetic", status)
-}
-
 fn named(region_cd: &str, full_name: &str, status: &str) -> CodeRow {
     CodeRow {
         region_cd: region_cd.to_owned(),
