@@ -168,8 +168,9 @@ fn stale_copies(metadata: &IcebergTableMetadata, head: i64) -> Vec<String> {
     )
 }
 
-/// Of `properties`, the durable copies that name no commit of `commits` (a rebuilt lineage, each
-/// commit's snapshot and batch token): a batch record's (`foundation.ingest-batch-objects.<snapshot
+/// Of `properties`, the durable copies that name no commit of `commits`.
+///
+/// `commits` is a rebuilt lineage, each commit's snapshot and batch token. The copies are a batch record's (`foundation.ingest-batch-objects.<snapshot
 /// or token>`, root ADR-0332, ADR-0631) and an edition's (`foundation.edition.<edition>` naming its
 /// snapshot, root ADR-0328). The committer's view of a rebuild's branch drops the same ones.
 #[must_use]
@@ -199,8 +200,9 @@ pub fn stale_durable_copies<'a, 'b>(
         .collect()
 }
 
-/// iceberg-rust's commit of the committer, built for `main` over the view of a rebuild's branch, made
-/// a commit of the branch (lakehouse_data_commit.rs): each requirement and update that names `main`
+/// The committer's iceberg-rust commit for `main`, made a commit of a rebuild's branch.
+///
+/// The commit was built over the view of the branch (`lakehouse_data_commit.rs`): each requirement and update that names `main`
 /// names `branch`, and a reference set on it keeps the branch's whole lineage
 /// ([`REBUILD_BRANCH_KEEPS`]).
 #[must_use]

@@ -191,7 +191,7 @@ pub struct IcebergRestCatalog {
     audit: ResilienceAudit,
     source: Option<Arc<dyn TableMetadataSource>>,
     allowed: AllowedTables,
-    /// The declared rebuilds this run writes, each table's branch seen as its `main` (rebuild.rs).
+    /// The declared rebuilds this run writes, each table's branch seen as its `main` (`rebuild.rs`).
     rebuilds: RebuildBranches,
 }
 
@@ -854,7 +854,7 @@ impl IcebergRestCatalog {
     }
 
     /// The table as this run sees it: as stored, but for a table whose declared rebuild this run writes,
-    /// whose rebuild branch is its `main` (rebuild.rs).
+    /// whose rebuild branch is its `main` (`rebuild.rs`).
     async fn load_table_response(
         &self,
         table_name: &str,
