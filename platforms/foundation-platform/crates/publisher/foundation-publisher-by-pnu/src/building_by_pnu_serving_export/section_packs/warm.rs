@@ -127,12 +127,17 @@ pub async fn warm(lane: ByPnuLane, keys: &[String]) -> anyhow::Result<Warmed> {
     let client = reqwest::Client::builder()
         .timeout(REQUEST_TIMEOUT)
         .build()?;
-    let reads = stream::iter(keys)
-        .map(|key| {
-            let url = format!("{base}{}", by_pnu_packs::request_path_of(key));
-            let client = &client;
+    // Owned URLs and a cloned client: the publish's future is sent across threads, and a stream
+    // of futures borrowing `keys` is not `Send` for every lifetime.
+    let urls = keys
+        .iter()
+        .map(|key| format!("{base}{}", by_pnu_packs::request_path_of(key)))
+        .collect::<Vec<_>>();
+    let reads = stream::iter(urls)
+        .map(|url| {
+            let client = client.clone();
             async move {
-                read(client, &url)
+                read(&client, &url)
                     .await
                     .map_err(|class| format!("{url}: {class}"))
             }
@@ -201,6 +206,13 @@ mod tests {
             );
         }
         Ok(())
+    }
+
+    /// The publish command runs inside the publisher's boxed, sent future (`main.rs`).
+    #[allow(dead_code)]
+    fn the_publish_that_warms_is_send(lane: ByPnuLane) {
+        fn send<T: Send>(_: T) {}
+        send(super::super::publish::run(lane));
     }
 
     #[test]
