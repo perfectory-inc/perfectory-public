@@ -2,8 +2,8 @@
 # moves by dump and restore with its rows counted before and after, and the one staff member is re-linked to the new
 # Zitadel; root ADR-0644 2026-12-09 addendum, W130).
 #
-# The host job bronze_ledger_export writes the identity database's ledger once (scripts/ops/ledger-dump-export.sh,
-# config/ledger-dumps.contract.json `identity-ledger`):
+# The host job bronze_ledger_export wrote the identity database's ledger once (2026-12-09; the job retired with the
+# host, W136; config/ledger-dumps.contract.json `identity-ledger`):
 # a data-only pg_dump and its counts under control/evidence/ledger_move/. This one-off restores the export
 # `identity_ledger_export` names into the AWS identity database, after the migrations (the tables are there) and the
 # identity configuration (its results hold the owner's new subject):
