@@ -35,9 +35,12 @@ class TheRunner(unittest.TestCase):
         self.assertLessEqual(RUNNER["concurrent_builds"], 2)
         self.assertEqual(RUNNER["queued_timeout_minutes"], 5)
         self.assertEqual(project["concurrent_build_limit"], "${local.runner.concurrent_builds}")
-        # A project on a connection GitHub has not accepted yet would fail its webhook: the apply stops with what to do.
-        [precondition] = project["lifecycle"][0]["precondition"]
-        self.assertEqual(precondition["condition"], '${aws_codeconnections_connection.check_runner.connection_status == "AVAILABLE"}')
+        # A project on a connection GitHub has not accepted yet would fail its webhook, so both follow the connection's
+        # status. Never a precondition on it: one failed every pull request's ci-root plan while it was PENDING (12-15).
+        webhook = body("aws_codebuild_webhook.check_runner", ROOT_STACK)
+        for block in (project, webhook):
+            self.assertEqual(block["count"], "${local.runner_connected ? 1 : 0}")
+        self.assertNotIn("lifecycle", project)
 
     def test_it_builds_only_the_private_repositorys_prod_check_jobs(self) -> None:
         [source] = body("aws_codebuild_project.check_runner", ROOT_STACK)["source"]
