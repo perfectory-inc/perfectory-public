@@ -18,6 +18,7 @@
 //! loaded in batches, the first overwriting and the rest appending. The table's ingest record
 //! names each Bronze object (`source_record_id`), so a run that stopped part way resumes at the
 //! first batch it does not hold, and a run of a loaded release writes nothing.
+use crate::legal_dong_code_change_stage::PairInForce;
 use foundation_outbox::object_storage::WorkStoreSettings;
 use std::{
     collections::{btree_map::Entry, BTreeMap, BTreeSet},
@@ -542,31 +543,17 @@ impl SidoCalendar {
         Ok(calendar)
     }
 
-    /// The calendar with the 시도-level pairs of the code change table's rows (`kind`, `old_code`,
-    /// `new_code`, `level`, `effective_date`, `source`). A pair a `supersession` row withdraws is
-    /// left out unless a steward recorded it, as `legal_dong_code_change_views.pair_rows` reads it.
-    pub(in crate::remote_lakehouse_job) fn with_pairs(
-        mut self,
-        rows: &[JsonMap<String, JsonValue>],
-    ) -> Self {
+    /// The calendar with the 시도-level pairs in force of the code change table (the shared rule,
+    /// `legal_dong_code_change_stage`: a pair a `supersession` row withdraws is not one unless a
+    /// steward recorded it).
+    pub(in crate::remote_lakehouse_job) fn with_pairs(mut self, pairs: &[PairInForce]) -> Self {
         let sido = |code: &str| code.len() == 10 && code.ends_with("00000000");
-        let withdrawn: BTreeSet<(String, String)> = rows
-            .iter()
-            .filter(|row| text(row, "kind") == "supersession")
-            .map(|row| (text(row, "old_code"), text(row, "new_code")))
-            .collect();
-        for row in rows {
-            let (old, new) = (text(row, "old_code"), text(row, "new_code"));
-            let steward = text(row, "source").starts_with("steward:");
-            if text(row, "kind") != "pair"
-                || !sido(&old)
-                || !sido(&new)
-                || old == new
-                || (withdrawn.contains(&(old.clone(), new.clone())) && !steward)
-            {
+        for pair in pairs {
+            let (old, new) = (&pair.old_code, &pair.new_code);
+            if !sido(old) || !sido(new) || old == new {
                 continue;
             }
-            let effective = text(row, "effective_date").replace('-', "");
+            let effective = pair.effective_date.replace('-', "");
             let entry = self.pairs.entry(old[..2].to_owned()).or_default();
             if !entry.iter().any(|(code, _)| *code == new[..2]) {
                 entry.push((new[..2].to_owned(), effective));
@@ -736,10 +723,12 @@ pub(in crate::remote_lakehouse_job) async fn read_sido_calendar(
     let Some(snapshot) = pairs else {
         return Ok(calendar);
     };
-    let changes = rows_at(
-        &stage,
-        &REFERENCE_LEGAL_DONG_CODE_CHANGE,
-        snapshot.snapshot_id,
+    let changes = crate::legal_dong_code_change_stage::read_pairs_in_force(
+        stage.connection(),
+        &crate::duckdb_parquet_stage::table_at(
+            REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name,
+            snapshot.snapshot_id,
+        )?,
         "ends_with(old_code, '00000000') AND ends_with(new_code, '00000000')",
     )?;
     Ok(calendar.with_pairs(&changes))

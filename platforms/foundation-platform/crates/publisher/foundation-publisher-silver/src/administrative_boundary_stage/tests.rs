@@ -2,13 +2,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 
-fn change(old: &str, new: &str, level: &str) -> ChangeRow {
-    ChangeRow {
-        kind: "pair".to_owned(),
+fn change(old: &str, new: &str, level: &str) -> PairInForce {
+    PairInForce {
         old_code: old.to_owned(),
         new_code: new.to_owned(),
         level: level.to_owned(),
-        effective_date: None,
+        effective_date: String::new(),
         source: "derived:children".to_owned(),
     }
 }
@@ -185,31 +184,29 @@ fn a_split_dong_is_no_ones_predecessor_and_other_levels_are_not_listed() {
 }
 
 #[test]
-fn a_superseded_pair_is_no_predecessor_and_its_id_correction_is_named() {
-    let rows = [
-        ChangeRow {
-            source: "derived:code-go-kr:date+name:20990701".to_owned(),
-            ..change("9999910100", "9999910300", "eupmyeondong")
-        },
-        ChangeRow {
-            source: "official:parcel-history".to_owned(),
-            ..change("9999910100", "9999910500", "eupmyeondong")
-        },
-        ChangeRow {
-            kind: "supersession".to_owned(),
-            source: "official:parcel-history".to_owned(),
-            ..change("9999910100", "9999910300", "eupmyeondong")
-        },
-    ];
+fn a_superseded_pair_is_no_predecessor_and_its_id_correction_is_named() -> anyhow::Result<()> {
+    // Read as the lane reads them: the pairs in force by the shared rule, the withdrawn pairs beside.
+    let connection = duckdb::Connection::open_in_memory()?;
+    connection.execute_batch(
+        "CREATE TABLE changes AS SELECT * FROM (VALUES \
+           ('pair', '9999910100', '9999910300', 'eupmyeondong', '', 'derived:code-go-kr:date+name:20990701'), \
+           ('pair', '9999910100', '9999910500', 'eupmyeondong', '', 'official:parcel-history'), \
+           ('supersession', '9999910100', '9999910300', 'eupmyeondong', '', 'official:parcel-history') \
+         ) t(kind, old_code, new_code, level, effective_date, source);",
+    )?;
+    let pairs =
+        crate::legal_dong_code_change_stage::read_pairs_in_force(&connection, "changes", "TRUE")?;
+    let withdrawn = BTreeSet::from([("9999910100".to_owned(), "9999910300".to_owned())]);
     assert_eq!(
-        dong_predecessors(&rows, &lots(&[("9999910100", 1)])),
+        dong_predecessors(&pairs, &lots(&[("9999910100", 1)])),
         map(&[("9999910500", "9999910100")])
     );
     assert_eq!(
-        corrected_successors(&rows),
+        corrected_successors(&pairs, &withdrawn),
         [("9999910300".to_owned(), "9999910500".to_owned())]
     );
-    assert_eq!(paired_old_codes(&rows), codes(&["9999910100"]));
+    assert_eq!(paired_old_codes(&pairs), codes(&["9999910100"]));
+    Ok(())
 }
 
 #[test]

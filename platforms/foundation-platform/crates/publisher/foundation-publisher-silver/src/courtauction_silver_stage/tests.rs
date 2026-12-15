@@ -522,7 +522,7 @@ fn search_stage() -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage, Cour
          CREATE TABLE place_dong_names AS SELECT * FROM (VALUES
            ('9900000000', '합성도', '존재'), ('9999910100', '합성도 가상시 가나동', '존재')) t(region_cd, full_name, status);
          {}",
-        crate::place_identity_stage::REFERENCE_SQL
+        crate::place_identity_stage::reference_sql()
     ))?;
     Ok((directory, stage, CourtAuctionSource::compiled()?))
 }

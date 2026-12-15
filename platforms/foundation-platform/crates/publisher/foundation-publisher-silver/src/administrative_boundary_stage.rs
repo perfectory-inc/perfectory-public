@@ -1,8 +1,8 @@
 //! `silver.administrative_boundary`: one collection round of the 읍면동 boundaries (V-World dataset
 //! 30603), the work of the AWS lane `admin_boundary_release` (B4c of the Basin move, root ADR-0635
 //! addendum). It ports the host's `rounds.py`, `convert.sh`, `merge.py` and
-//! `administrative_boundaries_handoff_to_silver.py` (root ADR-0236, ADR-0113 §9), with the views of
-//! `legal_dong_code_change_views.py` the id needs.
+//! `administrative_boundaries_handoff_to_silver.py` (root ADR-0236, ADR-0113 §9). The code change
+//! table's pairs in force come from the shared rule (`legal_dong_code_change_stage`).
 //!
 //! The table is migrated state (`config/lakekeeper-prod.contract.json` `migrated_state`): its ids are
 //! served, so the lane only goes forward, appending a round the table does not hold.
@@ -23,6 +23,7 @@ use anyhow::{bail, ensure, Context};
 use lakehouse_domain::LakehouseTableContract;
 
 use crate::duckdb_parquet_stage::{create_contract_table, DuckDbParquetStage};
+pub use crate::legal_dong_code_change_stage::PairInForce;
 
 /// The table the lane appends to.
 pub const TABLE: &str = "silver.administrative_boundary";
@@ -42,7 +43,6 @@ const GEOMETRY_SRID: i32 = 4326;
 /// About 5,100 legal dongs are collected; two orders of magnitude more is another source.
 const MAX_ROWS: usize = 100_000;
 const MEMBER_PREFIX: &str = "LSMD_ADM_SECT_UMD_";
-const STEWARD_SOURCE: &str = "steward:";
 
 /// The newest round the ZIPs hold and the one ZIP of each of its 시도.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -156,81 +156,27 @@ pub fn administrative_unit_id(canonical_code: &str) -> String {
     .to_string()
 }
 
-/// A row of `silver.legal_dong_code_change`, the columns the id reads.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct ChangeRow {
-    /// `pair` or `supersession`.
-    pub kind: String,
-    /// The code before.
-    pub old_code: String,
-    /// The code after.
-    pub new_code: String,
-    /// `eupmyeondong`, `ri`, ...
-    pub level: String,
-    /// The day it took effect, when known.
-    pub effective_date: Option<String>,
-    /// Its evidence.
-    pub source: String,
-}
-
-/// Every (old, new) a `supersession` row withdraws (root ADR-0329 §1).
-fn superseded_pairs(rows: &[ChangeRow]) -> BTreeSet<(&str, &str)> {
-    rows.iter()
-        .filter(|row| {
-            row.kind == "supersession" && !row.old_code.is_empty() && !row.new_code.is_empty()
-        })
-        .map(|row| (row.old_code.as_str(), row.new_code.as_str()))
-        .collect()
-}
-
-/// The pairs in force, one per (old, new, source), in that order: a withdrawn pair is left out unless a
-/// steward recorded it, and a dated row of a pair wins over an undated one (`pair_rows`).
-fn pair_rows(rows: &[ChangeRow]) -> BTreeMap<(&str, &str, &str), &ChangeRow> {
-    let superseded = superseded_pairs(rows);
-    let mut out = BTreeMap::<(&str, &str, &str), &ChangeRow>::new();
-    for row in rows {
-        if row.kind != "pair" || row.old_code.is_empty() || row.new_code.is_empty() {
-            continue;
-        }
-        if superseded.contains(&(row.old_code.as_str(), row.new_code.as_str()))
-            && !row.source.starts_with(STEWARD_SOURCE)
-        {
-            continue;
-        }
-        let key = (
-            row.old_code.as_str(),
-            row.new_code.as_str(),
-            row.source.as_str(),
-        );
-        let dated = |row: &ChangeRow| {
-            row.effective_date
-                .as_deref()
-                .is_some_and(|day| !day.is_empty())
-        };
-        if out.get(&key).is_some_and(|held| dated(held) || !dated(row)) {
-            continue;
-        }
-        out.insert(key, row);
-    }
-    out
-}
-
-/// {old 동·리: {new 동·리: source}} for every changed leaf code (`leaf_pairs` without a window).
-fn leaf_pairs(rows: &[ChangeRow]) -> BTreeMap<&str, BTreeMap<&str, &str>> {
+/// {old 동·리: {new 동·리: source}} for every changed leaf code of the pairs in force (`leaf_pairs`
+/// without a window). The pairs come from the shared rule (`legal_dong_code_change_stage`), not a
+/// reading of their own.
+fn leaf_pairs(pairs: &[PairInForce]) -> BTreeMap<&str, BTreeMap<&str, &str>> {
     let mut out = BTreeMap::<&str, BTreeMap<&str, &str>>::new();
-    for ((old, new, source), row) in pair_rows(rows) {
-        if !LEAF_LEVELS.contains(&row.level.as_str()) || old == new {
+    for pair in pairs {
+        if !LEAF_LEVELS.contains(&pair.level.as_str()) || pair.old_code == pair.new_code {
             continue;
         }
-        out.entry(old).or_default().entry(new).or_insert(source);
+        out.entry(pair.old_code.as_str())
+            .or_default()
+            .entry(pair.new_code.as_str())
+            .or_insert(pair.source.as_str());
     }
     out
 }
 
 /// The old codes the pairs name: the ones whose lots weigh a merger.
 #[must_use]
-pub fn paired_old_codes(rows: &[ChangeRow]) -> BTreeSet<String> {
-    leaf_pairs(rows).into_keys().map(str::to_owned).collect()
+pub fn paired_old_codes(pairs: &[PairInForce]) -> BTreeSet<String> {
+    leaf_pairs(pairs).into_keys().map(str::to_owned).collect()
 }
 
 /// {new code: old code} for every renumbered 읍면동 and the 리 under it (ADR-0113 §9).
@@ -241,11 +187,11 @@ pub fn paired_old_codes(rows: &[ChangeRow]) -> BTreeSet<String> {
 /// directly (a tie to the larger code).
 #[must_use]
 pub fn dong_predecessors(
-    rows: &[ChangeRow],
+    pairs_in_force: &[PairInForce],
     lots_before: &BTreeMap<String, u64>,
 ) -> BTreeMap<String, String> {
     let weight = |code: &str| lots_before.get(code).copied().unwrap_or_default();
-    let pairs = leaf_pairs(rows)
+    let pairs = leaf_pairs(pairs_in_force)
         .into_iter()
         .filter(|(_, news)| news.len() == 1)
         .filter_map(|(old, news)| news.into_keys().next().map(|new| (old, new)))
@@ -287,12 +233,17 @@ pub fn dong_predecessors(
 /// (the code a superseded pair named, the code now in force for the same old code).
 ///
 /// In the order of the withdrawn pairs (`corrected_successors`, root ADR-0329 §3): an id the first
-/// inherited belongs to the second.
+/// inherited belongs to the second. `withdrawn` holds the (old, new) of the table's `supersession`
+/// rows; `pairs` the pairs in force.
 #[must_use]
-pub fn corrected_successors(rows: &[ChangeRow]) -> Vec<(String, String)> {
-    let current = leaf_pairs(rows);
-    superseded_pairs(rows)
-        .into_iter()
+pub fn corrected_successors(
+    pairs: &[PairInForce],
+    withdrawn: &BTreeSet<(String, String)>,
+) -> Vec<(String, String)> {
+    let current = leaf_pairs(pairs);
+    withdrawn
+        .iter()
+        .map(|(old, new)| (old.as_str(), new.as_str()))
         .filter_map(|(old, withdrawn)| {
             let news = current.get(old)?;
             if news.len() != 1 || news.contains_key(withdrawn) {

@@ -66,10 +66,8 @@ CREATE OR REPLACE TEMP MACRO place_change_day(d) AS \
     THEN CAST(strptime(CAST(d AS VARCHAR), '%Y%m%d') AS DATE) \
     ELSE TRY_CAST(CAST(d AS VARCHAR) AS DATE) END; \
 CREATE OR REPLACE TEMP TABLE place_pair_days AS \
-SELECT p.old_code, p.new_code, min(place_change_day(c.effective_date)) AS day \
-FROM place_pairs p LEFT JOIN place_code_changes c \
-  ON c.kind = 'pair' AND c.old_code = p.old_code AND c.new_code = p.new_code \
-GROUP BY p.old_code, p.new_code; \
+SELECT old_code, new_code, min(place_change_day(effective_date)) AS day \
+FROM place_pair_rows GROUP BY old_code, new_code; \
 CREATE OR REPLACE TEMP TABLE place_carry_days AS \
 WITH RECURSIVE hop(start, node, day, hops) AS ( \
   SELECT old_code, old_code, CAST(NULL AS DATE), 0 FROM place_remap \
@@ -471,6 +469,7 @@ pub fn code_version() -> String {
     let mut hash = Sha256::new();
     for text in [
         include_str!("place_id_release_stage.rs"),
+        include_str!("legal_dong_code_change_stage/pair_rows.sql"),
         include_str!("place_identity_stage/reference.sql"),
     ] {
         hash.update(text.as_bytes());
