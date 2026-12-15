@@ -685,6 +685,25 @@ class Report(typing.NamedTuple):
     # How the command exited when it failed: its exit code, negative for the signal that ended it; None when it exited
     # 0 or did not run (retried_in_run).
     code: int | None = None
+    # The command's peak resident memory in KiB, as the kernel counted it for the run's reaped commands (getrusage
+    # RUSAGE_CHILDREN ru_maxrss); None when it did not run.
+    peak_rss_kib: int | None = None
+
+
+# A run whose command's peak reaches this share of its task's memory is near its limit (root ADR-0574 §1 near: 80%).
+NEAR_LIMIT_SHARE = 0.8
+
+
+def memory_facts(platform, lane, report):
+    """The run's memory beside its task's (root ADR-0574, W143): the command's peak resident memory and the memory of
+    the lane's size class, in MiB, and whether the peak is near that limit. Every AWS run records them, so a lane's
+    size is read from its runs (Dagster's metadata plots per asset) rather than set by hand, and a lane near its
+    limit is named before it fails. Empty when the command did not run."""
+    if report is None or report.peak_rss_kib is None:
+        return {}
+    memory = platform["collect"]["size_classes"][lane["size"]]["memory"]
+    peak = report.peak_rss_kib // 1024
+    return {"peak_rss_mib": peak, "task_memory_mib": memory, "near_memory_limit": peak >= NEAR_LIMIT_SHARE * memory}
 
 
 class RunFailed(Exception):
