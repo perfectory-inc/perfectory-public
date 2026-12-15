@@ -1,0 +1,148 @@
+"""A Silver lane by edition (orchestration/dagster/aws/edition_lane.py, root ADR-0652, W144).
+
+A lane whose source comes in editions (config/aws-platform.contract.json collect.lanes.<id>.editions: the VWorld land
+lanes) is three steps of one command: its editions (the ones its table lacks), each edition's export as a dynamic
+partition of its own run, and its tables, which commit the exported editions oldest first. Before W144 one run exported
+an edition's regions on a thread pool and looped over the editions itself.
+"""
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+import unittest
+from unittest import mock
+
+try:
+    import dagster
+except ImportError:  # pragma: no cover - the CI image has it
+    dagster = None
+
+PLATFORM = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PLATFORM / "orchestration" / "tests"))
+sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
+
+CONTRACT = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
+JOB_ID = "silver_refresh_land_use_plan"
+
+
+@unittest.skipIf(dagster is None, "Dagster is not installed here")
+class ALaneByEdition(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from test_dagster_aws_collectors import load
+
+        cls.module, cls.collect_lane = load(hosted=set())
+        import edition_lane
+
+        cls.edition_lane = edition_lane
+        cls.lane = cls.collect_lane.contract()["collect"]["lanes"][JOB_ID]
+        cls.repository = cls.module.defs.get_repository_def()
+        cls.graph = cls.repository.asset_graph
+        cls.declaration = cls.collect_lane.lakekeeper_declaration()
+        cls.tables = cls.module.lane_keys(JOB_ID, cls.lane, cls.declaration)
+
+    def test_only_the_land_lanes_come_in_editions(self):
+        by_edition = sorted(job for job, lane in CONTRACT["collect"]["lanes"].items() if lane.get("editions"))
+        self.assertTrue(by_edition)
+        self.assertTrue(all(CONTRACT["collect"]["lanes"][job]["environment"]["LANE"].startswith("land-")
+                            for job in by_edition), by_edition)
+        self.assertIn("editions_reason", CONTRACT["collect"])
+
+    def test_the_exports_are_one_dynamic_partition_per_edition_and_in_no_pool(self):
+        exports = self.graph.get(self.edition_lane.exports_key(JOB_ID))
+        self.assertEqual(exports.partitions_def, dagster.DynamicPartitionsDefinition(name=f"{JOB_ID}_editions"))
+        self.assertIsNone(self.graph.get(self.edition_lane.editions_key(JOB_ID)).partitions_def)
+        # The editions export side by side, each in its own run; the commit is the lane's, one at a time.
+        node = self.repository.assets_defs_by_key[self.edition_lane.exports_key(JOB_ID)]
+        self.assertIsNone(node.op.pool)
+        table = self.repository.assets_defs_by_key[self.tables[0]]
+        self.assertEqual(table.op.pool, self.collect_lane.pool(JOB_ID, self.lane))
+
+    def test_the_tables_commit_every_export_and_the_editions_read_the_inputs(self):
+        exports = self.edition_lane.exports_key(JOB_ID)
+        for table in self.tables:
+            self.assertEqual(set(self.graph.get(table).parent_keys), {exports})
+            self.assertIsInstance(self.graph.get_partition_mapping(table, exports), dagster.AllPartitionMapping)
+        inputs, _ = self.module.lane_inputs(JOB_ID, self.lane, CONTRACT, None, self.declaration)
+        self.assertTrue(inputs)
+        self.assertEqual(set(self.graph.get(self.edition_lane.editions_key(JOB_ID)).parent_keys), set(inputs))
+
+    def test_a_commit_takes_only_the_owed_editions_exported_at_the_exports_version(self):
+        instance = dagster.DagsterInstance.ephemeral()
+        version = self.module.export_version(JOB_ID, self.lane, self.declaration)
+        tag = self.edition_lane.CODE_VERSION_TAG
+        owed = ["20990101", "20990201", "20990301"]
+        instance.report_runless_asset_event(dagster.AssetMaterialization(
+            asset_key=self.edition_lane.editions_key(JOB_ID), metadata={"editions": owed}))
+        instance.add_dynamic_partitions(f"{JOB_ID}_editions", [*owed, "20981201"])
+        for edition, rows, at in (("20990101", 7, version), ("20990201", None, version), ("20990301", 9, "older"),
+                                  ("20981201", 3, version)):
+            instance.report_runless_asset_event(dagster.AssetMaterialization(
+                asset_key=self.edition_lane.exports_key(JOB_ID), partition=edition,
+                metadata={"rows": rows, "handoffs": [f"work/x/{edition}.parquet"]}, tags={tag: at}))
+        # 20990301 exported before a rebuild (its handoffs may be gone); 20981201 the table holds.
+        self.assertEqual(self.edition_lane.exported(instance, JOB_ID, version), {"20990101": 7, "20990201": None})
+        env = self.edition_lane.commit_environment(instance, JOB_ID, self.lane, version)
+        prefix = self.lane["env_prefix"]
+        self.assertEqual(env[f"{prefix}_STEP"], "commit")
+        self.assertEqual(json.loads(env[f"{prefix}_EXPORTED"]), {"20990101": 7, "20990201": None})
+        other = CONTRACT["collect"]["lanes"]["silver_refresh_building_register_units"]
+        self.assertEqual(self.edition_lane.commit_environment(instance, "silver_refresh_building_register_units",
+                                                              other, version), {})
+
+    def test_a_rebuild_exports_every_edition_again_and_nothing_else_does(self):
+        tables = ["silver.land_use_plan"]
+        before = self.edition_lane.export_version(tables, {})
+        self.assertEqual(before, self.edition_lane.export_version(tables, {"silver.other": "r1"}))
+        self.assertNotEqual(before, self.edition_lane.export_version(tables, {"silver.land_use_plan": "r1"}))
+
+    def run_step(self, key, summary, partition=None, instance=None):
+        """Materializes the lane's `key` with the command's report `summary`; the environment it ran with."""
+        instance = instance or dagster.DagsterInstance.ephemeral()
+        captured = {}
+
+        def launcher(context, launch_key):
+            def launch(argv, env):
+                captured.update(env)
+                return self.collect_lane.Report(outcome="changed", summary=summary)
+            return launch
+
+        assets, _, _ = self.edition_lane.definitions(
+            JOB_ID, self.lane, CONTRACT, None, [], (None, None),
+            (dagster.AutomationCondition.eager(), dagster.AutomationCondition.eager()), launcher, None)
+        if partition is not None:
+            instance.add_dynamic_partitions(f"{JOB_ID}_editions", [partition])
+
+        def fake_collect(job_id, run_id, secrets, parameters, vendor, log, launch, **_):
+            return {"outcome": "changed", "report": launch(["publisher"], {})}
+
+        with mock.patch.object(self.collect_lane, "collect", side_effect=fake_collect):
+            result = dagster.materialize(assets, selection=[key], instance=instance, partition_key=partition)
+        self.assertTrue(result.success)
+        return captured, instance
+
+    def test_the_editions_step_adds_each_new_edition_as_a_partition(self):
+        instance = dagster.DagsterInstance.ephemeral()
+        instance.add_dynamic_partitions(f"{JOB_ID}_editions", ["20990101"])
+        env, _ = self.run_step(self.edition_lane.editions_key(JOB_ID), {"editions": ["20990101", "20990201"]},
+                               instance=instance)
+        self.assertEqual(env[f"{self.lane['env_prefix']}_STEP"], "editions")
+        self.assertEqual(instance.get_dynamic_partitions(f"{JOB_ID}_editions"), ["20990101", "20990201"])
+
+    def test_an_export_runs_its_partitions_edition_and_records_its_handoffs(self):
+        summary = {"edition": "20990101", "rows": 5, "handoffs": ["work/x/a.parquet"]}
+        env, instance = self.run_step(self.edition_lane.exports_key(JOB_ID), summary, partition="20990101")
+        prefix = self.lane["env_prefix"]
+        self.assertEqual((env[f"{prefix}_STEP"], env[f"{prefix}_EDITION"]), ("export", "20990101"))
+        export = self.edition_lane.latest(instance, self.edition_lane.exports_key(JOB_ID), "20990101")
+        self.assertEqual((export.metadata["rows"].value, export.metadata["handoffs"].value), (5, ["work/x/a.parquet"]))
+
+    def test_an_export_that_reports_another_edition_fails(self):
+        with self.assertRaises(dagster.Failure):
+            self.run_step(self.edition_lane.exports_key(JOB_ID), {"edition": "20990201", "handoffs": ["k"]},
+                          partition="20990101")
+
+
+if __name__ == "__main__":
+    unittest.main()

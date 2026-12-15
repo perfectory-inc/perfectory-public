@@ -346,13 +346,14 @@ pub(in crate::remote_lakehouse_job) enum ExportKind {
     /// 층별개요: local Parquet parts from the floor and title ZIPs of one release (the title's floor
     /// counts judge the floor numbers), compared like the units.
     Floor,
-    /// 전유공용면적: gzip JSONL parts under an R2 manifest from one staged ZIP, loaded part by part
-    /// like the hub part lanes (root ADR-0391 addendum).
+    /// 전유공용면적: Parquet parts under a manifest from one staged ZIP, loaded part by part like the
+    /// hub part lanes (root ADR-0391 addendum).
     UnitArea,
-    /// A national hub ZIP streamed from R2 into gzip JSONL parts under an R2 manifest.
+    /// A national hub ZIP streamed from R2 into Parquet parts under a manifest in the work store.
     HubParts { env_prefix: &'static str },
-    /// A VWorld land CSV ZIP streamed from R2 into one gzip JSONL handoff per Bronze object
-    /// (`land_use_silver_export`, root ADR-0083); a release is one object per region.
+    /// A VWorld land CSV ZIP streamed from R2 into one Parquet handoff per Bronze object in the work
+    /// store (`land_use_silver_export`, root ADR-0083); a release is one object per region, and
+    /// each release (edition) is exported in its own Dagster partition (root ADR-0652).
     Land { env_prefix: &'static str },
 }
 

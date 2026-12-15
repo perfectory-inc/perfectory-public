@@ -91,6 +91,7 @@ import alerts  # noqa: E402
 import audit  # noqa: E402
 import collect_lane  # noqa: E402
 import contract_rules  # noqa: E402
+import edition_lane  # noqa: E402
 import findings  # noqa: E402
 import maintenance  # noqa: E402
 import observed  # noqa: E402
@@ -603,23 +604,45 @@ def fetching_files(instance, job_id, added):
     return {*added, *(key for key, value in status.items() if value == AssetPartitionStatus.IN_PROGRESS)}
 
 
+def lane_inputs(job_id, lane, platform, job_list, granted):
+    """What a lane reads, as its assets' deps, and the tables of them: a load depends on what its producers write that it
+    reads (a load producer's tables it selects, else the producer's own asset: a collector's, its files', a bake's), and
+    a lane on each observed source it reads (observed.py: a sensor records the store's head when it moves, W135)."""
+    lanes = platform["collect"]["lanes"]
+    reads = {table_key(table) for table in collect_lane.input_tables(job_id, lane, granted)}
+    deps = [key for other in collect_lane.producers(job_id, platform, job_list, granted)
+            for key in output_keys(other, lanes[other], granted)
+            if key.path[0] != "iceberg" or key in reads] if collect_lane.started_by_inputs(lane) else []
+    deps += [observed.key(name) for name in lane.get("observes", [])]
+    return deps, reads
+
+
+def lane_code_version(lane, tables):
+    """One version of a lane's tables (collect_lane.asset_code_version of each): a lane by edition's editions run again
+    when any changes, a declared rebuild included, so a table made again lists every edition again."""
+    return edition_lane.digest([collect_lane.asset_code_version(lane, each) for each in tables])
+
+
+def export_version(job_id, lane, declaration):
+    """The code version of a lane's exports by edition (edition_lane.export_version)."""
+    tables = [".".join(each.path[1:]) for each in lane_keys(job_id, lane, declaration) if each.path[0] == "iceberg"]
+    return edition_lane.export_version(tables, collect_lane.rebuilds())
+
+
 def lane_definitions(job_id, lane, platform, job_list, declaration=None):
-    """The assets, the automation sensor and the job of lane `job_id`."""
+    """The assets, the automation sensor and the job of lane `job_id`. A lane by edition's tables commit its exports
+    (edition_lane.py): they depend on those, and its inputs are its editions'."""
     load = collect_lane.started_by_inputs(lane)
     keys = lane_keys(job_id, lane, declaration or {"lanes": {}})
     key = keys[0]
     group = collect_lane.kind(job_id, lane, job_list)
-    lanes = platform["collect"]["lanes"]
-    # A load depends on what its producers write that it reads: a load producer's tables it selects, else the
-    # producer's own asset (a collector's, its files', a bake's).
     granted = declaration or {"lanes": {}}
-    reads = {table_key(table) for table in collect_lane.input_tables(job_id, lane, granted)}
-    deps = [key for other in collect_lane.producers(job_id, platform, job_list, granted)
-            for key in output_keys(other, lanes[other], granted)
-            if key.path[0] != "iceberg" or key in reads] if load else []
-    # An observed source it reads (observed.py: a sensor records the store's head when it moves, W135).
-    deps += [observed.key(name) for name in lane.get("observes", [])]
-    deps_of = slice_deps(lane, deps, reads)
+    deps, reads = lane_inputs(job_id, lane, platform, job_list, granted)
+    if edition_lane.by_edition(lane):
+        def deps_of(_each):
+            return edition_lane.commit_deps(job_id)
+    else:
+        deps_of = slice_deps(lane, deps, reads)
     cuts = {slice_key(lane, cut): cut for cut in collect_lane.slices(lane)}
     done = LOADED if load else COLLECTED
     unfetched_hours = collect_lane.unfetched_within_hours(lane)
@@ -714,7 +737,10 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                           settled_code_version(context.instance, each))
                          for each in keys if each in context.selected_asset_keys]),
                      **collect_lane.engine_log_environment(),
-                     **selected_tables_environment(lane, keys, context.selected_asset_keys)}
+                     **selected_tables_environment(lane, keys, context.selected_asset_keys),
+                     # A lane by edition commits the editions Dagster recorded exported (edition_lane.py).
+                     **edition_lane.commit_environment(context.instance, job_id, lane,
+                                                       export_version(job_id, lane, granted))}
             if "task" in lane:
                 # The lane's whole command runs in its own task (W135: the tile bakes' tools are only in the tiles
                 # image), which reports back to this run through Pipes (task_lane.py).
@@ -1195,6 +1221,18 @@ def definitions():
             jobs.extend(tile_jobs)
             schedules.append(tile_schedule)
             continue
+        if edition_lane.by_edition(lane):
+            # A lane by edition exports each edition in a partition of its own; its tables commit them (root ADR-0652).
+            tables = lane_keys(job_id, lane, declaration)
+            edition_assets, edition_sensor, edition_job = edition_lane.definitions(
+                job_id, lane, platform, job_list, lane_inputs(job_id, lane, platform, job_list, declaration)[0],
+                (lane_code_version(lane, tables), export_version(job_id, lane, declaration)),
+                (start_condition(lane), CODE_CHANGED),
+                lambda context, key: pipes_launcher(context, platform, key, COLLECTED, checks=False),
+                step_retry_policy(platform))
+            assets.extend(edition_assets)
+            sensors.append(edition_sensor)
+            jobs.append(edition_job)
         asset, lane_sensor, job = lane_definitions(job_id, lane, platform, job_list, declaration)
         assets.append(asset)
         sensors.append(lane_sensor)

@@ -1,6 +1,6 @@
 //! How much more memory this process may allocate, read from the kernel at run time.
 //!
-//! A command that sizes its working set (the HUB export's worker count) must follow the limit of
+//! A command that sizes its working set (`DuckDB`'s `memory_limit`) must follow the limit of
 //! whatever runs it, not a number written beside the code: the Silver lane unit's
 //! `MemoryMax=16G` (`infra/systemd/foundation-silver-refresh@.service`, counted by
 //! `tools/host-memory-budget.contract.json`), a container's `--memory`, or a host with no cap.
@@ -16,39 +16,9 @@ const CGROUP_V1_MEMORY_ROOT: &str = "/sys/fs/cgroup/memory";
 /// cgroup v1 writes "no limit" as a page-rounded `i64::MAX`; anything this large is no limit.
 const CGROUP_V1_UNLIMITED: u64 = 1 << 62;
 
-/// What workers may take of the memory left: the rest absorbs what a caller does not count — the
-/// allocator's per-thread arenas keeping freed buffers, decoders, readers and the process itself.
-const WORKER_SHARE_NUMERATOR: u64 = 3;
-const WORKER_SHARE_DENOMINATOR: u64 = 4;
-
-/// How many workers run at once on `cores` cores with `available` bytes left.
-///
-/// As many as the cores, while `held_once` (memory the caller holds however many workers run) and
-/// `per_worker` bytes for each fit in three quarters of what is left (`available_bytes`). At least
-/// one; one when the memory is unknown (`None`, a platform that publishes no limit), the one count
-/// that cannot hold more than a sequential run always did. Every command that runs work side by
-/// side sizes it here, so the rule is one (the HUB export's parts, the land lanes' regions).
-#[must_use]
-pub fn workers_that_fit(
-    cores: usize,
-    available: Option<u64>,
-    held_once: u64,
-    per_worker: u64,
-) -> usize {
-    let Some(available) = available else {
-        return 1;
-    };
-    let share = available / WORKER_SHARE_DENOMINATOR * WORKER_SHARE_NUMERATOR;
-    let by_memory = share.saturating_sub(held_once) / per_worker.max(1);
-    usize::try_from(by_memory)
-        .unwrap_or(usize::MAX)
-        .min(cores)
-        .max(1)
-}
-
 /// The most memory this process's cgroup has held since it was made (cgroup v2 `memory.peak`).
 ///
-/// A command sizes parallel work from what one unit of it actually took. `None` without it
+/// A run's summary reports it (`memory_peak_bytes`). `None` without it
 /// (cgroup v1, a kernel before 5.19, not Linux).
 ///
 /// On ECS, where a container's cgroup shows no peak of its own, it is the task's: the sum of its
@@ -396,18 +366,6 @@ mod tests {
     use std::collections::BTreeMap;
 
     const MIB: u64 = 1024 * 1024;
-
-    #[test]
-    fn workers_fit_the_cores_and_three_quarters_of_the_memory_left() {
-        assert_eq!(workers_that_fit(20, Some(256 * GIB), 0, 300 * MIB), 20);
-        // 16 GiB left: 12 GiB share, 300 MiB each → 40, bounded by 8 cores.
-        assert_eq!(workers_that_fit(8, Some(16 * GIB), 0, 300 * MIB), 8);
-        // 1 GiB left: 768 MiB share − 168 MiB held = 600 MiB → 2 of 300 MiB.
-        assert_eq!(workers_that_fit(20, Some(GIB), 168 * MIB, 300 * MIB), 2);
-        assert_eq!(workers_that_fit(20, Some(MIB), 0, 300 * MIB), 1);
-        assert_eq!(workers_that_fit(20, None, 0, MIB), 1);
-        assert_eq!(workers_that_fit(0, Some(GIB), 0, MIB), 1);
-    }
 
     #[test]
     fn the_peak_is_the_own_cgroups_memory_peak() {
