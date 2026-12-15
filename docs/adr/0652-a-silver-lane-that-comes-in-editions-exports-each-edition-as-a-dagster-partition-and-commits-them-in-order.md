@@ -55,3 +55,14 @@ VWorld 토지 레인 9개(`silver_refresh_land_*`)는 판(vintage) 하나가 지
   시간 대기열(`run_family`), `parcel_boundaries_silver_load` 의 판 루프, `data_go_kr_file_data_collect` 의 런당
   상한(`owed_past`). 같은 `edition_lane` 으로 옮긴다.
 - 넘김 키는 판의 파일 이름만 담는다. 일주일 안에 같은 판을 다시 내보내면 이미 있는 넘김을 쓴다(`already_present`).
+
+## 2026-12-16 덧붙임: 넘김 키에 판이 들어간다 (W144 실측)
+
+위 결과의 "넘김 키는 판의 파일 이름만 담는다"는 위험보다 컸다. V-World 는 한 지역의 ZIP 을 모든 판에서 같은 이름으로 낸다
+(`<날짜>DS<번호>-<지역>.zip` 에 판이 없다). 그래서 판의 첫 AWS 실측(토지이용계획 20251104, run `87a63f70`)은
+12-12 의 넘김을 이미 있는 것으로 보고 10 초에 끝났다. 판이 각자 파티션으로 나란히 내보내지면 두 판이 한 키에 쓰거나, 한 판이
+다른 판의 넘김(다른 출처 식별자의 행)을 제 것으로 커밋할 수 있었다.
+
+- 넘김 키는 `<handoff_prefix>/<판>/<파일 이름>.parquet` 이다(`LandRule::handoff_key(vintage, object)`). 판은 영숫자 한 낱말이어야 한다.
+- 같은 판을 일주일 안에 다시 내보내면 여전히 제 넘김을 다시 쓴다. 그건 같은 판의 같은 내용이다.
+- 가드: `each_object_is_exported_to_its_own_handoff_under_the_release_id` 가 판이 다르면 키가 다름을 본다.

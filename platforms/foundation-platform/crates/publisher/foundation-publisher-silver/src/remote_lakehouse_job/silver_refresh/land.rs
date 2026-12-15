@@ -105,18 +105,26 @@ impl LandRule {
         Ok(regex)
     }
 
-    /// Where the export puts one object's handoff: the prefix, the object's file stem and the
-    /// suffix (the names the hand loads used, so a handoff already there is found).
+    /// Where the export of `vintage` puts one object's handoff: the prefix, the release, the object's
+    /// file stem and the suffix. The release is in the key because V-World names a region's ZIP the
+    /// same in every vintage (`<date>DS<n>-<region>.zip` carries no vintage), while the handoff holds
+    /// that release's identity: editions exported side by side (root ADR-0652) must not share a key,
+    /// nor may one find another's handoff already present.
     pub(in crate::remote_lakehouse_job) fn handoff_key(
         &self,
+        vintage: &str,
         object: &LedgerObject,
     ) -> anyhow::Result<String> {
         let stem = object
             .file_name()
             .strip_suffix(".zip")
             .with_context(|| format!("{} is not a ZIP", object.object_key))?;
+        ensure!(
+            !vintage.is_empty() && vintage.bytes().all(|b| b.is_ascii_alphanumeric()),
+            "a release's vintage is a plain word, not {vintage:?}"
+        );
         Ok(format!(
-            "{}/{stem}{}",
+            "{}/{vintage}/{stem}{}",
             self.handoff_prefix, self.handoff_suffix
         ))
     }
@@ -911,7 +919,7 @@ pub(in crate::remote_lakehouse_job) fn export_edition(
     let mut handoffs = Vec::with_capacity(release.objects.len());
     let mut evidence = Vec::with_capacity(release.objects.len());
     for (region, object) in &release.objects {
-        let handoff = rule.handoff_key(object)?;
+        let handoff = rule.handoff_key(&release.vintage, object)?;
         let name = format!("export-summary-{region}.json");
         let summary = work.join(&name);
         println!(
@@ -956,7 +964,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
     let urls: Vec<String> = release
         .objects
         .iter()
-        .map(|(_, object)| Ok(work_store.url(&rule.handoff_key(object)?)))
+        .map(|(_, object)| Ok(work_store.url(&rule.handoff_key(&release.vintage, object)?)))
         .collect::<anyhow::Result<_>>()?;
     let objects = release.object_keys();
     let release_rows = super::append_on_duckdb(
