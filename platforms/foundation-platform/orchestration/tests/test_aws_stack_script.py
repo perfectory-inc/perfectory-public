@@ -647,13 +647,25 @@ class TheReleaseAnApplyRunApplies(unittest.TestCase):
 
 
 class ThePullRequestAndTheAlarm(unittest.TestCase):
-    def test_outside_a_pull_request_every_stack_is_validated_without_credentials(self) -> None:
+    def test_outside_a_pull_request_and_the_merge_queue_every_stack_is_validated_without_credentials(self) -> None:
         module = load()
-        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "merge_group"}), \
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "schedule"}), \
                 mock.patch.object(module, "validate_every_stack", return_value=True) as validate, \
                 mock.patch.object(module, "plan_every_stack", side_effect=AssertionError("planned")), redirect_stdout(io.StringIO()):
             self.assertEqual(module.main(["pull-request"]), 0)
         validate.assert_called_once()
+
+    def test_the_merge_queue_plans_the_change_on_the_main_it_merges_into_and_keeps_no_comment(self) -> None:
+        # W136, 2026-12-15: #2368 and #2381 each fit the CI apply role's policy in their own plan and broke main's apply
+        # together; the queue's plan is the one made on the main the change merges into.
+        module = load()
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "merge_group", "AWS_ACCESS_KEY_ID": "queue"}), \
+                mock.patch.object(module, "newest", return_value="a" * 40), \
+                mock.patch.object(module, "plan_every_stack", return_value=("plans", False)) as plan, \
+                mock.patch.object(module, "validate_every_stack", return_value=True), \
+                mock.patch.object(module, "keep_the_comment", side_effect=AssertionError("commented")), redirect_stdout(io.StringIO()):
+            self.assertEqual(module.main(["pull-request"]), 1, "a plan that fails in the queue keeps the change out of main")
+        plan.assert_called_once()
 
     def test_the_roots_no_stack_names_are_validated_and_their_tests_run(self) -> None:
         module = load()

@@ -46,9 +46,9 @@ running) is not <ref>'s: every job checks out the release, so main's workflow wo
 and contracts (2026-12-02 03:13Z: release 9ceef878 under the workflow of e5ddb8ab, which asked its scripts for a flag
 and a contract key they did not have yet). The workflow is in the release's change scope, so the commit that changed
 it has a release of its own, and that one applies.
-`pull-request` (the aws-plan workflow): on a pull request, plan every stack of `ci.stacks` without the lock, with
-the newest release's images, keep one comment on the pull request with the plans' names, and validate the edge
-stacks; on any other event (the merge queue, the nightly run), where no plan role is given, validate every stack
+`pull-request` (the aws-plan workflow): on a pull request and in the merge queue, plan every stack of `ci.stacks`
+without the lock, with the newest release's images, and validate the edge stacks; a pull request keeps one comment
+with the plans' names. On any other event (the nightly run), where no plan role is given, validate every stack
 without credentials.
 `notify` (the aws-apply workflow, when a job fails): one custom notification to the platform's alarm topic, which
 AWS Chatbot carries to Slack. It names the stack, the commit and the run, nothing else (the topic's rule,
@@ -962,9 +962,15 @@ def keep_the_comment(body: str) -> None:
         gh(f"repos/{repository}/issues/{number}/comments", "--method", "POST", payload=text)
 
 
+PLANNED_EVENTS = ("pull_request", "merge_group")
+
+
 def pull_request(ref: str) -> int:
+    """A pull request's plan, and the merge queue's of the same change on the main it merges into (W136, 2026-12-15: a
+    pull request's plan is made on the main it was opened on, so #2368 and #2381 each held the CI apply role's policy
+    under its limit and together broke main's apply for three days). Only the pull request keeps a comment."""
     event = os.environ.get("GITHUB_EVENT_NAME", "")
-    if event != "pull_request":
+    if event not in PLANNED_EVENTS:
         print(f"aws-stack: {event or 'a run outside GitHub'} gets no plan role; validating every stack", flush=True)
         return 0 if validate_every_stack() else 1
     if not os.environ.get("AWS_ACCESS_KEY_ID"):
@@ -973,7 +979,8 @@ def pull_request(ref: str) -> int:
     # The edge stacks are not planned on a pull request: their plan needs the edge tokens, which only main's
     # environment holds (root ADR-0637); they are validated, and the daily plan tells their drift.
     ok = validate_every_stack(edge_only=True) and ok
-    keep_the_comment(body)
+    if event == "pull_request":
+        keep_the_comment(body)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
             handle.write(body + "\n")
