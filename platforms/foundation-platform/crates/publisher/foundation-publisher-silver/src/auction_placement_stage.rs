@@ -22,6 +22,13 @@
 use anyhow::ensure;
 use duckdb::Connection;
 
+/// The version of the rows this module shapes (root ADR-0653).
+///
+/// Raise it in the change that changes a row here. Every lane whose code reaches this module
+/// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
+/// lane's fixture output without raising it.
+pub const CODE_VERSION: &str = "1";
+
 /// A located PNU's SQL (`place_identity_resolver.located` and `carried_to_current`).
 ///
 /// `@pnu@` (the load's resolved PNU) else `@raw@` when it is 19 digits, with its legal-dong code

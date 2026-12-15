@@ -9,11 +9,10 @@
 //! the table records already, and a new history or new rules is a build. The lineage lane runs it
 //! (`run-lineage-stewardship`, `STEPS=lineage`), before the derive that reads it.
 
-use std::{collections::BTreeMap, fmt::Write as _};
+use std::collections::BTreeMap;
 
 use anyhow::{ensure, Context};
 use lakehouse_domain::{SILVER_LAND_TRANSFER_HISTORY, SILVER_LAND_TRANSFER_RELATION};
-use sha2::{Digest, Sha256};
 
 use crate::{
     duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage},
@@ -37,23 +36,12 @@ pub const HISTORY_TABLE: &str = SILVER_LAND_TRANSFER_HISTORY.table_name;
 /// The temp table a build leaves: the rows to append.
 pub const APPENDED: &str = "land_transfer_relation_appended";
 
-/// The rules' version: the hash of their SQL. New rules are a new build of every line.
+/// The id of the build of the history at `history_snapshot` under the lane's code version `code`
+/// (root ADR-0653): what the table records, so a new version builds again.
 #[must_use]
-pub fn code_version() -> String {
-    let digest = Sha256::digest(RELATIONS_SQL.as_bytes());
-    digest[..8].iter().fold(String::new(), |mut hex, byte| {
-        let _ = write!(hex, "{byte:02x}");
-        hex
-    })
-}
-
-/// The id of the build of the history at `history_snapshot` by these rules: what the table records.
-#[must_use]
-pub fn build_id(history_snapshot: i64) -> String {
-    format!(
-        "land-transfer-relation-{history_snapshot}-{}",
-        code_version()
-    )
+pub fn build_id(history_snapshot: i64, code: &str) -> String {
+    let code: String = code.chars().take(16).collect();
+    format!("land-transfer-relation-{history_snapshot}-{code}")
 }
 
 /// What one build found.
@@ -74,7 +62,8 @@ pub struct RelationBuild {
 /// Builds the lines of the history read at `history` into [`APPENDED`].
 ///
 /// `history` is its pinned relation (`duckdb_parquet_stage::table_at`); `current` is the table's
-/// rows the build compares with (`silver_load_pass::PassRows::current`).
+/// rows the build compares with (`silver_load_pass::PassRows::current`); `code` is the lane's code
+/// version ([`build_id`]).
 ///
 /// # Errors
 /// A build id holding a quote, or a `DuckDB` failure.
@@ -85,9 +74,10 @@ pub fn stage_relations(
     history: &str,
     current: &str,
     history_snapshot: i64,
+    code: &str,
     ingested_at_epoch_seconds: i64,
 ) -> anyhow::Result<RelationBuild> {
-    let build_id = build_id(history_snapshot);
+    let build_id = build_id(history_snapshot, code);
     let snapshot = history_snapshot.to_string();
     ensure!(!build_id.contains('\''), "a build id holds a quote");
     let connection = stage.connection();

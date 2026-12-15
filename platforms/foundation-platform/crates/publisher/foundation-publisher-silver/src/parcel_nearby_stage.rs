@@ -30,14 +30,20 @@ use std::time::Instant;
 
 use anyhow::{ensure, Context};
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
-use sha2::{Digest, Sha256};
 
 use duckdb::Connection;
 
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::kind_versions_stage::{
-    elapsed, spool_by_sido, ChangeExplanation, KindVersionsStage, RowSet, BASE_SUFFIX, SHARED_SQL,
+    elapsed, spool_by_sido, ChangeExplanation, KindVersionsStage, RowSet, BASE_SUFFIX,
 };
+
+/// The version of the rows this module shapes (root ADR-0653).
+///
+/// Raise it in the change that changes a row here. Every lane whose code reaches this module
+/// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
+/// lane's fixture output without raising it.
+pub const CODE_VERSION: &str = "1";
 
 const NEAREST_SQL: &str = include_str!("parcel_nearby_stage/nearest.sql");
 const DOCUMENT_SQL: &str = include_str!("parcel_nearby_stage/document.sql");
@@ -199,27 +205,6 @@ pub fn whole_table_inputs() -> Vec<&'static str> {
     let mut tables: Vec<&'static str> = POINT_FILES.iter().map(|file| file.table).collect();
     tables.extend([UNIVERSITY_SOURCE, HIGHWAY_SOURCE, CODE_CHANGE_SOURCE]);
     tables
-}
-
-/// The build's code version: the rules version, the SQL texts and the shared code views and split
-/// it runs. A change of any of them recomputes every parcel.
-#[must_use]
-pub fn code_version() -> String {
-    let mut hash = Sha256::new();
-    for text in [
-        RULES_VERSION,
-        NEAREST_SQL,
-        DOCUMENT_SQL,
-        PARCEL_POINTS_SQL,
-        RING_SQL,
-    ]
-    .into_iter()
-    .chain(SHARED_SQL)
-    {
-        hash.update(text.as_bytes());
-        hash.update([0]);
-    }
-    format!("{:x}", hash.finalize())
 }
 
 /// The snapshot each input is read at, by table name.
@@ -926,10 +911,6 @@ impl KindVersionsStage for ParcelNearby {
 
     fn whole_table_inputs(&self) -> Vec<&'static str> {
         whole_table_inputs()
-    }
-
-    fn code_version(&self) -> String {
-        code_version()
     }
 
     // The parcels are read by the served edition, not as a Silver's current rows, and the

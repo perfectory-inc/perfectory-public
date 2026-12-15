@@ -12,6 +12,13 @@ use duckdb::Connection;
 
 use crate::kind_versions_stage::ResultCheck;
 
+/// The version of the rows this module shapes (root ADR-0653).
+///
+/// Raise it in the change that changes a row here. Every lane whose code reaches this module
+/// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
+/// lane's fixture output without raising it.
+pub const CODE_VERSION: &str = "1";
+
 /// What one whole build left.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WholeBuilt {
@@ -25,8 +32,6 @@ pub struct WholeBuilt {
 pub trait WholeTableStage {
     /// Every input, each read at its pin.
     fn inputs(&self) -> Vec<&'static str>;
-    /// The build's code version: a change of it explains a change of any size (root ADR-0346).
-    fn code_version(&self) -> String;
     /// Reads every input at `pins` and leaves `built`: the whole table in the versions table's content
     /// columns, every row stamped `published_at_utc`.
     ///

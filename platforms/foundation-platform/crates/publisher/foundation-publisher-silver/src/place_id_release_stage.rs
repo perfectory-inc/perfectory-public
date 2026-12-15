@@ -462,21 +462,5 @@ pub fn built_counts(connection: &Connection) -> anyhow::Result<(u64, u64)> {
     Ok((count("built_registry")?, count("built_bridge")?))
 }
 
-/// The SHA-256 of the rules: this file and the crosswalk SQL the pairs are read with.
-#[must_use]
-pub fn code_version() -> String {
-    use sha2::{Digest, Sha256};
-    let mut hash = Sha256::new();
-    for text in [
-        include_str!("place_id_release_stage.rs"),
-        include_str!("legal_dong_code_change_stage/pair_rows.sql"),
-        include_str!("place_identity_stage/reference.sql"),
-    ] {
-        hash.update(text.as_bytes());
-        hash.update([0]);
-    }
-    format!("{:x}", hash.finalize())
-}
-
 #[cfg(test)]
 mod tests;

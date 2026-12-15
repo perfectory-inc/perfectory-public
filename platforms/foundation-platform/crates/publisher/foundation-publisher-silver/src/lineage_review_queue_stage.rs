@@ -26,6 +26,13 @@ use crate::lineage_steward_read::{
 };
 use crate::parcel_nearby_stage::Source;
 
+/// The version of the rows this module shapes (root ADR-0653).
+///
+/// Raise it in the change that changes a row here. Every lane whose code reaches this module
+/// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
+/// lane's fixture output without raising it.
+pub const CODE_VERSION: &str = "1";
+
 /// The parcel lineage the parcel unit reads.
 pub const LINEAGE_SOURCE: &str = crate::parcel_lineage_stage::LINEAGE_TABLE;
 /// The unit of a parcel's lineage question.
@@ -365,22 +372,6 @@ pub fn place_reference_items(
         });
     }
     Ok(items)
-}
-
-/// The rules' code version: the text of this module and of the lineage reader it folds through,
-/// so any change of either rebuilds the whole queue (some thousands of items).
-#[must_use]
-pub fn code_version() -> String {
-    use sha2::{Digest, Sha256};
-    let mut hash = Sha256::new();
-    for text in [
-        include_str!("lineage_review_queue_stage.rs"),
-        include_str!("lineage_steward_read.rs"),
-    ] {
-        hash.update(text.as_bytes());
-        hash.update([0]);
-    }
-    format!("{:x}", hash.finalize())
 }
 
 /// What the queue reads: the lineage (the parcel unit), then each place reference source.

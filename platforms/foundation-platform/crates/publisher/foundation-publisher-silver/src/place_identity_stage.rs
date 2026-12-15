@@ -19,6 +19,13 @@ use lakehouse_domain::LakehouseTableContract;
 
 use crate::duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage};
 
+/// The version of the rows this module shapes (root ADR-0653).
+///
+/// Raise it in the change that changes a row here. Every lane whose code reaches this module
+/// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
+/// lane's fixture output without raising it.
+pub const CODE_VERSION: &str = "1";
+
 pub(crate) const REFERENCE_SQL: &str = include_str!("place_identity_stage/reference.sql");
 /// The macros that read an address (`address.sql`); [`offers`] runs them first.
 pub const ADDRESS_SQL: &str = include_str!("place_identity_stage/address.sql");

@@ -17,6 +17,13 @@
 use anyhow::Context;
 use serde::Deserialize;
 
+/// The version of the rows this module shapes (root ADR-0653).
+///
+/// Raise it in the change that changes a row here. Every lane whose code reaches this module
+/// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
+/// lane's fixture output without raising it.
+pub const CODE_VERSION: &str = "1";
+
 const HANDOFF_CONTRACT: &str =
     include_str!("../../../../infra/lakehouse/contracts/building-unit-handoff.json");
 
@@ -179,16 +186,6 @@ pub fn place(
 ) -> anyhow::Result<()> {
     connection.execute_batch(&placement_sql(units, titles, placed)?)?;
     Ok(())
-}
-
-/// The texts a Gold that places units folds into its code version: the placement as it runs (so a
-/// change of the evidence rule or of the ids moves it) and the contract it reads.
-#[must_use]
-pub fn code_texts() -> [String; 2] {
-    [
-        placement_sql("units", "titles", "placed").unwrap_or_else(|error| error.to_string()),
-        HANDOFF_CONTRACT.to_owned(),
-    ]
 }
 
 #[cfg(test)]

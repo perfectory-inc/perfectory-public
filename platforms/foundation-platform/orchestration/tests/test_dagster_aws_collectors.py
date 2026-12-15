@@ -179,8 +179,8 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
     def test_a_load_starts_when_its_own_logic_changes_and_a_lane_carries_its_files_version(self):
         # Root ADR-0635 (coordinator 2026-12-03): a release that changes only the pairing rules re-pairs, as the host
         # did on the rules' digest. A load's condition holds Dagster's code_version_changed() until its sensor asks
-        # (definitions.CODE_CHANGED), and a lane's assets carry the version of the release files it runs (platform_files
-        # and their imports).
+        # (definitions.CODE_CHANGED), and every lane's assets carry its version: the Rust it runs (root ADR-0653,
+        # code_versions) with the release files it is given (platform_files and their imports).
         module, collect_lane = load(hosted=set())
 
         def operands(condition):
@@ -193,17 +193,19 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         graph = module.defs.get_repository_def().asset_graph
         lanes = collect_lane.contract()["collect"]["lanes"]
         # The lanes load() defines: a load lane with no write grant yet stays paused until its switch (switched()).
-        shipped = {job_id: lane for job_id, lane in switched(collect_lane, lanes).items() if lane.get("platform_files")}
+        shipped = switched(collect_lane, lanes)
         self.assertTrue(shipped)
         declaration = collect_lane.lakekeeper_declaration()
         for job_id, lane in shipped.items():
+            if "tiles" in lane:
+                continue  # a tile lane's assets are its bake's steps (test_dagster_aws_tile_lane.py holds their versions)
             with self.subTest(lane=job_id):
-                version = collect_lane.code_version(lane)
-                self.assertRegex(version, r"^[0-9a-f]{64}$")
-                # A slice carries the shared files' version with its own entry (collect_lane.slices).
+                self.assertRegex(collect_lane.code_version(lane), r"^[0-9a-f]{64}$")
+                # A slice carries the shared files' version with its own entry (collect_lane.slices), a rebuilt table
+                # its rebuild's (collect_lane.asset_code_version).
                 cuts = {module.slice_key(lane, cut): cut for cut in collect_lane.slices(lane)}
                 for key in module.lane_keys(job_id, lane, declaration):
-                    expected = collect_lane.code_version(lane, cuts[key]) if key in cuts else version
+                    expected = collect_lane.asset_code_version(lane, key, cuts.get(key))
                     self.assertRegex(expected, r"^[0-9a-f]{64}$")
                     self.assertEqual(graph.get(key).code_version, expected)
 

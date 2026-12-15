@@ -292,7 +292,10 @@ async fn run_by_sido(
     let shadow_build = shadow
         .as_ref()
         .map(|shadow| json!({"table": shadow.replaced, "build": shadow.build}));
-    let code = stage.code_version();
+    let mut code = crate::gold_versions_commit::code_version()?;
+    if let Some(period) = stage.period() {
+        code = format!("{code}.{period}");
+    }
     if let (Some(base), None) = (&base, &rehearsal) {
         versions::pin(&catalog, table, base.snapshot_id, &base.pins).await?;
     }

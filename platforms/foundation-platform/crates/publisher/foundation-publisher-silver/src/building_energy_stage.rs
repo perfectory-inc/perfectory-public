@@ -14,13 +14,10 @@
 //! `null`. `row_digest` is the SHA-256 of `to_json` of the content columns with the null
 //! `attached_via` left out.
 
-use sha2::{Digest, Sha256};
-
 use duckdb::Connection;
 
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE, PARCEL_SOURCE,
-    SHARED_SQL,
 };
 
 /// The 전기 Silver.
@@ -103,26 +100,6 @@ impl KindVersionsStage for EnergyKind {
             GAS_SOURCE,
             CODE_CHANGE_SOURCE,
         ]
-    }
-
-    fn code_version(&self) -> String {
-        let mut hash = Sha256::new();
-        for text in [
-            RULES_VERSION,
-            NUMBER,
-            ELECTRICITY_UNIT,
-            MONTHLY_SQL,
-            DOCUMENT_SQL,
-        ]
-        .into_iter()
-        .chain(SHARED_SQL)
-        {
-            hash.update(text.as_bytes());
-            hash.update([0]);
-        }
-        hash.update(MONTH_BOUND.to_le_bytes());
-        hash.update(format!("{:?}", self.row_sets()).as_bytes());
-        format!("{:x}", hash.finalize())
     }
 
     fn row_sets(&self) -> Vec<RowSet> {

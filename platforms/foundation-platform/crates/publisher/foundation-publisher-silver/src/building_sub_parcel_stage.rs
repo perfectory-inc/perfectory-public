@@ -24,13 +24,11 @@
 //! false), and `row_digest` the SHA-256 of `to_json` of the content columns with the null
 //! `attached_via` left out (Spark's default `ignoreNullFields`).
 
-use sha2::{Digest, Sha256};
-
 use duckdb::Connection;
 
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, renumbering_join, served_pnu, KindVersionsStage, RowSet,
-    CODE_CHANGE_SOURCE, PARCEL_SOURCE, SHARED_SQL,
+    CODE_CHANGE_SOURCE, PARCEL_SOURCE,
 };
 
 /// The 부속지번 Silver.
@@ -122,26 +120,6 @@ impl KindVersionsStage for SubParcelKind {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![PARCEL_SOURCE, SUB_PARCEL_SOURCE, CODE_CHANGE_SOURCE]
-    }
-
-    fn code_version(&self) -> String {
-        let mut hash = Sha256::new();
-        let sets = format!("{:?}", self.row_sets());
-        for text in [
-            RULES_VERSION,
-            &sets,
-            DIRECTION_SQL,
-            ENTRY_LIST,
-            DOCUMENT_SQL,
-        ]
-        .into_iter()
-        .chain(SHARED_SQL)
-        {
-            hash.update(text.as_bytes());
-            hash.update([0]);
-        }
-        hash.update(ENTRY_BOUND.to_le_bytes());
-        format!("{:x}", hash.finalize())
     }
 
     fn row_sets(&self) -> Vec<RowSet> {

@@ -16,6 +16,13 @@ use lakehouse_domain::industrial_complex_lakehouse_contracts;
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::parcel_nearby_stage::Source;
 
+/// The version of the rows this module shapes (root ADR-0653).
+///
+/// Raise it in the change that changes a row here. Every lane whose code reaches this module
+/// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
+/// lane's fixture output without raising it.
+pub const CODE_VERSION: &str = "1";
+
 /// The place-id release.
 pub const BRIDGE_SOURCE: &str = "gold.place_id_bridge";
 

@@ -15,7 +15,6 @@ use lakehouse_domain::{
     industrial_complex_lakehouse_contracts, LakehouseTableContract, CURRENT_ROWS_COLUMNS,
     CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE,
 };
-use sha2::{Digest, Sha256};
 
 use crate::duckdb_parquet_stage::{table_at, with_contract_columns};
 use crate::kind_versions_stage::ResultCheck;
@@ -49,10 +48,6 @@ const SILVER_COLUMNS: &[&str] = &[
     "geometry_checksum_sha256",
     "source_snapshot_id",
 ];
-/// The rules this module builds by; a commit records it.
-const RULES_VERSION: &str =
-    "industrial-complex-boundary-served v1: the newest edition's official boundaries with every applied complex edit";
-
 fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
     industrial_complex_lakehouse_contracts()
         .iter()
@@ -155,17 +150,6 @@ pub fn build(connection: &Connection, silver: i64, published_at_utc: &str) -> an
     Ok(u64::try_from(rows)?)
 }
 
-/// The build's code version (`foundation.build-source-sha256`).
-#[must_use]
-pub fn code_version() -> String {
-    let mut hash = Sha256::new();
-    for text in [RULES_VERSION, BUILD_SQL, map_edit_fold_stage::JUDGE_SQL] {
-        hash.update(text.as_bytes());
-        hash.update([0]);
-    }
-    format!("{:x}", hash.finalize())
-}
-
 /// No complex is served twice, and no code by two complexes: an edit gave two complexes one code
 /// (the Spark job refused it the same way).
 #[must_use]
@@ -200,10 +184,6 @@ pub const SERVED_COMPLEX_BOUNDARIES: ServedComplexBoundaries = ServedComplexBoun
 impl WholeTableStage for ServedComplexBoundaries {
     fn inputs(&self) -> Vec<&'static str> {
         INPUTS.to_vec()
-    }
-
-    fn code_version(&self) -> String {
-        code_version()
     }
 
     fn build(

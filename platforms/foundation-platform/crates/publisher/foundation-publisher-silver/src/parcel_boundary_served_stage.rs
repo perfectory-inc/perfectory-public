@@ -14,7 +14,7 @@ use duckdb::Connection;
 use sha2::{Digest, Sha256};
 
 use crate::kind_versions_stage::{
-    fill, is_plain, KindVersionsStage, RangedRead, RowSet, CODE_CHANGE_SOURCE, SHARED_SQL,
+    fill, is_plain, KindVersionsStage, RangedRead, RowSet, CODE_CHANGE_SOURCE,
 };
 
 /// The unit the tiles serve the parcels as.
@@ -58,10 +58,6 @@ pub fn row_digest(pnu: &str, geometry_checksum_sha256: &str, origin: &str) -> St
 pub const ROW_DIGEST_SQL: &str = "sha256(pnu || chr(31) || geometry_checksum_sha256 || chr(31) || \
      CAST(geometry_srid AS VARCHAR) || chr(31) || origin || chr(31))";
 
-/// The rules this module builds by; a commit records it, so a change of them rebuilds every 시도.
-const RULES_VERSION: &str =
-    "parcel-boundary-served v3: the edition as the source holds it, a 시군구 at a time";
-
 /// The cadastral editions the boundaries are served from.
 pub const PARCEL_SOURCE: &str = crate::kind_versions_stage::PARCEL_SOURCE;
 /// A 시도's open rows of the edition, read by its ranges (never spooled: 39,861,511 geometries).
@@ -89,21 +85,6 @@ const BUILD_SQL: &str = "INSERT INTO built \
           FROM edition_rows) \
     WHERE @targeted@";
 
-/// The build's code version (`foundation.build-source-sha256`): its rules and SQL, and the shared
-/// split it runs by.
-#[must_use]
-pub fn code_version() -> String {
-    let mut hash = Sha256::new();
-    for text in [RULES_VERSION, ROW_DIGEST_SQL, EDITION_ROWS_SQL, BUILD_SQL]
-        .into_iter()
-        .chain(SHARED_SQL)
-    {
-        hash.update(text.as_bytes());
-        hash.update([0]);
-    }
-    format!("{:x}", hash.finalize())
-}
-
 /// The served parcel boundaries as the shared driver builds them.
 ///
 /// `kind_versions_build` `BOUNDARY_SERVED_BUILD` (root ADR-0615 §7): the edition's rows read a 시도 at
@@ -128,10 +109,6 @@ impl KindVersionsStage for ServedBoundaries {
     // code change table moves no boundary (the edition's PNUs are the served codes).
     fn whole_table_inputs(&self) -> Vec<&'static str> {
         vec![PARCEL_SOURCE]
-    }
-
-    fn code_version(&self) -> String {
-        code_version()
     }
 
     fn row_sets(&self) -> Vec<RowSet> {

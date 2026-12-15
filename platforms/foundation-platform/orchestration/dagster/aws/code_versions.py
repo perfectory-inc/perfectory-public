@@ -1,0 +1,497 @@
+"""Each AWS lane's code version, from the Rust it runs (root ADR-0653; owner 10-31: all data follows code changes).
+
+    python3 code_versions.py --write <path>     every lane's version and parts as JSON (the release image bakes it)
+    python3 code_versions.py --explain <lane>   one lane's parts: the files and declared versions its version digests
+
+Dagster's code_version is the version of the logic that makes an asset, not a hash of every source byte
+(https://docs.dagster.io/guides/build/assets/asset-versioning-and-caching). Every lane command is a subcommand of one
+binary whose crate graph is the whole workspace, so a digest of that graph changed on 251 of ~580 PRs from 12-01 to
+12-15 and would have re-run nearly every lane each time. A lane's version is therefore the digest of
+
+- its ENTRY: the Rust modules its command resolves to, with their child modules and the files they include_str!. A
+  lane that names a build in its BUILD setting (run-gold-versions) resolves to the build's stage in the build
+  registry (kind_versions_build/kinds.rs: the KindBuild whose job is the build, its stage's module); another command
+  resolves to the modules its dispatch arm in main.rs calls;
+- the declared CODE_VERSION of every module its entry reaches (`pub const CODE_VERSION: &str = "<n>";`): a shared
+  module that can change rows (the legal-dong code change views, place-id rules, shared SQL) declares one and its
+  author raises it, as root ADR-0592 has authors declare a Gold's version; the SQL and data files such a module
+  include_str!s count by their bytes, so an edit of the legal-dong rule's SQL re-runs every lane that reads it
+  (owner 10-31) without a raise;
+- its data files: the release files the lane is given (platform_files), a contract counted without its row-neutral
+  fields (job_code_version._lane_digest), digested where the lane runs (collect_lane.code_version).
+
+Shared Rust that declares nothing is plumbing (commits, memory, retries) and moves no version. A plumbing change that
+changes output anyway is caught in CI by the lanes' fixture outputs: the digest of each lane's entry tests and its
+version are taken at the change's base (tree_at, from git) and at its head, and a lane whose tests moved under an
+unchanged version fails, naming the declarations to raise (fixture_verdicts). Nothing is recorded in the tree. Comments and doc comments are not code: editing one moves no version.
+"""
+
+from __future__ import annotations
+
+import functools
+import hashlib
+import io
+import json
+import pathlib
+import re
+import subprocess
+import sys
+import tarfile
+import tomllib
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "dags"))
+import job_code_version  # noqa: E402
+
+PLATFORM_ROOT = HERE.parents[2]
+CONTRACT = "config/aws-platform.contract.json"
+MAIN = "services/foundation-outbox-publisher/src/main.rs"
+ENTRY_CRATE = "services/foundation-outbox-publisher"
+KIND_REGISTRY = "services/foundation-outbox-publisher/src/kind_versions_build/kinds.rs"
+# Where the release image bakes every lane's version (the image carries no Rust sources to compute it from).
+BAKED = HERE / "code-versions.json"
+SELECTOR = "BUILD"
+DECLARED = re.compile(r'\bpub(?:\([^)]*\))?\s+const\s+CODE_VERSION\s*:\s*&(?:\'static\s+)?str\s*=\s*"([^"]+)"\s*;')
+MOD_DECL = re.compile(r'^(\s*(?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?mod\s+([a-z_][a-z0-9_]*)\s*;', re.M)
+PATH = re.compile(r'\b(?:crate|super|self|[a-z_][a-z0-9_]*)(?:::[A-Za-z_][A-Za-z0-9_]*)+')
+INCLUDED = re.compile(r'\binclude_(?:str|bytes)!\s*\(\s*"([^"]+)"\s*\)')
+TEST_FILE = re.compile(r'(^|/)(tests?\.rs|[^/]*_tests\.rs)$|/tests/')
+
+
+# A Rust token that may hold "//" or "/*" without starting a comment (a raw, byte or plain string, a character), or a
+# comment (line, doc or block; a nested block comment ends at its first "*/", which leaves text, never drops code).
+TOKEN = re.compile(r'(?P<raw>\bb?r(?P<hashes>#*)".*?"(?P=hashes))|(?P<string>b?"(?:\\.|[^"\\])*")'
+                   r"|(?P<char>b?'(?:\\.|[^\\'\n])')|(?P<comment>//[^\n]*|/\*.*?\*/)", re.S)
+
+
+def code_text(text: str) -> str:
+    """Rust source without its comments (line, block and doc), its strings and characters kept as written, and
+    without blank lines or trailing spaces."""
+    kept = TOKEN.sub(lambda match: "" if match.group("comment") else match.group(0), text)
+    return "\n".join(line.rstrip() for line in kept.splitlines() if line.strip())
+
+
+@functools.cache
+def _read(platform: pathlib.Path, relative: str) -> str:
+    try:
+        return (platform / relative).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+@functools.cache
+def _code(platform: pathlib.Path, relative: str) -> str:
+    return code_text(_read(platform, relative))
+
+
+@functools.cache
+def _crate_names(platform: pathlib.Path) -> dict[str, str]:
+    """{the name a crate is used by in Rust paths: its crate directory}."""
+    binaries, _ = job_code_version._crates(platform)
+    names = {}
+    for directory in set(binaries.values()):
+        manifest = tomllib.loads(_read(platform, f"{directory}/Cargo.toml"))
+        names[manifest.get("lib", {}).get("name") or manifest["package"]["name"].replace("-", "_")] = directory
+    return names
+
+
+def _root(platform: pathlib.Path, crate: str) -> str | None:
+    return next((f"{crate}/src/{name}" for name in ("lib.rs", "main.rs") if (platform / crate / "src" / name).is_file()),
+                None)
+
+
+@functools.cache
+def _module_file(platform: pathlib.Path, crate: str, path: tuple) -> str | None:
+    """The file of module `path` of `crate`, through each parent's own declaration (a #[path] included)."""
+    if not path:
+        return _root(platform, crate)
+    return _children(platform, crate, path[:-1]).get(path[-1])
+
+
+@functools.cache
+def _children(platform: pathlib.Path, crate: str, path: tuple) -> dict[str, str]:
+    """{child module: its file} that module `path` of `crate` declares, test modules left out."""
+    own = _module_file(platform, crate, path)
+    if own is None:
+        return {}
+    here = pathlib.PurePosixPath(own)
+    beside = here.parent if here.name in ("lib.rs", "main.rs", "mod.rs") else here.parent / here.stem
+    found = {}
+    for match in MOD_DECL.finditer(_code(platform, own)):
+        attributes, name = match.groups()
+        if "cfg(test)" in attributes:
+            continue
+        explicit = re.search(r'path\s*=\s*"([^"]+)"', attributes)
+        candidates = [str(here.parent / explicit.group(1))] if explicit else [f"{beside}/{name}.rs", f"{beside}/{name}/mod.rs"]
+        for candidate in candidates:
+            if (platform / candidate).is_file() and not TEST_FILE.search(candidate):
+                found[name] = candidate
+                break
+    return found
+
+
+def _longest_module(platform: pathlib.Path, crate: str, path: tuple) -> tuple:
+    while path and _module_file(platform, crate, path) is None:
+        path = path[:-1]
+    return path
+
+
+def _with_children(platform: pathlib.Path, crate: str, path: tuple) -> set[str]:
+    """The files of module `path` and of every module under it."""
+    files, todo = set(), [path]
+    while todo:
+        each = todo.pop()
+        if (own := _module_file(platform, crate, each)) is not None:
+            files.add(own)
+            todo.extend(each + (child,) for child in _children(platform, crate, each))
+    return files
+
+
+@functools.cache
+def _expand(text: str) -> str:
+    """use a::{b, c::d} as a::b a::c::d, innermost first."""
+    group = re.compile(r'((?:[A-Za-z_][A-Za-z0-9_]*::)+)\{([^{}]*)\}')
+    for _ in range(8):
+        expanded = group.sub(lambda m: " ".join(m.group(1) + part.strip() for part in m.group(2).split(",")
+                                                if part.strip() and part.strip() != "self"), text)
+        if expanded == text:
+            break
+        text = expanded
+    return text
+
+
+@functools.cache
+def _aliases(platform: pathlib.Path, crate: str, path: tuple) -> dict[str, list[str]]:
+    """{a name module `path`'s use lines bring in: the path it stands for} (`use a::b;`, `use a::{b as c};`)."""
+    own = _module_file(platform, crate, path)
+    found = {}
+    for line in re.findall(r'\buse\s+([^;]*);', _expand(_code(platform, own) if own else ""), flags=re.S):
+        for each in line.split():
+            each = each.strip(",")
+            named = re.fullmatch(r'((?:[A-Za-z_][A-Za-z0-9_]*::)+[A-Za-z_][A-Za-z0-9_]*)(?:\s+as\s+[A-Za-z_]+)?', each)
+            if named:
+                segments = named.group(1).split("::")
+                found.setdefault(segments[-1], segments)
+        for original, alias in re.findall(r'((?:[A-Za-z_][A-Za-z0-9_]*::)+[A-Za-z_][A-Za-z0-9_]*)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)', line):
+            found[alias] = original.split("::")
+    return found
+
+
+def _targets(platform: pathlib.Path, crate: str, path: tuple, text: str) -> set[tuple]:
+    """The (crate, module) pairs the code `text` of module `path` names."""
+    names, kids, root_kids = _crate_names(platform), _children(platform, crate, path), _children(platform, crate, ())
+    aliases = _aliases(platform, crate, path)
+    found = set()
+    for match in PATH.finditer(_expand(text)):
+        head, *rest = match.group(0).split("::")
+        if head in aliases and head not in kids and aliases[head][0] != head:
+            head, *more = aliases[head]
+            rest = more + rest
+        if head == "crate":
+            target = (crate, tuple(rest))
+        elif head == "super":
+            target = (crate, path[:-1] + tuple(rest))
+        elif head == "self":
+            target = (crate, path + tuple(rest))
+        elif head in kids:
+            target = (crate, path + (head, *rest))
+        elif head in names and names[head] != crate:
+            target = (names[head], tuple(rest))
+        elif head in root_kids:
+            target = (crate, (head, *rest))
+        else:
+            continue
+        found.add((target[0], _longest_module(platform, *target)))
+    return found
+
+
+@functools.cache
+def _module_targets(platform: pathlib.Path, crate: str, path: tuple) -> frozenset:
+    own = _module_file(platform, crate, path)
+    text = _code(platform, own) if own else ""
+    if not path:
+        text = "\n".join(re.findall(r'\buse\s[^;]*;', text, flags=re.S))
+    return frozenset(_targets(platform, crate, path, text))
+
+
+def reach(platform: pathlib.Path, entry_modules: set[tuple]) -> set[str]:
+    """Every module file `entry_modules` reach by the paths their code names (over-approximate: an item named in a
+    module counts the whole module; a crate root counts only what its use lines name)."""
+    files, seen, todo = set(), set(), list(entry_modules)
+    while todo:
+        crate, path = todo.pop()
+        if (crate, path) in seen:
+            continue
+        seen.add((crate, path))
+        own = _module_file(platform, crate, path)
+        if own is None or TEST_FILE.search(own):
+            continue
+        files.add(own)
+        if path:
+            todo.extend((crate, path + (child,)) for child in _children(platform, crate, path))
+        todo.extend(_module_targets(platform, crate, path) - seen)
+    return files
+
+
+@functools.cache
+def _dispatch(platform: pathlib.Path) -> tuple[dict, dict]:
+    """({command name: its Command variant}, {variant: the code of its dispatch arm})."""
+    text = _code(platform, MAIN)
+    variants = dict(re.findall(r'#\[command\(name\s*=\s*"([^"]+)"[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*([A-Z][A-Za-z0-9]*)', text))
+    body = text[text.index("let future"):]
+    arms = {}
+    starts = list(re.finditer(r'(?:^|\n)\s*(?:#\[cfg[^\n]*\n\s*)?Command::([A-Z][A-Za-z0-9]*)\b[^\n]*?=>', body))
+    for index, match in enumerate(starts):
+        end = starts[index + 1].start() if index + 1 < len(starts) else len(body)
+        arms[match.group(1)] = arms.get(match.group(1), "") + body[match.end():end]
+    return variants, arms
+
+
+def _kebab(variant: str) -> str:
+    return re.sub(r'(?<!^)([A-Z])', r'-\1', variant).lower()
+
+
+def arm_modules(platform: pathlib.Path, command: str) -> set[tuple]:
+    """The (crate, module) pairs `command`'s dispatch arm calls; KeyError for a command main.rs does not dispatch."""
+    variants, arms = _dispatch(platform)
+    variant = variants.get(command) or next((name for name in arms if _kebab(name) == command), None)
+    if variant is None or variant not in arms:
+        raise KeyError(f"{command} is no command {MAIN} dispatches")
+    return {target for target in _targets(platform, ENTRY_CRATE, (), arms[variant]) if target[1]}
+
+
+DEFINITION = re.compile(r'\b(?:const|static)\s+([A-Za-z_][A-Za-z0-9_]*)\s*:')
+
+
+@functools.cache
+def _kind_stages(platform: pathlib.Path) -> dict[str, str]:
+    """{build command: the name of its stage} from the build registry's KindBuild literals."""
+    text = _code(platform, KIND_REGISTRY)
+    return dict(re.findall(r'\bjob:\s*"([^"]+)"[^}]*?\bstage:\s*&\s*([A-Za-z_][A-Za-z0-9_:]*)', text, flags=re.S))
+
+
+@functools.cache
+def _definitions(platform: pathlib.Path) -> dict[str, tuple]:
+    """{const or static name: the first (crate, module) that defines it}, walked once for every stage asked."""
+    found = {}
+    for crate in sorted(set(_crate_names(platform).values())):
+        todo = [()]
+        while todo:
+            path = todo.pop()
+            own = _module_file(platform, crate, path)
+            if own is None:
+                continue
+            if path:
+                for name in DEFINITION.findall(_code(platform, own)):
+                    found.setdefault(name, (crate, path))
+            todo.extend(path + (child,) for child in _children(platform, crate, path))
+    return found
+
+
+def _defining_module(platform: pathlib.Path, name: str) -> tuple | None:
+    """The (crate, module) whose file defines the const or static `name` (its last path segment)."""
+    return _definitions(platform).get(name.split("::")[-1])
+
+
+def _with_stages(platform: pathlib.Path, modules: set[tuple]) -> set[tuple]:
+    """`modules` and the stage modules (a module named *_stage, a lane's rows) they name directly, but for one that
+    declares its own CODE_VERSION: a shared stage counts by its declaration (parts), not its every byte."""
+    found = set(modules)
+    for crate, path in modules:
+        for target in _module_targets(platform, crate, path):
+            own = _module_file(platform, *target)
+            if (target[1] and target[1][-1].endswith("_stage") and own is not None
+                    and not _declared(platform, own)):
+                found.add(target)
+    return found
+
+
+def entry(platform: pathlib.Path, lane: dict) -> set[tuple]:
+    """The modules a lane resolves to: its BUILD's stage in the build registry, else its commands' dispatch arms with
+    the stage modules they name (_with_stages)."""
+    build = lane.get("environment", {}).get(SELECTOR)
+    if build:
+        stage = _kind_stages(platform).get(build)
+        defining = _defining_module(platform, stage) if stage else None
+        return {defining} if defining else _with_stages(platform, arm_modules(platform, build))
+    files = lane.get("files", {})
+    modules = set()
+    for command in filter(None, [lane["command"], files.get("command"), files.get("task", {}).get("command")]):
+        try:
+            modules |= _with_stages(platform, arm_modules(platform, command))
+        except KeyError:
+            if lane.get("task") or files.get("task"):
+                continue  # a command of another image's task (the tile tools, task_lane.py)
+            raise
+    return modules
+
+
+@functools.cache
+def _declared(platform: pathlib.Path, path: str) -> re.Match | None:
+    """The CODE_VERSION declaration in `path`, if any: read once, since every lane's reach asks again."""
+    return DECLARED.search(_code(platform, path))
+
+
+def parts(platform: pathlib.Path, lane: dict) -> dict:
+    """What `lane`'s version digests: {"entry": files, "declared": {file: version}, "data": files}."""
+    return _parts(platform, json.dumps(lane, sort_keys=True))
+
+
+@functools.cache
+def _parts(platform: pathlib.Path, spec: str) -> dict:
+    lane = json.loads(spec)
+    modules = entry(platform, lane)
+    entry_files = set()
+    for crate, path in modules:
+        own = _module_file(platform, crate, path)
+        # A shared runner (not a stage) that declares its version (run-silver-refresh's, 34 lanes) counts by it, not by
+        # every byte; a stage's bytes are its lanes' rows.
+        if own is None or (path and path[-1].endswith("_stage")) or not _declared(platform, own):
+            entry_files |= _with_children(platform, crate, path)
+    declared = {}
+    for each in reach(platform, modules):
+        if (found := _declared(platform, each)):
+            declared[each] = found.group(1)
+    included = set()
+    for each in entry_files | set(declared):
+        directory = pathlib.PurePosixPath(each).parent
+        for target in INCLUDED.findall(_read(platform, each)):
+            resolved = (platform / directory / target).resolve()
+            try:
+                included.add(resolved.relative_to(platform.resolve()).as_posix())
+            except ValueError:
+                included.add(str(directory / target))
+    data = sorted(path for path in lane.get("platform_files", {}).values() if not path.endswith(".rs"))
+    return {"entry": sorted(entry_files | included), "declared": dict(sorted(declared.items())), "data": data}
+
+
+def rust_version(platform: pathlib.Path, lane: dict) -> str:
+    """The digest of the Rust half of `parts`: each entry file's code (comments out) and each declared version. The
+    data half is the lane's own files, digested where the lane runs (collect_lane.code_version), as the image has
+    them."""
+    found = parts(platform, lane)
+    digest = hashlib.sha256()
+    for each in found["entry"]:
+        if not (platform / each).is_file():
+            raise FileNotFoundError(f"{each}, an entry of a lane, is not in {platform} (root ADR-0653)")
+        text = _code(platform, each) if each.endswith(".rs") else _read(platform, each)
+        digest.update(f"entry {each}\0{hashlib.sha256(text.encode()).hexdigest()}\n".encode())
+    for each, declared in found["declared"].items():
+        digest.update(f"declared {each}\0{declared}\n".encode())
+    return digest.hexdigest()
+
+
+def spec_key(lane: dict) -> str:
+    """A lane's key in the baked file: the digest of its contract entry, so a synthetic lane (a test's) finds none."""
+    return hashlib.sha256(json.dumps(lane, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def fixture_files(platform: pathlib.Path, lane: dict) -> list[str]:
+    """The test files of `lane`'s entry modules (and their child modules): the fixture outputs its rows are held to."""
+    found = set()
+    for crate, path in entry(platform, lane):
+        for each in _with_children(platform, crate, path):
+            beside = (platform / each).with_suffix("")
+            tests = beside.rglob("*.rs") if each.endswith(".rs") and beside.is_dir() else []
+            found |= {test.relative_to(platform).as_posix() for test in tests}
+    return sorted(each for each in found if TEST_FILE.search(each))
+
+
+def fixture_record(platform: pathlib.Path = PLATFORM_ROOT) -> dict:
+    """{lane: {"fixtures": the digest of its fixture files, "version": its Rust version}} for every lane with any."""
+    record = {}
+    for name, lane in sorted(lanes(platform).items()):
+        files = fixture_files(platform, lane)
+        if files:
+            digest = hashlib.sha256()
+            for each in files:
+                digest.update(f"{each}\0{hashlib.sha256(_read(platform, each).encode()).hexdigest()}\n".encode())
+            record[name] = {"fixtures": digest.hexdigest(), "version": rust_version(platform, lane)}
+    return record
+
+
+def fixture_verdicts(was: dict, now: dict, platform: pathlib.Path = PLATFORM_ROOT) -> list[str]:
+    """The lanes whose fixture outputs moved from `was` to `now` (two fixture_records) under one version: a change
+    outside their entry moved their rows and raised no CODE_VERSION. Each names the declarations it reaches."""
+    verdicts = []
+    for name in sorted(set(was) & set(now)):
+        if was[name]["fixtures"] != now[name]["fixtures"] and was[name]["version"] == now[name]["version"]:
+            declared = sorted(parts(platform, lanes(platform)[name])["declared"])
+            verdicts.append(f"{name}: its fixture outputs changed and its code version did not. Raise CODE_VERSION in "
+                            f"the shared module whose change moved them (one of {', '.join(declared) or 'none yet'}), "
+                            "or declare one in the module you changed (root ADR-0653)")
+    return verdicts
+
+
+# What a tree's versions and fixtures read (Dockerfile.aws's code-versions stage copies the same, test_code_versions).
+SOURCES = ("Cargo.toml", "crates", "services", "infra/lakehouse/contracts", "contracts/schema-registry",
+           "config/aws-platform.contract.json")
+
+
+def tree_at(commit: str, into: pathlib.Path, platform: pathlib.Path = PLATFORM_ROOT) -> pathlib.Path:
+    """The platform's SOURCES as they were at `commit`, under `into`: the base a change's verdicts compare with, read
+    from git, so nothing is recorded in the tree to go stale."""
+    # Run inside the platform, git archive holds the paths relative to it.
+    archive = subprocess.run(["git", "archive", "--format=tar", commit, "--", *SOURCES], cwd=platform, check=True,
+                             capture_output=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        tar.extractall(into, filter="data")
+    return into
+
+
+def uncovered_stages(platform: pathlib.Path = PLATFORM_ROOT) -> list[str]:
+    """The stage modules (*_stage.rs) no lane counts: in no lane's entry and declaring no CODE_VERSION. A change to
+    one would move no lane's version, so CI refuses any (test_code_versions)."""
+    counted = set()
+    for lane in lanes(platform).values():
+        found = parts(platform, lane)
+        counted |= set(found["entry"]) | set(found["declared"])
+    stages = sorted(path.relative_to(platform).as_posix() for path in (platform / "crates").rglob("*_stage.rs"))
+    return [stage for stage in stages if stage not in counted and not _declared(platform, stage)]
+
+
+def lanes(platform: pathlib.Path) -> dict:
+    return json.loads(_read(platform, CONTRACT))["collect"]["lanes"]
+
+
+def computed(platform: pathlib.Path = PLATFORM_ROOT) -> dict:
+    """{"lanes": {lane: {"rust_version", **parts}}, "by_spec": {spec_key: rust_version}} for every contract lane."""
+    found = {name: {"rust_version": rust_version(platform, lane), **parts(platform, lane)}
+             for name, lane in sorted(lanes(platform).items())}
+    return {"lanes": found,
+            "by_spec": {spec_key(lane): found[name]["rust_version"] for name, lane in lanes(platform).items()}}
+
+
+@functools.cache
+def _baked() -> dict:
+    return json.loads(BAKED.read_text(encoding="utf-8"))["by_spec"]
+
+
+def of(lane: dict) -> str:
+    """`lane`'s Rust version: the one the release image baked (BAKED), else computed from this tree where its Rust
+    sources are (CI, a laptop). An image with neither fails here and starts no lane without its version."""
+    if BAKED.is_file() and (found := _baked().get(spec_key(lane))) is not None:
+        return found
+    if not (PLATFORM_ROOT / MAIN).is_file():
+        raise FileNotFoundError(f"{BAKED} has no version of this lane and {MAIN} is not here to compute it from "
+                                "(root ADR-0653)")
+    return rust_version(PLATFORM_ROOT, lane)
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) == 2 and argv[0] == "--write":
+        pathlib.Path(argv[1]).write_text(json.dumps(computed(), indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        return 0
+    if len(argv) == 2 and argv[0] == "--explain":
+        lane = lanes(PLATFORM_ROOT).get(argv[1])
+        if lane is None:
+            print(f"code_versions: {argv[1]} is no lane of {CONTRACT}", file=sys.stderr)
+            return 64
+        print(json.dumps({"rust_version": rust_version(PLATFORM_ROOT, lane), **parts(PLATFORM_ROOT, lane)}, indent=1))
+        return 0
+    print("usage: code_versions.py --write <path> | --explain <lane>", file=sys.stderr)
+    return 64
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

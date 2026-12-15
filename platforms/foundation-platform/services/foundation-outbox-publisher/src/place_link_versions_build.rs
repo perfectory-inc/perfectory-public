@@ -313,7 +313,7 @@ async fn build() -> anyhow::Result<()> {
     inputs.extend(sources.iter().map(|source| source.table.as_str()));
     let versions::Planned { pins, .. } =
         versions::planned_inputs(&catalog, LINK, LINK, &inputs, String::new()).await?;
-    let code = stage::code_version();
+    let code = crate::gold_versions_commit::code_version()?;
     let methods = stage::place_methods()?;
     let label = format!("{}:{}", sido.as_deref().unwrap_or("all"), names.join(","));
     let mut tables = Vec::new();

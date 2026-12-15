@@ -9,6 +9,13 @@ use std::collections::BTreeSet;
 use crate::lineage_carry::{carry_candidates, Link};
 use crate::lineage_steward_read::{steward_resolved, LineageRow};
 
+/// The version of the rows this module shapes (root ADR-0653).
+///
+/// Raise it in the change that changes a row here. Every lane whose code reaches this module
+/// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
+/// lane's fixture output without raising it.
+pub const CODE_VERSION: &str = "1";
+
 fn count(connection: &duckdb::Connection, sql: &str) -> anyhow::Result<u64> {
     let value: i64 = connection.query_row(sql, [], |row| row.get(0))?;
     Ok(u64::try_from(value)?)
@@ -53,9 +60,6 @@ const LINEAGE_ROWS_SQL: &str = "
 SELECT DISTINCT coalesce(predecessor_pnu, ''), successor_pnu, coalesce(relation, ''), coalesce(grade, ''),
        coalesce(evidence_kind, ''), coalesce(evidence_ref, '')
 FROM lineage_read WHERE successor_pnu IN (SELECT pnu FROM reached)";
-
-/// The walk's SQL texts, which a stage that carries by this module folds into its code version.
-pub const SQL: [&str; 3] = [LINEAGE_SETUP_SQL, LINEAGE_HOP_SQL, LINEAGE_ROWS_SQL];
 
 /// `carry` (`successor_pnu`, `source_pnu`, `hop`, `path`) and `merges` from `lineage` for the PNUs of
 /// `carry_sources(pnu)` (the caller's retired sources, which it leaves when `lineage` is loaded);

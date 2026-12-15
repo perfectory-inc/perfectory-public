@@ -11,6 +11,13 @@ use duckdb::Connection;
 
 use crate::duckdb_parquet_stage::table_at;
 
+/// The version of the rows this module shapes (root ADR-0653).
+///
+/// Raise it in the change that changes a row here. Every lane whose code reaches this module
+/// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
+/// lane's fixture output without raising it.
+pub const CODE_VERSION: &str = "1";
+
 /// The append-only ledger of staff polygon edits.
 pub const LEDGER_TABLE: &str = "silver.map_edit_ledger";
 /// The edits a build left out, appended when an edit's outcome changes (root ADR-0621 §5).

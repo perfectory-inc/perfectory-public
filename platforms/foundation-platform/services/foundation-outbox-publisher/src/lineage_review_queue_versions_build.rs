@@ -290,7 +290,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         println!("gold-versions {TABLE} waiting: {LINEAGE_SOURCE} does not exist yet");
         return Ok(());
     };
-    let code = queue::code_version();
+    let code = crate::gold_versions_commit::code_version()?;
     let work = Path::new(&summary_path)
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())

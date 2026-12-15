@@ -198,7 +198,7 @@ async fn build() -> anyhow::Result<()> {
         served.clone(),
     )
     .await?;
-    let code = release::code_version();
+    let code = crate::gold_versions_commit::code_version()?;
     let mut tables = Vec::new();
     let mut created = Vec::new();
     let mut units = BTreeSet::new();

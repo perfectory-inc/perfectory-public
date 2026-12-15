@@ -18,6 +18,13 @@ use lakehouse_infrastructure::PgLakehouseBatchRunAudit;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+/// The version of the rows the Silver refresh lanes and the FLOOR cycle shape (root ADR-0653).
+///
+/// Raise it in the change that changes a row any of them writes. The lanes this module runs count
+/// it, not its every byte, so a change of the shared runner (memory, retries, cleanup) re-runs
+/// none of its 34 lanes; CI fails a change that moves a lane's fixture output without raising it.
+pub const CODE_VERSION: &str = "1";
+
 mod floor_cycle;
 mod floor_history;
 mod floor_source;

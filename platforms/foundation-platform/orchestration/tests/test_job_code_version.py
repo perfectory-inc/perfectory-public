@@ -202,25 +202,6 @@ class TheRealTree(unittest.TestCase):
         self.assertNotIn("scripts/ops/zoning-tile-bake.sh", self.files("data_go_kr_file_data"))
         self.assertFalse({path for path in self.files("data_go_kr_file_data") if path.startswith("docs/")})
 
-    def test_each_gold_versions_lane_digests_the_stage_its_commits_record(self):
-        # Coordinator 2026-12-10: a release that changes a gold-versions build re-runs that lane alone. Each lane
-        # lists the stage whose code_version() its commits record, so the two versions move together; two lanes
-        # with different stages have different versions.
-        platform = json.loads((job_code_version.PLATFORM / "config" / "aws-platform.contract.json")
-                              .read_text(encoding="utf-8"))
-        lanes = {job_id: lane for job_id, lane in platform["collect"]["lanes"].items()
-                 if lane["command"] == "run-gold-versions"}
-        self.assertTrue(lanes)
-        versions = {}
-        for job_id, lane in lanes.items():
-            with self.subTest(lane=job_id):
-                stage = lane.get("platform_files", {}).get("STAGE_SOURCE")
-                self.assertIsNotNone(stage, f"{job_id} lists no STAGE_SOURCE")
-                self.assertIn("fn code_version", (job_code_version.PLATFORM / stage).read_text(encoding="utf-8"))
-                versions[job_id] = job_code_version.lane_version(sorted(lane["platform_files"].values()))
-                self.assertRegex(versions[job_id], r"^[0-9a-f]{64}$")
-        self.assertNotEqual(versions["gold_place_link_versions_build"], versions["gold_place_id_versions_build"])
-
     def test_the_command_line_prints_the_version_and_the_files(self):
         import contextlib
         import io

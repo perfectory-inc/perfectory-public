@@ -11,6 +11,22 @@
 #                                      platform, fetched by scripts/ci/fetch_pinned.py
 #   foundation-cosign:local            the cosign tools/cosign.env pins for that platform, which the audit digest
 #                                      signs with (root ADR-0642 §3), fetched by scripts/ci/fetch_pinned.py
+
+# Every lane's Rust version (root ADR-0653), baked from the platform tree this image does not carry: the entry modules a
+# lane's command resolves to, the files they include and the CODE_VERSION its shared modules declare
+# (aws/code_versions.py). It copies only what the versions read (test_code_versions holds every lane's parts under
+# these sources), so a change elsewhere does not rebuild this image; an included file it lacks fails the build.
+FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS code-versions
+COPY Cargo.toml /platform/Cargo.toml
+COPY crates /platform/crates
+COPY services /platform/services
+COPY infra/lakehouse/contracts /platform/infra/lakehouse/contracts
+COPY contracts/schema-registry /platform/contracts/schema-registry
+COPY config/aws-platform.contract.json /platform/config/aws-platform.contract.json
+COPY orchestration/dags/job_code_version.py /platform/orchestration/dags/job_code_version.py
+COPY orchestration/dagster/aws/code_versions.py /platform/orchestration/dagster/aws/code_versions.py
+RUN python3 /platform/orchestration/dagster/aws/code_versions.py --write /code-versions.json
+
 FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -63,13 +79,11 @@ COPY infra/lakehouse/spark/jobs/acceptance_gates.py \
      infra/lakehouse/spark/jobs/platform_contracts.py \
      infra/lakehouse/spark/jobs/vworld_parcel_editions.py \
      /opt/foundation-platform/current/infra/lakehouse/spark/jobs/
-# A gold-versions lane's code version is the digest of its own sources (its platform_files, root ADR-0635;
-# coordinator 2026-12-10, ADR-0646): the publisher's sources, never run here, only digested, so a release that
-# changes a lane's build re-runs that lane alone.
-COPY crates/publisher/foundation-publisher-silver/src /opt/foundation-platform/current/crates/publisher/foundation-publisher-silver/src
-COPY services/foundation-outbox-publisher/src /opt/foundation-platform/current/services/foundation-outbox-publisher/src
+# Every lane's Rust version, baked above (code_versions.BAKED): a release that changes a lane's entry or a declaration
+# it reaches re-runs that lane alone (root ADR-0653).
+COPY --from=code-versions /code-versions.json /opt/foundation-platform/current/orchestration/dagster/aws/code-versions.json
 # A tile lane's prefixes take the digest of their shape as their code version (tile_lane.PARTITION_SHAPE, root
-# ADR-0618 addendum 9), digested here as the gold-versions sources are.
+# ADR-0618 addendum 9), digested here where the tile lane runs.
 COPY crates/publisher/foundation-publisher-tiles/src /opt/foundation-platform/current/crates/publisher/foundation-publisher-tiles/src
 # Prod's acceptance and Basin resolver tasks run their probe files from here, pinned by SHA-256 in their task
 # definitions (infra/aws-lakekeeper/probes.tf): inline, acceptance.py and measure.py passed the 64 KiB an ECS

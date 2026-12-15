@@ -15,7 +15,6 @@ use duckdb::Connection;
 use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
 };
-use sha2::{Digest, Sha256};
 
 use crate::duckdb_parquet_stage::{table_at, with_contract_columns};
 
@@ -34,25 +33,6 @@ const COMPOSE_SQL: &str = include_str!("unit_official_price_stage/compose.sql");
 const DICTIONARY_COLUMNS: &[&str] = &["mgmt_key", "pnu", "dong_name", "ho_name"];
 /// The prices' columns the join reads.
 const PRICE_COLUMNS: &[&str] = &["mgmt_key", "base_date", "notice_date", "price_won"];
-
-/// The composition's code version, which the build reports.
-///
-/// The digest of what composes a vintage: its SQL, the columns it reads and the content it
-/// compares. The lane's code version digests this file (root ADR-0635): a composition that changed
-/// composes the vintages after it, never one already in the table (append-only).
-#[must_use]
-pub fn code_version() -> String {
-    let mut hash = Sha256::new();
-    for text in std::iter::once(COMPOSE_SQL)
-        .chain(DICTIONARY_COLUMNS.iter().copied())
-        .chain(PRICE_COLUMNS.iter().copied())
-        .chain(CONTENT)
-    {
-        hash.update(text.as_bytes());
-        hash.update([0]);
-    }
-    format!("{:x}", hash.finalize())
-}
 
 /// The inputs one batch joined: the two hub snapshots and the vintage it names.
 #[derive(Clone, Debug, Eq, PartialEq)]

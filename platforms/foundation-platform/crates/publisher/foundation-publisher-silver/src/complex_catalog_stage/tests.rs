@@ -150,10 +150,3 @@ fn a_row_the_spark_gates_refused_is_refused() -> anyhow::Result<()> {
     assert!(build(&connection, 7, "2099-01-03'; DROP TABLE built; --").is_err());
     Ok(())
 }
-
-#[test]
-fn the_code_version_names_the_sql_it_runs() {
-    let version = code_version();
-    assert_eq!(version.len(), 64);
-    assert_eq!(version, code_version());
-}

@@ -26,12 +26,11 @@ use std::time::Instant;
 use anyhow::{ensure, Context};
 use duckdb::Connection;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::auction_placement_stage as placement;
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE, PARCEL_SOURCE,
-    PLACE_IDS, SHARED_SQL, SPOOL_SQL,
+    PLACE_IDS, SPOOL_SQL,
 };
 use crate::onbid_kind_stage::{column_type, contract, load_current, value};
 use crate::parcel_nearby_stage::Source;
@@ -658,31 +657,6 @@ impl KindVersionsStage for CourtAuctionKind {
 
     fn whole_table_inputs(&self) -> Vec<&'static str> {
         self.inputs()
-    }
-
-    fn code_version(&self) -> String {
-        let mut hash = Sha256::new();
-        let rendered = [
-            blocks(),
-            round_detail(),
-            case_photos(),
-            entry("rounds", ITEM_SOURCE),
-            entry("sale_results", SALE_RESULT_SOURCE),
-        ]
-        .into_iter()
-        .chain(DOCUMENTS.iter().map(|(table, _)| named_view(table)))
-        .map(|part| part.unwrap_or_else(|error| format!("unrenderable: {error}")))
-        .collect::<Vec<_>>();
-        for text in [RULES_VERSION, DOCUMENT_SQL, SCHEMA]
-            .into_iter()
-            .chain(rendered.iter().map(String::as_str))
-            .chain(placement::SQL)
-            .chain(SHARED_SQL)
-        {
-            hash.update(text.as_bytes());
-            hash.update([0]);
-        }
-        format!("{:x}", hash.finalize())
     }
 
     fn row_sets(&self) -> Vec<RowSet> {

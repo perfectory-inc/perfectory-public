@@ -23,6 +23,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{ensure, Context};
 use chrono::{Datelike, NaiveDate};
 
+/// The version of the rows this module shapes (root ADR-0653).
+///
+/// Raise it in the change that changes a row here. Every lane whose code reaches this module
+/// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
+/// lane's fixture output without raising it.
+pub const CODE_VERSION: &str = "1";
+
 /// The months the trailing period covers (`REGION_MONTHS` of the Spark job).
 pub const REGION_MONTHS: u32 = 12;
 /// The months before the build month a parcel's comparables reach back (`COMPARABLE_MONTHS`).
@@ -130,23 +137,6 @@ pub fn row_digest_sql() -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!("sha256(to_json({{{fields}}})::VARCHAR)")
-}
-
-/// The document's rules as text, for a build's code version: its SQL, the fields it writes and its
-/// bounds. A change of any of them changes every document.
-#[must_use]
-pub fn code_texts() -> Vec<String> {
-    vec![
-        REGION_STATS_SQL.to_owned(),
-        DOCUMENT_SETUP_SQL.to_owned(),
-        DOCUMENT_SQL.to_owned(),
-        SPARK_PERCENTILE.to_owned(),
-        JSON_DOUBLE.to_owned(),
-        row_digest_sql(),
-        TRANSACTION_FIELDS.join(","),
-        COMPARABLE_FIELDS.join(","),
-        format!("{REGION_MONTHS},{COMPARABLE_MONTHS},{COMPARABLE_COUNT},{DOCUMENT_BUDGET}"),
-    ]
 }
 
 /// The build month's first day `months` months after `month` (negative: before).

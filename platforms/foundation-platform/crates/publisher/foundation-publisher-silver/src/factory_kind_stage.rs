@@ -20,16 +20,13 @@
 //! SHA-256 of `to_json` of the content columns with a null `attached_via` or `place_id` left out
 //! (Spark's default `ignoreNullFields`).
 
-use sha2::{Digest, Sha256};
-
 use duckdb::Connection;
 
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, KindVersionsStage, ResultCheck, RowSet, CODE_CHANGE_SOURCE,
-    PARCEL_SOURCE, PLACE_IDS, SHARED_SQL,
+    PARCEL_SOURCE, PLACE_IDS,
 };
-use crate::parcel_nearby_stage::Source;
-use crate::place_id_join::{place_ids_sql, BRIDGE_SOURCE};
+use crate::place_id_join::BRIDGE_SOURCE;
 use crate::record_kind_stage::text;
 
 /// The registered-factory Silver.
@@ -112,26 +109,6 @@ impl KindVersionsStage for FactoryKind {
             CODE_CHANGE_SOURCE,
             BRIDGE_SOURCE,
         ]
-    }
-
-    fn code_version(&self) -> String {
-        let mut hash = Sha256::new();
-        let place_ids = place_ids_sql(&Source::Local, "TRUE").unwrap_or_default();
-        let fields = RECORD_FIELDS.join(",");
-        for text in [
-            RULES_VERSION,
-            DOCUMENT_SQL,
-            place_ids.as_str(),
-            fields.as_str(),
-        ]
-        .into_iter()
-        .chain(SHARED_SQL)
-        {
-            hash.update(text.as_bytes());
-            hash.update([0]);
-        }
-        hash.update(RECORD_BOUND.to_le_bytes());
-        format!("{:x}", hash.finalize())
     }
 
     fn row_sets(&self) -> Vec<RowSet> {
