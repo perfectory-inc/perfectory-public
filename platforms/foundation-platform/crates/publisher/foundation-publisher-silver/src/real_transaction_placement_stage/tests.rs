@@ -262,3 +262,49 @@ fn a_main_lot_group_deal_is_a_row_on_every_parcel_of_the_group() -> anyhow::Resu
     );
     Ok(())
 }
+
+#[test]
+fn a_register_ahead_of_the_served_edition_is_read_on_the_served_parcels() -> anyhow::Result<()> {
+    // 가동 (OLD) became 신구 가동 (NEW), and the land and ownership registers moved to the new code
+    // while the served parcels still carry the old one (전남광주통합특별시, 2026-11): the masked deal
+    // written under the new name finds its candidates on the served parcels all the same.
+    let (pick, neighbour, other) = (pnu(OLD, 300, 0), pnu(OLD, 300, 1), pnu(OLD, 301, 0));
+    let ahead = |served: &str| format!("{NEW}{}", &served[10..]);
+    let deals = [deal("m-1", NEW_NAME, "3**", "2098-04-02", 800.0)];
+    let land = [
+        (ahead(&pick), "공장용지", 800.0),
+        (ahead(&neighbour), "공장용지", 500.0),
+        (ahead(&other), "공장용지", 900.0),
+    ];
+    let ownership = [(ahead(&pick), "2098-05-01", "소유권이전")];
+    let connection = inputs(
+        &deals,
+        &[(OLD, NEW)],
+        &[pick.clone(), neighbour.clone(), other.clone()],
+        &land,
+        &ownership,
+    )?;
+    let levels = json!([{
+        "grade": "inferred_same_main_lot_group",
+        "evidence": ["lot_range", "zone", "jimok", "land_area", "ownership_change"],
+        "measured": {INDUSTRIAL: {"precision": 0.9963, "precision_wilson_low": 0.9953, "rows": 19483}}}]);
+    place(&connection, &inference(&levels))?;
+    let grade = Some("inferred_same_main_lot_group".to_owned());
+    assert_eq!(
+        placed(&connection)?,
+        [
+            ("m-1".to_owned(), Some(pick.clone()), grade.clone()),
+            ("m-1".to_owned(), Some(neighbour), grade),
+        ]
+    );
+    // The land is left on the served parcels, for the documents.
+    let mut on: Vec<String> = connection
+        .prepare("SELECT pnu FROM land ORDER BY pnu")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    on.dedup();
+    assert_eq!(on.len(), 3);
+    assert!(on.iter().all(|p| p.starts_with(OLD)), "{on:?}");
+    assert!(on.contains(&other) && on.contains(&pick));
+    Ok(())
+}
