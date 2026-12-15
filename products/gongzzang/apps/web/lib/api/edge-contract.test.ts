@@ -79,7 +79,11 @@ describe("the web reads what the foundation publishes", () => {
     const servable = new Set<string>(
       revision === undefined
         ? []
-        : [`${entry?.subject}.v${revision.major}`, revision.schema_version, ...(revision.aliases ?? [])],
+        : [
+            `${entry?.subject}.v${revision.major}`,
+            revision.schema_version,
+            ...(revision.aliases ?? []),
+          ],
     );
     for (const version of servable) {
       expect(schema.shape.schema_version.options).toContain(version);
