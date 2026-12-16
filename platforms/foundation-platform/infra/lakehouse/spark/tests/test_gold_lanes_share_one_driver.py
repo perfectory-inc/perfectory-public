@@ -33,6 +33,7 @@ OWN_SPLIT = re.compile(r"PARTITION_BY|\bversions::diff\(|\bversions::stage\(")
 # path, the one diff of a table no PNU keys (ADR-0615, revision 2026-11-26).
 SHARED = {
     "crates/publisher/foundation-publisher-silver/src/kind_versions_stage.rs",
+    "crates/publisher/foundation-publisher-silver/src/kind_versions_stage/regional.rs",
     "services/foundation-outbox-publisher/src/kind_versions_build.rs",
     "services/foundation-outbox-publisher/src/kind_versions_build/whole.rs",
 }

@@ -1277,68 +1277,6 @@ fn spool_regional_row_set(
     Ok(())
 }
 
-/// One 시도 of a regionally spooled row set: its current rows by the contract's rule, on served
-/// PNUs only, as `pnu` and the set's columns. A source that forbids ties is refused when a key of
-/// the 시도 ties.
-fn regional_rows(
-    connection: &Connection,
-    set: &RowSet,
-    part: &str,
-    served: &str,
-    distinct: &str,
-) -> anyhow::Result<String> {
-    let (latest, rule) = regional_rule(set)?;
-    let kept = set
-        .columns
-        .iter()
-        .enumerate()
-        .map(|(index, (_, column))| format!("{column} AS foundation_kept_{index}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let renamed = rule
-        .iter()
-        .enumerate()
-        .map(|(index, column)| format!("rule_{index} AS {column}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let relation = fill(
-        REGIONAL_LOAD_SOURCE,
-        &[("kept", &kept), ("rule", &renamed), ("part", part)],
-    );
-    if !latest.keep_ties {
-        let keys = latest.key.join(", ");
-        let (rows, keyed): (i64, i64) = connection.query_row(
-            &format!(
-                "SELECT count(*), count(DISTINCT ({keys})) FROM ({})",
-                latest.current_rows_sql(&relation, latest.key, "TRUE")
-            ),
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
-        ensure!(
-            rows == keyed,
-            "{} holds {} current rows tied on their version order",
-            set.source,
-            rows - keyed
-        );
-    }
-    let mut projected = vec!["foundation_served_pnu".to_owned()];
-    projected.extend((0..set.columns.len()).map(|index| format!("foundation_kept_{index}")));
-    let projected = projected.iter().map(String::as_str).collect::<Vec<_>>();
-    let columns = set
-        .columns
-        .iter()
-        .enumerate()
-        .map(|(index, (_, column))| format!("foundation_kept_{index} AS {column}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    Ok(format!(
-        "SELECT {distinct}foundation_served_pnu AS pnu, {columns} FROM ({}) \
-         WHERE foundation_served_pnu IN (SELECT pnu FROM {served})",
-        latest.current_rows_sql(&relation, &projected, "TRUE")
-    ))
-}
-
 /// Loads `sido` of what [`spool`] left in `dir` under `suffix`.
 ///
 /// It leaves `served<suffix>(pnu)` and each row
@@ -1379,30 +1317,33 @@ pub fn load_region(
             .collect::<Vec<_>>()
             .join(", ");
         let distinct = if set.distinct { "DISTINCT " } else { "" };
-        let body = match part(&name) {
-            None => format!(
-                "SELECT {} WHERE FALSE",
-                std::iter::once("CAST(NULL AS VARCHAR) AS pnu".to_owned())
-                    .chain(
-                        set.columns
-                            .iter()
-                            .map(|(_, column)| format!("CAST(NULL AS VARCHAR) AS {column}"))
-                    )
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-            Some(read) if stage.current_rows_per_region() && !set.prepared => regional_rows(
-                connection,
-                &set,
-                &read,
-                &format!("served{suffix}"),
-                distinct,
-            )?,
-            Some(read) => format!(
-                "SELECT {distinct}{columns} FROM {read} WHERE pnu IN (SELECT pnu FROM served{suffix})"
-            ),
+        let empty = format!(
+            "SELECT {} WHERE FALSE",
+            std::iter::once("CAST(NULL AS VARCHAR) AS pnu".to_owned())
+                .chain(
+                    set.columns
+                        .iter()
+                        .map(|(_, column)| format!("CAST(NULL AS VARCHAR) AS {column}"))
+                )
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        let loaded = match part(&name) {
+            Some(_) if stage.current_rows_per_region() && !set.prepared => {
+                load_current_by_part(connection, &set, dir, suffix, sido)?
+            }
+            Some(read) => {
+                connection.execute_batch(&format!(
+                    "CREATE OR REPLACE TABLE {name} AS SELECT {distinct}{columns} FROM {read} \
+                     WHERE pnu IN (SELECT pnu FROM served{suffix});"
+                ))?;
+                true
+            }
+            None => false,
         };
-        connection.execute_batch(&format!("CREATE OR REPLACE TABLE {name} AS {body};"))?;
+        if !loaded {
+            connection.execute_batch(&format!("CREATE OR REPLACE TABLE {name} AS {empty};"))?;
+        }
         let count: i64 =
             connection.query_row(&format!("SELECT count(*) FROM {name}"), [], |row| {
                 row.get(0)
@@ -1459,6 +1400,9 @@ pub fn ensure_no_commit_tables(connection: &Connection) -> anyhow::Result<()> {
     Ok(())
 }
 
+mod regional;
+use regional::load_current_by_part;
+
 #[cfg(test)]
 mod test_reads;
 #[cfg(test)]
@@ -1474,5 +1418,7 @@ mod input_pnus_tests;
 /// The current-row rule a row set's spool is read and checked by, on synthetic rows: an editions
 /// table refuses two editions tied on its order, per group; a newest-per-key table refuses a key
 /// read twice.
+#[cfg(test)]
+mod regional_tests;
 #[cfg(test)]
 mod rule_tests;
