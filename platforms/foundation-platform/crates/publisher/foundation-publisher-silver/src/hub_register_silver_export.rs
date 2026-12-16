@@ -311,7 +311,7 @@ struct Chunk {
 
 /// Converts the member on `DuckDB` (W138): the reader frames each row (its line, a value's line
 /// break joined, a wrong width refused, the member's CRC) and appends it as it is; one `SELECT`
-/// maps every row on every thread the engine has, into Parquet parts of `rows_per_part` rows.
+/// a part maps its `rows_per_part` rows on every thread the engine has, into its Parquet part.
 fn convert<R: Read + Seek>(
     source: R,
     config: &Config,
@@ -352,13 +352,25 @@ fn convert<R: Read + Seek>(
     );
     let parts = stage.directory().join("parts");
     let part_key = output_name(&config.output(&format!("{attempt}/part-")));
-    connection
-        .execute_batch(&format!(
-            "COPY ({}) TO '{}' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (part))",
-            mapping_select(layout, config, sigungu_crosswalk, &part_key)?,
-            sql_path(&parts)?
-        ))
-        .context("DuckDB could not map the HUB rows")?;
+    // One part at a time, by its ordinals (the staged table holds them in order, so each part's
+    // scan skips the others' row groups): a single COPY … PARTITION_BY over every part held a
+    // buffer per open part at once and spilled past its 28.6 GiB temp ceiling on the 공동주택가격
+    // member (2026-12-16, five runs), never writing a part. The files are as that COPY left them:
+    // `part=<n>/data_0.parquet` without the `part` column.
+    let staged: u64 = connection.query_row("SELECT count(*) FROM staged", [], |row| row.get(0))?;
+    for number in 1..=staged.div_ceil(layout.rows_per_part) {
+        let first = (number - 1) * layout.rows_per_part + 1;
+        let last = number * layout.rows_per_part;
+        let dir = parts.join(format!("part={number}"));
+        std::fs::create_dir_all(&dir)?;
+        connection
+            .execute_batch(&format!(
+                "COPY (SELECT * EXCLUDE (part) FROM ({})) TO '{}' (FORMAT parquet, COMPRESSION zstd)",
+                mapping_select(layout, config, sigungu_crosswalk, &part_key, (first, last))?,
+                sql_path(&dir.join("data_0.parquet"))?
+            ))
+            .with_context(|| format!("DuckDB could not map the HUB rows of part {number}"))?;
+    }
     let extra: Vec<&String> = layout.extra_pnus.keys().collect();
     let counts = std::iter::once(if layout.parcel_link.is_some() {
         "0".to_owned()
@@ -559,6 +571,7 @@ fn mapping_select(
     config: &Config,
     sigungu_crosswalk: &SigunguCrosswalk,
     part_key: &str,
+    (first, last): (u64, u64),
 ) -> anyhow::Result<String> {
     let field = |name: &str| -> anyhow::Result<String> {
         let index = layout
@@ -646,7 +659,7 @@ fn mapping_select(
     ]);
     Ok(format!(
         "SELECT {} FROM (SELECT line, row, string_split(row, '|') AS f, \
-         (ordinal - 1) // {} + 1 AS part FROM staged)",
+         (ordinal - 1) // {} + 1 AS part FROM staged WHERE ordinal BETWEEN {first} AND {last})",
         columns.join(", "),
         layout.rows_per_part
     ))
