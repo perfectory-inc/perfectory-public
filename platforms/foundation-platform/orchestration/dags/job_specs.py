@@ -60,7 +60,7 @@ STARTED_BY = ("schedule", "inputs")
 DAGSTER_STAGES = ("airflow", "shadow", "proxied", "dagster")
 # The stages something implements (ADR-0431 §5). At `dagster` Dagster decides (orchestration/dagster/decide.py)
 # and Airflow builds no DAG; the deploy's drain and start-once (job_orchestrator.py), an operator's run-now,
-# the runs' lineage (lineage.py) and the operations map reach the job through Dagster (root ADR-0565, ADR-0583 §9).
+# and the operations map reach the job through Dagster (root ADR-0565, ADR-0583 §9).
 IMPLEMENTED_DAGSTER_STAGES = DAGSTER_STAGES
 # The stages in which Dagster runs the job's unit, and Dagster's decisions are compared with Airflow's
 # while Airflow still decides (root ADR-0458 §4).

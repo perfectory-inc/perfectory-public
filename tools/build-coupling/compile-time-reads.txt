@@ -11,12 +11,10 @@ platforms/foundation-platform/crates/collection/collection-domain/tests/package_
 platforms/foundation-platform/crates/collection/collection-domain/tests/source_slug_catalog_parity.rs:1
 platforms/foundation-platform/crates/foundation-contracts/tests/catalog_published_surface.rs:1
 platforms/foundation-platform/crates/foundation-contracts/tests/pnu_wire_contract.rs:1
-platforms/foundation-platform/crates/foundation-outbox/tests/lineage_publisher.rs:1
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/by_pnu_kind.rs:1
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/hub_lane_family.rs:2
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/naming.rs:1
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/tests/lakehouse_contract_artifact.rs:1
-platforms/foundation-platform/crates/lakehouse/lakehouse-domain/tests/lakehouse_lineage_event.rs:1
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/tests/lakehouse_quality_rules.rs:1
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/tests/onbid_contract.rs:1
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/tests/package_boundary.rs:1

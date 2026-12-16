@@ -32,7 +32,6 @@ tracing = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 foundation-shared-kernel = { workspace = true }
 foundation-contracts = { workspace = true }
-lakehouse-domain = { workspace = true }
 catalog-application = { workspace = true }
 catalog-domain = { workspace = true }
 catalog-infrastructure = { workspace = true }

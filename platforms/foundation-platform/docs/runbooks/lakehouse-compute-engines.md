@@ -243,37 +243,9 @@ promotion 을 막는 rule 을 `silver.industrial_complex` 와 `gold.complex_cata
 `check-lakehouse-quality-rules` 는 2026-06-22 self-verifying evidence-gate ceremony 정리에서 삭제되었다.)
 Great Expectations / Soda 같은 external runtime DQ framework 는 아직 없다.
 
-Lineage event contract 는
-[`docs/events/lineage/lakehouse-lineage-event.v1.example.json`](../events/lineage/lakehouse-lineage-event.v1.example.json)
-에 고정한다. 이 fixture 는 `foundation-platform.spark_run_summary.v1` 과 연결되는
-`foundation-platform.lakehouse_lineage_event.v1` 예시이며, `silver.industrial_complex` 입력에서
-`gold.complex_catalog` 출력으로 이어지는 source snapshot, quality metric, column lineage 를
-담는다. lineage event contract 검증은 publish 경로가 수행한다 —
-`foundation-outbox-publisher publish-lakehouse-lineage-event` 가 emit 전에
-`LakehouseLineagePublisher::validate_event` 로 artifact 를 검증한다. (별도 fixture shape gate 였던
-`check-lineage-contract` 는 2026-06-22 self-verifying evidence-gate ceremony 정리에서 삭제되었다.)
-넘겨받기(W103) 전까지 Spark 작업 `industrial_complex_silver_to_gold.py` 가 materialized write 성공 시
-`--lineage-output` 경로에 같은 schema 의 runtime lineage artifact 를 썼다; 판의 빌드는 그것을 쓰지 않는다. 아직 OpenLineage / Marquez receiver E2E 는 없다.
-
-Lineage artifact 를 endpoint 로 보내기 전에는 dry-run plan 을 먼저 생성한다.
-
-```bash
-FOUNDATION_PLATFORM_LAKEHOUSE_LINEAGE_PUBLISH_INPUT_PATH=target/lakehouse/smoke/summaries/gold_complex_catalog_lineage.json \
-FOUNDATION_PLATFORM_LAKEHOUSE_LINEAGE_PUBLISH_ENDPOINT="https://lineage.example.com/api/v1/lineage" \
-FOUNDATION_PLATFORM_LAKEHOUSE_LINEAGE_PUBLISH_PLAN_OUTPUT_PATH=target/lakehouse/lineage-publish-plan.json \
-cargo run -p foundation-outbox-publisher -- publish-lakehouse-lineage-event
-```
-
-실제 network emit 은 `FOUNDATION_PLATFORM_LAKEHOUSE_LINEAGE_PUBLISH_EXECUTE` 와
-`FOUNDATION_PLATFORM_LAKEHOUSE_LINEAGE_PUBLISH_CONFIRM_LINEAGE_NETWORK_EMIT` 를 둘 다 설정해야 열린다.
-Bearer token 이 필요한 endpoint 는 `FOUNDATION_PLATFORM_LAKEHOUSE_LINEAGE_PUBLISH_AUTH_TOKEN_ENV` 로
-process 환경변수 이름만 넘긴다. 이 명령은
-OpenLineage / Marquez receiver E2E 를 대체하지 않으며, production receiver URL 과 수신 검증은 별도
-운영 cutover 항목이다.
-
-Rust 경로에서는 `foundation-outbox::LakehouseLineagePublisher` 가 같은 event contract 를 검증한 뒤
-HTTPS 또는 loopback receiver 로 POST 할 수 있다. 이 publisher 도 production OpenLineage / Marquez
-receiver E2E 를 대체하지 않는다.
+자체 lineage 이벤트(`foundation-platform.lakehouse_lineage_event.v1`)와 그 발신 명령
+`publish-lakehouse-lineage-event`·`LakehouseLineagePublisher` 는 받는 곳(DataHub, 2026-12 제거 #2081)이
+사라진 뒤 2026-12-09 W137b 에서 지웠다. 실행 이력·계보는 Dagster 가 갖는다(root ADR-0609).
 
 Application orchestration 은 `lakehouse-application::RecordLakehouseBatchRun` use case 가 맡는다. 이 use case 는
 Spark stdout line 이나 `--summary-output` 파일에서 얻은 JSON 문자열을 받아 domain summary 로 파싱하고,

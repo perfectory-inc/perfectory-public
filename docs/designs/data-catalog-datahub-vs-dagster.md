@@ -119,7 +119,7 @@ DataHub 를 읽거나 쓰는 모든 곳과, 각 곳이 DataHub 에서 실제로 
 | 11 | `consoles/dawneer/web/src/components/CatalogSearch.tsx:67,142` | 4, 5 경유 | 검색 결과, 칸, 이웃 | 예 |
 | 12 | `consoles/dawneer/web/src/components/FlowDetails.tsx:78,301`, `lib/dataFlow.ts:537` | 링크 | DataHub 의 계보 페이지로 가는 "DataHub 계보" 링크 | 링크만 |
 | 13 | `compose.orchestration.yml:35-37` | 쓰기 | 모든 Airflow 실행의 **OpenLineage 끝점** | 예, 하루 ~700회 실행 |
-| 14 | PR #1432(열림, draft) `orchestration/dagster/lineage.py` | 쓰기 | Dagster 가 정하는 작업에 대한 같은 OpenLineage 보고 | 병합 안 됨 |
+| 14 | PR #1432(열림, draft) Dagster `lineage.py`(W137b 에서 지움: 받는 곳이 없어짐) | 쓰기 | Dagster 가 정하는 작업에 대한 같은 OpenLineage 보고 | 병합 안 됨 |
 | 15 | `infra/datahub/seed_declared_lineage.py` | 쓰기 | 선언된 파이프라인 그래프를 데이터셋 + "build" 작업으로 쓴다; 스스로를 임시 시드라 부른다(3번째 줄) | 손으로 |
 | 16 | `infra/datahub/recipes/data-contracts.yml` | 쓰기 | ODCS → 논리 데이터셋, 소유자, assertion | 손으로, 마지막 10-01 |
 | 17 | `infra/datahub/recipes/lakehouse-iceberg.yml` | 쓰기 | Iceberg 표 → 스키마, 스냅샷 | 손으로, 마지막 10-01 |
