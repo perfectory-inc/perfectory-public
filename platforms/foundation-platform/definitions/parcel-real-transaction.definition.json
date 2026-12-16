@@ -4,56 +4,6 @@
   "group": "parcel-real-transaction",
   "jobs": [
     {
-      "id": "gold_parcel_real_transaction_rebuild",
-      "dagster_group": "gold",
-      "scope": "changed-keys",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "Retired (root ADR-0635 B5 takeover; W146 deleted its Spark producer): the host Spark build of gold.parcel_real_transaction, whose job file is gone. The lane's AWS build (real_transaction_gold_stage) builds the versions table and follows legal-dong code changes through the one place-id bridge (root ADR-0646). Listed off, never to run again; the entry goes with the host retirement.",
-      "systemd_service": "foundation-gold-lane-rebuild@parcel-real-transaction.service",
-      "systemd_timer": null,
-      "state_paths": [],
-      "schedule": "50 9 * * *",
-      "started_by": "schedule",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 150,
-      "memory_max": "512M",
-      "memory_measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as the script foundation-gold-panel-rebuild.service runs (307M measured, 57 runs); Spark runs in its own capped container; systemd logs the peak of every run under this cap",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 5,
-          "p50": 2799,
-          "p90": 9008,
-          "max": 9008,
-          "timeouts": 1,
-          "from": "2026-11-10T21:26:44Z",
-          "to": "2026-11-12T15:28:13Z"
-        },
-        "open_exception": {
-          "why": "The first full build did not fit one unit and its growth will not either. Measured 2026-11-12 (12,094,440 rows from 13.5 million Silver deals): 17 시도 shards 8,309 s (the longest 963 s) after 233 s of inputs, then the commit 2,447 s (overwrite-diff 1,180 s, overwrite 1,268 s): about 11,000 s against the 9,000 s limit. The run of 10:23Z staged every shard and was stopped at 9,008 s in its commit; the next (13:01Z, the cut-over's gold step) read the stages back in 406 s and committed at 14:00:40Z. The build is staged by its plan (Stages, root ADR-0440), so a stopped run loses only the step in flight; but after the lane's first publish nothing starts the second unit before the next day's schedule (a retry would hold the whole spark pool twice in every other job's wait bound, job_specs.pool_starvation) (root ADR-0605 removed that bound; the limit stays), and the first unit ends as a timeout. The four earlier runs (1,921 s to 2,994 s) failed on driver memory before #1346 and #1361. No changed-keys run has been measured yet: the first is the schedule's of 2026-11-13 09:50Z.",
-          "tracked_by": "docs/roadmap/production-readiness.md (수집 run 당 상한): the build ends at a stage boundary by itself (a deadline pointer, as ADR-0391's Silver refresh) or leaves Spark with the Gold that moves to DuckDB (root ADR-0559); measure the changed-keys run after 2026-11-13 09:50Z and state it here"
-        },
-        "unmeasured_reason": "Not enabled and never to run again: the lane was taken over (root ADR-0564 §6-4), so no run of it is left to measure."
-      },
-      "pool": "spark",
-      "priority_weight": 20,
-      "retries": 0,
-      "pipeline_graph_edges": [],
-      "enabled": false,
-      "dagster_stage": "airflow",
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      },
-      "disabled_reason": "Off for good: the lane was taken over on AWS in B5 of the Basin move (root ADR-0635 addendum, ADR-0564 §6-4, W129; coordinator 2026-12-10) and gold_parcel_real_transaction_versions_build is its producer of gold.parcel_real_transaction, which reads the AWS Silver. This Spark build read Basin's silver.real_transaction, frozen since 2026-11-27. The region statistics it also wrote (gold.real_transaction_region_stats, read only by the Gold it replaced) stop with it: the versions build computes them inside each document (real_transaction_gold_stage region_stats.sql)."
-    },
-    {
       "id": "gold_parcel_real_transaction_versions_build",
       "dagster_group": "gold",
       "scope": "changed-keys",

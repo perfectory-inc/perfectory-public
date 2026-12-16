@@ -49,7 +49,7 @@ class EveryFailingUnitHasAnOwnerAndARunbook(unittest.TestCase):
                 problems.append(f"{path.name}: Documentation= must name a runbook under {RUNBOOK_PREFIX}docs/runbooks/")
             elif not (PLATFORM / runbooks[0].removeprefix(RUNBOOK_PREFIX)).is_file():
                 problems.append(f"{path.name}: its runbook {runbooks[0]} is not in the release")
-        self.assertGreater(checked, 40, "the scan found the units")
+        self.assertGreater(checked, 30, "the scan found the units")
         self.assertEqual(problems, [])
 
     def test_every_listed_owner_owns_a_unit(self):

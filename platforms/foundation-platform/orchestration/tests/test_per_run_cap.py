@@ -250,8 +250,10 @@ class TheGuardRefuses(unittest.TestCase):
         # on AWS since B5 of the Basin move (W129, 2026-12-10), so no host job reads those Silver tables any more: the
         # replay gives the retired factories Spark rebuild (off, no AWS lane) one of the nearby Gold's edges.
         jobs = copy.deepcopy(real_jobs())
-        gold = next(job for job in jobs["jobs"] if job["id"] == "gold_parcel_factories_rebuild")
-        gold.update(enabled=False, pipeline_graph_edges=["silver-airport-to-gold-parcel-nearby-versions"])
+        gold = {**copy.deepcopy(next(job for job in jobs["jobs"] if job["id"] == "gold_parcel_regulation_zones_rebuild")),
+                "id": "gold_parcel_factories_rebuild", "enabled": False,
+                "pipeline_graph_edges": ["silver-airport-to-gold-parcel-nearby-versions"]}
+        jobs["jobs"].append(gold)
         loader = next(job for job in jobs["aws_jobs"] if job["id"] == "data_go_kr_file_data")
         jobs["aws_jobs"].remove(loader)
         jobs["jobs"].append({**loader, "enabled": True,
@@ -268,8 +270,10 @@ class TheGuardRefuses(unittest.TestCase):
         # Silver was taken over on AWS (W129: ownership 2026-12-04, the 실거래 kind 2026-12-10), so no host job reads it
         # any more: the replay gives the retired 실거래 Spark rebuild one edge of it back as the reader.
         jobs = copy.deepcopy(real_jobs())
-        gold = next(job for job in jobs["jobs"] if job["id"] == "gold_parcel_real_transaction_rebuild")
-        gold.update(enabled=False, pipeline_graph_edges=["silver-land-ownership-to-gold-parcel-real-transaction-versions"])
+        gold = {**copy.deepcopy(next(job for job in jobs["jobs"] if job["id"] == "gold_parcel_regulation_zones_rebuild")),
+                "id": "gold_parcel_real_transaction_rebuild", "enabled": False,
+                "pipeline_graph_edges": ["silver-land-ownership-to-gold-parcel-real-transaction-versions"]}
+        jobs["jobs"].append(gold)
         loader = next(job for job in jobs["aws_jobs"] if job["id"] == "silver_refresh_land_ownership")
         jobs["aws_jobs"].remove(loader)
         jobs["jobs"].append({**loader, "enabled": True})

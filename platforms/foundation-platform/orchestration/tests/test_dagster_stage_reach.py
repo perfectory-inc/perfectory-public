@@ -104,6 +104,10 @@ class OneRuleForAMissedTick(unittest.TestCase):
         by_id = {job["id"]: job for job in jobs["jobs"]}
         requeued = [job_id for job_id in job_specs.requeued(jobs, reconciler) if not by_id[job_id].get("takes_turns")]
         candidates = [job_id for job_id in requeued if by_id[job_id].get("dagster_stage") != "dagster"]
+        if not candidates:
+            # Every job the reconciler requeues is Dagster's now; one is put back with Airflow to be caught up.
+            by_id[requeued[0]]["dagster_stage"] = "airflow"
+            candidates = [requeued[0]]
         now = datetime.datetime(2099, 1, 2, tzinfo=datetime.UTC).timestamp()
 
         def owed():

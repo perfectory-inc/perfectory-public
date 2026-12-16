@@ -4,55 +4,6 @@
   "group": "parcel-public-auction",
   "jobs": [
     {
-      "id": "gold_public_auction_rebuild",
-      "dagster_group": "gold",
-      "scope": "full",
-      "full_reason": "Each daily build overwrites the whole 공매 Gold: the producer reads its item, photo and document Silver whole (onbid_public_auction_silver_to_gold.lane_inputs), those change every hour, so the plan is full every day (2026-10-28 21:35: \"changed, and the producer does not map a change there to PNUs\").",
-      "full_cost": "measured 2026-10-28 21:38 (journal and read-only Trino $snapshots): 143 s, 4,713 rows, 1.30 MB written (100%); 2026-10-28 00:40 511 s for 4,613 rows.",
-      "full_tracked_by": "justified while gold.parcel_public_auction is under 10,000 rows and its run under 10 minutes: the run is mostly Spark start and the lineage walk (about 85 s, root ADR-0312), which a partial build pays too; past either bound, map the item Silver's appended rows to PNUs (root ADR-0312 §2)",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "Retired (root ADR-0635 B5 takeover; W146 deleted its Spark producer): the host Spark build of gold.parcel_public_auction, whose job file is gone. The lane's AWS build (onbid_kind_stage) builds the versions table and follows legal-dong code changes through the one place-id bridge (root ADR-0646). Listed off, never to run again; the entry goes with the host retirement.",
-      "systemd_service": "foundation-gold-public-auction-rebuild.service",
-      "systemd_timer": null,
-      "state_paths": [],
-      "schedule": "35 21 * * *",
-      "started_by": "schedule",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 65,
-      "memory_max": "512M",
-      "memory_measured_peak": "308M",
-      "memory_measured": "journal `memory peak` 2026-10-18..11-08, 20 runs, highest 2026-11-08 (foundation-gold-public-auction-rebuild)",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 15,
-          "p50": 264,
-          "p90": 541,
-          "max": 543,
-          "timeouts": 0,
-          "from": "2026-10-24T07:36:42Z",
-          "to": "2026-11-03T15:50:32Z"
-        }
-      },
-      "pool": "spark",
-      "priority_weight": 20,
-      "retries": 0,
-      "pipeline_graph_edges": [],
-      "enabled": false,
-      "dagster_stage": "airflow",
-      "expected_outcome": {
-        "changes_within_hours": 54,
-        "basis": "it rebuilds once a day from an hourly-changing collection; two daily turns. measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed 12 of 14 runs, longest gap 48.0 h."
-      },
-      "disabled_reason": "Off for good: the lane was taken over on AWS in B5 of the Basin move (root ADR-0635 addendum, ADR-0564 §6-4, W136; the verdict is the T17 compare) and gold_public_auction_versions_build is its producer of gold.parcel_public_auction. Nothing turns it on; the entry is deleted once a release that lists it off is live (the release activation refuses a candidate that drops an enabled job)."
-    },
-    {
       "id": "gold_public_auction_versions_build",
       "dagster_group": "gold",
       "scope": "changed-keys",

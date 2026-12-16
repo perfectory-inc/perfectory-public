@@ -227,7 +227,7 @@ class PackOperator(OperatorHarness):
         # shared with and was killed at 8 h. A job of the pool, while it runs, counts for every other
         # start this script makes.
         result, _ = self.run_operator("parcel-tiles", "rehearse", "bake", *fresh(),
-                                      activating=["foundation-lakehouse-maintenance.service"])
+                                      activating=["foundation-gold-kind-rebuild.service"])
         self.assertEqual(result.returncode, 75, result.stderr)
 
     def test_a_job_is_started_from_the_console_not_here(self):
