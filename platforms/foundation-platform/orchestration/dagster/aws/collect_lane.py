@@ -68,10 +68,12 @@ import tempfile
 import typing
 import urllib.parse
 
-# Beside this file: the shared redaction of what a subprocess printed (redact.py, W130) and each lane's Rust version
-# (code_versions.py, root ADR-0653).
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+# The shared redaction of what a subprocess printed (orchestration/redact.py, W130).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from redact import redact  # noqa: E402
+
+# Each lane's Rust version (root ADR-0653), beside this file.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import catalog_tokens  # noqa: E402
 import code_versions  # noqa: E402
 
@@ -203,7 +205,7 @@ def description(job_id, lane, job_list=None):
 
 
 def _beside(module):
-    """A module of this directory's (job_code_version, redact), imported by name."""
+    """A module of this directory's (job_code_version), imported by name."""
     here = str(pathlib.Path(__file__).resolve().parent)
     if here not in sys.path:
         sys.path.insert(0, here)
