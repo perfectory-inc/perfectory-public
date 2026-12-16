@@ -70,15 +70,15 @@ class EveryPerRunComposeProjectIsCleanedUp(unittest.TestCase):
     def test_every_per_run_project_has_its_cleanup(self):
         problems, scripts = per_run_project_problems()
         self.assertEqual(problems, [])
-        self.assertTrue({"gold-panel-rebuild.sh", "lakehouse-maintenance.sh", "parcel-tile-bake.sh"} <= scripts, scripts)
+        self.assertTrue({"gold-panel-rebuild.sh", "parcel-tile-bake.sh"} <= scripts, scripts)
 
     def test_a_unit_without_the_cleanup_or_an_unknown_prefix_is_refused(self):
         unit = UNITS / "foundation-gold-unit-price-rebuild.service"
         stripped = re.sub(r"(?m)^ExecStopPost=.*\n", "", unit.read_text(encoding="utf-8"))
         problems, _ = per_run_project_problems(lambda path: stripped if path == unit else path.read_text(encoding="utf-8"))
         self.assertEqual(len(problems), 1, problems)
-        script = PLATFORM / "scripts/ops/lakehouse-maintenance.sh"
-        renamed = script.read_text(encoding="utf-8").replace('"foundation-lakehouse-maintenance-${INVOCATION_ID}"',
+        script = PLATFORM / "scripts/ops/gold-panel-rebuild.sh"
+        renamed = script.read_text(encoding="utf-8").replace('"foundation-gold-rebuild-${INVOCATION_ID}"',
                                                             '"foundation-other-${INVOCATION_ID}"')
         problems, _ = per_run_project_problems(lambda path: renamed if path == script else path.read_text(encoding="utf-8"))
         self.assertEqual(len(problems), 1, problems)
@@ -89,9 +89,9 @@ class EveryJobCleansUpWithItsOwnRelease(unittest.TestCase):
         self.assertEqual(cleanup_problems(), [])
 
     def test_a_cleanup_through_current_is_refused(self):
-        unit = UNITS / "foundation-lakehouse-maintenance.service"
+        unit = UNITS / "foundation-gold-panel-rebuild.service"
         planted = unit.read_text(encoding="utf-8").replace(
-            PINNED + " lakehouse-maintenance.sh", CURRENT_OPS + "lakehouse-maintenance.sh cleanup")
+            PINNED + " gold-panel-rebuild.sh", CURRENT_OPS + "gold-panel-rebuild.sh cleanup")
         self.assertNotEqual(planted, unit.read_text(encoding="utf-8"))
         problems = cleanup_problems(lambda path: planted if path == unit else path.read_text(encoding="utf-8"))
         self.assertEqual(len(problems), 1, problems)

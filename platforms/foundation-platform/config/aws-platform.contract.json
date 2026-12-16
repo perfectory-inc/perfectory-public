@@ -3165,7 +3165,7 @@
         "env_prefix": "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_ADDRESS_SOURCE",
         "beat": "industryland-or-kr.contract.json#/address_source/beat",
         "size": "medium",
-        "handover": "handoff",
+        "handover": "none",
         "state": "ledger",
         "secrets": [],
         "environment": {},

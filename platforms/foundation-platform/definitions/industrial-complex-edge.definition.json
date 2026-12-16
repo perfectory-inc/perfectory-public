@@ -2,56 +2,6 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "industrial-complex-edge",
-  "jobs": [
-    {
-      "id": "industrial_complex_edge_export",
-      "dagster_group": "gold",
-      "scope": "changed-keys",
-      "interruptible": false,
-      "commits": "at_end",
-      "description": "The industrial-complex edge (root ADR-0456; its own job since root ADR-0563 §3; scripts/ops/industrial-complex-edge-export.sh): the publisher reads the current rows of gold.industrial_complex_profile and gold.complex_document_facts, writes a create-only profile only for the complexes whose content hash differs from the one the edge index holds, and publishes a new index generation only when an entry changed (`changed`); otherwise it writes nothing (`unchanged`). No Spark, so it holds no spark slot: started when a build of the catalog (gold_complex_catalog_versions_build) or a run of the fact job (a complex's document facts) says it changed its table, and daily as the fallback for a hand-rebuilt Gold (root ADR-0171). A stopped run leaves profiles no index points at; the next run finds them byte-identical and publishes the index.",
-      "systemd_service": "foundation-industrial-complex-edge-export.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-platform/industrial-complex-edge"
-      ],
-      "schedule": "10 7 * * *",
-      "started_by": "inputs",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 15,
-      "memory_max": "1G",
-      "memory_measured": "no run yet (new 2026-11-13, root ADR-0563 §3); the same publisher command ran inside foundation-lineage-stewardship.service under its 512M cap (308M measured, 23 runs) with the catalog's rows alone; sized as it now also holds every complex's document facts while it hashes, below the outbox publisher's native peak (770M measured); systemd logs the peak of every run under this cap",
-      "disk_max": "4G",
-      "disk_measured": "not measured: computed bound for a job whose command opens a DuckDB stage over tables of thousands to millions of rows (its stage database and staged files). The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": null,
-        "first_run": {
-          "estimate_seconds": 120,
-          "estimated_from": "computed (root ADR-0386): the same command as a step of lineage_stewardship, whose whole run with no lineage work took 222 s at p50 (30 runs, its measured_run_seconds); the export reads two Gold tables of one row per complex and the index, hashes each row, and writes only the changed complexes' profiles, eight at a time; its first run under this job writes the profiles of the complexes whose document facts were folded since the last lineage run (one on 2026-11-13)"
-        },
-        "unmeasured_reason": "switched off on the host in B5 of the Basin move (root ADR-0635 addendum, W129): its runs are its AWS lane's."
-      },
-      "pool": "default_pool",
-      "priority_weight": 4,
-      "retries": 0,
-      "pipeline_graph_edges": [
-        "gold-complex-catalog-versions-to-industrial-complex-edge-documents",
-        "gold-complex-document-facts-to-industrial-complex-edge-documents"
-      ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when a complex's Gold row or its document facts change; a complex's region codes change a few times a year and facts arrive with new notices. That it keeps finishing is the done bound."
-      },
-      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W129): its Gold lives in the Lakekeeper catalog and its export runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, handover none); the host has no route to that catalog."
-    }
-  ],
   "assets": [
     {
       "id": "industrial-complex-edge-documents",
@@ -74,7 +24,6 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/scripts/ops/industrial-complex-edge-export.sh",
         "export-industrial-complex-gold-profiles"
       ],
       "description": "판을 쌓는 표의 현재 행(계약의 규칙, 루트 ADR-0267)이 프로필의 본문이고 목록의 항목이다. 내용 해시가 바뀐 단지만 다시 쓴다."
@@ -85,10 +34,24 @@
       "relation": "feeds",
       "status": "partial",
       "via": [
-        "platforms/foundation-platform/scripts/ops/industrial-complex-edge-export.sh",
         "export-industrial-complex-gold-profiles"
       ],
       "description": "단지의 현재 문서 사실이 프로필의 document_facts 가 된다. 사실이 바뀐 단지는 내용 해시가 달라져 그 단지만 다시 쓴다."
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "industrial_complex_edge_export",
+      "dagster_group": "gold",
+      "description": "The industrial-complex edge (root ADR-0456; its own job since root ADR-0563 §3; scripts/ops/industrial-complex-edge-export.sh): the publisher reads the current rows of gold.industrial_complex_profile and gold.complex_document_facts, writes a create-only profile only for the complexes whose content hash differs from the one the edge index holds, and publishes a new index generation only when an entry changed (`changed`); otherwise it writes nothing (`unchanged`). No Spark, so it holds no spark slot: started when a build of the catalog (gold_complex_catalog_versions_build) or a run of the fact job (a complex's document facts) says it changed its table, and daily as the fallback for a hand-rebuilt Gold (root ADR-0171). A stopped run leaves profiles no index points at; the next run finds them byte-identical and publishes the index.",
+      "pipeline_graph_edges": [
+        "gold-complex-catalog-versions-to-industrial-complex-edge-documents",
+        "gold-complex-document-facts-to-industrial-complex-edge-documents"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when a complex's Gold row or its document facts change; a complex's region codes change a few times a year and facts arrive with new notices. That it keeps finishing is the done bound."
+      }
     }
   ]
 }

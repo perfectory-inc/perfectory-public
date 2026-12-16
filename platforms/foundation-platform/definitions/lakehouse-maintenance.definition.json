@@ -2,58 +2,6 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "lakehouse-maintenance",
-  "jobs": [
-    {
-      "id": "lakehouse_maintenance",
-      "dagster_group": "operations",
-      "scope": "new-objects",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "Compact and expire every table of the lakehouse contract artifact under the snapshot retention of root ADR-0237 (30 days, 12 month ends, every year end), the least recently maintained first, in one Spark run (infra/lakehouse/spark/jobs/lakehouse_maintenance.py --all-tables, root ADR-0238). It starts no table after the maintenance contract's deadline; a table it does not reach is first at the next run. Compaction takes only the small files writes left since the last compaction (a table under the contract's trigger is skipped, and Iceberg leaves files already near the target alone); expiry and the file counts read metadata only (2026-10-29: 48 tables, compaction ran in three of them and read 15, 278 and 0 files). Its volume is therefore what the writers wrote: on 2026-10-26 it rewrote all of gold.parcel_panel because a copy-on-write MERGE had just rewritten all of it (root ADR-0344). Expiry keeps every snapshot a tag names; a reader that needs one older than 30 days pins it with its own tag (snapshot_expiry.reader_pins, root ADR-0338), and the run refuses a table where a bake pin or served state the host holds would expire. It changes no rows, so it starts nothing downstream.",
-      "systemd_service": "foundation-lakehouse-maintenance.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-jobs/metrics"
-      ],
-      "schedule": "30 4 * * *",
-      "started_by": "schedule",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 160,
-      "memory_max": "512M",
-      "memory_measured_peak": "308M",
-      "memory_measured": "journal `memory peak` 2026-10-18..11-08, 33 runs, highest 2026-11-08 (foundation-lakehouse-maintenance)",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 19,
-          "p50": 847,
-          "p90": 2674,
-          "max": 4968,
-          "timeouts": 0,
-          "from": "2026-10-16T04:36:19Z",
-          "to": "2026-11-03T15:50:32Z"
-        }
-      },
-      "pool": "spark",
-      "priority_weight": 10,
-      "retries": 0,
-      "pipeline_graph_edges": [],
-      "reads_data_contracts": true,
-      "enabled": false,
-      "disabled_reason": "retired: replaced by the AWS maintenance lane (orchestration/dagster/aws/maintenance.py, root ADR-0632: Iceberg's own compaction and expiry of every Lakekeeper table an AWS lane materializes, at lakehouse-maintenance.contract.json aws.beat). The tables only this job reached are the old catalog's, which no job writes any more. Deleted in the host-removal PR (coordinator 2026-12-10, msg_c1207a4f4874).",
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "An operation, not a data producer: `unchanged` is its normal outcome. That it keeps finishing is the done bound."
-      }
-    }
-  ],
   "host_memory": {
     "lakehouse_maintenance": [
       {
