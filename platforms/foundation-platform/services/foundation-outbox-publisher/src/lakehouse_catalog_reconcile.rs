@@ -61,7 +61,7 @@ use iceberg::{
 };
 use lakehouse_domain::naming::naming_registry;
 use lakehouse_domain::{
-    industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract, CURRENT_TABLES,
+    current_tables, industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
 };
 use lakehouse_infrastructure::iceberg_rest_catalog::{rebuild_branch, REBUILD_MARK};
 use lakehouse_infrastructure::{
@@ -222,7 +222,7 @@ fn table_properties(
     contract: &LakehouseTableContract,
 ) -> BTreeMap<String, String> {
     let mut properties = declared.clone();
-    if CURRENT_TABLES
+    if current_tables()
         .iter()
         .any(|current| current.table_name == contract.table_name)
     {

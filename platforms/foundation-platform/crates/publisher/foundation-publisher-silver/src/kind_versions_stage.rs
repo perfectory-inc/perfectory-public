@@ -979,7 +979,7 @@ pub(crate) fn current_rows_query(
         latest.keep_ties,
         "{table} forbids ties on its key; read it as a row set, whose spool checks them"
     );
-    let read = with_contract_columns(connection, contract, &source.of(table)?)?;
+    let read = with_contract_columns(connection, contract, &source.current(table)?)?;
     Ok(latest.current_rows_sql(&read, columns, filter))
 }
 
@@ -1128,7 +1128,7 @@ fn spool_row_set(
         // columns that tell one ride along and the spool is checked: a key read twice, or two
         // editions of one group chosen.
         let rule = CurrentRule::of(contract)?;
-        let pinned = source.of(set.source)?;
+        let pinned = source.current(set.source)?;
         // A column the table gained after the pinned snapshot reads as NULL there.
         let read = with_contract_columns(connection, contract, &pinned)?;
         for column in &rule.carried {
@@ -1258,7 +1258,7 @@ fn spool_regional_row_set(
     let (_, rule) = regional_rule(set)?;
     let contract = contract(set.source)?;
     // A column the table gained after the pinned snapshot reads as NULL there.
-    let read = with_contract_columns(connection, contract, &source.of(set.source)?)?;
+    let read = with_contract_columns(connection, contract, &source.current(set.source)?)?;
     let at_suffix = |text: &str| fill(text, &[("suffix", suffix)]);
     let kept = set
         .columns

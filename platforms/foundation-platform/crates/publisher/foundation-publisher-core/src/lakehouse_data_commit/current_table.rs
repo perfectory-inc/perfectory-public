@@ -8,12 +8,9 @@ use iceberg::{
     transaction::{ApplyTransactionAction, Transaction},
 };
 use lakehouse_domain::{ComputedCurrentTable, LakehouseTableContract};
+pub use lakehouse_domain::{CURRENT_OF_PROPERTY, CURRENT_SNAPSHOT_PROPERTY};
 
 use super::{LakehouseDataCommitter, StagedFile};
-
-/// The property of a current table that names the snapshot of its parent its rows stand at
-/// (root ADR-0656): the commit that follows the parent sets it, and the next one reads it.
-pub const CURRENT_OF_PROPERTY: &str = "foundation.current-of-snapshot";
 
 /// What keeps a versioned table's current table (`<table>__current`, root ADR-0656, SSOT item 2) at
 /// its parent's head. Called after every append to a table that keeps one: the core has no SQL
@@ -75,35 +72,38 @@ impl LakehouseDataCommitter {
         head: i64,
         after: Option<i64>,
         files: &[StagedFile],
-    ) {
+    ) -> anyhow::Result<()> {
         let appended: Vec<PathBuf> = files
             .iter()
             .map(|staged| staged.local_path.clone())
             .collect();
         self.follow_all(contract, Some(head), after, &appended)
-            .await;
+            .await
     }
 
     /// Brings `contract`'s current table to its table's head and recomputes the computed tables that
     /// read it, when they stand behind: a run that committed nothing (a lane whose source has no new
     /// release, a day that moved) still builds them.
-    pub async fn follow_current_of(&self, contract: &LakehouseTableContract) {
-        self.follow_all(contract, None, None, &[]).await;
+    ///
+    /// # Errors
+    /// When the current table cannot follow or a computed table cannot be computed again.
+    pub async fn follow_current_of(&self, contract: &LakehouseTableContract) -> anyhow::Result<()> {
+        self.follow_all(contract, None, None, &[]).await
     }
 
+    /// The run fails when a current table cannot follow (root ADR-0656): its parent's append stays
+    /// committed, the current table stands behind it, and readers read the rule over the history
+    /// until a later run of the lane brings it along (it then chooses every key again).
     async fn follow_all(
         &self,
         contract: &LakehouseTableContract,
         head: Option<i64>,
         after: Option<i64>,
         appended: &[PathBuf],
-    ) {
+    ) -> anyhow::Result<()> {
         let Some(keeper) = keeper() else {
-            return;
+            return Ok(());
         };
-        // temporary (root ADR-0656 §shadow): while the current tables are compared, a failure to
-        // follow is reported and leaves them behind, and the next commit or run builds them again;
-        // the run does not fail for it. At the switch this is the run's error.
         if let Some(current) = contract.current_table() {
             let head = match head {
                 Some(head) => Ok(Some(head)),
@@ -120,21 +120,21 @@ impl LakehouseDataCommitter {
                 Ok(None) => Ok(()),
                 Err(error) => Err(error),
             };
-            if let Err(error) = followed {
-                eprintln!(
-                    "WARNING {} did not follow {}: {error:#}",
+            followed.with_context(|| {
+                format!(
+                    "{} did not follow {}",
                     current.table_name, contract.table_name
-                );
-            }
+                )
+            })?;
         }
         for computed in contract.computed_current_tables() {
-            if let Err(error) = self.compute_from(keeper.as_ref(), computed).await {
-                eprintln!(
-                    "WARNING {} was not computed again: {error:#}",
-                    computed.contract.table_name
-                );
-            }
+            self.compute_from(keeper.as_ref(), computed)
+                .await
+                .with_context(|| {
+                    format!("{} was not computed again", computed.contract.table_name)
+                })?;
         }
+        Ok(())
     }
 
     /// Recomputes `computed` ([`CurrentRows::compute`]) when an input head or the run's day moved
@@ -208,10 +208,17 @@ impl LakehouseDataCommitter {
         let only = (rows_of(after) && !appended.is_empty()).then_some(appended);
         keeper.follow(parent, current, head, only).await?;
         let table = self.load(name).await?;
+        // A current table of no row may hold no snapshot: readers then read the rule (no pin).
+        let left = table.metadata().current_snapshot_id();
         let transaction = Transaction::new(&table);
-        transaction
+        let marks = transaction
             .update_table_properties()
-            .set(CURRENT_OF_PROPERTY.to_owned(), head.to_string())
+            .set(CURRENT_OF_PROPERTY.to_owned(), head.to_string());
+        let marks = match left {
+            Some(left) => marks.set(CURRENT_SNAPSHOT_PROPERTY.to_owned(), left.to_string()),
+            None => marks,
+        };
+        marks
             .apply(transaction)?
             .commit(self.catalog.as_ref())
             .await

@@ -9,6 +9,9 @@
 //!
 //! stdin: one JSON object per line, `{"table": "<namespace>.<name>", "sql": "... {source} | {table}
 //! ...", "snapshot_id": <optional>}`.
+//! `{current}` is the table's current rows at that snapshot (root ADR-0656): its current table at the
+//! snapshot whose rows are the table's there, when one stands there, else its contract's rule over
+//! `{source}`; the table itself when it keeps no versions per key.
 //! Answers, in the file `--answers` names (`answers_file`; stdout is the process's log): one JSON
 //! object per query, in the order asked: `{"table", "snapshot_id", "rows": [{...}]}`;
 //! `"absent": true` and no rows when the catalog has no such table (the SQL is not run); `snapshot_id`
@@ -31,6 +34,7 @@ use foundation_shared_kernel::settings;
 const WORK_ENV: &str = foundation_shared_kernel::settings::names::LAKEHOUSE_QUERY_WORK;
 const SOURCE: &str = "{source}";
 const TABLE: &str = "{table}";
+const CURRENT: &str = "{current}";
 
 #[derive(Debug, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -39,6 +43,11 @@ struct Query {
     sql: String,
     #[serde(default)]
     snapshot_id: Option<i64>,
+    /// A condition on the table's rows that `{current}` keeps (a part of the key, so it keeps the
+    /// same keys before the rule and after it): inside the rule over `{source}`, which then ranks
+    /// only those rows.
+    #[serde(default)]
+    filter: Option<String>,
 }
 
 #[derive(Debug, Default, Eq, PartialEq, Serialize)]
@@ -69,20 +78,60 @@ fn query(line: &str) -> anyhow::Result<Option<Query>> {
             query.table
         );
     }
-    if !query.sql.contains(SOURCE) && !query.sql.contains(TABLE) {
+    if ![SOURCE, TABLE, CURRENT]
+        .iter()
+        .any(|placeholder| query.sql.contains(placeholder))
+    {
         bail!(
-            "the query of {} reads neither {SOURCE} nor {TABLE}",
+            "the query of {} reads none of {SOURCE}, {TABLE} and {CURRENT}",
             query.table
         );
     }
     Ok(Some(query))
 }
 
-/// The SQL `DuckDB` runs: `{source}` is the table at `snapshot`, `{table}` the table as it is.
-fn statement(query: &Query, snapshot: Option<i64>) -> anyhow::Result<String> {
+/// The SQL `DuckDB` runs: `{source}` is the table at `snapshot`, `{table}` the table as it is, and
+/// `{current}` its current rows: the current table at `current` (its snapshot that stands at
+/// `snapshot`), else the contract's rule over `{source}`.
+fn statement(query: &Query, snapshot: Option<i64>, current: Option<i64>) -> anyhow::Result<String> {
+    let at = source(&query.table, snapshot)?;
+    let filter = query.filter.as_deref().unwrap_or("TRUE");
+    let current_rows = if query.sql.contains(CURRENT) {
+        let contract =
+            lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(&query.table);
+        match (
+            contract.and_then(lakehouse_domain::LakehouseTableContract::current_table),
+            current,
+        ) {
+            (Some(kept), Some(pin)) => format!(
+                "(SELECT * FROM {} WHERE {filter})",
+                foundation_publisher_silver::duckdb_parquet_stage::table_at(
+                    kept.table_name.as_str(),
+                    // The snapshot the current table's last follow left, read this run a moment
+                    // before.
+                    lakehouse_infrastructure::SnapshotPin::head(pin),
+                )?
+            ),
+            _ => match contract
+                .and_then(lakehouse_domain::LakehouseTableContract::current_rows_sql_template)
+            {
+                Some(template) => format!(
+                    "({})",
+                    template
+                        .replace("{columns}", "*")
+                        .replace("{filter}", filter)
+                        .replace(SOURCE, &at)
+                ),
+                None => format!("(SELECT * FROM {at} WHERE {filter})"),
+            },
+        }
+    } else {
+        String::new()
+    };
     Ok(query
         .sql
-        .replace(SOURCE, &source(&query.table, snapshot)?)
+        .replace(CURRENT, &current_rows)
+        .replace(SOURCE, &at)
         .replace(TABLE, &source(&query.table, None)?))
 }
 
@@ -115,8 +164,22 @@ pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
                 Err(error) => answer.error = Some(format!("{error:#}")),
             },
         }
+        // The current table read for `{current}`, where it stands at the snapshot answered.
+        let mut current = None;
+        if let (true, Some(snapshot), Some(contract)) = (
+            asked.sql.contains(CURRENT) && !answer.absent && answer.error.is_none(),
+            answer.snapshot_id,
+            lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(&asked.table),
+        ) {
+            match reader.current_pin(contract, snapshot).await {
+                Ok(pin) => current = pin,
+                Err(error) => answer.error = Some(format!("{error:#}")),
+            }
+        }
         if !answer.absent && answer.error.is_none() {
-            match statement(&asked, answer.snapshot_id).and_then(|sql| reader.json_rows(&sql)) {
+            match statement(&asked, answer.snapshot_id, current)
+                .and_then(|sql| reader.json_rows(&sql))
+            {
                 Ok(rows) => answer.rows = rows,
                 Err(error) => answer.error = Some(format!("{error:#}")),
             }
@@ -138,6 +201,7 @@ mod tests {
                 table: "silver.parcels".to_owned(),
                 sql: "SELECT count(*) AS n FROM {source}".to_owned(),
                 snapshot_id: None,
+                filter: None,
             })
         );
         assert_eq!(query("  ")?, None);
@@ -161,13 +225,14 @@ mod tests {
             table: "silver.parcels".to_owned(),
             sql: "DESCRIBE SELECT * FROM {source}".to_owned(),
             snapshot_id: None,
+            filter: None,
         };
         assert_eq!(
-            statement(&asked, Some(42))?,
+            statement(&asked, Some(42), None)?,
             "DESCRIBE SELECT * FROM (SELECT * FROM lakehouse.silver.parcels AT (VERSION => 42))"
         );
         assert_eq!(
-            statement(&asked, None)?,
+            statement(&asked, None, None)?,
             "DESCRIBE SELECT * FROM lakehouse.silver.parcels"
         );
         let schema = Query {
@@ -175,7 +240,7 @@ mod tests {
             ..asked
         };
         assert_eq!(
-            statement(&schema, Some(42))?,
+            statement(&schema, Some(42), None)?,
             "DESCRIBE lakehouse.silver.parcels",
             "the table's current schema, whatever snapshot is answered"
         );

@@ -1360,6 +1360,40 @@ pub(crate) async fn planned_inputs(
     })
 }
 
+/// The current tables a run reads beside its inputs (root ADR-0656): for each pinned input that
+/// keeps one, the snapshot of its current table that holds the input's current rows at its pin
+/// (`IcebergRestCatalog::load_current_pin`), under the current table's name. They are no pins of
+/// the build (the current table's rows are its input's at that pin): the run's `NearbyPins` carry
+/// them, and an input without one is read by its rule over its history.
+///
+/// # Errors
+/// The catalog does not answer.
+pub(crate) async fn current_pins(
+    catalog: &IcebergRestCatalog,
+    pins: &BTreeMap<String, i64>,
+) -> anyhow::Result<BTreeMap<String, i64>> {
+    let mut currents = BTreeMap::new();
+    for (input, pin) in pins {
+        let Some(contract) =
+            lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(input)
+        else {
+            continue;
+        };
+        let Some(current) = contract.current_table() else {
+            continue;
+        };
+        match catalog.load_current_pin(contract, *pin).await? {
+            Some(snapshot) => {
+                currents.insert(current.table_name.to_string(), snapshot);
+            }
+            None => println!(
+                "current-table-behind input={input} pin={pin}: its rule is read over its history"
+            ),
+        }
+    }
+    Ok(currents)
+}
+
 /// The inputs whose pin moved from `base`'s, and every input `base` does not pin.
 pub(crate) fn moved(base: &Base, pins: &BTreeMap<String, i64>) -> BTreeSet<String> {
     pins.iter()

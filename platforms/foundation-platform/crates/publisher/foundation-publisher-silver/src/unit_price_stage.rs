@@ -299,7 +299,11 @@ pub(crate) fn current_prices(
     let latest = contract
         .current_row_latest()
         .with_context(|| format!("{PRICE_SOURCE} keeps no versions per key"))?;
-    let read = with_contract_columns(connection, contract, &source.of(PRICE_SOURCE.as_str())?)?;
+    let read = with_contract_columns(
+        connection,
+        contract,
+        &source.current(PRICE_SOURCE.as_str())?,
+    )?;
     Ok(latest.current_rows_sql(&read, columns, "TRUE"))
 }
 

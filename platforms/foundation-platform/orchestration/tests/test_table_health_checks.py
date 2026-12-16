@@ -63,12 +63,16 @@ class TheTableChecks(unittest.TestCase):
 
         def read(asked):
             answers = []
-            for table, sql, _snapshot in asked:
-                queries.append((table, sql))
+            for table, sql, _snapshot, *part in asked:
+                # A query and the part its {current} keeps (the line's `filter`).
+                queries.append((table, sql + " " + ((part or [None])[0] or "")))
                 if sql.startswith("DESCRIBE"):
                     answers.append({"table": table, "snapshot_id": snapshot, "rows": []})
                     continue
-                result = con.execute(sql.replace("{source}", "c" if table == CHANGES else "t"))
+                # The publisher's {current} with no current table standing: the rule over the table, its part
+                # inside (lakehouse_query.rs).
+                current = "(" + template.replace("{columns}", "*").replace("{filter}", (part or [None])[0] or "TRUE") + ")"
+                result = con.execute(sql.replace("{current}", current).replace("{source}", "c" if table == CHANGES else "t"))
                 names = [item[0] for item in result.description]
                 answers.append({"table": table, "snapshot_id": snapshot,
                                 "rows": [dict(zip(names, row, strict=True)) for row in result.fetchall()]})

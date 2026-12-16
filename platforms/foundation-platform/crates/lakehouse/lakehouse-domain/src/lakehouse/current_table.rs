@@ -7,20 +7,45 @@
 //! (`__current`, root ADR-0626 rule 7): the same columns and layout, made by the reconciler from
 //! this contract, written by the parent's lane.
 
-use super::{LakehouseTableContract, SILVER_LAND_USE_PLAN, SILVER_LEGAL_DONG_CODE_CURRENT};
+use super::{
+    industrial_complex_lakehouse_contracts, LakehouseTableContract, SILVER_LEGAL_DONG_CODE_CURRENT,
+};
 use crate::TableName;
 
 /// The companion role of a current table: `<table>__current`.
 pub const CURRENT_TABLE_SUFFIX: &str = "__current";
 
-/// The current tables kept, each its parent's contract under the companion name.
-///
-/// temporary (root ADR-0656 §shadow): one table while its rows are compared with the rule's answer;
-/// at the switch every `LatestPerKey` table keeps one and this list is generated from them.
-pub const CURRENT_TABLES: &[LakehouseTableContract] = &[current_of(
-    &SILVER_LAND_USE_PLAN,
-    TableName::new("silver.land_use_plan__current"),
-)];
+/// The property of a current table that names the snapshot of its parent its rows stand at
+/// (root ADR-0656): the commit that follows the parent sets it, and a reader pins the current table
+/// only where it stands at the snapshot the reader pins the parent to.
+pub const CURRENT_OF_PROPERTY: &str = "foundation.current-of-snapshot";
+
+/// The property of a current table that names its own snapshot the follow left (root ADR-0656),
+/// set with [`CURRENT_OF_PROPERTY`] in one commit: a reader pins exactly that snapshot, so a
+/// follow that has written its rows and not yet marked them is never read as the older parent's.
+pub const CURRENT_SNAPSHOT_PROPERTY: &str = "foundation.current-snapshot";
+
+/// The current tables kept: one per versioned table (every
+/// [`LakehouseRowVersions::LatestPerKey`](super::LakehouseRowVersions::LatestPerKey) contract), its
+/// parent's contract under the companion name. Generated from the contracts, never listed: a table
+/// that starts keeping versions per key keeps a current table from the same deploy.
+#[must_use]
+pub fn current_tables() -> &'static [LakehouseTableContract] {
+    static ALL: std::sync::OnceLock<Vec<LakehouseTableContract>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        industrial_complex_lakehouse_contracts()
+            .iter()
+            .filter(|contract| contract.current_row_latest().is_some())
+            .map(|parent| {
+                // One name per versioned table, made once per process (the list is a static).
+                let name: &'static str = Box::leak(
+                    format!("{}{CURRENT_TABLE_SUFFIX}", parent.table_name).into_boxed_str(),
+                );
+                current_of(parent, TableName::new(name))
+            })
+            .collect()
+    })
+}
 
 /// A current table computed from other tables.
 ///
@@ -65,12 +90,12 @@ impl LakehouseTableContract {
             .filter(move |computed| computed.inputs.contains(&name))
     }
 
-    /// The contract of this table's current table, when it keeps one ([`CURRENT_TABLES`]).
+    /// The contract of this table's current table, when it keeps one ([`current_tables`]).
     #[must_use]
     pub fn current_table(&self) -> Option<&'static Self> {
         self.current_row_latest()?;
         let name = self.table_name.as_str();
-        CURRENT_TABLES.iter().find(|current| {
+        current_tables().iter().find(|current| {
             current
                 .table_name
                 .as_str()
@@ -88,7 +113,15 @@ mod tests {
     #[test]
     #[allow(clippy::panic)] // A test says which table broke the rule by failing on it.
     fn every_current_table_is_the_companion_of_a_versioned_table() {
-        for current in CURRENT_TABLES {
+        for contract in industrial_complex_lakehouse_contracts() {
+            assert_eq!(
+                contract.current_table().is_some(),
+                contract.current_row_latest().is_some(),
+                "{}: a versioned table keeps a current table, and only one",
+                contract.table_name
+            );
+        }
+        for current in current_tables() {
             let name = current.table_name.as_str();
             let parent_name = name
                 .strip_suffix(CURRENT_TABLE_SUFFIX)

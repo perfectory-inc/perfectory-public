@@ -139,7 +139,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_register_exclusive_unit__current"
     },
     "silver.building_permit_basis_outline": {
       "table_name": "silver.building_permit_basis_outline",
@@ -317,7 +318,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_permit_basis_outline__current"
     },
     "silver.housing_permit_basis_outline": {
       "table_name": "silver.housing_permit_basis_outline",
@@ -495,7 +497,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.housing_permit_basis_outline__current"
     },
     "silver.building_register_master": {
       "table_name": "silver.building_register_master",
@@ -668,7 +671,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_register_master__current"
     },
     "silver.building_energy_monthly_gas": {
       "table_name": "silver.building_energy_monthly_gas",
@@ -796,7 +800,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_energy_monthly_gas__current"
     },
     "silver.building_register_sub_parcel": {
       "table_name": "silver.building_register_sub_parcel",
@@ -954,7 +959,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_register_sub_parcel__current"
     },
     "silver.building_energy_monthly_electricity": {
       "table_name": "silver.building_energy_monthly_electricity",
@@ -1082,7 +1088,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_energy_monthly_electricity__current"
     },
     "silver.building_permit_demolition_loss": {
       "table_name": "silver.building_permit_demolition_loss",
@@ -1255,7 +1262,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_permit_demolition_loss__current"
     },
     "silver.highway_access_point": {
       "table_name": "silver.highway_access_point",
@@ -1343,7 +1351,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.highway_access_point__current"
     },
     "silver.administrative_dong_household": {
       "table_name": "silver.administrative_dong_household",
@@ -1431,7 +1440,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.administrative_dong_household__current"
     },
     "silver.administrative_dong_population": {
       "table_name": "silver.administrative_dong_population",
@@ -1519,7 +1529,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.administrative_dong_population__current"
     },
     "silver.railway_station": {
       "table_name": "silver.railway_station",
@@ -1612,7 +1623,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.railway_station__current"
     },
     "silver.port": {
       "table_name": "silver.port",
@@ -1705,7 +1717,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.port__current"
     },
     "silver.airport": {
       "table_name": "silver.airport",
@@ -1798,7 +1811,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.airport__current"
     },
     "silver.commercial_district": {
       "table_name": "silver.commercial_district",
@@ -1891,7 +1905,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.commercial_district__current"
     },
     "silver.administrative_dong_to_legal_dong": {
       "table_name": "silver.administrative_dong_to_legal_dong",
@@ -1979,7 +1994,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.administrative_dong_to_legal_dong__current"
     },
     "silver.school_location": {
       "table_name": "silver.school_location",
@@ -2072,7 +2088,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.school_location__current"
     },
     "silver.university": {
       "table_name": "silver.university",
@@ -2165,7 +2182,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.university__current"
     },
     "silver.subway_station": {
       "table_name": "silver.subway_station",
@@ -2258,7 +2276,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.subway_station__current"
     },
     "silver.standard_land_price": {
       "table_name": "silver.standard_land_price",
@@ -2351,7 +2370,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.standard_land_price__current"
     },
     "silver.elevator_installation": {
       "table_name": "silver.elevator_installation",
@@ -2444,7 +2464,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.elevator_installation__current"
     },
     "silver.knowledge_industry_center": {
       "table_name": "silver.knowledge_industry_center",
@@ -2537,7 +2558,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.knowledge_industry_center__current"
     },
     "silver.building_permit_parking": {
       "table_name": "silver.building_permit_parking",
@@ -2685,7 +2707,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_permit_parking__current"
     },
     "silver.building_permit_annex_parking": {
       "table_name": "silver.building_permit_annex_parking",
@@ -2823,7 +2846,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_permit_annex_parking__current"
     },
     "silver.building_permit_building_outline": {
       "table_name": "silver.building_permit_building_outline",
@@ -3026,7 +3050,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_permit_building_outline__current"
     },
     "silver.building_permit_major_repair": {
       "table_name": "silver.building_permit_major_repair",
@@ -3169,7 +3194,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_permit_major_repair__current"
     },
     "silver.building_permit_structure_ledger": {
       "table_name": "silver.building_permit_structure_ledger",
@@ -3372,7 +3398,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_permit_structure_ledger__current"
     },
     "silver.building_permit_floor_overview": {
       "table_name": "silver.building_permit_floor_overview",
@@ -3550,7 +3577,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_permit_floor_overview__current"
     },
     "silver.building_permit_temporary_building": {
       "table_name": "silver.building_permit_temporary_building",
@@ -3728,7 +3756,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_permit_temporary_building__current"
     },
     "silver.building_permit_site_location": {
       "table_name": "silver.building_permit_site_location",
@@ -3886,7 +3915,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_permit_site_location__current"
     },
     "silver.building_maintenance_regular_inspection_history": {
       "table_name": "silver.building_maintenance_regular_inspection_history",
@@ -4024,7 +4054,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_maintenance_regular_inspection_history__current"
     },
     "silver.industrial_complex": {
       "table_name": "silver.industrial_complex",
@@ -4247,7 +4278,8 @@
         "column": "source_record_id",
         "object_prefix": "foundation-platform:bronze:",
         "object_suffix_separator": "#"
-      }
+      },
+      "current_table": "silver.industrial_complex__current"
     },
     "silver.industrial_complex_boundary": {
       "table_name": "silver.industrial_complex_boundary",
@@ -4900,7 +4932,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.land_use_zone_code__current"
     },
     "silver.land_use_zone_area": {
       "table_name": "silver.land_use_zone_area",
@@ -5043,7 +5076,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.land_use_zone_area__current"
     },
     "silver.land_individual_price": {
       "table_name": "silver.land_individual_price",
@@ -5169,7 +5203,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.land_individual_price__current"
     },
     "silver.building_register_floor": {
       "table_name": "silver.building_register_floor",
@@ -5316,7 +5351,8 @@
       "load": {
         "unit": "run",
         "column": "source_snapshot_id"
-      }
+      },
+      "current_table": "silver.building_register_floor__current"
     },
     "silver.building_register_title": {
       "table_name": "silver.building_register_title",
@@ -5532,7 +5568,8 @@
           "logical_type": "string",
           "required": false
         }
-      ]
+      ],
+      "current_table": "silver.building_register_title__current"
     },
     "silver.building_register_unit": {
       "table_name": "silver.building_register_unit",
@@ -5738,7 +5775,8 @@
       "load": {
         "unit": "run",
         "column": "source_snapshot_id"
-      }
+      },
+      "current_table": "silver.building_register_unit__current"
     },
     "silver.building_register_unit_area": {
       "table_name": "silver.building_register_unit_area",
@@ -5956,7 +5994,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_register_unit_area__current"
     },
     "silver.complex_parcel_memberships": {
       "table_name": "silver.complex_parcel_memberships",
@@ -6853,7 +6892,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_characteristic__current"
     },
     "gold.parcel_forest_ledger": {
       "table_name": "gold.parcel_forest_ledger",
@@ -6950,7 +6990,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_forest_ledger__current"
     },
     "gold.parcel_land_rights": {
       "table_name": "gold.parcel_land_rights",
@@ -7136,7 +7177,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_land_right__current"
     },
     "gold.parcel_price": {
       "table_name": "gold.parcel_price",
@@ -7233,7 +7275,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_price__current"
     },
     "gold.parcel_transfer_history": {
       "table_name": "gold.parcel_transfer_history",
@@ -7330,7 +7373,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_transfer_history__current"
     },
     "gold.parcel_zoning": {
       "table_name": "gold.parcel_zoning",
@@ -7427,7 +7471,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_zoning__current"
     },
     "silver.land_characteristic": {
       "table_name": "silver.land_characteristic",
@@ -7611,7 +7656,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.land_characteristic__current"
     },
     "silver.land_forest_ledger": {
       "table_name": "silver.land_forest_ledger",
@@ -7750,7 +7796,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.land_forest_ledger__current"
     },
     "silver.land_transfer_history": {
       "table_name": "silver.land_transfer_history",
@@ -7900,7 +7947,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.land_transfer_history__current"
     },
     "silver.land_transfer_relation": {
       "table_name": "silver.land_transfer_relation",
@@ -8011,7 +8059,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.land_transfer_relation__current"
     },
     "silver.land_right_registration": {
       "table_name": "silver.land_right_registration",
@@ -8161,7 +8210,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.land_right_registration__current"
     },
     "silver.land_ownership": {
       "table_name": "silver.land_ownership",
@@ -8346,7 +8396,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.land_ownership__current"
     },
     "silver.real_estate_broker_office": {
       "table_name": "silver.real_estate_broker_office",
@@ -8481,7 +8532,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.real_estate_broker_office__current"
     },
     "silver.real_estate_broker_member": {
       "table_name": "silver.real_estate_broker_member",
@@ -8603,7 +8655,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.real_estate_broker_member__current"
     },
     "silver.building_register_apartment_price": {
       "table_name": "silver.building_register_apartment_price",
@@ -8738,7 +8791,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_register_apartment_price__current"
     },
     "silver.unit_official_price": {
       "table_name": "silver.unit_official_price",
@@ -8845,7 +8899,8 @@
         "object_prefix": null,
         "object_suffix_separator": null,
         "unit": "object"
-      }
+      },
+      "current_table": "silver.unit_official_price__current"
     },
     "silver.building_register_apartment_price_versions": {
       "table_name": "silver.building_register_apartment_price_versions",
@@ -8980,7 +9035,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_register_apartment_price_versions__current"
     },
     "silver.unit_official_price_versions": {
       "table_name": "silver.unit_official_price_versions",
@@ -9087,7 +9143,8 @@
         "object_prefix": null,
         "object_suffix_separator": null,
         "unit": "object"
-      }
+      },
+      "current_table": "silver.unit_official_price_versions__current"
     },
     "gold.building_panel": {
       "table_name": "gold.building_panel",
@@ -9434,7 +9491,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.industrial_complex_boundary__current"
     },
     "gold.search_name": {
       "table_name": "gold.search_name",
@@ -9562,7 +9620,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.search_name__current"
     },
     "gold.administrative_boundary_served": {
       "table_name": "gold.administrative_boundary_served",
@@ -9770,7 +9829,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.administrative_boundary__current"
     },
     "gold.parcel_boundary_served": {
       "table_name": "gold.parcel_boundary_served",
@@ -9948,7 +10008,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_boundary__current"
     },
     "gold.industrial_complex_profile": {
       "table_name": "gold.industrial_complex_profile",
@@ -10174,7 +10235,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.industrial_complex_profile__current"
     },
     "silver.legal_dong_code": {
       "table_name": "silver.legal_dong_code",
@@ -11012,7 +11074,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.onbid_real_estate_item__current"
     },
     "silver.onbid_item_bid_result": {
       "table_name": "silver.onbid_item_bid_result",
@@ -11332,7 +11395,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.onbid_item_bid_result__current"
     },
     "silver.onbid_real_estate_item_photo": {
       "table_name": "silver.onbid_real_estate_item_photo",
@@ -11434,7 +11498,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.onbid_real_estate_item_photo__current"
     },
     "silver.registered_factory": {
       "table_name": "silver.registered_factory",
@@ -11802,7 +11867,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.court_auction_item__current"
     },
     "silver.court_auction_item_detail": {
       "table_name": "silver.court_auction_item_detail",
@@ -11906,7 +11972,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.court_auction_item_detail__current"
     },
     "silver.court_auction_item_photo": {
       "table_name": "silver.court_auction_item_photo",
@@ -12015,7 +12082,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.court_auction_item_photo__current"
     },
     "silver.court_auction_case": {
       "table_name": "silver.court_auction_case",
@@ -12182,7 +12250,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.court_auction_case__current"
     },
     "silver.court_auction_item_spec": {
       "table_name": "silver.court_auction_item_spec",
@@ -12381,7 +12450,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.court_auction_item_spec__current"
     },
     "silver.court_auction_item_schedule": {
       "table_name": "silver.court_auction_item_schedule",
@@ -13015,7 +13085,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.court_auction_code__current"
     },
     "silver.court_auction_case_document_fetch_attempt": {
       "table_name": "silver.court_auction_case_document_fetch_attempt",
@@ -13125,7 +13196,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.court_auction_case_document_fetch_attempt__current"
     },
     "silver.court_auction_related_case": {
       "table_name": "silver.court_auction_related_case",
@@ -13784,7 +13856,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.court_auction_survey__current"
     },
     "silver.court_auction_survey_property": {
       "table_name": "silver.court_auction_survey_property",
@@ -14193,7 +14266,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.court_auction_appraisal__current"
     },
     "silver.court_auction_appraisal_report": {
       "table_name": "silver.court_auction_appraisal_report",
@@ -14306,7 +14380,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.court_auction_appraisal_report__current"
     },
     "silver.court_auction_appraisal_report_fetch_attempt": {
       "table_name": "silver.court_auction_appraisal_report_fetch_attempt",
@@ -14424,7 +14499,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.court_auction_appraisal_report_fetch_attempt__current"
     },
     "silver.court_auction_sale_specification_fetch_attempt": {
       "table_name": "silver.court_auction_sale_specification_fetch_attempt",
@@ -14566,7 +14642,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.court_auction_sale_specification_fetch_attempt__current"
     },
     "silver.court_auction_sale_notice": {
       "table_name": "silver.court_auction_sale_notice",
@@ -14711,7 +14788,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.court_auction_sale_notice__current"
     },
     "silver.court_auction_sale_notice_item": {
       "table_name": "silver.court_auction_sale_notice_item",
@@ -14992,7 +15070,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.court_auction_dividend_notice__current"
     },
     "silver.court_auction_dividend_property": {
       "table_name": "silver.court_auction_dividend_property",
@@ -15110,7 +15189,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.court_auction_dividend_property__current"
     },
     "silver.industrial_complex_notice_detail": {
       "table_name": "silver.industrial_complex_notice_detail",
@@ -15240,7 +15320,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.industrial_complex_notice_detail__current"
     },
     "silver.industrial_complex_notice_attachment": {
       "table_name": "silver.industrial_complex_notice_attachment",
@@ -15366,7 +15447,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.industrial_complex_notice_attachment__current"
     },
     "silver.industrial_land_sale_notice_fetch_attempt": {
       "table_name": "silver.industrial_land_sale_notice_fetch_attempt",
@@ -15468,7 +15550,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.industrial_land_sale_notice_fetch_attempt__current"
     },
     "silver.industrial_land_sale_notice_attachment": {
       "table_name": "silver.industrial_land_sale_notice_attachment",
@@ -15586,7 +15669,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.industrial_land_sale_notice_attachment__current"
     },
     "silver.court_auction_sale_result": {
       "table_name": "silver.court_auction_sale_result",
@@ -15835,7 +15919,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.court_auction_sale_result__current"
     },
     "silver.parcel_lineage": {
       "table_name": "silver.parcel_lineage",
@@ -16185,7 +16270,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.lineage_review_queue__current"
     },
     "gold.land_use_zone_area_by_tile": {
       "table_name": "gold.land_use_zone_area_by_tile",
@@ -16315,7 +16401,8 @@
       "load": {
         "unit": "run",
         "column": "silver_iceberg_snapshot_id"
-      }
+      },
+      "current_table": "gold.land_use_zone_area_by_tile__current"
     },
     "gold.place_id_registry": {
       "table_name": "gold.place_id_registry",
@@ -16414,7 +16501,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.place_id_registry__current"
     },
     "gold.place_id_bridge": {
       "table_name": "gold.place_id_bridge",
@@ -16519,7 +16607,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.place_id_bridge__current"
     },
     "gold.place_link": {
       "table_name": "gold.place_link",
@@ -16637,7 +16726,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.place_link__current"
     },
     "gold.place_building_panel": {
       "table_name": "gold.place_building_panel",
@@ -16717,7 +16807,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.place_building_panel__current"
     },
     "gold.place_land_panel": {
       "table_name": "gold.place_land_panel",
@@ -16804,7 +16895,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.place_land_panel__current"
     },
     "gold.place_id_changelog": {
       "table_name": "gold.place_id_changelog",
@@ -16981,7 +17073,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_public_auction__current"
     },
     "gold.parcel_court_auction": {
       "table_name": "gold.parcel_court_auction",
@@ -17078,7 +17171,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_court_auction__current"
     },
     "gold.parcel_ownership": {
       "table_name": "gold.parcel_ownership",
@@ -17180,7 +17274,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_ownership__current"
     },
     "gold.parcel_regulation_zones": {
       "table_name": "gold.parcel_regulation_zones",
@@ -17336,7 +17431,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_regulation_zone__current"
     },
     "gold.parcel_sub_parcels": {
       "table_name": "gold.parcel_sub_parcels",
@@ -17512,7 +17608,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_sub_parcel__current"
     },
     "gold.parcel_energy": {
       "table_name": "gold.parcel_energy",
@@ -17688,7 +17785,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_energy_use__current"
     },
     "gold.parcel_building_permits": {
       "table_name": "gold.parcel_building_permits",
@@ -17874,7 +17972,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_building_permit__current"
     },
     "gold.parcel_nearby": {
       "table_name": "gold.parcel_nearby",
@@ -18050,7 +18149,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_nearby_facility__current"
     },
     "gold.parcel_demolitions": {
       "table_name": "gold.parcel_demolitions",
@@ -18236,7 +18336,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_demolition__current"
     },
     "gold.parcel_factories": {
       "table_name": "gold.parcel_factories",
@@ -18422,7 +18523,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_factory__current"
     },
     "gold.parcel_register_masters": {
       "table_name": "gold.parcel_register_masters",
@@ -18608,7 +18710,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_register_master__current"
     },
     "gold.parcel_real_transaction": {
       "table_name": "gold.parcel_real_transaction",
@@ -18715,7 +18818,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_real_transaction__current"
     },
     "gold.real_transaction_region_stats": {
       "table_name": "gold.real_transaction_region_stats",
@@ -18968,7 +19072,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.real_transaction_region_stats_versions__current"
     },
     "gold.parcel_profile": {
       "table_name": "gold.parcel_profile",
@@ -19116,7 +19221,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.parcel_profile__current"
     },
     "gold.building_profile": {
       "table_name": "gold.building_profile",
@@ -19214,7 +19320,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.building_profile__current"
     },
     "gold.unit_official_price": {
       "table_name": "gold.unit_official_price",
@@ -19313,7 +19420,8 @@
       ],
       "load": {
         "unit": "derived"
-      }
+      },
+      "current_table": "gold.unit_official_price__current"
     },
     "silver.onbid_announcement": {
       "table_name": "silver.onbid_announcement",
@@ -19473,7 +19581,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.onbid_announcement__current"
     },
     "silver.onbid_announcement_bid_result": {
       "table_name": "silver.onbid_announcement_bid_result",
@@ -19623,7 +19732,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.onbid_announcement_bid_result__current"
     },
     "silver.onbid_real_estate_item_detail": {
       "table_name": "silver.onbid_real_estate_item_detail",
@@ -19786,7 +19896,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.onbid_real_estate_item_detail__current"
     },
     "silver.onbid_item_bid_info": {
       "table_name": "silver.onbid_item_bid_info",
@@ -20104,7 +20215,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.onbid_item_bid_info__current"
     },
     "silver.onbid_announcement_detail": {
       "table_name": "silver.onbid_announcement_detail",
@@ -20309,7 +20421,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.onbid_announcement_detail__current"
     },
     "silver.real_transaction": {
       "table_name": "silver.real_transaction",
@@ -20614,7 +20727,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.real_transaction__current"
     },
     "silver.real_transaction_rejected": {
       "table_name": "silver.real_transaction_rejected",
@@ -20779,7 +20893,8 @@
       "load": {
         "unit": "run",
         "column": "run_id"
-      }
+      },
+      "current_table": "intelligence.document_text_outcome__current"
     },
     "intelligence.document_text_page": {
       "table_name": "intelligence.document_text_page",
@@ -20859,7 +20974,8 @@
       "load": {
         "unit": "run",
         "column": "run_id"
-      }
+      },
+      "current_table": "intelligence.document_text_page__current"
     },
     "intelligence.document_fact": {
       "table_name": "intelligence.document_fact",
@@ -20977,7 +21093,8 @@
       "load": {
         "unit": "run",
         "column": "run_id"
-      }
+      },
+      "current_table": "intelligence.document_fact__current"
     },
     "intelligence.document_fact_outcome": {
       "table_name": "intelligence.document_fact_outcome",
@@ -21065,7 +21182,8 @@
       "load": {
         "unit": "run",
         "column": "run_id"
-      }
+      },
+      "current_table": "intelligence.document_fact_outcome__current"
     },
     "gold.complex_document_facts": {
       "table_name": "gold.complex_document_facts",
@@ -21137,7 +21255,8 @@
       "load": {
         "unit": "run",
         "column": "run_id"
-      }
+      },
+      "current_table": "gold.complex_document_facts__current"
     },
     "silver.building_permit_district_zone": {
       "table_name": "silver.building_permit_district_zone",
@@ -21300,7 +21419,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_permit_district_zone__current"
     },
     "silver.building_permit_exclusive_common_area": {
       "table_name": "silver.building_permit_exclusive_common_area",
@@ -21493,7 +21613,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_permit_exclusive_common_area__current"
     },
     "silver.building_permit_housing_type": {
       "table_name": "silver.building_permit_housing_type",
@@ -21636,7 +21757,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_permit_housing_type__current"
     },
     "silver.building_permit_road_ledger": {
       "table_name": "silver.building_permit_road_ledger",
@@ -21824,7 +21946,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_permit_road_ledger__current"
     },
     "silver.building_permit_sewage_facility": {
       "table_name": "silver.building_permit_sewage_facility",
@@ -21982,7 +22105,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_permit_sewage_facility__current"
     },
     "silver.building_permit_unit_exclusive_common_area": {
       "table_name": "silver.building_permit_unit_exclusive_common_area",
@@ -22175,7 +22299,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_permit_unit_exclusive_common_area__current"
     },
     "silver.building_permit_unit_outline": {
       "table_name": "silver.building_permit_unit_outline",
@@ -22343,7 +22468,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.building_permit_unit_outline__current"
     },
     "silver.housing_permit_act_outline": {
       "table_name": "silver.housing_permit_act_outline",
@@ -22621,7 +22747,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.housing_permit_act_outline__current"
     },
     "silver.housing_permit_act_unit_exclusive_common_area": {
       "table_name": "silver.housing_permit_act_unit_exclusive_common_area",
@@ -22814,7 +22941,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.housing_permit_act_unit_exclusive_common_area__current"
     },
     "silver.housing_permit_ancillary_facility": {
       "table_name": "silver.housing_permit_ancillary_facility",
@@ -22997,7 +23125,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.housing_permit_ancillary_facility__current"
     },
     "silver.housing_permit_annex_parking": {
       "table_name": "silver.housing_permit_annex_parking",
@@ -23140,7 +23269,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.housing_permit_annex_parking__current"
     },
     "silver.housing_permit_building_outline": {
       "table_name": "silver.housing_permit_building_outline",
@@ -23433,7 +23563,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.housing_permit_building_outline__current"
     },
     "silver.housing_permit_district_zone": {
       "table_name": "silver.housing_permit_district_zone",
@@ -23596,7 +23727,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.housing_permit_district_zone__current"
     },
     "silver.housing_permit_exclusive_common_area": {
       "table_name": "silver.housing_permit_exclusive_common_area",
@@ -23719,7 +23851,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.housing_permit_exclusive_common_area__current"
     },
     "silver.housing_permit_floor_overview": {
       "table_name": "silver.housing_permit_floor_overview",
@@ -23877,7 +24010,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.housing_permit_floor_overview__current"
     },
     "silver.housing_permit_managed_communal_ancillary_welfare_facility": {
       "table_name": "silver.housing_permit_managed_communal_ancillary_welfare_facility",
@@ -24095,7 +24229,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.housing_permit_managed_communal_ancillary_welfare_facility__current"
     },
     "silver.housing_permit_managed_communal_type_outline": {
       "table_name": "silver.housing_permit_managed_communal_type_outline",
@@ -24243,7 +24378,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.housing_permit_managed_communal_type_outline__current"
     },
     "silver.housing_permit_parking": {
       "table_name": "silver.housing_permit_parking",
@@ -24431,7 +24567,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.housing_permit_parking__current"
     },
     "silver.housing_permit_sewage_facility": {
       "table_name": "silver.housing_permit_sewage_facility",
@@ -24599,7 +24736,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.housing_permit_sewage_facility__current"
     },
     "silver.housing_permit_site_location": {
       "table_name": "silver.housing_permit_site_location",
@@ -24772,7 +24910,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.housing_permit_site_location__current"
     },
     "silver.housing_permit_unit_outline": {
       "table_name": "silver.housing_permit_unit_outline",
@@ -24940,7 +25079,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.housing_permit_unit_outline__current"
     },
     "silver.housing_permit_welfare_sale_facility": {
       "table_name": "silver.housing_permit_welfare_sale_facility",
@@ -25148,7 +25288,8 @@
         "column": "source_part_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.housing_permit_welfare_sale_facility__current"
     }
   },
   "jsonl_transports": {

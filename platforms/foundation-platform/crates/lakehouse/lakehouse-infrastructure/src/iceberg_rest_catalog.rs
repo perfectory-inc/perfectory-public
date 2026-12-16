@@ -158,6 +158,29 @@ pub fn data_head(history: &[IcebergSnapshotSummary]) -> Option<&IcebergSnapshotS
         .or_else(|| history.last())
 }
 
+/// Whether snapshots `a` and `b` of `history` (a `main` lineage, newest first) hold the same rows:
+/// the same snapshot, or one an ancestor of the other with only compactions
+/// ([`COMPACTION_OPERATION`]) committed after it up to the other. A snapshot outside `history` holds
+/// no rows it can vouch for.
+#[must_use]
+pub fn same_rows(history: &[IcebergSnapshotSummary], a: i64, b: i64) -> bool {
+    if a == b {
+        return true;
+    }
+    let at = |id: i64| {
+        history
+            .iter()
+            .position(|snapshot| snapshot.snapshot_id == id)
+    };
+    let (Some(a), Some(b)) = (at(a), at(b)) else {
+        return false;
+    };
+    let (newer, older) = (a.min(b), a.max(b));
+    history[newer..older]
+        .iter()
+        .all(|snapshot| !snapshot.changes_rows())
+}
+
 /// Every snapshot a table's metadata holds, with what a writer recorded of each: the register a
 /// gate that authenticates retained history walks (the FLOOR history gate, root ADR-0338).
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -643,6 +666,55 @@ impl IcebergRestCatalog {
             .load_main_snapshot_history(table_name)
             .await?
             .map(|history| data_head(&history).map(|snapshot| snapshot.snapshot_id)))
+    }
+
+    /// The snapshot of `parent`'s current table (root ADR-0656) that holds `parent`'s current rows at
+    /// its snapshot `pin`: the one the current table's last follow left
+    /// ([`lakehouse_domain::CURRENT_SNAPSHOT_PROPERTY`]), when the parent snapshot that follow stood
+    /// at ([`lakehouse_domain::CURRENT_OF_PROPERTY`]) holds `pin`'s rows ([`same_rows`]).
+    ///
+    /// `Ok(None)` when `parent` keeps no current table, or it was never built, stands at other rows
+    /// or does not exist: the reader reads `parent`'s rule over its history at `pin`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `LakehouseError` when the catalog cannot be reached.
+    pub async fn load_current_pin(
+        &self,
+        parent: &LakehouseTableContract,
+        pin: i64,
+    ) -> Result<Option<i64>, LakehouseError> {
+        let Some(current) = parent.current_table() else {
+            return Ok(None);
+        };
+        let Some(payload) = self.load_table_response(current.table_name).await? else {
+            return Ok(None);
+        };
+        let property = |key: &str| {
+            payload
+                .metadata
+                .properties
+                .get(key)
+                .and_then(|value| value.parse::<i64>().ok())
+        };
+        let (Some(stands_at), Some(snapshot)) = (
+            property(lakehouse_domain::CURRENT_OF_PROPERTY),
+            property(lakehouse_domain::CURRENT_SNAPSHOT_PROPERTY),
+        ) else {
+            return Ok(None);
+        };
+        if !payload
+            .metadata
+            .snapshots
+            .iter()
+            .any(|held| held.snapshot_id == snapshot)
+        {
+            return Ok(None);
+        }
+        let Some(history) = self.load_main_snapshot_history(parent.table_name).await? else {
+            return Ok(None);
+        };
+        Ok(same_rows(&history, pin, stands_at).then_some(snapshot))
     }
 
     /// The table's UUID, its `main` head and every snapshot its metadata holds with its parent and

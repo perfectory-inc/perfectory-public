@@ -191,8 +191,9 @@ def lakehouse(queries, run=run_publisher):
     (2026-12-16: five lanes' contract steps took a Metrics line for an answer)."""
     if not queries:
         return []
-    lines = [json.dumps({"table": table, "sql": sql, **({"snapshot_id": snapshot} if snapshot else {})})
-             for table, sql, snapshot in queries]
+    lines = [json.dumps({"table": table, "sql": sql, **({"snapshot_id": snapshot} if snapshot else {}),
+                         **({"filter": rest[0]} if rest and rest[0] else {})})
+             for table, sql, snapshot, *rest in queries]
     with tempfile.TemporaryDirectory(prefix="lakehouse-query-") as scratch:
         path = pathlib.Path(scratch) / "answers.jsonl"
         internal_http.retry_run(lambda: run(lines, ["--answers", str(path)]), describe="lakehouse-query")
@@ -462,13 +463,16 @@ CURRENT_ROWS = "currentRowsSql"
 
 
 def current_rows_of(contract, part=None):
-    """The FROM item of the table's current rows, the contract's one SQL rule (root ADR-0564 §4) over `{source}`; the
-    table itself when it keeps no versions per key. `part` (a SQL condition on the source rows) keeps one bucket."""
+    """The FROM item of the table's current rows: the publisher's `{current}` (its current table, or its contract's one
+    SQL rule over `{source}`, root ADR-0564 §4, ADR-0656), whose part the query line carries (its `filter`, `current_filter`); the
+    table itself when it keeps no versions per key, `part` (a SQL condition on the source rows) keeping one bucket."""
     template = next((item["value"] for item in contract.get("customProperties") or []
                      if item["property"] == CURRENT_ROWS), None)
     if template is None:
         return "{source}" if part is None else f"(SELECT * FROM {{source}} WHERE {part})"
-    return "(" + template.replace("{columns}", "*").replace("{filter}", part or "TRUE") + ")"
+    # The publisher's {current} (lakehouse_query.rs, root ADR-0656): the table's current table where it stands at the
+    # snapshot counted, its contract's rule over {source} otherwise.
+    return "{current}"
 
 
 # The current-row key in the contract's rule: rank() OVER (PARTITION BY <key> ORDER BY …).
@@ -513,6 +517,12 @@ def combined(check, answers):
         for field in fields:
             total[field] += int(row[field])
     return [{"grp": group, **total} for group, total in groups.items()]
+
+
+def current_filter(contract, part):
+    """The part a query line carries for its `{current}` (`current_rows_of`): None where the FROM item holds it."""
+    ruled = any(item["property"] == CURRENT_ROWS for item in contract.get("customProperties") or [])
+    return part if ruled else None
 
 
 def health_sql(check, spec, current):
@@ -579,7 +589,7 @@ def check_table_health(paths, totals, read=lakehouse, latest=last_evaluations, p
                 outcome(totals, passed, severity == "ERROR", f"{contract['id']} {check} (unchanged since snapshot {snapshot})")
                 continue
             counted.append((contract, physical, snapshot, check, spec, fingerprint, previous, severity,
-                            [health_sql(check, spec, current_rows_of(contract, part))
+                            [(health_sql(check, spec, current_rows_of(contract, part)), current_filter(contract, part))
                              for part in buckets(contract, check, spec)]))
     renumbered, renumbering = {}, "read"
     if any(item[3] == ROWS_BY_SIDO for item in counted):
@@ -590,7 +600,8 @@ def check_table_health(paths, totals, read=lakehouse, latest=last_evaluations, p
             renumbered = table_health.moves(changes["rows"])
     for start in range(0, len(counted), REGION_TABLES_PER_RUN):
         batch = counted[start:start + REGION_TABLES_PER_RUN]
-        answers = iter(read([(physical, sql, snapshot) for _, physical, snapshot, *_, sqls in batch for sql in sqls]))
+        answers = iter(read([(physical, sql, snapshot, part)
+                             for _, physical, snapshot, *_, sqls in batch for sql, part in sqls]))
         for contract, physical, snapshot, check, spec, fingerprint, previous, severity, sqls in batch:
             parts = [next(answers) for _ in sqls]
             failed = next((answer for answer in parts if answer.get("error")), None)

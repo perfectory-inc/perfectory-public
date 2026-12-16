@@ -771,7 +771,7 @@ impl LakehouseDataCommitter {
             parent_snapshot_id,
             request.files,
         )
-        .await;
+        .await?;
         Ok(AppendOutcome::Appended {
             snapshot: IcebergSnapshotManifestList {
                 table_name: table_name.to_string(),

@@ -164,7 +164,7 @@ fn read_zones(connection: &Connection, source: &Source<'_>, suffix: &str) -> any
     let latest = zones
         .current_row_latest()
         .with_context(|| format!("{ZONE_SOURCE} keeps no versions per key"))?;
-    let read = with_contract_columns(connection, zones, &source.of(ZONE_SOURCE.as_str())?)?;
+    let read = with_contract_columns(connection, zones, &source.current(ZONE_SOURCE.as_str())?)?;
     let mut columns = vec![
         "layer_code",
         "zone_feature_id",

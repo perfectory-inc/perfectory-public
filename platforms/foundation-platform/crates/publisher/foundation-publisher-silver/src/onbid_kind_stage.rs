@@ -342,7 +342,7 @@ pub(crate) fn load_current(
     let latest = contract
         .current_row_latest()
         .with_context(|| format!("{table} keeps no versions per key"))?;
-    let read = with_contract_columns(connection, contract, &source.of(table)?)?;
+    let read = with_contract_columns(connection, contract, &source.current(table)?)?;
     let columns: Vec<&str> = contract.columns.iter().map(|column| column.name).collect();
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE {into} AS {}",

@@ -269,6 +269,7 @@ async fn run_by_sido(
     if shadow.is_none() {
         pins.extend(host_pins(&catalog, kind.replaced).await?);
     }
+    let currents = versions::current_pins(&catalog, &pins).await?;
     // What the driver holds only for a table committed whole: a check that judges every 시도
     // together, the batch a commit records, and an explanation judged over every 시도's diff (root
     // ADR-0615 §7).
@@ -466,7 +467,7 @@ async fn run_by_sido(
             "CREATE OR REPLACE TABLE as_of AS SELECT CAST({micros} AS BIGINT) AS instant_us;"
         ))?;
     }
-    let new_pins = NearbyPins(pins.clone());
+    let new_pins = NearbyPins(pins.clone().into_iter().chain(currents).collect());
     let source = Source::Pinned {
         catalog: LAKEHOUSE_CATALOG,
         pins: &new_pins,

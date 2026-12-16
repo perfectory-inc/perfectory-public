@@ -62,6 +62,20 @@ impl LakehouseReader {
         }))
     }
 
+    /// The snapshot of `table`'s current table that holds its current rows at `snapshot` (root
+    /// ADR-0656, `IcebergRestCatalog::load_current_pin`): `None` when it keeps none or none stands
+    /// there.
+    pub(crate) async fn current_pin(
+        &self,
+        table: &lakehouse_domain::LakehouseTableContract,
+        snapshot: i64,
+    ) -> anyhow::Result<Option<i64>> {
+        self.catalog
+            .load_current_pin(table, snapshot)
+            .await
+            .with_context(|| format!("failed to read the current table of {}", table.table_name))
+    }
+
     /// The rows `sql` answers, each one JSON object.
     pub(crate) fn json_rows(&self, sql: &str) -> anyhow::Result<Vec<serde_json::Value>> {
         let stage = self
