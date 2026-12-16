@@ -20,7 +20,7 @@ fn stage() -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)> {
 fn the_code_comes_first_then_the_jibun_then_the_road_and_each_says_how() -> anyhow::Result<()> {
     let (_directory, stage) = stage()?;
     let connection = stage.connection();
-    let reference = super::reference_sql();
+    let reference = super::reference_sql()?;
     connection.execute_batch(&format!(
         "CREATE TABLE place_code_changes (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, level VARCHAR, \
          effective_date VARCHAR, source VARCHAR);
@@ -70,7 +70,7 @@ fn the_code_comes_first_then_the_jibun_then_the_road_and_each_says_how() -> anyh
 fn a_superseded_code_is_carried_and_a_split_or_withdrawn_pair_is_not() -> anyhow::Result<()> {
     let (_directory, stage) = stage()?;
     let connection = stage.connection();
-    let reference = super::reference_sql();
+    let reference = super::reference_sql()?;
     connection.execute_batch(&format!(
         "CREATE TABLE place_code_changes AS SELECT * FROM (VALUES
            ('pair', '9999910100', '9999920100', 'eupmyeondong', '2099-01-01', 'derived:x'),
@@ -119,7 +119,7 @@ fn a_superseded_code_is_carried_and_a_split_or_withdrawn_pair_is_not() -> anyhow
 fn titles_pinned_before_a_column_the_contract_gained_are_read_with_it_null() -> anyhow::Result<()> {
     let (_directory, stage) = stage()?;
     let connection = stage.connection();
-    let reference = super::reference_sql();
+    let reference = super::reference_sql()?;
     connection.execute_batch(&format!(
         "CREATE TABLE place_code_changes (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, level VARCHAR, \
          effective_date VARCHAR, source VARCHAR);

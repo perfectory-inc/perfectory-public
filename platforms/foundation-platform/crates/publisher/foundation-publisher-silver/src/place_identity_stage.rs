@@ -144,18 +144,24 @@ pub fn load_reference(stage: &DuckDbParquetStage, pins: &PlacePins) -> anyhow::R
              CREATE OR REPLACE TEMP TABLE place_dong_names AS \
              SELECT region_cd, full_name, status FROM {names} \
              WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names});\n{}",
-            reference_sql()
+            reference_sql()?
         ))
         .context("DuckDB failed to read the place-identity reference tables")
 }
 
 /// What the resolver runs over `place_code_changes` and `place_dong_names`: the pairs in force by the
-/// shared rule (`pair_rows.sql` leaving `place_pair_rows`), then [`REFERENCE_SQL`].
-pub(crate) fn reference_sql() -> String {
-    format!(
-        "{}\n{REFERENCE_SQL}",
-        crate::legal_dong_code_change_stage::pair_rows_sql("place_code_changes", "place_pair_rows")
-    )
+/// shared rule (`pair_rows.sql` leaving `place_pair_rows`), each code resolved by the one resolution
+/// (`code_current.sql` as of [`EVERY_RECORDED_DAY`](crate::legal_dong_code_change_stage::EVERY_RECORDED_DAY)),
+/// then [`REFERENCE_SQL`].
+pub(crate) fn reference_sql() -> anyhow::Result<String> {
+    use crate::legal_dong_code_change_stage::{
+        code_current_sql, pair_rows_sql, EVERY_RECORDED_DAY,
+    };
+    Ok(format!(
+        "{}\n{}\n{REFERENCE_SQL}",
+        pair_rows_sql("place_code_changes", "place_pair_rows"),
+        code_current_sql("place_pair_rows", EVERY_RECORDED_DAY)?
+    ))
 }
 
 /// Builds the crosswalk and the address readings (`reference.sql`) from tables already loaded.
@@ -170,7 +176,7 @@ pub fn reference_from_loaded(connection: &duckdb::Connection) -> anyhow::Result<
         .execute_batch(&format!(
             "{}\n{}",
             crate::duckdb_parquet_stage::PYTHON_VALUES_SQL,
-            reference_sql()
+            reference_sql()?
         ))
         .context("DuckDB failed to build the place-identity reference tables")
 }

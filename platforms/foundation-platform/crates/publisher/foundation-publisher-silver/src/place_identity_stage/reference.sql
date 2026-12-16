@@ -7,7 +7,7 @@
 -- silver.legal_dong_code_change at the run's pin; place_pair_rows: its pairs in force (pair_rows.sql
 -- over place_code_changes); place_dong_names(region_cd, full_name, status):
 -- every row of the newest snapshot of silver.legal_dong_code.
--- Output: place_remap(old_code, current_code), place_ambiguous(code), place_forms(code10, form10, rank),
+-- Output: code_current (code_current.sql), place_remap(old_code, current_code), place_ambiguous(code), place_forms(code10, form10, rank),
 -- place_sido_prefixes(prefix, sido), place_dongs(sido, place, code).
 
 -- The pairs in force: place_pair_rows, which the shared pair_rows.sql left over place_code_changes
@@ -15,31 +15,13 @@
 CREATE OR REPLACE TEMP TABLE place_pairs AS
 SELECT DISTINCT old_code, new_code FROM place_pair_rows;
 
--- code_crosswalk: follow old -> new to the current code; a split (one old, many new) or a cycle is
--- ambiguous. A code recorded as changing to itself is no change.
-CREATE OR REPLACE TEMP TABLE place_next AS
-SELECT old_code AS node, count(DISTINCT new_code) AS successors, min(new_code) AS successor
-FROM place_pairs WHERE old_code <> new_code GROUP BY old_code;
-
-CREATE OR REPLACE TEMP TABLE place_walk AS
-WITH RECURSIVE walk(start, node, path, outcome) AS (
-  SELECT node, node, [node], NULL::VARCHAR FROM place_next
-  UNION ALL
-  SELECT w.start,
-         CASE WHEN n.successors = 1 THEN n.successor ELSE w.node END,
-         list_append(w.path, coalesce(n.successor, w.node)),
-         CASE WHEN n.node IS NULL THEN 'current'
-              WHEN n.successors > 1 THEN 'ambiguous'
-              WHEN list_contains(w.path, n.successor) THEN 'ambiguous' END
-  FROM walk w LEFT JOIN place_next n ON n.node = w.node
-  WHERE w.outcome IS NULL
-)
-SELECT start, node, outcome FROM walk WHERE outcome IS NOT NULL;
-
+-- code_crosswalk: each code resolved to its current code by the one resolution (code_current,
+-- legal_dong_code_change_stage/code_current.sql, SSOT item 1), which reference_sql() runs over
+-- place_pair_rows first; a split or a cycle is ambiguous. A code recorded as changing to itself is no change.
 CREATE OR REPLACE TEMP TABLE place_remap AS
-SELECT start AS old_code, node AS current_code FROM place_walk WHERE outcome = 'current' AND node <> start;
+SELECT code AS old_code, current_code FROM code_current WHERE status = 'current' AND hops > 0;
 CREATE OR REPLACE TEMP TABLE place_ambiguous AS
-SELECT start AS code FROM place_walk WHERE outcome = 'ambiguous';
+SELECT code FROM code_current WHERE status IN ('split', 'cycle');
 
 -- served_forms: (code, an earlier form of it, rank) for every code a recorded pair touches: rank 1
 -- the code itself when it is superseded, rank 2 every other code the pairs carry to the same current.

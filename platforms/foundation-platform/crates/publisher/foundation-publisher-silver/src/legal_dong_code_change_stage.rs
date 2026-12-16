@@ -38,6 +38,13 @@ pub fn code_current_sql(pairs: &str, today: &str) -> anyhow::Result<String> {
         .replace("{today}", today))
 }
 
+/// A day after every recorded one: as of it, every pair in force is applied.
+///
+/// What the readers that still run [`CODE_CURRENT_SQL`] themselves resolve as of (`place_identity_stage`'s
+/// crosswalk), the rule they applied before it; they read `silver.legal_dong_code_current`, resolved as of
+/// the run's day, once its current-rows build lands (SSOT item 1).
+pub const EVERY_RECORDED_DAY: &str = "99991231";
+
 /// The name the current-rows Component's contract gives this compute (`compute: legal_dong_code_current`).
 pub const CODE_CURRENT_COMPUTE: &str = "legal_dong_code_current";
 

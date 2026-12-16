@@ -59,26 +59,11 @@ const BUILT_SQL: &str = "CREATE OR REPLACE TABLE built_registry (unit VARCHAR, s
 
 /// `place_carry_days(old_code, day)`: the day each superseded code's chain reached its current code
 /// (`place_remap`), the `effective_date` of the chain's last pair in force (the earliest a pair
-/// names); none when the record names none. A day is `YYYYMMDD` or a date.
+/// names), as the one resolution (`code_current`, SSOT item 1) gives it; none when the record names none.
 const CARRY_DAYS_SQL: &str = "\
-CREATE OR REPLACE TEMP MACRO place_change_day(d) AS \
-  CASE WHEN regexp_full_match(CAST(d AS VARCHAR), '[0-9]{8}') \
-    THEN CAST(strptime(CAST(d AS VARCHAR), '%Y%m%d') AS DATE) \
-    ELSE TRY_CAST(CAST(d AS VARCHAR) AS DATE) END; \
-CREATE OR REPLACE TEMP TABLE place_pair_days AS \
-SELECT old_code, new_code, min(place_change_day(effective_date)) AS day \
-FROM place_pair_rows GROUP BY old_code, new_code; \
 CREATE OR REPLACE TEMP TABLE place_carry_days AS \
-WITH RECURSIVE hop(start, node, day, hops) AS ( \
-  SELECT old_code, old_code, CAST(NULL AS DATE), 0 FROM place_remap \
-  UNION ALL \
-  SELECT h.start, n.successor, d.day, h.hops + 1 \
-  FROM hop h JOIN place_remap r ON r.old_code = h.start AND h.node <> r.current_code \
-  JOIN place_next n ON n.node = h.node \
-  LEFT JOIN place_pair_days d ON d.old_code = h.node AND d.new_code = n.successor \
-  WHERE h.hops < 32) \
-SELECT h.start AS old_code, h.day FROM hop h \
-JOIN place_remap r ON r.old_code = h.start AND h.node = r.current_code AND h.hops > 0;";
+SELECT code AS old_code, CAST(try_strptime(last_hop_effective, '%Y%m%d') AS DATE) AS day \
+FROM code_current WHERE status = 'current' AND hops > 0;";
 
 /// `registry_rows`: the registry rows of the served edition and the editions before it, of the
 /// chain a reader takes (`parcel_registry_stage::read_rules_version`), each with its id's region, spooled under `@dir@` so a region reads only its own rows (`ORDER BY scope`: the

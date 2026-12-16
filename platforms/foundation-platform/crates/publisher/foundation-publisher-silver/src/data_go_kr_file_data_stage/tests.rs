@@ -262,7 +262,7 @@ fn reference(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
            ('9900000000', '합성도', '존재'), ('9999900000', '합성도 가상시', '존재'),
            ('9999910100', '합성도 가상시 가나동', '존재')) t(region_cd, full_name, status);
          {}",
-        crate::place_identity_stage::reference_sql()
+        crate::place_identity_stage::reference_sql()?
     ))?;
     Ok(())
 }
