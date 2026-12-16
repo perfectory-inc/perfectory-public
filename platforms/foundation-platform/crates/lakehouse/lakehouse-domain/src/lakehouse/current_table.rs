@@ -86,6 +86,7 @@ mod tests {
     use crate::lakehouse::industrial_complex_lakehouse_contracts;
 
     #[test]
+    #[allow(clippy::panic)] // A test says which table broke the rule by failing on it.
     fn every_current_table_is_the_companion_of_a_versioned_table() {
         for current in CURRENT_TABLES {
             let name = current.table_name.as_str();

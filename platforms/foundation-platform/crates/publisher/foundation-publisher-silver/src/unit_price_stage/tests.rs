@@ -99,7 +99,7 @@ fn unit_id(connection: &Connection, key: &str) -> anyhow::Result<String> {
 
 #[test]
 fn units_are_served_under_their_building_with_newest_prices_first() -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     load(&connection, &prices())?;
     let read = read_for_test(&UNIT_PRICE, &connection, EDITION, "")?;
     assert_eq!((read.served_parcels, read.rows), (2, 4));
@@ -164,7 +164,7 @@ fn units_are_served_under_their_building_with_newest_prices_first() -> anyhow::R
 
 #[test]
 fn a_register_row_under_a_renumbered_code_is_served_under_the_served_one() -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     load(&connection, &prices())?;
     // The registers still carry the 동's old code; the served edition holds the new one, and the
     // code change table pairs them.
@@ -197,7 +197,7 @@ fn a_repeated_or_invalid_price_is_refused_placed_or_not() -> anyhow::Result<()> 
         format!("('u3', '{UNIT_PNU}', '20970101', -1, '{BATCH}', '209910')"),
         format!("(NULL, '{UNIT_PNU}', '20970101', 1, '{BATCH}', '209910')"),
     ] {
-        let connection = Connection::open_in_memory()?;
+        let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
         load(&connection, &format!("{}, {extra}", prices()))?;
         let refused = read_for_test(&UNIT_PRICE, &connection, EDITION, "");
         assert!(refused.is_err(), "{extra} was taken");
@@ -216,7 +216,7 @@ fn a_repeated_register_key_and_a_pnu_off_the_grammar_are_refused() -> anyhow::Re
         "INSERT INTO silver_building_register_title VALUES ('', '9999910100100010000', \
          TIMESTAMP '2099-01-01', TIMESTAMP '2099-01-01', NULL);",
     ] {
-        let connection = Connection::open_in_memory()?;
+        let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
         load(&connection, &prices())?;
         connection.execute_batch(extra)?;
         // The registers read under the shared renumbering, which the spool leaves; none here.
@@ -234,7 +234,7 @@ fn a_repeated_register_key_and_a_pnu_off_the_grammar_are_refused() -> anyhow::Re
 /// Every commit records the newest vintage's composition among the current prices.
 #[test]
 fn the_newest_composition_is_recorded() -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     load(&connection, &prices())?;
     let batch = UNIT_PRICE.batch_input().context("a batch input")?;
     let newest = (batch.choose)(&connection, &Source::Local, &IngestCommitLog::default())?;
@@ -268,7 +268,7 @@ fn every_content_column_moves_the_row_digest() -> anyhow::Result<()> {
         })
         .collect();
     assert_eq!(content, ["pnu", "building_id", "units_json", "place_id"]);
-    let connection = Connection::open_in_memory()?;
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     let digest = |pnu: &str, building: &str, units: &str, place: &str| -> anyhow::Result<String> {
         connection.execute_batch(&format!(
             "CREATE OR REPLACE TABLE prices AS SELECT 'u' AS mgm_bldrgst_pk, '20990101' AS base_date, \
@@ -311,7 +311,7 @@ fn a_build_that_shrinks_many_histories_is_refused() -> anyhow::Result<()> {
         .is_some_and(|why| why.contains("2 of 1000 break price_histories_kept")));
 
     // A unit that kept one of its two records, in a 시도 whose head held it.
-    let connection = Connection::open_in_memory()?;
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     let units =
         |records: &str| format!(r#"[{{"id": "x", "official_price_history": [{records}]}}]"#);
     let two = units(r#"{"base_date": "20990101"}, {"base_date": "20980101"}"#);

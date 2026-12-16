@@ -83,7 +83,7 @@ fn a_batch_id_names_its_pins_and_nothing_else_is_one() -> anyhow::Result<()> {
 /// validity test refuses is not read, and a key no unit holds joins to nothing.
 #[test]
 fn a_key_takes_its_newest_notice_and_invalid_prices_are_dropped() -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     let unit = |key: &str, ho: &str| {
         format!("('{key}', '{PNU_A}', '101', '{ho}', '209911', TIMESTAMP '2099-11-01', NULL)")
     };
@@ -140,7 +140,7 @@ fn a_key_takes_its_newest_notice_and_invalid_prices_are_dropped() -> anyhow::Res
 /// nothing.
 #[test]
 fn units_are_read_as_of_the_vintage() -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     inputs(
         &connection,
         &[
@@ -178,7 +178,7 @@ fn units_are_read_as_of_the_vintage() -> anyhow::Result<()> {
 /// key in one vintage), and a removal marker drops the key.
 #[test]
 fn prices_are_read_as_of_the_vintage() -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     connection.execute_batch(
         r"
 CREATE TABLE prices (mgmt_key VARCHAR, base_date VARCHAR, notice_date VARCHAR, price_won VARCHAR,
@@ -218,7 +218,7 @@ INSERT INTO prices VALUES
 
 #[test]
 fn a_key_that_names_two_units_is_refused() -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     // Kept ties: two rows of one version that disagree on the unit.
     inputs(
         &connection,
@@ -239,7 +239,7 @@ fn a_key_that_names_two_units_is_refused() -> anyhow::Result<()> {
 /// units, and a batch that joins no row is refused.
 #[test]
 fn rows_carry_the_batch_and_a_scope_keeps_one_sido() -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     inputs(
         &connection,
         &format!("('k1', '{PNU_A}', NULL, NULL, '209911', TIMESTAMP '2099-11-01', NULL)"),
@@ -285,7 +285,7 @@ fn rows_carry_the_batch_and_a_scope_keeps_one_sido() -> anyhow::Result<()> {
 
 #[test]
 fn a_unit_without_names_has_null_names() -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     inputs(
         &connection,
         &format!(

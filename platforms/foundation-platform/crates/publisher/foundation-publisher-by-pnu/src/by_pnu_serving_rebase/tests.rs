@@ -114,8 +114,6 @@ fn content_perturbations() -> BTreeMap<&'static str, JsonValue> {
             json!("{\"name\":\"synthetic-dong\",\"lowest_name\":null}"),
         ),
         ("place_id", json!("synthetic-place-1")),
-        ("place_unit", json!("9999900001")),
-        ("place_code_until", json!("2099-01-01")),
     ])
 }
 
@@ -127,6 +125,9 @@ fn every_content_column_of_the_gold_contract_changes_the_content_digest() -> any
         .iter()
         .map(|column| column.name)
         .filter(|name| !LINEAGE_COLUMNS.contains(name))
+        // The resolver fills these after the build and folds them into the digest itself
+        // (`place_id_join::fill_place_units`): not the re-base's content.
+        .filter(|name| !lakehouse_domain::PLACE_RESOLVER_COLUMNS.contains(name))
         .collect::<Vec<_>>();
     for column in &contract_content {
         assert!(
