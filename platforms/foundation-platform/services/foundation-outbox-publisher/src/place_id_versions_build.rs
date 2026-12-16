@@ -5,7 +5,7 @@
 //! (`foundation_publisher_silver::place_id_release_stage`): the parcel unit from
 //! `silver.parcel_registry` as of the served edition, one region after another over one read; the
 //! admin unit from the snapshots of `silver.administrative_boundary`; both with the legal-dong
-//! code crosswalk. The publisher appends the keys that changed to each versions table, one commit a
+//! code crosswalk read from `silver.legal_dong_code_current` (SSOT item 1). The publisher appends the keys that changed to each versions table, one commit a
 //! table (`gold_versions_commit`, keyed as the replaced tables and partitioned by (unit, scope)).
 //! No Spark session.
 //!
@@ -41,7 +41,8 @@ use foundation_publisher_silver::{
     parcel_nearby_stage::{NearbyPins, Source},
     parcel_registry_stage::snapshot_ids_through,
     place_id_release_stage::{
-        self as release, ADMIN_SOURCE, ADMIN_UNIT, CODE_CHANGE_SOURCE, PARCEL_UNIT, REGISTRY_SOURCE,
+        self as release, ADMIN_SOURCE, ADMIN_UNIT, CODE_CURRENT_SOURCE, PARCEL_UNIT,
+        REGISTRY_SOURCE,
     },
     process_memory,
 };
@@ -145,7 +146,7 @@ fn units_to_rebuild(
     }
     let moved = versions::moved(base, pins);
     let mut units = BTreeSet::new();
-    if moved.contains(CODE_CHANGE_SOURCE.as_str()) {
+    if moved.contains(CODE_CURRENT_SOURCE.as_str()) {
         return every;
     }
     if moved.contains(REGISTRY_SOURCE.as_str()) || base.served_edition.as_deref() != Some(served) {
@@ -197,7 +198,7 @@ async fn build() -> anyhow::Result<()> {
         &[
             REGISTRY_SOURCE.as_str(),
             ADMIN_SOURCE.as_str(),
-            CODE_CHANGE_SOURCE.as_str(),
+            CODE_CURRENT_SOURCE.as_str(),
         ],
         served.clone(),
     )

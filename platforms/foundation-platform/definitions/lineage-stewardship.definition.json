@@ -506,16 +506,6 @@
         "run-lineage-stewardship"
       ],
       "description": "넘겨받기 PR 이 스튜어드 순환의 넘김 파일을 이 표의 현재 행에서 쓰게 하면(판정 equal 뒤, 루트 ADR-0564 §6) 스튜어드 DB 가 이 표를 읽는다. 그때까지 아무도 읽지 않는 그림자다."
-    },
-    {
-      "from": "silver-legal-dong-code-current",
-      "to": "gold-place-id-bridge",
-      "relation": "feeds",
-      "status": "planned",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs"
-      ],
-      "description": "자리 다리의 넘김 날·코드 해석이 이 표를 읽는다(SSOT 항목 1, W121 다음 단계): 지금은 변경 표의 짝을 같은 정의(code_current)로 직접 돈다."
     }
   ],
   "host_memory": {

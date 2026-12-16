@@ -12,8 +12,8 @@
 //!   open while the pair's newest row is current; an open PNU under a superseded code is bridged
 //!   again under its current code unless a period holds that code already or two ids would take
 //!   it (root ADR-0646 §2.2, PR 3). That line is a period too: it opens on the day the official
-//!   code change took effect (`silver.legal_dong_code_change` `effective_date`, the last change of
-//!   the code's chain), and the superseded PNU's period closes on that day, so a PNU is read as of
+//!   code change took effect (`silver.legal_dong_code_current` `last_hop_effective`, the last change
+//!   of the code's chain), and the superseded PNU's period closes on that day, so a PNU is read as of
 //!   its own date and the id's open period holds its current, official code. The line names its
 //!   method, [`CODE_CHANGE_METHOD`]; a period the registry gave names none. A change with no day
 //!   opens the line with the superseded period and closes nothing. The id's current code in the
@@ -35,9 +35,10 @@ pub const REGISTRY_SOURCE: lakehouse_domain::TableName =
 /// The administrative boundaries, one edition per snapshot.
 pub const ADMIN_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_ADMINISTRATIVE_BOUNDARIES.table_name;
-/// The code change record the crosswalk is read from.
-pub const CODE_CHANGE_SOURCE: lakehouse_domain::TableName =
-    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
+/// Each superseded code resolved to the code in force, the one resolution the crosswalk is read from
+/// (SSOT item 1).
+pub const CODE_CURRENT_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_LEGAL_DONG_CODE_CURRENT.table_name;
 /// The unit of the parcel ids.
 pub const PARCEL_UNIT: &str = "parcel";
 /// The unit of the 읍면동 ids.
@@ -62,7 +63,8 @@ const BUILT_SQL: &str = "CREATE OR REPLACE TABLE built_registry (unit VARCHAR, s
 
 /// `place_carry_days(old_code, day)`: the day each superseded code's chain reached its current code
 /// (`place_remap`), the `effective_date` of the chain's last pair in force (the earliest a pair
-/// names), as the one resolution (`code_current`, SSOT item 1) gives it; none when the record names none.
+/// names), as the one resolution (`silver.legal_dong_code_current`, SSOT item 1) gives it; none when
+/// the record names none.
 const CARRY_DAYS_SQL: &str = "\
 CREATE OR REPLACE TEMP TABLE place_carry_days AS \
 SELECT code AS old_code, CAST(try_strptime(last_hop_effective, '%Y%m%d') AS DATE) AS day \
@@ -153,21 +155,25 @@ fn is_plain(text: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
 }
 
-/// Leaves `place_remap(old_code, current_code)` and `place_ambiguous(code)` from `source`'s pairs.
+/// Leaves `place_remap(old_code, current_code)`, `place_ambiguous(code)` and `place_carry_days` from
+/// `source`'s `silver.legal_dong_code_current`.
 ///
-/// The crosswalk needs only the pairs; the address readings the same SQL builds are left empty.
+/// The crosswalk needs only each code's resolution; the address readings the same SQL builds are
+/// left empty.
 ///
 /// # Errors
-/// Returns an error when the record cannot be read.
+/// Returns an error when the table cannot be read.
 pub fn load_remap(connection: &Connection, source: &Source<'_>) -> anyhow::Result<()> {
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE place_code_changes AS \
-         SELECT kind, old_code, new_code, level, effective_date, source FROM {}; \
+    connection.execute_batch(
+        "CREATE OR REPLACE TEMP TABLE place_code_changes (kind VARCHAR, old_code VARCHAR, \
+           new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
          CREATE OR REPLACE TEMP TABLE place_dong_names \
            (region_cd VARCHAR, full_name VARCHAR, status VARCHAR);",
-        source.of(CODE_CHANGE_SOURCE.as_str())?
-    ))?;
-    crate::place_identity_stage::reference_from_loaded(connection)?;
+    )?;
+    crate::place_identity_stage::reference_from_current(
+        connection,
+        &source.of(CODE_CURRENT_SOURCE.as_str())?,
+    )?;
     Ok(connection.execute_batch(CARRY_DAYS_SQL)?)
 }
 

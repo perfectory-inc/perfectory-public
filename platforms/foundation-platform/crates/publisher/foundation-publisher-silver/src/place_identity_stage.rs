@@ -171,6 +171,31 @@ pub(crate) fn reference_sql() -> anyhow::Result<String> {
     ))
 }
 
+/// [`reference_from_loaded`] reading each code's resolution from `current` (a relation of
+/// `silver.legal_dong_code_current`'s columns, resolved as of its run's day) instead of walking the
+/// pairs itself (SSOT item 1).
+///
+/// # Errors
+/// Returns a `DuckDB` failure.
+pub fn reference_from_current(
+    connection: &duckdb::Connection,
+    current: &str,
+) -> anyhow::Result<()> {
+    let columns = lakehouse_domain::SILVER_LEGAL_DONG_CODE_CURRENT
+        .columns
+        .iter()
+        .map(|column| column.name)
+        .collect::<Vec<_>>()
+        .join(", ");
+    connection
+        .execute_batch(&format!(
+            "{}\n{}\nCREATE OR REPLACE TEMP TABLE code_current AS SELECT {columns} FROM {current};\n{REFERENCE_SQL}",
+            crate::duckdb_parquet_stage::PYTHON_VALUES_SQL,
+            crate::legal_dong_code_change_stage::pair_rows_sql("place_code_changes", "place_pair_rows"),
+        ))
+        .context("DuckDB failed to build the place-identity reference tables")
+}
+
 /// Builds the crosswalk and the address readings (`reference.sql`) from tables already loaded.
 ///
 /// The caller loaded `place_code_changes` and `place_dong_names` at its own pins (the 실거래 placement

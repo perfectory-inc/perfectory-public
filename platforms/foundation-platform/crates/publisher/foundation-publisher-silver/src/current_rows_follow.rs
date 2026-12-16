@@ -110,8 +110,41 @@ fn compute(
         columns.join(", "),
         computed.result
     ))?;
+    // An answer the table already holds is not written again: a reader pins the table's snapshot,
+    // and a new snapshot of the same rows (each day the answer did not change) would rebuild every
+    // reader (SSOT item 1: the place-id release rebuilds both units when its pin moves).
+    let held = digest(connection, &target, &columns)?;
+    if held == digest(connection, "foundation_next", &columns)? {
+        tracing::info!(
+            "current-table-compute table={target} rows={} digest={} unchanged",
+            held.0,
+            held.1
+        );
+        return Ok(());
+    }
     replace(connection, &target, "", &columns)
         .with_context(|| format!("{target} was not computed from {pins:?} as of {today}"))
+}
+
+/// The row count and content digest of `relation` over `columns` (the shadow's comparison).
+fn digest(
+    connection: &Connection,
+    relation: &str,
+    columns: &[&str],
+) -> anyhow::Result<(i64, String)> {
+    let values = columns
+        .iter()
+        .map(|column| format!("CAST({column} AS VARCHAR)"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Ok(connection.query_row(
+        &format!(
+            "SELECT count(*), CAST(coalesce(sum(CAST(hash({values}) AS HUGEINT)), 0) AS VARCHAR) \
+             FROM {relation}"
+        ),
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?)
 }
 
 /// [`CurrentRows::follow`], on a stage that attaches the catalog read-write.
@@ -180,23 +213,8 @@ fn replace(
          INSERT INTO {target} ({projection}) SELECT {projection} FROM foundation_next; \
          COMMIT;"
     ))?;
-    let digest = format!(
-        "SELECT count(*), CAST(coalesce(sum(CAST(hash({}) AS HUGEINT)), 0) AS VARCHAR)",
-        columns
-            .iter()
-            .map(|column| format!("CAST({column} AS VARCHAR)"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
-    let read = |relation: &str| -> anyhow::Result<(i64, String)> {
-        Ok(
-            connection.query_row(&format!("{digest} FROM {relation}"), [], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?,
-        )
-    };
-    let expected = read("foundation_next")?;
-    let found = read(&format!("{target} {filter}"))?;
+    let expected = digest(connection, "foundation_next", columns)?;
+    let found = digest(connection, &format!("{target} {filter}"), columns)?;
     tracing::info!(
         "current-table-follow table={target} rows={} digest={} found_rows={} found_digest={}",
         expected.0,

@@ -229,8 +229,29 @@ fn parcel_release(
     release_of(&connection(rows, pairs)?)
 }
 
+/// `silver_legal_dong_code_current` as the pairing lane computes it from the change table
+/// (`code_current_compute`), as of `today`.
+fn compute_code_current(connection: &Connection, today: &str) -> anyhow::Result<()> {
+    use crate::legal_dong_code_change_stage::code_current_compute;
+    connection.execute_batch(&format!(
+        "{}\nCREATE OR REPLACE TABLE silver_legal_dong_code_current AS SELECT * FROM code_current;",
+        code_current_compute()
+            .replace(
+                "{silver.legal_dong_code_change}",
+                "silver_legal_dong_code_change"
+            )
+            .replace("{today}", today)
+    ))?;
+    Ok(())
+}
+
 /// The parcel unit's release over the inputs `connection` holds.
 fn release_of(connection: &Connection) -> anyhow::Result<(Registry, Bridge)> {
+    // As of a day after every synthetic change (they take effect in 2099).
+    compute_code_current(
+        connection,
+        crate::legal_dong_code_change_stage::EVERY_RECORDED_DAY,
+    )?;
     load_remap(connection, &Source::Local)?;
     create_built(connection)?;
     let dir = tempfile::tempdir()?;
@@ -544,5 +565,21 @@ fn the_admin_rows_join_the_built_tables_under_the_national_scope() -> anyhow::Re
         |row| row.get(0),
     )?;
     assert_eq!(scope, "admin/national");
+    Ok(())
+}
+
+/// The crosswalk is the current table's answer, not a walk of the change table's pairs: on a day
+/// before the changes take effect the table resolves no superseded code, so nothing is carried
+/// (SSOT item 1).
+#[test]
+fn the_crosswalk_reads_the_resolution_the_current_table_holds() -> anyhow::Result<()> {
+    let connection = connection(ROWS, PAIRS)?;
+    compute_code_current(&connection, "20990630")?;
+    load_remap(&connection, &Source::Local)?;
+    let (remap, ambiguous) = remap_of(&connection)?;
+    assert!(remap.is_empty() && ambiguous.is_empty());
+    compute_code_current(&connection, "20990701")?;
+    load_remap(&connection, &Source::Local)?;
+    assert!(remap_of(&connection)?.0.contains_key("9999910200"));
     Ok(())
 }

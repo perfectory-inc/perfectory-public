@@ -26,7 +26,7 @@ fn pins(registry: i64, admin: i64, changes: i64) -> BTreeMap<String, i64> {
     BTreeMap::from([
         (REGISTRY_SOURCE.to_string(), registry),
         (ADMIN_SOURCE.to_string(), admin),
-        (CODE_CHANGE_SOURCE.to_string(), changes),
+        (CODE_CURRENT_SOURCE.to_string(), changes),
     ])
 }
 
@@ -35,7 +35,7 @@ fn at(registry: i64, admin: i64, changes: i64) -> Base {
         &[
             (REGISTRY_SOURCE.as_str(), registry),
             (ADMIN_SOURCE.as_str(), admin),
-            (CODE_CHANGE_SOURCE.as_str(), changes),
+            (CODE_CURRENT_SOURCE.as_str(), changes),
         ],
         "code",
         Some(SERVED),
