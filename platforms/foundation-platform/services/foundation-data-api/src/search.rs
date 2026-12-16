@@ -159,7 +159,7 @@ pub async fn search(
     State(state): State<AppState>,
     Query(params): Query<SearchParams>,
 ) -> Result<Json<SearchResponse>, Refusal> {
-    let (query, near, limit) = read(&params)?;
+    let Read { query, near, limit } = read(&params)?;
     let typed_lot = lot::parse(&query);
 
     // One request to the engine: a query per kind, and one for the dongs of a lot number.
@@ -250,8 +250,18 @@ pub async fn search(
     }))
 }
 
-/// The query as read: the words, the centre if one came, and the names per kind.
-fn read(params: &SearchParams) -> Result<(String, Option<(f64, f64)>, usize), Refusal> {
+/// The query as read.
+struct Read {
+    /// The words.
+    query: String,
+    /// The centre (latitude, longitude), if one came.
+    near: Option<(f64, f64)>,
+    /// Names per kind.
+    limit: usize,
+}
+
+/// The query as read, or why it is refused.
+fn read(params: &SearchParams) -> Result<Read, Refusal> {
     let query = params.q.trim().to_owned();
     if query.is_empty() || query.chars().count() > MAX_QUERY_CHARS {
         return Err(Refusal(
@@ -274,7 +284,7 @@ fn read(params: &SearchParams) -> Result<(String, Option<(f64, f64)>, usize), Re
         }
     };
     let limit = params.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
-    Ok((query, near, limit))
+    Ok(Read { query, near, limit })
 }
 
 /// The parcels of `typed` in each of `dongs` (code, shown name), at most `limit` in all, by code.
