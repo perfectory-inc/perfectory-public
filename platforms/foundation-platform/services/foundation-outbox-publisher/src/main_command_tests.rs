@@ -574,9 +574,33 @@ fn smoke_r2_command_is_explicit() -> anyhow::Result<()> {
 #[test]
 fn lakehouse_file_shapes_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command(["foundation-outbox-publisher", "lakehouse-file-shapes"])?,
-        Command::LakehouseFileShapes
+        parse_command([
+            "foundation-outbox-publisher",
+            "lakehouse-file-shapes",
+            "--answers",
+            "answers.jsonl"
+        ])?,
+        Command::LakehouseFileShapes(crate::answers_file::AnswersFile {
+            path: "answers.jsonl".into()
+        })
     );
+    Ok(())
+}
+
+#[test]
+fn lakehouse_query_answers_in_the_file_it_is_given() -> anyhow::Result<()> {
+    assert_eq!(
+        parse_command([
+            "foundation-outbox-publisher",
+            "lakehouse-query",
+            "--answers",
+            "answers.jsonl"
+        ])?,
+        Command::LakehouseQuery(crate::answers_file::AnswersFile {
+            path: "answers.jsonl".into()
+        })
+    );
+    assert!(parse_command(["foundation-outbox-publisher", "lakehouse-query"]).is_err());
     Ok(())
 }
 

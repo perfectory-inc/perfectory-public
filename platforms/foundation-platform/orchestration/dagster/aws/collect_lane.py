@@ -1276,9 +1276,9 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None):
         env = unblank({**os.environ, **client, "FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK": work,
                        ALLOWED_TABLES_ENV: tables_setting(job_id), REBUILD_BRANCHES_ENV: rebuild_setting(job_id)})
 
-        def run(lines, channel):
-            subprocess.run(argv, input="".join(f"{line}\n" for line in lines), capture_output=True, text=True,
-                           check=True, timeout=1500, env={**env, **channel})
+        def run(lines, arguments):
+            subprocess.run([*argv, *arguments], input="".join(f"{line}\n" for line in lines), capture_output=True,
+                           text=True, check=True, timeout=1500, env=env)
 
         def read(queries):
             return module.lakehouse(queries, run=run)

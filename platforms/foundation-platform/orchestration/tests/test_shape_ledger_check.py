@@ -214,18 +214,18 @@ class Layout(unittest.TestCase):
         capture = repository_capture()
         asked = []
 
-        def run(lines, channel):
+        def run(lines, arguments):
             # The answers in the file the caller names; the publisher's stdout is its log, never read.
             asked.append(lines)
-            pathlib.Path(channel[capture.ANSWERS_ENV]).write_text(
+            pathlib.Path(arguments[arguments.index("--answers") + 1]).write_text(
                 "".join(json.dumps({"table": line.split()[0], "shapes": [[1]]}) + "\n" for line in lines), encoding="utf-8")
 
         found = capture.file_answers({"gold.a": "pnu", "silver.b": None}, run)
         self.assertEqual(asked, [["gold.a pnu", "silver.b"]])
         self.assertEqual(sorted(found), ["gold.a", "silver.b"])
         with self.assertRaises(RuntimeError):
-            capture.file_answers({"gold.a": None}, lambda lines, channel: pathlib.Path(channel[capture.ANSWERS_ENV]).write_text(""))
-        self.assertEqual(capture.file_answers({}, lambda lines, channel: self.fail("asked")), {})
+            capture.file_answers({"gold.a": None}, lambda lines, arguments: pathlib.Path(arguments[1]).write_text(""))
+        self.assertEqual(capture.file_answers({}, lambda lines, arguments: self.fail("asked")), {})
 
 
 

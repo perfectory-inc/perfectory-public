@@ -131,7 +131,7 @@ class DataQualityJobTests(unittest.TestCase):
             calls.append(argv)
             if status:
                 raise subprocess.CalledProcessError(status, argv, "", "the catalog did not answer")
-            pathlib.Path(options["env"][self.job.ANSWERS_ENV]).write_text(output, encoding="utf-8")
+            pathlib.Path(argv[argv.index("--answers") + 1]).write_text(output, encoding="utf-8")
             return subprocess.CompletedProcess(argv, 0, '[Metrics] 120 {"query.total_time": 0.5}\n', "")
         calls = []
         return run, calls

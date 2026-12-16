@@ -1,5 +1,5 @@
-//! Where a command a caller reads writes what it answers: the file the caller names in
-//! `FOUNDATION_PLATFORM_ANSWERS_FILE`, one JSON object a line, never stdout.
+//! Where a command a caller reads writes what it answers: the file the caller names with
+//! `--answers <path>`, one JSON object a line, never stdout.
 //!
 //! The publisher's stdout is its log: its own tracing lines and, since `open_engine` turned on the
 //! profiler (2026-12-16, #2484), `DuckDB`'s `Metrics` lines, one set a statement. A caller that read
@@ -11,12 +11,19 @@ use std::fs::File;
 use std::io::{BufWriter, Write as _};
 use std::path::Path;
 
+use std::path::PathBuf;
+
 use anyhow::Context;
-use foundation_shared_kernel::settings;
+use clap::Args;
 use serde::Serialize;
 
-/// The variable that names the answers file.
-pub(crate) const ANSWERS_ENV: &str = "FOUNDATION_PLATFORM_ANSWERS_FILE";
+/// The command-line argument that names the answers file, the one place its name is written.
+#[derive(Args, Clone, Debug, Eq, PartialEq)]
+pub(crate) struct AnswersFile {
+    /// The file the answers go to, one JSON object a line, emptied first; stdout is the log.
+    #[arg(long = "answers")]
+    pub(crate) path: PathBuf,
+}
 
 /// The answers file the caller named, emptied when opened.
 pub(crate) struct Answers {
@@ -24,12 +31,12 @@ pub(crate) struct Answers {
 }
 
 impl Answers {
-    /// Opens the file `FOUNDATION_PLATFORM_ANSWERS_FILE` names, empty.
+    /// Opens the file `--answers` names, empty.
     ///
     /// # Errors
-    /// The variable is unset, or the file cannot be created.
-    pub(crate) fn open() -> anyhow::Result<Self> {
-        Self::create(Path::new(&settings::required(ANSWERS_ENV)?))
+    /// The file cannot be created.
+    pub(crate) fn open(file: &AnswersFile) -> anyhow::Result<Self> {
+        Self::create(&file.path)
     }
 
     /// Opens `path` as the answers file, empty.

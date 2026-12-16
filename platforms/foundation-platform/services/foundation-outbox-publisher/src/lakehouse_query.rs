@@ -9,7 +9,7 @@
 //!
 //! stdin: one JSON object per line, `{"table": "<namespace>.<name>", "sql": "... {source} | {table}
 //! ...", "snapshot_id": <optional>}`.
-//! Answers, in the file the caller names (`answers_file`; stdout is the process's log): one JSON
+//! Answers, in the file `--answers` names (`answers_file`; stdout is the process's log): one JSON
 //! object per query, in the order asked: `{"table", "snapshot_id", "rows": [{...}]}`;
 //! `"absent": true` and no rows when the catalog has no such table (the SQL is not run); `snapshot_id`
 //! null when the table has no snapshot yet (the SQL reads it as it is). A query `DuckDB` refuses, or a
@@ -24,7 +24,7 @@ use std::path::Path;
 use anyhow::{bail, Context};
 use serde::{Deserialize, Serialize};
 
-use crate::answers_file::Answers;
+use crate::answers_file::{Answers, AnswersFile};
 use crate::lakehouse_reader::{source, LakehouseReader};
 use foundation_shared_kernel::settings;
 
@@ -86,14 +86,14 @@ fn statement(query: &Query, snapshot: Option<i64>) -> anyhow::Result<String> {
         .replace(TABLE, &source(&query.table, None)?))
 }
 
-pub(crate) async fn run() -> anyhow::Result<()> {
+pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
     // Every line first: the lock on stdin is not held across a catalog call.
     let mut queries = Vec::new();
     for line in std::io::stdin().lock().lines() {
         let line = line.context("failed to read the queries from stdin")?;
         queries.extend(query(&line)?);
     }
-    let mut answers = Answers::open()?;
+    let mut answers = Answers::open(&file)?;
     let reader = LakehouseReader::open(Path::new(&settings::required(WORK_ENV)?)).await?;
     for asked in queries {
         let mut answer = Answer {

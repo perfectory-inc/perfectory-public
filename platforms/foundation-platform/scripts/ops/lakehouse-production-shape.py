@@ -133,18 +133,12 @@ def table_shape(metadata: dict, file_shapes: list[list[int]]) -> dict:
 ADMITTED_RUNTIME = AREA / "scripts/ops/admitted-writer-runtime.sh"
 
 
-# The variable naming the file the publisher answers in (answers_file.rs); its stdout is its log, never an answer.
-ANSWERS_ENV = "FOUNDATION_PLATFORM_ANSWERS_FILE"
-
-
-def run_publisher(lines: list[str], channel: dict[str, str]) -> None:
-    """The current release's admitted publisher's `lakehouse-file-shapes` asked `lines`, with `channel` (the
-    answers file, ANSWERS_ENV) in its environment."""
+def run_publisher(lines: list[str], arguments: list[str]) -> None:
+    """The current release's admitted publisher's `lakehouse-file-shapes` asked `lines`, with `arguments`."""
     subprocess.run(
-        ["bash", "-c", 'source "$1" --current && exec "${PUBLISHER_BIN}" lakehouse-file-shapes', "-",
-         str(ADMITTED_RUNTIME)],
-        input="".join(f"{line}\n" for line in lines), capture_output=True, text=True, check=True, timeout=900,
-        env={**os.environ, **channel})
+        ["bash", "-c", 'source "$1" --current && shift && exec "${PUBLISHER_BIN}" lakehouse-file-shapes "$@"', "-",
+         str(ADMITTED_RUNTIME), *arguments],
+        input="".join(f"{line}\n" for line in lines), capture_output=True, text=True, check=True, timeout=900)
 
 
 def file_answers(asked: dict[str, str | None], run=run_publisher) -> dict[str, dict]:
@@ -155,7 +149,8 @@ def file_answers(asked: dict[str, str | None], run=run_publisher) -> dict[str, d
     lines = [f"{table} {key}" if key else table for table, key in asked.items()]
     with tempfile.TemporaryDirectory(prefix="lakehouse-file-shapes-") as scratch:
         path = Path(scratch) / "answers.jsonl"
-        run(lines, {ANSWERS_ENV: str(path)})
+        # `--answers` names the file it answers in (answers_file.rs); its stdout is its log, never an answer.
+        run(lines, ["--answers", str(path)])
         answered = path.read_text(encoding="utf-8")
     found = {answer["table"]: answer for answer in map(json.loads, filter(None, answered.splitlines()))}
     missing = sorted(set(asked) - set(found))

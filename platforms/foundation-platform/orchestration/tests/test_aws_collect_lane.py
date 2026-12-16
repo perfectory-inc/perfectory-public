@@ -874,7 +874,7 @@ columns = os.environ["FAKE_COLUMNS"].split(",")
 held = sorted(name for name in os.environ if name.startswith("FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_"))
 open(os.environ["FAKE_SEEN"], "a").write(json.dumps({"argv": sys.argv[1:], "client": held,
     "work": bool(os.environ.get("FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK"))}) + "\n")
-answers = open(os.environ["FOUNDATION_PLATFORM_ANSWERS_FILE"], "w")
+answers = open(sys.argv[sys.argv.index("--answers") + 1], "w")
 for line in sys.stdin:
     query = json.loads(line)
     sql = query["sql"]
@@ -928,8 +928,9 @@ class AContractCheckedLoad(unittest.TestCase):
         health = {check: passed for _, check, passed, _, _ in found if check != "contract_columns_present"}
         self.assertTrue(health and all(health.values()), health)
         self.assertIn("contract_rows_by_sido", health)
-        self.assertEqual(calls[0], {"argv": ["lakehouse-query"], "work": True,
-                                    "client": ["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_ID"]})
+        argv = calls[0].pop("argv")
+        self.assertEqual(argv[:2], ["lakehouse-query", "--answers"], "the answers go to the file the lane names")
+        self.assertEqual(calls[0], {"work": True, "client": ["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_ID"]})
 
     def test_a_missing_column_fails_at_error(self):
         found, _ = self.judge(lambda names: names[1:])

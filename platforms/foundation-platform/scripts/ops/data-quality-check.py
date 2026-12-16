@@ -172,27 +172,23 @@ def checked_in_datahub(contract_id):
                                        for assertion in dataset["assertions"]["assertions"])
 
 
-# The variable naming the file the publisher answers in (answers_file.rs). Its stdout is its log, its tracing and
-# DuckDB's Metrics lines, never an answer: on 2026-12-16 five lanes' contract steps took a Metrics line for one.
-ANSWERS_ENV = "FOUNDATION_PLATFORM_ANSWERS_FILE"
-
-
-def run_publisher(lines, channel):
-    """The current release's publisher's `lakehouse-query` asked `lines` (JSON queries), with `channel` (the
-    answers file, ANSWERS_ENV) in its environment."""
+def run_publisher(lines, arguments):
+    """The current release's publisher's `lakehouse-query` asked `lines` (JSON queries), with `arguments`."""
     WORK.mkdir(parents=True, exist_ok=True)
-    environment = {**os.environ, "FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK": str(WORK), **channel}
+    environment = {**os.environ, "FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK": str(WORK)}
     subprocess.run(
-        ["bash", "-c", 'source "$1" --current && exec "${PUBLISHER_BIN}" lakehouse-query', "-",
-         str(ADMITTED_RUNTIME)],
+        ["bash", "-c", 'source "$1" --current && shift && exec "${PUBLISHER_BIN}" lakehouse-query "$@"', "-",
+         str(ADMITTED_RUNTIME), *arguments],
         input="".join(f"{line}\n" for line in lines), capture_output=True, text=True, check=True,
         timeout=1500, env=environment)
 
 
 def lakehouse(queries, run=run_publisher):
     """One answer per query, in order: {table, snapshot_id, rows, absent?, error?}. `queries` are
-    (table, sql reading `{source}`, snapshot id or None). `run(lines, channel)` runs the publisher's
-    `lakehouse-query` with `channel` in its environment; the answers are read from the file it names alone."""
+    (table, sql reading `{source}`, snapshot id or None). `run(lines, arguments)` runs the publisher's
+    `lakehouse-query` with `arguments`: `--answers` names the file it answers in (answers_file.rs), read here alone.
+    Its stdout is its log, its tracing and DuckDB's Metrics lines (2026-12-16: five lanes' contract steps took a
+    Metrics line for an answer)."""
     if not queries:
         return []
     lines = [json.dumps({"table": table, "sql": sql, **({"snapshot_id": snapshot} if snapshot else {})})
@@ -200,7 +196,7 @@ def lakehouse(queries, run=run_publisher):
     with tempfile.TemporaryDirectory(prefix="lakehouse-query-") as scratch:
         path = pathlib.Path(scratch) / "answers.jsonl"
         try:
-            internal_http.retry_run(lambda: run(lines, {ANSWERS_ENV: str(path)}), describe="lakehouse-query")
+            internal_http.retry_run(lambda: run(lines, ["--answers", str(path)]), describe="lakehouse-query")
         except subprocess.CalledProcessError as error:
             # Why it stopped is on its stderr, which the exception's own text leaves out.
             raise RuntimeError(f"lakehouse-query exited {error.returncode}: {(error.stderr or '')[-2000:]}") from None

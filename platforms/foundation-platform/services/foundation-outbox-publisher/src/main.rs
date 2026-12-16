@@ -219,7 +219,7 @@ type CommandFuture = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 /// Each name is written here once; `scripts/catalog/pipeline_graph.py` reads them for the pipeline
 /// graph's steps. A section pack command and a HUB family lane's export are named by their contracts
 /// (`command_line::Table`).
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Subcommand)]
+#[derive(Clone, Debug, Eq, PartialEq, Subcommand)]
 enum Command {
     #[command(name = "audit-r2-inventory")]
     AuditR2Inventory,
@@ -588,11 +588,11 @@ enum Command {
     #[command(name = "inventory-lakehouse")]
     InventoryLakehouse,
     #[command(name = "lakehouse-file-shapes")]
-    LakehouseFileShapes,
+    LakehouseFileShapes(answers_file::AnswersFile),
     #[command(name = "lakehouse-partitions")]
     LakehousePartitions,
     #[command(name = "lakehouse-query")]
-    LakehouseQuery,
+    LakehouseQuery(answers_file::AnswersFile),
     #[command(name = "lakehouse-rebuild-publish")]
     LakehouseRebuildPublish,
     #[command(name = "seed-lakehouse-registry")]
@@ -1219,9 +1219,9 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunPublisher => Box::pin(run_publisher()),
         // main() runs it before any runtime starts and exits with its outcome.
         Command::InventoryLakehouse => Box::pin(lakehouse_inventory::run()),
-        Command::LakehouseFileShapes => Box::pin(lakehouse_file_shapes::run()),
+        Command::LakehouseFileShapes(answers) => Box::pin(lakehouse_file_shapes::run(answers)),
         Command::LakehousePartitions => Box::pin(lakehouse_partitions::run()),
-        Command::LakehouseQuery => Box::pin(lakehouse_query::run()),
+        Command::LakehouseQuery(answers) => Box::pin(lakehouse_query::run(answers)),
         Command::LakehouseRebuildPublish => Box::pin(lakehouse_rebuild_publish::run()),
         Command::SeedLakehouseRegistry => Box::pin(lakehouse_registry_control::seed()),
         Command::SmokeR2 => Box::pin(run_r2_smoke()),
