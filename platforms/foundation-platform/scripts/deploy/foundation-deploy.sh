@@ -500,6 +500,13 @@ log "10. the query engine follows the release (only when its compose config or a
 deploy_metric_phase trino
 if passed 10; then echo "done by an earlier attempt"; else "${release}" trino; mark 10; fi
 
+log "11. the data host's shutdown (scripts/ops/retire-host-data-plane.sh, owner 2026-12-16)"
+# Last, so nothing an earlier step brings up outlives it: the final database dump first (its own unit; until its
+# checksum is in the bucket this says waiting and the next deploy asks again), then the timers, this autodeploy and
+# every non-AI container off, volumes kept. A failure here fails nothing: the next deploy runs it again.
+deploy_metric_phase retire-data-plane
+if passed 11; then echo "done by an earlier attempt"; else "${release}" retire-data-plane || true; mark 11; fi
+
 rm -f "${progress}"
 log "DONE: production runs ${sha}"
 readlink "${release_root}/current"
