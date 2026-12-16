@@ -71,4 +71,4 @@
 | `snapshot_id` | 판 id 의 DuckDB 식. 파일 값은 매크로 `object_key()`·`bronze_file_key()`·`provider_updated_at()`·`collected_at()`·`member_name()`·`member_capture()` |
 | 표 계약 `Events` | 모든 행이 현재, `row_key` 열이 같은 사건(null-safe)이 없을 때만 붙인다(ADR-0318 §8) |
 
-옛 단계의 행 하한·격리 비율 관문(숫자로 결과를 짐작하는 관문)은 부품에 옮기지 않는다: 격리 행은 버리지 않고 `quarantine_reason` 으로 남으며, 행 회계(W121g RowAccount)가 들어오면 data.go.kr 파일의 두 관문도 지운다. 옛 읽기의 fixture(합성 99999)를 부품 시험으로 옮겨 같은 행이 나오는지 잰다. 호스트 `legal-dong-code-load.sh`(작업은 꺼져 있다)는 넘김을 계획(plan.json)으로 옮겨 같은 명령을 부른다.
+옛 단계의 행 하한·격리 비율 관문(숫자로 결과를 짐작하는 관문)은 부품에 옮기지 않고 받아들임 관문 `parcel_number_change_history_file` 과 꺼진 호스트 인계(Spark 잡 `stage-handoff`)의 같은 검사도 지운다(관문이 표의 Dagster 검사로 선언된 채 보고자가 없으면 안 된다): 격리 행은 버리지 않고 `quarantine_reason` 으로 남으며, 행 회계(W121g RowAccount)가 들어오면 data.go.kr 파일의 두 관문도 지운다. 옛 읽기의 fixture(합성 99999)를 부품 시험으로 옮겨 같은 행이 나오는지 잰다. 호스트 `legal-dong-code-load.sh`(작업은 꺼져 있다)는 넘김을 계획(plan.json)으로 옮겨 같은 명령을 부른다.

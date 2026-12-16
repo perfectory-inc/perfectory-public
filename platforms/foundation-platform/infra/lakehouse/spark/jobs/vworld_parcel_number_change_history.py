@@ -45,7 +45,6 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
-import acceptance_gates
 
 JOB_NAME = "vworld_parcel_number_change_history"
 TABLE_CONTRACT = "silver.parcel_number_change_history"
@@ -158,37 +157,6 @@ def parse_rows(text: str, contract: Mapping[str, Any], collected_on: date | None
         })
         seen[key] = rows[-1]
     return rows
-
-
-FILE_GATE = "parcel_number_change_history_file"
-
-
-def check_rows(rows: Sequence[Mapping[str, Any]], member: str) -> None:
-    """Refuse a file below the floor or with more quarantined rows (no date, or PNU parts that are not
-    the contract's digits) than the acceptance gate parcel_number_change_history_file admits: then the
-    layout moved, not a few rows."""
-
-
-    floor = acceptance_gates.threshold(FILE_GATE, "rows_per_file")
-    if not floor.admits(len(rows)):
-        raise SourceFormatError(f"{member}: {len(rows)} rows, below the floor (the acceptance gate {FILE_GATE} "
-                                f"admits {floor})")
-    quarantined = sum(1 for row in rows if row["quarantine_reason"])
-    share = acceptance_gates.threshold(FILE_GATE, "quarantined_share")
-    if quarantined > acceptance_gates.argument(FILE_GATE, "quarantined_rows_floor") \
-            and not share.admits(quarantined / len(rows)):
-        raise SourceFormatError(
-            f"{member}: {quarantined} of {len(rows)} rows are quarantined (no date or a malformed PNU); the "
-            f"acceptance gate {FILE_GATE} admits {share}: the layout moved"
-        )
-
-
-def check_shrink(rows: int, previous: int | None, member: str) -> None:
-    """The history only grows: refuse a file smaller than the one it replaces past the gate's shrink."""
-
-
-    if previous and not acceptance_gates.threshold(FILE_GATE, "shrink_share").admits((previous - rows) / previous):
-        raise SourceFormatError(f"{member}: {rows} rows, shrunk from {previous}; refused")
 
 
 def region_code(member: str, contract: Mapping[str, Any]) -> str:
@@ -331,8 +299,6 @@ def stage_handoff(
             raise SourceFormatError(f"the bytes read back from {report['object_key']} are not the ones its key names")
         member, text = read_member(raw, contract)
         rows = parse_rows(text, contract, now.date())
-        check_rows(rows, member)
-        check_shrink(len(rows), accepted["files"].get(key, {}).get("rows"), member)
         objects.append({
             "file_key": key, "object_key": report["object_key"], "provider_file_name": item["provider_file_name"],
             "member": member, "updated_at": item["updated_at"], "base_ym": item.get("base_ym", ""),
@@ -385,7 +351,6 @@ def handoff_rows(handoff_dir: Path, contract: Mapping[str, Any], now: datetime) 
             raise SourceFormatError(f"{obj['object_key']} does not name the bytes the handoff holds")
         member, text = read_member(raw, contract)
         rows = parse_rows(text, contract, collected_on)
-        check_rows(rows, member)
         updated = date.fromisoformat(obj["updated_at"])
         out.append((obj, table_rows(rows, member=member, source_record_id=obj["object_key"],
                                     source_snapshot_id=f"{obj['file_key']}@{obj['updated_at']}",
