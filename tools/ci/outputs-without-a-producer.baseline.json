@@ -3,13 +3,13 @@
   "gaps": [
     {
       "output": "building-by-pnu-section-packs",
-      "owner": "W136",
-      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다"
+      "owner": "W129",
+      "reason": "by-PNU 굽기 확장(W129, coordinator 2026-12-16 msg_54a45d539e8b): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다"
     },
     {
       "output": "building-by-pnu-serving",
-      "owner": "W136",
-      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다"
+      "owner": "W129",
+      "reason": "by-PNU 굽기 확장(W129, coordinator 2026-12-16 msg_54a45d539e8b): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다"
     },
     {
       "output": "dawneer-audit-page",
@@ -88,18 +88,18 @@
     },
     {
       "output": "parcel-by-pnu-section-packs",
-      "owner": "W136",
-      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다"
+      "owner": "W129",
+      "reason": "by-PNU 굽기 확장(W129, coordinator 2026-12-16 msg_54a45d539e8b): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다"
     },
     {
       "output": "parcel-by-pnu-serving",
-      "owner": "W136",
-      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다"
+      "owner": "W129",
+      "reason": "by-PNU 굽기 확장(W129, coordinator 2026-12-16 msg_54a45d539e8b): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다"
     },
     {
       "output": "parcel-characteristics-by-pnu-section-packs",
-      "owner": "W136",
-      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다; 이 종류의 Gold 는 W148 이 AWS 에 만든다"
+      "owner": "W129",
+      "reason": "by-PNU 굽기 확장(W129, coordinator 2026-12-16 msg_54a45d539e8b): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다; 이 종류의 Gold 는 W148 이 AWS 에 만든다"
     },
     {
       "output": "parcel-edition-readiness",
@@ -113,13 +113,13 @@
     },
     {
       "output": "parcel-forest-ledger-by-pnu-section-packs",
-      "owner": "W136",
-      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다; 이 종류의 Gold 는 W148 이 AWS 에 만든다"
+      "owner": "W129",
+      "reason": "by-PNU 굽기 확장(W129, coordinator 2026-12-16 msg_54a45d539e8b): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다; 이 종류의 Gold 는 W148 이 AWS 에 만든다"
     },
     {
       "output": "parcel-land-rights-by-pnu-section-packs",
-      "owner": "W136",
-      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다; 이 종류의 Gold 는 W148 이 AWS 에 만든다"
+      "owner": "W129",
+      "reason": "by-PNU 굽기 확장(W129, coordinator 2026-12-16 msg_54a45d539e8b): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다; 이 종류의 Gold 는 W148 이 AWS 에 만든다"
     },
     {
       "output": "parcel-nearby-by-pnu-section-packs",
@@ -128,8 +128,8 @@
     },
     {
       "output": "parcel-price-by-pnu-section-packs",
-      "owner": "W136",
-      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다; 이 종류의 Gold 는 W148 이 AWS 에 만든다"
+      "owner": "W129",
+      "reason": "by-PNU 굽기 확장(W129, coordinator 2026-12-16 msg_54a45d539e8b): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다; 이 종류의 Gold 는 W148 이 AWS 에 만든다"
     },
     {
       "output": "parcel-real-transaction-by-pnu-section-packs",
@@ -143,13 +143,13 @@
     },
     {
       "output": "parcel-transfer-history-by-pnu-section-packs",
-      "owner": "W136",
-      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다; 이 종류의 Gold 는 W148 이 AWS 에 만든다"
+      "owner": "W129",
+      "reason": "by-PNU 굽기 확장(W129, coordinator 2026-12-16 msg_54a45d539e8b): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다; 이 종류의 Gold 는 W148 이 AWS 에 만든다"
     },
     {
       "output": "parcel-zoning-by-pnu-section-packs",
-      "owner": "W136",
-      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다; 이 종류의 Gold 는 W148 이 AWS 에 만든다"
+      "owner": "W129",
+      "reason": "by-PNU 굽기 확장(W129, coordinator 2026-12-16 msg_54a45d539e8b): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다; 이 종류의 Gold 는 W148 이 AWS 에 만든다"
     },
     {
       "output": "rekor-audit-witness",
@@ -158,8 +158,8 @@
     },
     {
       "output": "unit-price-by-pnu-section-packs",
-      "owner": "W136",
-      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다"
+      "owner": "W129",
+      "reason": "by-PNU 굽기 확장(W129, coordinator 2026-12-16 msg_54a45d539e8b): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다"
     }
   ]
 }
