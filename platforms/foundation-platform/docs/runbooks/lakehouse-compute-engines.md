@@ -406,7 +406,7 @@ cargo run -p foundation-outbox-publisher -- load-industrial-complex-canonical
 
 시도·시군구 코드와 `sido_name` 은 Gold 를 지을 때 기록된 법정동 코드 쌍으로 현재 코드까지 옮긴 값이다(root ADR-0426).
 판의 빌드가 짓기마다 그 짝을 따르므로, 코드 변경 기록이 바뀌면 다음 빌드가 그 단지를 다시 놓는다. 이 커맨드는 제
-작업 `industrial_complex_canonical_load`(`scripts/ops/industrial-complex-canonical-load.sh`)로, 판의 빌드가
+작업 `industrial_complex_canonical_load`(AWS 레인, `load-industrial-complex-canonical`)로, 판의 빌드가
 `changed` 를 알리면 돈다(W103). 손으로 할 일은 없다.
 
 주소·상태·지정일·착공일·준공일·관리기관·시행자·시도/시군구 코드에 더해, 분양상태·조성진행률·
