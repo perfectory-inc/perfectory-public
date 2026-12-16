@@ -92,10 +92,29 @@ fn missing_grants_are_made_and_undeclared_ones_are_drift_but_the_operators_are_n
         ("write".to_owned(), "oidc~other".to_owned()),
     ]
     .into();
-    let (missing, extra) = grant_changes(&live, &declared_grants(&declared, TABLE), OPERATOR);
+    let (missing, revoke, extra) = grant_changes(&live, &declared, TABLE);
     assert_eq!(missing, vec![("select".to_owned(), LANE.to_owned())]);
+    assert!(revoke.is_empty());
     assert_eq!(extra, vec![("write".to_owned(), "oidc~other".to_owned())]);
     assert!(declared_grants(&declared, "gold.other").is_empty());
+    Ok(())
+}
+
+/// 2026-12-15 (W136): two lanes whose host twins left declared only `write` on the table they load,
+/// no longer `select` too, and the deploy failed on the select still live. A declared lane's grant
+/// its declaration dropped is taken back; it is no drift.
+#[test]
+fn a_grant_a_declared_lane_no_longer_declares_is_taken_back() -> anyhow::Result<()> {
+    let declared = declaration(&[TABLE], json!({LANE: {"write": [TABLE]}}))?;
+    let live: BTreeSet<Grant> = [
+        ("select".to_owned(), LANE.to_owned()),
+        ("write".to_owned(), LANE.to_owned()),
+    ]
+    .into();
+    let (missing, revoke, extra) = grant_changes(&live, &declared, TABLE);
+    assert!(missing.is_empty());
+    assert_eq!(revoke, vec![("select".to_owned(), LANE.to_owned())]);
+    assert!(extra.is_empty());
     Ok(())
 }
 
@@ -112,8 +131,8 @@ fn a_pin_is_a_lakekeeper_write() -> anyhow::Result<()> {
     ]
     .into();
     assert_eq!(grants, expected);
-    let (missing, extra) = grant_changes(&expected, &grants, OPERATOR);
-    assert!(missing.is_empty() && extra.is_empty());
+    let (missing, revoke, extra) = grant_changes(&expected, &declared, TABLE);
+    assert!(missing.is_empty() && revoke.is_empty() && extra.is_empty());
     Ok(())
 }
 
