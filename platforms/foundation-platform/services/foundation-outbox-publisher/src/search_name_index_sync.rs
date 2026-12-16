@@ -10,7 +10,11 @@
 //! `config/search-index.contract.json`'s, applied every run. A run whose index then holds another
 //! count than the table's current rows fails.
 
-use std::{collections::BTreeSet, path::PathBuf, time::Duration};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use anyhow::{bail, ensure, Context};
 use foundation_publisher_silver::duckdb::Connection;
@@ -22,6 +26,7 @@ use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_S
 use meilisearch_sdk::{
     client::{Client, SwapIndexes},
     indexes::Index,
+    key::{Action, KeyBuilder},
     settings::Settings,
     task_info::TaskInfo,
 };
@@ -41,6 +46,8 @@ const KEY_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY";
 const SIDO_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_SIDO";
 /// Where the run's `DuckDB` stage lives; unset: the system's temporary directory.
 const WORK_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_WORK_DIR";
+/// The init container's shared volume: where the domain-1 service's files go; unset: none written.
+const SERVING_DIR_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_SERVING_DIR";
 /// How long one engine task may take before the run gives up.
 const TASK_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -54,7 +61,26 @@ struct IndexContract {
     sync_document: String,
     primary_key: String,
     batch_documents: usize,
+    search_only_uid: String,
+    serving_files: ServingFiles,
+    parcels: ParcelCopy,
     settings: Settings,
+}
+
+/// The files the init container leaves for the domain-1 service.
+#[derive(Debug, Deserialize)]
+struct ServingFiles {
+    search_key: String,
+    parcels: String,
+}
+
+/// Which registry rows the parcel copy holds, and its table.
+#[derive(Debug, Deserialize)]
+struct ParcelCopy {
+    registry: String,
+    unit: String,
+    status: String,
+    table: String,
 }
 
 /// What the sync index remembers: the table's commit the index holds, over which 시도.
@@ -227,6 +253,84 @@ fn removed_keys(
         .collect())
 }
 
+/// Writes the registry's current parcel codes of `scope` at `head`, sorted by code, into a fresh
+/// `DuckDB` file at `path` (written aside and renamed, so the service never opens half a file).
+fn write_parcel_copy(
+    connection: &Connection,
+    contract: &IndexContract,
+    head: i64,
+    scope: &[String],
+    path: &Path,
+) -> anyhow::Result<usize> {
+    let copy = &contract.parcels;
+    let pinned = table_at(
+        &copy.registry,
+        lakehouse_infrastructure::SnapshotPin::head(head),
+    )?;
+    let source = with_contract_columns(connection, table_contract(&copy.registry)?, &pinned)?;
+    let template = table_contract(&copy.registry)?
+        .current_rows_sql_template()
+        .with_context(|| format!("{} keeps no versions per key", copy.registry))?;
+    let scoped = if scope.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " AND scope IN ({})",
+            scope
+                .iter()
+                .map(|sido| format!("'{sido}'"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    let current = template
+        .replace(CURRENT_ROWS_COLUMNS, "current_code, place_id, status")
+        .replace(CURRENT_ROWS_SOURCE, &source)
+        .replace(
+            CURRENT_ROWS_FILTER,
+            &format!("unit = '{}'{scoped}", copy.unit),
+        );
+    let aside = path.with_extension("next");
+    let _ = std::fs::remove_file(&aside);
+    let aside_sql = aside.to_string_lossy().replace('\'', "''");
+    connection.execute_batch(&format!(
+        "ATTACH '{aside_sql}' AS parcel_copy; \
+         CREATE TABLE parcel_copy.{table} AS \
+           SELECT current_code AS pnu, place_id FROM ({current}) \
+           WHERE status = '{status}' AND current_code IS NOT NULL ORDER BY pnu; \
+         DETACH parcel_copy;",
+        table = copy.table,
+        status = copy.status,
+    ))?;
+    let rows: i64 = {
+        let check = Connection::open(&aside)?;
+        check.query_row(&format!("SELECT count(*) FROM {}", copy.table), [], |row| {
+            row.get(0)
+        })?
+    };
+    std::fs::rename(&aside, path)
+        .with_context(|| format!("failed to move the parcel copy to {}", path.display()))?;
+    Ok(usize::try_from(rows)?)
+}
+
+/// The engine's search-only key over the index: made once with the contract's uid, found after.
+async fn search_key(client: &Client, contract: &IndexContract) -> anyhow::Result<String> {
+    if let Ok(key) = client.get_key(&contract.search_only_uid).await {
+        return Ok(key.key);
+    }
+    let mut builder = KeyBuilder::new();
+    builder
+        .with_action(Action::Search)
+        .with_index(&contract.index)
+        .with_name("domain-1 search");
+    builder.uid = Some(contract.search_only_uid.clone());
+    Ok(client
+        .create_key(builder)
+        .await
+        .context("the search engine refused the search-only key")?
+        .key)
+}
+
 /// Waits for an engine task and refuses one that failed.
 async fn finished(client: &Client, task: TaskInfo, what: &str) -> anyhow::Result<()> {
     let task = task
@@ -288,7 +392,8 @@ fn plan(
     head: i64,
     scope: &[String],
     held: Option<&SyncState>,
-) -> anyhow::Result<(i64, Plan, usize)> {
+    parcel_copy: Option<(&Path, i64)>,
+) -> anyhow::Result<(i64, Plan, usize, Option<usize>)> {
     let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
     let duck = DuckDbParquetStage::open_reading_lakehouse(&work, &LakehouseRead::from_env()?)?;
     let connection = duck.connection();
@@ -327,7 +432,12 @@ fn plan(
         }
         None => Plan::Rebuild { current: whole },
     };
-    Ok((head_seq, plan, expected))
+    let parcels = parcel_copy
+        .map(|(path, registry_head)| {
+            write_parcel_copy(connection, contract, registry_head, scope, path)
+        })
+        .transpose()?;
+    Ok((head_seq, plan, expected, parcels))
 }
 
 /// Builds the next index from `current` and swaps it in: the served index is never empty.
@@ -401,7 +511,30 @@ pub async fn run() -> anyhow::Result<()> {
     } else {
         None
     };
-    let (head_seq, plan, expected) = plan(&contract, head, &scope, held.as_ref())?;
+    let serving = settings::one(SERVING_DIR_ENV)?.map(PathBuf::from);
+    let parcel_copy = match &serving {
+        Some(dir) => {
+            let registry = &contract.parcels.registry;
+            let registry_head = catalog
+                .load_input_pin(foundation_publisher_core::lakehouse_catalog::contract_table(registry)?)
+                .await?
+                .with_context(|| format!("{registry} does not exist"))?
+                .with_context(|| {
+                    format!("{registry} holds no snapshot to copy parcel codes from")
+                })?;
+            Some((dir.join(&contract.serving_files.parcels), registry_head))
+        }
+        None => None,
+    };
+    let (head_seq, plan, expected, parcels) = plan(
+        &contract,
+        head,
+        &scope,
+        held.as_ref(),
+        parcel_copy
+            .as_ref()
+            .map(|(path, registry_head)| (path.as_path(), *registry_head)),
+    )?;
     let index = client.index(&contract.index);
     let (mode, upserted, deleted) = match plan {
         Plan::Unchanged => ("unchanged", 0, 0),
@@ -445,9 +578,14 @@ pub async fn run() -> anyhow::Result<()> {
         "the search index holds {holds} names, {} holds {expected} current names of its scope",
         contract.table
     );
+    if let Some(dir) = &serving {
+        let key = search_key(&client, &contract).await?;
+        std::fs::write(dir.join(&contract.serving_files.search_key), key)
+            .with_context(|| format!("failed to leave the search key in {}", dir.display()))?;
+    }
     let summary = json!({
         "table": contract.table, "snapshot_id": head, "version_seq": head_seq, "scope": scope,
-        "mode": mode, "upserted": upserted, "deleted": deleted, "names": holds,
+        "mode": mode, "upserted": upserted, "deleted": deleted, "names": holds, "parcels": parcels,
     });
     println!("search-sync {summary}");
     foundation_publisher_core::pipes::outcome(

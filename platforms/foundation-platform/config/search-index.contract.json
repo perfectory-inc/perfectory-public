@@ -12,6 +12,18 @@
     "region",
     "factory"
   ],
+  "search_only_uid": "6f1c5a0e-3b7d-4c2a-9e58-0d4b7a1f2c63",
+  "serving_files": {
+    "search_key": "search.key",
+    "parcels": "parcels.duckdb"
+  },
+  "parcels": {
+    "registry": "gold.place_id_registry",
+    "unit": "parcel",
+    "status": "current",
+    "table": "parcel_codes"
+  },
+  "serving_reason": "The search task's init container (sync-search-names with FOUNDATION_PLATFORM_SEARCH_INDEX_SERVING_DIR) leaves two files on the task's shared volume for the domain-1 service beside it: the engine's search-only key (made once with the fixed search_only_uid, so every start finds the same key; only the init and the Dagster lane hold the master key) and a DuckDB copy of the registry's current parcel codes of the index's 시도, sorted by code, which answers lot numbers by PNU prefix (root ADR-0657 §3).",
   "settings": {
     "searchableAttributes": [
       "name",

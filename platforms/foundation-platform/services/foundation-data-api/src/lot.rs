@@ -1,0 +1,155 @@
+//! A lot number in a query (`고잔동 123-4`, `고잔동 산 12`) and the PNU prefix it names.
+//!
+//! A PNU is the legal-dong code (10 digits), the mountain digit (1 land, 2 산), the main number (4)
+//! and the sub number (4) (PNU contract), so a dong found by name and the number typed after it
+//! name every parcel they can mean as one prefix: no address table is needed (root ADR-0657 §3).
+
+/// A lot number typed after a place's name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lot {
+    /// The words before the number: the dong or ri to find by name.
+    pub place: String,
+    /// `산` before the number.
+    pub mountain: bool,
+    /// The main number (본번).
+    pub main: u16,
+    /// The sub number (부번), when typed.
+    pub sub: Option<u16>,
+}
+
+/// The lot number at the end of `query`, if it ends with one after a name.
+#[must_use]
+pub fn parse(query: &str) -> Option<Lot> {
+    let query = query.trim();
+    let number_start = query
+        .char_indices()
+        .rev()
+        .take_while(|(_, character)| character.is_ascii_digit() || *character == '-')
+        .last()
+        .map(|(at, _)| at)?;
+    let (main, sub) = numbers(&query[number_start..])?;
+    let head = query[..number_start].trim_end();
+    // `산` is the mountain mark only as a word of its own (`부산 12` is a name and a number).
+    let (head, mountain) = match head.strip_suffix('산') {
+        Some(rest) if rest.is_empty() || rest.ends_with(char::is_whitespace) => {
+            (rest.trim_end(), true)
+        }
+        _ => (head, false),
+    };
+    (!head.is_empty()).then(|| Lot {
+        place: head.to_owned(),
+        mountain,
+        main,
+        sub,
+    })
+}
+
+/// `main` or `main-sub`, each one to four digits, the main number not zero.
+fn numbers(text: &str) -> Option<(u16, Option<u16>)> {
+    let mut parts = text.split('-');
+    let main = number(parts.next()?)?;
+    let sub = parts.next().map(number);
+    if parts.next().is_some() || main == 0 {
+        return None;
+    }
+    match sub {
+        Some(None) => None,
+        Some(Some(sub)) => Some((main, Some(sub))),
+        None => Some((main, None)),
+    }
+}
+
+fn number(text: &str) -> Option<u16> {
+    (!text.is_empty() && text.len() <= 4 && text.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| text.parse().ok())
+        .flatten()
+}
+
+/// Whether `code` is a legal-dong code of a 읍면동 or a 리: the level a lot number belongs to.
+#[must_use]
+pub fn is_dong_code(code: &str) -> bool {
+    code.len() == 10 && code.bytes().all(|byte| byte.is_ascii_digit()) && &code[5..8] != "000"
+}
+
+/// The PNU prefix of `lot` in the dong `code`.
+#[must_use]
+pub fn prefix(code: &str, lot: &Lot) -> String {
+    let mountain = if lot.mountain { '2' } else { '1' };
+    let main = lot.main;
+    match lot.sub {
+        Some(sub) => format!("{code}{mountain}{main:04}{sub:04}"),
+        None => format!("{code}{mountain}{main:04}"),
+    }
+}
+
+/// The lot number of `pnu` as a person writes it after the dong's name (`산 12-3`, `45`).
+#[must_use]
+pub fn written(pnu: &str) -> Option<String> {
+    if pnu.len() != 19 || !pnu.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let mountain = if &pnu[10..11] == "2" { "산 " } else { "" };
+    let main: u16 = pnu[11..15].parse().ok()?;
+    let sub: u16 = pnu[15..19].parse().ok()?;
+    Some(if sub == 0 {
+        format!("{mountain}{main}")
+    } else {
+        format!("{mountain}{main}-{sub}")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lot(place: &str, mountain: bool, main: u16, sub: Option<u16>) -> Option<Lot> {
+        Some(Lot {
+            place: place.to_owned(),
+            mountain,
+            main,
+            sub,
+        })
+    }
+
+    #[test]
+    fn a_name_then_a_number_is_a_lot() {
+        assert_eq!(parse("가상동 123-4"), lot("가상동", false, 123, Some(4)));
+        assert_eq!(parse(" 가상동 12 "), lot("가상동", false, 12, None));
+        assert_eq!(parse("가상동123"), lot("가상동", false, 123, None));
+        assert_eq!(parse("가상동 산 12-3"), lot("가상동", true, 12, Some(3)));
+        assert_eq!(parse("가상동 산12"), lot("가상동", true, 12, None));
+        assert_eq!(
+            parse("가상시 가상동 7"),
+            lot("가상시 가상동", false, 7, None)
+        );
+    }
+
+    #[test]
+    fn a_name_ending_in_san_is_still_a_name() {
+        assert_eq!(parse("가산 12"), lot("가산", false, 12, None));
+    }
+
+    #[test]
+    fn what_is_not_a_lot_is_refused() {
+        assert_eq!(parse("가상동"), None);
+        assert_eq!(parse("123"), None);
+        assert_eq!(parse("산 12"), None);
+        assert_eq!(parse("가상동 0"), None);
+        assert_eq!(parse("가상동 12345"), None);
+        assert_eq!(parse("가상동 1-2-3"), None);
+        assert_eq!(parse("가상동 12-"), None);
+    }
+
+    #[test]
+    fn a_lot_names_its_pnu_prefix() -> Result<(), &'static str> {
+        let typed = parse("가상동 산 12-3").ok_or("not a lot")?;
+        assert_eq!(prefix("9999910100", &typed), "9999910100200120003");
+        let typed = parse("가상동 45").ok_or("not a lot")?;
+        assert_eq!(prefix("9999910100", &typed), "999991010010045");
+        assert!(is_dong_code("9999910100"));
+        assert!(!is_dong_code("9999900000"));
+        assert_eq!(written("9999910100200120003").as_deref(), Some("산 12-3"));
+        assert_eq!(written("9999910100100450000").as_deref(), Some("45"));
+        Ok(())
+    }
+}
