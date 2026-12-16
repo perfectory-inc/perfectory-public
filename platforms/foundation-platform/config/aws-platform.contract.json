@@ -268,17 +268,17 @@
   },
   "budget": {
     "name": "perfectory-platform-monthly",
-    "limit_usd": "200",
+    "limit_usd": "500",
     "anomaly": {
       "impact_usd": "10",
-      "reason": "W141 (owner 2026-12-12, free features): Cost Anomaly Detection (infra/aws cost-anomaly.tf) mails a service whose spend leaves its own daily pattern by at least this much in total, to the budget's address, once a day. 10 USD is about two days of the 92 to 200 USD a month the account runs at (above), so a runaway service is heard within days, not at the budget's 100, and a cent-sized wobble is not."
+      "reason": "W141 (owner 2026-12-12, free features): Cost Anomaly Detection (infra/aws cost-anomaly.tf) mails a service whose spend leaves its own daily pattern by at least this much in total, to the budget's address, once a day. 10 USD is about two days of the 92 to 200 USD a month the account runs at (above), so a runaway service is heard within days, not at the budget's 400, and a cent-sized wobble is not."
     },
     "notifications": [
-      { "type": "ACTUAL", "over_usd": "100" },
-      { "type": "ACTUAL", "over_usd": "200" },
-      { "type": "FORECASTED", "over_usd": "200" }
+      { "type": "ACTUAL", "over_usd": "400" },
+      { "type": "ACTUAL", "over_usd": "500" },
+      { "type": "FORECASTED", "over_usd": "500" }
     ],
-    "reason": "Owner approval 2026-11-25: collection on AWS at about 92 USD a month on ARM, 160 in a month with a bulk collection (root ADR-0616 §10, re-stated at Fargate ARM prices); the owner raised the limit to 200 on 2026-11-27. Actual spend past 100 is the first notice, past 200 the second; a forecast past 200 tells before the month ends. The budget mails the account's own registered address (a variable at apply time, never committed: this repository is public); budget mail needs no confirmation. Budgets without actions cost nothing."
+    "reason": "Owner approval 2026-11-25: collection on AWS at about 92 USD a month on ARM, 160 in a month with a bulk collection (root ADR-0616 §10, re-stated at Fargate ARM prices); the owner raised the limit to 200 on 2026-11-27, and set it at 500 on 2026-12-17 (AWS stays under 500 USD a month, coordinator msg_07f7860daf6e). Actual spend past 400 (80%) is the first notice, past 500 (100%) the second; a forecast past 500 tells before the month ends. Each notice goes to the alarm topic, which reaches Slack (alarms.topic; urgent alerts go to Slack), and mails the account's own registered address (a variable at apply time, never committed: this repository is public); budget mail needs no confirmation. Budgets without actions cost nothing; this changes the existing budget and adds none."
   },
   "network": {
     "vpc_prefix_length": 16,

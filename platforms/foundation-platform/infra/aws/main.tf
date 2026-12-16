@@ -72,7 +72,8 @@ provider "aws" {
   }
 }
 
-# The first resource: the account's spend is watched before anything that costs exists.
+# The first resource: the account's spend is watched before anything that costs exists. Each notice also goes to the
+# alarm topic, which reaches Slack (chatbot.tf); budgets.amazonaws.com may publish to it (alarms.service_publishers).
 resource "aws_budgets_budget" "monthly" {
   name         = local.contract.budget.name
   budget_type  = "COST"
@@ -88,8 +89,12 @@ resource "aws_budgets_budget" "monthly" {
       threshold                  = tonumber(notification.value.over_usd)
       threshold_type             = "ABSOLUTE_VALUE"
       subscriber_email_addresses = var.budget_alert_emails
+      subscriber_sns_topic_arns  = [aws_sns_topic.alarms.arn]
     }
   }
+
+  # Budgets checks it may publish when it saves the notification.
+  depends_on = [aws_sns_topic_policy.alarms]
 }
 
 # The production checks' runner's own alarm (owner 2026-12-15, W136; contract ci.check.runner.budget): the runner is
