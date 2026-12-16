@@ -12,7 +12,8 @@ use foundation_publisher_core::lakehouse_data_commit::{
     Reason, RowAccount, StagedFile, Unit, Unkept,
 };
 use lakehouse_domain::{
-    LakehouseTableContract, CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE,
+    LakehouseEditionRead, LakehouseRowVersions, LakehouseTableContract, CURRENT_ROWS_COLUMNS,
+    CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE,
 };
 
 /// {group: rows} of `relation` (a FROM item), grouped as `account` groups.
@@ -47,7 +48,7 @@ pub fn current_by_group(
     account: &RowAccount,
 ) -> anyhow::Result<BTreeMap<String, u64>> {
     let group = format!("{} AS g", account.group_sql());
-    let current = contract.current_rows_sql_template().map_or_else(
+    let current = contract.current_rows_template().map_or_else(
         || format!("SELECT {group} FROM {relation} WHERE {filter}"),
         |template| {
             template
@@ -118,8 +119,9 @@ pub fn release_account(
 
 /// The account of the staged `files` appended to `contract`'s table.
 ///
-/// The table's rows at the head are `head` (a FROM item; `None` for a table with no snapshot): a table that keeps a current row per
-/// key has the head's current rows of the files' keys replaced, one that keeps every row nothing.
+/// The table's rows at the head are `head` (a FROM item; `None` for a table with no snapshot): a
+/// table that keeps a current row per key has the head's current rows of the files' keys replaced,
+/// one of editions read newest first those of the files' groups, one that keeps every row nothing.
 ///
 /// # Errors
 /// `DuckDB` fails.
@@ -146,10 +148,27 @@ pub fn staged_account(
         .collect::<Vec<_>>()
         .join(", ");
     let rows = format!("read_parquet([{paths}])");
-    let replaces = match (head, contract.current_row_latest()) {
-        (Some(table), Some(latest)) => {
-            let key = latest.key.join(", ");
-            let covered = format!("({key}) IN (SELECT ({key}) FROM {rows})");
+    // What the files' rows stand in for: the head's current rows of the keys they hold (a table
+    // that keeps a current row per key), or of the groups they hold an edition of (a table of
+    // editions read newest first: its newest load, so an edition appended again replaces the load
+    // before it, 2026-12-16); nothing in a table that keeps every row.
+    let covers = match contract.row_versions {
+        LakehouseRowVersions::LatestPerKey(latest) => Some(latest.key),
+        LakehouseRowVersions::Editions {
+            per,
+            read: LakehouseEditionRead::Newest,
+            ..
+        } => Some(per),
+        _ => None,
+    };
+    let replaces = match (head, covers) {
+        (Some(table), Some(key)) => {
+            let key = key.join(", ");
+            let covered = if key.is_empty() {
+                "TRUE".to_owned()
+            } else {
+                format!("({key}) IN (SELECT ({key}) FROM {rows})")
+            };
             return release_account(
                 connection,
                 contract,

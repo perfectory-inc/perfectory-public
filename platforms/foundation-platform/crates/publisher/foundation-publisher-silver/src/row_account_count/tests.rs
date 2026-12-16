@@ -92,3 +92,92 @@ fn a_release_s_account_reads_its_rows_drops_the_ones_another_row_of_the_key_beat
     );
     Ok(())
 }
+
+/// An edition appended again replaces the load before it: the account of a factory file staged
+/// once more holds the table at one edition's rows, not two (2026-12-16: `silver.registered_factory`
+/// held its one 기준일 of 220,705 rows twice).
+#[test]
+fn an_edition_staged_again_replaces_the_heads_newest_load() -> anyhow::Result<()> {
+    let contract = industrial_complex_lakehouse_contract_by_table_name("silver.registered_factory")
+        .context("the factory contract")?;
+    let connection = Connection::open_in_memory()?;
+    let pnu = |n: u32| format!("99999{n:014}");
+    // Every column as text; the PNU, its 법정동 code, the edition and the load set, the rest NULL.
+    let rows = |name: &str, loads: &[(&str, &str, &str)]| -> anyhow::Result<()> {
+        let columns: Vec<&str> = contract.columns.iter().map(|column| column.name).collect();
+        let values = loads
+            .iter()
+            .map(|(parcel, edition, at)| {
+                let cells = columns
+                    .iter()
+                    .map(|column| match *column {
+                        "pnu" => format!("'{parcel}'"),
+                        "legal_dong_code" => format!("'{}'", &parcel[..10]),
+                        "source_snapshot_id" => format!("'{edition}'"),
+                        "ingested_at_utc" => format!("'{at}'"),
+                        _ => "NULL".to_owned(),
+                    })
+                    .collect::<Vec<_>>();
+                format!("({})", cells.join(", "))
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let typed = columns
+            .iter()
+            .map(|column| format!("{column} VARCHAR"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        connection.execute_batch(&format!(
+            "CREATE TABLE {name} ({typed}); INSERT INTO {name} VALUES {values};"
+        ))?;
+        Ok(())
+    };
+    let (a, b) = (pnu(1), pnu(2));
+    // The head: an older edition, then the edition's first load.
+    rows(
+        "head_rows",
+        &[
+            (&a, "20991101", "2099-11-02"),
+            (&a, "20991201", "2099-12-02"),
+            (&b, "20991201", "2099-12-02"),
+        ],
+    )?;
+    // The edition again, every row at the follow's instant.
+    rows(
+        "staged_rows",
+        &[
+            (&a, "20991201", "2099-12-09"),
+            (&b, "20991201", "2099-12-09"),
+        ],
+    )?;
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("staged.parquet");
+    connection.execute_batch(&format!(
+        "COPY staged_rows TO '{}' (FORMAT parquet)",
+        path.to_string_lossy().replace('\\', "/")
+    ))?;
+    let account = staged_account(
+        &connection,
+        contract,
+        &[StagedFile {
+            local_path: path,
+            name: "staged".to_owned(),
+        }],
+        Some("head_rows"),
+    )?;
+    let groups = account.to_json()["groups"].clone();
+    let total = |field: &str| -> u64 {
+        groups
+            .as_object()
+            .map(|groups| {
+                groups
+                    .values()
+                    .filter_map(|group| group[field].as_u64())
+                    .sum()
+            })
+            .unwrap_or_default()
+    };
+    // Read two, replaced the two of the head's newest load: the table stays at two current rows.
+    assert_eq!((total("read"), total("replaced")), (2, 2));
+    Ok(())
+}
