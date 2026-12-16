@@ -14,7 +14,7 @@ last_reviewed: 2026-10-14
 | 무엇 | 정본 |
 | --- | --- |
 | 작업 | `orchestration/jobs.v1.json` 의 `complex_boundary_release`(spark 3 자리, `started_by: inputs`, 대체 09:50 UTC) |
-| 실행 | `infra/systemd/foundation-complex-boundary-release.service` → `scripts/ops/complex-boundary-release.sh` |
+| 실행 | AWS 레인 `complex_boundary_release`(Dagster, `config/aws-platform.contract.json` `collect.lanes`). 호스트 유닛과 스크립트는 2026-12-16 에 지웠다(W136) |
 | 변환 | 발행기 `export-industrial-complex-boundary-silver-handoff` → `industrial_complex_boundaries_handoff_to_silver.py` |
 | 지금 판 | 가장 새 `source_snapshot_id`(가장 늦은 `valid_from_utc`)의 행. 읽는 곳은 `current_official_boundaries` 하나 |
 | 작업 폴더 | `/var/lib/foundation-platform/map-edit-fold/lakehouse/complex-boundary-release/<시각>`(받은 ZIP·넘김 파일은 지운다) |
