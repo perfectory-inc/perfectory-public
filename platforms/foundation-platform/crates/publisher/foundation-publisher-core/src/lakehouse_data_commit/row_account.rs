@@ -343,7 +343,7 @@ mod tests {
     #[test]
     fn an_account_names_its_unit_column_and_every_group_s_flow() {
         let mut account = RowAccount::changing(Unit::Rows, Some("pnu"));
-        let group = account.group_of(Some("1111010100100010000"));
+        let group = account.group_of(Some("9999910100100010000"));
         account
             .read(&group, 10)
             .dropped(&group, Reason::UNRESOLVED_PNU, 2)
@@ -353,7 +353,7 @@ mod tests {
         assert_eq!(
             account.to_json(),
             json!({"unit": "rows", "property": "pnu", "whole": false, "from_empty": false,
-                   "groups": {"11": {"read": 10, "dropped": {"unresolved_pnu": 2}, "replaced": 3}}})
+                   "groups": {"99": {"read": 10, "dropped": {"unresolved_pnu": 2}, "replaced": 3}}})
         );
         assert_eq!(
             RowAccount::replacing_all(Unit::Keys, None).group_of(Some("11")),
