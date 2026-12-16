@@ -1123,9 +1123,8 @@ impl DuckDbParquetStage {
     }
 
     /// One `COPY` of `query` into files of about `max_bytes` each, with `partition` one set of
-    /// files per value of that expression. The files and their rows are what the copy reports
-    /// (`RETURN_STATS`), not a listing and a second read of each file: a query of no row still
-    /// leaves one empty file, which is not a file to commit.
+    /// files per value of that expression. Each file's rows come from its footer, not a second read
+    /// of the file: a query of no row still leaves one empty file, which is not a file to commit.
     fn copy_parts(
         &self,
         shape: &TableShape,
@@ -1147,18 +1146,36 @@ impl DuckDbParquetStage {
                 )
             },
         );
-        let mut statement = self
-            .connection
-            .prepare(&format!(
+        self.connection
+            .execute_batch(&format!(
                 "COPY ({select}) TO '{target}' (FORMAT parquet, COMPRESSION zstd, \
-                 FIELD_IDS {{{field_ids}}}, FILE_SIZE_BYTES {max_bytes}{by}, RETURN_STATS)"
+                 FIELD_IDS {{{field_ids}}}, FILE_SIZE_BYTES {max_bytes}{by})"
             ))
             .with_context(|| format!("DuckDB failed to stage {name}"))?;
-        let mut written = statement
+        // The rows of each file from its footer. Not `RETURN_STATS`: its `extra_info` column is a
+        // VARIANT, which the Rust client cannot decode (duckdb 1.20000.1, W143 2026-12-16).
+        let pattern = if partition.is_some() {
+            format!("{target}/*/*.parquet")
+        } else {
+            format!("{target}/*.parquet")
+        };
+        let found: i64 = self.connection.query_row(
+            &format!("SELECT count(*) FROM glob('{pattern}')"),
+            [],
+            |row| row.get(0),
+        )?;
+        // A partitioned copy of no rows writes no file at all.
+        if found == 0 {
+            return Ok(Vec::new());
+        }
+        let mut written = self
+            .connection
+            .prepare(&format!(
+                "SELECT file_name, num_rows FROM parquet_file_metadata('{pattern}')"
+            ))?
             .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, u64>(1)?))
-            })
-            .with_context(|| format!("DuckDB failed to stage {name}"))?
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })?
             .collect::<Result<Vec<_>, _>>()?;
         written.sort();
         let mut files = Vec::with_capacity(written.len());
