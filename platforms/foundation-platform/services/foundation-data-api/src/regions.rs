@@ -69,7 +69,7 @@ pub enum Level {
 impl Level {
     /// The level whose prefix is `length` digits long.
     #[must_use]
-    pub fn of_prefix(length: usize) -> Option<Self> {
+    pub const fn of_prefix(length: usize) -> Option<Self> {
         match length {
             2 => Some(Self::Sido),
             5 => Some(Self::Sigungu),
@@ -81,7 +81,7 @@ impl Level {
 
     /// The level below.
     #[must_use]
-    pub fn child(self) -> Option<Self> {
+    pub const fn child(self) -> Option<Self> {
         match self {
             Self::Sido => Some(Self::Sigungu),
             Self::Sigungu => Some(Self::LegalDong),
@@ -92,7 +92,7 @@ impl Level {
 
     /// Its digits as a prefix.
     #[must_use]
-    pub fn prefix_length(self) -> usize {
+    pub const fn prefix_length(self) -> usize {
         match self {
             Self::Sido => 2,
             Self::Sigungu => 5,
@@ -103,7 +103,7 @@ impl Level {
 
     /// Its name in the answer.
     #[must_use]
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Self::Sido => "sido",
             Self::Sigungu => "sigungu",
@@ -113,7 +113,7 @@ impl Level {
     }
 
     /// The codes of this level, as SQL over `code`: the zeros after its prefix and a non-zero part.
-    fn rows(self) -> &'static str {
+    const fn rows(self) -> &'static str {
         match self {
             Self::Sido => "substr(code, 3) = '00000000'",
             Self::Sigungu => "substr(code, 6) = '00000' AND substr(code, 3, 3) <> '000'",
@@ -129,6 +129,10 @@ fn padded(prefix: &str) -> String {
 }
 
 /// The regions under a parent.
+///
+/// # Errors
+/// Not a 시도, 시군구 or 읍면동 code (400), no such region or one that split (404), or the copy did
+/// not answer (503).
 #[utoipa::path(
     get,
     path = "/v1/regions",

@@ -69,6 +69,9 @@ pub struct LookupParams {
 }
 
 /// A place's identity and code history.
+///
+/// # Errors
+/// No such place (404), or the registry copy is missing or did not answer (503).
 #[utoipa::path(
     get,
     path = "/v1/places/{place_id}",
@@ -96,6 +99,9 @@ pub async fn place(
 }
 
 /// The place a PNU names: `303` to it, or `301` to the place a renumbered one became.
+///
+/// # Errors
+/// Not a PNU (400), no place had it (404), or the registry copy did not answer (503).
 #[utoipa::path(
     get,
     path = "/v1/places:lookup",

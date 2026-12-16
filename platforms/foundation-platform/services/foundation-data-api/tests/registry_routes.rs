@@ -41,7 +41,7 @@ fn service() -> Result<(Router, tempfile::TempDir), Box<dyn Error>> {
            ('9900000000', '가상도', '가상도', 37.5, 126.5), \
            ('9999900000', '가상시', '가상도 가상시', 37.5, 126.5), \
            ('9999910000', '가동', '가상도 가상시 가동', NULL, NULL), \
-           ('9999910100', '가리', '가상도 가상시 가동 가리', NULL, NULL)) \
+           ('9999910001', '가리', '가상도 가상시 가동 가리', NULL, NULL)) \
            AS t(code, name, full_name, lat, lon);",
     )?;
     drop(copy);
@@ -146,7 +146,7 @@ async fn regions_list_children_and_follow_a_renumbered_parent() -> Outcome {
     let (status, _, ri) = get(&app, "/v1/regions?parent=99999200").await?;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(ri["resolved_parent"], "99999100");
-    assert_eq!(ri["regions"][0]["code"], "9999910100");
+    assert_eq!(ri["regions"][0]["code"], "9999910001");
     assert_eq!(
         get(&app, "/v1/regions?parent=99999300").await?.0,
         StatusCode::NOT_FOUND

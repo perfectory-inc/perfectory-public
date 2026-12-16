@@ -141,6 +141,10 @@ impl IntoResponse for Refusal {
 }
 
 /// Searches names and lot numbers.
+///
+/// # Errors
+/// An empty or too long query or half a centre (400), or the engine or the parcel copy did not
+/// answer (503).
 #[utoipa::path(
     get,
     path = "/v1/search",
@@ -155,28 +159,7 @@ pub async fn search(
     State(state): State<AppState>,
     Query(params): Query<SearchParams>,
 ) -> Result<Json<SearchResponse>, Refusal> {
-    let query = params.q.trim().to_owned();
-    if query.is_empty() || query.chars().count() > MAX_QUERY_CHARS {
-        return Err(Refusal(
-            StatusCode::BAD_REQUEST,
-            format!("q must be 1 to {MAX_QUERY_CHARS} characters"),
-        ));
-    }
-    let near = match (params.lat, params.lon) {
-        (Some(lat), Some(lon))
-            if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon) =>
-        {
-            Some((lat, lon))
-        }
-        (None, None) => None,
-        _ => {
-            return Err(Refusal(
-                StatusCode::BAD_REQUEST,
-                "lat and lon come together, as degrees".to_owned(),
-            ))
-        }
-    };
-    let limit = params.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+    let (query, near, limit) = read(&params)?;
     let typed_lot = lot::parse(&query);
 
     // One request to the engine: a query per kind, and one for the dongs of a lot number.
@@ -267,6 +250,33 @@ pub async fn search(
     }))
 }
 
+/// The query as read: the words, the centre if one came, and the names per kind.
+fn read(params: &SearchParams) -> Result<(String, Option<(f64, f64)>, usize), Refusal> {
+    let query = params.q.trim().to_owned();
+    if query.is_empty() || query.chars().count() > MAX_QUERY_CHARS {
+        return Err(Refusal(
+            StatusCode::BAD_REQUEST,
+            format!("q must be 1 to {MAX_QUERY_CHARS} characters"),
+        ));
+    }
+    let near = match (params.lat, params.lon) {
+        (Some(lat), Some(lon))
+            if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon) =>
+        {
+            Some((lat, lon))
+        }
+        (None, None) => None,
+        _ => {
+            return Err(Refusal(
+                StatusCode::BAD_REQUEST,
+                "lat and lon come together, as degrees".to_owned(),
+            ))
+        }
+    };
+    let limit = params.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+    Ok((query, near, limit))
+}
+
 /// The parcels of `typed` in each of `dongs` (code, shown name), at most `limit` in all, by code.
 ///
 /// # Errors
@@ -307,6 +317,8 @@ pub fn lots_of(
             });
         }
     }
+    drop(statement);
+    drop(connection);
     Ok(hits)
 }
 

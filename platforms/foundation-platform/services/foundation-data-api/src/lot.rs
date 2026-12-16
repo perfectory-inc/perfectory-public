@@ -76,10 +76,10 @@ pub fn is_dong_code(code: &str) -> bool {
 pub fn prefix(code: &str, lot: &Lot) -> String {
     let mountain = if lot.mountain { '2' } else { '1' };
     let main = lot.main;
-    match lot.sub {
-        Some(sub) => format!("{code}{mountain}{main:04}{sub:04}"),
-        None => format!("{code}{mountain}{main:04}"),
-    }
+    lot.sub.map_or_else(
+        || format!("{code}{mountain}{main:04}"),
+        |sub| format!("{code}{mountain}{main:04}{sub:04}"),
+    )
 }
 
 /// The lot number of `pnu` as a person writes it after the dong's name (`산 12-3`, `45`).
@@ -102,31 +102,37 @@ pub fn written(pnu: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    fn lot(place: &str, mountain: bool, main: u16, sub: Option<u16>) -> Option<Lot> {
-        Some(Lot {
+    fn lot(place: &str, mountain: bool, main: u16, sub: Option<u16>) -> Lot {
+        Lot {
             place: place.to_owned(),
             mountain,
             main,
             sub,
-        })
+        }
     }
 
     #[test]
     fn a_name_then_a_number_is_a_lot() {
-        assert_eq!(parse("가상동 123-4"), lot("가상동", false, 123, Some(4)));
-        assert_eq!(parse(" 가상동 12 "), lot("가상동", false, 12, None));
-        assert_eq!(parse("가상동123"), lot("가상동", false, 123, None));
-        assert_eq!(parse("가상동 산 12-3"), lot("가상동", true, 12, Some(3)));
-        assert_eq!(parse("가상동 산12"), lot("가상동", true, 12, None));
+        assert_eq!(
+            parse("가상동 123-4"),
+            Some(lot("가상동", false, 123, Some(4)))
+        );
+        assert_eq!(parse(" 가상동 12 "), Some(lot("가상동", false, 12, None)));
+        assert_eq!(parse("가상동123"), Some(lot("가상동", false, 123, None)));
+        assert_eq!(
+            parse("가상동 산 12-3"),
+            Some(lot("가상동", true, 12, Some(3)))
+        );
+        assert_eq!(parse("가상동 산12"), Some(lot("가상동", true, 12, None)));
         assert_eq!(
             parse("가상시 가상동 7"),
-            lot("가상시 가상동", false, 7, None)
+            Some(lot("가상시 가상동", false, 7, None))
         );
     }
 
     #[test]
     fn a_name_ending_in_san_is_still_a_name() {
-        assert_eq!(parse("가산 12"), lot("가산", false, 12, None));
+        assert_eq!(parse("가산 12"), Some(lot("가산", false, 12, None)));
     }
 
     #[test]
