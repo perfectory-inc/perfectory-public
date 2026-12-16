@@ -86,23 +86,6 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
         self.assertAlmostEqual(1 + cold["pnus_per_tile"] + pair["share"] * 2 * pair["repeats"] * pair_side * pair_side,
                                cold["mean_requests_per_iteration"], delta=0.1)
 
-    def test_the_shadow_flow_s_bound_is_its_own_count_and_its_lane_projects_one_sido(self):
-        # Root ADR-0651: a look is one tile and, for each PNU, both paths read twice.
-        shadow = LOAD["flows"]["shadow"]
-        self.assertEqual(1 + 4 * shadow["pnus_per_tile"], shadow["max_requests_per_iteration"])
-        self.assertEqual(shadow["max_requests_per_iteration"], shadow["mean_requests_per_iteration"])
-        self.assertEqual(CONNECTIONS["by_pnu_lanes"][shadow["shadow_lane"]]["host"], "parcel_by_pnu_gateway")
-        platform = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
-        projecting = [lane["environment"] for lane in platform["collect"]["lanes"].values()
-                      if lane.get("environment", {}).get("LANE") == shadow["shadow_lane"]]
-        self.assertEqual(len(projecting), 1)
-        self.assertRegex(projecting[0]["SHADOW_SIDO"], r"^[0-9]{2}$")
-        self.assertEqual(projecting[0]["SHADOW_TABLE"], f"{platform['tags']['project']}-{platform['by_pnu_shadow']['table']}")
-        west, south, east, north = shadow["bbox"]
-        self.assertTrue(west < east and south < north)
-        for name, scenario in LOAD["scenarios"].items():
-            self.assertEqual(scenario["flow"] == "shadow", name.startswith("shadow_"), name)
-
     def test_the_spread_flow_s_bound_is_its_own_count_and_its_lanes_are_the_parcel_gateway_s(self):
         # Root ADR-0651: a look is one tile and, for each PNU, the panel path and every lane read once.
         spread = LOAD["flows"]["spread"]

@@ -241,8 +241,9 @@ data "aws_iam_policy_document" "apply_services" {
   }
 }
 
-# The by-PNU shadow read store and its read path (root ADR-0651, infra/aws by-pnu-shadow.tf): the project's DynamoDB
-# tables and the Region's HTTP APIs. Its own policy, the apply role's tenth and last managed one (roles.tf): the
+# The by-PNU shadow read store and its read path (root ADR-0651, Rejected 2026-12-16): the project's DynamoDB
+# tables and the Region's HTTP APIs. Kept only until the platform apply has deleted the shadow's table and HTTP API
+# (this stack applies before the platform's in aws-apply.yml); the PR after that apply removes it. Its own policy, the apply role's tenth and last managed one (roles.tf): the
 # services' is at its size margin.
 data "aws_iam_policy_document" "apply_serving" {
   statement {
