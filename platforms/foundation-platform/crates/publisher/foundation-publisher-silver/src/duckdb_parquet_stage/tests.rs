@@ -395,6 +395,29 @@ async fn a_batch_main_already_records_is_not_appended_again() -> anyhow::Result<
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn another_batch_under_the_same_stem_is_appended_beside_the_first() -> anyhow::Result<()> {
+    // A lane that names its files by the edition (silver_refresh's release identity) derives the
+    // same edition again under new code: a new batch, the same stem. Its files are new objects.
+    let lineage = Lineage::new().await?;
+    let stage = lineage.stage()?;
+    let first = stage.write(
+        &lineage.shape,
+        &lineage_rows("run-a", 0, 10),
+        "edition-202611",
+    )?;
+    appended(lineage.append(&[first], "run-a", &[]).await?)?;
+
+    let again = stage.write(
+        &lineage.shape,
+        &lineage_rows("run-b", 0, 11),
+        "edition-202611",
+    )?;
+    let (_, _, added) = appended(lineage.append(&[again], "run-b", &["run-a"]).await?)?;
+    assert_eq!((added, lineage.snapshot_count().await?), (11, 2));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_file_that_is_not_the_tables_is_refused_before_anything_is_written() -> anyhow::Result<()>
 {
     let lineage = Lineage::new().await?;

@@ -11,7 +11,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use foundation_publisher_core::lakehouse_data_commit::HeadMoved;
+use foundation_publisher_core::lakehouse_data_commit::{data_file_name, HeadMoved};
 use iceberg::{table::Table, Namespace, TableCommit};
 
 use super::*;
@@ -46,8 +46,10 @@ impl Lineage {
             .await?)
     }
 
-    /// Whether a staged file named `name` was uploaded under the table's `data/`.
-    fn uploaded(&self, name: &str) -> anyhow::Result<bool> {
+    /// Whether a staged file of stem `stem` was uploaded under the table's `data/` for batch
+    /// `batch`.
+    fn uploaded(&self, stem: &str, batch: &str) -> anyhow::Result<bool> {
+        let name = data_file_name(stem, &[batch.to_owned()])?;
         let location = format!("{}/data/{name}.parquet", self.shape.location);
         Ok(std::fs::exists(
             location.strip_prefix("file://").unwrap_or(&location),
@@ -90,7 +92,7 @@ async fn rows_diffed_against_a_head_are_appended_only_while_main_is_that_head() 
         (refused.expected, refused.found),
         (None, Some(snapshot_a.snapshot_id))
     );
-    assert!(!lineage.uploaded("run-b")?);
+    assert!(!lineage.uploaded("run-b", "run-b")?);
     assert_eq!(lineage.snapshot_count().await?, 1);
 
     // Another commit moves main (a compaction, another run): the difference against A is stale.
