@@ -338,7 +338,7 @@ def freshness_policy(lane, entry=None):
     coordinator 2026-12-10: 18 of the 19 collectors stated no freshness, so one that stopped running failed nothing.
 
     A load runs when its inputs change, so its age alone says nothing, and alerts.py holds it to its inputs
-    (judge_behind, which also counts one never made though its inputs were). A load whose job entry `entry` states how
+    (judge_behind, which also counts any lane's asset Dagster holds MISSING while its inputs are not). A load whose job entry `entry` states how
     often its outcome changes (`expected_outcome.changes_within_hours`: its sources change that often) is also held to
     that window, so a served output whose inputs stop moving altogether is late too (coordinator 2026-12-16, W136: a
     served output had no producer for 20 days and nothing noticed). A load that states none (a by-PNU bake, root
@@ -404,11 +404,21 @@ def step_retry_policy(platform):
                        jitter=Jitter[retry["jitter"]])
 
 
+def served_key(prefix):
+    """The asset of a served output: its prefix under `serving/` (contract collect.lanes.<id>.write_prefixes)."""
+    return AssetKey(["serving", *prefix.strip("/").split("/")[1:]])
+
+
 def lane_keys(job_id, lane, declaration):
     """The lane's assets: a collector's own key; a load's tables (its write grants in the Lakekeeper declaration); a lane
     started by its inputs that reads the catalog and writes serving objects, no table (a by-PNU bake, the profile
-    export, W129), its own key; a tile lane, its four (tile_lane.py, root ADR-0618 §2); a lane cut into slices, one key
-    a slice (collect_lane.slices)."""
+    export, W129), the served outputs it writes (served_key of each `serving/` write prefix), else its own key; a tile
+    lane, its four (tile_lane.py, root ADR-0618 §2); a lane cut into slices, one key a slice (collect_lane.slices).
+
+    So every served output and published table is an asset generated from the lane that makes it, and an output no lane
+    writes is no asset at all: its producer is part of its declaration (owner 2026-12-16, W136: a served output had no
+    producer for 20 days because it was declared apart from one). Its staleness is Dagster's own: the freshness policy
+    each asset carries (freshness_policy) and the stale status alerts.py reads."""
     if "tiles" in lane:
         return tile_lane.keys(lane)
     if "slices" in lane:
@@ -419,7 +429,8 @@ def lane_keys(job_id, lane, declaration):
     if grants.get("write"):
         return [table_key(table) for table in grants["write"]]
     if grants.get("select"):
-        return [asset_key(job_id)]
+        served = [served_key(prefix) for prefix in lane.get("write_prefixes", []) if prefix.startswith("serving/")]
+        return served or [asset_key(job_id)]
     raise ValueError(f"{job_id}: a load lane neither writes nor reads a table of the Lakekeeper catalog "
                      "(lakekeeper-declaration)")
 
@@ -1295,8 +1306,11 @@ def definitions():
     tables = sorted(materialized_by)
     # Root ADR-0636: the catalog outbox is delivered after a collector here wrote (its orphan_candidate.displaced rows),
     # and after a load whose job writes a node the pipeline graph says emits outbox events (W130).
-    relay = outbox.definitions([asset_key(job_id) for job_id, lane in sorted(lanes.items())
-                                if not collect_lane.started_by_inputs(lane) or collect_lane.emits_events(job_id)],
+    # A load's own assets, not a key of its id it does not make (an outbox input nothing materializes never moves).
+    relay = outbox.definitions([key for job_id, lane in sorted(lanes.items())
+                                if not collect_lane.started_by_inputs(lane) or collect_lane.emits_events(job_id)
+                                for key in ([asset_key(job_id)] if not collect_lane.started_by_inputs(lane)
+                                            else lane_keys(job_id, lane, declaration))],
                                inputs_changed(), platform)
     # Root ADR-0642: the audit chain's import and witness, defined once the contract's audit.enabled is on.
     # W135: the stores outside the catalog that a lane observes (observed.py).

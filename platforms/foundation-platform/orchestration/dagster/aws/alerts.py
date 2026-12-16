@@ -16,8 +16,8 @@ that is not fresh:
 - a load behind its inputs for a day (Dagster's stale status, the UI's "Unsynced": an input's data version moved past
   the one its last materialization read, and no materialization of it followed for BEHIND_FOR; read every BEHIND_EVERY).
   A load runs when its inputs change, so its age says nothing; that it has not caught up does (coordinator 2026-12-10:
-  a lane that stops running alerts within a day). A load never made though an input was is behind since then
-  (never_made, coordinator 2026-12-16);
+  a lane that stops running alerts within a day). An asset of any lane that Dagster holds MISSING (never materialized)
+  while no input of it is, is behind as long, whatever its freshness policy says (it stays UNKNOWN; W136 2026-12-16);
 - a sensor or schedule of this location whose stored state differs from its code's: stopped by hand while its code runs
   it, or the other way round. The contract's `paused` is the only stop switch (a paused lane has no sensor here), so a
   hand-stop is drift (coordinator 2026-12-10: it shows up within a day instead of six). It ends when the two agree
@@ -410,8 +410,9 @@ def behind_loads(instance, asset_graph):
     behind itself (DEPENDENCIES) is that input's lane's. A load whose latest materialization is of a run that waited
     (collect_lane.WAITING) is behind too: that materialization records the inputs' current versions, so the resolver
     reads it fresh (W129). The lane and the time are of what it last settled (settled), so a run that waits does not
-    restart the day; one that never settled has no time (-inf). A partitioned asset has no stale status without its
-    partition (dagster 1.13 data_version.py), and no load is partitioned."""
+    restart the day; one that never settled has no time (-inf), as has any lane's asset never made by its own lane
+    (missing_by_its_own_lane). A partitioned asset has no stale status without its partition (dagster 1.13
+    data_version.py), and no load is partitioned."""
     lanes = collect_lane.contract()["collect"]["lanes"]
     resolver = CachingStaleStatusResolver(instance, asset_graph, TickReads(instance))
     keys = sorted((key for key in asset_graph.materializable_asset_keys if not asset_graph.get(key).is_partitioned),
@@ -423,8 +424,8 @@ def behind_loads(instance, asset_graph):
     for key in keys:
         latest = latest_of.get(key)
         if latest is None:
-            name = never_made(instance, asset_graph, key, lanes)
-            if name is not None:
+            name = asset_graph.get(key).assets_def.node_def.name
+            if missing_by_its_own_lane(resolver, asset_graph, key, lanes.get(name)):
                 found[key.to_user_string()] = (name, float("-inf"))
             continue
         if not waited(latest) and (resolver.get_status(key) != StaleStatus.STALE or all(
@@ -439,18 +440,16 @@ def behind_loads(instance, asset_graph):
     return found
 
 
-def never_made(instance, asset_graph, key, lanes):
-    """The lane of load table `key` that no run ever materialized though one of its inputs was, None otherwise: behind
-    since its inputs were made. A lane whose first run never comes (its automation never asks, or every run fails before
-    it reports) was skipped here, so a served output with no running producer alerted nothing (coordinator 2026-12-16,
-    W136). Its lane is the asset's op (a lane's multi_asset is named by its job id); a paused lane is stopped on purpose
-    (contract `paused`, the only stop switch) and is not judged."""
-    name = asset_graph.get(key).assets_def.node_def.name
-    lane = lanes.get(name)
-    if lane is None or not collect_lane.started_by_inputs(lane) or lane.get("paused") is True:
-        return None
-    parents = asset_graph.get(key).parent_keys
-    return name if any(instance.get_latest_materialization_event(parent) is not None for parent in parents) else None
+def missing_by_its_own_lane(resolver, asset_graph, key, lane):
+    """Whether `key`, an asset of `lane` (its op, a lane's multi_asset being named by its job id), is Dagster's MISSING
+    (never materialized) and no input of it is: the lane's own silence, not an input's. A lane whose first run never
+    comes (its automation never asks, or every run fails before it reports) has no freshness to fail, since Dagster's
+    freshness leaves a never-materialized asset UNKNOWN (dagster 1.13 freshness.py), so a served output with no running
+    producer alerted nothing (coordinator 2026-12-16, W136). A paused lane is stopped on purpose (contract `paused`, the
+    only stop switch) and is not judged."""
+    if lane is None or lane.get("paused") is True or resolver.get_status(key) != StaleStatus.MISSING:
+        return False
+    return all(resolver.get_status(parent) != StaleStatus.MISSING for parent in asset_graph.get(key).parent_keys)
 
 
 def waited(entry):

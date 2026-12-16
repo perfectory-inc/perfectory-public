@@ -314,6 +314,30 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
             self.tick(repository, cursor)
         self.assertIn("caught up with its inputs", self.texts()[-1])
 
+    def test_a_collector_never_made_is_its_lanes_incident_after_a_day_though_its_freshness_stays_unknown(self):
+        # Dagster's freshness leaves a never-materialized asset UNKNOWN, never FAIL (dagster 1.13 freshness.py); its stale
+        # status MISSING is what says the lane never ran, the load's input is fine to wait on it (W136 2026-12-16).
+        from dagster import Definitions, MaterializeResult, asset
+        from dagster._core.test_utils import freeze_time
+
+        @asset(name="x_collect")
+        def source():
+            return MaterializeResult()
+
+        @asset(name="x_load", deps=[source])
+        def table():
+            return MaterializeResult()
+
+        repository = Definitions(assets=[source, table]).get_repository_def()
+        start, hour = 1_800_000_000.0, 3600.0
+        with freeze_time(start):
+            cursor = self.tick(repository)
+            cursor = self.tick(repository, cursor)
+        with freeze_time(start + 26 * hour):
+            self.tick(repository, cursor)
+        [text] = self.texts()
+        self.assertIn("lane `x_collect` · asset `x_collect`", text, "the collector's, not its load's: that one waits on it")
+
     def test_a_paused_load_never_made_is_stopped_on_purpose_and_no_incident(self):
         from dagster import Definitions, MaterializeResult, asset
         from dagster._core.test_utils import freeze_time
