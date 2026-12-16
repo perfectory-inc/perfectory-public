@@ -275,6 +275,20 @@ Silver·Gold 표를 Bronze 에서 다시 짓는 길은 하나다. 계약이 바�
 - 조정기가 하는 진화(선택 원시 칸 추가, 필수→선택)가 아닌 칸 변경: 재구성은 같은 표의 브랜치에 지으므로 스키마를 바꾸지 못한다.
 - 표를 쓰는 레인이 통째로 도는 AWS 적재(files·slices·task 없음)가 아니거나 표에 데이터 계약이 없는데 적은 새 id.
 
+## 보호와 지운 표 되살리기 (W142b)
+
+| 무엇 | 어디서 정하나 | 무엇이 하나 |
+|---|---|---|
+| 보호 | 계약 `reconciler.protected_namespaces`(지금 `gold`) | 조정기가 그 네임스페이스의 선언된 표마다 Lakekeeper 표 보호를 켠다. 카탈로그로 drop 하면 거절된다 |
+| 지운 표 보관 | 계약 `warehouse.delete_profile`(soft, 7일) | Lakekeeper 가 지운 표를 만료까지 쥔다(행·스냅숏·파일 그대로) |
+| 되살리기 | 따로 없다(선언된 표면 늘) | 조정기가 선언된 표가 없고 soft deletion 이 같은 이름을 쥐고 있으면, 그 이름의 가장 최근 지운 표를 undrop 한다. 빈 표로 다시 만들지 않는다 |
+
+- **선언된 표가 지워졌을 때**: 다음 적용의 조정기가 되살린다. 로그에 `{"restored": "table", "name": …, "id": …, "deleted_at": …}` 가 찍힌다. 바로 하려면 aws-apply 를 "Run workflow"(main)로 돌린다. 디스패치는 조정기를 다시 돌린다.
+- **되살릴 것이 없을 때**: 만료(7일)가 지났거나 `force` 로 지웠으면 남은 것이 없다. `force` 는 보호와 soft deletion 을 둘 다 건너뛰고 바로 지운다(상류 concepts "Force Deletion"). 그때 조정기는 빈 표를 만든다. 그 표를 싣는 레인이 Bronze 에서 다시 싣는다(표 다시 짓기와 같은 길).
+- **선언에서 뺀 표**는 되살리지 않는다. 조정기가 모르는 표다(드리프트).
+- **일부러 지우기**: 먼저 선언에서 빼는 PR 을 낸다. 그다음 운영자로 보호를 끄고(`POST /management/v1/warehouse/{id}/table/{id}/protection` `{"protected": false}`) `force` 없이 지운다. 그래야 만료까지 되살릴 수 있다.
+- 상류 동작은 카나리아 T11a(`lake-drop`)가 판마다 확인한다: 보호된 표의 drop 이 거절되고, 지운 표가 목록에 오르고, undrop 뒤 다시 읽힌다. v0.15.2 부터 만료 태스크가 이미 지우는 중이면 undrop 은 409 다.
+
 ## 업그레이드 카나리아
 
 aws-apply 의 `lakekeeper-canary` 작업(루트 ADR-0633)이 prod 의 계획이 비지 않을 때 돈다. 무료 arm 러너(릴리스의 코드 위치 이미지가 arm64)에서:

@@ -63,10 +63,27 @@ fn the_generated_declaration_passes_the_reconcilers_checks() -> anyhow::Result<(
         "tables": generated["tables"],
         "lanes": generated["lanes"],
         "operator": OPERATOR,
-        "drift": "fail"
+        "drift": "fail",
+        "protected_namespaces": prod["reconciler"]["protected_namespaces"]
     }))?;
     assert!(!declared.tables.is_empty());
     assert_eq!(validate(&declared)?.len(), declared.tables.len());
+    Ok(())
+}
+
+/// Gold, which the serving bakes pin, is protected (W142b, coordinator 2026-12-16); Silver is not, and
+/// a protected namespace the warehouse does not declare is refused before anything is made.
+#[test]
+fn only_the_tables_of_a_protected_namespace_are_protected() -> anyhow::Result<()> {
+    let mut declared = declaration(&[TABLE], json!({}))?;
+    assert!(!declared.protects(TABLE));
+    declared.protected_namespaces = vec!["gold".to_owned()];
+    assert!(declared.protects(TABLE));
+    assert!(!declared.protects("silver.building_panel"));
+    assert!(!declared.protects("golden.x"));
+    validate(&declared)?;
+    declared.protected_namespaces = vec!["bronze".to_owned()];
+    assert!(validate(&declared).is_err());
     Ok(())
 }
 
@@ -382,5 +399,23 @@ fn a_declared_property_missing_is_set_and_one_held_otherwise_is_drift() -> anyho
     );
     let (missing, drift) = property_changes(&declared.clone().into_iter().collect(), &declared);
     assert!(missing.is_empty() && drift.is_empty());
+    Ok(())
+}
+
+/// A declared table dropped by mistake comes back with its rows by the next apply (W142b): the newest
+/// dropped table of each name, never a view, and a name dropped twice is the later drop.
+#[test]
+fn the_newest_dropped_table_of_each_name_is_the_one_brought_back() -> anyhow::Result<()> {
+    let listed: Vec<Deleted> = serde_json::from_value(json!([
+        {"id": "00000000-0000-0000-0000-000000000001", "name": "building_panel", "namespace": ["gold"],
+         "typ": "table", "deleted-at": "2099-01-01T00:00:00Z"},
+        {"id": "00000000-0000-0000-0000-000000000002", "name": "building_panel", "namespace": ["gold"],
+         "typ": "table", "deleted-at": "2099-01-02T00:00:00+00:00"},
+        {"id": "00000000-0000-0000-0000-000000000003", "name": "building_panel_view", "namespace": ["gold"],
+         "typ": "view", "deleted-at": "2099-01-03T00:00:00Z"}
+    ]))?;
+    let newest = newest_deleted(listed);
+    assert_eq!(newest.keys().collect::<Vec<_>>(), vec![TABLE]);
+    assert_eq!(newest[TABLE].id, "00000000-0000-0000-0000-000000000002");
     Ok(())
 }
