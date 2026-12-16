@@ -242,6 +242,13 @@ def image_inputs(publisher: tuple, runtime: tuple, services: dict | None = None)
                       EXTENSIONS_CONTRACT.relative_to(ROOT).as_posix(), RELEASE_BUILD_CONTRACT.relative_to(ROOT).as_posix()]}
 
 
+def raon_inputs(publisher: tuple) -> list[str]:
+    """What the RAON task image is built from: the amd64 publisher it carries (the publisher's own inputs), its two
+    Dockerfiles and the agent package pin."""
+    return [*dockerfile_inputs(publisher[1], publisher[2]), *dockerfile_inputs(RAON_BATCH_DOCKERFILE, "."),
+            *dockerfile_inputs(RAON_DOCKERFILE, "."), AGENT_PACKAGES.relative_to(ROOT).as_posix()]
+
+
 def newest_record(base: str, work: Path, verified: bool) -> dict | None:
     """The newest release record on `base`'s first-parent line (as aws-stack.py newest finds it), or None. `verified`:
     only once `gh attestation verify` shows main's release workflow signed it for its commit, or the run stops."""
@@ -515,16 +522,18 @@ def raon_agent_runs_apart(config: str) -> None:
 
 def raon(arguments) -> int:
     """`--raon`: the RAON archives' task image, built and checked on the x86 runner, pushed by digest unless
-    --check-only; prints {"raon": <manifest digest>} and writes the subjects its job attests."""
+    --check-only, or the newest release's when nothing it is built from changed since (--base); prints {"raon": <manifest
+    digest>, "publisher": <the amd64 publisher it built, or "">, "built": <whether it pushed>} and writes the subjects
+    its job attests when it pushed."""
     if platform.machine().lower() not in ("x86_64", "amd64"):
         raise SystemExit("FAIL aws-images: build the RAON image on the x86 runner; it is never emulated")
+    # The amd64 publisher it carries: a release build's (--release-layout), or else built here, beside the arm64
+    # images, so the record never waits for the data host's release build (W136, 2026-12-16: that job's 31 min, then
+    # this one's, were the release's critical path while every AWS image was done at 31 min).
+    publisher = None
     if arguments.release_layout:
         manifest = json.loads((arguments.release_layout / "manifest.json").read_text(encoding="utf-8"))
         publisher = f"oci-layout://{arguments.release_layout}@{manifest['images']['publisher']['oci_manifest']}"
-    elif DIGEST.fullmatch(arguments.release_publisher or ""):
-        publisher = f"docker-image://{arguments.repository}@{arguments.release_publisher}"
-    else:
-        raise SystemExit("FAIL aws-images: --raon needs the release's amd64 publisher (--release-layout or --release-publisher)")
     out = arguments.out
     if out.exists() and any(out.iterdir()):
         raise SystemExit(f"{out} is not empty")
@@ -536,8 +545,32 @@ def raon(arguments) -> int:
     release.require_sha(commit)
     repository = arguments.repository
     cache_read_only = arguments.check_only or arguments.cache_read_only
+    publisher_build = next(entry for entry in build.image_builds(release) if entry[0] == "publisher")
     with tempfile.TemporaryDirectory(prefix="aws-raon-") as temporary:
         work = Path(temporary)
+        if publisher is None and not arguments.check_only:
+            # Nothing it is built from changed since the newest release: that release's image, which aws-record
+            # records under this commit (no amd64 publisher is needed then: the publisher was taken too).
+            reused = reusable(arguments.base, {"raon": raon_inputs(publisher_build),
+                                               "publisher": dockerfile_inputs(publisher_build[1], publisher_build[2])},
+                              work, verified=True)
+            if "raon" in reused:
+                print(json.dumps({"raon": reused["raon"]["linux/amd64"], "publisher": "", "built": False}))
+                return 0
+            # A change to the lane runner's code (orchestration/) alone: the newest release's amd64 publisher.
+            if DIGEST.fullmatch(reused.get("publisher", {}).get("linux/amd64", "")):
+                publisher = f"docker-image://{repository}@{reused['publisher']['linux/amd64']}"
+        built_publisher = None
+        if publisher is None:
+            # The data host's release build's name, so both read and write one amd64 cache (buildcache-publisher).
+            _, dockerfile, context, args = publisher_build
+            built_publisher, publisher_measured = build.build_image(
+                release, "publisher", dockerfile, context, args, work, blobs, repository, cache_read_only,
+                platform=RAON_TARGET, cache_subjects=out / "buildcache.sha256")
+            print(f"aws-images publisher-amd64: {publisher_measured['seconds']}s "
+                  f"peak_memory={publisher_measured['peak_memory_bytes']} blob_bytes={publisher_measured['blob_bytes']}",
+                  flush=True)
+            publisher = f"oci-layout://{work / 'publisher.oci'}@{built_publisher['oci_manifest']}"
         # Its own BuildKit cache in the release package: the agent's and the browser's layers are keyed by their pins,
         # so a release whose worker image did not change asks neither the vendor's site nor the browser's CDN.
         batch, batch_measured = build.build_image(
@@ -554,15 +587,21 @@ def raon(arguments) -> int:
     if arguments.check_only:
         print("aws-images: built and checked the RAON image; nothing pushed", flush=True)
         return 0
+    pushed = {"raon-amd64": image, **({"publisher-amd64": built_publisher} if built_publisher else {})}
     (out / "oci-layout").write_text('{"imageLayoutVersion": "1.0.0"}\n', encoding="utf-8")
     (out / "index.json").write_text(json.dumps({"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json",
-        "manifests": [{"mediaType": build.layout_media_type(blobs, image["oci_manifest"]), "digest": image["oci_manifest"],
-                       "size": (blobs / image["oci_manifest"].split(":")[1]).stat().st_size,
-                       "annotations": {"org.opencontainers.image.ref.name": "raon-amd64"}}]}) + "\n", encoding="utf-8")
-    tag = f"{repository}:{commit}-aws-raon-amd64"
-    push(out, "raon-amd64", image["oci_manifest"], tag)
-    (out / "subjects.sha256").write_text(f"{image['oci_manifest'].split(':')[1]}  {tag}\n", encoding="utf-8")
-    print(json.dumps({"raon": image["oci_manifest"]}))
+        "manifests": [{"mediaType": build.layout_media_type(blobs, entry["oci_manifest"]), "digest": entry["oci_manifest"],
+                       "size": (blobs / entry["oci_manifest"].split(":")[1]).stat().st_size,
+                       "annotations": {"org.opencontainers.image.ref.name": name}} for name, entry in pushed.items()]})
+        + "\n", encoding="utf-8")
+    subjects = []
+    for name, entry in pushed.items():
+        tag = f"{repository}:{commit}-aws-{name}"
+        push(out, name, entry["oci_manifest"], tag)
+        subjects.append(f"{entry['oci_manifest'].split(':')[1]}  {tag}\n")
+    (out / "subjects.sha256").write_text("".join(subjects), encoding="utf-8")
+    print(json.dumps({"raon": image["oci_manifest"],
+                      "publisher": built_publisher["oci_manifest"] if built_publisher else "", "built": True}))
     return 0
 
 
@@ -664,9 +703,8 @@ def main() -> int:
     parser.add_argument("--raon", action="store_true",
                         help="build the RAON archives' linux/amd64 task image on the x86 runner (the module's note)")
     parser.add_argument("--release-layout", type=Path,
-                        help="with --raon: the release build's output (an OCI layout), whose publisher it carries")
-    parser.add_argument("--release-publisher",
-                        help="with --raon: the release's linux/amd64 publisher manifest digest (the release job's output)")
+                        help="with --raon: the release build's output (an OCI layout), whose publisher it carries; "
+                        "without it the amd64 publisher is built here")
     arguments = parser.parse_args()
     if arguments.repository != images_contract()["repository"]:
         raise SystemExit(f"FAIL aws-images: {arguments.repository} is not the contract's images.repository")

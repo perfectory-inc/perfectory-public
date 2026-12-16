@@ -199,6 +199,16 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         self.assertFalse(self.module.touches({f"{TREE}/orchestration/dagster/aws/definitions.py"},
                                              self.module.dockerfile_inputs(PUBLISHER[1], PUBLISHER[2])))
 
+    def test_the_raon_image_is_rebuilt_whenever_the_publisher_it_carries_is(self) -> None:
+        # W136 2026-12-16: aws-raon builds its own amd64 publisher, so a RAON image taken from a release must carry a
+        # publisher nothing changed since; the record joins that release's publisher then, never a new one with it.
+        raon = self.module.raon_inputs(PUBLISHER)
+        for path in self.module.dockerfile_inputs(PUBLISHER[1], PUBLISHER[2]):
+            self.assertIn(path, raon)
+        self.assertIn(f"{TREE}/config/provider-agent-packages.contract.json", raon)
+        self.assertTrue(self.module.touches({f"{TREE}/{self.module.RAON_DOCKERFILE}"}, raon))
+        self.assertTrue(self.module.touches({f"{TREE}/crates/x/src/lib.rs"}, raon))
+
     def inputs(self) -> dict:
         return self.module.image_inputs(PUBLISHER, RUNTIME)
 
@@ -254,7 +264,11 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         """2026-12-03: aws-images needed the release job and started ~50 minutes after it; only the join waits."""
         workflow = (ROOT / ".github" / "workflows" / "foundation-release-build.yml").read_text(encoding="utf-8")
         self.assertIn("  aws-images:\n    needs: [scope]\n", workflow)
-        self.assertIn("  aws-record:\n    needs: [scope, build, aws-images, aws-raon]\n", workflow)
+        # W136 2026-12-16: nor does the record, nor the RAON image, which builds its own amd64 publisher.
+        self.assertIn("  aws-record:\n    needs: [scope, aws-images, aws-raon]\n", workflow)
+        self.assertIn("  aws-raon:\n    needs: [scope]\n", workflow)
+        self.assertIn("RELEASE_PUBLISHER: ${{ needs.aws-raon.outputs.publisher }}", workflow)
+        self.assertNotIn("needs.build.outputs", workflow)
         self.assertIn("aws-images-record.py --join", workflow)
         # The RAON task image is recorded only when aws-record passes it: without it the record names none and the
         # stack drops the task definition (infra/aws/task-lanes.tf).
