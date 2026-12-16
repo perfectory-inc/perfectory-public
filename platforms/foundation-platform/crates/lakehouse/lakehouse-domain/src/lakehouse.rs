@@ -390,7 +390,9 @@ pub use core_silver_columns::*;
 pub use current_rows::{
     CurrentRowsError, CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE,
 };
-pub use current_table::{CURRENT_TABLES, CURRENT_TABLE_SUFFIX};
+pub use current_table::{
+    ComputedCurrentTable, COMPUTED_CURRENT_TABLES, CURRENT_TABLES, CURRENT_TABLE_SUFFIX,
+};
 pub use legal_dong_and_place_id::*;
 pub use map_edit_and_boundaries::*;
 
@@ -464,6 +466,7 @@ const INDUSTRIAL_COMPLEX_LAKEHOUSE_CONTRACTS: &[LakehouseTableContract] = &[
     REFERENCE_LEGAL_DONG_CODE_SNAPSHOT,
     REFERENCE_LEGAL_DONG_CODE_CHANGE,
     SILVER_SIGUNGU_CROSSWALK,
+    SILVER_LEGAL_DONG_CODE_CURRENT,
     SILVER_PARCEL_NUMBER_CHANGE_HISTORY,
     SILVER_ONBID_REAL_ESTATE_ITEM,
     SILVER_ONBID_ITEM_BID_RESULT,

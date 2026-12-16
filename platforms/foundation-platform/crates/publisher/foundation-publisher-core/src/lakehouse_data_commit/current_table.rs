@@ -7,7 +7,7 @@ use iceberg::{
     spec::{Operation, TableMetadata},
     transaction::{ApplyTransactionAction, Transaction},
 };
-use lakehouse_domain::LakehouseTableContract;
+use lakehouse_domain::{ComputedCurrentTable, LakehouseTableContract};
 
 use super::{LakehouseDataCommitter, StagedFile};
 
@@ -36,7 +36,22 @@ pub trait CurrentRows: Send + Sync {
         head: i64,
         appended: Option<&[PathBuf]>,
     ) -> anyhow::Result<()>;
+
+    /// Replaces `computed`'s rows with its batch's answer over its inputs at `pins` and `today`.
+    ///
+    /// # Errors
+    /// When the inputs cannot be read, the batch fails, or the table cannot be written.
+    async fn compute(
+        &self,
+        computed: &ComputedCurrentTable,
+        pins: &[(String, i64)],
+        today: &str,
+    ) -> anyhow::Result<()>;
 }
+
+/// The property of a computed current table that names the input heads and the day its rows were
+/// computed from (root ADR-0656): a run with the same ones computes nothing.
+pub const COMPUTED_FROM_PROPERTY: &str = "foundation.computed-from";
 
 static CURRENT_ROWS: std::sync::OnceLock<Arc<dyn CurrentRows>> = std::sync::OnceLock::new();
 
@@ -51,8 +66,9 @@ pub fn register_current_rows(keeper: Arc<dyn CurrentRows>) {
 }
 
 impl LakehouseDataCommitter {
-    /// After an append of `files` to `contract`'s table made `head` on `after`: brings its current
-    /// table along when it keeps one and the process registered a [`CurrentRows`].
+    /// After an append of `files` to `contract`'s table made `head` on `after`: brings along its
+    /// current table and the computed tables that read it, when the process registered a
+    /// [`CurrentRows`].
     pub(super) async fn follow_append(
         &self,
         contract: &LakehouseTableContract,
@@ -60,56 +76,105 @@ impl LakehouseDataCommitter {
         after: Option<i64>,
         files: &[StagedFile],
     ) {
-        let (Some(keeper), Some(current)) = (keeper(), contract.current_table()) else {
-            return;
-        };
         let appended: Vec<PathBuf> = files
             .iter()
             .map(|staged| staged.local_path.clone())
             .collect();
-        // temporary (root ADR-0656 §shadow): while the current table is compared, a failure to
-        // follow is reported and leaves it behind, and the next commit builds it again; the
-        // versioned table's run does not fail for it. At the switch this is the run's error.
-        if let Err(error) = self
-            .follow(keeper.as_ref(), contract, current, head, after, &appended)
-            .await
-        {
-            eprintln!(
-                "WARNING {} committed, but {} did not follow: {error:#}",
-                contract.table_name, current.table_name
-            );
+        self.follow_all(contract, Some(head), after, &appended)
+            .await;
+    }
+
+    /// Brings `contract`'s current table to its table's head and recomputes the computed tables that
+    /// read it, when they stand behind: a run that committed nothing (a lane whose source has no new
+    /// release, a day that moved) still builds them.
+    pub async fn follow_current_of(&self, contract: &LakehouseTableContract) {
+        self.follow_all(contract, None, None, &[]).await;
+    }
+
+    async fn follow_all(
+        &self,
+        contract: &LakehouseTableContract,
+        head: Option<i64>,
+        after: Option<i64>,
+        appended: &[PathBuf],
+    ) {
+        let Some(keeper) = keeper() else {
+            return;
+        };
+        // temporary (root ADR-0656 §shadow): while the current tables are compared, a failure to
+        // follow is reported and leaves them behind, and the next commit or run builds them again;
+        // the run does not fail for it. At the switch this is the run's error.
+        if let Some(current) = contract.current_table() {
+            let head = match head {
+                Some(head) => Ok(Some(head)),
+                None => self
+                    .load(contract.table_name.as_str())
+                    .await
+                    .map(|table| table.metadata().current_snapshot_id()),
+            };
+            let followed = match head {
+                Ok(Some(head)) => {
+                    self.follow(keeper.as_ref(), contract, current, head, after, appended)
+                        .await
+                }
+                Ok(None) => Ok(()),
+                Err(error) => Err(error),
+            };
+            if let Err(error) = followed {
+                eprintln!(
+                    "WARNING {} did not follow {}: {error:#}",
+                    current.table_name, contract.table_name
+                );
+            }
+        }
+        for computed in contract.computed_current_tables() {
+            if let Err(error) = self.compute_from(keeper.as_ref(), computed).await {
+                eprintln!(
+                    "WARNING {} was not computed again: {error:#}",
+                    computed.contract.table_name
+                );
+            }
         }
     }
 
-    /// Brings `contract`'s current table to its table's head, when it keeps one and stands behind: a
-    /// run that committed nothing (a lane whose source has no new release) still builds it.
-    pub async fn follow_current_of(&self, contract: &LakehouseTableContract) {
-        let (Some(keeper), Some(current)) = (keeper(), contract.current_table()) else {
-            return;
-        };
-        let head = match self.load(contract.table_name.as_str()).await {
-            Ok(table) => table.metadata().current_snapshot_id(),
-            Err(error) => {
-                eprintln!(
-                    "WARNING {} could not be read to follow: {error:#}",
-                    contract.table_name
-                );
-                return;
-            }
-        };
-        let Some(head) = head else {
-            return;
-        };
-        // temporary (root ADR-0656 §shadow): reported, not the run's error, as in [`Self::follow_append`].
-        if let Err(error) = self
-            .follow(keeper.as_ref(), contract, current, head, None, &[])
-            .await
-        {
-            eprintln!(
-                "WARNING {} did not follow {}: {error:#}",
-                current.table_name, contract.table_name
-            );
+    /// Recomputes `computed` ([`CurrentRows::compute`]) when an input head or the run's day moved
+    /// since its rows ([`COMPUTED_FROM_PROPERTY`]), then marks it.
+    async fn compute_from(
+        &self,
+        keeper: &dyn CurrentRows,
+        computed: &ComputedCurrentTable,
+    ) -> anyhow::Result<()> {
+        let mut pins = Vec::with_capacity(computed.inputs.len());
+        for input in computed.inputs {
+            let head = self
+                .load(input)
+                .await?
+                .metadata()
+                .current_snapshot_id()
+                .with_context(|| format!("{input} holds no snapshot to compute from"))?;
+            pins.push(((*input).to_owned(), head));
         }
+        // The run's day in Korea (UTC+9), as the batches compare dates.
+        let today = (chrono::Utc::now() + chrono::Duration::hours(9))
+            .format("%Y%m%d")
+            .to_string();
+        let mark = serde_json::json!({"inputs": pins, "today": today}).to_string();
+        let name = computed.contract.table_name.as_str();
+        let table = self.load(name).await?;
+        if table.metadata().properties().get(COMPUTED_FROM_PROPERTY) == Some(&mark) {
+            return Ok(());
+        }
+        keeper.compute(computed, &pins, &today).await?;
+        let table = self.load(name).await?;
+        let transaction = Transaction::new(&table);
+        transaction
+            .update_table_properties()
+            .set(COMPUTED_FROM_PROPERTY.to_owned(), mark)
+            .apply(transaction)?
+            .commit(self.catalog.as_ref())
+            .await
+            .with_context(|| format!("failed to mark {name} with what it was computed from"))?;
+        Ok(())
     }
 
     /// Brings `current` to `parent`'s snapshot `head` ([`CurrentRows::follow`]), then marks it with

@@ -16,10 +16,10 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{ensure, Context};
+use anyhow::{bail, ensure, Context};
 use duckdb::Connection;
 use foundation_publisher_core::lakehouse_data_commit::CurrentRows;
-use lakehouse_domain::{LakehouseCurrentRowLatest, LakehouseTableContract};
+use lakehouse_domain::{ComputedCurrentTable, LakehouseCurrentRowLatest, LakehouseTableContract};
 
 use crate::duckdb_parquet_stage::{
     in_any_order, table_at, DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG,
@@ -46,6 +46,68 @@ impl CurrentRows for DuckDbCurrentRows {
         tokio::task::spawn_blocking(move || follow(&parent, &current, head, appended.as_deref()))
             .await?
     }
+
+    async fn compute(
+        &self,
+        computed: &ComputedCurrentTable,
+        pins: &[(String, i64)],
+        today: &str,
+    ) -> anyhow::Result<()> {
+        let (computed, pins, today) = (*computed, pins.to_vec(), today.to_owned());
+        tokio::task::spawn_blocking(move || compute(&computed, &pins, &today)).await?
+    }
+}
+
+/// The batch a computed current table is named by (`ComputedCurrentTable::compute`): the publisher
+/// holds each, written by the stage that owns its meaning.
+fn compute_batch(name: &str) -> anyhow::Result<String> {
+    Ok(match name {
+        "legal_dong_code_current" => crate::legal_dong_code_change_stage::code_current_compute(),
+        other => bail!("no computed current table is named {other}"),
+    })
+}
+
+/// [`CurrentRows::compute`]: the batch over its inputs read at `pins` and `today`, then its result
+/// replaces the table's rows.
+fn compute(
+    computed: &ComputedCurrentTable,
+    pins: &[(String, i64)],
+    today: &str,
+) -> anyhow::Result<()> {
+    ensure!(
+        today.len() == 8 && today.bytes().all(|byte| byte.is_ascii_digit()),
+        "the day {today:?} is not YYYYMMDD"
+    );
+    let mut batch = compute_batch(computed.compute)?.replace("{today}", today);
+    for (input, pin) in pins {
+        batch = batch.replace(&format!("{{{input}}}"), &table_at(input, *pin)?);
+    }
+    for input in computed.inputs {
+        ensure!(
+            !batch.contains(&format!("{{{input}}}")),
+            "{input} was not pinned"
+        );
+    }
+    let stage = DuckDbParquetStage::open_keeping_current_tables(
+        &std::env::temp_dir(),
+        &LakehouseRead::from_env()?,
+    )?;
+    let connection = stage.connection();
+    let columns: Vec<&str> = computed
+        .contract
+        .columns
+        .iter()
+        .map(|column| column.name)
+        .collect();
+    let target = format!("{LAKEHOUSE_CATALOG}.{}", computed.contract.table_name);
+    connection.execute_batch(&batch)?;
+    connection.execute_batch(&format!(
+        "CREATE TEMP TABLE foundation_next AS SELECT {} FROM {};",
+        columns.join(", "),
+        computed.result
+    ))?;
+    replace(connection, &target, "", &columns)
+        .with_context(|| format!("{target} was not computed from {pins:?} as of {today}"))
 }
 
 /// [`CurrentRows::follow`], on a stage that attaches the catalog read-write.

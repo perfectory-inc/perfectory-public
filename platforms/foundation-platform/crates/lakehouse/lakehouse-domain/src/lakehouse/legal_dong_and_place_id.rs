@@ -256,6 +256,61 @@ pub(super) const SILVER_SIGUNGU_CROSSWALK_COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
+pub(super) const SILVER_LEGAL_DONG_CODE_CURRENT_COLUMNS: &[LakehouseColumn] = &[
+    LakehouseColumn {
+        name: "code",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "level",
+        logical_type: "string",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "current_code",
+        logical_type: "string",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "status",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "hops",
+        logical_type: "long",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "last_hop_effective",
+        logical_type: "string",
+        required: false,
+    },
+];
+
+/// Each code the code change table moves, resolved to the code in force today (SSOT item 1): the
+/// one resolution every stage reads. A current table computed from the change table at its head and
+/// the run's day (root ADR-0656, `CURRENT_TABLES`' computed kind): the commit of the change table and
+/// the pairing lane's run replace its rows.
+pub const SILVER_LEGAL_DONG_CODE_CURRENT: LakehouseTableContract = LakehouseTableContract {
+    table_name: crate::TableName::new("silver.legal_dong_code_current"),
+    layer: LakehouseLayer::Silver,
+    physical_format: LakehousePhysicalFormat::Parquet,
+    serving_role: LakehouseServingRole::Canonical,
+    current_row_predicate: None,
+    row_versions: LakehouseRowVersions::Replaced {
+        key: LakehouseRowKey::Columns(&["code"]),
+        twin: None,
+    },
+    columns: SILVER_LEGAL_DONG_CODE_CURRENT_COLUMNS,
+    partition_spec: &[],
+    sort_order: &["code"],
+    write_distribution: LakehouseWriteDistribution::Hash,
+    quality_gates: &["code unique", "status is current, split or cycle"],
+    load: LakehouseLoadUnit::Derived,
+};
+
 /// The 시군구 crosswalk the HUB exports compose PNUs through.
 ///
 /// It is the 시군구 view of the code change table (root ADR-0145: one record of code changes, this

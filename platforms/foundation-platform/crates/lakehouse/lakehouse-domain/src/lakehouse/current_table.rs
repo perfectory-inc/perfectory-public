@@ -7,7 +7,7 @@
 //! (`__current`, root ADR-0626 rule 7): the same columns and layout, made by the reconciler from
 //! this contract, written by the parent's lane.
 
-use super::{LakehouseTableContract, SILVER_LAND_USE_PLAN};
+use super::{LakehouseTableContract, SILVER_LAND_USE_PLAN, SILVER_LEGAL_DONG_CODE_CURRENT};
 use crate::TableName;
 
 /// The companion role of a current table: `<table>__current`.
@@ -22,6 +22,31 @@ pub const CURRENT_TABLES: &[LakehouseTableContract] = &[current_of(
     TableName::new("silver.land_use_plan__current"),
 )];
 
+/// A current table computed from other tables (root ADR-0656, the interface agreed with SSOT item
+/// 1): a `DuckDB` batch the publisher holds by name, which reads each input at the head it is
+/// pinned to (`{<input>}`) and the run's day (`{today}`, KST `YYYYMMDD`), and leaves its rows in
+/// `result`. The commit of an input and the run of the lane that writes it replace its rows when an
+/// input head or the day moved.
+#[derive(Clone, Copy, Debug)]
+pub struct ComputedCurrentTable {
+    /// The table.
+    pub contract: &'static LakehouseTableContract,
+    /// The tables it reads.
+    pub inputs: &'static [&'static str],
+    /// The batch's name.
+    pub compute: &'static str,
+    /// The table the batch leaves.
+    pub result: &'static str,
+}
+
+/// The computed current tables.
+pub const COMPUTED_CURRENT_TABLES: &[ComputedCurrentTable] = &[ComputedCurrentTable {
+    contract: &SILVER_LEGAL_DONG_CODE_CURRENT,
+    inputs: &["silver.legal_dong_code_change"],
+    compute: "legal_dong_code_current",
+    result: "code_current",
+}];
+
 /// `parent`'s contract under `name`: the same columns, rule and layout.
 const fn current_of(parent: &LakehouseTableContract, name: TableName) -> LakehouseTableContract {
     LakehouseTableContract {
@@ -31,6 +56,14 @@ const fn current_of(parent: &LakehouseTableContract, name: TableName) -> Lakehou
 }
 
 impl LakehouseTableContract {
+    /// The computed current tables that read this table.
+    pub fn computed_current_tables(&self) -> impl Iterator<Item = &'static ComputedCurrentTable> {
+        let name = self.table_name.as_str();
+        COMPUTED_CURRENT_TABLES
+            .iter()
+            .filter(move |computed| computed.inputs.contains(&name))
+    }
+
     /// The contract of this table's current table, when it keeps one ([`CURRENT_TABLES`]).
     #[must_use]
     pub fn current_table(&self) -> Option<&'static Self> {
