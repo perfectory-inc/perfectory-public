@@ -97,8 +97,7 @@
       "source_slugs": [
         "hubgokr__housing_permit_basis_outline"
       ],
-      "description": "주택인허가 기본개요(mart_jty_01) 29칸을 관리주택대장PK 마다 바뀐 승인만 append-only Silver 로 쌓는다(루트 ADR-0511).",
-      "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; parcels since merged, split or recoded reach their place through the one place-id bridge (root ADR-0646), not a rule of each consumer (ADR-0402)"
+      "description": "주택인허가 기본개요(mart_jty_01) 29칸을 관리주택대장PK 마다 바뀐 승인만 append-only Silver 로 쌓는다(루트 ADR-0511)."
     },
     {
       "from": "reference-legal-dong-code-change",
