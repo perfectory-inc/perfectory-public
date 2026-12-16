@@ -86,8 +86,7 @@ def plain_launch(log, extra):
                 word = line[len(OUTCOME_LINE):].strip()
         failed = None if done.returncode == 0 else f"the command exited {done.returncode}"
         return collect_lane.Report(outcome=word, waiting=None, failed=failed, summary=summary,
-                                   code=None if done.returncode == 0 else done.returncode,
-                                   peak_rss_kib=collect_lane.peak_rss_kib())
+                                   code=None if done.returncode == 0 else done.returncode)
     return launch
 
 

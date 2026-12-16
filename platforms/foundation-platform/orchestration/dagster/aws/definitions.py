@@ -507,8 +507,7 @@ def run_under_pipes(context, argv, env, extras, termination_timeout):
     `termination_timeout` seconds. The session is Dagster's own open_pipes_session, documented for a launch of one's
     own: the client raises on a non-zero exit inside its session and never hands the session back, so what a command
     reported before it failed (a refused acceptance gate's check) was lost; the session keeps it (root ADR-0647,
-    addendum 2026-12-09 on stage 5). The third answer is the command's peak resident memory in KiB as the kernel
-    counted it (collect_lane.peak_rss_kib, root ADR-0574, W143)."""
+    addendum 2026-12-09 on stage 5)."""
     with open_pipes_session(context=context, context_injector=PipesTempFileContextInjector(),
                             message_reader=PipesTempFileMessageReader(), extras=extras) as session:
         process = subprocess.Popen(argv, env={**os.environ, **env, **session.get_bootstrap_env_vars()})
@@ -519,7 +518,7 @@ def run_under_pipes(context, argv, env, extras, termination_timeout):
             process.send_signal(signal.SIGINT)
             process.wait(timeout=termination_timeout)
             raise
-    return session, process.returncode, collect_lane.peak_rss_kib()
+    return session, process.returncode
 
 
 def pipes_launcher(context, platform, key, done, checks=True):
@@ -536,10 +535,10 @@ def pipes_launcher(context, platform, key, done, checks=True):
     extras = {"check_asset_key": key.to_escaped_user_string(), "ready_check": READY, "done_check": done} if checks else {}
 
     def launch(argv, env):
-        invocation, code, peak = run_under_pipes(context, argv, env, extras, termination_timeout)
+        invocation, code = run_under_pipes(context, argv, env, extras, termination_timeout)
         if code != 0:
             return collect_lane.Report(failed=f"External execution process failed with code {code}", record=invocation,
-                                       code=code, peak_rss_kib=peak)
+                                       code=code)
         results = invocation.get_results(implicit_materializations=False)
         checks = {result.check_name: result for result in results if isinstance(result, AssetCheckResult)}
         ready = checks.get(READY)
@@ -549,7 +548,7 @@ def pipes_launcher(context, platform, key, done, checks=True):
         # A step without checks (a lane's files) reads the outcome from the materialization the command reported.
         said = checks.get(done) or next((result for result in results if isinstance(result, MaterializeResult)), None)
         return collect_lane.Report(outcome=reported_text(said, "outcome"), waiting=waiting, record=invocation,
-                                   summary=reported_summary(invocation), peak_rss_kib=peak)
+                                   summary=reported_summary(invocation))
 
     return launch
 

@@ -756,8 +756,8 @@ NEAR_LIMIT_SHARE = 0.8
 
 def peak_rss_kib():
     """The peak resident memory in KiB of the commands this process ran and reaped, as the kernel counted it (getrusage
-    RUSAGE_CHILDREN ru_maxrss): every launcher of a lane's command reads it here (definitions.run_under_pipes, and
-    task_lane and tile_lane in their own tasks)."""
+    RUSAGE_CHILDREN ru_maxrss). collect reads it once its launcher has returned, whichever launcher it was handed
+    (definitions.pipes_launcher, task_lane.session_launch in a task of its own, tile_lane.plain_launch)."""
     try:
         import resource
     except ImportError:  # Unix only: the run's container has it; a Windows laptop running the tests has no count.
@@ -1221,7 +1221,9 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
             if task:
                 env.update({f"{lane['env_prefix']}_{name}": value
                             for name, value in task_of(lane).get("environment", {}).items()})
-            report = launch(command(lane, program, files, task), unblank(env))
+            # The command's peak memory is read here, beside the one launch every launcher is called from, so no
+            # launcher measures it or can leave it out (root ADR-0574, W143).
+            report = launch(command(lane, program, files, task), unblank(env))._replace(peak_rss_kib=peak_rss_kib())
         finally:
             written = None
             if keeps_state and (digest(work / "state") != before or side == "host"):
