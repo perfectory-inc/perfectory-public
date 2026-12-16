@@ -39,11 +39,14 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      - name: Name the AWS roles from the platform contract (SSOT item 8)
+        id: aws
+        run: python3 scripts/ci/aws-role.py audit
       - name: Assume the audit events' writer role
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-audit
-          aws-region: ap-northeast-2
+          role-to-assume: ${{ steps.aws.outputs.audit }}
+          aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: audit-events-${{ github.run_id }}
           role-duration-seconds: 900
       - name: Write what the bucket lacks

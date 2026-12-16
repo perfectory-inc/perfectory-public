@@ -38,6 +38,7 @@ infra/aws-ci, infra/aws-ci-root and the stacks the contract's `ci.stacks` names,
 from __future__ import annotations
 
 import fnmatch
+import importlib.util
 import json
 import pathlib
 import re
@@ -1126,8 +1127,26 @@ def workflow(name: str) -> dict:
     return aws_stack.yaml_file(WORKFLOWS / name)
 
 
+def aws_role():
+    """scripts/ci/aws-role.py, which writes a job's steps.aws outputs from the contract (SSOT item 8)."""
+    spec = importlib.util.spec_from_file_location("aws_role", ROOT / "scripts" / "ci" / "aws-role.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def resolved(job: dict, settings: dict) -> dict:
+    """A configure-aws-credentials step's settings with each `steps.aws.outputs.<key>` filled in as aws-role.py writes
+    it for the keys the job's `aws` step names: what the step assumes on the runner."""
+    [step] = [step for step in job["steps"] if step.get("id") == "aws"]
+    out = dict(line.split("=", 1) for line in aws_role().outputs(contract(), step["run"].split("aws-role.py", 1)[1].split()))
+    expression = re.compile(r"\$\{\{ steps\.aws\.outputs\.(\w+) \}\}")
+    return {name: out[match.group(1)] if (match := expression.fullmatch(str(value))) else value
+            for name, value in settings.items()}
+
+
 def assumed(job: dict) -> list[dict]:
-    return [step["with"] for step in job["steps"] if str(step.get("uses", "")).startswith(CONFIGURE)]
+    return [resolved(job, step["with"]) for step in job["steps"] if str(step.get("uses", "")).startswith(CONFIGURE)]
 
 
 def role_arn(role: str) -> str:
@@ -1292,9 +1311,10 @@ class TheLakekeeperCanary(unittest.TestCase):
         job = workflow("aws-apply.yml")["jobs"]["lakekeeper-canary"]
         self.assertEqual(job["environment"], ci()["environment"])
         self.assertEqual(job["concurrency"], {"group": "aws-apply-lakekeeper-canary", "cancel-in-progress": False})
-        roles = [step["with"]["role-to-assume"] for step in job["steps"] if str(step.get("uses", "")).startswith(CONFIGURE)]
+        steps = [step for step in job["steps"] if str(step.get("uses", "")).startswith(CONFIGURE)]
+        roles = [resolved(job, step["with"])["role-to-assume"] for step in steps]
         self.assertEqual(roles, [role_arn("apply"), role_arn("canary"), role_arn("apply")])
-        canary_role = next(step for step in job["steps"] if step.get("with", {}).get("role-to-assume") == role_arn("canary"))
+        canary_role = next(step for step in steps if resolved(job, step["with"])["role-to-assume"] == role_arn("canary"))
         self.assertEqual(canary_role["if"], "${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}")
         self.assertLessEqual(int(canary_role["with"]["role-duration-seconds"]), ci()["canary"]["session_minutes"] * 60)
         plan = next(step for step in job["steps"] if step.get("id") == "prod")

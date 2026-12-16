@@ -70,12 +70,15 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu
         run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Name the AWS roles from the platform contract (SSOT item 8)
+        id: aws
+        run: python3 scripts/ci/aws-role.py plan
       - name: Assume the plan role
         if: ${{ github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-plan
-          aws-region: ap-northeast-2
+          role-to-assume: ${{ steps.aws.outputs.plan }}
+          aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: aws-plan-${{ github.run_id }}
           role-duration-seconds: 3600
       - name: Plan every stack, or validate where there is neither a pull request nor the merge queue

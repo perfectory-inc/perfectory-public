@@ -410,6 +410,21 @@ deny contains msg if {
 	msg := sprintf("%s: job %s runs scripts/deploy/ without bash \"$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh\" before it (root ADR-0418)", [path, id])
 }
 
+# The AWS account, its region and the CI roles' paths and names live once, in config/aws-platform.contract.json, which
+# infra/aws-ci and infra/aws-ci-root make the roles from (SSOT item 8). A job names the roles it assumes with
+# scripts/ci/aws-role.py (step id aws), so a workflow never writes an account number, a region or a role name, and
+# no stale copy can point a job at another account.
+deny contains msg if {
+	some [path, document] in workflows
+	some id, job in jobs(document)
+	some step in object.get(job, "steps", [])
+	startswith(object.get(step, "uses", ""), "aws-actions/configure-aws-credentials@")
+	some field in ["role-to-assume", "aws-region"]
+	value := object.get(object.get(step, "with", {}), field, "")
+	not regex.match(`^\$\{\{ steps\.aws\.outputs\.[a-z_]+ \}\}$`, value)
+	msg := sprintf("%s: job %s gives configure-aws-credentials %s %q, not steps.aws.outputs from scripts/ci/aws-role.py (the platform contract, SSOT item 8)", [path, id, field, value])
+}
+
 generated_before(steps, index) if {
 	some earlier, step in steps
 	earlier < index

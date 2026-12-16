@@ -81,7 +81,10 @@ test_bare_apt_get_is_refused if {
 	refused(one(with_job("test", "steps", [{"run": "sudo apt-get update\nsudo apt-get install -y postgresql-client"}])))
 }
 
-deploy_role := {"name": "Assume the role", "uses": "aws-actions/configure-aws-credentials@3333333333333333333333333333333333333333"}
+deploy_role := {"name": "Assume the role", "uses": "aws-actions/configure-aws-credentials@3333333333333333333333333333333333333333", "with": {
+	"role-to-assume": "${{ steps.aws.outputs.apply }}",
+	"aws-region": "${{ steps.aws.outputs.region }}",
+}}
 
 deploy_step := {"name": "Deploy", "run": "python3 platforms/foundation-platform/scripts/deploy/worker_autodeploy.py ci"}
 
@@ -113,6 +116,21 @@ test_a_deploy_job_that_generates_them_after_the_deploy_is_refused if {
 
 test_a_deploy_job_that_generates_them_first_is_accepted if {
 	count(deploy_denials([checkout, generate_step, deploy_role, deploy_step])) == 0
+}
+
+# SSOT item 8: the account, region and role come from the platform contract through scripts/ci/aws-role.py.
+test_a_role_written_into_the_workflow_is_refused if {
+	literal := json.patch(deploy_role, [{"op": "replace", "path": "/with/role-to-assume", "value": "arn:aws:iam::999999999999:role/perfectory-ci/perfectory-ci-apply"}])
+	count(deploy_denials([checkout, generate_step, literal, deploy_step])) > 0
+}
+
+test_a_region_written_into_the_workflow_is_refused if {
+	literal := json.patch(deploy_role, [{"op": "replace", "path": "/with/aws-region", "value": "ap-northeast-2"}])
+	count(deploy_denials([checkout, generate_step, literal, deploy_step])) > 0
+}
+
+test_a_role_with_no_region_is_refused if {
+	count(deploy_denials([checkout, generate_step, json.remove(deploy_role, ["/with/aws-region"]), deploy_step])) > 0
 }
 
 test_a_job_that_runs_deploy_scripts_with_no_role_is_accepted if {

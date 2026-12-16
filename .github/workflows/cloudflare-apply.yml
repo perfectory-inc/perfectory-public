@@ -71,11 +71,14 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu
         run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Name the AWS roles from the platform contract (SSOT item 8)
+        id: aws
+        run: python3 scripts/ci/aws-role.py cloudflare
       - name: Assume the Cloudflare role
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-cloudflare
-          aws-region: ap-northeast-2
+          role-to-assume: ${{ steps.aws.outputs.cloudflare }}
+          aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: cloudflare-apply-identity-edge-${{ github.run_id }}
           role-duration-seconds: 3600
       - name: Plan and apply (the daily run plans, and fails on drift)
@@ -123,11 +126,14 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu
         run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Name the AWS roles from the platform contract (SSOT item 8)
+        id: aws
+        run: python3 scripts/ci/aws-role.py cloudflare
       - name: Assume the Cloudflare role
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-cloudflare
-          aws-region: ap-northeast-2
+          role-to-assume: ${{ steps.aws.outputs.cloudflare }}
+          aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: cloudflare-apply-shape-ledger-${{ github.run_id }}
           role-duration-seconds: 3600
       - name: Plan and apply (the daily run plans, and fails on drift)
@@ -175,11 +181,14 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu
         run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Name the AWS roles from the platform contract (SSOT item 8)
+        id: aws
+        run: python3 scripts/ci/aws-role.py cloudflare
       - name: Assume the Cloudflare role
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-cloudflare
-          aws-region: ap-northeast-2
+          role-to-assume: ${{ steps.aws.outputs.cloudflare }}
+          aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: cloudflare-apply-lakehouse-bucket-${{ github.run_id }}
           role-duration-seconds: 3600
       - name: Plan and apply (the daily run plans, and fails on drift)
@@ -227,11 +236,14 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu
         run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Name the AWS roles from the platform contract (SSOT item 8)
+        id: aws
+        run: python3 scripts/ci/aws-role.py cloudflare
       - name: Assume the Cloudflare role
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-cloudflare
-          aws-region: ap-northeast-2
+          role-to-assume: ${{ steps.aws.outputs.cloudflare }}
+          aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: cloudflare-apply-cdn-${{ github.run_id }}
           role-duration-seconds: 3600
       - name: Plan and apply (the daily run plans, and fails on drift)
@@ -287,11 +299,14 @@ jobs:
       - name: Generate the declared artifacts (root ADR-0418)
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - name: Name the AWS roles from the platform contract (SSOT item 8)
+        id: aws
+        run: python3 scripts/ci/aws-role.py cloudflare
       - name: Assume the Cloudflare role
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-cloudflare
-          aws-region: ap-northeast-2
+          role-to-assume: ${{ steps.aws.outputs.cloudflare }}
+          aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: cloudflare-apply-workers-${{ github.run_id }}
           role-duration-seconds: 3600
       - name: Deploy the Workers whose inputs changed

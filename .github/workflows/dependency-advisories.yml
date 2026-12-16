@@ -172,11 +172,14 @@ jobs:
             scripts/ci/ci_alert.py
             platforms/foundation-platform/config/aws-platform.contract.json
           sparse-checkout-cone-mode: false
+      - name: Name the AWS roles from the platform contract (SSOT item 8)
+        id: aws
+        run: python3 scripts/ci/aws-role.py alarm
       - name: Assume the alarm role
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-alarm
-          aws-region: ap-northeast-2
+          role-to-assume: ${{ steps.aws.outputs.alarm }}
+          aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: repository-drift-${{ github.run_id }}
       - name: Publish
         env:

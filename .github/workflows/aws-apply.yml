@@ -88,11 +88,14 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu
         run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Name the AWS roles from the platform contract (SSOT item 8)
+        id: aws
+        run: python3 scripts/ci/aws-role.py apply
       - name: Assume the apply role
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-apply
-          aws-region: ap-northeast-2
+          role-to-assume: ${{ steps.aws.outputs.apply }}
+          aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: aws-apply-platform-${{ github.run_id }}
           role-duration-seconds: 14400
       - name: Plan and apply
@@ -140,11 +143,14 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu
         run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Name the AWS roles from the platform contract (SSOT item 8)
+        id: aws
+        run: python3 scripts/ci/aws-role.py apply canary
       - name: Assume the apply role
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-apply
-          aws-region: ap-northeast-2
+          role-to-assume: ${{ steps.aws.outputs.apply }}
+          aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: aws-apply-lakekeeper-canary-${{ github.run_id }}
           role-duration-seconds: 3600
       - name: Does Lakekeeper prod change?
@@ -158,8 +164,8 @@ jobs:
         if: ${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-lakekeeper-canary
-          aws-region: ap-northeast-2
+          role-to-assume: ${{ steps.aws.outputs.canary }}
+          aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: aws-apply-lakekeeper-canary-${{ github.run_id }}
           role-duration-seconds: 3600
       - name: Run the canary
@@ -171,7 +177,7 @@ jobs:
         run: |
           secret="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["ci"]["canary"]["secret"])' \
             platforms/foundation-platform/config/aws-platform.contract.json)"
-          credential="$(aws secretsmanager get-secret-value --region ap-northeast-2 --secret-id "$secret" --query SecretString --output text)"
+          credential="$(aws secretsmanager get-secret-value --secret-id "$secret" --query SecretString --output text)"
           echo "::add-mask::$credential"
           IFS=: read -r -a parts <<<"$credential"
           for part in "${parts[@]}"; do if [ -n "$part" ]; then echo "::add-mask::$part"; fi; done
@@ -183,8 +189,8 @@ jobs:
         if: ${{ failure() }}
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-apply
-          aws-region: ap-northeast-2
+          role-to-assume: ${{ steps.aws.outputs.apply }}
+          aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: aws-apply-lakekeeper-canary-${{ github.run_id }}
           role-duration-seconds: 3600
       - name: Tell the alarm channel the apply failed
@@ -221,11 +227,14 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu
         run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Name the AWS roles from the platform contract (SSOT item 8)
+        id: aws
+        run: python3 scripts/ci/aws-role.py apply
       - name: Assume the apply role
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-apply
-          aws-region: ap-northeast-2
+          role-to-assume: ${{ steps.aws.outputs.apply }}
+          aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: aws-apply-lakekeeper-prod-${{ github.run_id }}
           role-duration-seconds: 14400
       - name: Plan and apply when prod's plan changes
@@ -281,11 +290,14 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu
         run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Name the AWS roles from the platform contract (SSOT item 8)
+        id: aws
+        run: python3 scripts/ci/aws-role.py iam
       - name: Assume the IAM pipeline role
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci-root/perfectory-ci-iam
-          aws-region: ap-northeast-2
+          role-to-assume: ${{ steps.aws.outputs.iam }}
+          aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: aws-apply-ci-${{ github.run_id }}
           role-duration-seconds: 3600
       - name: Plan and apply
@@ -326,11 +338,14 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu
         run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Name the AWS roles from the platform contract (SSOT item 8)
+        id: aws
+        run: python3 scripts/ci/aws-role.py plan
       - name: Assume the plan role
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci/perfectory-ci-plan
-          aws-region: ap-northeast-2
+          role-to-assume: ${{ steps.aws.outputs.plan }}
+          aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: aws-apply-ci-check-${{ github.run_id }}
           role-duration-seconds: 3600
       - name: Plan every stack
@@ -367,11 +382,14 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu
         run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Name the AWS roles from the platform contract (SSOT item 8)
+        id: aws
+        run: python3 scripts/ci/aws-role.py iam
       - name: Assume the IAM pipeline role
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci-root/perfectory-ci-iam
-          aws-region: ap-northeast-2
+          role-to-assume: ${{ steps.aws.outputs.iam }}
+          aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: aws-apply-ci-rollback-${{ github.run_id }}
           role-duration-seconds: 3600
       - name: Apply infra/aws-ci as it was last applied
@@ -410,11 +428,14 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Install OpenTofu
         run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Name the AWS roles from the platform contract (SSOT item 8)
+        id: aws
+        run: python3 scripts/ci/aws-role.py iam
       - name: Assume the IAM pipeline role
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: arn:aws:iam::091109217099:role/perfectory-ci-root/perfectory-ci-iam
-          aws-region: ap-northeast-2
+          role-to-assume: ${{ steps.aws.outputs.iam }}
+          aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: aws-apply-ci-root-${{ github.run_id }}
           role-duration-seconds: 3600
       - name: Plan the fixed layer, which only SSO applies
