@@ -1,5 +1,6 @@
-//! `media-index-delta`: the media keys the Silver photo indexes added since the media reconciler's
-//! last run (scripts/ops/media_reconcile.py, root ADR-0387).
+//! `media-index-delta`: the media keys the Silver photo indexes added since the reconciler's last run.
+//!
+//! The reconciler is scripts/ops/media_reconcile.py (root ADR-0387).
 //!
 //! The indexes (`data-go-kr-onbid.contract.json` `media.reconcile.index_tables`) are append-only, so
 //! a key once named stays named. Every index is on the Lakekeeper catalog (root ADR-0624;

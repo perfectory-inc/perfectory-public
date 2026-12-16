@@ -268,8 +268,10 @@ async fn settled_from_lakehouse(detail: &NoticeDetail) -> anyhow::Result<Option<
         .or_else(|| first_run.then(HashSet::new)))
 }
 
-/// [`settled_from_lakehouse`]'s read on either catalog: `read_from`'s rows at the table's head, read by
-/// `DuckDB` (`LakehouseRead::from_env`); `None` when the table holds no snapshot yet.
+/// [`settled_from_lakehouse`]'s read on either catalog, by `DuckDB`.
+///
+/// `read_from`'s rows at the table's head (`LakehouseRead::from_env`); `None` when the table holds no
+/// snapshot yet.
 async fn settled_through_duckdb(detail: &NoticeDetail) -> anyhow::Result<Option<HashSet<i64>>> {
     use foundation_publisher_silver::duckdb_parquet_stage::{
         table_at, DuckDbParquetStage, LakehouseRead,

@@ -532,9 +532,10 @@ async fn last_reads_from_lakehouse(
 const LAST_READ_COLUMNS: &str = "notice_source, notice_id, list_fingerprint, source_snapshot_id, \
      source_line_number, read_outcome, file_count, files_stored";
 
-/// [`last_reads_from_lakehouse`]'s read on either catalog: `read_from`'s rows of `source` at the
-/// table's head, read by `DuckDB` (`LakehouseRead::from_env`); `None` when the table holds no
-/// snapshot yet.
+/// [`last_reads_from_lakehouse`]'s read on either catalog, by `DuckDB`.
+///
+/// `read_from`'s rows of `source` at the table's head (`LakehouseRead::from_env`); `None` when
+/// the table holds no snapshot yet.
 async fn last_reads_through_duckdb(
     contract: &LaneContract,
     source: Source,

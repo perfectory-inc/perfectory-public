@@ -568,11 +568,13 @@ pub fn table_at(table: &str, snapshot: i64) -> anyhow::Result<String> {
     table_at_in(LAKEHOUSE_CATALOG, table, snapshot)
 }
 
-/// Every row of `contract`'s table at `snapshot`, read by `DuckDB` with the run's lakehouse read
-/// (`LakehouseRead::from_env`: on Lakekeeper the lane's client and the credential the catalog vends,
-/// on the host's catalog the read-only token and key pair) and rendered as [`scan_shaped_select`]
-/// renders them. The reader every snapshot read of a whole table goes through (root ADR-0622 open
-/// question 1, closed 2026-12-16: `DuckDB` reads the Iceberg tables, no hand-written scan).
+/// Every row of `contract`'s table at `snapshot`, read by `DuckDB`.
+///
+/// The read is the run's lakehouse read (`LakehouseRead::from_env`: on Lakekeeper the lane's client
+/// and the credential the catalog vends, on the host's catalog the read-only token and key pair), and
+/// the rows are rendered as [`scan_shaped_select`] renders them. The reader every snapshot read of a
+/// whole table goes through (root ADR-0622 open question 1, closed 2026-12-16: `DuckDB` reads the
+/// Iceberg tables, no hand-written scan).
 ///
 /// # Errors
 /// The stage cannot open, the table is outside the run's list, or `DuckDB` fails the read.
