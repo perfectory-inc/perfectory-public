@@ -482,8 +482,8 @@ def computed_reads(source: str, text: str, tracked: set[str], tracked_dirs: set[
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             positional = node.args.posonlyargs + node.args.args
-            defaulted = list(zip(positional[len(positional) - len(node.args.defaults):], node.args.defaults))
-            defaulted += [(arg, default) for arg, default in zip(node.args.kwonlyargs, node.args.kw_defaults) if default is not None]
+            defaulted = list(zip(positional[len(positional) - len(node.args.defaults):], node.args.defaults, strict=True))
+            defaulted += [(arg, default) for arg, default in zip(node.args.kwonlyargs, node.args.kw_defaults, strict=True) if default is not None]
             assigned += [(arg.arg, default) for arg, default in defaulted]
     env: dict[str, PurePosixPath] = {}
     tainted: set[str] = set()
