@@ -14,18 +14,21 @@ locals {
   lane_role_suffix = { for id, lane in local.collect.lanes : id => length("${local.project}-${lane.role}") <= 64 ? lane.role : "${substr(lane.role, 0, 54 - length(local.project))}-${substr(sha256("${local.project}-${lane.role}"), 0, 8)}" }
   lakehouse_bucket = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).connections.lakehouse.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET
   tile_bucket      = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).connections.tile_derivatives.expected_values.FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET
+  # The runtime manifest the tile edge serves: every tile lane's release writes it, its pointer and immutable copy (root
+  # ADR-0636 §3 addendum 2026-12-16), so every tile lane reaches both and no lane names them.
+  tile_runtime_manifest = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).vector_tile_gateway.runtime_manifest
   # A lane's own state prefix is generated from its id, beside the prefixes it declares (contract collect.state_reason).
   # The rollout's ledger import (ledger-import.tf) is one more alias: read-only on the host's ledger exports. The Worker
   # deploys' smoke in CI is another, read-only on the serving monitors' gate samples and nothing else (root ADR-0637).
   # The production checks' r2-list is a third, read-only on the serving area alone (contract checks.r2_list).
-  # A tile lane's tile prefixes (its unit's releases and prefix cache) are on the tile derivatives bucket (root ADR-0618
-  # 2026-12-09 addendum 5); every other lane has none.
+  # A tile lane's tile prefixes (its unit's releases and prefix cache, and the runtime manifest its release writes) are on
+  # the tile derivatives bucket (root ADR-0618 2026-12-09 addendum 5); every other lane has none.
   # A by-PNU bake lane may also be minted read-only on the one Basin table its packs still answer from, as the resolver
   # wrote it (basin_reads; infra/aws-lakekeeper/basin.tf, root ADR-0564 §6-5 2026-12-10 addendum); none once Basin is off.
   vendor_lanes = merge({ for id, lane in local.collect.lanes : id => {
     write_prefixes = concat(lane.write_prefixes, ["${local.collect.state_prefix}${id}/"])
     read_prefixes  = try(lane.read_prefixes, [])
-    tile_prefixes  = try(lane.tiles.r2_prefixes, [])
+    tile_prefixes  = try(concat(lane.tiles.r2_prefixes, [local.tile_runtime_manifest.object_key, local.tile_runtime_manifest.copies_prefix]), [])
     basin_reads    = local.basin_on && lane.command == "run-by-pnu-bake"
     } }, {
     (local.ledger_import) = {

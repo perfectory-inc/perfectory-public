@@ -91,3 +91,23 @@ ADR-0410 의 Debezium 안은 호스트의 Kafka 를 전제했는데 AWS 스택(`
 - AWS 에서 RDS 의 대기 행이 다시 전해진다. 호스트가 물러나도 outbox 가 멈추지 않는다.
 - 운영할 메시지 버스가 없다. 비용은 자동화 센서 평가(Dagster 데몬 안)와 수집기가 무언가 쓴 뒤의 작은 실행 한 번이다.
 - 퍼뜨리기 소비자를 더할 때마다 같은 작업 안의 전달처가 는다. 소비자가 독립 재시도를 원하면 P2 로 간다.
+
+## 2026-12-16 덧붙임 (W136): §3 의 매니페스트는 타일 release 가 쓴다
+
+- **쓰는 이.** 런타임 매니페스트 객체(포인터 `gold/vector-tiles/runtime-manifest.json` 과 불변 사본
+  `gold/vector-tiles/manifests/<id>.json`)는 타일 레인 자산 `tiles/<unit>/release` 의 산출이다(ADR-0618 §2). release
+  단계(`lakehouse_tile_bake_assets.rs` 의 `release`)가 승격한 뒤, 그리고 이미 보이는 판이라 승격하지 않을 때도, Catalog
+  가 활성으로 표시한 매니페스트를 쓴다(`foundation-outbox` 의 `publish_active_runtime_manifest`). 그래서 승격 뒤 쓰기 전에
+  죽은 run 은 release 가 다시 돌 때 고쳐진다(실패한 release 는 레인의 cron 이 지나면 다시 시작한다,
+  `tile_lane.downstream_condition`).
+- **차례.** 두 단위의 release 가 함께 돌면 Postgres 트랜잭션 advisory 잠금(`pg_advisory_xact_lock`) 하나가 차례를
+  정한다. 잠금을 잡은 뒤 활성 행을 읽고 두 객체를 쓴 다음 놓으므로, 늦게 쓴 옛 매니페스트가 새것을 덮지 않는다.
+- **따로 된 자산으로 두지 않은 까닭.** 매니페스트를 바꾸는 일은 release 의 승격 하나뿐이고, release 는 쓰는 데 필요한
+  두 자격(발행기 DB 역할, 타일 버킷 쓰기)을 이미 가진다. 따로 된 자산은 자기 레인(역할·작업 항목·카탈로그 권한)을 하나 더
+  만들 뿐이다. 신선도·실패·재시도는 release 자산의 Dagster 기본 기능(자동화 조건, run 실패 경보) 그대로다.
+- **자격.** 모든 타일 레인의 타일 버킷 자격이 두 객체에 닿는다. 계약 `vector_tile_gateway.runtime_manifest`
+  (`object_key`, `copies_prefix`)에서 `infra/aws/collect.tf` 가 만든다. 레인마다 적지 않는다.
+- **지운 두 번째 길.** outbox 가 매니페스트를 쓰던 `CatalogEventBroadcaster` 와 §2 의 보류 예외
+  (`OBJECT_WRITING_EVENT_TYPES`, 객체 저장소 없는 전하기가 `published.v2` 를 대기로 두던 것)를 지웠다. 전하기는 객체를
+  쓰지 않고 모든 이벤트를 수신처로 전한다.
+- **공개 주소.** 타일 엣지가 `https://tiles.perfectory.io/runtime-manifest` 로 낸다(ADR-0254 2026-12-16 덧붙임).

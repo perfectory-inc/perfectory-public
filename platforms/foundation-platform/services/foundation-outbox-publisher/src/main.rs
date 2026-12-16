@@ -31,8 +31,7 @@ use foundation_outbox::{
     object_storage::{
         validate_r2_smoke_object_key, ObjectStorageSmokeReport, DEFAULT_R2_SMOKE_OBJECT_KEY,
     },
-    CatalogEventBroadcaster, EventBroadcaster, LoggingBroadcaster, LoggingObjectStorage,
-    ObjectStorageService, OutboxScope, OutboxWorker, PgVectorTileManifestReader, PublisherConfig,
+    EventBroadcaster, LoggingBroadcaster, OutboxScope, OutboxWorker, PublisherConfig,
     R2ObjectStorage, WebhookBroadcaster,
 };
 use sqlx::PgPool;
