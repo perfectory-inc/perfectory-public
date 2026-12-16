@@ -86,8 +86,8 @@ pub mod building_register_floor_silver_export;
 /// Shared FLOOR producer and native resource contract support.
 pub mod bounded_bytes;
 
-/// Shared FLOOR producer and native resource contract support.
-pub mod bounded_parquet_writer;
+/// An export's JSON Lines written as Parquet of its table by `DuckDB`.
+pub mod json_lines_parquet;
 
 /// Shared FLOOR producer and native resource contract support.
 pub mod building_register_zip_lines;

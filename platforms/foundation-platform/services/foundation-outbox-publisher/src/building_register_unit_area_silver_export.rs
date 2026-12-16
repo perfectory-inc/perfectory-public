@@ -8,12 +8,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-mod parquet_row_writer;
 mod r2_parts;
 
 use anyhow::{bail, Context};
 use chrono::{DateTime, Utc};
 use foundation_publisher_silver::hub_provider_release::ProviderMonth;
+use foundation_publisher_silver::json_lines_parquet::JsonLinesParquet;
 use foundation_publisher_silver::sigungu_crosswalk::{hub_sido_tally, hub_sigungu_crosswalk};
 use foundation_publisher_silver::silver_handoff_io::{open_sink, HandoffSink, OutputSink};
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
@@ -24,7 +24,6 @@ use lakehouse_application::{
     parse_building_register_unit_area_source_row_from_hub_bulk_text_line_via, unit_area_key_rank,
     BuildingRegisterUnitAreaSilverRow, BuildingRegisterUnitAreaSilverRowsInput,
 };
-use parquet_row_writer::ParquetUnitAreaRowWriter;
 use zip::ZipArchive;
 
 const DEFAULT_SOURCE_SLUG: &str = "hubgokr__building_register_exclusive_common_area";
@@ -513,7 +512,7 @@ fn parse_valid_from_env() -> anyhow::Result<DateTime<Utc>> {
 
 enum SilverRowWriter<'a> {
     Jsonl(JsonlRowWriter),
-    Parquet(Box<ParquetUnitAreaRowWriter>),
+    Parquet(Box<JsonLinesParquet>),
     R2Parts(Box<r2_parts::PartWriter<OpenSink<'a>>>),
 }
 
@@ -525,21 +524,31 @@ impl SilverRowWriter<'_> {
     ) -> anyhow::Result<Self> {
         match output_format {
             OutputFormat::Jsonl => Ok(Self::Jsonl(JsonlRowWriter::new(path, chunk_rows)?)),
-            OutputFormat::Parquet => Ok(Self::Parquet(Box::new(ParquetUnitAreaRowWriter::new(
+            OutputFormat::Parquet => Ok(Self::Parquet(Box::new(JsonLinesParquet::new(
+                &lakehouse_domain::SILVER_BUILDING_REGISTER_UNIT_AREAS,
                 path.to_path_buf(),
                 chunk_rows,
-                None,
             )?))),
             OutputFormat::R2Parts => bail!("an r2-parts export opens its part writer itself"),
         }
     }
 
     fn write_rows(&mut self, rows: &[BuildingRegisterUnitAreaSilverRow]) -> anyhow::Result<()> {
-        match self {
-            Self::Jsonl(writer) => writer.write_rows(rows),
-            Self::Parquet(writer) => writer.write_rows(rows),
-            Self::R2Parts(writer) => writer.write_rows(rows),
+        if let Self::R2Parts(writer) = self {
+            return writer.write_rows(rows);
         }
+        for row in rows {
+            // A release written whole is one part, named by its run (root ADR-0391 addendum).
+            let line =
+                building_register_unit_area_silver_part_row_to_jsonl(row, &row.source_snapshot_id)
+                    .context("failed to serialize building-register unit-area Silver row")?;
+            match self {
+                Self::Jsonl(writer) => writer.write_line(&line)?,
+                Self::Parquet(writer) => writer.write_line(&line)?,
+                Self::R2Parts(_) => bail!("an r2-parts export writes its parts itself"),
+            }
+        }
+        Ok(())
     }
 
     fn flush(&mut self) -> anyhow::Result<()> {
@@ -565,17 +574,6 @@ impl JsonlRowWriter {
             )?)),
             None => Ok(Self::Single(create_file_writer(path)?)),
         }
-    }
-
-    fn write_rows(&mut self, rows: &[BuildingRegisterUnitAreaSilverRow]) -> anyhow::Result<()> {
-        for row in rows {
-            // A release written whole is one part, named by its run (root ADR-0391 addendum).
-            let jsonl =
-                building_register_unit_area_silver_part_row_to_jsonl(row, &row.source_snapshot_id)
-                    .context("failed to serialize building-register unit-area Silver row")?;
-            self.write_line(jsonl.as_str())?;
-        }
-        Ok(())
     }
 
     fn write_line(&mut self, line: &str) -> anyhow::Result<()> {

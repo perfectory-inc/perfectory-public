@@ -16,14 +16,13 @@ mod input_evidence;
 mod output_layout;
 #[cfg(test)]
 mod output_layout_tests;
-mod parquet_row_writer;
 mod ready_summary;
 mod scratch_blob;
 mod source_inputs;
 #[cfg(test)]
 mod title_counts_loader;
 
-use crate::silver_handoff_io::utc_setting;
+use crate::{json_lines_parquet::JsonLinesParquet, silver_handoff_io::utc_setting};
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
 use floor_scratch::FloorScratch;
@@ -34,7 +33,7 @@ use lakehouse_application::{
     normalize_building_register_floor_silver_rows_from_public_data_bronze_json,
     BuildingRegisterFloorSilverRow, PublicDataBuildingRegisterFloorBronzeJsonInput,
 };
-use parquet_row_writer::ParquetSilverRowWriter;
+use lakehouse_domain::SILVER_BUILDING_REGISTER_FLOORS;
 
 /// Default 표제부 Bronze source slug used as the building-title floor-count witness.
 const DEFAULT_TITLE_SOURCE_SLUG: &str =
@@ -332,7 +331,7 @@ fn proposal_chunk_rows(path: &Path, handoff_chunk_rows: Option<usize>) -> Option
 
 enum SilverRowWriter {
     Jsonl(JsonlRowWriter),
-    Parquet(Box<ParquetSilverRowWriter>),
+    Parquet(Box<JsonLinesParquet>),
 }
 
 impl SilverRowWriter {
@@ -343,7 +342,8 @@ impl SilverRowWriter {
     ) -> anyhow::Result<Self> {
         match output_format {
             OutputFormat::Jsonl => Ok(Self::Jsonl(JsonlRowWriter::new(path, chunk_rows)?)),
-            OutputFormat::Parquet => Ok(Self::Parquet(Box::new(ParquetSilverRowWriter::new(
+            OutputFormat::Parquet => Ok(Self::Parquet(Box::new(JsonLinesParquet::new(
+                &SILVER_BUILDING_REGISTER_FLOORS,
                 path.to_path_buf(),
                 chunk_rows,
             )?))),
@@ -351,12 +351,14 @@ impl SilverRowWriter {
     }
 
     fn write_rows(&mut self, rows: &[BuildingRegisterFloorSilverRow]) -> anyhow::Result<()> {
+        let handoff = build_building_register_floor_silver_handoff(rows)?;
         match self {
-            Self::Jsonl(writer) => {
-                let handoff = build_building_register_floor_silver_handoff(rows)?;
-                writer.write_jsonl(handoff.jsonl.as_str())
-            }
-            Self::Parquet(writer) => writer.write_rows(rows),
+            Self::Jsonl(writer) => writer.write_jsonl(handoff.jsonl.as_str()),
+            Self::Parquet(writer) => handoff
+                .jsonl
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .try_for_each(|line| writer.write_line(line)),
         }
     }
 

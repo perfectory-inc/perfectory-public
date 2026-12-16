@@ -9,7 +9,6 @@ use std::{
 };
 
 mod parent_inputs;
-mod parquet_row_writer;
 use parent_inputs::ParentInputs;
 #[cfg(test)]
 mod parent_key_tests;
@@ -18,7 +17,9 @@ use anyhow::{bail, Context};
 use chrono::{DateTime, Utc};
 use foundation_normalization_application::ActiveBuildingRegisterUnitOverrideReader;
 use foundation_normalization_infrastructure::PgActiveBuildingRegisterUnitOverrideReader;
-use foundation_publisher_silver::sigungu_crosswalk::hub_sigungu_crosswalk;
+use foundation_publisher_silver::{
+    json_lines_parquet::JsonLinesParquet, sigungu_crosswalk::hub_sigungu_crosswalk,
+};
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
 use lakehouse_application::{
     building_register_unit_silver_override_from_application_snapshot,
@@ -29,7 +30,6 @@ use lakehouse_application::{
     BuildingRegisterUnitSilverOverrideIndex, BuildingRegisterUnitSilverRow,
     BuildingRegisterUnitSilverRowsInput, BuildingTitleKeyIndex,
 };
-use parquet_row_writer::ParquetUnitRowWriter;
 use sqlx::PgPool;
 use zip::ZipArchive;
 
@@ -554,7 +554,7 @@ fn parse_valid_from_env() -> anyhow::Result<DateTime<Utc>> {
 
 enum SilverRowWriter {
     Jsonl(JsonlRowWriter),
-    Parquet(Box<ParquetUnitRowWriter>),
+    Parquet(Box<JsonLinesParquet>),
 }
 
 impl SilverRowWriter {
@@ -565,7 +565,8 @@ impl SilverRowWriter {
     ) -> anyhow::Result<Self> {
         match output_format {
             OutputFormat::Jsonl => Ok(Self::Jsonl(JsonlRowWriter::new(path, chunk_rows)?)),
-            OutputFormat::Parquet => Ok(Self::Parquet(Box::new(ParquetUnitRowWriter::new(
+            OutputFormat::Parquet => Ok(Self::Parquet(Box::new(JsonLinesParquet::new(
+                &lakehouse_domain::SILVER_BUILDING_REGISTER_UNITS,
                 path.to_path_buf(),
                 chunk_rows,
             )?))),
@@ -573,10 +574,15 @@ impl SilverRowWriter {
     }
 
     fn write_rows(&mut self, rows: &[BuildingRegisterUnitSilverRow]) -> anyhow::Result<()> {
-        match self {
-            Self::Jsonl(writer) => writer.write_rows(rows),
-            Self::Parquet(writer) => writer.write_rows(rows),
+        for row in rows {
+            let line = building_register_unit_silver_row_to_jsonl(row)
+                .context("failed to serialize building-register unit Silver row")?;
+            match self {
+                Self::Jsonl(writer) => writer.write_line(&line)?,
+                Self::Parquet(writer) => writer.write_line(&line)?,
+            }
         }
+        Ok(())
     }
 
     fn flush(&mut self) -> anyhow::Result<()> {
@@ -601,15 +607,6 @@ impl JsonlRowWriter {
             )?)),
             None => Ok(Self::Single(create_file_writer(path)?)),
         }
-    }
-
-    fn write_rows(&mut self, rows: &[BuildingRegisterUnitSilverRow]) -> anyhow::Result<()> {
-        for row in rows {
-            let jsonl = building_register_unit_silver_row_to_jsonl(row)
-                .context("failed to serialize building-register unit Silver row")?;
-            self.write_line(jsonl.as_str())?;
-        }
-        Ok(())
     }
 
     fn write_line(&mut self, line: &str) -> anyhow::Result<()> {
