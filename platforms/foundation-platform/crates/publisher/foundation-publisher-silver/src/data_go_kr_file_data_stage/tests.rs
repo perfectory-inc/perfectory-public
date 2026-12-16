@@ -11,9 +11,9 @@ use foundation_publisher_core::acceptance_gates;
 use serde_json::json;
 
 use super::{
-    affected_filter, changes, check_edition_size, decode, follow_record, keyed, last_followed,
-    link, read_file, Changes, FileDataSource, FileEntry, PlaceInputs, PlaceLink, PlannedFile,
-    ROWS_GATE, SHRINK_GATE,
+    affected_filter, changes, check_edition_size, decode, edition_id, follow_read, follow_record,
+    keeps_editions, keyed, last_followed, link, read_file, Changes, FileDataSource, FileEntry,
+    PlaceInputs, PlaceLink, PlannedFile, ROWS_GATE, SHRINK_GATE,
 };
 use crate::{
     duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL},
@@ -420,5 +420,198 @@ fn every_file_loads_the_table_the_contract_names() -> anyhow::Result<()> {
         source.file("adm_dong_code_linkage")?.table(),
         "silver.administrative_dong_to_legal_dong"
     );
+    Ok(())
+}
+
+// --- a file whose table keeps the provider's columns typed, in editions (root ADR-0654) -----------
+
+/// The registered factories' file: the one file of its own lane, its columns made by its SQL.
+fn factory() -> anyhow::Result<FileEntry> {
+    FileDataSource::compiled_for(Some("registered_factory"))?
+        .files
+        .into_iter()
+        .next()
+        .context("the job has its file")
+}
+
+fn table(name: &str) -> anyhow::Result<&'static lakehouse_domain::LakehouseTableContract> {
+    lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(name)
+        .with_context(|| format!("{name} has a contract"))
+}
+
+/// A zip of `members` (name, text), each written as CP949 with a UTF-8 name.
+fn factory_zip(
+    directory: &std::path::Path,
+    members: &[(&str, &str)],
+) -> anyhow::Result<std::path::PathBuf> {
+    let path = directory.join("edition.zip");
+    let mut archive = zip::ZipWriter::new(std::fs::File::create(&path)?);
+    for (name, text) in members {
+        archive.start_file(*name, zip::write::SimpleFileOptions::default())?;
+        let (bytes, _, lossy) = encoding_rs::EUC_KR.encode(text);
+        anyhow::ensure!(!lossy, "{name} is not CP949 text");
+        archive.write_all(&bytes)?;
+    }
+    archive.finish()?;
+    Ok(path)
+}
+
+const FACTORY_HEADER: &str = "순번,회사명,단지명,생산품,공장주소";
+
+fn planned(path: std::path::PathBuf) -> PlannedFile {
+    PlannedFile {
+        object_key: "bronze/source=datagokr__registered_factory/registered_factory-abc.zip"
+            .to_owned(),
+        slug: "registered_factory".to_owned(),
+        path,
+    }
+}
+
+#[test]
+fn a_job_s_lane_loads_only_its_files_and_the_lane_of_no_job_none_of_them() -> anyhow::Result<()> {
+    let job = FileDataSource::compiled_for(Some("registered_factory"))?;
+    let slugs = job
+        .files
+        .iter()
+        .map(|file| file.slug.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(slugs, ["registered_factory"]);
+    assert_eq!(job.files[0].table(), "silver.registered_factory");
+    assert!(FileDataSource::compiled()?
+        .file("registered_factory")
+        .is_err());
+    assert!(FileDataSource::compiled_for(Some("no_such_job")).is_err());
+    let floor = acceptance_gates::threshold_count(ROWS_GATE, "registered_factory")?;
+    job.files[0].check_bounds(floor, 0)?;
+    assert!(job.files[0].check_bounds(floor - 1, 0).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_typed_edition_is_its_data_member_its_columns_made_by_the_contract_s_sql() -> anyhow::Result<()>
+{
+    type Row = (
+        Option<i64>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        i32,
+    );
+    let (directory, stage) = stage()?;
+    let file = factory()?;
+    let text = format!(
+        "{FACTORY_HEADER}\r\n1, 합성산업 ,가상단지,\"부품, 금형\", 합성도 가상시 가나동 99-1 \r\n,,,,\r\n둘,가상정밀,,,\r\n3,짧은줄\r\n"
+    );
+    let path = factory_zip(
+        directory.path(),
+        &[
+            ("안내/항목설명.csv", "항목,설명\r\n"),
+            ("전국등록공장현황_20990131.csv", &text),
+        ],
+    )?;
+    assert_eq!(read_file(&stage, &file, &path)?, 3);
+    keyed(&stage, &file)?;
+    let rows: Vec<Row> = stage
+        .connection()
+        .prepare(
+            "SELECT serial_no, company_name, complex_name, products, factory_address_raw, source_line_number \
+             FROM file_keyed ORDER BY _row",
+        )?
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    let text = |value: &str| Some(value.to_owned());
+    assert_eq!(
+        rows,
+        [
+            (
+                Some(1),
+                text("합성산업"),
+                text("가상단지"),
+                text("부품, 금형"),
+                text("합성도 가상시 가나동 99-1"),
+                2
+            ),
+            // The blank row is left out and still counted; a 순번 that is no number is none.
+            (None, text("가상정밀"), None, None, None, 4),
+            // A short row reads as empty cells.
+            (Some(3), text("짧은줄"), None, None, None, 5),
+        ]
+    );
+    let contract = table("silver.registered_factory")?;
+    assert!(keeps_editions(contract));
+    assert_eq!(edition_id(&file, contract, &planned(path))?, "20990131");
+    Ok(())
+}
+
+#[test]
+fn a_typed_edition_with_another_header_a_longer_row_or_two_dates_is_refused() -> anyhow::Result<()>
+{
+    let (directory, stage) = stage()?;
+    let file = factory()?;
+    let contract = table("silver.registered_factory")?;
+    let line = format!("{FACTORY_HEADER}\r\n1,합성산업,,,\r\n");
+    let two = factory_zip(
+        directory.path(),
+        &[
+            ("현황_20990131.csv", line.as_str()),
+            ("현황_20990228.csv", line.as_str()),
+        ],
+    )?;
+    let Err(refused) = edition_id(&file, contract, &planned(two)) else {
+        anyhow::bail!("two dates made one edition");
+    };
+    assert!(refused.to_string().contains("one edition"), "{refused}");
+    for (text, message) in [
+        ("순번,회사명\r\n1,합성산업\r\n".to_owned(), "header"),
+        (
+            format!("{FACTORY_HEADER}\r\n1,합성산업,,,,넘침\r\n"),
+            "cells",
+        ),
+    ] {
+        let path = factory_zip(directory.path(), &[("현황_20990131.csv", &text)])?;
+        let Err(refused) = read_file(&stage, &file, &path) else {
+            anyhow::bail!("{message}: the zip was read");
+        };
+        assert!(format!("{refused:#}").contains(message), "{refused:#}");
+    }
+    Ok(())
+}
+
+#[test]
+fn an_edition_of_a_table_of_editions_is_appended_whole_and_a_follow_reads_it_whole(
+) -> anyhow::Result<()> {
+    let (_directory, stage) = stage()?;
+    let file = factory()?;
+    let contract = table("silver.registered_factory")?;
+    let row = |serial: i64, line: i32| {
+        format!(
+            "({serial}, 'a', NULL, NULL, NULL, NULL, NULL, 'no_address', NULL, NULL, 'bronze/x', {line}, '20990131', TIMESTAMPTZ '2099-01-31 00:00:00+00')"
+        )
+    };
+    stage.connection().execute_batch(&format!(
+        "CREATE TABLE file_staged AS SELECT * FROM (VALUES {}, {}) t(serial_no, company_name, complex_name, products, \
+         factory_address_raw, pnu, pnu_basis, pnu_unresolved_reason, pnu_candidate_count, legal_dong_code, \
+         source_record_id, source_line_number, source_snapshot_id, ingested_at_utc)",
+        row(1, 2),
+        row(2, 3)
+    ))?;
+    let at = chrono::Utc
+        .with_ymd_and_hms(2099, 2, 1, 0, 0, 0)
+        .single()
+        .context("a valid instant")?;
+    assert_eq!(
+        changes(&stage, &file, contract, "20990131", at)?,
+        Changes {
+            appended: 2,
+            removed: 0
+        }
+    );
+    assert_eq!(follow_read(contract, "c.pnu IS NULL"), "TRUE");
+    let stations = table("silver.railway_station")?;
+    assert!(!keeps_editions(stations));
+    assert_eq!(follow_read(stations, "c.pnu IS NULL"), "c.pnu IS NULL");
     Ok(())
 }

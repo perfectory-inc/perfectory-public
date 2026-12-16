@@ -247,7 +247,6 @@ pub mod lineage_steward_read;
 
 /// The 실거래 Gold's transforms in `DuckDB` (root ADR-0559 §3, ADR-0564 §9).
 pub mod real_transaction_gold_stage;
-pub mod registered_factory_stage;
 
 /// Where each 실거래 deal belongs, in `DuckDB` (root ADR-0350 §1, ADR-0351, ADR-0405).
 pub mod real_transaction_placement_stage;

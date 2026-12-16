@@ -47,6 +47,7 @@
   "files": {
     "registered_factory": {
       "own_job": "registered_factory",
+      "table": "silver.registered_factory",
       "beat": {
         "cron": "20 11 * * *",
         "timezone": "UTC",
@@ -67,8 +68,18 @@
         "$comment": "The data member of the zip: the CSV whose name ends with _<기준일 YYYYMMDD>.csv. The dictionary members beside it are not data.",
         "name_pattern": "^(?:.*/)?[^/]*_(\\d{8})\\.csv$",
         "encoding": "cp949",
-        "header": ["순번", "회사명", "단지명", "생산품", "공장주소"]
+        "header": ["순번", "회사명", "단지명", "생산품", "공장주소"],
+        "short_rows": "read_as_empty_cells"
       },
+      "silver_columns": {
+        "$comment": "The table keeps the provider's columns typed (root ADR-0654): each column is one DuckDB expression over the header's names, as the Spark job read them (py_ws() is Python's str.strip() white space). 순번 is a per-file surrogate, so the table keeps editions, not keys: silver.registered_factory's contract reads the newest source_snapshot_id, the 기준일 the member pattern captures.",
+        "serial_no": "CASE WHEN regexp_full_match(trim(\"순번\", py_ws()), '[0-9]+') THEN CAST(trim(\"순번\", py_ws()) AS BIGINT) END",
+        "company_name": "nullif(trim(\"회사명\", py_ws()), '')",
+        "complex_name": "nullif(trim(\"단지명\", py_ws()), '')",
+        "products": "nullif(trim(\"생산품\", py_ws()), '')",
+        "factory_address_raw": "nullif(trim(\"공장주소\", py_ws()), '')"
+      },
+      "place_link": {"kind": "address_pnu", "address_column": "factory_address_raw"},
       "silver_load": {
         "$comment": "What one Silver load may take (plan-silver-load-objects): zips of this source that no commit of silver.registered_factory records, landed within window_days, oldest first, one per run (each is a whole edition). The window stays shorter than the snapshot retention (lakehouse-maintenance.contract.json retain_days, refused otherwise): an expired snapshot takes its load record with it.",
         "window_days": 7,

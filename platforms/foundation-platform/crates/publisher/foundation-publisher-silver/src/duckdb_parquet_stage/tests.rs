@@ -874,7 +874,7 @@ async fn a_file_data_edition_is_the_first_append_into_each_empty_table() -> anyh
 }
 
 /// The registered factory Silver load's first edition into its empty table (root ADR-0389), as
-/// `load-registered-factory-silver` appends it.
+/// the registered factories' lane (`run-data-go-kr-file-data-silver`, root ADR-0654) appends it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_registered_factory_edition_is_the_first_append_into_the_empty_table(
 ) -> anyhow::Result<()> {

@@ -18,6 +18,9 @@
 //! window and bound), this load, the late check and the outcome line, as `data-go-kr-file-data-cycle.sh` does on
 //! the host. The load runs even when no file is owed: it also follows the 법정동 code changes, which start the
 //! lane as a new edition does.
+//!
+//! A lane loads the files of one job (root ADR-0654): the files that name no `own_job`, or, when the lane's
+//! environment names a job ([`JOB_ENV`]), the files that name it (the registered factories' lane).
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -33,9 +36,10 @@ use foundation_publisher_core::{
 };
 use foundation_publisher_silver::{
     data_go_kr_file_data_stage::{
-        affected_filter, changed_prefixes, changes, current, edition_filter, follow_record, keyed,
-        last_followed, link, linked, planned_files, read_file, relinked, staged_edition,
-        FileDataSource, FileEntry, PlaceInputs, PlannedFile,
+        affected_filter, changed_prefixes, changes, current, edition_filter, edition_id,
+        follow_read, follow_record, keyed, last_followed, link, link_breakdown, linked,
+        planned_files, read_file, relinked, staged_edition, FileDataSource, FileEntry, PlaceInputs,
+        PlannedFile,
     },
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, PYTHON_VALUES_SQL},
     onbid_silver_stage::plan_dirs,
@@ -56,6 +60,22 @@ const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_PLAN_ROOT"
 const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_SILVER_OUTPUT_DIR";
 /// The relation `changes` leaves an edition's or a follow's rows to append in.
 const CHANGES: &str = "file_changes";
+/// The environment name of the job whose files a lane loads (`collect.lanes.<lane>.environment.JOB`).
+const JOB_ENV: &str = "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_SILVER_JOB";
+
+/// The lane's job (root ADR-0410 R1: a setting is a clap argument).
+#[derive(clap::Args, Clone, Debug, Default)]
+struct FileJob {
+    /// The `own_job` whose files this lane loads; unset for the files that name none.
+    #[arg(id = "data_go_kr_file_data_silver_job", long = "data-go-kr-file-data-silver-job", env = JOB_ENV)]
+    job: Option<String>,
+}
+
+/// The files of the lane's job.
+fn source() -> anyhow::Result<FileDataSource> {
+    let job = settings::load::<FileJob>()?.job;
+    FileDataSource::compiled_for(job.as_deref())
+}
 
 struct Run {
     source: FileDataSource,
@@ -112,6 +132,7 @@ impl Run {
         let mut line = {
             let stage = &*locked(stage)?;
             let rows = read_file(stage, file, &planned.path)?;
+            let snapshot = edition_id(file, table_contract, planned)?;
             keyed(stage, file)?;
             let previous = current(
                 stage,
@@ -122,17 +143,12 @@ impl Run {
             )?;
             file.check_bounds(rows, previous)?;
             link(stage, file, "file_keyed", self.place()?)?;
-            staged_edition(stage, table_contract, planned, self.ingested_at)?;
-            let found = changes(
-                stage,
-                file,
-                table_contract,
-                planned.snapshot_id(),
-                self.ingested_at,
-            )?;
+            staged_edition(stage, table_contract, planned, &snapshot, self.ingested_at)?;
+            let found = changes(stage, file, table_contract, &snapshot, self.ingested_at)?;
             let mut line = json!({
                 "dataset": file.slug,
                 "object": planned.object_key,
+                "source_snapshot_id": snapshot,
                 "rows": rows,
                 "appended": found.appended,
                 "removed": found.removed,
@@ -144,6 +160,11 @@ impl Run {
                 let rate =
                     (rows > 0).then(|| (linked as f64 / rows as f64 * 10_000.0).round() / 10_000.0);
                 line["link_rate"] = json!(rate);
+                let (by_basis, unresolved_reasons) = link_breakdown(stage, file.place_link()?)?;
+                if !by_basis.is_empty() {
+                    line["by_basis"] = json!(by_basis);
+                    line["unresolved_reasons"] = json!(unresolved_reasons);
+                }
             }
             line
         };
@@ -183,14 +204,22 @@ impl Run {
         let mut line = {
             let stage = &*locked(stage)?;
             let prefixes = changed_prefixes(stage, before, after)?;
+            let affected = affected_filter(file.place_link()?, prefixes.is_some());
             let checked = current(
                 stage,
                 file,
                 table_contract,
                 pass.current(),
-                &affected_filter(file.place_link()?, prefixes.is_some()),
+                follow_read(table_contract, &affected),
             )?;
-            relinked(stage, file, table_contract, self.place()?, self.ingested_at)?;
+            relinked(
+                stage,
+                file,
+                table_contract,
+                &affected,
+                self.place()?,
+                self.ingested_at,
+            )?;
             // The same keys on both sides: only the rows whose link moved, and no marker.
             let found = changes(stage, file, table_contract, "", self.ingested_at)?;
             anyhow::ensure!(
@@ -229,7 +258,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 /// # Errors
 /// As `run_passes`.
 pub(crate) async fn run_lane() -> anyhow::Result<()> {
-    let source = FileDataSource::compiled()?;
+    let source = source()?;
     let sources = source
         .files
         .iter()
@@ -257,7 +286,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
 /// prints the summary line; whether a commit was made.
 async fn load(plan_root: &Path) -> anyhow::Result<bool> {
     let started = Instant::now();
-    let source = FileDataSource::compiled()?;
+    let source = source()?;
     let files = planned_files(&plan_dirs(plan_root)?, &source)?;
     let committer = LakehouseDataCommitter::from_env().await?;
     // The catalog the environment names: the current one, or Lakekeeper with the lane's client.

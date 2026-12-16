@@ -194,18 +194,6 @@ fn load_data_go_kr_file_data_silver_command_is_explicit() -> anyhow::Result<()> 
 }
 
 #[test]
-fn load_registered_factory_silver_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "load-registered-factory-silver"
-        ])?,
-        Command::LoadRegisteredFactorySilver
-    );
-    Ok(())
-}
-
-#[test]
 fn load_legal_dong_code_snapshot_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
@@ -740,10 +728,6 @@ fn the_ledger_move_and_the_sale_notice_lane_commands_are_explicit() -> anyhow::R
         (
             "run-data-go-kr-file-data-silver",
             Command::RunDataGoKrFileDataSilver,
-        ),
-        (
-            "run-registered-factory-silver",
-            Command::RunRegisteredFactorySilver,
         ),
         (
             "run-legal-dong-code-snapshot-silver",
