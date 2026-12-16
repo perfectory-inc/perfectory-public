@@ -77,15 +77,34 @@ def rules_of(contract):
 def contract_rules(directory):
     """Physical table -> its contract's checks, of every contract file in `directory`. Read once per process: the
     files change only with a release, which reloads the code location."""
-    return dict(_contract_rules(str(directory)))
+    return {table: rules_of(contract)[1] for table, contract in contracts(directory).items()}
+
+
+def contracts(directory):
+    """Physical table -> its contract (the parsed ODCS file), of every contract file in `directory`."""
+    return dict(_contracts(str(directory)))
 
 
 @functools.cache
-def _contract_rules(directory):
+def _contracts(directory):
     found = {}
     for path in sorted(pathlib.Path(directory).glob("*.odcs.yaml")):
-        table, checks = rules_of(yaml.safe_load(path.read_text(encoding="utf-8")))
-        if table in found:
-            raise ValueError(f"two contracts describe {table}")
-        found[table] = checks
+        contract = yaml.safe_load(path.read_text(encoding="utf-8"))
+        (table,) = contract["schema"]
+        if table["physicalName"] in found:
+            raise ValueError(f"two contracts describe {table['physicalName']}")
+        found[table["physicalName"]] = contract
     return tuple(found.items())
+
+
+def columns(contract):
+    """The contract table's columns, in the file's order: (name, physical type, description, required, unique)."""
+    (table,) = contract["schema"]
+    return [(prop["name"], prop.get("physicalType") or prop.get("logicalType") or "", prop.get("description") or "",
+             bool(prop.get("required")), bool(prop.get("unique") or prop.get("primaryKey")))
+            for prop in table.get("properties") or []]
+
+
+def team(contract):
+    """The team the contract names as the table's owner (ODCS `team.name`), or None."""
+    return (contract.get("team") or {}).get("name")
