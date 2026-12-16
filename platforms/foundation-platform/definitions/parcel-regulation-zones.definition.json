@@ -2,95 +2,30 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "parcel-regulation-zones",
-  "jobs": [
+  "aws_jobs": [
     {
-      "id": "gold_parcel_regulation_zones_rebuild",
+      "id": "gold_parcel_regulation_zones_versions_build",
       "dagster_group": "gold",
-      "scope": "changed-keys",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "규제 구역 kind Gold (root ADR-0375; scripts/ops/gold-panel-rebuild.sh parcel-regulation-zones): gold.parcel_regulation_zones from silver.land_use_zone_area and the served parcels' polygons, when the zone lane, the served parcel edition or the code change table moved past the pins the current Gold recorded. It recomputes only the parcels whose box meets the old or new box of a zone row the Silver release appended, the parcels that entered, left or changed in the served edition, and the parcels under a changed code pair (regulation_zones_silver_to_gold.affected_pnus), and merges them. Its own job because an own-producer kind is never a table of `kinds` (root ADR-0287 §9). by_pnu_parcel_regulation_zones_bake bakes its commit.",
-      "systemd_service": "foundation-gold-lane-rebuild@parcel-regulation-zones.service",
-      "systemd_timer": null,
-      "state_paths": [],
-      "schedule": "25 10 * * *",
       "started_by": "inputs",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 150,
-      "memory_max": "512M",
-      "memory_measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as the script foundation-gold-panel-rebuild.service runs (307M measured, 57 runs); Spark runs in its own capped container; systemd logs the peak of every run under this cap",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": null,
-        "unmeasured_reason": "Not enabled and never run as its unit in the journal (2026-10-16 to 2026-11-06); enabling it needs an attended run measured first (root ADR-0386 §3)."
-      },
-      "pool": "spark",
-      "priority_weight": 20,
-      "retries": 0,
+      "description": "규제 구역 kind Gold as a table of appended row versions (root ADR-0375, ADR-0564 §1·§2; the publisher's build-parcel-regulation-zones-versions through run-gold-versions; regulation_zone_stage::REGULATION_ZONES): gold.parcel_regulation_zone, for every served parcel the zones of silver.land_use_zone_area's current rows whose polygon covers at least 1% of it or 1,000 m² (never a shared edge), in the provider's words with each zone row's release date, the first 100 by layer and zone code and the count of all. The zones are cut into pieces of at most 256 vertices (ST_Subdivide, once a run) and each 시군구's parcels are intersected with the pieces whose box meets theirs (DuckDB spatial), one commit a 시도. It replaces the host Spark job gold_parcel_regulation_zones_rebuild (regulation_zones_silver_to_gold.py with zone_overlap.py), which never committed a national build. A change of the served edition or the code rebuilds every PNU; otherwise only the parcels whose polygon changed or that came or went, and those whose box meets the old or new box of a zone whose words, release or polygon changed. by_pnu_parcel_regulation_zones_bake bakes its commits.",
       "pipeline_graph_edges": [
-        "silver-land-use-zone-area-to-gold-parcel-regulation-zones",
-        "silver-parcel-boundaries-to-gold-parcel-regulation-zones",
-        "reference-legal-dong-code-change-to-gold-parcel-regulation-zones"
+        "silver-land-use-zone-area-to-gold-parcel-regulation-zones-versions",
+        "silver-parcel-boundaries-to-gold-parcel-regulation-zones-versions",
+        "reference-legal-dong-code-change-to-gold-parcel-regulation-zones-versions"
       ],
-      "enabled": false,
-      "disabled_reason": "New (root ADR-0375). Off until its first full build (about 124 million parcel-piece pairs whose boxes meet nationally, measured; its time computed, not measured) has run attended and been timed within the unit's 150-minute limit (by-pnu-pack-operator.sh gold rebuild parcel-regulation-zones, root ADR-0193 §7); switching it on is a separate deploy step (ADR-0122 §4).",
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333); a change bound here would report a source that published nothing."
       }
     },
     {
       "id": "by_pnu_parcel_regulation_zones_bake",
       "dagster_group": "gold",
-      "scope": "changed-keys",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "Reflect each new Gold snapshot of gold.parcel_regulation_zones (the own-producer regulation zones kind, root ADR-0375) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-regulation-zones), as section packs (root ADR-0147, ADR-0193 §9): a change set decides a create-only patch, a reflect-only manifest or a full new generation, exactly as the panel bake does per lane. Its own job, as every own-producer kind's (root ADR-0303 §2). Nothing to do until the operator's first pack-only publish of the lane (root ADR-0190). Started when gold_parcel_regulation_zones_rebuild commits a new snapshot, and at 11:25 as the fallback (root ADR-0171); each run's containers are its own one-offs (tools/semgrep/rules/batch-containers.yml). Two slots and MemoryMax=5G, the ownership bake's bound and for the same reason: a scheduled run patches the parcels a monthly zone release changed, and the lane's whole generation is the operator's cut-over bake (root ADR-0190), not this job's; two slots so it never runs beside both the panel bake and the public-auction bake (root ADR-0138).",
-      "capabilities": [
-        "by_pnu_kind_section_pack_patches"
-      ],
-      "systemd_service": "foundation-by-pnu-lane-bake@parcel-regulation-zones.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/data/foundation-platform/by-pnu-bake"
-      ],
-      "schedule": "25 11 * * *",
       "started_by": "inputs",
-      "stop_grace_minutes": 30,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 115,
-      "memory_max": "5G",
-      "memory_measured_peak": "397M",
-      "memory_measured": "journal `memory peak` 2026-10-18..11-08, 6 runs, highest 2026-11-08 (foundation-by-pnu-lane-bake@parcel-public-auction)",
-      "disk_max": "4G",
-      "disk_measured": "not measured: computed bound for a job whose command opens a DuckDB stage over tables of thousands to millions of rows (its stage database and staged files). The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": null,
-        "unmeasured_reason": "Not enabled and never run as its unit in the journal (2026-10-16 to 2026-11-06); enabling it needs an attended run measured first (root ADR-0386 §3)."
-      },
-      "pool": "duckdb",
-      "memory_claim": {
-        "units": [
-          "foundation-by-pnu-lane-bake@parcel-regulation-zones.service"
-        ],
-        "beside": "2560m"
-      },
-      "priority_weight": 10,
-      "priority_class": "publish",
-      "retries": 0,
+      "description": "Reflect each new commit of gold.parcel_regulation_zone (the own-producer 규제 구역 kind, root ADR-0375) in R2 by-PNU serving as the lane's section packs (root ADR-0147, ADR-0193 §9), as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation. Nothing to do until the lane's first publish, the operator's pack-only gate (root ADR-0190): until then each run ends unchanged. It replaces the host unit foundation-by-pnu-lane-bake@parcel-regulation-zones.service, which never ran.",
       "pipeline_graph_edges": [
-        "gold-parcel-regulation-zones-to-parcel-regulation-zones-by-pnu-section-packs"
+        "gold-parcel-regulation-zones-versions-to-parcel-regulation-zones-by-pnu-section-packs"
       ],
-      "enabled": false,
-      "disabled_reason": "New (root ADR-0375). Off with gold_parcel_regulation_zones_rebuild, which feeds it: nothing to bake until that job's first full build is timed and the operator has cut the lane over (by-pnu-pack-operator.sh parcel-regulation-zones cutover 1, root ADR-0190); switching both on is one separate deploy step (ADR-0122 §4).",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
@@ -102,13 +37,12 @@
       "id": "gold-parcel-regulation-zones",
       "type": "gold_table",
       "title": "필지 규제 구역 by-PNU 표",
-      "description": "PNU마다 그 필지 도형과 넓이로 겹치는 용도지역지구 구역(층 코드·층 이름·구역 코드·구역 이름은 원천 글자 그대로, 구역 행이 실린 판 날짜)과 전체 수를 담는 데이터 종류 표(루트 ADR-0375). 경계만 맞닿거나 필지의 1% 와 1,000 m² 에 못 미치는 겹침은 넣지 않는다. 계약의 종류 한 줄(parcel-regulation-zones)이 자기 생산자를 이름 짓고, silver.land_use_zone_area 와 서빙 필지판의 도형에서 만든다. 바뀐 구역의 옛·새 상자가 닿는 필지만 다시 계산한다.",
+      "description": "PNU마다 그 필지 도형과 넓이로 겹치는 용도지역지구 구역(층 코드·층 이름·구역 코드·구역 이름은 원천 글자 그대로, 구역 행이 실린 판 날짜)과 전체 수를 담는 데이터 종류 표(루트 ADR-0375). 경계만 맞닿거나 필지의 1% 와 1,000 m² 에 못 미치는 겹침은 넣지 않는다. 넘겨받기(루트 ADR-0564 §6-4) 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 레인은 gold.parcel_regulation_zone 을 굽는다.",
       "status": "implemented",
+      "unscheduled": "replaced",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/config/r2-connections.contract.json",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/regulation_zones_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/zone_overlap.py"
+        "platforms/foundation-platform/config/r2-connections.contract.json"
       ],
       "table_name": "gold.parcel_regulation_zones",
       "runtime_bindings": [
@@ -117,6 +51,27 @@
           "value": "gold.parcel_regulation_zones"
         }
       ]
+    },
+    {
+      "id": "gold-parcel-regulation-zones-versions",
+      "type": "gold_table",
+      "title": "필지 규제 구역 by-PNU 표(판을 쌓는 표)",
+      "description": "필지 규제 구역 by-PNU 표를 판을 쌓는 표로(루트 ADR-0375, ADR-0564 §1·§2): PNU마다 그 필지 도형과 넓이로 겹치는 용도지역지구 구역(층 코드·층 이름·구역 코드·구역 이름은 원천 글자 그대로, 구역 행이 실린 판 날짜)과 전체 수를 담는다. 경계만 맞닿거나 필지의 1% 와 1,000 m² 에 못 미치는 겹침은 넣지 않는다. 구역은 꼭짓점 256 개 이하 조각으로 잘라(ST_Subdivide) 시군구마다 필지와 겹치는 넓이를 잰다(DuckDB spatial). 바뀐 구역의 옛·새 상자가 닿는 필지와 들고 나거나 도형이 바뀐 필지만 다시 짓고, 바뀐 PNU 의 행만 version_seq·row_state 를 붙여 덧붙이고, 시도마다 커밋한다. 발행기 안의 DuckDB 가 AWS 레인으로 계산한다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/config/r2-connections.contract.json",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/regulation_zone_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "table_name": "gold.parcel_regulation_zone",
+      "runtime_bindings": [
+        {
+          "kind": "lakehouse_contract",
+          "value": "gold.parcel_regulation_zone"
+        }
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "parcel-regulation-zones-by-pnu-section-packs",
@@ -135,43 +90,41 @@
   "dependencies": [
     {
       "from": "silver-land-use-zone-area",
-      "to": "gold-parcel-regulation-zones",
+      "to": "gold-parcel-regulation-zones-versions",
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/regulation_zones_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/zone_overlap.py"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/regulation_zone_stage.rs"
       ],
-      "description": "자기 생산자를 가진 종류(루트 ADR-0287 9항, ADR-0375): 구역 현재 행을 격자 칸으로 잘라 칸마다 필지와 넓이로 겹치는지 잰다. Silver 가 덧붙인 구역 행(바뀐 구역의 새 행, 지운 구역의 삭제 표시)과 그 구역의 옛 현재 행의 상자가 닿는 필지만 다시 계산한다."
+      "description": "자기 생산자를 가진 종류(루트 ADR-0287 9항, ADR-0375): 구역 현재 행을 꼭짓점 256 개 이하 조각으로 잘라(ST_Subdivide) 시군구마다 필지와 넓이로 겹치는지 잰다(DuckDB spatial). 구역의 낱말·판·도형 체크섬이 바뀐 구역의 옛·새 상자가 닿는 필지만 다시 짓는다."
     },
     {
       "from": "silver-parcel-boundaries",
-      "to": "gold-parcel-regulation-zones",
+      "to": "gold-parcel-regulation-zones-versions",
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/regulation_zones_silver_to_gold.py"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/regulation_zone_stage.rs"
       ],
-      "description": "서빙 필지판의 PNU와 도형만 읽는다. 들고 나거나 도형이 바뀐 필지만 다시 계산한다."
+      "description": "서빙 필지판의 PNU와 도형만 읽는다(루트 ADR-0292). 들고 나거나 도형이 바뀐 필지만 다시 짓는다."
     },
     {
       "from": "reference-legal-dong-code-change",
-      "to": "gold-parcel-regulation-zones",
+      "to": "gold-parcel-regulation-zones-versions",
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/regulation_zones_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_views.py"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/regulation_zone_stage.rs"
       ],
-      "description": "문서는 코드로 다시 열쇠를 잡지 않는다(PNU와 도형이 같은 서빙 필지 행에서 온다). 바뀐 코드 쌍이 닿는 필지만 다시 계산하고(parcel_panel_silver_to_gold.code_change_pnus, 루트 ADR-0329 3항), 시도 범위 관문이 개편을 한 지역으로 센다."
+      "description": "문서는 코드로 다시 열쇠를 잡지 않는다(PNU와 도형이 같은 서빙 필지 행에서 온다): 이 표가 바뀌어도 다시 짓는 PNU 는 없고, 공통 읽기가 재편 쌍을 기록한다."
     },
     {
-      "from": "gold-parcel-regulation-zones",
+      "from": "gold-parcel-regulation-zones-versions",
       "to": "parcel-regulation-zones-by-pnu-section-packs",
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/bake.rs"
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
       ]
     }
   ],
@@ -185,17 +138,12 @@
         "zone_total:long"
       ],
       "producer": "regulation_zones_silver_to_gold",
+      "versions_table": true,
+      "versions_twin": "gold.parcel_regulation_zone",
+      "gold_table": "gold.parcel_regulation_zone",
       "decision": "docs/adr/0375-a-parcel-s-regulation-zones-are-their-own-by-pnu-kind.md",
-      "spark_held_test": "infra/lakehouse/spark/tests/test_regulation_zones_gold.py"
+      "spark_held_test": "crates/publisher/foundation-publisher-silver/src/regulation_zone_stage/tests.rs"
     }
-  },
-  "host_memory": {
-    "gold_parcel_regulation_zones_rebuild": [
-      {
-        "project": "foundation-platform-compute",
-        "service": "spark"
-      }
-    ]
   },
   "published_schemas": [
     {
@@ -205,7 +153,7 @@
       "major": 1,
       "owner": {
         "lane": "parcel-regulation-zones",
-        "producer": "infra/lakehouse/spark/jobs/regulation_zones_silver_to_gold.py"
+        "producer": "crates/publisher/foundation-publisher-silver/src/regulation_zone_stage.rs"
       },
       "revision": {
         "major": 1,

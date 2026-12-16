@@ -59,6 +59,10 @@ fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
             Command::BuildParcelLandRightsVersions,
         ),
         (
+            "build-parcel-regulation-zones-versions",
+            Command::BuildParcelRegulationZonesVersions,
+        ),
+        (
             "build-parcel-real-transaction-versions",
             Command::BuildParcelRealTransactionVersions,
         ),

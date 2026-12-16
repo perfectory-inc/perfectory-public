@@ -126,8 +126,6 @@ def real_graph():
 # (root ADR-0468, revised 2026-11-10).
 # A held-off reader that is switched on is a stale entry: the change that turns it on deletes its line.
 HELD_OFF = {
-    "gold_parcel_regulation_zones_rebuild": "its first national build ran 9,610 s, past the 150-minute limit "
-                                            "(2026-11-07, root ADR-0435 개정 ②)",
     # Paused by the owner 2026-11-20 until the Spark/Airflow transition ends: the host's load reached
     # 125 with their OCR among the top CPU users (their disabled_reason). Nothing is lost while off:
     # each run plans from the outcomes not yet written (root ADR-0477, ADR-0593).
@@ -256,7 +254,7 @@ class TheGuardRefuses(unittest.TestCase):
         # on AWS since B5 of the Basin move (W129, 2026-12-10), so no host job reads those Silver tables any more: the
         # replay gives the retired factories Spark rebuild (off, no AWS lane) one of the nearby Gold's edges.
         jobs = copy.deepcopy(real_jobs())
-        gold = {**copy.deepcopy(next(job for job in jobs["jobs"] if job["id"] == "gold_parcel_regulation_zones_rebuild")),
+        gold = {**copy.deepcopy(next(job for job in jobs["jobs"] if job["id"] == "gold_unit_price_rebuild")),
                 "id": "gold_parcel_factories_rebuild", "enabled": False,
                 "pipeline_graph_edges": ["silver-airport-to-gold-parcel-nearby-versions"]}
         jobs["jobs"].append(gold)
@@ -276,7 +274,7 @@ class TheGuardRefuses(unittest.TestCase):
         # Silver was taken over on AWS (W129: ownership 2026-12-04, the 실거래 kind 2026-12-10), so no host job reads it
         # any more: the replay gives the retired 실거래 Spark rebuild one edge of it back as the reader.
         jobs = copy.deepcopy(real_jobs())
-        gold = {**copy.deepcopy(next(job for job in jobs["jobs"] if job["id"] == "gold_parcel_regulation_zones_rebuild")),
+        gold = {**copy.deepcopy(next(job for job in jobs["jobs"] if job["id"] == "gold_unit_price_rebuild")),
                 "id": "gold_parcel_real_transaction_rebuild", "enabled": False,
                 "pipeline_graph_edges": ["silver-land-ownership-to-gold-parcel-real-transaction-versions"]}
         jobs["jobs"].append(gold)
@@ -289,8 +287,8 @@ class TheGuardRefuses(unittest.TestCase):
 
     def test_a_held_off_reader_switched_on_is_stale(self):
         jobs = copy.deepcopy(real_jobs())
-        next(job for job in jobs["jobs"] if job["id"] == "gold_parcel_regulation_zones_rebuild").update(enabled=True)
-        self.assertIn("gold_parcel_regulation_zones_rebuild: held off, but it is on; delete its HELD_OFF line",
+        next(job for job in jobs["jobs"] if job["id"] == "parcel_tile_bake").update(enabled=True)
+        self.assertIn("parcel_tile_bake: held off, but it is on; delete its HELD_OFF line",
                       idle_readers(jobs, real_graph()))
 
     def test_a_count_that_names_nothing(self):

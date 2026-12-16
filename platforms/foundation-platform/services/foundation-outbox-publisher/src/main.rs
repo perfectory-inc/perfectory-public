@@ -491,6 +491,8 @@ enum Command {
     BuildParcelTransferHistoryVersions,
     #[command(name = "build-parcel-land-rights-versions")]
     BuildParcelLandRightsVersions,
+    #[command(name = "build-parcel-regulation-zones-versions")]
+    BuildParcelRegulationZonesVersions,
     #[command(name = "build-parcel-factories-versions")]
     BuildParcelFactoriesVersions,
     #[command(name = "build-complex-catalog-versions")]
@@ -1118,6 +1120,9 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::BuildParcelLandRightsVersions => {
             Box::pin(kind_versions_build::run(&kind_versions_build::LAND_RIGHTS_BUILD))
+        }
+        Command::BuildParcelRegulationZonesVersions => {
+            Box::pin(kind_versions_build::run(&kind_versions_build::REGULATION_ZONES_BUILD))
         }
         Command::BuildComplexCatalogVersions => {
             Box::pin(kind_versions_build::run(&kind_versions_build::COMPLEX_CATALOG_BUILD))

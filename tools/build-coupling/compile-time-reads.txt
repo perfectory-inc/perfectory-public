@@ -109,6 +109,7 @@ platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/r
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_placement_stage.rs:5
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/record_kind_stage/tests.rs:2
+platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/regulation_zone_stage.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/release_compare_stage.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land_tests.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/lane.rs:15
