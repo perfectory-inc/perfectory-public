@@ -63,10 +63,11 @@ jobs:
           if [ -n "$commit" ]; then echo "commit=$commit" >>"$GITHUB_OUTPUT"; fi
 
   platform:
-    # After the catalog, whatever its result (config/aws-platform.contract.json ci.stacks.platform after_reason): the
-    # order only, so a failed Lakekeeper apply does not skip the platform's (W131, 2026-12-04: 5 of 6 failed runs
-    # skipped it); a lane that meets a catalog slot not yet written waits (contract collect.waiting_load_cron).
-    needs: [target, lakekeeper-prod]
+    # After the CI's own job, whatever its result, and beside the catalog's, not after it (config/aws-platform.contract.json
+    # ci.stacks.platform after_reason; W136, 2026-12-16: the catalog's canary and its prod apply, which runs on every
+    # release, held every platform apply 6-11 min); a lane that meets a catalog slot not yet written waits for it
+    # (contract collect.waiting_load_cron).
+    needs: [target, ci]
     if: ${{ !cancelled() && needs.target.outputs.commit != '' }}
     name: Apply platform
     runs-on: ubuntu-24.04
