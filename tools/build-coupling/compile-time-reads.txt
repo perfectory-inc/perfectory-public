@@ -71,7 +71,8 @@ platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/c
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs:17
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage/names/tests.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage/tests.rs:2
-platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage.rs:3
+platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage.rs:5
+platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage/lines/tests.rs:5
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage/tests.rs:2
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/duckdb_extensions.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage.rs:1
@@ -79,12 +80,8 @@ platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/d
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/factory_kind_stage/tests.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/housing_permit_basis_outline_silver_export.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_complex_boundary_served_stage.rs:1
-platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_complex_notice_stage.rs:3
-platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_complex_notice_stage/tests.rs:4
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_complex_silver_stage.rs:3
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_complex_silver_stage/tests.rs:1
-platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_land_sale_notice_stage.rs:3
-platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_land_sale_notice_stage/tests.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/intelligence_documents_stage/tests.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/juso_electronic_map_base_silver_export.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lakehouse_engine_contract.rs:1

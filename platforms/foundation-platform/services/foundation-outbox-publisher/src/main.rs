@@ -133,9 +133,7 @@ mod gold_versions_change_set;
 mod gold_versions_commit;
 mod gold_versions_lane;
 mod gold_versions_support;
-mod industrial_complex_notice_silver_load;
 mod industrial_complex_silver_load;
-mod industrial_land_sale_notice_silver_load;
 mod kind_versions_build;
 mod lineage_review_items_load;
 mod lineage_review_queue_versions_build;
@@ -448,10 +446,6 @@ enum Command {
     AppendLineageStewardFold,
     #[command(name = "derive-parcel-lineage")]
     DeriveParcelLineage,
-    #[command(name = "load-industrial-complex-notice-silver")]
-    LoadIndustrialComplexNoticeSilver,
-    #[command(name = "load-industrial-land-sale-notice-silver")]
-    LoadIndustrialLandSaleNoticeSilver,
     #[command(name = "plan-industrial-complex-silver-inputs")]
     PlanIndustrialComplexSilverInputs,
     #[command(name = "load-industrial-complex-silver")]
@@ -614,10 +608,6 @@ enum Command {
     ExportBronzeLedgerRows,
     #[command(name = "import-bronze-ledger-rows")]
     ImportBronzeLedgerRows,
-    #[command(name = "run-industrial-land-sale-notice-silver")]
-    RunIndustrialLandSaleNoticeSilver,
-    #[command(name = "run-industrial-complex-notice-silver")]
-    RunIndustrialComplexNoticeSilver,
     #[command(name = "run-data-go-kr-file-data-silver")]
     RunDataGoKrFileDataSilver,
     #[command(name = "run-legal-dong-code-snapshot-silver")]
@@ -1068,12 +1058,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportLineageStewardFold => Box::pin(lineage_steward_fold::export()),
         Command::AppendLineageStewardFold => Box::pin(lineage_steward_fold::append()),
         Command::DeriveParcelLineage => Box::pin(parcel_lineage_derive::run()),
-        Command::LoadIndustrialComplexNoticeSilver => {
-            Box::pin(industrial_complex_notice_silver_load::run())
-        }
-        Command::LoadIndustrialLandSaleNoticeSilver => {
-            Box::pin(industrial_land_sale_notice_silver_load::run())
-        }
         Command::PlanIndustrialComplexSilverInputs => {
             Box::pin(industrial_complex_silver_load::plan())
         }
@@ -1230,12 +1214,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RekeyBronzeEpoch => Box::pin(bronze_epoch::run()),
         Command::ExportBronzeLedgerRows => Box::pin(bronze_ledger_move::export()),
         Command::ImportBronzeLedgerRows => Box::pin(bronze_ledger_move::import()),
-        Command::RunIndustrialLandSaleNoticeSilver => {
-            Box::pin(industrial_land_sale_notice_silver_load::run_lane())
-        }
-        Command::RunIndustrialComplexNoticeSilver => {
-            Box::pin(industrial_complex_notice_silver_load::run_lane())
-        }
         Command::RunDataGoKrFileDataSilver => Box::pin(data_go_kr_file_data_silver_load::run_lane()),
         Command::RunLegalDongCodeSnapshotSilver => {
             Box::pin(legal_dong_code_snapshot_load::run_lane())

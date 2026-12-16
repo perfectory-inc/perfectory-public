@@ -42,8 +42,7 @@ rules:
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/vworld_dataset_file_ingest.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_complex_notice_stage.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_land_sale_notice_stage.rs
+        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage/lines.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/silver_load_plan.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/silver_load_objects.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect.rs

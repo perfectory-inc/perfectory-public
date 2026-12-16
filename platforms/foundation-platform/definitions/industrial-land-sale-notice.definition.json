@@ -54,7 +54,7 @@
     {
       "id": "industrial_land_sale_notice_silver",
       "dagster_group": "silver",
-      "description": "Silver load of the industrial land sale notice fetch attempts and attachments (root ADR-0603; on AWS the publisher's run-industrial-land-sale-notice-silver, DuckDB inside the publisher and its own Iceberg append to the Lakekeeper catalog, root ADR-0559, ADR-0624): the detail objects of the sources that no commit of silver.industrial_land_sale_notice_fetch_attempt records, read from the Bronze ledger (plan-silver-load-objects, root ADR-0626 §4), oldest first, each committed on its own: first its attachments in the store to silver.industrial_land_sale_notice_attachment (new or changed (source, notice, hash) only; the index the media reconciler reads the store through, its keys also written under control/media_index/ for the host's reconciler), then one fetch-attempt row per notice to silver.industrial_land_sale_notice_fetch_attempt. The reconciler makes both tables (root ADR-0624 P8). `unchanged` without starting the load when nothing is owed; no Spark.",
+      "description": "Silver load of the industrial land sale notice fetch attempts and attachments (root ADR-0603): on AWS the contract files' one Silver part runs industrial-land-sale-notice.contract.json's silver_files entry (run-data-go-kr-file-data-silver with JOB=industrial_land_sale_notice, DuckDB inside the publisher and its own Iceberg append to the Lakekeeper catalog, root ADR-0559, ADR-0624, ADR-0654). The detail objects of the sources that no commit of silver.industrial_land_sale_notice_fetch_attempt records, read from the Bronze ledger (plan-silver-load-objects, root ADR-0626 §4), oldest first: the entry's one SQL makes the attachments in the store and one fetch-attempt row per notice, each table appends its new or changed keys (attachments by (source, notice, hash); the index the media reconciler reads the store through, its keys also written under control/media_index/ for the host's reconciler), and each pass commits the attachments, then silver.industrial_land_sale_notice_fetch_attempt. The reconciler makes both tables (root ADR-0624 P8). `unchanged` without starting the load when nothing is owed; no Spark.",
       "pipeline_graph_edges": [
         "source-industrial-land-sale-notice-to-silver-industrial-land-sale-notice-fetch-attempt",
         "source-industrial-land-sale-notice-to-silver-industrial-land-sale-notice-attachment"
@@ -126,7 +126,7 @@
       "status": "partial",
       "via": [
         "collect-industrial-land-sale-notices",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_land_sale_notice_stage.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage/lines.rs"
       ],
       "source_slugs": [
         "factoryongokr__industrial_land_sale_notice_detail",
@@ -143,7 +143,7 @@
       "status": "partial",
       "via": [
         "collect-industrial-land-sale-notices",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_land_sale_notice_stage.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage/lines.rs"
       ],
       "source_slugs": [
         "factoryongokr__industrial_land_sale_notice_detail",

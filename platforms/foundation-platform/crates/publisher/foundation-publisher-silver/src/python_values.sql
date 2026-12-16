@@ -1,7 +1,7 @@
 -- What the Python Silver loads did with a value `json.loads` gave them, as DuckDB macros over JSON
 -- (root ADR-0559): the loads that leave Spark run these, so the rows a Spark load wrote are the rows
 -- the publisher writes. Shared by every stage that reads a Bronze JSON object
--- (`industrial_complex_notice_stage`, `onbid_silver_stage`).
+-- (the file data part's JSON lines entries, `onbid_silver_stage`).
 
 -- Python's str.isspace() characters, the ones str.strip() and str.split() use.
 CREATE OR REPLACE MACRO py_ws() AS

@@ -72,3 +72,23 @@
 | 표 계약 `Events` | 모든 행이 현재, `row_key` 열이 같은 사건(null-safe)이 없을 때만 붙인다(ADR-0318 §8) |
 
 옛 단계의 행 하한·격리 비율 관문(숫자로 결과를 짐작하는 관문)은 부품에 옮기지 않고 받아들임 관문 `parcel_number_change_history_file` 과 꺼진 호스트 인계(Spark 잡 `stage-handoff`)의 같은 검사도 지운다(관문이 표의 Dagster 검사로 선언된 채 보고자가 없으면 안 된다): 격리 행은 버리지 않고 `quarantine_reason` 으로 남으며, 행 회계(W121g RowAccount)가 들어오면 data.go.kr 파일의 두 관문도 지운다. 옛 읽기의 fixture(합성 99999)를 부품 시험으로 옮겨 같은 행이 나오는지 잰다. 호스트 `legal-dong-code-load.sh`(작업은 꺼져 있다)는 넘김을 계획(plan.json)으로 옮겨 같은 명령을 부른다.
+
+## Addendum 2026-12-16 — 셋째 조각: JSON 줄 Bronze 객체(산단 고시·산업용지 분양공고, W149)
+
+`industrial_complex_notice`·`industrial_land_sale_notice` 레인을 같은 부품으로 옮기고 두 단계(`industrial_complex_notice_stage.rs`·`industrial_land_sale_notice_stage.rs`, 각자 `rows.sql`·`changed.sql`·시험), 두 적재(`*_silver_load.rs`), 명령 넷(`load-`·`run-industrial-complex-notice-silver`, `load-`·`run-industrial-land-sale-notice-silver`)을 지운다. 두 레인은 이미 SQL 이었고 Rust 는 서로의 복사본이었다(계획 읽기·SQL 자리 채우기·첨부 비교·커밋 순서).
+
+| 선언 | 뜻 |
+| --- | --- |
+| `format: json_lines` | Bronze 객체가 gzip JSON 줄. 공용 `load_lines` 가 비지 않은 줄을 줄 번호와 함께 `object_lines` 로 읽는다 |
+| `sql`(줄 배열) | 레인의 SQL 하나. 계약 안에 둔다: 부품에 레인마다 파일 목록 줄이 생기지 않게 |
+| `sql_parameters` | SQL 의 `{이름}` 자리. 값은 `$ref` 로 같은 계약의 필드 이름·JSON 포인터 |
+| `relations` | SQL 이 만드는 관계 → 표. 항목의 `table`(읽은 기록, 다음 계획이 정해지는 표)도 그중 하나 |
+| `bronze_sources` | 원천 여럿이 한 레인을 채울 때(분양공고 넷) |
+
+비교 규칙은 표 계약이 말한다(항목에 새 칸이 없다): 키마다 판(`LatestPerKey`)인 표는 키와 내용(적재 열을 뺀 모든 열)이 키의 현재 행과 다른 행만 붙이고, 객체는 읽은 것만 담으므로 사라진 키 표지는 없다. 레인마다의 `changed.sql` 셋이 이 한 규칙이었다. 읽은 기록 표도 같은 규칙을 따른다: 전에는 비교 없이 모두 붙였지만, 읽기는 요청 시각이 키라 새 객체에서는 같은 행이 붙는다.
+
+부품 쪽에 더한 것도 모두 일반 규칙이다: 계획의 객체는 그 원천을 읽는 항목으로 간다(`source_slugs`); 패스의 커밋은 항목의 표(읽은 기록)를 다른 표 뒤에 한다(그 표가 기록한 객체는 다른 표가 다 가진 객체다); 색인 표의 새 키(`control/media_index/`)는 표마다 공용 커밋이 쓴다; 장소를 잇는 항목이 없는 작업은 장소 입력(필지·건물 표)을 고정하지 않는다.
+
+옮기지 않은 것: 옛 분양공고 계획이 객체 키가 내용 주소인지 본 모양 검사(ADR-0152) — 계획은 Bronze 원장에 있는 객체만 낸다. 옛 단계는 객체를 수집 시각순으로 다시 정렬했고 공용 계획은 실린 시각순이다: 한 원천 안에서는 같은 순서이고, 원천이 다르면 키가 겹치지 않아 순서가 결과를 바꾸지 않는다.
+
+AWS 레인 둘은 역할·Dagster 자산·표 그대로이고 명령만 `run-data-go-kr-file-data-silver` + `environment.JOB` 이다. DuckDB 내장 `read_json(format = 'newline_delimited')` 은 줄 번호를 주지 않아(SQL 이 `source_line_number` 를 쓰고, 잘못된 줄을 줄 번호와 함께 거부한다) 줄 읽기는 이미 있는 공용 `load_lines` 가 맡는다.

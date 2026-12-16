@@ -19,6 +19,11 @@
 //! the host. The load runs even when no file is owed: it also follows the 법정동 code changes, which start the
 //! lane as a new edition does.
 //!
+//! An entry of JSON lines (`format: json_lines`, the notice lanes) is one SQL over an object's lines that makes
+//! a relation per table; each table appends its new and changed keys, and the entry's own table, the read
+//! record its plan is decided from, is committed after the others (`data_go_kr_file_data_stage::stage_lines`).
+//! A run whose files link no place pins no place inputs.
+//!
 //! A lane loads the files of one job (root ADR-0654): the files that name no `own_job`, or, when the lane's
 //! environment names a job ([`JOB_ENV`]), the files that name it (the registered factories' lane).
 
@@ -36,10 +41,10 @@ use foundation_publisher_core::{
 };
 use foundation_publisher_silver::{
     data_go_kr_file_data_stage::{
-        affected_filter, changed_prefixes, changes, current, edition_filter, file_values,
-        follow_read, follow_record, keyed, last_followed, link, link_breakdown, linked,
-        planned_files, read_file, relinked, snapshot_of, staged_edition, FileDataSource, FileEntry,
-        PlaceInputs, PlannedFile,
+        affected_filter, changed, changed_prefixes, changed_relation, changes, current,
+        edition_filter, file_values, follow_read, follow_record, keyed, last_followed, link,
+        link_breakdown, linked, planned_files, read_file, relinked, snapshot_of, stage_lines,
+        staged_edition, FileDataSource, FileEntry, PlaceInputs, PlaceLink, PlannedFile,
     },
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, PYTHON_VALUES_SQL},
     onbid_silver_stage::plan_dirs,
@@ -51,7 +56,7 @@ use serde_json::{json, Value};
 
 use crate::{
     onbid_silver_load::{seconds, served_snapshot_id},
-    silver_load_lane::{contract, locked, LanePlan, PlanSource, TablePass},
+    silver_load_lane::{contract, index_delta_store, locked, LanePlan, PlanSource, TablePass},
 };
 use foundation_shared_kernel::settings;
 
@@ -81,7 +86,8 @@ struct Run {
     source: FileDataSource,
     committer: LakehouseDataCommitter,
     catalog: IcebergRestCatalog,
-    pins: PlacePins,
+    /// The place-identity inputs, pinned when a file of the job links a place.
+    pins: Option<PlacePins>,
     ingested_at: DateTime<Utc>,
 }
 
@@ -89,9 +95,15 @@ struct Run {
 type Passes = BTreeMap<String, TablePass>;
 
 impl Run {
+    fn pins(&self) -> anyhow::Result<&PlacePins> {
+        self.pins
+            .as_ref()
+            .context("no file of the job links a place, so the run pinned no place inputs")
+    }
+
     fn place(&self) -> anyhow::Result<PlaceInputs<'_>> {
         Ok(PlaceInputs {
-            pins: &self.pins,
+            pins: self.pins()?,
             title_contract: contract(TITLE_TABLE)?,
         })
     }
@@ -179,6 +191,43 @@ impl Run {
         Ok(line)
     }
 
+    /// Stages one object of a JSON lines entry and adds, to each table it loads, the rows that table
+    /// appends; the summary line of it.
+    async fn load_lines(
+        &self,
+        stage: &Mutex<DuckDbParquetStage>,
+        passes: &mut Passes,
+        file: &FileEntry,
+        planned: &PlannedFile,
+    ) -> anyhow::Result<Value> {
+        let started = Instant::now();
+        let relations = file.relations()?;
+        for (_, table) in &relations {
+            self.pass(passes, stage, table).await?;
+        }
+        let snapshot = stage_lines(&*locked(stage)?, file, planned, self.ingested_at)?;
+        let mut tables = Vec::with_capacity(relations.len());
+        for (relation, table) in &relations {
+            let pass = passes
+                .get_mut(table)
+                .with_context(|| format!("{table} has no pass"))?;
+            let found = changed(&*locked(stage)?, relation, contract(table)?, pass.current())?;
+            pass.add(
+                stage,
+                std::slice::from_ref(&planned.object_key),
+                Some(changed_relation(relation).as_str()),
+            )?;
+            tables.push(json!({"table": table, "rows": found.rows, "appended": found.appended}));
+        }
+        Ok(json!({
+            "dataset": file.slug,
+            "object": planned.object_key,
+            "source_snapshot_id": snapshot,
+            "tables": tables,
+            "seconds": seconds(started),
+        }))
+    }
+
     /// Links again the rows of `file` a code change since its last record can move, in its table's
     /// pass; the summary line of it, or `None` when the table was never loaded or its links are as of
     /// the pin.
@@ -194,7 +243,7 @@ impl Run {
         let Some(recorded) = self.catalog.load_ingested_batch_objects(&table).await? else {
             return Ok(None);
         };
-        let after = self.pins.code_changes;
+        let after = self.pins()?.code_changes;
         let Some(before) = last_followed(recorded.iter().map(String::as_str)) else {
             return Ok(None);
         };
@@ -268,7 +317,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
             let (window_days, max_objects) = file.silver_load()?;
             Ok(PlanSource {
                 table: file.table(),
-                slugs: vec![file.source_slug()],
+                slugs: file.source_slugs()?,
                 window_days,
                 max_objects,
             })
@@ -297,16 +346,23 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
         plan_root,
         &LakehouseRead::from_env()?,
     )?);
-    // Each place-identity input is read at its head now, once a run.
-    let pins = PlacePins::pin(&catalog, served_snapshot_id()?).await?;
-    {
-        let stage = &*locked(&stage)?;
-        stage
-            .connection()
-            .execute_batch(PYTHON_VALUES_SQL)
-            .context("DuckDB refused the value readers")?;
-        place_identity_stage::load_reference(stage, &pins)?;
+    locked(&stage)?
+        .connection()
+        .execute_batch(PYTHON_VALUES_SQL)
+        .context("DuckDB refused the value readers")?;
+    // Each place-identity input is read at its head now, once a run, when a file of the job links a
+    // place.
+    let mut links = false;
+    for file in &source.files {
+        links |= file.place_link()? != PlaceLink::Unlinked;
     }
+    let pins = if links {
+        let pins = PlacePins::pin(&catalog, served_snapshot_id()?).await?;
+        place_identity_stage::load_reference(&*locked(&stage)?, &pins)?;
+        Some(pins)
+    } else {
+        None
+    };
     // One instant for the run, to the second, as the Spark job took one.
     let ingested_at = DateTime::from_timestamp(Utc::now().timestamp(), 0)
         .context("the clock names no instant")?;
@@ -322,6 +378,10 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
     let mut editions = Vec::with_capacity(files.len());
     for planned in &files {
         let file = run.source.file(&planned.slug)?;
+        if file.json_lines()? {
+            editions.push(run.load_lines(&stage, &mut passes, file, planned).await?);
+            continue;
+        }
         let pass = run.pass(&mut passes, &stage, &file.table()).await?;
         // A file kept beside the data as evidence is recorded with no rows: the plan owes it no more.
         if file.recorded_without_rows(&planned.object_key)? {
@@ -342,7 +402,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
             .with_context(|| format!("{table} has no pass"))?;
         pass.add(
             &stage,
-            &[follow_record(run.pins.code_changes, run.ingested_at)],
+            &[follow_record(run.pins()?.code_changes, run.ingested_at)],
             None,
         )?;
     }
@@ -361,8 +421,22 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
     }
     let mut commits = Vec::with_capacity(passes.len());
     let mut changed = false;
-    for (table, pass) in passes {
-        let commit = pass.commit(&run.committer, &stage, None).await?;
+    // A file's own table, the record its plan is decided from, is committed after the other tables
+    // its objects load: an object it records is one every other table holds.
+    let planned_from = run
+        .source
+        .files
+        .iter()
+        .map(FileEntry::table)
+        .collect::<BTreeSet<_>>();
+    let (others, records): (Vec<_>, Vec<_>) = passes
+        .into_iter()
+        .partition(|(table, _)| !planned_from.contains(table));
+    for (table, pass) in others.into_iter().chain(records) {
+        // An index table's new keys also go where the host's media reconciler reads them.
+        let commit = pass
+            .commit(&run.committer, &stage, index_delta_store(&table)?.as_ref())
+            .await?;
         changed |= commit.appended;
         commits
             .push(json!({"table": table, "appended": commit.appended, "objects": commit.objects}));
@@ -375,10 +449,10 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
         "editions": editions,
         "follows": follows,
         "commits": commits,
-        "place_pins": {
-            "code_changes": run.pins.code_changes, "dong_names": run.pins.dong_names,
-            "parcels": run.pins.parcels, "titles": run.pins.titles, "served": run.pins.served_snapshot_id,
-        },
+        "place_pins": run.pins.as_ref().map(|pins| json!({
+            "code_changes": pins.code_changes, "dong_names": pins.dong_names,
+            "parcels": pins.parcels, "titles": pins.titles, "served": pins.served_snapshot_id,
+        })),
         "seconds": seconds(started),
         // The unit's limit is set from this (root ADR-0455): the most its cgroup held this run.
         "memory_peak_bytes": process_memory::cgroup_peak_bytes(),

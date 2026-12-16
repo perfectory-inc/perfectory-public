@@ -12,8 +12,8 @@
 //! lands in Bronze with each attachment annotated by its hash, format, size, source URL and
 //! outcome, one notice a group of the one Bronze line writer (`bronze_line_objects`, root ADR-0616
 //! §3-1), which closes an object every `close_after_seconds`, so a stopped run loses at most what it
-//! read since. The Silver load (`load-industrial-complex-notice-silver`) turns the lines into
-//! the read record and the attachment index.
+//! read since. The Silver load (the contract's `silver_files` entry, root ADR-0654) turns the lines
+//! into the read record and the attachment index.
 //!
 //! It reads nothing inside the files: text, OCR and extraction belong to the intelligence platform,
 //! on ai-server, later (root ADR-0484 §1).
