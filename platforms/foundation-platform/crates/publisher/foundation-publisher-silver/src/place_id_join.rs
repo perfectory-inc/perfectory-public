@@ -21,12 +21,12 @@ use crate::parcel_nearby_stage::Source;
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "2";
+pub const CODE_VERSION: &str = "3";
 
 /// The place-id release.
 pub const BRIDGE_SOURCE: &str = "gold.place_id_bridge";
 
-/// `pnu, place_id, place_unit` of each parcel code of the bridge at `source` among the codes `within`.
+/// `pnu, place_id, place_unit, place_code_until` of each parcel code of the bridge at `source` among the codes `within`.
 ///
 /// `within` is a predicate on `code` (`TRUE` for every code). A code's id is its open period's, else
 /// its latest closed one's (`place_id_join.place_ids`: `valid_to` null first, then the latest
@@ -47,37 +47,43 @@ pub fn place_ids_sql(source: &Source<'_>, within: &str) -> anyhow::Result<String
         .unit_prefix_length;
     Ok(format!(
         "WITH lines AS (SELECT code, place_id, valid_from, valid_to FROM {bridge} WHERE unit = 'parcel'), \
-         own AS (SELECT code AS pnu, place_id FROM ( \
-           SELECT code, place_id, row_number() OVER (PARTITION BY code \
+         own AS (SELECT code AS pnu, place_id, valid_to AS place_code_until FROM ( \
+           SELECT code, place_id, valid_to, row_number() OVER (PARTITION BY code \
              ORDER BY valid_to IS NOT NULL, valid_to DESC, place_id) AS newest \
            FROM lines WHERE ({within})) \
          WHERE newest = 1), \
          births AS (SELECT place_id, substr(arg_min(code, {{'from': coalesce(valid_from, ''), 'code': code}}), \
              1, {unit_length}) AS place_unit \
            FROM lines WHERE place_id IN (SELECT place_id FROM own) GROUP BY place_id) \
-         SELECT own.pnu, own.place_id, births.place_unit FROM own LEFT JOIN births USING (place_id)",
+         SELECT own.pnu, own.place_id, births.place_unit, own.place_code_until \
+         FROM own LEFT JOIN births USING (place_id)",
         bridge = source.of(BRIDGE_SOURCE)?
     ))
 }
 
-/// Gives each row of `built` its place's unit and folds it into the row's digest.
+/// Gives each row of `built` its place's unit and its code's period end, folded into its digest.
 ///
 /// A place's unit is the pack unit (`by_pnu_section_packs.unit_prefix_length` digits, the legal
 /// dong) of the code the place was born under: its earliest bridge line. The by-PNU bake packs a
-/// place there and never moves it when its code changes (root ADR-0646 §6.3). The resolver decides
-/// it here, after a stage that carries place ids built its rows, from the place ids it spooled
-/// ([`place_ids_sql`]); no stage and no lane sets it. The digest takes it in so a place whose unit
-/// appears or moves is appended again.
+/// place there and never moves it when its code changes (root ADR-0646 §6.3). `place_code_until`
+/// is the end of the row's own code's period (null while the code is the place's open one): of a
+/// place's rows under several codes, the bake answers a code with no row of its own by the newest.
+/// The resolver decides both here, after a stage that carries place ids built its rows, from the
+/// place ids it spooled ([`place_ids_sql`]); no stage and no lane sets them. The digest takes them
+/// in so a row whose place's unit or code period moves is appended again.
 ///
 /// # Errors
 /// Returns an error when `DuckDB` refuses the statements.
 pub fn fill_place_units(connection: &Connection, place_ids: &str) -> anyhow::Result<()> {
     connection.execute_batch(&format!(
         "ALTER TABLE built ADD COLUMN IF NOT EXISTS place_unit VARCHAR; \
-         UPDATE built SET place_unit = units.place_unit \
-           FROM (SELECT DISTINCT place_id, place_unit FROM {place_ids} WHERE place_id IS NOT NULL) units \
-           WHERE built.place_id = units.place_id; \
-         UPDATE built SET row_digest = sha256(row_digest || ':' || place_unit) \
+         ALTER TABLE built ADD COLUMN IF NOT EXISTS place_code_until VARCHAR; \
+         UPDATE built SET place_unit = places.place_unit, place_code_until = places.place_code_until \
+           FROM (SELECT pnu, place_id, place_unit, place_code_until FROM {place_ids} \
+                 WHERE place_id IS NOT NULL) places \
+           WHERE built.pnu = places.pnu AND built.place_id = places.place_id; \
+         UPDATE built SET row_digest = sha256(row_digest || ':' || place_unit || ':' \
+             || coalesce(place_code_until, '')) \
            WHERE place_unit IS NOT NULL;"
     ))?;
     Ok(())
@@ -172,7 +178,7 @@ mod place_unit_tests {
     use super::*;
 
     /// A place keeps the unit of the code it was born under after its code moves to another dong,
-    /// and the unit moves its row's digest.
+    /// each row knows when its own code closed, and both move the row's digest.
     #[test]
     fn a_place_is_packed_where_it_was_born() -> anyhow::Result<()> {
         let connection = Connection::open_in_memory()?;
@@ -184,41 +190,56 @@ mod place_unit_tests {
                ('parcel', 'p1', '9999922222100010001', '2095-01-01', NULL), \
                ('parcel', 'p2', '9999933333100020000', '2091-01-01', NULL);",
         )?;
-        let within = "code IN ('9999922222100010001', '9999933333100020000')";
+        let within =
+            "code IN ('9999911111100010001', '9999922222100010001', '9999933333100020000')";
         connection.execute_batch(&format!(
             "CREATE TABLE place_ids AS {}; \
              CREATE TABLE built (pnu VARCHAR, place_id VARCHAR, row_digest VARCHAR); \
-             INSERT INTO built VALUES ('9999922222100010001', 'p1', 'd1'), \
+             INSERT INTO built VALUES ('9999911111100010001', 'p1', 'd0'), \
+               ('9999922222100010001', 'p1', 'd1'), \
                ('9999933333100020000', 'p2', 'd2'), ('9999944444100030000', NULL, 'd3');",
             place_ids_sql(&Source::Local, within)?
         ))?;
         fill_place_units(&connection, "place_ids")?;
-        let mut rows = connection.prepare("SELECT pnu, place_unit FROM built ORDER BY pnu")?;
+        let mut rows = connection
+            .prepare("SELECT pnu, place_unit, place_code_until FROM built ORDER BY pnu")?;
         let units = rows
             .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
             })?
             .collect::<Result<Vec<_>, _>>()?;
         let unit_length =
             foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
                 .unit_prefix_length;
         let born = |code: &str| Some(code[..unit_length].to_owned());
+        // The old code's row keeps its closed period's end; the place's open code has none.
         assert_eq!(
             units,
             [
                 (
+                    "9999911111100010001".to_owned(),
+                    born("9999911111100010001"),
+                    Some("2095-01-01".to_owned())
+                ),
+                (
                     "9999922222100010001".to_owned(),
-                    born("9999911111100010001")
+                    born("9999911111100010001"),
+                    None
                 ),
                 (
                     "9999933333100020000".to_owned(),
-                    born("9999933333100020000")
+                    born("9999933333100020000"),
+                    None
                 ),
-                ("9999944444100030000".to_owned(), None),
+                ("9999944444100030000".to_owned(), None, None),
             ]
         );
         let untouched: i64 = connection.query_row(
-            "SELECT count(*) FROM built WHERE row_digest IN ('d1', 'd2', 'd3')",
+            "SELECT count(*) FROM built WHERE row_digest IN ('d0', 'd1', 'd2', 'd3')",
             [],
             |row| row.get(0),
         )?;

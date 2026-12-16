@@ -83,6 +83,10 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "place_code_until"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "row_digest"
         physicalType: "string"
         logicalType: "string"

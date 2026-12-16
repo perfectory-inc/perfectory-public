@@ -63,7 +63,7 @@ fn staged() -> anyhow::Result<Connection> {
     ))?;
     // The place ids the shared driver spools from the bridge (`place_id_join`): none placed here.
     connection.execute_batch(
-        "CREATE TABLE place_ids (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR);",
+        "CREATE TABLE place_ids (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR, place_code_until VARCHAR);",
     )?;
     BUILDING_PROFILE.create_built(&connection)?;
     build(&connection, "s1", "2026-12-10T00:00:00Z")?;

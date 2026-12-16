@@ -36,7 +36,7 @@ fn documents(connection: &Connection, levels: &Value, as_of: &str) -> anyhow::Re
     place(connection, &inference(levels))?;
     connection.execute_batch(
         "CREATE OR REPLACE TABLE place_ids AS SELECT pnu, 'P-' || pnu AS place_id, \
-         CAST(NULL AS VARCHAR) AS place_unit FROM parcels",
+         CAST(NULL AS VARCHAR) AS place_unit, CAST(NULL AS VARCHAR) AS place_code_until FROM parcels",
     )?;
     gold_rows(connection, day(as_of), &coverage())?;
     let rows: Vec<GoldRow> = connection

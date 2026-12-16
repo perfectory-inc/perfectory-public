@@ -262,6 +262,7 @@ fn every_content_column_moves_the_row_digest() -> anyhow::Result<()> {
                 "source_snapshot_id",
                 "published_at_utc",
                 "place_unit",
+                "place_code_until",
             ]
             .contains(name)
         })
@@ -274,7 +275,7 @@ fn every_content_column_moves_the_row_digest() -> anyhow::Result<()> {
                CAST({units} AS BIGINT) AS price_won, '{pnu}' AS pnu, '{building}' AS building_id, \
                'unit' AS unit_id; \
              CREATE OR REPLACE TABLE place_ids AS SELECT '{BUILDING_PNU}' AS pnu, '{place}' AS place_id, \
-                 CAST(NULL AS VARCHAR) AS place_unit; \
+                 CAST(NULL AS VARCHAR) AS place_unit, CAST(NULL AS VARCHAR) AS place_code_until; \
              CREATE OR REPLACE TABLE built (pnu VARCHAR, building_id VARCHAR, units_json VARCHAR, \
                place_id VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
                published_at_utc VARCHAR);"

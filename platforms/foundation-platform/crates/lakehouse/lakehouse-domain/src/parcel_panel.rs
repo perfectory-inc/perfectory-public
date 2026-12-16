@@ -97,9 +97,14 @@ const GOLD_PARCEL_PANEL_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: false,
     },
-    // Its place's birth unit, decided with the id (`place_id_join::fill_place_units`, ADR-0646 §6.3).
+    // The resolver's columns beside the id (`place_id_join::fill_place_units`, ADR-0646 §6.3).
     LakehouseColumn {
         name: "place_unit",
+        logical_type: "string",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "place_code_until",
         logical_type: "string",
         required: false,
     },

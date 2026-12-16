@@ -172,13 +172,8 @@ fn content_columns() -> Vec<&'static str> {
         .iter()
         .map(|column| column.name)
         .filter(|name| {
-            ![
-                "row_digest",
-                "source_snapshot_id",
-                "published_at_utc",
-                lakehouse_domain::PLACE_UNIT_COLUMN,
-            ]
-            .contains(name)
+            !["row_digest", "source_snapshot_id", "published_at_utc"].contains(name)
+                && !lakehouse_domain::PLACE_RESOLVER_COLUMNS.contains(name)
         })
         .collect()
 }

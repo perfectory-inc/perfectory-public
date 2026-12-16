@@ -141,6 +141,7 @@ fn each_section_carries_its_kind_lines_columns_and_reads_its_row_set() -> anyhow
                     "attached_via",
                     "place_id",
                     "place_unit",
+                    "place_code_until",
                     "row_digest",
                     "source_snapshot_id",
                     "published_at_utc",
