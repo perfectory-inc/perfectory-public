@@ -812,12 +812,22 @@ impl DuckDbParquetStage {
     /// # Errors
     /// Returns an error when the directory cannot be made or `DuckDB` refuses the configuration.
     pub fn open(parent: &Path) -> anyhow::Result<Self> {
+        Self::open_with(parent, |_| Ok(()))
+    }
+
+    /// [`Self::open`] with `load` run before the stage gives up external access (`DuckDB` loads
+    /// no extension after it): a test loads what [`Self::open_reading_lakehouse`] would.
+    fn open_with(
+        parent: &Path,
+        load: impl FnOnce(&Connection) -> anyhow::Result<()>,
+    ) -> anyhow::Result<Self> {
         std::fs::create_dir_all(parent)?;
         let directory = tempfile::Builder::new()
             .prefix(".duckdb-stage-")
             .tempdir_in(parent)?;
         let root = sql_path(directory.path())?;
         let connection = open_engine(None, Some(&directory.path().join("spill")))?;
+        load(&connection)?;
         // The stage directory is the only place a statement may read or write.
         connection.execute_batch(&format!(
             "SET allowed_directories=['{root}']; SET enable_external_access=false"
@@ -1064,7 +1074,7 @@ impl DuckDbParquetStage {
     /// run over `max_bytes` by one group. A query of no row writes no file.
     ///
     /// # Errors
-    /// What [`Self::write`] refuses, or the files cannot be listed.
+    /// What [`Self::write`] refuses, or `DuckDB` fails the copy.
     pub fn write_split(
         &self,
         shape: &TableShape,
@@ -1072,49 +1082,22 @@ impl DuckDbParquetStage {
         name: &str,
         max_bytes: u64,
     ) -> anyhow::Result<Vec<StagedFile>> {
-        let (columns, field_ids) = copy_columns(shape, name)?;
-        let directory = self.directory.path().join(format!("{name}.parts"));
-        let target = sql_path(&directory)?;
-        self.connection
-            .execute_batch(&format!(
-                "COPY (SELECT {columns} FROM ({query})) TO '{target}' \
-                 (FORMAT parquet, COMPRESSION zstd, FIELD_IDS {{{field_ids}}}, FILE_SIZE_BYTES {max_bytes})"
-            ))
-            .with_context(|| format!("DuckDB failed to stage {name}"))?;
-        let mut parts = std::fs::read_dir(&directory)
-            .with_context(|| format!("cannot list {}", directory.display()))?
-            .map(|entry| entry.map(|entry| entry.path()))
-            .collect::<Result<Vec<_>, _>>()?;
-        parts.sort();
-        let mut files = Vec::with_capacity(parts.len());
-        for local_path in parts {
-            let rows: i64 = self.connection.query_row(
-                &format!(
-                    "SELECT count(*) FROM read_parquet('{}')",
-                    sql_path(&local_path)?
-                ),
-                [],
-                |row| row.get(0),
-            )?;
-            // A query of no row still leaves one empty file: it is not a file to commit.
-            if rows > 0 {
-                files.push(StagedFile {
-                    name: format!("{name}-{:04}", files.len()),
-                    local_path,
-                });
-            }
-        }
-        Ok(files)
+        self.copy_parts(shape, query, None, name, max_bytes)
     }
 
     /// [`Self::write_split`] of the table `rows`, one set of files per hash bucket of its text
     /// column `key` (a table partitioned by `bucket(buckets, key)`): named `name-pNN-0000`, ….
     ///
-    /// The bucket of each key is Iceberg's own transform, computed here and joined back, for
-    /// `DuckDB` has no such function; the committer asks the same transform of every value.
+    /// The bucket is Iceberg's own transform as `DuckDB`'s iceberg extension computes it
+    /// (`iceberg_bucket`, loaded by [`Self::open_reading_lakehouse`]; the committer asks the same
+    /// transform of every value), and one `COPY … PARTITION_BY` writes every bucket in one pass.
+    /// A partitioned `COPY` keeps no order inside its files (measured on `DuckDB` v2.0.0, W143
+    /// 2026-12-16: 3,000,000 rows `ORDER BY` two columns into four partitions, 12 of the 15 files
+    /// out of order inside a row group), which a bucketed table asks none of; a write that keeps
+    /// a sort order copies one partition value at a time (`silver_load_pass`).
     ///
     /// # Errors
-    /// What [`Self::write_split`] refuses, a null key, or `DuckDB` fails the mapping.
+    /// What [`Self::write_split`] refuses, a null key, or `DuckDB` fails the copy.
     pub fn write_bucketed(
         &self,
         shape: &TableShape,
@@ -1124,42 +1107,87 @@ impl DuckDbParquetStage {
         name: &str,
         max_bytes: u64,
     ) -> anyhow::Result<Vec<StagedFile>> {
-        let bucket_of = foundation_publisher_core::lakehouse_data_commit::text_bucket(buckets)?;
-        self.connection.execute_batch(
-            "CREATE OR REPLACE TABLE stage_bucket_of (stage_key VARCHAR, stage_bucket INTEGER)",
+        let nulls: i64 = self.connection.query_row(
+            &format!("SELECT count(*) FROM {rows} WHERE {key} IS NULL"),
+            [],
+            |row| row.get(0),
         )?;
-        // A second connection appends while this one reads the keys.
-        let writer = self.connection.try_clone()?;
-        let mut found = std::collections::BTreeSet::new();
-        {
-            let mut appender = writer.appender("stage_bucket_of")?;
-            let mut statement = self
-                .connection
-                .prepare(&format!("SELECT DISTINCT {key} FROM {rows}"))?;
-            let mut keys = statement.query([])?;
-            while let Some(row) = keys.next()? {
-                let text: Option<String> = row.get(0)?;
-                let text = text.with_context(|| format!("{rows} holds a null {key}"))?;
-                let bucket = bucket_of(&text)?;
-                found.insert(bucket);
-                appender.append_row(duckdb::params![text, bucket])?;
+        ensure!(nulls == 0, "{rows} holds a null {key}");
+        self.copy_parts(
+            shape,
+            &format!("SELECT * FROM {rows}"),
+            Some(&format!("iceberg_bucket({buckets}, {key})")),
+            name,
+            max_bytes,
+        )
+    }
+
+    /// One `COPY` of `query` into files of about `max_bytes` each, with `partition` one set of
+    /// files per value of that expression. The files and their rows are what the copy reports
+    /// (`RETURN_STATS`), not a listing and a second read of each file: a query of no row still
+    /// leaves one empty file, which is not a file to commit.
+    fn copy_parts(
+        &self,
+        shape: &TableShape,
+        query: &str,
+        partition: Option<&str>,
+        name: &str,
+        max_bytes: u64,
+    ) -> anyhow::Result<Vec<StagedFile>> {
+        const PART: &str = "stage_part";
+        let (columns, field_ids) = copy_columns(shape, name)?;
+        let directory = self.directory.path().join(format!("{name}.parts"));
+        let target = sql_path(&directory)?;
+        let (select, by) = partition.map_or_else(
+            || (format!("SELECT {columns} FROM ({query})"), String::new()),
+            |expression| {
+                (
+                    format!("SELECT {columns}, {expression} AS {PART} FROM ({query})"),
+                    format!(", PARTITION_BY ({PART})"),
+                )
+            },
+        );
+        let mut statement = self
+            .connection
+            .prepare(&format!(
+                "COPY ({select}) TO '{target}' (FORMAT parquet, COMPRESSION zstd, \
+                 FIELD_IDS {{{field_ids}}}, FILE_SIZE_BYTES {max_bytes}{by}, RETURN_STATS)"
+            ))
+            .with_context(|| format!("DuckDB failed to stage {name}"))?;
+        let mut written = statement
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, u64>(1)?))
+            })
+            .with_context(|| format!("DuckDB failed to stage {name}"))?
+            .collect::<Result<Vec<_>, _>>()?;
+        written.sort();
+        let mut files = Vec::with_capacity(written.len());
+        let mut per_part = std::collections::BTreeMap::<u32, usize>::new();
+        for (path, rows) in written {
+            if rows == 0 {
+                continue;
             }
-            appender.flush()?;
+            let local_path = std::path::PathBuf::from(path);
+            let file_name = if partition.is_some() {
+                // A partitioned copy writes `<directory>/stage_part=<value>/data_<n>.parquet`.
+                let part: u32 = local_path
+                    .parent()
+                    .and_then(Path::file_name)
+                    .and_then(std::ffi::OsStr::to_str)
+                    .and_then(|folder| folder.strip_prefix(PART)?.strip_prefix('='))
+                    .with_context(|| format!("{} is in no partition folder", local_path.display()))?
+                    .parse()?;
+                let index = per_part.entry(part).or_default();
+                *index += 1;
+                format!("{name}-p{part:02}-{:04}", *index - 1)
+            } else {
+                format!("{name}-{:04}", files.len())
+            };
+            files.push(StagedFile {
+                name: file_name,
+                local_path,
+            });
         }
-        let mut files = Vec::new();
-        for bucket in found {
-            files.extend(self.write_split(
-                shape,
-                &format!(
-                    "SELECT r.* FROM {rows} r JOIN stage_bucket_of b ON r.{key} = b.stage_key \
-                     WHERE b.stage_bucket = {bucket}"
-                ),
-                &format!("{name}-p{bucket:02}"),
-                max_bytes,
-            )?);
-        }
-        self.connection
-            .execute_batch("DROP TABLE stage_bucket_of")?;
         Ok(files)
     }
 }

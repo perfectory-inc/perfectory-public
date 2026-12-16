@@ -1222,24 +1222,6 @@ fn manifest_entry(
         .build()?)
 }
 
-/// The bucket a text falls in among `buckets`, by Iceberg's own transform (`bucket(N, column)`):
-/// what a stager splits its rows by, and what [`one_bucket`] asks of every value it wrote.
-///
-/// # Errors
-/// The transform cannot be made.
-pub fn text_bucket(buckets: u32) -> anyhow::Result<impl Fn(&str) -> anyhow::Result<i32>> {
-    let function = create_transform_function(&Transform::Bucket(buckets))?;
-    Ok(move |text: &str| {
-        match function
-            .transform_literal_result(&Datum::string(text))?
-            .literal()
-        {
-            PrimitiveLiteral::Int(bucket) => Ok(*bucket),
-            other => bail!("a bucket is a number, not {other:?}"),
-        }
-    })
-}
-
 /// The one bucket every value of a text column of the file falls in, by Iceberg's own transform.
 ///
 /// # Errors

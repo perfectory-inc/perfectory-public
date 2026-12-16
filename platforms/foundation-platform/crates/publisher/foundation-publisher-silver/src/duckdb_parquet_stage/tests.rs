@@ -637,7 +637,8 @@ async fn rows_of_a_hash_partitioned_table_are_staged_one_bucket_a_file() -> anyh
     )
     .await?;
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
-    let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
+    // iceberg_bucket is the iceberg extension's, loaded as the lakehouse stage loads it.
+    let stage = open_with_iceberg(&root.path().join("stage"))?;
     let shape = committer.table_shape(contract.table_name).await?;
     let columns = contract
         .columns
@@ -1467,4 +1468,14 @@ fn the_work_store_secret_is_scoped_to_its_bucket_in_its_region() -> anyhow::Resu
     };
     assert!(super::work_store_secret_statement(&store, &quoted).is_err());
     Ok(())
+}
+
+/// An [`DuckDbParquetStage::open`] stage with the iceberg extension and what it loads first (the
+/// contract's order), installed the way the spatial tests install theirs.
+fn open_with_iceberg(parent: &std::path::Path) -> anyhow::Result<DuckDbParquetStage> {
+    DuckDbParquetStage::open_with(parent, |connection| {
+        Ok(connection.execute_batch(
+            "INSTALL httpfs; LOAD httpfs; INSTALL avro; LOAD avro; INSTALL iceberg; LOAD iceberg;",
+        )?)
+    })
 }
