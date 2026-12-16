@@ -216,7 +216,7 @@ class CollectCommand(unittest.TestCase):
                 self.assertFalse(self.state.exists(), "no state was written")
 
     def test_a_file_that_fails_its_check_hands_off_nothing_and_keeps_the_state(self):
-        (self.fake / "objects" / "5.zip").write_bytes(zipped([row(n, ymd="") for n in range(1, 40)]))
+        (self.fake / "objects" / "5.zip").write_bytes(b"<html>login</html>")  # the provider's login page, not a zip
         self.listing(item("5", "ABPD_UNQ_NO_CHG_HIST_합성.zip", "2099-09-15"))
         result = self.run_job()
         self.assertNotEqual(result.returncode, 0)
