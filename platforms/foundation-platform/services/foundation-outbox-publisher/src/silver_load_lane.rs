@@ -141,11 +141,9 @@ impl TablePass {
             .load_ingested_batch_objects(table)
             .await?
             .with_context(|| format!("{table} does not exist"))?;
+        // The head, read once: the pass compares on it and the commit's row account counts it.
         let head_rows = head.map(|snapshot| table_at(table, snapshot)).transpose()?;
-        let pinned = match (head, copied) {
-            (Some(snapshot), Some(copied)) => Some((table_at(table, snapshot)?, copied)),
-            _ => None,
-        };
+        let pinned = head_rows.clone().zip(copied);
         let guard = locked(stage)?;
         let rows = match &pinned {
             Some((head, false)) => PassRows::open_read(&guard, contract, head)?,
