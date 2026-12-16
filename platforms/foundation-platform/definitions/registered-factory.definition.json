@@ -6,7 +6,7 @@
     {
       "id": "registered_factory_collect",
       "dagster_group": "collect",
-      "started_by": "inputs",
+      "started_by": "schedule",
       "description": "The collection of the registered factory file (data.go.kr 15105482) (root ADR-0401; the publisher's collect-data-go-kr-file-data): the portal's metadata once per file, and a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json), each into its Bronze source as received. Split out of registered_factory's cycle (W109g, root switch PR-A) so that its AWS lane (config/aws-platform.contract.json collect.lanes, same id) runs beside it in overlap, Bronze only (root ADR-0616 §7); the load follows as registered_factory, started by this job's Bronze.",
       "pipeline_graph_edges": [
         "data-go-kr-file-collection-to-source-data-go-kr-file-data"
