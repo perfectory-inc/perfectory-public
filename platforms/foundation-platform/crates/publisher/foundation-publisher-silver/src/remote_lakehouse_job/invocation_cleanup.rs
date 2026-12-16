@@ -236,10 +236,6 @@ mod tests {
     fn invocation_is_an_exact_systemd_identity() -> anyhow::Result<()> {
         let id = "a".repeat(32);
         assert_eq!(
-            project_id(Job::SilverRefresh, &mut |_| Some(id.clone()))?,
-            format!("foundation-silver-refresh-{id}")
-        );
-        assert_eq!(
             project_id(Job::GoldPanelRebuild, &mut |_| Some(id.clone()))?,
             format!("foundation-gold-rebuild-{id}")
         );
@@ -252,7 +248,6 @@ mod tests {
             format!("foundation-parcel-tile-bake-{id}")
         );
         for invalid in ["", "../other", "ABCDEF", &"A".repeat(32), &"a".repeat(33)] {
-            assert!(project_id(Job::SilverRefresh, &mut |_| Some(invalid.into())).is_err());
             assert!(project_id(Job::GoldPanelRebuild, &mut |_| Some(invalid.into())).is_err());
         }
         assert!(project_id(Job::GoldPanelRebuild, &mut |_| None).is_err());
