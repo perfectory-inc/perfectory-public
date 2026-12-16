@@ -44,6 +44,7 @@ use crate::kind_versions_stage::{
     CODE_CHANGE_SOURCE, PARCEL_SOURCE, PLACE_IDS,
 };
 use crate::parcel_nearby_stage::Source;
+use crate::place_id_join::BRIDGE_SOURCE;
 use crate::unit_price_stage::{
     current_prices, refuse_prices, register, PRICE_SOURCE, TITLE_SOURCE, UNIT_SOURCE,
 };
@@ -728,6 +729,7 @@ impl KindVersionsStage for BuildingProfile {
             AREA_SOURCE,
             PRICE_SOURCE,
             CODE_CHANGE_SOURCE,
+            BRIDGE_SOURCE,
         ]
     }
 

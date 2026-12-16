@@ -44,6 +44,7 @@ use crate::kind_versions_stage::{
     PARCEL_SOURCE, PLACE_IDS,
 };
 use crate::parcel_nearby_stage::Source;
+use crate::place_id_join::BRIDGE_SOURCE;
 
 /// The version of the rows this module shapes (root ADR-0653).
 ///
@@ -375,6 +376,7 @@ impl KindVersionsStage for UnitPrice {
             UNIT_SOURCE,
             PRICE_SOURCE,
             CODE_CHANGE_SOURCE,
+            BRIDGE_SOURCE,
         ]
     }
 
