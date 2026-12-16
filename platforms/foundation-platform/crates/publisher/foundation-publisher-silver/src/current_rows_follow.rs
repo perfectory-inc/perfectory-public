@@ -1,6 +1,7 @@
-//! Keeps a versioned table's current table (`<table>__current`, root ADR-0656, SSOT item 2) at its
-//! parent's head, after the publisher's commit of the parent: the keys the commit touched are chosen
-//! again by the contract's rule, every other current row stays as it is.
+//! Keeps a versioned table's current table at its parent's head, after the publisher's commit.
+//!
+//! The current table is `<table>__current` (root ADR-0656, SSOT item 2): the keys the parent's
+//! commit touched are chosen again by the contract's rule, every other current row stays as it is.
 //!
 //! - A commit while the current table stands at the commit's parent: the touched keys are those of
 //!   the commit's staged files (still on the disk of the run that staged them). Their current rows
