@@ -1222,24 +1222,6 @@ fn manifest_entry(
         .build()?)
 }
 
-/// The bucket a text falls in among `buckets`, by Iceberg's own transform (`bucket(N, column)`):
-/// what a stager splits its rows by, and what [`one_bucket`] asks of every value it wrote.
-///
-/// # Errors
-/// The transform cannot be made.
-pub fn text_bucket(buckets: u32) -> anyhow::Result<impl Fn(&str) -> anyhow::Result<i32>> {
-    let function = create_transform_function(&Transform::Bucket(buckets))?;
-    Ok(move |text: &str| {
-        match function
-            .transform_literal_result(&Datum::string(text))?
-            .literal()
-        {
-            PrimitiveLiteral::Int(bucket) => Ok(*bucket),
-            other => bail!("a bucket is a number, not {other:?}"),
-        }
-    })
-}
-
 /// The one bucket every value of a text column of the file falls in, by Iceberg's own transform.
 ///
 /// # Errors
@@ -1258,9 +1240,13 @@ fn one_bucket(
             info.has_id() && info.id() == source_id
         })
         .with_context(|| format!("{}: no column of field id {source_id}", local.display()))?;
+    // DuckDB writes the column optional (it declares no NOT NULL), so its definition levels are read
+    // and a null shows as a record without a value.
+    let optional = descriptor.column(leaf).max_def_level() > 0;
     let function = create_transform_function(&transform)?;
     let mut bucket: Option<Datum> = None;
     let mut values = Vec::new();
+    let mut levels = Vec::new();
     for index in 0..reader.num_row_groups() {
         let group = reader.get_row_group(index)?;
         let ColumnReader::ByteArrayColumnReader(mut column) = group.get_column_reader(leaf)? else {
@@ -1271,7 +1257,9 @@ fn one_bucket(
         };
         loop {
             values.clear();
-            let (records, read, _) = column.read_records(8192, None, None, &mut values)?;
+            levels.clear();
+            let (records, read, _) =
+                column.read_records(8192, optional.then_some(&mut levels), None, &mut values)?;
             if records == 0 {
                 break;
             }
