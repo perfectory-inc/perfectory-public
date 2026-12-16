@@ -54,3 +54,23 @@
 - 판정 시험: `spark/tests/test_section_coverage.py`(한 시도의 섹션을 비우면 거부, 그대로면 통과, 코드 변경표로
   이름이 바뀐 시도는 통과, 바뀐 시도를 비우면 거부, 계약·계획 배선), `test_section_coverage_spark.py`(Spark 로
   잰 수와 전체 재생성의 거부).
+
+## 덧붙임 2026-12-16 — 경매 표는 수 비교가 아니라 입력 자체와 맞춘다 (W147)
+
+2026-12-16 00:22Z 부터 `gold.parcel_court_auction` 이 이 한도로 거부됐다(시도 50 의 `court_auction_json`
+1,982 → 1,878 PNU). 줄어든 것은 사실이다: 경매 문서는 빌드 날(UTC)에 진행 중인 회차(`sale_date` 가 그날
+이후)와 매각 결과만 담으므로, 날이 바뀌면 끝난 회차만 있고 매각 결과가 없는 PNU 는 규칙대로 빠진다. 12-10 부터
+12-15 22:00Z 까지 모든 실행이 통과했고, 거부는 날이 바뀐 뒤 첫 실행부터다. 수가 줄어든 비율로는 규칙대로의
+퇴장과 손실을 가를 수 없다 — 숫자 한도가 결과를 추측한다.
+
+1. **경매 두 표(`gold.parcel_court_auction`·`gold.parcel_public_auction`)는 이 관문의 표 목록에서 뺀다.**
+   두 표의 문서는 빌드 시점의 Silver 현재 집합을 필지에 놓은 것(`entries`)이 전부다.
+2. **대신 시도마다 입력 자체와 맞춘다**(`kind_versions_stage::input_pnus_check`,
+   `every_input_pnu_is_built_and_no_other`, 막는 검사). 입력의 모든 PNU 가 비지 않은 섹션으로 지어지고, 입력에
+   없는 PNU 는 하나도 지어지지 않는다. 한도도 예외도 없다. 어긋난 PNU 는 `not built: `·`no input: ` 으로 이름을 댄다.
+3. **판본 커밋(`gold_versions_commit`)은 관문 목록이 이름 댄 표만 판정한다**(`acceptance_gates::judges`).
+   목록과 종류의 검사는 `kind_versions_build` 시험이 묶는다: 입력 검사를 가진 종류는 목록에 없고, 나머지
+   섹션 표는 있다.
+4. **남은 표.** 나머지 섹션 표 11개는 아직 이 수 비교로 판정한다. 각 종류가 "섹션을 채우는 입력 PNU" 를 스스로
+   밝히면 같은 검사로 옮긴다 — `pnu_spools` 는 자리 id 를 읽을 PNU(실거래는 서빙 필지 전부)라 그 대신이 될 수
+   없다. Spark 쪽(`section_coverage.py`)은 호스트 은퇴와 함께 사라진다.

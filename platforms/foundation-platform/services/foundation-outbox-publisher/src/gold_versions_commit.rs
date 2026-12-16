@@ -675,8 +675,13 @@ fn assert_coverage(connection: &Connection, commit: &Commit<'_>) -> anyhow::Resu
         .filter(|column| column.ends_with("_json"))
         .collect();
     // The sections are a by-PNU table's: a table whose key does not start with the PNU serves no
-    // parcel a section.
-    if sections.is_empty() || commit.head.is_none() || commit.key()?.first() != Some(&"pnu") {
+    // parcel a section. A table whose documents are its placed input's PNUs is held to them instead
+    // (`input_pnus_check`, root ADR-0272 addendum): the gate's list does not name it.
+    if sections.is_empty()
+        || commit.head.is_none()
+        || commit.key()?.first() != Some(&"pnu")
+        || !acceptance_gates::judges(COVERAGE_GATE, commit.table)?
+    {
         return Ok(());
     }
     let served = coverage_of(connection, "current_rows", "pnu", &sections)?;

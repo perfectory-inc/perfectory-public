@@ -33,8 +33,8 @@ use serde_json::Value;
 use crate::auction_placement_stage as placement;
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::kind_versions_stage::{
-    elapsed, fill, is_plain, KindVersionsStage, ResultCheck, RowSet, CODE_CHANGE_SOURCE,
-    PARCEL_SOURCE, PLACE_IDS, SPOOL_SQL,
+    elapsed, fill, input_pnus_check, is_plain, KindVersionsStage, ResultCheck, RowSet,
+    CODE_CHANGE_SOURCE, PARCEL_SOURCE, PLACE_IDS, SPOOL_SQL,
 };
 use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
@@ -610,6 +610,8 @@ impl KindVersionsStage for PublicAuctionKind {
             blocking: true,
             samples_sql: Some(repeated_block_keys(table, key, "block_key")),
         }));
+        // The documents are the placed items as of the build (root ADR-0272 addendum).
+        checks.push(input_pnus_check(ENTRIES, self.section_column()));
         checks
     }
 
