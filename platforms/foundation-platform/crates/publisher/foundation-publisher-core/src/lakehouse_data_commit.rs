@@ -22,7 +22,6 @@
 mod commit_line;
 mod rebuild_view;
 pub mod row_account;
-
 pub use row_account::{Reason, RowAccount, Unit, Unkept};
 
 use std::{

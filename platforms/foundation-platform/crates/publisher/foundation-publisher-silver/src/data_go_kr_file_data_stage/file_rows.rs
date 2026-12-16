@@ -1,5 +1,6 @@
-//! Where a file read puts its rows, and what it gives besides them: the records it read and left out, for the
-//! table's row account.
+//! Where a file read puts its rows, and what it gives besides them.
+//!
+//! Besides the rows: the records it read and left out, for the table's row account.
 
 use foundation_publisher_core::lakehouse_data_commit::{Reason, Unkept};
 
@@ -17,7 +18,7 @@ impl FileRows {
     #[must_use]
     pub fn unkept(&self) -> Vec<Unkept> {
         (self.blank > 0)
-            .then(|| Unkept {
+            .then_some(Unkept {
                 code: None,
                 reason: Reason::BLANK_LINE,
                 rows: self.blank,
