@@ -371,9 +371,12 @@ def unblank(env):
 def producers(job_id, platform=None, job_list=None, declaration=None):
     """The lanes here whose runs produce an input of lane `job_id`: the collectors whose jobs' edges end at a node one
     of its edges starts from (job_specs.producers, the host's own answer for `started_by: inputs`), at a source group
-    only where the Bronze slugs their edges name meet (job_specs.feeds_through); and the loads here that write a table
-    it reads as an input (input_tables; the declaration's write grants are each table's one owner), so a load starts
-    after the load it reads, not beside it (W135, coordinator 2026-12-09)."""
+    only where the Bronze slugs their edges name meet (job_specs.feeds_through), or that write a Bronze prefix it reads
+    (contract `write_prefixes` and `read_prefixes`: the graph draws a source's Bronze and its Silver as one node, so a
+    load and its own collector carry the same edge and the graph alone named no producer of
+    legal_dong_code_snapshot_silver, nor the own collector of three more loads; W147, 2026-12-16); and the loads here
+    that write a table it reads as an input (input_tables; the declaration's write grants are each table's one owner),
+    so a load starts after the load it reads, not beside it (W135, coordinator 2026-12-09)."""
     platform = platform or contract()
     job_list = job_list or jobs()
     graph = json.loads(GRAPH.read_text(encoding="utf-8"))
@@ -387,8 +390,14 @@ def producers(job_id, platform=None, job_list=None, declaration=None):
         shared = {edge["to"] for edge in carried_edges(by_id[other], edges)} & inputs
         return bool(shared) and _job_specs().feeds_through(by_id[other], by_id[job_id], edges, kinds, shared)
 
+    reads = platform["collect"]["lanes"].get(job_id, {}).get("read_prefixes", [])
+
+    def writes_what_it_reads(other):
+        return any(read.startswith(write) or write.startswith(read)
+                   for read in reads for write in here[other].get("write_prefixes", []))
+
     collectors = {other for other in here if other != job_id and other in by_id and not started_by_inputs(here[other])
-                  and feeds(other)}
+                  and (feeds(other) or writes_what_it_reads(other))}
     if job_id not in here:
         return sorted(collectors)
     declaration = declaration or lakekeeper_declaration()

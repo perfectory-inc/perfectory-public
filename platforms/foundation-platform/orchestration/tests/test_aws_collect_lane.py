@@ -782,6 +782,17 @@ class TheLaneAsDeclared(unittest.TestCase):
                          ["industrial_land_sale_notice_factoryon_collect", "industrial_land_sale_notice_ilis_collect",
                           "industrial_land_sale_notice_kicox_collect"])
 
+    def test_a_load_starts_on_the_collector_that_writes_the_bronze_it_reads(self):
+        # W147 2026-12-16: the graph draws a source's Bronze and Silver as one node, so the load and its collector carry
+        # the same edge; the contract's prefixes say which collector writes what the load reads.
+        for load, collector in (("legal_dong_code_snapshot_silver", "legal_dong_code_changes"),
+                                ("onbid_public_auction_silver", "onbid_public_auction_collect"),
+                                ("parcel_number_change_history_silver", "parcel_number_change_history"),
+                                ("rt_molit_real_transaction_silver", "data_go_kr_rtms_collect")):
+            with self.subTest(load=load):
+                self.assertIn(collector, collect_lane.producers(load))
+        self.assertIsNone(collect_lane.load_cycle())
+
     def test_every_lane_refreshes_its_keys_through_the_sdk_whatever_its_run_time(self):
         # One platform time limit for every lane (root ADR-0623 §1): the publisher asks the vendor again before the
         # keys expire, so no lane's run time can outlive them (the SDK side: r2/credential_tests.rs).
