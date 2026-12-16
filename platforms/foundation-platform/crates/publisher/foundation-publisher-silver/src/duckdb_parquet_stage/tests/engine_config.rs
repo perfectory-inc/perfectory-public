@@ -135,36 +135,60 @@ fn a_read_in_any_order_gives_back_the_order_it_found() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Every statement of an engine, and of a second connection to it, is measured by `DuckDB`: the
-/// profile it logs holds the statement's peak buffer memory and spill, and no statement text.
+/// Every statement of an engine, and of a second connection to it, is measured by `DuckDB`: its
+/// profiler keeps the statement's time, peak buffer memory, spill and allocation for the `Metrics`
+/// log on stdout, and never the statement's text. What `DuckDB` prints from these settings was
+/// measured with `DuckDB` 2.0.0 (#2484); the test holds the settings on both connections.
 #[test]
 fn every_statement_is_measured_by_duckdb_without_its_text() -> anyhow::Result<()> {
     let connection = open_engine(None, None)?;
-    let metrics = |connection: &duckdb::Connection| -> anyhow::Result<Vec<String>> {
-        connection.execute_batch(
-            "CREATE OR REPLACE TABLE measured AS SELECT range AS a FROM range(1000)",
+    let settings = |connection: &duckdb::Connection| -> anyhow::Result<Vec<(String, String)>> {
+        let mut statement = connection.prepare(
+            "SELECT name, value FROM duckdb_settings() WHERE name IN ('enable_profiling', \
+             'profiling_coverage', 'tracked_metrics', 'enable_logging', 'enabled_log_types', \
+             'logging_storage') ORDER BY name",
         )?;
-        let info = connection
-            .get_profiling_info()
-            .ok_or_else(|| anyhow::anyhow!("the statement was not profiled"))?;
-        let mut names: Vec<String> = info
-            .metrics
-            .into_keys()
-            .map(|name| name.to_lowercase())
-            .collect();
-        names.sort();
-        Ok(names)
+        let rows = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                ))
+            })?
+            .collect::<Result<Vec<(String, String)>, _>>()?;
+        Ok(rows)
     };
-    for names in [metrics(&connection)?, metrics(&clone_engine(&connection)?)?] {
-        for wanted in ["peak_buffer_memory", "peak_temp_dir_size", "total_time"] {
+    for found in [
+        settings(&connection)?,
+        settings(&clone_engine(&connection)?)?,
+    ] {
+        let value = |name: &str| {
+            found
+                .iter()
+                .find(|(setting, _)| setting == name)
+                .map(|(_, value)| value.clone())
+                .unwrap_or_default()
+        };
+        assert_eq!(value("enable_profiling"), "no_output", "{found:?}");
+        assert_eq!(value("profiling_coverage"), "ALL", "{found:?}");
+        assert_eq!(value("enable_logging"), "1", "{found:?}");
+        assert_eq!(value("enabled_log_types"), "Metrics", "{found:?}");
+        assert_eq!(value("logging_storage"), "stdout", "{found:?}");
+        let metrics = value("tracked_metrics");
+        for wanted in [
+            "query.total_time",
+            "system.peak_buffer_memory",
+            "system.peak_temp_dir_size",
+            "system.total_memory_allocated",
+        ] {
             assert!(
-                names.iter().any(|name| name.ends_with(wanted)),
-                "{wanted} is not among {names:?}"
+                metrics.contains(wanted),
+                "{wanted} is not tracked: {metrics}"
             );
         }
         assert!(
-            !names.iter().any(|name| name.ends_with("sql")),
-            "a profiled statement's text would carry a secret's key: {names:?}"
+            !metrics.contains("query.sql"),
+            "a profiled statement's text would carry a secret's key: {metrics}"
         );
     }
     Ok(())

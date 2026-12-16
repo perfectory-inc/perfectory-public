@@ -151,9 +151,10 @@ const STATEMENT_METRICS: &str = "SET enable_profiling = 'no_output'; \
      'system.peak_temp_dir_size', 'system.total_memory_allocated']; \
      CALL enable_logging('Metrics', storage = 'stdout');";
 
-/// A second connection to the engine `connection` is on, measuring its statements as
-/// [`open_engine`]'s does (the profiler's settings are a connection's own; the engine's memory,
-/// threads and spill are the engine's).
+/// A second connection to the engine `connection` is on, measuring its statements too.
+///
+/// The profiler's settings are a connection's own, unlike the engine's memory, threads, spill and
+/// log, so the clone sets them as [`open_engine`] does.
 ///
 /// # Errors
 /// `DuckDB` refuses the connection or a setting.
