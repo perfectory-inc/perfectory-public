@@ -5,7 +5,7 @@ does common.py; acceptance.py opens the session (`measured`) and runs a step on 
 parcels against the sources that describe them); lake-place-inference-shape (what the declared placing rules leave);
 lake-table-history <namespace.table> [column] (a table on each catalog); lake-court-unit-area (whether a court auction
 unit's area text carries the unit's exclusive area); lake-takeover-accounting <old> <new> (each one-side key of the 실거래
-takeover by its cause); lake-filter-attributes <시도> (one 시도's filter table and tiles, ADR-0655). Each step takes the session as its first argument.
+takeover by its cause); lake-filter-attributes <시도[,시도|all...]> (the filter table and tiles, ADR-0655). Each step takes the session as its first argument.
 """
 
 import json
@@ -827,19 +827,41 @@ def step_lake_takeover_accounting(session, old, new, renumbering, current_rows):
     check("takeover accounting: every one-side key has its cause", 0, total_residual)
 
 
-# ADR-0655 (data API, W143): what one 시도's filter table (E1) and its parcel tiles would weigh on today's data, read
-# only. The bands are this measurement's, not a decision: the filter catalog will declare them.
-FILTER_AREA_BANDS = "CASE WHEN area IS NULL THEN NULL WHEN area < 330 THEN 1 WHEN area < 1000 THEN 2 WHEN area < 3300 THEN 3 " \
-                    "WHEN area < 10000 THEN 4 ELSE 5 END"
-FILTER_PRICE_BANDS = "CASE WHEN price IS NULL THEN NULL WHEN price < 100000 THEN 1 WHEN price < 300000 THEN 2 " \
-                     "WHEN price < 1000000 THEN 3 ELSE 4 END"
+# ADR-0655 (data API, W143): what the filter table (E1) and its parcel tiles weigh on today's data, read only. The bands
+# and steps are the filter catalog's (config/filter-catalog.contract.json, decision 4), in the release image.
+FILTER_CATALOG = "/opt/foundation-platform/current/config/filter-catalog.contract.json"
+
+
+def filter_catalog(path=None):
+    """The places section's filters by name, each its x-filter (the column, bands and slider)."""
+    with open(path or FILTER_CATALOG, encoding="utf-8") as file:
+        return {name: p["x-filter"] for name, p in json.load(file)["places"]["properties"].items()}
+
+
+def band_sql(attribute, column):
+    """The band of `column` by the attribute's upper bounds: 1 below the first, n+1 at or above the last."""
+    bounds = attribute["bands"]
+    cases = " ".join(f"WHEN {column} < {b} THEN {i}" for i, b in enumerate(bounds, 1))
+    return f"CASE WHEN {column} IS NULL THEN NULL {cases} ELSE {len(bounds) + 1} END"
+
+
+def step_sql(attribute, column):
+    """The slider step of `column` by the catalog's formula (the places section's $comment): 1..steps."""
+    slider = attribute["slider"]
+    f = (lambda v: f"ln({v})") if slider["scale"] == "log" else (lambda v: f"({v})")
+    lo, hi, count = slider["min"], slider["max"], slider["steps"]
+    value = f"greatest({column}, {lo})" if slider["scale"] == "log" else column
+    return (f"CASE WHEN {column} IS NULL THEN NULL ELSE least({count}, greatest(1, 1 + floor({count} * "
+            f"({f(value)} - {f(lo)}) / ({f(hi)} - {f(lo)}))::INTEGER)) END")
+
+
 # The queries a list and a count would run, each timed FILTER_RUNS times with its parameters drawn from the table.
 FILTER_RUNS = 30
 FILTER_QUERIES = {
     "count: 시군구 + 지목 + 면적": "SELECT count(*) FROM e1 WHERE pnu LIKE '{sigungu}%' AND jimok IN ('08', '09', '05') "
                                "AND area BETWEEN 1000 AND 5000",
-    "count: 시도 + 용도지역 + 공시지가 구간 + 최근 거래": "SELECT count(*) FROM e1 WHERE zone = '{zone}' AND price_band <= 2 "
-                                             "AND last_trade_ym IS NOT NULL",
+    "count: 시도 + 용도지역 + 공시지가 + 최근 거래": "SELECT count(*) FROM e1 WHERE zone = '{zone}' AND price < 300000 "
+                                          "AND last_trade_ym IS NOT NULL",
     "list 50: 읍면동 + 지목": "SELECT place_id, pnu, jimok, area, zone, price FROM e1 WHERE pnu LIKE '{emd}%' "
                           "AND jimok IN ('08', '09') ORDER BY pnu LIMIT 50",
     "list 50: 시도 + 면적 + 건물": "SELECT place_id, pnu, jimok, area FROM e1 WHERE area BETWEEN 3000 AND 20000 "
@@ -850,19 +872,24 @@ FILTER_TILE_PROPERTIES = {
     "pnu": "{'pnu': pnu}",
     "banded": "{'pnu': pnu, 'jimok': jimok, 'area_band': area_band::INTEGER, 'zone': zone, "
               "'price_band': price_band::INTEGER, 'trade_recent': last_trade_ym IS NOT NULL}",
+    "steps": "{'pnu': pnu, 'jimok': jimok, 'area_step': area_step::INTEGER, 'zone': zone, "
+             "'price_step': price_step::INTEGER, 'trade_recent': last_trade_ym IS NOT NULL}",
     "raw": "{'pnu': pnu, 'jimok': jimok, 'area': area::DOUBLE, 'zone': zone, 'price': price::BIGINT, "
            "'last_trade_ym': last_trade_ym}",
 }
 FILTER_TILES = 3  # the densest z14 tiles of the 시도
 
 
-def step_lake_filter_attributes(session, sido, spatial_load):
-    """One 시도's filter table and tiles on today's data, read only (ADR-0655): E1 built from the current polygons and
-    the current rows of the land characteristics (지목·면적), the land use plan (용도지역, the lowest included code as
-    the main one), the individual land price, the real transactions (the latest deal month) and the building register
-    (whether a title row names the PNU), with place_id from the registry when it has a current-row rule; its Parquet
-    size (zstd, ordered by PNU); each FILTER_QUERIES query's p50 and p95 over FILTER_RUNS runs on two threads; and the
-    gzip size of the FILTER_TILES densest z14 tiles with each FILTER_TILE_PROPERTIES set (DuckDB's ST_AsMVT, extent
+def step_lake_filter_attributes(session, scope, spatial_load, catalog=None):
+    """The filter table and tiles on today's data, read only (ADR-0655). `scope` is 시도 codes and `all`, comma-separated;
+    the first is a 시도. For each 시도 (every 시도 of the current polygons when `all` is named), E1 is built from the
+    current polygons' PNUs and the current rows of the land characteristics (지목·면적), the land use plan (용도지역, the
+    lowest included code as the main one), the individual land price, the real transactions (the latest deal month) and
+    the building register (whether a title row names the PNU), with place_id from the registry when it has a
+    current-row rule, and written as its own Parquet (zstd, ordered by PNU): one 시도 at a time, so memory holds one.
+    Then, for each named scope, each FILTER_QUERIES query's p50 and p95 over FILTER_RUNS runs on two threads, over that
+    scope's Parquet files as the service reads them; and, for the first 시도, the gzip size of the FILTER_TILES densest
+    z14 tiles with each FILTER_TILE_PROPERTIES set, the bands and steps the filter catalog's (DuckDB's ST_AsMVT, extent
     4096, unsimplified: the shares compare, the absolute sizes are not the served tiles')."""
     import gzip
     import random
@@ -870,114 +897,158 @@ def step_lake_filter_attributes(session, sido, spatial_load):
     import time
 
     contracts, relation, step = session
-    if not check("the 시도 is two digits", True, bool(sido) and len(sido) == 2 and sido.isdigit()):
+    names = [s.strip() for s in (scope or "").split(",") if s.strip()]
+    if not check("the scope is 시도 codes and all, the first a 시도", True,
+                 bool(names) and all(n == "all" or (len(n) == 2 and n.isdigit()) for n in names) and names[0] != "all"):
         return
+    attributes = filter_catalog(catalog)
     polygons = relation(COVERAGE_POLYGONS)
     if not polygons:
         return
-    inside = f"pnu LIKE '{sido}%'"
-
-    def current(table, columns="*", required=True):
-        rows = current_rows_of(contracts, relation, table, inside, columns) if required or relation(table, False) else None
-        if rows is None:
-            emit(note=f"filter attributes: {table} is left out")
-        return rows
-
-    traits = current("silver.land_characteristic", "pnu, land_category_code, area_m2")
-    plan = current("silver.land_use_plan", "pnu, inclusion_code, zone_code")
-    price = current("silver.land_individual_price", "pnu, base_year, base_month, price_per_m2")
-    deals = current("silver.real_transaction", "pnu, deal_ym", required=False)
-    titles = current("silver.building_register_title", "pnu", required=False)
-    registry = relation("gold.place_id_registry", required=False)
-    registry_rows = None
-    if registry and contracts.get("gold.place_id_registry", {}).get("current_rows_sql"):
-        registry_rows = current_rows_of(contracts, relation, "gold.place_id_registry", f"current_code LIKE '{sido}%'",
-                                        "place_id, current_code")
-    if traits is None or plan is None or price is None:
-        return
-    work = os.environ["WORK"]
-    parquet = f"{work}/e1-{sido}.parquet"
-    for label, sql in (
-            ("filter attributes: spatial", spatial_load),
-            ("filter attributes: the 시도's current polygons",
-             f"CREATE OR REPLACE TEMP TABLE e1_poly AS SELECT DISTINCT ON (pnu) pnu, geometry_wkb FROM {polygons} "
-             f"WHERE sido_code = '{sido}' AND pnu IS NOT NULL AND valid_from_utc = (SELECT max(valid_from_utc) FROM "
-             f"{polygons} WHERE sido_code = '{sido}')"),
-            ("filter attributes: E1",
-             "CREATE OR REPLACE TEMP TABLE e1 AS WITH "
-             f"c AS (SELECT pnu, any_value(lpad(trim(land_category_code), 2, '0')) AS jimok, any_value(area_m2) AS area "
-             f"FROM ({traits}) GROUP BY pnu), "
-             f"z AS (SELECT pnu, min(zone_code) FILTER (WHERE inclusion_code = '1') AS zone FROM ({plan}) GROUP BY pnu), "
-             # The price and its month are strings in Silver (the provider's text): cast for the arg_max and the bands.
-             f"p AS (SELECT pnu, arg_max(TRY_CAST(price_per_m2 AS DOUBLE), TRY_CAST(base_year AS INTEGER) * 100 "
-             f"+ TRY_CAST(base_month AS INTEGER)) AS price FROM ({price}) GROUP BY pnu), "
-             + (f"t AS (SELECT pnu, max(CAST(deal_ym AS VARCHAR)) AS last_trade_ym FROM ({deals}) GROUP BY pnu), "
-                if deals else "t AS (SELECT NULL::VARCHAR AS pnu, NULL::VARCHAR AS last_trade_ym), ")
-             + (f"b AS (SELECT DISTINCT pnu FROM ({titles})), " if titles else "b AS (SELECT NULL::VARCHAR AS pnu), ")
-             + (f"r AS (SELECT current_code AS pnu, any_value(place_id) AS place_id FROM ({registry_rows}) GROUP BY 1) "
-                if registry_rows else "r AS (SELECT NULL::VARCHAR AS pnu, NULL::VARCHAR AS place_id) ")
-             + "SELECT e.pnu, r.place_id, c.jimok, c.area, z.zone, p.price, t.last_trade_ym, b.pnu IS NOT NULL AS "
-             f"has_building, {FILTER_AREA_BANDS} AS area_band, {FILTER_PRICE_BANDS} AS price_band FROM e1_poly e "
-             "LEFT JOIN c USING (pnu) LEFT JOIN z USING (pnu) LEFT JOIN p USING (pnu) LEFT JOIN t USING (pnu) "
-             "LEFT JOIN b USING (pnu) LEFT JOIN r USING (pnu) ORDER BY e.pnu"),
-            ("filter attributes: E1 as Parquet",
-             f"COPY (SELECT * EXCLUDE (area_band, price_band) FROM e1) TO '{parquet}' (FORMAT parquet, COMPRESSION zstd)")):
-        if step(label, sql) is None:
+    sidos = [n for n in names if n != "all"]
+    if "all" in names:
+        every = step("filter attributes: every 시도", f"SELECT DISTINCT sido_code FROM {polygons} "
+                     "WHERE sido_code IS NOT NULL ORDER BY 1")
+        if every is None:
             return
-    shape = step("filter attributes: E1 shape", "SELECT count(*), count(place_id), count(jimok), count(area), "
-                 "count(zone), count(price), count(last_trade_ym), count(*) FILTER (WHERE has_building) FROM e1")
-    if shape is None:
-        return
-    rows, *filled = shape[0]
-    size = os.path.getsize(parquet)
-    emit(note="filter attributes: E1", sido=sido, rows=rows, parquet_bytes=size,
-         bytes_per_row=round(size / rows, 2) if rows else None,
-         filled=dict(zip(("place_id", "jimok", "area", "zone", "price", "last_trade_ym", "has_building"), filled,
-                        strict=True)))
+        sidos += [r[0] for r in every if r[0] not in sidos]
+    work = os.environ["WORK"]
 
-    sigungu = [r[0] for r in step("filter attributes: 시군구", "SELECT DISTINCT substr(pnu, 1, 5) FROM e1") or []]
-    emd = [r[0] for r in step("filter attributes: 읍면동", "SELECT DISTINCT substr(pnu, 1, 8) FROM e1") or []]
-    zones = [r[0] for r in step("filter attributes: 용도지역", "SELECT zone FROM e1 WHERE zone IS NOT NULL GROUP BY 1 "
-                                "ORDER BY count(*) DESC LIMIT 5") or []]
-    if not sigungu or not emd or not zones or step("filter attributes: two threads", "SET threads = 2") is None:
+    def build(sido, with_geometry):
+        """One 시도's E1 as the temp table e1 (with the catalog's bands and steps) and its Parquet path, or None."""
+        inside = f"pnu LIKE '{sido}%'"
+
+        def current(table, columns, required=True):
+            rows = current_rows_of(contracts, relation, table, inside, columns) \
+                if required or relation(table, False) else None
+            if rows is None:
+                emit(note=f"filter attributes: {table} is left out", sido=sido)
+            return rows
+
+        traits = current("silver.land_characteristic", "pnu, land_category_code, area_m2")
+        plan = current("silver.land_use_plan", "pnu, inclusion_code, zone_code")
+        price = current("silver.land_individual_price", "pnu, base_year, base_month, price_per_m2")
+        deals = current("silver.real_transaction", "pnu, deal_ym", required=False)
+        titles = current("silver.building_register_title", "pnu", required=False)
+        registry_rows = None
+        if relation("gold.place_id_registry", required=False) and \
+                contracts.get("gold.place_id_registry", {}).get("current_rows_sql"):
+            registry_rows = current_rows_of(contracts, relation, "gold.place_id_registry",
+                                            f"current_code LIKE '{sido}%'", "place_id, current_code")
+        if traits is None or plan is None or price is None:
+            return None
+        parquet = f"{work}/e1-{sido}.parquet"
+        area, price_attr = attributes["area_m2"], attributes["price_per_m2"]
+        for label, sql in (
+                (f"filter attributes: {sido} current polygons",
+                 f"CREATE OR REPLACE TEMP TABLE e1_poly AS SELECT DISTINCT ON (pnu) pnu"
+                 f"{', geometry_wkb' if with_geometry else ''} FROM {polygons} "
+                 f"WHERE sido_code = '{sido}' AND pnu IS NOT NULL AND valid_from_utc = (SELECT max(valid_from_utc) FROM "
+                 f"{polygons} WHERE sido_code = '{sido}')"),
+                (f"filter attributes: {sido} E1",
+                 "CREATE OR REPLACE TEMP TABLE e1 AS WITH "
+                 f"c AS (SELECT pnu, any_value(lpad(trim(land_category_code), 2, '0')) AS jimok, any_value(area_m2) AS area "
+                 f"FROM ({traits}) GROUP BY pnu), "
+                 f"z AS (SELECT pnu, min(zone_code) FILTER (WHERE inclusion_code = '1') AS zone FROM ({plan}) GROUP BY pnu), "
+                 # The price and its month are strings in Silver (the provider's text): cast for the arg_max and the bands.
+                 f"p AS (SELECT pnu, arg_max(TRY_CAST(price_per_m2 AS DOUBLE), TRY_CAST(base_year AS INTEGER) * 100 "
+                 f"+ TRY_CAST(base_month AS INTEGER)) AS price FROM ({price}) GROUP BY pnu), "
+                 + (f"t AS (SELECT pnu, max(CAST(deal_ym AS VARCHAR)) AS last_trade_ym FROM ({deals}) GROUP BY pnu), "
+                    if deals else "t AS (SELECT NULL::VARCHAR AS pnu, NULL::VARCHAR AS last_trade_ym), ")
+                 + (f"b AS (SELECT DISTINCT pnu FROM ({titles})), " if titles else "b AS (SELECT NULL::VARCHAR AS pnu), ")
+                 + (f"r AS (SELECT current_code AS pnu, any_value(place_id) AS place_id FROM ({registry_rows}) GROUP BY 1) "
+                    if registry_rows else "r AS (SELECT NULL::VARCHAR AS pnu, NULL::VARCHAR AS place_id) ")
+                 + "SELECT e.pnu, r.place_id, c.jimok, c.area, z.zone, p.price, t.last_trade_ym, b.pnu IS NOT NULL AS "
+                 f"has_building, {band_sql(area, 'c.area')} AS area_band, {band_sql(price_attr, 'p.price')} AS price_band, "
+                 f"{step_sql(area, 'c.area')} AS area_step, {step_sql(price_attr, 'p.price')} AS price_step FROM e1_poly e "
+                 "LEFT JOIN c USING (pnu) LEFT JOIN z USING (pnu) LEFT JOIN p USING (pnu) LEFT JOIN t USING (pnu) "
+                 "LEFT JOIN b USING (pnu) LEFT JOIN r USING (pnu) ORDER BY e.pnu"),
+                (f"filter attributes: {sido} E1 as Parquet",
+                 f"COPY (SELECT * EXCLUDE (area_band, price_band, area_step, price_step) FROM e1) TO '{parquet}' "
+                 "(FORMAT parquet, COMPRESSION zstd)")):
+            if step(label, sql) is None:
+                return None
+        shape = step(f"filter attributes: {sido} E1 shape", "SELECT count(*), count(place_id), count(jimok), count(area), "
+                     "count(zone), count(price), count(last_trade_ym), count(*) FILTER (WHERE has_building) FROM e1")
+        if shape is None:
+            return None
+        rows, *filled = shape[0]
+        size = os.path.getsize(parquet)
+        emit(note="filter attributes: E1", sido=sido, rows=rows, parquet_bytes=size,
+             bytes_per_row=round(size / rows, 2) if rows else None,
+             filled=dict(zip(("place_id", "jimok", "area", "zone", "price", "last_trade_ym", "has_building"), filled,
+                            strict=True)))
+        return parquet
+
+    def tiles(sido):
+        """The first 시도's densest z14 tiles with each property set; False when a step fails."""
+        # z14 tile of a polygon's box centre (EPSG:4326, the column's SRID), the densest first.
+        found = step("filter attributes: densest z14 tiles",
+                     "SELECT x, y, count(*) FROM (SELECT floor((ST_X(c) + 180) / 360 * 16384)::INT AS x, "
+                     "floor((1 - ln(tan(radians(ST_Y(c))) + 1 / cos(radians(ST_Y(c)))) / pi()) / 2 * 16384)::INT AS y "
+                     "FROM (SELECT ST_Centroid(ST_Envelope(ST_GeomFromWKB(geometry_wkb))) AS c FROM e1_poly)) "
+                     f"GROUP BY ALL ORDER BY 3 DESC LIMIT {FILTER_TILES}")
+        if found is None:
+            return False
+        sizes = []
+        for x, y, parcels in found:
+            tile = {"z": 14, "x": x, "y": y, "parcels": parcels}
+            for name, properties in FILTER_TILE_PROPERTIES.items():
+                blob = step(f"filter attributes: tile {x}/{y} {name}",
+                            f"SELECT ST_AsMVT(f, 'parcels') FROM (SELECT {properties[:-1]}, 'geom': ST_AsMVTGeom("
+                            "ST_Transform(ST_GeomFromWKB(geometry_wkb), 'EPSG:4326', 'EPSG:3857', always_xy := true), "
+                            f"ST_Extent(ST_TileEnvelope(14, {x}, {y})), 4096, 64, true)}} AS f FROM e1_poly JOIN e1 "
+                            f"USING (pnu) WHERE ST_Intersects(ST_Transform(ST_GeomFromWKB(geometry_wkb), 'EPSG:4326', "
+                            f"'EPSG:3857', always_xy := true), ST_TileEnvelope(14, {x}, {y})))")
+                if blob is None:
+                    return False
+                tile[f"{name}_gzip_bytes"] = len(gzip.compress(bytes(blob[0][0] or b""), 6))
+            for name in FILTER_TILE_PROPERTIES:
+                if name != "pnu":
+                    tile[f"{name}_growth_pct"] = round(
+                        (tile[f"{name}_gzip_bytes"] / tile["pnu_gzip_bytes"] - 1) * 100, 1) \
+                        if tile["pnu_gzip_bytes"] else None
+            sizes.append(tile)
+        emit(note="filter attributes: tiles", sido=sido, tiles=sizes)
+        return True
+
+    if step("filter attributes: spatial", spatial_load) is None:
+        return
+    files = {}
+    for index, sido in enumerate(sidos):
+        parquet = build(sido, with_geometry=index == 0)
+        if parquet is None:
+            return
+        files[sido] = parquet
+        if index == 0 and not tiles(sido):
+            return
+    if step("filter attributes: the last 시도's tables go", "DROP TABLE IF EXISTS e1; DROP TABLE IF EXISTS e1_poly") is None \
+            or step("filter attributes: two threads", "SET threads = 2") is None:
         return
     draw = random.Random(655)
-    timings = {}
-    for name, template in FILTER_QUERIES.items():
-        took = []
-        for _ in range(FILTER_RUNS):
-            sql = template.format(sigungu=draw.choice(sigungu), emd=draw.choice(emd), zone=draw.choice(zones))
-            started = time.perf_counter()
-            if step(f"filter attributes: {name}", sql) is None:
-                return
-            took.append((time.perf_counter() - started) * 1000)
-        took.sort()
-        timings[name] = {"p50_ms": round(statistics.median(took), 1), "p95_ms": round(took[int(0.95 * len(took)) - 1], 1)}
-    emit(note="filter attributes: queries", sido=sido, runs=FILTER_RUNS, threads=2, timings=timings)
-
-    # z14 tile of a polygon's box centre (EPSG:4326, the column's SRID), the densest first.
-    tiles = step("filter attributes: densest z14 tiles",
-                 "SELECT x, y, count(*) FROM (SELECT floor((ST_X(c) + 180) / 360 * 16384)::INT AS x, "
-                 "floor((1 - ln(tan(radians(ST_Y(c))) + 1 / cos(radians(ST_Y(c)))) / pi()) / 2 * 16384)::INT AS y "
-                 "FROM (SELECT ST_Centroid(ST_Envelope(ST_GeomFromWKB(geometry_wkb))) AS c FROM e1_poly)) "
-                 f"GROUP BY ALL ORDER BY 3 DESC LIMIT {FILTER_TILES}")
-    if tiles is None:
-        return
-    sizes = []
-    for x, y, parcels in tiles:
-        tile = {"z": 14, "x": x, "y": y, "parcels": parcels}
-        for name, properties in FILTER_TILE_PROPERTIES.items():
-            blob = step(f"filter attributes: tile {x}/{y} {name}",
-                        f"SELECT ST_AsMVT(f, 'parcels') FROM (SELECT {properties[:-1]}, 'geom': ST_AsMVTGeom("
-                        "ST_Transform(ST_GeomFromWKB(geometry_wkb), 'EPSG:4326', 'EPSG:3857', always_xy := true), "
-                        f"ST_Extent(ST_TileEnvelope(14, {x}, {y})), 4096, 64, true)}} AS f FROM e1_poly JOIN e1 USING (pnu) "
-                        f"WHERE ST_Intersects(ST_Transform(ST_GeomFromWKB(geometry_wkb), 'EPSG:4326', 'EPSG:3857', "
-                        f"always_xy := true), ST_TileEnvelope(14, {x}, {y})))")
-            if blob is None:
-                return
-            tile[f"{name}_gzip_bytes"] = len(gzip.compress(bytes(blob[0][0] or b""), 6))
-        for name in ("banded", "raw"):
-            tile[f"{name}_growth_pct"] = round((tile[f"{name}_gzip_bytes"] / tile["pnu_gzip_bytes"] - 1) * 100, 1) \
-                if tile["pnu_gzip_bytes"] else None
-        sizes.append(tile)
-    emit(note="filter attributes: tiles", sido=sido, tiles=sizes)
+    for name in names:
+        chosen = list(files.values()) if name == "all" else [files[name]]
+        listed = ", ".join(f"'{f}'" for f in chosen)
+        if step(f"filter attributes: {name} files", f"CREATE OR REPLACE TEMP VIEW e1 AS SELECT * FROM "
+                f"read_parquet([{listed}])") is None:
+            return
+        sigungu = [r[0] for r in step("filter attributes: 시군구", "SELECT DISTINCT substr(pnu, 1, 5) FROM e1") or []]
+        emd = [r[0] for r in step("filter attributes: 읍면동", "SELECT DISTINCT substr(pnu, 1, 8) FROM e1") or []]
+        zones = [r[0] for r in step("filter attributes: 용도지역", "SELECT zone FROM e1 WHERE zone IS NOT NULL GROUP BY 1 "
+                                    "ORDER BY count(*) DESC LIMIT 5") or []]
+        if not sigungu or not emd or not zones:
+            return
+        timings = {}
+        for query, template in FILTER_QUERIES.items():
+            took = []
+            for _ in range(FILTER_RUNS):
+                sql = template.format(sigungu=draw.choice(sigungu), emd=draw.choice(emd), zone=draw.choice(zones))
+                started = time.perf_counter()
+                if step(f"filter attributes: {query}", sql) is None:
+                    return
+                took.append((time.perf_counter() - started) * 1000)
+            took.sort()
+            timings[query] = {"p50_ms": round(statistics.median(took), 1),
+                              "p95_ms": round(took[int(0.95 * len(took)) - 1], 1)}
+        emit(note="filter attributes: queries", scope=name, sido_count=len(chosen), runs=FILTER_RUNS, threads=2,
+             parquet_bytes=sum(os.path.getsize(f) for f in chosen), timings=timings)

@@ -7,7 +7,8 @@ lake-compare <basin namespace.table> <lakekeeper namespace.table> [시도 code] 
 lake-takeover-accounting <basin namespace.table> <lakekeeper namespace.table> (each one-side key of the 실거래 takeover
 by its cause, W129);
 lake-release-sets [moved|namespace.table,...] [skip] (the releases each catalog holds of each table, T17's first check);
-lake-filter-attributes <시도> (one 시도's filter table, its queries' timings and its tiles' sizes, ADR-0655).
+lake-filter-attributes <시도[,시도|all...]> (the filter table per 시도, its queries' timings per scope and the first 시도's tiles'
+sizes, ADR-0655).
 The tables the steps make live in ACCEPTANCE_NAMESPACE only, never in a namespace the
 warehouse declares, and
 lake-probe-drop removes that namespace with every table and file in it right after, so the reconciler finds no drift.
@@ -1304,7 +1305,7 @@ STEPS = {
     "lake-place-inference-shape": lambda: measured(measure.step_lake_place_inference_shape),
     "lake-table-history": lambda table, group=None: measured(measure.step_lake_table_history, table, group),
     "lake-court-unit-area": lambda: measured(measure.step_lake_court_unit_area),
-    "lake-filter-attributes": lambda sido: measured(measure.step_lake_filter_attributes, sido,
+    "lake-filter-attributes": lambda scope: measured(measure.step_lake_filter_attributes, scope,
                                                     extension_load_sql("spatial")),
     "lake-mints": lambda count, workers="50", table="silver.w109_smoke": step_lake_mints(count, workers, table),
     "lake-migrate": lambda source: step_lake_migrate(source),
