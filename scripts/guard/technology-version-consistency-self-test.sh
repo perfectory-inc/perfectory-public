@@ -136,6 +136,18 @@ fi
 sed -i "s/\"typescript\": \"0.0.1\"/\"typescript\": \"$typescript_pin\"/" \
   "$fixture/platforms/foundation-platform/services/foundation-profile-gateway/package.json"
 
+# DuckDB's Python pins follow the engine version of the extension files (duckdb-extensions.contract.json).
+duckdb_version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["duckdb_version"].removeprefix("v"))' \
+  "$root/platforms/foundation-platform/infra/lakehouse/contracts/duckdb-extensions.contract.json" | tr -d '\r')"
+mkdir -p "$fixture/probes"
+printf '%s\n' "duckdb==$duckdb_version" > "$fixture/probes/requirements-a.in"
+git -C "$fixture" add .
+bash "$checker" "$fixture" >/dev/null
+sed -i "s/duckdb==$duckdb_version/duckdb==0.0.1/" "$fixture/probes/requirements-a.in"
+expect_refused "a DuckDB Python pin other than the extension files' engine"
+sed -i "s/duckdb==0.0.1/duckdb==$duckdb_version/" "$fixture/probes/requirements-a.in"
+git -C "$fixture" add -A
+
 # Root ADR-0572: the pnpm pin's copies outside the manifests.
 mkdir -p "$fixture/.github/workflows" "$fixture/tools/verify-image"
 printf '%s\n' 'jobs:' '  a:' '    steps:' '      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6' '        with:' "          version: $pnpm_pin" > "$fixture/.github/workflows/a.yml"

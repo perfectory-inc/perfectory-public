@@ -246,10 +246,11 @@ def step_loop(seconds):
 # ---- the warehouse's tests (T3, T4, T5, T7/T31, T9, T11a, T13, T14, T33, T36) ------------------------------
 # These need the warehouse and third-party clients: PyIceberg (REST + OAuth2 + vended credentials), DuckDB (ATTACH
 # with an OAuth2 secret) and boto3 (raw S3 calls with the vended credentials). They are installed into the task's
-# scratch volume at the start of the step, pinned. Every table here is a dev _smoke table of silver.
+# scratch volume at the start of the step, by hash (requirements-canary.in, compiled by uv; the canary mounts this
+# directory at /probes). Every table here is a dev _smoke table of silver.
 
 SITE = "/work/site"
-PACKAGES = ("pyiceberg[pyarrow]==0.12.0", "duckdb==2.0.0", "boto3==1.44.12")
+REQUIREMENTS = "/probes/requirements-canary.txt"
 SMOKE = ("w109_smoke", "w109_smoke_versions", "w109_smoke_history", "w109_smoke_drop", "w109_smoke_escape")
 # The dev declaration the grants are generated from: what each lane writes and reads.
 DECLARED = {"lane-a": {"w109_smoke": "write", "w109_smoke_history": "write", "w109_smoke_escape": "write",
@@ -265,7 +266,7 @@ def deps():
     os.environ["TMPDIR"] = "/work/tmp"
     if not os.path.isdir(SITE):
         subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--no-cache-dir",
-                        "--target", SITE, *PACKAGES], check=True, stdout=subprocess.DEVNULL,
+                        "--require-hashes", "--target", SITE, "-r", REQUIREMENTS], check=True, stdout=subprocess.DEVNULL,
                        env={**os.environ, "HOME": "/work", "PIP_CACHE_DIR": "/work/cache"})
     if SITE not in sys.path:
         sys.path.insert(0, SITE)
