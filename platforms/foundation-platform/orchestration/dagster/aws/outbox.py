@@ -6,9 +6,9 @@
   starts when a collector's data version changes (definitions.inputs_changed(), ADR-0623 §1-2), never by a schedule,
   and the code server, whose role reads no job's secret (infra/aws dagster.tf), never polls the database;
 - its run, under the contract's outbox role and a collect size class, runs the publisher's publish-outbox-once through
-  Dagster Pipes (PipesSubprocessClient, as a lane's command) with the database role and no object storage: the events
-  whose delivery writes objects stay pending and visible until the manifest is an asset (§3); the lease, the retries
-  and the quarantine stay foundation-outbox's;
+  Dagster Pipes (PipesSubprocessClient, as a lane's command) with the database role and no object storage: it writes no
+  object, the tile release writes the runtime manifest (§3, addendum 2026-12-16); the lease, the retries and the
+  quarantine stay foundation-outbox's;
 - one automation sensor at the platform contract's interval (root ADR-0630 §2), whose runs carry that role and size;
 - the command reports what its tick delivered, retried and quarantined and what it left pending and held, into the
   materialization, and the check `outbox_drains` warns when a row was quarantined or pending grew since the run
@@ -84,11 +84,10 @@ def database_url(platform):
 
 
 def environment(url):
-    """The publisher's environment: the database role and no object storage (ADR-0636 §2)."""
+    """The publisher's environment: the database role and no object storage (ADR-0636 §2-3)."""
     return {
         "FOUNDATION_PLATFORM_RUNTIME_ENV": "production",
         "FOUNDATION_PLATFORM_EXECUTION_CONTEXT": "service",
-        "FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER": "none",
         "DATABASE_URL": url,
     }
 

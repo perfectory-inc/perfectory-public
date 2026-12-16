@@ -8,6 +8,9 @@ const policy = connectionContract.vector_tile_gateway;
 // Root ADR-0650: a unit listed here also serves /<source>/p<N>/z/x/y, its base archive under patch archive N.
 const patches = policy.patches;
 const patchSegment = new RegExp(`^${patches.path_segment_prefix}([1-9][0-9]*)$`);
+// Root ADR-0254 §2: the active v2 runtime manifest, the pointer object the AWS asset tiles/runtime-manifest writes
+// (root ADR-0636 §3), at a path no tile address can take.
+const runtimeManifest = policy.runtime_manifest;
 const connection = connectionContract.connections[policy.connection as keyof typeof connectionContract.connections];
 const expectedValues: Readonly<Record<string, string>> = connection.expected_values;
 const objectRoot = expectedValues[policy.object_key.root.expected_value];
@@ -217,9 +220,15 @@ function clientResponse(
   });
 }
 
-async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-  const tile = canonicalTile(new URL(request.url));
-  if (tile === null) return new Response(null, { status: 404 });
+interface Admitted {
+  bucket: Pick<R2Bucket, "get">;
+  origin: string | null;
+  allowed: ReadonlySet<string>;
+}
+
+/// What every route asks before it reads: the method, the Worker's settings, the request's origin (a preflight is
+/// answered here) and the visitor's allowance. A Response is the answer; otherwise what the route reads with.
+async function admit(request: Request, env: Env): Promise<Response | Admitted> {
   if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
     return new Response(null, { status: 405, headers: { Allow: "GET, HEAD, OPTIONS" } });
   }
@@ -256,6 +265,31 @@ async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Pro
   if (await visitorSpent(request, env[visitorRateLimitBinding], env[policy.load_token_binding])) {
     return tooManyRequests(corsHeaders(origin, allowed));
   }
+  return { bucket, origin, allowed };
+}
+
+/// The runtime manifest as its pointer object holds it: it moves with every publication, so the client asks
+/// again each time (contract runtime_manifest.cache_control) and an unchanged one is a 304 by its ETag.
+async function fetchRuntimeManifest(request: Request, env: Env): Promise<Response> {
+  const admitted = await admit(request, env);
+  if (admitted instanceof Response) return admitted;
+  const { bucket, origin, allowed } = admitted;
+  const object = await bucket.get(runtimeManifest.object_key);
+  if (object === null || !("body" in object)) return new Response(null, { status: 404, headers: corsHeaders(origin, allowed) });
+  const headers = new Headers({
+    "Content-Type": runtimeManifest.content_type,
+    ETag: object.httpEtag,
+    "X-Content-Type-Options": "nosniff",
+  });
+  return clientResponse(new Response(object.body, { headers }), request, origin, allowed, runtimeManifest.cache_control);
+}
+
+async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const tile = canonicalTile(new URL(request.url));
+  if (tile === null) return new Response(null, { status: 404 });
+  const admitted = await admit(request, env);
+  if (admitted instanceof Response) return admitted;
+  const { bucket, origin, allowed } = admitted;
 
   let key = `${objectRoot}/${tile.sourceId}${policy.object_key.suffix}`;
   // The revision keys out entries stored under older response headers (contract cache_key_revision).
@@ -326,7 +360,9 @@ async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Pro
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     try {
-      return await fetchTile(request, env, ctx);
+      return new URL(request.url).pathname === runtimeManifest.path
+        ? await fetchRuntimeManifest(request, env)
+        : await fetchTile(request, env, ctx);
     } catch (error) {
       return new Response(null, { status: error instanceof MissingArchive ? 404 : 500 });
     }

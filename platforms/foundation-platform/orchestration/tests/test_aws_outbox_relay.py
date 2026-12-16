@@ -2,8 +2,8 @@
 orchestration/dagster/aws/outbox.py, infra/aws/outbox.tf).
 
 What failing this prevents (root ADR-0001): the AWS lanes' Bronze writes add orphan_candidate.displaced rows to RDS's
-catalog.outbox_event, and on 2026-12-02 nothing there delivered them; and a relay with no object storage that marks a
-manifest event published without writing the manifest.
+catalog.outbox_event, and on 2026-12-02 nothing there delivered them; and a relay that writes objects beside the tile
+release, the runtime manifest's one writer (ADR-0636 §3, addendum 2026-12-16).
 
 The Dagster wiring is loaded with Dagster where it is installed (CI), and skipped elsewhere.
 """
@@ -56,9 +56,8 @@ class TheRunReadsTheDatabaseAndNoObjectStorage(unittest.TestCase):
         self.assertIn("local.contract.outbox.role", aws_stack.references(aws_stack.body("aws_iam_role.outbox_relay")))
         self.assertIn("local.contract.ecs.run_role_path", aws_stack.references(aws_stack.body("aws_iam_role.outbox_relay")))
 
-    def test_the_publisher_gets_no_object_storage_so_the_object_writing_events_stay_pending(self):
+    def test_the_publisher_gets_no_object_storage_so_it_writes_no_object(self):
         env = outbox.environment("postgres://synthetic")
-        self.assertEqual(env["FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER"], "none")
         self.assertFalse([name for name in env if "R2" in name or "LAKEHOUSE" in name or "TILE" in name])
 
 
@@ -85,7 +84,7 @@ class TheRelayIsAnAssetAfterTheCollectors(unittest.TestCase):
             self.assertTrue(result.success)
             seen = json.loads(record.read_text(encoding="utf-8"))
         self.assertEqual(seen["argv"], [outbox.COMMAND])
-        self.assertEqual(seen["env"]["FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER"], "none")
+        self.assertNotIn("FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER", seen["env"])
         self.assertEqual(seen["env"]["DATABASE_URL"], "postgres://synthetic")
         self.assertEqual([event.asset_key for event in result.get_asset_materialization_events()], [spec.key])
 

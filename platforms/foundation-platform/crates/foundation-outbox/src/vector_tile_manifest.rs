@@ -1,8 +1,9 @@
 //! Writing the active v2 runtime manifest for the tile edge (root ADR-0254).
+//!
+//! Its one writer is the tile release that promotes a manifest (root ADR-0636 §3, addendum
+//! 2026-12-16): [`publish_active_runtime_manifest`] after every release run, under one lock, so the
+//! objects always hold the manifest Catalog marks active, never an older one written late.
 
-use std::sync::Arc;
-
-use async_trait::async_trait;
 use catalog_application::ports::CatalogRepository;
 use catalog_infrastructure::PgCatalogRepository;
 use foundation_contracts::catalog::VectorTileRuntimeManifestResponse;
@@ -15,171 +16,105 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    broadcaster::{EventBroadcaster, EventEnvelope},
     errors::PublishError,
     object_storage::{ObjectStorageService, ObjectWriteMode, PutObjectRequest},
 };
 
 const MANIFEST_POINTER_CONTENT_TYPE: &str = "application/json";
 const MANIFEST_POINTER_CACHE_CONTROL: &str = "no-cache, max-age=0";
-/// Root ADR-0254: a complete v2 runtime manifest became the active one.
-const RUNTIME_PUBLISHED_EVENT_TYPE: &str = "catalog.vector_tile_runtime_manifest.published.v2";
 /// The immutable copy of one runtime manifest: its id names it, so it never changes.
 const RUNTIME_COPY_CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
-/// The events whose delivery writes objects (the runtime manifest).
+/// The transaction lock every write of the runtime manifest objects holds: two units released at
+/// once write one after the other, each the manifest active when it holds the lock.
+const WRITE_LOCK: &str = "catalog.vector_tile_runtime_manifest.objects";
+
+/// The runtime manifest a release wrote for the tile edge.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WrittenRuntimeManifest {
+    /// The manifest's id (its immutable copy's name).
+    pub manifest_id: Uuid,
+    /// Its generation in Catalog.
+    pub manifest_generation: u64,
+    /// The SHA-256 of the bytes written.
+    pub sha256: String,
+}
+
+/// Writes the manifest Catalog marks active to `storage` (root ADR-0254 §1), holding
+/// [`WRITE_LOCK`] from before it reads it until both objects are written. `None` when no manifest
+/// is active yet. A run again writes the same bytes, so a release that failed after its promotion
+/// and before this write repairs the objects when it runs again.
 ///
-/// A publisher with no object storage leaves them pending, visible, rather than deliver them without their
-/// effect (root ADR-0636 §2).
-pub const OBJECT_WRITING_EVENT_TYPES: [&str; 1] = [RUNTIME_PUBLISHED_EVENT_TYPE];
-
-#[derive(Clone)]
-#[allow(clippy::module_name_repetitions)]
-/// Postgres-backed reader of the active runtime manifest.
-pub struct PgVectorTileManifestReader {
-    pool: PgPool,
+/// # Errors
+///
+/// Returns `PublishError` when Catalog cannot be read or locked, or an object cannot be written.
+pub async fn publish_active_runtime_manifest(
+    pool: &PgPool,
+    storage: &dyn ObjectStorageService,
+) -> Result<Option<WrittenRuntimeManifest>, PublishError> {
+    let infrastructure = |error: sqlx::Error| PublishError::Infrastructure(error.to_string());
+    let mut lock = pool.begin().await.map_err(infrastructure)?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(WRITE_LOCK)
+        .execute(&mut *lock)
+        .await
+        .map_err(infrastructure)?;
+    let active = PgCatalogRepository::new(pool.clone())
+        .get_active_vector_tile_runtime_manifest()
+        .await
+        .map_err(|error| PublishError::Infrastructure(error.to_string()))?
+        .map(VectorTileRuntimeManifestResponse::from);
+    let Some(manifest) = active else {
+        lock.rollback().await.map_err(infrastructure)?;
+        return Ok(None);
+    };
+    let sha256 = write_runtime_manifest(storage, &manifest).await?;
+    lock.commit().await.map_err(infrastructure)?;
+    Ok(Some(WrittenRuntimeManifest {
+        manifest_id: manifest.current_version,
+        manifest_generation: manifest.manifest_generation,
+        sha256,
+    }))
 }
 
-impl PgVectorTileManifestReader {
-    /// Creates a Postgres-backed manifest reader.
-    #[must_use]
-    pub const fn new(pool: PgPool) -> Self {
-        Self { pool }
+/// Writes `manifest` for the tile edge (root ADR-0254 §1): create-only under its id
+/// (`vector_tile_runtime_manifest_object_key`), then the pointer the edge serves. Returns the bytes'
+/// SHA-256.
+///
+/// # Errors
+///
+/// Returns `PublishError` when the manifest cannot be encoded or an object cannot be written.
+pub async fn write_runtime_manifest(
+    storage: &dyn ObjectStorageService,
+    manifest: &VectorTileRuntimeManifestResponse,
+) -> Result<String, PublishError> {
+    let body = serde_json::to_vec(manifest)
+        .map_err(|error| PublishError::Broadcaster(error.to_string()))?;
+    let sha256 = format!("{:x}", Sha256::digest(&body));
+    let copy = PutObjectRequest {
+        key: vector_tile_runtime_manifest_object_key(VectorTileRuntimeManifestId::new(
+            manifest.current_version,
+        )),
+        body: body.clone(),
+        content_type: MANIFEST_POINTER_CONTENT_TYPE.to_owned(),
+        cache_control: RUNTIME_COPY_CACHE_CONTROL.to_owned(),
+        write_mode: ObjectWriteMode::CreateOnly,
+        sha256: Some(sha256.clone()),
+    };
+    match storage.put_object(copy).await {
+        // Written before: the copy is derived from the immutable manifest row, so it is the same.
+        Ok(()) | Err(PublishError::ObjectAlreadyExists { .. }) => {}
+        Err(error) => return Err(error),
     }
-}
-
-#[async_trait]
-/// Reads the v2 runtime manifest Catalog marks active, in the shape the API serves (root ADR-0254).
-pub trait RuntimeManifestReader: Send + Sync {
-    /// Returns the active v2 runtime manifest, or `None` when none was published.
-    ///
-    /// # Errors
-    ///
-    /// Returns `PublishError` when Catalog storage cannot be read.
-    async fn get_active_runtime_manifest(
-        &self,
-    ) -> Result<Option<VectorTileRuntimeManifestResponse>, PublishError>;
-}
-
-#[async_trait]
-impl RuntimeManifestReader for PgVectorTileManifestReader {
-    async fn get_active_runtime_manifest(
-        &self,
-    ) -> Result<Option<VectorTileRuntimeManifestResponse>, PublishError> {
-        let manifest = PgCatalogRepository::new(self.pool.clone())
-            .get_active_vector_tile_runtime_manifest()
-            .await
-            .map_err(|error| PublishError::Infrastructure(error.to_string()))?;
-        Ok(manifest.map(VectorTileRuntimeManifestResponse::from))
-    }
-}
-
-#[derive(Clone)]
-#[allow(clippy::module_name_repetitions)]
-/// Catalog event broadcaster that writes each active v2 runtime manifest to the tile edge's bucket.
-pub struct CatalogEventBroadcaster {
-    reader: Arc<dyn RuntimeManifestReader>,
-    storage: Arc<dyn ObjectStorageService>,
-    fallback: Arc<dyn EventBroadcaster>,
-}
-
-impl CatalogEventBroadcaster {
-    /// Root ADR-0254: on every runtime manifest publication, write the active v2 manifest to
-    /// `storage` — create-only under its id (`vector_tile_runtime_manifest_object_key`) and as the
-    /// pointer the tile edge serves — before the event goes on to `fallback`. Other events go
-    /// straight to `fallback`.
-    #[must_use]
-    pub fn new(
-        reader: Arc<dyn RuntimeManifestReader>,
-        storage: Arc<dyn ObjectStorageService>,
-        fallback: Arc<dyn EventBroadcaster>,
-    ) -> Self {
-        Self {
-            reader,
-            storage,
-            fallback,
-        }
-    }
-
-    async fn publish_runtime_manifest(&self, event: &EventEnvelope) -> Result<(), PublishError> {
-        let event_manifest_id = event_manifest_id(event)?;
-        let active = self
-            .reader
-            .get_active_runtime_manifest()
-            .await?
-            .ok_or_else(|| {
-                PublishError::Infrastructure(
-                    "no active v2 runtime manifest while writing its published event".to_owned(),
-                )
-            })?;
-        if active.current_version != event_manifest_id {
-            // A later publication is active; its own event writes it. Nothing older replaces it.
-            tracing::warn!(
-                event_id = %event.event_id,
-                event_manifest_id = %event_manifest_id,
-                active_manifest_id = %active.current_version,
-                "skipping a superseded runtime manifest publication"
-            );
-            return self.fallback.publish(event).await;
-        }
-        let body = serde_json::to_vec(&active)
-            .map_err(|error| PublishError::Broadcaster(error.to_string()))?;
-        let sha256 = format!("{:x}", Sha256::digest(&body));
-        let copy = PutObjectRequest {
-            key: vector_tile_runtime_manifest_object_key(VectorTileRuntimeManifestId::new(
-                event_manifest_id,
-            )),
-            body: body.clone(),
+    storage
+        .put_object(PutObjectRequest {
+            key: VECTOR_TILE_RUNTIME_MANIFEST_POINTER_OBJECT_KEY.to_owned(),
+            body,
             content_type: MANIFEST_POINTER_CONTENT_TYPE.to_owned(),
-            cache_control: RUNTIME_COPY_CACHE_CONTROL.to_owned(),
-            write_mode: ObjectWriteMode::CreateOnly,
+            cache_control: MANIFEST_POINTER_CACHE_CONTROL.to_owned(),
+            // The pointer moves with every publication.
+            write_mode: ObjectWriteMode::OverwriteAllowed,
             sha256: Some(sha256.clone()),
-        };
-        match self.storage.put_object(copy).await {
-            // A retried event: the copy is derived from the immutable manifest row, so it is the same.
-            Ok(()) | Err(PublishError::ObjectAlreadyExists { .. }) => {}
-            Err(error) => return Err(error),
-        }
-        self.storage
-            .put_object(PutObjectRequest {
-                key: VECTOR_TILE_RUNTIME_MANIFEST_POINTER_OBJECT_KEY.to_owned(),
-                body,
-                content_type: MANIFEST_POINTER_CONTENT_TYPE.to_owned(),
-                cache_control: MANIFEST_POINTER_CACHE_CONTROL.to_owned(),
-                // The pointer moves with every publication.
-                write_mode: ObjectWriteMode::OverwriteAllowed,
-                sha256: Some(sha256),
-            })
-            .await?;
-        self.fallback.publish(event).await
-    }
-}
-
-#[async_trait]
-impl EventBroadcaster for CatalogEventBroadcaster {
-    async fn publish(&self, event: &EventEnvelope) -> Result<(), PublishError> {
-        if event.event_type == RUNTIME_PUBLISHED_EVENT_TYPE {
-            self.publish_runtime_manifest(event).await
-        } else {
-            self.fallback.publish(event).await
-        }
-    }
-}
-
-fn event_manifest_id(event: &EventEnvelope) -> Result<Uuid, PublishError> {
-    let raw_manifest_id = event
-        .payload
-        .get("manifest_id")
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| {
-            PublishError::Broadcaster(format!(
-                "{} payload is missing manifest_id",
-                event.event_type
-            ))
-        })?;
-    Uuid::parse_str(raw_manifest_id).map_err(|error| {
-        PublishError::Broadcaster(format!(
-            "{} payload has invalid manifest_id {raw_manifest_id}: {error}",
-            event.event_type
-        ))
-    })
+        })
+        .await?;
+    Ok(sha256)
 }

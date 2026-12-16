@@ -2,10 +2,9 @@
 //! settings they read. Moved out of `main.rs` unchanged.
 
 use super::{
-    bail, fs, r2_smoke_object_key, runtime_environment, tile_derivative_object_storage, watch, Arc,
-    CatalogEventBroadcaster, Context, EventBroadcaster, LoggingBroadcaster, LoggingObjectStorage,
-    ObjectStorageService, ObjectStorageSmokeReport, OutboxScope, OutboxWorker, Path, PgPool,
-    PgVectorTileManifestReader, PublisherConfig, R2ObjectStorage, WebhookBroadcaster,
+    bail, fs, r2_smoke_object_key, runtime_environment, watch, Arc, Context, EventBroadcaster,
+    LoggingBroadcaster, ObjectStorageSmokeReport, OutboxScope, OutboxWorker, Path, PgPool,
+    PublisherConfig, R2ObjectStorage, WebhookBroadcaster,
 };
 use foundation_shared_kernel::settings;
 
@@ -14,9 +13,10 @@ pub(super) async fn run_publisher() -> anyhow::Result<()> {
     let pool = PgPool::connect(&database_url)
         .await
         .context("failed to connect to database")?;
-    let fallback_broadcaster = fallback_broadcaster()?;
-    let catalog_broadcaster = catalog_broadcaster(pool.clone(), fallback_broadcaster)?;
-    let config = publisher_config()?;
+    // Root ADR-0636 §3 (2026-12-16): the tile release writes the runtime manifest, so the relay
+    // delivers every event to its receivers and writes no object.
+    let catalog_broadcaster = fallback_broadcaster()?;
+    let config = PublisherConfig::default();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
     let catalog_worker = OutboxWorker::new(pool, catalog_broadcaster, config, OutboxScope::Catalog);
@@ -68,9 +68,10 @@ pub(super) async fn run_publisher_once() -> anyhow::Result<()> {
     let pool = PgPool::connect(&database_url)
         .await
         .context("failed to connect to database")?;
-    let fallback_broadcaster = fallback_broadcaster()?;
-    let catalog_broadcaster = catalog_broadcaster(pool.clone(), fallback_broadcaster)?;
-    let config = publisher_config()?;
+    // Root ADR-0636 §3 (2026-12-16): the tile release writes the runtime manifest, so the relay
+    // delivers every event to its receivers and writes no object.
+    let catalog_broadcaster = fallback_broadcaster()?;
+    let config = PublisherConfig::default();
     let (max_retries, held_types) = (config.max_retries, config.held_event_types.clone());
     let catalog_stats = OutboxWorker::new(
         pool.clone(),
@@ -142,40 +143,6 @@ pub(super) fn write_r2_smoke_metrics(
         .with_context(|| format!("failed to write R2 smoke metrics file {}", path.display()))
 }
 
-pub(super) fn catalog_broadcaster(
-    pool: PgPool,
-    fallback: Arc<dyn EventBroadcaster>,
-) -> anyhow::Result<Arc<dyn EventBroadcaster>> {
-    let runtime_environment =
-        runtime_environment::RuntimeEnvironment::from_env_with_execution_context()?;
-    let object_storage_driver = object_storage_driver()?;
-    runtime_environment::validate_catalog_driver(runtime_environment, &object_storage_driver)?;
-    // The tile edge's bucket, where the v2 runtime manifest goes (root ADR-0254).
-    let runtime_manifest_storage: Arc<dyn ObjectStorageService> =
-        match object_storage_driver.as_str() {
-            "log" => Arc::new(LoggingObjectStorage),
-            "none" => return Ok(fallback),
-            "r2" => {
-                let tiles = tile_derivative_object_storage::TileDerivativeR2Config::from_env()
-                    .context(
-                    "the runtime manifest is written to the tile-derivative bucket (root ADR-0254)",
-                )?;
-                Arc::new(R2ObjectStorage::from_config(tiles.writer))
-            }
-            driver => {
-                bail!(
-                "FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER must be 'log' or 'r2', got '{driver}'"
-            );
-            }
-        };
-
-    Ok(Arc::new(CatalogEventBroadcaster::new(
-        Arc::new(PgVectorTileManifestReader::new(pool)),
-        runtime_manifest_storage,
-        fallback,
-    )))
-}
-
 pub(super) fn fallback_broadcaster() -> anyhow::Result<Arc<dyn EventBroadcaster>> {
     let Some(raw_endpoint_specs) = settings::one("FOUNDATION_PLATFORM_OUTBOX_WEBHOOK_ENDPOINTS")?
     else {
@@ -225,30 +192,6 @@ pub(super) fn parse_webhook_endpoint_specs(raw: &str) -> anyhow::Result<Vec<(Str
     }
 
     Ok(specs)
-}
-
-/// Root ADR-0636 §2: what a publisher with no object storage (the AWS relay) leaves pending.
-///
-/// It leaves the events that write objects pending and visible until the manifest is an asset (§3), instead of
-/// delivering them without their effect.
-pub(super) fn publisher_config() -> anyhow::Result<PublisherConfig> {
-    let held_event_types = if object_storage_driver()? == "none" {
-        foundation_outbox::vector_tile_manifest::OBJECT_WRITING_EVENT_TYPES
-            .map(String::from)
-            .to_vec()
-    } else {
-        Vec::new()
-    };
-    Ok(PublisherConfig {
-        held_event_types,
-        ..PublisherConfig::default()
-    })
-}
-
-pub(super) fn object_storage_driver() -> anyhow::Result<String> {
-    let driver =
-        settings::required("FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER")?.to_ascii_lowercase();
-    Ok(driver)
 }
 
 pub(super) fn validate_runtime_r2_bucket(

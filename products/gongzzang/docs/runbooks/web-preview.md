@@ -20,7 +20,7 @@ products/gongzzang/scripts/web-preview/deploy.sh             # origin/main 을 �
 products/gongzzang/scripts/web-preview/deploy.sh <git-ref>   # 다른 커밋
 ```
 
-필요한 것: git, docker, node(npx), curl, 데이터 호스트 ssh(`ai-server`). 네이버 지도 client id 는 이
+필요한 것: git, docker, node(npx), curl. 네이버 지도 client id 는 이
 체크아웃의 `apps/web/.env.local` 에서 읽는다(없으면 `NAVER_MAPS_CLIENT_ID` 를 준다). 스크립트는 다음을 한다.
 
 1. 방문 주소는 서울 앞문(루트 [ADR-0461](../../../../docs/adr/0461-korean-visitors-enter-through-a-cloudfront-front-door-in-seoul-in-a-separate-aws-account-applied-by-the-host.md))의
@@ -29,7 +29,7 @@ products/gongzzang/scripts/web-preview/deploy.sh <git-ref>   # 다른 커밋
    읽기는 미리보기 자신의 `/edge/*` 중계로 가므로(같은 출처) 엣지 Worker 의 CORS 목록은 바꾸지 않는다. 중계는 앞문이 선 엣지를
    그 문의 원점 이름으로 부른다(Cloudflare 안에서 바로).
 2. `git archive` 한 트리를 Docker(Linux) 안에서 빌드한다. OpenNext·wrangler 는 컨테이너 안에서만 설치한다.
-3. 데이터 호스트의 runtime-manifest 를 찍어 정적 자산으로 넣는다(타일 주소는 `/edge/tiles` 로).
+3. 타일 엣지의 runtime-manifest(`https://tiles.perfectory.io/runtime-manifest`, 타일 release 가 쓴다)를 찍어 정적 자산으로 넣는다(타일 주소는 `/edge/tiles` 로).
 4. 압축 크기가 무료 한도 3 MiB 를 넘으면 배포하지 않고 멈춘다.
 5. 배포하고 앞문 주소로 `/listings` 200, 매니페스트 200, 엣지 중계 200, `/profile`·`/api/*` 404 를, workers.dev 주소가
    `/listings` 를 앞문의 같은 경로로 301 하는 것을 확인한다.

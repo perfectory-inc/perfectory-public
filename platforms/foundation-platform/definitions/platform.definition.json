@@ -860,6 +860,14 @@
         "cache_key_revision": 2,
         "cache_key_revision_reason": "Root ADR-0111 (W42, 2026-11-09). Part of every caches.default key, so entries stored under the old Content-Type (decoded on each hit) are never served again. Raise it only when the stored response headers change; a raise costs one R2 read per tile per colo.",
         "cache_control": "public, max-age=31536000, immutable",
+        "runtime_manifest": {
+          "path": "/runtime-manifest",
+          "object_key": "gold/vector-tiles/runtime-manifest.json",
+          "copies_prefix": "gold/vector-tiles/manifests/",
+          "content_type": "application/json",
+          "cache_control": "no-cache",
+          "reason": "Root ADR-0254 §2, ADR-0636 §3 addendum 2026-12-16 (W136): the active v2 runtime manifest the map reads first, served from the pointer object every tile lane's release writes after its run (lakehouse_tile_bake_assets.rs release, foundation-outbox publish_active_runtime_manifest), beside its immutable copy under copies_prefix. object_key and copies_prefix are foundation-shared-kernel VECTOR_TILE_RUNTIME_MANIFEST_POINTER_OBJECT_KEY and vector_tile_runtime_manifest_object_key, and every tile lane's credentials reach both (infra/aws collect.tf). It moves with every publication, so a client asks again each time and an unchanged manifest is a 304 by its ETag; the Workers Paid plan (2026-10-06) prices the map's 4-second poll that ADR-0254 left open."
+        },
         "cors": {
           "grammar": "comma-separated-serialized-http-origins-v1",
           "allow_wildcard": false,
