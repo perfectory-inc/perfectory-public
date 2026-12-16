@@ -3370,6 +3370,41 @@
     "webserver_port": 3000,
     "reason": "Root ADR-0648: the declared production checks, each with its task size. The launcher (infra/aws check.tf, ci.check.launcher) admits these names alone and puts into the task nothing but the name and its arguments (one JSON object as a string), at this size; the task's entry point is the check runner (orchestration/dagster/aws/prod_check.py), which RunTask cannot override and which checks the name and the arguments again. A check prints JSON lines to its log group, kept log_retention_days (a check's output may carry row-level values; the private repository's run that collects it keeps its artifact for a short while too). dagster-runs asks the Dagster webserver's GraphQL with the runner's own query texts (no mutation exists in the runner) on webserver_port, the port infra/aws dagster.tf's webserver command listens on. lake-snapshot reads a declared table's metadata (its snapshots and their summaries) from Lakekeeper as catalog_principal, a reader with select on every declared table (infra/aws-lakekeeper identity.tf). A new check is a pull request here: its name and size, and its function and test in the runner."
   },
+  "data_api": {
+    "service": {
+      "name": "perfectory-platform-data-api",
+      "size": {
+        "cpu": 512,
+        "memory": 4096
+      },
+      "capacity_provider": "FARGATE",
+      "desired_count": 0,
+      "api_port": 8080,
+      "engine_port": 7700,
+      "log_prefix": "data-api"
+    },
+    "desired_count_reason": "Owner 2026-12-17 (AWS under 500 USD a month; coordinator msg_9eddba484fe8 (4)): in December the task stays at 0 and is brought to 1 only for a one-시도 verification, then back to 0; from 2027-01 it is always on (1). One task of 0.5 vCPU and 4 GB on demand is about 25.5 USD a month (ADR-0655 decision 3: 0.5 x 0.04656 + 4 x 0.00511 USD an hour in Seoul, ARM).",
+    "task": {
+      "family": "perfectory-platform-data-api",
+      "role": "perfectory-platform-data-api",
+      "execution_role": "perfectory-platform-data-api-execution",
+      "security_group": "perfectory-platform-data-api",
+      "log_group": "/perfectory-platform/data-api"
+    },
+    "catalog_principal": "data-api",
+    "reads": {
+      "config/search-index.contract.json": [
+        "table",
+        "parcels.registry"
+      ]
+    },
+    "engine_image": "getmeili/meilisearch:v1.60.1",
+    "engine_host": "search",
+    "engine_key_secret": "perfectory-platform/data-api-engine-key",
+    "tunnel": "perfectory-data-api",
+    "tunnel_secret": "perfectory-platform/data-api-tunnel",
+    "reason": "Root ADR-0655 decision 3 and ADR-0657 §3 (coordinator msg_9eddba484fe8, option A): the domain-1 data API is one always-on task of four containers: the index's init (the code location's foundation-outbox-publisher sync-search-names, once, on an empty index; the same subcommand the Dagster lane runs, so the index has one writer path), Meilisearch (engine_image, pinned and mirrored like every image AWS runs), foundation-data-api on api_port (loopback) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret). Meilisearch's master key is engine_key_secret, held by the init and the Dagster lane alone; the service gets the search-only key from the init. The task's catalog identity is catalog_principal: one Lakekeeper principal with select on the tables its contracts name (reads: {contract: [field paths]}), generated into the declaration's services (scripts/catalog/declared_definitions.py), never a hand grant; its client is injected by task.execution_role alone (infra/aws-lakekeeper parameters.tf) and the process keeps one Cognito token until shortly before it expires (lakehouse_rest_catalog TOKENS). Dagster runs reach Meilisearch at engine_host in the platform namespace (Cloud Map), the only inbound the task takes."
+  },
   "trail": {
     "name": "perfectory-platform-management",
     "bucket": "perfectory-platform-cloudtrail-091109217099",

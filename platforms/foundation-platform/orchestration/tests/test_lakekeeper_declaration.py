@@ -180,6 +180,30 @@ class TheDeclaration(unittest.TestCase):
         made = declared.lakekeeper_declaration(documents(collector_enabled=True, load_enabled=True, marked=False), AWS)
         self.assertEqual((made["tables"], made["lanes"], made["ledger_sources"]), ([], {}, {}))
 
+    def test_a_service_selects_what_its_contracts_name_and_nothing_else(self):
+        # Coordinator msg_9eddba484fe8 (1): the data API's catalog identity is declared the way a lane's is, select on
+        # the tables it reads, from the contracts its code reads (data_api.reads), never a hand grant in Lakekeeper.
+        with tempfile.TemporaryDirectory() as scratch:
+            root = pathlib.Path(scratch)
+            (root / "config").mkdir()
+            (root / "config" / "index.json").write_text(
+                '{"table": "silver.x_file", "parcels": {"registry": "silver.x_attempt"}}', encoding="utf-8")
+            aws = {"data_api": {"catalog_principal": "data-api",
+                                "reads": {"config/index.json": ["table", "parcels.registry"]}}}
+            held = {"silver.x_attempt", "silver.x_file"}
+            self.assertEqual(declared.service_grants(aws, held, {}, root),
+                             {"data-api": {"select": ["silver.x_attempt", "silver.x_file"]}})
+            # A versioned table's current table comes with it (root ADR-0656).
+            self.assertEqual(declared.service_grants(aws, held, {"silver.x_file": "silver.x_file__current"}, root),
+                             {"data-api": {"select": ["silver.x_attempt", "silver.x_file", "silver.x_file__current"]}})
+            with self.assertRaises(declared.DefinitionError):
+                declared.service_grants(aws, {"silver.x_file"}, {}, root)
+            aws["data_api"]["reads"]["config/index.json"].append("parcels.unit")
+            with self.assertRaises(declared.DefinitionError):
+                declared.service_grants(aws, held, {}, root)
+        self.assertEqual(declared.service_grants({}, held, {}), {})
+        self.assertEqual(declared.lakekeeper_declaration(documents(), AWS)["services"], {})
+
     def test_only_a_table_lives_in_the_catalog(self):
         docs = documents()
         docs[declared.GRAPH]["nodes"][0]["catalog"] = "lakekeeper"

@@ -682,6 +682,8 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
       pins the snapshot it serves with a tag (root ADR-0146 §2, ADR-0338), a tag is a table commit, and the
       reconciler grants a pin as Lakekeeper's `write` (2026-12-10, W129: six bakes holding select alone were
       refused 403 on their pin); a lane with neither holds no client;
+    - services: per always-on service that reads the catalog, `select` on the tables its contracts name
+      (`service_grants`);
     - ledger_sources: per lane with a grant, the Bronze sources it writes (its `bronze/source=<id>/` write
       prefixes) and, for a lane that writes a table, the ones it reads (its read prefixes: its load plans from
       their ledger rows, ADR-0626 §4, whether or not their collector holds a grant), whose host ledger rows move
@@ -745,7 +747,8 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
     # lane: the contract artifact names it, and it is held and granted with its table, never listed by hand.
     current_of = current_tables(held.values())
     for grants in lanes.values():
-        grants["write"] = sorted({*grants.get("write", []), *(current_of[t] for t in grants.get("write", []) if t in current_of)})
+        if grants.get("write"):
+            grants["write"] = sorted({*grants["write"], *(current_of[t] for t in grants["write"] if t in current_of)})
     held = {**held, **{f"{node}{CURRENT_SUFFIX}": current_of[table] for node, table in list(held.items()) if table in current_of}}
     written = {table for grants in lanes.values() for table in grants.get("write", [])}
     unwritten = sorted(set(held.values()) - written)
@@ -756,7 +759,37 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
             "generated_by": "scripts/catalog/declared_definitions.py (root ADR-0418); never edited, never committed",
             "tables": sorted(held.values()),
             "lanes": lanes,
+            "services": service_grants(aws, set(held.values()), current_of),
             "ledger_sources": {lane: sources for lane, sources in ledger.items() if sources}}
+
+
+def service_grants(aws, held, current_of, platform_root=None):
+    """{principal: {"select": [table]}} of the platform's always-on services that read the catalog: today the domain-1
+    data API (config/aws-platform.contract.json data_api, root ADR-0655 decision 3, ADR-0657 §3). Its tables are the
+    values its contracts name (`reads`: {contract file: [dotted field path]}), so the grant follows the code's own
+    declaration and is never a hand list; a versioned table's current table (root ADR-0656) comes with it. Select only:
+    the index has one writer, and it writes Meilisearch, not a table. Refuses a table the catalog does not hold (the
+    service could not read it) and a field its contract lacks."""
+    service = aws.get("data_api")
+    if not service:
+        return {}
+    platform_root = platform_root or ROOT / "platforms" / "foundation-platform"
+    tables = set()
+    for relative, fields in sorted(service["reads"].items()):
+        contract = json.loads((platform_root / relative).read_text(encoding="utf-8"))
+        for field in fields:
+            value = contract
+            for part in field.split("."):
+                if not isinstance(value, dict) or part not in value:
+                    raise DefinitionError(f"data_api.reads: {relative} has no {field}")
+                value = value[part]
+            tables.add(value)
+    unheld = sorted(tables - held)
+    if unheld:
+        raise DefinitionError(f"{unheld}: data_api reads a table the Lakekeeper catalog does not hold "
+                              "(config/aws-platform.contract.json data_api.reads)")
+    tables |= {current_of[table] for table in tables if table in current_of}
+    return {service["catalog_principal"]: {"select": sorted(tables)}}
 
 
 def job_tables(documents):
