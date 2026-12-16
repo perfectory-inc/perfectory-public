@@ -1,0 +1,4 @@
+# The acceptance task's DuckDB (acceptance.py), installed by hash with no dependency into its scratch volume. Its version
+# is the engine the image's extension files are built for: infra/lakehouse/contracts/duckdb-extensions.contract.json
+# duckdb_version, which scripts/guard/technology-version-consistency.sh holds this pin to.
+duckdb==2.0.0

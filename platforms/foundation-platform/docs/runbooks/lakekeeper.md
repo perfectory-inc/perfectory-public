@@ -123,7 +123,7 @@ prod 에는 사장이 토큰을 넣은 뒤에만 이미지를 준다(그 전에�
 운영에서만 돌 수 있는 A1 의 시험 둘이다(루트 ADR-0624 결정 4-4·4-7): 운영의 제 DB 위의 동시 50 T13 과, 이전 방법의 T17. 계약의 `acceptance`
 이고 `acceptance.tf` 가 태스크 정의 `perfectory-lakekeeper-prod-probe-operator` 하나를 만든다(적용에 `code_location_image` 를 줄 때만).
 
-- 이미지는 릴리스의 코드 위치 이미지(digest)이고, 그 안의 Python 이 `probes/probe.py` 를 돈다. DuckDB 는 해시로 고정한 `duckdb==2.0.0` 휠
+- 이미지는 릴리스의 코드 위치 이미지(digest)이고, 그 안의 Python 이 `probes/probe.py` 를 돈다. DuckDB 는 `probes/requirements-acceptance.txt` 가 해시로 고정한 휠
   (퍼블리셔가 묶은 DuckDB 와 같은 판)이고, 확장은 그 이미지가 실은 파일을 경로로 `LOAD` 하고 계약(`duckdb-extensions.contract.json`)의 빌드와
   맞춘다. 실행 중 내려받는 확장은 없고, 그 보안 그룹에는 평문 HTTP 로 나가는 길이 없다(루트 ADR-0559 §6).
 - 실행 역할은 조정기의 것(`perfectory-lakekeeper-prod-reconciler-execution`)이다: 창고 R2 자격을 읽는 유일한 역할이고, 새 읽는 주체도 새 비밀도

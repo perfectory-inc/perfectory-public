@@ -62,9 +62,9 @@ RELEASE_EXTENSIONS = "/opt/foundation-platform/release/duckdb-extensions"
 EXTENSIONS_CONTRACT = "/opt/foundation-platform/current/infra/lakehouse/contracts/duckdb-extensions.contract.json"
 TABLE_CONTRACTS = "/opt/foundation-platform/current/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
 LAKEKEEPER_CONTRACT = "/opt/foundation-platform/current/config/lakekeeper-prod.contract.json"
-# The abi3 wheel for linux aarch64 of DuckDB v2.0.0, the version duckdb-extensions.contract.json pins (PyPI,
-# 2026-11-28); it has no dependency.
-REQUIREMENTS = "duckdb==2.0.0 --hash=sha256:e38daf0acbad9de7ce892d402b68409519291ee16af3c2cba85ace3b085c7eaa\n"
+# The DuckDB wheel, by hash (requirements-acceptance.in, compiled by uv; its version is duckdb-extensions.contract.json
+# duckdb_version, which scripts/guard/technology-version-consistency.sh holds it to). It has no dependency.
+REQUIREMENTS = "/opt/foundation-platform/current/infra/aws-lakekeeper/probes/requirements-acceptance.txt"
 
 
 def container_memory_bytes():
@@ -95,11 +95,9 @@ def duckdb_connect():
     each held to its contract's build."""
     if not os.path.isdir(SITE):
         os.makedirs(WORK, exist_ok=True)
-        with open(f"{WORK}/requirements.txt", "w", encoding="utf-8") as file:
-            file.write(REQUIREMENTS)
         subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--no-cache-dir",
                         "--require-hashes", "--only-binary=:all:", "--no-deps", "--target", SITE,
-                        "-r", f"{WORK}/requirements.txt"], check=True, stdout=subprocess.DEVNULL,
+                        "-r", REQUIREMENTS], check=True, stdout=subprocess.DEVNULL,
                        env={**os.environ, "HOME": WORK, "PIP_CACHE_DIR": f"{WORK}/cache"})
     sys.path.insert(0, SITE)
     import duckdb

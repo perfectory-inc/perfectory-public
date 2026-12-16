@@ -317,6 +317,21 @@ for package, version in pins.items():
 PY
 )
 
+# DuckDB's Python pins (the Lakekeeper probes' requirements*.in) are the engine the release's extension files are built
+# for: duckdb-extensions.contract.json `duckdb_version`, the one place the engine's version is written (root ADR-0559
+# §6; the publisher's bundled DuckDB is held to it by its own test). Read from the guard's repository, as the pins are.
+duckdb_version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["duckdb_version"].removeprefix("v"))' \
+  "$script_repo_root/platforms/foundation-platform/infra/lakehouse/contracts/duckdb-extensions.contract.json" | tr -d '\r')"
+while IFS= read -r line; do
+  [ -n "$line" ] || continue
+  value=$(printf '%s\n' "${line#*:*:}" | sed -n -E 's/^[^=<>!~]*==[[:space:]]*([^[:space:];#]+).*/\1/p')
+  if [ "$value" != "$duckdb_version" ]; then
+    echo "FAIL technology-version: duckdb must be pinned ==$duckdb_version (duckdb-extensions.contract.json duckdb_version):" >&2
+    echo "  $line" >&2
+    fail=1
+  fi
+done < <(git grep -n -i -E '^[[:space:]]*duckdb[[:space:]]*(==|>=|<=|~=|!=|$)' -- ':(glob)**/requirements*.in' | tr -d '\r' || true)
+
 if [ "$fail" -eq 0 ]; then
   echo 'OK technology-version-consistency'
 fi
