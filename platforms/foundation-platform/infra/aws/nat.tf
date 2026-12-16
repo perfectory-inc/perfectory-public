@@ -26,6 +26,10 @@ module "nat" {
   instance_type            = local.egress.nat.instance_type
   eip_allocation_ids       = [aws_eip.nat.allocation_id]
   update_route_tables      = true
+  # A change of the launch template (the type, the AMI, the ENI a new zone makes) replaces the instance by the group's
+  # instance refresh, the module's own rollout (min healthy 0: the ENI is freed before the new instance takes it), not
+  # at the next failure (W147: c6gn.medium in 2a to c6g.medium in 2c).
+  auto_rollout             = true
   route_tables_ids         = { private = aws_route_table.private.id }
   permissions_boundary_arn = local.workload_boundary
   attach_ssm_policy        = false

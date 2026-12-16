@@ -39,6 +39,8 @@ class TheNatInstance(unittest.TestCase):
         self.assertEqual(nat["route_tables_ids"], {"private": "${aws_route_table.private.id}"})
         self.assertEqual((nat["subnet_id"], nat["instance_type"]),
                          ("${aws_subnet.public[local.egress.nat.zone].id}", "${local.egress.nat.instance_type}"))
+        # W147: a new type or zone rolls the instance at the apply, by the module's instance refresh.
+        self.assertIs(nat["auto_rollout"], True)
         # The private route table has no route of its own: the module's is the one way out.
         self.assertNotIn("route", body("aws_route_table.private", STACK))
         self.assertEqual(aws_stack.stack(STACK)["output"]["nat_public_ip"]["value"], "${aws_eip.nat.public_ip}")
