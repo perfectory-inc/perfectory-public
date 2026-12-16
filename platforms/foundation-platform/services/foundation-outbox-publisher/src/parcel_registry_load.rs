@@ -105,7 +105,9 @@ async fn open(stage_dir: &Path) -> anyhow::Result<Opened> {
         lineage: input_pin(&catalog, LINEAGE_TABLE).await?,
         ledger: input_pin(
             &catalog,
-            lakehouse_domain::SILVER_LAND_FOREST_LEDGER.table_name.as_str(),
+            lakehouse_domain::SILVER_LAND_FOREST_LEDGER
+                .table_name
+                .as_str(),
         )
         .await?,
         lineage_run: input_pin(&catalog, LINEAGE_RUN_TABLE).await?,

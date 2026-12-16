@@ -70,7 +70,7 @@ pub mod lakehouse_run_summary;
 /// The table-name rules of the naming registry (root ADR-0626).
 pub mod naming;
 mod table_name;
-pub use table_name::TableName;
+pub use table_name::{TableName, CATALOG_WRITES_CHECK_SMOKE};
 
 pub use building_energy_monthly::{
     SILVER_BUILDING_ENERGY_MONTHLY_ELECTRICITY, SILVER_BUILDING_ENERGY_MONTHLY_GAS,

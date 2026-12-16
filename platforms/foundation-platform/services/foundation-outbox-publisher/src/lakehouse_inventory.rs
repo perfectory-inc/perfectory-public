@@ -44,7 +44,11 @@ struct LiveLakehouseTableInspector {
 #[async_trait]
 impl LakehouseTableInspector for LiveLakehouseTableInspector {
     async fn inspect(&self, contract: &LakehouseTableContract) -> TableInspection {
-        let metadata = match self.catalog.get_table_metadata(contract.table_name.as_str()).await {
+        let metadata = match self
+            .catalog
+            .get_table_metadata(contract.table_name.as_str())
+            .await
+        {
             Ok(Some(metadata)) => metadata,
             Ok(None) => return TableInspection::Absent,
             Err(_) => {

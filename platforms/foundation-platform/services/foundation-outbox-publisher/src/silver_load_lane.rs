@@ -254,7 +254,7 @@ impl TablePass {
         let outcome = committer
             .append_at_head_keeping_record(
                 DataAppend {
-                    table_name.as_str(): table,
+                    table_name: table,
                     contract: self.contract,
                     account: &account,
                     files: &files,
