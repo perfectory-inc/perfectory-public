@@ -87,7 +87,8 @@ class TheReleaseMakesTheJobStateDirectories(unittest.TestCase):
         # infra/sysusers, each checked against its own `u name uid:gid` line, never a copy.
         body = function_body(self.script, "prepare_job_state_directories")
         self.assertLess(body.index("systemd-sysusers"), body.index("systemd-tmpfiles --create"))
-        self.assertIn('for accounts in "${release}"/infra/sysusers/*.conf; do', body)
+        self.assertIn('matched_files sysusers "${release}"/infra/sysusers/*.conf', body)
+        self.assertIn('for accounts in "${sysusers[@]}"; do', body)
         self.assertIn('[[ "$(id -u "${name}"):$(id -g "${name}")" == "${ids}" ]]', body)
         self.assertNotIn("185", body, "a uid copied into the script instead of read from its file")
         owners = {entry.get("owner", "foundation-platform")
