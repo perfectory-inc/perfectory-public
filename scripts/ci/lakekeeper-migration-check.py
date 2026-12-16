@@ -41,6 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / AREA / "orchestrati
 from redact import redact  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import change_scope  # noqa: E402
+import declared_definitions  # noqa: E402  (scripts/catalog, on the path change_scope set)
 
 CONTRACTS = f"{AREA}/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
 DEFINITIONS = f"{AREA}/definitions"
@@ -175,8 +176,15 @@ def held_at(root: Path, base: str) -> set[str]:
             at = header_end + 1 + size + 1
         return read
 
-    held = {asset["table_name"] for definition in documents(DEFINITIONS, lambda name: name.endswith(".definition.json"))
-            for asset in definition.get("assets", []) if asset.get("catalog") == "lakekeeper" and asset.get("table_name")}
+    # A table node is named by the commit's contract artifact, its id the table name in kebab case (SSOT item 6,
+    # declared_definitions.table_ids); a commit from before that writes `table_name` on the node.
+    contracts = (at_base(root, base, CONTRACTS) or {}).get("contracts", {})
+    named = {declared_definitions.kebab(table.replace(".", "-")): table for table in contracts}
+    held = {asset.get("table_name") or named.get(asset.get("id"))
+            for definition in documents(DEFINITIONS, lambda name: name.endswith(".definition.json"))
+            for asset in definition.get("assets", []) if asset.get("catalog") == "lakekeeper"} - {None}
+    # A versioned table's current table is held with it (root ADR-0656, declared_definitions.current_tables).
+    held |= {contracts[table]["current_table"] for table in held if (contracts.get(table) or {}).get("current_table")}
     families = documents(FAMILIES, lambda name: name.startswith("hub-lane-family-") and name.endswith(".v1.json"))
     return held | {f"silver.{lane.replace('-', '_')}" for family in families for lane in family["lanes"]}
 
