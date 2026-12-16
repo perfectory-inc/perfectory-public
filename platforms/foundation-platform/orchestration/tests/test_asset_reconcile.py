@@ -800,8 +800,8 @@ class QueuedStarts(unittest.TestCase):
         cls.jobs = json.loads(job_specs.JOBS.read_text(encoding="utf-8"))
         # A queued job read from the list, with its pool and class: the Basin move keeps changing which loads the
         # host runs (W121e moved the HUB load this named, W121g the broker loads, the last DuckDB ones).
-        (spec,) = [spec for spec in job_specs.load_specs() if spec.reconciles]
-        cls.JOB = spec.requeues[0]
+        reconciler = next(job for job in cls.jobs["jobs"] if job["id"] == asset_reconcile.RECONCILER)
+        cls.JOB = plant_a_requeued_job(cls.jobs, reconciler)
         job = next(job for job in cls.jobs["jobs"] if job["id"] == cls.JOB)
         cls.LABELS = f'job_id="{cls.JOB}",pool="{job["pool"]}",priority_class="{job.get("priority_class", "default")}"'
         cls.BUDGET = cls.jobs["priority_classes"][job.get("priority_class", "default")]["queue_wait_budget_minutes"] * 60
@@ -833,9 +833,9 @@ class QueuedStarts(unittest.TestCase):
         self.assertEqual([asset_reconcile.queue_backoff(n) for n in (1, 2, 3, 5, 9)], [300, 600, 1200, 3600, 3600])
 
     def test_the_reconciler_may_start_every_enabled_spark_job_airflow_starts(self):
-        # The DAG starts only what the reconciler is allowed to: its reconciled jobs and the queued ones.
+        # The DAG starts only what the reconciler is allowed to: its reconciled jobs and the queued ones. Since the host's
+        # last enabled pool job left (W136, 2026-12-16) the real list requeues none; what it lists must still hold.
         (spec,) = [spec for spec in job_specs.load_specs() if spec.reconciles]
-        self.assertTrue(spec.requeues)
         self.assertFalse(set(spec.requeues) & set(spec.reconciles))
         self.assertFalse([job["id"] for job in self.jobs["jobs"]
                           if job["id"] in spec.requeues
@@ -899,10 +899,9 @@ class MissedStarts(unittest.TestCase):
 
     That load has since left Spark and its pool (root ADR-0559), and so have the registered factories
     the replay ran on next, and the Gold and Silver jobs after them are decided by Dagster, whose sensor
-    keeps its own missed ticks (root ADR-0583); it runs on lakehouse_maintenance, the daily job Airflow still
-    decides in the spark pool's queue."""
+    keeps its own missed ticks (root ADR-0583); it runs on a planted daily job of the pool's queue
+    (plant_a_requeued_job)."""
 
-    JOB = "lakehouse_maintenance"
     # 2026-11-09 16:20Z, the measurement of W30f; the job's slot is 04:30Z daily.
     NOW = 1794241200
     SLOT = 1794198600
@@ -911,6 +910,8 @@ class MissedStarts(unittest.TestCase):
     def setUpClass(cls):
         cls.jobs = json.loads(job_specs.JOBS.read_text(encoding="utf-8"))
         cls.reconciler = next(job for job in cls.jobs["jobs"] if job["id"] == asset_reconcile.RECONCILER)
+        cls.JOB = plant_a_requeued_job(cls.jobs, cls.reconciler)
+        cls.POOL = next(job for job in cls.jobs["jobs"] if job["id"] == cls.JOB)["pool"]
 
     def owed(self, starts, now=NOW, queued=(), paused=(), running=False):
         owed, metrics = asset_reconcile.missed_starts(now, self.jobs, self.reconciler, starts, dict.fromkeys(queued, {}),
@@ -927,7 +928,7 @@ class MissedStarts(unittest.TestCase):
     def test_a_job_never_started_since_its_slot_is_started_once_for_that_slot(self):
         (line,), metrics = self.owed({})
         self.assertEqual(job_specs.owed_runs(line, (self.JOB,)), [(self.JOB, line.split()[2])])
-        self.assertIn(f'foundation_job_missed_start_seconds{{job_id="{self.JOB}",pool="spark",priority_class="default"}} '
+        self.assertIn(f'foundation_job_missed_start_seconds{{job_id="{self.JOB}",pool="{self.POOL}",priority_class="default"}} '
                       f'{self.NOW - self.SLOT}', metrics)
         # The same slot is the same key on every tick, so the DAG starts it once; the next slot is a new one.
         self.assertEqual(self.owed({})[0], [line])
@@ -957,6 +958,17 @@ class MissedStarts(unittest.TestCase):
         self.assertFalse({line.split()[1] for line in owed} & set(turns))
 
 
+def plant_a_requeued_job(jobs, reconciler, schedule="30 4 * * *"):
+    """A job of the reconciler's pools it does not reconcile, switched on at `schedule` since 2026-01-01: the id.
+    The host's last enabled pool job (lakehouse_maintenance) left with W136 (2026-12-16), so the real list requeues
+    none, and these rules are about one it does."""
+    pools, reconciled = reconciler["requeues_refused_starts_in"], set(reconciler.get("reconciles", ()))
+    job = next(job for job in jobs["jobs"] if job["pool"] in pools and job["id"] not in reconciled
+               and not job.get("takes_turns"))
+    job.update(enabled=True, enabled_since="2026-01-01T00:00:00Z", schedule=schedule, started_by="schedule")
+    return job["id"]
+
+
 class CodeChangedStarts(unittest.TestCase):
     """Root ADR-0499, the 2026-11-10 replay: data_go_kr_file_data failed at 11:42Z on a CSV escape, the
     fix (#1230) deployed at 13:42Z, and the job waited for 11-11 11:40Z. A failed run whose code version
@@ -973,8 +985,7 @@ class CodeChangedStarts(unittest.TestCase):
     def setUpClass(cls):
         cls.jobs = json.loads(job_specs.JOBS.read_text(encoding="utf-8"))
         cls.reconciler = next(job for job in cls.jobs["jobs"] if job["id"] == asset_reconcile.RECONCILER)
-        (spec,) = [spec for spec in job_specs.load_specs() if spec.reconciles]
-        cls.JOB = sorted(spec.requeues)[0]
+        cls.JOB = plant_a_requeued_job(cls.jobs, cls.reconciler)
 
     def owed(self, ran, version=NEW, queued=(), paused=(), running=False):
         owed = asset_reconcile.code_changed_starts(self.jobs, self.reconciler, {self.JOB: ran}, lambda job: version,
