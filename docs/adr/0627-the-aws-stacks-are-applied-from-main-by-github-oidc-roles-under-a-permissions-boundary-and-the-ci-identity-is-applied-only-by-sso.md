@@ -308,4 +308,4 @@ ready 검사를 실패로 남긴 채 기다리며, 그 검사가 실패해 있�
   - **tflint** v0.66.0: 모든 PR 이 모든 스택을 계획하고 `tofu validate` 를 돈다. IAM 정책의 유효성은 Access Analyzer 가 본다(계획 검사 `invalid`). 막아 본 사고가 없는 새 검사다.
   - **trivy** v0.77.0 / **checkov** 3.4.15: 일반 규칙이다. 우리 규칙(CI 천장, NeverTheCiIdentity, 권한 경계)은 계정에 맞춘 것이라 그대로 남는다. 지우는 것은 없고 발견 목록만 는다.
   - **conftest** v0.71.1: 이미 쓴다(compose·워크플로·lefthook). 스택을 읽는 Python 시험 약 30개(약 3,000줄)를 Rego 로 옮겨도 막는 결함이 늘지 않는다. 그 시험들은 계약·스크립트도 언어를 건너 함께 본다.
-  - **infracost** v0.10.54: 미정, 사장이 정한다. "새 AWS 자원은 월 비용을 먼저" 라는 손 규칙을 PR 댓글로 바꾸는 유일한 도구다. 다만 외부 계정과 API 열쇠가 든다(`INFRACOST_API_KEY`, 가격 API 는 호스팅). Cloudflare 는 계산하지 못한다.
+  - **infracost** v0.10.54: 사장 결정(2026-12-16) "필요 없다". 손 규칙 "새 AWS 자원은 월 비용을 먼저"를 PR 댓글로 바꿀 수는 있다. 그러나 외부 계정과 API 열쇠가 들고(`INFRACOST_API_KEY`, 가격 API 는 호스팅), Cloudflare 는 계산하지 못한다.
