@@ -18,13 +18,9 @@ const BATCH: &str = "price:1|exclusive:2|vintage:209910";
 const OLDER: &str = "price:1|exclusive:2|vintage:209909";
 
 fn load(connection: &Connection, prices: &str) -> anyhow::Result<()> {
+    connection.execute_batch(crate::place_id_join::TEST_BRIDGE)?;
     connection.execute_batch(&format!(
         r"
-CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR,
-  code VARCHAR, valid_from VARCHAR, valid_to VARCHAR, release_id VARCHAR, published_at_utc TIMESTAMP);
--- One line no priced parcel holds: the place-id spool refuses a bridge without a parcel line.
-INSERT INTO gold_place_id_bridge VALUES ('parcel', '99', 'synthetic-place', '9999999999999999999',
-  '2099-01-01', NULL, 'synthetic-release', TIMESTAMP '2099-01-01');
 CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB,
   source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP);
 INSERT INTO silver_parcel_boundary VALUES

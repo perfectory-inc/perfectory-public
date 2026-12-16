@@ -222,6 +222,9 @@
         "register_masters_json",
         "register_master_total:long"
       ],
+      "place_identity": [
+        "place_id"
+      ],
       "producer": "building_register_master_silver_to_gold",
       "versions_table": true,
       "versions_twin": "gold.parcel_register_master",

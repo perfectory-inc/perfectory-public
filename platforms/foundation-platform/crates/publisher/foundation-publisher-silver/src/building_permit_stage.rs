@@ -42,9 +42,10 @@ use duckdb::Connection;
 
 use crate::kind_versions_stage::{
     current_rows_query, elapsed, fill, is_plain, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE,
-    PARCEL_SOURCE,
+    PARCEL_SOURCE, PLACE_IDS,
 };
 use crate::parcel_nearby_stage::Source;
+use crate::place_id_join::BRIDGE_SOURCE;
 use crate::record_kind_stage::text;
 
 /// The 건축인허가 기본개요 Silver.
@@ -300,14 +301,16 @@ documents AS ( \
       AS building_permits_json, \
     CAST(coalesce(permit.total, 0) AS BIGINT) AS building_permit_total \
   FROM universe u LEFT JOIN permit_folded permit ON permit.pnu = u.pnu @detail_joins@) \
-SELECT pnu, building_permits_json, building_permit_total, CAST(NULL AS VARCHAR) AS attached_via, \
-  sha256(to_json({'pnu': pnu, 'building_permits_json': building_permits_json, \
-    'building_permit_total': building_permit_total})::VARCHAR) AS row_digest, \
+SELECT pnu, building_permits_json, building_permit_total, CAST(NULL AS VARCHAR) AS attached_via, place_id, \
+  CASE WHEN place_id IS NULL THEN sha256(to_json({'pnu': pnu, 'building_permits_json': building_permits_json, \
+    'building_permit_total': building_permit_total})::VARCHAR) \
+    ELSE sha256(to_json({'pnu': pnu, 'building_permits_json': building_permits_json, \
+    'building_permit_total': building_permit_total, 'place_id': place_id})::VARCHAR) END AS row_digest, \
   '@source_snapshot_id@' AS source_snapshot_id, '@published_at_utc@' AS published_at_utc \
-FROM documents";
+FROM documents LEFT JOIN @place_ids@ places USING (pnu)";
 
 const BUILT_TABLE: &str = "CREATE OR REPLACE TABLE built (pnu VARCHAR, building_permits_json VARCHAR, \
-    building_permit_total BIGINT, attached_via VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
+    building_permit_total BIGINT, attached_via VARCHAR, place_id VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
     published_at_utc VARCHAR);";
 
 /// The fields ascending, a null first, then the key: what makes a list's order total.
@@ -353,7 +356,7 @@ impl KindVersionsStage for PermitKind {
     fn inputs(&self) -> Vec<&'static str> {
         let mut inputs = vec![PARCEL_SOURCE, PERMIT_SOURCE, PARKING_SOURCE];
         inputs.extend(DETAILS.iter().map(|detail| detail.source));
-        inputs.extend([TITLE_SOURCE, CODE_CHANGE_SOURCE]);
+        inputs.extend([TITLE_SOURCE, CODE_CHANGE_SOURCE, BRIDGE_SOURCE]);
         inputs
     }
 
@@ -481,6 +484,10 @@ impl KindVersionsStage for PermitKind {
         Ok(read_millis)
     }
 
+    fn carries_place_id(&self) -> bool {
+        true
+    }
+
     fn create_built(&self, connection: &Connection) -> anyhow::Result<()> {
         connection.execute_batch(BUILT_TABLE)?;
         Ok(())
@@ -573,6 +580,7 @@ impl KindVersionsStage for PermitKind {
                     ("record_list", &record_list),
                     ("details", &details.join(", ")),
                     ("detail_joins", &joins.join(" ")),
+                    ("place_ids", PLACE_IDS),
                     ("source_snapshot_id", source_snapshot_id),
                     ("published_at_utc", published_at_utc),
                 ],

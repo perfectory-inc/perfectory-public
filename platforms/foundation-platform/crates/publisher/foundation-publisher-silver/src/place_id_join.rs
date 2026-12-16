@@ -53,6 +53,16 @@ pub fn place_ids_sql(source: &Source<'_>, within: &str) -> anyhow::Result<String
     ))
 }
 
+/// A bridge holding one parcel line no test row holds, for a test whose stage carries place ids:
+/// the place-id spool refuses a bridge without a parcel line ([`ensure_bridge_held`]), and every
+/// row the test builds stays unplaced.
+#[cfg(test)]
+pub const TEST_BRIDGE: &str = "\
+CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, \
+  code VARCHAR, valid_from VARCHAR, valid_to VARCHAR, release_id VARCHAR, published_at_utc TIMESTAMP); \
+INSERT INTO gold_place_id_bridge VALUES ('parcel', '99', 'synthetic-place', '9999999999999999999', \
+  '2099-01-01', NULL, 'synthetic-release', TIMESTAMP '2099-01-01');";
+
 /// The rule of [`official_pnus_sql`].
 ///
 /// `@lines@` is the bridge's current parcel lines (`code`, `place_id`, `valid_to`), `@within@` a

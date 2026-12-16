@@ -18,7 +18,9 @@ use duckdb::Connection;
 
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE, PARCEL_SOURCE,
+    PLACE_IDS,
 };
+use crate::place_id_join::BRIDGE_SOURCE;
 
 /// The 전기 Silver.
 pub const ELECTRICITY_SOURCE: &str = "silver.building_energy_monthly_electricity";
@@ -73,13 +75,14 @@ documents AS ( \
     || ',\"latest_use_ym\":' || coalesce(to_json(latest_use_ym)::VARCHAR, 'null') \
     || ',\"unparsed_usage_rows\":' || CAST(unparsed_usage_rows AS VARCHAR) || '}' AS energy_json \
   FROM per_pnu) \
-SELECT pnu, energy_json, CAST(NULL AS VARCHAR) AS attached_via, \
-  sha256(to_json({'pnu': pnu, 'energy_json': energy_json})::VARCHAR) AS row_digest, \
+SELECT pnu, energy_json, CAST(NULL AS VARCHAR) AS attached_via, place_id, \
+  CASE WHEN place_id IS NULL THEN sha256(to_json({'pnu': pnu, 'energy_json': energy_json})::VARCHAR) \
+    ELSE sha256(to_json({'pnu': pnu, 'energy_json': energy_json, 'place_id': place_id})::VARCHAR) END AS row_digest, \
   '@source_snapshot_id@' AS source_snapshot_id, '@published_at_utc@' AS published_at_utc \
-FROM documents";
+FROM documents LEFT JOIN @place_ids@ places USING (pnu)";
 
 const BUILT_TABLE: &str = "CREATE OR REPLACE TABLE built (pnu VARCHAR, energy_json VARCHAR, \
-    attached_via VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, published_at_utc VARCHAR);";
+    attached_via VARCHAR, place_id VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, published_at_utc VARCHAR);";
 
 /// The energy kind.
 #[derive(Clone, Copy, Debug)]
@@ -99,6 +102,7 @@ impl KindVersionsStage for EnergyKind {
             ELECTRICITY_SOURCE,
             GAS_SOURCE,
             CODE_CHANGE_SOURCE,
+            BRIDGE_SOURCE,
         ]
     }
 
@@ -122,6 +126,10 @@ impl KindVersionsStage for EnergyKind {
                 distinct: false,
             })
             .collect()
+    }
+
+    fn carries_place_id(&self) -> bool {
+        true
     }
 
     fn create_built(&self, connection: &Connection) -> anyhow::Result<()> {
@@ -164,6 +172,7 @@ impl KindVersionsStage for EnergyKind {
                     ("monthly", &monthly),
                     ("bound", &bound),
                     ("unit", ELECTRICITY_UNIT),
+                    ("place_ids", PLACE_IDS),
                     ("source_snapshot_id", source_snapshot_id),
                     ("published_at_utc", published_at_utc),
                 ],

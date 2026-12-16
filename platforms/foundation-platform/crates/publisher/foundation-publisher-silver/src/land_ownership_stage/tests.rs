@@ -77,6 +77,7 @@ fn load(connection: &Connection, rows: &[Row]) -> anyhow::Result<()> {
     let served = [FACTORY, COMPLEX, MANY, REMOVED, MOVED]
         .map(|pnu| format!("('{pnu}', NULL, '{EDITION}', NULL)"))
         .join(", ");
+    connection.execute_batch(crate::place_id_join::TEST_BRIDGE)?;
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, \
            source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP); \

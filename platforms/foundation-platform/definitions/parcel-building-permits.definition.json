@@ -343,6 +343,9 @@
         "building_permits_json",
         "building_permit_total:long"
       ],
+      "place_identity": [
+        "place_id"
+      ],
       "producer": "building_permit_silver_to_gold",
       "versions_table": true,
       "versions_twin": "gold.parcel_building_permit",

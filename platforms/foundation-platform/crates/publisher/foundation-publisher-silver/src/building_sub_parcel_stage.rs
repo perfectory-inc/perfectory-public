@@ -28,8 +28,9 @@ use duckdb::Connection;
 
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, renumbering_join, served_pnu, KindVersionsStage, RowSet,
-    CODE_CHANGE_SOURCE, PARCEL_SOURCE,
+    CODE_CHANGE_SOURCE, PARCEL_SOURCE, PLACE_IDS,
 };
+use crate::place_id_join::BRIDGE_SOURCE;
 
 /// The 부속지번 Silver.
 pub const SUB_PARCEL_SOURCE: &str = "silver.building_register_sub_parcel";
@@ -87,13 +88,14 @@ documents AS ( \
       'from_other_parcels': coalesce(f.entries, CAST([] AS @entry_list@)), \
       'from_other_total': CAST(coalesce(f.total, 0) AS BIGINT)})::VARCHAR AS sub_parcels_json \
   FROM on_other_folded o FULL OUTER JOIN from_other_folded f ON o.pnu = f.pnu) \
-SELECT pnu, sub_parcels_json, CAST(NULL AS VARCHAR) AS attached_via, \
-  sha256(to_json({'pnu': pnu, 'sub_parcels_json': sub_parcels_json})::VARCHAR) AS row_digest, \
+SELECT pnu, sub_parcels_json, CAST(NULL AS VARCHAR) AS attached_via, place_id, \
+  CASE WHEN place_id IS NULL THEN sha256(to_json({'pnu': pnu, 'sub_parcels_json': sub_parcels_json})::VARCHAR) \
+    ELSE sha256(to_json({'pnu': pnu, 'sub_parcels_json': sub_parcels_json, 'place_id': place_id})::VARCHAR) END AS row_digest, \
   '@source_snapshot_id@' AS source_snapshot_id, '@published_at_utc@' AS published_at_utc \
-FROM documents";
+FROM documents LEFT JOIN @place_ids@ places USING (pnu)";
 
 const BUILT_TABLE: &str = "CREATE OR REPLACE TABLE built (pnu VARCHAR, sub_parcels_json VARCHAR, \
-    attached_via VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, published_at_utc VARCHAR);";
+    attached_via VARCHAR, place_id VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, published_at_utc VARCHAR);";
 
 /// `parts` joined the way Spark's `concat_ws("-", trim(...))` does: each part's spaces trimmed, a
 /// null part skipped.
@@ -119,7 +121,12 @@ impl KindVersionsStage for SubParcelKind {
     }
 
     fn inputs(&self) -> Vec<&'static str> {
-        vec![PARCEL_SOURCE, SUB_PARCEL_SOURCE, CODE_CHANGE_SOURCE]
+        vec![
+            PARCEL_SOURCE,
+            SUB_PARCEL_SOURCE,
+            CODE_CHANGE_SOURCE,
+            BRIDGE_SOURCE,
+        ]
     }
 
     fn row_sets(&self) -> Vec<RowSet> {
@@ -147,6 +154,10 @@ impl KindVersionsStage for SubParcelKind {
                 }
             })
             .collect()
+    }
+
+    fn carries_place_id(&self) -> bool {
+        true
     }
 
     fn create_built(&self, connection: &Connection) -> anyhow::Result<()> {
@@ -185,6 +196,7 @@ impl KindVersionsStage for SubParcelKind {
                     ("on_other", &direction("on_other")),
                     ("from_other", &direction("from_other")),
                     ("entry_list", ENTRY_LIST),
+                    ("place_ids", PLACE_IDS),
                     ("source_snapshot_id", source_snapshot_id),
                     ("published_at_utc", published_at_utc),
                 ],

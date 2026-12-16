@@ -23,7 +23,9 @@ use duckdb::Connection;
 
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE, PARCEL_SOURCE,
+    PLACE_IDS,
 };
+use crate::place_id_join::BRIDGE_SOURCE;
 
 /// The owner Silver.
 pub const OWNERSHIP_SOURCE: &str = "silver.land_ownership";
@@ -102,14 +104,15 @@ documents AS ( \
       'data_reference_date': n.data_reference_date})::VARCHAR AS ownership_json, \
     CAST(coalesce(o.owner_total, 0) AS BIGINT) AS owner_total \
   FROM newest n LEFT JOIN owners o ON o.pnu = n.pnu LEFT JOIN kinds k ON k.pnu = n.pnu) \
-SELECT pnu, ownership_json, owner_total, CAST(NULL AS VARCHAR) AS attached_via, \
-  sha256(to_json({'pnu': pnu, 'ownership_json': ownership_json, 'owner_total': owner_total})::VARCHAR) \
-    AS row_digest, \
+SELECT pnu, ownership_json, owner_total, CAST(NULL AS VARCHAR) AS attached_via, place_id, \
+  CASE WHEN place_id IS NULL THEN sha256(to_json({'pnu': pnu, 'ownership_json': ownership_json, 'owner_total': owner_total})::VARCHAR) \
+    ELSE sha256(to_json({'pnu': pnu, 'ownership_json': ownership_json, 'owner_total': owner_total, 'place_id': place_id})::VARCHAR) \
+    END AS row_digest, \
   '@source_snapshot_id@' AS source_snapshot_id, '@published_at_utc@' AS published_at_utc \
-FROM documents";
+FROM documents LEFT JOIN @place_ids@ places USING (pnu)";
 
 const BUILT_TABLE: &str = "CREATE OR REPLACE TABLE built (pnu VARCHAR, ownership_json VARCHAR, \
-    owner_total BIGINT, attached_via VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
+    owner_total BIGINT, attached_via VARCHAR, place_id VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
     published_at_utc VARCHAR);";
 
 /// The columns a row keeps beside its PNU.
@@ -155,7 +158,12 @@ impl KindVersionsStage for OwnershipKind {
     }
 
     fn inputs(&self) -> Vec<&'static str> {
-        vec![PARCEL_SOURCE, OWNERSHIP_SOURCE, CODE_CHANGE_SOURCE]
+        vec![
+            PARCEL_SOURCE,
+            OWNERSHIP_SOURCE,
+            CODE_CHANGE_SOURCE,
+            BRIDGE_SOURCE,
+        ]
     }
 
     fn row_sets(&self) -> Vec<RowSet> {
@@ -173,6 +181,10 @@ impl KindVersionsStage for OwnershipKind {
             prepared: false,
             distinct: false,
         }]
+    }
+
+    fn carries_place_id(&self) -> bool {
+        true
     }
 
     fn create_built(&self, connection: &Connection) -> anyhow::Result<()> {
@@ -218,6 +230,7 @@ impl KindVersionsStage for OwnershipKind {
                     ("owner_order", &owner_order),
                     ("owner_type", &owner_type()),
                     ("bound", &bound),
+                    ("place_ids", PLACE_IDS),
                     ("source_snapshot_id", source_snapshot_id),
                     ("published_at_utc", published_at_utc),
                 ],

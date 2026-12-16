@@ -221,6 +221,9 @@
       "columns": [
         "sub_parcels_json"
       ],
+      "place_identity": [
+        "place_id"
+      ],
       "producer": "building_sub_parcel_silver_to_gold",
       "versions_table": true,
       "versions_twin": "gold.parcel_sub_parcel",

@@ -32,6 +32,7 @@ fn row(site: Option<&str>, sub: Option<&str>, key: &str, sub_bon: &str, vintage:
 }
 
 fn load(connection: &Connection, rows: &[String]) -> anyhow::Result<()> {
+    connection.execute_batch(crate::place_id_join::TEST_BRIDGE)?;
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, \
            source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP); \

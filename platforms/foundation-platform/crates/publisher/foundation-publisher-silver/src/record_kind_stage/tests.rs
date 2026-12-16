@@ -23,6 +23,7 @@ fn site(key: &str, pnu: &str, area: &str, permit: &str, approval: &str, ingested
 }
 
 fn load(connection: &Connection, sites: &[String]) -> anyhow::Result<()> {
+    connection.execute_batch(crate::place_id_join::TEST_BRIDGE)?;
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, \
            source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP); \

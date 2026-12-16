@@ -22,7 +22,9 @@ use duckdb::Connection;
 
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE, PARCEL_SOURCE,
+    PLACE_IDS,
 };
+use crate::place_id_join::BRIDGE_SOURCE;
 
 /// The version of the rows this module shapes (root ADR-0653).
 ///
@@ -117,10 +119,11 @@ per_pnu AS ( \
 documents AS ( \
   SELECT pnu, to_json({'records': records})::VARCHAR AS @json@, CAST(total AS BIGINT) AS @total@ \
   FROM per_pnu) \
-SELECT pnu, @json@, @total@, CAST(NULL AS VARCHAR) AS attached_via, \
-  sha256(to_json({'pnu': pnu, '@json@': @json@, '@total@': @total@})::VARCHAR) AS row_digest, \
+SELECT pnu, @json@, @total@, CAST(NULL AS VARCHAR) AS attached_via, place_id, \
+  CASE WHEN place_id IS NULL THEN sha256(to_json({'pnu': pnu, '@json@': @json@, '@total@': @total@})::VARCHAR) \
+    ELSE sha256(to_json({'pnu': pnu, '@json@': @json@, '@total@': @total@, 'place_id': place_id})::VARCHAR) END AS row_digest, \
   '@source_snapshot_id@' AS source_snapshot_id, '@published_at_utc@' AS published_at_utc \
-FROM documents";
+FROM documents LEFT JOIN @place_ids@ places USING (pnu)";
 
 /// A field as the document writes it: trimmed, an empty one null (the 건축인허가 kind writes its
 /// fields the same way).
@@ -144,7 +147,12 @@ impl KindVersionsStage for RecordKind {
     }
 
     fn inputs(&self) -> Vec<&'static str> {
-        vec![PARCEL_SOURCE, self.source, CODE_CHANGE_SOURCE]
+        vec![
+            PARCEL_SOURCE,
+            self.source,
+            CODE_CHANGE_SOURCE,
+            BRIDGE_SOURCE,
+        ]
     }
 
     fn row_sets(&self) -> Vec<RowSet> {
@@ -172,6 +180,10 @@ impl KindVersionsStage for RecordKind {
         }]
     }
 
+    fn carries_place_id(&self) -> bool {
+        true
+    }
+
     fn create_built(&self, connection: &Connection) -> anyhow::Result<()> {
         let mut built = vec![
             "pnu VARCHAR".to_owned(),
@@ -181,6 +193,7 @@ impl KindVersionsStage for RecordKind {
         built.extend(
             [
                 "attached_via",
+                "place_id",
                 "row_digest",
                 "source_snapshot_id",
                 "published_at_utc",
@@ -244,6 +257,7 @@ impl KindVersionsStage for RecordKind {
                     ("bound", &bound),
                     ("json", self.json_column),
                     ("total", self.total_column),
+                    ("place_ids", PLACE_IDS),
                     ("source_snapshot_id", source_snapshot_id),
                     ("published_at_utc", published_at_utc),
                 ],
