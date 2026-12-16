@@ -166,13 +166,13 @@ class NoDeleteOfWhatRunningTasksHold(unittest.TestCase):
         module = load()
         plan = {"resource_changes": [
             change("aws_service_discovery_service.identity", ("delete",), {"arn": self.NAME}),
-            change("aws_ecs_service.identity[0]", ("update",), {"service_registries": [{"registry_arn": self.NAME}]},
+            change("aws_ecs_service.identity", ("update",), {"service_registries": [{"registry_arn": self.NAME}]},
                    {"service_registries": []}),
-            change("aws_ecs_service.staff[0]", ("delete", "create"), {"service_registries": []}),
+            change("aws_ecs_service.staff", ("delete", "create"), {"service_registries": []}),
         ]}
         [found] = module.still_held(plan)
         self.assertIn("aws_service_discovery_service.identity", found)
-        self.assertIn("aws_ecs_service.identity[0]", found)
+        self.assertIn("aws_ecs_service.identity", found)
         self.assertNotIn(self.NAME, found)
         replaced = {"resource_changes": [dict(plan["resource_changes"][0], change={**plan["resource_changes"][0]["change"],
                                                                                    "actions": ["delete", "create"]}),
@@ -183,14 +183,14 @@ class NoDeleteOfWhatRunningTasksHold(unittest.TestCase):
         module = load()
         self.assertEqual(module.still_held({"resource_changes": [
             change("aws_service_discovery_service.identity", ("delete",), {"arn": self.NAME}),
-            change("aws_ecs_service.identity[0]", ("no-op",), {"service_registries": []}, {"service_registries": []}),
+            change("aws_ecs_service.identity", ("no-op",), {"service_registries": []}, {"service_registries": []}),
         ]}), [])
         self.assertEqual(module.still_held({"resource_changes": [
             change("aws_service_discovery_service.identity", ("delete",), {"arn": self.NAME}),
-            change("aws_ecs_service.identity[0]", ("delete",), {"service_registries": [{"registry_arn": self.NAME}]}),
+            change("aws_ecs_service.identity", ("delete",), {"service_registries": [{"registry_arn": self.NAME}]}),
         ]}), [])
         self.assertEqual(module.still_held({"resource_changes": [
-            change("aws_ecs_service.identity[0]", ("update",), {"service_registries": [{"registry_arn": self.NAME}]},
+            change("aws_ecs_service.identity", ("update",), {"service_registries": [{"registry_arn": self.NAME}]},
                    {"service_registries": [{"registry_arn": self.NAME}]}),
         ]}), [])
 

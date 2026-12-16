@@ -144,10 +144,13 @@ resource "aws_vpc_security_group_egress_rule" "identity_smtp" {
 }
 
 resource "aws_iam_role" "identity_config" {
-  count                = local.identity_runs ? 1 : 0
   name                 = "perfectory-platform-identity-config"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }
 
 data "aws_iam_policy_document" "identity_config" {
@@ -159,21 +162,23 @@ data "aws_iam_policy_document" "identity_config" {
 }
 
 resource "aws_iam_role_policy" "identity_config" {
-  count  = local.identity_runs ? 1 : 0
   name   = "identity-config"
-  role   = aws_iam_role.identity_config[0].id
+  role   = aws_iam_role.identity_config.id
   policy = data.aws_iam_policy_document.identity_config.json
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }
 
 resource "aws_ecs_task_definition" "identity_config" {
-  count                    = local.identity_runs ? 1 : 0
   family                   = "perfectory-platform-identity-config"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = local.identity_service.size.cpu
   memory                   = local.identity_service.size.memory
   execution_role_arn       = aws_iam_role.identity_execution["config"].arn
-  task_role_arn            = aws_iam_role.identity_config[0].arn
+  task_role_arn            = aws_iam_role.identity_config.arn
   runtime_platform {
     operating_system_family = "LINUX"
     cpu_architecture        = "ARM64"
@@ -243,21 +248,28 @@ resource "aws_ecs_task_definition" "identity_config" {
     },
   ])
   depends_on = [aws_secretsmanager_secret_version.identity_config]
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }
 
 resource "terraform_data" "identity_config" {
-  count = local.identity_runs ? 1 : 0
   triggers_replace = {
-    definition = aws_ecs_task_definition.identity_config[0].revision
+    definition = aws_ecs_task_definition.identity_config.revision
   }
   provisioner "local-exec" {
     interpreter = ["bash"]
     command     = "${path.module}/pre-deploy.sh"
     # Its own Zitadel sends the test mail, so it runs with the mail group too.
     environment = merge(local.identity_run_environment, {
-      TASK_DEFINITION = "${aws_ecs_task_definition.identity_config[0].family}:${aws_ecs_task_definition.identity_config[0].revision}"
+      TASK_DEFINITION = "${aws_ecs_task_definition.identity_config.family}:${aws_ecs_task_definition.identity_config.revision}"
       SECURITY_GROUP  = join(",", [aws_security_group.tasks.id, aws_security_group.identity_mail.id])
     })
   }
   depends_on = [terraform_data.identity_setup, aws_iam_role_policy.identity_config, aws_iam_role_policy.identity_execution]
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }

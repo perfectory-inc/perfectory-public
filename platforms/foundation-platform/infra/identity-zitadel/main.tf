@@ -371,9 +371,12 @@ resource "zitadel_email_provider_smtp" "ses" {
 }
 
 data "zitadel_human_user" "owner" {
-  count   = length(local.owner_ids) == 1 ? 1 : 0
   org_id  = local.org_id
   user_id = local.owner_ids[0]
+
+  lifecycle {
+    enabled = length(local.owner_ids) == 1
+  }
 }
 
 # One test mail to the owner each time the mail settings change, or the call that sends it: Zitadel's admin API
@@ -387,7 +390,6 @@ locals {
 }
 
 resource "terraform_data" "smtp_test" {
-  count            = length(data.zitadel_human_user.owner)
   triggers_replace = [zitadel_email_provider_smtp.ses.id, zitadel_email_provider_smtp.ses.password_hash, var.smtp, "admin/v1/smtp/{id}/_test"]
   provisioner "local-exec" {
     interpreter = ["/bin/sh", "-c"]
@@ -395,10 +397,14 @@ resource "terraform_data" "smtp_test" {
     environment = {
       TOKEN     = var.admin_token
       INSTANCE  = var.issuer_host
-      RECEIVER  = data.zitadel_human_user.owner[0].email
+      RECEIVER  = data.zitadel_human_user.owner.email
       HOST      = var.zitadel_host
       PORT      = tostring(var.zitadel_port)
       TEST_PATH = local.smtp_test_path
     }
+  }
+
+  lifecycle {
+    enabled = length(local.owner_ids) == 1
   }
 }

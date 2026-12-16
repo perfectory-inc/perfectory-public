@@ -22,7 +22,6 @@ locals {
 }
 
 resource "aws_ssm_activation" "ai_node" {
-  count              = local.ai_node_registering ? 1 : 0
   name               = local.ai_node_fixed.role
   description        = "Registers ai-server as the AI node, once (root ADR-0643)."
   iam_role           = "${trim(local.ai_node_fixed.path, "/")}/${local.ai_node_fixed.role}"
@@ -30,16 +29,23 @@ resource "aws_ssm_activation" "ai_node" {
   expiration_date    = local.ai_node.registration_open_until
   # The node takes the activation's tags; the association targets this one.
   tags = { (local.ai_node.tag.key) = local.ai_node.tag.value }
+
+  lifecycle {
+    enabled = local.ai_node_registering
+  }
 }
 
 # The activation's id and code in the host group's NAME=value form (runtime-secrets group ai-node-activation), for the
 # coordinator to pipe, unseen, to foundation-release.sh env-set; the deploy registers the node and deletes the file.
 resource "aws_ssm_parameter" "ai_node_activation" {
-  count       = local.ai_node_registering ? 1 : 0
   name        = "/${local.ai_node_fixed.parameters}/${local.ai_node.activation_parameter}"
   description = "The AI node's one activation, for foundation-release.sh env-set ai-node-activation (root ADR-0643)."
   type        = "SecureString"
-  value       = "FOUNDATION_PLATFORM_AI_NODE_ACTIVATION_ID=${aws_ssm_activation.ai_node[0].id}\nFOUNDATION_PLATFORM_AI_NODE_ACTIVATION_CODE=${aws_ssm_activation.ai_node[0].activation_code}\n"
+  value       = "FOUNDATION_PLATFORM_AI_NODE_ACTIVATION_ID=${aws_ssm_activation.ai_node.id}\nFOUNDATION_PLATFORM_AI_NODE_ACTIVATION_CODE=${aws_ssm_activation.ai_node.activation_code}\n"
+
+  lifecycle {
+    enabled = local.ai_node_registering
+  }
 }
 
 # The release's commit, once at every release and then daily: the playbook converges the node to it.
@@ -66,7 +72,6 @@ resource "aws_cloudwatch_log_group" "ai_node" {
 # of this stack (dagster.tf local.alarm_arns). Silent: the agent's memory metric has had no sample for
 # silent_minutes, whatever stopped it (the node, its agent, its network, its credentials).
 resource "aws_cloudwatch_metric_alarm" "ai_node_silent" {
-  count               = local.ai_node.registered ? 1 : 0
   alarm_name          = "perfectory-platform-ai-node-silent"
   alarm_description   = "The AI node (${local.ai_node.host}) has sent no metric for ${local.ai_node.alarms.silent_minutes} minutes (root ADR-0643)."
   namespace           = "CWAgent"
@@ -80,10 +85,13 @@ resource "aws_cloudwatch_metric_alarm" "ai_node_silent" {
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "breaching"
   alarm_actions       = [aws_sns_topic.alarms.arn]
+
+  lifecycle {
+    enabled = local.ai_node.registered
+  }
 }
 
 resource "aws_cloudwatch_metric_alarm" "ai_node_root_disk" {
-  count               = local.ai_node.registered ? 1 : 0
   alarm_name          = "perfectory-platform-ai-node-root-disk"
   alarm_description   = "The AI node's root file system is over ${local.ai_node.alarms.root_disk_percent} % full (root ADR-0643)."
   namespace           = "CWAgent"
@@ -96,4 +104,8 @@ resource "aws_cloudwatch_metric_alarm" "ai_node_root_disk" {
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "missing"
   alarm_actions       = [aws_sns_topic.alarms.arn]
+
+  lifecycle {
+    enabled = local.ai_node.registered
+  }
 }

@@ -34,13 +34,16 @@ locals {
   staff_tunnel_metrics  = "127.0.0.1:20241"
   staff_map_edit_slot   = "FOUNDATION_PLATFORM_MAP_EDIT_STAFF_WRITE_TOKEN"
   staff_map_edit_url    = "https://${jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).map_edit_gateway.public_hostname}"
-  staff_cutover_secrets = local.staff_cutover ? [data.aws_secretsmanager_secret.staff_tunnel[0].arn, aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn] : []
+  staff_cutover_secrets = local.staff_cutover ? [data.aws_secretsmanager_secret.staff_tunnel.arn, aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn] : []
 }
 
 # The console tunnel's token: infra/identity-edge owns the secret and writes it.
 data "aws_secretsmanager_secret" "staff_tunnel" {
-  count = local.staff_cutover ? 1 : 0
-  name  = local.staff.tunnel_secret
+  name = local.staff.tunnel_secret
+
+  lifecycle {
+    enabled = local.staff_cutover
+  }
 }
 
 # cloudflared's connections to Cloudflare's edge (identity-config.tf says why the port is the bound).
@@ -86,16 +89,22 @@ resource "aws_security_group" "staff" {
 # Execution: pull, write the logs, inject the secrets (the runtime role's, the session login's and identity-api's
 # passwords; the configuration's project id and the console's client). The task's own role opens ECS Exec, the way in until the window.
 resource "aws_iam_role" "staff_execution" {
-  count                = local.staff_runs ? 1 : 0
   name                 = "perfectory-platform-staff-execution"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
+
+  lifecycle {
+    enabled = local.staff_runs
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "staff_execution" {
-  count      = local.staff_runs ? 1 : 0
-  role       = aws_iam_role.staff_execution[0].name
+  role       = aws_iam_role.staff_execution.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+
+  lifecycle {
+    enabled = local.staff_runs
+  }
 }
 
 data "aws_iam_policy_document" "staff_execution" {
@@ -107,17 +116,23 @@ data "aws_iam_policy_document" "staff_execution" {
 }
 
 resource "aws_iam_role_policy" "staff_execution" {
-  count  = local.staff_runs ? 1 : 0
   name   = "staff-execution"
-  role   = aws_iam_role.staff_execution[0].id
+  role   = aws_iam_role.staff_execution.id
   policy = data.aws_iam_policy_document.staff_execution.json
+
+  lifecycle {
+    enabled = local.staff_runs
+  }
 }
 
 resource "aws_iam_role" "staff" {
-  count                = local.staff_runs ? 1 : 0
   name                 = "perfectory-platform-staff"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
+
+  lifecycle {
+    enabled = local.staff_runs
+  }
 }
 
 data "aws_iam_policy_document" "staff" {
@@ -134,21 +149,23 @@ data "aws_iam_policy_document" "staff" {
 }
 
 resource "aws_iam_role_policy" "staff" {
-  count  = local.staff_runs ? 1 : 0
   name   = "staff"
-  role   = aws_iam_role.staff[0].id
+  role   = aws_iam_role.staff.id
   policy = data.aws_iam_policy_document.staff.json
+
+  lifecycle {
+    enabled = local.staff_runs
+  }
 }
 
 resource "aws_ecs_task_definition" "staff" {
-  count                    = local.staff_runs ? 1 : 0
   family                   = local.staff_service.name
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = local.staff_service.size.cpu
   memory                   = local.staff_service.size.memory
-  task_role_arn            = aws_iam_role.staff[0].arn
-  execution_role_arn       = aws_iam_role.staff_execution[0].arn
+  task_role_arn            = aws_iam_role.staff.arn
+  execution_role_arn       = aws_iam_role.staff_execution.arn
   runtime_platform {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
@@ -241,19 +258,22 @@ resource "aws_ecs_task_definition" "staff" {
       essential        = true
       command          = ["tunnel", "--no-autoupdate", "run"]
       environment      = [{ name = "TUNNEL_METRICS", value = local.staff_tunnel_metrics }]
-      secrets          = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.staff_tunnel[0].arn }]
+      secrets          = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.staff_tunnel.arn }]
       dependsOn        = [{ containerName = "api", condition = "HEALTHY" }]
       healthCheck      = { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.staff_tunnel_metrics, "ready"], interval = 15, timeout = 5, retries = 4, startPeriod = 30 }
       logConfiguration = local.staff_logs
     },
   ] : []))
+
+  lifecycle {
+    enabled = local.staff_runs
+  }
 }
 
 resource "aws_ecs_service" "staff" {
-  count                              = local.staff_runs ? 1 : 0
   name                               = local.staff_service.name
   cluster                            = aws_ecs_cluster.platform.id
-  task_definition                    = aws_ecs_task_definition.staff[0].arn
+  task_definition                    = aws_ecs_task_definition.staff.arn
   desired_count                      = 1
   launch_type                        = "FARGATE"
   platform_version                   = "LATEST"
@@ -280,4 +300,8 @@ resource "aws_ecs_service" "staff" {
     configuration     = local.identity_configuration
   }
   depends_on = [terraform_data.database_bootstrap, terraform_data.database_migrate, aws_ecs_service.identity, aws_iam_role_policy.staff_execution]
+
+  lifecycle {
+    enabled = local.staff_runs
+  }
 }
