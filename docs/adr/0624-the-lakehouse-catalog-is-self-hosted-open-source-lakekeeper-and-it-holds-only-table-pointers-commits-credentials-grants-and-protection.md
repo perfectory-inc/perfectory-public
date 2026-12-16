@@ -355,6 +355,15 @@ create-only 로 두고, aws-apply 를 디스패치해(디스패치된 적용은 
   `test_aws_ci_identity.py` 의 키 정책 시험(이 계정만), `test_aws_collect_lane.py`.
 - 남는 위험: 키 정책은 32 KB 까지다. 읽는 이 하나가 문장 하나(~0.6 KB)라 지금 31개로 ~19 KB 이고, 읽는 이가 ~50개를 넘으면 문장을 묶어야 한다.
 
+남는 비밀을 옮기지 않는 이유(2026-12-16, W147, 코디네이터 결정): 나머지 Secrets Manager 비밀 35개(rds! 둘 제외)를 SSM SecureString 으로 옮기면
+월 약 14 USD 를 아끼지만, 하지 않는다. AWS provider 는 `aws_ssm_parameter` 를 새로고칠 때마다 값을 복호화해 읽는다. `value_wo` 도
+마찬가지다(v6.72.0 `internal/service/ssm/parameter.go`, `resourceParameterRead` 가 `findParameterByName(ctx, conn, d.Id(), true)`,
+곧 `WithDecryption: true` 로 부른다). 그래서 OpenTofu 가 관리하는 SecureString 은 모두 CI 의 계획·적용 역할이 복호화할 수 있어야 하고,
+그렇지 않으면 계획마다 실패한다. 남은 비밀은 쓰기 전용 칸이다. 자원 정책이 소비자 말고는 적용자까지 아무도 읽지 못하게 막는다:
+계정 전체의 R2 토큰, 원천 키, DB 비밀번호, 신원 작업의 결과가 그렇다. 이 경계가 월 14 USD 보다 값지다. principal 28개는 값이 이미
+상태에 있었으므로(Cognito 의 계산 속성) 이 문제가 없었다. 다시 시도하지 말 것: 경계를 지키는 길은 OpenTofu 가 매개변수를 만들지 않고
+쓰는 쪽이 직접 PutParameter 하는 것뿐이고, 그만한 값이 없다.
+
 결정 고침(2026-12-04, 코디네이터 결정 E): 키 정책에 레인마다 문장 하나를 두던 꼴은 principal 이 51(레인이 늘었다)일 때 54문장·minified 28,744자로 KMS 한도
 32,768 의 88% 였다(실측). 그래서 레인의 "제 비밀만" 을 키 정책에서 IAM 으로 옮긴다. 키 정책은 run 역할 경로(`role/perfectory-platform/run/*`: 모든 레인과
 유지보수 Spark 실행 역할)에 SSM 을 거친 복호화를 IAM 에 맡기고(`DelegateTheRunRoles`: 계정 root, `aws:PrincipalArn` ArnLike, `kms:ViaService`,
