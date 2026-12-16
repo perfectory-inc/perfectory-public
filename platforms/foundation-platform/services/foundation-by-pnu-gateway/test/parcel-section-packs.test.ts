@@ -3,8 +3,8 @@ import { readFile } from "node:fs/promises";
 import type { Miniflare } from "miniflare";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
+import { packPolicy } from "../src/lane";
 import { startGateway } from "./miniflare";
-import { putPlaces } from "./places";
 
 // The parcel lane reads section packs with the same code as the building lane (root ADR-0160);
 // these hold it to the parcel contract block: its pack root, its bindings, its manifest unit. The
@@ -14,10 +14,11 @@ const PNU_A = "9999900000100000000";
 const UNIT = "9999900000";
 const GATEWAY = connectionContract.parcel_by_pnu_gateway;
 const BUILDING = connectionContract.building_by_pnu_gateway;
-const PACKS = GATEWAY.section_packs;
-const PACK_POLICY = connectionContract.by_pnu_section_packs;
+// The format 1 packs the Worker serves until January hold documents only (src/lane.ts packPolicy).
+const PACKS = { ...GATEWAY.section_packs, sections: [GATEWAY.section_packs.anchor_section] };
+const PACK_POLICY = packPolicy;
 const R2_BINDING = GATEWAY.r2_binding;
-const fixtures = new URL("fixtures/section-packs/", import.meta.url);
+const fixtures = new URL("fixtures/section-packs-format-1/", import.meta.url);
 
 const packKey = (root: string) => `${root}/documents/g1/${UNIT}${PACK_POLICY.suffix}`;
 const url = (query = "") => `https://catalog.example.test${GATEWAY.request_path.prefix}${PNU_A}${query}`;
@@ -69,8 +70,6 @@ describe("foundation parcel gateway section packs (root ADR-0147, ADR-0160)", ()
     const started = await startGateway("parcel", { bindings });
     const bucket = await started.getR2Bucket(R2_BINDING);
     await bucket.put(packKey(packRoot), new Uint8Array(await readFile(new URL("g1-documents.pack", fixtures))));
-    // The lane's own place index (root ADR-0646 §6.2), beside its documents.
-    await putPlaces(bucket, [PNU_A], false);
     return started;
   }
 

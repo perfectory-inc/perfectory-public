@@ -22,10 +22,11 @@ const connection = contract.connections[gateway.connection];
 const bucket = connection.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET;
 // Synthetic PNU in the repository-reserved namespace (scripts/guard/public-fixture-safety.py).
 const pnu = "9999900000100000000";
-const packPolicy = contract.by_pnu_section_packs;
+// The Worker reads format 1 until January (src/lane.ts packPolicy); the contract states the bake's format.
+const packPolicy = { ...contract.by_pnu_section_packs, format_version: 1 };
 // The lane serves from section packs only (root ADR-0274): the publisher's golden pack of the
 // PNU's dong, under the lane's pack root. An object at the object lane's key is never read.
-const fixtures = new URL("../test/fixtures/section-packs/", import.meta.url);
+const fixtures = new URL("../test/fixtures/section-packs-format-1/", import.meta.url);
 const packKey = `${gateway.section_packs.root}/documents/g1/${pnu.slice(0, packPolicy.unit_prefix_length)}${packPolicy.suffix}`;
 const objectKey = `${gateway.object_key.root}/v7/${pnu}${gateway.object_key.suffix}`;
 const requestPath = `${gateway.request_path.prefix}${pnu}`;

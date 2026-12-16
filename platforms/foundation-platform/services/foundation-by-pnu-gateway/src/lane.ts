@@ -31,8 +31,26 @@ function laneBlock(lane: string): Gateway {
 /// The lane's gateway block of `config/r2-connections.contract.json`: everything this Worker does
 /// the same for every lane it serves (bindings, CORS, caching, version header).
 export const policy = laneBlock(LANE);
+/// The pack format this Worker reads: format 1, keyed by the 19-digit PNU, and format 2 for a lane
+/// whose key has a suffix (root ADR-0204). The contract's `by_pnu_section_packs` already states the
+/// place-keyed format the bake writes (root ADR-0646 §6.3, PR 6). This Worker moves to it in January,
+/// after the nationwide bake has published that format everywhere: publish first, then the Worker.
+/// Until then the served packs are format 1, and this is the one place that says so (cleanup ledger).
+export const packPolicy = {
+  ...connectionContract.by_pnu_section_packs,
+  format_version: 1,
+  wide_key_format_version: 2,
+  max_key_bytes: 64,
+};
+/// The contract's index sections (the parcel lane's `places`, root ADR-0646 §6.2) come with the
+/// January Worker; the format 1 packs served until then hold documents only.
+const indexSections: readonly string[] =
+  (policy.section_packs as { index_sections?: readonly string[] }).index_sections ?? [];
 /// The lane's section packs (root ADR-0147, ADR-0151).
-export const lanePacks = policy.section_packs;
+export const lanePacks = {
+  ...policy.section_packs,
+  sections: policy.section_packs.sections.filter((section) => !indexSections.includes(section)),
+};
 /// A synthetic origin for this Worker's own edge cache entries: no client URL can name or shape it.
 export const cacheOrigin = `https://${policy.worker_name}.invalid`;
 
@@ -55,21 +73,6 @@ export interface ServedLane {
   /// A lane keyed narrower than a PNU (root ADR-0204, contract `document_key_suffix`): what follows
   /// the PNU in its key, requested as `<prefix><pnu>/<suffix>`. `null` for a lane keyed by PNU.
   keySuffix: RegExp | null;
-  /// The lane's sections in contract order, and the index sections among them (root ADR-0646
-  /// §6.2: the parcel lane's `places`, keyed by PNU). A lane derived from a block packs its
-  /// documents only.
-  sections: readonly string[];
-  indexSections: readonly string[];
-}
-
-/// The index sections a gateway block's `section_packs` names.
-function indexSectionsOf(packs: unknown): readonly string[] {
-  const index = (packs as { index_sections?: unknown }).index_sections;
-  if (index === undefined) return [];
-  if (!Array.isArray(index) || !index.every((name) => typeof name === "string")) {
-    throw new Error("section_packs.index_sections is not a list of section names");
-  }
-  return index as string[];
 }
 
 /// The contract's `document_key_suffix.pattern` of an entry, anchored; `null` when it names none.
@@ -102,8 +105,6 @@ export function resolveLane(name: string, host: Gateway, kind: string, keySuffix
     packRoot: withKind(host.section_packs.root, "packs", kind),
     cacheScope: `${name}:`,
     keySuffix,
-    sections: host.section_packs.sections.filter((section) => !indexSectionsOf(host.section_packs).includes(section)),
-    indexSections: [],
   };
 }
 
@@ -119,31 +120,7 @@ export const OWN: ServedLane = {
   packRoot: lanePacks.root,
   cacheScope: "",
   keySuffix: keySuffixOf(policy),
-  sections: lanePacks.sections,
-  indexSections: indexSectionsOf(lanePacks),
 };
-
-const parcelBlock = connectionContract.parcel_by_pnu_gateway;
-
-/// The parcel lane, whose `places` index finds the place of every PNU a request names (root
-/// ADR-0646 §6.2): this Worker's own lane, or the parcel block's, read from the same bucket.
-export const PARCEL: ServedLane =
-  LANE === "parcel"
-    ? OWN
-    : {
-        name: "parcel",
-        unit: "parcel-by-pnu",
-        prefix: parcelBlock.request_path.prefix,
-        capabilities: parcelBlock.request_path.capabilities,
-        acceptedQueries: [],
-        manifestObject: parcelBlock.object_key.manifest_object,
-        manifestHistoryDir: parcelBlock.object_key.manifest_history_dir,
-        packRoot: parcelBlock.section_packs.root,
-        cacheScope: "parcel:",
-        keySuffix: null,
-        sections: parcelBlock.section_packs.sections,
-        indexSections: indexSectionsOf(parcelBlock.section_packs),
-      };
 
 const derived = Object.entries(connectionContract.by_pnu_lanes as Record<string, Record<string, unknown>>)
   .filter(([, entry]) => entry.host === `${LANE}_by_pnu_gateway`)

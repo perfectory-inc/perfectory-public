@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import frontDoor from "../../../config/cdn-front-door.contract.json";
 import connectionContract from "../../../config/r2-connections.contract.json";
+import { packPolicy } from "../src/lane";
 
 describe("generated Wrangler configuration", () => {
   it("projects the single R2 contract without credentials", async () => {
@@ -29,7 +30,7 @@ describe("generated Wrangler configuration", () => {
     expect(config.limits).toEqual({ cpu_ms: gateway.cpu_limit_ms });
     // Placed beside the bucket (ADR-0154), by the contract's region hint.
     expect(config.placement).toEqual({ region: gateway.placement.region });
-    expect(gateway.cpu_limit_ms).toBeGreaterThan(connectionContract.by_pnu_section_packs.cutover_gate.worker_cpu_p99_max_ms);
+    expect(gateway.cpu_limit_ms).toBeGreaterThan(packPolicy.cutover_gate.worker_cpu_p99_max_ms);
     // Every answer names its version (ADR-0157): the metadata binding the Worker reads it from.
     expect(config.version_metadata).toEqual({ binding: gateway.version_metadata_binding });
     // Workers Logs (r2-connections worker_observability, W141).

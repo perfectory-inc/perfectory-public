@@ -3,10 +3,10 @@ import { readFile } from "node:fs/promises";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
+import { packPolicy } from "../src/lane";
 import { fetchByPnu } from "../src/index";
 import { fnv1a32, forgetPacks, partsKey } from "../src/packs";
 import { subjectOfLane } from "../src/schemas";
-import { placeOf, placesKey, placesPack } from "./places";
 
 // The parcel lane reads parts with the same code as the building lane (root ADR-0160, ADR-0163);
 // these hold it to the parcel block: its pack root and its manifest unit, in the index too. The
@@ -34,12 +34,13 @@ function rangeOf(stored: Uint8Array, range: { offset: number; length: number } |
 const PNU_A = "9999900000100000000";
 const DONG = "9999900000";
 const GATEWAY = connectionContract.parcel_by_pnu_gateway;
-const PACKS = GATEWAY.section_packs;
-const PACK_POLICY = connectionContract.by_pnu_section_packs;
+// The format 1 packs the Worker serves until January hold documents only (src/lane.ts packPolicy).
+const PACKS = { ...GATEWAY.section_packs, sections: [GATEWAY.section_packs.anchor_section] };
+const PACK_POLICY = packPolicy;
 const PARTS = PACK_POLICY.parts;
 const SECTION = PACKS.anchor_section;
 const K = 3;
-const fixtures = new URL("fixtures/section-packs/", import.meta.url);
+const fixtures = new URL("fixtures/section-packs-format-1/", import.meta.url);
 
 function partsIndex(unit: string): string {
   return JSON.stringify({
@@ -71,16 +72,11 @@ function manifest(index: string): string {
         name,
         generation: 1,
         patch_floor: 0,
-        // The documents are parted; the place index is not.
-        ...(name === SECTION
-          ? {
-              parts: {
-                key: partsKey({ name, generation: 1 }),
-                sha256: createHash("sha256").update(index).digest("hex"),
-                parted_units: 1,
-              },
-            }
-          : {}),
+        parts: {
+          key: partsKey({ name, generation: 1 }),
+          sha256: createHash("sha256").update(index).digest("hex"),
+          parted_units: 1,
+        },
       })),
       patches: [],
     },
@@ -124,11 +120,9 @@ describe("foundation parcel gateway parts (root ADR-0163, ADR-0160)", () => {
     forgetPacks();
     vi.stubGlobal("caches", { default: { match: async () => undefined, put: async () => undefined } });
     documents = JSON.parse(await readFile(new URL("documents.json", fixtures), "utf8")) as typeof documents;
-    // A document's part is its place's (root ADR-0646 §6.3).
-    const part = `${DONG}-${fnv1a32(placeOf(PNU_A)) % K}`;
+    const part = `${DONG}-${fnv1a32(PNU_A) % K}`;
     objects = new Map([
       [`${PACKS.root}/${SECTION}/g1/${part}${PACK_POLICY.suffix}`, new Uint8Array(await readFile(new URL("g1-documents.pack", fixtures)))],
-      [placesKey(DONG), placesPack([PNU_A])],
     ]);
   });
 

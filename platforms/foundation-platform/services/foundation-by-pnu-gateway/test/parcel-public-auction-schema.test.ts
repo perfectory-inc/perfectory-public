@@ -4,10 +4,9 @@ import type { Miniflare } from "miniflare";
 import { afterEach, describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import registry from "../../../contracts/schema-registry/registry.json";
-import { LANES } from "../src/lane";
+import { LANES, packPolicy } from "../src/lane";
 import { documentSchemas, recordsReadableDocuments, subjectOfLane } from "../src/schemas";
 import { startGateway } from "./miniflare";
-import { putPlaces } from "./places";
 
 // Root ADR-0336. 2026-10-27..29: the public auction document went from v1 to v2 (an optional media
 // index per round) and every reader that held its own copy of the version string broke on its own.
@@ -17,10 +16,10 @@ import { putPlaces } from "./places";
 // sit in the repository-reserved synthetic namespace.
 const PNU = "9999900000100000000";
 const UNIT = "9999900000";
-const PACK_POLICY = connectionContract.by_pnu_section_packs;
+const PACK_POLICY = packPolicy;
 const AUCTION = LANES.find((lane) => lane.name === "parcel-public-auction");
 const SUBJECT = registry.subjects.find((subject) => subject.owner.lane === "parcel-public-auction")!.subject;
-const fixtures = new URL("fixtures/section-packs/", import.meta.url);
+const fixtures = new URL("fixtures/section-packs-format-1/", import.meta.url);
 
 function manifest(documentSchema: string, patchSchema?: string): string {
   return `${JSON.stringify({
@@ -97,7 +96,6 @@ describe("the public auction subject's majors come from the registry (root ADR-0
       const bucket = await runtime.getR2Bucket(connectionContract.parcel_by_pnu_gateway.r2_binding);
       await bucket.put(AUCTION!.manifestObject, manifest(documentSchema, patchSchema));
       await bucket.put(`${AUCTION!.packRoot}/documents/g1/${UNIT}${PACK_POLICY.suffix}`, pack);
-      await putPlaces(bucket, [PNU]);
       expect((await read()).status, `${documentSchema} ${patchSchema}`).toBe(status);
       const capabilities = (await (
         await runtime.dispatchFetch(`https://catalog.example.test${AUCTION!.capabilities}`)
