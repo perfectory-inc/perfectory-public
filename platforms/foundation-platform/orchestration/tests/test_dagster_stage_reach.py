@@ -76,6 +76,7 @@ class TheOrderOfTheReconcilerAndWhatItStarts(unittest.TestCase):
             if job.get("dagster_stage") == "dagster":
                 job["dagster_stage"] = "shadow"
         reconciler = next(job for job in jobs["jobs"] if job.get("requeues_refused_starts_in"))
+        switch_on_one_requeued(jobs, reconciler)
         requeued = job_specs.requeued(jobs, reconciler)
         self.assertTrue(requeued)
         next(job for job in jobs["jobs"] if job["id"] == requeued[0])["dagster_stage"] = "dagster"
@@ -90,6 +91,16 @@ class TheOrderOfTheReconcilerAndWhatItStarts(unittest.TestCase):
         self.assertEqual(job_specs.owed_by_inputs([moved], changed, {}, set()), [])
 
 
+def switch_on_one_requeued(jobs, reconciler):
+    """Switches on one job of the reconciler's pools it does not reconcile: since the host's last enabled pool job
+    left (lakehouse_maintenance, W136 2026-12-16) the real list requeues none, and these rules are about one that is."""
+    pools, reconciled = reconciler["requeues_refused_starts_in"], set(reconciler.get("reconciles", ()))
+    if not job_specs.requeued(jobs, reconciler):
+        planted = next(job for job in jobs["jobs"] if job["pool"] in pools and job["id"] not in reconciled
+                       and job.get("schedule") and not job.get("takes_turns"))
+        planted.update(enabled=True, enabled_since="2026-01-01T00:00:00Z")
+
+
 class OneRuleForAMissedTick(unittest.TestCase):
     """Review M1: the reconciler's missed-start catch-up would start, 15 minutes after any slot, a job whose
     own sensor decided not to run that missed tick. A job Dagster decides has its sensor's rule only."""
@@ -101,6 +112,7 @@ class OneRuleForAMissedTick(unittest.TestCase):
 
         jobs, _ = (copy.deepcopy(value) for value in real_inputs())
         reconciler = next(job for job in jobs["jobs"] if job.get("requeues_refused_starts_in"))
+        switch_on_one_requeued(jobs, reconciler)
         by_id = {job["id"]: job for job in jobs["jobs"]}
         requeued = [job_id for job_id in job_specs.requeued(jobs, reconciler) if not by_id[job_id].get("takes_turns")]
         candidates = [job_id for job_id in requeued if by_id[job_id].get("dagster_stage") != "dagster"]

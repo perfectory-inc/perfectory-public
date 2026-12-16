@@ -92,18 +92,6 @@
           "mode": "0777"
         },
         {
-          "path": "/var/lib/foundation-platform/industrial-complex-canonical",
-          "mode": "0755"
-        },
-        {
-          "path": "/var/lib/foundation-platform/industrial-complex-edge",
-          "mode": "0755"
-        },
-        {
-          "path": "/var/lib/foundation-platform/industrial-complex-address-source",
-          "mode": "0755"
-        },
-        {
           "path": "/var/lib/foundation-jobs/metrics",
           "mode": "0755",
           "written_by": "the scheduled jobs' own Prometheus textfiles, each job one <name>.prom it replaces whole (root ADR-0330 §4); node-exporter reads the directory beside the deploy's (root ADR-0321 §5)"
