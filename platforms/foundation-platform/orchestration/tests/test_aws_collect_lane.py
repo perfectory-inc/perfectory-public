@@ -826,6 +826,18 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertIn("silver_refresh_building_register_titles", collect_lane.lanes_here())
         self.assertFalse(collect_lane.job("silver_refresh_building_register_titles")["enabled"], "its host copy is off")
 
+    def test_a_build_records_its_asset_s_version_and_a_task_the_one_its_run_gave_it(self):
+        # Root ADR-0653: the version comes from the baked file where the run is; a lane's task runs in an image without
+        # it (the tile tools, RAON's), so its run passes the version (task_lane.version_environment) and the task uses it.
+        lane = LANES["silver_refresh_building_register_titles"]
+        work = pathlib.Path(tempfile.gettempdir()) / "w"
+        env = collect_lane.environment(lane, Vendor().answer, "postgres://x", {}, work, "refresh")
+        self.assertEqual(env[collect_lane.CODE_VERSION_ENV], collect_lane.code_version(lane))
+        with mock.patch.dict(os.environ, {collect_lane.CODE_VERSION_ENV: "given"}), \
+                mock.patch.object(collect_lane, "code_version", side_effect=AssertionError("the task computes none")):
+            env = collect_lane.environment(lane, Vendor().answer, "postgres://x", {}, work, "refresh")
+        self.assertEqual(env[collect_lane.CODE_VERSION_ENV], "given")
+
     def test_a_release_file_a_command_reads_is_passed_by_its_path_under_the_platform_root(self):
         # The parcel edition lane's endpoint catalog: the release's file, as the host's job passes it (root ADR-0556:
         # the binary does not compile it in).
