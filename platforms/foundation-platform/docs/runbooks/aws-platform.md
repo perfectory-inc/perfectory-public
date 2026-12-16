@@ -27,7 +27,7 @@ last_reviewed: 2026-11-29
 | 예산 메일 주소 | 예산 자신(적용이 그 알림의 구독자에서 읽어 온다) | 계정의 첫 적용만 사람이 `TF_VAR_budget_alert_emails` 로 준다. 파일·저장소·로그에 적지 않는다(공개 저장소, 로그에서는 가린다) |
 | CI 의 신원의 권한(루트 ADR-0627, ADR-0640): 역할 `perfectory-ci-plan`(PR 의 계획, 읽기만)·`perfectory-ci-apply`(main 의 환경 `aws-platform-prod`)·엣지·경보·카나리아 역할의 정책 | IAM 정책, 경로 `/perfectory-ci/`. GitHub 쪽 환경은 `tools/github/environments.json` | `infra/aws-ci`(1층). 역할은 0층이 지니고, 이 층은 그 정책만이다. 상태 키 `aws-ci/terraform.tfstate` |
 | CI 의 신원의 0층(루트 ADR-0640): GitHub 의 OIDC 공급자, CI 역할 다섯과 그 신뢰, 천장 `perfectory-ci-ceiling`, 권한 경계 `perfectory-ci-workload-boundary`(CI 가 적용하는 스택의 모든 역할에 달린다), IAM 파이프라인 역할 `perfectory-ci-iam`(환경 `aws-ci-iam`), edge state 키, 카나리아 칸 | IAM 경로 `/perfectory-ci-root/`(일 경계만 옛 이름), KMS, Secrets Manager | `infra/aws-ci-root`. **SSO 로만 적용한다**(아래 'CI 의 신원'). 상태 키 `aws-ci-root/terraform.tfstate` |
-| 프런트 도어의 CloudFront 전용 예산 `perfectory-cdn-free-tier` | AWS Budgets | `infra/cdn`(호스트의 엣지 적용, [엣지 설정](./edge-settings.md)) |
+| 프런트 도어의 CloudFront 전용 예산 `perfectory-cdn-free-tier` | AWS Budgets | `infra/cdn`(CI 의 엣지 적용, [엣지 스택](./edge-settings.md)) |
 
 ## CI 의 계획과 적용 (평소)
 

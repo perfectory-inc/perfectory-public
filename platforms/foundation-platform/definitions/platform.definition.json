@@ -1205,11 +1205,6 @@
             "memory_max": "512M",
             "measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as its 512M cap, set when it was written; it logged CPU only; systemd logs the peak of every run under this cap"
           },
-          "foundation-edge-settings.service": {
-            "class": "control",
-            "memory_max": "512M",
-            "measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as one python script that sets edge settings through an API; 1 run, CPU only; systemd logs the peak of every run under this cap"
-          },
           "foundation-host-retention.service": {
             "class": "control",
             "memory_max": "512M",

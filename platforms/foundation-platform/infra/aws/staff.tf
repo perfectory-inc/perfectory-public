@@ -234,7 +234,7 @@ resource "aws_ecs_task_definition" "staff" {
     },
     ], local.staff_cutover ? [
     {
-      # The console tunnel's second connector (infra/edge routes console.perfectory.io to 127.0.0.1:3120, where this
+      # The console tunnel's second connector (infra/identity-edge routes console.perfectory.io to 127.0.0.1:3120, where this
       # task's Dawneer listens as the host's did); healthy only while a connection to the edge is registered.
       name             = "cloudflared"
       image            = local.identity_images.cloudflared

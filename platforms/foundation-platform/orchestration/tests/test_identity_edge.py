@@ -75,11 +75,12 @@ class TheConsoleEdgeIsAdoptedByImport(unittest.TestCase):
     """W130c (root ADR-0436 2026-12-10 addendum): the console's edge leaves the host's apply for this stack by import,
     so nothing is destroyed or re-created."""
 
-    def test_every_resource_of_the_host_stack_is_kept_here_but_the_pin(self) -> None:
-        host = (PLATFORM / "infra" / "edge" / "main.tf").read_text(encoding="utf-8")
+    def test_the_console_edge_is_this_stack_s_and_the_pin_left_its_state(self) -> None:
         here = aws_stack.stack(EDGE)["resource"]
-        types = set(re.findall(r'^resource "([a-z_]+)" "[a-z_]+"', host, re.MULTILINE))
-        self.assertLessEqual(types, set(here))
+        # Every object the host's former edge stack made (W142b deleted it) is a resource here.
+        self.assertLessEqual({"cloudflare_zero_trust_organization", "cloudflare_zero_trust_access_policy",
+                              "cloudflare_zero_trust_access_application", "cloudflare_zero_trust_tunnel_cloudflared",
+                              "cloudflare_zero_trust_tunnel_cloudflared_config", "cloudflare_dns_record"}, set(here))
         # The PIN provider leaves the state, not the account; no import block is left.
         here_text = (EDGE / "console-edge.tf").read_text(encoding="utf-8")
         self.assertNotIn("import {", here_text)
@@ -141,13 +142,12 @@ if __name__ == "__main__":
 
 
 class TheConsoleTunnelsTokenIsKeptForTheStaffTask(unittest.TestCase):
-    def test_it_reads_the_edge_s_console_tunnel_by_name_and_writes_only_the_staff_secret(self) -> None:
-        # W130c: the staff task joins the console tunnel infra/edge makes; this stack only reads it and keeps its token.
-        staff = json.loads(CONTRACT.read_text(encoding="utf-8"))["staff"]
-        edge_main = (PLATFORM / "infra" / "edge" / "main.tf").read_text(encoding="utf-8")
-        self.assertIn(f'name       = "{staff["console_tunnel"]}"', edge_main)
-        tunnel = body("data.cloudflare_zero_trust_tunnel_cloudflared.console", EDGE)
-        self.assertEqual(tunnel["filter"], {"name": "${local.platform.staff.console_tunnel}", "is_deleted": False})
+    def test_the_token_is_this_stack_s_own_console_tunnel_s_and_goes_only_to_the_staff_secret(self) -> None:
+        # W130c adopted the console tunnel into this stack (console-edge.tf); W142b deleted the host's edge stack, so the
+        # token is read from the tunnel this stack manages, never by name a second time.
+        self.assertEqual(body("data.cloudflare_zero_trust_tunnel_cloudflared_token.console", EDGE)["tunnel_id"],
+                         "${cloudflare_zero_trust_tunnel_cloudflared.console.id}")
+        self.assertFalse((PLATFORM / "infra" / "edge").exists())
         self.assertEqual(body("aws_secretsmanager_secret.staff_tunnel", EDGE)["name"], "${local.platform.staff.tunnel_secret}")
         version = body("aws_secretsmanager_secret_version.staff_tunnel", EDGE)
         self.assertEqual(version["secret_string_wo"], "${data.cloudflare_zero_trust_tunnel_cloudflared_token.console.token}")

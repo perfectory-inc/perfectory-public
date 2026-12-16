@@ -2,61 +2,16 @@
 status: current
 owner: foundation-platform
 doc_type: runbook
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-16
 ---
 
-# 더니어 엣지 설정 — Access·Tunnel·DNS 를 호스트가 코드로 맞춘다
+# 엣지 스택 — Cloudflare·서울 앞문을 CI 가 코드로 맞춘다
 
-[루트 ADR-0436](../../../../docs/adr/0436-the-consoles-cloudflare-edge-is-opentofu-applied-by-the-host-with-the-existing-account-token-and-the-allowlist-is-the-identity-staff-list.md).
-`foundation-edge-settings.service` 가 `infra/edge/main.tf` 를 OpenTofu 로 적용한다. 평상시 사람이 하는 일은 없다.
-원장 버킷(`infra/shape-ledger`)과 서울 앞문(`infra/cdn`)은 GitHub Actions 가 적용한다(루트 ADR-0637, 아래 "CI 의 엣지 스택").
-
-## 무엇이 언제 도나
-
-- 호스트가 main 을 돌면 `foundation-autodeploy.sh` 가 Worker 배포와 함께 이 유닛을 시작한다(Worker 배포 뒤에 선다).
-- 모듈·`config/aws-platform.contract.json`(콘솔 포트 `staff.service.console_port`)·`staff-console-applications.v1.json`·직원 목록·계정 id 가 마지막 성공과 같고 24시간이 안 지났으면 아무것도
-  하지 않는다. 그 밖에는 `tofu apply` 한 번. 대시보드에서 바꾼 것은 다음 적용이 되돌린다.
-- 터널 토큰이 바뀌면 `console-tunnel` 파일에 쓴다. W130e 뒤 호스트에서 이 토큰으로 도는 것은 없다(콘솔과 그 커넥터는 AWS 직원 작업).
-
-## 직원 넣고 빼기
-
-Access 허용 목록 = `identity.staff` 중 역할을 하나 이상 가진 사람의 메일. 역할을 주거나(`POST /identity/v1/staff/{id}/roles`) 모두
-거두면 다음 틱에 엣지가 따라간다. 대시보드에서 메일을 넣지 않는다 — 다음 적용이 지운다.
-
-## 확인 (읽기만)
-
-```bash
-journalctl -u foundation-edge-settings.service --since -1d --no-pager | tail
-systemctl show -p Result foundation-edge-settings.service
-```
-
-`applied <commit> (N staff on the allowlist)` 가 성공이다. 실패 기록은 `/data/foundation-platform/edge-settings/failed.json`
-(같은 입력으로 세 번 실패하면 멈춘다; 입력이 바뀌거나 그 파일을 지우면 다시 한다).
-
-## 끄기
-
-`/etc/foundation-platform/edge-settings.off` 를 만들면 엣지 적용만, `autodeploy.off` 면 배포 전체가 멈춘다.
-
-## 상태와 passphrase
-
-- 상태: R2 `foundation-platform-edge-settings-state-prod` / `edge/terraform.tfstate`, 잠금은 같은 키의 `.tflock`(조건부 PUT).
-- 암호화 passphrase: `/etc/foundation-platform/edge-settings.env`(root 0600), 실행기가 처음 한 번 만든다.
-- R2 상태 버킷의 키 쌍은 `backend.hcl`(실행기의 0700 디렉터리, 0600)에 있다.
-- 같은 버킷의 원장(`shape-ledger/`)·앞문(`cdn/`) 상태는 이 유닛이 건드리지 않는다(CI 의 것, KMS 로 암호화).
-- **passphrase 를 잃었을 때**: 상태를 읽을 수 없다. 상태 객체를 지우고(`edge/terraform.tfstate`) passphrase 줄을 지우면 다음 적용이
-  새 passphrase 로 다시 만든다. 조직은 `import` 블록이 다시 받는다. 터널·앱·정책·DNS 는 이미 있으므로 새로 만들다가 이름 충돌로 실패한다 —
-  그때는 운영자가 한 번 `tofu import` 로 받는다(리소스 id 는 대시보드나 API 목록에서): 사고 대응이고 평상시 단계가 아니다.
-- **남은 잠금**: 적용하던 컨테이너가 죽으면(메모리 초과 exit 137 등) 그 잠금이 남는다. 실행기가 잠금의 `Who`(`root@<컨테이너 짧은 id>`)를
-  보고, docker 에 그 컨테이너가 더는 없으면 `force-unlock` 하고 다시 적용한다(로그 `released the state lock <id>`). 살아 있는 컨테이너나
-  컨테이너가 아닌 것이 쥔 잠금은 그대로 실패다(2026-11-23 OOM 으로 죽은 앞문 적용의 잠금이 9일 동안 앞문 적용을 막았다).
-- **메모리**: `config/worker-deploys.contract.json` `containers.edge_settings.memory_limit`.
-  적용마다 최고치를 로그에 남긴다(`infra/edge apply: memory peak <MiB> MiB of its <limit> limit`).
-- **수렴하지 않으면 조용하지 않다**: 같은 입력이 `ATTEMPTS` 번 실패하면 더 적용하지 않지만, 매 실행이 exit 1 로 끝나 OnFailure 가 알린다.
-  입력·실행기가 바뀌거나 `<기록>/failed.json` 을 지우면 다시 적용한다.
-
-## 토큰
-
-Worker 배포와 같은 계정 토큰(`cloudflare-deploy` 그룹)이다. 교체가 필요할 때의 권한 목록과 서버에 넣는 길은 ADR-0436 "소유자가 하는 일"에 있다.
+[루트 ADR-0637](../../../../docs/adr/0637-cloudflare-deploys-and-edge-applies-run-in-github-actions-under-narrow-account-tokens-and-the-edge-state-is-kms-encrypted.md).
+모든 엣지 스택은 GitHub Actions 가 적용한다. 평상시 사람이 하는 일은 없다. 더니어 콘솔의 엣지(Access·Tunnel·DNS)는
+`infra/identity-edge`(`console-edge.tf`)의 것이다. 직원은 AWS Zitadel 의 역할로 들어오고, 허용 목록은 따로 없다.
+호스트(ai-server)의 엣지 적용(`infra/edge`, `edge_settings.py`, `foundation-edge-settings.service`)은 지웠다(W142b, 2026-12-16).
+R2 상태 버킷의 `edge/terraform.tfstate` 는 그 적용의 마지막 상태로 남은 객체이고, 아무도 읽지 않는다.
 
 ## CI 의 엣지 스택 (루트 ADR-0637)
 
@@ -67,7 +22,7 @@ Worker 배포와 같은 계정 토큰(`cloudflare-deploy` 그룹)이다. 교체�
   대시보드에서 고친 것은 되돌릴 PR 이나 다시 적용으로 맞춘다.
 - 자격: 역할 `perfectory-ci-cloudflare`(OIDC, 환경 `cloudflare-prod`), 환경 비밀 `PERFECTORY_CI_EDGE_APPLY_TOKEN`·
   `PERFECTORY_CI_TOFU_STATE_TOKEN_ID`·`PERFECTORY_CI_TOFU_STATE_TOKEN`·`CLOUDFLARE_ACCOUNT_ID`. 하나라도 없으면 이름을 대고 실패한다.
-- 상태: 같은 버킷의 `shape-ledger/`·`lakehouse-bucket/`·`cdn/`, KMS 키 `alias/perfectory-edge-state`(ap-northeast-2)로 암호화. 손으로 풀 때는 SSO 관리자가
+- 상태: 같은 버킷의 `identity-edge/`·`shape-ledger/`·`lakehouse-bucket/`·`cdn/`, KMS 키 `alias/perfectory-edge-state`(ap-northeast-2)로 암호화. 손으로 풀 때는 SSO 관리자가
   같은 스크립트로 계획한다(`AWS_PROFILE=perfectory-platform-prod-admin` 과 위 비밀을 환경에 두고 `aws-stack.py plan cdn --no-lock`).
 - **남은 잠금**: 주인이 `runner@…` 이고 이 워크플로의 다른 실행이 진행 중이 아니면 스크립트가 풀고 로그에 남긴다
   (`released the state lock <id>`). 노트북 적용이 쥔 잠금은 그대로 실패다: 그 적용이 끝났는지 보고 SSO 로 `tofu force-unlock`.

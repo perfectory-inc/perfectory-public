@@ -817,19 +817,6 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
                     module.tofu_args(command, "x", inputs=None)
             self.assertEqual(module.tofu_args("init", "-backend=false", inputs=None), ["tofu", "init", "-backend=false"])
 
-    def test_the_host_edge_script_gives_every_command_the_same_variables(self) -> None:
-        # The host's edge settings (retiring, root ADR-0637) pass the variables as TF_VAR_* names of one environment
-        # that its single tofu() gives every command, so no command there can run without them.
-        import ast
-
-        edge = ROOT / "platforms" / "foundation-platform" / "scripts" / "deploy" / "edge_settings.py"
-        tree = ast.parse(edge.read_text(encoding="utf-8"))
-        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                 and node.func.id == "tofu"]
-        self.assertTrue(calls)
-        self.assertEqual({ast.unparse(node.args[2]) for node in calls}, {"env"})
-        self.assertNotIn("-var-file", edge.read_text(encoding="utf-8"))
-
     def test_a_retired_stack_whose_state_is_empty_does_nothing(self) -> None:
         module = load()
         calls = self.run_apply(module, "lakekeeper-dev", [])
