@@ -63,7 +63,13 @@ class CurrentRowsSqlTest(unittest.TestCase):
             latest = platform_contracts.current_row_latest(contract)
             with self.subTest(contract["table_name"]):
                 if latest is None:
-                    self.assertIsNone(contract["current_rows_sql"])
+                    # An edition table read newest first carries its newest edition's newest load (the Rust
+                    # current_rows_template), so a check counts its current rows, not every edition it holds.
+                    versions = platform_contracts.row_versions(contract)
+                    if versions["kind"] == "editions" and versions["read"] == "newest":
+                        self.assertIn("WHERE foundation_edition_rank = 1", contract["current_rows_sql"])
+                    else:
+                        self.assertIsNone(contract["current_rows_sql"])
                     with self.assertRaisesRegex(ValueError, "keeps no versions"):
                         platform_contracts.current_rows_sql(contract, "t", ["a"])
                     continue
