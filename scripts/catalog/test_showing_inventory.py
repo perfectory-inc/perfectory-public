@@ -57,6 +57,15 @@ class ShowingInventoryTest(unittest.TestCase):
         self.assertEqual(self.rows(True)["silver.energy"]["verdict"], "화면")
         self.assertEqual(self.rows(True)["silver.factory"]["verdict"], "없음")
 
+    def test_an_aws_lane_is_on_only_once_it_is_unpaused(self):
+        def rows(lane):
+            aws = {"collect": {"lanes": {"energy_bake": lane}}}
+            with mock.patch.object(dd, "lane_index", return_value=LANES), \
+                    mock.patch.object(dd, "read_json", return_value=aws):
+                return {r["table"]: r for r in inv.inventory(documents(False))}
+        self.assertEqual(rows({"paused": True})["silver.energy"]["verdict"], "길 있음·꺼짐")
+        self.assertEqual(rows({})["silver.energy"]["verdict"], "화면")
+
     def test_a_silver_without_a_path_whose_loader_is_off_waits_for_its_loader(self):
         self.assertEqual(self.rows(False)["silver.permit"]["verdict"], "적재 꺼짐")
         self.assertEqual(self.rows(True)["silver.permit"]["verdict"], "없음")

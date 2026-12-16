@@ -62,8 +62,9 @@ def inventory(documents: dict) -> list[dict]:
            if any(c["name"] == "web" for c in s.get("consumers", []))}
     # A job is on where it runs: here (enabled), or as its lane on AWS, where a handed-off job is off here
     # (config/aws-platform.contract.json collect.lanes, job_specs.on_aws; W109e moved a component's load there).
+    # A paused lane runs nowhere: declared, its output not yet first published (W143 2026-12-16).
     aws = dd.read_json(ROOT / dd.AWS) if (ROOT / dd.AWS).is_file() else {}
-    aws_lanes = set(((aws.get("collect") or {}).get("lanes") or {}))
+    aws_lanes = {k for k, v in ((aws.get("collect") or {}).get("lanes") or {}).items() if not v.get("paused")}
     # An AWS-only job (`aws_jobs`, root ADR-0623 note 2026-12-02) runs only there, so it is on.
     on = {e.split("-to-", 1)[1] for j in [*jobs, *documents[dd.JOBS].get("aws_jobs", [])]
           if j.get("enabled") or j["id"] in aws_lanes for e in j.get("pipeline_graph_edges", [])}
