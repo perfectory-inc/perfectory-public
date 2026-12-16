@@ -52,16 +52,13 @@ pub(super) async fn find_listing_marker_deltas(
                 area_m2::float8 as area_m2,
                 ST_AsMVTGeom(
                     ST_Transform(anchor_point, 3857),
-                    ST_TileEnvelope($1, $2, $3),
-                    4096,
-                    256,
-                    true
+                    ST_TileEnvelope($1, $2, $3)
                 ) as geom
             from matching
         )
         select
             coalesce(
-                (select ST_AsMVT(features, $5, 4096, 'geom') from features),
+                (select ST_AsMVT(features, $5) from features),
                 '\x'::bytea
             ) as bytes,
             (select count(*)::int8 from features where geom is not null) as feature_count,

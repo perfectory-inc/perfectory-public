@@ -46,6 +46,7 @@ use pmtiles::SyncBackend;
 use super::pmtiles_feature_ids::{
     self, for_each_entry, open_seekable, tile_id, tile_zxy, zoom_range, Archive,
 };
+use super::pmtiles_merge::DEFAULT_EXTENT;
 use super::ServedIds;
 
 pub const SAMPLE_CONTRACT_JSON: &str =
@@ -398,7 +399,7 @@ fn features_by_id(
     id_property: &str,
 ) -> anyhow::Result<(BTreeMap<String, View>, u32)> {
     let mut features = BTreeMap::new();
-    let mut extent = 4096;
+    let mut extent = DEFAULT_EXTENT;
     let Some(bytes) = bytes else {
         return Ok((features, extent));
     };
@@ -408,7 +409,7 @@ fn features_by_id(
         .into_iter()
         .filter(|layer| layer.name == layer_name)
     {
-        extent = layer.extent.unwrap_or(4096);
+        extent = layer.extent.unwrap_or(DEFAULT_EXTENT);
         for feature in layer.features {
             let mut properties = BTreeMap::new();
             for pair in feature.tags.as_chunks::<2>().0 {

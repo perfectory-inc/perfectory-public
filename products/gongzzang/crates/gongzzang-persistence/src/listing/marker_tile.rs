@@ -100,10 +100,7 @@ async fn find_exact_listing_marker_tile(
                 area_m2::float8 AS area_m2,
                 ST_AsMVTGeom(
                     ST_Transform(anchor_point, 3857),
-                    ST_TileEnvelope($1, $2, $3),
-                    4096,
-                    256,
-                    true
+                    ST_TileEnvelope($1, $2, $3)
                 ) AS geom
             FROM eligible
         ),
@@ -113,7 +110,7 @@ async fn find_exact_listing_marker_tile(
             WHERE geom IS NOT NULL
         ),
         tile AS (
-            SELECT ST_AsMVT(represented, $4, 4096, 'geom') AS bytes
+            SELECT ST_AsMVT(represented, $4) AS bytes
             FROM represented
         )
         SELECT
@@ -249,10 +246,7 @@ async fn find_aggregate_listing_marker_tile(
                 NULL::float8 AS area_m2,
                 ST_AsMVTGeom(
                     ST_Centroid(ST_Collect(ST_Transform(anchor_point, 3857))),
-                    ST_TileEnvelope($1, $2, $3),
-                    4096,
-                    256,
-                    true
+                    ST_TileEnvelope($1, $2, $3)
                 ) AS geom
             FROM eligible
             HAVING COUNT(*) > 0
@@ -281,7 +275,7 @@ async fn find_aggregate_listing_marker_tile(
             FROM represented
         ),
         tile AS (
-            SELECT ST_AsMVT(tile_features, $4, 4096, 'geom') AS bytes
+            SELECT ST_AsMVT(tile_features, $4) AS bytes
             FROM tile_features
         )
         SELECT

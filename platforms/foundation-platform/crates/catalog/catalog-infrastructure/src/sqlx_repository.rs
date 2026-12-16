@@ -432,13 +432,7 @@ impl CatalogRepository for PgCatalogRepository {
                      pma.algorithm,
                      pma.algorithm_version,
                      pma.source_geometry_version,
-                     ST_AsMVTGeom(
-                         ST_Transform(pma.anchor_point, 3857),
-                         bounds.mercator_geom,
-                         4096,
-                         64,
-                         true
-                     ) AS geom
+                     ST_AsMVTGeom(ST_Transform(pma.anchor_point, 3857), bounds.mercator_geom) AS geom
                  FROM catalog.parcel_marker_anchor pma
                  CROSS JOIN bounds
                  WHERE pma.is_active
@@ -446,7 +440,7 @@ impl CatalogRepository for PgCatalogRepository {
                    AND ST_Intersects(pma.anchor_point, bounds.wgs84_geom)
              )
              -- EPSG:3857 feature geom was produced by ST_AsMVTGeom above.
-             SELECT COALESCE(ST_AsMVT(features, $4::text, 4096, 'geom'), decode('', 'hex'))
+             SELECT COALESCE(ST_AsMVT(features, $4::text), decode('', 'hex'))
              FROM features",
         )
         .bind(z)

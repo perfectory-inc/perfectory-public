@@ -40,7 +40,7 @@ const READ_BUFFER_BYTES: usize = 1 << 20;
 /// instead of allocating whatever a corrupt archive says.
 const MAX_TILE_BYTES: u64 = 512 << 20;
 /// The extent a layer has when it names none (`vector_tile.proto`: `[default = 4096]`).
-const DEFAULT_EXTENT: u32 = 4096;
+pub(crate) const DEFAULT_EXTENT: u32 = 4096;
 
 /// A whole MVT tile (`vector_tile.proto` 2.1). Every field the spec declares is declared here, so
 /// decoding and encoding a tile loses nothing the spec names.
