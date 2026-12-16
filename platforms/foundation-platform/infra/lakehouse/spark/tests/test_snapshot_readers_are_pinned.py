@@ -41,6 +41,12 @@ READ = re.compile(
     # still counted here so that a read the rule's paths miss is not an undeclared one.
     r"|AT \(VERSION =>"
 )
+# The whole-table reader beside it (duckdb_parquet_stage::rows_at, root ADR-0622 open question 1) reads one
+# snapshot by id through table_at, so its callers are readers too. Other functions share the name, so a bare
+# call counts only in a file that imports this one.
+ROWS_AT_QUALIFIED = re.compile(r"duckdb_parquet_stage::rows_at\(")
+ROWS_AT_IMPORTED = re.compile(r"use [\w:]*duckdb_parquet_stage::(?:rows_at|\{[^}]*\brows_at\b[^}]*\});")
+ROWS_AT_BARE = re.compile(r"(?<![\w:])rows_at\(")
 # The one file that writes the clause: its callers are the readers, each declared for itself.
 WRITER = "crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage.rs"
 SOURCES = (".py", ".rs", ".sh", ".sql")
@@ -49,6 +55,11 @@ SKIPPED_DIRS = {"tests", "target", "node_modules", "__pycache__", ".venv"}
 
 def is_test(path: Path) -> bool:
     return path.name.startswith("test_") or path.name.endswith("_tests.rs") or path.name == "tests.rs"
+
+
+def reads_in(code: str) -> int:
+    rows_at = len(ROWS_AT_BARE.findall(code)) if ROWS_AT_IMPORTED.search(code) else 0
+    return len(READ.findall(code)) + len(ROWS_AT_QUALIFIED.findall(code)) + rows_at
 
 
 def code_of(path: Path) -> str:
@@ -66,7 +77,7 @@ def read_sites() -> Counter:
             if path.suffix not in SOURCES or is_test(path):
                 continue
             relative = path.relative_to(PLATFORM).as_posix()
-            count = 0 if relative == WRITER else len(READ.findall(code_of(path)))
+            count = 0 if relative == WRITER else reads_in(code_of(path))
             if count:
                 found[relative] = count
     return found
