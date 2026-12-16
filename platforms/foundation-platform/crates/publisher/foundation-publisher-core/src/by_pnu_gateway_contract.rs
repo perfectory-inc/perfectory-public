@@ -976,6 +976,18 @@ pub struct ByPnuServingPatchPolicy {
     pub pnu_prefix_length: usize,
     pub tombstone_schema_version: String,
     pub tombstone_max_bytes: usize,
+    /// The 시도 a lane's takeover bakes alone first (W129, owner 2026-12-16).
+    pub takeover_first_sido: TakeoverFirstSido,
+}
+
+/// The 시도 a by-PNU lane's takeover bakes alone in its first run, which publishes nothing; the
+/// blocking `first_sido_held` check judges it before the next run bakes the rest and publishes.
+#[derive(Debug, Deserialize)]
+pub struct TakeoverFirstSido {
+    /// Its PNU prefix.
+    pub prefix: String,
+    /// Why this one.
+    pub reason: String,
 }
 
 /// Refuses patch bounds that cannot all hold, a cumulative bound above the measured break-even, and a

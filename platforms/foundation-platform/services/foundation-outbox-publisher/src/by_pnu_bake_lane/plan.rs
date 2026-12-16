@@ -397,6 +397,41 @@ pub(super) struct Progress {
     pub(super) refused_incomplete: bool,
 }
 
+/// The 시도 a takeover's first run bakes alone (`by_pnu_serving_patches.takeover_first_sido` in the R2
+/// contract), when the run meets a takeover with no full bake of it under way and names no PREFIXES of
+/// its own (W129, owner 2026-12-16: never the whole country at once, and no person starts it). That run
+/// publishes nothing and reports its blocking `first_sido_held` check; the run after it finds its full
+/// bake under way, bakes the rest into the same generation and publishes it whole. A refused first
+/// 시도 leaves no bake under way, so the next run bakes that 시도 again. `None` when the run bakes as
+/// it was asked.
+pub(super) fn takeover_first(
+    served: &Served,
+    earlier: Option<&Progress>,
+    prefixes: &[String],
+) -> anyhow::Result<Option<Vec<String>>> {
+    if !served.takeover() || !prefixes.is_empty() {
+        return Ok(None);
+    }
+    let under_way = earlier.is_some_and(|earlier| {
+        earlier.mode == "full"
+            && !earlier.refused_incomplete
+            && earlier.base_generation == served.base
+            && earlier.target > served.base
+    });
+    if under_way {
+        return Ok(None);
+    }
+    let first = &foundation_publisher_core::by_pnu_gateway_contract::by_pnu_serving_patch_policy()?
+        .takeover_first_sido
+        .prefix;
+    Ok(Some(self::prefixes(Some(first))?))
+}
+
+/// Whether a takeover's first 시도 holds (`first_sido_held`): it baked documents and withheld none.
+pub(super) fn first_sido_held(documents: u64, withheld: usize) -> bool {
+    documents > 0 && withheld == 0
+}
+
 /// The snapshot an earlier full bake was pinned to, when its run was cut before it published and
 /// the base it bakes over is still the served one; its shards' schemas are `baked`.
 pub(super) fn pinned(
