@@ -1,6 +1,7 @@
 # The platform's way out (W128 L3; contract network.egress): the private subnets' route to the internet goes through one
 # NAT instance, made by fck-nat's official module (https://github.com/RaJiska/terraform-aws-fck-nat, v1.6.1, copied
-# unchanged into ./fck-nat but for one lifecycle line on its security group, which says why): an Auto Scaling group of one in the contract's zone, which replaces a failed instance by itself (ha_mode), on the
+# unchanged into ./fck-nat but for one lifecycle line on its security group, which says why; the stack's own
+# required_version pins OpenTofu): an Auto Scaling group of one in the contract's zone, which replaces a failed instance by itself (ha_mode), on the
 # contract's instance type, with the Elastic IP below as its one address. Its role carries the workload boundary and has
 # no SSM policy (no shell into it) and it takes no SSH key. Every task that moves to the private subnets goes out from
 # that address; the contract records it (network.egress.address) for the providers that allowlist.
