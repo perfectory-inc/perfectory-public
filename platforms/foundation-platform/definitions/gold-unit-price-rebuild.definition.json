@@ -150,7 +150,8 @@
           "kind": "lakehouse_contract",
           "value": "gold.unit_official_price"
         }
-      ]
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
