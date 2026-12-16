@@ -68,8 +68,7 @@
 | `recorded_without_rows` | 데이터 옆의 증거 파일(표 정의 xlsx)은 행 없이 기록 |
 | `member.quoting: none`·`delimiter`·`only_member`·`fold_duplicates` | 따옴표 없는 구분자 줄(파이썬 `splitlines`), 멤버 하나뿐, 같은 줄은 첫 줄에 한 번(`duplicate_count`) |
 | `place_link.kind: none` | 장소 링크 없는 기록 |
-| `gate` | 파일의 받아들임 관문(행 하한·격리 비율, ADR-0647) |
 | `snapshot_id` | 판 id 의 DuckDB 식. 파일 값은 매크로 `object_key()`·`bronze_file_key()`·`provider_updated_at()`·`collected_at()`·`member_name()`·`member_capture()` |
 | 표 계약 `Events` | 모든 행이 현재, `row_key` 열이 같은 사건(null-safe)이 없을 때만 붙인다(ADR-0318 §8) |
 
-옛 읽기의 fixture(합성 99999)를 부품 시험으로 옮겨 같은 행이 나오는지 잰다. 호스트 `legal-dong-code-load.sh`(작업은 꺼져 있다)는 넘김을 계획(plan.json)으로 옮겨 같은 명령을 부른다.
+옛 단계의 행 하한·격리 비율 관문(숫자로 결과를 짐작하는 관문)은 부품에 옮기지 않는다: 격리 행은 버리지 않고 `quarantine_reason` 으로 남으며, 행 회계(W121g RowAccount)가 들어오면 data.go.kr 파일의 두 관문도 지운다. 옛 읽기의 fixture(합성 99999)를 부품 시험으로 옮겨 같은 행이 나오는지 잰다. 호스트 `legal-dong-code-load.sh`(작업은 꺼져 있다)는 넘김을 계획(plan.json)으로 옮겨 같은 명령을 부른다.

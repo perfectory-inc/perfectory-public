@@ -140,10 +140,6 @@
       "place_link": {
         "kind": "none"
       },
-      "gate": {
-        "id": "parcel_number_change_history_file",
-        "quarantine_column": "quarantine_reason"
-      },
       "snapshot_id": "bronze_file_key() || '@' || provider_updated_at()",
       "silver_load": {
         "$ref": "#/silver_load"

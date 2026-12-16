@@ -1,15 +1,14 @@
 //! Reading a contract file into `file_rows`, and what an edition is checked and named by (root
 //! ADR-0401 §3, ADR-0654): the CSV reader, the reader with no quoting, the 표준데이터 pages, a
-//! zip's members, the file's values as macros, its acceptance gate and its edition id.
+//! zip's members, the file's values as macros and its edition id.
 
 use std::{io::Read as _, path::Path};
 
 use anyhow::{bail, ensure, Context};
-use foundation_publisher_core::{acceptance_gates, pipes};
 use lakehouse_domain::LakehouseTableContract;
-use serde_json::{json, Value};
+use serde_json::Value;
 
-use super::{count, edition_id, literal, quoted, text, FileEntry, PlannedFile};
+use super::{edition_id, literal, text, FileEntry, PlannedFile};
 use crate::{duckdb_parquet_stage::DuckDbParquetStage, provider_csv};
 
 /// Python's `str.isspace`: Unicode white space and the four information separators.
@@ -389,72 +388,4 @@ pub fn snapshot_of(
             .with_context(|| format!("{}: the snapshot id is NULL", planned.object_key)),
         None => edition_id(file, contract, planned),
     }
-}
-
-/// Refuses an edition out of its bounds.
-///
-/// By the file's acceptance gate (`gate`: its floor of rows and its share of rows the
-/// `quarantine_column` sets, over `file_keyed`), else [`FileEntry::check_bounds`].
-///
-/// # Errors
-/// The edition is out of its bounds, or `DuckDB` fails the count.
-#[allow(clippy::cast_precision_loss)] // row counts far below 2^52
-pub fn check_edition(
-    stage: &DuckDbParquetStage,
-    file: &FileEntry,
-    rows: u64,
-    previous: u64,
-) -> anyhow::Result<()> {
-    let gate = &file.entry["gate"];
-    let Some(id) = gate["id"].as_str() else {
-        return file.check_bounds(rows, previous);
-    };
-    let column = quoted(text(&gate["quarantine_column"], "gate.quarantine_column")?)?;
-    let total = count(stage, "file_keyed")?;
-    let (quarantined,): (i64,) = stage.connection().query_row(
-        &format!("SELECT count(*) FROM file_keyed WHERE {column} IS NOT NULL"),
-        [],
-        |row| Ok((row.get(0)?,)),
-    )?;
-    let quarantined = u64::try_from(quarantined)?;
-    let floor = acceptance_gates::threshold(id, "rows_per_file")?;
-    let share_bound = acceptance_gates::threshold(id, "quarantined_share")?;
-    let quarantined_floor = acceptance_gates::count(id, "quarantined_rows_floor")?;
-    let floored = floor.admits(total as f64);
-    let share = if total == 0 {
-        0.0
-    } else {
-        quarantined as f64 / total as f64
-    };
-    let layout_held = quarantined <= quarantined_floor || share_bound.admits(share);
-    let member: String = stage
-        .connection()
-        .query_row("SELECT member_name()", [], |row| row.get(0))
-        .unwrap_or_else(|_| file.slug.clone());
-    pipes::gate_verdict(
-        id,
-        &file.table,
-        floored && layout_held,
-        [
-            ("file".to_owned(), json!(member)),
-            ("rows".to_owned(), json!(total)),
-            ("quarantined_rows".to_owned(), json!(quarantined)),
-            ("quarantined_share".to_owned(), json!(share)),
-            (
-                "bound".to_owned(),
-                json!(format!(
-                    "rows_per_file {floor}, quarantined_share {share_bound} past {quarantined_floor} rows"
-                )),
-            ),
-        ],
-    )?;
-    ensure!(
-        floored,
-        "{member}: {total} rows, below the floor (the acceptance gate {id} admits {floor})"
-    );
-    ensure!(
-        layout_held,
-        "{member}: {quarantined} of {total} rows are quarantined; the acceptance gate {id} admits {share_bound}: the layout moved"
-    );
-    Ok(())
 }

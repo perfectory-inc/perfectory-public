@@ -530,6 +530,10 @@ impl FileEntry {
     /// # Errors
     /// The edition is out of its bounds, or the list gives the file no floor.
     pub fn check_bounds(&self, rows: u64, previous: u64) -> anyhow::Result<()> {
+        // The gates list the data.go.kr files only; a Bronze file of another source has none.
+        if self.entry.get("bronze_source").is_some() {
+            return Ok(());
+        }
         check_edition_size(&self.slug, &self.table, rows, previous)
     }
 }
@@ -676,7 +680,7 @@ pub fn planned_files(
 // --- reading -------------------------------------------------------------------------------------
 
 mod read;
-pub use read::{check_edition, file_values, read_file, snapshot_of};
+pub use read::{file_values, read_file, snapshot_of};
 pub(crate) use read::{member_name, py_space};
 
 /// The id of the edition at `path`.

@@ -36,10 +36,10 @@ use foundation_publisher_core::{
 };
 use foundation_publisher_silver::{
     data_go_kr_file_data_stage::{
-        affected_filter, changed_prefixes, changes, check_edition, current, edition_filter,
-        file_values, follow_read, follow_record, keyed, last_followed, link, link_breakdown,
-        linked, planned_files, read_file, relinked, snapshot_of, staged_edition, FileDataSource,
-        FileEntry, PlaceInputs, PlannedFile,
+        affected_filter, changed_prefixes, changes, current, edition_filter, file_values,
+        follow_read, follow_record, keyed, last_followed, link, link_breakdown, linked,
+        planned_files, read_file, relinked, snapshot_of, staged_edition, FileDataSource, FileEntry,
+        PlaceInputs, PlannedFile,
     },
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, PYTHON_VALUES_SQL},
     onbid_silver_stage::plan_dirs,
@@ -143,7 +143,7 @@ impl Run {
                 pass.current(),
                 &edition_filter(file)?,
             )?;
-            check_edition(stage, file, rows, previous)?;
+            file.check_bounds(rows, previous)?;
             link(stage, file, "file_keyed", self.place()?)?;
             staged_edition(stage, table_contract, planned, &snapshot, self.ingested_at)?;
             let found = changes(stage, file, table_contract, &snapshot, self.ingested_at)?;
