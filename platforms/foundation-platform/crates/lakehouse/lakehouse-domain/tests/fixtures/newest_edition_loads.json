@@ -1,0 +1,100 @@
+{
+  "$comment": "One fixture for the three readings of the newest edition: LakehouseTableContract::newest_edition_sql (DuckDB) and newest_edition_rows (Rust rows), and platform_contracts.newest_edition (Spark). Each case's rows are read by each and must give `read`, the ids of the newest load of each group's newest edition. Synthetic values only.",
+  "cases": [
+    {
+      "name": "an edition appended again is read once, as its newest load; an older 기준일 loaded later does not outrank",
+      "table": "silver.registered_factory",
+      "rows": [
+        {
+          "id": "f1",
+          "source_snapshot_id": "20991101",
+          "ingested_at_utc": "2099-11-02T00:00:00Z"
+        },
+        {
+          "id": "f2",
+          "source_snapshot_id": "20991101",
+          "ingested_at_utc": "2099-11-02T00:00:00Z"
+        },
+        {
+          "id": "f3",
+          "source_snapshot_id": "20991201",
+          "ingested_at_utc": "2099-12-02T00:00:00Z"
+        },
+        {
+          "id": "f4",
+          "source_snapshot_id": "20991201",
+          "ingested_at_utc": "2099-12-02T00:00:00Z"
+        },
+        {
+          "id": "f5",
+          "source_snapshot_id": "20991201",
+          "ingested_at_utc": "2099-12-09T00:00:00Z"
+        },
+        {
+          "id": "f6",
+          "source_snapshot_id": "20991201",
+          "ingested_at_utc": "2099-12-09T00:00:00Z"
+        },
+        {
+          "id": "f7",
+          "source_snapshot_id": "20990601",
+          "ingested_at_utc": "2099-12-20T00:00:00Z"
+        }
+      ],
+      "read": [
+        "f5",
+        "f6"
+      ]
+    },
+    {
+      "name": "each case reads its own newest edition's newest load",
+      "table": "silver.court_auction_item_schedule",
+      "rows": [
+        {
+          "id": "k1",
+          "court_office_code": "c",
+          "case_no": "1",
+          "property_seq": "1",
+          "source_snapshot_id": "s1",
+          "ingested_at_utc": "2099-01-01T00:00:00Z"
+        },
+        {
+          "id": "k2",
+          "court_office_code": "c",
+          "case_no": "1",
+          "property_seq": "1",
+          "source_snapshot_id": "s2",
+          "ingested_at_utc": "2099-01-02T00:00:00Z"
+        },
+        {
+          "id": "k3",
+          "court_office_code": "c",
+          "case_no": "1",
+          "property_seq": "1",
+          "source_snapshot_id": "s2",
+          "ingested_at_utc": "2099-01-02T00:00:00Z"
+        },
+        {
+          "id": "k4",
+          "court_office_code": "c",
+          "case_no": "1",
+          "property_seq": "1",
+          "source_snapshot_id": "s2",
+          "ingested_at_utc": "2099-01-03T00:00:00Z"
+        },
+        {
+          "id": "k5",
+          "court_office_code": "c",
+          "case_no": "2",
+          "property_seq": "1",
+          "source_snapshot_id": "s1",
+          "ingested_at_utc": "2099-01-01T00:00:00Z"
+        }
+      ],
+      "read": [
+        "k4",
+        "k5"
+      ]
+    }
+  ]
+}

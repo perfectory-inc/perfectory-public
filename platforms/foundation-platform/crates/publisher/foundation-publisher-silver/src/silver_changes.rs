@@ -232,14 +232,14 @@ pub(crate) fn changed_editions_of(
         .map(|column| format!("r.{column} IS NOT DISTINCT FROM s.{column}"))
         .collect::<Vec<_>>()
         .join(" AND ");
-    let maxima = (0..newest_first.len())
-        .map(|index| format!("max({}) AS m{index}", newest_first[index]))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let order = (0..newest_first.len())
-        .map(|index| format!("m{index} DESC NULLS LAST"))
-        .collect::<Vec<_>>()
-        .join(", ");
+    // The groups the read holds, of the table's rows: their newest editions are the contract's one
+    // rule (`newest_edition_sql`), chosen per group, so the groups left out change no choice.
+    let held = format!(
+        "(SELECT * FROM (SELECT * FROM {source}) r WHERE EXISTS (SELECT 1 FROM {staged} s WHERE {per_match}))"
+    );
+    let current = contract
+        .newest_edition_sql(&held, &columns, "TRUE")
+        .with_context(|| format!("{} is not read by its newest edition", contract.table_name))?;
     let compared = |side: &str| {
         format!(
             "(SELECT {}, {} FROM {side})",
@@ -257,16 +257,10 @@ pub(crate) fn changed_editions_of(
         .execute_batch(
             &EDITIONS_SQL
                 .replace("{moved}", &moved)
-                .replace("{source}", &source)
+                .replace("{current}", &current)
                 .replace("{staged}", staged)
                 .replace("{out}", out)
-                .replace("{per}", &per.join(", "))
-                .replace("{edition}", edition_column)
-                .replace("{maxima}", &maxima)
-                .replace("{order}", &order)
-                .replace("{content}", &content.join(", "))
-                .replace("{per_match}", &per_match)
-                .replace("{columns}", &columns.join(", ")),
+                .replace("{per_match}", &per_match),
         )
         .with_context(|| {
             format!(
@@ -276,7 +270,8 @@ pub(crate) fn changed_editions_of(
         })?;
     let tied: i64 = stage.connection().query_row(
         &format!(
-            "SELECT count(*) FROM (SELECT {} FROM {out}_editions GROUP BY ALL HAVING count(*) > 1)",
+            "SELECT count(*) FROM (SELECT {} FROM {out}_current GROUP BY ALL \
+             HAVING count(DISTINCT {edition_column}) > 1)",
             per.join(", ")
         ),
         [],

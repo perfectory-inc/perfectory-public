@@ -100,3 +100,5 @@ customProperties:
     value:
       - "source-code-go-kr"
       - "source-mois-standard-code"
+  - property: "currentRowsSql"
+    value: "SELECT {columns} FROM (SELECT *, dense_rank() OVER ( ORDER BY foundation_edition_newest_0 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(snapshot_date) OVER (PARTITION BY snapshot_date) AS foundation_edition_newest_0, max(ingested_at_utc) OVER (PARTITION BY snapshot_date) AS foundation_edition_load FROM {source})) WHERE foundation_edition_rank = 1 AND ingested_at_utc IS NOT DISTINCT FROM foundation_edition_load AND ({filter})"

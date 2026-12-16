@@ -395,9 +395,9 @@ fn each_group_reads_its_own_newest_edition() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     connection.execute_batch(
         "CREATE TABLE silver_court_auction_item_schedule (court_office_code VARCHAR, case_no VARCHAR, \
-           property_seq VARCHAR, source_snapshot_id VARCHAR); \
+           property_seq VARCHAR, source_snapshot_id VARCHAR, ingested_at_utc VARCHAR); \
          INSERT INTO silver_court_auction_item_schedule VALUES \
-           ('c', '1', '1', '2099-01-01'), ('c', '1', '1', '2099-01-02'), ('c', '2', '1', '2099-01-01');",
+           ('c', '1', '1', '2099-01-01', 't'), ('c', '1', '1', '2099-01-02', 't'), ('c', '2', '1', '2099-01-01', 't');",
     )?;
     let contract = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(
         "silver.court_auction_item_schedule",

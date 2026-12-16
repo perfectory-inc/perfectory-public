@@ -185,7 +185,8 @@ impl LakehouseTableContract {
     }
 
     /// The rows of the newest edition of an [`LakehouseRowVersions::Editions`] table, per `per`
-    /// group: the edition whose maxima of `newest_first`, compared in turn, are the greatest. The
+    /// group: the edition whose maxima of `newest_first`, compared in turn, are the greatest, and of
+    /// it the newest load ([`Self::edition_load_column`]). The
     /// Rust twin of `platform_contracts.newest_edition` (root ADR-0286 §3, ADR-0376 §1): a tie is
     /// refused, and the order is never the edition id. Readers that pick an edition by their own
     /// rule read a second copy of the contract's meaning (the `max(snapshot_date)` of 2026-11-04).
@@ -259,12 +260,33 @@ impl LakehouseTableContract {
                 editions: editions.clone(),
             });
         }
-        Ok(rows
+        let chosen: Vec<_> = rows
             .iter()
             .filter(|row| {
                 newest
                     .get(&group_of(row))
                     .is_some_and(|(_, editions)| editions[0] == text(row, edition_column))
+            })
+            .collect();
+        // The edition's newest load: an edition appended again outranks its earlier load.
+        let Some(load) = self.edition_load_column() else {
+            return Ok(chosen);
+        };
+        let mut newest_load: std::collections::BTreeMap<Vec<String>, String> =
+            std::collections::BTreeMap::new();
+        for row in &chosen {
+            let at = text(row, load);
+            let held = newest_load.entry(group_of(row)).or_default();
+            if at > *held {
+                *held = at;
+            }
+        }
+        Ok(chosen
+            .into_iter()
+            .filter(|row| {
+                newest_load
+                    .get(&group_of(row))
+                    .is_some_and(|at| *at == text(row, load))
             })
             .collect())
     }

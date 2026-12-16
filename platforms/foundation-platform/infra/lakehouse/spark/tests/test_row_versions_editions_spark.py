@@ -8,6 +8,7 @@ runs it.
 """
 import copy
 import importlib.util
+import json
 import sys
 import unittest
 from datetime import datetime
@@ -36,6 +37,8 @@ def contract(newest_first=("loaded_at",), per=(), read="newest", predicate=None)
 
 
 EARLY, LATE = datetime(2026, 9, 1), datetime(2026, 10, 1)
+# The fixture the Rust twins read too (silver_changes/tests.rs): one answer for the three readings.
+LOADS = Path(__file__).resolve().parents[4] / "crates/lakehouse/lakehouse-domain/tests/fixtures/newest_edition_loads.json"
 
 
 @unittest.skipUnless(has_pyspark(), "requires pyspark")
@@ -210,6 +213,16 @@ class MovedReadersPickTheOldRuleRowsTest(unittest.TestCase):
                 ("b-other", "c3", "derived", "5179", "00", "1", "h", "r", new, EDITIONS[1][1], None)]
         selected = handoff.current_official_boundaries(self.editions(columns, rows), F)
         self.assertEqual([row.boundary_id for row in selected.collect()], ["b-new"])
+
+    def test_the_newest_edition_reads_the_fixtures_newest_loads_as_the_rust_twins_do(self):
+        from platform_contracts import load_lakehouse_contract, newest_edition
+
+        for case in json.loads(LOADS.read_text(encoding="utf-8"))["cases"]:
+            names = list(case["rows"][0])
+            values = ", ".join("(" + ", ".join(f"'{row[name]}'" for name in names) + ")" for row in case["rows"])
+            frame = self.spark.sql(f"SELECT * FROM VALUES {values} AS t({', '.join(names)})")
+            read = newest_edition(frame, load_lakehouse_contract(case["table"]))
+            self.assertEqual(sorted(row.id for row in read.collect()), sorted(case["read"]), case["name"])
 
 
 if __name__ == "__main__":

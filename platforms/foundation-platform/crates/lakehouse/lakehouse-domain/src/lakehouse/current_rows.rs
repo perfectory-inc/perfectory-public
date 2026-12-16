@@ -42,6 +42,10 @@ const RANK: &str = "foundation_current_rank";
 /// inside; a caller's projection never names them.
 const EDITION_RANK: &str = "foundation_edition_rank";
 const EDITION_NEWEST: &str = "foundation_edition_newest";
+const EDITION_LOAD: &str = "foundation_edition_load";
+/// The column every commit stamps with its run's instant: what tells two loads of one edition
+/// apart (a follow that moves a link appends the edition again, root ADR-0654).
+pub const EDITION_LOAD_COLUMN: &str = "ingested_at_utc";
 
 impl LakehouseCurrentRowLatest {
     /// A query of the current rows of `source` (a table reference, pinned by the caller),
@@ -91,6 +95,22 @@ impl LakehouseTableContract {
             .map(|latest| latest.render(self.current_row_predicate))
     }
 
+    /// The current-rows query of any table that has one, with the three slots of
+    /// [`Self::current_rows_sql_template`]: that query for a `LatestPerKey` table, the newest
+    /// edition's newest load ([`Self::newest_edition_sql`]) for an `Editions` table read newest
+    /// first. The contract artifact carries it as `current_rows_sql`, so every check and SQL reader
+    /// counts an edition table's current rows, not every edition it holds (2026-12-16).
+    #[must_use]
+    pub fn current_rows_template(&self) -> Option<String> {
+        self.current_rows_sql_template().or_else(|| {
+            self.newest_edition_sql(
+                CURRENT_ROWS_SOURCE,
+                &[CURRENT_ROWS_COLUMNS],
+                CURRENT_ROWS_FILTER,
+            )
+        })
+    }
+
     /// A query of the rows of `source` (a table reference, pinned by the caller) as they stood at
     /// `as_of`, projecting `columns`: the contract's current rows among the versions whose first
     /// `newest_first` column (the version's order: a vintage, a commit number) is at or before
@@ -129,7 +149,10 @@ impl LakehouseTableContract {
     /// does not append editions read newest first.
     ///
     /// Each edition's maxima of `newest_first`, compared in turn with a missing value oldest, rank
-    /// the editions of a group; every row of the top edition is read. The edition is chosen over the
+    /// the editions of a group; every row of the top edition's newest load is read
+    /// ([`Self::edition_load_column`]): an edition appended again outranks its earlier load, as
+    /// the earlier load's rows are not the edition twice (2026-12-16: `silver.registered_factory`
+    /// read 441,410 rows, its one 기준일 of 220,705 twice, after a follow appended it again). The edition is chosen over the
     /// whole of `source` and `filter` only restricts which of its rows are read: a filter before the
     /// choice would make an older edition look newest where the newest holds no row. One scan of
     /// `source` (window aggregates, no self-join): a pinned R2 table read twice cost a production run
@@ -178,12 +201,32 @@ impl LakehouseTableContract {
         let predicate = self
             .current_row_predicate
             .map_or_else(String::new, |text| format!(" AND ({text})"));
+        let load = self.edition_load_column();
+        let newest_load = load.map_or_else(String::new, |column| {
+            format!(
+                ", max({column}) OVER ({}) AS {EDITION_LOAD}",
+                partition(Some(edition_column))
+            )
+        });
+        let load_cut = load.map_or_else(String::new, |column| {
+            format!(" AND {column} IS NOT DISTINCT FROM {EDITION_LOAD}")
+        });
         Some(format!(
             "SELECT {columns} FROM (SELECT *, dense_rank() OVER ({partition} ORDER BY {order}) AS {EDITION_RANK} \
-             FROM (SELECT *, {maxima} FROM {source})) WHERE {EDITION_RANK} = 1 AND ({filter}){predicate}",
+             FROM (SELECT *, {maxima}{newest_load} FROM {source})) WHERE {EDITION_RANK} = 1{load_cut} AND ({filter}){predicate}",
             columns = columns.join(", "),
             partition = partition(None),
         ))
+    }
+
+    /// The column whose newest value within an edition is the edition's newest load
+    /// ([`EDITION_LOAD_COLUMN`]), when the table has it.
+    #[must_use]
+    pub fn edition_load_column(&self) -> Option<&'static str> {
+        self.columns
+            .iter()
+            .any(|column| column.name == EDITION_LOAD_COLUMN)
+            .then_some(EDITION_LOAD_COLUMN)
     }
 
     /// The current rows among `rows` (every version a scan decoded, of whole keys): the newest

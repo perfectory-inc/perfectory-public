@@ -133,3 +133,5 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "source-courtauction-go-kr"
+  - property: "currentRowsSql"
+    value: "SELECT {columns} FROM (SELECT *, dense_rank() OVER (PARTITION BY court_office_code, case_no, round_seq ORDER BY foundation_edition_newest_0 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(source_snapshot_id) OVER (PARTITION BY court_office_code, case_no, round_seq, source_snapshot_id) AS foundation_edition_newest_0, max(ingested_at_utc) OVER (PARTITION BY court_office_code, case_no, round_seq, source_snapshot_id) AS foundation_edition_load FROM {source})) WHERE foundation_edition_rank = 1 AND ingested_at_utc IS NOT DISTINCT FROM foundation_edition_load AND ({filter})"

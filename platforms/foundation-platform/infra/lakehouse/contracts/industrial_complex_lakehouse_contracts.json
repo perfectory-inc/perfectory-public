@@ -4255,7 +4255,7 @@
       "serving_role": "Canonical",
       "current_row_predicate": null,
       "current_row_latest": null,
-      "current_rows_sql": null,
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, dense_rank() OVER ( ORDER BY foundation_edition_newest_0 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(valid_from_utc) OVER (PARTITION BY source_snapshot_id) AS foundation_edition_newest_0, max(ingested_at_utc) OVER (PARTITION BY source_snapshot_id) AS foundation_edition_load FROM {source})) WHERE foundation_edition_rank = 1 AND ingested_at_utc IS NOT DISTINCT FROM foundation_edition_load AND ({filter})",
       "row_versions": {
         "kind": "editions",
         "edition_column": "source_snapshot_id",
@@ -4390,7 +4390,7 @@
       "serving_role": "Canonical",
       "current_row_predicate": null,
       "current_row_latest": null,
-      "current_rows_sql": null,
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, dense_rank() OVER ( ORDER BY foundation_edition_newest_0 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(ingested_at_utc) OVER (PARTITION BY source_snapshot_id) AS foundation_edition_newest_0, max(ingested_at_utc) OVER (PARTITION BY source_snapshot_id) AS foundation_edition_load FROM {source})) WHERE foundation_edition_rank = 1 AND ingested_at_utc IS NOT DISTINCT FROM foundation_edition_load AND ({filter})",
       "row_versions": {
         "kind": "editions",
         "edition_column": "source_snapshot_id",
@@ -9888,7 +9888,7 @@
       "serving_role": "Canonical",
       "current_row_predicate": null,
       "current_row_latest": null,
-      "current_rows_sql": null,
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, dense_rank() OVER ( ORDER BY foundation_edition_newest_0 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(snapshot_date) OVER (PARTITION BY snapshot_date) AS foundation_edition_newest_0, max(ingested_at_utc) OVER (PARTITION BY snapshot_date) AS foundation_edition_load FROM {source})) WHERE foundation_edition_rank = 1 AND ingested_at_utc IS NOT DISTINCT FROM foundation_edition_load AND ({filter})",
       "row_versions": {
         "kind": "editions",
         "edition_column": "snapshot_date",
@@ -10073,7 +10073,7 @@
       "serving_role": "Canonical",
       "current_row_predicate": null,
       "current_row_latest": null,
-      "current_rows_sql": null,
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, dense_rank() OVER ( ORDER BY foundation_edition_newest_0 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(built_at_utc) OVER (PARTITION BY build_id) AS foundation_edition_newest_0 FROM {source})) WHERE foundation_edition_rank = 1 AND ({filter})",
       "row_versions": {
         "kind": "editions",
         "edition_column": "build_id",
@@ -11090,7 +11090,7 @@
       "serving_role": "Canonical",
       "current_row_predicate": null,
       "current_row_latest": null,
-      "current_rows_sql": null,
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, dense_rank() OVER ( ORDER BY foundation_edition_newest_0 DESC NULLS LAST, foundation_edition_newest_1 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(source_snapshot_id) OVER (PARTITION BY source_snapshot_id) AS foundation_edition_newest_0, max(ingested_at_utc) OVER (PARTITION BY source_snapshot_id) AS foundation_edition_newest_1, max(ingested_at_utc) OVER (PARTITION BY source_snapshot_id) AS foundation_edition_load FROM {source})) WHERE foundation_edition_rank = 1 AND ingested_at_utc IS NOT DISTINCT FROM foundation_edition_load AND ({filter})",
       "row_versions": {
         "kind": "editions",
         "edition_column": "source_snapshot_id",
@@ -12037,7 +12037,7 @@
       "serving_role": "Canonical",
       "current_row_predicate": null,
       "current_row_latest": null,
-      "current_rows_sql": null,
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, dense_rank() OVER (PARTITION BY court_office_code, case_no, property_seq ORDER BY foundation_edition_newest_0 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(source_snapshot_id) OVER (PARTITION BY court_office_code, case_no, property_seq, source_snapshot_id) AS foundation_edition_newest_0, max(ingested_at_utc) OVER (PARTITION BY court_office_code, case_no, property_seq, source_snapshot_id) AS foundation_edition_load FROM {source})) WHERE foundation_edition_rank = 1 AND ingested_at_utc IS NOT DISTINCT FROM foundation_edition_load AND ({filter})",
       "row_versions": {
         "kind": "editions",
         "edition_column": "source_snapshot_id",
@@ -12169,7 +12169,7 @@
       "serving_role": "Canonical",
       "current_row_predicate": null,
       "current_row_latest": null,
-      "current_rows_sql": null,
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, dense_rank() OVER (PARTITION BY court_office_code, case_no, property_seq ORDER BY foundation_edition_newest_0 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(source_snapshot_id) OVER (PARTITION BY court_office_code, case_no, property_seq, source_snapshot_id) AS foundation_edition_newest_0, max(ingested_at_utc) OVER (PARTITION BY court_office_code, case_no, property_seq, source_snapshot_id) AS foundation_edition_load FROM {source})) WHERE foundation_edition_rank = 1 AND ingested_at_utc IS NOT DISTINCT FROM foundation_edition_load AND ({filter})",
       "row_versions": {
         "kind": "editions",
         "edition_column": "source_snapshot_id",
@@ -12352,7 +12352,7 @@
       "serving_role": "Canonical",
       "current_row_predicate": null,
       "current_row_latest": null,
-      "current_rows_sql": null,
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, dense_rank() OVER (PARTITION BY court_office_code, case_no, property_seq ORDER BY foundation_edition_newest_0 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(source_snapshot_id) OVER (PARTITION BY court_office_code, case_no, property_seq, source_snapshot_id) AS foundation_edition_newest_0, max(ingested_at_utc) OVER (PARTITION BY court_office_code, case_no, property_seq, source_snapshot_id) AS foundation_edition_load FROM {source})) WHERE foundation_edition_rank = 1 AND ingested_at_utc IS NOT DISTINCT FROM foundation_edition_load AND ({filter})",
       "row_versions": {
         "kind": "editions",
         "edition_column": "source_snapshot_id",
@@ -12465,7 +12465,7 @@
       "serving_role": "Canonical",
       "current_row_predicate": null,
       "current_row_latest": null,
-      "current_rows_sql": null,
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, dense_rank() OVER (PARTITION BY court_office_code, case_no ORDER BY foundation_edition_newest_0 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(source_snapshot_id) OVER (PARTITION BY court_office_code, case_no, source_snapshot_id) AS foundation_edition_newest_0, max(ingested_at_utc) OVER (PARTITION BY court_office_code, case_no, source_snapshot_id) AS foundation_edition_load FROM {source})) WHERE foundation_edition_rank = 1 AND ingested_at_utc IS NOT DISTINCT FROM foundation_edition_load AND ({filter})",
       "row_versions": {
         "kind": "editions",
         "edition_column": "source_snapshot_id",
@@ -12781,7 +12781,7 @@
       "serving_role": "Canonical",
       "current_row_predicate": null,
       "current_row_latest": null,
-      "current_rows_sql": null,
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, dense_rank() OVER (PARTITION BY court_office_code, case_no ORDER BY foundation_edition_newest_0 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(source_snapshot_id) OVER (PARTITION BY court_office_code, case_no, source_snapshot_id) AS foundation_edition_newest_0, max(ingested_at_utc) OVER (PARTITION BY court_office_code, case_no, source_snapshot_id) AS foundation_edition_load FROM {source})) WHERE foundation_edition_rank = 1 AND ingested_at_utc IS NOT DISTINCT FROM foundation_edition_load AND ({filter})",
       "row_versions": {
         "kind": "editions",
         "edition_column": "source_snapshot_id",
@@ -12891,7 +12891,7 @@
       "serving_role": "Canonical",
       "current_row_predicate": null,
       "current_row_latest": null,
-      "current_rows_sql": null,
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, dense_rank() OVER (PARTITION BY court_office_code, case_no ORDER BY foundation_edition_newest_0 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(source_snapshot_id) OVER (PARTITION BY court_office_code, case_no, source_snapshot_id) AS foundation_edition_newest_0, max(ingested_at_utc) OVER (PARTITION BY court_office_code, case_no, source_snapshot_id) AS foundation_edition_load FROM {source})) WHERE foundation_edition_rank = 1 AND ingested_at_utc IS NOT DISTINCT FROM foundation_edition_load AND ({filter})",
       "row_versions": {
         "kind": "editions",
         "edition_column": "source_snapshot_id",
@@ -13016,7 +13016,7 @@
       "serving_role": "Canonical",
       "current_row_predicate": null,
       "current_row_latest": null,
-      "current_rows_sql": null,
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, dense_rank() OVER (PARTITION BY court_office_code, case_no ORDER BY foundation_edition_newest_0 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(source_snapshot_id) OVER (PARTITION BY court_office_code, case_no, source_snapshot_id) AS foundation_edition_newest_0, max(ingested_at_utc) OVER (PARTITION BY court_office_code, case_no, source_snapshot_id) AS foundation_edition_load FROM {source})) WHERE foundation_edition_rank = 1 AND ingested_at_utc IS NOT DISTINCT FROM foundation_edition_load AND ({filter})",
       "row_versions": {
         "kind": "editions",
         "edition_column": "source_snapshot_id",
@@ -13101,7 +13101,7 @@
       "serving_role": "Canonical",
       "current_row_predicate": null,
       "current_row_latest": null,
-      "current_rows_sql": null,
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, dense_rank() OVER (PARTITION BY court_office_code, case_no ORDER BY foundation_edition_newest_0 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(source_snapshot_id) OVER (PARTITION BY court_office_code, case_no, source_snapshot_id) AS foundation_edition_newest_0, max(ingested_at_utc) OVER (PARTITION BY court_office_code, case_no, source_snapshot_id) AS foundation_edition_load FROM {source})) WHERE foundation_edition_rank = 1 AND ingested_at_utc IS NOT DISTINCT FROM foundation_edition_load AND ({filter})",
       "row_versions": {
         "kind": "editions",
         "edition_column": "source_snapshot_id",
@@ -13201,7 +13201,7 @@
       "serving_role": "Canonical",
       "current_row_predicate": null,
       "current_row_latest": null,
-      "current_rows_sql": null,
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, dense_rank() OVER (PARTITION BY court_office_code, case_no ORDER BY foundation_edition_newest_0 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(source_snapshot_id) OVER (PARTITION BY court_office_code, case_no, source_snapshot_id) AS foundation_edition_newest_0, max(ingested_at_utc) OVER (PARTITION BY court_office_code, case_no, source_snapshot_id) AS foundation_edition_load FROM {source})) WHERE foundation_edition_rank = 1 AND ingested_at_utc IS NOT DISTINCT FROM foundation_edition_load AND ({filter})",
       "row_versions": {
         "kind": "editions",
         "edition_column": "source_snapshot_id",
@@ -13440,7 +13440,7 @@
       "serving_role": "Canonical",
       "current_row_predicate": null,
       "current_row_latest": null,
-      "current_rows_sql": null,
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, dense_rank() OVER (PARTITION BY court_office_code, case_no, round_seq ORDER BY foundation_edition_newest_0 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(source_snapshot_id) OVER (PARTITION BY court_office_code, case_no, round_seq, source_snapshot_id) AS foundation_edition_newest_0, max(ingested_at_utc) OVER (PARTITION BY court_office_code, case_no, round_seq, source_snapshot_id) AS foundation_edition_load FROM {source})) WHERE foundation_edition_rank = 1 AND ingested_at_utc IS NOT DISTINCT FROM foundation_edition_load AND ({filter})",
       "row_versions": {
         "kind": "editions",
         "edition_column": "source_snapshot_id",
@@ -13583,7 +13583,7 @@
       "serving_role": "Canonical",
       "current_row_predicate": null,
       "current_row_latest": null,
-      "current_rows_sql": null,
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, dense_rank() OVER (PARTITION BY court_office_code, case_no, round_seq ORDER BY foundation_edition_newest_0 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(source_snapshot_id) OVER (PARTITION BY court_office_code, case_no, round_seq, source_snapshot_id) AS foundation_edition_newest_0, max(ingested_at_utc) OVER (PARTITION BY court_office_code, case_no, round_seq, source_snapshot_id) AS foundation_edition_load FROM {source})) WHERE foundation_edition_rank = 1 AND ingested_at_utc IS NOT DISTINCT FROM foundation_edition_load AND ({filter})",
       "row_versions": {
         "kind": "editions",
         "edition_column": "source_snapshot_id",
@@ -14367,7 +14367,7 @@
       "serving_role": "Canonical",
       "current_row_predicate": null,
       "current_row_latest": null,
-      "current_rows_sql": null,
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, dense_rank() OVER (PARTITION BY court_office_code, department_code, sale_date, bid_kind_code ORDER BY foundation_edition_newest_0 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(source_snapshot_id) OVER (PARTITION BY court_office_code, department_code, sale_date, bid_kind_code, source_snapshot_id) AS foundation_edition_newest_0, max(ingested_at_utc) OVER (PARTITION BY court_office_code, department_code, sale_date, bid_kind_code, source_snapshot_id) AS foundation_edition_load FROM {source})) WHERE foundation_edition_rank = 1 AND ingested_at_utc IS NOT DISTINCT FROM foundation_edition_load AND ({filter})",
       "row_versions": {
         "kind": "editions",
         "edition_column": "source_snapshot_id",

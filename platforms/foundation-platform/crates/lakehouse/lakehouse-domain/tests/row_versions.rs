@@ -239,8 +239,9 @@ fn the_newest_edition_sql_is_rendered_only_for_editions_read_newest_first() {
         "SELECT a FROM (SELECT *, dense_rank() OVER ( ORDER BY foundation_edition_newest_0 DESC NULLS LAST, \
          foundation_edition_newest_1 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, \
          max(source_snapshot_id) OVER (PARTITION BY source_snapshot_id) AS foundation_edition_newest_0, \
-         max(ingested_at_utc) OVER (PARTITION BY source_snapshot_id) AS foundation_edition_newest_1 FROM t)) \
-         WHERE foundation_edition_rank = 1 AND (f)"
+         max(ingested_at_utc) OVER (PARTITION BY source_snapshot_id) AS foundation_edition_newest_1, \
+         max(ingested_at_utc) OVER (PARTITION BY source_snapshot_id) AS foundation_edition_load FROM t)) \
+         WHERE foundation_edition_rank = 1 AND ingested_at_utc IS NOT DISTINCT FROM foundation_edition_load AND (f)"
     );
 }
 

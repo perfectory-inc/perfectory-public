@@ -94,3 +94,5 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "silver.legal_dong_code_change"
+  - property: "currentRowsSql"
+    value: "SELECT {columns} FROM (SELECT *, dense_rank() OVER ( ORDER BY foundation_edition_newest_0 DESC NULLS LAST) AS foundation_edition_rank FROM (SELECT *, max(built_at_utc) OVER (PARTITION BY build_id) AS foundation_edition_newest_0 FROM {source})) WHERE foundation_edition_rank = 1 AND ({filter})"

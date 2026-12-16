@@ -583,7 +583,11 @@ def newest_edition(frame: Any, contract: dict[str, Any], versions: dict[str, Any
     """The rows of ``frame``'s newest edition, per ``per`` group, then the contract's predicate.
 
     Editions are ordered by their maxima of ``newest_first``, compared in turn (Hudi's ordering field
-    applied per edition, root ADR-0286 §1); never by the edition id, which is not in time order. Two
+    applied per edition, root ADR-0286 §1); never by the edition id, which is not in time order. Of the newest
+    edition, its newest load is read (``edition_load_column``): an edition a follow appended again outranks its
+    earlier load, whose rows are not the edition twice (2026-12-16: silver.registered_factory read its one 기준일 of
+    220,705 rows twice). The Rust twins are LakehouseTableContract::newest_edition_sql and newest_edition_rows; one
+    fixture holds the three to the same rows (lakehouse-domain tests/fixtures/newest_edition_loads.json). Two
     editions of one group tied on every column are refused, as ``current_rows`` refuses a tie: the
     commit-order tiebreak of ADR-0286 §1 needs a per-row commit sequence, which Iceberg exposes only
     with v3 row lineage (shortcut: refuse until the tables are v3, then order the tie by
@@ -607,8 +611,25 @@ def newest_edition(frame: Any, contract: dict[str, Any], versions: dict[str, Any
     chosen = ranked.select(*(F.col(c).alias(f"_chosen_{c}") for c in [*per, edition]))
     matches = [frame[c].eqNullSafe(chosen[f"_chosen_{c}"]) for c in [*per, edition]]
     rows = frame.join(F.broadcast(chosen), matches, "left_semi")
+    load = edition_load_column(contract)
+    # A frame a reader projected without it holds one load per edition, as the rows twin reads a row without it.
+    if load is not None and load in frame.columns:
+        newest_load = F.max(load).over(Window.partitionBy(*per, edition))
+        rows = rows.withColumn("_edition_load", newest_load).where(
+            F.col(load).eqNullSafe(F.col("_edition_load"))).drop("_edition_load")
     predicate = current_row_predicate(contract)
     return rows if predicate is None else rows.where(F.expr(predicate))
+
+
+EDITION_LOAD_COLUMN = "ingested_at_utc"
+
+
+def edition_load_column(contract: dict[str, Any]) -> str | None:
+    """The column whose newest value within an edition is its newest load, when the table has it: the instant every
+    commit stamps (the Rust twin's EDITION_LOAD_COLUMN)."""
+
+    names = {column["name"] if isinstance(column, dict) else column for column in contract.get("columns", [])}
+    return EDITION_LOAD_COLUMN if EDITION_LOAD_COLUMN in names else None
 
 
 def pinned_edition(frame: Any, contract: dict[str, Any], edition: str) -> Any:
