@@ -1184,10 +1184,12 @@ def contract_definitions(job_id, lane, platform, declaration):
         # they were when such a run did not materialize (ADR-0616 §6, 2026-12-02 addendum). A load that wrote gives all
         # its tables the run's id.
         run_id = context.run.run_id
+        # Such a run gives no result of them: Dagster records each as skipped (a check op that is no typed event
+        # stream may omit a check; 1.13.27 compute.py logs it, AssetCheckExecutionResolvedStatus.SKIPPED), so a WARN is
+        # always a finding, never "not run" (coordinator 2026-12-16, W144).
         if not any(version_of(context.instance.get_latest_materialization_event(table_key(table))) == run_id
                    for table in tables):
-            context.log.info(f"{job_id}: no table changed in this run; its contract checks are not judged")
-            yield from in_selection((), context, unjudged="no table changed in this run")
+            context.log.info(f"{job_id}: no table changed in this run; its contract checks are skipped")
             return
         parameters = boto3.client("ssm", region_name=platform["region"])
         # What the lane reads, as Dagster holds it: the rows check holds each table to it.
