@@ -11,13 +11,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, ensure, Context};
 use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, HeadMoved, LakehouseDataCommitter, StagedFile,
+    AppendOutcome, DataAppend, HeadMoved, LakehouseDataCommitter, RowAccount, StagedFile, Unit,
 };
 use foundation_publisher_core::{acceptance_gates, pipes};
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     with_contract_columns, DuckDbParquetStage, STAGED_FILE_BYTES,
 };
+use foundation_publisher_silver::row_account_count::rows_by_group;
 use lakehouse_domain::{LakehouseTableContract, GOLD_VERSIONS_PNU_PARTITION};
 use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
 use serde_json::{json, Value};
@@ -221,6 +222,9 @@ pub(crate) struct Diff {
     pub removed: u64,
     /// The head's current rows in the recomputed range.
     pub current_in_range: u64,
+    /// Per group of the table's rows check: [keys `built` holds, the head's current rows in the
+    /// range], the run's row account ([`Diff::account`]).
+    pub by_group: BTreeMap<String, [u64; 2]>,
 }
 
 impl std::ops::AddAssign for Diff {
@@ -230,10 +234,26 @@ impl std::ops::AddAssign for Diff {
         self.changed += other.changed;
         self.removed += other.removed;
         self.current_in_range += other.current_in_range;
+        for (group, [built, current]) in other.by_group {
+            let held = self.by_group.entry(group).or_default();
+            held[0] += built;
+            held[1] += current;
+        }
     }
 }
 
 impl Diff {
+    /// What became of the keys the run built (root ADR-0609, 2026-12-16 addendum 3): each one read,
+    /// standing in for the head's current rows of the ranges it recomputed. A key `built` holds
+    /// once (`diff` refuses another), so none is dropped here.
+    pub(crate) fn account(&self, versions: &LakehouseTableContract) -> RowAccount {
+        let mut account = RowAccount::changing_of(Unit::Keys, versions);
+        for (group, [built, current]) in &self.by_group {
+            account.read(group, *built).replaced(group, *current);
+        }
+        account
+    }
+
     pub(crate) const fn keys(&self) -> u64 {
         self.added + self.changed + self.removed
     }
@@ -480,7 +500,17 @@ pub(crate) fn diff(
     );
     assert_coverage(connection, commit)?;
     connection.execute_batch(&appended_sql(commit)?)?;
+    let grouping = RowAccount::changing_of(Unit::Keys, commit.versions);
+    let built_by_group = rows_by_group(connection, "built", &grouping)?;
+    let mut by_group: BTreeMap<String, [u64; 2]> = built_by_group
+        .into_iter()
+        .map(|(group, keys)| (group, [keys, 0]))
+        .collect();
+    for (group, rows) in rows_by_group(connection, "current_rows", &grouping)? {
+        by_group.entry(group).or_default()[1] = rows;
+    }
     Ok(Diff {
+        by_group,
         built,
         added: count("SELECT count(*) FROM appended WHERE change = 'added'")?,
         changed: count("SELECT count(*) FROM appended WHERE change = 'changed'")?,
@@ -1034,8 +1064,9 @@ fn key_ranges(
         .collect())
 }
 
-/// Appends the staged files while `main` is still the diff's head. A response lost after the
-/// commit landed is read back from the table: the head then records this run's batch.
+/// Appends the staged files while `main` is still the diff's head, with `diff`'s row account (the
+/// diffs of every range the files hold). A response lost after the commit landed is read back from
+/// the table: the head then records this run's batch.
 pub(crate) async fn append(
     committer: &LakehouseDataCommitter,
     catalog: &IcebergRestCatalog,
@@ -1043,7 +1074,9 @@ pub(crate) async fn append(
     files: &[StagedFile],
     run: &str,
     summary: BTreeMap<String, String>,
+    diff: &Diff,
 ) -> anyhow::Result<i64> {
+    let account = diff.account(commit.versions);
     let already_ingested = catalog
         .load_ingested_batch_objects(commit.table)
         .await?
@@ -1058,6 +1091,7 @@ pub(crate) async fn append(
                 batch: &batch,
                 already_ingested: &already_ingested,
                 summary,
+                account: &account,
             },
             commit.head,
         )

@@ -474,8 +474,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         (KEYS_CHANGED_PROPERTY.to_owned(), diff.keys().to_string()),
         (CODE_VERSION_PROPERTY.to_owned(), code.clone()),
     ]);
-    let snapshot =
-        versions::append(&committer, &catalog, &commit, &files, &run, properties).await?;
+    let snapshot = versions::append(
+        &committer, &catalog, &commit, &files, &run, properties, &diff,
+    )
+    .await?;
     drop(duck);
     let tags = versions::pin(&catalog, TABLE, snapshot, &pins).await?;
     write_summary(

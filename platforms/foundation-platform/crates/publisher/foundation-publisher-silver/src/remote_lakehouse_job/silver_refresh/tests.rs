@@ -634,6 +634,10 @@ fn hub_manifest(release: &Release, parts: &[u64]) -> anyhow::Result<HubManifest>
         rows_read: emitted + 1,
         rows_emitted: emitted,
         rejected_rows: 1,
+        rejected_row_reasons: std::collections::BTreeMap::from([(
+            "wrong_column_count".to_owned(),
+            1,
+        )]),
         pnu_ok: emitted - 1,
         pnu_bad: 1,
         parts: parts

@@ -264,6 +264,7 @@ async fn build(one: bool) -> anyhow::Result<()> {
                 handoffs: &parts,
                 expected_rows: None,
                 work_store: None,
+                unkept: &[],
             },
         )
         .await?;

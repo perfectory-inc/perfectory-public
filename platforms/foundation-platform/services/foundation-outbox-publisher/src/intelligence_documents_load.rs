@@ -14,7 +14,7 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile,
+    AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount, StagedFile,
 };
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
@@ -24,6 +24,7 @@ use foundation_publisher_silver::{
     },
     onbid_silver_stage::write,
     process_memory,
+    row_account_count::staged_account,
 };
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Map, Value};
@@ -156,6 +157,19 @@ impl Lakehouse {
                 let expected_head = head(&self.catalog, table).await?;
                 let shape = self.committer.table_shape(table).await?;
                 let staged = write(&*locked(&self.stage)?, &shape, table, "id_run_rows", run_id)?;
+                // What the run's rows become: each one read, and the head's current rows of their keys.
+                let account = {
+                    let guard = locked(&self.stage)?;
+                    let at_head = expected_head
+                        .map(|_| relation(&guard, table_contract, expected_head))
+                        .transpose()?;
+                    staged_account(
+                        guard.connection(),
+                        table_contract,
+                        staged.as_slice(),
+                        at_head.as_deref(),
+                    )?
+                };
                 // A run the table already records is reported, not appended again.
                 appended = append(
                     &self.committer,
@@ -164,6 +178,7 @@ impl Lakehouse {
                     staged.as_ref(),
                     run_id,
                     expected_head,
+                    &account,
                 )
                 .await?;
             }
@@ -351,6 +366,7 @@ async fn append(
     file: Option<&StagedFile>,
     object_key: &str,
     expected_head: Option<i64>,
+    account: &RowAccount,
 ) -> anyhow::Result<bool> {
     let already_ingested = catalog
         .load_ingested_batch_objects(table)
@@ -365,6 +381,7 @@ async fn append(
                 batch: &[object_key.to_owned()],
                 already_ingested: &already_ingested,
                 summary: std::collections::BTreeMap::new(),
+                account,
             },
             expected_head,
         )

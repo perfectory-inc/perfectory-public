@@ -76,6 +76,7 @@ use crate::{
 mod checks;
 mod kinds;
 mod plan;
+pub(crate) use plan::{part_ranges, sido_range};
 mod rehearsal;
 mod replaced;
 mod whole;
@@ -561,6 +562,8 @@ async fn run_by_sido(
     // The 시도 a refusal held, each with why (`hold`).
     let mut held = Vec::new();
     let (mut newest, mut state_owed) = (None, false);
+    // The diffs of the 시도 that appended nothing, for the account of the commit that records them.
+    let mut owed_diff = Diff::default();
     // Every 시도 is diffed against the head the run read (a commit of one 시도 changes no other's
     // rows); each commit is appended at the head the one before it made.
     let mut append_head = head;
@@ -852,6 +855,7 @@ async fn run_by_sido(
         if sido_files.is_empty() {
             // Nothing to append: the next commit records the 시도's state with its own.
             state_owed = true;
+            owed_diff += sido_diff;
             continue;
         }
         let (fingerprint, current_records) =
@@ -872,6 +876,8 @@ async fn run_by_sido(
             states.property()?,
         );
         let batch = format!("{run}-{sido}-{wanted}");
+        let mut committed_diff = std::mem::take(&mut owed_diff);
+        committed_diff += sido_diff.clone();
         let at = Instant::now();
         let read_head = std::mem::replace(&mut commit.head, append_head);
         let snapshot = versions::append(
@@ -883,6 +889,7 @@ async fn run_by_sido(
             &sido_files,
             &batch,
             properties,
+            &committed_diff,
         )
         .await?;
         commit.head = read_head;
@@ -978,6 +985,7 @@ async fn run_by_sido(
                     &[],
                     &batch,
                     properties,
+                    &owed_diff,
                 )
                 .await?,
             );
@@ -1083,6 +1091,7 @@ async fn run_by_sido(
         &files,
         &run,
         properties,
+        &diff,
     )
     .await?;
     drop(duck);
@@ -1214,30 +1223,6 @@ fn target_parts(
         .collect::<Result<Vec<_>, _>>()?)
 }
 
-/// The key ranges of `parts` (시군구), as a predicate on `pnu` of literals a scan can skip by.
-///
-/// # Errors
-/// Refuses a part that is not five digits, and no part at all.
-pub(crate) fn part_ranges(parts: &[String]) -> anyhow::Result<String> {
-    ensure!(!parts.is_empty(), "no 시군구 holds a changed key");
-    let ranges = parts
-        .iter()
-        .map(|part| {
-            let number: u32 = part
-                .parse()
-                .ok()
-                .filter(|_| part.len() == 5 && part.bytes().all(|byte| byte.is_ascii_digit()))
-                .with_context(|| format!("the 시군구 {part:?} is not five digits"))?;
-            Ok(if number == 99_999 {
-                format!("(pnu >= '{part}')")
-            } else {
-                format!("(pnu >= '{part}' AND pnu < '{:05}')", number + 1)
-            })
-        })
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    Ok(ranges.join(" OR "))
-}
-
 /// The properties every commit of a kind's table records: its number, the table's current rows and
 /// fingerprint after it, what it was built from and the keys it changed.
 fn commit_properties(
@@ -1275,20 +1260,6 @@ fn commit_properties(
         properties.insert(AS_OF_PROPERTY.to_owned(), as_of.to_owned());
     }
     Ok(properties)
-}
-
-/// The key range of one 시도, as a predicate on `pnu` that skips the files outside it.
-pub(crate) fn sido_range(sido: &str) -> anyhow::Result<String> {
-    let number: u8 = sido
-        .parse()
-        .ok()
-        .filter(|_| sido.len() == 2 && sido.bytes().all(|byte| byte.is_ascii_digit()))
-        .with_context(|| format!("the 시도 {sido:?} is not two digits"))?;
-    Ok(if number == 99 {
-        format!("(pnu >= '{sido}')")
-    } else {
-        format!("(pnu >= '{sido}' AND pnu < '{:02}')", number + 1)
-    })
 }
 
 /// The 시도 the head's rows lie in (a removal marker's too: a superset of its current rows').

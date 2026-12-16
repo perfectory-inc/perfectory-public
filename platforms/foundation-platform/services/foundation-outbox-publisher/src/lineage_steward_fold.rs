@@ -23,6 +23,7 @@ use foundation_publisher_core::lakehouse_data_commit::{
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
     lineage_steward_fold_stage::{stage_fold, LINEAGE_TABLE},
+    row_account_count::staged_account,
 };
 use foundation_shared_kernel::settings;
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
@@ -119,6 +120,13 @@ pub(crate) async fn append() -> anyhow::Result<()> {
     let (appended, snapshot_id) = match &staged.file {
         None => (false, None),
         Some(file) => {
+            // An events table keeps every row: each row of the fold is read and kept, none replaced.
+            let account = staged_account(
+                stage.connection(),
+                contract,
+                std::slice::from_ref(file),
+                None,
+            )?;
             let outcome = committer
                 .append(DataAppend {
                     table_name: LINEAGE_TABLE,
@@ -127,6 +135,7 @@ pub(crate) async fn append() -> anyhow::Result<()> {
                     batch: std::slice::from_ref(&staged.derivation_run_id),
                     already_ingested: &already_ingested,
                     summary: std::collections::BTreeMap::new(),
+                    account: &account,
                 })
                 .await?;
             match outcome {

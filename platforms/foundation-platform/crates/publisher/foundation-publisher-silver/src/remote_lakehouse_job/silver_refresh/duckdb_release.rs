@@ -23,7 +23,7 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
 use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile,
+    AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile, Unkept,
 };
 use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
@@ -42,6 +42,7 @@ use crate::{
         buckets, check_pnu_null_share, check_release, compare_bucket, copy_release, edition_text,
         release_relation, tolerate, BucketChanges, CompareRule, GeometryTolerance, Stamp,
     },
+    row_account_count::{release_account, Replaces},
 };
 
 /// The summary keys a release compare's commit carries (`changelog.py`, `lakehouse_ingest.py`).
@@ -105,6 +106,9 @@ pub struct Release<'a> {
     /// The work store the handoffs are in (W140), when they are there rather than in the lane's
     /// bucket: the stage reads them with the task role's credentials, inside AWS.
     pub work_store: Option<&'a foundation_outbox::object_storage::WorkStoreSettings>,
+    /// The rows the exports read and did not write into the handoffs, each under its reason (their
+    /// summaries' `rejected_row_reasons`): the release's row account counts them read and dropped.
+    pub unkept: &'a [Unkept],
 }
 
 /// What a compare append needs of the table it appends to: a lane's contract says it
@@ -645,6 +649,29 @@ pub async fn append_release(
             run_at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         );
     }
+    // What the release's rows become (root ADR-0609, 2026-12-16 addendum 3): every row read, the
+    // ones another row of their key beat, and the current rows they stand in for: all of them, or
+    // those of the buckets a release of some buckets covers.
+    let account = if target.release_buckets_only {
+        let covered = every
+            .iter()
+            .map(|bucket| format!("({})", bucket.predicate(rule.key[0], length)))
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        release_account(
+            stage.connection(),
+            table_contract,
+            &copied,
+            Replaces::CurrentOf {
+                table: &main,
+                covered: &covered,
+            },
+        )?
+    } else {
+        release_account(stage.connection(), table_contract, &copied, Replaces::All)?
+    };
+    let mut account = account;
+    account.unkept(release.unkept);
     let started = Instant::now();
     let outcome = committer
         .append_at_head_recording(
@@ -655,6 +682,7 @@ pub async fn append_release(
                 batch: release.objects,
                 already_ingested: &ingested,
                 summary,
+                account: &account,
             },
             head,
             properties,
@@ -815,6 +843,7 @@ mod tests {
             handoffs: &urls,
             expected_rows: None,
             work_store: None,
+            unkept: &[],
         };
         let directory = work.join("release-copy");
         write("e1")?;

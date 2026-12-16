@@ -17,7 +17,7 @@ use anyhow::Context;
 use async_trait::async_trait;
 use foundation_publisher_core::{
     lakehouse_data_commit::{
-        AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile, TableShape,
+        AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount, StagedFile, TableShape, Unit,
     },
     lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseByteReader},
 };
@@ -267,6 +267,7 @@ impl Lineage {
     ) -> anyhow::Result<AppendOutcome> {
         self.committer
             .append(DataAppend {
+                account: &RowAccount::changing(Unit::Rows, None),
                 table_name: self.contract.table_name,
                 contract: self.contract,
                 files,
@@ -497,6 +498,7 @@ async fn a_file_that_is_not_the_tables_is_refused_before_anything_is_written() -
     let partly = lineage
         .committer
         .append(DataAppend {
+            account: &RowAccount::changing(Unit::Rows, None),
             table_name: lineage.contract.table_name,
             contract: lineage.contract,
             files: std::slice::from_ref(&staged),
@@ -551,6 +553,7 @@ async fn a_partitioned_file_is_one_partition_or_refused() -> anyhow::Result<()> 
         async move {
             committer
                 .append(DataAppend {
+                    account: &RowAccount::changing(Unit::Rows, None),
                     table_name: contract.table_name,
                     contract,
                     files: &files,
@@ -633,6 +636,7 @@ async fn a_list_of_text_column_is_staged_and_appended() -> anyhow::Result<()> {
     )?;
     let outcome = committer
         .append(DataAppend {
+            account: &RowAccount::changing(Unit::Rows, None),
             table_name: contract.table_name,
             contract,
             files: &[file],
@@ -685,6 +689,7 @@ async fn rows_of_a_hash_partitioned_table_are_staged_one_bucket_a_file() -> anyh
         async move {
             committer
                 .append(DataAppend {
+                    account: &RowAccount::changing(Unit::Rows, None),
                     table_name: contract.table_name,
                     contract,
                     files: &files,
@@ -1099,6 +1104,7 @@ fn release_append<'a>(
     none: &'a BTreeSet<String>,
 ) -> DataAppend<'a> {
     DataAppend {
+        account: Box::leak(Box::new(RowAccount::changing(Unit::Rows, None))),
         table_name: table.table_name,
         contract: table,
         files: std::slice::from_ref(file),
@@ -1196,6 +1202,7 @@ async fn a_notice_object_is_the_first_append_into_each_empty_table_and_one_with_
             committer
                 .append_at_head(
                     DataAppend {
+                        account: &RowAccount::changing(Unit::Rows, None),
                         table_name: table.table_name,
                         contract: table,
                         files: std::slice::from_ref(&file),
@@ -1220,6 +1227,7 @@ async fn a_notice_object_is_the_first_append_into_each_empty_table_and_one_with_
             committer
                 .append_at_head(
                     DataAppend {
+                        account: &RowAccount::changing(Unit::Rows, None),
                         table_name: table.table_name,
                         contract: table,
                         files: &[],
@@ -1253,6 +1261,7 @@ async fn a_notice_object_is_the_first_append_into_each_empty_table_and_one_with_
         let again = committer
             .append_at_head(
                 DataAppend {
+                    account: &RowAccount::changing(Unit::Rows, None),
                     table_name: table.table_name,
                     contract: table,
                     files: &[],
@@ -1323,6 +1332,7 @@ async fn an_industrial_complex_export_is_the_first_append_into_the_empty_table(
         committer
             .append_at_head_keeping_record(
                 DataAppend {
+                    account: &RowAccount::changing(Unit::Rows, None),
                     table_name: table.table_name,
                     contract: table,
                     files: &files,

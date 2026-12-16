@@ -8,7 +8,7 @@ use anyhow::{bail, ensure, Context};
 use lakehouse_domain::LakehouseTableContract;
 use serde_json::Value;
 
-use super::{edition_id, literal, text, FileEntry, PlannedFile};
+use super::{edition_id, file_rows::RowSink, literal, text, FileEntry, FileRows, PlannedFile};
 use crate::{
     duckdb_parquet_stage::{clone_engine, DuckDbParquetStage},
     provider_csv,
@@ -41,23 +41,6 @@ pub fn decode(bytes: &[u8], encoding: &str) -> anyhow::Result<String> {
     }
 }
 
-/// The rows of one file going onto the stage as `file_rows(_row, source_line_number, cells)`:
-/// `cells` is the row's cells as a JSON array of strings.
-struct RowSink<'a> {
-    appender: duckdb::Appender<'a>,
-    rows: i64,
-}
-
-impl RowSink<'_> {
-    fn push(&mut self, line: usize, cells: &[impl AsRef<str>]) -> anyhow::Result<()> {
-        let cells = serde_json::to_string(&cells.iter().map(AsRef::as_ref).collect::<Vec<_>>())?;
-        self.rows += 1;
-        self.appender
-            .append_row(duckdb::params![self.rows, i32::try_from(line)?, cells])?;
-        Ok(())
-    }
-}
-
 /// One data part, `text` decoded, read by `DuckDB`'s CSV reader (`provider_csv`): refused unless its
 /// header is `header` exactly and every row has the header's width (or less, when `short_as_empty`:
 /// the missing cells are then empty). A row's line number is its record's place in the part (the
@@ -83,6 +66,7 @@ fn push_csv(
             return Ok(());
         }
         if row.iter().all(|cell| py_strip(cell).is_empty()) {
+            sink.blank += 1;
             return Ok(());
         }
         ensure!(
@@ -237,13 +221,18 @@ fn push_pages(sink: &mut RowSink<'_>, path: &Path, header: &[String]) -> anyhow:
     Ok(())
 }
 
-/// Reads the file at `path` as `file_rows`; returns how many data rows it holds.
+/// Reads the file at `path` as `file_rows`; returns how many data rows it holds, and how many records of blank
+/// cells it left out.
 ///
 /// # Errors
 /// The file does not decode strictly in the contract's encoding, a header is not the contract's,
 /// a row has another width, a zip holds no member (or more than the one) the contract names, or a
 /// pass's rows are not the total it reports.
-pub fn read_file(stage: &DuckDbParquetStage, file: &FileEntry, path: &Path) -> anyhow::Result<u64> {
+pub fn read_file(
+    stage: &DuckDbParquetStage,
+    file: &FileEntry,
+    path: &Path,
+) -> anyhow::Result<FileRows> {
     let header = file.header()?;
     let short_as_empty = file.short_rows_read_as_empty()?;
     let connection = stage.connection();
@@ -253,6 +242,7 @@ pub fn read_file(stage: &DuckDbParquetStage, file: &FileEntry, path: &Path) -> a
     let mut sink = RowSink {
         appender: connection.appender("file_rows")?,
         rows: 0,
+        blank: 0,
     };
     let slug = &file.slug;
     match file.format()? {
@@ -320,7 +310,10 @@ pub fn read_file(stage: &DuckDbParquetStage, file: &FileEntry, path: &Path) -> a
         other => bail!("{slug}: no reader of the format {other:?}"),
     }
     sink.appender.flush()?;
-    Ok(u64::try_from(sink.rows)?)
+    Ok(FileRows {
+        rows: u64::try_from(sink.rows)?,
+        blank: sink.blank,
+    })
 }
 
 /// The planned file's values as `DuckDB` macros a contract's SQL may read.

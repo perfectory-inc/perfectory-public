@@ -123,7 +123,17 @@ fn a_csv_edition_is_keyed_by_its_provider_key_and_keeps_every_cell() -> anyhow::
         directory.path(),
         "역이름,주소,비고\r\n가상역,합성도 가상시 가나동 8,\"줄\n바꿈 \"\"인용\"\"\"\r\n,,\r\n나상역,,\r\n",
     )?;
-    assert_eq!(read_file(&stage, &file, &path)?, 2);
+    // The record of blank cells is read and left out, under its reason, for the table's row account.
+    let read = read_file(&stage, &file, &path)?;
+    assert_eq!((read.rows, read.blank), (2, 1));
+    assert_eq!(
+        read.unkept(),
+        vec![foundation_publisher_core::lakehouse_data_commit::Unkept {
+            code: None,
+            reason: foundation_publisher_core::lakehouse_data_commit::Reason::BLANK_LINE,
+            rows: 1,
+        }]
+    );
     keyed(&stage, &file)?;
     let rows: Vec<(String, String, i32)> = stage
         .connection()
@@ -221,7 +231,7 @@ fn a_standard_pass_is_read_in_header_order_and_counted() -> anyhow::Result<()> {
         out.finish()?;
         Ok(path)
     };
-    assert_eq!(read_file(&stage, &file, &pass(2)?)?, 2);
+    assert_eq!(read_file(&stage, &file, &pass(2)?)?.rows, 2);
     let rows: Vec<(i32, String)> = stage
         .connection()
         .prepare("SELECT source_line_number, cells FROM file_rows ORDER BY _row")?
@@ -514,7 +524,7 @@ fn a_typed_edition_is_its_data_member_its_columns_made_by_the_contract_s_sql() -
             ("전국등록공장현황_20990131.csv", &text),
         ],
     )?;
-    assert_eq!(read_file(&stage, &file, &path)?, 3);
+    assert_eq!(read_file(&stage, &file, &path)?.rows, 3);
     keyed(&stage, &file)?;
     let rows: Vec<Row> = stage
         .connection()

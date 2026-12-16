@@ -19,10 +19,11 @@ use std::{
 use anyhow::Context;
 use foundation_outbox::{object_storage::R2ObjectStorageConfig, R2ObjectStorage};
 use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter,
+    AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount, Unit,
 };
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{table_at, DuckDbParquetStage},
+    row_account_count::staged_account,
     silver_load_pass::PassRows,
     silver_load_plan::{derivation, recorded_as, DERIVATION_SUMMARY},
 };
@@ -82,6 +83,10 @@ pub(crate) struct TablePass {
     /// The code version the run re-derives under (`silver_load_plan::derivation`): its objects are recorded under
     /// it and its commit names it (root ADR-0120, 2026-12-10 addendum).
     derivation: Option<String>,
+    /// The table's rows at the head, read only by the commit's row account.
+    head_rows: Option<String>,
+    /// The rows the units read and did not pass on, each under its reason ([`Self::unkept`]).
+    unkept: RowAccount,
 }
 
 /// What one table's commit of a pass did.
@@ -136,6 +141,7 @@ impl TablePass {
             .load_ingested_batch_objects(table)
             .await?
             .with_context(|| format!("{table} does not exist"))?;
+        let head_rows = head.map(|snapshot| table_at(table, snapshot)).transpose()?;
         let pinned = match (head, copied) {
             (Some(snapshot), Some(copied)) => Some((table_at(table, snapshot)?, copied)),
             _ => None,
@@ -154,7 +160,16 @@ impl TablePass {
             rows,
             objects: Vec::new(),
             derivation: derivation()?,
+            head_rows,
+            unkept: RowAccount::changing_of(Unit::Rows, contract),
         })
+    }
+
+    /// Where a unit counts the rows it read and did not pass on, each under its reason
+    /// (`read(group, rows).dropped(group, reason, rows)`): the table's row account adds them to the
+    /// rows the commit appends (root ADR-0609, 2026-12-16 addendum 3).
+    pub(crate) fn unkept(&mut self) -> &mut RowAccount {
+        &mut self.unkept
     }
 
     /// The relation a unit's rows are compared with (`PassRows::current`).
@@ -229,11 +244,21 @@ impl TablePass {
                 crate::media_index_delta::write_delta(store, table, &self.objects, &keys).await?;
             }
         }
+        // What the pass's rows become: each one read, those another row of its key beat, the head's
+        // current rows of their keys, and what the units read and did not pass on.
+        let mut account = staged_account(
+            locked(stage)?.connection(),
+            self.contract,
+            &files,
+            self.head_rows.as_deref(),
+        )?;
+        account.absorb(&self.unkept)?;
         let outcome = committer
             .append_at_head_keeping_record(
                 DataAppend {
                     table_name: table,
                     contract: self.contract,
+                    account: &account,
                     files: &files,
                     batch: &self.objects,
                     already_ingested: &self.recorded,

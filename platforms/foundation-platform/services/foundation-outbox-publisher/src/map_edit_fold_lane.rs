@@ -32,6 +32,7 @@ use foundation_publisher_silver::{
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
     industrial_complex_boundary_served_stage,
     map_edit_fold_stage::{self, LEDGER_TABLE, STALE_TABLE},
+    row_account_count::staged_account,
 };
 use foundation_shared_kernel::settings;
 use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
@@ -325,6 +326,13 @@ async fn commit(
     file: StagedFile,
     (batch, recorded, expected): (&str, &BTreeSet<String>, Option<i64>),
 ) -> anyhow::Result<()> {
+    // An events table keeps every row: each row of the file is read and kept, none replaced.
+    let account = staged_account(
+        &Connection::open_in_memory()?,
+        contract(table)?,
+        std::slice::from_ref(&file),
+        None,
+    )?;
     committer
         .append_at_head_keeping_record(
             DataAppend {
@@ -334,6 +342,7 @@ async fn commit(
                 batch: &[batch.to_owned()],
                 already_ingested: recorded,
                 summary: BTreeMap::new(),
+                account: &account,
             },
             expected,
         )

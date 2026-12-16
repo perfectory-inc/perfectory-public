@@ -268,3 +268,11 @@ ADR-0145)에 짝이 없는 코드 아래의 행을 센다. 하나라도 있으�
 - 최신 판을 키마다 두는 표의 판 순서는 커밋이 찍는 열(`ingested_at_utc`, Gold 판 표는 `version_seq`)로 끝난다. 경매·온비드·산단 공고·분양 공고 계약에 `ingested_at_utc` 를 붙인다. 다시 파생한 판은 바꾸려던 판보다 새것이 되고, 데이터는 다시 쓰지 않는다(append-only 그대로, 다음 판정에서 넷은 0 이 된다).
 - 구조로 막지 못한 몫: 계약은 `const` 슬라이스 선언이라 생성자가 순서를 덧붙일 수 없고, 현재 행 SQL 만 덧붙이면 선언된 순서와 읽는 순서가 둘이 된다(Python 쌍둥이·Gold 스풀 검사가 선언을 읽는다). 그래서 계약 크레이트의 시험 하나(`current_rows::version_order`)가 새 계약을 쓰는 날 막는다.
 
+## 덧붙임 2026-12-16 (5): 행 회계(`RowAccount`)가 공용 `DataAppend` 에 들어가는 유일한 길이다 (W121g, 코디네이터 msg_a9472d35b2dc·msg_97e3e607534d)
+
+**결정.** `DataAppend` 에 `account: &RowAccount` 가 반드시 있다(선택 필드 아님). 커밋은 그 회계를 `row_account` 로 실체화 metadata 에 남기고(`pipes::record`, 한 run 의 커밋들을 더함), 표의 `contract_rows_by_sido` 가 그것으로 판정한다.
+- 회계 한 줄: 무리(시도, 코드 열이 없으면 `all`, 코드가 없으면 `none`)마다 `지금 = 직전 − 바뀐 몫 + 읽음 − Σ버림(사유별)`. 회계에 없는 무리는 그대로여야 한다. 문턱 없음: 한 행이라도 설명되지 않으면 실패한다. 회계의 속성(코드 열)이 규칙의 것과 다르면 실패한다.
+- 단위: 행이 그대로 쌓이는 표는 행(`Unit::Rows`), 판으로 접는 Gold(`gold_versions_commit`)는 키(`Unit::Keys`: 지은 키를 읽음, 머리의 범위 안 현재 행을 바뀐 몫으로).
+- 세는 곳은 공용 부품 하나(`row_account_count`): 릴리스 전체 교체(`release_account`, 같은 키 중복은 `duplicate_key` 로 버림), 쌓은 파일(`staged_account`, 판을 두는 표는 머리에서 같은 키를 바뀐 몫으로). 선언형 적재 부품(`TablePass`)은 커밋 때 그것을 부르고, 단위가 버린 행은 `TablePass::unkept` 로 보탠다.
+- 버린 행의 사유는 버린 곳이 이름 붙인다: 내보내기 요약의 `rejected_row_reasons`(HUB 매니페스트·토지 CSV·단일 실행, Dagster 가 내보내기 실체화에 남겨 커밋 단계에 `EXPORTED` 로 넘김), 공용 파일 부품의 빈 칸 레코드(`blank_line`). 요약의 거부 수와 사유 합이 다르면 적재가 멈춘다.
+- 예외 목록 없음: `DataAppend` 를 만드는 모든 곳이 회계를 준다(층 적재 `floor_load` 는 W143 이 지우므로 그 PR 이 먼저 병합된다).

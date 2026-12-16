@@ -42,6 +42,9 @@ use crate::{
     silver_load_plan::PLAN_SCHEMA,
 };
 
+mod file_rows;
+pub use file_rows::FileRows;
+
 pub(crate) const CONTRACT: &str =
     include_str!("../../../../infra/lakehouse/contracts/data-go-kr-file-data.contract.json");
 /// Every source contract whose files this part loads, and where each lists them (root ADR-0654).

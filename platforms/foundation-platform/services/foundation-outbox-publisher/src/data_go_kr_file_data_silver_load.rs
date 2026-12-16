@@ -144,7 +144,10 @@ impl Run {
         let mut line = {
             let stage = &*locked(stage)?;
             file.check_bronze_key(planned)?;
-            let rows = read_file(stage, file, &planned.path)?;
+            let read = read_file(stage, file, &planned.path)?;
+            // The records of blank cells the file holds: read, and no row (the table's row account).
+            pass.unkept().unkept(&read.unkept());
+            let rows = read.rows;
             file_values(stage, file, planned)?;
             let snapshot = snapshot_of(stage, file, table_contract, planned)?;
             keyed(stage, file)?;

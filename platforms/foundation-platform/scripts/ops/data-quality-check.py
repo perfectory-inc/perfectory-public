@@ -521,23 +521,28 @@ def previous_groups(previous, label):
     return json.loads(previous[1][label])
 
 
-def health_verdict(check, rows, previous, renumbered):
-    """(passed, findings) of one table check's answer `rows`."""
+def health_verdict(check, rows, previous, renumbered, account=None, prop=None):
+    """(passed, findings) of one table check's answer `rows`; `account` is what the run's commits of the table said
+    became of the rows they read, which the rows check holds the table to (table_health.account_verdict)."""
     if check == KEY_UNIQUE:
         (row,) = rows
         return table_health.key_verdict(int(row["keys"]), int(row["rows"]), row["sample"])
     if check == ROWS_BY_SIDO:
         return table_health.rows_verdict({row["grp"]: int(row["n"]) for row in rows},
-                                         previous_groups(previous, "rows_by_group"), renumbered)
+                                         previous_groups(previous, "rows_by_group"), renumbered, account, prop)
     return table_health.resolution_verdict(
         {row["grp"]: [int(row["n"]), int(row["resolved"]), int(row["estimated"])] for row in rows},
         previous_groups(previous, "resolution_by_group"))
 
 
-def check_table_health(paths, totals, read=lakehouse, latest=last_evaluations, publish=report):
+def check_table_health(paths, totals, read=lakehouse, latest=last_evaluations, publish=report, accounts=None):
     """The checks every table in `paths` carries (its contract's table-level rules, table_health.py), at its `main`
     snapshot; each against its newest evaluation, which stands again when it counted this snapshot under the same rule.    A 시도 the code change table renumbered is compared under its new code; when that table is not readable here, a gone
-    시도 fails and says so."""
+    시도 fails and says so.
+
+    `accounts(table)` gives what the run's commits of a Lakekeeper table said became of the rows they read (the shared
+    commit's `row_account`, from the Dagster instance; {} for a table the run did not commit): the rows check holds the
+    table to it exactly. The host has none."""
     ruled = [(contract, physical, health_rules(table)) for contract, table, physical in map(contract_of, paths)]
     ruled = [item for item in ruled if item[2]]
     if not ruled:
@@ -580,12 +585,13 @@ def check_table_health(paths, totals, read=lakehouse, latest=last_evaluations, p
     for start in range(0, len(counted), REGION_TABLES_PER_RUN):
         batch = counted[start:start + REGION_TABLES_PER_RUN]
         answers = iter(read([(physical, sql, snapshot) for _, physical, snapshot, *_, sqls in batch for sql in sqls]))
-        for contract, physical, snapshot, check, _spec, fingerprint, previous, severity, sqls in batch:
+        for contract, physical, snapshot, check, spec, fingerprint, previous, severity, sqls in batch:
             parts = [next(answers) for _ in sqls]
             failed = next((answer for answer in parts if answer.get("error")), None)
             if failed is not None:
                 raise RuntimeError(f"{physical} could not be counted for {check}: {failed['error']}")
-            passed, findings = health_verdict(check, combined(check, parts), previous, renumbered)
+            passed, findings = health_verdict(check, combined(check, parts), previous, renumbered,
+                                              accounts(physical) if accounts else None, spec.get("property"))
             if check == ROWS_BY_SIDO:
                 findings["renumbering"] = renumbering
             publish(physical, check, passed, severity,

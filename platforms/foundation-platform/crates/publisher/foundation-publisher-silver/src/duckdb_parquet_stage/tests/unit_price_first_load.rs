@@ -39,6 +39,7 @@ async fn a_unit_price_composition_is_the_first_append_into_the_empty_table() -> 
         committer
             .append_at_head(
                 DataAppend {
+                    account: &RowAccount::changing(Unit::Rows, None),
                     table_name: table.table_name,
                     contract: table,
                     files: std::slice::from_ref(&file),

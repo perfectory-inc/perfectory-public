@@ -35,6 +35,7 @@ use foundation_publisher_silver::{
         derivation_run_id, link_methods, load_inputs, rules_version, run_markers, stage_group,
         LineageGroup, LineagePins, LinkMethod, LINEAGE_RUN_TABLE, LINEAGE_TABLE,
     },
+    row_account_count::staged_account,
 };
 use foundation_shared_kernel::settings;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
@@ -101,6 +102,13 @@ async fn append_once(
         .load_ingested_batch_objects(table)
         .await?
         .with_context(|| format!("{table} does not exist"))?;
+    // An events table keeps every row: each row of the file is read and kept, none replaced.
+    let account = staged_account(
+        &foundation_publisher_silver::duckdb::Connection::open_in_memory()?,
+        contract,
+        std::slice::from_ref(file),
+        None,
+    )?;
     let outcome = run
         .committer
         .append(DataAppend {
@@ -110,6 +118,7 @@ async fn append_once(
             batch: &[batch.to_owned()],
             already_ingested: &already_ingested,
             summary: std::collections::BTreeMap::new(),
+            account: &account,
         })
         .await?;
     Ok(matches!(outcome, AppendOutcome::Appended { .. }))

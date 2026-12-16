@@ -481,6 +481,9 @@ def gate_specs(keys):
 
 # The Dagster check modules (the acceptance gates' guard, rule 3): a gate only they judge is no lane run's.
 CHECK_MODULES = "platforms/foundation-platform/orchestration/dagster/"
+# What a run's commits of a table said became of the rows they read, on its materialization
+# (foundation_publisher_core lakehouse_data_commit::row_account::ROW_ACCOUNT).
+ROW_ACCOUNT = "row_account"
 
 
 def commanded(gate):
@@ -1169,6 +1172,19 @@ def release_sensor(loads, platform):
     return ask
 
 
+def row_accounts(instance, tables, run_id):
+    """{table: what this run's commits of it said became of the rows they read}: the `row_account` the shared commit
+    records on the table's materialization (foundation_publisher_core lakehouse_data_commit::row_account), {} for a
+    table the run did not commit (none of its rows may have changed)."""
+    found = {}
+    for table in tables:
+        event = instance.get_latest_materialization_event(table_key(table))
+        entry = (event.asset_materialization.metadata.get(ROW_ACCOUNT)
+                 if event and event.asset_materialization and version_of(event) == run_id else None)
+        found[table] = entry.value if entry is not None else {}
+    return found
+
+
 def contract_definitions(job_id, lane, platform, declaration):
     """The blocking contract checks of the Lakekeeper tables load lane `job_id` writes, or None for a lane that writes
     none. The region rule is declared only once the 법정동 code tables it reads are on the catalog."""
@@ -1203,8 +1219,9 @@ def contract_definitions(job_id, lane, platform, declaration):
             context.log.info(f"{job_id}: no table changed in this run; its contract checks are skipped")
             return
         parameters = boto3.client("ssm", region_name=platform["region"])
+        accounts = row_accounts(context.instance, tables, run_id)
         found = {(table, check): rest for table, check, *rest in collect_lane.contract_checks(
-            job_id, tables, parameters, latest_evaluations(context.instance))}
+            job_id, tables, parameters, latest_evaluations(context.instance), accounts=accounts.__getitem__)}
 
         def verdict(table, check):
             passed, severity, metadata = found.get((table, check), (

@@ -166,8 +166,10 @@ pub(super) async fn run(
         diff.keys(),
         None,
     )?;
-    let snapshot =
-        versions::append(&committer, &catalog, &commit, &files, &run, properties).await?;
+    let snapshot = versions::append(
+        &committer, &catalog, &commit, &files, &run, properties, &diff,
+    )
+    .await?;
     drop(duck);
     let tags = versions::pin(&catalog, table, snapshot, &pins).await?;
     write_summary(

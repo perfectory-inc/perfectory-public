@@ -78,15 +78,19 @@ class ALaneByEdition(unittest.TestCase):
         instance.add_dynamic_partitions(f"{JOB_ID}_editions", [*owed, "20981201"])
         for edition, rows, at in (("20990101", 7, version), ("20990201", None, version), ("20990301", 9, "older"),
                                   ("20981201", 3, version)):
+            rejected = {"rejected_row_reasons": {"pnu_length_17": 2}} if edition == "20990101" else {}
             instance.report_runless_asset_event(dagster.AssetMaterialization(
                 asset_key=self.edition_lane.exports_key(JOB_ID), partition=edition,
-                metadata={"rows": rows, "handoffs": [f"work/x/{edition}.parquet"]}, tags={tag: at}))
-        # 20990301 exported before a rebuild (its handoffs may be gone); 20981201 the table holds.
-        self.assertEqual(self.edition_lane.exported(instance, JOB_ID, version), {"20990101": 7, "20990201": None})
+                metadata={"rows": rows, "handoffs": [f"work/x/{edition}.parquet"], **rejected}, tags={tag: at}))
+        # 20990301 exported before a rebuild (its handoffs may be gone); 20981201 the table holds. What an export's
+        # regions rejected, by reason, goes to the commit with its rows, for the release's row account.
+        owed_exports = {"20990101": {"rows": 7, "rejected_row_reasons": {"pnu_length_17": 2}},
+                        "20990201": {"rows": None, "rejected_row_reasons": {}}}
+        self.assertEqual(self.edition_lane.exported(instance, JOB_ID, version), owed_exports)
         env = self.edition_lane.commit_environment(instance, JOB_ID, self.lane, version)
         prefix = self.lane["env_prefix"]
         self.assertEqual(env[f"{prefix}_STEP"], "commit")
-        self.assertEqual(json.loads(env[f"{prefix}_EXPORTED"]), {"20990101": 7, "20990201": None})
+        self.assertEqual(json.loads(env[f"{prefix}_EXPORTED"]), owed_exports)
         other = CONTRACT["collect"]["lanes"]["silver_refresh_building_register_units"]
         self.assertEqual(self.edition_lane.commit_environment(instance, "silver_refresh_building_register_units",
                                                               other, version), {})
