@@ -398,15 +398,14 @@ def fixture_files(platform: pathlib.Path, lane: dict) -> list[str]:
 
 
 def fixture_record(platform: pathlib.Path = PLATFORM_ROOT) -> dict:
-    """{lane: {"fixtures": the digest of its fixture files, "version": its Rust version}} for every lane with any."""
+    """{lane: {"fixtures": {fixture file: its digest}, "version": its Rust version}} for every lane with any."""
     record = {}
     for name, lane in sorted(lanes(platform).items()):
         files = fixture_files(platform, lane)
         if files:
-            digest = hashlib.sha256()
-            for each in files:
-                digest.update(f"{each}\0{hashlib.sha256(_read(platform, each).encode()).hexdigest()}\n".encode())
-            record[name] = {"fixtures": digest.hexdigest(), "version": rust_version(platform, lane)}
+            record[name] = {"fixtures": {each: hashlib.sha256(_read(platform, each).encode()).hexdigest()
+                                         for each in files},
+                            "version": rust_version(platform, lane)}
     return record
 
 
@@ -415,7 +414,11 @@ def fixture_verdicts(was: dict, now: dict, platform: pathlib.Path = PLATFORM_ROO
     outside their entry moved their rows and raised no CODE_VERSION. Each names the declarations it reaches."""
     verdicts = []
     for name in sorted(set(was) & set(now)):
-        if was[name]["fixtures"] != now[name]["fixtures"] and was[name]["version"] == now[name]["version"]:
+        # A fixture file that changed or came: a removed one holds no row any more (W143 2026-12-16: the deleted
+        # host FLOOR cycle's tests moved all 34 lanes).
+        held = was[name]["fixtures"]
+        moved = any(held.get(each) != digest for each, digest in now[name]["fixtures"].items())
+        if moved and was[name]["version"] == now[name]["version"]:
             declared = sorted(parts(platform, lanes(platform)[name])["declared"])
             verdicts.append(f"{name}: its fixture outputs changed and its code version did not. Raise CODE_VERSION in "
                             f"the shared module whose change moved them (one of {', '.join(declared) or 'none yet'}), "

@@ -4,12 +4,7 @@ mod command_line;
 mod gold_versions;
 
 #[test]
-fn floor_cycle_command_accepts_no_manual_selection_arguments() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["publisher", "stop-building-register-floor-cycle"])?,
-        Command::StopBuildingRegisterFloorCycle
-    );
-    assert!(parse_command(["publisher", "stop-building-register-floor-cycle", "all"]).is_err());
+fn stop_commands_accept_no_arguments() -> anyhow::Result<()> {
     assert_eq!(
         parse_command(["publisher", "stop-gold-panel-rebuild"])?,
         Command::StopGoldPanelRebuild
@@ -20,16 +15,6 @@ fn floor_cycle_command_accepts_no_manual_selection_arguments() -> anyhow::Result
         Command::StopLakehouseMaintenance
     );
     assert!(parse_command(["publisher", "stop-lakehouse-maintenance", "all"]).is_err());
-    assert_eq!(
-        parse_command(["publisher", "run-building-register-floor-cycle"])?,
-        Command::RunBuildingRegisterFloorCycle
-    );
-    assert!(parse_command([
-        "publisher",
-        "run-building-register-floor-cycle",
-        "other.zip"
-    ])
-    .is_err());
     Ok(())
 }
 
@@ -938,10 +923,6 @@ fn remaining_commands_are_explicit() -> anyhow::Result<()> {
             Command::ExportBuildingRegisterFloorSilverHandoff,
         ),
         (
-            "stage-building-register-floor-inputs",
-            Command::StageBuildingRegisterFloorInputs,
-        ),
-        (
             "export-vworld-cadastral-silver-handoff-shard",
             Command::ExportVWorldCadastralSilverHandoffShard,
         ),
@@ -1332,25 +1313,6 @@ fn industrial_complex_silver_commands_are_explicit() -> anyhow::Result<()> {
             "load-industrial-complex-silver"
         ])?,
         Command::LoadIndustrialComplexSilver
-    );
-    Ok(())
-}
-
-#[test]
-fn parses_the_floor_history_check_and_the_floor_load() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "check-building-register-floor-history"
-        ])?,
-        Command::CheckBuildingRegisterFloorHistory
-    );
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "load-building-register-floor-silver"
-        ])?,
-        Command::LoadBuildingRegisterFloorSilver
     );
     Ok(())
 }
