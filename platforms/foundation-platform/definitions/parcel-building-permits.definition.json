@@ -2,47 +2,12 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "parcel-building-permits",
-  "jobs": [
+  "aws_jobs": [
     {
       "id": "gold_parcel_building_permits_versions_build",
       "dagster_group": "gold",
-      "scope": "changed-keys",
-      "interruptible": true,
-      "commits": "as_it_goes",
       "description": "건축인허가 kind Gold as a table of appended row versions (root ADR-0451, ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-building-permits → publisher build-parcel-building-permits-versions): gold.parcel_building_permit from the parcel's current 건축인허가 기본개요 rows with their parking by 관리허가대장PK and one list per other file of the permit family (동별개요, 층별개요, 대지위치, 대수선, 가설건축물, 부설주차장, 공작물관리대장, 주택인허가 기본개요 by their own PNU, and 정기점검이력 through the one 표제부 its 관리건축물대장PK names), computed by DuckDB inside the publisher one 시도 at a time and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. The lane's table since its takeover (the Spark gold_parcel_building_permits_rebuild and gold.parcel_building_permits's writes ended with it; takeover_equal was equal in 시도 41 on run 20261124T082400Z): it reads every input at its head. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows (a permit with its parking, a detail row, an inspection's link) or served parcels changed. It starts no Spark; it holds two slots of the host's heavy-work pool, as the lanes' other publisher builds (root ADR-0567: the pool moves with the orchestration, not the engine). by_pnu_parcel_building_permits_bake bakes its commits.",
-      "systemd_service": "foundation-gold-versions@parcel-building-permits.service",
-      "systemd_timer": null,
-      "state_paths": [],
-      "schedule": "55 10 * * *",
       "started_by": "inputs",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 60,
-      "memory_max": "8G",
-      "memory_measured_peak": "7377M",
-      "memory_measured": "its own: run 20261123T153928Z of foundation-gold-versions@parcel-building-permits (2026-11-23 15:39-16:15Z, its first build: every served parcel's 40,137,491 permit-family rows in 17 시도, 4,332,574 rows committed in 2,169 s), the publisher's cgroup memory peak in its run log 7,735,242,752 bytes",
-      "memory_headroom_why": "The peak follows the cap, not the work: the publisher gives DuckDB three fifths of what the unit has left under MemoryHigh (duckdb_parquet_stage MEMORY_SHARE), so a larger memory_max would only raise the peak. The run fit: no timeout, under MemoryMax",
-      "disk_max": "8G",
-      "disk_measured": "not measured: the build holds one 시도's stage database and staged files at a time and checkpoints after each part (root ADR-0599: about 43 GB over 15 시도 before the checkpoint, ~2.9 GB a 시도); 8G is that twice over with the change set. The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": null,
-        "first_run": {
-          "estimate_seconds": 1500,
-          "estimated_from": "computed, not measured: the first shadow build holds every key. It reads each input once into a local spool split by 시도: the served parcel edition's PNUs (about 40 million), the 건축인허가 basis outline (6,572,660 rows of every vintage, Trino 2026-11-22) with its parking (2,835,072 rows, measured 2026-11-09) joined by key, the eight detail files (the largest the 층별개요, 15,130,151 rows, and the 동별개요, 8,590,150), the 65,482 inspections and the 표제부 they name, and folds the about 4.32 million PNUs gold.parcel_building_permits holds. parcel-nearby read 39,861,511 rows and committed them in 1500 s under the same 8G cap (2026-11-19); this reads about 45 million input rows. About 1500 s, inside the 60-minute limit. Later runs rebuild the changed PNUs only."
-        },
-        "unmeasured_reason": "switched off on the host in B5 of the Basin move (root ADR-0635 addendum, W129): its runs are its AWS lane's, and the host measures nothing of them."
-      },
-      "pool": "duckdb",
-      "memory_claim": {
-        "units": [
-          "foundation-gold-versions@parcel-building-permits.service"
-        ]
-      },
-      "priority_weight": 20,
-      "retries": 0,
       "pipeline_graph_edges": [
         "silver-building-permit-basis-outline-to-gold-parcel-building-permit",
         "silver-building-permit-parking-to-gold-parcel-building-permit",
@@ -59,72 +24,27 @@
         "silver-parcel-boundary-to-gold-parcel-building-permit",
         "silver-legal-dong-code-change-to-gold-parcel-building-permit"
       ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
+      "commits": "as_it_goes",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
       },
-      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W129): its table lives in the Lakekeeper catalog and its build runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-gold-versions, handover none); the host has no route to that catalog."
+      "disk_max": "8G"
     },
     {
       "id": "by_pnu_parcel_building_permits_bake",
       "dagster_group": "gold",
-      "scope": "changed-keys",
-      "interruptible": true,
-      "commits": "as_it_goes",
       "description": "Reflect each new commit of gold.parcel_building_permit (the own-producer 건축인허가 kind, root ADR-0451) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-building-permits), as section packs (root ADR-0147, ADR-0193 §9), exactly as the ownership bake. Its own job, as every own-producer kind's (root ADR-0303 §2). Nothing to do until the operator's first pack-only publish of the lane (root ADR-0190). Started when gold_parcel_building_permits_versions_build commits; the first bake after the takeover is a full generation with a content check against the served one (root ADR-0564 §6-5), and at 11:15 as the fallback (root ADR-0171). Two slots and MemoryMax=5G, the ownership bake's bound (root ADR-0138).",
-      "capabilities": [
-        "by_pnu_kind_section_pack_patches"
-      ],
-      "systemd_service": "foundation-by-pnu-lane-bake@parcel-building-permits.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/data/foundation-platform/by-pnu-bake"
-      ],
-      "schedule": "15 11 * * *",
       "started_by": "inputs",
-      "stop_grace_minutes": 30,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 115,
-      "memory_max": "5G",
-      "memory_measured_peak": "397M",
-      "memory_measured": "journal `memory peak` 2026-10-18..11-08, 6 runs, highest 2026-11-08 (foundation-by-pnu-lane-bake@parcel-public-auction)",
-      "disk_max": "4G",
-      "disk_measured": "not measured: computed bound for a job whose command opens a DuckDB stage over tables of thousands to millions of rows (its stage database and staged files). The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": null,
-        "first_run": {
-          "estimate_seconds": 900,
-          "estimated_from": "computed from the lane's own bakes measured in its cut-over's bake step (by-pnu-pack-operator.sh parcel-building-permits bake, the same by-pnu-serving-bake.sh): 163 s, 68 s and 159 s on 2026-11-09 for 3,416,149 documents; the eight lists of root ADR-0464 make each document longer, not more of them, so 900 s, about five times the longest"
-        },
-        "unmeasured_reason": "switched off on the host in B5 of the Basin move (root ADR-0635 addendum, W129): its runs are its AWS lane's, and the host measures nothing of them."
-      },
-      "pool": "duckdb",
-      "memory_claim": {
-        "units": [
-          "foundation-by-pnu-lane-bake@parcel-building-permits.service"
-        ],
-        "beside": "2560m"
-      },
-      "priority_weight": 10,
-      "priority_class": "publish",
-      "retries": 0,
       "pipeline_graph_edges": [
         "gold-parcel-building-permit-to-parcel-building-permits-by-pnu-section-packs"
       ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
+      "commits": "as_it_goes",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
       },
-      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W129): its Gold lives in the Lakekeeper catalog and its bake runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake, handover none); the host has no route to that catalog."
+      "disk_max": "4G"
     }
   ],
   "assets": [

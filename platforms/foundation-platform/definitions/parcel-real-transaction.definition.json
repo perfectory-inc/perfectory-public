@@ -2,47 +2,12 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "parcel-real-transaction",
-  "jobs": [
+  "aws_jobs": [
     {
       "id": "gold_parcel_real_transaction_versions_build",
       "dagster_group": "gold",
-      "scope": "changed-keys",
-      "interruptible": true,
-      "commits": "as_it_goes",
       "description": "실거래 kind Gold as a table of appended row versions (root ADR-0350, ADR-0371, ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-real-transaction → publisher build-parcel-real-transaction-versions): gold.parcel_real_transaction, computed by DuckDB inside the publisher and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. It is a stage of the shared versions build (kind_versions_build, root ADR-0615 §7): a deal has no PNU before it is placed, so the stage reads its inputs itself, each row once under its own 시군구 and once under every other 시군구 a code pair, a served form or the lineage links it to (the linked group; 72 시군구 in 32 groups, measured 2026-11-24), and the shared build shows it one 시군구 at a time; it keeps the documents whose PNU lies there (real_transaction_versions_stage). A 시도 is its own commit. While the lane serves gold.parcel_real_transaction it is that table's shadow: it reads the input pins and served edition its foundation-gold-build tag commit recorded, so the takeover check compares the two engines over one set of inputs; its first build holds every key. Nothing to do when its inputs, the served parcel edition and its code (with the build month every document names) are the base commit's; otherwise only the 시군구 whose rows moved (and the ones that read them) are rebuilt, and only the changed keys are appended. It starts on its inputs, as every versions build does: while it shadows, what it builds moves with the replaced table's build pins, and that build's commit (gold_parcel_real_transaction_rebuild, 09:50) is one of its inputs. Its fallback schedule, every two hours from 00:40, starts it even when no input moved: a first build longer than one run keeps the 시도 it committed (the table says which), and the next run builds the rest. Nothing reads it until the lane's takeover PR names it as the lane's gold_table.",
-      "systemd_service": "foundation-gold-versions@parcel-real-transaction.service",
-      "systemd_timer": null,
-      "state_paths": [],
-      "schedule": "40 0,2,4,6,8,10,12,14,16,18,20,22 * * *",
       "started_by": "inputs",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 60,
-      "open_files": 65536,
-      "open_files_measured": "2026-11-23 13:44Z..22:51Z: 11 runs of 11 failed at systemd's default soft limit 1024 with DuckDB's \"Too many open files\" while reading the spool back (1,790 parquet files: 7 tables of 250 to 263 시군구). DuckDB 2.0.0 opens a glob's files ahead of the scan (measured on a 260-file table of the same layout, 8 threads: 340 to 450 handles above the idle process for one table, 530 for the seven in one query; a partitioned write holds under 10), beside the lakehouse connections the run keeps. 65536 is 36 per spooled file, under systemd's hard limit 524288; systemd reports no open-files peak, so it is sized from the file count, not from a peak.",
-      "memory_max": "8G",
-      "memory_measured": "not measured: no run yet (new job). 8G is the template's, the cap of every foundation-gold-versions@ instance; the shared build holds one 시도's rows and builds one 시군구 of them at a time, and the publisher gives DuckDB three fifths of what the unit has left under MemoryHigh (MEMORY_SHARE), so DuckDB spills before the cap. The first shadow run's systemd memory peak replaces this text",
-      "disk_max": "8G",
-      "disk_measured": "not measured: the build holds one 시도's stage database and staged files at a time and checkpoints after each part (root ADR-0599: about 43 GB over 15 시도 before the checkpoint, ~2.9 GB a 시도); 8G is that twice over with the change set. The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": null,
-        "first_run": {
-          "estimate_seconds": 1500,
-          "estimated_from": "computed, not measured: the first shadow build is whole, about 9,500 s of placing and writing (W81c's 2026-11-21 4-thread verdict: 세종·대전·울산·제주·대구, 1,570,597 deals, 769,542 rows in 750 s, scaled by deals to the nation's 19,936,743) plus the spool's one read of each input. It goes on across runs: each 시도 is its own commit, a run the unit's hour ends keeps the 시도 it committed and the next run builds the rest, from the replaced build's 09:50 commit at least one run every two hours (its fallback schedule; an input's change starts one sooner). Not measured on the shared build yet. Later runs build only the 시군구 whose rows moved."
-        },
-        "unmeasured_reason": "switched off on the host in B5 of the Basin move (root ADR-0635 addendum, W129): its runs are its AWS lane's, and the host measures nothing of them."
-      },
-      "pool": "duckdb",
-      "memory_claim": {
-        "units": [
-          "foundation-gold-versions@parcel-real-transaction.service"
-        ]
-      },
-      "priority_weight": 20,
-      "retries": 0,
       "pipeline_graph_edges": [
         "silver-real-transaction-to-gold-parcel-real-transaction",
         "silver-parcel-boundary-to-gold-parcel-real-transaction",
@@ -56,72 +21,27 @@
         "silver-legal-dong-code-to-gold-parcel-real-transaction",
         "gold-place-id-bridge-to-gold-parcel-real-transaction"
       ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
+      "commits": "as_it_goes",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved or a new build month began. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
       },
-      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W129; coordinator 2026-12-10: the screen's 실거래 stopped at 11-23 deals because this build read Basin, whose Silver froze on 11-27): its table lives in the Lakekeeper catalog and its build runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-gold-versions, handover none); the host has no route to that catalog."
+      "disk_max": "8G"
     },
     {
       "id": "by_pnu_parcel_real_transaction_bake",
       "dagster_group": "gold",
-      "scope": "changed-keys",
-      "interruptible": true,
-      "commits": "as_it_goes",
       "description": "Reflect each new Gold snapshot of gold.parcel_real_transaction (the own-producer 실거래 kind, root ADR-0371) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-real-transaction), as section packs (root ADR-0147, ADR-0193 §9): a change set decides a create-only patch, a reflect-only manifest or a full new generation, exactly as the panel bake does per lane. Its own job, as every own-producer kind's (root ADR-0303 §2): a slow national parcel re-bake in by_pnu_serving_bake never holds it. Nothing to do until the operator's first pack-only publish of the lane (root ADR-0190). Started when gold_parcel_real_transaction_rebuild commits a new snapshot, and at 10:50 as the fallback (root ADR-0171); each run's containers are its own one-offs (scripts/guard/batch-containers-are-run-scoped.sh). Two slots and MemoryMax=5G, the public-auction bake's bound: a scheduled run patches the parcels of the 법정동s a day's deals changed, and the lane's whole generation is the operator's cut-over bake (root ADR-0190), not this job's. Two slots, as the ownership bake, so it never runs beside both the panel bake and another 5G bake (root ADR-0138).",
-      "capabilities": [
-        "by_pnu_kind_section_pack_patches"
-      ],
-      "systemd_service": "foundation-by-pnu-lane-bake@parcel-real-transaction.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/data/foundation-platform/by-pnu-bake"
-      ],
-      "schedule": "50 10 * * *",
       "started_by": "inputs",
-      "stop_grace_minutes": 30,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 115,
-      "memory_max": "5G",
-      "memory_measured_peak": "397M",
-      "memory_measured": "journal `memory peak` 2026-10-18..11-08, 6 runs, highest 2026-11-08 (foundation-by-pnu-lane-bake@parcel-public-auction)",
-      "disk_max": "4G",
-      "disk_measured": "not measured: computed bound for a job whose command opens a DuckDB stage over tables of thousands to millions of rows (its stage database and staged files). The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": null,
-        "first_run": {
-          "estimate_seconds": 1500,
-          "estimated_from": "computed from the parcel-ownership bake, the same by-pnu-serving-bake.sh: 636 s for 39,396,906 documents (2026-11-05, its cut-over's bake step); the lane bakes at most one document per served parcel (39,861,511), so 1,500 s, more than twice it; before the lane's first publish, which waits for whole history (root ADR-0350 §6), a run is `nothing to do: not cut over yet`"
-        },
-        "unmeasured_reason": "switched off on the host in B5 of the Basin move (root ADR-0635 addendum, W129): its runs are its AWS lane's, and the host measures nothing of them."
-      },
-      "pool": "duckdb",
-      "memory_claim": {
-        "units": [
-          "foundation-by-pnu-lane-bake@parcel-real-transaction.service"
-        ],
-        "beside": "2560m"
-      },
-      "priority_weight": 10,
-      "priority_class": "publish",
-      "retries": 0,
       "pipeline_graph_edges": [
         "gold-parcel-real-transaction-to-parcel-real-transaction-by-pnu-section-packs"
       ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
+      "commits": "as_it_goes",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
       },
-      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W129; coordinator 2026-12-10: the screen's 실거래 stopped at 11-23 deals because this build read Basin, whose Silver froze on 11-27): its Gold lives in the Lakekeeper catalog and its bake runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake, handover none); the host has no route to that catalog."
+      "disk_max": "4G"
     }
   ],
   "assets": [

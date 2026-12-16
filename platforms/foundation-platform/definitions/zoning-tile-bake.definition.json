@@ -2,57 +2,23 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "zoning-tile-bake",
-  "jobs": [
+  "aws_jobs": [
     {
       "id": "zoning_tile_bake",
       "dagster_group": "gold",
-      "scope": "changed-keys",
-      "interruptible": false,
-      "commits": "at_end",
       "description": "The regulation-zone map tiles (root ADR-0373; scripts/ops/zoning-tile-bake.sh): unless the tiles already show silver.land_use_zone_area's current snapshot (`unchanged`, nothing read), first maintain gold.land_use_zone_area_by_tile, every zone filed under each z10 tile it touches, from only the Silver rows appended since the snapshot it last maintained (an Iceberg incremental append read; its first build reads the current rows once), then hand bake-lakehouse-tiles unit `zoning` only the current zones of the z10 tiles the changed zones touch and the changed ids (land_use_zone_area_tile_handoff.py, root ADR-0375 §2). The bake merges that change list into the served snapshot's feature index and publishes only the tiles the changes touch as a patch (root ADR-0323). A partial handoff never becomes a base: when the patch path declines, the bake exits 65 with lakehouse-tile-bake-partial-declined and the job hands it every current zone instead (the declared full exception), which rebakes only the layers whose rows changed (partitioned by layer, root ADR-0316). The first run registers the unit with its first release (root ADR-0374). The layers the lane does not load yet (lane contract pending_regions, RAON only) are named in the run's summary and journal, and so are the rows each run read. Started when the Silver lane reports a change, and daily as the fallback.",
-      "systemd_service": "foundation-zoning-tile-bake.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/data/foundation-platform/tile-bake"
-      ],
-      "schedule": "20 10 * * *",
       "started_by": "inputs",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 115,
-      "memory_max": "5G",
-      "memory_measured_peak": "3175M",
-      "memory_measured": "journal `memory peak` 2026-10-18..11-08, 7 runs, highest 2026-11-06 (foundation-zoning-tile-bake)",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 2,
-          "p50": 44,
-          "p90": 110,
-          "max": 110,
-          "timeouts": 0,
-          "from": "2026-11-03T22:21:36Z",
-          "to": "2026-11-05T02:34:05Z"
-        }
-      },
-      "pool": "spark",
-      "priority_weight": 20,
-      "retries": 0,
       "pipeline_graph_edges": [
         "silver-land-use-zone-area-to-zoning-overlay-tiles",
         "silver-land-use-zone-area-to-gold-land-use-zone-area-by-tile",
         "gold-land-use-zone-area-by-tile-to-zoning-overlay-tiles"
       ],
-      "enabled": false,
-      "disabled_reason": "Off on the host for good (W135): the zones bake from silver.land_use_zone_area in the Lakekeeper catalog, which the host cannot reach and the AWS Silver lane loads, as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes.zoning_tile_bake, the four assets of root ADR-0618 §2 with one prefix per layer, addendum 7). Nothing is lost while it is off: the tiles keep serving the active release until the AWS lane's first release replaces it.",
+      "commits": "at_end",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      }
+      },
+      "disk_max": "1G"
     }
   ],
   "assets": [
@@ -123,19 +89,5 @@
       ],
       "description": "바뀐 구역의 옛·새 상자가 닿는 z10 타일 파티션의 현재 행(이웃)과 바뀐 id 목록만 넘긴다. 굽기는 옛 지문 색인에 목록을 합쳐 패치를 낸다. 패치를 못 하면 넘김을 전량으로 다시 한다(루트 ADR-0375 §2)."
     }
-  ],
-  "host_memory": {
-    "zoning_tile_bake": [
-      {
-        "project": "foundation-platform-compute",
-        "service": "spark"
-      },
-      {
-        "contract": "platforms/foundation-platform/config/tile-bake-containers.contract.json",
-        "containers": [
-          "images"
-        ]
-      }
-    ]
-  }
+  ]
 }

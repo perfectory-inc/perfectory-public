@@ -2,59 +2,21 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "building-register-floor",
-  "jobs": [
+  "aws_jobs": [
     {
       "id": "building_register_floor",
       "dagster_group": "silver",
-      "scope": "changed-keys",
-      "interruptible": true,
-      "commits": "as_it_goes",
       "description": "층별개요 Silver 적재 레인 `building-register-floor`(root ADR-0169 §, root ADR-0635 2026-12-10 덧붙임): Bronze 장부에서 층별개요와 표제부가 함께 있는 완전한 판을 오래된 것부터 고르고, silver.building_register_floor 가 이미 그 판이나 더 새 판을 기록했으면 끝낸다(`unchanged`). 아니면 발행기가 두 ZIP 을 내보내고, DuckDB 에서 표의 현재 행과 표제부관리대장PK 묶음마다 비교해 바뀐 대장의 층 행과 사라진 대장의 지움 표시만 덧붙인다(ADR-0275, ADR-0318). AWS 레인으로 돌며, 호스트의 층별 주기(제어 컨테이너·이력 증인·판 통째 적재)는 꺼졌다.",
-      "systemd_service": "foundation-building-register-floor.service",
-      "systemd_timer": null,
-      "state_paths": [],
-      "schedule": "20 8 * * *",
       "started_by": "inputs",
-      "stop_grace_minutes": 10,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 240,
-      "memory_max": "5G",
-      "memory_measured_peak": "3167M",
-      "memory_measured": "the FLOOR load's dry run on the 2026-11-20 edition (21,195,732 rows, 16 staged files, 80 s), 2026-11-22 on ai-server in perfectory-verify:local with the release's publisher: cgroup memory.peak 3,320,811,520 B (page cache included), anon at most 838 MB; the history gate and the input staging read less. The unit held only its script while Spark and the export ran in containers (308M, journal 2026-10-18..11-08); since root ADR-0599 the gate and the DuckDB load run in the unit itself",
-      "disk_max": "8G",
-      "disk_measured": "not measured: the FLOOR load stages the edition's rows once more beside its stage database (floor_load); 8G is computed from the edition's ZIPs of a few GB. The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 19,
-          "p50": 71,
-          "p90": 809,
-          "max": 1951,
-          "timeouts": 0,
-          "from": "2026-10-16T08:25:40Z",
-          "to": "2026-11-03T15:50:32Z"
-        }
-      },
-      "pool": "duckdb",
-      "memory_claim": {
-        "units": [
-          "foundation-building-register-floor.service"
-        ]
-      },
-      "priority_weight": 100,
       "pipeline_graph_edges": [
         "source-building-hub-bulk-to-silver-building-register-floor"
       ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
+      "commits": "as_it_goes",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, the gap root ADR-0616 §7 accepts, so no change is owed here meanwhile. Before the move: 1104 h (building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed 9 of 21 runs, the last on the 10-20 release.)"
       },
-      "disabled_reason": "On AWS since the Basin move of the floor Silver (root ADR-0635 2026-12-10 addendum, W121g, coordinator 2026-12-10): its table, under its final name silver.building_register_floor, lives in the Lakekeeper catalog and its load runs as the silver-refresh AWS lane of the same id (config/aws-platform.contract.json collect.lanes, handover none), compared like the units; the host's floor cycle has no route to that catalog."
+      "disk_max": "8G"
     }
   ],
   "assets": [

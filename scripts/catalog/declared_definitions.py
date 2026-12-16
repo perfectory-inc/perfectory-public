@@ -573,8 +573,12 @@ def lane_index(documents):
 
 
 # What an AWS-only job states (root ADR-0623 note 2026-12-02): no field of a host unit, its schedule or its caps; a
-# job that commits nothing (a read-only check) reads the start of each edge it carries and writes no end of one.
-AWS_JOB_FIELDS = ("id", "dagster_group", "description", "pipeline_graph_edges", "commits", "expected_outcome", "started_by")
+# job that commits nothing (a read-only check) reads the start of each edge it carries and writes no end of one. Its
+# commits (at_end runs on demand, as_it_goes on Fargate Spot: collect_lane.run_tags) and disk_max (its DuckDB stage's
+# disk, root ADR-0622) are its lane's run's, not a host unit's (SSOT 19: every lane's job is an AWS-only one).
+AWS_JOB_FIELDS = ("id", "dagster_group", "description", "pipeline_graph_edges", "commits", "expected_outcome", "started_by",
+                  "disk_max")
+AWS_JOB_COMMITS = ("nothing", "at_end", "as_it_goes")
 AWS_JOB_REQUIRED = ("id", "dagster_group", "description", "pipeline_graph_edges", "started_by")
 # What starts a job: its inputs (a load), or else its beat (a collector). SSOT item 5: said once, by its definition; the
 # AWS lane of the same id states none (collect_lane.contract fills it in from the job list).
@@ -629,8 +633,10 @@ def aws_jobs_checked(root, documents, aws):
             raise DefinitionError(f"{job_id}: dagster_group must be one of {list(DAGSTER_GROUPS)}")
         if job["started_by"] not in STARTED_BY:
             raise DefinitionError(f"{job_id}: started_by must be one of {list(STARTED_BY)}")
-        if job.get("commits", COMMITS_NOTHING) != COMMITS_NOTHING:
-            raise DefinitionError(f"{job_id}: an AWS-only job's commits is {COMMITS_NOTHING!r} or absent")
+        if job.get("commits", COMMITS_NOTHING) not in AWS_JOB_COMMITS:
+            raise DefinitionError(f"{job_id}: an AWS-only job's commits is one of {list(AWS_JOB_COMMITS)} or absent")
+        if "disk_max" in job:
+            size_bytes(job_id, job["disk_max"], "disk_max")
         unknown = [edge for edge in job["pipeline_graph_edges"] if edge not in edges]
         if unknown:
             raise DefinitionError(f"{job_id}: pipeline-graph has no edge {unknown}")

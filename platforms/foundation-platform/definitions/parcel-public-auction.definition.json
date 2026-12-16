@@ -2,47 +2,12 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "parcel-public-auction",
-  "jobs": [
+  "aws_jobs": [
     {
       "id": "gold_public_auction_versions_build",
       "dagster_group": "gold",
-      "scope": "changed-keys",
-      "interruptible": false,
-      "commits": "at_end",
       "description": "공매 kind Gold as a table of appended row versions (root ADR-0287, ADR-0340, ADR-0564 §6; scripts/ops/gold-versions-build.sh parcel-public-auction → publisher build-parcel-public-auction-versions): gold.parcel_public_auction_versions, the rounds open as of the build's instant on each PNU they are served under (auction_placement_stage: the located PNU carried to the current code, lineage successors, merges, the served edition's older code forms; a round no path leaves is counted, never served), soonest-closing first under the 256 KiB ceiling, with each named item's and announcement round's block once, in the form the schema registry's current revision describes (not Spark's bytes: the takeover verdict compares the documents as values and the switch re-bakes the lane once). Built whole from one read of its inputs on every run (root ADR-0326: time closes rounds with no input moving); only the PNUs whose digest changed are appended, each commit one version_seq and its instant (foundation.as-of). Since B5 of the Basin move (W136) it is gold.parcel_public_auction itself, built on AWS from its inputs' heads as of the run's instant; the lane's bake reads its current rows, and the takeover verdict is the T17 compare (one 시도) against the Spark table left in Basin.",
-      "systemd_service": "foundation-gold-versions@parcel-public-auction.service",
-      "systemd_timer": null,
-      "state_paths": [],
-      "schedule": "40 21 * * *",
       "started_by": "inputs",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 60,
-      "memory_max": "8G",
-      "memory_measured_peak": "7373M",
-      "memory_measured": "its own: run 20261119T152616Z of foundation-gold-versions@parcel-nearby (2026-11-19 15:26-15:51Z, every served parcel, 39,861,511 rows committed in 1500 s), systemd's memory peak 7.2G, swap peak 13.5M; the publisher's own peak in its run log 7,733,563,392 bytes",
-      "memory_headroom_why": "The peak follows the cap, not the work: the publisher gives DuckDB three fifths of what the unit has left under MemoryHigh (duckdb_parquet_stage MEMORY_SHARE) and DuckDB fills it and the page cache, so a larger memory_max would only raise the peak. The run fit: no timeout, 13.5M swap, under MemoryMax",
-      "disk_max": "8G",
-      "disk_measured": "not measured: the build holds one 시도's stage database and staged files at a time and checkpoints after each part (root ADR-0599: about 43 GB over 15 시도 before the checkpoint, ~2.9 GB a 시도); 8G is that twice over with the change set. The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": null,
-        "first_run": {
-          "estimate_seconds": 900,
-          "estimated_from": "computed, not measured: every run reads the served parcel edition's PNUs (about 40 million, as gold_parcel_register_masters_versions_build, estimated 900 s), the Onbid Silver tables (79,246 items on 2026-10-20) and the parcel lineage whole once, places and renders the open rounds (a few thousand) and folds each 시도; about 900 s, inside the 60-minute limit."
-        },
-        "unmeasured_reason": "switched off on the host in B5 of the Basin move (root ADR-0635 addendum, W136): its runs are its AWS lane's, and the host measures nothing of them."
-      },
-      "pool": "duckdb",
-      "memory_claim": {
-        "units": [
-          "foundation-gold-versions@parcel-public-auction.service"
-        ]
-      },
-      "priority_weight": 20,
-      "retries": 0,
       "pipeline_graph_edges": [
         "silver-onbid-real-estate-item-to-gold-parcel-public-auction",
         "silver-onbid-real-estate-item-photo-to-gold-parcel-public-auction",
@@ -59,75 +24,27 @@
         "silver-legal-dong-code-current-to-gold-parcel-public-auction",
         "gold-place-id-bridge-to-gold-parcel-public-auction"
       ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
+      "commits": "at_end",
       "expected_outcome": {
         "changes_within_hours": 54,
         "basis": "it rebuilds once a day from an hourly-changing collection; two daily turns. measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed 12 of 14 runs, longest gap 48.0 h."
       },
-      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W136): its table lives in the Lakekeeper catalog and its build runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-gold-versions, handover none); the host has no route to that catalog."
+      "disk_max": "8G"
     },
     {
       "id": "by_pnu_public_auction_bake",
       "dagster_group": "gold",
-      "scope": "changed-keys",
-      "interruptible": true,
-      "commits": "as_it_goes",
       "description": "Reflect each new Gold snapshot of gold.parcel_public_auction (the own-producer public-auction kind, root ADR-0287) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-public-auction), as section packs (root ADR-0147, ADR-0193 §9): a change set decides a create-only patch, a reflect-only manifest or a full new generation, exactly as the panel bake does per lane. Its own job so it bakes concurrently with the panel/parcel bake instead of waiting behind it in `by_pnu_serving_bake all` (root ADR-0303): a slow national parcel re-bake no longer holds public-auction serving for hours (2026-10-28). Own-producer because its servability is resolved at Gold: servable() keeps only the PNUs the served parcel edition carries, which the Gold build reads from Silver (root ADR-0292); the bake reads no parcel lane state, so a PNU of a parcel edition not served yet may 404 until the parcel lane catches up (accepted, root ADR-0303 §2). Started when gold_public_auction_rebuild commits a new snapshot, and at 10:45 as the fallback (root ADR-0171), apart from the panel bake's 10:15 so the two clock starts do not crowd the host at once; each run's containers are its own one-offs (tools/semgrep/rules/batch-containers.yml). It does not take turns: one slot for at most two hours, which the folds run beside and FLOOR waits out (that bound was removed by root ADR-0605). One slot and MemoryMax=5G, so it runs beside the panel bake inside the host memory budget (root ADR-0138).",
-      "capabilities": [
-        "by_pnu_kind_section_pack_patches"
-      ],
-      "systemd_service": "foundation-by-pnu-lane-bake@parcel-public-auction.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/data/foundation-platform/by-pnu-bake"
-      ],
-      "schedule": "45 10 * * *",
       "started_by": "inputs",
-      "stop_grace_minutes": 30,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 115,
-      "memory_max": "5G",
-      "memory_measured_peak": "397M",
-      "memory_measured": "journal `memory peak` 2026-10-18..11-08, 6 runs, highest 2026-11-08 (foundation-by-pnu-lane-bake@parcel-public-auction)",
-      "disk_max": "4G",
-      "disk_measured": "not measured: computed bound for a job whose command opens a DuckDB stage over tables of thousands to millions of rows (its stage database and staged files). The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 42,
-          "p50": 42,
-          "p90": 60,
-          "max": 82,
-          "timeouts": 0,
-          "from": "2026-10-28T21:04:13Z",
-          "to": "2026-11-03T15:50:32Z"
-        }
-      },
-      "pool": "duckdb",
-      "memory_claim": {
-        "units": [
-          "foundation-by-pnu-lane-bake@parcel-public-auction.service"
-        ],
-        "beside": "2560m"
-      },
-      "priority_weight": 10,
-      "priority_class": "publish",
-      "retries": 0,
       "pipeline_graph_edges": [
         "gold-parcel-public-auction-to-parcel-public-auction-by-pnu-section-packs"
       ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
+      "commits": "as_it_goes",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
       },
-      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W136): its Gold lives in the Lakekeeper catalog and its bake runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake, handover none); the host has no route to that catalog."
+      "disk_max": "4G"
     }
   ],
   "assets": [

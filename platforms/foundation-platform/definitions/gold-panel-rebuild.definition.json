@@ -74,68 +74,6 @@
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
       }
-    },
-    {
-      "id": "gold_parcel_panel_versions_build",
-      "dagster_group": "gold",
-      "scope": "changed-keys",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "Parcel panel Gold as a table of appended row versions (root ADR-0096, ADR-0564 §9 차례 5; scripts/ops/gold-versions-build.sh parcel → publisher build-parcel-panel-versions): gold.parcel_profile (the parcel profile, owner 12-10: the word of the industrial complex profile), computed by DuckDB inside the publisher (parcel_panel_stage::PANEL, one 시도 at a time, each row set's current rows chosen per 시도) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. Since B5 of the Basin move (W136) it is built on AWS from its inputs' heads, never a shadow (its readers read it, Serves::Table); its first build there holds every key, and the verdict is the T17 compare (one 시도) against the Spark gold.parcel_panel left in Basin. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows, zone anchors, 법정동 names or served parcels changed (ParcelPanel::changed_pnus). It reads no lineage, as the Spark build it shadows does not (gold-panel-rebuild.contract.json unmeasured_inputs). It starts no Spark session. The six kinds and the parcel lane's bake still read the Spark table until they move (W129).",
-      "systemd_service": "foundation-gold-versions@parcel.service",
-      "systemd_timer": null,
-      "state_paths": [],
-      "schedule": "55 10 * * *",
-      "started_by": "inputs",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 60,
-      "memory_max": "8G",
-      "memory_measured_peak": "7373M",
-      "memory_measured": "its own: run 20261119T152616Z of foundation-gold-versions@parcel-nearby (2026-11-19 15:26-15:51Z, every served parcel, 39,861,511 rows committed in 1500 s), systemd's memory peak 7.2G, swap peak 13.5M; the publisher's own peak in its run log 7,733,563,392 bytes",
-      "memory_headroom_why": "The peak follows the cap, not the work: the publisher gives DuckDB three fifths of what the unit has left under MemoryHigh (duckdb_parquet_stage MEMORY_SHARE) and DuckDB fills it and the page cache, so a larger memory_max would only raise the peak. The run fit: no timeout, 13.5M swap, under MemoryMax",
-      "disk_max": "8G",
-      "disk_measured": "not measured: the build holds one 시도's stage database and staged files at a time and checkpoints after each part (root ADR-0599: about 43 GB over 15 시도 before the checkpoint, ~2.9 GB a 시도); 8G is that twice over with the change set. The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": null,
-        "first_run": {
-          "estimate_seconds": 2400,
-          "estimated_from": "computed, not measured: the first shadow build holds every key. It copies every version of the six row sets into a local spool split by 시도 with no sort (402,659,127 land use, 131,850,695 transfer, 39,966,526 forest, 35,888,121 characteristic, 35,887,377 price and 28,498,072 land right rows, Trino $files 2026-11-22) and the 39,861,511 served PNUs, then chooses each set's current rows and folds the documents one 시도 at a time and appends them in one commit. The same path committed 39,861,511 parcel-nearby rows in 1,500 s (2026-11-19); the panel reads about five times those rows, mostly copied rather than sorted: about 2,400 s, inside the 3,240 s share of the 60-minute limit the unit's other builds share. The Spark build took 5,555 s for the whole table (root ADR-0440 §4). Later runs rebuild the changed PNUs only."
-        },
-        "unmeasured_reason": "switched off on the host in B5 of the Basin move (root ADR-0635 addendum, W136): its runs are its AWS lane's, and the host measures nothing of them."
-      },
-      "pool": "duckdb",
-      "memory_claim": {
-        "units": [
-          "foundation-gold-versions@parcel.service"
-        ]
-      },
-      "priority_weight": 3,
-      "retries": 0,
-      "pipeline_graph_edges": [
-        "silver-parcel-boundary-to-gold-parcel-profile",
-        "silver-land-use-plan-to-gold-parcel-profile",
-        "silver-land-use-zone-code-to-gold-parcel-profile",
-        "silver-land-individual-price-to-gold-parcel-profile",
-        "silver-land-characteristic-to-gold-parcel-profile",
-        "silver-land-forest-ledger-to-gold-parcel-profile",
-        "silver-land-transfer-history-to-gold-parcel-profile",
-        "silver-land-right-registration-to-gold-parcel-profile",
-        "silver-legal-dong-code-change-to-gold-parcel-profile",
-        "silver-legal-dong-code-to-gold-parcel-profile",
-        "gold-place-id-bridge-to-gold-parcel-profile"
-      ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      },
-      "disabled_reason": "On AWS since B5 of the Basin move (root ADR-0635 addendum, W136): its table gold.parcel_profile lives in the Lakekeeper catalog and its build runs as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes, run-gold-versions, handover none); the host has no route to that catalog."
     }
   ],
   "aws_jobs": [
@@ -157,6 +95,31 @@
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333); a change bound here would report a source that published nothing."
       }
+    },
+    {
+      "id": "gold_parcel_panel_versions_build",
+      "dagster_group": "gold",
+      "description": "Parcel panel Gold as a table of appended row versions (root ADR-0096, ADR-0564 §9 차례 5; scripts/ops/gold-versions-build.sh parcel → publisher build-parcel-panel-versions): gold.parcel_profile (the parcel profile, owner 12-10: the word of the industrial complex profile), computed by DuckDB inside the publisher (parcel_panel_stage::PANEL, one 시도 at a time, each row set's current rows chosen per 시도) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. Since B5 of the Basin move (W136) it is built on AWS from its inputs' heads, never a shadow (its readers read it, Serves::Table); its first build there holds every key, and the verdict is the T17 compare (one 시도) against the Spark gold.parcel_panel left in Basin. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows, zone anchors, 법정동 names or served parcels changed (ParcelPanel::changed_pnus). It reads no lineage, as the Spark build it shadows does not (gold-panel-rebuild.contract.json unmeasured_inputs). It starts no Spark session. The six kinds and the parcel lane's bake still read the Spark table until they move (W129).",
+      "started_by": "inputs",
+      "pipeline_graph_edges": [
+        "silver-parcel-boundaries-to-gold-parcel-profile",
+        "silver-land-use-plan-to-gold-parcel-profile",
+        "silver-land-use-zone-code-to-gold-parcel-profile",
+        "silver-land-individual-price-to-gold-parcel-profile",
+        "silver-land-characteristic-to-gold-parcel-profile",
+        "silver-land-forest-ledger-to-gold-parcel-profile",
+        "silver-land-transfer-history-to-gold-parcel-profile",
+        "silver-land-right-registration-to-gold-parcel-profile",
+        "reference-legal-dong-code-change-to-gold-parcel-profile",
+        "reference-legal-dong-code-snapshot-to-gold-parcel-profile",
+        "gold-place-id-bridge-to-gold-parcel-profile"
+      ],
+      "commits": "as_it_goes",
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
+      },
+      "disk_max": "8G"
     }
   ],
   "assets": [

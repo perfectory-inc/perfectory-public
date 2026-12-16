@@ -59,7 +59,9 @@ class Reconciler(unittest.TestCase):
         # auction one the last, W136, 2026-12-10). The reconciler stays as the host's monitor until S5, so its tests'
         # sample lane, the public auction bake, is replayed in the list as it was.
         next(job for job in jobs["jobs"] if job.get("reconciles"))["reconciles"].append("by_pnu_public_auction_bake")
-        next(job for job in jobs["jobs"] if job["id"] == "by_pnu_public_auction_bake")["enabled"] = True
+        # Its entry moved to the AWS jobs with every lane's (SSOT 19); the host's reconciler reads it back switched on.
+        jobs["jobs"].append(dict(next(job for job in jobs["aws_jobs"] if job["id"] == "by_pnu_public_auction_bake"),
+                                 enabled=True, started_by="schedule"))
         graph = json.loads(job_specs.GRAPH.read_text(encoding="utf-8"))
         found = asset_reconcile.assets(jobs, graph, asset_reconcile.gold_rebuild.load_contract())
         # The panel bake serves several lanes, each its own asset; the other jobs make one each.
