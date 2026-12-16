@@ -1,43 +1,29 @@
 //! `media-index-delta`: the media keys the Silver photo indexes added since the media reconciler's
-//! last run (scripts/ops/media_reconcile.py, root ADR-0387), read from the lakehouse itself.
+//! last run (scripts/ops/media_reconcile.py, root ADR-0387).
 //!
 //! The indexes (`data-go-kr-onbid.contract.json` `media.reconcile.index_tables`) are append-only, so
-//! a key once named stays named. The reconciler's state (`referenced.json`) keeps, per table, the
-//! data files it has read; this command decodes only the files each table's current snapshot holds
-//! beyond those (Iceberg's incremental append read, `scan_snapshot_rows_in_files`) and writes the
-//! `(sha256, media_format)` pairs they name, with every file the snapshots hold, for the comparison
-//! to keep once it succeeds. A state of another table set, or none, reads the tables whole once.
+//! a key once named stays named. Every index is on the Lakekeeper catalog (root ADR-0624;
+//! `config/lakekeeper-declaration.v1.json`), whose endpoint is private to the platform's VPC. Its load
+//! on AWS writes, before each commit of new or changed index rows, the keys those rows name as one
+//! object under `control/media_index/<namespace>/<table>/` ([`write_delta`], create-only, one per
+//! commit: a pass's objects, root ADR-0631). This command reads the objects it has not read yet, with
+//! the lakehouse reader key, and writes the `(sha256, media_format)` pairs they name, with every
+//! object listed, for the comparison to keep once it succeeds. A state of another table set, or none,
+//! reads every object once. An index the Lakekeeper catalog does not hold is refused: the host's
+//! catalog reader it would need is gone (root ADR-0622 open question 1, closed 2026-12-16). Rows are
+//! never decoded here. Writes nothing to R2.
 //!
-//! It was a Trino query through `docker exec` (`ingested_at_utc` since a watermark less two hours);
-//! Trino is being retired (root ADR-0559). The read is the catalog's read-only token and the
-//! lakehouse reader key, as the photo ladder backlog reads the same tables (root ADR-0429). Rows are
-//! dropped as they decode: what it holds is the key set, not the rows. Writes nothing to R2.
-//!
-//! An index table whose component has switched to the Lakekeeper catalog (root ADR-0624;
-//! `config/lakekeeper-declaration.v1.json`) is not reachable from here: the catalog's endpoint is
-//! private to the platform's VPC. Its load on AWS writes, before each commit of new or changed index
-//! rows, the keys those rows name as one object under `control/media_index/<namespace>/<table>/`
-//! ([`write_delta`], create-only, one per commit: a pass's objects, root ADR-0631); this command reads the objects it has not
-//! read yet, as it reads the data files of the other tables (coordinator 2026-11-28, until the last
-//! index switches and the reconciler moves to AWS whole). A delta written for a commit that then
-//! failed names keys the store holds (the collector stores a file before its Bronze line), so it
-//! never makes a key "missing"; its retry writes the same object.
+//! A delta written for a commit that then failed names keys the store holds (the collector stores a
+//! file before its Bronze line), so it never makes a key "missing"; its retry writes the same object.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 use anyhow::Context as _;
 use foundation_outbox::object_storage::R2ObjectStorageConfig;
-use lakehouse_domain::{
-    LakehouseTableContract, SILVER_COURT_AUCTION_APPRAISAL_REPORT, SILVER_COURT_AUCTION_ITEM_PHOTO,
-    SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT, SILVER_INDUSTRIAL_LAND_SALE_NOTICE_ATTACHMENT,
-    SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO,
-};
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 
-use crate::lakehouse_snapshot_scan::{scan_snapshot_rows_in_files, LakehouseObjectReader};
 use crate::public_data_control_support::write_json_file;
 use foundation_outbox::object_storage::R2InventoryRequest;
 use foundation_outbox::R2ObjectStorage;
@@ -153,20 +139,6 @@ fn index_tables() -> anyhow::Result<Vec<String>> {
         .context("data-go-kr-onbid.contract.json media.reconcile.index_tables does not parse")
 }
 
-/// The reader of one index table: a table no contract decodes is refused, never guessed.
-fn contract_of(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
-    [
-        &SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO,
-        &SILVER_COURT_AUCTION_ITEM_PHOTO,
-        &SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT,
-        &SILVER_COURT_AUCTION_APPRAISAL_REPORT,
-        &SILVER_INDUSTRIAL_LAND_SALE_NOTICE_ATTACHMENT,
-    ]
-    .into_iter()
-    .find(|contract| contract.table_name == table)
-    .with_context(|| format!("media.reconcile.index_tables names {table}, which has no reader"))
-}
-
 fn load_state(path: &Path) -> anyhow::Result<State> {
     match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
@@ -186,42 +158,36 @@ fn identity(configured: &[String], present: &[String]) -> String {
     }
 }
 
-fn media_key(row: &serde_json::Map<String, JsonValue>) -> Option<(String, String)> {
-    Some((
-        row.get("sha256")?.as_str()?.to_owned(),
-        row.get("media_format")?.as_str()?.to_owned(),
-    ))
-}
-
-/// Reads the delta and writes it.
+/// Reads the deltas and writes the keys they name.
 ///
 /// # Errors
-/// The contract does not parse, a table cannot be read or its scan does not account for every row,
-/// a row names no key, or the output cannot be written.
+/// The contract does not parse, an index is not on the Lakekeeper catalog, a delta cannot be listed
+/// or read, or the output cannot be written.
 pub async fn run() -> anyhow::Result<()> {
     let state = load_state(&PathBuf::from(settings::required(&format!(
         "{PREFIX}_STATE"
     ))?))?;
     let output = PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT"))?);
     let configured = index_tables()?;
+    // Every index is on the Lakekeeper catalog (root ADR-0624), so every index is read from its
+    // deltas. An index still on the host's catalog would have no reader here: refused, never skipped.
     let switched = lakekeeper_tables()?;
-    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()
-        .context("the media index read uses the catalog's read-only token")?
-        .rest_catalog()
-        .await
-        .context("failed to build the Iceberg catalog client")?;
-    let lakehouse = LakehouseObjectReader::from_config(
-        R2ObjectStorageConfig::lakehouse_reader_from_env()
-            .context("the media index read reads R2 with the lakehouse reader key")?,
+    let unswitched: Vec<&String> = configured
+        .iter()
+        .filter(|table| !switched.contains(*table))
+        .collect();
+    anyhow::ensure!(
+        unswitched.is_empty(),
+        "media.reconcile.index_tables names {unswitched:?}, which the Lakekeeper catalog does not hold"
     );
 
-    let objects =
-        R2ObjectStorage::from_config(R2ObjectStorageConfig::lakehouse_reader_from_env().context(
-            "the media index read lists the switched indexes' deltas with the reader key",
-        )?);
-    // A switched index: its deltas, listed (a table with none is not there yet).
+    let objects = R2ObjectStorage::from_config(
+        R2ObjectStorageConfig::lakehouse_reader_from_env()
+            .context("the media index read lists the indexes' deltas with the reader key")?,
+    );
+    // An index's deltas, listed (a table with none is not there yet).
     let mut deltas = BTreeMap::new();
-    for table in configured.iter().filter(|table| switched.contains(*table)) {
+    for table in &configured {
         let listed = objects
             .inventory_audit(R2InventoryRequest::new(
                 Some(&delta_prefix(table)?),
@@ -238,22 +204,9 @@ pub async fn run() -> anyhow::Result<()> {
             deltas.insert(table.clone(), keys);
         }
     }
-    let mut snapshots = Vec::new();
-    for table in configured.iter().filter(|table| !switched.contains(*table)) {
-        let contract = contract_of(table)?;
-        if let Some(snapshot) = catalog
-            .load_current_snapshot_manifest_list(table)
-            .await
-            .with_context(|| format!("failed to resolve {table}"))?
-        {
-            snapshots.push((table.clone(), contract, snapshot));
-        }
-    }
     let present = configured
         .iter()
-        .filter(|table| {
-            deltas.contains_key(*table) || snapshots.iter().any(|(held, ..)| held == *table)
-        })
+        .filter(|table| deltas.contains_key(*table))
         .cloned()
         .collect::<Vec<_>>();
     let identity = identity(&configured, &present);
@@ -264,48 +217,9 @@ pub async fn run() -> anyhow::Result<()> {
         &empty
     };
 
-    let keys = Mutex::new(BTreeSet::new());
-    let unnamed = Mutex::new(0_u64);
+    let mut keys = BTreeSet::new();
     let mut read_files = BTreeMap::new();
     let mut tables = serde_json::Map::new();
-    for (table, contract, snapshot) in &snapshots {
-        let before = read_before.get(table);
-        let (scanned, paths) = scan_snapshot_rows_in_files(
-            contract,
-            &lakehouse,
-            snapshot,
-            |row| {
-                match media_key(row) {
-                    Some(key) => {
-                        if let Ok(mut keys) = keys.lock() {
-                            keys.insert(key);
-                        }
-                    }
-                    None => {
-                        if let Ok(mut unnamed) = unnamed.lock() {
-                            *unnamed += 1;
-                        }
-                    }
-                }
-                false
-            },
-            |path| before.is_none_or(|read| !read.contains(path)),
-        )
-        .await
-        .with_context(|| format!("failed to read {table}"))?;
-        scanned.ensure_complete()?;
-        tables.insert(
-            table.clone(),
-            json!({
-                "snapshot_id": snapshot.snapshot_id,
-                "data_files": scanned.data_file_count,
-                "read_data_files": scanned.data_file_count - scanned.skipped_data_file_count,
-                "decoded_rows": scanned.decoded_row_count,
-                "fetched_bytes": scanned.fetched_bytes,
-            }),
-        );
-        read_files.insert(table.clone(), paths);
-    }
     for (table, listed) in &deltas {
         let before = read_before.get(table);
         let unread: Vec<&String> = listed
@@ -317,26 +231,17 @@ pub async fn run() -> anyhow::Result<()> {
             let found = delta_keys(table, &objects.get_object_bytes(key).await?)
                 .with_context(|| format!("failed to read the delta {key}"))?;
             named += found.len();
-            if let Ok(mut keys) = keys.lock() {
-                keys.extend(found);
-            }
+            keys.extend(found);
         }
         tables.insert(
             table.clone(),
             json!({"deltas": listed.len(), "read_deltas": unread.len(), "named_keys": named}),
         );
-        read_files.insert(table.clone(), listed.iter().cloned().collect());
+        read_files.insert(
+            table.clone(),
+            listed.iter().cloned().collect::<BTreeSet<_>>(),
+        );
     }
-    let unnamed = unnamed
-        .into_inner()
-        .map_err(|_| anyhow::anyhow!("a scan of the index panicked"))?;
-    anyhow::ensure!(
-        unnamed == 0,
-        "{unnamed} index rows name no (sha256, media_format) key"
-    );
-    let keys = keys
-        .into_inner()
-        .map_err(|_| anyhow::anyhow!("a scan of the index panicked"))?;
     write_json_file(
         &output,
         &json!({
@@ -359,20 +264,6 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-
-    #[test]
-    fn every_index_the_contract_names_has_a_reader() {
-        let tables = index_tables().unwrap();
-        assert_eq!(tables.len(), 5);
-        for table in &tables {
-            assert_eq!(contract_of(table).unwrap().table_name, table);
-            let columns = &contract_of(table).unwrap().columns;
-            for needed in ["sha256", "media_format"] {
-                assert!(columns.iter().any(|column| column.name == needed));
-            }
-        }
-        assert!(contract_of("silver.not_an_index").is_err());
-    }
 
     #[test]
     fn a_table_not_there_yet_changes_the_identity_so_the_next_run_reads_whole() {

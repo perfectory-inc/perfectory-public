@@ -111,7 +111,6 @@ mod lakehouse_rebuild_publish;
 mod lakehouse_registry_control;
 #[cfg(test)]
 mod test_crosswalk;
-use foundation_publisher_core::lakehouse_snapshot_scan;
 use foundation_publisher_silver::land_use_silver_export;
 #[cfg(test)]
 mod main_tests;

@@ -54,14 +54,6 @@ pub fn r2_config_from_env_file(path: &Path) -> anyhow::Result<R2ObjectStorageCon
     )
 }
 
-pub fn r2_reader_config_from_env_file(path: &Path) -> anyhow::Result<R2ObjectStorageConfig> {
-    r2_config_from_env_file_with_credentials(
-        path,
-        "FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID",
-        "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SECRET_ACCESS_KEY",
-    )
-}
-
 fn r2_config_from_env_file_with_credentials(
     path: &Path,
     access_key_env: &str,

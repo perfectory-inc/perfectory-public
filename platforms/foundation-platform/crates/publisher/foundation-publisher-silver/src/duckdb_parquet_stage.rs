@@ -568,6 +568,32 @@ pub fn table_at(table: &str, snapshot: i64) -> anyhow::Result<String> {
     table_at_in(LAKEHOUSE_CATALOG, table, snapshot)
 }
 
+/// Every row of `contract`'s table at `snapshot`, read by `DuckDB` with the run's lakehouse read
+/// (`LakehouseRead::from_env`: on Lakekeeper the lane's client and the credential the catalog vends,
+/// on the host's catalog the read-only token and key pair) and rendered as [`scan_shaped_select`]
+/// renders them. The reader every snapshot read of a whole table goes through (root ADR-0622 open
+/// question 1, closed 2026-12-16: `DuckDB` reads the Iceberg tables, no hand-written scan).
+///
+/// # Errors
+/// The stage cannot open, the table is outside the run's list, or `DuckDB` fails the read.
+pub fn rows_at(
+    contract: &LakehouseTableContract,
+    snapshot: i64,
+) -> anyhow::Result<Vec<serde_json::Map<String, serde_json::Value>>> {
+    let stage = DuckDbParquetStage::open_reading_lakehouse(
+        &std::env::temp_dir(),
+        &LakehouseRead::from_env()?,
+    )?;
+    stage
+        .json_rows(&scan_shaped_select(
+            contract,
+            &table_at(contract.table_name, snapshot)?,
+        )?)?
+        .iter()
+        .map(|row| Ok(serde_json::from_str(row)?))
+        .collect()
+}
+
 /// `SELECT` of every column of `contract` from `relation`, each as the snapshot scan renders it.
 ///
 /// The publisher's hand-written snapshot scan handed on a date as `YYYY-MM-DD`, an instant as

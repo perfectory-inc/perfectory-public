@@ -49,7 +49,7 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 use crate::complex_catalog_current::{self, CATALOG_VERSIONS};
-use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, TableReader};
+use foundation_publisher_silver::duckdb_parquet_stage::rows_at;
 use foundation_shared_kernel::settings;
 
 const SUMMARY_SCHEMA_VERSION: &str =
@@ -98,21 +98,12 @@ pub async fn run() -> anyhow::Result<()> {
         );
     }
 
-    let lakehouse = TableReader::for_table(CATALOG_VERSIONS).await?;
-    let scanned = scan_snapshot_rows(
+    let scanned = rows_at(
         complex_catalog_current::versions_contract()?,
-        &lakehouse,
-        &snapshot,
-    )
-    .await?;
-    let scanned_row_count =
-        u64::try_from(scanned.rows.len()).context("scanned row count overflow")?;
-    ensure!(
-        scanned_row_count == scanned.live_record_count(),
-        "scanned {scanned_row_count} rows but the manifests declared {} rows",
-        scanned.live_record_count()
-    );
-    let current = complex_catalog_current::current_rows(&scanned.rows)?;
+        snapshot.snapshot_id,
+    )?;
+    let scanned_row_count = u64::try_from(scanned.len()).context("scanned row count overflow")?;
+    let current = complex_catalog_current::current_rows(&scanned)?;
     if let Some(expected_row_count) = config.expected_row_count {
         let current_row_count =
             u64::try_from(current.len()).context("current row count overflow")?;
@@ -140,7 +131,6 @@ pub async fn run() -> anyhow::Result<()> {
         &snapshot.snapshot_id.to_string(),
         &snapshot.metadata_location,
         &snapshot.manifest_list_location,
-        scanned.data_file_count,
         scanned_row_count,
         &plan,
         &report.outcomes,
@@ -229,7 +219,6 @@ struct CanonicalLoadSummary {
     gold_iceberg_snapshot_id: String,
     gold_metadata_location: String,
     gold_manifest_list_location: String,
-    data_file_count: u64,
     scanned_row_count: u64,
     planned_row_count: u64,
     inserted_row_count: u64,
@@ -303,7 +292,6 @@ impl CanonicalLoadSummary {
         gold_iceberg_snapshot_id: &str,
         gold_metadata_location: &str,
         gold_manifest_list_location: &str,
-        data_file_count: u64,
         scanned_row_count: u64,
         plan: &CanonicalLoadPlan,
         outcomes: &[UpsertIndustrialComplexOutcome],
@@ -316,7 +304,6 @@ impl CanonicalLoadSummary {
             gold_iceberg_snapshot_id: gold_iceberg_snapshot_id.to_owned(),
             gold_metadata_location: gold_metadata_location.to_owned(),
             gold_manifest_list_location: gold_manifest_list_location.to_owned(),
-            data_file_count,
             scanned_row_count,
             planned_row_count: u64::try_from(plan.rows.len())
                 .context("planned row count overflow")?,

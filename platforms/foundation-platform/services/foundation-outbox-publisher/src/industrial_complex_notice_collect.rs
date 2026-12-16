@@ -248,7 +248,6 @@ pub(crate) fn listed_notices(list: &NoticeList, payload: &JsonValue) -> anyhow::
 /// catalog (root ADR-0624 A1, W109f) the table is the lane's state: `None` while it holds no
 /// snapshot (its load's rebuild from Bronze comes first, so the collector never starts from empty).
 async fn settled_from_lakehouse(detail: &NoticeDetail) -> anyhow::Result<Option<HashSet<i64>>> {
-    use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseObjectReader};
     use lakehouse_domain::SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL;
 
     ensure!(
@@ -261,32 +260,16 @@ async fn settled_from_lakehouse(detail: &NoticeDetail) -> anyhow::Result<Option<
     // unset there and the catalog answered 401 (2026-11-12 00:20Z run).
     let settings = foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()
         .context("failed to configure the Iceberg catalog")?;
-    if settings.client.is_some() {
-        return settled_through_duckdb(detail).await;
-    }
-    let catalog = settings
-        .rest_catalog()
-        .await
-        .context("failed to build the Iceberg catalog client")?;
-    let Some(snapshot) = catalog
-        .load_current_snapshot_manifest_list(&detail.read_from)
-        .await
-        .with_context(|| format!("failed to resolve {}", detail.read_from))?
-    else {
-        return Ok(Some(HashSet::new()));
-    };
-    let lakehouse = LakehouseObjectReader::from_env()?;
-    let scanned = scan_snapshot_rows(
-        &SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL,
-        &lakehouse,
-        &snapshot,
-    )
-    .await?;
-    Ok(Some(settled_notices(scanned.rows.iter())))
+    // A table with no snapshot is a first run on the host's catalog, and the lane's state still
+    // being rebuilt on Lakekeeper (`None`).
+    let first_run = settings.client.is_none();
+    Ok(settled_through_duckdb(detail)
+        .await?
+        .or_else(|| first_run.then(HashSet::new)))
 }
 
-/// [`settled_from_lakehouse`] on the Lakekeeper catalog: `read_from`'s rows at the table's head, read by `DuckDB`
-/// attached with the lane's client (`LakehouseRead::from_env`); `None` when the table holds no snapshot yet.
+/// [`settled_from_lakehouse`]'s read on either catalog: `read_from`'s rows at the table's head, read by
+/// `DuckDB` (`LakehouseRead::from_env`); `None` when the table holds no snapshot yet.
 async fn settled_through_duckdb(detail: &NoticeDetail) -> anyhow::Result<Option<HashSet<i64>>> {
     use foundation_publisher_silver::duckdb_parquet_stage::{
         table_at, DuckDbParquetStage, LakehouseRead,

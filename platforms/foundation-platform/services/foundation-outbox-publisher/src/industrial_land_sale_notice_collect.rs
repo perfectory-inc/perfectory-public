@@ -507,7 +507,6 @@ async fn last_reads_from_lakehouse(
     contract: &LaneContract,
     source: Source,
 ) -> anyhow::Result<Option<HashMap<String, LastRead>>> {
-    use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseObjectReader};
     use lakehouse_domain::SILVER_INDUSTRIAL_LAND_SALE_NOTICE_FETCH_ATTEMPT;
 
     ensure!(
@@ -516,47 +515,26 @@ async fn last_reads_from_lakehouse(
         contract.read_from,
         SILVER_INDUSTRIAL_LAND_SALE_NOTICE_FETCH_ATTEMPT.table_name
     );
-    // On the Lakekeeper catalog the last reads are a DuckDB read through the lane's client and the
-    // credential the catalog vends (root ADR-0624 P2, P7): no key, no hand-written scan.
+    // The last reads are a DuckDB read on either catalog (root ADR-0622 open question 1, closed
+    // 2026-12-16): on Lakekeeper through the lane's client and the credential the catalog vends (root
+    // ADR-0624 P2, P7), no hand-written scan.
     let settings = foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()
         .context("failed to configure the Iceberg catalog")?;
-    if settings.client.is_some() {
-        return last_reads_through_duckdb(contract, source).await;
-    }
-    // The unit holds only operations-map.env's read-only token (root ADR-0247), as the ILIS notice
-    // collector.
-    let catalog = settings
-        .rest_catalog()
-        .await
-        .context("failed to build the Iceberg catalog client")?;
-    let Some(snapshot) = catalog
-        .load_current_snapshot_manifest_list(&contract.read_from)
-        .await
-        .with_context(|| format!("failed to resolve {}", contract.read_from))?
-    else {
-        return Ok(Some(HashMap::new()));
-    };
-    let lakehouse = LakehouseObjectReader::from_env()?;
-    let scanned = scan_snapshot_rows(
-        &SILVER_INDUSTRIAL_LAND_SALE_NOTICE_FETCH_ATTEMPT,
-        &lakehouse,
-        &snapshot,
-    )
-    .await?;
-    Ok(Some(last_reads(
-        scanned.rows.iter(),
-        source,
-        contract.attachments.max_file_bytes_since,
-    )))
+    // A table with no snapshot is a first run on the host's catalog, and the lane's state still
+    // being rebuilt on Lakekeeper (`None`).
+    let first_run = settings.client.is_none();
+    Ok(last_reads_through_duckdb(contract, source)
+        .await?
+        .or_else(|| first_run.then(HashMap::new)))
 }
 
 /// The columns [`last_reads`] reads, as one JSON object per row of `read_from`.
 const LAST_READ_COLUMNS: &str = "notice_source, notice_id, list_fingerprint, source_snapshot_id, \
      source_line_number, read_outcome, file_count, files_stored";
 
-/// [`last_reads_from_lakehouse`] on the Lakekeeper catalog: `read_from`'s rows of `source` at the
-/// table's head, read by `DuckDB` attached with the lane's client (`LakehouseRead::from_env`); `None`
-/// when the table holds no snapshot yet.
+/// [`last_reads_from_lakehouse`]'s read on either catalog: `read_from`'s rows of `source` at the
+/// table's head, read by `DuckDB` (`LakehouseRead::from_env`); `None` when the table holds no
+/// snapshot yet.
 async fn last_reads_through_duckdb(
     contract: &LaneContract,
     source: Source,
