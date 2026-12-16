@@ -744,11 +744,13 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
         ledger[job["id"]] = sorted({prefix.removeprefix("bronze/source=").rstrip("/")
                                     for prefix in prefixes if prefix.startswith("bronze/source=")})
     # A versioned table's current table (root ADR-0656) is written by the commit that appends the table, in the same
-    # lane: the contract artifact names it, and it is held and granted with its table, never listed by hand.
+    # lane, and read by every lane that reads the table (its current rows, wherever it stands at the reader's pin): the
+    # contract artifact names it, and it is held and granted with its table, never listed by hand.
     current_of = current_tables(held.values())
     for grants in lanes.values():
-        if grants.get("write"):
-            grants["write"] = sorted({*grants["write"], *(current_of[t] for t in grants["write"] if t in current_of)})
+        for privilege in ("select", "write"):
+            if grants.get(privilege):
+                grants[privilege] = sorted({*grants[privilege], *(current_of[t] for t in grants[privilege] if t in current_of)})
     held = {**held, **{f"{node}{CURRENT_SUFFIX}": current_of[table] for node, table in list(held.items()) if table in current_of}}
     written = {table for grants in lanes.values() for table in grants.get("write", [])}
     unwritten = sorted(set(held.values()) - written)
@@ -803,13 +805,13 @@ def job_tables(documents):
     def ends(job, edge):
         return (edge["from"],) if reads_only(job) else (edge["from"], edge["to"])
 
-    # A job that writes a versioned table also writes its current table (root ADR-0656): the commit keeps both.
+    # A job that writes a versioned table also writes its current table, and a job that reads one reads its current
+    # table (root ADR-0656): the commit keeps both, and a reader reads the current rows there.
     current_of = current_tables(tables.values())
 
     def touched(job):
         named = {tables[end] for edge in carried_edges(job, edges) for end in ends(job, edge) if end in tables}
-        written = {tables[edge["to"]] for edge in carried_edges(job, edges) if edge["to"] in tables} if not reads_only(job) else set()
-        return sorted(named | {current_of[table] for table in written if table in current_of})
+        return sorted(named | {current_of[table] for table in named if table in current_of})
 
     return {"schema_version": JOB_TABLES_SCHEMA,
             "generated_by": "scripts/catalog/declared_definitions.py (root ADR-0418); never edited, never committed",

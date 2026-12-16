@@ -823,7 +823,7 @@ fn current_rows_into(
     let template = contract
         .current_rows_sql_template()
         .with_context(|| format!("{table} keeps no versions per key"))?;
-    let pinned = source.of(table)?;
+    let pinned = source.current(table)?;
     // A column the table gained after the pinned snapshot reads as NULL there; a missing required
     // one is refused (the one implementation, `duckdb_parquet_stage::with_contract_columns`).
     let from = crate::duckdb_parquet_stage::with_contract_columns(connection, contract, &pinned)?;

@@ -280,6 +280,38 @@ impl Source<'_> {
             Self::Local => Ok(table.replace('.', "_")),
         }
     }
+
+    /// The reference `DuckDB` reads `table` through for its current rows: its current table at the
+    /// snapshot the run pinned beside the table's (root ADR-0656: under the current table's name,
+    /// where it stood at the table's pin), else the table at its pin ([`Self::of`]).
+    ///
+    /// The contract's rule over either is the table's current rows: a current table holds one row
+    /// per key (every row tied newest, where the rule keeps ties) and no removal, so the rule keeps
+    /// all of it. Readers call the rule as they did and read the current table whenever it stands,
+    /// the history only when it does not (its first build pending, or a follow it missed).
+    ///
+    /// # Errors
+    /// As [`Self::of`].
+    pub fn current(&self, table: &str) -> anyhow::Result<String> {
+        if let Self::Pinned { catalog, pins } = self {
+            let current =
+                lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(table)
+                    .and_then(LakehouseTableContract::current_table);
+            if let Some((name, snapshot)) = current.and_then(|current| {
+                let name = current.table_name.as_str();
+                pins.0.get(name).map(|snapshot| (name, *snapshot))
+            }) {
+                return Ok(crate::duckdb_parquet_stage::table_at_in(
+                    catalog,
+                    name,
+                    // The snapshot the current table's last follow left, resolved by this run a
+                    // moment before (`IcebergRestCatalog::load_current_pin`).
+                    lakehouse_infrastructure::SnapshotPin::head(snapshot),
+                )?);
+            }
+        }
+        self.of(table)
+    }
 }
 
 fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
@@ -342,7 +374,7 @@ pub(crate) fn current_rows(
     let latest = contract
         .current_row_latest()
         .with_context(|| format!("{table} keeps no versions per key"))?;
-    let pinned = source.of(table)?;
+    let pinned = source.current(table)?;
     // A column the table gained after the pinned snapshot reads as NULL there.
     let read = with_contract_columns(connection, contract, &pinned)?;
     // The key rides along for the tie check and leaves after it.

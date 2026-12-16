@@ -668,7 +668,7 @@ fn current_of(
         return Ok("SELECT * FROM source_current".to_owned());
     }
     let local = place.table.replace('.', "_");
-    let mut read = source.of(&place.table)?;
+    let mut read = source.current(&place.table)?;
     if read == local {
         // A table of the connection under that name (the tests' inputs), read past the view.
         let database: String =

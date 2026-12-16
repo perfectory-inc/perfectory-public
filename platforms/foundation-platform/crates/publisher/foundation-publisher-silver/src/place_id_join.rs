@@ -146,7 +146,11 @@ pub fn official_pnus_sql(
     let latest = contract
         .current_row_latest()
         .with_context(|| format!("{BRIDGE_SOURCE} keeps no versions per key"))?;
-    let read = with_contract_columns(connection, contract, &source.of(BRIDGE_SOURCE.as_str())?)?;
+    let read = with_contract_columns(
+        connection,
+        contract,
+        &source.current(BRIDGE_SOURCE.as_str())?,
+    )?;
     let lines =
         latest.current_rows_sql(&read, &["code", "place_id", "valid_to"], "unit = 'parcel'");
     Ok(OFFICIAL_PNUS_SQL

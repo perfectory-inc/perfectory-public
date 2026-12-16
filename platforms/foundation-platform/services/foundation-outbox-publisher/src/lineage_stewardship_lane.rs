@@ -202,7 +202,7 @@ async fn pairing(work: &Path) -> anyhow::Result<()> {
         LakehouseDataCommitter::from_env()
             .await?
             .follow_current_of(changes)
-            .await;
+            .await?;
     }
     let pairs = read_json(&out.join("pairs-summary.json"))?;
     // The database decisions the run recorded are done; the review list is what the steward reads.

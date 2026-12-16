@@ -203,6 +203,7 @@ async fn build() -> anyhow::Result<()> {
         served.clone(),
     )
     .await?;
+    let currents = versions::current_pins(&catalog, &pins).await?;
     let code = crate::gold_versions_commit::code_version()?;
     let mut tables = Vec::new();
     let mut created = Vec::new();
@@ -265,7 +266,7 @@ async fn build() -> anyhow::Result<()> {
     let memory_limit = duck.memory_limit_bytes()?;
     let connection = duck.connection();
     foundation_publisher_silver::duckdb_parquet_stage::any_order(connection)?;
-    let new_pins = NearbyPins(pins.clone());
+    let new_pins = NearbyPins(pins.clone().into_iter().chain(currents).collect());
     let source = Source::Pinned {
         catalog: LAKEHOUSE_CATALOG,
         pins: &new_pins,

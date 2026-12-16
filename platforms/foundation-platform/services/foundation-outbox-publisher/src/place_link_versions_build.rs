@@ -319,6 +319,7 @@ async fn build() -> anyhow::Result<()> {
         String::new(),
     )
     .await?;
+    let currents = versions::current_pins(&catalog, &pins).await?;
     let code = crate::gold_versions_commit::code_version()?;
     let methods = stage::place_methods()?;
     let label = format!("{}:{}", sido.as_deref().unwrap_or("all"), names.join(","));
@@ -391,7 +392,7 @@ async fn build() -> anyhow::Result<()> {
     let memory_limit = duck.memory_limit_bytes()?;
     let connection = duck.connection();
     foundation_publisher_silver::duckdb_parquet_stage::any_order(connection)?;
-    let new_pins = NearbyPins(pins.clone());
+    let new_pins = NearbyPins(pins.clone().into_iter().chain(currents).collect());
     let read = Source::Pinned {
         catalog: LAKEHOUSE_CATALOG,
         pins: &new_pins,

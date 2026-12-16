@@ -427,7 +427,7 @@ async fn refresh_land(
                     foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter::from_env()
                         .await?
                         .follow_current_of(table)
-                        .await;
+                        .await?;
                 }
             }
             let line = editions_line(contract.lane, &editions);

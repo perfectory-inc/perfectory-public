@@ -391,7 +391,8 @@ pub use current_rows::{
     CurrentRowsError, CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE,
 };
 pub use current_table::{
-    ComputedCurrentTable, COMPUTED_CURRENT_TABLES, CURRENT_TABLES, CURRENT_TABLE_SUFFIX,
+    current_tables, ComputedCurrentTable, COMPUTED_CURRENT_TABLES, CURRENT_OF_PROPERTY,
+    CURRENT_SNAPSHOT_PROPERTY, CURRENT_TABLE_SUFFIX,
 };
 pub use legal_dong_and_place_id::*;
 pub use map_edit_and_boundaries::*;
@@ -562,6 +563,6 @@ pub fn industrial_complex_lakehouse_contract_by_table_name(
 ) -> Option<&'static LakehouseTableContract> {
     industrial_complex_lakehouse_contracts()
         .iter()
-        .chain(CURRENT_TABLES)
+        .chain(current_tables())
         .find(|contract| contract.table_name == table_name)
 }

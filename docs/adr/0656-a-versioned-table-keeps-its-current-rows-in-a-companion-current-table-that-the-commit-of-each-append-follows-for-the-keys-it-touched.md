@@ -10,7 +10,7 @@
 
 ## 결정
 
-1. **동반 표.** 현재 행을 두는 표는 부모 계약을 동반 이름 `<표>__current` 로 둔 계약이다(`lakehouse-domain` `CURRENT_TABLES`): 같은 열·규칙·분할·정렬. 이름 규칙의 역할에 `current` 를 더한다. 조정기(`lakehouse-catalog-reconcile`)가 계약에서 만들고, 쓰기 방식 속성(`write.delete/update/merge.mode=merge-on-read`)을 둔다. Lakekeeper 선언·작업 표 목록은 부모를 쓰는 레인에게 동반 표 쓰기를 생성기가 함께 준다(`declared_definitions.py` — 손 목록 없음).
+1. **동반 표.** 현재 행을 두는 표는 부모 계약을 동반 이름 `<표>__current` 로 둔 계약이다(`lakehouse-domain` `current_tables()`, 모든 `LatestPerKey` 계약에서 생성; 계약 산출물 `current_table`): 같은 열·규칙·분할·정렬. 이름 규칙의 역할에 `current` 를 더한다. 조정기(`lakehouse-catalog-reconcile`)가 계약에서 만들고, 쓰기 방식 속성(`write.delete/update/merge.mode=merge-on-read`)을 둔다. Lakekeeper 선언·작업 표 목록은 부모를 쓰는 레인에게 동반 표 쓰기를 생성기가 함께 준다(`declared_definitions.py` — 손 목록 없음).
 2. **커밋 한 곳.** `LakehouseDataCommitter` 의 덧붙임이 커밋한 직후, 부모가 동반 표를 두면 따라간다(`CurrentRows`, 바이너리가 한 번 등록). 동반 표의 속성 `foundation.current-of-snapshot` 이 서 있는 부모 스냅숏이다.
    - 그것이 이번 커밋의 부모 스냅숏이면: 이번 커밋이 올린 파일(실행 디스크의 준비 파일)의 키만, (동반 표의 그 키 행 ∪ 새 행) 위의 규칙으로 다시 고른다. 오래된 버전은 현재 행이나 제거 표시에 이미 밀리므로 전 이력 위의 규칙과 같다.
    - 그 사이 스냅숏이 파일만 다시 쓴 것(`replace`, R2·Spark 합치기)이면 같은 행으로 본다. 동반 표가 이미 머리의 행에 서 있으면 아무것도 하지 않는다.
@@ -19,11 +19,13 @@
 3. **DuckDB 만 이 표를 쓴다 — ADR-0559 §4·0560 §2 의 예외.** iceberg-rust 0.11 의 트랜잭션은 덧붙임뿐이라 삭제를 쓸 수 없다. 동반 표는 요약 속성을 읽는 이가 없는 읽기 모델이므로 `DuckDbParquetStage::open_keeping_current_tables` 한 곳만 카탈로그를 `READ_WRITE` 로 붙인다. 부모 표의 커밋은 계속 발행기의 `fast_append` 다.
 4. **쓰는 이 하나.** 부모를 쓰는 레인의 실행 안에서만 쓰이고, 레인은 Dagster 풀 칸 하나로 한 번에 한 실행이다.
 5. **계산 원천.** 다른 표에서 계산하는 현재 표(`COMPUTED_CURRENT_TABLES`: 표 계약·입력·배치 이름·결과 표)도 같은 길이다. 배치는 그 뜻을 가진 단계가 SQL 로 쓰고(첫째: `silver.legal_dong_code_current` = SSOT 항목 1 의 `code_current_compute`), 입력은 머리 스냅숏으로 고정(`{<입력>}`)하며 `{today}` 는 실행일 KST. 입력의 커밋과 입력을 쓰는 레인의 실행이 입력 머리나 날이 움직였을 때만(`foundation.computed-from`) 행을 통째로 바꾸고 같은 대조를 한다. 그래프에서 입력을 쓰는 레인이 이 표를 먹이므로 쓰기 권한은 생성기가 준다.
-6. **단계.** 그림자 → 전환. 그림자 동안(`CURRENT_TABLES` = `silver.land_use_plan` 하나, 임시) 따라가기 실패는 경고로 남기고 부모 레인을 실패시키지 않으며 다음 커밋이 다시 만든다. 규칙의 답과 같음이 확인되면 모든 `LatestPerKey` 표로 넓히고(목록은 생성), 실패는 실행의 오류가 되며, 읽는 이들이 동반 표로 옮긴다.
+6. **단계.** 그림자 → 전환. 그림자 동안(`silver.land_use_plan` 하나) 따라가기 실패는 경고였다. **전환(2026-12-17, W148):** 모든 `LatestPerKey` 표(142개)가 동반 표를 두고(목록은 계약에서 생성, 손으로 세우는 것 없음), 따라가기 실패는 실행의 오류다. 따라간 동반 표는 속성 `foundation.current-snapshot` 에 자기 스냅숏을 남긴다.
+7. **읽는 이.** 규칙은 현재 행 위에서 멱등이므로 읽는 이는 규칙을 그대로 부르고 *관계만* 바꾼다: 동반 표가 읽는 핀에 서 있으면(`IcebergRestCatalog::load_current_pin` — `current-of-snapshot` 이 핀과 같은 행, 사이가 합치기뿐) 동반 표의 `current-snapshot`, 아니면 이력 위의 규칙. Gold 빌드는 `Source::current`(동반 핀은 `NearbyPins` 로만 넘기고 빌드의 정체성 — pins·data_version·run_id — 에는 넣지 않는다), SQL 검사는 `lakehouse-query` 의 `{current}`(줄의 `filter` 가 버킷을 동반 표와 규칙 양쪽에 같게 건다). 옛 핀(비교의 바닥 쪽)은 이력 위의 규칙이다. 그래서 #2503(시군구 분할)·#2511(16 버킷)은 되돌림 길을 지키므로 남는다.
 
 ## 결과
 
 - 읽는 이는 순위를 다시 매기지 않는다. 첫 빌드는 각 레인의 다음 정상 커밋 안에서 한 번이고, 다시 수집하지 않으며 Bronze 는 손대지 않는다.
 - 남은 확인(그림자에서): DuckDB-iceberg 가 `DELETE`+`INSERT` 를 커밋 하나로 묶는지, R2 관리 합치기가 위치 삭제 파일을 합치는지(조건 2), 두 쓰는 이 시험(조건 1), 레인당 비용.
 - 커밋 없는 실행도 따라간다: 판 레인(land)의 Editions 단계가 빠진 판이 없을 때 `follow_current_of` 를 부른다. 이 공용 부품의 코드 판이 바뀌면 Dagster 가 레인을 한 번 다시 돌리므로, 첫 빌드는 그 정상 실행 안에서 일어난다.
+- 전국 첫 빌드는 레인마다 다음 전국 실행 안에서다: 12월은 한 시도 실행만이므로(사장 2026-12-17, 월 500 USD) 1월로 미룬다. 그 전까지 동반 표가 서 있지 않은 표는 읽는 이가 이력 위의 규칙으로 읽는다(`current-table-behind` 줄).
 - 아직 없음: 바뀐 키 기록 `<표>__changes`(다음 단계, W121 의 계산 원천과 함께), 허브·Bronze 객체 레인의 커밋 없는 실행(전환 때 같은 호출).

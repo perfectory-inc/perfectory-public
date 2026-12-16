@@ -386,7 +386,7 @@ fn current(
         .iter()
         .find(|contract| contract.table_name == table)
         .with_context(|| format!("no lakehouse contract for {table}"))?;
-    let read = with_contract_columns(connection, contract, &source.of(table)?)?;
+    let read = with_contract_columns(connection, contract, &source.current(table)?)?;
     if let Some(latest) = contract.current_row_latest() {
         ensure!(
             contract.current_row_predicate.is_none(),

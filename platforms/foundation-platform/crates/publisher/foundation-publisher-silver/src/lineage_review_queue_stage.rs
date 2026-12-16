@@ -259,7 +259,7 @@ pub fn load_unresolved(
                 .join(", ")
         )
     };
-    let read = with_contract_columns(connection, contract, &source.of(table)?)?;
+    let read = with_contract_columns(connection, contract, &source.current(table)?)?;
     let current = latest.as_ref().map_or_else(
         || format!("SELECT * FROM {read}"),
         |latest| {

@@ -293,6 +293,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         println!("gold-versions {TABLE} waiting: {LINEAGE_SOURCE} does not exist yet");
         return Ok(());
     };
+    let currents = crate::gold_versions_commit::current_pins(&catalog, &pins).await?;
     let code = crate::gold_versions_commit::code_version()?;
     let work = Path::new(&summary_path)
         .parent()
@@ -343,7 +344,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let duck = DuckDbParquetStage::open_reading_lakehouse(work, &LakehouseRead::from_env()?)?;
     let memory_limit = duck.memory_limit_bytes()?;
     let connection = duck.connection();
-    let new_pins = NearbyPins(pins.clone());
+    let new_pins = NearbyPins(pins.clone().into_iter().chain(currents).collect());
     let source = Source::Pinned {
         catalog: LAKEHOUSE_CATALOG,
         pins: &new_pins,
