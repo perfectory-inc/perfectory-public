@@ -402,8 +402,10 @@ Bronze 키는 2026-11-28 전에 쓰였고 `bronze/` 의 30일 잠금이 마지�
 | --- | --- | --- | --- |
 | A1 | Silver 레인 서른넷을 `aws_jobs` 로, 유닛·확인 유닛 삭제 | main 의 `orchestration/jobs.v1.json` `jobs` 에 `silver_refresh_*` 없음, 배포 뒤 호스트 `systemctl list-unit-files 'foundation-silver-refresh*'` 가 빈다 | #2447 |
 | A2 | 수집·적재 레인 여덟을 `aws_jobs` 로, 꺼진 셋 삭제, 스크립트 13·상태 폴더 18 삭제 | 같은 두 확인(작업 id 로) | #2449(#2447 뒤) |
-| A3 | `outbox_publish`·`bronze_ledger_export` 삭제(호스트 DB 를 쓰는 생산자 0: outbox 마지막 사건 2026-11-20, 호스트 API 쓰기 72시간 0; 24시간 동안 AWS 레인의 호스트 원장 가져오기 기다림 0) | main 에 두 작업이 없고 호스트 타이머가 없다 | W136 |
-| A4 | `asset_reconcile` 과 꺼진 호스트 Gold·by-PNU·타일 작업의 코드: 마지막 호스트 Gold 와 같은 PR 에서 지운다(그 작업 자신의 은퇴 조건) | main 의 `jobs` 에 `bronze_epoch` 만 남는다 | W138 |
+| A3 | `bronze_ledger_export` 와 AWS 레인의 호스트 원장 가져오기 기다림(`ledger_pool::awaiting_import`) 삭제(은퇴 조건 충족: 원천·표 묶음·신원·감사 원장 모두 내보냄, 24시간 동안 가져오기 기다림 0) | main 의 `jobs` 에 없고 호스트 `systemctl list-unit-files 'foundation-bronze-ledger-export*'` 가 빈다 | #2452(#2449 뒤) |
+| A3b | 행정경계 Spark 넘겨받기·`scripts/tiles/admin-boundary` 삭제(AWS 레인 `admin_boundary_release` 가 쓴다). `legal_dong_code_change_views.py` 는 호스트 Spark Gold 가 import 해 A4 와 함께 | main 에 그 파일들이 없다 | #2453 |
+| A3c | `outbox_publish`: 호스트 DB 의 outbox 를 보낸다. 호스트 `foundation-api` 가 compose 에 있는 동안 생산자라 남는다(`test_aws_outbox_relay`, ADR-0636 §2). outbox 마지막 사건 2026-11-20·미발행 0·API 쓰기 72시간 0 | 호스트 API 를 compose 에서 빼는 PR 이 이 작업도 지운다 | 코디네이터(호스트 API 은퇴) |
+| A4 | `asset_reconcile` 과 꺼진 호스트 Gold·by-PNU·타일 작업, `legal_dong_code_change_views.py`: 마지막 호스트 Gold 와 같은 PR 에서 지운다(그 작업 자신의 은퇴 조건) | main 의 `jobs` 에 `bronze_epoch` 만 남는다(A3c 가 먼저 끝났을 때) | W138 |
 | A5 | 핸드셰이크 apply·ops #9 | 코디네이터가 알림 | 코디네이터·사장 |
 | A6 | 호스트 DB 덤프·복원 리허설 | 2026-12-15 23:28Z: `pg_dump -Fc` 96.6 MB(8초, sha256 `229fc05f2e196e23e712db9204cacab40d4ca0e23424d318c9929b11dab5558a`), 버리는 컨테이너에 `pg_restore`(8초), 표 88 개·행 1,469,599 가 표마다 정확히 같다(불일치 0). 은퇴한 PostGIS 두 표(`serving_postgis.parcel_boundary_mirror` 62 GB·`parcel_boundary_publication` 50 GB)는 스키마만 담았다: 레이크하우스에서 다시 만들 수 있고, 전체는 pgBackRest 물리 백업이 담는다 | 끝 |
 
