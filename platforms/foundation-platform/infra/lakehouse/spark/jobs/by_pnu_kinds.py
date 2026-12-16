@@ -8,9 +8,9 @@ host's lane the same way, but is not pinned to or checked against the host panel
 kind needs follows from that line: its Gold table
 (`gold.<lane with - as _>`, lakehouse-domain `by_pnu_kind.rs`; the lane bakes that one, or the table
 of appended row versions beside it once the line's `gold_table` names it: `baked_gold_table`, root
-ADR-0564 §6-1), its rebuild
-(`gold-panel-rebuild.contract.json` `kind_tables`, `gold_rebuild.load_contract`), its producer run
-(`by_pnu_kind_silver_to_gold.py --lane <lane>`) and its serving lane. Pure Python: the planner
+ADR-0564 §6-1), its rebuild (a line naming its own producer:
+`gold-panel-rebuild.contract.json` `kind_tables`, `gold_rebuild.load_contract`; a section of the host
+panel: its AWS versions build, land_section_stage, root ADR-0193 addendum 2026-12-16) and its serving lane. Pure Python: the planner
 and the host scripts read it without Spark.
 """
 from __future__ import annotations
@@ -40,7 +40,7 @@ class Kind:
     # Content column names in the Gold's order (a `<name>:long` spec names `<name>`).
     columns: tuple[str, ...]
     # The Spark job (a module under jobs/) that builds this kind from its own Silver, or None for a
-    # section of the host panel (built by by_pnu_kind_silver_to_gold, root ADR-0193 §9).
+    # section of the host panel (built on AWS by land_section_stage, root ADR-0193 addendum 2026-12-16).
     producer: str | None = None
     # The join columns after `attached_via` (root ADR-0483, `place_id_join`): a parcel source's kind.
     place_identity: tuple[str, ...] = ()

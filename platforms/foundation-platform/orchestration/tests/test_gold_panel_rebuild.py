@@ -39,7 +39,6 @@ import by_pnu_kinds  # noqa: E402
 
 # The kind tables `all` rebuilds after the panels, one per kind line (root ADR-0193).
 KIND_TABLES = [kind.gold_table for kind in by_pnu_kinds.kinds().values()]
-KIND_PLANS = ["gold_rebuild.py"] * len(KIND_TABLES)
 RELEASE_ID = "e" * 40
 INVOCATION = "c" * 32
 
@@ -298,33 +297,6 @@ class GoldPanelRebuild(unittest.TestCase):
         # One table committed: the run changed its outputs and starts the bake (root ADR-0171).
         self.assertEqual(result.stdout.splitlines()[-1], "foundation-job-outcome changed")
 
-    def test_kinds_rebuilds_every_kind_table_and_only_those(self):
-        # Root ADR-0193 §9: the kind job's own run; `all` (the panel job) leaves the kinds to it.
-        result, calls, _ = self.rebuild(table_fixture(False), table_fixture(False), "kinds")
-        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        planned = [call["args"][call["args"].index("--gold-table") + 1] for call in calls if call["job"] == "gold_rebuild.py"]
-        # A kind with its own producer runs from its own job, never here (root ADR-0287).
-        self.assertEqual(planned, [kind.gold_table for kind in by_pnu_kinds.kinds().values() if kind.follows_host_panel])
-        self.assertEqual(result.stdout.splitlines()[-1], "foundation-job-outcome unchanged")
-
-    def test_a_kind_follows_its_host_panel_and_checks_parity_with_the_snapshot_it_committed(self):
-        # Root ADR-0193 §3, §6-2: the kind runs on the pins of the panel the panel job committed, and the
-        # one producer, told the kind's lane, checks it against that panel snapshot.
-        self.assertIn("gold.parcel_zoning", KIND_TABLES)
-        committed = {**table_fixture(True), "commits": [{"rows": 1004, "pins": {"silver.a": "12", "silver.b": "21"}}]}
-        zoning = {**table_fixture(True), "shares_silver": True}
-        result, calls, catalog = self.rebuild(committed, table_fixture(False), "kinds",
-                                              extra={"gold.parcel_zoning": zoning})
-        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        self.assertEqual([call["job"] for call in self.producer_calls(calls)], ["by_pnu_kind_silver_to_gold.py"])
-        args = self.producer_calls(calls)[0]["args"]
-        self.assertEqual(args[args.index("--lane") + 1], "parcel-zoning")
-        self.assertEqual(args[args.index("--parity-panel-snapshot-id") + 1], "91")
-        self.assertEqual(catalog["gold.parcel_zoning"]["commits"][0]["pins"], {"silver.a": "12", "silver.b": "21"})
-        # The line root ADR-0193 §7 measures each table against, and the outcome that starts the bake.
-        self.assertRegex(result.stdout, r"(?m)^gold-kind gold\.parcel_zoning mode=full seconds=\d+ rows=1000 changed_keys=-$")
-        self.assertEqual(result.stdout.splitlines()[-1], "foundation-job-outcome changed")
-
     def test_a_pin_the_silver_no_longer_keeps_is_a_full_rebuild_with_its_reason(self):
         building = table_fixture(True, new_rows=1005)
         building["silver"]["silver.a"]["snapshots"] = building["silver"]["silver.a"]["snapshots"][1:]
@@ -483,7 +455,7 @@ class GoldPanelRebuild(unittest.TestCase):
             for line in unit.splitlines():
                 if line.startswith("ExecStart=") and "/scripts/ops/gold-panel-rebuild.sh " in line:
                     programs[spec.job_id] = line.split("gold-panel-rebuild.sh ", 1)[1].split()
-        self.assertTrue([args for args in programs.values() if args not in (["all"], ["kinds"])], programs)
+        self.assertTrue([args for args in programs.values() if args != ["all"]], programs)
         self.assertEqual(programs.get("gold_unit_price_rebuild"), ["unit-price"])
         for job_id, args in programs.items():
             with self.subTest(job_id):
@@ -585,7 +557,10 @@ class Registration(unittest.TestCase):
         # Root ADR-0193 §9: a kind line is the only hand-written list. What it needs beyond the line is
         # named here, and a missing piece fails with the line's name and the piece.
         graph = json.loads(job_specs.GRAPH.read_text(encoding="utf-8"))
-        jobs = {job["id"]: job for job in json.loads(job_specs.JOBS.read_text(encoding="utf-8"))["jobs"]}
+        listing = json.loads(job_specs.JOBS.read_text(encoding="utf-8"))
+        jobs = {job["id"]: job for job in listing["jobs"]}
+        # A section of the host panel builds its versions table on AWS (root ADR-0193 addendum 2026-12-16).
+        aws_jobs = {job["id"]: job for job in listing.get("aws_jobs", [])}
         nodes = {node["id"]: node for node in graph["nodes"]}
         edges = {edge["id"]: edge for edge in graph["edges"]}
         # A node keeps its id when its table takes a new name (gold.unit_price, the root switch's renames, root
@@ -609,9 +584,10 @@ class Registration(unittest.TestCase):
             # Its first non-anchor input is the one its job is found by; every other input needs its
             # edge too (root ADR-0340: the public auction kind reads seven Silver tables).
             others = []
-            if kind.follows_host_panel:
-                feeder = node_id(kind.host_panel)
-            elif moved:
+            if kind.follows_host_panel and not moved:
+                missing.append(f"{lane}: a section of its host panel serves its versions table, built on AWS")
+                continue
+            if moved:
                 feeder = sorted(edge["from"] for edge in edges.values() if edge["to"] == gold)[0]
             else:
                 required, _, anchor, _ = __import__(kind.producer).lane_inputs(lane)
@@ -619,10 +595,11 @@ class Registration(unittest.TestCase):
             missing += [f"{lane}: graph edge {other}-to-{gold}" for other in others
                         if f"{other}-to-{gold}" not in edges]
             fed, served = f"{feeder}-to-{gold}", f"{gold}-to-{surface}"
-            # A section kind is rebuilt in gold_kind_rebuild; an own-producer kind by its own job, which
-            # runs the rebuild script for its lane (root ADR-0287).
-            builder = "gold_kind_rebuild" if kind.follows_host_panel else next(
-                (job_id for job_id, job in jobs.items() if fed in job.get("pipeline_graph_edges", [])), None)
+            # A section kind is built by its AWS lane; an own-producer kind by its own job, which runs the
+            # rebuild script for its lane (root ADR-0287).
+            builder = next((job_id for job_id, job in (aws_jobs if kind.follows_host_panel else jobs).items()
+                            if fed in job.get("pipeline_graph_edges", [])), None)
+            carried = (aws_jobs if kind.follows_host_panel else jobs).get(builder, {}).get("pipeline_graph_edges", [])
             # A section kind's packs are baked by by_pnu_serving_bake; an own-producer kind's by its own
             # dedicated bake job, which the served edge moves to so a slow panel bake never blocks it
             # (root ADR-0303 §2). The server is the job that carries the served edge.
@@ -631,8 +608,7 @@ class Registration(unittest.TestCase):
             wanted = [(gold in nodes and nodes[gold].get("table_name") == table, f"graph node {gold}"),
                       (surface in nodes, f"graph node {surface}"),
                       (fed in edges, f"graph edge {fed}"), (served in edges, f"graph edge {served}"),
-                      (builder is not None and fed in jobs[builder]["pipeline_graph_edges"], f"a job carries {fed}"),
-                      (kind.follows_host_panel or builder != "gold_kind_rebuild", f"{fed} outside gold_kind_rebuild"),
+                      (fed in carried, f"a job carries {fed}"),
                       (kind.follows_host_panel or builder is not None and f"{script} {lane}" in
                        job_specs.service_unit_text(jobs[builder]["systemd_service"]),
                        f"{builder}'s unit runs {script} {lane}"),
@@ -645,21 +621,6 @@ class Registration(unittest.TestCase):
                        f"{server}'s unit runs by-pnu-serving-bake.sh {'all' if kind.follows_host_panel else lane}")]
             missing += [f"{lane}: {what}" for ok, what in wanted if not ok]
         self.assertEqual(missing, [])
-        kind_golds = {node_id(kind.gold_table) for kind in by_pnu_kinds.kinds().values() if kind.follows_host_panel}
-        # The kind job carries exactly the edges into the kind tables, and is started by the panels.
-        self.assertEqual(set(jobs["gold_kind_rebuild"]["pipeline_graph_edges"]),
-                         {edge["id"] for edge in graph["edges"] if edge["to"] in kind_golds})
-
-    def test_the_kind_job_runs_the_kinds_after_the_panels_in_the_spark_pool(self):
-        job = next(job for job in json.loads(job_specs.JOBS.read_text(encoding="utf-8"))["jobs"]
-                   if job["id"] == "gold_kind_rebuild")
-        self.assertEqual((job["started_by"], job["pool"], job.get("pool_slots"), job["retries"]), ("inputs", "spark", None, 0))
-        unit = job_specs.service_unit_text(job["systemd_service"])
-        self.assertIn("gold-panel-rebuild.sh kinds", unit)
-        self.assertRegex(unit, r"(?m)^ExecStopPost=/opt/foundation-platform/current/scripts/ops/pinned-cleanup.sh gold-panel-rebuild.sh$")
-        self.assertIn("TimeoutStartSec=160m", unit)
-        # It shares the panel rebuild's state directory, where the one-rebuild-at-a-time lock lives.
-        self.assertIn("StateDirectory=foundation-gold-panel-rebuild", unit)
 
     def test_every_lane_serves_a_gold_this_job_rebuilds_and_no_two_lanes_share_one(self):
         # A lane names its Gold once (r2-connections.contract.json by_pnu_lanes, root ADR-0193 §3);
@@ -671,8 +632,10 @@ class Registration(unittest.TestCase):
         kinds = by_pnu_kinds.kinds()
         # A kind whose producer left Spark bakes the table of appended row versions the publisher builds
         # (root ADR-0564, ADR-0567); this job does not rebuild it.
+        # Nor a section of the host panel, whose versions table is built on AWS (root ADR-0193 addendum 2026-12-16).
         served = [kinds[name].gold_table if name in kinds else lane["gold_table"] for name, lane in lanes.items()
-                  if name not in kinds or not gold_rebuild.producer_left_spark(kinds[name].producer)]
+                  if name not in kinds or not (gold_rebuild.producer_left_spark(kinds[name].producer)
+                                               or kinds[name].follows_host_panel)]
         self.assertTrue(served)
         self.assertEqual(sorted(set(served) - set(contract["tables"])), [])
         self.assertEqual(len(served), len(set(served)))

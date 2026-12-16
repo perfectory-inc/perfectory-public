@@ -500,7 +500,7 @@ monitor` 가 있으면 그쪽(5xx·문서 불일치·p95)이 먼저다.
 
 1. **작업 결과 줄** — 굽기가 무엇을 했다고 했나:
    `journalctl -u foundation-by-pnu-serving-bake.service --since -3d | grep -E 'foundation-job-outcome|by-pnu-serving-bake <레인>:'`.
-   레인 줄이 `published` 가 아니라 `nothing to do`(Gold 가 안 움직임 → `gold_panel_rebuild`·`gold_kind_rebuild` 를 본다),
+   레인 줄이 `published` 가 아니라 `nothing to do`(Gold 가 안 움직임 → `gold_panel_rebuild` 와, 땅 섹션 여섯 종류는 AWS 레인 `gold_parcel_<종류>_versions_build` 를 본다),
    `FAILED`, `skipped`, `waiting` 이면 그 이유가 원인이다. 결과 줄이 아예 없으면 실행이 끝나지 않았다(아래 3).
 2. **Airflow 차례 미룸** — 실행이 시작됐나: (루트 ADR-0605 전) 굽기는 `takes_turns` 라 같은 풀의 작업이 먼저 돌지 않았으면 미뤄진다.
    `docker exec airflow-airflow-scheduler-1 sh -c 'grep -rh "start-scheduled-job: by_pnu_serving_bake" /opt/airflow/logs/dag_id=foundation_by_pnu_serving_bake/ | tail'`

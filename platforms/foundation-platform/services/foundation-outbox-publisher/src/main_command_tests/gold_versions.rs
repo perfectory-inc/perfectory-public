@@ -35,6 +35,30 @@ fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
             Command::BuildParcelOwnershipVersions,
         ),
         (
+            "build-parcel-zoning-versions",
+            Command::BuildParcelZoningVersions,
+        ),
+        (
+            "build-parcel-price-versions",
+            Command::BuildParcelPriceVersions,
+        ),
+        (
+            "build-parcel-characteristics-versions",
+            Command::BuildParcelCharacteristicsVersions,
+        ),
+        (
+            "build-parcel-forest-ledger-versions",
+            Command::BuildParcelForestLedgerVersions,
+        ),
+        (
+            "build-parcel-transfer-history-versions",
+            Command::BuildParcelTransferHistoryVersions,
+        ),
+        (
+            "build-parcel-land-rights-versions",
+            Command::BuildParcelLandRightsVersions,
+        ),
+        (
             "build-parcel-real-transaction-versions",
             Command::BuildParcelRealTransactionVersions,
         ),

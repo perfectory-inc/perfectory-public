@@ -9,8 +9,8 @@ use serde_json::{json, Value};
 use super::*;
 use crate::kind_versions_stage::{ensure_no_commit_tables, read_for_test, KindVersionsStage};
 
-const EDITION: &str = "synthetic__parcel-209906";
-const P1: &str = "9999910100100010000";
+pub(crate) const EDITION: &str = "synthetic__parcel-209906";
+pub(crate) const P1: &str = "9999910100100010000";
 const P2: &str = "9999910100100020000";
 /// The served parcel the code change table renumbers `9999910200…` into.
 const P3: &str = "9999910300100010000";
@@ -19,7 +19,7 @@ const P4: &str = "9999910100100040000";
 const UNSERVED: &str = "9999910100100030000";
 
 /// Every input of the panel, as local tables (`Source::Local`), with `extra` statements after.
-fn load(connection: &Connection, extra: &str) -> anyhow::Result<()> {
+pub(crate) fn load(connection: &Connection, extra: &str) -> anyhow::Result<()> {
     connection.execute_batch(&format!(
         r"
 CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, source_snapshot_id VARCHAR,
@@ -109,7 +109,7 @@ CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place
 }
 
 /// The built rows as (pnu, every content column parsed when it is a document).
-fn built(connection: &Connection) -> anyhow::Result<BTreeMap<String, Value>> {
+pub(crate) fn built(connection: &Connection) -> anyhow::Result<BTreeMap<String, Value>> {
     let rows: Vec<(String, String)> = connection
         .prepare("SELECT pnu, to_json(b)::VARCHAR FROM built b ORDER BY pnu")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -129,7 +129,7 @@ fn built(connection: &Connection) -> anyhow::Result<BTreeMap<String, Value>> {
         .collect()
 }
 
-fn build_all(connection: &Connection) -> anyhow::Result<BTreeMap<String, Value>> {
+pub(crate) fn build_all(connection: &Connection) -> anyhow::Result<BTreeMap<String, Value>> {
     let read = read_for_test(&PANEL, connection, EDITION, "")?;
     assert_eq!(read.served_parcels, 4);
     PANEL.build(
@@ -348,26 +348,6 @@ fn every_content_column_moves_the_row_digest() -> anyhow::Result<()> {
     }
     assert!(!columns.contains(&"source_snapshot_id") && !columns.contains(&"published_at_utc"));
     Ok(())
-}
-
-#[test]
-fn a_zone_code_walks_up_to_its_anchor_or_dies() {
-    let parents: BTreeMap<String, Option<String>> = [
-        ("UQA110", Some("UQA100")),
-        ("UQA100", None),
-        ("UQX1", Some("UQX2")),
-        ("UQX2", None),
-        ("LOOP1", Some("LOOP2")),
-        ("LOOP2", Some("LOOP1")),
-    ]
-    .into_iter()
-    .map(|(code, parent)| (code.to_owned(), parent.map(str::to_owned)))
-    .collect();
-    assert_eq!(anchor_of("UQA110", &parents).as_deref(), Some("UQA100"));
-    assert_eq!(anchor_of("UQA001", &parents).as_deref(), Some("UQA001"));
-    assert_eq!(anchor_of("UQX1", &parents), None);
-    assert_eq!(anchor_of("LOOP1", &parents), None);
-    assert_eq!(anchor_of("UNKNOWN", &parents), None);
 }
 
 /// A served PNU under a superseded code takes its place's latest official name.

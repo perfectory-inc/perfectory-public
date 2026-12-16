@@ -645,12 +645,12 @@ class JobsStartedByTheirInputs(unittest.TestCase):
         self.assertLessEqual({"silver_refresh_building_register_titles", "silver_refresh_building_register_units",
                               "silver_refresh_building_register_unit_areas"},
                              set(specs["gold_panel_rebuild"].producers))
-        # The bake serves the panels and the panel-section kinds; the kinds follow the panels (root
-        # ADR-0193 §9). The own-producer public-auction kind bakes in its own job (root ADR-0303),
+        # The bake serves the panels and the panel-section kinds, whose versions tables AWS lanes build
+        # (root ADR-0193 addendum 2026-12-16). The own-producer public-auction kind bakes in its own job (root ADR-0303),
         # so gold_public_auction_rebuild feeds that job, not this one; so do the ownership kind's
         # (root ADR-0361) and the court auction kind's (root ADR-0353).
         self.assertEqual(specs["by_pnu_serving_bake"].producers,
-                         ("gold_panel_rebuild", "gold_kind_rebuild"))
+                         ("gold_panel_rebuild",))
         self.assertEqual(specs["by_pnu_parcel_ownership_bake"].producers, ("gold_parcel_ownership_versions_build",))
         self.assertEqual(specs["by_pnu_parcel_regulation_zones_bake"].producers,
                          ("gold_parcel_regulation_zones_rebuild",))
@@ -668,7 +668,6 @@ class JobsStartedByTheirInputs(unittest.TestCase):
                          ("gold_parcel_real_transaction_versions_build",))
         self.assertEqual(specs["by_pnu_public_auction_bake"].producers, ("gold_public_auction_versions_build",))
         self.assertEqual(specs["by_pnu_court_auction_bake"].producers, ("gold_court_auction_versions_build",))
-        self.assertEqual(specs["gold_kind_rebuild"].producers, ("gold_panel_rebuild",))
         # The unit prices are their own lane's (root ADR-0317 2026-12-10 addendum): the Gold rebuild
         # only reads them, and a new vintage starts it.
         gold = specs["gold_panel_rebuild"]
@@ -719,14 +718,6 @@ class JobsStartedByTheirInputs(unittest.TestCase):
         # Started by its inputs with nothing writing them, only its fallback would ever start it.
         self.refused(lambda jobs: job(jobs, "outbox_publish").update(started_by="inputs"),
                      "outbox_publish: started by its inputs, but no job in the list writes any of them")
-
-    def test_an_enabled_job_whose_feeders_are_all_off_is_refused(self):
-        def bake_without_gold(jobs):
-            for name in ("gold_panel_rebuild", "gold_kind_rebuild", "gold_public_auction_rebuild"):
-                switch_off(job(jobs, name), disabled_reason="planted")
-        self.refused(bake_without_gold, "by_pnu_serving_bake: enabled and started by its inputs, but every job "
-                                        "that writes them (gold_panel_rebuild, gold_kind_rebuild) is switched off and "
-                                        "no AWS-only job writes one")
 
     def test_an_enabled_job_whose_host_feeders_are_off_is_fed_by_the_aws_only_jobs(self):
         # An enabled job started by its inputs whose host writers are all off and whose inputs nothing on AWS writes

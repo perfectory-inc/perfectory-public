@@ -503,6 +503,18 @@ enum Command {
     BuildBuildingProfileVersions,
     #[command(name = "build-parcel-ownership-versions")]
     BuildParcelOwnershipVersions,
+    #[command(name = "build-parcel-zoning-versions")]
+    BuildParcelZoningVersions,
+    #[command(name = "build-parcel-price-versions")]
+    BuildParcelPriceVersions,
+    #[command(name = "build-parcel-characteristics-versions")]
+    BuildParcelCharacteristicsVersions,
+    #[command(name = "build-parcel-forest-ledger-versions")]
+    BuildParcelForestLedgerVersions,
+    #[command(name = "build-parcel-transfer-history-versions")]
+    BuildParcelTransferHistoryVersions,
+    #[command(name = "build-parcel-land-rights-versions")]
+    BuildParcelLandRightsVersions,
     #[command(name = "build-parcel-factories-versions")]
     BuildParcelFactoriesVersions,
     #[command(name = "build-complex-catalog-versions")]
@@ -1139,6 +1151,24 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         )),
         Command::BuildParcelOwnershipVersions => {
             Box::pin(kind_versions_build::run(&kind_versions_build::OWNERSHIP_BUILD))
+        }
+        Command::BuildParcelZoningVersions => {
+            Box::pin(kind_versions_build::run(&kind_versions_build::ZONING_BUILD))
+        }
+        Command::BuildParcelPriceVersions => {
+            Box::pin(kind_versions_build::run(&kind_versions_build::PRICE_BUILD))
+        }
+        Command::BuildParcelCharacteristicsVersions => {
+            Box::pin(kind_versions_build::run(&kind_versions_build::CHARACTERISTICS_BUILD))
+        }
+        Command::BuildParcelForestLedgerVersions => {
+            Box::pin(kind_versions_build::run(&kind_versions_build::FOREST_LEDGER_BUILD))
+        }
+        Command::BuildParcelTransferHistoryVersions => {
+            Box::pin(kind_versions_build::run(&kind_versions_build::TRANSFER_HISTORY_BUILD))
+        }
+        Command::BuildParcelLandRightsVersions => {
+            Box::pin(kind_versions_build::run(&kind_versions_build::LAND_RIGHTS_BUILD))
         }
         Command::BuildComplexCatalogVersions => {
             Box::pin(kind_versions_build::run(&kind_versions_build::COMPLEX_CATALOG_BUILD))
