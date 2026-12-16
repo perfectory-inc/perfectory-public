@@ -106,7 +106,7 @@ class TheRunSaysWhatItLeft(unittest.TestCase):
     2026-12-03, W123f): a quarantined row, or more pending than the run before left."""
 
     def test_a_quarantined_row_or_a_growing_backlog_warns_and_a_draining_one_passes(self):
-        tick = {"delivered": 4, "retried": 0, "quarantined": 0, "pending": 2, "held": 7}
+        tick = {"delivered": 4, "retried": 0, "quarantined": 0, "pending": 2}
         self.assertEqual(outbox.drains(tick, None), (True, "pending 2"))
         self.assertTrue(outbox.drains(tick, 9)[0])
         self.assertEqual(outbox.drains(tick, 2), (True, "pending 2, was 2"))
@@ -136,13 +136,13 @@ class TheRunSaysWhatItLeft(unittest.TestCase):
                 [evaluation] = result.get_asset_check_evaluations()
                 return evaluation
 
-            first = tick(delivered=5, retried=0, quarantined=0, pending=3, held=1)
+            first = tick(delivered=5, retried=0, quarantined=0, pending=3)
             self.assertTrue(first.passed)
             self.assertEqual(first.severity, dagster.AssetCheckSeverity.WARN)
-            grown = tick(delivered=0, retried=2, quarantined=0, pending=6, held=1)
+            grown = tick(delivered=0, retried=2, quarantined=0, pending=6)
             self.assertFalse(grown.passed)
             self.assertEqual(grown.metadata["why"].value, "pending grew from 3 to 6")
-            drained = tick(delivered=6, retried=0, quarantined=0, pending=0, held=1)
+            drained = tick(delivered=6, retried=0, quarantined=0, pending=0)
             self.assertTrue(drained.passed)
         latest = instance.get_latest_materialization_event(key)
         self.assertEqual(outbox.reported_summary(latest.asset_materialization.metadata)["delivered"], 6)

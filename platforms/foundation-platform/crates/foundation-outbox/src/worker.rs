@@ -102,7 +102,6 @@ impl OutboxWorker {
             .bind(self.config.batch_size)
             .bind(self.worker_id)
             .bind(lease_seconds)
-            .bind(&self.config.held_event_types)
             .fetch_all(&mut *tx)
             .await
             .map_err(|error| PublishError::Infrastructure(error.to_string()))?
@@ -296,7 +295,6 @@ impl OutboxSql {
                     WHERE published_at IS NULL
                       AND retry_count < $1
                       AND (lease_until IS NULL OR lease_until <= now())
-                      AND NOT (type = ANY($5::text[]))
                     ORDER BY occurred_at
                     LIMIT $2
                     FOR UPDATE SKIP LOCKED
