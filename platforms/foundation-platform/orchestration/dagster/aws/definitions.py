@@ -330,16 +330,22 @@ def in_selection(results, context, unjudged=None):
                                severity=AssetCheckSeverity.WARN, metadata={alerts.NOT_JUDGED: unjudged})
 
 
-def freshness_policy(lane):
+def freshness_policy(lane, entry=None):
     """A collector's freshness: its asset fails when no run read its source to the end in time. Every such run
     materializes, changed or not (collector() below). In time is the days its source contract states (`freshness`, a
     window from the last materialization), else its beat: the run of each beat has materialized by the next one
     (Dagster's cron policy, a deadline at each beat and a lower bound of the beat's smallest interval). W134,
-    coordinator 2026-12-10: 18 of the 19 collectors stated no freshness, so one that stopped running failed nothing. A
-    load has none: it runs when its inputs change, and alerts.py holds it to them (judge_behind). dagster 1.13
-    freshness_evaluator.py; alerts.py posts a FAIL."""
+    coordinator 2026-12-10: 18 of the 19 collectors stated no freshness, so one that stopped running failed nothing.
+
+    A load runs when its inputs change, so its age alone says nothing, and alerts.py holds it to its inputs
+    (judge_behind, which also counts one never made though its inputs were). A load whose job entry `entry` states how
+    often its outcome changes (`expected_outcome.changes_within_hours`: its sources change that often) is also held to
+    that window, so a served output whose inputs stop moving altogether is late too (coordinator 2026-12-16, W136: a
+    served output had no producer for 20 days and nothing noticed). A load that states none (a by-PNU bake, root
+    ADR-0444) has the behind judge alone. dagster 1.13 freshness_evaluator.py; alerts.py posts a FAIL."""
     if collect_lane.started_by_inputs(lane):
-        return None
+        hours = ((entry or {}).get("expected_outcome") or {}).get("changes_within_hours")
+        return FreshnessPolicy.time_window(fail_window=datetime.timedelta(hours=hours)) if hours else None
     days = collect_lane.freshness_days(lane)
     if days is not None:
         return FreshnessPolicy.time_window(fail_window=datetime.timedelta(days=days))
@@ -636,6 +642,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     """The assets, the automation sensor and the job of lane `job_id`. A lane by edition's tables commit its exports
     (edition_lane.py): they depend on those, and its inputs are its editions'."""
     load = collect_lane.started_by_inputs(lane)
+    job_entry = next((entry for entry in collect_lane.all_jobs(job_list) if entry["id"] == job_id), None)
     keys = lane_keys(job_id, lane, declaration or {"lanes": {}})
     key = keys[0]
     group = collect_lane.kind(job_id, lane, job_list)
@@ -707,7 +714,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                   automation_condition=start_condition(lane, key if each == key else None,
                                                                        each if load and each != key else None),
                                   code_version=collect_lane.asset_code_version(lane, each, cuts.get(each)),
-                                  freshness_policy=freshness_policy(lane),
+                                  freshness_policy=freshness_policy(lane, job_entry),
                                   metadata={"handover": lane["handover"], "command": lane["command"]})
                         for each in keys],
                  check_specs=[AssetCheckSpec(READY, asset=key, description=(
