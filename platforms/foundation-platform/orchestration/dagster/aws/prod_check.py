@@ -14,6 +14,10 @@ artifact, where a worker reads them with gh.
 - aws-describe: the platform cluster's services (desired, running and pending counts, rollout states, task
   definition), the CloudWatch alarms in ALARM and Cost Anomaly Detection's monitors and subscriptions (a subscriber
   by its kind alone). No arguments.
+- cost: Cost Explorer's unblended cost of the account in USD (W136, the owner asks for it often): the last 30 days by
+  service, largest first, then their total; this month to date; Cost Explorer's forecast for the rest of the month and
+  the month's end it makes (to date + forecast). The days are UTC, today excluded (Cost Explorer's end is exclusive).
+  No arguments.
 - rightsizing: the account's Compute Optimizer enrollment, then Compute Optimizer's recommendation for every ECS service
   on Fargate in the Region (contract sizing; root ADR-0574's size source): its finding and reasons, its performance
   risk, its current task size and scaling, the utilization it read and each recommended size with its monthly saving.
@@ -167,6 +171,46 @@ def aws_describe(args, context):
             if not answer.get("NextPageToken"):
                 break
             request["NextPageToken"] = answer["NextPageToken"]
+
+
+def cost(args, context):
+    """The account's unblended cost in USD: 30 days by service, the month to date, the month's forecast (module docstring)."""
+    ce = context.client("ce")
+    today = datetime.datetime.fromtimestamp(context.now(), tz=datetime.timezone.utc).date()
+    since = today - datetime.timedelta(days=30)
+    month = today.replace(day=1)
+    following = (month + datetime.timedelta(days=32)).replace(day=1)
+
+    def usage(start, group):
+        """{service or "total": USD} summed over Cost Explorer's monthly buckets of [start, today), every page."""
+        request = {"TimePeriod": {"Start": start.isoformat(), "End": today.isoformat()}, "Granularity": "MONTHLY",
+                   "Metrics": ["UnblendedCost"]}
+        if group:
+            request["GroupBy"] = [{"Type": "DIMENSION", "Key": "SERVICE"}]
+        sums = {}
+        while True:
+            answer = ce.get_cost_and_usage(**request)
+            for bucket in answer["ResultsByTime"]:
+                cells = ([(item["Keys"][0], item["Metrics"]) for item in bucket.get("Groups", [])] if group
+                         else [("total", bucket["Total"])])
+                for key, metrics in cells:
+                    sums[key] = sums.get(key, 0.0) + float(metrics["UnblendedCost"]["Amount"])
+            if not answer.get("NextPageToken"):
+                return sums
+            request["NextPageToken"] = answer["NextPageToken"]
+
+    services = usage(since, group=True)
+    for service, usd in sorted(services.items(), key=lambda item: -item[1]):
+        yield {"service": service, "usd_30d": round(usd, 2)}
+    yield {"total_30d_usd": round(sum(services.values()), 2), "from": since.isoformat(), "to": today.isoformat()}
+    # On the 1st the month has no day before today: nothing to date.
+    to_date = usage(month, group=False).get("total", 0.0) if today > month else 0.0
+    yield {"month_to_date_usd": round(to_date, 2), "from": month.isoformat(), "to": today.isoformat()}
+    forecast = ce.get_cost_forecast(TimePeriod={"Start": today.isoformat(), "End": following.isoformat()},
+                                    Metric="UNBLENDED_COST", Granularity="MONTHLY")
+    rest = float(forecast["Total"]["Amount"])
+    yield {"forecast_rest_of_month_usd": round(rest, 2), "month_end_usd": round(to_date + rest, 2),
+           "to": following.isoformat()}
 
 
 def rightsizing(args, context):
@@ -545,6 +589,7 @@ def load_test(args, context):
 CHECKS = {
     "aws-describe": (aws_describe, ()),
     "rightsizing": (rightsizing, ()),
+    "cost": (cost, ()),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
     "metric-stats": (metric_stats, ("namespace", "metric", "dimensions", "stats", "minutes", "period")),

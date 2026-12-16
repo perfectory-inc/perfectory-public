@@ -3252,6 +3252,7 @@
     "names": {
       "aws-describe": { "cpu": 256, "memory": 512 },
       "rightsizing": { "cpu": 256, "memory": 512 },
+      "cost": { "cpu": 256, "memory": 512 },
       "dagster-runs": { "cpu": 256, "memory": 512 },
       "logs-query": { "cpu": 256, "memory": 512 },
       "metric-stats": { "cpu": 256, "memory": 512 },
