@@ -29,10 +29,8 @@ rules:
         # The module itself and its tests.
         - /platforms/foundation-platform/scripts/ops/r2_object.py
         - /platforms/foundation-platform/orchestration/tests/test_shape_ledger_check.py
-        # Its two callers on 2026-12-03 and the release inputs that ship it to them.
+        # Its one caller left (parcel-promotions-publish and the host's release inputs left with the host, SSOT 19).
         - /platforms/foundation-platform/scripts/ops/shape-ledger-check.py
-        - /platforms/foundation-platform/scripts/ops/parcel-promotions-publish.py
-        - /platforms/foundation-platform/config/deploy-steps.contract.json
         # This rule.
         - /tools/semgrep/rules/r2-object-retires-with-the-host.yml
     pattern-regex: \br2_object\b

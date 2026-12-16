@@ -706,10 +706,6 @@
    "SC1072": 1,
    "SC1073": 1,
    "SC1133": 1
-  },
-  "tools/semgrep/rules/root-python-runs-isolated.sh": {
-   "SC2034": 1,
-   "SC2154": 6
   }
  },
  "squawk": {}

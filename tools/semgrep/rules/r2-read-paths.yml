@@ -79,14 +79,13 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      Spells an s3a or S3FileIO retry/HTTP-client key outside lakehouse_engine and
-      lakehouse_object_store; they build it from the engine contract's r2_read — root ADR-0261.
+      Spells an s3a or S3FileIO retry/HTTP-client key outside lakehouse_engine; it builds it from
+      the engine contract's r2_read — root ADR-0261.
     paths:
-      # lakehouse_engine spells the S3FileIO catalog settings and the s3a retry; lakehouse_object_store
-      # applies the s3a settings. Tests assert those keys, so they may name them.
+      # lakehouse_engine spells the S3FileIO catalog settings and the s3a retry. Tests assert those keys,
+      # so they may name them.
       exclude:
         - /platforms/foundation-platform/infra/lakehouse/spark/jobs/lakehouse_engine.py
-        - /platforms/foundation-platform/infra/lakehouse/spark/jobs/lakehouse_object_store.py
         - "**/tests/**"
         - "**/test_*.py"
     patterns:

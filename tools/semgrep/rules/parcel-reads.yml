@@ -58,9 +58,6 @@ rules:
       exclude:
         # The owner of the predicate.
         - "/platforms/foundation-platform/infra/lakehouse/spark/jobs/platform_contracts.py"
-        # Industrial-complex boundaries are not parcel rows: their current row also requires the
-        # official boundary kind, which no contract predicate states yet.
-        - "/platforms/foundation-platform/infra/lakehouse/spark/jobs/industrial_complex_boundaries_silver_to_postgis_handoff.py"
     pattern-either:
       - patterns:
           - pattern-either:
