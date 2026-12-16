@@ -524,6 +524,8 @@ def check_table_health(paths, totals, read=lakehouse, latest=last_evaluations, p
             if (snapshot is not None and previous is not None and previous[1].get("snapshot_id") == str(snapshot)
                     and previous[1].get("rules") == fingerprint):
                 passed, values = previous
+                if check == KEY_UNIQUE and not passed:
+                    severity = table_health.key_severity(values, previous)
                 publish(physical, check, passed, severity,
                         {name: value for name, value in values.items() if name != RESTATED_FROM})
                 outcome(totals, passed, severity == "ERROR", f"{contract['id']} {check} (unchanged since snapshot {snapshot})")
@@ -548,6 +550,8 @@ def check_table_health(paths, totals, read=lakehouse, latest=last_evaluations, p
                                               inputs(physical) if inputs and check == ROWS_BY_SIDO else None)
             if check == ROWS_BY_SIDO:
                 findings["renumbering"] = renumbering
+            if check == KEY_UNIQUE and not passed:
+                severity = table_health.key_severity(findings, previous)
             publish(physical, check, passed, severity,
                     {"contract": contract["id"], **findings, "acceptance_gate": HEALTH_GATES[check],
                      "snapshot_id": "none" if snapshot is None else str(snapshot), "rules": fingerprint})

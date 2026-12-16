@@ -751,9 +751,9 @@
       "type": "custom",
       "engine": "foundation",
       "dimension": "uniqueness",
-      "severity": "warning",
+      "severity": "error",
       "description": "Of a Lakekeeper table's current rows (its contract's current_rows_sql), the keys two or more rows share: the contract's current-row key, or in a table that keeps every row tied as newest, the whole row. Declared on every table by its data contract (duplicateValues), judged after each load that changed it.",
-      "businessImpact": "The Dagster asset check fails (WARN: a reader still reads the rows) and shows the duplicated keys.",
+      "businessImpact": "The Dagster asset check fails. With ERROR (it blocks what reads the table) when the load made the table share more keys than its previous evaluation did, a clean one sharing none; with WARN when the shared keys were there already (the table's first evaluation or since), so they show without stopping readers (table_health.key_severity).",
       "authoritativeDefinitions": [
         {
           "type": "decision",
@@ -769,7 +769,7 @@
             "measure": "the keys two or more current rows share",
             "mustBeLessOrEqualTo": 0,
             "unit": "keys",
-            "reason": "A reader that needs one row per key cannot choose between two (platform_contracts.current_rows_sql keeps ties for a check to count): any shared key is a defect of the load. A warning until the first evaluations of every table show where ties stand today (2026-12-15, no measurement yet)."
+            "reason": "A reader that needs one row per key cannot choose between two (platform_contracts.current_rows_sql keeps ties for a check to count): any shared key is a defect of the load. ERROR since 2026-12-16 where the previous verdict was clean (first verdicts after #2426: 15 of 24 tables judged clean; 9 land and unit price tables failed on commit runs that changed nothing, which #2458 skips), WARN for keys a table already shared."
           }
         }
       }
