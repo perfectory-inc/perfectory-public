@@ -389,13 +389,31 @@ fn the_sources_are_the_method_lists_place_sources() -> anyhow::Result<()> {
     );
     let line = serde_json::json!(
         {"method": "hub_register_key", "kind": "official", "version": 1, "stage": "pnu"});
-    let entry = serde_json::json!({"source": "a", "table": "silver.a", "row_key": "k",
+    let entry = serde_json::json!({"source": "a", "table": "silver.a",
         "code": "c", "recipe": "hub_register_key", "vintage": null, "panel": "gold.p",
         "document": [["f", "c"]]});
     let with = |line: serde_json::Value, entries: Vec<serde_json::Value>| serde_json::json!({"link_methods": [line], "place_sources": entries});
+    let key = |_: &str| Ok(vec!["k".to_owned(), "c".to_owned()]);
+    let parsed = parse_place_sources(&with(line.clone(), vec![entry.clone()]), &key)?;
     assert_eq!(
-        parse_place_sources(&with(line.clone(), vec![entry.clone()]))?.len(),
-        1
+        parsed[0].row_key,
+        ["k", "c"],
+        "the key is the table's, in order"
+    );
+    // A key the table contract does not give, or one of no plain column, is refused.
+    assert!(parse_place_sources(
+        &with(line.clone(), vec![entry.clone()]),
+        &|_| anyhow::bail!("no")
+    )
+    .is_err());
+    assert!(
+        parse_place_sources(&with(line.clone(), vec![entry.clone()]), &|_| Ok(vec![])).is_err()
+    );
+    assert!(
+        parse_place_sources(&with(line.clone(), vec![entry.clone()]), &|_| Ok(vec![
+            "k; x".to_owned()
+        ]))
+        .is_err()
     );
     let changed = |field: &str, value: serde_json::Value| {
         let mut changed = entry.clone();
@@ -427,7 +445,7 @@ fn the_sources_are_the_method_lists_place_sources() -> anyhow::Result<()> {
         ),
         with(line, vec![]),
     ] {
-        assert!(parse_place_sources(&refused).is_err(), "{refused}");
+        assert!(parse_place_sources(&refused, &key).is_err(), "{refused}");
     }
     Ok(())
 }
@@ -543,7 +561,8 @@ fn every_source_names_columns_its_silver_table_declares() -> anyhow::Result<()> 
         let silver =
             table(&source.table).with_context(|| format!("{} is no table", source.table))?;
         let declared = |column: &str| silver.columns.iter().any(|each| each.name == column);
-        let mut named = vec![source.row_key.as_str(), source.code.as_str()];
+        let mut named: Vec<&str> = source.row_key.iter().map(String::as_str).collect();
+        named.push(source.code.as_str());
         named.extend(source.vintage.as_deref());
         named.extend(source.document.iter().map(|(_, column)| column.as_str()));
         for column in named {
@@ -561,5 +580,77 @@ fn every_source_names_columns_its_silver_table_declares() -> anyhow::Result<()> 
             source.panel
         );
     }
+    Ok(())
+}
+
+/// A source keyed by more than its code joins its key columns, places a key once, and keeps every
+/// current row of a key as a document: the transfer history repeats a key within a release (its
+/// contract keeps ties), so both lines reach the panel.
+#[test]
+fn a_key_of_several_columns_is_placed_once_and_each_tied_row_is_a_document() -> anyhow::Result<()> {
+    let history = place_sources()?
+        .into_iter()
+        .find(|source| source.source == "land_transfer_history")
+        .context("the method list names no transfer history source")?;
+    assert_eq!(history.row_key, ["pnu", "transfer_history_seq"]);
+    let connection = connection()?;
+    connection.execute_batch(
+        "CREATE TABLE silver_land_transfer_history (pnu VARCHAR, transfer_history_seq BIGINT, \
+           source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMPTZ, row_state VARCHAR, \
+           data_reference_date VARCHAR, parcel_history_seq VARCHAR, reason_code VARCHAR, reason VARCHAR, \
+           moved_at VARCHAR, erased_at VARCHAR, land_category VARCHAR, area_m2 DOUBLE, closure_seq VARCHAR); \
+         INSERT INTO silver_land_transfer_history VALUES \
+           ('9999910200100080000', 1, 's', TIMESTAMPTZ '2099-12-01 00:00:00+00', NULL, '2099-09-01', \
+            '2', '20', '분할', '2099-01-02', NULL, '대', 10.0, NULL), \
+           ('9999910200100080000', 1, 's', TIMESTAMPTZ '2099-12-01 00:00:00+00', NULL, '2099-09-01', \
+            '1', '10', '신규등록', '2099-01-01', NULL, '대', 20.0, NULL), \
+           ('9999910200100080000', 2, 's', TIMESTAMPTZ '2099-12-01 00:00:00+00', NULL, '2099-09-01', \
+            '1', '30', '지목변경', '2099-03-01', NULL, '공장용지', 10.0, NULL);",
+    )?;
+    load_shared(&connection, &Source::Local, None)?;
+    assert_eq!(
+        parts(&connection, &Source::Local, &history)?,
+        Some((vec!["99".to_owned()], false)),
+        "its code is a key column, so a key lies in one 시도"
+    );
+    let loaded = load_source(&connection, &Source::Local, Part::Sido("99"), &history)?;
+    assert_eq!(
+        (loaded.current_rows, loaded.rows, loaded.tied_keys),
+        (3, 2, 1)
+    );
+    place(&connection, &methods(), &history)?;
+    let keys: Vec<String> = connection
+        .prepare("SELECT row_key FROM link_rows ORDER BY row_key")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    assert_eq!(keys, ["9999910200100080000/1", "9999910200100080000/2"]);
+    panel(&connection, &history)?;
+    let (count, json): (i64, String) = connection.query_row(
+        "SELECT row_count, documents_json FROM panel_rows WHERE place_id = 'c'",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert_eq!(count, 3, "every current row is a document");
+    let documents: serde_json::Value = serde_json::from_str(&json)?;
+    let lines: Vec<(Option<i64>, Option<&str>)> = documents
+        .as_array()
+        .context("a list")?
+        .iter()
+        .map(|document| {
+            (
+                document["history_seq"].as_i64(),
+                document["parcel_history_seq"].as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            (Some(1), Some("1")),
+            (Some(1), Some("2")),
+            (Some(2), Some("1"))
+        ],
+        "by key, then by document"
+    );
     Ok(())
 }

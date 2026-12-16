@@ -1,9 +1,10 @@
 //! Placing the rows of every source the method list names, in the three steps of root ADR-0646.
 //!
 //! The sources are the method list's `place_sources` (`parcel-lineage.contract.json`): each names
-//! its Silver table, its row key, the column of its own code, its step-1 recipe, the column of its
-//! own date and the panel its documents join. One engine places them all, one source at a time; no
-//! source has code of its own.
+//! its Silver table, the column of its own code, its step-1 recipe, the column of its own date and
+//! the panel its documents join. Its row key is its table contract's key (§2.1: the key columns
+//! joined in their declared order), named nowhere else. One engine places them all, one source at a
+//! time; no source has code of its own.
 //!
 //! 1. **The source's PNU** (§1): the source's own code made a PNU by its recipe (a `pnu` line of the
 //!    method list), as it is. No crosswalk rewrites it toward the served edition: that is the
@@ -154,8 +155,8 @@ pub struct PlaceSource {
     pub source: String,
     /// Its Silver table.
     pub table: String,
-    /// The column of its row key.
-    pub row_key: String,
+    /// The columns of its row key: its table contract's key, in order (§2.1).
+    pub row_key: Vec<String>,
     /// The column of its own code.
     pub code: String,
     /// Its step-1 recipe: a `pnu` line of the method list this engine knows.
@@ -168,6 +169,30 @@ pub struct PlaceSource {
     pub document: Vec<(String, String)>,
 }
 
+impl PlaceSource {
+    /// The row key as one text: the one key column as it is, else the key columns joined by `/` in
+    /// their declared order (§2.1).
+    fn key_sql(&self) -> String {
+        match self.row_key.as_slice() {
+            [one] => one.clone(),
+            columns => format!(
+                "concat_ws('/', {})",
+                columns
+                    .iter()
+                    .map(|column| format!("CAST({column} AS VARCHAR)"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        }
+    }
+
+    /// Whether its own code is one of its key columns: then every row of a key holds the same code,
+    /// so a key lies in one 시도 ([`Part`]).
+    fn keyed_by_code(&self) -> bool {
+        self.row_key.contains(&self.code)
+    }
+}
+
 /// The sources the contract's `place_sources` names, in its order.
 ///
 /// # Errors
@@ -176,7 +201,27 @@ pub fn place_sources() -> anyhow::Result<Vec<PlaceSource>> {
     parse_place_sources(
         &serde_json::from_str(METHODS_CONTRACT)
             .context("parcel-lineage.contract.json is not JSON")?,
+        &contract_key,
     )
+}
+
+/// `table`'s key as its table contract declares it: the columns whose newest rows are current.
+///
+/// # Errors
+/// No table contract names `table`, or it keeps no latest row per key.
+pub fn contract_key(table: &str) -> anyhow::Result<Vec<String>> {
+    let contract = lakehouse_domain::industrial_complex_lakehouse_contracts()
+        .iter()
+        .find(|contract| contract.table_name == table)
+        .with_context(|| format!("no table contract names {table}"))?;
+    match &contract.row_versions {
+        lakehouse_domain::LakehouseRowVersions::LatestPerKey(latest) => Ok(latest
+            .key
+            .iter()
+            .map(|column| (*column).to_owned())
+            .collect()),
+        _ => anyhow::bail!("{table} keeps no latest row per key: it has no row key to place by"),
+    }
 }
 
 /// A plain name: lower-case letters, digits and `_`, optionally `<namespace>.<table>`.
@@ -197,11 +242,16 @@ fn plain(name: &str, dotted: bool) -> bool {
 
 /// `contract`'s `place_sources`.
 ///
+/// Each source's row key is `key_of` its table ([`contract_key`]).
+///
 /// # Errors
 /// The list is missing or empty, two entries share a source, a name is not plain, a recipe is no
 /// official `pnu` line of `link_methods` with a positive version or one this engine does not know,
-/// or a document is empty.
-pub fn parse_place_sources(contract: &serde_json::Value) -> anyhow::Result<Vec<PlaceSource>> {
+/// a document is empty, or `key_of` refuses a table or gives a key of no plain column.
+pub fn parse_place_sources(
+    contract: &serde_json::Value,
+    key_of: &dyn Fn(&str) -> anyhow::Result<Vec<String>>,
+) -> anyhow::Result<Vec<PlaceSource>> {
     let listed = contract["place_sources"]
         .as_array()
         .filter(|listed| !listed.is_empty())
@@ -264,9 +314,15 @@ pub fn parse_place_sources(contract: &serde_json::Value) -> anyhow::Result<Vec<P
                 }
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
+        let table = text(entry, "table", true)?;
+        let row_key = key_of(&table)?;
+        ensure!(
+            !row_key.is_empty() && row_key.iter().all(|column| plain(column, false)),
+            "{table}'s key {row_key:?} is no list of plain columns"
+        );
         sources.push(PlaceSource {
-            table: text(entry, "table", true)?,
-            row_key: text(entry, "row_key", false)?,
+            table,
+            row_key,
             code: text(entry, "code", false)?,
             recipe: PlaceMethod {
                 name,
@@ -301,10 +357,11 @@ pub struct Loaded {
     /// Current rows read: of the whole table, or of its part alone for a source keyed by its
     /// code ([`Part`]).
     pub current_rows: u64,
-    /// Row keys kept (one row each; a key's tied current rows count once).
+    /// Row keys kept: one link each (a key's tied current rows count once; each is a document).
     pub rows: u64,
-    /// Row keys whose current rows tie (a contract may keep ties): the first by its code, then
-    /// the newest by its date, then by its extraction, then by its document wins.
+    /// Row keys of the part whose current rows tie (a contract may keep ties): the key is placed by
+    /// the first by its code, then the newest by its date, then by its extraction, then by its
+    /// document; every tied row is a document of the place.
     pub tied_keys: u64,
     /// Current rows whose own date column holds no date: they are dated by their extraction.
     pub undated_rows: u64,
@@ -321,7 +378,7 @@ impl std::ops::AddAssign for Loaded {
 
 /// Which rows of a source one [`load_source`] reads.
 ///
-/// A source whose row key is its code (`row_key == code`) holds every row of a key in one 시도,
+/// A source whose own code is a key column ([`PlaceSource::keyed_by_code`]) holds every row of a key in one 시도,
 /// so its parts are read one at a time and the filter reaches the table's scan, before its
 /// current rows are chosen: a table sorted by its code skips the row groups of other 시도. Another
 /// source's current rows are chosen over the nation first, then filtered, since a key's rows may
@@ -456,7 +513,7 @@ pub fn parts(
     source: &Source<'_>,
     place: &PlaceSource,
 ) -> anyhow::Result<Option<(Vec<String>, bool)>> {
-    if place.row_key != place.code {
+    if !place.keyed_by_code() {
         return Ok(None);
     }
     let code = &place.code;
@@ -473,11 +530,12 @@ pub fn parts(
     Ok(Some((sido, !other.is_empty())))
 }
 
-/// Reads `place`'s current rows at `source` into `source_rows`, one row a key.
+/// Reads `place`'s current rows at `source`: each into `source_document_rows`, and one a key into
+/// `source_rows`, which steps 1 and 2 place.
 ///
-/// A row holds its key, its 시도 (the first two digits of its code), its code, its date and its
-/// document columns (`d0`, `d1`, … in the document's order); only the rows whose own code lies in
-/// `part` ([`Part`]).
+/// A document row holds its key, its 시도 (the first two digits of its code), its code, its date,
+/// its extraction and its document columns (`d0`, `d1`, … in the document's order); a placed row its
+/// key, 시도, code and date. Only the rows whose own code lies in `part` ([`Part`]).
 ///
 /// A row's date (§0) is its own date column, read as a date or as `YYYYMMDD`, else the Seoul day of
 /// `ingested_at_utc`, the extraction of its Bronze.
@@ -491,7 +549,8 @@ pub fn load_source(
     place: &PlaceSource,
 ) -> anyhow::Result<Loaded> {
     let filter = part.filter(&place.code)?;
-    let mut columns: Vec<&str> = vec![&place.row_key, &place.code, "ingested_at_utc"];
+    let mut columns: Vec<&str> = place.row_key.iter().map(String::as_str).collect();
+    columns.extend([place.code.as_str(), "ingested_at_utc"]);
     columns.extend(place.vintage.as_deref());
     for (_, column) in &place.document {
         columns.push(column);
@@ -523,15 +582,19 @@ pub fn load_source(
         .map(|at| format!(", d{at}"))
         .collect::<Vec<_>>()
         .concat();
-    let (key, code) = (&place.row_key, &place.code);
+    let (key, code) = (place.key_sql(), &place.code);
     let rows = format!(
         "SELECT {key} AS row_key, coalesce(substr({code}, 1, 2), '') AS scope, {code} AS code, \
            {vintage} AS vintage_date, ingested_at_utc AS extracted_at_utc, {documents} \
          FROM ({current}) WHERE {filter}"
     );
+    // Every current row of the part is a document (a contract that keeps ties keeps every tied row
+    // current: a parcel's many designations, owners or repeated history lines); the key is placed
+    // once, by its first row.
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE source_rows AS \
-         SELECT row_key, scope, code, vintage_date{listed} FROM ({rows}) \
+        "CREATE OR REPLACE TABLE source_document_rows AS {rows}; \
+         CREATE OR REPLACE TABLE source_rows AS \
+         SELECT row_key, scope, code, vintage_date FROM source_document_rows \
          QUALIFY row_number() OVER (PARTITION BY row_key \
            ORDER BY code, vintage_date DESC, extracted_at_utc DESC{listed}) = 1;"
     ))?;
@@ -540,10 +603,8 @@ pub fn load_source(
         rows: count(connection, "SELECT count(*) FROM source_rows")?,
         tied_keys: count(
             connection,
-            &format!(
-                "SELECT count(*) FROM (SELECT {key} FROM source_current \
-                 GROUP BY ALL HAVING count(*) > 1)"
-            ),
+            "SELECT count(*) FROM (SELECT row_key FROM source_document_rows \
+             GROUP BY row_key HAVING count(*) > 1)",
         )?,
         undated_rows: match &own {
             Some(own) => count(
@@ -567,7 +628,7 @@ fn current_of(
     place: &PlaceSource,
     columns: &[&str],
 ) -> anyhow::Result<String> {
-    if part == Part::Nation || place.row_key != place.code {
+    if part == Part::Nation || !place.keyed_by_code() {
         return current_rows(connection, source, &place.table, columns, "source_current");
     }
     let local = place.table.replace('.', "_");
@@ -738,8 +799,9 @@ pub fn ensure_no_pnu_column(connection: &Connection, relations: &[&str]) -> anyh
 
 /// Step 3 (§3): `panel_rows`, the documents of `source`'s rows on each place id.
 ///
-/// One list a place id, in the order of the rows' keys, each document with the method that placed
-/// it (`scope`, `source`, `place_id`, `row_count`, `documents_json`).
+/// One list a place id, in the order of the rows' keys (a key's tied rows by their documents), each
+/// document with the method that placed its key (`scope`, `source`, `place_id`, `row_count`,
+/// `documents_json`).
 ///
 /// # Errors
 /// [`ensure_no_pnu_column`] refuses a relation, or `DuckDB` refuses a statement.
@@ -752,9 +814,13 @@ pub fn panel(connection: &Connection, source: &PlaceSource) -> anyhow::Result<()
         "CREATE OR REPLACE VIEW place_links AS \
            SELECT source, scope, row_key, place_id, method, method_kind FROM link_rows \
            WHERE place_id IS NOT NULL; \
-         CREATE OR REPLACE VIEW source_documents AS SELECT row_key, {columns} FROM source_rows;"
+         CREATE OR REPLACE VIEW source_documents AS SELECT row_key, {columns} FROM source_document_rows;"
     ))?;
     ensure_no_pnu_column(connection, &STEP_THREE_RELATIONS)?;
+    let columns_of_t = (0..source.document.len())
+        .map(|at| format!("t.d{at}"))
+        .collect::<Vec<_>>()
+        .join(", ");
     let fields = source
         .document
         .iter()
@@ -766,7 +832,7 @@ pub fn panel(connection: &Connection, source: &PlaceSource) -> anyhow::Result<()
         "CREATE OR REPLACE TABLE panel_rows AS \
          SELECT l.scope, l.source, l.place_id, count(*) AS row_count, \
            to_json(list({{{fields}'method': l.method, 'method_kind': l.method_kind}} \
-             ORDER BY t.row_key))::VARCHAR AS documents_json \
+             ORDER BY t.row_key, {columns_of_t}))::VARCHAR AS documents_json \
          FROM place_links l JOIN source_documents t USING (row_key) \
          GROUP BY l.scope, l.source, l.place_id;"
     ))?;

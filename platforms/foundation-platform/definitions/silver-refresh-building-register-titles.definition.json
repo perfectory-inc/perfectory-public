@@ -98,8 +98,7 @@
       ],
       "source_slugs": [
         "hubgokr__building_register_main"
-      ],
-      "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; subdivision convergence tracked by ADR-0288"
+      ]
     },
     {
       "from": "reference-legal-dong-code-change",
