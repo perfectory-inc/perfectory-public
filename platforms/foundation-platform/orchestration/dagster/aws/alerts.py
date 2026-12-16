@@ -16,7 +16,8 @@ that is not fresh:
 - a load behind its inputs for a day (Dagster's stale status, the UI's "Unsynced": an input's data version moved past
   the one its last materialization read, and no materialization of it followed for BEHIND_FOR; read every BEHIND_EVERY).
   A load runs when its inputs change, so its age says nothing; that it has not caught up does (coordinator 2026-12-10:
-  a lane that stops running alerts within a day);
+  a lane that stops running alerts within a day). A load never made though an input was is behind since then
+  (never_made, coordinator 2026-12-16);
 - a sensor or schedule of this location whose stored state differs from its code's: stopped by hand while its code runs
   it, or the other way round. The contract's `paused` is the only stop switch (a paused lane has no sensor here), so a
   hand-stop is drift (coordinator 2026-12-10: it shows up within a day instead of six). It ends when the two agree
@@ -422,6 +423,9 @@ def behind_loads(instance, asset_graph):
     for key in keys:
         latest = latest_of.get(key)
         if latest is None:
+            name = never_made(instance, asset_graph, key, lanes)
+            if name is not None:
+                found[key.to_user_string()] = (name, float("-inf"))
             continue
         if not waited(latest) and (resolver.get_status(key) != StaleStatus.STALE or all(
                 cause.category == StaleCauseCategory.DEPENDENCIES for cause in resolver.get_stale_causes(key))):
@@ -433,6 +437,20 @@ def behind_loads(instance, asset_graph):
         if name in lanes and collect_lane.started_by_inputs(lanes[name]):
             found[key.to_user_string()] = (name, record.timestamp if record is not None else float("-inf"))
     return found
+
+
+def never_made(instance, asset_graph, key, lanes):
+    """The lane of load table `key` that no run ever materialized though one of its inputs was, None otherwise: behind
+    since its inputs were made. A lane whose first run never comes (its automation never asks, or every run fails before
+    it reports) was skipped here, so a served output with no running producer alerted nothing (coordinator 2026-12-16,
+    W136). Its lane is the asset's op (a lane's multi_asset is named by its job id); a paused lane is stopped on purpose
+    (contract `paused`, the only stop switch) and is not judged."""
+    name = asset_graph.get(key).assets_def.node_def.name
+    lane = lanes.get(name)
+    if lane is None or not collect_lane.started_by_inputs(lane) or lane.get("paused") is True:
+        return None
+    parents = asset_graph.get(key).parent_keys
+    return name if any(instance.get_latest_materialization_event(parent) is not None for parent in parents) else None
 
 
 def waited(entry):

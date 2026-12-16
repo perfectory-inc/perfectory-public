@@ -278,6 +278,67 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.assertIn("Lane recovered", self.texts()[-1])
         self.assertIn("caught up with its inputs", self.texts()[-1])
 
+    def test_a_load_never_made_though_its_input_was_is_behind_for_a_day_then_its_lanes_incident(self):
+        # Coordinator 2026-12-16, W136: a served output had no running producer for 20 days. A load whose first run never
+        # comes was skipped by the behind judge (no materialization to be behind with), so nothing alerted.
+        from dagster import Definitions, MaterializeResult, asset
+        from dagster._core.test_utils import freeze_time
+
+        @asset(name="x_collect")
+        def source():
+            return MaterializeResult()
+
+        @asset(name="x_load", deps=[source])
+        def table():
+            return MaterializeResult()
+
+        repository = Definitions(assets=[source, table]).get_repository_def()
+        start, hour = 1_800_000_000.0, 3600.0
+        with freeze_time(start):
+            cursor = self.tick(repository)
+            cursor = self.tick(repository, cursor)
+        self.assertEqual(self.texts(), [], "a load whose inputs were never made either is owed nothing")
+        with freeze_time(start + hour):
+            self.launch(source, "x_collect")
+            cursor = self.tick(repository, cursor)
+        with freeze_time(start + 24 * hour):
+            cursor = self.tick(repository, cursor)
+        self.assertEqual(self.texts(), [], "never made for less than a day since it was first read so is no incident")
+        with freeze_time(start + 26 * hour):
+            cursor = self.tick(repository, cursor)
+            [text] = self.texts()
+            self.assertIn("Lane is behind its inputs", text)
+            self.assertIn("lane `x_load` · asset `x_load`", text)
+            self.launch(table, "x_load")
+        with freeze_time(start + 27 * hour):
+            self.tick(repository, cursor)
+        self.assertIn("caught up with its inputs", self.texts()[-1])
+
+    def test_a_paused_load_never_made_is_stopped_on_purpose_and_no_incident(self):
+        from dagster import Definitions, MaterializeResult, asset
+        from dagster._core.test_utils import freeze_time
+
+        @asset(name="x_collect")
+        def source():
+            return MaterializeResult()
+
+        @asset(name="x_load", deps=[source])
+        def table():
+            return MaterializeResult()
+
+        paused = {"collect": {**CONTRACT["collect"], "lanes": {**CONTRACT["collect"]["lanes"],
+                                                              "x_load": {"started_by": "inputs", "paused": True}}}}
+        repository = Definitions(assets=[source, table]).get_repository_def()
+        start, hour = 1_800_000_000.0, 3600.0
+        with mock.patch.object(self.alerts.collect_lane, "contract", return_value=paused):
+            with freeze_time(start):
+                self.launch(source, "x_collect")
+                cursor = self.tick(repository)
+            for at in (2, 26, 50):
+                with freeze_time(start + at * hour):
+                    cursor = self.tick(repository, cursor)
+        self.assertEqual(self.texts(), [])
+
     def test_a_load_that_runs_but_stays_behind_its_moving_inputs_is_no_incident(self):
         from dagster import DataVersion, Definitions, MaterializeResult, asset
         from dagster._core.test_utils import freeze_time
