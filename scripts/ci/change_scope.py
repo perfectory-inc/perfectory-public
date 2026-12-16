@@ -915,12 +915,19 @@ def suite_answer(
 ) -> tuple[str, set[str], set[str], str]:
     """("all" or "some", test files, Node package directories, why). "some" with nothing selected
     runs nothing. Every event but a pull request, an unknown comparison, and a run-all input (the
-    toolchain, a workflow, xtask, this selector) answer "all"."""
+    toolchain, a workflow, xtask, this selector) answer "all"; so does the merge queue for a workspace the change
+    reaches (below)."""
     if decide_crates(contract, workspace, event, changed, members, {})[0] is None:
         return "all", set(), set(), decide_crates(contract, workspace, event, changed, members, {})[3]
     run, reason = decide_suites(contract, workspace, event, changed, members, reads)
     if not run:
         return "some", set(), set(), reason
+    # Presubmit affected, merge gate full (coordinator 2026-12-16): the merge queue is the last gate before main, and no
+    # static selection sees a path a test builds from a contract's value (#2491 broke main through one). A pull request
+    # stays narrowed; the queue runs every suite of a workspace the change reaches. Measured on the runner: the whole
+    # suite job took 9.6-14.0 min (seven scheduled runs, 2026-12-10..16), within the queue's longest jobs (12-14 min).
+    if event == "merge_group":
+        return "all", set(), set(), "the merge queue runs every suite of a workspace the change reaches"
     selected, nodes, why = select_suite_modules(workspace, changed or set(), tracked, graph())
     if selected is None:
         return "all", set(), set(), why

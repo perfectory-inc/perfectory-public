@@ -745,12 +745,19 @@ class SuiteModulesTest(unittest.TestCase):
             ("pull_request", {cs.SELECTOR}),
             ("push", {"platforms/ws/scripts/job.py"}),
             ("pull_request", None),
+            # The queue is the merge gate: every suite, whatever the selector would narrow to (#2491).
+            ("merge_group", {"platforms/ws/scripts/job.py"}),
         ):
             with self.subTest(event=event, changed=changed):
                 kind, tests, nodes, reason = cs.suite_answer(
                     contract, "platforms/ws", event, changed, members, set(), [], unreachable
                 )
                 self.assertEqual(kind, "all", reason)
+
+    def test_the_queue_still_skips_a_workspace_the_change_does_not_reach(self) -> None:
+        kind, tests, nodes, reason = cs.suite_answer(CratesTest.CONTRACT, "platforms/ws", "merge_group", {"docs/readme.md"},
+                                                     CratesTest.MEMBERS, set(), [], lambda: self.fail("no graph"))
+        self.assertEqual((kind, tests, nodes), ("some", set(), set()), reason)
 
     def test_documentation_and_rust_reach_no_suite(self) -> None:
         tests, nodes, _ = self.select({"platforms/ws/README.md", "platforms/ws/crates/a/src/lib.rs"})
