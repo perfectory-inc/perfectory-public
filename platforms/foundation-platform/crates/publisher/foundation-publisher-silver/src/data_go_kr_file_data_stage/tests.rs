@@ -10,11 +10,12 @@ use chrono::TimeZone as _;
 use foundation_publisher_core::acceptance_gates;
 use serde_json::json;
 
+use super::read::decode;
 use super::{
-    affected_filter, changes, check_edition_size, current, decode, edition_id, file_values,
-    follow_read, follow_record, keeps_editions, keeps_events, keyed, last_followed, link,
-    read_file, snapshot_of, staged_edition, Changes, FileDataSource, FileEntry, PlaceInputs,
-    PlaceLink, PlannedFile, ROWS_GATE, SHRINK_GATE,
+    affected_filter, changes, check_edition_size, current, edition_id, file_values, follow_read,
+    follow_record, keeps_editions, keeps_events, keyed, last_followed, link, read_file,
+    snapshot_of, staged_edition, Changes, FileDataSource, FileEntry, PlaceInputs, PlaceLink,
+    PlannedFile, ROWS_GATE, SHRINK_GATE,
 };
 use crate::{
     duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL},
