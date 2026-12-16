@@ -29,8 +29,6 @@ import unittest
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
-from types import SimpleNamespace
-from unittest import mock
 
 SPARK_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SPARK_DIR / "jobs"))
@@ -60,6 +58,9 @@ FACTORY_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duc
 COMPLEX_BOUNDARY_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests/"
                                "complex_boundary_first_load.rs::"
                                "a_complex_boundary_file_is_the_first_append_into_the_empty_table")
+ADMIN_BOUNDARY_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests/"
+                             "admin_boundary_first_load.rs::"
+                             "an_admin_boundary_round_is_the_first_append_into_the_empty_table")
 REGISTRY_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
                        "a_parcel_registry_step_is_the_first_append_into_the_empty_table")
 HISTORY_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs::"
@@ -71,8 +72,7 @@ CROSSWALK_FIRST_LOAD = ("rust:crates/publisher/foundation-publisher-silver/src/d
 # A table whose job writes it its own way: the test that loads its empty table, as module.Class.method.
 OWN_WRITERS = {
     "silver.industrial_complex_boundary": COMPLEX_BOUNDARY_FIRST_LOAD,
-    "silver.administrative_boundary": "test_silver_first_load_iceberg.AdministrativeBoundariesFirstLoadTest."
-                                        "test_the_first_snapshot_into_an_empty_table_is_one_commit",
+    "silver.administrative_boundary": ADMIN_BOUNDARY_FIRST_LOAD,
     "silver.map_edit_ledger": "test_silver_first_load_iceberg.MapEditLedgerFirstLoadTest."
                               "test_the_first_edits_into_an_empty_ledger_are_appended_once",
     # Each vintage's composition, compared into the table by the publisher (root ADR-0317 2026-12-10 addendum).
@@ -426,55 +426,6 @@ class MapEditLedgerFirstLoadTest(unittest.TestCase):
         self.assertEqual((appended, len(ledger)), (2, 2))
         self.assertEqual(common.append_to_ledger(self.spark, table, "complex", edits, "batch-2", now, unpinned)[0], 0)
         self.assertEqual(len(main_snapshots(self.spark, table)), 1, "the first edits are one commit")
-
-
-class _KeptSession:
-    """The test's session, handed to a job that stops its own when it is done."""
-
-    def __init__(self, spark):
-        self._spark = spark
-
-    def __getattr__(self, name):
-        return getattr(self._spark, name)
-
-    def stop(self):
-        pass
-
-
-@unittest.skipUnless(os.getenv("RUN_ICEBERG_TESTS") == "1", "requires the pinned Iceberg runtime")
-class AdministrativeBoundariesFirstLoadTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.spark, cls.directory = session("silver-first-load-administrative-boundaries")
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.spark.stop()
-        cls.directory.cleanup()
-
-    def test_the_first_snapshot_into_an_empty_table_is_one_commit(self):
-        import administrative_boundaries_handoff_to_silver as job
-
-        square = [[[127.1231, 36.1231], [127.1234, 36.1231], [127.1234, 36.1234], [127.1231, 36.1234], [127.1231, 36.1231]]]
-        geojson = {"type": "FeatureCollection", "features": [
-            {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": square},
-             "properties": {"EMD_CD": "99999101", "EMD_NM": "합성동", "SIGUNGU_CD": "99999", "SIGUNGU_NM": "합성구"}}]}
-        builder = mock.MagicMock()
-        for chained in ("appName", "config", "master"):
-            getattr(builder, chained).return_value = builder
-        builder.getOrCreate.return_value = _KeptSession(self.spark)
-        with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.object(job, "load_pyspark", return_value=SimpleNamespace(builder=builder)), \
-                mock.patch.object(job, "apply_catalog_settings", side_effect=lambda b, _catalog: b), \
-                mock.patch.object(job, "assert_catalog_env"):
-            source = Path(tmp) / "merged.geojson"
-            source.write_text(json.dumps(geojson), encoding="utf-8")
-            self.assertEqual(job.main(["--input", str(source), "--source-snapshot-id", "vworldkr__boundary_emd-99999",
-                                       "--source-record-id", "bronze/first.zip", "--iceberg-catalog-name", "proof",
-                                       "--allow-non-smoke-write"]), 0)
-        table = "`proof`.`silver`.`administrative_boundary`"
-        self.assertEqual(self.spark.table(table).count(), 1)
-        self.assertEqual(len(main_snapshots(self.spark, table)), 1, "the first snapshot is one commit")
 
 
 if __name__ == "__main__":

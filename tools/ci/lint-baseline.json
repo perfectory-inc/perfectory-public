@@ -289,9 +289,6 @@
   "platforms/foundation-platform/scripts/ops/readiness_report.py": {
    "PLW1510": 1
   },
-  "platforms/foundation-platform/scripts/tiles/admin-boundary/merge.py": {
-   "B007": 1
-  },
   "platforms/foundation-platform/tests/release_admission/test_foundation_release_admission.py": {
    "PLW1510": 2
   },
@@ -598,10 +595,6 @@
   },
   "platforms/foundation-platform/scripts/smoke/identity-foundation-signed-oidc.sh": {
    "SC2312": 5
-  },
-  "platforms/foundation-platform/scripts/tiles/admin-boundary/convert.sh": {
-   "SC2012": 1,
-   "SC2312": 2
   },
   "platforms/identity-platform/infra/zitadel/configure-zitadel.sh": {
    "SC2312": 2

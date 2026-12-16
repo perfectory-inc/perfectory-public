@@ -6,8 +6,6 @@ instead of storing its own copy:
 
 - `sigungu_crosswalk_view`: the 시군구 crosswalk the hub exports read (the projection file is its
   file form, `legal_dong_code_change_pairs.py` writes it);
-- `dong_predecessors`: which old 읍면동 each new one came from, for the administrative-boundary
-  id (`administrative_boundaries_handoff_to_silver.py`, ADR-0113 §9);
 - `leaf_pairs`: the 동·리 pairs the parcel lineage carries lots across
   (`parcel_lineage.dong_pairing_from_changes`);
 - `renumbered_into`: which code a parcel attribute keyed under one side of a renumbering is
@@ -148,45 +146,6 @@ def sigungu_crosswalk_view(
     return cg.sigungu_crosswalk(pair_rows(rows), cadastral_sido)
 
 
-def dong_predecessors(rows: Iterable[Mapping[str, Any]], lots_before: Mapping[str, Sequence[str] | set[str]]) -> dict[str, str]:
-    """{new code: old code} for every renumbered 읍면동, and the 리 under it (ADR-0113 §9).
-
-    The same answer the predecessor map this view replaced gave from the dong pairing of two
-    cadastral snapshots:
-
-    - an old code the table sends to two new codes was split and is no one's predecessor (the
-      pairing left it unpaired);
-    - several old codes landing on one new code (dongs merged) leave the id with the one that held
-      the most lots in `lots_before` (the 지번 each old code held before the change; the table
-      records no lot counts, so they are required), a tie going to the smaller old code;
-    - rural parcels are numbered under the 리 while the boundary layer draws the 읍면동
-      (`xxxxxxxx00`), so 리 pairs roll up: the old 읍면동 that brought the most lots into a new one
-      is its predecessor unless that 읍면동 was paired directly, a tie going to the larger code.
-    """
-
-    def weight(code: str) -> int:
-        return len(lots_before.get(code, ()))
-
-    pairs = {old: next(iter(news)) for old, news in leaf_pairs(rows).items() if len(news) == 1}
-    best: dict[str, tuple[int, str]] = {}
-    for old in sorted(pairs):
-        new = pairs[old]
-        if new not in best or weight(old) > best[new][0]:
-            best[new] = (weight(old), old)
-    rolled: dict[str, dict[str, int]] = {}
-    for old in sorted(pairs):
-        new = pairs[old]
-        if old[:8] == new[:8]:
-            continue
-        into = rolled.setdefault(new[:8] + "00", {})
-        into[old[:8] + "00"] = into.get(old[:8] + "00", 0) + weight(old)
-    for new_emd, olds in rolled.items():
-        if new_emd not in best:
-            old_emd, carried = max(olds.items(), key=lambda item: (item[1], item[0]))
-            best[new_emd] = (carried, old_emd)
-    return {new: old for new, (_, old) in sorted(best.items())}
-
-
 def renumbered_into(rows: Iterable[Mapping[str, Any]], served_codes: Iterable[str]) -> dict[str, str]:
     """{source 동·리 code: the served parcel edition's code for the same place}.
 
@@ -242,18 +201,3 @@ def changed_codes(
     moved = keyed(before) ^ keyed(after)
     at = {column: index for index, column in enumerate(columns)}
     return {row[at[side]] for row in moved for side in ("old_code", "new_code") if len(row[at[side]]) == 10}
-
-
-def corrected_successors(rows: Iterable[Mapping[str, Any]]) -> dict[str, str]:
-    """{the new 동·리 a superseded pair named: the one now in force for the same old code}, where the
-    old code has exactly one pair in force (root ADR-0329 §3). An id one inherited from the old code
-    belongs to the other (`administrative_boundaries_handoff_to_silver.resolve_unit_ids`)."""
-
-    rows = list(rows)
-    current = leaf_pairs(rows)
-    out: dict[str, str] = {}
-    for old, withdrawn in sorted(superseded_pairs(rows)):
-        news = current.get(old, {})
-        if len(news) == 1 and withdrawn not in news:
-            out[withdrawn] = next(iter(news))
-    return out

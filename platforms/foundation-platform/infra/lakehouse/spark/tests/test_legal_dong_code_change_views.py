@@ -27,17 +27,6 @@ def change(old, new, level, source="derived:code-go-kr:date+name:20990630", kind
             "rule_verdict": "rule", "detail": None, "derivation_run_id": "run", "recorded_at_utc": None}
 
 
-def pnu(code, main):
-    return f"{code}1{main:04d}0000"
-
-
-def lots(*pnus):
-    out: dict[str, set[str]] = {}
-    for value in pnus:
-        out.setdefault(value[:10], set()).add(value[10:])
-    return out
-
-
 class SigunguCrosswalkViewTest(unittest.TestCase):
     def table(self):
         """The change table after a run that paired the baseline's merger: 시도, 시군구 and one 동 per 시군구."""
@@ -74,55 +63,6 @@ class SigunguCrosswalkViewTest(unittest.TestCase):
         self.assertEqual({item["reason"] for item in review}, {"not_one_to_one"})
 
 
-class DongPredecessorViewTest(unittest.TestCase):
-    """The administrative-boundary id's predecessor map, read from the table instead of a CLI file.
-
-    Each case is one the retired predecessor map decided from the dong pairing of two snapshots;
-    the view must decide it the same way from the table and the earlier snapshot's lots.
-    """
-
-    def test_the_view_matches_the_map_the_retired_command_wrote(self):
-        # The fixture the retired command was tested on: a 면 (99999-101) with two 리, renumbered to
-        # 99999-201. That command wrote {new: old} for both 리 and rolled them up to the 면.
-        rows = [change("9999910121", "9999920121", "ri"), change("9999910122", "9999920122", "ri")]
-        before = lots(*(pnu("9999910121", n) for n in range(1, 4)), *(pnu("9999910122", n) for n in range(1, 3)))
-        retired_output = {"9999920100": "9999910100", "9999920121": "9999910121", "9999920122": "9999910122"}
-        self.assertEqual(views.dong_predecessors(rows, before), retired_output)
-
-    def test_a_directly_paired_myeon_is_not_overridden_by_its_ri(self):
-        rows = [change("9999910121", "9999920121", "ri"), change("9999910100", "9999930100", "eupmyeondong")]
-        before = lots(pnu("9999910121", 1), pnu("9999910100", 1))
-        self.assertEqual(views.dong_predecessors(rows, before)["9999930100"], "9999910100")
-        self.assertEqual(views.dong_predecessors(rows, before)["9999920100"], "9999910100")
-
-    def test_merged_dongs_leave_the_id_with_the_one_that_brought_the_most_lots(self):
-        # The larger code brought more lots and keeps the id; on equal lots the smaller code does.
-        rows = [change("9999910100", "9999930100", "eupmyeondong"), change("9999910200", "9999930100", "eupmyeondong")]
-        before = lots(pnu("9999910100", 1), *(pnu("9999910200", n) for n in range(1, 4)))
-        self.assertEqual(views.dong_predecessors(rows, before), {"9999930100": "9999910200"})
-        even = lots(pnu("9999910100", 1), pnu("9999910200", 1))
-        self.assertEqual(views.dong_predecessors(rows, even), {"9999930100": "9999910100"})
-
-    def test_merged_ri_roll_up_to_the_myeon_that_brought_the_most_lots(self):
-        # Two 면 each send a 리 into one new 면: the 면 whose 리 carried more lots is its predecessor.
-        rows = [change("9999910121", "9999930121", "ri"), change("9999910221", "9999930122", "ri")]
-        before = lots(pnu("9999910121", 1), *(pnu("9999910221", n) for n in range(1, 3)))
-        self.assertEqual(views.dong_predecessors(rows, before)["9999930100"], "9999910200")
-
-    def test_a_split_dong_is_no_ones_predecessor(self):
-        # 99999-101 went to two new dongs: the pairing left it unpaired, so neither inherits its id,
-        # while the merger beside it is still decided.
-        rows = [change("9999910100", "9999930100", "eupmyeondong"), change("9999910100", "9999940100", "eupmyeondong"),
-                change("9999910200", "9999950100", "eupmyeondong")]
-        before = lots(*(pnu("9999910100", n) for n in range(1, 5)), pnu("9999910200", 1))
-        self.assertEqual(views.dong_predecessors(rows, before), {"9999950100": "9999910200"})
-
-    def test_unchanged_codes_and_other_levels_are_not_listed(self):
-        rows = [change("9999910121", "9999910121", "ri"), change("9999900000", "9999800000", "sigungu"),
-                change("9900000000", "9800000000", "sido")]
-        self.assertEqual(views.dong_predecessors(rows, {}), {})
-
-
 class LeafPairWindowTest(unittest.TestCase):
     def test_only_pairs_effective_inside_the_window_both_ends_included(self):
         rows = [{**change("9999910100", "9999920100", "eupmyeondong"), "effective_date": "20990601"},
@@ -146,11 +86,8 @@ class SupersessionTest(unittest.TestCase):
         self.assertEqual([(p["new_code"], p["source"]) for p in views.pair_rows(rows)], [("9999910500", "official:parcel-history")])
         self.assertEqual(views.leaf_pairs(rows), {"9999910100": {"9999910500": "official:parcel-history"}})
         self.assertEqual(views.renumbered_into(rows, {"9999910500"}), {"9999910100": "9999910500"})
-        self.assertEqual(views.dong_predecessors(rows, lots(pnu("9999910100", 1))), {"9999910500": "9999910100"})
-        self.assertEqual(views.corrected_successors(rows), {"9999910300": "9999910500"})
-        # Before the supersession the old code was a split of two pairs, and no id moved.
+        # Before the supersession the old code was a split of two pairs.
         self.assertEqual(len(views.leaf_pairs([self.INFERRED, self.OFFICIAL])["9999910100"]), 2)
-        self.assertEqual(views.corrected_successors([self.INFERRED, self.OFFICIAL]), {})
 
     def test_a_steward_pair_is_never_withdrawn(self):
         steward = {**self.INFERRED, "source": "steward:steward-a"}

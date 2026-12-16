@@ -74,9 +74,6 @@
       "6": "Table DDL, once every writer of a table is off Spark."
     },
     "spark_sessions": {
-      "administrative_boundaries_handoff_to_silver": {
-        "wave": 5
-      },
       "administrative_boundary_served_gold": {
         "wave": 5
       },
