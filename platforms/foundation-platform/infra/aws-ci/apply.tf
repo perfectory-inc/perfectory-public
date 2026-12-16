@@ -423,6 +423,19 @@ data "aws_iam_policy_document" "apply_nat" {
       values   = [local.contract.tags.project]
     }
   }
+  # A new zone replaces the NAT's interface, and the provider frees it from the running instance first (the instance
+  # refresh then starts one on the new interface): both carry the project's tag. 2026-12-16 every platform apply stopped
+  # on DetachNetworkInterface after the NAT moved zones (W147).
+  statement {
+    sid       = "FreeTheProjectsNatInterface"
+    actions   = ["ec2:DetachNetworkInterface"]
+    resources = [for kind in ["instance", "network-interface"] : "arn:aws:ec2:${local.region}:${local.account}:${kind}/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/project"
+      values   = [local.contract.tags.project]
+    }
+  }
   statement {
     sid       = "LaunchOnlyFromTheProjectsTemplates"
     actions   = ["ec2:RunInstances"]
