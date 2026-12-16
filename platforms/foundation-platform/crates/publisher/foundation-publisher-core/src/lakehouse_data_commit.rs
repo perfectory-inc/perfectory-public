@@ -107,9 +107,9 @@ pub struct TableShape {
 pub struct StagedFile {
     /// Where the file is now.
     pub local_path: PathBuf,
-    /// Its name under the table's `data/`, without the extension. Derived from the batch, so
-    /// staging the same batch again names the same object and a dead run leaves at most one
-    /// batch of uncommitted files behind (root ADR-0560 §2, §7).
+    /// The stem of its name under the table's `data/`; the commit adds the batch's digest
+    /// ([`data_file_name`]), so the same batch staged again names the same object and a dead run
+    /// leaves at most one batch of uncommitted files behind (root ADR-0560 §2, §7).
     pub name: String,
 }
 
@@ -657,7 +657,10 @@ impl LakehouseDataCommitter {
                 "staged file name {:?} must be ASCII letters, digits, '-' or '_'",
                 staged.name
             );
-            let target = format!("{location}/data/{}.parquet", staged.name);
+            let target = format!(
+                "{location}/data/{}.parquet",
+                data_file_name(&staged.name, &batch)?
+            );
             data_files.push(manifest_entry(
                 &table,
                 request.contract,
@@ -667,7 +670,7 @@ impl LakehouseDataCommitter {
             uploads.push((staged.local_path.as_path(), target));
         }
         // Every file is checked before the first is uploaded: a refused batch leaves nothing, and
-        // a file `main` already names is never written over (the name comes from the batch, so
+        // a file `main` already names is never written over (the name holds the batch's digest, so
         // only a batch the guard above was not told about could reach it).
         let targets: BTreeSet<&str> = uploads.iter().map(|(_, target)| target.as_str()).collect();
         let referenced = referenced_by_main(&table, &targets).await?;
@@ -978,6 +981,18 @@ fn batch_identities(batch: &[String]) -> anyhow::Result<Vec<String>> {
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect())
+}
+
+/// A staged file's name under `data/` for batch `batch`: the writer's stem and the batch's digest,
+/// so an edition derived again (a new batch) never takes names `main` holds (W147, 18 lanes).
+///
+/// # Errors
+/// Returns an error for a batch the commit refuses (empty, or an identity holding the separator).
+pub fn data_file_name(stem: &str, batch: &[String]) -> anyhow::Result<String> {
+    Ok(format!(
+        "{stem}-{}",
+        &batch_token(&batch_identities(batch)?)[..16]
+    ))
 }
 
 /// The batch's name: the digest of its sorted identities (`lakehouse_ingest.ingest_batch_token`).
