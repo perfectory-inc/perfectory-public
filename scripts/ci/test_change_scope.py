@@ -631,6 +631,12 @@ class ComputedPathsTest(unittest.TestCase):
             'DROPS = (UNITS / f"{NAME}.d").glob("*.conf")\n'
         ),
         "platforms/ws/tests/test_temporary.py": "import tempfile, pathlib\nWORK = pathlib.Path(tempfile.mkdtemp())\nFILES = WORK.glob('*')\n",
+        "platforms/ws/stack/nat.tf": "module \"nat\" {}\n",
+        "platforms/ws/tests/stack_helper.py": (
+            "import pathlib\nSTACK = pathlib.Path(__file__).resolve().parents[1] / \"stack\"\n\n\n"
+            "def stack(directory: pathlib.Path = STACK, *, pattern=None):\n    return sorted(directory.glob(\"*.tf\"))\n"
+        ),
+        "platforms/ws/tests/test_reads_the_stack.py": "import stack_helper\nNAT = stack_helper.stack()[\"module\"]\n",
     }
 
     def select(self, changed: set[str]):
@@ -658,6 +664,12 @@ class ComputedPathsTest(unittest.TestCase):
         tests = self.select({"platforms/ws/units/a.d/x.conf"})
         self.assertIn("platforms/ws/tests/test_fstring_join.py", tests)
         self.assertNotIn("platforms/ws/spark/tests/test_globs_contracts.py", tests)
+
+    def test_a_helper_reads_its_parameter_s_default_and_its_importer_is_selected(self) -> None:
+        # #2491: aws_stack.stack(directory=STACK) globs infra/aws/*.tf; test_aws_egress reads nat.tf through it.
+        tests = self.select({"platforms/ws/stack/nat.tf"})
+        self.assertIn("platforms/ws/tests/test_reads_the_stack.py", tests)
+        self.assertNotIn("platforms/ws/tests/test_fstring_join.py", tests)
 
     def test_a_scan_of_a_path_not_built_from_its_own_file_reads_nothing(self) -> None:
         tests = self.select({"platforms/ws/units/a.d/x.conf"})
@@ -733,12 +745,19 @@ class SuiteModulesTest(unittest.TestCase):
             ("pull_request", {cs.SELECTOR}),
             ("push", {"platforms/ws/scripts/job.py"}),
             ("pull_request", None),
+            # The queue is the merge gate: every suite, whatever the selector would narrow to (#2491).
+            ("merge_group", {"platforms/ws/scripts/job.py"}),
         ):
             with self.subTest(event=event, changed=changed):
                 kind, tests, nodes, reason = cs.suite_answer(
                     contract, "platforms/ws", event, changed, members, set(), [], unreachable
                 )
                 self.assertEqual(kind, "all", reason)
+
+    def test_the_queue_still_skips_a_workspace_the_change_does_not_reach(self) -> None:
+        kind, tests, nodes, reason = cs.suite_answer(CratesTest.CONTRACT, "platforms/ws", "merge_group", {"docs/readme.md"},
+                                                     CratesTest.MEMBERS, set(), [], lambda: self.fail("no graph"))
+        self.assertEqual((kind, tests, nodes), ("some", set(), set()), reason)
 
     def test_documentation_and_rust_reach_no_suite(self) -> None:
         tests, nodes, _ = self.select({"platforms/ws/README.md", "platforms/ws/crates/a/src/lib.rs"})

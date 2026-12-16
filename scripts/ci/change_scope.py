@@ -476,6 +476,15 @@ def computed_reads(source: str, text: str, tracked: set[str], tracked_dirs: set[
                 if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)]
     assigned += [(node.target.id, node.value) for node in ast.walk(tree)
                  if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None]
+    # A parameter's default is what a helper reads when its caller passes nothing (W136, 2026-12-16): the AWS tests read
+    # the stack through aws_stack.stack(directory=STACK), which globs its *.tf; #2491 changed infra/aws/nat.tf and
+    # test_aws_egress, which reads nat.tf that way, was not selected, so main went red.
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            positional = node.args.posonlyargs + node.args.args
+            defaulted = list(zip(positional[len(positional) - len(node.args.defaults):], node.args.defaults, strict=True))
+            defaulted += [(arg, default) for arg, default in zip(node.args.kwonlyargs, node.args.kw_defaults, strict=True) if default is not None]
+            assigned += [(arg.arg, default) for arg, default in defaulted]
     env: dict[str, PurePosixPath] = {}
     tainted: set[str] = set()
     for _ in range(3):  # a name may be assigned from one assigned later in the file
@@ -906,12 +915,19 @@ def suite_answer(
 ) -> tuple[str, set[str], set[str], str]:
     """("all" or "some", test files, Node package directories, why). "some" with nothing selected
     runs nothing. Every event but a pull request, an unknown comparison, and a run-all input (the
-    toolchain, a workflow, xtask, this selector) answer "all"."""
+    toolchain, a workflow, xtask, this selector) answer "all"; so does the merge queue for a workspace the change
+    reaches (below)."""
     if decide_crates(contract, workspace, event, changed, members, {})[0] is None:
         return "all", set(), set(), decide_crates(contract, workspace, event, changed, members, {})[3]
     run, reason = decide_suites(contract, workspace, event, changed, members, reads)
     if not run:
         return "some", set(), set(), reason
+    # Presubmit affected, merge gate full (coordinator 2026-12-16): the merge queue is the last gate before main, and no
+    # static selection sees a path a test builds from a contract's value (#2491 broke main through one). A pull request
+    # stays narrowed; the queue runs every suite of a workspace the change reaches. Measured on the runner: the whole
+    # suite job took 9.6-14.0 min (seven scheduled runs, 2026-12-10..16), within the queue's longest jobs (12-14 min).
+    if event == "merge_group":
+        return "all", set(), set(), "the merge queue runs every suite of a workspace the change reaches"
     selected, nodes, why = select_suite_modules(workspace, changed or set(), tracked, graph())
     if selected is None:
         return "all", set(), set(), why
