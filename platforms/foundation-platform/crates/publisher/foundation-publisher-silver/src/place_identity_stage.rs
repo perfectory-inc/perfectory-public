@@ -125,7 +125,10 @@ pub async fn pinned(
 }
 
 fn source(table: &str, snapshot: i64) -> anyhow::Result<String> {
-    crate::duckdb_parquet_stage::table_at(table, snapshot)
+    crate::duckdb_parquet_stage::table_at(
+        table,
+        lakehouse_infrastructure::PinnedSnapshot::head(snapshot),
+    )
 }
 
 /// Reads the code changes and the newest 법정동 snapshot at `pins`, and builds the crosswalk and the

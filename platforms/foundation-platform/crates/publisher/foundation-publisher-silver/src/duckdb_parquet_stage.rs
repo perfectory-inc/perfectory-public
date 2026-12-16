@@ -607,7 +607,10 @@ pub use line_parts::text_bytes;
 /// Refuses a `table` outside the run's list of tables (`lakehouse_infrastructure::AllowedTables`,
 /// root ADR-0624 A1): `DuckDB` reads the attached catalog without the publisher's table load, so the
 /// list is checked here too.
-pub fn table_at(table: &str, snapshot: i64) -> anyhow::Result<String> {
+pub fn table_at(
+    table: &str,
+    snapshot: lakehouse_infrastructure::PinnedSnapshot,
+) -> anyhow::Result<String> {
     table_at_in(LAKEHOUSE_CATALOG, table, snapshot)
 }
 
@@ -623,7 +626,7 @@ pub fn table_at(table: &str, snapshot: i64) -> anyhow::Result<String> {
 /// The stage cannot open, the table is outside the run's list, or `DuckDB` fails the read.
 pub fn rows_at(
     contract: &LakehouseTableContract,
-    snapshot: i64,
+    snapshot: lakehouse_infrastructure::PinnedSnapshot,
 ) -> anyhow::Result<Vec<serde_json::Map<String, serde_json::Value>>> {
     let stage = DuckDbParquetStage::open_reading_lakehouse(
         &std::env::temp_dir(),
@@ -682,10 +685,15 @@ pub fn scan_shaped_select(
 ///
 /// # Errors
 /// As [`table_at`].
-pub fn table_at_in(catalog: &str, table: &str, snapshot: i64) -> anyhow::Result<String> {
+pub fn table_at_in(
+    catalog: &str,
+    table: &str,
+    snapshot: lakehouse_infrastructure::PinnedSnapshot,
+) -> anyhow::Result<String> {
     Ok(format!(
-        "(SELECT * FROM {} AT (VERSION => {snapshot}))",
-        table_in(catalog, table)?
+        "(SELECT * FROM {} AT (VERSION => {}))",
+        table_in(catalog, table)?,
+        snapshot.id
     ))
 }
 

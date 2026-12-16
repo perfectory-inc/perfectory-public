@@ -1,14 +1,14 @@
-"""스냅숏을 id 로 읽는 코드는 모두 계약에 있고, 그 스냅숏을 무엇이 지키는지 말한다(root ADR-0338).
+"""스냅숏을 id 로 읽는 곳은 모두 그 자리에서 무엇이 그 스냅숏을 지키는지 말한다(root ADR-0338, SSOT 항목 11).
 
 막는 위험(ADR-0001): 태그 없이 옛 스냅숏을 읽는 독자. 2026-10-29 감사에서 by-PNU 굽기의 고정 스냅숏
 (ADR-0310)과 FLOOR 증인 스냅숏을 읽는 코드가 어떤 태그로도 지켜지지 않고, 적재 기록 만료 보호에 기대어
-우연히 살아 있었다. 그 보호가 표 29개에서 30일 넘은 스냅숏 161개(데이터 약 24 GB)를 붙들고 있었다.
-보호를 걷고 30일 보존을 되살리면, 태그 없는 독자는 다음 만료에 읽던 스냅숏을 잃는다.
+우연히 살아 있었다. 보호를 걷고 30일 보존을 되살리면, 태그 없는 독자는 다음 만료에 읽던 스냅숏을 잃는다.
 
-그래서 스냅숏을 id 로 읽는 곳(`snapshot-id` 읽기 옵션, `VERSION AS OF`, Rust 의
-`load_snapshot_manifest_list`)을 파일마다 세어, 계약 `lakehouse-maintenance.contract.json`
-`snapshot_expiry.reader_pins.readers` 의 수와 맞춘다. 새로 읽는 곳은 그 목록에 들어가며 무엇이 그
-스냅숏을 지키는지 적어야 한다: 독자 태그, 같은 실행의 머리(`head`), 또는 지켜지지 않는 이유.
+선언은 읽는 자리에 있다. Rust 는 타입이다: 스냅숏 하나를 읽는 함수(`duckdb_parquet_stage::table_at` /
+`rows_at`, `load_snapshot_manifest_list`)가 `lakehouse_infrastructure::PinnedSnapshot`(머리·독자 태그·
+지켜지지 않는 이유)을 받으니 컴파일러가 모든 독자를 안다. 여기서는 그 함수를 거치지 않은 Rust 읽기가
+없는지만 본다. Python·셸·SQL 은 읽는 줄(또는 바로 위 네 줄)에 `snapshot-pin: <태그|head|unkept>` 를 단다.
+손으로 맞추던 계약의 독자 목록은 없다.
 """
 
 from __future__ import annotations
@@ -83,21 +83,47 @@ def read_sites() -> Counter:
     return found
 
 
+# The typed readers: a Rust call of one of them carries its PinnedSnapshot, so the compiler holds it.
+TYPED = re.compile(r"(?<!fn )\btable_at(?:_in)?\(|\.load_snapshot_manifest_list\(")
+MARK = re.compile(r"snapshot-pin: (\S+)")
+LOOK_BACK = 4
+
+
+def unmarked_reads(path: str, code: str, kept_by: set[str]) -> list[str]:
+    lines = code.splitlines()
+    problems = []
+    for index, line in enumerate(lines):
+        if not READ.search(line):
+            continue
+        window = lines[max(0, index - LOOK_BACK):index + 1]
+        marks = [mark for text in window for mark in MARK.findall(text)]
+        if not marks:
+            problems.append(f"{path}:{index + 1}: no snapshot-pin")
+        elif marks[-1] not in kept_by:
+            problems.append(f"{path}:{index + 1}: snapshot-pin {marks[-1]} is no reader tag, head or unkept")
+    return problems
+
+
 class SnapshotReadersArePinned(unittest.TestCase):
     def setUp(self) -> None:
         self.pins = load_maintenance_contract()["snapshot_expiry"]["reader_pins"]
 
-    def test_every_snapshot_read_is_declared_with_what_keeps_it(self) -> None:
-        declared = {reader["path"]: reader["reads"] for reader in self.pins["readers"]}
-        found = read_sites()
-        undeclared = {path: count for path, count in found.items() if declared.get(path) != count}
+    def test_every_snapshot_read_says_what_keeps_it(self) -> None:
+        kept_by = {*self.pins["tags"], "head", "unkept"}
+        problems = []
+        for path in read_sites():
+            code = code_of(PLATFORM / path)
+            if path.endswith(".rs"):
+                untyped = len(READ.findall(code)) - len(TYPED.findall(code))
+                if untyped:
+                    problems.append(f"{path}: {untyped} snapshot read(s) not through a PinnedSnapshot reader")
+            else:
+                problems.extend(unmarked_reads(path, code, kept_by))
         self.assertEqual(
-            undeclared, {},
-            "these files read a snapshot by id and the contract does not say what keeps it "
-            "(lakehouse-maintenance.contract.json snapshot_expiry.reader_pins.readers): pin it with a "
-            "reader tag, read the head, or state why nothing has to keep it")
-        gone = sorted(set(declared) - set(found))
-        self.assertEqual(gone, [], "the contract names readers that no longer read a snapshot by id")
+            problems, [],
+            "a snapshot read by id says what keeps the snapshot: in Rust through a reader that takes a "
+            "PinnedSnapshot, elsewhere a `snapshot-pin: <reader tag|head|unkept>` on or just above the line "
+            "(an unkept one says why nothing has to keep it)")
 
     def test_the_contract_names_the_tags_the_code_makes(self) -> None:
         import gold_incremental
@@ -119,6 +145,10 @@ class SnapshotReadersArePinned(unittest.TestCase):
                      "let pinned = table_at(contract.table_name, head);",
                      "crate::duckdb_parquet_stage::table_at_in(catalog, table, pin)"):
             self.assertTrue(READ.search(line), line)
+        self.assertEqual(unmarked_reads("x.py", "# snapshot-pin: head\nspark.sql('SELECT * FROM t VERSION AS OF 1')",
+                                        {"head"}), [])
+        self.assertTrue(unmarked_reads("x.py", "spark.sql('SELECT * FROM t VERSION AS OF 1')", {"head"}))
+        self.assertTrue(unmarked_reads("x.py", '# snapshot-pin: kept\nx.option("snapshot-id", s)', {"head"}))
         for line in ("ALTER TABLE t CREATE TAG `x` AS OF VERSION 1", '{"snapshot-id": head}',
                      "pub fn table_at(table: &str, snapshot: i64) -> String {", "/// [`table_at`] in the catalog"):
             self.assertFalse(READ.search(line), line)

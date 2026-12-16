@@ -105,7 +105,7 @@ impl LakehouseReader {
 pub(crate) fn source(table: &str, snapshot: Option<i64>) -> anyhow::Result<String> {
     match snapshot {
         Some(snapshot) => {
-            foundation_publisher_silver::duckdb_parquet_stage::table_at(table, snapshot)
+            foundation_publisher_silver::duckdb_parquet_stage::table_at(table, lakehouse_infrastructure::PinnedSnapshot::unkept(snapshot, "the snapshots an operator command names; an expired one fails the read and nothing is promoted"))
         }
         None => {
             foundation_publisher_silver::duckdb_parquet_stage::table_in(LAKEHOUSE_CATALOG, table)

@@ -341,6 +341,8 @@ def backfill(spark: SparkSession, catalog: str, table_name: str, contract: dict,
         f"SELECT snapshot_id FROM {quoted}.refs WHERE name = 'main'"
     ).first()[0]
     carried = carried_properties(_snapshots(spark, quoted), str(snapshot))
+    # main's head, read in the same run
+    # snapshot-pin: head
     frame = all_rows(spark.read.format("iceberg").option("snapshot-id", snapshot).load(identifier), contract)
     expected = column_names(contract)
     types = {column["name"]: spark_sql_type(column["logical_type"]) for column in contract["columns"]}

@@ -260,6 +260,7 @@ def appended_inputs(spark: Any, tables: dict[str, str], previous: dict[str, str]
 
 def read_appended(spark: Any, table: str, old: str, new: str) -> Any:
     """The rows the append snapshots after `old` up to `new` added (Iceberg's incremental append scan)."""
+    # snapshot-pin: foundation-gold-input-
     return (spark.read.format("iceberg").option("start-snapshot-id", str(int(old)))
             .option("end-snapshot-id", str(int(new))).load(table))
 

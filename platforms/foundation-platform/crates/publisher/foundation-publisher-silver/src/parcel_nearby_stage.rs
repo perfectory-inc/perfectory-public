@@ -262,7 +262,10 @@ impl Source<'_> {
                 Ok(crate::duckdb_parquet_stage::table_at_in(
                     catalog,
                     table,
-                    pins.of(table)?,
+                    lakehouse_infrastructure::PinnedSnapshot::tagged(
+                        pins.of(table)?,
+                        lakehouse_infrastructure::ReaderTag::GoldInput,
+                    ),
                 )?)
             }
             Self::Local => Ok(table.replace('.', "_")),

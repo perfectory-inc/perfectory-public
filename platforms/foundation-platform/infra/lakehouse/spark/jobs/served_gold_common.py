@@ -377,6 +377,11 @@ def snapshot_exists(spark: Any, table: str, snapshot: Any) -> bool:
 def read_at(spark: Any, table: str, snapshot: Any) -> Any:
     """`table` as it was at `snapshot`: how an edit's pin is resolved, once (root ADR-0621 §3)."""
 
+    # read_at: a new map edit's pin, resolved once from the served Gold of the release it was saved
+    # over and the Silver snapshot that Gold was built from (root ADR-0621 §3); a boundary release
+    # folds each new Silver into its tiles, so these are normally the heads, and one that expiry
+    # removed makes the edit stale (pin_unreadable), never a failed run
+    # snapshot-pin: unkept
     return spark.read.option("snapshot-id", str(int(snapshot))).table(table)
 
 

@@ -68,7 +68,10 @@ pub fn relation(
         Some(head) => with_contract_columns(
             stage.connection(),
             contract,
-            &crate::duckdb_parquet_stage::table_at(contract.table_name.as_str(), head)?,
+            &crate::duckdb_parquet_stage::table_at(
+                contract.table_name.as_str(),
+                lakehouse_infrastructure::PinnedSnapshot::head(head),
+            )?,
         ),
         None => Ok(format!(
             "(SELECT {} WHERE false)",

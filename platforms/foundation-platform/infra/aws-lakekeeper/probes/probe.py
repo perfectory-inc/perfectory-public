@@ -474,6 +474,10 @@ def step_lake_duckdb():
         check("INSERT refused for a reader", True, status != 200, status=status)
     status, snapshots = run("SELECT snapshot_id FROM iceberg_snapshots(lk.silver.w109_smoke) ORDER BY timestamp_ms LIMIT 1")
     if snapshots:
+        # the dev rig's catalog probe (W109) reads its own throwaway table lk.silver.w109_smoke at the
+        # snapshot it has just listed, on the dev Lakekeeper catalog, never the production lakehouse:
+        # nothing has to keep it
+        # snapshot-pin: unkept
         status, result = run(f"SELECT count(*) FROM lk.silver.w109_smoke AT (VERSION => {snapshots[0][0]})")
         check("SELECT a pinned snapshot", 200, status, rows=result[0][0] if result else None)
     else:

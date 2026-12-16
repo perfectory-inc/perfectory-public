@@ -903,7 +903,10 @@ pub(crate) async fn head_rows(
         );
         return Ok(Vec::new());
     };
-    foundation_publisher_silver::duckdb_parquet_stage::rows_at(contract, head.snapshot_id)
+    foundation_publisher_silver::duckdb_parquet_stage::rows_at(
+        contract,
+        lakehouse_infrastructure::PinnedSnapshot::head(head.snapshot_id),
+    )
 }
 
 /// On the Lakekeeper catalog (the AWS lane, root ADR-0624 A1), the first frontier table that holds no snapshot

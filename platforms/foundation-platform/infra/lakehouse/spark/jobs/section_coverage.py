@@ -188,6 +188,8 @@ def guard_from_arguments(spark: Any, args: Any, table: str, sections: Mapping[st
     it read none); `sections` section -> its first content column."""
     if args.section_coverage_snapshot is None:
         return None
+    # the served Gold head the plan named in this run
+    # snapshot-pin: head
     served = measure(spark.sql(f"SELECT * FROM {table} VERSION AS OF {int(args.section_coverage_snapshot)}"),
                      sections)
     rows = [] if change_frame is None else [row.asDict() for row in change_frame.collect()]

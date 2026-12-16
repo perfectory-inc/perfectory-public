@@ -19,13 +19,20 @@ fn a_table_read_at_a_snapshot_takes_an_alias_a_join_and_a_filter() -> anyhow::Re
          CREATE SCHEMA {LAKEHOUSE_CATALOG}.silver; \
          CREATE TABLE {LAKEHOUSE_CATALOG}.silver.editions AS SELECT 1 AS id, 'e1' AS edition"
     ))?;
-    let pinned = table_at("silver.editions", 42)?;
+    let pinned = table_at(
+        "silver.editions",
+        lakehouse_infrastructure::PinnedSnapshot::head(42),
+    )?;
     assert_eq!(
         pinned,
         "(SELECT * FROM lakehouse.silver.editions AT (VERSION => 42))"
     );
     assert_eq!(
-        table_at_in("other", "silver.editions", 7)?,
+        table_at_in(
+            "other",
+            "silver.editions",
+            lakehouse_infrastructure::PinnedSnapshot::head(7)
+        )?,
         "(SELECT * FROM other.silver.editions AT (VERSION => 7))"
     );
     for sql in [

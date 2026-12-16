@@ -258,6 +258,8 @@ def main(argv: list[str] | None = None) -> int:
     # Resolve "current" to its id first, so the summary names the snapshot it measured.
     snapshot_id = args.snapshot_id or str(
         spark.sql(f"SELECT snapshot_id FROM {qualified}.refs WHERE name = 'main'").collect()[0][0])
+    # main's head, read in the same run
+    # snapshot-pin: head
     frame = spark.sql(f"SELECT * FROM {qualified} VERSION AS OF {int(snapshot_id)}")
     bound, part_target = pack_rules()
     kinds = measure_frame(spark, args.unit, frame, (bound, part_target))

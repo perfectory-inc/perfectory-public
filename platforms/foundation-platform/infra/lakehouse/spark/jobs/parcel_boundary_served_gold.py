@@ -170,6 +170,8 @@ def main(argv: list[str] | None = None) -> int:
         # One named edition, by the contract (root ADR-0286 §3, ADR-0376 §2); its rows are all open
         # (2026-11-04: 0 closed rows in either edition), so the predicate keeps every one.
         base = pinned_edition(
+            # the Silver head and the Gold snapshot this run just wrote
+            # snapshot-pin: head
             spark.read.option("snapshot-id", str(silver_snapshot)).table(silver_table), SILVER_CONTRACT,
             args.source_snapshot_id,
         ).select("pnu", "geometry_wkb", "geometry_srid", "geometry_checksum_sha256", "source_snapshot_id")
@@ -221,6 +223,8 @@ def write_full(
     admit_write(SERVED_CONTRACT["table_name"], "replace", target=served_table)
     spark.sql(f"INSERT OVERWRITE {served_table} SELECT {', '.join(SERVED_COLUMNS)} FROM served_candidate")
     gold_snapshot = common.current_snapshot(spark, served_table)
+    # the Silver head and the Gold snapshot this run just wrote
+    # snapshot-pin: head
     written = spark.sql(f"SELECT pnu, geometry_wkb, origin FROM {served_table} VERSION AS OF {gold_snapshot}")
     persisted = written.count()
     if persisted != base_rows:

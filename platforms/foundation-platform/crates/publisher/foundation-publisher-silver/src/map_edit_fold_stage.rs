@@ -62,7 +62,10 @@ pub fn load_ledger(connection: &Connection, unit: &str, pin: Option<i64>) -> any
             )
             .with_context(|| format!("DuckDB failed to stage an empty {LEDGER_TABLE} for {unit}"));
     };
-    let ledger = table_at(LEDGER_TABLE, pin)?;
+    let ledger = table_at(
+        LEDGER_TABLE,
+        lakehouse_infrastructure::PinnedSnapshot::head(pin),
+    )?;
     connection
         .execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE edit_ledger AS \

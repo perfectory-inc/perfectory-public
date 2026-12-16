@@ -232,6 +232,10 @@ def read_recorded_append(spark: Any, table: str, snapshot_id: int) -> Any:
     reader = spark.read.format("iceberg")
     parent_id = snapshots[0].parent_id
     if parent_id is None:
+        # read_recorded_append: a retry authenticates the append it recorded; the FLOOR chain keeps
+        # the FLOOR's, and any other expired one is refused ("recorded append snapshot is
+        # unavailable", root ADR-0332), never re-appended
+        # snapshot-pin: unkept
         reader = reader.option("snapshot-id", str(snapshot_id))
     else:
         reader = reader.option("start-snapshot-id", str(parent_id)).option(

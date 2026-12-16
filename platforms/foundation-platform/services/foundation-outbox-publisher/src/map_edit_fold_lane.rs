@@ -120,10 +120,11 @@ fn ledgered(
     let Some(snapshot) = snapshot else {
         return Ok(BTreeMap::new());
     };
-    let mut statement = connection.prepare(&format!(
+    let mut statement =
+        connection.prepare(&format!(
         "SELECT CAST(change_seq AS BIGINT), feature_id, op, nullif(geometry_checksum_sha256, ''), \
                 properties_json, editor, edited_at FROM {} WHERE unit = ?",
-        table_at(LEDGER_TABLE, snapshot)?
+        table_at(LEDGER_TABLE, lakehouse_infrastructure::PinnedSnapshot::head(snapshot))?
     ))?;
     let rows = statement.query_map(params![unit], |row| {
         Ok((
@@ -280,7 +281,7 @@ fn stage_outcome_changes(
             "SELECT change_seq, outcome FROM (SELECT CAST(change_seq AS BIGINT) AS change_seq, outcome, \
                row_number() OVER (PARTITION BY change_seq ORDER BY judged_at_utc DESC, export_batch_id DESC) \
                AS newest FROM {} WHERE unit = '{unit}') WHERE newest = 1",
-            table_at(STALE_TABLE, snapshot)?
+            table_at(STALE_TABLE, lakehouse_infrastructure::PinnedSnapshot::head(snapshot))?
         ),
         None => "SELECT CAST(NULL AS BIGINT) AS change_seq, CAST(NULL AS VARCHAR) AS outcome WHERE FALSE"
             .to_owned(),

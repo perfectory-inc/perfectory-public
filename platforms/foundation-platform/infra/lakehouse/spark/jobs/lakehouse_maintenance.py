@@ -133,10 +133,6 @@ def validate_maintenance_contract(contract: dict[str, Any]) -> None:
                              f"name the tables that may not expire without it (required_on)")
         if pin.get("walks_main_back_to_it") and pin.get("prefix"):
             raise ValueError(f"snapshot_expiry.reader_pins.tags.{name}: an ancestry pin is one tag, not a prefix")
-    for reader in expiry["reader_pins"]["readers"]:
-        if reader["kept_by"] not in (*tags, "head", None) or not str(reader.get("reason", "")).strip():
-            raise ValueError(f"snapshot_expiry.reader_pins.readers: {reader!r} must be kept by a reader pin, "
-                             "be the head, or say why nothing keeps it")
 
     monthly = expiry["month_end_tag"]
     if "%Y" not in monthly["name_format"] or "%m" not in monthly["name_format"]:

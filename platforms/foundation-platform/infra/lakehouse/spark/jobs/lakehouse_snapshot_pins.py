@@ -62,4 +62,5 @@ def read_pinned_iceberg(spark: Any, table: str, source: str, pins: dict[str, str
     if source not in pins:
         raise ValueError(f"missing source snapshot pin: {source}")
     selected = snapshot_id(pins[source])
+    # snapshot-pin: foundation-gold-input-
     return spark.read.format("iceberg").option("snapshot-id", selected).load(table)

@@ -120,6 +120,9 @@ def side_queries(args: argparse.Namespace, low: str, high: str) -> dict[str, tup
         "silver": ("trino", trino_sql(
             "r2.silver.parcel_boundaries", f"source_snapshot_id = '{args.source_snapshot_id}'", low, high)),
         "served": ("trino", trino_sql(
+            # an operator's one-off cutover proof (root ADR-0194) at a snapshot the operator names; an
+            # expired one fails the query
+            # snapshot-pin: unkept
             f"r2.gold.parcel_boundary_served FOR VERSION AS OF {args.served_snapshot}", "TRUE", low, high)),
         "mirror": ("postgres", postgres_sql(
             "serving_postgis.parcel_boundary_mirror", f"rebuild_run_id = '{args.mirror_run_id}'", low, high)),

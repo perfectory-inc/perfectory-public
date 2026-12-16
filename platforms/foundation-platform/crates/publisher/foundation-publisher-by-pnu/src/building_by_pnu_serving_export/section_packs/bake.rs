@@ -342,7 +342,7 @@ pub async fn plan_shards(lane: ByPnuLane) -> anyhow::Result<()> {
         .await?
         .with_context(|| format!("{table} has no snapshot to plan"))?;
     let snapshot = catalog
-        .load_snapshot_manifest_list(table, settled)
+        .load_snapshot_manifest_list(table, lakehouse_infrastructure::PinnedSnapshot::unkept(settled, "the settled head a plan is chosen from; the shards pin it with baking- before they read it, and an expired one is refused, never planned"))
         .await?
         .with_context(|| format!("{table} no longer holds snapshot {settled}"))?;
     let lakehouse = TableReader::for_table(table).await?;

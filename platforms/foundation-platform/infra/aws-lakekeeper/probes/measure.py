@@ -697,6 +697,11 @@ def step_lake_takeover_accounting(session, old, new, renumbering, current_rows):
          basin_silver_at=pin[0][1], codes_renumbered=renumbered[1])
     old_cur = current_rows(contract, f"basin.{old}", held["old"], None)
     new_cur = current_rows(contract, f"lk.{new}", held["new"], None)
+    # prod's acceptance task, lake-takeover-accounting (W129, coordinator 2026-12-15): Basin's
+    # silver.real_transaction at its newest snapshot no later than Basin's Gold head, the deals the
+    # old build read. Basin is frozen: no writer touches it and its snapshot expiry does not run (R2's
+    # managed maintenance has no credential), so nothing has to keep it until Basin is turned off.
+    # snapshot-pin: unkept
     old_src, new_src = f"basin.{ACCOUNT_DEALS} AT (VERSION => {int(pin[0][0])})", f"lk.{ACCOUNT_DEALS}"
     reason = ("pnu_unresolved_reason" if "pnu_unresolved_reason" in held["old_deals"] else "place_identity_grade"
               if "place_identity_grade" in held["old_deals"] else "NULL")

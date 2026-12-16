@@ -310,7 +310,13 @@ pub async fn load_baked_snapshot(
     let loaded = match pinned {
         Some(pinned) => {
             catalog
-                .load_snapshot_manifest_list(table, parse_snapshot(pinned)?)
+                .load_snapshot_manifest_list(
+                    table,
+                    lakehouse_infrastructure::PinnedSnapshot::tagged(
+                        parse_snapshot(pinned)?,
+                        lakehouse_infrastructure::ReaderTag::Baking,
+                    ),
+                )
                 .await
         }
         None => catalog.load_current_snapshot_manifest_list(table).await,

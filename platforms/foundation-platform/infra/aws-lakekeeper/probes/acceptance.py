@@ -216,6 +216,12 @@ def step_lake_migrate(source):
     snapshot = snapshots[0][0]
     columns = ", ".join(f'"{field["name"]}"' for field in schema["fields"])
     # Basin's head, the snapshot this run listed a moment before: read in this run only, nothing has to keep it.
+    # prod's acceptance task reads Basin, which no writer touches since its tables moved and whose
+    # snapshot expiry does not run (R2's managed maintenance has no credential): T17 (W109d) the head
+    # it listed a moment before in the same run, and lake-migrate-history (coordinator 2026-12-04, A)
+    # every snapshot Basin's metadata lists for a migrated-state table. They stay until Basin is
+    # turned off, after the migrations.
+    # snapshot-pin: unkept
     pinned = f"(SELECT * FROM basin.{namespace}.{name} AT (VERSION => {snapshot}))"
     copy = f"lk.{target}.{name}"
     started = time.time()
@@ -341,6 +347,12 @@ def step_lake_migrate_history(target):
     copy = f"lk.{target}"
 
     def at(snapshot):
+        # prod's acceptance task reads Basin, which no writer touches since its tables moved and whose
+        # snapshot expiry does not run (R2's managed maintenance has no credential): T17 (W109d) the
+        # head it listed a moment before in the same run, and lake-migrate-history (coordinator
+        # 2026-12-04, A) every snapshot Basin's metadata lists for a migrated-state table. They stay
+        # until Basin is turned off, after the migrations.
+        # snapshot-pin: unkept
         return f"basin.{source} AT (VERSION => {snapshot})"
 
     def signed(relation, label, **extra):

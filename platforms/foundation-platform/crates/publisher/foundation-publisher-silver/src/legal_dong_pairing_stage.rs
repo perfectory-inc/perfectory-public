@@ -69,7 +69,10 @@ pub fn at_head(
     contract: &LakehouseTableContract,
     head: i64,
 ) -> anyhow::Result<String> {
-    let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name.as_str(), head)?;
+    let pinned = crate::duckdb_parquet_stage::table_at(
+        contract.table_name.as_str(),
+        lakehouse_infrastructure::PinnedSnapshot::head(head),
+    )?;
     with_contract_columns(stage.connection(), contract, &pinned)
 }
 

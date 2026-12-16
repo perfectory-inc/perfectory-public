@@ -559,7 +559,10 @@ async fn last_reads_through_duckdb(
     )?;
     let rows = last_read_rows(
         &stage,
-        &table_at(&contract.read_from, head.snapshot_id)?,
+        &table_at(
+            &contract.read_from,
+            lakehouse_infrastructure::PinnedSnapshot::head(head.snapshot_id),
+        )?,
         source,
     )?;
     Ok(Some(last_reads(

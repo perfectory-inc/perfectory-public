@@ -108,6 +108,9 @@ def changes_between(spark: Any, table: str, old: Any, new: Any) -> Any | None:
     if steps is None:
         return None
     unquoted = table.replace("`", "")
+    # changes_between: its one caller is the land use zone by-tile maintenance (below); a missing step
+    # returns None and the caller reads the head whole
+    # snapshot-pin: unkept
     frames = [spark.read.format("iceberg").option("start-snapshot-id", from_id).option("end-snapshot-id", to_id)
               .load(unquoted) for from_id, to_id in steps]
     if not frames:

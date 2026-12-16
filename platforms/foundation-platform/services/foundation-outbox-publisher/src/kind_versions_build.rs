@@ -1271,7 +1271,10 @@ pub(crate) fn head_sidos(
     connection
         .prepare(&format!(
             "SELECT DISTINCT substr(pnu, 1, 2) FROM {pinned}",
-            pinned = foundation_publisher_silver::duckdb_parquet_stage::table_at(table, head)?
+            pinned = foundation_publisher_silver::duckdb_parquet_stage::table_at(
+                table,
+                lakehouse_infrastructure::PinnedSnapshot::head(head)
+            )?
         ))?
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<BTreeSet<_>, _>>()

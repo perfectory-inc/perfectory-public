@@ -264,6 +264,10 @@ def appended_between(spark: Any, table: str, old: str, new: str) -> Any | None:
     if steps is None:
         return None
     unquoted = table.replace("`", "")
+    # the Silver head this run named (a time-travel read), and appended_between's append steps of its own
+    # table from the served by-tile snapshot; an expired step makes changelog.chain return None and
+    # the handoff is a declared full one, never a wrong partial
+    # snapshot-pin: unkept
     frames = [spark.read.format("iceberg").option("start-snapshot-id", start).option("end-snapshot-id", end)
               .load(unquoted) for start, end in steps]
     if not frames:
@@ -325,6 +329,10 @@ def maintain(spark: Any, by_tile: str, silver: str, catalog: str, snapshot: str,
         rows = rows.persist()
         stats.update(scope="changed-keys", silver_rows_read=int(rows.count()))
     else:
+        # the Silver head this run named (a time-travel read), and appended_between's append steps of its
+        # own table from the served by-tile snapshot; an expired step makes changelog.chain return
+        # None and the handoff is a declared full one, never a wrong partial
+        # snapshot-pin: unkept
         rows = spark.sql(f"SELECT * FROM {silver} VERSION AS OF {snapshot}")
         stats.update(scope="full", full_reason=full_reason(existed, through, snapshot),
                      silver_rows_read=total_records(silver_snapshots, snapshot))

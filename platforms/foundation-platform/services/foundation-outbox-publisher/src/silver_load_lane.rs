@@ -142,7 +142,14 @@ impl TablePass {
             .await?
             .with_context(|| format!("{table} does not exist"))?;
         // The head, read once: the pass compares on it and the commit's row account counts it.
-        let head_rows = head.map(|snapshot| table_at(table, snapshot)).transpose()?;
+        let head_rows = head
+            .map(|snapshot| {
+                table_at(
+                    table,
+                    lakehouse_infrastructure::PinnedSnapshot::head(snapshot),
+                )
+            })
+            .transpose()?;
         let pinned = head_rows.clone().zip(copied);
         let guard = locked(stage)?;
         let rows = match &pinned {

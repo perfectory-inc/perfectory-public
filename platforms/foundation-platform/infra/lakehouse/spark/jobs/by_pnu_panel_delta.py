@@ -227,6 +227,7 @@ def snapshot_frame(spark: Any, catalog: str, table: str, snapshot_id: str,
             f"{table} no longer has snapshot {snapshot_id} (expired or never existed); the change "
             "set against it is unknown, which is not 'no change' — the lane needs a full bake",
         )
+    # snapshot-pin: served-
     frame = spark.sql(f"SELECT * FROM `{catalog}`.{table} VERSION AS OF {int(snapshot_id)}")
     if "row_digest" not in frame.columns:
         raise Refusal(

@@ -466,7 +466,7 @@ pub fn load_inputs(
         &crate::duckdb_parquet_stage::table_at_in(
             catalog,
             SILVER_LAND_TRANSFER_RELATION.table_name.as_str(),
-            pins.relations,
+            lakehouse_infrastructure::PinnedSnapshot::head(pins.relations),
         )?,
         &in_sido("pnu", &all_sido)?,
     )?;
@@ -476,7 +476,7 @@ pub fn load_inputs(
             &crate::duckdb_parquet_stage::table_at_in(
                 catalog,
                 "silver.parcel_boundary",
-                pins.boundaries,
+                lakehouse_infrastructure::PinnedSnapshot::head(pins.boundaries),
             )?,
         )
         .replace(
@@ -484,7 +484,7 @@ pub fn load_inputs(
             &crate::duckdb_parquet_stage::table_at_in(
                 catalog,
                 "silver.parcel_boundary",
-                pins.boundaries,
+                lakehouse_infrastructure::PinnedSnapshot::head(pins.boundaries),
             )?,
         )
         .replace(
@@ -492,7 +492,7 @@ pub fn load_inputs(
             &crate::duckdb_parquet_stage::table_at_in(
                 catalog,
                 "silver.legal_dong_code_change",
-                pins.code_changes,
+                lakehouse_infrastructure::PinnedSnapshot::head(pins.code_changes),
             )?,
         )
         .replace("{relations}", &current_relations)
@@ -501,7 +501,7 @@ pub fn load_inputs(
             &crate::duckdb_parquet_stage::table_at_in(
                 catalog,
                 "silver.parcel_number_change_history",
-                pins.number_changes,
+                lakehouse_infrastructure::PinnedSnapshot::head(pins.number_changes),
             )?,
         )
         .replace("{from_snapshot_id}", &group.from_snapshot_id)

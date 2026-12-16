@@ -737,7 +737,7 @@ pub(in crate::remote_lakehouse_job) async fn read_sido_calendar(
         stage.connection(),
         &crate::duckdb_parquet_stage::table_at(
             REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name.as_str(),
-            snapshot.snapshot_id,
+            lakehouse_infrastructure::PinnedSnapshot::head(snapshot.snapshot_id),
         )?,
         "ends_with(old_code, '00000000') AND ends_with(new_code, '00000000')",
     )?;
@@ -761,7 +761,10 @@ fn rows_at(
         .map(|column| format!("CAST({0} AS VARCHAR) AS {0}", column.name))
         .collect::<Vec<_>>()
         .join(", ");
-    let relation = crate::duckdb_parquet_stage::table_at(contract.table_name.as_str(), snapshot)?;
+    let relation = crate::duckdb_parquet_stage::table_at(
+        contract.table_name.as_str(),
+        lakehouse_infrastructure::PinnedSnapshot::head(snapshot),
+    )?;
     let mut statement = stage
         .connection()
         .prepare(&format!(

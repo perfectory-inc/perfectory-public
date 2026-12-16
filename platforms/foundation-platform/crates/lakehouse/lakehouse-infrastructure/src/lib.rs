@@ -23,6 +23,9 @@ pub mod outbound_http_error;
 /// PostgreSQL Lakehouse Registry adapters.
 pub mod lakehouse_registry;
 
+/// A snapshot a read names by id, with what keeps it (root ADR-0338, SSOT item 11).
+pub mod snapshot_pin;
+
 pub use catalog_materialization::CatalogIndustrialComplexMaterializationReader;
 pub use gold_publication::{
     PgIndustrialComplexGoldPointerReader, PgLakehousePublicationUnitOfWork,
@@ -41,3 +44,4 @@ pub use lakehouse_config::{
     LakehouseCatalogReaderSettings, LakehouseCatalogWriterSettings, DEFAULT_LAKEHOUSE_SMOKE_TABLE,
 };
 pub use lakehouse_registry::{PgLakehouseRegistryRepository, PgLakehouseRegistryUnitOfWork};
+pub use snapshot_pin::{KeptBy, PinnedSnapshot, ReaderTag};

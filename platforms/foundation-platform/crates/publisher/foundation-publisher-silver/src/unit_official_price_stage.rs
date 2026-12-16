@@ -117,7 +117,14 @@ pub fn as_of_sql(
 /// Returns an error when an input cannot be read at its pin (an expired snapshot is one).
 pub fn load(connection: &Connection, pins: &BatchPins) -> anyhow::Result<()> {
     let pinned = |table: &str, snapshot: i64| -> anyhow::Result<String> {
-        with_contract_columns(connection, contract(table)?, &table_at(table, snapshot)?)
+        with_contract_columns(
+            connection,
+            contract(table)?,
+            &table_at(
+                table,
+                lakehouse_infrastructure::PinnedSnapshot::head(snapshot),
+            )?,
+        )
     };
     let units = as_of_sql(
         EXCLUSIVE_TABLE,

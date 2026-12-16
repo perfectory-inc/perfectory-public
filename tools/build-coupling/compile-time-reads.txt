@@ -21,6 +21,7 @@ platforms/foundation-platform/crates/lakehouse/lakehouse-domain/tests/lakehouse_
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/tests/lakehouse_quality_rules.rs:1
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/tests/onbid_contract.rs:1
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/tests/package_boundary.rs:1
+platforms/foundation-platform/crates/lakehouse/lakehouse-infrastructure/src/snapshot_pin.rs:1
 platforms/foundation-platform/crates/lakehouse/lakehouse-infrastructure/tests/gold_publication_atomicity.rs:1
 platforms/foundation-platform/crates/lakehouse/lakehouse-infrastructure/tests/lakehouse_registry_atomicity.rs:1
 platforms/foundation-platform/crates/normalization/foundation-normalization-domain/tests/package_boundary.rs:1

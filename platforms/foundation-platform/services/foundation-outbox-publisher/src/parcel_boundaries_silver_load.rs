@@ -141,7 +141,12 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     )?);
     let pinned = head(&catalog, TABLE)
         .await?
-        .map(|snapshot| table_at(TABLE, snapshot))
+        .map(|snapshot| {
+            table_at(
+                TABLE,
+                lakehouse_infrastructure::PinnedSnapshot::head(snapshot),
+            )
+        })
         .transpose()?;
     let mut held = BTreeMap::new();
     for edition in names(&source)? {

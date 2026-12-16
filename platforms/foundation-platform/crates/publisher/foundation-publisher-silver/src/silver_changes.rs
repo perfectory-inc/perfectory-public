@@ -55,12 +55,15 @@ const REMOVALS_SQL: &str = include_str!("silver_changes/removals.sql");
 /// The table at `head` as a load names it.
 ///
 /// The one snapshot read of every compare here: a load's pinned head, read right before the append
-/// pinned on it (the lakehouse maintenance contract's `reader_pins` entry of this file).
+/// pinned on it (`PinnedSnapshot::head`).
 ///
 /// # Errors
 /// As [`crate::duckdb_parquet_stage::table_at`].
 pub fn at_head(contract: &LakehouseTableContract, head: i64) -> anyhow::Result<String> {
-    crate::duckdb_parquet_stage::table_at(contract.table_name.as_str(), head)
+    crate::duckdb_parquet_stage::table_at(
+        contract.table_name.as_str(),
+        lakehouse_infrastructure::PinnedSnapshot::head(head),
+    )
 }
 
 /// The table's key: its contract's `current_row_latest` key.

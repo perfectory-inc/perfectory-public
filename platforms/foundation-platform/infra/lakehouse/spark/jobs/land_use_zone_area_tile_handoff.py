@@ -147,6 +147,8 @@ def served_rows(spark: Any, table: str, snapshot: str) -> Any:
 
     from pyspark.sql import functions as F  # noqa: PLC0415
 
+    # served_rows: the Silver head this run read a moment before (common.current_snapshot)
+    # snapshot-pin: head
     frame = current_rows(spark.sql(f"SELECT * FROM {table} VERSION AS OF {snapshot}"), SILVER_CONTRACT)
     frame = frame.select(*KEY, *TILE_PROPERTIES, "geometry_checksum_sha256", "geometry_wkb", "geometry_srid")
     frame = frame.dropDuplicates([*KEY, *CONTENT])

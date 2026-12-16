@@ -1349,7 +1349,7 @@ pub fn changed_prefixes(
     after: i64,
 ) -> anyhow::Result<Option<u64>> {
     let read = |name: &str, snapshot: i64| -> anyhow::Result<()> {
-        let pinned = crate::duckdb_parquet_stage::table_at(CODE_CHANGE_TABLE, snapshot)?;
+        let pinned = crate::duckdb_parquet_stage::table_at(CODE_CHANGE_TABLE, lakehouse_infrastructure::PinnedSnapshot::unkept(snapshot, "the snapshot the links were last made against; an expired one is a full re-link, never a skipped one"))?;
         stage.connection().execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE {name} AS \
              SELECT DISTINCT coalesce(CAST(kind AS VARCHAR), '') AS kind, coalesce(old_code, '') AS old_code, \

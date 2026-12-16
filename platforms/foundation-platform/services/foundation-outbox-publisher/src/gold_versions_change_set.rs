@@ -259,8 +259,15 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             .removal_column
             .context("a table of appended row versions names its removal column")?;
         let order = latest.newest_first.join(" DESC, ");
-        let source =
-            |at: i64| foundation_publisher_silver::duckdb_parquet_stage::table_at(&table, at);
+        let source = |at: i64| {
+            foundation_publisher_silver::duckdb_parquet_stage::table_at(
+                &table,
+                lakehouse_infrastructure::PinnedSnapshot::tagged(
+                    at,
+                    lakehouse_infrastructure::ReaderTag::Served,
+                ),
+            )
+        };
         let partition = latest.key.join(", ");
         connection.execute_batch(&format!(
             "CREATE OR REPLACE TABLE moved AS SELECT k, {removal} = 'removed' AS removed FROM ( \
