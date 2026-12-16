@@ -18,7 +18,7 @@ terraform {
   required_providers {
     cloudflare = {
       source  = "cloudflare/cloudflare"
-      version = "5.30.0"
+      version = "5.28.1"
     }
   }
   # The edge stacks' state bucket under this stack's key; aws-stack.py passes bucket, key and endpoint
