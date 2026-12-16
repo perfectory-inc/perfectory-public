@@ -21,9 +21,10 @@ binary whose crate graph is the whole workspace, so a digest of that graph chang
   fields (job_code_version._lane_digest), digested where the lane runs (collect_lane.code_version).
 
 Shared Rust that declares nothing is plumbing (commits, memory, retries) and moves no version. A plumbing change that
-changes output anyway is caught in CI by the lanes' fixture outputs: the digest of each lane's entry tests and its
-version are taken at the change's base (tree_at, from git) and at its head, and a lane whose tests moved under an
-unchanged version fails, naming the declarations to raise (fixture_verdicts). Nothing is recorded in the tree. Comments and doc comments are not code: editing one moves no version.
+changes output anyway is caught in CI by the lanes' fixture outputs: the digest of each lane's expected-row fixtures
+(the files under its entry modules' fixtures/ directories, not the test code) and its version are taken at the change's
+base (tree_at, from git) and at its head, and a lane whose expected rows moved under an unchanged version fails, naming
+the declarations to raise (fixture_verdicts). Nothing is recorded in the tree. Comments and doc comments are not code: editing one moves no version.
 """
 
 from __future__ import annotations
@@ -56,6 +57,8 @@ MOD_DECL = re.compile(r'^(\s*(?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?mod\s+
 PATH = re.compile(r'\b(?:crate|super|self|[a-z_][a-z0-9_]*)(?:::[A-Za-z_][A-Za-z0-9_]*)+')
 INCLUDED = re.compile(r'\binclude_(?:str|bytes)!\s*\(\s*"([^"]+)"\s*\)')
 TEST_FILE = re.compile(r'(^|/)(tests?\.rs|[^/]*_tests\.rs)$|/tests/')
+# Where a module keeps the rows its tests expect (fixtures_beside).
+FIXTURES = "fixtures"
 
 
 # A Rust token that may hold "//" or "/*" without starting a comment (a raw, byte or plain string, a character), or a
@@ -387,14 +390,24 @@ def spec_key(lane: dict) -> str:
 
 
 def fixture_files(platform: pathlib.Path, lane: dict) -> list[str]:
-    """The test files of `lane`'s entry modules (and their child modules): the fixture outputs its rows are held to."""
-    found = set()
+    """The expected-row fixtures of `lane`'s entry modules (and their child modules): the outputs its rows are held to."""
+    files = set()
     for crate, path in entry(platform, lane):
-        for each in _with_children(platform, crate, path):
-            beside = (platform / each).with_suffix("")
-            tests = beside.rglob("*.rs") if each.endswith(".rs") and beside.is_dir() else []
-            found |= {test.relative_to(platform).as_posix() for test in tests}
-    return sorted(each for each in found if TEST_FILE.search(each))
+        files |= _with_children(platform, crate, path)
+    return fixtures_beside(platform, files)
+
+
+def fixtures_beside(platform: pathlib.Path, modules: set[str]) -> list[str]:
+    """The files under each module's `fixtures/` directory (`a.rs` -> `a/fixtures/`, `a/mod.rs` -> `a/fixtures/`):
+    the rows its tests expect, as data (expect-test's `expect_file!` writes them there, `UPDATE_EXPECT=1`). Test code is
+    not counted: editing or deleting a test that expects no rows moves no lane's outputs (coordinator 2026-12-16, W136)."""
+    found = set()
+    for each in modules:
+        module = platform / each
+        directory = module.parent if module.name == "mod.rs" else module.with_suffix("")
+        if (directory / FIXTURES).is_dir():
+            found |= {file.relative_to(platform).as_posix() for file in (directory / FIXTURES).rglob("*") if file.is_file()}
+    return sorted(found)
 
 
 def fixture_record(platform: pathlib.Path = PLATFORM_ROOT) -> dict:
