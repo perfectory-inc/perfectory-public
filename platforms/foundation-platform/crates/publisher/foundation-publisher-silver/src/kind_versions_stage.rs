@@ -1163,6 +1163,14 @@ fn spool_row_set(
     ))?;
     if let Some(rule) = rule.as_ref().filter(|rule| !rule.carried.is_empty()) {
         let glob = format!("'{dir_text}/{name}/*/*.parquet'");
+        // A row set no row was written to leaves no file, and holds no tie.
+        let files: i64 =
+            connection.query_row(&format!("SELECT count(*) FROM glob({glob})"), [], |row| {
+                row.get(0)
+            })?;
+        if files == 0 {
+            return Ok(());
+        }
         let (found, allowed): (i64, i64) =
             connection.query_row(&rule.check_sql(&glob), [], |row| {
                 Ok((row.get(0)?, row.get(1)?))

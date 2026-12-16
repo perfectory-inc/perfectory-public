@@ -66,7 +66,7 @@ fn run(connection: &Connection) -> anyhow::Result<Placed> {
 
 #[test]
 fn every_row_is_served_where_onbid_places_it() -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     setup(&connection)?;
     let counts = run(&connection)?;
     let row = |key: &str, pnu: &str, via: Option<&str>| {
@@ -109,7 +109,7 @@ fn every_row_is_served_where_onbid_places_it() -> anyhow::Result<()> {
 
 #[test]
 fn a_located_pnu_is_carried_to_the_current_code_and_prose_is_never_a_pnu() -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     setup(&connection)?;
     crosswalk(&connection)?;
     locate(&connection, "rounds", "pnu", "ltno_pnu_raw")?;

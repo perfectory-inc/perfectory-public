@@ -13,19 +13,27 @@ use thiserror::Error;
 /// The PNU contract, compiled in.
 const CONTRACT: &str = include_str!("../../../infra/lakehouse/contracts/pnu.contract.json");
 
-/// The contract's pattern, matched whole by every reader.
+/// The contract's pattern, matched whole by every reader; empty if the compiled-in contract cannot
+/// be read (then [`is_pnu`] refuses every value, and this crate's tests refuse the contract).
 static PATTERN: LazyLock<String> = LazyLock::new(|| {
-    let contract: serde_json::Value =
-        serde_json::from_str(CONTRACT).expect("pnu.contract.json is JSON");
-    contract["pattern"]
-        .as_str()
-        .expect("pnu.contract.json names its pattern")
-        .to_owned()
+    serde_json::from_str::<serde_json::Value>(CONTRACT)
+        .ok()
+        .and_then(|contract| {
+            contract
+                .get("pattern")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        })
+        .unwrap_or_default()
 });
 
-/// The pattern, anchored, for the kernel's own checks.
-static MATCHER: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(&format!("^(?:{})$", pattern())).expect("pnu.contract.json pattern compiles")
+/// The pattern, anchored, for the kernel's own checks; none when the pattern is empty or does not
+/// compile, so nothing is a PNU then (fail closed, as `map_edit`'s contract read).
+static MATCHER: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
+    if pattern().is_empty() {
+        return None;
+    }
+    regex::Regex::new(&format!("^(?:{})$", pattern())).ok()
 });
 
 /// The canonical PNU pattern, unanchored, as `DuckDB`'s `regexp_full_match` and Python's
@@ -38,7 +46,9 @@ pub fn pattern() -> &'static str {
 /// Whether `value` is a canonical PNU.
 #[must_use]
 pub fn is_pnu(value: &str) -> bool {
-    MATCHER.is_match(value)
+    MATCHER
+        .as_ref()
+        .is_some_and(|matcher| matcher.is_match(value))
 }
 
 /// Validated 19-digit Parcel Number Unit.
@@ -741,6 +751,13 @@ mod tests {
             hub_register_parcel_key("99999", "00901", "2", "0529", "0000"),
             "9999900901205290000"
         );
+    }
+
+    #[test]
+    fn the_compiled_in_contract_gives_a_pattern_that_compiles() {
+        // The statics fail closed (nothing is a PNU) when the contract cannot be read; this refuses that.
+        assert!(!super::pattern().is_empty());
+        assert!(super::MATCHER.is_some());
     }
 
     #[test]

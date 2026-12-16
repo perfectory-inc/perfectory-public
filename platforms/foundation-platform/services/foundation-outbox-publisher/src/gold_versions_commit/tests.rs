@@ -731,7 +731,8 @@ fn a_renumbered_key_whose_document_differs_only_in_its_reissued_fields_is_counte
         )
     };
     let columns = "pnu VARCHAR, ownership_json VARCHAR, owner_total BIGINT, attached_via VARCHAR, \
-                   row_digest VARCHAR, source_snapshot_id VARCHAR, published_at_utc VARCHAR";
+                   place_id VARCHAR, place_unit VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
+                   published_at_utc VARCHAR";
     connection.execute_batch(&format!(
         "CREATE TABLE current_rows ({columns}); \
          CREATE TABLE appended ({columns}, version_seq BIGINT, row_state VARCHAR, change VARCHAR); \
@@ -745,7 +746,7 @@ fn a_renumbered_key_whose_document_differs_only_in_its_reissued_fields_is_counte
         ("9999920100100010000", 1),
     ] {
         connection.execute(
-            "INSERT INTO current_rows VALUES (?, ?, ?, NULL, 'd', 's1', 't1')",
+            "INSERT INTO current_rows VALUES (?, ?, ?, NULL, NULL, NULL, 'd', 's1', 't1')",
             foundation_publisher_silver::duckdb::params![pnu, old, total],
         )?;
     }
@@ -762,7 +763,7 @@ fn a_renumbered_key_whose_document_differs_only_in_its_reissued_fields_is_counte
         ("9999910100100040000", document("1", "202610"), 1, "added"),
     ] {
         connection.execute(
-            "INSERT INTO appended VALUES (?, ?, ?, NULL, 'e', 's2', 't2', 2, NULL, ?)",
+            "INSERT INTO appended VALUES (?, ?, ?, NULL, NULL, NULL, 'e', 's2', 't2', 2, NULL, ?)",
             foundation_publisher_silver::duckdb::params![pnu, json, total, change],
         )?;
     }
@@ -860,7 +861,7 @@ fn a_partition_past_the_file_size_is_staged_as_consecutive_key_ranges_each_sorte
     let connection = stage.connection();
     connection.execute_batch(
         "CREATE TABLE appended (pnu VARCHAR, ownership_json VARCHAR, owner_total BIGINT, \
-         attached_via VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
+         attached_via VARCHAR, place_id VARCHAR, place_unit VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
          published_at_utc VARCHAR, version_seq BIGINT, row_state VARCHAR, change VARCHAR)",
     )?;
     // Forty keys of 시도 99 inserted out of order, and two short keys of 시도 98 (only the
@@ -871,7 +872,7 @@ fn a_partition_past_the_file_size_is_staged_as_consecutive_key_ranges_each_sorte
         .collect();
     for pnu in &keys {
         connection.execute(
-            "INSERT INTO appended VALUES (?, repeat('x', 100), 1, NULL, 'd', 's', 't', 2, NULL, 'added')",
+            "INSERT INTO appended VALUES (?, repeat('x', 100), 1, NULL, NULL, NULL, 'd', 's', 't', 2, NULL, 'added')",
             foundation_publisher_silver::duckdb::params![pnu],
         )?;
     }

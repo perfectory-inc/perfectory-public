@@ -111,10 +111,10 @@ documents AS ( \
     CAST(NULL AS VARCHAR) AS lineage_json, CAST(NULL AS VARCHAR) AS attached_via_json, \
     names.legal_dong_json, places.place_id \
   FROM served_doc s \
-  LEFT JOIN @place_ids@ places ON places.pnu = s.pnu \
   LEFT JOIN zonings_doc USING (pnu) LEFT JOIN price_doc USING (pnu) \
   LEFT JOIN characteristics_doc USING (pnu) LEFT JOIN forest_doc USING (pnu) \
   LEFT JOIN transfer_doc USING (pnu) LEFT JOIN rights_doc USING (pnu) \
+  LEFT JOIN @place_ids@ places ON places.pnu = s.pnu \
   LEFT JOIN relabels r ON r.pnu = s.pnu \
   LEFT JOIN legal_dong_names names ON substr(coalesce(r.official_pnu, s.pnu), 1, 10) = names.code) \
 SELECT @columns@, @digest@ AS row_digest, '@source_snapshot_id@' AS source_snapshot_id, \

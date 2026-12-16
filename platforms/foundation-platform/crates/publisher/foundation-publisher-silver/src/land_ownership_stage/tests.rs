@@ -396,8 +396,11 @@ fn the_largest_sigungu_builds_inside_a_gibibyte() -> anyhow::Result<()> {
             .to_string_lossy()
             .replace(std::path::MAIN_SEPARATOR, "/")
     ))?;
+    // The stage joins the place ids a read leaves; none of these parcels is placed.
+    let place_ids = crate::kind_versions_stage::PLACE_IDS;
     connection.execute_batch(&format!(
-        "CREATE TABLE served AS \
+        "CREATE TABLE {place_ids} (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR); \
+         CREATE TABLE served AS \
            SELECT '99999' || lpad(CAST(parcel AS VARCHAR), 14, '0') AS pnu \
            FROM range({PARCELS}) t(parcel); \
          CREATE TABLE ownership_rows AS \

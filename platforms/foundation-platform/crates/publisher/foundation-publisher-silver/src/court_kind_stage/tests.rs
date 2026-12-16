@@ -185,7 +185,7 @@ fn built(connection: &Connection) -> anyhow::Result<Vec<(String, Value, Option<S
 #[test]
 fn a_document_serves_the_items_in_progress_soonest_first_and_the_sale_results() -> anyhow::Result<()>
 {
-    let connection = Connection::open_in_memory()?;
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     let built = built(&connection)?;
     assert_eq!(built.len(), 1);
     let (pnu, document, place_id) = &built[0];
@@ -267,7 +267,7 @@ fn schema_paths(schema: &Value, at: &str, paths: &mut BTreeSet<String>) {
 
 #[test]
 fn a_document_holds_only_the_registry_s_fields() -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     let built = built(&connection)?;
     let schema: Value = serde_json::from_str(SCHEMA)?;
     let mut recorded = BTreeSet::new();

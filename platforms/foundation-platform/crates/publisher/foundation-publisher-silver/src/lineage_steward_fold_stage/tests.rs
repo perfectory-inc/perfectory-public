@@ -145,7 +145,7 @@ fn a_handoff_the_exporter_would_not_write_is_refused() -> anyhow::Result<()> {
             "a link names a predecessor PNU",
         ),
         (
-            |h| h.rows[0].predecessor_pnu = Some("9999900000000000001".to_owned()),
+            |h| h.rows[0].predecessor_pnu = Some("9999900000100000001".to_owned()),
             "'not a link' names no predecessor",
         ),
         (
