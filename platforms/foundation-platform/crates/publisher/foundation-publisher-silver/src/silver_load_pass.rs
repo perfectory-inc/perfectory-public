@@ -203,6 +203,10 @@ impl PassRows {
             [],
             |row| row.get(0),
         )?;
+        // One copy per partition value, not one partitioned copy: a partitioned `COPY` keeps no
+        // order inside its files (measured on `DuckDB` v2.0.0, W143 2026-12-16: 3,000,000 rows
+        // `ORDER BY` two columns into four partitions, 12 of the 15 files out of order inside a row
+        // group), and these files keep the table's sort order.
         let mut files = Vec::new();
         for part in 1..=count {
             files.extend(stage.write_split(

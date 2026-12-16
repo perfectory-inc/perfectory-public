@@ -128,8 +128,6 @@ mod handoff_object_support;
 mod juso_electronic_map_base;
 mod juso_electronic_map_collect;
 use foundation_publisher_tiles::lakehouse_tile_bake;
-mod building_register_floor_history_check;
-mod building_register_floor_silver_load;
 mod by_pnu_bake_lane;
 mod gold_documents_check;
 mod gold_takeover_sides;
@@ -296,12 +294,6 @@ enum Command {
     DeleteR2Candidates,
     #[command(name = "export-building-register-floor-silver-handoff")]
     ExportBuildingRegisterFloorSilverHandoff,
-    #[command(name = "stage-building-register-floor-inputs")]
-    StageBuildingRegisterFloorInputs,
-    #[command(name = "run-building-register-floor-cycle")]
-    RunBuildingRegisterFloorCycle,
-    #[command(name = "stop-building-register-floor-cycle")]
-    StopBuildingRegisterFloorCycle,
     #[command(name = "stop-gold-panel-rebuild")]
     StopGoldPanelRebuild,
     #[command(name = "stop-lakehouse-maintenance")]
@@ -466,10 +458,6 @@ enum Command {
     PlanIndustrialComplexSilverInputs,
     #[command(name = "load-industrial-complex-silver")]
     LoadIndustrialComplexSilver,
-    #[command(name = "check-building-register-floor-history")]
-    CheckBuildingRegisterFloorHistory,
-    #[command(name = "load-building-register-floor-silver")]
-    LoadBuildingRegisterFloorSilver,
     #[command(name = "export-parcel-boundary-handoff")]
     ExportParcelBoundaryHandoff,
     #[command(name = "build-parcel-boundary-served-versions")]
@@ -500,6 +488,18 @@ enum Command {
     BuildBuildingProfileVersions,
     #[command(name = "build-parcel-ownership-versions")]
     BuildParcelOwnershipVersions,
+    #[command(name = "build-parcel-zoning-versions")]
+    BuildParcelZoningVersions,
+    #[command(name = "build-parcel-price-versions")]
+    BuildParcelPriceVersions,
+    #[command(name = "build-parcel-characteristics-versions")]
+    BuildParcelCharacteristicsVersions,
+    #[command(name = "build-parcel-forest-ledger-versions")]
+    BuildParcelForestLedgerVersions,
+    #[command(name = "build-parcel-transfer-history-versions")]
+    BuildParcelTransferHistoryVersions,
+    #[command(name = "build-parcel-land-rights-versions")]
+    BuildParcelLandRightsVersions,
     #[command(name = "build-parcel-factories-versions")]
     BuildParcelFactoriesVersions,
     #[command(name = "build-complex-catalog-versions")]
@@ -874,9 +874,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportBuildingRegisterFloorSilverHandoff => {
             Box::pin(building_register_floor_silver_export::run())
         }
-        Command::StageBuildingRegisterFloorInputs => {
-            Box::pin(building_register_floor_silver_export::stage_inputs())
-        }
         Command::ExportBuildingRegisterUnitAreaSilverHandoff => {
             Box::pin(building_register_unit_area_silver_export::run())
         }
@@ -1023,16 +1020,12 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::PlanProviderAcquisitionJobs => Box::pin(provider_acquisition_plan::run()),
         Command::PlanVWorldDatasetCollection => Box::pin(vworld_dataset_collection_plan::run()),
-        Command::StopBuildingRegisterFloorCycle => {
-            Box::pin(async { remote_lakehouse_job::stop_floor_cycle() })
-        }
         Command::StopGoldPanelRebuild => {
             Box::pin(async { remote_lakehouse_job::stop_gold_panel_rebuild() })
         }
         Command::StopLakehouseMaintenance => {
             Box::pin(async { remote_lakehouse_job::stop_lakehouse_maintenance() })
         }
-        Command::RunBuildingRegisterFloorCycle => Box::pin(remote_lakehouse_job::run_floor_cycle()),
         Command::RunSilverRefresh => Box::pin(remote_lakehouse_job::run_silver_refresh()),
         Command::StopSilverRefresh => {
             Box::pin(async { remote_lakehouse_job::stop_silver_refresh() })
@@ -1087,12 +1080,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(industrial_complex_silver_load::plan())
         }
         Command::LoadIndustrialComplexSilver => Box::pin(industrial_complex_silver_load::load()),
-        Command::CheckBuildingRegisterFloorHistory => {
-            Box::pin(building_register_floor_history_check::run())
-        }
-        Command::LoadBuildingRegisterFloorSilver => {
-            Box::pin(building_register_floor_silver_load::run())
-        }
         Command::ExportParcelBoundaryHandoff => Box::pin(parcel_boundary_handoff_export::run()),
         Command::BuildParcelBoundaryServedVersions => {
             Box::pin(kind_versions_build::run(&kind_versions_build::BOUNDARY_SERVED_BUILD))
@@ -1131,6 +1118,24 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         )),
         Command::BuildParcelOwnershipVersions => {
             Box::pin(kind_versions_build::run(&kind_versions_build::OWNERSHIP_BUILD))
+        }
+        Command::BuildParcelZoningVersions => {
+            Box::pin(kind_versions_build::run(&kind_versions_build::ZONING_BUILD))
+        }
+        Command::BuildParcelPriceVersions => {
+            Box::pin(kind_versions_build::run(&kind_versions_build::PRICE_BUILD))
+        }
+        Command::BuildParcelCharacteristicsVersions => {
+            Box::pin(kind_versions_build::run(&kind_versions_build::CHARACTERISTICS_BUILD))
+        }
+        Command::BuildParcelForestLedgerVersions => {
+            Box::pin(kind_versions_build::run(&kind_versions_build::FOREST_LEDGER_BUILD))
+        }
+        Command::BuildParcelTransferHistoryVersions => {
+            Box::pin(kind_versions_build::run(&kind_versions_build::TRANSFER_HISTORY_BUILD))
+        }
+        Command::BuildParcelLandRightsVersions => {
+            Box::pin(kind_versions_build::run(&kind_versions_build::LAND_RIGHTS_BUILD))
         }
         Command::BuildComplexCatalogVersions => {
             Box::pin(kind_versions_build::run(&kind_versions_build::COMPLEX_CATALOG_BUILD))

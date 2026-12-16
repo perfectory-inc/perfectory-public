@@ -225,7 +225,7 @@ ADR-0145)에 짝이 없는 코드 아래의 행을 센다. 하나라도 있으�
 - `table_key_unique` 는 WARN 으로 시작한다. 첫 평가들로 오늘의 동률을 본 뒤 ERROR 로 올린다(관문 목록의 `severity` 한 줄).
 - `table_rows_by_sido` 의 2%·100행은 측정 없이 정했다. 첫 몇 주의 평가로 다시 읽는다(이유는 관문 목록에 있다).
 
-## 덧붙임 2026-12-16: 시도별 행 수를 입력과도 견준다 — 입력의 행 수는 Dagster 인스턴스에서 (W121g, 코디네이터 msg_82323774ebb0)
+## 덧붙임 2026-12-16: 시도별 행 수를 입력과도 견준다 — 입력의 행 수는 Dagster 인스턴스에서 (W121g, 코디네이터 msg_82323774ebb0) — 아래 덧붙임 (3) 이 지웠다
 
 **결정.**
 - 공용 데이터 커밋(`lakehouse_data_commit`, #2441 의 `lakehouse-commit` 줄)이 커밋한 표의 `current_records`·`snapshot_id` 를 `pipes::record` 로 남긴다. run 의 결과(`pipes::outcome`)가 그 표의 Dagster 실체화 metadata 에 싣는다. 한 run 이 같은 표에 두 번 커밋하면 마지막 커밋의 값이다.
@@ -240,7 +240,7 @@ ADR-0145)에 짝이 없는 코드 아래의 행을 센다. 하나라도 있으�
 - 입력의 행 수를 자식 프로세스가 커밋한 run(세션이 없는 자식)은 `current_records` 를 남기지 않는다. 그 입력은 자기 행 수 검사의 `rows_by_group` 으로 견준다.
 - `input_ratio_drop` 2% 는 측정 없이 정했다(이유는 관문 목록에 있다).
 
-## 덧붙임 2026-12-16 (2): `table_key_unique` 는 직전 판정이 깨끗한 표에서 ERROR (W121g, 코디네이터 msg_82323774ebb0)
+## 덧붙임 2026-12-16 (2): `table_key_unique` 는 직전 판정이 깨끗한 표에서 ERROR (W121g, 코디네이터 msg_82323774ebb0) — 덧붙임 (4) 가 WARN 단계를 지움
 
 **측정.** #2426 이 운영에 올라간 뒤(12-15 22:55Z) 첫 판정을 prod-check logs-query 한 번으로 읽었다(12-16 01:20Z, 24시간): 24개 표가 판정됐고 15개가 깨끗했다. 9개(토지 Silver 8개·`unit_official_price`)는 통과하지 못했는데, 모두 표를 바꾸지 않은 커밋 run 의 시각이라 W144 가 본 "변경 없음 → WARN"(#2458 이 건너뜀으로 고침)과 진짜 중복을 로그로는 가릴 수 없다.
 
@@ -248,3 +248,23 @@ ADR-0145)에 짝이 없는 코드 아래의 행을 센다. 하나라도 있으�
 - 직전 평가보다 공유 키가 늘었으면(깨끗했던 표는 0 에서) ERROR: 막는다.
 - 이미 있던 공유 키(첫 평가에서부터, 또는 그 뒤로 늘지 않음)는 WARN: 보이되 읽는 쪽을 멈추지 않는다.
 - 표 목록을 두지 않는다. "첫 판정이 깨끗한 곳에서 ERROR" 를 판정 자체로 한다.
+
+## 덧붙임 2026-12-16 (3): 입력 비교(`input_ratio_drop` 2%)를 지운다 (W121g, 코디네이터 msg_a9472d35b2dc·msg_97e3e607534d)
+
+**이유.** 사장 규칙: 손으로 정한 숫자도, 예외도 없다. 게다가 레인 선언의 "읽는 표"는 대부분 `legal_dong_code`·`legal_dong_code_change`·`sigungu_crosswalk` 같은 참조표라(Silver 레인 33개 전부), 그 행 수와의 비율은 적재가 입력을 따랐는지 말해 주지 않았다.
+
+**결정.** `input_of`·`ratios`·`input_verdict`, 관문의 `input_ratio_drop`, Dagster 인스턴스에서 입력 행 수를 읽던 `definitions.input_rows` 를 지운다. `contract_rows_by_sido` 는 직전 평가와의 시도별 견줌만 한다. 그 자리는 정확한 회계가 채운다: 공용 커밋(`DataAppend`)이 시도별 입력 행과 사유별로 버린 행을 반드시 받고, 실체화 metadata 에 남기며, 입력 − 버림 ≠ 출력이면 검사가 실패한다(문턱 없음, 집계 레인은 키로). 모든 길을 채운 뒤 한 번에 병합한다. `current_records`(`pipes::record`)는 남긴다.
+
+## 덧붙임 2026-12-16 (4): `table_key_unique` 는 모든 중복에서 ERROR, 다시 파생한 판은 적재 시각으로 가린다 (W121g, 코디네이터 msg_a9472d35b2dc)
+
+**측정.** 운영 Dagster 의 `contract_key_unique` 판정 기록(12-16 02:05Z, 표를 바꾼 run): 중복이 있는 표는 경매 넷뿐이었다.
+- `silver.court_auction_case_document_fetch_attempt` 31,492 키, `court_auction_item_detail` 9,925, `court_auction_sale_specification_fetch_attempt` 1,498, `court_auction_appraisal_report_fetch_attempt` 330. 모든 키가 정확히 두 줄이다.
+- 원인: 레인의 code_version 이 바뀌면 공통 계획이 이미 실은 객체를 `<객체>@<판>` 으로 다시 파생한다(#2220). 넷은 읽은 것을 모두 쌓는 표(`Keep::Every`)라 같은 읽기가 같은 원천 판·같은 줄 번호로 한 번 더 붙었다(같은 Bronze 객체가 12-04 스냅숏에는 이름 그대로, 12-16 스냅숏에는 `@<판>` 을 붙여 기록돼 있다). 판 순서가 `(source_snapshot_id, source_line_number)` 뿐이라 두 판이 같고, 현재 행 규칙(`rank() = 1`)이 둘 다 남겼다.
+- 다른 표 대부분은 판 순서가 이미 `ingested_at_utc` 로 끝나 같은 일이 생겨도 새 판이 이긴다.
+- 토지 Silver 8개·`unit_official_price` 는 #2458 뒤로 표를 바꾼 run 이 없어 판정이 아직 없다(다음 판이 들어올 때 판정된다).
+
+**결정.**
+- 키를 하나라도 둘 이상의 현재 행이 나누면 ERROR(막음). 이미 있던 중복을 위한 WARN 단계(`key_severity`)를 지운다.
+- 최신 판을 키마다 두는 표의 판 순서는 커밋이 찍는 열(`ingested_at_utc`, Gold 판 표는 `version_seq`)로 끝난다. 경매·온비드·산단 공고·분양 공고 계약에 `ingested_at_utc` 를 붙인다. 다시 파생한 판은 바꾸려던 판보다 새것이 되고, 데이터는 다시 쓰지 않는다(append-only 그대로, 다음 판정에서 넷은 0 이 된다).
+- 구조로 막지 못한 몫: 계약은 `const` 슬라이스 선언이라 생성자가 순서를 덧붙일 수 없고, 현재 행 SQL 만 덧붙이면 선언된 순서와 읽는 순서가 둘이 된다(Python 쌍둥이·Gold 스풀 검사가 선언을 읽는다). 그래서 계약 크레이트의 시험 하나(`current_rows::version_order`)가 새 계약을 쓰는 날 막는다.
+

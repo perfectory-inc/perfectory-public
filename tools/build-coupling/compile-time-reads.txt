@@ -61,7 +61,6 @@ platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/b
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_temporary_building_silver_export.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_register_apartment_price_silver_export.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_register_exclusive_unit_silver_export.rs:1
-platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_register_floor_silver_export/history_witness.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_register_master_silver_export.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_register_sub_parcel_silver_export.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_sub_parcel_stage/tests.rs:1
@@ -113,11 +112,9 @@ platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/r
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/record_kind_stage/tests.rs:2
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/release_compare_stage.rs:1
-platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/floor_cycle/native_runtime.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land_tests.rs:2
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/lane.rs:15
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/tests.rs:3
-platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/tests.rs:2
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs:4
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage/api_pages.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/shared_read_parts.rs:1

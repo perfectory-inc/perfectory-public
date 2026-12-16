@@ -3,8 +3,8 @@
 //! than its memory holds at `DuckDB`'s own sizing.
 
 use super::super::{
-    disk_share, held_threads, in_any_order, memory_limit, DuckDbParquetStage, DISK_SHARE,
-    MEMORY_PER_THREAD, MEMORY_SHARE,
+    clone_engine, disk_share, held_threads, in_any_order, memory_limit, open_engine,
+    DuckDbParquetStage, DISK_SHARE, MEMORY_PER_THREAD, MEMORY_SHARE,
 };
 
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -132,5 +132,64 @@ fn a_read_in_any_order_gives_back_the_order_it_found() -> anyhow::Result<()> {
         ordered(&connection)?,
         "a failed read gives the order back too"
     );
+    Ok(())
+}
+
+/// Every statement of an engine, and of a second connection to it, is measured by `DuckDB`: its
+/// profiler keeps the statement's time, peak buffer memory, spill and allocation for the `Metrics`
+/// log on stdout, and never the statement's text. What `DuckDB` prints from these settings was
+/// measured with `DuckDB` 2.0.0 (#2484); the test holds the settings on both connections.
+#[test]
+fn every_statement_is_measured_by_duckdb_without_its_text() -> anyhow::Result<()> {
+    let connection = open_engine(None, None)?;
+    let settings = |connection: &duckdb::Connection| -> anyhow::Result<Vec<(String, String)>> {
+        let mut statement = connection.prepare(
+            "SELECT name, value FROM duckdb_settings() WHERE name IN ('enable_profiling', \
+             'profiling_coverage', 'tracked_metrics', 'enable_logging', 'enabled_log_types', \
+             'logging_storage') ORDER BY name",
+        )?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                ))
+            })?
+            .collect::<Result<Vec<(String, String)>, _>>()?;
+        Ok(rows)
+    };
+    for found in [
+        settings(&connection)?,
+        settings(&clone_engine(&connection)?)?,
+    ] {
+        let value = |name: &str| {
+            found
+                .iter()
+                .find(|(setting, _)| setting == name)
+                .map(|(_, value)| value.clone())
+                .unwrap_or_default()
+        };
+        assert_eq!(value("enable_profiling"), "no_output", "{found:?}");
+        assert_eq!(value("profiling_coverage"), "ALL", "{found:?}");
+        assert_eq!(value("enable_logging"), "1", "{found:?}");
+        assert_eq!(value("enabled_log_types"), "Metrics", "{found:?}");
+        assert_eq!(value("logging_storage"), "stdout", "{found:?}");
+        let metrics = value("tracked_metrics");
+        for wanted in [
+            "query.total_time",
+            "system.peak_buffer_memory",
+            "system.peak_temp_dir_size",
+            "system.total_memory_allocated",
+        ] {
+            assert!(
+                metrics.contains(wanted),
+                "{wanted} is not tracked: {metrics}"
+            );
+        }
+        assert!(
+            !metrics.contains("query.sql"),
+            "a profiled statement's text would carry a secret's key: {metrics}"
+        );
+    }
     Ok(())
 }

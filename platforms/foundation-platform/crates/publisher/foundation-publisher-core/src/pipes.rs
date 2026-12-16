@@ -323,8 +323,7 @@ static RECORDED: Mutex<BTreeMap<String, Map<String, Value>>> = Mutex::new(BTreeM
 /// outcome reports them on that table's asset, a later entry of a name replacing an earlier one,
 /// so a run that commits a table twice reports its last commit. Nothing is written here: a run
 /// without a session, or one that does not materialize the table, reports none of it. The shared
-/// data commit records each table's `current_records` (`lakehouse_data_commit`), which the table
-/// checks of the tables that read it compare their rows with (`table_health.py`, W121g).
+/// data commit records each table's `current_records` (`lakehouse_data_commit`, W121g).
 pub fn record(table: &str, entries: impl IntoIterator<Item = (String, Value)>) {
     RECORDED
         .lock()

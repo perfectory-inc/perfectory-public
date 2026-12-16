@@ -107,9 +107,9 @@ pub struct TableShape {
 pub struct StagedFile {
     /// Where the file is now.
     pub local_path: PathBuf,
-    /// Its name under the table's `data/`, without the extension. Derived from the batch, so
-    /// staging the same batch again names the same object and a dead run leaves at most one
-    /// batch of uncommitted files behind (root ADR-0560 §2, §7).
+    /// The stem of its name under the table's `data/`; the commit adds the batch's digest
+    /// ([`data_file_name`]), so the same batch staged again names the same object and a dead run
+    /// leaves at most one batch of uncommitted files behind (root ADR-0560 §2, §7).
     pub name: String,
 }
 
@@ -657,7 +657,10 @@ impl LakehouseDataCommitter {
                 "staged file name {:?} must be ASCII letters, digits, '-' or '_'",
                 staged.name
             );
-            let target = format!("{location}/data/{}.parquet", staged.name);
+            let target = format!(
+                "{location}/data/{}.parquet",
+                data_file_name(&staged.name, &batch)?
+            );
             data_files.push(manifest_entry(
                 &table,
                 request.contract,
@@ -667,7 +670,7 @@ impl LakehouseDataCommitter {
             uploads.push((staged.local_path.as_path(), target));
         }
         // Every file is checked before the first is uploaded: a refused batch leaves nothing, and
-        // a file `main` already names is never written over (the name comes from the batch, so
+        // a file `main` already names is never written over (the name holds the batch's digest, so
         // only a batch the guard above was not told about could reach it).
         let targets: BTreeSet<&str> = uploads.iter().map(|(_, target)| target.as_str()).collect();
         let referenced = referenced_by_main(&table, &targets).await?;
@@ -980,6 +983,18 @@ fn batch_identities(batch: &[String]) -> anyhow::Result<Vec<String>> {
         .collect())
 }
 
+/// A staged file's name under `data/` for batch `batch`: the writer's stem and the batch's digest,
+/// so an edition derived again (a new batch) never takes names `main` holds (W147, 18 lanes).
+///
+/// # Errors
+/// Returns an error for a batch the commit refuses (empty, or an identity holding the separator).
+pub fn data_file_name(stem: &str, batch: &[String]) -> anyhow::Result<String> {
+    Ok(format!(
+        "{stem}-{}",
+        &batch_token(&batch_identities(batch)?)[..16]
+    ))
+}
+
 /// The batch's name: the digest of its sorted identities (`lakehouse_ingest.ingest_batch_token`).
 fn batch_token(sorted_batch: &[String]) -> String {
     Sha256::digest(sorted_batch.join("\n").as_bytes())
@@ -1222,24 +1237,6 @@ fn manifest_entry(
         .build()?)
 }
 
-/// The bucket a text falls in among `buckets`, by Iceberg's own transform (`bucket(N, column)`):
-/// what a stager splits its rows by, and what [`one_bucket`] asks of every value it wrote.
-///
-/// # Errors
-/// The transform cannot be made.
-pub fn text_bucket(buckets: u32) -> anyhow::Result<impl Fn(&str) -> anyhow::Result<i32>> {
-    let function = create_transform_function(&Transform::Bucket(buckets))?;
-    Ok(move |text: &str| {
-        match function
-            .transform_literal_result(&Datum::string(text))?
-            .literal()
-        {
-            PrimitiveLiteral::Int(bucket) => Ok(*bucket),
-            other => bail!("a bucket is a number, not {other:?}"),
-        }
-    })
-}
-
 /// The one bucket every value of a text column of the file falls in, by Iceberg's own transform.
 ///
 /// # Errors
@@ -1258,9 +1255,13 @@ fn one_bucket(
             info.has_id() && info.id() == source_id
         })
         .with_context(|| format!("{}: no column of field id {source_id}", local.display()))?;
+    // DuckDB writes the column optional (it declares no NOT NULL), so its definition levels are read
+    // and a null shows as a record without a value.
+    let optional = descriptor.column(leaf).max_def_level() > 0;
     let function = create_transform_function(&transform)?;
     let mut bucket: Option<Datum> = None;
     let mut values = Vec::new();
+    let mut levels = Vec::new();
     for index in 0..reader.num_row_groups() {
         let group = reader.get_row_group(index)?;
         let ColumnReader::ByteArrayColumnReader(mut column) = group.get_column_reader(leaf)? else {
@@ -1271,7 +1272,9 @@ fn one_bucket(
         };
         loop {
             values.clear();
-            let (records, read, _) = column.read_records(8192, None, None, &mut values)?;
+            levels.clear();
+            let (records, read, _) =
+                column.read_records(8192, optional.then_some(&mut levels), None, &mut values)?;
             if records == 0 {
                 break;
             }

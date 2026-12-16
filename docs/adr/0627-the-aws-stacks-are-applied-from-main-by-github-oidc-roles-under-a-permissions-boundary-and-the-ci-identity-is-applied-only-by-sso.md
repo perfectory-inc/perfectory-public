@@ -298,3 +298,14 @@ ready 검사를 실패로 남긴 채 기다리며, 그 검사가 실패해 있�
 - **사고**: #2368(W136)과 #2381(W141)이 각자 PR 계획에선 CI 적용 역할의 `services` 정책을 90% 밑으로 두었는데, 둘이 함께 main 에 들어가자 5,791/6,144 가 되어 aws-apply 가 12-12 01:36Z 부터 사흘 빨강이었다. #2381 의 계획은 00:23Z, #2368 병합은 00:52Z, #2381 병합은 01:25Z — PR 계획은 열린 때의 main 위에서 만들어지고, 대기열은 계획 역할이 없어 `validate` 만 했다.
 - **결정**: 계획 역할이 병합 대기열의 실행도 믿는다(`infra/aws-ci-root/roles.tf` 두 번째 문장, 주체 `<repo>:ref:refs/heads/gh-readonly-queue/main/*`, 계약 `ci.plan.merge_queue_ref`). 대기열은 PR 을 들어갈 main 위에서 계획하고, 크기·IAM 검증·잡혀 있는 것 지우기 검사가 거기서 막는다. 같은 저장소 PR 이 이미 이 역할로 돌리는 코드와 같고, 역할은 읽기만 한다.
 - **순서**: 이 믿음(고정층, SSO 적용)이 먼저, 워크플로가 대기열에서 역할을 쓰는 것은 그 적용 뒤 다음 PR — 거꾸로면 모든 대기열 항목이 역할을 못 얻어 막힌다.
+
+## 덧붙임 (2026-12-16, W142b): 래퍼 둘레의 오픈소스 도구 조사 — 하나만 들인다
+
+- **들인다: Renovate 의 terraform 관리자.** 프로바이더(AWS·Cloudflare·archive·cloudinit·zitadel)와 모듈(fck-nat) 판은 스택마다 정확히 적혀 있고 `.terraform.lock.hcl` 11개에 해시가 있다. 이제까지는 사람이 올렸다(`enabledManagers` 에 terraform 이 없었다). 이제 Renovate 가 판과 잠금 해시를 한 가지에서 함께 올린다. patch 는 자동 병합, minor 는 초안이다. 레지스트리는 잠금 파일이 적는 `registry.opentofu.org` 이다. `required_version` 은 이 관리자가 건드리지 않는다. 그것은 opentofu 이미지의 판이고, 이미지와 같은 가지에서 사용자 정의 관리자가 올린다.
+- **들이지 않는다** (2026-12-16 조사, 판은 그날 최신). 다시 조사하지 않도록 이유를 남긴다.
+  - **Terragrunt** v1.2.4: 스택 순서는 이미 GitHub 잡의 `needs:` 이고, 출력 넘기기는 AWS 에서 다시 읽는다. 커밋 고정, 계획 정책 검사(크기·IAM 검증·잡힌 것 지우기), 되돌리기, 스냅숏, 남은 잠금, 알림은 Terragrunt 가 하지 않는다. 래퍼의 약 10% 를 지우려고 HCL 층 11개를 더하는 셈이다.
+  - **Atlantis** v0.50.0 / **Digger** v0.6.157: 병합 전에 PR 에서 적용하는 모델이다. 우리는 main 의 릴리스 빌드 뒤에 병합 대기열을 지나 적용한다. Atlantis 는 상주 서버(돈), Digger 는 오케스트레이터와 DynamoDB·S3 잠금이 든다. 지울 수 있는 것은 PR 계획 댓글 약 200줄뿐이다.
+  - **tflint** v0.66.0: 모든 PR 이 모든 스택을 계획하고 `tofu validate` 를 돈다. IAM 정책의 유효성은 Access Analyzer 가 본다(계획 검사 `invalid`). 막아 본 사고가 없는 새 검사다.
+  - **trivy** v0.77.0 / **checkov** 3.4.15: 일반 규칙이다. 우리 규칙(CI 천장, NeverTheCiIdentity, 권한 경계)은 계정에 맞춘 것이라 그대로 남는다. 지우는 것은 없고 발견 목록만 는다.
+  - **conftest** v0.71.1: 이미 쓴다(compose·워크플로·lefthook). 스택을 읽는 Python 시험 약 30개(약 3,000줄)를 Rego 로 옮겨도 막는 결함이 늘지 않는다. 그 시험들은 계약·스크립트도 언어를 건너 함께 본다.
+  - **infracost** v0.10.54: 사장 결정(2026-12-16) "필요 없다". 손 규칙 "새 AWS 자원은 월 비용을 먼저"를 PR 댓글로 바꿀 수는 있다. 그러나 외부 계정과 API 열쇠가 들고(`INFRACOST_API_KEY`, 가격 API 는 호스팅), Cloudflare 는 계산하지 못한다.

@@ -122,17 +122,23 @@
           "gold.industrial_complex_profile",
           "gold.parcel_boundary",
           "gold.parcel_building_permit",
+          "gold.parcel_characteristic",
           "gold.parcel_court_auction",
           "gold.parcel_demolition",
           "gold.parcel_energy_use",
           "gold.parcel_factory",
+          "gold.parcel_forest_ledger",
+          "gold.parcel_land_right",
           "gold.parcel_nearby_facility",
           "gold.parcel_ownership",
+          "gold.parcel_price",
           "gold.parcel_profile",
           "gold.parcel_public_auction",
           "gold.parcel_real_transaction",
           "gold.parcel_register_master",
           "gold.parcel_sub_parcel",
+          "gold.parcel_transfer_history",
+          "gold.parcel_zoning",
           "gold.unit_official_price"
         ],
         "thresholds": {
@@ -255,17 +261,23 @@
           "gold.industrial_complex_profile",
           "gold.parcel_boundary",
           "gold.parcel_building_permit",
+          "gold.parcel_characteristic",
           "gold.parcel_court_auction",
           "gold.parcel_demolition",
           "gold.parcel_energy_use",
           "gold.parcel_factory",
+          "gold.parcel_forest_ledger",
+          "gold.parcel_land_right",
           "gold.parcel_nearby_facility",
           "gold.parcel_ownership",
+          "gold.parcel_price",
           "gold.parcel_profile",
           "gold.parcel_public_auction",
           "gold.parcel_real_transaction",
           "gold.parcel_register_master",
           "gold.parcel_sub_parcel",
+          "gold.parcel_transfer_history",
+          "gold.parcel_zoning",
           "gold.unit_official_price"
         ],
         "keyedBy": "table",
@@ -371,15 +383,21 @@
         "tables": [
           "gold.building_profile",
           "gold.parcel_building_permit",
+          "gold.parcel_characteristic",
           "gold.parcel_demolition",
           "gold.parcel_energy_use",
           "gold.parcel_factory",
+          "gold.parcel_forest_ledger",
+          "gold.parcel_land_right",
           "gold.parcel_nearby_facility",
           "gold.parcel_ownership",
+          "gold.parcel_price",
           "gold.parcel_profile",
           "gold.parcel_real_transaction",
           "gold.parcel_register_master",
           "gold.parcel_sub_parcel",
+          "gold.parcel_transfer_history",
+          "gold.parcel_zoning",
           "gold.unit_official_price"
         ],
         "thresholds": {
@@ -695,7 +713,7 @@
       "dimension": "uniqueness",
       "severity": "error",
       "description": "Of a Lakekeeper table's current rows (its contract's current_rows_sql), the keys two or more rows share: the contract's current-row key, or in a table that keeps every row tied as newest, the whole row. Declared on every table by its data contract (duplicateValues), judged after each load that changed it.",
-      "businessImpact": "The Dagster asset check fails. With ERROR (it blocks what reads the table) when the load made the table share more keys than its previous evaluation did, a clean one sharing none; with WARN when the shared keys were there already (the table's first evaluation or since), so they show without stopping readers (table_health.key_severity).",
+      "businessImpact": "The Dagster asset check fails with ERROR: it blocks what reads the table, on any shared key, new or there already (no tier for old ones, coordinator 2026-12-16). A key shared by two versions of one read (a re-derivation) is told apart by the version order, which ends with what the commit stamps (lakehouse-domain current_rows version_order).",
       "authoritativeDefinitions": [
         {
           "type": "decision",
@@ -723,7 +741,7 @@
       "engine": "foundation",
       "dimension": "completeness",
       "severity": "error",
-      "description": "Of a Lakekeeper table's current rows per 시도 (the first two digits of its code column; the table as one group without one), the rows each lost against the check's previous evaluation, read from Dagster's event log; a 시도 the official code change table renumbered counts under its new code. Declared on every table by its data contract, judged after each load that changed it. Where the table's lane reads Lakekeeper tables, its rows per 시도 are also held to each input's: the input's rows per 시도 from its own check's latest evaluation, or its rows from its latest materialization (current_records, the shared data commit's), read from the Dagster instance; a 시도 whose ratio to its input fell against the check's previous ratio fails.",
+      "description": "Of a Lakekeeper table's current rows per 시도 (the first two digits of its code column; the table as one group without one), the rows each lost against the check's previous evaluation, read from Dagster's event log; a 시도 the official code change table renumbered counts under its new code. Declared on every table by its data contract, judged after each load that changed it.",
       "businessImpact": "The Dagster asset check fails with ERROR: it blocks, so nothing downstream reads a load that lost a region's rows.",
       "authoritativeDefinitions": [
         {
@@ -741,12 +759,6 @@
             "mustBeLessOrEqualTo": 0.02,
             "unit": "share",
             "reason": "A partial load loses a file, a 시군구 or a 시도 (tens of percent of a group); the current rows of an append-only table fall only by removals, which a source reports a few at a time. Two percent is above a day's removals and far below a lost file; set 2026-12-15 without a per-table measurement, to be read again against the first weeks of evaluations."
-          },
-          "input_ratio_drop": {
-            "measure": "the share by which a 시도's rows per input row fell against the check's previous ratio",
-            "mustBeLessOrEqualTo": 0.02,
-            "unit": "share",
-            "reason": "The same share as group_shrink_share: a load that follows its input keeps its ratio to it, so a 시도 whose ratio falls by more than a 시도 may lose against the previous release did not follow its input (a partial load of a release the input already holds). Not measured yet (2026-12-16); the first evaluations with an input show the spread."
           }
         },
         "arguments": {

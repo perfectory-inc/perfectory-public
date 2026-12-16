@@ -274,3 +274,10 @@
 개정 각주(2026-10-20): §9 의 "종류 = 주인 패널의 섹션"은 [ADR-0287](./0287-public-sale-is-a-parcel-kind-built-from-its-own-silver.md) 이 넓혔다. 종류 줄은 자기 생산자를 이름 지을 수 있고, 그런 종류는 주인 패널에 묶이지 않는다.
 
 2026-10-28: 구현 점검 — Proposed 유지. 땅 쪽 kind 레인과 생산자는 있다(`platforms/foundation-platform/config/r2-connections.contract.json`, `platforms/foundation-platform/infra/lakehouse/spark/jobs/by_pnu_kind_silver_to_gold.py`). 건물 kind 셋(ADR-0252), `unit-price`의 건물 관문 이전, §5 웹의 레인별 조립, §6.5 묶음 은퇴는 아직 없다.
+
+덧붙임(2026-12-16, W148): 땅 섹션 여섯 종류(parcel-zoning·price·characteristics·forest-ledger·transfer-history·land-rights)의 Gold 는 이제 AWS 에서 판을 쌓는 표로 짓는다. 호스트 Spark `gold_kind_rebuild`(`by_pnu_kind_silver_to_gold.py`)는 꺼진 뒤 11-26 부터 이 표들이 멈춰 있었고, 이 변경에서 지운다.
+
+- 짓는 곳: 다른 15 종류와 같은 공통 부품(`kind_versions_stage`/`kind_versions_build`, 시도마다 커밋, Spot, DuckDB). 종류 SQL 은 `foundation-publisher-silver` `land_section_stage.rs` 한 벌이고, 필지 프로필(`parcel_panel_stage`)도 같은 섹션 CTE 를 조립한다. 섹션 SQL 의 두 번째 사본은 없다.
+- 계약: 종류 줄에 `versions_table: true` 와 `gold_table`(판 표)을 적으면 AWS 레인·Dagster 자산·code_version(ADR-0653)·메모리·표 검사(table_health)·Lakekeeper 권한이 다른 레인처럼 생성된다. 판 표 이름은 ADR-0626 규칙 7(단수)에 따른다: `gold.parcel_characteristic`, `gold.parcel_land_right`, 나머지 넷은 이름 그대로.
+- §3·§6-2 의 "종류는 주인 패널의 고정점에 묶이고 패널과 대조한다"는 이 여섯에서 끝난다. 각 종류는 Silver 머리를 읽고 서빙 필지(`silver.parcel_boundaries`)에 붙는다. ADR-0646 해석기는 공통 스풀이 거친다.
+- 옛 표 `gold.parcel_characteristics`·`gold.parcel_land_rights` 는 Basin 에 남기고 더 쓰지 않는다(쌓기만, `unscheduled: replaced`).

@@ -69,11 +69,6 @@
           "made_by": "gold_incremental.Outcome.commit, on the producer commit that records the Silver pins",
           "released_by": "moved by the Gold table's next producer commit",
           "reader": "gold_rebuild.recorded_pins and head_build_pins walk main from the head back to the newest commit that records the Silver pins; only compactions lie between"
-        },
-        "foundation-floor-history-witness": {
-          "made_by": "history_gate_run::pin_witness (the host FLOOR history gate in the publisher, root ADR-0599), once the gate has authenticated the witness snapshot; the gate's job is off since the AWS lane building_register_floor appends the table by compare (root ADR-0635 2026-12-10 addendum), so no table requires it and expiry walks to it on none",
-          "released_by": "by hand, with the FLOOR history witness itself",
-          "reader": "history_gate::verify_append_descendant walks main from the head back to the witness through append commits only"
         }
       },
       "readers": [
@@ -82,9 +77,7 @@
         {"path": "infra/lakehouse/spark/jobs/lakehouse_snapshot_pins.py", "reads": 1, "kept_by": "foundation-gold-input-", "reason": "read_pinned_iceberg: the current pins (heads this run) and the previous pins an incremental rebuild compares against"},
         {"path": "infra/lakehouse/spark/jobs/gold_incremental.py", "reads": 2, "kept_by": "foundation-gold-input-", "reason": "read_appended: the appends from the previous pin to the head; a chain with a gap is not an append span and the run compares the two snapshots instead"},
         {"path": "infra/lakehouse/spark/jobs/by_pnu_panel_delta.py", "reads": 1, "kept_by": "served-", "reason": "snapshot_frame: the reflected snapshot and the current one; a missing one refuses the change set (exit 3)"},
-        {"path": "crates/publisher/foundation-publisher-silver/src/building_register_floor_silver_export/history_gate_run.rs", "reads": 1, "kept_by": "foundation-floor-history-witness", "reason": "lineage_at, the host FLOOR gate's DuckDB read: the witness snapshot, a recorded append and its parent, and the head; the gate is off with its job (root ADR-0635 2026-12-10 addendum)"},
         {"path": "infra/lakehouse/spark/jobs/lakehouse_ingest.py", "reads": 3, "kept_by": null, "reason": "read_recorded_append: a retry authenticates the append it recorded; the FLOOR chain keeps the FLOOR's, and any other expired one is refused (\"recorded append snapshot is unavailable\", root ADR-0332), never re-appended"},
-        {"path": "infra/lakehouse/spark/jobs/by_pnu_kind_silver_to_gold.py", "reads": 1, "kept_by": "head", "reason": "the host panel's head, which the plan named in this run"},
         {"path": "infra/lakehouse/spark/jobs/by_pnu_kind_sizes.py", "reads": 1, "kept_by": "head", "reason": "main's head, read in the same run"},
         {"path": "services/foundation-outbox-publisher/src/lineage_steward_fold.rs", "reads": 1, "kept_by": "head", "reason": "held_decisions: silver.parcel_lineage's head, read in the same run before its append (W121g)"},
         {"path": "services/foundation-outbox-publisher/src/zoning_handoff_export.rs", "reads": 1, "kept_by": "head", "reason": "export: one layer's rows of silver.land_use_zone_area at the head the zoning tile lane's inputs step read for that layer a moment before; the partition step of the same lane chain reads it within the hour, far inside the 30-day retention (root ADR-0618 addendum 7, W135)"},

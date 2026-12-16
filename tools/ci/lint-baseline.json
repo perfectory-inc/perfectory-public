@@ -146,7 +146,7 @@
    "PLW1510": 1
   },
   "platforms/foundation-platform/orchestration/tests/test_asset_reconcile.py": {
-   "E731": 2
+   "E731": 1
   },
   "platforms/foundation-platform/orchestration/tests/test_by_pnu_auto_promote.py": {
    "B905": 2,

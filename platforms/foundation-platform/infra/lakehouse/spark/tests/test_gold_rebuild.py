@@ -16,7 +16,6 @@ import gold_rebuild as rebuild  # noqa: E402
 import building_panel_silver_to_gold as building  # noqa: E402
 import parcel_panel_silver_to_gold as parcel  # noqa: E402
 import unit_price_panel_silver_to_gold as prices  # noqa: E402
-import by_pnu_kind_silver_to_gold as kinds_job  # noqa: E402
 import by_pnu_kinds  # noqa: E402
 import gold_incremental as incremental  # noqa: E402
 
@@ -352,7 +351,7 @@ class RowLoss(unittest.TestCase):
             self.assertRegex(run[:run.index(write)], r"assert_minimum_row_count(, coverage)?\)", module.JOB_NAME)
         # Root ADR-0272: the producers whose Gold carries served sections hand their coverage guard to
         # the same checked build.
-        for module in (parcel, kinds_job):
+        for module in (parcel,):
             source = Path(module.__file__).read_text(encoding="utf-8")
             run = source[source.index("def run("):]
             self.assertIn("section_coverage.guard_from_arguments(", run[:run.index("incremental.build_or_merge(")])
@@ -388,7 +387,8 @@ class Contract(unittest.TestCase):
         # A kind whose producer left Spark (root ADR-0559) has no Spark rebuild (root ADR-0564).
         self.assertEqual(set(contract["tables"]), {"gold.parcel_panel", "gold.building_panel", "gold.unit_price",
                                                    *(kind.gold_table for kind in kinds.values()
-                                                     if not rebuild.producer_left_spark(kind.producer))})
+                                                     if not (rebuild.producer_left_spark(kind.producer)
+                                                             or kind.follows_host_panel))})
         self.assertTrue(rebuild.producer_left_spark("parcel_nearby_silver_to_gold"))
         self.assertFalse(rebuild.producer_left_spark("land_ownership_silver_to_gold"))
         self.assertFalse(rebuild.producer_left_spark(None))
@@ -398,14 +398,15 @@ class Contract(unittest.TestCase):
         self.assertEqual(anchor, parcel.PARCEL_SOURCE)
         # A kind reads the lineage at its host panel's pins, so it takes the panel's leave to go without.
         accepted = contract["tables"]["gold.parcel_panel"].get("absent_inputs_accepted", {})
-        kinds = {lane: kind for lane, kind in kinds.items() if not rebuild.producer_left_spark(kind.producer)}
+        # A section of the host panel is built on AWS (root ADR-0193 addendum 2026-12-16), like a moved producer.
+        kinds = {lane: kind for lane, kind in kinds.items()
+                 if not (rebuild.producer_left_spark(kind.producer) or kind.follows_host_panel)}
         for kind in kinds.values():
             self.assertEqual(contract["tables"][kind.gold_table]["absent_inputs_accepted"], accepted)
         self.assertEqual(rebuild.producer_inputs(building), (building.ALL_SOURCES, {}, building.TITLE_SOURCE))
         self.assertEqual(rebuild.producer_inputs(prices), (prices.ALL_SOURCES, {}, prices.TITLE_SOURCE))
         producers = {"gold.parcel_panel": parcel, "gold.building_panel": building, "gold.unit_price": prices,
-                     **{kind.gold_table: kinds_job if kind.follows_host_panel else __import__(kind.producer)
-                        for kind in kinds.values()}}
+                     **{kind.gold_table: __import__(kind.producer) for kind in kinds.values()}}
         # Every unmeasured input is one the producer actually reads.
         for name, entry in contract["tables"].items():
             producer = producers[name]
@@ -421,32 +422,23 @@ class Contract(unittest.TestCase):
                 self.assertLessEqual(pinned, set(required) & set(followed))
                 self.assertLess(list(contract["tables"]).index(follows["gold_table"]), list(contract["tables"]).index(name))
         self.assertEqual(contract["tables"]["gold.unit_price"]["pins_from"]["gold_table"], "gold.building_panel")
-        # While a panel is the reference, each kind is its section: every input pinned to it, checked on
-        # every PNU (root ADR-0193 §3, §6-2), and its line is its whole entry: the producer run, its lane.
-        self.assertGreaterEqual(len(kinds), 6)
+        # A kind's line is its whole entry: the producer run, its lane. Root ADR-0287: its own producer
+        # and inputs, no host pin; root ADR-0312 §2: merged by its own key map like every kind.
+        self.assertTrue(kinds)
         for lane, kind in kinds.items():
             entry = contract["tables"][kind.gold_table]
             self.assertEqual((entry["unit"], entry["producer_arguments"]), (lane, ["--lane", lane]))
-            if not kind.follows_host_panel:
-                # Root ADR-0287: its own producer and inputs, no host pin; root ADR-0312 §2: merged by
-                # its own key map like every kind.
-                self.assertEqual(entry["producer"], kind.producer)
-                self.assertNotIn("pins_from", entry)
-                self.assertIn("incremental", entry)
-                producer = __import__(kind.producer)
-                required, _, anchor = rebuild.producer_inputs(producer, entry)
-                self.assertEqual(anchor, parcel.PARCEL_SOURCE)
-                continue
-            self.assertEqual(entry["pins_from"]["gold_table"], kind.host_panel)
-            self.assertEqual(entry["pins_from"]["inputs"], "all")
-            self.assertEqual(entry["pins_from"]["parity_argument"], "--parity-panel-snapshot-id")
-            required, _, anchor = rebuild.producer_inputs(kinds_job, entry)
+            self.assertEqual(entry["producer"], kind.producer)
+            self.assertNotIn("pins_from", entry)
+            self.assertIn("incremental", entry)
+            required, _, anchor = rebuild.producer_inputs(__import__(kind.producer), entry)
             self.assertEqual(anchor, parcel.PARCEL_SOURCE)
-            self.assertLessEqual(set(required), set(parcel.ALL_SOURCES))
+        # A section of the host panel has no entry: its versions table is built on AWS.
+        self.assertNotIn("gold.parcel_zoning", contract["tables"])
         # A table the contract writes by hand cannot also be a kind line's.
         import tempfile
         raw = json.loads(rebuild.CONTRACT_PATH.read_text(encoding="utf-8"))
-        raw["tables"]["gold.parcel_zoning"] = raw["tables"]["gold.parcel_panel"]
+        raw["tables"]["gold.parcel_ownership"] = raw["tables"]["gold.parcel_panel"]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "c.json"
             path.write_text(json.dumps(raw), encoding="utf-8")
@@ -498,9 +490,8 @@ class OwnProducerKind(unittest.TestCase):
         self.assertEqual((own["producer"], own["producer_arguments"]), ("example_silver_to_gold", ["--lane", "parcel-example"]))
         self.assertNotIn("pins_from", own)
         self.assertNotIn("unmeasured_inputs", own, "the host panel's input notes are not its")
-        section = tables["gold.parcel_zoning"]
-        self.assertEqual(section["producer"], template["producer"])
-        self.assertEqual(section["pins_from"]["gold_table"], "gold.parcel_panel")
+        # A section of the host panel has none: its versions table is built on AWS (root ADR-0193 addendum 2026-12-16).
+        self.assertNotIn("gold.parcel_zoning", tables)
 
     def test_a_producer_that_is_not_a_module_name_is_refused(self):
         bad = {**self.LINES, "parcel-example": {**self.LINES["parcel-example"], "producer": "../evil.py"}}
@@ -515,13 +506,13 @@ class OwnProducerKind(unittest.TestCase):
             "host": "parcel_by_pnu_gateway", "kind": "public-auction", "section": "public_auction",
             "columns": ["public_auction_json"], "producer": "v_silver_to_gold"}}  # a Spark producer: the real one moved (W146)
         tables = rebuild.load_contract(kinds=self.kinds(lines))["tables"]
-        public_auction, zoning = tables["gold.parcel_public_auction"], tables["gold.parcel_zoning"]
+        public_auction, example = tables["gold.parcel_public_auction"], tables["gold.parcel_example"]
         declared = acceptance_gates.thresholds(rebuild.ROW_LOSS_GATE)
         self.assertEqual(public_auction["max_row_loss_fraction"], declared["gold.parcel_public_auction"].value)
         self.assertIn("auction", acceptance_gates.gate(rebuild.ROW_LOSS_GATE)["implementation"]["thresholds"]
                       ["gold.parcel_public_auction"]["reason"].lower())
-        self.assertEqual(zoning["max_row_loss_fraction"], declared["by_pnu_kind"].value, "the stable default")
-        self.assertGreater(public_auction["max_row_loss_fraction"], zoning["max_row_loss_fraction"])
+        self.assertEqual(example["max_row_loss_fraction"], declared["by_pnu_kind"].value, "the stable default")
+        self.assertGreater(public_auction["max_row_loss_fraction"], example["max_row_loss_fraction"])
 
 
 if __name__ == "__main__":

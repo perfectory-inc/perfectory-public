@@ -142,13 +142,10 @@ def panel_assets(job_id: str, job: dict, service: str, golds: list, nodes: dict,
         gold = node["table_name"]
         entry = contract["tables"][gold]
         held_back = set(entry.get("unmeasured_inputs", {}))
-        # A data kind (gold_kind_rebuild) is fed from its host panel and pinned to what it was built from.
-        pins_from = entry.get("pins_from")
-        pinning = {pins_from["gold_table"]} if pins_from else set()
         tables = {nodes[edges[edge]["from"]].get("table_name") for edge in job["pipeline_graph_edges"]
-                  if edges[edge]["to"] == name} - {None} - made - held_back - pinning
+                  if edges[edge]["to"] == name} - {None} - made - held_back
         uri = job_specs.asset_uri((job_specs.platform_of(node), job_specs.name_of(node)))
-        found.append(Asset(job_id, uri, service, gold=gold, inputs=tuple(sorted(tables)), pins_from=pins_from))
+        found.append(Asset(job_id, uri, service, gold=gold, inputs=tuple(sorted(tables))))
     return found
 
 

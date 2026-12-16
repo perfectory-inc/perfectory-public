@@ -42,7 +42,7 @@ class TheTableChecks(unittest.TestCase):
     def setUp(self):
         self.job = load_quality_job()
 
-    def run_checks(self, rows, rules, previous=None, snapshot=7, changes=(), inputs=None):
+    def run_checks(self, rows, rules, previous=None, snapshot=7, changes=()):
         """One check_table_health run: `rows` (pnu, place_id, method_kind, source, row_state) as the table at
         `snapshot`, `previous` {check: (passed, metadata)} as Dagster's newest evaluations."""
         con = duckdb.connect()
@@ -73,8 +73,7 @@ class TheTableChecks(unittest.TestCase):
         self.job.check_table_health(["x"], self.job.new_totals(), read=read,
                                     latest=lambda wanted: {key: value for key, value in (previous or {}).items()
                                                            if key in wanted},
-                                    publish=lambda *report: reports.append(report),
-                                    inputs=(lambda _table: inputs) if inputs is not None else None)
+                                    publish=lambda *report: reports.append(report))
         return {check: (passed, severity, metadata) for _table, check, passed, severity, metadata in reports}, queries
 
     def test_a_load_that_loses_a_sido_is_refused_and_one_renumbered_is_not(self):
@@ -99,37 +98,6 @@ class TheTableChecks(unittest.TestCase):
         found, _ = self.run_checks(moved, [ROWS], previous)
         self.assertFalse(found["contract_rows_by_sido"][0], "no pair: a 시도 gone is a 시도 lost")
 
-    def test_a_load_that_did_not_follow_its_input_is_refused(self):
-        # The input (as Dagster holds it: its rows check's rows_by_group) doubles 98's rows; a load that follows it
-        # keeps its ratio, one that kept its old 98 rows halves it and fails, with the rows it was expected to have.
-        def table(n98):
-            return ([(f"99999{i:014d}", None, None, None, "current", "98") for i in range(n98)]
-                    + [(f"98999{i:014d}", None, None, None, "current", "97") for i in range(500)])
-
-        first, _ = self.run_checks(table(1000), [ROWS], inputs={"silver.input": {"98": 2000, "97": 1000}})
-        passed, _severity, metadata = first["contract_rows_by_sido"]
-        self.assertTrue(passed)
-        self.assertEqual(json.loads(metadata["input_rows_by_group"]),
-                         {"silver.input": {"97": [500, 1000], "98": [1000, 2000]}})
-        previous = {(TABLE, "contract_rows_by_sido"): (True, metadata)}
-        grown = {"silver.input": {"98": 4000, "97": 1000}}
-        followed, _ = self.run_checks(table(2000), [ROWS], previous=previous, snapshot=8, inputs=grown)
-        self.assertTrue(followed["contract_rows_by_sido"][0])
-        lagged, _ = self.run_checks(table(1000), [ROWS], previous=previous, snapshot=8, inputs=grown)
-        passed, severity, metadata = lagged["contract_rows_by_sido"]
-        self.assertFalse(passed)
-        self.assertEqual(severity, "ERROR")
-        self.assertEqual(json.loads(metadata["input_shrunk_groups"])["silver.input"]["98"]["expected"], 2000)
-
-    def test_an_input_of_one_total_is_compared_whole(self):
-        # An input with no rows check yet gives its current_records only: the table is compared whole.
-        job = self.job
-        counted = job.table_health.input_of(None, 3000)
-        self.assertEqual(counted, {"all": 3000})
-        self.assertEqual(job.table_health.ratios({"98": 1000, "97": 500}, {"silver.input": counted}),
-                         {"silver.input": {"all": [1500, 3000]}})
-        self.assertEqual(job.table_health.input_of(None, None), {})
-
     def test_a_few_removals_pass(self):
         before = [(f"99999{i:014d}", None, None, None, "current") for i in range(10_000)]
         first, _ = self.run_checks(before, [ROWS])
@@ -150,12 +118,12 @@ class TheTableChecks(unittest.TestCase):
         found, _ = self.run_checks(rows, [KEYED])
         passed, severity, metadata = found["contract_key_unique"]
         self.assertFalse(passed)
-        self.assertEqual(severity, "WARN")
+        self.assertEqual(severity, "ERROR")
         self.assertEqual((metadata["duplicated_keys"], metadata["duplicated_rows"]), (1, 2))
         self.assertIn("9999900000000000001", metadata["sample"])
 
-    def test_a_load_that_adds_a_shared_key_is_refused_and_one_already_there_only_shows(self):
-        # Coordinator 2026-12-16: ERROR where the previous verdict was clean; the keys a table already shared stay WARN.
+    def test_every_shared_key_is_refused_new_or_already_there(self):
+        # Coordinator msg_a9472d35b2dc: any duplicate is a blocking ERROR, with no WARN tier for keys a table already shared.
         clean = [(f"99999{i:014d}", None, None, None, "current") for i in range(3)]
         first, _ = self.run_checks(clean, [KEYED])
         self.assertTrue(first["contract_key_unique"][0])
@@ -165,10 +133,10 @@ class TheTableChecks(unittest.TestCase):
         self.assertEqual(found["contract_key_unique"][:2], (False, "ERROR"))
         again = {(TABLE, "contract_key_unique"): (False, found["contract_key_unique"][2])}
         found, _ = self.run_checks(doubled, [KEYED], previous=again, snapshot=9)
-        self.assertEqual(found["contract_key_unique"][:2], (False, "WARN"))
+        self.assertEqual(found["contract_key_unique"][:2], (False, "ERROR"))
         restated, _ = self.run_checks(doubled, [KEYED], previous={
             (TABLE, "contract_key_unique"): (False, {**found["contract_key_unique"][2]})}, snapshot=9)
-        self.assertEqual(restated["contract_key_unique"][:2], (False, "WARN"))
+        self.assertEqual(restated["contract_key_unique"][:2], (False, "ERROR"))
 
     def test_more_inferred_places_of_a_source_fail(self):
         official = [(f"99999{i:014d}", f"p{i}", "official", "land", "current") for i in range(1000)]

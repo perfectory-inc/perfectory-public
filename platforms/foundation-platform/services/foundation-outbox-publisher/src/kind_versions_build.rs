@@ -1,11 +1,6 @@
 //! The publisher's one build of a parcel kind's Gold as a table of appended row versions (root
-//! ADR-0564 §3, §6): `build-parcel-register-masters-versions`, `build-parcel-demolitions-versions`,
-//! `build-parcel-energy-versions`, `build-parcel-sub-parcels-versions`,
-//! `build-parcel-building-permits-versions`, `build-parcel-panel-versions`,
-//! `build-building-profile-versions`,
-//! `build-parcel-ownership-versions`, `build-parcel-factories-versions`,
-//! `build-parcel-public-auction-versions`, `build-parcel-real-transaction-versions`,
-//! `build-unit-price-versions`. `DuckDB` inside the publisher computes the kind
+//! ADR-0564 §3, §6): one `build-*-versions` command per `kinds::KIND_BUILDS` entry. `DuckDB` inside
+//! the publisher computes the kind
 //! (`foundation_publisher_silver::kind_versions_stage`, one stage per kind) and the publisher appends
 //! the keys that changed (`gold_versions_commit`). A new lane is a stage, a [`KindBuild`], a kind line
 //! and a job. What a lane needs beyond its SQL is declared, never a driver of its own (root ADR-0615
@@ -46,6 +41,10 @@ use foundation_publisher_silver::{
         targets_from_spools, KindVersionsStage, NationalCheck, ResultCheck, Spooled, PARCEL_SOURCE,
     },
     land_ownership_stage::OWNERSHIP,
+    land_section_stage::{
+        LAND_CHARACTERISTICS, LAND_FOREST_LEDGER, LAND_PRICE, LAND_RIGHTS, LAND_TRANSFER_HISTORY,
+        LAND_ZONING,
+    },
     onbid_kind_stage::PUBLIC_AUCTION,
     parcel_boundary_served_stage::SERVED_BOUNDARIES,
     parcel_nearby_stage::{NearbyPins, Source, NEARBY},

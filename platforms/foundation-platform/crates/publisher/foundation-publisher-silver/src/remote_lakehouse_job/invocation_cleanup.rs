@@ -21,8 +21,6 @@ pub use foundation_publisher_core::compose_labels::{ONEOFF_LABEL, PROJECT_LABEL}
 /// A registered job whose Spark runs in a per-invocation Compose project.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Job {
-    /// `building-register-floor-cycle.sh` (root ADR-0128).
-    Floor,
     /// `gold-panel-rebuild.sh`, which passes `-p` with the same prefix (root ADR-0139).
     GoldPanelRebuild,
     /// `lakehouse-maintenance.sh`, which passes `-p` with the same prefix (root ADR-0238).
@@ -36,7 +34,6 @@ pub(super) enum Job {
 impl Job {
     const fn prefix(self) -> &'static str {
         match self {
-            Self::Floor => "foundation-floor",
             Self::GoldPanelRebuild => "foundation-gold-rebuild",
             Self::LakehouseMaintenance => "foundation-lakehouse-maintenance",
             Self::SilverRefresh => "foundation-silver-refresh",
@@ -242,8 +239,8 @@ mod tests {
     fn invocation_is_an_exact_systemd_identity() -> anyhow::Result<()> {
         let id = "a".repeat(32);
         assert_eq!(
-            project_id(Job::Floor, &mut |_| Some(id.clone()))?,
-            format!("foundation-floor-{id}")
+            project_id(Job::SilverRefresh, &mut |_| Some(id.clone()))?,
+            format!("foundation-silver-refresh-{id}")
         );
         assert_eq!(
             project_id(Job::GoldPanelRebuild, &mut |_| Some(id.clone()))?,
@@ -258,7 +255,7 @@ mod tests {
             format!("foundation-parcel-tile-bake-{id}")
         );
         for invalid in ["", "../other", "ABCDEF", &"A".repeat(32), &"a".repeat(33)] {
-            assert!(project_id(Job::Floor, &mut |_| Some(invalid.into())).is_err());
+            assert!(project_id(Job::SilverRefresh, &mut |_| Some(invalid.into())).is_err());
             assert!(project_id(Job::GoldPanelRebuild, &mut |_| Some(invalid.into())).is_err());
         }
         assert!(project_id(Job::GoldPanelRebuild, &mut |_| None).is_err());
@@ -294,11 +291,11 @@ mod tests {
                 "exit 1".into()
             };
             std::fs::write(&docker, format!(
-                "#!/bin/sh\ncase \"$*\" in\n'ps --all --quiet --no-trunc --filter label=com.docker.compose.project=foundation-floor-test --filter label=com.docker.compose.oneoff=True') exit 0 ;;\n'network ls --quiet --no-trunc --filter label=com.docker.compose.project=foundation-floor-test') if [ -f {quoted} ]; then echo {id}; fi ;;\n'network rm {id}') {removal} ;;\n*) exit 99 ;;\nesac\n"
+                "#!/bin/sh\ncase \"$*\" in\n'ps --all --quiet --no-trunc --filter label=com.docker.compose.project=foundation-silver-refresh-test --filter label=com.docker.compose.oneoff=True') exit 0 ;;\n'network ls --quiet --no-trunc --filter label=com.docker.compose.project=foundation-silver-refresh-test') if [ -f {quoted} ]; then echo {id}; fi ;;\n'network rm {id}') {removal} ;;\n*) exit 99 ;;\nesac\n"
             ))?;
             std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755))?;
             assert_eq!(
-                cleanup_with(&docker, "foundation-floor-test", Duration::ZERO).is_ok(),
+                cleanup_with(&docker, "foundation-silver-refresh-test", Duration::ZERO).is_ok(),
                 removable
             );
             assert_eq!(marker.exists(), !removable);
@@ -350,8 +347,8 @@ mod tests {
         let this = "a".repeat(32);
         let project = project_id(Job::GoldPanelRebuild, &mut |_| Some(this.clone()))?;
         let other_run = format!("foundation-gold-rebuild-{}", "b".repeat(32));
-        let floor = format!("foundation-floor-{this}");
-        let (leftover, init, sibling, floor_spark) = (
+        let other_job = format!("foundation-silver-refresh-{this}");
+        let (leftover, init, sibling, other_job_spark) = (
             "1".repeat(64),
             "2".repeat(64),
             "3".repeat(64),
@@ -366,13 +363,13 @@ mod tests {
                 (&init, &project, "False"),
                 // Another invocation of the same job, and another job with the same invocation.
                 (&sibling, &other_run, "True"),
-                (&floor_spark, &floor, "True"),
+                (&other_job_spark, &other_job, "True"),
             ],
         )?;
         cleanup_with(&docker, &project, Duration::ZERO)?;
         let left = std::fs::read_to_string(directory.path().join("containers"))?;
         assert!(!left.contains(&leftover), "{left}");
-        for kept in [&init, &sibling, &floor_spark] {
+        for kept in [&init, &sibling, &other_job_spark] {
             assert!(left.contains(kept.as_str()), "{left}");
         }
         // A container that survives removal fails the cleanup instead of passing quietly, and the

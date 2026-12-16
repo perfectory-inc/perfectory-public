@@ -856,16 +856,6 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         self.assertFalse(result.success)
         self.assertIn(False, self.evaluations(result).values())
 
-    def test_an_input_s_rows_are_read_from_the_dagster_instance(self):
-        # W121g, coordinator 2026-12-16: what a load reads is held to the rows its own run recorded (the shared data
-        # commit's current_records on its materialization), never read from the table; an input with none is left out.
-        module, _ = load(hosted=set())
-        instance = dagster.DagsterInstance.ephemeral()
-        instance.report_runless_asset_event(dagster.AssetMaterialization(
-            asset_key=module.table_key("silver.input_example"), metadata={module.CURRENT_RECORDS: 3000}))
-        self.assertEqual(module.input_rows(instance, ["silver.input_example", "silver.never_loaded"]),
-                         {"silver.input_example": {"all": 3000}})
-
     def test_a_load_that_wrote_nothing_skips_them(self):
         def never(table):
             raise AssertionError("no table changed, so nothing is judged")

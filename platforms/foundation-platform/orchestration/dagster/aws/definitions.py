@@ -99,7 +99,6 @@ import operator_requests  # noqa: E402
 import outbox  # noqa: E402
 import source_read_checks  # noqa: E402
 import task_lane  # noqa: E402
-import table_health  # noqa: E402
 import tile_lane  # noqa: E402
 
 # The acceptance gates' list reader (root ADR-0647), beside the contracts it reads; appended, so no module of the jobs
@@ -132,8 +131,6 @@ SEEN = "versions seen"
 SPENT = "retry budget spent"
 CURRENT_IMAGE_ENV = "DAGSTER_CURRENT_IMAGE"
 RELEASE_SENSOR = "spent_loads_on_new_release"
-# A table's rows after its run's last commit, on its materialization (foundation_publisher_core::pipes::record).
-CURRENT_RECORDS = "current_records"
 
 
 # What handles a start: a request or a materialization. Dagster 1.13.27's since_last_handled() also counts the asset's
@@ -1139,24 +1136,6 @@ def release_sensor(loads, platform):
     return ask
 
 
-def input_rows(instance, reads):
-    """{input: {group: rows}} of each table of `reads` (the Lakekeeper tables a load reads), as the Dagster instance
-    holds them, never read from the tables (W121g, coordinator 2026-12-16): its own rows check's latest `rows_by_group`,
-    else its latest materialization's `current_records` (the shared data commit's, foundation_publisher_core::pipes::
-    record). An input with neither is left out; the rows check holds the table to the others (table_health.py)."""
-    evaluations = latest_evaluations(instance)([(table, contract_rules.ROWS_BY_SIDO) for table in reads])
-    found = {}
-    for table in reads:
-        evaluation = evaluations.get((table, contract_rules.ROWS_BY_SIDO))
-        entry = instance.get_latest_materialization_event(table_key(table))
-        metadata = (entry.asset_materialization.metadata or {}) if entry and entry.asset_materialization else {}
-        rows = metadata[CURRENT_RECORDS].value if CURRENT_RECORDS in metadata else None
-        counted = table_health.input_of(evaluation[1].get("rows_by_group") if evaluation else None, rows)
-        if counted:
-            found[table] = counted
-    return found
-
-
 def contract_definitions(job_id, lane, platform, declaration):
     """The blocking contract checks of the Lakekeeper tables load lane `job_id` writes, or None for a lane that writes
     none. The region rule is declared only once the 법정동 code tables it reads are on the catalog."""
@@ -1191,11 +1170,8 @@ def contract_definitions(job_id, lane, platform, declaration):
             context.log.info(f"{job_id}: no table changed in this run; its contract checks are skipped")
             return
         parameters = boto3.client("ssm", region_name=platform["region"])
-        # What the lane reads, as Dagster holds it: the rows check holds each table to it.
-        inputs = input_rows(context.instance, [table for table in collect_lane.input_tables(job_id, lane, declaration)
-                                               if table not in tables])
         found = {(table, check): rest for table, check, *rest in collect_lane.contract_checks(
-            job_id, tables, parameters, latest_evaluations(context.instance), inputs=lambda _table: inputs)}
+            job_id, tables, parameters, latest_evaluations(context.instance))}
 
         def verdict(table, check):
             passed, severity, metadata = found.get((table, check), (

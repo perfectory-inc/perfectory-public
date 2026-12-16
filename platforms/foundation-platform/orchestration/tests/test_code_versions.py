@@ -141,14 +141,21 @@ class AFixtureOutputMovesItsVersion(unittest.TestCase):
 
     def test_moved_fixtures_under_one_version_fail_and_name_the_module(self):
         lane = "gold_place_link_versions_build"
-        was = {lane: {"fixtures": "a", "version": "v"}}
-        verdicts = code_versions.fixture_verdicts(was, {lane: {"fixtures": "b", "version": "v"}}, PLATFORM)
+        was = {lane: {"fixtures": {"t.rs": "a"}, "version": "v"}}
+        verdicts = code_versions.fixture_verdicts(was, {lane: {"fixtures": {"t.rs": "b"}, "version": "v"}}, PLATFORM)
         self.assertEqual(len(verdicts), 1)
         self.assertIn("Raise CODE_VERSION", verdicts[0])
         self.assertIn("kind_versions_stage.rs", verdicts[0])
         # A raised version, or a version another change moved, passes.
-        self.assertEqual(code_versions.fixture_verdicts(was, {lane: {"fixtures": "b", "version": "w"}}, PLATFORM), [])
-        self.assertEqual(code_versions.fixture_verdicts(was, {lane: {"fixtures": "a", "version": "w"}}, PLATFORM), [])
+        self.assertEqual(code_versions.fixture_verdicts(was, {lane: {"fixtures": {"t.rs": "b"}, "version": "w"}},
+                                                        PLATFORM), [])
+        self.assertEqual(code_versions.fixture_verdicts(was, {lane: {"fixtures": {"t.rs": "a"}, "version": "w"}},
+                                                        PLATFORM), [])
+        # A fixture file that came moves the outputs; one that went holds none and moves nothing.
+        self.assertEqual(len(code_versions.fixture_verdicts(
+            was, {lane: {"fixtures": {"t.rs": "a", "u.rs": "c"}, "version": "v"}}, PLATFORM)), 1)
+        self.assertEqual(code_versions.fixture_verdicts(
+            {lane: {"fixtures": {"t.rs": "a", "u.rs": "c"}, "version": "v"}}, was, PLATFORM), [])
 
 
 class TheImageBakesTheVersions(unittest.TestCase):

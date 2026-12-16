@@ -46,8 +46,6 @@ async fn escaped_floor_row_that_expands_past_sink_budget_has_no_ready_summary() 
         bronze_local_object_root: root.clone(),
         source_selector: SourceSelector::Exact(slug.to_owned()),
         exact_inputs: None,
-        committed_inputs: None,
-        reuse_completed: false,
         output_path,
         proposal_input_path: None,
         summary_path: Some(summary_path.clone()),
@@ -118,8 +116,6 @@ async fn exact_zip_interleaved_building_matches_full_input_handoff_and_context(
     let config = ExportConfig {
         bronze_local_object_root: root.clone(),
         source_selector: SourceSelector::Exact(floor_slug.to_owned()),
-        committed_inputs: None,
-        reuse_completed: false,
         exact_inputs: Some(ExactInputs {
             floor: floor_name.to_owned(),
             title: title_name.to_owned(),
@@ -289,8 +285,6 @@ async fn two_separated_proposals_use_complete_building_context_in_target_input_o
     let config = ExportConfig {
         bronze_local_object_root: root.clone(),
         source_selector: SourceSelector::Exact(floor_slug.to_owned()),
-        committed_inputs: None,
-        reuse_completed: false,
         exact_inputs: Some(ExactInputs {
             floor: floor_name.to_owned(),
             title: title_name.to_owned(),
@@ -399,8 +393,6 @@ async fn contiguous_zip_keeps_full_input_jsonl_bytes_and_sha() -> anyhow::Result
     let config = ExportConfig {
         bronze_local_object_root: root.clone(),
         source_selector: SourceSelector::Exact(floor_slug.to_owned()),
-        committed_inputs: None,
-        reuse_completed: false,
         exact_inputs: Some(ExactInputs {
             floor: floor_name.to_owned(),
             title: title_name.to_owned(),
@@ -549,8 +541,6 @@ async fn assert_floor_export_matches_full_input(
     let config = ExportConfig {
         bronze_local_object_root: root.clone(),
         source_selector: SourceSelector::Exact(slug.to_owned()),
-        committed_inputs: None,
-        reuse_completed: false,
         exact_inputs: Some(ExactInputs {
             floor: floor_name.to_owned(),
             title: title_name.to_owned(),
@@ -664,8 +654,6 @@ async fn cancelling_live_floor_export_joins_owned_scratch_cleanup_without_ready_
         bronze_local_object_root: root.clone(),
         source_selector: SourceSelector::Exact(slug.to_owned()),
         exact_inputs: None,
-        committed_inputs: None,
-        reuse_completed: false,
         output_path: output_path.clone(),
         proposal_input_path: None,
         summary_path: Some(summary_path.clone()),
@@ -782,8 +770,6 @@ async fn completed_floor_artifact_is_immutable_and_fresh_failure_cleans_owned_sc
     let config = ExportConfig {
         bronze_local_object_root: root.clone(),
         source_selector: SourceSelector::Exact(floor_slug.to_owned()),
-        committed_inputs: None,
-        reuse_completed: false,
         exact_inputs: Some(ExactInputs {
             floor: floor_name.to_owned(),
             title: title_name.to_owned(),

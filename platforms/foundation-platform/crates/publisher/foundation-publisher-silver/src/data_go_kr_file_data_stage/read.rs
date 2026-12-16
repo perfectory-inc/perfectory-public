@@ -9,7 +9,10 @@ use lakehouse_domain::LakehouseTableContract;
 use serde_json::Value;
 
 use super::{edition_id, literal, text, FileEntry, PlannedFile};
-use crate::{duckdb_parquet_stage::DuckDbParquetStage, provider_csv};
+use crate::{
+    duckdb_parquet_stage::{clone_engine, DuckDbParquetStage},
+    provider_csv,
+};
 
 /// Python's `str.isspace`: Unicode white space and the four information separators.
 pub const fn py_space(character: char) -> bool {
@@ -69,7 +72,7 @@ fn push_csv(
 ) -> anyhow::Result<()> {
     let part = provider_csv::stage_text(stage.directory(), text)?;
     // The appender holds the stage's connection; the records stream on a second one.
-    let reader = stage.connection().try_clone()?;
+    let reader = clone_engine(stage.connection())?;
     let mut header_read = false;
     // One cell more than the header: a longer row then shows as one.
     provider_csv::for_each_record(&reader, &part, b',', header.len() + 1, |record, mut row| {

@@ -7,12 +7,12 @@
       "id": "gold-parcel-land-rights",
       "type": "gold_table",
       "title": "필지 대지권 by-PNU 표",
-      "description": "PNU마다 대지권 목록(200행)과 전체 건수만 담는 데이터 종류 표(루트 ADR-0193). 계약의 종류 한 줄(parcel-land-rights)에서 유도되고, 필지 패널의 같은 섹션 함수로 만든다.",
+      "description": "PNU마다 대지권 목록(200행)과 전체 건수만 담는 데이터 종류 표(루트 ADR-0193). 계약의 종류 한 줄(parcel-land-rights)에서 유도되고, 필지 패널의 같은 섹션 함수로 만든다. 넘겨받기(루트 ADR-0564 §6-4) 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 레인은 gold.parcel_land_right 를 굽는다(루트 ADR-0193 덧붙임 2026-12-16).",
       "status": "implemented",
+      "unscheduled": "replaced",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/config/r2-connections.contract.json",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/by_pnu_kind_silver_to_gold.py"
+        "platforms/foundation-platform/config/r2-connections.contract.json"
       ],
       "table_name": "gold.parcel_land_rights",
       "runtime_bindings": [
@@ -21,6 +21,27 @@
           "value": "gold.parcel_land_rights"
         }
       ]
+    },
+    {
+      "id": "gold-parcel-land-rights-versions",
+      "type": "gold_table",
+      "title": "필지 대지권 by-PNU 표(판을 쌓는 표)",
+      "description": "필지 대지권 by-PNU 표를 판을 쌓는 표로(루트 ADR-0193, ADR-0564 §1·§2): PNU 마다 필지 프로필과 같은 대지권 섹션 문서를 담고, 섹션이 있는 서빙 필지만 행이 있다. 섹션의 행과 문서 SQL 은 필지 프로필과 한 벌(land_section_stage)이다. 바뀐 PNU 의 행만 version_seq·row_state 를 붙여 덧붙이고, 시도마다 커밋한다. 발행기 안의 DuckDB 가 AWS 레인으로 계산한다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/config/r2-connections.contract.json",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_section_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "table_name": "gold.parcel_land_right",
+      "runtime_bindings": [
+        {
+          "kind": "lakehouse_contract",
+          "value": "gold.parcel_land_right"
+        }
+      ],
+      "catalog": "lakekeeper"
     },
     {
       "id": "parcel-land-rights-by-pnu-section-packs",
@@ -44,7 +65,10 @@
       "columns": [
         "land_rights_json",
         "land_right_total:long"
-      ]
+      ],
+      "versions_table": true,
+      "versions_twin": "gold.parcel_land_right",
+      "gold_table": "gold.parcel_land_right"
     }
   },
   "published_schemas": [
@@ -55,7 +79,7 @@
       "major": 1,
       "owner": {
         "lane": "parcel-land-rights",
-        "producer": "infra/lakehouse/spark/jobs/by_pnu_kind_silver_to_gold.py"
+        "producer": "crates/publisher/foundation-publisher-silver/src/land_section_stage.rs"
       },
       "revision": {
         "major": 1,
@@ -98,6 +122,54 @@
           ]
         }
       ]
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "silver-land-right-registration",
+      "to": "gold-parcel-land-rights-versions",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_section_stage.rs"
+      ],
+      "description": "필지의 현재 대지권 행을 서빙 법정동 코드로 다시 매겨 필지 프로필과 같은 섹션 문서로 접는다(DuckDB, 루트 ADR-0193). 행이 바뀐 PNU 만 다시 짓는다."
+    },
+    {
+      "from": "silver-parcel-boundaries",
+      "to": "gold-parcel-land-rights-versions",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_section_stage.rs"
+      ],
+      "description": "서빙 필지판의 PNU 가 문서의 전체 집합이다(루트 ADR-0292). 들고 난 필지만 다시 짓는다."
+    },
+    {
+      "from": "reference-legal-dong-code-change",
+      "to": "gold-parcel-land-rights-versions",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_section_stage.rs"
+      ],
+      "description": "재편으로 바뀐 코드의 행을 서빙 코드로 읽는다(루트 ADR-0329 §3). 이 표가 바뀌면 모든 PNU 를 다시 짓는다."
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "gold_parcel_land_rights_versions_build",
+      "dagster_group": "gold",
+      "description": "대지권 kind Gold as a table of appended row versions (root ADR-0193, ADR-0564 §1·§2; the publisher's build-parcel-land-rights-versions through run-gold-versions; land_section_stage::LAND_RIGHTS): gold.parcel_land_right, the 대지권 rows of silver.land_right_registration, the first 200 by their key and the count of all, folded by the same section SQL the parcel profile composes (one copy, land_section_stage) and kept only on the served parcels that have the section, as the Spark kind build it replaces did. Computed by DuckDB inside the publisher and appended as the keys whose digest changed (a removal marker for a key that left), one commit a 시도. Built on AWS from its inputs' heads, never a shadow (the kind line's gold_table is this table): its first build holds every key, and the verdict is the count of each 시도 against the Spark Gold left in Basin (frozen since 2026-11-26). A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows or served parcels changed.",
+      "pipeline_graph_edges": [
+        "silver-land-right-registration-to-gold-parcel-land-rights-versions",
+        "silver-parcel-boundaries-to-gold-parcel-land-rights-versions",
+        "reference-legal-dong-code-change-to-gold-parcel-land-rights-versions"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333); a change bound here would report a source that published nothing."
+      }
     }
   ]
 }

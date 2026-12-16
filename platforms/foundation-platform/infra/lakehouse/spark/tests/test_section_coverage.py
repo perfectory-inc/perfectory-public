@@ -115,8 +115,8 @@ class MergedCounts(unittest.TestCase):
 
 
 class Contract(unittest.TestCase):
-    KINDS = {"parcel-land-rights": by_pnu_kinds.Kind("parcel-land-rights", "parcel_by_pnu_gateway", "land_rights",
-                                                      ("land_rights_json", "land_right_total"))}
+    KINDS = {"parcel-ownership": by_pnu_kinds.Kind("parcel-ownership", "parcel_by_pnu_gateway", "ownership",
+                                                    ("ownership_json", "owner_total"), "land_ownership_silver_to_gold")}
 
     def contract(self, **overrides):
         source = json.loads(rebuild.CONTRACT_PATH.read_text(encoding="utf-8"))
@@ -132,7 +132,7 @@ class Contract(unittest.TestCase):
         tables = rebuild.load_contract(kinds=self.KINDS)["tables"]
         declared = {"max_share_drop_fraction": acceptance_gates.threshold(rebuild.COVERAGE_GATE, "section_share_drop").value,
                     "min_region_pnus": acceptance_gates.argument(rebuild.COVERAGE_GATE, "min_region_pnus")}
-        self.assertIs(tables["gold.parcel_panel"]["section_coverage"], tables["gold.parcel_land_rights"]["section_coverage"])
+        self.assertIs(tables["gold.parcel_panel"]["section_coverage"], tables["gold.parcel_ownership"]["section_coverage"])
         self.assertEqual(tables["gold.parcel_panel"]["section_coverage"], declared)
         self.assertNotIn("section_coverage", tables["gold.building_panel"])
 
