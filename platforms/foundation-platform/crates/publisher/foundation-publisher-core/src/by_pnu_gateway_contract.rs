@@ -1032,7 +1032,9 @@ pub struct TakeoverFirstSido {
 
 /// Refuses patch bounds that cannot all hold, a cumulative bound above the measured break-even, and a
 /// lane of more than one section while the break-even is the one-section measurement (root ADR-0274
-/// §2). `section_counts` is each lane's (name, number of sections).
+/// §2). `section_counts` is each lane's (name, number of document sections): an index section (the
+/// parcel lane's `places`, root ADR-0646 §6.2) holds a few bytes a key beside its documents and does
+/// not move the break-even.
 fn check_patch_bounds(
     patches: &ByPnuServingPatchPolicy,
     section_counts: &[(&str, usize)],
@@ -1104,12 +1106,12 @@ fn contract() -> anyhow::Result<&'static R2ConnectionContract> {
                 ("building", &contract.building_by_pnu_gateway),
             ] {
                 if let Some(packs) = &gateway.section_packs {
-                    sections.push((name, packs.sections.len()));
+                    sections.push((name, packs.document_sections().count()));
                 }
             }
             for (name, lane) in &contract.by_pnu_lanes {
                 if let Some(packs) = &lane.gateway.section_packs {
-                    sections.push((name.as_str(), packs.sections.len()));
+                    sections.push((name.as_str(), packs.document_sections().count()));
                 }
             }
             check_patch_bounds(&contract.by_pnu_serving_patches, &sections)?;
