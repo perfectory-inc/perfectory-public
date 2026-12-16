@@ -10,10 +10,10 @@
 //! files: `upserts.txt`, `deletes.txt` and a summary the bake and the publish read
 //! (`quality_metrics`, `input`), with its verdict in `verdict`: `delta`, `comparison_gone`
 //! (the reflected snapshot is not in `main`'s lineage any more), `not_a_delta` (more than the
-//! contract's `max_delta_fraction` changed and nothing recorded explains it) or `explained_full`
-//! (the code version moved between the two, the bake states a document schema revision, or the
-//! commits between them record an explanation the producer checked while the rest of their keys
-//! fit the bound: root ADR-0346, ADR-0596). The bake maps the verdict to the delta job's exit codes.
+//! contract's `max_delta_fraction` changed and nothing moved that explains it) or `explained_full`
+//! (one rule, SSOT item 22: the code version, the bake's document schema revision or the input
+//! snapshots the two commits record moved; root ADR-0346 addendum 2026-12-16). The bake maps the
+//! verdict to the delta job's exit codes.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -29,14 +29,12 @@ use lakehouse_infrastructure::IcebergSnapshotSummary;
 use serde_json::json;
 
 use crate::gold_versions_commit::{
-    CODE_VERSION_PROPERTY, CURRENT_RECORDS_PROPERTY, KEYS_CHANGED_PROPERTY,
-    RECORDED_EXPLANATION_PROPERTY, VERSION_SEQ_PROPERTY,
+    CODE_VERSION_PROPERTY, CURRENT_RECORDS_PROPERTY, SOURCE_SNAPSHOTS_PROPERTY,
+    VERSION_SEQ_PROPERTY,
 };
 use foundation_shared_kernel::settings;
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_";
-/// The R2 contract: the explanation names it accepts.
-const CONNECTIONS: &str = include_str!("../../../config/r2-connections.contract.json");
 /// The summary's job name.
 pub(crate) const JOB_NAME: &str = "gold_versions_change_set";
 /// The summary schema the delta job writes (`by_pnu_panel_delta.RUN_SUMMARY_SCHEMA_VERSION`).
@@ -76,58 +74,65 @@ pub(crate) fn version_at(
     Ok(Some((0, None, Some(0))))
 }
 
-/// The explanations recorded by the commits from snapshot `current` back to, not including, version
-/// `before` (in `main`'s lineage, `history` newest first; root ADR-0596), and the keys the commits
-/// that recorded none changed: a commit without its keys-changed count counts as every key
-/// ([`u64::MAX`]).
-pub(crate) fn recorded_explanations(
+/// The input snapshots (`foundation.source-iceberg-snapshots`, table -> snapshot) the newest commit at or
+/// before `snapshot` that records the version sequence read; `None` when it records none.
+pub(crate) fn inputs_at(
     history: &[IcebergSnapshotSummary],
-    current: i64,
-    before: i64,
-) -> anyhow::Result<(Vec<String>, u64)> {
+    snapshot: i64,
+) -> anyhow::Result<Option<BTreeMap<String, String>>> {
     let Some(position) = history
         .iter()
-        .position(|found| found.snapshot_id == current)
+        .position(|found| found.snapshot_id == snapshot)
     else {
-        return Ok((Vec::new(), u64::MAX));
+        return Ok(None);
     };
-    let (mut explained, mut unexplained) = (Vec::new(), 0_u64);
-    for commit in &history[position..] {
-        let Some(sequence) = commit.summary.get(VERSION_SEQ_PROPERTY) else {
-            continue;
-        };
-        if sequence.parse::<i64>()? <= before {
-            break;
-        }
-        if let Some(why) = commit.summary.get(RECORDED_EXPLANATION_PROPERTY) {
-            explained.push(format!("version {sequence}: {why}"));
-        } else {
-            let keys = commit
-                .summary
-                .get(KEYS_CHANGED_PROPERTY)
-                .map_or(Ok(u64::MAX), |text| text.parse::<u64>())?;
-            unexplained = unexplained.saturating_add(keys);
-        }
-    }
-    Ok((explained, unexplained))
+    let Some(commit) = history[position..]
+        .iter()
+        .find(|commit| commit.summary.contains_key(VERSION_SEQ_PROPERTY))
+    else {
+        return Ok(None);
+    };
+    commit
+        .summary
+        .get(SOURCE_SNAPSHOTS_PROPERTY)
+        .map(|text| {
+            serde_json::from_str(text)
+                .with_context(|| format!("{SOURCE_SNAPSHOTS_PROPERTY} is no table -> snapshot map"))
+        })
+        .transpose()
 }
 
-/// The contract's names of the records that may explain a change set over its bound
-/// (`by_pnu_serving_patches.over_max_delta_fraction.explained_by`, root ADR-0346): the one list the
-/// Spark delta job reads too.
-pub(crate) fn accepted_explanations() -> anyhow::Result<Vec<String>> {
-    let contract: serde_json::Value = serde_json::from_str(CONNECTIONS)?;
-    contract["by_pnu_serving_patches"]["over_max_delta_fraction"]["explained_by"]
-        .as_array()
-        .context("the R2 contract names no over_max_delta_fraction.explained_by")?
+/// Which inputs moved between two commits that both record theirs: the same code over moved inputs is
+/// the source changing, an explanation; the same code over the same inputs with changed rows is drift
+/// (W129, coordinator 2026-12-16). `None` when either records none or none moved.
+pub(crate) fn inputs_moved(
+    before: Option<&BTreeMap<String, String>>,
+    after: Option<&BTreeMap<String, String>>,
+) -> Option<String> {
+    let (before, after) = (before?, after?);
+    let moved: Vec<String> = after
         .iter()
-        .map(|name| {
-            name.as_str()
-                .map(str::to_owned)
-                .context("an explained_by name is not a string")
+        .filter(|(table, snapshot)| before.get(*table) != Some(*snapshot))
+        .map(|(table, snapshot)| {
+            format!(
+                "{table} {}->{snapshot}",
+                before.get(table).map_or("-", String::as_str)
+            )
         })
-        .collect()
+        .chain(
+            before
+                .keys()
+                .filter(|table| !after.contains_key(*table))
+                .map(|table| format!("{table} read no more")),
+        )
+        .collect();
+    (!moved.is_empty()).then(|| format!("the inputs moved: {}", moved.join(", ")))
 }
+
+/// The one rule over the bound (SSOT item 22, root ADR-0346 addendum 2026-12-16): a Gold's rows follow from its
+/// code version, the bake's document schema revision and its input snapshots, so a change set over the bound is
+/// explained exactly when one of the three moved; all three the same and the rows changed is drift.
+const RULE: [&str; 3] = ["code_version", "document_schema", "input_snapshots"];
 
 /// What the verdict is, from the counts and whether a record explains them.
 pub(crate) fn verdict(
@@ -271,17 +276,21 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             |row| row.get(0),
         )?;
         drop(stage);
+        let moved = if before_code == after_code {
+            inputs_moved(
+                inputs_at(&history, baseline)?.as_ref(),
+                inputs_at(&history, current)?.as_ref(),
+            )
+        } else {
+            None
+        };
         return finish(
             &table,
             &input,
             (&upserts, &deletes, u64::try_from(new_count)?),
             current_total,
             max_delta_fraction,
-            (
-                before_code != after_code,
-                &revision,
-                recorded_explanations(&history, current, before)?,
-            ),
+            ((before_code != after_code, moved), &revision),
             (&upserts_path, &deletes_path, &summary_path),
         );
     }
@@ -291,7 +300,11 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         (&upserts, &deletes, 0),
         current_total,
         max_delta_fraction,
-        (before_code != after_code, &revision, (Vec::new(), 0)),
+        (
+            (before_code != after_code, None),
+            &revision,
+            (Vec::new(), 0),
+        ),
         (&upserts_path, &deletes_path, &summary_path),
     )
 }
@@ -302,38 +315,28 @@ fn finish(
     (upserts, deletes, new_count): (&BTreeSet<String>, &BTreeSet<String>, u64),
     current_total: u64,
     max_delta_fraction: f64,
-    (code_moved, revision, (recorded, unexplained_keys)): (bool, &str, (Vec<String>, u64)),
+    ((code_moved, inputs), revision): ((bool, Option<String>), &str),
     (upserts_path, deletes_path, summary_path): (&str, &str, &str),
 ) -> anyhow::Result<()> {
     let (upsert_count, delete_count) =
         (u64::try_from(upserts.len())?, u64::try_from(deletes.len())?);
-    // The Spark delta job's shape (`by_pnu_panel_delta.explanations`): name -> why, only the names
-    // the contract accepts, and the names checked.
-    let accepted = accepted_explanations()?;
-    let mut found = BTreeMap::new();
+    // The one rule (`RULE`): name -> why for each of the three that moved, the shape the bake reads.
+    let mut explained = BTreeMap::new();
     if code_moved {
-        found.insert(
+        explained.insert(
             "code_version",
             "the code version moved between the two snapshots".to_owned(),
         );
     }
+    if let Some(inputs) = inputs {
+        explained.insert("input_snapshots", inputs);
+    }
     if !revision.is_empty() {
-        found.insert(
+        explained.insert(
             "document_schema",
             format!("the document schema revision {revision}"),
         );
     }
-    // A recorded explanation covers its own commit's keys; the commits that record none must fit
-    // the bound by themselves, or nothing explains the whole (root ADR-0596).
-    #[allow(clippy::cast_precision_loss)]
-    let rest_fits = unexplained_keys as f64 <= current_total as f64 * max_delta_fraction;
-    if rest_fits && !recorded.is_empty() {
-        found.insert("recorded_explanation", recorded.join("; "));
-    }
-    let explained: BTreeMap<&str, String> = found
-        .into_iter()
-        .filter(|(name, _)| accepted.iter().any(|known| known == name))
-        .collect();
     let verdict = verdict(
         upsert_count + delete_count,
         current_total,
@@ -348,7 +351,7 @@ fn finish(
         "verdict": verdict, "row_count": upsert_count,
         "counts": {"changed": changed, "new": new_count, "deleted": delete_count,
                    "same": current_total.saturating_sub(changed + new_count)},
-        "explained_by": explained, "explanations_checked": accepted,
+        "explained_by": explained, "explanations_checked": RULE,
         "quality_metrics": {
             "changed_count": changed, "new_count": new_count, "deleted_count": delete_count,
             "unchanged_count": current_total.saturating_sub(changed + new_count),
@@ -412,93 +415,76 @@ mod tests {
     }
 
     #[test]
-    fn a_recorded_explanation_covers_its_commit_and_the_rest_are_counted() -> anyhow::Result<()> {
-        // Root ADR-0596: newest first; the reflected snapshot is version 1.
+    fn the_same_code_over_moved_inputs_is_the_source_changing_and_over_the_same_inputs_drift(
+    ) -> anyhow::Result<()> {
+        // W129, coordinator 2026-12-16: the public auction Gold, 1,659 of 3,569 keys after its nine
+        // Silver inputs moved, was refused five times as not_a_delta.
+        let inputs = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+            pairs
+                .iter()
+                .map(|(table, snapshot)| ((*table).to_owned(), (*snapshot).to_owned()))
+                .collect()
+        };
+        let (before, after) = (
+            inputs(&[("silver.a", "1"), ("silver.b", "2")]),
+            inputs(&[("silver.a", "1"), ("silver.b", "3")]),
+        );
+        assert_eq!(
+            inputs_moved(Some(&before), Some(&after)).as_deref(),
+            Some("the inputs moved: silver.b 2->3")
+        );
+        assert_eq!(inputs_moved(Some(&before), Some(&before)), None);
+        assert_eq!(
+            inputs_moved(None, Some(&after)),
+            None,
+            "a commit that records none"
+        );
         let history = [
-            snapshot(
-                5,
-                &[(VERSION_SEQ_PROPERTY, "3"), (KEYS_CHANGED_PROPERTY, "4")],
-            ),
-            snapshot(4, &[("operation", "replace")]),
             snapshot(
                 3,
                 &[
                     (VERSION_SEQ_PROPERTY, "2"),
-                    (KEYS_CHANGED_PROPERTY, "60"),
-                    (RECORDED_EXPLANATION_PROPERTY, "store-only: 60 changed keys"),
+                    (SOURCE_SNAPSHOTS_PROPERTY, r#"{"silver.b":"3"}"#),
                 ],
             ),
+            snapshot(2, &[("operation", "replace")]),
             snapshot(
                 1,
-                &[(VERSION_SEQ_PROPERTY, "1"), (KEYS_CHANGED_PROPERTY, "100")],
+                &[
+                    (VERSION_SEQ_PROPERTY, "1"),
+                    (SOURCE_SNAPSHOTS_PROPERTY, r#"{"silver.b":"2"}"#),
+                ],
             ),
         ];
-        let (explained, rest) = recorded_explanations(&history, 5, 1)?;
-        assert_eq!(explained, ["version 2: store-only: 60 changed keys"]);
-        assert_eq!(rest, 4);
-        assert_eq!(recorded_explanations(&history, 3, 1)?.1, 0);
-        assert!(recorded_explanations(&history, 5, 2)?.0.is_empty());
-        // A commit that records no count of its keys is not bounded.
-        let unknown = [snapshot(2, &[(VERSION_SEQ_PROPERTY, "2")])];
-        assert_eq!(recorded_explanations(&unknown, 2, 1)?.1, u64::MAX);
-        Ok(())
-    }
+        assert_eq!(inputs_at(&history, 2)?, Some(inputs(&[("silver.b", "2")])));
+        assert_eq!(inputs_at(&history, 3)?, Some(inputs(&[("silver.b", "3")])));
 
-    #[test]
-    fn a_store_only_commit_over_the_bound_bakes_full_and_an_unrecorded_one_is_refused(
-    ) -> anyhow::Result<()> {
-        // Root ADR-0596: 60 of 100 keys changed, over max_delta_fraction 0.5.
         let dir = tempfile::tempdir()?;
         let path = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
         let (upserts_path, deletes_path, summary_path) = (path("u"), path("d"), path("s"));
         let upserts: BTreeSet<String> = (0..60).map(|key| format!("{key:019}")).collect();
-        let verdict_of = |recorded: Vec<String>, rest: u64| -> anyhow::Result<String> {
+        let verdict_of = |moved: Option<String>| -> anyhow::Result<serde_json::Value> {
             finish(
-                "gold.parcel_nearby_facility",
+                "gold.parcel_public_auction",
                 &json!({}),
                 (&upserts, &BTreeSet::new(), 0),
                 100,
                 0.5,
-                (false, "", (recorded, rest)),
+                ((false, moved), ""),
                 (&upserts_path, &deletes_path, &summary_path),
             )?;
-            let summary: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(&summary_path)?)?;
-            // The bake reads the Spark delta job's shape: a map of name -> why, and the names checked.
-            assert!(summary["explained_by"].is_object(), "{summary}");
-            assert!(summary["explanations_checked"].is_array(), "{summary}");
-            if summary["verdict"] == "explained_full" {
-                assert!(summary["explained_by"]["recorded_explanation"]
-                    .as_str()
-                    .is_some_and(|why| why.contains("store-only")));
-            }
-            Ok(summary["verdict"].as_str().unwrap_or_default().to_owned())
+            Ok(serde_json::from_slice(&std::fs::read(&summary_path)?)?)
         };
-        let store_only = || vec!["version 2: store-only: 60 changed keys".to_owned()];
-        assert_eq!(verdict_of(store_only(), 4)?, "explained_full");
+        let moved = verdict_of(inputs_moved(Some(&before), Some(&after)))?;
+        assert_eq!(moved["verdict"], "explained_full", "{moved}");
+        assert!(moved["explained_by"]["input_snapshots"]
+            .as_str()
+            .is_some_and(|why| why.contains("silver.b 2->3")));
         assert_eq!(
-            verdict_of(store_only(), 51)?,
+            verdict_of(None)?["verdict"],
             "not_a_delta",
-            "the unrecorded rest is over the bound"
+            "same code, same inputs"
         );
-        assert_eq!(
-            verdict_of(Vec::new(), 0)?,
-            "not_a_delta",
-            "nothing recorded"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn the_explanations_are_the_contract_s() -> anyhow::Result<()> {
-        // Root ADR-0346 §4: one list of names, the Spark delta job's and this one's.
-        let accepted = accepted_explanations()?;
-        for name in ["code_version", "document_schema", "recorded_explanation"] {
-            assert!(
-                accepted.iter().any(|found| found == name),
-                "{name} not in {accepted:?}"
-            );
-        }
         Ok(())
     }
 

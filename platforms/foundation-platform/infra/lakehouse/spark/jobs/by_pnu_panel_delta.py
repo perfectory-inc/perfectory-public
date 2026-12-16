@@ -61,22 +61,6 @@ EXIT_NO_COMPARISON = 3
 EXIT_NOT_A_DELTA = 4
 EXIT_NO_DIGEST = 5
 EXIT_EXPLAINED_FULL = 6
-# The records that may explain a change set over max_delta_fraction (root ADR-0346). The last is
-# written only on a table of appended row versions, whose change set the publisher names instead of
-# this job (export-gold-versions-change-set, root ADR-0596); this job never finds it.
-EXPLANATIONS = ("recorded_change_set", "code_version", "document_schema", "recorded_explanation")
-
-
-def accepted_explanations(contract: dict[str, Any]) -> tuple[str, ...]:
-    """by_pnu_serving_patches.over_max_delta_fraction.explained_by, each a known explanation."""
-    rule = contract["by_pnu_serving_patches"]["over_max_delta_fraction"]
-    accepted = tuple(rule["explained_by"])
-    unknown = sorted(set(accepted) - set(EXPLANATIONS))
-    if unknown or not str(rule.get("reason", "")).strip():
-        raise ValueError(f"over_max_delta_fraction names unknown explanations {unknown} or no reason")
-    return accepted
-
-
 class Refusal(Exception):
     """A change set this job will not name; `exit_code` tells the bake which one."""
 
@@ -183,8 +167,9 @@ def code_sha(value: str | None) -> str | None:
 
 
 def explanations(recorded_keys: int | None, code_versions: tuple[str | None, str | None],
-                 schema_revision: str, accepted: tuple[str, ...]) -> dict[str, str]:
-    """Why the two snapshots differ, by the records the contract `accepted`; empty when none says.
+                 schema_revision: str) -> dict[str, str]:
+    """Why the two snapshots differ, by the records this host job finds; empty when none says. The contract's list
+    of explanations is gone (root ADR-0346 addendum 2026-12-16, SSOT item 22): this job leaves with the host.
 
     Only records count, never the size or shape of the change: the producer's own change set, a
     code version both commits carry and that differs (a commit before ADR-0321 carries none, which
@@ -198,7 +183,7 @@ def explanations(recorded_keys: int | None, code_versions: tuple[str | None, str
         found["code_version"] = f"the producer's code version moved {old[:12]} -> {new[:12]} (root ADR-0321)"
     if schema_revision.strip():
         found["document_schema"] = f"the documents move {schema_revision.strip()} (root ADR-0320)"
-    return {name: why for name, why in found.items() if name in accepted}
+    return found
 
 
 def code_versions(spark: Any, table: str, baseline_id: str, current_id: str) -> tuple[str | None, str | None]:
@@ -426,7 +411,7 @@ def compare(spark: Any, args: argparse.Namespace) -> dict[str, Any]:
         large.explain(explanations(
             recorded, code_versions(spark, f"`{args.iceberg_catalog_name}`.{table}", args.baseline_snapshot_id,
                                     args.current_snapshot_id),
-            args.document_schema_revision, accepted_explanations(_CONTRACT)))
+            args.document_schema_revision))
         raise
     metrics["change_source"] = "diff" if pnus is None else "recorded"
     write_pnus(classified.where(F.col("verdict").isin("changed", "new")).select("pnu"), args.upsert_output)
@@ -445,7 +430,7 @@ def write_summary(path: str, summary: dict[str, Any]) -> None:
 def write_large_change(args: argparse.Namespace, large: NotADelta) -> None:
     """The evidence of a change set over max_delta_fraction, for the bake's choice and its alert."""
     verdict = "explained: the bake goes full" if large.explained_by else "unexplained: refused"
-    checked = list(accepted_explanations(_CONTRACT))
+    checked = ["recorded_change_set", "code_version", "document_schema"]
     print(f"{JOB_NAME}-large-change {verdict}; counts={json.dumps(large.counts, sort_keys=True)} "
           f"explained_by={json.dumps(large.explained_by, ensure_ascii=False)} checked={checked}")
     write_summary(args.summary_output, {

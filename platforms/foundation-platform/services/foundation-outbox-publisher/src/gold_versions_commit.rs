@@ -54,9 +54,6 @@ pub(crate) const SERVED_EDITION_PROPERTY: &str = "foundation.served-parcel-editi
 pub(crate) const FINGERPRINT_PROPERTY: &str = "foundation.content-fingerprint";
 /// The keys this commit appended (`gold_incremental.KEYS_CHANGED_PROPERTY`).
 pub(crate) const KEYS_CHANGED_PROPERTY: &str = "foundation.keys-changed";
-/// A record the producer checked that explains a commit over the bound on changed keys, which the
-/// bake's change set accepts too (root ADR-0346, ADR-0596); absent on every other commit.
-pub(crate) const RECORDED_EXPLANATION_PROPERTY: &str = "foundation.recorded-explanation";
 /// The instant a time-dependent kind's documents were built as of (an auction serves the rounds still
 /// open then, root ADR-0287 §7); absent on every other table's commits.
 pub(crate) const AS_OF_PROPERTY: &str = "foundation.as-of";
