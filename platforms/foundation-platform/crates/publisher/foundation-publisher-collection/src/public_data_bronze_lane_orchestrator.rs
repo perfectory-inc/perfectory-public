@@ -205,7 +205,7 @@ pub struct OrchestratorSettings {
     root: RepoRoot,
     #[arg(long = "public-data-bronze-lane-executor-exe", env = "FOUNDATION_PLATFORM_PUBLIC_DATA_BRONZE_LANE_EXECUTOR_EXE", value_parser = non_blank)]
     lane_executor_exe: Option<String>,
-    #[arg(long = "outbox-publisher-exe", env = "FOUNDATION_PLATFORM_OUTBOX_PUBLISHER_EXE", value_parser = non_blank)]
+    #[arg(long = "outbox-publisher-exe", env = foundation_shared_kernel::settings::names::OUTBOX_PUBLISHER_EXE, value_parser = non_blank)]
     outbox_publisher_exe: Option<String>,
     #[arg(long = "public-data-bronze-lane-orchestration-output-path", env = "FOUNDATION_PLATFORM_PUBLIC_DATA_BRONZE_LANE_ORCHESTRATION_OUTPUT_PATH", value_parser = non_blank, default_value = DEFAULT_OUTPUT_PATH)]
     output_path: String,

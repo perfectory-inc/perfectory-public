@@ -10,12 +10,13 @@ use std::collections::BTreeMap;
 use foundation_shared_kernel::settings::{self, non_blank};
 use thiserror::Error;
 
-const PROVIDER_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER";
-const CATALOG_URI_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI";
-const WAREHOUSE_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_WAREHOUSE";
-const TOKEN_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_WRITER_TOKEN";
+const PROVIDER_ENV: &str = foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_PROVIDER;
+const CATALOG_URI_ENV: &str = foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_URI;
+const WAREHOUSE_ENV: &str = foundation_shared_kernel::settings::names::LAKEHOUSE_WAREHOUSE;
+const TOKEN_ENV: &str = foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_WRITER_TOKEN;
 /// The read-only catalog token (`foundation-platform-lakehouse-catalog-reader-prod`, root ADR-0247).
-const READER_TOKEN_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_READER_TOKEN";
+const READER_TOKEN_ENV: &str =
+    foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_READER_TOKEN;
 
 /// Default read-only Iceberg table used by live lakehouse smoke tests.
 pub const DEFAULT_LAKEHOUSE_SMOKE_TABLE: &str = "silver.industrial_complex";
@@ -215,10 +216,13 @@ impl std::fmt::Debug for LakehouseCatalogConfig {
     }
 }
 
-const CLIENT_ID_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_ID";
-const CLIENT_SECRET_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_SECRET";
-const CLIENT_TOKEN_URI_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_TOKEN_URI";
-const CLIENT_SCOPE_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_SCOPE";
+const CLIENT_ID_ENV: &str = foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_CLIENT_ID;
+const CLIENT_SECRET_ENV: &str =
+    foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_CLIENT_SECRET;
+const CLIENT_TOKEN_URI_ENV: &str =
+    foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_CLIENT_TOKEN_URI;
+const CLIENT_SCOPE_ENV: &str =
+    foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_CLIENT_SCOPE;
 /// The lane's machine identity at the Lakekeeper catalog (root ADR-0624 §2).
 ///
 /// It is an `OAuth2` client of the client-credentials flow, whose secret only that lane's role reads.

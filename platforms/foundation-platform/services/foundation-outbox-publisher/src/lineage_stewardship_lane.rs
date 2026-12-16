@@ -58,12 +58,12 @@ use foundation_shared_kernel::settings;
 const PREFIX: &str = "FOUNDATION_PLATFORM_LINEAGE_STEWARDSHIP";
 /// The variable the rules read the parcel source contract from (`vworld_parcel_editions.CONTRACT_ENV`).
 const SOURCE_CONTRACT_ENV: &str = "VWORLD_PARCEL_SOURCE_CONTRACT";
-const PAIRING_DIR: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_PAIRING_DIR";
-const PAIRING_PHASE: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_PAIRING_PHASE";
-const FOLD_OUTPUT: &str = "FOUNDATION_PLATFORM_LINEAGE_STEWARD_FOLD_OUTPUT";
-const FOLD_SUMMARY: &str = "FOUNDATION_PLATFORM_LINEAGE_STEWARD_FOLD_SUMMARY";
-const REVIEW_INPUT: &str = "FOUNDATION_PLATFORM_LINEAGE_REVIEW_HANDOFF_INPUT";
-const REVIEW_CONFIRM: &str = "FOUNDATION_PLATFORM_LINEAGE_REVIEW_LOAD_CONFIRM";
+const PAIRING_DIR: &str = foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_DIR;
+const PAIRING_PHASE: &str = foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_PHASE;
+const FOLD_OUTPUT: &str = foundation_shared_kernel::settings::names::LINEAGE_STEWARD_FOLD_OUTPUT;
+const FOLD_SUMMARY: &str = foundation_shared_kernel::settings::names::LINEAGE_STEWARD_FOLD_SUMMARY;
+const REVIEW_INPUT: &str = foundation_shared_kernel::settings::names::LINEAGE_REVIEW_HANDOFF_INPUT;
+const REVIEW_CONFIRM: &str = foundation_shared_kernel::settings::names::LINEAGE_REVIEW_LOAD_CONFIRM;
 /// The review queue's units, each loaded into the steward database from its own handoff.
 const QUEUE_UNITS: [&str; 2] = ["parcel", "place_reference"];
 
@@ -122,7 +122,7 @@ async fn pairing(work: &Path) -> anyhow::Result<()> {
     publisher(
         "export-legal-dong-steward-decisions",
         &[(
-            "FOUNDATION_PLATFORM_LEGAL_DONG_STEWARD_DECISIONS_OUTPUT",
+            foundation_shared_kernel::settings::names::LEGAL_DONG_STEWARD_DECISIONS_OUTPUT,
             file("steward-decisions.json"),
         )],
     )?;
@@ -133,15 +133,15 @@ async fn pairing(work: &Path) -> anyhow::Result<()> {
             (PAIRING_DIR, pair.clone().into()),
             (PAIRING_PHASE, "tables".into()),
             (
-                "FOUNDATION_PLATFORM_LEGAL_DONG_PAIRING_SNAPSHOT_DATE",
+                foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_SNAPSHOT_DATE,
                 date.clone().into(),
             ),
             (
-                "FOUNDATION_PLATFORM_LEGAL_DONG_PAIRING_SOURCE_RECORD_ID",
+                foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_SOURCE_RECORD_ID,
                 record.clone().into(),
             ),
             (
-                "FOUNDATION_PLATFORM_LEGAL_DONG_PAIRING_OFFICIAL_HISTORY",
+                foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_OFFICIAL_HISTORY,
                 (if official { "1" } else { "0" }).into(),
             ),
         ],
@@ -317,11 +317,11 @@ fn lineage(work: &Path, relations: &Value) -> anyhow::Result<()> {
         "derive-parcel-lineage",
         &[
             (
-                "FOUNDATION_PLATFORM_PARCEL_LINEAGE_SUMMARY",
+                foundation_shared_kernel::settings::names::PARCEL_LINEAGE_SUMMARY,
                 derive_summary.clone().into(),
             ),
             (
-                "FOUNDATION_PLATFORM_PARCEL_LINEAGE_DEADLINE_MINUTES",
+                foundation_shared_kernel::settings::names::PARCEL_LINEAGE_DEADLINE_MINUTES,
                 deadline.into(),
             ),
         ],
@@ -366,11 +366,11 @@ fn lineage(work: &Path, relations: &Value) -> anyhow::Result<()> {
         "build-lineage-review-queue-versions",
         &[
             (
-                "FOUNDATION_PLATFORM_GOLD_VERSIONS_SUMMARY",
+                foundation_shared_kernel::settings::names::GOLD_VERSIONS_SUMMARY,
                 queue_summary.clone().into(),
             ),
             (
-                "FOUNDATION_PLATFORM_LINEAGE_REVIEW_HANDOFF_DIR",
+                foundation_shared_kernel::settings::names::LINEAGE_REVIEW_HANDOFF_DIR,
                 queue_dir.clone().into(),
             ),
         ],

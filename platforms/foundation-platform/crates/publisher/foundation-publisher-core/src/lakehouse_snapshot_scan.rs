@@ -48,7 +48,7 @@ impl LakehouseObjectReader {
     /// reading, root ADR-0616 A2); otherwise with the writer pair, as a host unit holds it.
     pub fn from_env() -> anyhow::Result<Self> {
         let read_only = foundation_shared_kernel::settings::one(
-            "FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_READER_ACCESS_KEY_ID,
         )
         .is_ok_and(|value| value.is_some());
         let config = if read_only {

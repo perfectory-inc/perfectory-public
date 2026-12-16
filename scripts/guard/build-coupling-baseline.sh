@@ -54,7 +54,10 @@ repo_root="${1:-$(cd "$(dirname "$0")/../.." && pwd -P)}"
 # 6 -> 10: root ADR-0269 gives each multi-member workspace a hakari workspace-hack crate; cargo
 # only builds a package's [build-dependencies] when it has a build script, so each carries an empty
 # `fn main() {}` that hakari writes. It reads nothing and writes nothing.
-BUILD_SCRIPT_BASELINE="${2:-10}"
+# 10 -> 11: SSOT item 16 — foundation-shared-kernel's build script writes settings::names from
+# config/environment-variable-naming.contract.json declared_names, the one list Python reads too. It
+# reads that one file (declared with rerun-if-changed) and writes only into OUT_DIR.
+BUILD_SCRIPT_BASELINE="${2:-11}"
 # The self-test's total; without it the reads are held to LEDGER, file by file.
 COMPILE_TIME_READ_TOTAL="${3:-}"
 LEDGER=tools/build-coupling/compile-time-reads.txt

@@ -66,7 +66,7 @@ pub(in crate::remote_lakehouse_job) fn export_environment(
         ExportKind::Title | ExportKind::Unit | ExportKind::UnitArea | ExportKind::Floor => {
             let (prefix, primary, handoff) = match contract.kind {
                 ExportKind::Title => (
-                    "FOUNDATION_PLATFORM_BUILDING_REGISTER_TITLE_SILVER_HANDOFF",
+                    foundation_shared_kernel::settings::prefixes::BUILDING_REGISTER_TITLE_SILVER_HANDOFF,
                     "title",
                     format!("{HANDOFF}/rows.jsonl"),
                 ),

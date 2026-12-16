@@ -19,7 +19,7 @@ pub const PLAN_SCHEMA: &str = "foundation-platform.silver_load_objects.v1";
 /// rows with) while no run of the lane succeeded under it (`collect_lane.derivation_environment`).
 /// Set, the plan owes besides what is new the newest object of each provider file that no commit
 /// records under it, and a load records each object it reads as [`recorded_as`].
-pub const DERIVATION_ENV: &str = "FOUNDATION_PLATFORM_SILVER_LOAD_DERIVATION";
+pub const DERIVATION_ENV: &str = foundation_shared_kernel::settings::names::SILVER_LOAD_DERIVATION;
 /// The snapshot summary field a re-derivation's commit names its code version in, so a reader sees
 /// why the versions were appended.
 pub const DERIVATION_SUMMARY: &str = "foundation.derivation";

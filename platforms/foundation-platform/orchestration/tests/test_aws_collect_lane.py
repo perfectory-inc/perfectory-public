@@ -624,7 +624,8 @@ class TheLaneAsDeclared(unittest.TestCase):
             collect_lane.disk_environment(job_id)
         stage = (PLATFORM / "crates" / "publisher" / "foundation-publisher-silver" / "src" /
                  "duckdb_parquet_stage.rs").read_text(encoding="utf-8")
-        self.assertIn(f'pub const DISK_MAX_ENV: &str = "{collect_lane.DISK_MAX_ENV}";', stage)
+        self.assertIn("pub const DISK_MAX_ENV: &str = foundation_shared_kernel::settings::names::"
+                      f"{collect_lane.DISK_MAX_ENV.removeprefix('FOUNDATION_PLATFORM_')};", stage)
 
     def test_a_lanes_task_disk_holds_what_its_job_declares(self):
         # Root ADR-0622 2026-12-10 addendum: on the task's own disk DuckDB spills into what is free past the files its
@@ -729,7 +730,8 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertEqual(collect_lane.derivation_environment(gold, [("v2", "v1")]), {}, "no Silver load")
         plan = (collect_lane.PLATFORM_ROOT / "crates" / "publisher" / "foundation-publisher-silver" / "src"
                 / "silver_load_plan.rs").read_text(encoding="utf-8")
-        self.assertIn(f'pub const DERIVATION_ENV: &str = "{collect_lane.DERIVATION_ENV}";', plan)
+        self.assertIn("pub const DERIVATION_ENV: &str = foundation_shared_kernel::settings::names::"
+                      f"{collect_lane.DERIVATION_ENV.removeprefix('FOUNDATION_PLATFORM_')};", plan)
 
     def test_the_rt_lane_s_code_version_is_its_derivation_s_texts_and_moves_with_the_address_key(self):
         # Coordinator 2026-12-10 (msg_8b2e04e71312): the 실거래 lane's version hashes the texts it derives rows with,

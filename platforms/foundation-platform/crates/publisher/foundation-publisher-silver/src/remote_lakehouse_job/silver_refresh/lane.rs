@@ -370,59 +370,61 @@ impl ExportKind {
             "export-building-register-unit-area-silver-handoff" => Self::UnitArea,
             "export-building-register-floor-silver-handoff" => Self::Floor,
             "export-building-register-apartment-price-silver-handoff" => Self::HubParts {
-                env_prefix: "FOUNDATION_PLATFORM_APARTMENT_PRICE",
+                env_prefix: foundation_shared_kernel::settings::prefixes::APARTMENT_PRICE,
             },
             "export-building-register-exclusive-unit-silver-handoff" => Self::HubParts {
-                env_prefix: "FOUNDATION_PLATFORM_EXCLUSIVE_UNIT",
+                env_prefix: foundation_shared_kernel::settings::prefixes::EXCLUSIVE_UNIT,
             },
             "export-building-permit-basis-outline-silver-handoff" => Self::HubParts {
-                env_prefix: "FOUNDATION_PLATFORM_PERMIT_BASIS",
+                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_BASIS,
             },
             "export-building-register-master-silver-handoff" => Self::HubParts {
-                env_prefix: "FOUNDATION_PLATFORM_REGISTER_MASTER",
+                env_prefix: foundation_shared_kernel::settings::prefixes::REGISTER_MASTER,
             },
             "export-building-permit-demolition-loss-silver-handoff" => Self::HubParts {
-                env_prefix: "FOUNDATION_PLATFORM_PERMIT_DEMOLITION_LOSS",
+                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_DEMOLITION_LOSS,
             },
             "export-building-energy-monthly-electricity-silver-handoff" => Self::HubParts {
-                env_prefix: "FOUNDATION_PLATFORM_ENERGY_ELECTRICITY",
+                env_prefix: foundation_shared_kernel::settings::prefixes::ENERGY_ELECTRICITY,
             },
             "export-building-energy-monthly-gas-silver-handoff" => Self::HubParts {
-                env_prefix: "FOUNDATION_PLATFORM_ENERGY_GAS",
+                env_prefix: foundation_shared_kernel::settings::prefixes::ENERGY_GAS,
             },
             "export-building-register-sub-parcel-silver-handoff" => Self::HubParts {
-                env_prefix: "FOUNDATION_PLATFORM_REGISTER_SUB_PARCEL",
+                env_prefix: foundation_shared_kernel::settings::prefixes::REGISTER_SUB_PARCEL,
             },
             "export-building-permit-parking-silver-handoff" => Self::HubParts {
-                env_prefix: "FOUNDATION_PLATFORM_PERMIT_PARKING",
+                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_PARKING,
             },
             "export-building-permit-annex-parking-silver-handoff" => Self::HubParts {
-                env_prefix: "FOUNDATION_PLATFORM_PERMIT_ANNEX_PARKING",
+                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_ANNEX_PARKING,
             },
             "export-building-permit-building-outline-silver-handoff" => Self::HubParts {
-                env_prefix: "FOUNDATION_PLATFORM_PERMIT_BUILDING_OUTLINE",
+                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_BUILDING_OUTLINE,
             },
             "export-building-permit-major-repair-silver-handoff" => Self::HubParts {
-                env_prefix: "FOUNDATION_PLATFORM_PERMIT_MAJOR_REPAIR",
+                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_MAJOR_REPAIR,
             },
             "export-housing-permit-basis-outline-silver-handoff" => Self::HubParts {
-                env_prefix: "FOUNDATION_PLATFORM_HOUSING_PERMIT_BASIS_OUTLINE",
+                env_prefix:
+                    foundation_shared_kernel::settings::prefixes::HOUSING_PERMIT_BASIS_OUTLINE,
             },
             "export-building-permit-structure-ledger-silver-handoff" => Self::HubParts {
-                env_prefix: "FOUNDATION_PLATFORM_PERMIT_STRUCTURE_LEDGER",
+                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_STRUCTURE_LEDGER,
             },
             "export-building-permit-floor-overview-silver-handoff" => Self::HubParts {
-                env_prefix: "FOUNDATION_PLATFORM_PERMIT_FLOOR_OVERVIEW",
+                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_FLOOR_OVERVIEW,
             },
             "export-building-permit-temporary-building-silver-handoff" => Self::HubParts {
-                env_prefix: "FOUNDATION_PLATFORM_PERMIT_TEMPORARY_BUILDING",
+                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_TEMPORARY_BUILDING,
             },
             "export-building-permit-site-location-silver-handoff" => Self::HubParts {
-                env_prefix: "FOUNDATION_PLATFORM_PERMIT_SITE_LOCATION",
+                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_SITE_LOCATION,
             },
             "export-building-maintenance-regular-inspection-history-silver-handoff" => {
                 Self::HubParts {
-                    env_prefix: "FOUNDATION_PLATFORM_MAINTENANCE_REGULAR_INSPECTION",
+                    env_prefix:
+                        foundation_shared_kernel::settings::prefixes::MAINTENANCE_REGULAR_INSPECTION,
                 }
             }
             other => match crate::land_use_silver_export::export_command(other) {

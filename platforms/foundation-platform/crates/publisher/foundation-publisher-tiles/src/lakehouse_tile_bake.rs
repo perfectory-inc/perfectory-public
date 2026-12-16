@@ -126,8 +126,10 @@ const SERVED_SUMMARY: &str = "foundation-platform.polygon_served_gold.v2";
 const SILVER_BOUND_UNIT: &str = "parcels";
 /// The Silver CRSs a served snapshot may arrive in; GDAL reprojects either to EPSG:4326.
 const SERVED_SRIDS: [i32; 2] = [4326, 5186];
-const MAP_EDIT_GATEWAY_BASE_URL_ENV: &str = "FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL";
-const MAP_EDIT_WRITE_TOKEN_ENV: &str = "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN";
+const MAP_EDIT_GATEWAY_BASE_URL_ENV: &str =
+    foundation_shared_kernel::settings::names::MAP_EDIT_GATEWAY_BASE_URL;
+const MAP_EDIT_WRITE_TOKEN_ENV: &str =
+    foundation_shared_kernel::settings::names::MAP_EDIT_WRITE_TOKEN;
 /// tippecanoe's tile detail when `--full-detail` is not given: an extent of 4096.
 const DEFAULT_TILE_DETAIL: u8 = 12;
 /// How many ids a gate failure names; the counts are always complete.

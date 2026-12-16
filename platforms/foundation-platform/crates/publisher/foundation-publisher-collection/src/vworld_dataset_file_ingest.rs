@@ -1329,7 +1329,7 @@ fn select_inventory_files(
 fn parse_dataset_file_max_in_flight(raw: Option<String>) -> anyhow::Result<usize> {
     raw.map(|value| {
         parse_positive_usize(
-            "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_MAX_IN_FLIGHT",
+            foundation_shared_kernel::settings::names::VWORLD_DATASET_FILE_MAX_IN_FLIGHT,
             &value,
         )
     })

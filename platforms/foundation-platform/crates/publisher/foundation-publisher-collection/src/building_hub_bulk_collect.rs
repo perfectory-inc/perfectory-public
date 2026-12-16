@@ -49,9 +49,9 @@ pub struct CollectSettings {
     job: String,
     #[arg(long = "building-hub-bulk-output-dir", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_OUTPUT_DIR", value_parser = non_blank)]
     output_dir: String,
-    #[arg(long = "building-hub-bulk-collection-plan-path", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_PLAN_PATH", value_parser = non_blank)]
+    #[arg(long = "building-hub-bulk-collection-plan-path", env = foundation_shared_kernel::settings::names::BUILDING_HUB_BULK_COLLECTION_PLAN_PATH, value_parser = non_blank)]
     plan_path: Option<String>,
-    #[arg(long = "building-hub-bulk-collection-evidence-path", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_EVIDENCE_PATH", value_parser = non_blank)]
+    #[arg(long = "building-hub-bulk-collection-evidence-path", env = foundation_shared_kernel::settings::names::BUILDING_HUB_BULK_COLLECTION_EVIDENCE_PATH, value_parser = non_blank)]
     evidence_path: Option<String>,
     #[arg(long = "building-hub-bulk-file-ids", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_FILE_IDS", value_parser = non_blank)]
     file_ids: Option<String>,

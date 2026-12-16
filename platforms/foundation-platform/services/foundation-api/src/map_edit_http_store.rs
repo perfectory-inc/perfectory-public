@@ -14,8 +14,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::identity_token_verifier::parse_secure_endpoint_url;
 
-pub const MAP_EDIT_GATEWAY_BASE_URL_ENV: &str = "FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL";
-pub const MAP_EDIT_WRITE_TOKEN_ENV: &str = "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN";
+pub const MAP_EDIT_GATEWAY_BASE_URL_ENV: &str =
+    foundation_shared_kernel::settings::names::MAP_EDIT_GATEWAY_BASE_URL;
+pub const MAP_EDIT_WRITE_TOKEN_ENV: &str =
+    foundation_shared_kernel::settings::names::MAP_EDIT_WRITE_TOKEN;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// The Worker refuses a shorter secret as misconfigured; refusing it here fails at startup instead.

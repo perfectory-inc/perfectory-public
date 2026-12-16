@@ -11,7 +11,7 @@ use foundation_contracts::data_catalog::ParcelEditions;
 
 use crate::state::AppState;
 
-pub(super) const PATH_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_EDITIONS_PATH";
+pub(super) const PATH_ENV: &str = foundation_shared_kernel::settings::names::PARCEL_EDITIONS_PATH;
 
 /// Every cadastral edition, whether it is all there, and who served which edition when.
 #[utoipa::path(

@@ -896,6 +896,19 @@
         "budget_seconds": 10
       },
       {
+        "name": "env-names-are-declared-self-test",
+        "paths": []
+      },
+      {
+        "name": "env-names-are-declared",
+        "paths": [
+          "platforms/foundation-platform/**/*.rs",
+          "platforms/foundation-platform/**/*.py",
+          "platforms/foundation-platform/config/environment-variable-naming.contract.json",
+          "scripts/guard/env-names-are-declared*"
+        ]
+      },
+      {
         "name": "one-jwks-verifier-self-test",
         "paths": []
       },

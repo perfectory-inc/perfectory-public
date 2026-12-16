@@ -169,7 +169,7 @@ impl Lane {
         self.step(
             &format!("show-{}-by-pnu-serving-state", self.lane.name()),
             &[(
-                "FOUNDATION_PLATFORM_BY_PNU_SERVING_STATE_PATH".to_owned(),
+                foundation_shared_kernel::settings::names::BY_PNU_SERVING_STATE_PATH.to_owned(),
                 state_path.clone().into(),
             )],
             "state",
@@ -583,7 +583,7 @@ impl Lane {
             &format!("show-{}-by-pnu-serving-state", followed.name()),
             &[
                 (
-                    "FOUNDATION_PLATFORM_BY_PNU_SERVING_STATE_PATH".to_owned(),
+                    foundation_shared_kernel::settings::names::BY_PNU_SERVING_STATE_PATH.to_owned(),
                     state_path.clone().into(),
                 ),
                 (followed.env("OUTPUT_STORAGE_DRIVER"), STORAGE_DRIVER.into()),

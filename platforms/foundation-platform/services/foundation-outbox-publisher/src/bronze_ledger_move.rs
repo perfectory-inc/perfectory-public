@@ -52,7 +52,7 @@ use foundation_shared_kernel::settings;
 pub(crate) const EXPORT_PREFIX: &str = "control/evidence/ledger_move/";
 pub(crate) const EXPORT_SUFFIX: &str = ".jsonl.gz";
 const SCHEMA: &str = "foundation-platform.bronze_ledger_rows.v1";
-const OBJECT_ENV: &str = "FOUNDATION_PLATFORM_LEDGER_IMPORT_OBJECT";
+const OBJECT_ENV: &str = foundation_shared_kernel::settings::names::LEDGER_IMPORT_OBJECT;
 /// The ledger's tables an export holds, in the order an import writes them. An export written before the
 /// measurements moved holds none of the last two, and its header counts none.
 const TABLES: [&str; 6] = [

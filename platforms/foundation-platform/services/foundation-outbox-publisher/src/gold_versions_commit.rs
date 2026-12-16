@@ -35,7 +35,7 @@ pub(crate) const SOURCE_SNAPSHOTS_PROPERTY: &str = "foundation.source-iceberg-sn
 /// The producer's code version (`gold_code_version.PROPERTY`).
 pub(crate) const CODE_VERSION_PROPERTY: &str = "foundation.build-source-sha256";
 /// Where a lane's run gives its code version (root ADR-0653; `collect_lane.CODE_VERSION_ENV`).
-pub(crate) const CODE_VERSION_ENV: &str = "FOUNDATION_PLATFORM_CODE_VERSION";
+pub(crate) const CODE_VERSION_ENV: &str = foundation_shared_kernel::settings::names::CODE_VERSION;
 
 /// The code version this run builds under and records: its Dagster asset's (root ADR-0653).
 ///

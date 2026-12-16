@@ -35,11 +35,14 @@ use crate::{
     silver_load_lane::TablePass,
 };
 
-const DIR_ENV: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_PAIRING_DIR";
-const PHASE_ENV: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_PAIRING_PHASE";
-const SNAPSHOT_DATE_ENV: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_PAIRING_SNAPSHOT_DATE";
-const SOURCE_RECORD_ID_ENV: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_PAIRING_SOURCE_RECORD_ID";
-const OFFICIAL_ENV: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_PAIRING_OFFICIAL_HISTORY";
+const DIR_ENV: &str = foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_DIR;
+const PHASE_ENV: &str = foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_PHASE;
+const SNAPSHOT_DATE_ENV: &str =
+    foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_SNAPSHOT_DATE;
+const SOURCE_RECORD_ID_ENV: &str =
+    foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_SOURCE_RECORD_ID;
+const OFFICIAL_ENV: &str =
+    foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_OFFICIAL_HISTORY;
 
 fn stage_in(directory: &Path) -> anyhow::Result<DuckDbParquetStage> {
     DuckDbParquetStage::open_reading_lakehouse(directory, &LakehouseRead::from_env()?)

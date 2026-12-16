@@ -262,19 +262,19 @@ struct VWorldDatasetFileInventoryConfig {
 /// The settings of a V-World dataset file inventory (root ADR-0410 R1).
 #[derive(clap::Args, Clone, Debug)]
 pub struct VWorldDatasetFileInventorySettings {
-    #[arg(long = "vworld-dataset-collection-plan-path", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_COLLECTION_PLAN_PATH", value_parser = non_blank, default_value = DEFAULT_COLLECTION_PLAN_PATH)]
+    #[arg(long = "vworld-dataset-collection-plan-path", env = foundation_shared_kernel::settings::names::VWORLD_DATASET_COLLECTION_PLAN_PATH, value_parser = non_blank, default_value = DEFAULT_COLLECTION_PLAN_PATH)]
     plan_path: String,
-    #[arg(long = "vworld-dataset-file-inventory-path", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_INVENTORY_PATH", value_parser = non_blank, default_value = DEFAULT_OUTPUT_PATH)]
+    #[arg(long = "vworld-dataset-file-inventory-path", env = foundation_shared_kernel::settings::names::VWORLD_DATASET_FILE_INVENTORY_PATH, value_parser = non_blank, default_value = DEFAULT_OUTPUT_PATH)]
     output_path: String,
-    #[arg(long = "vworld-dataset-base-uri", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_BASE_URI", value_parser = non_blank)]
+    #[arg(long = "vworld-dataset-base-uri", env = foundation_shared_kernel::settings::names::VWORLD_DATASET_BASE_URI, value_parser = non_blank)]
     base_uri: Option<String>,
-    #[arg(long = "vworld-dataset-file-user-agent", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_USER_AGENT", value_parser = non_blank, default_value = DEFAULT_USER_AGENT)]
+    #[arg(long = "vworld-dataset-file-user-agent", env = foundation_shared_kernel::settings::names::VWORLD_DATASET_FILE_USER_AGENT, value_parser = non_blank, default_value = DEFAULT_USER_AGENT)]
     user_agent: String,
-    #[arg(long = "vworld-dataset-file-page-size", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_PAGE_SIZE", value_parser = non_blank)]
+    #[arg(long = "vworld-dataset-file-page-size", env = foundation_shared_kernel::settings::names::VWORLD_DATASET_FILE_PAGE_SIZE, value_parser = non_blank)]
     page_size: Option<String>,
-    #[arg(long = "vworld-dataset-cookie-header", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_COOKIE_HEADER", value_parser = non_blank, hide_env_values = true)]
+    #[arg(long = "vworld-dataset-cookie-header", env = foundation_shared_kernel::settings::names::VWORLD_DATASET_COOKIE_HEADER, value_parser = non_blank, hide_env_values = true)]
     cookie_header: Option<String>,
-    #[arg(long = "vworld-dataset-file-max-jobs", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_MAX_JOBS", value_parser = non_blank)]
+    #[arg(long = "vworld-dataset-file-max-jobs", env = foundation_shared_kernel::settings::names::VWORLD_DATASET_FILE_MAX_JOBS, value_parser = non_blank)]
     max_jobs: Option<String>,
 }
 
@@ -289,7 +289,10 @@ impl VWorldDatasetFileInventoryConfig {
             page_size: given
                 .page_size
                 .map(|value| {
-                    parse_positive_u64("FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_PAGE_SIZE", &value)
+                    parse_positive_u64(
+                        foundation_shared_kernel::settings::names::VWORLD_DATASET_FILE_PAGE_SIZE,
+                        &value,
+                    )
                 })
                 .transpose()?
                 .unwrap_or(DEFAULT_PAGE_SIZE),
@@ -297,7 +300,10 @@ impl VWorldDatasetFileInventoryConfig {
             max_jobs: given
                 .max_jobs
                 .map(|value| {
-                    parse_positive_usize("FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_MAX_JOBS", &value)
+                    parse_positive_usize(
+                        foundation_shared_kernel::settings::names::VWORLD_DATASET_FILE_MAX_JOBS,
+                        &value,
+                    )
                 })
                 .transpose()?,
         })

@@ -29,7 +29,7 @@ use aws_sdk_s3::error::BoxError;
 use crate::errors::PublishError;
 
 /// The runtime environment variable whose value `staging` selects the staging namespace.
-pub const RUNTIME_ENVIRONMENT_ENV: &str = "FOUNDATION_PLATFORM_RUNTIME_ENV";
+pub const RUNTIME_ENVIRONMENT_ENV: &str = foundation_shared_kernel::settings::names::RUNTIME_ENV;
 /// Every staging object's key starts with this; production never writes under it.
 pub const STAGING_KEY_PREFIX: &str = "staging/";
 /// Optional, staging only: the size from which a streaming put goes multipart, so the staging

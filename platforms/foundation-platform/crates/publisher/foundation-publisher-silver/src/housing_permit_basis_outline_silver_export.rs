@@ -21,7 +21,7 @@ pub(crate) fn layout() -> anyhow::Result<Layout> {
 /// Fails on invalid configuration, source layout/integrity or publication errors.
 pub async fn run() -> anyhow::Result<()> {
     hub_register_silver_export::run(
-        "FOUNDATION_PLATFORM_HOUSING_PERMIT_BASIS_OUTLINE",
+        foundation_shared_kernel::settings::prefixes::HOUSING_PERMIT_BASIS_OUTLINE,
         layout()?,
     )
     .await

@@ -12,6 +12,18 @@
 //! `Arg::is_positional`), so every setting has a long name, its environment name without
 //! `FOUNDATION_PLATFORM_` in kebab case.
 
+/// The environment variable names more than one reader spells, one constant each, generated from
+/// `config/environment-variable-naming.contract.json` `declared_names` (SSOT item 16).
+pub mod names {
+    include!(concat!(env!("OUT_DIR"), "/setting_names.rs"));
+}
+
+/// The shared beginnings a lane's names are made from (`<PREFIX>_WORK_ROOT`), from the same list's
+/// `prefixes`.
+pub mod prefixes {
+    include!(concat!(env!("OUT_DIR"), "/setting_prefixes.rs"));
+}
+
 use std::collections::BTreeMap;
 
 use clap::error::{ContextKind, ContextValue, ErrorKind};

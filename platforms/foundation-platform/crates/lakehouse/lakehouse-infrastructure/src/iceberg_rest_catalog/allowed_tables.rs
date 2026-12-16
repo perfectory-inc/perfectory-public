@@ -14,7 +14,7 @@ use foundation_shared_kernel::settings::{self, non_blank};
 use lakehouse_domain::LakehouseError;
 
 /// The variable the list arrives in.
-pub const ALLOWED_TABLES_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_TABLES";
+pub const ALLOWED_TABLES_ENV: &str = foundation_shared_kernel::settings::names::LAKEHOUSE_TABLES;
 
 /// The list that names no table. A table is always `<namespace>.<name>`, so the word is never one.
 pub const NO_TABLES: &str = "none";

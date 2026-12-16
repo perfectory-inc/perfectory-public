@@ -88,7 +88,7 @@ struct PublishPlanEvent {
 
 impl Config {
     fn from_env() -> anyhow::Result<Self> {
-        let root = env_path("FOUNDATION_PLATFORM_REPO_ROOT", ".")?;
+        let root = env_path(foundation_shared_kernel::settings::names::REPO_ROOT, ".")?;
         let root = normalize_windows_verbatim_path(
             fs::canonicalize(&root)
                 .with_context(|| format!("failed to resolve repo root {}", root.display()))?,

@@ -294,7 +294,9 @@ async fn measure(ranges: &dyn ObjectRanges, key: String, size: u64) -> anyhow::R
 
 /// The publisher binary the provider steps run as.
 fn publisher_exe() -> anyhow::Result<PathBuf> {
-    if let Some(path) = settings::one("FOUNDATION_PLATFORM_OUTBOX_PUBLISHER_EXE")? {
+    if let Some(path) =
+        settings::one(foundation_shared_kernel::settings::names::OUTBOX_PUBLISHER_EXE)?
+    {
         return Ok(PathBuf::from(path));
     }
     std::env::current_exe().context("failed to resolve the outbox publisher executable")

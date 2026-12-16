@@ -43,9 +43,11 @@ const TABLE_FRESH_FOR: Duration = Duration::minutes(30);
 /// killed it (root ADR-0573).
 const TABLE_READS_AT_ONCE: usize = 4;
 /// The scheduler's address inside the runtime, its sign-in and its web address for staff.
-const SCHEDULER_API_URL_ENV: &str = "FOUNDATION_PLATFORM_AIRFLOW_API_URL";
-const SCHEDULER_USERNAME_ENV: &str = "FOUNDATION_PLATFORM_AIRFLOW_API_USERNAME";
-const SCHEDULER_PASSWORD_ENV: &str = "FOUNDATION_PLATFORM_AIRFLOW_API_PASSWORD";
+const SCHEDULER_API_URL_ENV: &str = foundation_shared_kernel::settings::names::AIRFLOW_API_URL;
+const SCHEDULER_USERNAME_ENV: &str =
+    foundation_shared_kernel::settings::names::AIRFLOW_API_USERNAME;
+const SCHEDULER_PASSWORD_ENV: &str =
+    foundation_shared_kernel::settings::names::AIRFLOW_API_PASSWORD;
 /// The task of every job's DAG that runs it (`orchestration/dags/foundation_jobs.py`).
 const RUN_TASK: &str = "run";
 /// How long the scheduler is left after it did not answer (a log it did not give, a refused

@@ -95,7 +95,7 @@ pub enum BronzeObjectStorageDriver {
 /// R2 unless `local`, and the local root then.
 #[derive(clap::Args, Clone, Debug, Default)]
 pub struct BronzeStorageSettings {
-    #[arg(long = "bronze-object-storage-driver", env = "FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER", value_parser = non_blank)]
+    #[arg(long = "bronze-object-storage-driver", env = foundation_shared_kernel::settings::names::BRONZE_OBJECT_STORAGE_DRIVER, value_parser = non_blank)]
     driver: Option<String>,
     #[arg(long = "bronze-local-object-root", env = "FOUNDATION_PLATFORM_BRONZE_LOCAL_OBJECT_ROOT", value_parser = non_blank)]
     local_root: Option<String>,
@@ -255,7 +255,8 @@ mod tests {
         RUNTIME_ENVIRONMENT_ENV,
     };
 
-    const WRITER_SECRET: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY";
+    const WRITER_SECRET: &str =
+        foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_SECRET_ACCESS_KEY;
 
     /// A whole R2 live-write environment for `runtime`, writing to `bucket`.
     fn r2_env(runtime: RuntimeEnvironment, bucket: &str) -> BTreeMap<String, String> {
@@ -273,15 +274,21 @@ mod tests {
                     "0"
                 },
             ),
-            ("FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER", "r2"),
-            ("FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET", bucket),
             (
-                "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID",
+                foundation_shared_kernel::settings::names::BRONZE_OBJECT_STORAGE_DRIVER,
+                "r2",
+            ),
+            (
+                foundation_shared_kernel::settings::names::R2_LAKEHOUSE_BUCKET,
+                bucket,
+            ),
+            (
+                foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_ACCESS_KEY_ID,
                 "test-access",
             ),
             (WRITER_SECRET, "test-secret"),
             (
-                "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT",
+                foundation_shared_kernel::settings::names::R2_LAKEHOUSE_ENDPOINT,
                 "https://account.r2.cloudflarestorage.com",
             ),
         ]
@@ -321,9 +328,9 @@ mod tests {
     #[test]
     fn an_account_id_does_instead_of_an_endpoint() {
         let mut env = r2_env(RuntimeEnvironment::Production, production_bucket());
-        env.remove("FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT");
+        env.remove(foundation_shared_kernel::settings::names::R2_LAKEHOUSE_ENDPOINT);
         env.insert(
-            "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ACCOUNT_ID".to_owned(),
+            foundation_shared_kernel::settings::names::R2_LAKEHOUSE_ACCOUNT_ID.to_owned(),
             "test-account".to_owned(),
         );
         assert!(preflight_with(&env).is_ok());
@@ -341,12 +348,12 @@ mod tests {
     fn a_blank_bucket_is_named() {
         let mut env = r2_env(RuntimeEnvironment::Production, production_bucket());
         env.insert(
-            "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET".to_owned(),
+            foundation_shared_kernel::settings::names::R2_LAKEHOUSE_BUCKET.to_owned(),
             "   ".to_owned(),
         );
         let message = refusal(&env);
         assert!(
-            message.contains("FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET"),
+            message.contains(foundation_shared_kernel::settings::names::R2_LAKEHOUSE_BUCKET),
             "{message}"
         );
     }
@@ -354,10 +361,10 @@ mod tests {
     #[test]
     fn r2_needs_an_endpoint_or_an_account() {
         let mut env = r2_env(RuntimeEnvironment::Production, production_bucket());
-        env.remove("FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT");
+        env.remove(foundation_shared_kernel::settings::names::R2_LAKEHOUSE_ENDPOINT);
         let message = refusal(&env);
         assert!(
-            message.contains("FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT"),
+            message.contains(foundation_shared_kernel::settings::names::R2_LAKEHOUSE_ENDPOINT),
             "{message}"
         );
     }
@@ -381,7 +388,10 @@ mod tests {
     #[test]
     fn a_live_write_needs_its_runtime_context() {
         let env: BTreeMap<String, String> = [
-            ("FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER", "local"),
+            (
+                foundation_shared_kernel::settings::names::BRONZE_OBJECT_STORAGE_DRIVER,
+                "local",
+            ),
             (
                 "FOUNDATION_PLATFORM_BRONZE_LOCAL_OBJECT_ROOT",
                 "target/bronze-live-write-context-test",

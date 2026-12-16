@@ -34,14 +34,14 @@ pub const SDK_KEYS: &[&str] = &[
 /// after an hour and the run failed on its fifth pass, W109g).
 pub const OBJECT_KEY_PAIRS: &[(&str, &str, &str)] = &[
     (
-        "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID",
-        "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SESSION_TOKEN",
-        "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_CREDENTIAL_PROCESS",
+        foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_ACCESS_KEY_ID,
+        foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_SESSION_TOKEN,
+        foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_CREDENTIAL_PROCESS,
     ),
     (
-        "FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID",
-        "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SESSION_TOKEN",
-        "FOUNDATION_PLATFORM_LAKEHOUSE_READER_CREDENTIAL_PROCESS",
+        foundation_shared_kernel::settings::names::LAKEHOUSE_READER_ACCESS_KEY_ID,
+        foundation_shared_kernel::settings::names::LAKEHOUSE_READER_SESSION_TOKEN,
+        foundation_shared_kernel::settings::names::LAKEHOUSE_READER_CREDENTIAL_PROCESS,
     ),
 ];
 

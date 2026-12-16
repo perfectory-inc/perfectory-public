@@ -16,27 +16,27 @@ use crate::vworld_credentials::VWorldLoginSettings;
 /// The settings of a V-World dataset file ingest (root ADR-0410 R1).
 #[derive(clap::Args, Clone, Debug)]
 pub struct VWorldDatasetFileIngestSettings {
-    #[arg(long = "vworld-dataset-file-inventory-path", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_INVENTORY_PATH", value_parser = non_blank, default_value = DEFAULT_FILE_INVENTORY_PATH)]
+    #[arg(long = "vworld-dataset-file-inventory-path", env = foundation_shared_kernel::settings::names::VWORLD_DATASET_FILE_INVENTORY_PATH, value_parser = non_blank, default_value = DEFAULT_FILE_INVENTORY_PATH)]
     file_inventory_path: String,
     #[arg(long = "vworld-dataset-file-ingest-evidence-path", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_INGEST_EVIDENCE_PATH", value_parser = non_blank, default_value = DEFAULT_EVIDENCE_PATH)]
     evidence_path: String,
-    #[arg(long = "vworld-dataset-file-user-agent", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_USER_AGENT", value_parser = non_blank, default_value = DEFAULT_USER_AGENT)]
+    #[arg(long = "vworld-dataset-file-user-agent", env = foundation_shared_kernel::settings::names::VWORLD_DATASET_FILE_USER_AGENT, value_parser = non_blank, default_value = DEFAULT_USER_AGENT)]
     user_agent: String,
-    #[arg(long = "vworld-dataset-file-page-size", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_PAGE_SIZE", value_parser = non_blank)]
+    #[arg(long = "vworld-dataset-file-page-size", env = foundation_shared_kernel::settings::names::VWORLD_DATASET_FILE_PAGE_SIZE, value_parser = non_blank)]
     page_size: Option<String>,
-    #[arg(long = "vworld-dataset-cookie-header", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_COOKIE_HEADER", value_parser = non_blank, hide_env_values = true)]
+    #[arg(long = "vworld-dataset-cookie-header", env = foundation_shared_kernel::settings::names::VWORLD_DATASET_COOKIE_HEADER, value_parser = non_blank, hide_env_values = true)]
     cookie_header: Option<String>,
     #[command(flatten)]
     login: VWorldLoginSettings,
     #[arg(long = "vworld-dataset-file-live-write", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_LIVE_WRITE", value_parser = non_blank)]
     live_write: Option<String>,
-    #[arg(long = "vworld-dataset-file-max-jobs", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_MAX_JOBS", value_parser = non_blank)]
+    #[arg(long = "vworld-dataset-file-max-jobs", env = foundation_shared_kernel::settings::names::VWORLD_DATASET_FILE_MAX_JOBS, value_parser = non_blank)]
     max_jobs: Option<String>,
     #[arg(long = "vworld-dataset-file-max-files", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_MAX_FILES", value_parser = non_blank)]
     max_files: Option<String>,
     #[arg(long = "vworld-dataset-file-max-new-bytes", env = MAX_NEW_BYTES_ENV, value_parser = non_blank)]
     max_new_bytes: Option<String>,
-    #[arg(long = "vworld-dataset-file-max-in-flight", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_MAX_IN_FLIGHT", value_parser = non_blank)]
+    #[arg(long = "vworld-dataset-file-max-in-flight", env = foundation_shared_kernel::settings::names::VWORLD_DATASET_FILE_MAX_IN_FLIGHT, value_parser = non_blank)]
     max_in_flight: Option<String>,
     #[arg(long = "vworld-dataset-file-confirm-full-download", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_CONFIRM_FULL_DOWNLOAD", value_parser = non_blank)]
     confirm_full_download: Option<String>,
@@ -65,7 +65,10 @@ impl VWorldDatasetFileIngestConfig {
             page_size: given
                 .page_size
                 .map(|value| {
-                    parse_positive_u64("FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_PAGE_SIZE", &value)
+                    parse_positive_u64(
+                        foundation_shared_kernel::settings::names::VWORLD_DATASET_FILE_PAGE_SIZE,
+                        &value,
+                    )
                 })
                 .transpose()?
                 .unwrap_or(DEFAULT_PAGE_SIZE),
@@ -76,7 +79,10 @@ impl VWorldDatasetFileIngestConfig {
             max_jobs: given
                 .max_jobs
                 .map(|value| {
-                    parse_positive_usize("FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_MAX_JOBS", &value)
+                    parse_positive_usize(
+                        foundation_shared_kernel::settings::names::VWORLD_DATASET_FILE_MAX_JOBS,
+                        &value,
+                    )
                 })
                 .transpose()?,
             max_files: given

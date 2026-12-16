@@ -64,7 +64,7 @@ use foundation_shared_kernel::settings;
 const REGISTRY: &str = "gold.place_id_registry";
 const BRIDGE: &str = "gold.place_id_bridge";
 const JOB: &str = "build-place-id-versions";
-const SUMMARY_ENV: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_SUMMARY";
+const SUMMARY_ENV: &str = foundation_shared_kernel::settings::names::GOLD_VERSIONS_SUMMARY;
 // The summary's `table` is the registry (the takeover check reads one table a run,
 // `gold_takeover_check.declared`); `tables` names both.
 

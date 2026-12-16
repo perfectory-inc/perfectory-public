@@ -16,7 +16,8 @@ use serde_json::{json, Map as JsonMap, Value as JsonValue};
 
 use crate::state::{AppState, IngestionRunMetric, LakehouseBatchRunMetric, OutboxQueueMetric};
 
-const PIPELINE_GRAPH_REGISTRY_PATH_ENV: &str = "FOUNDATION_PLATFORM_PIPELINE_GRAPH_REGISTRY_PATH";
+const PIPELINE_GRAPH_REGISTRY_PATH_ENV: &str =
+    foundation_shared_kernel::settings::names::PIPELINE_GRAPH_REGISTRY_PATH;
 const DEFAULT_PIPELINE_GRAPH_REGISTRY_PATH: &str = "docs/catalog/pipeline-graph.v1.json";
 
 static PIPELINE_GRAPH_ARTIFACTS: OnceLock<Result<PipelineGraphArtifacts, String>> = OnceLock::new();

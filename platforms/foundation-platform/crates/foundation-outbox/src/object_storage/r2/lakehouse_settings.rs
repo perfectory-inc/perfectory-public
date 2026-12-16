@@ -12,20 +12,26 @@ use super::{R2KeyNamespace, R2ObjectStorageConfig};
 use super::{RUNTIME_ENVIRONMENT_ENV, STAGING_MULTIPART_THRESHOLD_ENV};
 use crate::errors::PublishError;
 
-const ENDPOINT: &str = "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT";
-const ACCOUNT_ID: &str = "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ACCOUNT_ID";
-const BUCKET: &str = "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET";
-const REGION: &str = "FOUNDATION_PLATFORM_R2_LAKEHOUSE_REGION";
-const WRITER_KEY: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID";
-const WRITER_SECRET: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY";
-const READER_KEY: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID";
-const READER_SECRET: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SECRET_ACCESS_KEY";
+const ENDPOINT: &str = foundation_shared_kernel::settings::names::R2_LAKEHOUSE_ENDPOINT;
+const ACCOUNT_ID: &str = foundation_shared_kernel::settings::names::R2_LAKEHOUSE_ACCOUNT_ID;
+const BUCKET: &str = foundation_shared_kernel::settings::names::R2_LAKEHOUSE_BUCKET;
+const REGION: &str = foundation_shared_kernel::settings::names::R2_LAKEHOUSE_REGION;
+const WRITER_KEY: &str = foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_ACCESS_KEY_ID;
+const WRITER_SECRET: &str =
+    foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_SECRET_ACCESS_KEY;
+const READER_KEY: &str = foundation_shared_kernel::settings::names::LAKEHOUSE_READER_ACCESS_KEY_ID;
+const READER_SECRET: &str =
+    foundation_shared_kernel::settings::names::LAKEHOUSE_READER_SECRET_ACCESS_KEY;
 // With R2's temporary credentials, the key pair's session token (root ADR-0616 A2).
-const WRITER_SESSION: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SESSION_TOKEN";
-const READER_SESSION: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SESSION_TOKEN";
+const WRITER_SESSION: &str =
+    foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_SESSION_TOKEN;
+const READER_SESSION: &str =
+    foundation_shared_kernel::settings::names::LAKEHOUSE_READER_SESSION_TOKEN;
 // A command for fresh temporary credentials, asked again before they expire (credential_process, W101c).
-const WRITER_PROCESS: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_CREDENTIAL_PROCESS";
-const READER_PROCESS: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_READER_CREDENTIAL_PROCESS";
+const WRITER_PROCESS: &str =
+    foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_CREDENTIAL_PROCESS;
+const READER_PROCESS: &str =
+    foundation_shared_kernel::settings::names::LAKEHOUSE_READER_CREDENTIAL_PROCESS;
 
 /// The part of a bucket a client names (root ADR-0177): the runtime environment and the staging
 /// multipart threshold.

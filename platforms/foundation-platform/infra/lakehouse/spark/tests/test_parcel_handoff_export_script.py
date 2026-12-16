@@ -244,7 +244,12 @@ class ExportScriptTest(unittest.TestCase):
         source = (
             ROOT / "crates" / "foundation-outbox" / "src" / "object_storage" / "r2" / "lakehouse_settings.rs"
         ).read_text(encoding="utf-8")
-        names = dict(re.findall(r'^const ([A-Z_]+): &str = "([A-Z0-9_]+)";', source, re.MULTILINE))
+        names = {
+            const: f"FOUNDATION_PLATFORM_{name}"
+            for const, name in re.findall(
+                r"^const ([A-Z_]+): &str =\s*foundation_shared_kernel::settings::names::([A-Z0-9_]+);", source, re.MULTILINE
+            )
+        }
         required = set()
         for struct in ("LakehouseBucket", "LakehouseWriterKeys"):
             block = source.split(f"pub struct {struct} {{", 1)[1].split("\n}\n", 1)[0]

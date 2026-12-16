@@ -41,7 +41,8 @@ use crate::hub_provider_release::{ProviderMonth, ProviderRelease};
 use foundation_shared_kernel::settings;
 
 const DEFAULT_SOURCE_SLUG: &str = "hubgokr__building_register_main";
-const ENV_PREFIX: &str = "FOUNDATION_PLATFORM_BUILDING_REGISTER_TITLE_SILVER_HANDOFF";
+const ENV_PREFIX: &str =
+    foundation_shared_kernel::settings::prefixes::BUILDING_REGISTER_TITLE_SILVER_HANDOFF;
 
 struct TitleExportConfig {
     bronze_local_object_root: PathBuf,

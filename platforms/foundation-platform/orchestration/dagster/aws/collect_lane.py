@@ -80,8 +80,26 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import code_versions  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[3]
+ENV_NAMING = PLATFORM_ROOT / "config" / "environment-variable-naming.contract.json"
+
+
+@functools.cache
+def _declared_env_names() -> frozenset[str]:
+    declared = json.loads(ENV_NAMING.read_text(encoding="utf-8"))["declared_names"]
+    return frozenset(declared["names"]) | frozenset(declared["prefixes"])
+
+
+def env_name(short: str) -> str:
+    """The FOUNDATION_PLATFORM_ name the Rust readers know as settings::names::<short> — from the
+    one declared list (SSOT item 16); a name the list does not hold is refused, not made up."""
+    name = f"FOUNDATION_PLATFORM_{short}"
+    if name not in _declared_env_names():
+        raise KeyError(f"{name} is not in {ENV_NAMING.name} declared_names")
+    return name
+
+
 # The environment variable a run's command reads its lane's code version from (root ADR-0653).
-CODE_VERSION_ENV = "FOUNDATION_PLATFORM_CODE_VERSION"
+CODE_VERSION_ENV = env_name("CODE_VERSION")
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
 JOBS = PLATFORM_ROOT / "orchestration" / "jobs.v1.json"
 GRAPH = PLATFORM_ROOT / "docs" / "catalog" / "pipeline-graph.v1.json"
@@ -114,11 +132,11 @@ NONE = "none"
 # and again before they expire: one platform time limit for every lane, however long its run (root ADR-0623 §1,
 # owner 2026-11-26; W101c 2026-11-27: onbid's first AWS run took 2 h 12 min and outlived its 1 h key).
 CREDENTIAL_PROCESS = "credential-process"
-CREDENTIAL_PROCESS_ENV = "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_CREDENTIAL_PROCESS"
+CREDENTIAL_PROCESS_ENV = env_name("LAKEHOUSE_WRITER_CREDENTIAL_PROCESS")
 # The reader pair's command (W109g): a read-only pair is renewed as the writer is, or a run longer than its lifetime fails
 # its next read (2026-12-02 00:23Z, the ILIS rebuild's fifth pass). The publisher refuses one without it
 # (lakehouse_catalog::refuse_static_keys).
-READER_CREDENTIAL_PROCESS_ENV = "FOUNDATION_PLATFORM_LAKEHOUSE_READER_CREDENTIAL_PROCESS"
+READER_CREDENTIAL_PROCESS_ENV = env_name("LAKEHOUSE_READER_CREDENTIAL_PROCESS")
 CREDENTIAL_ROLES = ("writer", "reader", "tile_writer", "tile_reader")
 # A tile lane's pairs on the tile derivatives bucket (the vendor's `tile_derivatives`, root ADR-0618 2026-12-09 addendum 5)
 # and the names the publisher reads them by (tile_derivative_object_storage.rs).
@@ -166,7 +184,7 @@ def job(job_id, job_list=None):
 
 # What a job's DuckDB stage holds on disk (its definition's disk_max, root ADR-0622), as the host's unit passes it
 # (scripts/ci/unit_memory.py): systemd's sizes.
-DISK_MAX_ENV = "FOUNDATION_PLATFORM_DUCKDB_DISK_MAX_BYTES"
+DISK_MAX_ENV = env_name("DUCKDB_DISK_MAX_BYTES")
 DISK_SIZE = re.compile(r"([0-9]+)([KMG])")
 DISK_UNITS = {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30}
 
@@ -301,7 +319,7 @@ def rebuilds():
 # The declared rebuilds a lane's run writes, as `<table>=<branch>` pairs (lakehouse-infrastructure rebuild.rs
 # REBUILD_BRANCHES_ENV): the run sees each branch as the table's `main` and writes it, and its contract step publishes
 # it when the contract passes (publish_rebuilds).
-REBUILD_BRANCHES_ENV = "FOUNDATION_PLATFORM_LAKEHOUSE_REBUILD_BRANCHES"
+REBUILD_BRANCHES_ENV = env_name("LAKEHOUSE_REBUILD_BRANCHES")
 
 
 def rebuild_branch(rebuild_id):
@@ -345,7 +363,7 @@ def slices(lane):
 # The run's list of tables (root ADR-0624 A1, W109g): its job's entry of the generated job-tables.v1.json (both ends of
 # its edges that are tables). The publisher refuses a table outside it at the catalog's table load and at DuckDB's
 # relation helpers (lakehouse-infrastructure AllowedTables), so a read the graph does not declare fails its first run.
-ALLOWED_TABLES_ENV = "FOUNDATION_PLATFORM_LAKEHOUSE_TABLES"
+ALLOWED_TABLES_ENV = env_name("LAKEHOUSE_TABLES")
 # The list that names no table (lakehouse-infrastructure allowed_tables.rs NO_TABLES): a setting is never blank.
 NO_TABLES = "none"
 JOB_TABLES = PLATFORM_ROOT / "orchestration" / "job-tables.v1.json"
@@ -940,13 +958,13 @@ def catalog_client(parameters, job_id, declaration=None, catalog=None):
         raise NotReady(f"the catalog client of {job_id} lacks {missing} under /{catalog['name']}/ (applied by "
                        "infra/aws-lakekeeper, docs/runbooks/lakekeeper.md)")
     return {
-        "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER": "iceberg_rest",
-        "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI": held["catalog_uri"],
-        "FOUNDATION_PLATFORM_LAKEHOUSE_WAREHOUSE": held["warehouse"],
-        "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_ID": held["client_id"],
-        "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_SECRET": held["client_secret"],
-        "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_TOKEN_URI": held["token_uri"],
-        "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_SCOPE": held["scope"],
+        env_name("LAKEHOUSE_CATALOG_PROVIDER"): "iceberg_rest",
+        env_name("LAKEHOUSE_CATALOG_URI"): held["catalog_uri"],
+        env_name("LAKEHOUSE_WAREHOUSE"): held["warehouse"],
+        env_name("LAKEHOUSE_CATALOG_CLIENT_ID"): held["client_id"],
+        env_name("LAKEHOUSE_CATALOG_CLIENT_SECRET"): held["client_secret"],
+        env_name("LAKEHOUSE_CATALOG_CLIENT_TOKEN_URI"): held["token_uri"],
+        env_name("LAKEHOUSE_CATALOG_CLIENT_SCOPE"): held["scope"],
     }
 
 
@@ -1062,7 +1080,7 @@ def attended_environment(lane, tags):
 # upload of each provider file that no commit records under it besides what is new; the shared commit
 # (silver_load_lane.TablePass) records each object as `{key}@{version}` and names the version in its summary. A run's
 # success ends it: the plan's records of the version expire with their snapshots, and Dagster's do not.
-DERIVATION_ENV = "FOUNDATION_PLATFORM_SILVER_LOAD_DERIVATION"
+DERIVATION_ENV = env_name("SILVER_LOAD_DERIVATION")
 
 
 def derivation_environment(lane, versions):
@@ -1092,9 +1110,9 @@ def reader_environment(reader, refresh):
     prefixes gets none."""
     if not reader:
         return {}
-    return {"FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID": reader["access_key_id"],
-            "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SECRET_ACCESS_KEY": reader["secret_access_key"],
-            "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SESSION_TOKEN": reader["session_token"],
+    return {env_name("LAKEHOUSE_READER_ACCESS_KEY_ID"): reader["access_key_id"],
+            env_name("LAKEHOUSE_READER_SECRET_ACCESS_KEY"): reader["secret_access_key"],
+            env_name("LAKEHOUSE_READER_SESSION_TOKEN"): reader["session_token"],
             READER_CREDENTIAL_PROCESS_ENV: refresh}
 
 
@@ -1121,11 +1139,11 @@ def tile_environment(lane, credentials, refresh):
         raise RunFailed("the vendor gave the tile lane no tile derivatives pair")
     gateways = json.loads(R2_CONNECTIONS.read_text(encoding="utf-8"))
     prefix = lane["env_prefix"]
-    env = {"FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_ACCOUNT_ID": credentials["account_id"],
-           "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_ENDPOINT": endpoint(credentials),
-           "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET": held["bucket"],
-           "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_REGION": "auto",
-           "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_PREFIX": TILE_RELEASE_ROOT,
+    env = {env_name("R2_TILE_DERIVATIVES_ACCOUNT_ID"): credentials["account_id"],
+           env_name("R2_TILE_DERIVATIVES_ENDPOINT"): endpoint(credentials),
+           env_name("R2_TILE_DERIVATIVES_BUCKET"): held["bucket"],
+           env_name("R2_TILE_DERIVATIVES_REGION"): "auto",
+           env_name("R2_TILE_DERIVATIVES_PREFIX"): TILE_RELEASE_ROOT,
            f"{prefix}_PUBLIC_TILES_BASE_URL": f"https://{gateways['vector_tile_gateway']['public_hostname']}",
            f"{prefix}_OPERATOR_STAFF_ID": contract()["collect"]["tile_lane_actor_id"]}
     for role, pair_name in TILE_ROLES.items():
@@ -1137,7 +1155,7 @@ def tile_environment(lane, credentials, refresh):
 
 # The map edit gateway's writer token as a lane names it (contract collect.source_secrets): a tile release that holds
 # it records its fold.
-MAP_EDIT_WRITE_TOKEN = "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN"
+MAP_EDIT_WRITE_TOKEN = env_name("MAP_EDIT_WRITE_TOKEN")
 
 
 def work_environment(platform, lane):
@@ -1146,8 +1164,8 @@ def work_environment(platform, lane):
     prefixes = [*lane["write_prefixes"], *lane.get("read_prefixes", [])]
     if not any(prefix.startswith("work/") for prefix in prefixes):
         return {}
-    return {"FOUNDATION_PLATFORM_WORK_BUCKET": platform["collect"]["work_store"]["bucket"],
-            "FOUNDATION_PLATFORM_WORK_REGION": platform["region"]}
+    return {env_name("WORK_BUCKET"): platform["collect"]["work_store"]["bucket"],
+            env_name("WORK_REGION"): platform["region"]}
 
 
 def map_edit_environment(lane):
@@ -1158,7 +1176,7 @@ def map_edit_environment(lane):
     if not any(minted.get(name, {}).get("gateway") == "map_edit_gateway" for name in lane.get("secrets", [])):
         return {}
     gateway = json.loads(R2_CONNECTIONS.read_text(encoding="utf-8"))["map_edit_gateway"]
-    return {"FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL": f"https://{gateway['public_hostname']}"}
+    return {env_name("MAP_EDIT_GATEWAY_BASE_URL"): f"https://{gateway['public_hostname']}"}
 
 
 def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None):
@@ -1167,20 +1185,20 @@ def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None
     writer = credentials["writer"]
     prefix = lane["env_prefix"]
     env = {
-        "FOUNDATION_PLATFORM_RUNTIME_ENV": "production",
-        "FOUNDATION_PLATFORM_EXECUTION_CONTEXT": "service",
+        env_name("RUNTIME_ENV"): "production",
+        env_name("EXECUTION_CONTEXT"): "service",
         # Its last line: time, peak RSS and bytes landed, measured as the host copy measures them.
-        "FOUNDATION_PLATFORM_RUN_USAGE": "1",
+        env_name("RUN_USAGE"): "1",
         # The version a build records and compares (root ADR-0653): its asset's, never one the binary computes.
         # A lane's task (task_lane.py) runs in an image without the baked versions: its run gives it the version.
         CODE_VERSION_ENV: os.environ.get(CODE_VERSION_ENV) or code_version(lane),
-        "FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER": "r2",
-        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT": endpoint(credentials),
-        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET": credentials["bucket"],
-        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_REGION": "auto",
-        "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID": writer["access_key_id"],
-        "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY": writer["secret_access_key"],
-        "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SESSION_TOKEN": writer["session_token"],
+        env_name("BRONZE_OBJECT_STORAGE_DRIVER"): "r2",
+        env_name("R2_LAKEHOUSE_ENDPOINT"): endpoint(credentials),
+        env_name("R2_LAKEHOUSE_BUCKET"): credentials["bucket"],
+        env_name("R2_LAKEHOUSE_REGION"): "auto",
+        env_name("LAKEHOUSE_WRITER_ACCESS_KEY_ID"): writer["access_key_id"],
+        env_name("LAKEHOUSE_WRITER_SECRET_ACCESS_KEY"): writer["secret_access_key"],
+        env_name("LAKEHOUSE_WRITER_SESSION_TOKEN"): writer["session_token"],
         **reader_environment(credentials.get("reader"), reader_refresh),
         **basin_environment(prefix, credentials.get("basin")),
         CREDENTIAL_PROCESS_ENV: refresh,
@@ -1312,7 +1330,7 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
     found = []
     with tempfile.TemporaryDirectory(prefix=f"{job_id}-checks-") as work:
         # A table the lane rebuilds is judged on its branch, before it is published (publish_rebuilds).
-        env = unblank({**os.environ, **client, "FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK": work,
+        env = unblank({**os.environ, **client, env_name("LAKEHOUSE_QUERY_WORK"): work,
                        ALLOWED_TABLES_ENV: tables_setting(job_id), REBUILD_BRANCHES_ENV: rebuild_setting(job_id)})
 
         def run(lines, arguments):
@@ -1416,11 +1434,11 @@ def import_ledger(run_id, secrets_client, lambda_client, log, program=None, stor
     command = "import-bronze-ledger-rows"
     argv = [*program, command] if isinstance(program, (list, tuple)) else [program, command]
     base = {
-        "FOUNDATION_PLATFORM_RUNTIME_ENV": "production",
-        "FOUNDATION_PLATFORM_EXECUTION_CONTEXT": "service",
-        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT": endpoint(credentials),
-        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET": credentials["bucket"],
-        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_REGION": "auto",
+        env_name("RUNTIME_ENV"): "production",
+        env_name("EXECUTION_CONTEXT"): "service",
+        env_name("R2_LAKEHOUSE_ENDPOINT"): endpoint(credentials),
+        env_name("R2_LAKEHOUSE_BUCKET"): credentials["bucket"],
+        env_name("R2_LAKEHOUSE_REGION"): "auto",
         **reader_environment(reader, credential_process(LEDGER_IMPORT, run_id, "reader")),
         # The publisher: the tile publication ledger's move writes publication revisions (W135).
         "DATABASE_URL": database_url(secrets_client, platform, "publisher"),
@@ -1433,7 +1451,7 @@ def import_ledger(run_id, secrets_client, lambda_client, log, program=None, stor
                                   in groups else 0, key))
     for key in exports:
         log(f"{LEDGER_IMPORT}: {key}")
-        done = subprocess.run(argv, env={**os.environ, **base, "FOUNDATION_PLATFORM_LEDGER_IMPORT_OBJECT": key},
+        done = subprocess.run(argv, env={**os.environ, **base, env_name("LEDGER_IMPORT_OBJECT"): key},
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                               errors="replace", check=False)
         for line in done.stdout.splitlines():

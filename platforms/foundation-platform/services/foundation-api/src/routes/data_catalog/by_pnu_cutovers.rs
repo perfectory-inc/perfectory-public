@@ -14,9 +14,10 @@ use foundation_contracts::data_catalog::{ByPnuCutoverApproval, ByPnuCutoverEvent
 use crate::state::AppState;
 
 /// Where the approvals are: the switch directory foundation-api writes (root ADR-0282 §3).
-pub(super) const SWITCHES_ENV: &str = "FOUNDATION_PLATFORM_JOB_SWITCHES_DIR";
+pub(super) const SWITCHES_ENV: &str = foundation_shared_kernel::settings::names::JOB_SWITCHES_DIR;
 /// Where the host's progress is, mounted read-only.
-pub(super) const PROGRESS_ENV: &str = "FOUNDATION_PLATFORM_RELEASE_PROGRESS_DIR";
+pub(super) const PROGRESS_ENV: &str =
+    foundation_shared_kernel::settings::names::RELEASE_PROGRESS_DIR;
 /// The newest approvals shown.
 const SHOWN: usize = 20;
 

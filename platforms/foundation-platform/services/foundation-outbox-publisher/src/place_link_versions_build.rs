@@ -45,7 +45,7 @@ use foundation_shared_kernel::settings;
 
 const LINK: &str = "gold.place_link";
 const JOB: &str = "build-place-link-versions";
-const SUMMARY_ENV: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_SUMMARY";
+const SUMMARY_ENV: &str = foundation_shared_kernel::settings::names::GOLD_VERSIONS_SUMMARY;
 /// One 시도 (two digits) to place, else the nation.
 const SIDO_ENV: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_SIDO";
 /// The sources to place, by name, comma-separated (the slices Dagster asked for), else all.

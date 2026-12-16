@@ -18,19 +18,19 @@ fn vars(entries: &[(&str, &str)]) -> BTreeMap<String, String> {
 fn parses_r2_data_catalog_configuration() -> Result<(), LakehouseCatalogConfigError> {
     let config = LakehouseCatalogConfig::from_vars(&vars(&[
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_PROVIDER,
             "r2_data_catalog",
         ),
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_URI,
             "https://catalog.cloudflarestorage.com/account/catalog",
         ),
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_WAREHOUSE",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_WAREHOUSE,
             "foundation-platform",
         ),
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_WRITER_TOKEN",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_WRITER_TOKEN,
             "secret-token",
         ),
     ]))?;
@@ -53,25 +53,25 @@ fn the_reader_configuration_takes_only_the_read_only_token(
 ) -> Result<(), LakehouseCatalogConfigError> {
     let base = [
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_PROVIDER,
             "r2_data_catalog",
         ),
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_URI,
             "https://catalog.example.test/account/catalog",
         ),
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_WAREHOUSE",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_WAREHOUSE,
             "foundation-platform",
         ),
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_WRITER_TOKEN",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_WRITER_TOKEN,
             "writer-token",
         ),
     ];
     let mut both = base.to_vec();
     both.push((
-        "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_READER_TOKEN",
+        foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_READER_TOKEN,
         "reader-token",
     ));
 
@@ -88,18 +88,18 @@ fn the_reader_configuration_takes_only_the_read_only_token(
 fn rejects_missing_required_catalog_uri() {
     let result = LakehouseCatalogConfig::from_vars(&vars(&[
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_PROVIDER,
             "r2_data_catalog",
         ),
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_WAREHOUSE",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_WAREHOUSE,
             "foundation-platform",
         ),
     ]));
 
     assert!(
         matches!(&result, Err(LakehouseCatalogConfigError::Settings(said))
-            if said.contains("FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI")),
+            if said.contains(foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_URI)),
         "{result:?}"
     );
 }
@@ -107,20 +107,23 @@ fn rejects_missing_required_catalog_uri() {
 #[test]
 fn rejects_unknown_provider() {
     let result = LakehouseCatalogConfig::from_vars(&vars(&[
-        ("FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER", "custom"),
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_PROVIDER,
+            "custom",
+        ),
+        (
+            foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_URI,
             "https://example.com/catalog",
         ),
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_WAREHOUSE",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_WAREHOUSE,
             "foundation-platform",
         ),
     ]));
 
     assert!(
         matches!(&result, Err(LakehouseCatalogConfigError::Settings(said))
-            if said.contains("FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER")),
+            if said.contains(foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_PROVIDER)),
         "{result:?}"
     );
 }
@@ -129,19 +132,19 @@ fn rejects_unknown_provider() {
 fn debug_output_redacts_catalog_token() -> Result<(), LakehouseCatalogConfigError> {
     let config = LakehouseCatalogConfig::from_vars(&vars(&[
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_PROVIDER,
             "r2_data_catalog",
         ),
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_URI,
             "https://example.com/catalog",
         ),
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_WAREHOUSE",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_WAREHOUSE,
             "foundation-platform",
         ),
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_WRITER_TOKEN",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_WRITER_TOKEN,
             "secret-token",
         ),
     ]))?;

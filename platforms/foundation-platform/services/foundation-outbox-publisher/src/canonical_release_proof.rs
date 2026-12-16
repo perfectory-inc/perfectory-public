@@ -58,7 +58,7 @@ struct Config {
 
 impl Config {
     fn from_env() -> anyhow::Result<Self> {
-        let root = settings::one("FOUNDATION_PLATFORM_REPO_ROOT")?
+        let root = settings::one(foundation_shared_kernel::settings::names::REPO_ROOT)?
             .map_or_else(|| PathBuf::from("."), PathBuf::from);
         let root = fs::canonicalize(&root)
             .with_context(|| format!("failed to resolve repository root {}", root.display()))?;

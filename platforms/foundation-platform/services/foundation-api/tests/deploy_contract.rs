@@ -173,7 +173,7 @@ fn api_image_carries_the_repository_files_it_reads_at_run_time() -> TestResult {
     for (source, variable) in [
         (
             "docs/catalog/pipeline-graph.v1.json",
-            "FOUNDATION_PLATFORM_PIPELINE_GRAPH_REGISTRY_PATH",
+            foundation_shared_kernel::settings::names::PIPELINE_GRAPH_REGISTRY_PATH,
         ),
         (
             "orchestration/jobs.v1.json",
@@ -181,7 +181,7 @@ fn api_image_carries_the_repository_files_it_reads_at_run_time() -> TestResult {
         ),
         (
             "docs/catalog/public-source-endpoint-catalog.v1.json",
-            "FOUNDATION_PLATFORM_SOURCE_ENDPOINT_CATALOG_PATH",
+            foundation_shared_kernel::settings::names::SOURCE_ENDPOINT_CATALOG_PATH,
         ),
     ] {
         let copy = runtime
@@ -780,7 +780,7 @@ fn profile_gateway_reuses_existing_public_url_and_cors_env_contract() -> TestRes
     let expected = [
         (
             "allowed_origins_binding",
-            "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",
+            foundation_shared_kernel::settings::names::CORS_ALLOWED_ORIGINS,
         ),
         (
             "public_base_url_env",

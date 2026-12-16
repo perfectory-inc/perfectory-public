@@ -206,9 +206,9 @@ pub struct VWorldDatasetCollectionPlanSettings {
     inventory_summary_path: Option<String>,
     #[arg(long = "vworld-dataset-endpoint-catalog-path", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_ENDPOINT_CATALOG_PATH", value_parser = non_blank, default_value = DEFAULT_ENDPOINT_CATALOG_PATH)]
     endpoint_catalog_path: String,
-    #[arg(long = "vworld-dataset-collection-plan-path", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_COLLECTION_PLAN_PATH", value_parser = non_blank, default_value = DEFAULT_OUTPUT_PATH)]
+    #[arg(long = "vworld-dataset-collection-plan-path", env = foundation_shared_kernel::settings::names::VWORLD_DATASET_COLLECTION_PLAN_PATH, value_parser = non_blank, default_value = DEFAULT_OUTPUT_PATH)]
     output_path: String,
-    #[arg(long = "vworld-dataset-base-uri", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_BASE_URI", value_parser = non_blank, default_value = DEFAULT_BASE_URI)]
+    #[arg(long = "vworld-dataset-base-uri", env = foundation_shared_kernel::settings::names::VWORLD_DATASET_BASE_URI, value_parser = non_blank, default_value = DEFAULT_BASE_URI)]
     base_uri: String,
     #[arg(long = "vworld-dataset-terms-url", env = "FOUNDATION_PLATFORM_VWORLD_DATASET_TERMS_URL", value_parser = non_blank, default_value = DEFAULT_TERMS_URL)]
     terms_url: String,

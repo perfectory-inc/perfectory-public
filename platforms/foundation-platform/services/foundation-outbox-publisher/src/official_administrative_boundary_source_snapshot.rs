@@ -448,7 +448,7 @@ fn json_sha256(value: &JsonValue) -> anyhow::Result<String> {
 }
 
 fn repo_root() -> anyhow::Result<PathBuf> {
-    let root = settings::one("FOUNDATION_PLATFORM_REPO_ROOT")?
+    let root = settings::one(foundation_shared_kernel::settings::names::REPO_ROOT)?
         .map_or_else(|| PathBuf::from("."), PathBuf::from);
     let root = fs::canonicalize(&root)
         .with_context(|| format!("failed to resolve repo root {}", root.display()))?;

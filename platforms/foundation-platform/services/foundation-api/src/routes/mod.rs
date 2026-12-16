@@ -30,7 +30,8 @@ use crate::state::{
 };
 use crate::traffic::{TrafficConfig, TrafficRuntime};
 
-const FOUNDATION_PLATFORM_RUNTIME_ENV: &str = "FOUNDATION_PLATFORM_RUNTIME_ENV";
+const FOUNDATION_PLATFORM_RUNTIME_ENV: &str =
+    foundation_shared_kernel::settings::names::RUNTIME_ENV;
 const DEFAULT_LOCAL_CORS_ALLOWED_ORIGINS: &str =
     "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3900,http://127.0.0.1:3900";
 const PROMETHEUS_TEXT_CONTENT_TYPE: &str = "text/plain; version=0.0.4; charset=utf-8";
@@ -909,7 +910,8 @@ fn cors_layer_from_env() -> CorsLayer {
 }
 
 fn cors_allowed_origins_from_env() -> Vec<HeaderValue> {
-    let raw = crate::environment::lookup("FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS");
+    let raw =
+        crate::environment::lookup(foundation_shared_kernel::settings::names::CORS_ALLOWED_ORIGINS);
     let runtime_env = crate::environment::lookup(FOUNDATION_PLATFORM_RUNTIME_ENV);
     cors_allowed_origins_from(raw.as_deref(), runtime_env.as_deref())
 }

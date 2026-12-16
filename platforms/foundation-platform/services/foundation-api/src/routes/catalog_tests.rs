@@ -88,25 +88,34 @@ fn db_reference_marker_tile_gate_is_closed_by_default_in_production() {
     }
 
     assert!(!enabled(&[(
-        "FOUNDATION_PLATFORM_RUNTIME_ENV",
+        foundation_shared_kernel::settings::names::RUNTIME_ENV,
         "production"
     )]));
-    assert!(!enabled(&[("FOUNDATION_PLATFORM_RUNTIME_ENV", "prod")]));
+    assert!(!enabled(&[(
+        foundation_shared_kernel::settings::names::RUNTIME_ENV,
+        "prod"
+    )]));
     assert!(enabled(&[(
-        "FOUNDATION_PLATFORM_RUNTIME_ENV",
+        foundation_shared_kernel::settings::names::RUNTIME_ENV,
         "development"
     )]));
     assert!(enabled(&[
-        ("FOUNDATION_PLATFORM_RUNTIME_ENV", "production"),
         (
-            "FOUNDATION_PLATFORM_DB_MARKER_TILE_REFERENCE_ENABLED",
+            foundation_shared_kernel::settings::names::RUNTIME_ENV,
+            "production"
+        ),
+        (
+            foundation_shared_kernel::settings::names::DB_MARKER_TILE_REFERENCE_ENABLED,
             "true"
         ),
     ]));
     assert!(!enabled(&[
-        ("FOUNDATION_PLATFORM_RUNTIME_ENV", "development"),
         (
-            "FOUNDATION_PLATFORM_DB_MARKER_TILE_REFERENCE_ENABLED",
+            foundation_shared_kernel::settings::names::RUNTIME_ENV,
+            "development"
+        ),
+        (
+            foundation_shared_kernel::settings::names::DB_MARKER_TILE_REFERENCE_ENABLED,
             "false"
         ),
     ]));

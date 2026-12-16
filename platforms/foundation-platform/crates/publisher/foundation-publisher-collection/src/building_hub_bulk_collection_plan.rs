@@ -197,13 +197,13 @@ pub(crate) struct BuildingHubBulkCollectionPlanConfig {
 pub struct BuildingHubBulkCollectionPlanSettings {
     #[arg(long = "building-hub-bulk-endpoint-catalog-path", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_ENDPOINT_CATALOG_PATH", value_parser = non_blank, default_value = DEFAULT_ENDPOINT_CATALOG_PATH)]
     endpoint_catalog_path: String,
-    #[arg(long = "building-hub-bulk-collection-plan-path", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_PLAN_PATH", value_parser = non_blank, default_value = DEFAULT_OUTPUT_PATH)]
+    #[arg(long = "building-hub-bulk-collection-plan-path", env = foundation_shared_kernel::settings::names::BUILDING_HUB_BULK_COLLECTION_PLAN_PATH, value_parser = non_blank, default_value = DEFAULT_OUTPUT_PATH)]
     output_path: String,
-    #[arg(long = "building-hub-bulk-base-uri", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_BASE_URI", value_parser = non_blank, default_value = DEFAULT_BASE_URI)]
+    #[arg(long = "building-hub-bulk-base-uri", env = foundation_shared_kernel::settings::names::BUILDING_HUB_BULK_BASE_URI, value_parser = non_blank, default_value = DEFAULT_BASE_URI)]
     base_uri: String,
-    #[arg(long = "building-hub-bulk-terms-url", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_TERMS_URL", value_parser = non_blank, default_value = DEFAULT_TERMS_URL)]
+    #[arg(long = "building-hub-bulk-terms-url", env = foundation_shared_kernel::settings::names::BUILDING_HUB_BULK_TERMS_URL, value_parser = non_blank, default_value = DEFAULT_TERMS_URL)]
     terms_url: String,
-    #[arg(long = "building-hub-bulk-user-agent", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_USER_AGENT", value_parser = non_blank, default_value = DEFAULT_USER_AGENT)]
+    #[arg(long = "building-hub-bulk-user-agent", env = foundation_shared_kernel::settings::names::BUILDING_HUB_BULK_USER_AGENT, value_parser = non_blank, default_value = DEFAULT_USER_AGENT)]
     user_agent: String,
     #[arg(long = "building-hub-bulk-job", env = JOB_ENV, value_parser = non_blank)]
     job: Option<String>,

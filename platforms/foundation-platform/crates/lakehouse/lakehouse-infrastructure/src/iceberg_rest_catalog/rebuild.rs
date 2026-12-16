@@ -28,7 +28,8 @@ use super::{
 
 /// The variable a run's declared rebuilds arrive in: `<table>=<branch>` pairs, comma separated, or
 /// `none` (`collect_lane.rebuild_setting`: the rebuilds of the tables the lane writes).
-pub const REBUILD_BRANCHES_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_REBUILD_BRANCHES";
+pub const REBUILD_BRANCHES_ENV: &str =
+    foundation_shared_kernel::settings::names::LAKEHOUSE_REBUILD_BRANCHES;
 
 /// The summary key of a rebuild's first commit, and the table property that says which rebuild the
 /// table had (the reconciler leaves a table whose property is its declared id).

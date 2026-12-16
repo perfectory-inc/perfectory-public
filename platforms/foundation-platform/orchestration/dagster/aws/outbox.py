@@ -87,8 +87,8 @@ def database_url(platform):
 def environment(url):
     """The publisher's environment: the database role and no object storage (ADR-0636 §2-3)."""
     return {
-        "FOUNDATION_PLATFORM_RUNTIME_ENV": "production",
-        "FOUNDATION_PLATFORM_EXECUTION_CONTEXT": "service",
+        collect_lane.env_name("RUNTIME_ENV"): "production",
+        collect_lane.env_name("EXECUTION_CONTEXT"): "service",
         "DATABASE_URL": url,
     }
 

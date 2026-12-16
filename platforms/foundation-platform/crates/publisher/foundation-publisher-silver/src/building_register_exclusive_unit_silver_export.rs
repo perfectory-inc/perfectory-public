@@ -20,5 +20,9 @@ pub(crate) fn layout() -> anyhow::Result<Layout> {
 /// # Errors
 /// Fails on invalid configuration, source layout/integrity or publication errors.
 pub async fn run() -> anyhow::Result<()> {
-    hub_register_silver_export::run("FOUNDATION_PLATFORM_EXCLUSIVE_UNIT", layout()?).await
+    hub_register_silver_export::run(
+        foundation_shared_kernel::settings::prefixes::EXCLUSIVE_UNIT,
+        layout()?,
+    )
+    .await
 }

@@ -32,7 +32,7 @@ pub(crate) fn gas_layout() -> anyhow::Result<Layout> {
 /// Fails on invalid configuration, source layout/integrity or publication errors.
 pub async fn run_electricity() -> anyhow::Result<()> {
     hub_register_silver_export::run(
-        "FOUNDATION_PLATFORM_ENERGY_ELECTRICITY",
+        foundation_shared_kernel::settings::prefixes::ENERGY_ELECTRICITY,
         electricity_layout()?,
     )
     .await
@@ -43,7 +43,11 @@ pub async fn run_electricity() -> anyhow::Result<()> {
 /// # Errors
 /// Fails on invalid configuration, source layout/integrity or publication errors.
 pub async fn run_gas() -> anyhow::Result<()> {
-    hub_register_silver_export::run("FOUNDATION_PLATFORM_ENERGY_GAS", gas_layout()?).await
+    hub_register_silver_export::run(
+        foundation_shared_kernel::settings::prefixes::ENERGY_GAS,
+        gas_layout()?,
+    )
+    .await
 }
 
 #[cfg(test)]

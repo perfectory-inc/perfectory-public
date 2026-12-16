@@ -142,7 +142,8 @@ pub(super) fn fallback_broadcaster() -> anyhow::Result<Arc<dyn EventBroadcaster>
     else {
         return Ok(Arc::new(LoggingBroadcaster));
     };
-    let signature_secret = settings::required("FOUNDATION_PLATFORM_OUTBOX_WEBHOOK_SECRET")?;
+    let signature_secret =
+        settings::required(foundation_shared_kernel::settings::names::OUTBOX_WEBHOOK_SECRET)?;
 
     let mut builder = WebhookBroadcaster::builder()
         .signature_secret(signature_secret.as_str())
@@ -191,6 +192,7 @@ pub(super) fn parse_webhook_endpoint_specs(raw: &str) -> anyhow::Result<Vec<(Str
 pub(super) fn validate_runtime_r2_bucket(
     runtime_environment: runtime_environment::RuntimeEnvironment,
 ) -> anyhow::Result<()> {
-    let bucket = settings::required("FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET")?;
+    let bucket =
+        settings::required(foundation_shared_kernel::settings::names::R2_LAKEHOUSE_BUCKET)?;
     runtime_environment::validate_foundation_r2_bucket(runtime_environment, &bucket)
 }

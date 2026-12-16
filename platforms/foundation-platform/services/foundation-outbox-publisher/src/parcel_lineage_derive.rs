@@ -42,8 +42,9 @@ use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableCon
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
-const SUMMARY_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_LINEAGE_SUMMARY";
-const DEADLINE_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_LINEAGE_DEADLINE_MINUTES";
+const SUMMARY_ENV: &str = foundation_shared_kernel::settings::names::PARCEL_LINEAGE_SUMMARY;
+const DEADLINE_ENV: &str =
+    foundation_shared_kernel::settings::names::PARCEL_LINEAGE_DEADLINE_MINUTES;
 
 /// What one run needs to derive and append a group.
 ///

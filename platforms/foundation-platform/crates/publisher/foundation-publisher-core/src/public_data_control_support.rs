@@ -43,7 +43,7 @@ pub fn write_json_file<T: Serialize>(path: &Path, value: &T) -> anyhow::Result<(
 /// `FOUNDATION_PLATFORM_REPO_ROOT`, the working directory when unset.
 #[derive(clap::Args, Clone, Debug)]
 pub struct RepoRoot {
-    #[arg(id = "repo_root", long = "repo-root", env = "FOUNDATION_PLATFORM_REPO_ROOT", value_parser = foundation_shared_kernel::settings::non_blank, default_value = ".")]
+    #[arg(id = "repo_root", long = "repo-root", env = foundation_shared_kernel::settings::names::REPO_ROOT, value_parser = foundation_shared_kernel::settings::non_blank, default_value = ".")]
     checkout: String,
 }
 
@@ -187,35 +187,35 @@ pub const REQUIRED_SECRETS: &[(&str, &[&str])] = &[
         &["ProductionOrchestrator"],
     ),
     (
-        "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI",
+        foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_URI,
         &["ProductionOrchestrator"],
     ),
     (
-        "FOUNDATION_PLATFORM_LAKEHOUSE_WAREHOUSE",
+        foundation_shared_kernel::settings::names::LAKEHOUSE_WAREHOUSE,
         &["ProductionOrchestrator"],
     ),
     (
-        "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_WRITER_TOKEN",
+        foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_WRITER_TOKEN,
         &["ProductionOrchestrator"],
     ),
     (
-        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
+        foundation_shared_kernel::settings::names::R2_LAKEHOUSE_BUCKET,
         &["ProductionOrchestrator"],
     ),
     (
-        "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT",
+        foundation_shared_kernel::settings::names::R2_LAKEHOUSE_ENDPOINT,
         &["ProductionOrchestrator"],
     ),
     (
-        "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID",
+        foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_ACCESS_KEY_ID,
         &["ProductionOrchestrator"],
     ),
     (
-        "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY",
+        foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_SECRET_ACCESS_KEY,
         &["ProductionOrchestrator"],
     ),
     (
-        "FOUNDATION_PLATFORM_OUTBOX_WEBHOOK_SECRET",
+        foundation_shared_kernel::settings::names::OUTBOX_WEBHOOK_SECRET,
         &["ConsumerReceiverE2E"],
     ),
 ];

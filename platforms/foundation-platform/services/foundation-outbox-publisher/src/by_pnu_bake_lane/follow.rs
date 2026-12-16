@@ -32,20 +32,20 @@ pub(super) struct Follows {
 pub(super) fn reader_as_store_keys() -> anyhow::Result<Vec<(String, std::ffi::OsString)>> {
     const PAIRS: [(&str, &str); 4] = [
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID",
-            "FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_ACCESS_KEY_ID,
+            foundation_shared_kernel::settings::names::LAKEHOUSE_READER_ACCESS_KEY_ID,
         ),
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY",
-            "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SECRET_ACCESS_KEY",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_SECRET_ACCESS_KEY,
+            foundation_shared_kernel::settings::names::LAKEHOUSE_READER_SECRET_ACCESS_KEY,
         ),
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SESSION_TOKEN",
-            "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SESSION_TOKEN",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_SESSION_TOKEN,
+            foundation_shared_kernel::settings::names::LAKEHOUSE_READER_SESSION_TOKEN,
         ),
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_CREDENTIAL_PROCESS",
-            "FOUNDATION_PLATFORM_LAKEHOUSE_READER_CREDENTIAL_PROCESS",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_CREDENTIAL_PROCESS,
+            foundation_shared_kernel::settings::names::LAKEHOUSE_READER_CREDENTIAL_PROCESS,
         ),
     ];
     if std::env::var_os(PAIRS[0].1).is_none() {

@@ -4,10 +4,11 @@ use std::{collections::BTreeMap, error::Error};
 
 use lakehouse_infrastructure::{LakehouseCatalogClient, LakehouseCatalogConfigError};
 
-const ID: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_ID";
-const SECRET: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_SECRET";
-const TOKEN_URI: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_TOKEN_URI";
-const SCOPE: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_SCOPE";
+const ID: &str = foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_CLIENT_ID;
+const SECRET: &str = foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_CLIENT_SECRET;
+const TOKEN_URI: &str =
+    foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_CLIENT_TOKEN_URI;
+const SCOPE: &str = foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_CLIENT_SCOPE;
 
 fn vars(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
     pairs

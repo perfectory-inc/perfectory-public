@@ -49,8 +49,8 @@ pub fn resolve_path(root: &Path, path: &Path) -> PathBuf {
 pub fn r2_config_from_env_file(path: &Path) -> anyhow::Result<R2ObjectStorageConfig> {
     r2_config_from_env_file_with_credentials(
         path,
-        "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID",
-        "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY",
+        foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_ACCESS_KEY_ID,
+        foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_SECRET_ACCESS_KEY,
     )
 }
 
@@ -63,26 +63,32 @@ fn r2_config_from_env_file_with_credentials(
         bail!("Env file not found: {}", path.display());
     }
     let values = read_dotenv(path)?;
-    let endpoint = value_from_dotenv_or_env(&values, "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT")?
-        .map_or_else(
-            || {
-                required_value_from_dotenv_or_env(
-                    &values,
-                    "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ACCOUNT_ID",
-                )
-                .map(|account_id| format!("https://{account_id}.r2.cloudflarestorage.com"))
-            },
-            Ok,
-        )?;
+    let endpoint = value_from_dotenv_or_env(
+        &values,
+        foundation_shared_kernel::settings::names::R2_LAKEHOUSE_ENDPOINT,
+    )?
+    .map_or_else(
+        || {
+            required_value_from_dotenv_or_env(
+                &values,
+                foundation_shared_kernel::settings::names::R2_LAKEHOUSE_ACCOUNT_ID,
+            )
+            .map(|account_id| format!("https://{account_id}.r2.cloudflarestorage.com"))
+        },
+        Ok,
+    )?;
 
     Ok(R2ObjectStorageConfig {
         bucket_name: required_value_from_dotenv_or_env(
             &values,
-            "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
+            foundation_shared_kernel::settings::names::R2_LAKEHOUSE_BUCKET,
         )?,
         endpoint,
-        region: value_from_dotenv_or_env(&values, "FOUNDATION_PLATFORM_R2_LAKEHOUSE_REGION")?
-            .unwrap_or_else(|| "auto".to_owned()),
+        region: value_from_dotenv_or_env(
+            &values,
+            foundation_shared_kernel::settings::names::R2_LAKEHOUSE_REGION,
+        )?
+        .unwrap_or_else(|| "auto".to_owned()),
         access_key_id: required_value_from_dotenv_or_env(&values, access_key_env)?,
         secret_access_key: required_value_from_dotenv_or_env(&values, secret_key_env)?,
         session_token: None,
@@ -110,19 +116,19 @@ pub fn lakehouse_catalog_config_from_env_file(
     Ok(LakehouseCatalogConfig {
         provider: LakehouseCatalogProvider::from_wire(&required_value_from_dotenv_or_env(
             &values,
-            "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_PROVIDER,
         )?)?,
         catalog_uri: required_value_from_dotenv_or_env(
             &values,
-            "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_URI,
         )?,
         warehouse: required_value_from_dotenv_or_env(
             &values,
-            "FOUNDATION_PLATFORM_LAKEHOUSE_WAREHOUSE",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_WAREHOUSE,
         )?,
         catalog_token: value_from_dotenv_or_env(
             &values,
-            "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_WRITER_TOKEN",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_WRITER_TOKEN,
         )?,
     })
 }

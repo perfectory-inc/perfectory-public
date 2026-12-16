@@ -10,8 +10,8 @@ use foundation_shared_kernel::settings;
 use stewardship_domain::handoff::parse_handoff;
 use stewardship_infrastructure::PgLineageStewardshipStore;
 
-const INPUT_ENV: &str = "FOUNDATION_PLATFORM_LINEAGE_REVIEW_HANDOFF_INPUT";
-const CONFIRM_ENV: &str = "FOUNDATION_PLATFORM_LINEAGE_REVIEW_LOAD_CONFIRM";
+const INPUT_ENV: &str = foundation_shared_kernel::settings::names::LINEAGE_REVIEW_HANDOFF_INPUT;
+const CONFIRM_ENV: &str = foundation_shared_kernel::settings::names::LINEAGE_REVIEW_LOAD_CONFIRM;
 
 pub(crate) async fn run() -> anyhow::Result<()> {
     if !settings::one_switch(CONFIRM_ENV)?.unwrap_or(false) {

@@ -35,17 +35,17 @@ impl TrafficConfig {
         Ok(Self {
             request_timeout_ms: optional_positive_u64_var(
                 &lookup,
-                "FOUNDATION_PLATFORM_HTTP_REQUEST_TIMEOUT_MS",
+                foundation_shared_kernel::settings::names::HTTP_REQUEST_TIMEOUT_MS,
                 Self::default().request_timeout_ms,
             )?,
             max_concurrency: optional_positive_usize_var(
                 &lookup,
-                "FOUNDATION_PLATFORM_HTTP_MAX_CONCURRENCY",
+                foundation_shared_kernel::settings::names::HTTP_MAX_CONCURRENCY,
                 Self::default().max_concurrency,
             )?,
             body_limit_bytes: optional_positive_usize_var(
                 &lookup,
-                "FOUNDATION_PLATFORM_HTTP_BODY_LIMIT_BYTES",
+                foundation_shared_kernel::settings::names::HTTP_BODY_LIMIT_BYTES,
                 Self::default().body_limit_bytes,
             )?,
         })
@@ -136,9 +136,18 @@ mod tests {
     #[test]
     fn traffic_config_parses_environment_overrides() -> anyhow::Result<()> {
         let vars = vars(&[
-            ("FOUNDATION_PLATFORM_HTTP_REQUEST_TIMEOUT_MS", "4500"),
-            ("FOUNDATION_PLATFORM_HTTP_MAX_CONCURRENCY", "64"),
-            ("FOUNDATION_PLATFORM_HTTP_BODY_LIMIT_BYTES", "65536"),
+            (
+                foundation_shared_kernel::settings::names::HTTP_REQUEST_TIMEOUT_MS,
+                "4500",
+            ),
+            (
+                foundation_shared_kernel::settings::names::HTTP_MAX_CONCURRENCY,
+                "64",
+            ),
+            (
+                foundation_shared_kernel::settings::names::HTTP_BODY_LIMIT_BYTES,
+                "65536",
+            ),
         ]);
 
         let config = TrafficConfig::from_vars(|key| vars.get(key).cloned())?;
@@ -151,7 +160,10 @@ mod tests {
 
     #[test]
     fn traffic_config_rejects_zero_budgets() -> anyhow::Result<()> {
-        let vars = vars(&[("FOUNDATION_PLATFORM_HTTP_MAX_CONCURRENCY", "0")]);
+        let vars = vars(&[(
+            foundation_shared_kernel::settings::names::HTTP_MAX_CONCURRENCY,
+            "0",
+        )]);
 
         let Err(error) = TrafficConfig::from_vars(|key| vars.get(key).cloned()) else {
             return Err(anyhow::anyhow!("zero concurrency should be rejected"));
@@ -159,7 +171,7 @@ mod tests {
 
         assert!(error
             .to_string()
-            .contains("FOUNDATION_PLATFORM_HTTP_MAX_CONCURRENCY"));
+            .contains(foundation_shared_kernel::settings::names::HTTP_MAX_CONCURRENCY));
         Ok(())
     }
 }

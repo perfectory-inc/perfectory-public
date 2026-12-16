@@ -20,7 +20,7 @@ use super::super::operations::RUNS_PER_JOB;
 use super::{classify, waiting_reason};
 
 /// The read-only webserver's address inside the runtime.
-const API_URL_ENV: &str = "FOUNDATION_PLATFORM_DAGSTER_API_URL";
+const API_URL_ENV: &str = foundation_shared_kernel::settings::names::DAGSTER_API_URL;
 /// A job's Dagster job (`orchestration/dags/job_specs.py` `DAGSTER_JOB_PREFIX`).
 pub(in crate::routes::data_catalog) const JOB_PREFIX: &str = "foundation_job__";
 /// The tag a run's outcome is on (`job_specs.OUTCOME_TAG`): a run that ended waiting, or skipped,

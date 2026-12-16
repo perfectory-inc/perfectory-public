@@ -168,7 +168,7 @@ fn write_registry_verify_report(report: &RegistryVerifyReport) -> anyhow::Result
     else {
         return Ok(());
     };
-    let root = settings::one("FOUNDATION_PLATFORM_REPO_ROOT")?
+    let root = settings::one(foundation_shared_kernel::settings::names::REPO_ROOT)?
         .map_or_else(|| PathBuf::from("."), PathBuf::from);
     let root = fs::canonicalize(&root)
         .with_context(|| format!("failed to resolve repo root {}", root.display()))?;
@@ -241,7 +241,7 @@ fn namespace_report(namespace: &LakehouseStorageNamespace) -> NamespaceReport {
 }
 
 fn verify_foundation_platform_r2_bucket_env(blockers: &mut Vec<String>) {
-    match settings::one("FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET") {
+    match settings::one(foundation_shared_kernel::settings::names::R2_LAKEHOUSE_BUCKET) {
         Ok(Some(value))
             if value == LakehouseOwnerService::FoundationPlatform.production_r2_bucket_name() => {}
         Ok(Some(value)) => blockers.push(format!(

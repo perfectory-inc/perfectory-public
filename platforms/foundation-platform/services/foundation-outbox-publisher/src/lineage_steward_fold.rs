@@ -32,9 +32,10 @@ use stewardship_domain::fold::{lineage_row, FoldHandoff, FOLD_HANDOFF_SCHEMA_VER
 use stewardship_infrastructure::PgLineageStewardshipStore;
 use uuid::Uuid;
 
-const OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_LINEAGE_STEWARD_FOLD_OUTPUT";
-const LEGAL_DONG_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_STEWARD_DECISIONS_OUTPUT";
-const SUMMARY_ENV: &str = "FOUNDATION_PLATFORM_LINEAGE_STEWARD_FOLD_SUMMARY";
+const OUTPUT_ENV: &str = foundation_shared_kernel::settings::names::LINEAGE_STEWARD_FOLD_OUTPUT;
+const LEGAL_DONG_OUTPUT_ENV: &str =
+    foundation_shared_kernel::settings::names::LEGAL_DONG_STEWARD_DECISIONS_OUTPUT;
+const SUMMARY_ENV: &str = foundation_shared_kernel::settings::names::LINEAGE_STEWARD_FOLD_SUMMARY;
 
 async fn store() -> anyhow::Result<PgLineageStewardshipStore> {
     let pool =

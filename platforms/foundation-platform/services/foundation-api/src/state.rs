@@ -17,9 +17,9 @@ use catalog_infrastructure::{
 use crate::ledger_switch_board::LedgerJobSwitchBoard;
 
 /// Where the host's operator switches live inside the container (root ADR-0282 §3).
-const JOB_SWITCHES_DIR_ENV: &str = "FOUNDATION_PLATFORM_JOB_SWITCHES_DIR";
+const JOB_SWITCHES_DIR_ENV: &str = foundation_shared_kernel::settings::names::JOB_SWITCHES_DIR;
 /// `true` on AWS: the ledger's run-now rows are the requests the AWS Dagster's sensor starts.
-const RUN_NOW_BY_LEDGER_ENV: &str = "FOUNDATION_PLATFORM_RUN_NOW_BY_LEDGER";
+const RUN_NOW_BY_LEDGER_ENV: &str = foundation_shared_kernel::settings::names::RUN_NOW_BY_LEDGER;
 use foundation_normalization_application::{
     ApplyNormalizationProposal, NormalizationUnitOfWork, ReviewNormalizationProposal,
     RollbackNormalizationApplication, SubmitNormalizationProposal,
@@ -223,10 +223,13 @@ impl AppConfig {
             database,
             identity_api_base_url: required_var(&lookup, "IDENTITY_API_BASE_URL")?,
             zitadel_issuer_url: required_var(&lookup, "ZITADEL_ISSUER_URL")?,
-            zitadel_audience: required_var(&lookup, "FOUNDATION_PLATFORM_ZITADEL_AUDIENCE")?,
+            zitadel_audience: required_var(
+                &lookup,
+                foundation_shared_kernel::settings::names::ZITADEL_AUDIENCE,
+            )?,
             identity_authorization_timeout_ms: optional_positive_u64_var(
                 &lookup,
-                "FOUNDATION_PLATFORM_IDENTITY_AUTHORIZATION_TIMEOUT_MS",
+                foundation_shared_kernel::settings::names::IDENTITY_AUTHORIZATION_TIMEOUT_MS,
                 DEFAULT_IDENTITY_AUTHORIZATION_TIMEOUT_MS,
             )?,
             // Read once here, at the only boundary that is allowed to see the process
@@ -261,32 +264,32 @@ impl DatabaseBudgetConfig {
         let config = Self {
             max_connections: optional_positive_u32_var(
                 lookup,
-                "FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS",
+                foundation_shared_kernel::settings::names::DB_MAX_CONNECTIONS,
                 Self::default().max_connections,
             )?,
             min_connections: optional_positive_u32_var(
                 lookup,
-                "FOUNDATION_PLATFORM_DB_MIN_CONNECTIONS",
+                foundation_shared_kernel::settings::names::DB_MIN_CONNECTIONS,
                 Self::default().min_connections,
             )?,
             acquire_timeout_ms: optional_positive_u64_var(
                 lookup,
-                "FOUNDATION_PLATFORM_DB_ACQUIRE_TIMEOUT_MS",
+                foundation_shared_kernel::settings::names::DB_ACQUIRE_TIMEOUT_MS,
                 Self::default().acquire_timeout_ms,
             )?,
             startup_timeout_ms: optional_positive_u64_var(
                 lookup,
-                "FOUNDATION_PLATFORM_DB_STARTUP_TIMEOUT_MS",
+                foundation_shared_kernel::settings::names::DB_STARTUP_TIMEOUT_MS,
                 Self::default().startup_timeout_ms,
             )?,
             statement_timeout_ms: optional_positive_u64_var(
                 lookup,
-                "FOUNDATION_PLATFORM_DB_STATEMENT_TIMEOUT_MS",
+                foundation_shared_kernel::settings::names::DB_STATEMENT_TIMEOUT_MS,
                 Self::default().statement_timeout_ms,
             )?,
             idle_timeout_seconds: optional_positive_u64_var(
                 lookup,
-                "FOUNDATION_PLATFORM_DB_IDLE_TIMEOUT_SECONDS",
+                foundation_shared_kernel::settings::names::DB_IDLE_TIMEOUT_SECONDS,
                 Self::default().idle_timeout_seconds,
             )?,
         };
@@ -1184,7 +1187,10 @@ mod tests {
             ),
             ("IDENTITY_API_BASE_URL", "https://identity.example.test"),
             ("ZITADEL_ISSUER_URL", "https://issuer.example.test"),
-            ("FOUNDATION_PLATFORM_ZITADEL_AUDIENCE", "foundation-api"),
+            (
+                foundation_shared_kernel::settings::names::ZITADEL_AUDIENCE,
+                "foundation-api",
+            ),
         ]
     }
 
@@ -1247,7 +1253,7 @@ mod tests {
 
         assert!(error
             .to_string()
-            .contains("FOUNDATION_PLATFORM_ZITADEL_AUDIENCE"));
+            .contains(foundation_shared_kernel::settings::names::ZITADEL_AUDIENCE));
         Ok(())
     }
 
@@ -1260,7 +1266,10 @@ mod tests {
             ),
             ("IDENTITY_API_BASE_URL", " https://identity.example.test "),
             ("ZITADEL_ISSUER_URL", " https://issuer.example.test "),
-            ("FOUNDATION_PLATFORM_ZITADEL_AUDIENCE", " foundation-api "),
+            (
+                foundation_shared_kernel::settings::names::ZITADEL_AUDIENCE,
+                " foundation-api ",
+            ),
         ]);
 
         let config = AppConfig::from_vars(|key| vars.get(key).cloned())?;
@@ -1337,7 +1346,10 @@ mod tests {
             ),
             ("IDENTITY_API_BASE_URL", "https://identity.example.test"),
             ("ZITADEL_ISSUER_URL", "https://issuer.example.test"),
-            ("FOUNDATION_PLATFORM_ZITADEL_AUDIENCE", "foundation-api"),
+            (
+                foundation_shared_kernel::settings::names::ZITADEL_AUDIENCE,
+                "foundation-api",
+            ),
         ]);
 
         let config = AppConfig::from_vars(|key| vars.get(key).cloned())?;
@@ -1361,9 +1373,12 @@ mod tests {
             ),
             ("IDENTITY_API_BASE_URL", "https://identity.example.test"),
             ("ZITADEL_ISSUER_URL", "https://issuer.example.test"),
-            ("FOUNDATION_PLATFORM_ZITADEL_AUDIENCE", "foundation-api"),
             (
-                "FOUNDATION_PLATFORM_IDENTITY_AUTHORIZATION_TIMEOUT_MS",
+                foundation_shared_kernel::settings::names::ZITADEL_AUDIENCE,
+                "foundation-api",
+            ),
+            (
+                foundation_shared_kernel::settings::names::IDENTITY_AUTHORIZATION_TIMEOUT_MS,
                 "1000",
             ),
         ]);
@@ -1382,9 +1397,9 @@ mod tests {
             Ok(()) => anyhow::bail!("equal Identity and HTTP budgets must fail validation"),
             Err(error) => error,
         };
-        assert!(error
-            .to_string()
-            .contains("FOUNDATION_PLATFORM_IDENTITY_AUTHORIZATION_TIMEOUT_MS"));
+        assert!(error.to_string().contains(
+            foundation_shared_kernel::settings::names::IDENTITY_AUTHORIZATION_TIMEOUT_MS
+        ));
         Ok(())
     }
 
@@ -1397,13 +1412,34 @@ mod tests {
             ),
             ("IDENTITY_API_BASE_URL", "https://identity.example.test"),
             ("ZITADEL_ISSUER_URL", "https://issuer.example.test"),
-            ("FOUNDATION_PLATFORM_ZITADEL_AUDIENCE", "foundation-api"),
-            ("FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS", "12"),
-            ("FOUNDATION_PLATFORM_DB_MIN_CONNECTIONS", "2"),
-            ("FOUNDATION_PLATFORM_DB_ACQUIRE_TIMEOUT_MS", "750"),
-            ("FOUNDATION_PLATFORM_DB_STARTUP_TIMEOUT_MS", "30000"),
-            ("FOUNDATION_PLATFORM_DB_STATEMENT_TIMEOUT_MS", "3000"),
-            ("FOUNDATION_PLATFORM_DB_IDLE_TIMEOUT_SECONDS", "120"),
+            (
+                foundation_shared_kernel::settings::names::ZITADEL_AUDIENCE,
+                "foundation-api",
+            ),
+            (
+                foundation_shared_kernel::settings::names::DB_MAX_CONNECTIONS,
+                "12",
+            ),
+            (
+                foundation_shared_kernel::settings::names::DB_MIN_CONNECTIONS,
+                "2",
+            ),
+            (
+                foundation_shared_kernel::settings::names::DB_ACQUIRE_TIMEOUT_MS,
+                "750",
+            ),
+            (
+                foundation_shared_kernel::settings::names::DB_STARTUP_TIMEOUT_MS,
+                "30000",
+            ),
+            (
+                foundation_shared_kernel::settings::names::DB_STATEMENT_TIMEOUT_MS,
+                "3000",
+            ),
+            (
+                foundation_shared_kernel::settings::names::DB_IDLE_TIMEOUT_SECONDS,
+                "120",
+            ),
         ]);
 
         let config = AppConfig::from_vars(|key| vars.get(key).cloned())?;
@@ -1425,8 +1461,14 @@ mod tests {
                 "postgres://foundation_platform:secret@localhost:15434/foundation_platform",
             ),
             ("ZITADEL_ISSUER_URL", "https://issuer.example.test"),
-            ("FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS", "2"),
-            ("FOUNDATION_PLATFORM_DB_MIN_CONNECTIONS", "3"),
+            (
+                foundation_shared_kernel::settings::names::DB_MAX_CONNECTIONS,
+                "2",
+            ),
+            (
+                foundation_shared_kernel::settings::names::DB_MIN_CONNECTIONS,
+                "3",
+            ),
         ]);
 
         let Err(error) = AppConfig::from_vars(|key| vars.get(key).cloned()) else {
@@ -1435,7 +1477,7 @@ mod tests {
 
         assert!(error
             .to_string()
-            .contains("FOUNDATION_PLATFORM_DB_MIN_CONNECTIONS"));
+            .contains(foundation_shared_kernel::settings::names::DB_MIN_CONNECTIONS));
         Ok(())
     }
 }

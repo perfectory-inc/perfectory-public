@@ -14,7 +14,7 @@ use serde::Deserialize;
 use super::pipeline_graph::artifact_path_from;
 use super::prometheus_text;
 
-const PATH_ENV: &str = "FOUNDATION_PLATFORM_SOURCE_ENDPOINT_CATALOG_PATH";
+const PATH_ENV: &str = foundation_shared_kernel::settings::names::SOURCE_ENDPOINT_CATALOG_PATH;
 const DEFAULT_PATH: &str = "docs/catalog/public-source-endpoint-catalog.v1.json";
 /// The run-time bound of a source that declares none: the line the rule used for every source.
 const DEFAULT_MAX_RUN_MINUTES: u64 = 60;

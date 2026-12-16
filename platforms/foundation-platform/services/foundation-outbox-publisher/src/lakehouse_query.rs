@@ -28,7 +28,7 @@ use crate::answers_file::{Answers, AnswersFile};
 use crate::lakehouse_reader::{source, LakehouseReader};
 use foundation_shared_kernel::settings;
 
-const WORK_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK";
+const WORK_ENV: &str = foundation_shared_kernel::settings::names::LAKEHOUSE_QUERY_WORK;
 const SOURCE: &str = "{source}";
 const TABLE: &str = "{table}";
 

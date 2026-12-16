@@ -263,7 +263,7 @@ pub fn in_any_order<T>(
 /// The most its `DuckDB` stage measured holding on disk, its database and staged files
 /// (`disk_measured` says where from). Rendered by `scripts/ci/unit_memory.py` beside the unit's
 /// memory lines.
-pub const DISK_MAX_ENV: &str = "FOUNDATION_PLATFORM_DUCKDB_DISK_MAX_BYTES";
+pub const DISK_MAX_ENV: &str = foundation_shared_kernel::settings::names::DUCKDB_DISK_MAX_BYTES;
 
 /// The nearest part of `path` that exists: a spill directory is made at the first spill.
 fn existing_ancestor(path: &Path) -> anyhow::Result<&Path> {

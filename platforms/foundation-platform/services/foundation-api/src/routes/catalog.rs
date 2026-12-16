@@ -39,9 +39,10 @@ use crate::state::AppState;
 
 const MARKER_TILE_CONTENT_TYPE: &str = "application/x-protobuf";
 const MARKER_TILE_CACHE_CONTROL: &str = "public, max-age=30";
-const FOUNDATION_PLATFORM_RUNTIME_ENV: &str = "FOUNDATION_PLATFORM_RUNTIME_ENV";
+const FOUNDATION_PLATFORM_RUNTIME_ENV: &str =
+    foundation_shared_kernel::settings::names::RUNTIME_ENV;
 const DB_MARKER_TILE_REFERENCE_ENABLED_ENV: &str =
-    "FOUNDATION_PLATFORM_DB_MARKER_TILE_REFERENCE_ENABLED";
+    foundation_shared_kernel::settings::names::DB_MARKER_TILE_REFERENCE_ENABLED;
 
 #[utoipa::path(
     post,

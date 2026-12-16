@@ -266,15 +266,15 @@ pub(crate) struct BuildingHubBulkCollectionIngestConfig {
 /// The settings of a HUB bulk collection ingest (root ADR-0410 R1).
 #[derive(clap::Args, Clone, Debug)]
 pub struct BuildingHubBulkCollectionIngestSettings {
-    #[arg(long = "building-hub-bulk-collection-plan-path", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_PLAN_PATH", value_parser = non_blank, default_value = DEFAULT_COLLECTION_PLAN_PATH)]
+    #[arg(long = "building-hub-bulk-collection-plan-path", env = foundation_shared_kernel::settings::names::BUILDING_HUB_BULK_COLLECTION_PLAN_PATH, value_parser = non_blank, default_value = DEFAULT_COLLECTION_PLAN_PATH)]
     plan_path: String,
-    #[arg(long = "building-hub-bulk-collection-evidence-path", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_EVIDENCE_PATH", value_parser = non_blank, default_value = DEFAULT_COLLECTION_EVIDENCE_PATH)]
+    #[arg(long = "building-hub-bulk-collection-evidence-path", env = foundation_shared_kernel::settings::names::BUILDING_HUB_BULK_COLLECTION_EVIDENCE_PATH, value_parser = non_blank, default_value = DEFAULT_COLLECTION_EVIDENCE_PATH)]
     evidence_path: String,
     #[arg(long = "building-hub-bulk-collection-max-jobs", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_MAX_JOBS", value_parser = non_blank)]
     max_jobs: Option<String>,
     #[arg(long = "building-hub-bulk-collection-max-in-flight", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_MAX_IN_FLIGHT", value_parser = non_blank)]
     max_in_flight: Option<String>,
-    #[arg(long = "building-hub-bulk-user-agent", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_USER_AGENT", value_parser = non_blank, default_value = DEFAULT_USER_AGENT)]
+    #[arg(long = "building-hub-bulk-user-agent", env = foundation_shared_kernel::settings::names::BUILDING_HUB_BULK_USER_AGENT, value_parser = non_blank, default_value = DEFAULT_USER_AGENT)]
     user_agent: String,
     #[arg(long = "building-hub-bulk-live-write", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_LIVE_WRITE", value_parser = non_blank)]
     live_write: Option<String>,
@@ -322,15 +322,15 @@ pub struct BuildingHubBulkIngestSettings {
     source_name: String,
     #[arg(long = "building-hub-bulk-dataset-name", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_DATASET_NAME", value_parser = non_blank)]
     dataset_name: String,
-    #[arg(long = "building-hub-bulk-base-uri", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_BASE_URI", value_parser = non_blank, default_value = DEFAULT_BASE_URI)]
+    #[arg(long = "building-hub-bulk-base-uri", env = foundation_shared_kernel::settings::names::BUILDING_HUB_BULK_BASE_URI, value_parser = non_blank, default_value = DEFAULT_BASE_URI)]
     base_uri: String,
-    #[arg(long = "building-hub-bulk-terms-url", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_TERMS_URL", value_parser = non_blank, default_value = DEFAULT_TERMS_URL)]
+    #[arg(long = "building-hub-bulk-terms-url", env = foundation_shared_kernel::settings::names::BUILDING_HUB_BULK_TERMS_URL, value_parser = non_blank, default_value = DEFAULT_TERMS_URL)]
     terms_url: String,
     #[arg(long = "building-hub-bulk-provider-file-period", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_PROVIDER_FILE_PERIOD", value_parser = non_blank)]
     provider_file_period: String,
     #[arg(long = "building-hub-bulk-provider-file-id", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_PROVIDER_FILE_ID", value_parser = non_blank)]
     provider_file_id: String,
-    #[arg(long = "building-hub-bulk-user-agent", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_USER_AGENT", value_parser = non_blank, default_value = DEFAULT_USER_AGENT)]
+    #[arg(long = "building-hub-bulk-user-agent", env = foundation_shared_kernel::settings::names::BUILDING_HUB_BULK_USER_AGENT, value_parser = non_blank, default_value = DEFAULT_USER_AGENT)]
     user_agent: String,
     #[arg(long = "building-hub-bulk-live-write", env = "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_LIVE_WRITE", value_parser = non_blank)]
     live_write: Option<String>,

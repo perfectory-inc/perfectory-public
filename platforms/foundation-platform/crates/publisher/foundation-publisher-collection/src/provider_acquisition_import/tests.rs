@@ -315,7 +315,7 @@ fn bronze_commit_config_requires_explicit_source_slug_when_enabled() {
     assert!(
         error
             .to_string()
-            .contains("FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_SOURCE_SLUG"),
+            .contains(foundation_shared_kernel::settings::names::PROVIDER_ACQUISITION_SOURCE_SLUG),
         "error should name the missing explicit source slug: {error}"
     );
 }
@@ -404,37 +404,40 @@ async fn commits_staged_replay_to_bronze_from_explicit_metadata() {
 fn bronze_key_form_is_read_from_the_environment_and_unknown_forms_are_refused() {
     let required = [
         (
-            "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_SOURCE_SLUG",
+            foundation_shared_kernel::settings::names::PROVIDER_ACQUISITION_SOURCE_SLUG,
             "vworldkr__parcel",
         ),
         (
-            "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_SOURCE_NAME",
+            foundation_shared_kernel::settings::names::PROVIDER_ACQUISITION_SOURCE_NAME,
             "parcel",
         ),
         (
-            "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_PROVIDER",
+            foundation_shared_kernel::settings::names::PROVIDER_ACQUISITION_PROVIDER,
             "vworld.kr",
         ),
         (
-            "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_DATASET_NAME",
+            foundation_shared_kernel::settings::names::PROVIDER_ACQUISITION_DATASET_NAME,
             "parcel",
         ),
         (
-            "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_OPERATION",
+            foundation_shared_kernel::settings::names::PROVIDER_ACQUISITION_OPERATION,
             "parcel",
         ),
         (
-            "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_PROVIDER_FILE_ID",
+            foundation_shared_kernel::settings::names::PROVIDER_ACQUISITION_PROVIDER_FILE_ID,
             "20991231DS99991-9002",
         ),
         (
-            "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_PROVIDER_FILE_NAME",
+            foundation_shared_kernel::settings::names::PROVIDER_ACQUISITION_PROVIDER_FILE_NAME,
             "9002.zip",
         ),
     ];
     let with_key = |value: &'static str| {
         let mut entries = required.to_vec();
-        entries.push(("FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_BRONZE_KEY", value));
+        entries.push((
+            foundation_shared_kernel::settings::names::PROVIDER_ACQUISITION_BRONZE_KEY,
+            value,
+        ));
         let values: BTreeMap<&'static str, &'static str> = entries.into_iter().collect();
         move |name: &str| -> anyhow::Result<Option<String>> {
             Ok(values.get(name).map(|value| (*value).to_owned()))

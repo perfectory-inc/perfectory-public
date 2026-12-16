@@ -238,7 +238,7 @@ def database_url(client, platform):
 
 
 def environment(url, **extra):
-    return {"FOUNDATION_PLATFORM_RUNTIME_ENV": "production", "FOUNDATION_PLATFORM_EXECUTION_CONTEXT": "service",
+    return {collect_lane.env_name("RUNTIME_ENV"): "production", collect_lane.env_name("EXECUTION_CONTEXT"): "service",
             "FOUNDATION_AUDIT_EVENTS_CONTRACT": str(EVENTS_CONTRACT), "DATABASE_URL": url, **extra}
 
 

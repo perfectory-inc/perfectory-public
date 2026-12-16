@@ -74,7 +74,10 @@ impl CliFixture {
     fn run(&self) -> TestResult<std::process::Output> {
         Command::new(BINARY)
             .arg("evaluate-lakehouse-quality-rules")
-            .env("FOUNDATION_PLATFORM_REPO_ROOT", &self.root)
+            .env(
+                foundation_shared_kernel::settings::names::REPO_ROOT,
+                &self.root,
+            )
             .env(
                 "FOUNDATION_PLATFORM_LAKEHOUSE_QUALITY_EVALUATION_SUMMARY_PATH",
                 &self.summary_path,

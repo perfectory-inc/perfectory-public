@@ -91,8 +91,8 @@ fn a_stage_needs_no_writer_credential() {
         "{named:?}"
     );
     for reader_key in [
-        "FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID",
-        "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SECRET_ACCESS_KEY",
+        foundation_shared_kernel::settings::names::LAKEHOUSE_READER_ACCESS_KEY_ID,
+        foundation_shared_kernel::settings::names::LAKEHOUSE_READER_SECRET_ACCESS_KEY,
     ] {
         assert!(
             named.contains(&format!("required {reader_key}")),

@@ -206,7 +206,7 @@ const TOKIO_WORKER_STACK_BYTES: usize = 16 * 1024 * 1024;
 /// `1` makes the command end with its `foundation-run-usage` line (`run_usage_line`). Opt-in: a command that
 /// succeeds otherwise writes nothing to stderr, and callers may hold it to that. The lane runners set it on
 /// both sides (orchestration/dagster/aws/collect_lane.py; the host side left with the host, W136).
-const RUN_USAGE_ENV: &str = "FOUNDATION_PLATFORM_RUN_USAGE";
+const RUN_USAGE_ENV: &str = foundation_shared_kernel::settings::names::RUN_USAGE;
 
 type CommandFuture = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 

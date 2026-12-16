@@ -114,7 +114,9 @@ async fn shutdown_signal() {
 }
 
 fn bind_addr_from_env() -> anyhow::Result<SocketAddr> {
-    bind_addr_from(environment::lookup("FOUNDATION_PLATFORM_API_BIND_ADDR").as_deref())
+    bind_addr_from(
+        environment::lookup(foundation_shared_kernel::settings::names::API_BIND_ADDR).as_deref(),
+    )
 }
 
 fn bind_addr_from(raw: Option<&str>) -> anyhow::Result<SocketAddr> {

@@ -40,7 +40,7 @@ use crate::r2_layout::by_pnu;
 use foundation_shared_kernel::settings;
 
 const STATE_SCHEMA_VERSION: &str = "foundation-platform.by_pnu_serving_state.v2";
-const STATE_PATH_ENV: &str = "FOUNDATION_PLATFORM_BY_PNU_SERVING_STATE_PATH";
+const STATE_PATH_ENV: &str = foundation_shared_kernel::settings::names::BY_PNU_SERVING_STATE_PATH;
 
 /// What the bake needs to decide whether to run, and how.
 #[derive(Debug, Serialize, PartialEq)]

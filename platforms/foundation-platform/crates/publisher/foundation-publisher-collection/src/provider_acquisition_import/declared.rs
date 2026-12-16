@@ -17,15 +17,15 @@ use super::{
 /// [`ReplaySettings`] and [`StagingDirSetting`].
 #[derive(clap::Args, Clone, Debug)]
 pub struct ImportSettings {
-    #[arg(long = "provider-acquisition-import-output-path", env = "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_IMPORT_OUTPUT_PATH", value_parser = non_blank, default_value = DEFAULT_OUTPUT_PATH)]
+    #[arg(long = "provider-acquisition-import-output-path", env = foundation_shared_kernel::settings::names::PROVIDER_ACQUISITION_IMPORT_OUTPUT_PATH, value_parser = non_blank, default_value = DEFAULT_OUTPUT_PATH)]
     pub(super) output_path: String,
     #[arg(long = "provider-acquisition-local-artifact-path", env = RETIRED_LOCAL_ARTIFACT_PATH_ENV, value_parser = non_blank, hide = true)]
     pub(super) retired_local_artifact_path: Option<String>,
-    #[arg(long = "provider-acquisition-replay-request-path", env = "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_REPLAY_REQUEST_PATH", value_parser = non_blank)]
+    #[arg(long = "provider-acquisition-replay-request-path", env = foundation_shared_kernel::settings::names::PROVIDER_ACQUISITION_REPLAY_REQUEST_PATH, value_parser = non_blank)]
     pub(super) replay_request_path: Option<String>,
     #[arg(long = "provider-acquisition-landing-object-key", env = "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_LANDING_OBJECT_KEY", value_parser = non_blank)]
     pub(super) landing_object_key: Option<String>,
-    #[arg(long = "provider-acquisition-landing-payload-path", env = "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_LANDING_PAYLOAD_PATH", value_parser = non_blank)]
+    #[arg(long = "provider-acquisition-landing-payload-path", env = foundation_shared_kernel::settings::names::PROVIDER_ACQUISITION_LANDING_PAYLOAD_PATH, value_parser = non_blank)]
     pub(super) landing_payload_path: Option<String>,
 }
 
@@ -98,6 +98,6 @@ pub struct ReplaySettings {
 /// Where a replay stages the provider's bytes while it hashes them.
 #[derive(clap::Args, Clone, Debug)]
 pub struct StagingDirSetting {
-    #[arg(long = "provider-acquisition-staging-dir", env = "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_STAGING_DIR", value_parser = non_blank, default_value = "target/provider-acquisition-staging")]
+    #[arg(long = "provider-acquisition-staging-dir", env = foundation_shared_kernel::settings::names::PROVIDER_ACQUISITION_STAGING_DIR, value_parser = non_blank, default_value = "target/provider-acquisition-staging")]
     pub(super) staging_dir: String,
 }

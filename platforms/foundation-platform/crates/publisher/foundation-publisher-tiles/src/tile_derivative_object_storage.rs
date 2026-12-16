@@ -13,15 +13,15 @@ use foundation_shared_kernel::settings::{self, setting};
 
 use crate::r2_layout::vector_tile_release_key;
 
-const ACCOUNT_ID: &str = "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_ACCOUNT_ID";
-const ENDPOINT: &str = "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_ENDPOINT";
-const BUCKET: &str = "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET";
-const REGION: &str = "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_REGION";
+const ACCOUNT_ID: &str = foundation_shared_kernel::settings::names::R2_TILE_DERIVATIVES_ACCOUNT_ID;
+const ENDPOINT: &str = foundation_shared_kernel::settings::names::R2_TILE_DERIVATIVES_ENDPOINT;
+const BUCKET: &str = foundation_shared_kernel::settings::names::R2_TILE_DERIVATIVES_BUCKET;
+const REGION: &str = foundation_shared_kernel::settings::names::R2_TILE_DERIVATIVES_REGION;
 const WRITE_ACCESS_KEY: &str = "FOUNDATION_PLATFORM_TILE_DERIVATIVES_WRITER_ACCESS_KEY_ID";
 const WRITE_SECRET_KEY: &str = "FOUNDATION_PLATFORM_TILE_DERIVATIVES_WRITER_SECRET_ACCESS_KEY";
 const READ_ACCESS_KEY: &str = "FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_ACCESS_KEY_ID";
 const READ_SECRET_KEY: &str = "FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_SECRET_ACCESS_KEY";
-const PREFIX: &str = "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_PREFIX";
+const PREFIX: &str = foundation_shared_kernel::settings::names::R2_TILE_DERIVATIVES_PREFIX;
 // A pair's session token and the command that renews it: on AWS both pairs are the credential
 // vendor's short keys on the lane's prefixes (root ADR-0623 §2, ADR-0618 2026-12-09 addendum 5),
 // asked again before they expire; on the host they are unset (API token key pairs).
@@ -223,11 +223,11 @@ mod tests {
     fn valid() -> BTreeMap<&'static str, String> {
         BTreeMap::from([
             (
-                "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_ACCOUNT_ID",
+                foundation_shared_kernel::settings::names::R2_TILE_DERIVATIVES_ACCOUNT_ID,
                 "a".repeat(32),
             ),
             (
-                "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET",
+                foundation_shared_kernel::settings::names::R2_TILE_DERIVATIVES_BUCKET,
                 "perfectory-tiles-prod".to_owned(),
             ),
             (
@@ -342,7 +342,7 @@ mod tests {
     fn rejects_protected_bucket_and_credential_reuse() {
         let mut values = valid();
         values.insert(
-            "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET",
+            foundation_shared_kernel::settings::names::R2_TILE_DERIVATIVES_BUCKET,
             "foundation-platform-lakehouse-prod".to_owned(),
         );
         assert!(TileDerivativeR2Config::from_lookup(|name| values.get(name).cloned()).is_err());

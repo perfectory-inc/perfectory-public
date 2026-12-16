@@ -50,8 +50,8 @@ struct Config {
 
 impl Config {
     fn from_env() -> anyhow::Result<Self> {
-        let root =
-            settings::one("FOUNDATION_PLATFORM_REPO_ROOT")?.unwrap_or_else(|| ".".to_owned());
+        let root = settings::one(foundation_shared_kernel::settings::names::REPO_ROOT)?
+            .unwrap_or_else(|| ".".to_owned());
         let root = fs::canonicalize(PathBuf::from(root))
             .context("failed to resolve foundation-platform repo root")?;
         let summary_raw =

@@ -21,4 +21,7 @@ thiserror = { workspace = true }
 uuid = { workspace = true, features = ["v5"] }
 foundation-workspace-hack.workspace = true
 
+[build-dependencies]
+serde_json = { workspace = true }
+
 [dev-dependencies]

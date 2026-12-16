@@ -88,7 +88,8 @@ pub(crate) use checks::{declared, report};
 use checks::{explaining, run_national_checks, run_result_checks, DOCUMENTS_CHECK};
 use replaced::{replaced_as_of, replaced_edition};
 
-pub(crate) const SUMMARY_ENV: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_SUMMARY";
+pub(crate) const SUMMARY_ENV: &str =
+    foundation_shared_kernel::settings::names::GOLD_VERSIONS_SUMMARY;
 /// The 시도 a run is asked for, comma-separated (root ADR-0615 §2: the partition keys the
 /// orchestrator hands a run). Absent, the run brings every 시도 that is not at the wanted version
 /// up to it.

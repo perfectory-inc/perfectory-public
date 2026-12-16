@@ -183,7 +183,7 @@ fn the_batch_environment_is_its_allowlist_only() {
             "/v2/credentials/synthetic",
         ),
         (
-            "FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID",
+            foundation_shared_kernel::settings::names::LAKEHOUSE_READER_ACCESS_KEY_ID,
             "synthetic",
         ),
         (

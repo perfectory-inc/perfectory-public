@@ -14,7 +14,8 @@ use lakehouse_domain::LakehouseOwnerService;
 pub const RUNTIME_ENVIRONMENT_ENV: &str =
     foundation_outbox::object_storage::RUNTIME_ENVIRONMENT_ENV;
 /// Environment variable identifying where the process is executing, independently of its backend target.
-pub const EXECUTION_CONTEXT_ENV: &str = "FOUNDATION_PLATFORM_EXECUTION_CONTEXT";
+pub const EXECUTION_CONTEXT_ENV: &str =
+    foundation_shared_kernel::settings::names::EXECUTION_CONTEXT;
 /// Explicit acknowledgement required when a developer process targets production before launch.
 pub const PRELAUNCH_SHARED_ENV: &str = "FOUNDATION_PLATFORM_PRELAUNCH_SHARED";
 

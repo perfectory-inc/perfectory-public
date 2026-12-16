@@ -72,9 +72,9 @@ use foundation_shared_kernel::settings;
 /// Lakekeeper with the lineage lane (W121g).
 const TABLE: &str = "gold.lineage_review_queue";
 const JOB: &str = "build-lineage-review-queue-versions";
-const SUMMARY_ENV: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_SUMMARY";
+const SUMMARY_ENV: &str = foundation_shared_kernel::settings::names::GOLD_VERSIONS_SUMMARY;
 /// Where the handoff files go, one per unit; unset, none is written.
-const HANDOFF_DIR_ENV: &str = "FOUNDATION_PLATFORM_LINEAGE_REVIEW_HANDOFF_DIR";
+const HANDOFF_DIR_ENV: &str = foundation_shared_kernel::settings::names::LINEAGE_REVIEW_HANDOFF_DIR;
 /// The queue's columns a handoff carries, in the steward database's order.
 const HANDOFF_COLUMNS: &str =
     "unit, subject_code, item_id, status, candidates_json, evidence_etag, from_snapshot_id, to_snapshot_id";

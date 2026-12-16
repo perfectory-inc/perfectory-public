@@ -27,8 +27,9 @@ use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_MAP_EDIT_HANDOFF";
-const GATEWAY_BASE_URL_ENV: &str = "FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL";
-const WRITE_TOKEN_ENV: &str = "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN";
+const GATEWAY_BASE_URL_ENV: &str =
+    foundation_shared_kernel::settings::names::MAP_EDIT_GATEWAY_BASE_URL;
+const WRITE_TOKEN_ENV: &str = foundation_shared_kernel::settings::names::MAP_EDIT_WRITE_TOKEN;
 /// The AWS map-edit ledger lane's own token, which reads the edits and nothing else (W135); the host's
 /// fold reads with the write token until it is removed after the first AWS round.
 const READ_TOKEN_ENV: &str = "FOUNDATION_PLATFORM_MAP_EDIT_READ_TOKEN";

@@ -9,7 +9,7 @@ fn carried_legacy_releases_do_not_block_a_new_selection() {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "vector_tile_runtime_promote::tests::carried_legacy_releases_do_not_block_a_new_selection", "--nocapture"])
             .env(CHILD, "1")
-            .env("FOUNDATION_PLATFORM_RUNTIME_ENV", "production")
+            .env(foundation_shared_kernel::settings::names::RUNTIME_ENV, "production")
             .output().unwrap();
         assert!(
             output.status.success(),
