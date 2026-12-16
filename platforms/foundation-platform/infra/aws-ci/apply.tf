@@ -379,16 +379,22 @@ data "aws_iam_policy_document" "apply_nat" {
   # its own role and first checks, with a RunInstances dry run as the caller, that the caller could launch from the
   # template (https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-launch-template-permissions.html):
   # so RunInstances only from a template, only from one with the project's tag, on the image fck-nat publishes and the
-  # project's subnet and security group. Nothing stops or terminates an instance: the group replaces and removes its own.
+  # project's subnet and security group. Nothing stops or terminates an instance: the group replaces and removes its own,
+  # by the instance refresh the module asks for on a change of its template (auto_rollout; the provider starts it, and
+  # cancels one still running first, group.go startInstanceRefresh). 2026-12-16 the platform apply stopped on
+  # StartInstanceRefresh once the NAT's template changed (W147); the module sets no other group feature (load
+  # balancers, warm pool, hooks, protection, suspended processes), so these are all the calls it makes.
   statement {
     sid = "KeepTheNatGroup"
     actions = [
+      "autoscaling:CancelInstanceRefresh",
       "autoscaling:CreateAutoScalingGroup",
       "autoscaling:CreateOrUpdateTags",
       "autoscaling:DeleteAutoScalingGroup",
       "autoscaling:DeleteTags",
       "autoscaling:DisableMetricsCollection",
       "autoscaling:EnableMetricsCollection",
+      "autoscaling:StartInstanceRefresh",
       "autoscaling:UpdateAutoScalingGroup",
     ]
     resources = local.managed_autoscaling_groups
