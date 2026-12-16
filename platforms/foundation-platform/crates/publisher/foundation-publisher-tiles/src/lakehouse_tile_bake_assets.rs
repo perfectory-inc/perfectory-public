@@ -597,7 +597,7 @@ async fn gate_merge(
 /// promotion is refused.
 pub async fn release(evidence_key: &str, run_id: &str) -> anyhow::Result<bool> {
     let (config, _contract) = step_config((PathBuf::new(), PathBuf::new()), run_id)?;
-    let (_writer, reader) = storage()?;
+    let (writer, reader) = storage()?;
     let evidence: MergeEvidence =
         serde_json::from_slice(&reader.get_object_bytes(evidence_key).await?)
             .with_context(|| format!("the merge evidence {evidence_key}"))?;
@@ -622,6 +622,10 @@ pub async fn release(evidence_key: &str, run_id: &str) -> anyhow::Result<bool> {
     let active = read_active_static(&pool, &config).await?;
     if active.shows(&served.canonical_iceberg_snapshot_id, &evidence.recipe) {
         unchanged(&config.unit_key, &active.snapshot);
+        // A run of a release that failed after its promotion lands here: the manifest is written
+        // again, so a release run that succeeds leaves the edge's objects at the active manifest.
+        write_runtime_manifest(&pool, &writer, &config.unit_key).await?;
+        pool.close().await;
         return Ok(false);
     }
     // The merged archive's bytes as stored: the release copies it server-side and checks the copy
@@ -679,8 +683,35 @@ pub async fn release(evidence_key: &str, run_id: &str) -> anyhow::Result<bool> {
         },
     )
     .await;
+    if published.is_ok() {
+        write_runtime_manifest(&pool, &writer, &config.unit_key).await?;
+    }
     pool.close().await;
     published.map(|()| true)
+}
+
+/// The runtime manifest's one writer (root ADR-0254 §1, ADR-0636 §3 addendum 2026-12-16).
+///
+/// After every release run, the manifest Catalog marks active is written for the tile edge
+/// (`tiles.perfectory.io/runtime-manifest`), under the lock that orders two units released at once.
+async fn write_runtime_manifest(
+    pool: &PgPool,
+    writer: &R2ObjectStorage,
+    unit_key: &str,
+) -> anyhow::Result<()> {
+    let written =
+        foundation_outbox::vector_tile_manifest::publish_active_runtime_manifest(pool, writer)
+            .await
+            .with_context(|| format!("{unit_key}: writing the runtime manifest for the tile edge"))?
+            .with_context(|| format!("{unit_key}: released, yet no runtime manifest is active"))?;
+    tracing::info!(
+        unit = unit_key,
+        manifest_id = %written.manifest_id,
+        manifest_generation = written.manifest_generation,
+        sha256 = %written.sha256,
+        "runtime manifest written for the tile edge"
+    );
+    Ok(())
 }
 
 #[cfg(test)]

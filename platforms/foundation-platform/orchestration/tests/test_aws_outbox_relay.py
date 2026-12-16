@@ -2,8 +2,8 @@
 orchestration/dagster/aws/outbox.py, infra/aws/outbox.tf).
 
 What failing this prevents (root ADR-0001): the AWS lanes' Bronze writes add orphan_candidate.displaced rows to RDS's
-catalog.outbox_event, and on 2026-12-02 nothing there delivered them; and a relay with no object storage that marks a
-manifest event published without writing the manifest.
+catalog.outbox_event, and on 2026-12-02 nothing there delivered them; and a relay that writes objects beside the tile
+release, the runtime manifest's one writer (ADR-0636 §3, addendum 2026-12-16).
 
 The Dagster wiring is loaded with Dagster where it is installed (CI), and skipped elsewhere.
 """
@@ -56,9 +56,8 @@ class TheRunReadsTheDatabaseAndNoObjectStorage(unittest.TestCase):
         self.assertIn("local.contract.outbox.role", aws_stack.references(aws_stack.body("aws_iam_role.outbox_relay")))
         self.assertIn("local.contract.ecs.run_role_path", aws_stack.references(aws_stack.body("aws_iam_role.outbox_relay")))
 
-    def test_the_publisher_gets_no_object_storage_so_the_object_writing_events_stay_pending(self):
+    def test_the_publisher_gets_no_object_storage_so_it_writes_no_object(self):
         env = outbox.environment("postgres://synthetic")
-        self.assertEqual(env["FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER"], "none")
         self.assertFalse([name for name in env if "R2" in name or "LAKEHOUSE" in name or "TILE" in name])
 
 
@@ -85,7 +84,7 @@ class TheRelayIsAnAssetAfterTheCollectors(unittest.TestCase):
             self.assertTrue(result.success)
             seen = json.loads(record.read_text(encoding="utf-8"))
         self.assertEqual(seen["argv"], [outbox.COMMAND])
-        self.assertEqual(seen["env"]["FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER"], "none")
+        self.assertNotIn("FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER", seen["env"])
         self.assertEqual(seen["env"]["DATABASE_URL"], "postgres://synthetic")
         self.assertEqual([event.asset_key for event in result.get_asset_materialization_events()], [spec.key])
 
@@ -107,7 +106,7 @@ class TheRunSaysWhatItLeft(unittest.TestCase):
     2026-12-03, W123f): a quarantined row, or more pending than the run before left."""
 
     def test_a_quarantined_row_or_a_growing_backlog_warns_and_a_draining_one_passes(self):
-        tick = {"delivered": 4, "retried": 0, "quarantined": 0, "pending": 2, "held": 7}
+        tick = {"delivered": 4, "retried": 0, "quarantined": 0, "pending": 2}
         self.assertEqual(outbox.drains(tick, None), (True, "pending 2"))
         self.assertTrue(outbox.drains(tick, 9)[0])
         self.assertEqual(outbox.drains(tick, 2), (True, "pending 2, was 2"))
@@ -137,13 +136,13 @@ class TheRunSaysWhatItLeft(unittest.TestCase):
                 [evaluation] = result.get_asset_check_evaluations()
                 return evaluation
 
-            first = tick(delivered=5, retried=0, quarantined=0, pending=3, held=1)
+            first = tick(delivered=5, retried=0, quarantined=0, pending=3)
             self.assertTrue(first.passed)
             self.assertEqual(first.severity, dagster.AssetCheckSeverity.WARN)
-            grown = tick(delivered=0, retried=2, quarantined=0, pending=6, held=1)
+            grown = tick(delivered=0, retried=2, quarantined=0, pending=6)
             self.assertFalse(grown.passed)
             self.assertEqual(grown.metadata["why"].value, "pending grew from 3 to 6")
-            drained = tick(delivered=6, retried=0, quarantined=0, pending=0, held=1)
+            drained = tick(delivered=6, retried=0, quarantined=0, pending=0)
             self.assertTrue(drained.passed)
         latest = instance.get_latest_materialization_event(key)
         self.assertEqual(outbox.reported_summary(latest.asset_materialization.metadata)["delivered"], 6)

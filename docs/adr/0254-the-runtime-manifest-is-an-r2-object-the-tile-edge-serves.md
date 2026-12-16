@@ -49,3 +49,11 @@
 - **남은 결정(2단계 전): 폴링 간격.** v2 계약은 `refresh_after_seconds`를 정확히 4초로 묶는다. Workers 무료 요금제는
   하루 10만 요청(타일 포함)이다. 4초 폴링이면 지도 하나를 한 시간 열어 둘 때 매니페스트 요청이 900건이다. 엣지로 옮기기
   전에 간격을 늘리거나, Worker를 거치지 않는 캐시 경로를 정해야 한다.
+
+## 2026-12-16 덧붙임 (W136): 엣지 경로와 쓰는 이
+
+- 타일 엣지(`foundation-tile-gateway`)가 포인터 객체를 `https://tiles.perfectory.io/runtime-manifest` 로 낸다. 경로·객체
+  키·`Cache-Control: no-cache` 는 계약 `vector_tile_gateway.runtime_manifest` 한 곳에 있다. 타일 주소는 이 경로를 가질 수
+  없다. 바뀌지 않은 매니페스트는 ETag 로 304 다. 여는 쪽 검사(CORS·허용 출처·방문자 한도)는 타일 경로와 같은 부품이다.
+- 쓰는 이는 타일 레인의 release 다(ADR-0636 §3 2026-12-16 덧붙임). 호스트 API 의 `/catalog/v1/vector-tiles/runtime-manifest`
+  는 호스트와 함께 물러난다. 웹 미리보기 배포(`deploy.sh`)는 이 고정 주소에서 매니페스트를 찍는다.

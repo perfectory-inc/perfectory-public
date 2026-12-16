@@ -1,8 +1,8 @@
 //! Outbox publishing primitives for foundation-platform.
 //!
 //! The crate polls the Catalog outbox table and publishes events through
-//! pluggable broadcaster adapters, and writes Catalog-owned runtime artifacts
-//! such as the vector tile manifest pointer to object storage.
+//! pluggable broadcaster adapters. The tile release writes the vector tile
+//! runtime manifest to object storage through [`vector_tile_manifest`].
 
 #![deny(missing_docs)]
 
@@ -30,9 +30,6 @@ pub use lineage::LakehouseLineagePublisher;
 pub use object_storage::{
     EvidenceByteReader, FileObjectStorage, LoggingObjectStorage, ObjectStorageService,
     ObjectStorageStreamingService, R2ObjectStorage,
-};
-pub use vector_tile_manifest::{
-    CatalogEventBroadcaster, PgVectorTileManifestReader, RuntimeManifestReader,
 };
 pub use webhook::WebhookBroadcaster;
 pub use worker::{OutboxScope, OutboxWorker};

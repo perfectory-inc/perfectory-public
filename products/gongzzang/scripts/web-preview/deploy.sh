@@ -6,7 +6,7 @@
 #   deploy.sh [git-ref]          default origin/main
 #
 # Needs: git, docker (the build runs in Linux: OpenNext cannot bundle on Windows), node + npx,
-# curl, ssh to the data host, and a wrangler login (`npx wrangler login`) or CLOUDFLARE_API_TOKEN.
+# curl, and a wrangler login (`npx wrangler login`) or CLOUDFLARE_API_TOKEN.
 # NAVER_MAPS_CLIENT_ID defaults to the value in this checkout's apps/web/.env.local.
 set -euo pipefail
 
@@ -17,9 +17,10 @@ repo=$(git -C "$here" rev-parse --show-toplevel)
 # shellcheck source=../../../../tools/container-images.env
 source "$repo/tools/container-images.env"
 ref=${1:-origin/main}
-# The runtime manifest is answered only inside the data host (its public edge is planned), so the
-# preview carries a snapshot. Releases are immutable; redeploy when the map shows an old release.
-manifest_source=${RUNTIME_MANIFEST_SOURCE:-"ssh ai-server curl -fsS -m 20 http://127.0.0.1:18080/catalog/v1/vector-tiles/runtime-manifest"}
+# The preview carries a snapshot of the runtime manifest the tile edge serves, which every tile
+# release writes (root ADR-0254, ADR-0636 §3 addendum 2026-12-16; platform contract
+# vector_tile_gateway.runtime_manifest). Releases are immutable; redeploy when the map shows an old one.
+manifest_url="https://tiles.perfectory.io/runtime-manifest"
 max_gzip_kib=3072 # the free plan's compressed Worker size limit
 
 if [[ -z "${NAVER_MAPS_CLIENT_ID:-}" && -f "$repo/products/gongzzang/apps/web/.env.local" ]]; then
@@ -91,7 +92,7 @@ cp "$here"/{wrangler.jsonc,worker.mjs,edge-relay.mjs} "$app/"
 echo "== runtime manifest snapshot"
 manifest="$app/.open-next/assets/catalog/v1/vector-tiles/runtime-manifest"
 mkdir -p "$(dirname "$manifest")"
-$manifest_source | node -e '
+curl -fsS -m 20 "$manifest_url" | node -e '
   // Tiles are fetched through the preview (edge-relay.mjs), so each unit points at /edge/tiles.
   let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
     const m = JSON.parse(s);
