@@ -19,6 +19,44 @@ pub const PAIR_ROWS_SQL: &str = include_str!("legal_dong_code_change_stage/pair_
 pub const RENUMBERED_INTO_SQL: &str =
     include_str!("legal_dong_code_change_stage/renumbered_into.sql");
 
+/// `code_current`: each code the pairs in force move, resolved to the code in force on a day
+/// (SSOT item 1, `silver.legal_dong_code_current`).
+pub const CODE_CURRENT_SQL: &str = include_str!("legal_dong_code_change_stage/code_current.sql");
+
+/// [`CODE_CURRENT_SQL`] over the pairs in force `pairs` (a relation of `pair_rows`' columns) as of
+/// `today`, leaving the table `code_current`.
+///
+/// # Errors
+/// `today` is not a `YYYYMMDD` day.
+pub fn code_current_sql(pairs: &str, today: &str) -> anyhow::Result<String> {
+    anyhow::ensure!(
+        today.len() == 8 && today.bytes().all(|byte| byte.is_ascii_digit()),
+        "{today:?} is not a YYYYMMDD day"
+    );
+    Ok(CODE_CURRENT_SQL
+        .replace("{pairs}", pairs)
+        .replace("{today}", today))
+}
+
+/// The name the current-rows Component's contract gives this compute (`compute: legal_dong_code_current`).
+pub const CODE_CURRENT_COMPUTE: &str = "legal_dong_code_current";
+
+/// The table [`code_current_compute`] leaves: the contract's `result`.
+pub const CODE_CURRENT_RESULT: &str = "code_current";
+
+/// The compute of `silver.legal_dong_code_current` for the current-rows Component: the pairs in force of
+/// the change table read at the run's pin (the Component fills `{silver.legal_dong_code_change}`),
+/// resolved as of `{today}` (the run's KST day, which the Component fills), leaving
+/// [`CODE_CURRENT_RESULT`] as the candidate rows.
+#[must_use]
+pub fn code_current_compute() -> String {
+    format!(
+        "{}\n{}",
+        pair_rows_sql("{silver.legal_dong_code_change}", "code_current_pair_rows"),
+        CODE_CURRENT_SQL.replace("{pairs}", "code_current_pair_rows")
+    )
+}
+
 /// One pair in force of the code change table: a row of `pair_rows`.
 #[derive(Clone, Debug, Default, Eq, PartialEq, PartialOrd, Ord)]
 pub struct PairInForce {
@@ -215,6 +253,78 @@ mod tests {
         let held: i64 =
             connection.query_row("SELECT count(*) FROM code_changes", [], |row| row.get(0))?;
         assert_eq!(held, 0);
+        Ok(())
+    }
+
+    /// Each code resolves through its chain to the code in force today: a two-step chain ends in its
+    /// last code, a split and a cycle have none, and a pair dated after today is not in force yet.
+    #[test]
+    fn each_code_resolves_through_its_chain_to_the_code_in_force_today() -> anyhow::Result<()> {
+        let connection = duckdb::Connection::open_in_memory()?;
+        connection.execute_batch(
+            "CREATE TABLE code_changes AS SELECT * FROM (VALUES \
+               ('pair', '9999910100', '9999920100', 'eupmyeondong', '2099-01-01', 'official:x'), \
+               ('pair', '9999920100', '9999930100', 'eupmyeondong', '20990201', 'official:x'), \
+               ('pair', '9999910200', '9999920200', 'eupmyeondong', '2099-01-01', 'official:x'), \
+               ('pair', '9999910200', '9999920201', 'eupmyeondong', '2099-01-01', 'official:x'), \
+               ('pair', '9999910300', '9999920300', 'eupmyeondong', '', 'official:x'), \
+               ('pair', '9999920300', '9999910300', 'eupmyeondong', '', 'official:x'), \
+               ('pair', '9999910400', '9999920400', 'eupmyeondong', '2099-12-31', 'official:x') \
+             ) v(kind, old_code, new_code, level, effective_date, source);",
+        )?;
+        connection.execute_batch(PAIR_ROWS_SQL)?;
+        connection.execute_batch(&code_current_sql("pair_rows", "20990601")?)?;
+        let mut statement = connection.prepare(
+            "SELECT code, coalesce(current_code, ''), status, hops, coalesce(last_hop_effective, '') \
+             FROM code_current ORDER BY code",
+        )?;
+        let rows: Vec<(String, String, String, i64, String)> = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
+        let row = |code: &str, current: &str, status: &str, hops: i64, day: &str| {
+            (
+                code.to_owned(),
+                current.to_owned(),
+                status.to_owned(),
+                hops,
+                day.to_owned(),
+            )
+        };
+        assert_eq!(
+            rows,
+            [
+                row("9999910100", "9999930100", "current", 2, "20990201"),
+                row("9999910200", "", "split", 0, ""),
+                row("9999910300", "", "cycle", 1, ""),
+                row("9999920100", "9999930100", "current", 1, "20990201"),
+                row("9999920200", "9999920200", "current", 0, ""),
+                row("9999920201", "9999920201", "current", 0, ""),
+                row("9999920300", "", "cycle", 1, ""),
+                row("9999930100", "9999930100", "current", 0, ""),
+            ]
+        );
+        // The Component's compute reads the change table itself and leaves the same rows.
+        connection.execute_batch(
+            &code_current_compute()
+                .replace("{silver.legal_dong_code_change}", "code_changes")
+                .replace("{today}", "20990601"),
+        )?;
+        let same: i64 = connection.query_row(
+            &format!("SELECT count(*) FROM {CODE_CURRENT_RESULT}"),
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(same, 8);
+        // The pair of 9999910400 takes effect on 2099-12-31: not yet on 2099-06-01, so it is not here.
+        assert!(code_current_sql("pair_rows", "2099-06-01").is_err());
         Ok(())
     }
 }
