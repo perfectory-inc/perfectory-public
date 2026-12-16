@@ -1,11 +1,14 @@
 //! The public data API (root ADR-0655, domain 1): one service behind the edge, its first route the
-//! text search (root ADR-0657).
+//! text search (root ADR-0657), beside it the place, region and queryables routes.
 //!
 //! It runs in the search task beside Meilisearch and cloudflared and listens on the task's loopback
 //! only: the tunnel is its one way in. What it reads the task's init container leaves on the shared
 //! volume (`config/search-index.contract.json`'s `serving_files`).
 
 pub mod lot;
+pub mod places;
+mod queryables;
+pub mod regions;
 mod search;
 
 use std::{
@@ -21,10 +24,14 @@ use meilisearch_sdk::client::Client;
 use serde::Deserialize;
 use utoipa::OpenApi;
 
+pub use places::{Found, Place, PlaceVersion};
+pub use regions::{Level, Region, RegionsResponse};
 pub use search::{LotHit, NameHit, SearchGroup, SearchParams, SearchResponse};
 
 /// The index's one declaration, shared with the sync that fills it (root ADR-0657 §2).
 const INDEX_CONTRACT: &str = include_str!("../../../config/search-index.contract.json");
+/// The edge contract: where a parcel's baked document is served (root ADR-0147).
+const CONNECTIONS_CONTRACT: &str = include_str!("../../../config/r2-connections.contract.json");
 
 /// What the service reads of the index contract.
 #[derive(Debug, Deserialize)]
@@ -33,6 +40,8 @@ struct IndexContract {
     kinds: Vec<String>,
     serving_files: ServingFiles,
     parcels: ParcelCopy,
+    places: PlaceCopy,
+    regions: RegionCopy,
 }
 
 #[derive(Debug, Deserialize)]
@@ -44,6 +53,47 @@ struct ServingFiles {
 #[derive(Debug, Deserialize)]
 struct ParcelCopy {
     table: String,
+    unit: String,
+    status: String,
+}
+
+/// The registry tables of the copy the place routes read.
+#[derive(Debug, Deserialize)]
+pub struct PlaceCopy {
+    /// Every place's current row, by the registry contract's rule.
+    pub current_table: String,
+    /// Every version the registry appended.
+    pub versions_table: String,
+    /// The status of a place that became another.
+    pub redirected_status: String,
+}
+
+/// The region tables of the copy (root ADR-0655 E7).
+#[derive(Debug, Deserialize)]
+pub struct RegionCopy {
+    /// The regions in force with their names.
+    pub table: String,
+    /// The codes the code-current read model says moved, and where.
+    pub moves_table: String,
+    /// The status of a move that ends in one code.
+    pub current_status: String,
+}
+
+/// What the service reads of the edge contract: the parcel lane's host and document prefix.
+#[derive(Debug, Deserialize)]
+struct ConnectionsContract {
+    parcel_by_pnu_gateway: ParcelGateway,
+}
+
+#[derive(Debug, Deserialize)]
+struct ParcelGateway {
+    public_hostname: String,
+    request_path: GatewayPath,
+}
+
+#[derive(Debug, Deserialize)]
+struct GatewayPath {
+    prefix: String,
 }
 
 /// The service's settings.
@@ -68,6 +118,12 @@ pub struct AppState {
     kinds: Arc<[String]>,
     parcels: Option<Arc<Mutex<duckdb::Connection>>>,
     parcel_table: Arc<str>,
+    parcel_unit: Arc<str>,
+    parcel_status: Arc<str>,
+    places: Arc<PlaceCopy>,
+    regions: Arc<RegionCopy>,
+    document_base: Arc<str>,
+    queryables: Arc<[u8]>,
 }
 
 impl AppState {
@@ -98,15 +154,28 @@ impl AppState {
                 })?;
             Some(Arc::new(Mutex::new(connection)))
         } else {
-            tracing::warn!(path = %parcels_path.display(), "no parcel copy: lot numbers are not answered");
+            tracing::warn!(path = %parcels_path.display(), "no registry copy: lot numbers, places and regions are not answered");
             None
         };
+        let connections: ConnectionsContract = serde_json::from_str(CONNECTIONS_CONTRACT)
+            .context("config/r2-connections.contract.json has no parcel gateway")?;
+        let gateway = connections.parcel_by_pnu_gateway;
         Ok(Self {
             search,
             index: contract.index.into(),
             kinds: contract.kinds.into(),
             parcels,
             parcel_table: contract.parcels.table.into(),
+            parcel_unit: contract.parcels.unit.into(),
+            parcel_status: contract.parcels.status.into(),
+            places: Arc::new(contract.places),
+            regions: Arc::new(contract.regions),
+            document_base: format!(
+                "https://{}{}",
+                gateway.public_hostname, gateway.request_path.prefix
+            )
+            .into(),
+            queryables: queryables::document()?,
         })
     }
 }
@@ -116,6 +185,10 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/v1/search", get(search::search))
+        .route("/v1/places/{place_id}", get(places::place))
+        .route("/v1/places:lookup", get(places::lookup))
+        .route("/v1/queryables", get(queryables::queryables))
+        .route("/v1/regions", get(regions::regions))
         .with_state(state)
 }
 
@@ -123,8 +196,23 @@ pub fn router(state: AppState) -> Router {
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Perfectory data API", version = "1"),
-    paths(search::search),
-    components(schemas(SearchResponse, SearchGroup, NameHit, LotHit))
+    paths(
+        search::search,
+        places::place,
+        places::lookup,
+        queryables::queryables,
+        regions::regions
+    ),
+    components(schemas(
+        SearchResponse,
+        SearchGroup,
+        NameHit,
+        LotHit,
+        Place,
+        PlaceVersion,
+        RegionsResponse,
+        Region
+    ))
 )]
 struct DataApiDocument;
 

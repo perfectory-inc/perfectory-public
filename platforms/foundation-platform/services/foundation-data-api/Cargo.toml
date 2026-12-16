@@ -30,3 +30,7 @@ utoipa = { workspace = true }
 
 foundation-shared-kernel = { workspace = true }
 foundation-workspace-hack.workspace = true
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tower = { workspace = true }

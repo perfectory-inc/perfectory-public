@@ -1,0 +1,180 @@
+//! The place, lookup, region and queryables routes over a registry copy as the init leaves it
+//! (synthetic codes only).
+
+use std::error::Error;
+
+use axum::{
+    body::{to_bytes, Body},
+    http::{header, Request, StatusCode},
+    Router,
+};
+use foundation_data_api::{router, AppState, DataApiSettings};
+use tower::ServiceExt as _;
+
+type Outcome = Result<(), Box<dyn Error>>;
+
+/// A copy with two dongs and three parcels of the synthetic 시도 99: p1 current, p2 renumbered from
+/// an earlier code, p3 redirected to p1; region 9999920000 renumbered into 9999910000.
+fn service() -> Result<(Router, tempfile::TempDir), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("search.key"), "synthetic")?;
+    let copy = duckdb::Connection::open(dir.path().join("parcels.duckdb"))?;
+    copy.execute_batch(
+        "CREATE TABLE parcel_codes AS SELECT * FROM (VALUES \
+           ('9999910101100010000', 'p1'), ('9999910101100020000', 'p2')) AS t(pnu, place_id); \
+         CREATE TABLE place_current AS SELECT * FROM (VALUES \
+           ('parcel', '99', 'p1', 'current', '9999910101100010000', NULL, 3), \
+           ('parcel', '99', 'p2', 'current', '9999910101100020000', NULL, 2), \
+           ('parcel', '99', 'p3', 'redirected', NULL, 'p1', 4)) \
+           AS t(unit, scope, place_id, status, current_code, redirect_to, version_seq); \
+         CREATE TABLE place_versions AS SELECT * FROM (VALUES \
+           ('parcel', '99', 'p1', 3, 'current', '9999910101100010000', NULL, 'r1', '2026-12-01T00:00:00Z', false), \
+           ('parcel', '99', 'p2', 1, 'current', '9999910101100090000', NULL, 'r1', '2026-12-01T00:00:00Z', false), \
+           ('parcel', '99', 'p2', 2, 'current', '9999910101100020000', NULL, 'r2', '2026-12-02T00:00:00Z', false), \
+           ('parcel', '99', 'p3', 1, 'current', '9999910101100030000', NULL, 'r1', '2026-12-01T00:00:00Z', false), \
+           ('parcel', '99', 'p3', 4, 'redirected', NULL, 'p1', 'r2', '2026-12-02T00:00:00Z', false)) \
+           AS t(unit, scope, place_id, version_seq, status, current_code, redirect_to, release_id, published_at, removed); \
+         CREATE TABLE region_moves AS SELECT * FROM (VALUES \
+           ('9999920000', '9999910000', 'current'), ('9999930000', NULL, 'split')) \
+           AS t(code, current_code, status); \
+         CREATE TABLE regions AS SELECT * FROM (VALUES \
+           ('9900000000', '가상도', '가상도', 37.5, 126.5), \
+           ('9999900000', '가상시', '가상도 가상시', 37.5, 126.5), \
+           ('9999910000', '가동', '가상도 가상시 가동', NULL, NULL), \
+           ('9999910100', '가리', '가상도 가상시 가동 가리', NULL, NULL)) \
+           AS t(code, name, full_name, lat, lon);",
+    )?;
+    drop(copy);
+    let settings = DataApiSettings {
+        listen: "127.0.0.1:0".to_owned(),
+        search_url: "http://127.0.0.1:9".to_owned(),
+        serving_dir: dir.path().to_string_lossy().into_owned(),
+    };
+    Ok((router(AppState::open(&settings)?), dir))
+}
+
+async fn get(
+    app: &Router,
+    uri: &str,
+) -> Result<(StatusCode, Option<String>, serde_json::Value), Box<dyn Error>> {
+    let response = app
+        .clone()
+        .oneshot(Request::get(uri).body(Body::empty())?)
+        .await?;
+    let status = response.status();
+    let location = response
+        .headers()
+        .get(header::LOCATION)
+        .map(|value| value.to_str().map(str::to_owned))
+        .transpose()?;
+    let body = to_bytes(response.into_body(), 1 << 20).await?;
+    let json = if body.is_empty() {
+        serde_json::Value::Null
+    } else {
+        serde_json::from_slice(&body)?
+    };
+    Ok((status, location, json))
+}
+
+#[tokio::test]
+async fn a_place_answers_with_its_code_history_and_its_document() -> Outcome {
+    let (app, _dir) = service()?;
+    let (status, _, place) = get(&app, "/v1/places/p2").await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(place["current_code"], "9999910101100020000");
+    let codes: Vec<&str> = place["history"]
+        .as_array()
+        .ok_or("no history")?
+        .iter()
+        .filter_map(|version| version["code"].as_str())
+        .collect();
+    assert_eq!(codes, ["9999910101100090000", "9999910101100020000"]);
+    assert!(place["document"]
+        .as_str()
+        .ok_or("no document")?
+        .ends_with("/9999910101100020000"));
+    let (status, _, redirected) = get(&app, "/v1/places/p3").await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(redirected["redirect_to"], "p1");
+    assert!(redirected["document"].is_null());
+    assert_eq!(get(&app, "/v1/places/none").await?.0, StatusCode::NOT_FOUND);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_pnu_leads_to_its_place_and_a_redirected_one_to_the_place_it_became() -> Outcome {
+    let (app, _dir) = service()?;
+    let now = get(&app, "/v1/places:lookup?pnu=9999910101100010000").await?;
+    assert_eq!(
+        (now.0, now.1.as_deref()),
+        (StatusCode::SEE_OTHER, Some("/v1/places/p1"))
+    );
+    let earlier = get(&app, "/v1/places:lookup?pnu=9999910101100090000").await?;
+    assert_eq!(
+        (earlier.0, earlier.1.as_deref()),
+        (StatusCode::SEE_OTHER, Some("/v1/places/p2"))
+    );
+    let moved = get(&app, "/v1/places:lookup?pnu=9999910101100030000").await?;
+    assert_eq!(
+        (moved.0, moved.1.as_deref()),
+        (StatusCode::MOVED_PERMANENTLY, Some("/v1/places/p1"))
+    );
+    assert_eq!(
+        get(&app, "/v1/places:lookup?pnu=9999910101100040000")
+            .await?
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        get(&app, "/v1/places:lookup?pnu=12").await?.0,
+        StatusCode::BAD_REQUEST
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn regions_list_children_and_follow_a_renumbered_parent() -> Outcome {
+    let (app, _dir) = service()?;
+    let (status, _, top) = get(&app, "/v1/regions").await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(top["regions"][0]["code"], "99");
+    let (_, _, sigungu) = get(&app, "/v1/regions?parent=99").await?;
+    assert_eq!(sigungu["regions"][0]["code"], "99999");
+    let (_, _, dongs) = get(&app, "/v1/regions?parent=99999").await?;
+    assert_eq!(dongs["regions"][0]["code"], "99999100");
+    assert_eq!(dongs["regions"].as_array().ok_or("no list")?.len(), 1);
+    let (status, _, ri) = get(&app, "/v1/regions?parent=99999200").await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(ri["resolved_parent"], "99999100");
+    assert_eq!(ri["regions"][0]["code"], "9999910100");
+    assert_eq!(
+        get(&app, "/v1/regions?parent=99999300").await?.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        get(&app, "/v1/regions?parent=98").await?.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        get(&app, "/v1/regions?parent=999").await?.0,
+        StatusCode::BAD_REQUEST
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_queryables_are_a_json_schema() -> Outcome {
+    let (app, _dir) = service()?;
+    let response = app
+        .oneshot(Request::get("/v1/queryables").body(Body::empty())?)
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .map(|value| value.as_bytes()),
+        Some(b"application/schema+json".as_slice())
+    );
+    Ok(())
+}

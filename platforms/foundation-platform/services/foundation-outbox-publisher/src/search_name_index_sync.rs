@@ -64,6 +64,8 @@ struct IndexContract {
     search_only_uid: String,
     serving_files: ServingFiles,
     parcels: ParcelCopy,
+    places: PlaceCopy,
+    regions: RegionCopy,
     settings: Settings,
 }
 
@@ -81,6 +83,25 @@ struct ParcelCopy {
     unit: String,
     status: String,
     table: String,
+}
+
+/// The registry tables the copy also holds for the place routes: every place's current row of the
+/// scope and every version the registry appended (its code history).
+#[derive(Debug, Deserialize)]
+struct PlaceCopy {
+    current_table: String,
+    versions_table: String,
+}
+
+/// The regions the copy holds (root ADR-0655 E7): the index table's region names nationwide, less the
+/// codes the code-current read model (SSOT item 1) says moved, and those moves.
+#[derive(Debug, Deserialize)]
+struct RegionCopy {
+    kind: String,
+    codes: String,
+    current_status: String,
+    table: String,
+    moves_table: String,
 }
 
 /// What the sync index remembers: the table's commit the index holds, over which 시도.
@@ -253,12 +274,16 @@ fn removed_keys(
         .collect())
 }
 
-/// Writes the registry's current parcel codes of `scope` at `head`, sorted by code, into a fresh
-/// `DuckDB` file at `path` (written aside and renamed, so the service never opens half a file).
+/// Writes the domain-1 service's copy into a fresh `DuckDB` file at `path` (written aside and
+/// renamed, so the service never opens half a file): of the registry at `head` and `scope`, the
+/// current parcel codes sorted by code, every place's current row and every version; of the
+/// index table's names already read (`search_versions`), the regions in force nationwide less the
+/// codes the code-current table at `codes_head` says moved, and those moves. Every current row is
+/// the table contract's rule.
 fn write_parcel_copy(
     connection: &Connection,
     contract: &IndexContract,
-    head: i64,
+    (head, codes_head): (i64, i64),
     scope: &[String],
     path: &Path,
 ) -> anyhow::Result<usize> {
@@ -290,6 +315,28 @@ fn write_parcel_copy(
             CURRENT_ROWS_FILTER,
             &format!("unit = '{}'{scoped}", copy.unit),
         );
+    let place_current = template
+        .replace(
+            CURRENT_ROWS_COLUMNS,
+            "unit, scope, place_id, status, current_code, redirect_to, version_seq",
+        )
+        .replace(CURRENT_ROWS_SOURCE, &source)
+        .replace(CURRENT_ROWS_FILTER, &format!("TRUE{scoped}"));
+    let regions = &contract.regions;
+    let codes_pinned = table_at(
+        &regions.codes,
+        lakehouse_infrastructure::SnapshotPin::head(codes_head),
+    )?;
+    let codes = with_contract_columns(connection, table_contract(&regions.codes)?, &codes_pinned)?;
+    let names = table_contract(&contract.table)?
+        .current_rows_sql_template()
+        .with_context(|| format!("{} keeps no versions per key", contract.table))?
+        .replace(
+            CURRENT_ROWS_COLUMNS,
+            "legal_dong_code, name, display_name, lat, lon",
+        )
+        .replace(CURRENT_ROWS_SOURCE, "search_versions")
+        .replace(CURRENT_ROWS_FILTER, &format!("kind = '{}'", regions.kind));
     let aside = path.with_extension("next");
     let _ = std::fs::remove_file(&aside);
     let aside_sql = aside.to_string_lossy().replace('\'', "''");
@@ -298,9 +345,33 @@ fn write_parcel_copy(
          CREATE TABLE parcel_copy.{table} AS \
            SELECT current_code AS pnu, place_id FROM ({current}) \
            WHERE status = '{status}' AND current_code IS NOT NULL ORDER BY pnu; \
+         CREATE TABLE parcel_copy.{place_current_table} AS \
+           SELECT unit, scope, place_id, status, current_code, redirect_to, version_seq \
+           FROM ({place_current}) ORDER BY place_id; \
+         CREATE TABLE parcel_copy.{versions_table} AS \
+           SELECT unit, scope, place_id, version_seq, status, current_code, redirect_to, release_id, \
+                  strftime(published_at_utc, '%Y-%m-%dT%H:%M:%SZ') AS published_at, \
+                  coalesce(row_state = 'removed', false) AS removed \
+           FROM {source} WHERE TRUE{scoped} ORDER BY place_id, version_seq; \
+         CREATE OR REPLACE TEMP TABLE serving_region_moves AS \
+           SELECT code, current_code, status FROM {codes} \
+           WHERE status <> '{in_force}' OR current_code IS DISTINCT FROM code; \
+         CREATE TABLE parcel_copy.{moves_table} AS \
+           SELECT * FROM serving_region_moves ORDER BY code; \
+         CREATE TABLE parcel_copy.{regions_table} AS \
+           SELECT n.legal_dong_code AS code, n.name, n.display_name AS full_name, n.lat, n.lon \
+           FROM ({names}) n \
+           WHERE n.legal_dong_code IS NOT NULL \
+             AND NOT EXISTS (SELECT 1 FROM serving_region_moves m WHERE m.code = n.legal_dong_code) \
+           ORDER BY code; \
          DETACH parcel_copy;",
         table = copy.table,
         status = copy.status,
+        place_current_table = contract.places.current_table,
+        versions_table = contract.places.versions_table,
+        in_force = regions.current_status,
+        moves_table = regions.moves_table,
+        regions_table = regions.table,
     ))?;
     let rows: i64 = {
         let check = Connection::open(&aside)?;
@@ -392,7 +463,7 @@ fn plan(
     head: i64,
     scope: &[String],
     held: Option<&SyncState>,
-    parcel_copy: Option<(&Path, i64)>,
+    parcel_copy: Option<(&Path, (i64, i64))>,
 ) -> anyhow::Result<(i64, Plan, usize, Option<usize>)> {
     let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
     let duck = DuckDbParquetStage::open_reading_lakehouse(&work, &LakehouseRead::from_env()?)?;
@@ -433,9 +504,7 @@ fn plan(
         None => Plan::Rebuild { current: whole },
     };
     let parcels = parcel_copy
-        .map(|(path, registry_head)| {
-            write_parcel_copy(connection, contract, registry_head, scope, path)
-        })
+        .map(|(path, heads)| write_parcel_copy(connection, contract, heads, scope, path))
         .transpose()?;
     Ok((head_seq, plan, expected, parcels))
 }
@@ -516,13 +585,26 @@ pub async fn run() -> anyhow::Result<()> {
         Some(dir) => {
             let registry = &contract.parcels.registry;
             let registry_head = catalog
-                .load_input_pin(foundation_publisher_core::lakehouse_catalog::contract_table(registry)?)
+                .load_input_pin(
+                    foundation_publisher_core::lakehouse_catalog::contract_table(registry)?,
+                )
                 .await?
                 .with_context(|| format!("{registry} does not exist"))?
                 .with_context(|| {
                     format!("{registry} holds no snapshot to copy parcel codes from")
                 })?;
-            Some((dir.join(&contract.serving_files.parcels), registry_head))
+            let codes = &contract.regions.codes;
+            let codes_head = catalog
+                .load_input_pin(
+                    foundation_publisher_core::lakehouse_catalog::contract_table(codes)?,
+                )
+                .await?
+                .with_context(|| format!("{codes} does not exist"))?
+                .with_context(|| format!("{codes} holds no snapshot to copy region moves from"))?;
+            Some((
+                dir.join(&contract.serving_files.parcels),
+                (registry_head, codes_head),
+            ))
         }
         None => None,
     };
@@ -533,7 +615,7 @@ pub async fn run() -> anyhow::Result<()> {
         held.as_ref(),
         parcel_copy
             .as_ref()
-            .map(|(path, registry_head)| (path.as_path(), *registry_head)),
+            .map(|(path, heads)| (path.as_path(), *heads)),
     )?;
     let index = client.index(&contract.index);
     let (mode, upserted, deleted) = match plan {

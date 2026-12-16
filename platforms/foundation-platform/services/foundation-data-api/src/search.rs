@@ -132,7 +132,7 @@ impl From<NameDocument> for NameHit {
 }
 
 /// A refusal, as JSON.
-pub struct Refusal(StatusCode, String);
+pub struct Refusal(pub(crate) StatusCode, pub(crate) String);
 
 impl IntoResponse for Refusal {
     fn into_response(self) -> Response {
