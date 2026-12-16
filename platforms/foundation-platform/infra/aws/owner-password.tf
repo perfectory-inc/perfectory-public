@@ -31,7 +31,6 @@ removed {
 }
 
 resource "aws_ecs_task_definition" "owner_password" {
-  count                    = local.identity_runs ? 1 : 0
   family                   = "perfectory-platform-identity-owner-password"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
@@ -73,10 +72,13 @@ resource "aws_ecs_task_definition" "owner_password" {
       logConfiguration = local.identity_logs
     },
   ])
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }
 
 resource "terraform_data" "owner_password" {
-  count = local.identity_runs ? 1 : 0
   triggers_replace = {
     step = "signed-in"
   }
@@ -99,9 +101,13 @@ resource "terraform_data" "owner_password" {
       printf 'owner password: the owner signed in on AWS; key %s is scheduled for deletion and its alias is gone\n' "$key"
     EOT
     environment = merge(local.identity_run_environment, {
-      TASK_DEFINITION = "${aws_ecs_task_definition.owner_password[0].family}:${aws_ecs_task_definition.owner_password[0].revision}"
+      TASK_DEFINITION = "${aws_ecs_task_definition.owner_password.family}:${aws_ecs_task_definition.owner_password.revision}"
       KEY_ALIAS       = local.owner_password_key_alias
     })
   }
   depends_on = [terraform_data.identity_config, aws_iam_role_policy.identity_execution]
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }

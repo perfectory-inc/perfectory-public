@@ -93,7 +93,7 @@ class TheConsoleCutover(unittest.TestCase):
             self.assertIn("local.staff_cutover", references(body(address)), address)
         definitions = body("aws_ecs_task_definition.staff")["container_definitions"]
         self.assertIn("local.staff_cutover ? [", definitions)
-        self.assertIn('{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.staff_tunnel[0].arn }', definitions)
+        self.assertIn('{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.staff_tunnel.arn }', definitions)
         self.assertIn("aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn", definitions)
 
     def test_the_one_time_wait_for_the_first_mint_is_gone(self) -> None:

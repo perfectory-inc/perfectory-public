@@ -96,7 +96,6 @@ resource "aws_ecs_task_definition" "audit_ledger" {
 }
 
 resource "terraform_data" "audit_ledger" {
-  count = local.audit_ledger_export != null && local.audit_ledger_sha256 != null ? 1 : 0
   triggers_replace = {
     export = local.audit_ledger_export
     sha256 = local.audit_ledger_sha256
@@ -107,4 +106,8 @@ resource "terraform_data" "audit_ledger" {
     environment = local.one_off_run_environment.audit_ledger
   }
   depends_on = [terraform_data.database_migrate, aws_iam_role_policy.audit_ledger, aws_iam_role_policy.one_off_execution]
+
+  lifecycle {
+    enabled = local.audit_ledger_export != null && local.audit_ledger_sha256 != null
+  }
 }

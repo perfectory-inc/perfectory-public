@@ -97,7 +97,7 @@ class TheRestore(unittest.TestCase):
         self.assertRegex(body("local.audit_ledger_export"), r"^\d{4}-\d{2}-\d{2}-audit-ledger$")
         self.assertRegex(body("local.audit_ledger_sha256"), r"^[0-9a-f]{64}$")
         run = body("terraform_data.audit_ledger")
-        self.assertEqual(run["count"], "${local.audit_ledger_export != null && local.audit_ledger_sha256 != null ? 1 : 0}")
+        self.assertEqual(run["lifecycle"][0]["enabled"], "${local.audit_ledger_export != null && local.audit_ledger_sha256 != null}")
         self.assertEqual(run["triggers_replace"], {"export": "${local.audit_ledger_export}",
                                                    "sha256": "${local.audit_ledger_sha256}"})
         self.assertIn("${terraform_data.database_migrate}", run["depends_on"])

@@ -213,10 +213,13 @@ resource "aws_iam_role_policy" "identity_execution" {
 }
 
 resource "aws_iam_role" "identity_setup" {
-  count                = local.identity_runs ? 1 : 0
   name                 = "perfectory-platform-identity-setup"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }
 
 data "aws_iam_policy_document" "identity_setup" {
@@ -228,17 +231,23 @@ data "aws_iam_policy_document" "identity_setup" {
 }
 
 resource "aws_iam_role_policy" "identity_setup" {
-  count  = local.identity_runs ? 1 : 0
   name   = "identity-setup"
-  role   = aws_iam_role.identity_setup[0].id
+  role   = aws_iam_role.identity_setup.id
   policy = data.aws_iam_policy_document.identity_setup.json
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }
 
 resource "aws_iam_role" "identity_service" {
-  count                = local.identity_runs ? 1 : 0
   name                 = "perfectory-platform-identity"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }
 
 data "aws_iam_policy_document" "identity_service" {
@@ -255,23 +264,25 @@ data "aws_iam_policy_document" "identity_service" {
 }
 
 resource "aws_iam_role_policy" "identity_service" {
-  count  = local.identity_runs ? 1 : 0
   name   = "identity"
-  role   = aws_iam_role.identity_service[0].id
+  role   = aws_iam_role.identity_service.id
   policy = data.aws_iam_policy_document.identity_service.json
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }
 
 # Zitadel's setup (see the top): init, setup, then the first tokens into their secret. Each step after the one before
 # exited 0; only the last is essential (ECS: SUCCESS cannot be the condition on an essential container).
 resource "aws_ecs_task_definition" "identity_setup" {
-  count                    = local.identity_runs ? 1 : 0
   family                   = "perfectory-platform-identity-setup"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = local.identity_service.size.cpu
   memory                   = local.identity_service.size.memory
   execution_role_arn       = aws_iam_role.identity_execution["setup"].arn
-  task_role_arn            = aws_iam_role.identity_setup[0].arn
+  task_role_arn            = aws_iam_role.identity_setup.arn
   runtime_platform {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
@@ -345,6 +356,10 @@ resource "aws_ecs_task_definition" "identity_setup" {
     aws_secretsmanager_secret_version.identity_database,
     aws_secretsmanager_secret_version.identity_owner,
   ]
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }
 
 locals {
@@ -375,7 +390,6 @@ locals {
 }
 
 resource "aws_ecs_task_definition" "identity_migrate" {
-  count                    = local.identity_runs ? 1 : 0
   family                   = "perfectory-platform-identity-migrate"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
@@ -406,32 +420,42 @@ resource "aws_ecs_task_definition" "identity_migrate" {
     logConfiguration = local.identity_logs
   }, index == 0 ? {} : { dependsOn = [{ containerName = local.identity_migrate_steps[index - 1].name, condition = "SUCCESS" }] })])
   depends_on = [aws_secretsmanager_secret_version.identity_database]
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }
 
 resource "terraform_data" "identity_setup" {
-  count = local.identity_runs ? 1 : 0
   triggers_replace = {
-    definition = aws_ecs_task_definition.identity_setup[0].revision
+    definition = aws_ecs_task_definition.identity_setup.revision
   }
   provisioner "local-exec" {
     interpreter = ["bash"]
     command     = "${path.module}/pre-deploy.sh"
-    environment = merge(local.identity_run_environment, { TASK_DEFINITION = "${aws_ecs_task_definition.identity_setup[0].family}:${aws_ecs_task_definition.identity_setup[0].revision}" })
+    environment = merge(local.identity_run_environment, { TASK_DEFINITION = "${aws_ecs_task_definition.identity_setup.family}:${aws_ecs_task_definition.identity_setup.revision}" })
   }
   depends_on = [terraform_data.database_bootstrap, aws_iam_role_policy.identity_setup, aws_iam_role_policy.identity_execution]
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }
 
 resource "terraform_data" "identity_migrate" {
-  count = local.identity_runs ? 1 : 0
   triggers_replace = {
-    definition = aws_ecs_task_definition.identity_migrate[0].revision
+    definition = aws_ecs_task_definition.identity_migrate.revision
   }
   provisioner "local-exec" {
     interpreter = ["bash"]
     command     = "${path.module}/pre-deploy.sh"
-    environment = merge(local.identity_run_environment, { TASK_DEFINITION = "${aws_ecs_task_definition.identity_migrate[0].family}:${aws_ecs_task_definition.identity_migrate[0].revision}" })
+    environment = merge(local.identity_run_environment, { TASK_DEFINITION = "${aws_ecs_task_definition.identity_migrate.family}:${aws_ecs_task_definition.identity_migrate.revision}" })
   }
   depends_on = [terraform_data.database_bootstrap, aws_iam_role_policy.identity_execution]
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }
 
 locals {
@@ -448,14 +472,13 @@ locals {
 
 # The service's task: Zitadel, Login V2 (which calls Zitadel in the task under the issuer's name) and cloudflared.
 resource "aws_ecs_task_definition" "identity" {
-  count                    = local.identity_runs ? 1 : 0
   family                   = local.identity_service.name
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = local.identity_service.size.cpu
   memory                   = local.identity_service.size.memory
   execution_role_arn       = aws_iam_role.identity_execution["service"].arn
-  task_role_arn            = aws_iam_role.identity_service[0].arn
+  task_role_arn            = aws_iam_role.identity_service.arn
   runtime_platform {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
@@ -512,13 +535,16 @@ resource "aws_ecs_task_definition" "identity" {
       logConfiguration = local.identity_logs
     },
   ])
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }
 
 resource "aws_ecs_service" "identity" {
-  count                              = local.identity_runs ? 1 : 0
   name                               = local.identity_service.name
   cluster                            = aws_ecs_cluster.platform.id
-  task_definition                    = aws_ecs_task_definition.identity[0].arn
+  task_definition                    = aws_ecs_task_definition.identity.arn
   desired_count                      = local.identity_service.scaling.min_tasks
   launch_type                        = local.identity_service.capacity_provider == "FARGATE" ? "FARGATE" : null
   platform_version                   = "LATEST"
@@ -554,6 +580,7 @@ resource "aws_ecs_service" "identity" {
   # It starts at its scaling's minimum; then Application Auto Scaling sets the count within the contract's bounds
   # (autoscaling.tf), so no apply resets it.
   lifecycle {
+    enabled        = local.identity_runs
     ignore_changes = [desired_count]
   }
 }

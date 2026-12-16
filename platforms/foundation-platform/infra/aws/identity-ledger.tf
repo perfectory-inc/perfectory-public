@@ -34,10 +34,13 @@ locals {
 }
 
 resource "aws_iam_role" "identity_ledger" {
-  count                = local.identity_runs ? 1 : 0
   name                 = "perfectory-platform-identity-ledger"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }
 
 # The fetch of every ledger's export (ledger_dump.py): the ledger import's alias of the credential vendor, read-only on
@@ -51,20 +54,22 @@ data "aws_iam_policy_document" "ledger_dump_fetch" {
 }
 
 resource "aws_iam_role_policy" "identity_ledger" {
-  count  = local.identity_runs ? 1 : 0
   name   = "identity-ledger"
-  role   = aws_iam_role.identity_ledger[0].id
+  role   = aws_iam_role.identity_ledger.id
   policy = data.aws_iam_policy_document.ledger_dump_fetch.json
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }
 
 resource "aws_ecs_task_definition" "identity_ledger" {
-  count                    = local.identity_runs ? 1 : 0
   family                   = "perfectory-platform-identity-ledger"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = 256
   memory                   = 1024
-  task_role_arn            = aws_iam_role.identity_ledger[0].arn
+  task_role_arn            = aws_iam_role.identity_ledger.arn
   execution_role_arn       = aws_iam_role.identity_execution["ledger"].arn
   runtime_platform {
     cpu_architecture        = "ARM64"
@@ -109,10 +114,13 @@ resource "aws_ecs_task_definition" "identity_ledger" {
       logConfiguration = local.identity_logs
     },
   ])
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }
 
 resource "terraform_data" "identity_ledger" {
-  count = local.identity_runs && local.identity_ledger_export != null && local.identity_ledger_sha256 != null ? 1 : 0
   # And once more for a pinned correction: a ledger already restored takes the restore's check branch, which re-links
   # only a staff member linked to no user and appends that change to the outbox. Not every configuration run: the
   # service's own rows grow after the move, and the check counts the export's.
@@ -124,7 +132,11 @@ resource "terraform_data" "identity_ledger" {
   provisioner "local-exec" {
     interpreter = ["bash"]
     command     = "${path.module}/pre-deploy.sh"
-    environment = merge(local.identity_run_environment, { TASK_DEFINITION = "${aws_ecs_task_definition.identity_ledger[0].family}:${aws_ecs_task_definition.identity_ledger[0].revision}" })
+    environment = merge(local.identity_run_environment, { TASK_DEFINITION = "${aws_ecs_task_definition.identity_ledger.family}:${aws_ecs_task_definition.identity_ledger.revision}" })
   }
   depends_on = [terraform_data.identity_migrate, terraform_data.identity_config, aws_iam_role_policy.identity_ledger, aws_iam_role_policy.identity_execution]
+
+  lifecycle {
+    enabled = local.identity_runs && local.identity_ledger_export != null && local.identity_ledger_sha256 != null
+  }
 }

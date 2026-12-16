@@ -50,7 +50,7 @@ run "the_owner_is_found_at_the_org_domain" {
     error_message = "Zitadel's mail goes to SES's SMTP endpoint on 587 with STARTTLS, as the contract's sender"
   }
   assert {
-    condition     = length(terraform_data.smtp_test) == 1
+    condition     = terraform_data.smtp_test != null
     error_message = "one test mail goes to the owner when the mail settings change"
   }
   assert {

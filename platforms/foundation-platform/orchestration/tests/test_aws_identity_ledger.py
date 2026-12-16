@@ -180,8 +180,8 @@ class TheRestoreOnAws(unittest.TestCase):
         self.assertRegex(body("local.identity_ledger_export"), r"^\d{4}-\d{2}-\d{2}-identity-ledger$")
         self.assertRegex(body("local.identity_ledger_sha256"), r"^[0-9a-f]{64}$")
         run = body("terraform_data.identity_ledger")
-        self.assertEqual(run["count"], "${local.identity_runs && local.identity_ledger_export != null && "
-                                       "local.identity_ledger_sha256 != null ? 1 : 0}")
+        self.assertEqual(run["lifecycle"][0]["enabled"], "${local.identity_runs && local.identity_ledger_export != null && "
+                                                        "local.identity_ledger_sha256 != null}")
         # Once more for the pinned correction (2026-12-10), never per configuration run: the service's rows grow.
         self.assertEqual(body("local.identity_ledger_correction"), "2026-12-10-owner-subject")
         self.assertEqual(run["triggers_replace"], {"export": "${local.identity_ledger_export}",

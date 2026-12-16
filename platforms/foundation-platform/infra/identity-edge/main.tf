@@ -144,7 +144,6 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "identity" {
 
 # The issuer's name resolves to the tunnel only once the service serves (contract identity.serving).
 resource "cloudflare_dns_record" "issuer" {
-  count   = local.identity.serving ? 1 : 0
   zone_id = data.cloudflare_zone.issuer.zone_id
   name    = local.hostname
   type    = "CNAME"
@@ -152,6 +151,10 @@ resource "cloudflare_dns_record" "issuer" {
   proxied = true
   ttl     = 1
   comment = "Identity (Zitadel) tunnel, W130"
+
+  lifecycle {
+    enabled = local.identity.serving
+  }
 }
 
 resource "cloudflare_ruleset" "identity_rate_limit" {
