@@ -50,6 +50,7 @@ mod real_transaction;
 mod real_transaction_region_stats;
 mod real_transaction_rejected;
 mod registered_factory;
+mod search_name;
 mod unit_official_price;
 mod unit_price_panel;
 
@@ -189,5 +190,6 @@ pub use lakehouse_run_summary::{
 };
 pub use place_link::{GOLD_PLACE_BUILDING_PANEL, GOLD_PLACE_LAND_PANEL, GOLD_PLACE_LINK};
 pub use real_estate_broker::{SILVER_REAL_ESTATE_BROKER_MEMBER, SILVER_REAL_ESTATE_BROKER_OFFICE};
+pub use search_name::GOLD_SEARCH_NAME;
 pub use unit_official_price::{SILVER_UNIT_OFFICIAL_PRICE, SILVER_UNIT_OFFICIAL_PRICE_VERSIONS};
 pub use unit_price_panel::GOLD_UNIT_PRICE_PANEL;

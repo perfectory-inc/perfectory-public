@@ -349,8 +349,21 @@ pub(crate) const COMPLEX_BOUNDARY_BUILD: KindBuild = KindBuild {
     },
 };
 
+/// The names text search serves (root ADR-0657 §1): one partition, keyed by the name. The search
+/// index's sync reads its appended rows; nothing is replaced, so no takeover compares it.
+pub(crate) const SEARCH_NAME_BUILD: KindBuild = KindBuild {
+    table: search_name_stage::TABLE,
+    lane: Serves::Table(search_name_stage::TABLE),
+    replaced: search_name_stage::TABLE,
+    job: "build-search-name-versions",
+    partitioning: Partitioning::Whole {
+        stage: &search_name_stage::SEARCH_NAMES,
+        sido_column: Some("sido"),
+    },
+};
+
 /// Every lane the driver builds, by its command (`describe-checks` answers for them).
-pub(crate) const KIND_BUILDS: [&KindBuild; 25] = [
+pub(crate) const KIND_BUILDS: [&KindBuild; 26] = [
     &REGISTER_MASTERS_BUILD,
     &DEMOLITIONS_BUILD,
     &ENERGY_BUILD,
@@ -376,4 +389,5 @@ pub(crate) const KIND_BUILDS: [&KindBuild; 25] = [
     &COMPLEX_CATALOG_BUILD,
     &ADMINISTRATIVE_BOUNDARY_BUILD,
     &COMPLEX_BOUNDARY_BUILD,
+    &SEARCH_NAME_BUILD,
 ];

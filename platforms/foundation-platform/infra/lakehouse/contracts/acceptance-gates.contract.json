@@ -280,6 +280,7 @@
           "gold.parcel_sub_parcel",
           "gold.parcel_transfer_history",
           "gold.parcel_zoning",
+          "gold.search_name",
           "gold.unit_official_price"
         ],
         "keyedBy": "table",

@@ -110,6 +110,10 @@ fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
             "build-industrial-complex-boundary-versions",
             Command::BuildIndustrialComplexBoundaryVersions,
         ),
+        (
+            "build-search-name-versions",
+            Command::BuildSearchNameVersions,
+        ),
         ("run-map-edit-fold", Command::RunMapEditFold),
     ] {
         assert_eq!(

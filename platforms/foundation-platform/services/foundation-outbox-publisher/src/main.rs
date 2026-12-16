@@ -501,6 +501,8 @@ enum Command {
     BuildAdministrativeBoundaryVersions,
     #[command(name = "build-industrial-complex-boundary-versions")]
     BuildIndustrialComplexBoundaryVersions,
+    #[command(name = "build-search-name-versions")]
+    BuildSearchNameVersions,
     #[command(name = "build-parcel-public-auction-versions")]
     BuildParcelPublicAuctionVersions,
     #[command(name = "build-unit-price-versions")]
@@ -1132,6 +1134,9 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         )),
         Command::BuildIndustrialComplexBoundaryVersions => Box::pin(kind_versions_build::run(
             &kind_versions_build::COMPLEX_BOUNDARY_BUILD,
+        )),
+        Command::BuildSearchNameVersions => Box::pin(kind_versions_build::run(
+            &kind_versions_build::SEARCH_NAME_BUILD,
         )),
         Command::BuildParcelFactoriesVersions => {
             Box::pin(kind_versions_build::run(&kind_versions_build::FACTORIES_BUILD))

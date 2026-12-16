@@ -1,0 +1,122 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "search-name",
+  "aws_jobs": [
+    {
+      "id": "gold_search_name_versions_build",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "The names text search serves (root ADR-0657 §1, ADR-0655 E6; publisher build-search-name-versions through run-gold-versions): gold.search_name, one row a name — each industrial complex with the words said for it, each 법정동 of the newest code list at its level, each company of the factories' Gold on its parcel with its place id — and the centre of its served boundary, each source read at its pin by its contract's current rows. DuckDB inside the publisher builds the whole table in one pass and the shared whole-table build appends the names whose digest moved and a removal marker for a name that left, one commit. Its one reader is the search index's sync (root ADR-0657 §2).",
+      "pipeline_graph_edges": [
+        "gold-complex-catalog-versions-to-gold-search-name",
+        "gold-industrial-complex-boundary-served-versions-to-gold-search-name",
+        "gold-administrative-boundary-served-versions-to-gold-search-name",
+        "reference-legal-dong-code-snapshot-to-gold-search-name",
+        "gold-parcel-factories-versions-to-gold-search-name"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333)."
+      }
+    }
+  ],
+  "assets": [
+    {
+      "id": "gold-search-name",
+      "type": "gold_table",
+      "title": "검색 이름(판을 쌓는 표)",
+      "description": "루트 ADR-0657 §1(ADR-0655 E6): 텍스트 검색이 내주는 이름을 이름마다 한 줄로 모은다 — 산단(공단·산단 별칭), 가장 새 법정동 판의 시도·시군구·읍면동·리, 공장 등록의 회사(필지의 place_id 와 함께), 경계 중심점 좌표. 열쇠는 name_id(종류:원천 열쇠)다. 내용이 바뀐 이름만 덧붙이고 사라진 이름은 removed 표시를 덧붙인다. 읽는 쪽은 검색 색인 동기화뿐이다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/search_name_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "table_name": "gold.search_name",
+      "runtime_bindings": [
+        {
+          "kind": "lakehouse_contract",
+          "value": "gold.search_name"
+        }
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
+      "id": "search-name-index",
+      "type": "serving_surface",
+      "status": "planned",
+      "owner": "foundation-platform",
+      "title": "텍스트 검색 색인(Meilisearch)",
+      "description": "루트 ADR-0657 §2·§3: gold.search_name 의 바뀐 이름만 Meilisearch 색인에 옮기는 Dagster 자산 search/name_index 와, 도메인 1 서비스의 GET /v1/search 가 그 색인을 묻는다. 얇은 조각은 인천(28)부터.",
+      "blocking_reason": "The sync asset and the always-on search task land in the next slices of root ADR-0657.",
+      "target_state": "search/name_index applies each commit of gold.search_name to the index, and GET /v1/search answers from it.",
+      "evidence_refs": [
+        "docs/adr/0657-text-search-moves-only-changed-names-from-one-versions-table-to-meilisearch-by-one-dagster-asset-and-answers-lot-numbers-by-pnu-prefix.md"
+      ],
+      "surface_kind": "api"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "gold-complex-catalog-versions",
+      "to": "gold-search-name",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/search_name_stage.rs"
+      ],
+      "description": "산단마다 현재 행의 이름·시도·시군구(현재 코드)를 이름 한 줄로 읽는다. 이름이 산업단지로 끝나면 공단·산단으로 부르는 말을 별칭으로 더한다."
+    },
+    {
+      "from": "gold-industrial-complex-boundary-served-versions",
+      "to": "gold-search-name",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/search_name_stage.rs"
+      ],
+      "description": "산단 경계의 현재 행 중심점을 그 산단 이름의 좌표로 쓴다."
+    },
+    {
+      "from": "gold-administrative-boundary-served-versions",
+      "to": "gold-search-name",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/search_name_stage.rs"
+      ],
+      "description": "시도·시군구·읍면동 경계의 현재 행 중심점을 그 법정동 이름의 좌표로 쓴다(리는 그 읍면동의 중심)."
+    },
+    {
+      "from": "reference-legal-dong-code-snapshot",
+      "to": "gold-search-name",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/search_name_stage.rs"
+      ],
+      "description": "가장 새 법정동 판의 존재 코드마다 이름 한 줄을 만든다(시도·시군구·읍면동·리)."
+    },
+    {
+      "from": "gold-parcel-factories-versions",
+      "to": "gold-search-name",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/search_name_stage.rs"
+      ],
+      "description": "필지마다 현재 행의 공장 기록에서 회사 하나를 이름 한 줄로 만들고 그 필지의 place_id 를 싣는다."
+    },
+    {
+      "from": "gold-search-name",
+      "to": "search-name-index",
+      "relation": "feeds",
+      "status": "planned",
+      "via": [
+        "docs/adr/0657-text-search-moves-only-changed-names-from-one-versions-table-to-meilisearch-by-one-dagster-asset-and-answers-lot-numbers-by-pnu-prefix.md"
+      ],
+      "description": "동기화가 마지막으로 적용한 version_seq 뒤에 덧붙은 행만 읽어 바뀐 이름은 덧붙이기·바꾸기, removed 표시는 지우기로 색인에 옮긴다."
+    }
+  ]
+}

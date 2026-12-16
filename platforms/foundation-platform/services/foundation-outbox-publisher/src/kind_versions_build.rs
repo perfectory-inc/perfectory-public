@@ -53,6 +53,7 @@ use foundation_publisher_silver::{
     real_transaction_versions_stage::REAL_TRANSACTION,
     record_kind_stage::{DEMOLITIONS, REGISTER_MASTERS},
     regulation_zone_stage::REGULATION_ZONES,
+    search_name_stage,
     unit_price_stage::UNIT_PRICE,
     whole_table_stage::WholeTableStage,
 };

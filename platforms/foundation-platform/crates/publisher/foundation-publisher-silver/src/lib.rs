@@ -191,6 +191,8 @@ pub mod place_link_stage;
 /// The register kinds' Gold in `DuckDB`: 총괄표제부, 철거·멸실 (root ADR-0450, ADR-0399).
 pub mod record_kind_stage;
 pub mod regulation_zone_stage;
+/// The names text search serves (root ADR-0657).
+pub mod search_name_stage;
 /// One vintage's unit prices in `DuckDB`, the Spark join they replace (root ADR-0317 §6).
 pub mod unit_official_price_stage;
 /// The unit price Gold in `DuckDB` (root ADR-0190, ADR-0564 §9 차례 4).
