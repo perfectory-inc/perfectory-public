@@ -40,9 +40,9 @@ use crate::complex_catalog_current::{self, CATALOG_VERSIONS};
 use crate::industrial_complex_gold_profile_store::{
     local_root, ProfileObjectStore as ProfileOutput, ProfileStoreConfig as ProfileOutputConfig,
 };
-use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, TableReader};
 use complex_index::{IndexDocument, IndexEntry, IndexSource};
 use document_facts::DocumentFacts;
+use foundation_publisher_silver::duckdb_parquet_stage::rows_at;
 use foundation_shared_kernel::settings;
 use profile_document::{GoldSnapshotProvenance, ProfileArtifact};
 
@@ -80,18 +80,13 @@ pub async fn run() -> anyhow::Result<()> {
         .await
         .context("failed to resolve the complex document facts snapshot")?;
 
-    // Each table's files with the credential the catalog vends for it (a lane on AWS), or the key pair
-    // (the host's current catalog): `TableReader`.
-    let lakehouse = TableReader::for_table(CATALOG_VERSIONS).await?;
+    // Each table is read by `DuckDB` with the run's lakehouse read (`rows_at`).
     let facts = match &facts_snapshot {
-        Some(facts_snapshot) => {
-            let reader = TableReader::for_table(GOLD_COMPLEX_DOCUMENT_FACTS.table_name).await?;
-            document_facts::current(&reader, facts_snapshot).await?
-        }
+        Some(facts_snapshot) => document_facts::current(facts_snapshot)?,
         None => HashMap::new(),
     };
     let output = ProfileOutput::open(&config.output)?;
-    let summary = export(&config, &lakehouse, &output, &snapshot, &facts).await?;
+    let summary = export(&config, &output, &snapshot, &facts).await?;
 
     if let Some(summary_path) = &config.summary_path {
         write_summary(summary_path, &summary)?;
@@ -147,7 +142,6 @@ struct ProfileExportSummary {
     gold_iceberg_snapshot_id: String,
     gold_metadata_location: String,
     gold_manifest_list_location: String,
-    data_file_count: u64,
     scanned_row_count: u64,
     output_storage_driver: &'static str,
     output_bucket: Option<String>,
@@ -240,7 +234,6 @@ async fn write_artifact_create_only(
 
 async fn export(
     config: &ProfileExportConfig,
-    lakehouse: &TableReader,
     output: &ProfileOutput,
     snapshot: &IcebergSnapshotManifestList,
     facts: &HashMap<String, DocumentFacts>,
@@ -252,21 +245,12 @@ async fn export(
         manifest_list_location: snapshot.manifest_list_location.clone(),
     };
 
-    let scanned = scan_snapshot_rows(
+    let scanned = rows_at(
         complex_catalog_current::versions_contract()?,
-        lakehouse,
-        snapshot,
-    )
-    .await?;
-    let data_file_count = scanned.data_file_count;
-    let scanned_row_count =
-        u64::try_from(scanned.rows.len()).context("scanned row count overflow")?;
-    ensure!(
-        scanned_row_count == scanned.live_record_count(),
-        "scanned {scanned_row_count} rows but the manifests declared {} rows",
-        scanned.live_record_count()
-    );
-    let rows = complex_catalog_current::current_rows(&scanned.rows)?;
+        snapshot.snapshot_id,
+    )?;
+    let scanned_row_count = u64::try_from(scanned.len()).context("scanned row count overflow")?;
+    let rows = complex_catalog_current::current_rows(&scanned)?;
     if let Some(expected_row_count) = config.expected_row_count {
         let current = u64::try_from(rows.len()).context("current row count overflow")?;
         ensure!(
@@ -360,7 +344,6 @@ async fn export(
         gold_iceberg_snapshot_id: provenance.iceberg_snapshot_id.clone(),
         gold_metadata_location: provenance.metadata_location.clone(),
         gold_manifest_list_location: provenance.manifest_list_location.clone(),
-        data_file_count,
         scanned_row_count,
         output_storage_driver: output.storage_driver(),
         output_bucket: output.bucket().map(ToOwned::to_owned),

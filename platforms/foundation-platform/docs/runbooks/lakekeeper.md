@@ -213,7 +213,7 @@ Cognito 클라이언트와 SSM 매개변수(`/perfectory-lakekeeper-prod/princip
 `tools/semgrep/rules/aws-credentials-stay-in-the-cli.yml` 이 그 길을 막는다).
 
 호스트의 미디어 대조기는 이 카탈로그에 닿지 않는다: 전환한 색인 표의 적재가 커밋 전에 그 행의 키를 `control/media_index/<ns>/<표>/` 에 쓰고, 대조기의
-`media-index-delta` 가 그것을 Basin 의 나머지 색인과 합친다(코디네이터 2026-11-28). 마지막 색인이 옮기면 대조기가 통째로 AWS 로 간다.
+`media-index-delta` 가 그것만 읽는다(코디네이터 2026-11-28). 색인 다섯이 모두 옮겼으므로 Basin 색인 읽기는 지웠다(2026-12-16, ADR-0622 열린 질문 1); 카탈로그가 갖지 않은 색인은 거부한다. 대조기는 통째로 AWS 로 갈 차례다.
 
 ## 탐침
 

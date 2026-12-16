@@ -105,8 +105,7 @@ W101 이 2026-11-25 에 쟀다: **부동소수 집계는 스레드 수에 따라
 
 ## 열린 질문
 
-1. **손 독자 지우기.** DuckDB 의 pushdown·`iceberg_metadata()` 가 by-PNU 샤드 계획의 매니페스트 경계와 행 계산을 주는지 잰 뒤.
-2. **AWS 의 표 유지보수.** R2 의 관리형 합치기·만료(태그가 사는지 미증명) 또는 iceberg-rust 의 만료. Silver 옮김(A4) 전에.
+1. **손 독자 지우기.** DuckDB 의 pushdown·`iceberg_metadata()` 가 by-PNU 샤드 계획의 매니페스트 경계와 행 계산을 주는지 잰 뒤.2. **AWS 의 표 유지보수.** R2 의 관리형 합치기·만료(태그가 사는지 미증명) 또는 iceberg-rust 의 만료. Silver 옮김(A4) 전에.
 3. **새 표의 bucket 파티션.** 한 번의 `PARTITION_BY` 로 쓰기(허용) 또는 금지. 오늘 bucket 을 쓰는 표의 목록부터.
 
 ## Consequences
@@ -196,3 +195,20 @@ ADR 의 결정), 유지보수 컨테이너 하나가 남는다. 자세한 것은
 - 두 읽기의 비교는 키마다 행 수와 행 해시 합으로 한다. `EXCEPT ALL` 양쪽은 쓰지 않는다. 크레이트의 두 쪽 비교는 접기 부품 하나(`row_fold`, #2415, W138)로 모였다.
 - 판 빌드의 국가 읽기(`kind_versions_stage::spool`·`spool_base`)는 순서 없이 돈다(`duckdb_parquet_stage::in_any_order`). 그 결과는 시도로 나뉜 스풀과 시도 적재가 다시 읽는 표뿐이다. 순서가 필요한 문장은 `ORDER BY` 를 적는다. 장소 두 레인이 각자 쓰던 `SET preserve_insertion_order` 는 `any_order` 로 옮긴다. 이 설정을 쓰는 곳도 `duckdb_parquet_stage` 하나다(`tools/semgrep/rules/duckdb-settings.yml` 이 막는다).
 - 원천 순서가 필요한 읽기(제공자 CSV, `provider_csv`)는 DuckDB 기본값을 그대로 쓴다. `in_any_order` 는 끝나면(실패해도) 세션의 설정을 되돌린다.
+
+## 2026-12-16 덧붙임: 열린 질문 1 을 닫는다 — Iceberg 읽기는 DuckDB, 샤드 계획은 SQL, 손 독자는 PR 둘로 지운다 (W143, 코디네이터 승인)
+
+**잰 것(로컬, DuckDB 2.0.0 + iceberg `4c0c087`, pyiceberg 로 만든 합성 표: 데이터 파일 셋, PNU 앞자리 9999911·9999926·9999941).**
+- PNU 범위 조건의 `iceberg_scan` 은 매니페스트 경계로 파일을 거른다: `EXPLAIN ANALYZE` 의 `Total Files Read: 1`(셋 중), 행 수 3,000 이 맞다.
+- `iceberg_metadata()` 는 데이터 파일마다 `file_path`·`record_count` 를 주지만 열 경계는 주지 않는다(열: `manifest_path`·`manifest_sequence_number`·`manifest_content`·`status`·`content`·`file_path`·`file_format`·`record_count`·`data_sequence_number`·`file_sequence_number`).
+- `parquet_metadata(파일 목록)` 이 Parquet 꼬리에서 행 그룹마다 `num_rows` 와 `pnu` 의 `stats_min`·`stats_max` 를 준다. 앞자리 표와 조인한 SQL 이 `shard_plan` 의 상한을 그대로 냈다(9999911=1,000, 9999926=3,000, 9999941=500).
+
+**결정.**
+1. 우리 표의 읽기는 모두 DuckDB 다(`ATTACH … READ_ONLY` + `table_at`, 표 하나를 통째로 읽는 곳은 `duckdb_parquet_stage::rows_at`).
+2. by-PNU 샤드 계획은 SQL 두 문장이다: `iceberg_metadata` 로 살아 있는 데이터 파일, `parquet_metadata` 로 그 꼬리의 경계와 행 수. 상한·쪼개기 규칙은 지금 `plan_prefix_shards` 그대로다.
+3. 손 독자(`lakehouse_snapshot_scan`, 8 파일 4,087 줄, 시험 포함)는 PR 둘로 지운다.
+   - (1) foundation-outbox-publisher 의 일곱 곳: 산단 정본 적재, 산단 Gold 프로필(+문서 사실), 산단 공고·산업용지 공고 수집기(호스트 카탈로그 갈래 삭제), 레이크하우스 재고(Iceberg 스냅숏 요약의 `total-records`·`total-data-files`·`total-files-size`), 미디어 색인 델타(색인 다섯이 모두 Lakekeeper 로 옮겨 스캔 갈래는 죽은 코드였다).
+   - (2) by-PNU 네 곳(`scan_snapshot_rows_kept`·`KeptPrefix`·`plan_snapshot_shards`)과 모듈, `hand-written-iceberg-scan.yml` 가드.
+4. (2) 가 병합되기 전에, 가장 큰 표의 시도 하나에서 DuckDB 의 거르기가 옛 계획이 읽던 파일만 읽는지 잰다(코디네이터 조건).
+
+**재지 않은 것.** R2 에서 데이터 파일마다 꼬리 범위 요청 하나의 값과 매니페스트 읽기의 비교, 우리 표의 위치 삭제를 `iceberg_scan` 이 지우는지(계획의 상한은 지금의 `record_count` 처럼 삭제를 빼지 않는다), `LIKE 'p%'` 의 거르기(범위 조건을 썼다).

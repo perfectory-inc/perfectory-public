@@ -10,12 +10,7 @@ use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableCon
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde::Serialize;
 
-use crate::{
-    lakehouse_snapshot_scan::{
-        scan_snapshot_inventory, LakehouseObjectReader, ScannedSnapshotInventory,
-    },
-    r2_command_support::{lakehouse_catalog_config_from_env_file, r2_reader_config_from_env_file},
-};
+use crate::r2_command_support::lakehouse_catalog_config_from_env_file;
 use foundation_shared_kernel::settings;
 
 const SCHEMA_VERSION: &str = "foundation-platform.lakehouse_inventory.v1";
@@ -44,7 +39,6 @@ trait LakehouseTableInspector: Send + Sync {
 
 struct LiveLakehouseTableInspector {
     catalog: IcebergRestCatalog,
-    reader: LakehouseObjectReader,
 }
 
 #[async_trait]
@@ -69,18 +63,16 @@ impl LakehouseTableInspector for LiveLakehouseTableInspector {
                 updated_at_utc: None,
             };
         };
-        let snapshot = match self
+        // The head's own summary: Iceberg writers record the table's totals in every snapshot
+        // (`total-records`, `total-data-files`, `total-files-size`), so no manifest is read
+        // (root ADR-0622 open question 1, closed 2026-12-16).
+        let head = match self
             .catalog
-            .load_current_snapshot_manifest_list(contract.table_name)
+            .load_main_snapshot_history(contract.table_name)
             .await
         {
-            Ok(Some(snapshot)) => snapshot,
-            Ok(None) => {
-                return TableInspection::ReadFailed {
-                    exists: Some(true),
-                    error_kind: "catalog_snapshot_disappeared",
-                };
-            }
+            Ok(Some(history)) => history.into_iter().next(),
+            Ok(None) => None,
             Err(_) => {
                 return TableInspection::ReadFailed {
                     exists: Some(true),
@@ -88,39 +80,45 @@ impl LakehouseTableInspector for LiveLakehouseTableInspector {
                 };
             }
         };
-        if snapshot.snapshot_id != expected_snapshot_id {
+        let Some(head) = head else {
+            return TableInspection::ReadFailed {
+                exists: Some(true),
+                error_kind: "catalog_snapshot_disappeared",
+            };
+        };
+        if head.snapshot_id != expected_snapshot_id {
             return TableInspection::ReadFailed {
                 exists: Some(true),
                 error_kind: "catalog_snapshot_changed",
             };
         }
-        let updated_at_utc = match timestamp_utc(snapshot.snapshot_timestamp_ms) {
-            Some(timestamp) => timestamp,
-            None => {
-                return TableInspection::ReadFailed {
-                    exists: Some(true),
-                    error_kind: "snapshot_timestamp_invalid",
-                };
-            }
+        let Some(updated_at_utc) = head.timestamp_ms.and_then(timestamp_utc) else {
+            return TableInspection::ReadFailed {
+                exists: Some(true),
+                error_kind: "snapshot_timestamp_invalid",
+            };
         };
-        let ScannedSnapshotInventory {
-            row_count,
-            data_file_count,
-            total_bytes,
-        } = match scan_snapshot_inventory(&self.reader, &snapshot).await {
-            Ok(inventory) => inventory,
-            Err(_) => {
-                return TableInspection::ReadFailed {
-                    exists: Some(true),
-                    error_kind: "snapshot_manifest_read_failed",
-                };
-            }
+        let total = |key: &str| {
+            head.summary
+                .get(key)
+                .and_then(|value| value.parse::<u64>().ok())
+        };
+        let (Some(records), Some(data_file_count), Some(bytes)) = (
+            total("total-records"),
+            total("total-data-files"),
+            total("total-files-size"),
+        ) else {
+            return TableInspection::ReadFailed {
+                exists: Some(true),
+                error_kind: "snapshot_summary_incomplete",
+            };
         };
         TableInspection::Present {
-            current_snapshot_id: Some(snapshot.snapshot_id),
-            row_count,
+            current_snapshot_id: Some(head.snapshot_id),
+            // A position delete removes a row its data file still counts.
+            row_count: records.saturating_sub(total("total-position-deletes").unwrap_or(0)),
             data_file_count,
-            bytes: total_bytes,
+            bytes,
             updated_at_utc: Some(updated_at_utc),
         }
     }
@@ -248,8 +246,7 @@ async fn run_with_env_file(env_file: PathBuf) -> anyhow::Result<()> {
     .rest_catalog()
     .await
     .context("failed to initialise Iceberg REST catalog for lakehouse inventory")?;
-    let reader = LakehouseObjectReader::from_config(r2_reader_config_from_env_file(&env_file)?);
-    let inspector = LiveLakehouseTableInspector { catalog, reader };
+    let inspector = LiveLakehouseTableInspector { catalog };
     let report = collect_inventory(industrial_complex_lakehouse_contracts(), &inspector).await;
     println!("{}", serde_json::to_string_pretty(&report)?);
     if report.failed_table_count > 0 {

@@ -883,10 +883,6 @@ pub(crate) async fn head_rows(
     contract: &lakehouse_domain::LakehouseTableContract,
     section: &str,
 ) -> anyhow::Result<Vec<serde_json::Map<String, serde_json::Value>>> {
-    use foundation_publisher_silver::duckdb_parquet_stage::{
-        scan_shaped_select, table_at, DuckDbParquetStage, LakehouseRead,
-    };
-
     anyhow::ensure!(
         named == contract.table_name,
         "{section} names {named}, the collector reads {}",
@@ -907,18 +903,7 @@ pub(crate) async fn head_rows(
         );
         return Ok(Vec::new());
     };
-    let stage = DuckDbParquetStage::open_reading_lakehouse(
-        &std::env::temp_dir(),
-        &LakehouseRead::from_env()?,
-    )?;
-    stage
-        .json_rows(&scan_shaped_select(
-            contract,
-            &table_at(named, head.snapshot_id)?,
-        )?)?
-        .iter()
-        .map(|row| Ok(serde_json::from_str(row)?))
-        .collect()
+    foundation_publisher_silver::duckdb_parquet_stage::rows_at(contract, head.snapshot_id)
 }
 
 /// On the Lakekeeper catalog (the AWS lane, root ADR-0624 A1), the first frontier table that holds no snapshot

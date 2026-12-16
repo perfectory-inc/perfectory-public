@@ -28,7 +28,6 @@ fn summary_json(profile_url_template: Option<&str>) -> serde_json::Value {
         "gold_iceberg_snapshot_id": "999990000000000001",
         "gold_metadata_location": "s3://lakehouse/metadata/00001.metadata.json",
         "gold_manifest_list_location": "s3://lakehouse/metadata/snap-1.avro",
-        "data_file_count": 1,
         "scanned_row_count": 1,
         "output_storage_driver": "local",
         "output_bucket": serde_json::Value::Null,
