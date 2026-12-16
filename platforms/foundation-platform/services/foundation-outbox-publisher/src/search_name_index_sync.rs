@@ -438,7 +438,7 @@ pub async fn run() -> anyhow::Result<()> {
         .add_or_replace(&[record], Some("id"))
         .await?;
     finished(&client, task, "the sync record").await?;
-    let holds = usize::try_from(index.get_stats().await?.number_of_documents)?;
+    let holds = index.get_stats().await?.number_of_documents;
     ensure!(
         holds == expected,
         "the search index holds {holds} names, {} holds {expected} current names of its scope",
