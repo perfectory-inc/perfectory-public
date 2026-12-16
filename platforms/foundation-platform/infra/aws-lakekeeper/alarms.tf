@@ -97,34 +97,3 @@ resource "aws_cloudwatch_metric_alarm" "database" {
   comparison_operator = each.value.operator
   alarm_actions       = [data.aws_sns_topic.alarms[0].arn]
 }
-
-# Each always-on service near its task size, as infra/aws's near_limit (root ADR-0574 §5; the platform contract's
-# alarms.near_limit, one pair of shares for every always-on service of both stacks, W147): memory (the minute's
-# maximum) and CPU (average) above their share for 15 minutes. Every aws_ecs_service of this stack is here (a test
-# reads the stack).
-locals {
-  always_on_services = { catalog = aws_ecs_service.catalog.name, authz = aws_ecs_service.authz.name }
-  near_limit = {
-    memory = { metric = "MemoryUtilization", statistic = "Maximum", percent = local.platform.alarms.near_limit.memory_percent }
-    cpu    = { metric = "CPUUtilization", statistic = "Average", percent = local.platform.alarms.near_limit.cpu_percent }
-  }
-}
-
-resource "aws_cloudwatch_metric_alarm" "near_limit" {
-  for_each = local.alarms == null ? {} : {
-    for pair in setproduct(keys(local.always_on_services), keys(local.near_limit)) :
-    "${pair[0]}-${pair[1]}" => { service = local.always_on_services[pair[0]], resource = pair[1] }
-  }
-  alarm_name          = "${local.name}-${each.key}-near-limit"
-  alarm_description   = "${local.env.title}: the service ${each.value.service} has used over ${local.near_limit[each.value.resource].percent} % of its task's ${each.value.resource} for 15 minutes: measure it and raise its size in the contract."
-  namespace           = "AWS/ECS"
-  metric_name         = local.near_limit[each.value.resource].metric
-  dimensions          = { ClusterName = aws_ecs_cluster.lakekeeper.name, ServiceName = each.value.service }
-  statistic           = local.near_limit[each.value.resource].statistic
-  period              = 300
-  evaluation_periods  = 3
-  threshold           = local.near_limit[each.value.resource].percent
-  comparison_operator = "GreaterThanThreshold"
-  treat_missing_data  = "missing"
-  alarm_actions       = [data.aws_sns_topic.alarms[0].arn]
-}

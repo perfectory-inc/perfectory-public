@@ -154,47 +154,49 @@ class AnOkIsSentOnlyAfterAnAlarm(unittest.TestCase):
 
 
 class EveryAlwaysOnServiceIsNamedNearItsLimit(unittest.TestCase):
-    def test_every_always_on_service_has_a_memory_and_a_cpu_alarm(self):
-        services = references(body("local.always_on_services"))
-        self.assertIn("aws_ecs_service.dagster", services)
-        self.assertIn("aws_ecs_service.code_server", services)
-        self.assertIn("local.dagster.services", services)
-        self.assertIn("local.code_locations", services)
+    # W147 (owner 2026-12-16, structure before rules): one alarm a resource over every ECS service of the account, by a
+    # Metrics Insights query grouped by service (a multi time series alarm), so no list of services can leave one out.
+    def test_one_alarm_a_resource_queries_every_service_of_the_account(self):
         near = body("local.near_limit")
         self.assertEqual(sorted(near), ["cpu", "memory"])
-        self.assertEqual((near["memory"]["metric"], near["memory"]["statistic"]), ("MemoryUtilization", "Maximum"))
-        self.assertEqual((near["cpu"]["metric"], near["cpu"]["statistic"]), ("CPUUtilization", "Average"))
+        self.assertTrue(near["memory"]["query"].startswith("SELECT MAX(MemoryUtilization) "))
+        self.assertTrue(near["cpu"]["query"].startswith("SELECT AVG(CPUUtilization) "))
+        for resource in near.values():
+            query = resource["query"]
+            self.assertIn('FROM SCHEMA("AWS/ECS", ClusterName, ServiceName)', query)
+            self.assertIn("GROUP BY ClusterName, ServiceName ORDER BY", query, "a contributor per service")
+            self.assertNotIn("WHERE", query, "every service of every cluster, none named")
         alarm = body("aws_cloudwatch_metric_alarm.near_limit")
-        self.assertIn("local.always_on_services", references(alarm["for_each"]))
-        self.assertIn("local.near_limit", references(alarm["for_each"]))
-        self.assertEqual(alarm["alarm_actions"], ["${aws_sns_topic.alarms.arn}"])
+        self.assertEqual(alarm["for_each"], "${local.near_limit}")
+        [query] = alarm["metric_query"]
+        self.assertEqual((query["expression"], query["period"], query["return_data"]), ("${each.value.query}", 300, True))
+        self.assertEqual(alarm["evaluation_periods"], 3)
+        # The contributor events name each service; an alarm action would speak once, for the first service alone.
+        self.assertNotIn("alarm_actions", alarm)
+        for address, _ in aws_stack.blocks(aws_stack.PLATFORM / "infra" / "aws-lakekeeper"):
+            self.assertFalse(address.startswith("aws_cloudwatch_metric_alarm.near_limit"), "one alarm, not one a stack")
+
+    def test_each_service_that_crosses_is_named_in_the_channel(self):
+        rule = body("aws_cloudwatch_event_rule.near_limit_contributor")
+        pattern = rule["event_pattern"]
+        for word in ('"aws.cloudwatch"', '"CloudWatch Alarm Contributor State Change"', '["ALARM"]'):
+            self.assertIn(word, pattern)
+        self.assertIn("aws_cloudwatch_metric_alarm.near_limit", references(pattern))
+        target = body("aws_cloudwatch_event_target.near_limit_contributor")
+        self.assertEqual((target["arn"], target["role_arn"]), ("${aws_sns_topic.alarms.arn}", "${aws_iam_role.alarm_ok.arn}"))
+        transformer = target["input_transformer"][0] if isinstance(target["input_transformer"], list) else target["input_transformer"]
+        self.assertEqual(transformer["input_paths"]["service"], "$.detail.alarmContributor.attributes.ServiceName")
+        notification = json.loads(transformer["input_template"].replace("<service>", "s").replace("<cluster>", "c")
+                                  .replace("<alarm>", "a").replace("<time>", "t"))
+        self.assertEqual((notification["version"], notification["source"]), ("1.0", "custom"))
 
     def test_the_thresholds_are_the_contracts(self):
         near = body("local.near_limit")
         self.assertEqual(near["memory"]["percent"], "${local.contract.alarms.near_limit.memory_percent}")
         self.assertEqual(near["cpu"]["percent"], "${local.contract.alarms.near_limit.cpu_percent}")
         declared = aws_stack.contract()["alarms"]["near_limit"]
-        for key in ("memory_percent", "cpu_percent"):
-            self.assertTrue(0 < declared[key] < 100, key)
-        self.assertIn("local.near_limit", references(body("aws_cloudwatch_metric_alarm.near_limit")["threshold"]))
-
-    def test_no_service_of_either_stack_is_left_out(self):
-        # W147 (coordinator 2026-12-16): one alarm pair per always-on service, generated from the stack's services; a new
-        # service joins its stack's always_on_services, or this fails. Both stacks share the contract's shares.
-        lakekeeper = aws_stack.PLATFORM / "infra" / "aws-lakekeeper"
-        for directory in (aws_stack.STACK, lakekeeper):
-            services = {address for address, _ in aws_stack.blocks(directory) if address.startswith("aws_ecs_service.")}
-            named = references(body("local.always_on_services", directory))
-            for address in services:
-                self.assertTrue(any(reference.startswith(address) for reference in named), f"{directory.name}: {address}")
-        near = body("local.near_limit", lakekeeper)
-        self.assertEqual(near["memory"]["percent"], "${local.platform.alarms.near_limit.memory_percent}")
-        self.assertEqual(near["cpu"]["percent"], "${local.platform.alarms.near_limit.cpu_percent}")
-        alarm = body("aws_cloudwatch_metric_alarm.near_limit", lakekeeper)
-        self.assertEqual(alarm["alarm_actions"], ["${data.aws_sns_topic.alarms[0].arn}"])
-        declared = aws_stack.contract()["alarms"]["near_limit"]
         self.assertEqual((declared["memory_percent"], declared["cpu_percent"]), (90, 90), "sustained 90 % (W147)")
-
+        self.assertEqual(body("aws_cloudwatch_metric_alarm.near_limit")["threshold"], "${each.value.percent}")
 
 if __name__ == "__main__":
     unittest.main()

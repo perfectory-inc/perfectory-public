@@ -638,41 +638,63 @@ resource "aws_cloudwatch_metric_alarm" "dagster_not_running" {
   alarm_actions       = [aws_sns_topic.alarms.arn]
 }
 
-# Every always-on service near its task size (root ADR-0574 §5; contract alarms.near_limit): memory above its
-# share for 15 minutes, before the kernel kills the task, and CPU above its share for 15 minutes, before the
-# throttled process falls behind. One container per task, so the service's metric is its process's. No datapoint
-# (no task) keeps the state: a service that is not running is its not-running alarm's.
+# Every always-on service near its task size (root ADR-0574 §5; contract alarms.near_limit): memory above its share
+# for 15 minutes, before the kernel kills the task, and CPU above its share for 15 minutes, before the throttled
+# process falls behind. One alarm a resource over every ECS service of the account, both stacks' and any new one, by a
+# Metrics Insights query grouped by cluster and service (a multi time series alarm: each service is a contributor with
+# its own state, CloudWatch user guide, Create a fleet monitoring alarm using multiple time series), so no list of
+# services is kept and none is left out (W147, owner 2026-12-16: structure before rules). One container per task, so
+# a service's metric is its process's; a one-off task is no service and has no such series.
 locals {
-  always_on_services = merge(
-    { for process, service in local.dagster.services : service.name => aws_ecs_service.dagster[process].name },
-    { for location in keys(local.code_locations) : "code-${location}" => aws_ecs_service.code_server[location].name },
-    # identity and staff once they run (count): every aws_ecs_service of the stack is here (W147, a test reads the stack).
-    { for service in aws_ecs_service.identity : "identity" => service.name },
-    { for service in aws_ecs_service.staff : "staff" => service.name },
-  )
   near_limit = {
-    memory = { metric = "MemoryUtilization", statistic = "Maximum", percent = local.contract.alarms.near_limit.memory_percent }
-    cpu    = { metric = "CPUUtilization", statistic = "Average", percent = local.contract.alarms.near_limit.cpu_percent }
+    memory = { query = "SELECT MAX(MemoryUtilization) FROM SCHEMA(\"AWS/ECS\", ClusterName, ServiceName) GROUP BY ClusterName, ServiceName ORDER BY MAX() DESC", percent = local.contract.alarms.near_limit.memory_percent }
+    cpu    = { query = "SELECT AVG(CPUUtilization) FROM SCHEMA(\"AWS/ECS\", ClusterName, ServiceName) GROUP BY ClusterName, ServiceName ORDER BY AVG() DESC", percent = local.contract.alarms.near_limit.cpu_percent }
   }
 }
 
+# No alarm action: the alarm enters ALARM once, with its first service, and a second service would say nothing. Each
+# service that crosses sends its own contributor event, and the rule below names it in the channel.
 resource "aws_cloudwatch_metric_alarm" "near_limit" {
-  for_each = {
-    for pair in setproduct(keys(local.always_on_services), keys(local.near_limit)) :
-    "${pair[0]}-${pair[1]}" => { service = local.always_on_services[pair[0]], resource = pair[1] }
-  }
-  alarm_name          = "perfectory-platform-${each.key}-near-limit"
-  alarm_description   = "The service ${each.value.service} has used over ${local.near_limit[each.value.resource].percent} % of its task's ${each.value.resource} for 15 minutes: measure it and raise its size in the contract."
-  namespace           = "AWS/ECS"
-  metric_name         = local.near_limit[each.value.resource].metric
-  dimensions          = { ClusterName = aws_ecs_cluster.platform.name, ServiceName = each.value.service }
-  statistic           = local.near_limit[each.value.resource].statistic
-  period              = 300
+  for_each            = local.near_limit
+  alarm_name          = "perfectory-platform-services-${each.key}-near-limit"
+  alarm_description   = "An ECS service has used over ${each.value.percent} % of its task's ${each.key} for 15 minutes (the contributor names it): measure it and raise its size in the contract."
   evaluation_periods  = 3
-  threshold           = local.near_limit[each.value.resource].percent
+  threshold           = each.value.percent
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "missing"
-  alarm_actions       = [aws_sns_topic.alarms.arn]
+  metric_query {
+    id          = "services"
+    expression  = each.value.query
+    period      = 300
+    return_data = true
+  }
+}
+
+resource "aws_cloudwatch_event_rule" "near_limit_contributor" {
+  name        = "${local.contract.alarms.topic}-near-limit-service"
+  description = "A service crossed its near-limit share (a contributor of a near_limit alarm went to ALARM)."
+  event_pattern = jsonencode({
+    source        = ["aws.cloudwatch"]
+    "detail-type" = ["CloudWatch Alarm Contributor State Change"]
+    resources     = [for alarm in aws_cloudwatch_metric_alarm.near_limit : alarm.arn]
+    detail        = { state = { value = ["ALARM"] } }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "near_limit_contributor" {
+  rule     = aws_cloudwatch_event_rule.near_limit_contributor.name
+  arn      = aws_sns_topic.alarms.arn
+  role_arn = aws_iam_role.alarm_ok.arn
+  input_transformer {
+    input_paths = {
+      alarm   = "$.detail.alarmName", time = "$.detail.state.timestamp",
+      cluster = "$.detail.alarmContributor.attributes.ClusterName", service = "$.detail.alarmContributor.attributes.ServiceName"
+    }
+    # A literal template, as alarm_ok_after_alarm's (names and time only: the topic carries metadata only).
+    input_template = <<-EOT
+      {"version": "1.0", "source": "custom", "content": {"textType": "client-markdown", "title": "Near limit: <service>", "description": "The service <service> (cluster <cluster>) crossed <alarm> at <time>: measure it and raise its size in the contract."}}
+    EOT
+  }
 }
 
 # A sensor whose ticks keep failing sends nothing, and nothing said so: from 2026-12-10 19:50Z the lane incident
