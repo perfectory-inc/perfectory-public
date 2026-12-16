@@ -137,7 +137,11 @@ if [[ "${1:-}" == dump ]]; then
 fi
 
 # 1. The final dump, before anything stops.
-if systemctl is-active --quiet "${dump_unit}.service"; then
+# Whether the dump runs is job_units.py's answer (root ADR-0184), as every host script asks it; no answer is "waiting".
+here="$(readlink -f "${BASH_SOURCE[0]}")"
+job_units="${here%/*}/../deploy/job_units.py"
+dump_running="$(python3 -I -B "${job_units}" running "${dump_unit}.service")" || dump_running=unknown
+if [[ -n "${dump_running}" ]]; then
   echo "retire-host-data-plane dump: waiting (${dump_unit} is running)"
   exit 0
 fi

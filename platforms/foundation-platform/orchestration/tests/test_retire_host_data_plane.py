@@ -42,7 +42,7 @@ exit 99
     "systemctl": """#!/usr/bin/env bash
 set -u
 case "$1" in
-  is-active) [[ -e "$STUB/dump-running" ]] ;;
+  list-units) [[ -e "$STUB/dump-running" ]] && echo "foundation-host-final-dump.service loaded active running dump"; exit 0 ;;
   show) [[ -e "$STUB/units/$5" ]] && echo loaded || echo not-found ;;
   disable) echo "$3" >> "$STUB/disabled" ;;
   reset-failed) exit 0 ;;
