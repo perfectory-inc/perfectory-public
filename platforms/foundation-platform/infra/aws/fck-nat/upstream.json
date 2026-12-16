@@ -1,0 +1,6 @@
+{
+  "$comment": "Where this copy came from (test_aws_egress): a module copied into the stack has no registry pin, so its upstream and the release it was taken at are written here. The copy is that release's files unchanged but for the one lifecycle line on aws_security_group.main, which says why (W147, #2491).",
+  "source": "RaJiska/fck-nat/aws",
+  "repository": "https://github.com/RaJiska/terraform-aws-fck-nat",
+  "version": "1.6.1"
+}
