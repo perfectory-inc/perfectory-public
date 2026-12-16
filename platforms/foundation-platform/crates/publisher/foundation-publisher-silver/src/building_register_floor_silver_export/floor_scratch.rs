@@ -4,8 +4,10 @@ use super::{
     ObjectExportReport, SilverRowWriter,
 };
 use crate::{
-    bounded_bytes::BoundedBytes, building_register_zip_lines::decode_zip_lines,
-    duckdb_parquet_stage::open_engine, serving_scratch::CURSOR_BYTES,
+    bounded_bytes::BoundedBytes,
+    building_register_zip_lines::decode_zip_lines,
+    duckdb_parquet_stage::{clone_engine, open_engine},
+    serving_scratch::CURSOR_BYTES,
 };
 use anyhow::{ensure, Context};
 use duckdb::{params, Connection};
@@ -73,7 +75,7 @@ impl FloorScratch {
         let writer = open_engine(None, Some(directory.path()))?;
         // DuckDB must accept the explicit spill directory before external access is disabled.
         writer.execute_batch("SET enable_external_access=false")?;
-        let reader = writer.try_clone()?;
+        let reader = clone_engine(&writer)?;
         let scratch = Self {
             resources: Some(Resources {
                 writer,
