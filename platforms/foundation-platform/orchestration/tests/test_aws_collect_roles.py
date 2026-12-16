@@ -159,12 +159,28 @@ def complex_index_prefix() -> str:
     return contract["industrial_complex_documents"]["index_history_dir"] + "/"
 
 
-def bake_prefix(lane: str) -> str:
-    """The serving folder of a by-PNU kind lane: its host's object root's folder, then its kind (root ADR-0193 §4)."""
+def bake_prefixes(lane: str) -> set[str]:
+    """What a by-PNU bake lane writes. A kind lane: its host's object root's folder, then its kind (root ADR-0193 §4),
+    which holds its by-pnu and packs folders. A lane with a gateway block of its own (the parcel and building lanes,
+    the unit price line, root ADR-0190): its object root and its packs root, not their shared folder, which holds the
+    kind lanes too (W129)."""
     contract = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
-    line = contract["by_pnu_lanes"][lane]
-    root = contract[line["host"]]["object_key"]["root"]
-    return f"{root.rsplit('/', 1)[0]}/{line['kind']}/"
+    line = contract.get("by_pnu_lanes", {}).get(lane) or contract[f"{lane}_by_pnu_gateway"]
+    if "host" in line:
+        root = contract[line["host"]]["object_key"]["root"]
+        return {f"{root.rsplit('/', 1)[0]}/{line['kind']}/"}
+    return {line["object_key"]["root"] + "/", line["section_packs"]["root"] + "/"}
+
+
+def followed_reads(lane: str) -> set[str]:
+    """What a by-PNU bake lane reads of another: the by-pnu folder of the lane its documents follow, whose served state
+    its gate reads (documents_follow_lane, root ADR-0190; W129)."""
+    contract = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
+    followed = contract.get("by_pnu_lanes", {}).get(lane, {}).get("documents_follow_lane")
+    if not followed:
+        return set()
+    line = contract.get("by_pnu_lanes", {}).get(followed) or contract[f"{followed}_by_pnu_gateway"]
+    return {line["object_key"]["root"] + "/"}
 
 
 class EachLaneHasItsOwnScope(unittest.TestCase):
@@ -204,8 +220,10 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
                      if lane["command"] == "run-silver-refresh" else set())
             # A by-PNU bake writes its kind's serving objects only (W129): the host's roots with the kind inserted
             # (root ADR-0193 §4), `serving/parcels/<kind>/` beside `.../by-pnu` and `.../packs`.
+            reads = set()
             if lane["command"] == "run-by-pnu-bake":
-                owned |= {bake_prefix(lane["environment"]["LANE"])}
+                owned |= bake_prefixes(lane["environment"]["LANE"])
+                reads = followed_reads(lane["environment"]["LANE"])
             # A versions build keeps its spool for a restart in its own work store folder, named by its build
             # (W129, kind_versions_spool_store).
             if lane["command"] == "run-gold-versions":
@@ -220,7 +238,7 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             self.assertNotIn("read_tables", lane, f"{name}: a lane's tables are its catalog grants")
             # Every reader of the parcel source contract lays the accepted editions over it (W121).
             for prefix in lane.get("read_prefixes", []):
-                self.assertTrue(BRONZE.match(prefix) or prefix == parcel["prefix"] or prefix in owned,
+                self.assertTrue(BRONZE.match(prefix) or prefix == parcel["prefix"] or prefix in owned or prefix in reads,
                                 f"{name} reads {prefix}")
         self.assertIn(parcel["prefix"], lanes()[parcel["writer_lane"]]["write_prefixes"])
 

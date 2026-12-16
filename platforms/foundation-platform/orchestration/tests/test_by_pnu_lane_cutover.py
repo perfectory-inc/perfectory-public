@@ -24,10 +24,15 @@ import platform_contracts  # noqa: E402
 import by_pnu_kinds  # noqa: E402
 import moved_off  # noqa: E402
 
-LANE = "unit-price"
+# A lane whose Gold the host rebuilds in its own job and whose parity with a bundle is not declared. The
+# unit price lane, this file's lane until 2026-12-16, bakes on AWS now (W129); no lane that is not a kind
+# is left on the host.
+LANE = "parcel-ownership"
 # The host's cutover reads its release's job list; its rules stand until the host-removal PR (moved_off).
-JOBS = moved_off.switched_on_again(
-    json.loads((PLATFORM / "orchestration/jobs.v1.json").read_text(encoding="utf-8")))["jobs"]
+# The lane's own Gold job is on, as before its build moved to AWS: the state a cut-over starts from.
+JOBS = [{**job, "enabled": True} if job["systemd_service"] == f"foundation-gold-lane-rebuild@{LANE}.service" else job
+        for job in moved_off.switched_on_again(
+            json.loads((PLATFORM / "orchestration/jobs.v1.json").read_text(encoding="utf-8")))["jobs"]]
 
 
 
@@ -113,9 +118,9 @@ class LaneCutover(OperatorHarness):
         calls = [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
         return result, calls
 
-    def gates_ready(self):
+    def gates_ready(self, lane=LANE):
         # What bake, equality and latency leave behind for the steps after them (their units are fakes).
-        work = self.work(LANE)
+        work = self.work(lane)
         (work / "equality.json").write_text(json.dumps({"passed": True}))
         (work / "latency.json").write_text(json.dumps({"passed": True}))
         return work
@@ -157,10 +162,9 @@ class LaneCutover(OperatorHarness):
                 self.assertEqual(calls, [])
 
     def test_a_lane_gold_rebuild_is_its_own_table_and_waits_only_for_the_runner(self):
-        table = by_pnu_kinds.lane_fields(LANE)["gold_table"]
-        contract = json.loads((PLATFORM / "infra/lakehouse/contracts/gold-panel-rebuild.contract.json")
-                              .read_text(encoding="utf-8"))
-        unit = contract["tables"][table]["unit"]
+        import gold_rebuild  # noqa: PLC0415 -- beside by_pnu_kinds on the path
+
+        unit = gold_rebuild.load_contract()["tables"][by_pnu_kinds.lane_fields(LANE)["gold_table"]]["unit"]
         result, calls = self.run_operator(LANE, "gold-rebuild")
         self.assertEqual(result.returncode, 0, result.stderr)
         args, _, _ = self.unit(calls)
@@ -184,9 +188,9 @@ class LaneCutover(OperatorHarness):
         self.assertEqual(result.returncode, 0, result.stderr)
         units = [next(arg[len("--unit="):] for arg in call["args"] if arg.startswith("--unit="))
                  for call in calls if call["tool"] == "systemd-run"]
-        self.assertEqual(units, ["foundation-gold-panel-rebuild-unconditional", "foundation-unit-price-pack-bake-g1",
-                                 "foundation-unit-price-pack-equality-g1", "foundation-unit-price-pack-latency-g1",
-                                 "foundation-unit-price-pack-publish-g1"])
+        self.assertEqual(units, ["foundation-gold-panel-rebuild-unconditional", f"foundation-{LANE}-pack-bake-g1",
+                                 f"foundation-{LANE}-pack-equality-g1", f"foundation-{LANE}-pack-latency-g1",
+                                 f"foundation-{LANE}-pack-publish-g1"])
         for call in calls:
             if call["tool"] == "systemd-run":
                 self.assertIn("--wait", call["args"])
@@ -198,7 +202,7 @@ class LaneCutover(OperatorHarness):
         # The last step switched the lane's monitor on: from now on the lane counts as cut over.
         self.assertIn({"tool": "systemctl", "args": ["enable", "--now", f"foundation-by-pnu-serving-monitor@{LANE}.timer"]},
                       calls)
-        self.assertIn(str(work / "equality.json"), (self.etc / f"{LANE}-serving-monitor.env").read_text())
+        self.assertIn(str(work / "equality.json"), (self.etc / f"{by_pnu_kinds.lane_fields(LANE)['monitor_group']}.env").read_text())
         steps = self.evidence()
         self.assertEqual([step["step"] for step in steps],
                          ["history", "inputs", "preview", "gold", "parity", "bake", "equality", "latency", "publish",
@@ -206,15 +210,17 @@ class LaneCutover(OperatorHarness):
         # The publish is checked the way a user reads it: the lane's Worker at its production hostname,
         # given only this lane's sample (root ADR-0435).
         (probe,) = self.probes()
-        hostname = CONTRACT["by_pnu_lanes"][LANE]["public_hostname"]
-        self.assertEqual(probe["args"], ["--base-url", f"https://{hostname}", LANE])
+        # A kind is served by its host lane's Worker (root ADR-0193 §4).
+        host = CONTRACT["by_pnu_lanes"][LANE]["host"]
+        hostname = CONTRACT[host]["public_hostname"]
+        self.assertEqual(probe["args"], ["--base-url", f"https://{hostname}", host.removesuffix("_by_pnu_gateway")])
         self.assertEqual(list(probe["samples"].values()), [str(work / "equality.json")])
         self.assertTrue(all(isinstance(step["seconds"], int) and step["generation"] == 1 for step in steps))
         # A table with no declared parity is never reported as a passed parity.
         parity = next(step for step in steps if step["step"] == "parity")
-        table = by_pnu_kinds.lane_fields(LANE)["gold_table"]
-        rebuild = json.loads((PLATFORM / "infra/lakehouse/contracts/gold-panel-rebuild.contract.json")
-                             .read_text(encoding="utf-8"))["tables"][table]
+        import gold_rebuild  # noqa: PLC0415 -- beside by_pnu_kinds on the path
+
+        rebuild = gold_rebuild.load_contract()["tables"][by_pnu_kinds.lane_fields(LANE)["gold_table"]]
         declared = (rebuild.get("pins_from") or {}).get("parity_argument")
         self.assertEqual(parity["outcome"], "passed" if declared else "not-declared")
         # The lane waits for no history (root ADR-0479): never reported as a passed history.
@@ -233,15 +239,22 @@ class LaneCutover(OperatorHarness):
         # head it made was never checked on every PNU: the cut-over must not serve it. The head is
         # read from the rebuild's own run directories, so a head the scheduled kind rebuild made
         # earlier (this run's gold then says "nothing to do", 2026-10-13) passes on its evidence.
-        contract_path = self.release / "infra/lakehouse/contracts/gold-panel-rebuild.contract.json"
-        contract = json.loads(contract_path.read_text(encoding="utf-8"))
-        table = by_pnu_kinds.lane_fields(LANE)["gold_table"]
-        contract["tables"][table].setdefault("pins_from", {})["parity_argument"] = "--parity-panel-snapshot-id"
-        unit = contract["tables"][table]["unit"]
-        contract_path.write_text(json.dumps(contract), encoding="utf-8")
-        self.gates_ready()
+        # A section kind of the parcel panel declares its parity with it (the contract's kind_tables).
+        import gold_rebuild  # noqa: PLC0415 -- beside by_pnu_kinds on the path
+
+        tables = gold_rebuild.load_contract()["tables"]
+        declared = [lane for lane in host_cut_lanes()
+                    if ((tables.get(by_pnu_kinds.lane_fields(lane)["gold_table"]) or {}).get("pins_from") or {})
+                    .get("parity_argument")]
+        if not declared:
+            self.skipTest("no lane the host cuts over declares a parity since the section kinds' Gold moved to AWS "
+                          "(root ADR-0193 addendum 2026-12-16); the gate leaves with the host cut-over")
+        lane = declared[0]
+        table = tables[by_pnu_kinds.lane_fields(lane)["gold_table"]]
+        unit = table["unit"]
+        self.gates_ready(lane)
         state = self.root / "gold-state"
-        parity = ["--lane", LANE, "--parity-panel-snapshot-id", "999990000000000001"]
+        parity = ["--lane", lane, "--parity-panel-snapshot-id", "999990000000000001"]
 
         def run(name, mode=None, arguments=parity, disposition="iceberg_overwrite"):
             directory = state / unit / "runs" / name
@@ -257,7 +270,7 @@ class LaneCutover(OperatorHarness):
             ("an earlier full head, this run nothing to do", [full, ("20261013T010000Z", None)], True),
             ("a dry run after the full head", [full, ("20261013T010000Z", "full", parity, "validate_only")], True),
             ("an incremental head", [full, ("20261013T010000Z", "incremental")], False),
-            ("a full head without the parity argument", [("20261012T230000Z", "full", ["--lane", LANE])], False),
+            ("a full head without the parity argument", [("20261012T230000Z", "full", ["--lane", lane])], False),
             ("no run wrote the table", [("20261013T010000Z", None)], False),
         ):
             with self.subTest(kind=kind):
@@ -267,7 +280,7 @@ class LaneCutover(OperatorHarness):
                 for old in [self.log, *(self.bake / "cutover").glob("*.jsonl")] if (self.bake / "cutover").exists() else [self.log]:
                     if old.exists():
                         old.unlink()
-                result, calls = self.runner(LANE, "1", FOUNDATION_GOLD_REBUILD_STATE_ROOT=str(state))
+                result, calls = self.runner(lane, "1", FOUNDATION_GOLD_REBUILD_STATE_ROOT=str(state))
                 steps = {step["step"]: step for step in self.evidence()}
                 if passes:
                     self.assertEqual(result.returncode, 0, result.stderr)
@@ -278,7 +291,7 @@ class LaneCutover(OperatorHarness):
                     self.assertEqual(steps["parity"]["outcome"], "failed")
                     self.assertNotIn("bake", steps)
                     self.assertFalse([c for c in calls if c["tool"] == "systemd-run" and "pack-bake" in " ".join(c["args"])])
-                (self.etc / f"{LANE}-serving-monitor.env").unlink(missing_ok=True)
+                (self.etc / f"{by_pnu_kinds.lane_fields(lane)['monitor_group']}.env").unlink(missing_ok=True)
 
     def test_gold_rebuild_of_one_table_is_any_unit_of_the_rebuild_contract(self):
         # The zoning kind's first full build is run and timed outside the scheduled job (ADR-0193 §7).
@@ -311,7 +324,7 @@ class LaneCutover(OperatorHarness):
         result, calls = self.runner(LANE, "1", FAKE_FAIL="pack-equality")
         self.assertEqual(result.returncode, 1, result.stderr)
         units = [arg for call in calls if call["tool"] == "systemd-run" for arg in call["args"] if arg.startswith("--unit=")]
-        self.assertEqual(units[-1], "--unit=foundation-unit-price-pack-equality-g1")
+        self.assertEqual(units[-1], f"--unit=foundation-{LANE}-pack-equality-g1")
         self.assertFalse([call for call in calls if call["tool"] == "systemctl" and call["args"][0] == "enable"])
         last = self.evidence()[-1]
         self.assertEqual((last["step"], last["outcome"]), ("equality", "failed"))
@@ -554,10 +567,11 @@ class LaneCutover(OperatorHarness):
         if not lanes:
             self.skipTest("every lane's Gold job is timed")
         limit = next(job["time_limit_minutes"] for job in JOBS if job["id"] == "gold_panel_rebuild")
-        result, _ = self.runner(f"{LANE},{lanes[0]}", "1", "--dry-run", now=at(2))
+        shown = list(dict.fromkeys((LANE, lanes[0])))
+        result, _ = self.runner(",".join(shown), "1", "--dry-run", now=at(2))
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stderr.splitlines()
-        gold = {lane: next(line for line in lines if f"dry run {lane} gold:" in line) for lane in (LANE, lanes[0])}
+        gold = {lane: next(line for line in lines if f"dry run {lane} gold:" in line) for lane in shown}
         self.assertIn(f"bounded by {limit} min", gold[lanes[0]])
 
     def test_a_gold_the_publisher_builds_is_its_own_job_s_unit(self):
@@ -594,7 +608,7 @@ class LaneCutover(OperatorHarness):
             self.assertIn(f"dry run {LANE} {step}:", result.stderr)
         self.assertFalse([call for call in calls if call["tool"] in ("systemd-run", "systemctl")])
         self.assertFalse((self.bake / "cutover").exists())
-        self.assertFalse((self.etc / f"{LANE}-serving-monitor.env").exists())
+        self.assertFalse((self.etc / f"{by_pnu_kinds.lane_fields(LANE)['monitor_group']}.env").exists())
         # A preview that does not answer is a step that could not start.
         result, _ = self.run_operator(LANE, "cutover", "1", "--dry-run", FOUNDATION_CUTOVER_NOW=NIGHT,
                                       FAKE_CURL_CODE="521")
@@ -610,7 +624,7 @@ class LaneCutover(OperatorHarness):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn(f"dry run {LANE} gold:", result.stderr)
         # The kinds share one monitor file: one kind's line there leaves the others to cut over.
-        kinds = [lane for lane in by_pnu_kinds.kinds() if lane in host_cut_lanes()]
+        kinds = [lane for lane in by_pnu_kinds.kinds() if lane in host_cut_lanes() and lane != LANE]
         self.mark_cut_over(kinds[0])
         result, _ = self.run_operator("lanes", "cutover", "1", "--dry-run", FOUNDATION_CUTOVER_NOW=NIGHT)
         self.assertEqual(result.returncode, 0, result.stderr)

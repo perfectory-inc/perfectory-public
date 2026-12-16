@@ -15,11 +15,12 @@ locals {
   basin_served = local.acceptance && local.basin_on
   # The parameter the vendor reads (infra/aws/collect.tf names it from the catalog's name the same way).
   basin_parameter = "${local.parameter_path}/basin/served_tables"
-  # Every by-PNU bake lane by its job id: its served state (its serving prefix's manifest, the gateway contract's
-  # by_pnu_lanes rule) and the table it bakes now (the lane index's).
+  # Every by-PNU bake lane by its job id: its served state (the manifest in its by-pnu folder: a kind lane's folder
+  # holds it, the gateway contract's by_pnu_lanes rule; a lane with a gateway block of its own writes that folder
+  # itself) and the table it bakes now (the lane index's).
   basin_lane_tables = { for lane in jsondecode(file("${path.module}/../../config/by-pnu-lane-index.v1.json")).lanes : lane.lane => lane.gold_tables[0] }
   basin_lanes = { for id, lane in local.platform.collect.lanes : id => {
-    manifest = "${lane.write_prefixes[0]}by-pnu/manifest.json"
+    manifest = coalesce(one([for prefix in lane.write_prefixes : "${prefix}manifest.json" if endswith(prefix, "/by-pnu/")]), "${lane.write_prefixes[0]}by-pnu/manifest.json")
     table    = local.basin_lane_tables[lane.environment.LANE]
   } if lane.command == "run-by-pnu-bake" }
 }

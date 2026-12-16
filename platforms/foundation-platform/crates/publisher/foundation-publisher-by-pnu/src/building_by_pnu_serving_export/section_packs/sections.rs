@@ -16,7 +16,7 @@
 //! exactly what an object would have held.
 
 use anyhow::{ensure, Context};
-use lakehouse_domain::{LakehouseTableContract, GOLD_BUILDING_PANEL, GOLD_PARCEL_PANEL};
+use lakehouse_domain::LakehouseTableContract;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
 use super::super::building_document::{self, BuildingByPnuDocument, BuildingByPnuPage, Served};
@@ -52,13 +52,9 @@ pub fn check_contract_sections(lane: ByPnuLane) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The lane's Gold table, as the scan reads it.
-pub const fn gold_table(lane: ByPnuLane) -> &'static LakehouseTableContract {
-    match lane {
-        ByPnuLane::Building => &GOLD_BUILDING_PANEL,
-        ByPnuLane::Parcel => &GOLD_PARCEL_PANEL,
-        ByPnuLane::Pack(lane) => lane.gold,
-    }
+/// The lane's Gold table, as the scan reads it ([`ByPnuLane::gold`]).
+pub fn gold_table(lane: ByPnuLane) -> &'static LakehouseTableContract {
+    lane.gold()
 }
 
 /// One PNU's served document: its bytes, exactly as the object lane served them.
@@ -112,7 +108,9 @@ impl Renderer {
     /// Returns an error when the lane's inputs cannot be read, or the lane bakes no packs.
     pub async fn load(lane: ByPnuLane) -> anyhow::Result<Self> {
         match lane {
-            ByPnuLane::Building => Ok(Self::Building(ApprovedBuildingLinks::load_current().await?)),
+            ByPnuLane::Building => Ok(Self::Building(
+                ApprovedBuildingLinks::load_current_or_none().await?,
+            )),
             ByPnuLane::Parcel => Ok(Self::Parcel),
             ByPnuLane::Pack(lane) => Ok(Self::Pack(lane)),
         }
