@@ -1263,12 +1263,13 @@ def quality():
     return sys.modules[QUALITY_MODULE]
 
 
-def contract_checks(job_id, tables, parameters_client, latest, program=None):
+def contract_checks(job_id, tables, parameters_client, latest, program=None, accounts=None):
     """[(table, check, passed, severity, metadata)] of the data contracts of `tables` (the Lakekeeper tables lane
     `job_id` writes): the quality job's own evaluation, read through the lane's catalog client by the publisher's
     `lakehouse-query`, with the checks every table carries (data-quality-check.check_table_health, table_health.py). Enforced from the first run (ERROR on a failure), since the host judged these contracts
     before their switch; the region rule only reports (WARN, root ADR-0609 2026-12-10 addendum). `latest` gives each check's newest evaluation, so a table whose snapshot and rules are
-    those of its last count is not counted again."""
+    those of its last count is not counted again. `accounts(table)` gives what the run's commits of a table said became
+    of the rows they read (definitions.row_accounts), which the rows check holds each table to."""
     module = quality()
     paths = [CONTRACTS / f"{table}.odcs.yaml" for table in tables]
     ids = [module.contract_of(path)[0]["id"] for path in paths]
@@ -1299,7 +1300,7 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None):
             module.check_region_codes(paths, totals, read=read, first_checked=first_checked, latest=latest,
                                       publish=publish)
         # The checks every table carries (root ADR-0609 addendum 2026-12-15): key, rows per 시도, resolution.
-        module.check_table_health(paths, totals, read=read, latest=latest, publish=publish)
+        module.check_table_health(paths, totals, read=read, latest=latest, publish=publish, accounts=accounts)
     return found
 
 

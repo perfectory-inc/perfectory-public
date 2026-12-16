@@ -49,7 +49,7 @@ impl Runtime {
 
 /// Where the export writes its handoff, under the lane's work directory.
 pub(in crate::remote_lakehouse_job) const HANDOFF: &str = "handoff";
-const EXPORT_SUMMARY: &str = "export-summary.json";
+pub(in crate::remote_lakehouse_job) const EXPORT_SUMMARY: &str = "export-summary.json";
 /// The environment the lane's export reads, from the release the ledger picked.
 pub(in crate::remote_lakehouse_job) fn export_environment(
     contract: &LaneContract,

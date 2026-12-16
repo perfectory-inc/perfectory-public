@@ -856,6 +856,21 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         self.assertFalse(result.success)
         self.assertIn(False, self.evaluations(result).values())
 
+    def test_a_table_s_row_account_is_this_run_s_commits_of_it(self):
+        # W121g, coordinator 2026-12-16: the rows check holds a table to what this run's commits said became of the
+        # rows they read (the shared commit's row_account on its materialization); a table the run did not commit,
+        # or committed in another run, has nothing to explain: {}.
+        module, _ = load(hosted=set())
+        instance = dagster.DagsterInstance.ephemeral()
+        account = {"unit": "rows", "property": "pnu", "whole": False, "from_empty": False,
+                   "groups": {"99": {"read": 3, "dropped": {"unresolved_pnu": 1}, "replaced": 0}}}
+        for table, run in (("silver.mine", "run-1"), ("silver.earlier", "run-0")):
+            instance.report_runless_asset_event(dagster.AssetMaterialization(
+                asset_key=module.table_key(table), metadata={module.ROW_ACCOUNT: account},
+                tags={module.DATA_VERSION_TAG: run}))
+        self.assertEqual(module.row_accounts(instance, ["silver.mine", "silver.earlier", "silver.never"], "run-1"),
+                         {"silver.mine": account, "silver.earlier": {}, "silver.never": {}})
+
     def test_a_load_that_wrote_nothing_skips_them(self):
         def never(table):
             raise AssertionError("no table changed, so nothing is judged")

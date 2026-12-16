@@ -27,6 +27,7 @@ impl Lineage {
         committer
             .append_at_head(
                 DataAppend {
+                    account: &RowAccount::changing(Unit::Rows, None),
                     table_name: self.contract.table_name,
                     contract: self.contract,
                     files,
@@ -188,6 +189,7 @@ impl Catalog for Racing {
         if self.loads.fetch_add(1, Ordering::SeqCst) + 1 == self.trigger {
             LakehouseDataCommitter::new(Arc::clone(&self.inner))
                 .append(DataAppend {
+                    account: &RowAccount::changing(Unit::Rows, None),
                     table_name: self.contract.table_name,
                     contract: self.contract,
                     files: std::slice::from_ref(&self.rival),
@@ -370,6 +372,7 @@ async fn a_file_is_one_truncated_partition_or_refused() -> anyhow::Result<()> {
             committer
                 .append_at_head(
                     DataAppend {
+                        account: &RowAccount::changing(Unit::Rows, None),
                         table_name: contract.table_name,
                         contract,
                         files: &files,

@@ -169,8 +169,10 @@ pub(super) async fn run(
     if let Some(why) = &recorded_explanation {
         properties.insert(RECORDED_EXPLANATION_PROPERTY.to_owned(), why.clone());
     }
-    let snapshot =
-        versions::append(&committer, &catalog, &commit, &files, &run, properties).await?;
+    let snapshot = versions::append(
+        &committer, &catalog, &commit, &files, &run, properties, &diff,
+    )
+    .await?;
     drop(duck);
     let tags = versions::pin(&catalog, table, snapshot, &pins).await?;
     write_summary(

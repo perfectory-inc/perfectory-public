@@ -11,7 +11,7 @@ command holds no pool and no loop over editions (W144: the land lanes' regions p
   its run failed. No pool: the editions export side by side, each in its own task.
 - the lane's tables (definitions.lane_definitions, in the lane's pool): step `commit`, after every export
   (AllPartitionMapping), started when one changes. It commits, oldest first, each edition the table lacks whose export
-  materialized (`<prefix>_EXPORTED`: {edition: rows}); the first without one ends the run, so no edition is committed
+  materialized (`<prefix>_EXPORTED`: {edition: {rows, rejected_row_reasons}}); the first without one ends the run, so no edition is committed
   before an older one.
 """
 
@@ -27,9 +27,10 @@ from dagster._core.definitions.data_version import CODE_VERSION_TAG
 import collect_lane
 
 EDITIONS, EXPORTS = "editions", "exports"
-# The metadata an export's materialization records: the rows it converted (None: a handoff was already there) and its
-# handoffs; the editions asset's: the editions the table lacked.
-ROWS, HANDOFFS = "rows", "handoffs"
+# The metadata an export's materialization records: the rows it converted (None: a handoff was already there), its
+# handoffs and the rows its regions read and rejected, by reason (the commit's row account); the editions asset's: the
+# editions the table lacked.
+ROWS, HANDOFFS, REJECTED = "rows", "handoffs", "rejected_row_reasons"
 
 
 def by_edition(lane):
@@ -73,7 +74,7 @@ def latest(instance, key, partition=None):
 
 
 def exported(instance, job_id, version):
-    """{edition: rows} of each edition the table lacked at the last editions run whose export materialized at the
+    """{edition: {rows, rejected_row_reasons}} of each edition the table lacked at the last editions run whose export materialized at the
     exports' code version `version`: what a commit may commit. An export of an older version (before a rebuild) is not
     one: its handoffs may be gone, and its edition is exporting again. An edition the table holds is not read again."""
     listed = latest(instance, editions_key(job_id))
@@ -83,8 +84,9 @@ def exported(instance, job_id, version):
         export = latest(instance, exports_key(job_id), edition)
         if export is None or HANDOFFS not in export.metadata or (export.tags or {}).get(CODE_VERSION_TAG) != version:
             continue
-        rows = export.metadata.get(ROWS)
-        found[edition] = rows.value if rows is not None else None
+        rows, rejected = export.metadata.get(ROWS), export.metadata.get(REJECTED)
+        found[edition] = {"rows": rows.value if rows is not None else None,
+                          "rejected_row_reasons": rejected.value if rejected is not None else {}}
     return found
 
 
@@ -168,7 +170,8 @@ def definitions(job_id, lane, platform, job_list, deps, versions, conditions, la
         reported = {ROWS: summary.get(ROWS), HANDOFFS: summary[HANDOFFS]}
         # The same handoffs and rows are the same version: a retry that found them starts no commit.
         return MaterializeResult(data_version=DataVersion(digest({"edition": edition, **reported})),
-                                 metadata={**reported, "outcome": answer["outcome"]})
+                                 metadata={**reported, REJECTED: summary.get(REJECTED) or {},
+                                           "outcome": answer["outcome"]})
 
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)
     sensor = AutomationConditionSensorDefinition(

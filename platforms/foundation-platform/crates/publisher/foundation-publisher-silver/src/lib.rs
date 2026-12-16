@@ -278,6 +278,8 @@ pub mod release_compare_stage;
     )
 )]
 pub mod remote_lakehouse_job;
+/// The counts of a load's row account, grouped as the table's rows check groups.
+pub mod row_account_count;
 
 /// `VWorld` land Silver handoff exports. It lived in the executable and keeps its lint posture.
 #[allow(

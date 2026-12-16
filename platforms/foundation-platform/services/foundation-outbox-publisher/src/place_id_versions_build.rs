@@ -373,8 +373,16 @@ async fn build() -> anyhow::Result<()> {
             (CODE_VERSION_PROPERTY.to_owned(), code.clone()),
             (SERVED_EDITION_PROPERTY.to_owned(), served.clone()),
         ]);
-        let snapshot =
-            versions::append(&committer, &catalog, &commit, &table.files, run, properties).await?;
+        let snapshot = versions::append(
+            &committer,
+            &catalog,
+            &commit,
+            &table.files,
+            run,
+            properties,
+            &table.diff,
+        )
+        .await?;
         let tags = versions::pin(&catalog, commit.table, snapshot, &pins).await?;
         println!(
             "committed {}: snapshot {snapshot} version_seq={} keys_changed={} (added {}, changed {}, \

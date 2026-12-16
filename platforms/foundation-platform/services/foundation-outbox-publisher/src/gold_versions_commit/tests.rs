@@ -130,6 +130,12 @@ fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow:
     // A first commit: every key is new.
     let first = diff(&connection, &commit, "TRUE")?;
     assert_eq!((first.added, first.changed, first.removed), (3, 0, 0));
+    // Its row account: three keys of 시도 99 read, nothing of the head replaced.
+    assert_eq!(first.by_group, BTreeMap::from([("99".to_owned(), [3, 0])]));
+    assert_eq!(
+        first.account(commit.versions).to_json()["groups"],
+        serde_json::json!({"99": {"read": 3, "dropped": {}, "replaced": 0}})
+    );
     let ((rows, _), current) = after(&connection, &commit, &first)?;
     assert_eq!((rows, current), (3, 3));
 
@@ -182,6 +188,7 @@ fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow:
         changed: 1,
         removed: 1,
         current_in_range: 3,
+        by_group: BTreeMap::from([("99".to_owned(), [3, 3])]),
     };
     let ((rows, sum), current) = after(&connection, &commit, &counted)?;
     // a (1) stays, b 2 -> 9, c (3) leaves, d (4) arrives: 1 + 9 + 4.
@@ -550,6 +557,7 @@ fn a_build_diffed_range_by_range_appends_and_counts_what_one_diff_does() -> anyh
         changed: 1,
         removed: 0,
         current_in_range: 2,
+        by_group: BTreeMap::from([("99".to_owned(), [2, 2])]),
     };
     summed += Diff {
         built: 1,
@@ -557,7 +565,13 @@ fn a_build_diffed_range_by_range_appends_and_counts_what_one_diff_does() -> anyh
         changed: 0,
         removed: 1,
         current_in_range: 1,
+        by_group: BTreeMap::from([("99".to_owned(), [1, 1])]),
     };
+    assert_eq!(
+        summed.by_group,
+        BTreeMap::from([("99".to_owned(), [3, 3])]),
+        "the ranges' accounts add up"
+    );
     let ((rows, sum), current) = after_digests(&commit, &summed, summed_digests)?;
     assert_eq!(
         (rows, sum, current),

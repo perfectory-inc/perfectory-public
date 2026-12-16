@@ -9,7 +9,8 @@ In its place every table is held, after each load that changed it, to three chec
 - `contract_rows_by_sido`: the current rows per 시도 (the first two digits of the table's code column, or the table
   as one group) against the check's previous evaluation, so a partial load that loses a 시도's rows is refused (the
   shrink guard `gold_unit_price_history_shrink` holds one Gold to, for every table); a 시도 the official code change
-  table renumbered (전라남도·광주 to 12, 2026) is compared under its new code;
+  table renumbered (전라남도·광주 to 12, 2026) is compared under its new code; and every group is held exactly to what
+  the run's commits said became of the rows they read (`account_verdict`: the shared commit's `row_account`);
 - `contract_resolution`: the rows the ADR-0646 resolver placed (its identity column not null) and placed by an
   inferred method (`method_kind`), per group (`source` in its output), against the previous evaluation.
 
@@ -87,23 +88,63 @@ def moves(rows):
     return {old: next(iter(new)) for old, new in found.items() if len(new) == 1}
 
 
-def rows_verdict(now, previous, renumbered):
-    """(passed, findings) of the rows per group `now` against `previous` (None at the first evaluation): a group that
-    lost more rows than the gate admits fails. A 시도 that is gone now and that the code change table moved to one new
-    one (`renumbered`) counts under the new one."""
-    findings = {"rows": sum(now.values()), "groups": len(now), "rows_by_group": json.dumps(now, sort_keys=True)}
-    if not previous:
-        return True, findings
-    before = dict(previous)
+def renumber(previous, now, renumbered):
+    """`previous` with a 시도 that is gone now and that the code change table moved to one new one counted under it."""
+    before = dict(previous or {})
     for old, new in renumbered.items():
         if old in before and old not in now:
             before[new] = before.get(new, 0) + before.pop(old)
+    return before
+
+
+def account_verdict(now, before, account, prop):
+    """(passed, findings) of the rows per group `now` against what the run's commits said became of the rows they read
+    (`account`, the `row_account` the shared commit records on the table's materialization, foundation_publisher_core
+    lakehouse_data_commit::row_account; {} for a table the run did not commit): every group must hold exactly
+    `before − replaced + read − Σ dropped`, `before` its rows at the previous evaluation (all replaced when the account
+    replaces the whole table; none when the run's first commit found the table empty), and a group the account does not
+    name its rows of before. Any difference fails: there
+    is no threshold (owner rule, coordinator 2026-12-16)."""
+    groups = account.get("groups") or {}
+    whole = bool(account.get("whole"))
+    dropped = {}
+    for flow in groups.values():
+        for reason, rows in flow["dropped"].items():
+            dropped[reason] = dropped.get(reason, 0) + rows
+    findings = {"row_account": json.dumps(account, sort_keys=True, ensure_ascii=False),
+                "dropped_by_reason": json.dumps(dropped, sort_keys=True)}
+    if groups and account.get("property") != prop:
+        findings["unexplained"] = f"the account counts by {account.get('property')!r}, the table's 시도 is {prop!r}"
+        return False, findings
+    expected = {} if whole or account.get("from_empty") else dict(before)
+    for group, flow in groups.items():
+        kept = flow["read"] - sum(flow["dropped"].values())
+        expected[group] = kept if whole else expected.get(group, 0) - flow["replaced"] + kept
+    unexplained = {group: [expected.get(group, 0), now.get(group, 0)] for group in sorted(set(expected) | set(now))
+                   if expected.get(group, 0) != now.get(group, 0)}
+    findings["unexplained_groups"] = json.dumps(unexplained, sort_keys=True)
+    return not unexplained, findings
+
+
+def rows_verdict(now, previous, renumbered, account=None, prop=None):
+    """(passed, findings) of the rows per group `now` against `previous` (None at the first evaluation): a group that
+    lost more rows than the gate admits fails. A 시도 that is gone now and that the code change table moved to one new
+    one (`renumbered`) counts under the new one. With `account` (a Lakekeeper table's load, from the Dagster
+    instance), every group is also held to it exactly (`account_verdict`)."""
+    findings = {"rows": sum(now.values()), "groups": len(now), "rows_by_group": json.dumps(now, sort_keys=True)}
+    held = True
+    if account is not None:
+        held, found = account_verdict(now, renumber(previous, now, renumbered), account, prop)
+        findings.update(found)
+    if not previous:
+        return held, findings
+    before = renumber(previous, now, renumbered)
     share = acceptance_gates.threshold(ROWS, "group_shrink_share")
     floor = acceptance_gates.argument(ROWS, "shrink_floor_rows")
     shrunk = {group: [rows, now.get(group, 0)] for group, rows in sorted(before.items())
               if rows - now.get(group, 0) > floor and not share.admits((rows - now.get(group, 0)) / rows)}
     findings.update(previous_rows=sum(before.values()), shrunk_groups=json.dumps(shrunk, sort_keys=True))
-    return not shrunk, findings
+    return held and not shrunk, findings
 
 
 def key_verdict(keys, rows, sample):
