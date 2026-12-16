@@ -622,6 +622,29 @@ fn an_edition_of_a_table_of_editions_is_appended_whole_and_a_follow_reads_it_who
 
 // --- a Bronze file of another source contract: the official PNU change record (root ADR-0654) -----
 
+/// The official record's fixture as a zip of its one member; its path and its bytes' SHA-256.
+fn history_zip(
+    directory: &std::path::Path,
+    member: &str,
+) -> anyhow::Result<(std::path::PathBuf, String)> {
+    let path = directory.join("history.zip");
+    {
+        let mut archive = zip::ZipWriter::new(std::fs::File::create(&path)?);
+        archive.start_file(member, zip::write::SimpleFileOptions::default())?;
+        archive.write_all(include_bytes!("fixtures/parcel_number_change_history.txt"))?;
+        archive.finish()?;
+    }
+    let checksum = <sha2::Sha256 as sha2::Digest>::digest(std::fs::read(&path)?)
+        .iter()
+        .fold(String::new(), |mut hex, byte| {
+            use std::fmt::Write as _;
+            // Writing to a String cannot fail.
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        });
+    Ok((path, checksum))
+}
+
 #[test]
 fn the_official_pnu_change_record_reads_folds_and_quarantines_as_its_reader_did(
 ) -> anyhow::Result<()> {
@@ -638,21 +661,7 @@ fn the_official_pnu_change_record_reads_folds_and_quarantines_as_its_reader_did(
     ))?;
     let member = expected["regions"][0][0].as_str().context("a member")?;
     let region = expected["regions"][0][1].as_str().context("a region")?;
-    let path = directory.path().join("history.zip");
-    {
-        let mut archive = zip::ZipWriter::new(std::fs::File::create(&path)?);
-        archive.start_file(member, zip::write::SimpleFileOptions::default())?;
-        archive.write_all(include_bytes!("fixtures/parcel_number_change_history.txt"))?;
-        archive.finish()?;
-    }
-    let checksum = <sha2::Sha256 as sha2::Digest>::digest(std::fs::read(&path)?)
-        .iter()
-        .fold(String::new(), |mut hex, byte| {
-            use std::fmt::Write as _;
-            // Writing to a String cannot fail.
-            let _ = write!(hex, "{byte:02x}");
-            hex
-        });
+    let (path, checksum) = history_zip(directory.path(), member)?;
     let collected = expected["collected"].as_str().context("a collection day")?;
     let mut planned = PlannedFile {
         object_key: format!(
