@@ -382,8 +382,9 @@ pub async fn run() -> anyhow::Result<()> {
     )
     .context("the search engine's address is not usable")?;
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+    let table = foundation_publisher_core::lakehouse_catalog::contract_table(&contract.table)?;
     let Some(head) = catalog
-        .load_input_pin(&contract.table)
+        .load_input_pin(table)
         .await?
         .with_context(|| format!("{} does not exist", contract.table))?
     else {
