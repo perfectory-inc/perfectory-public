@@ -254,8 +254,12 @@ fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> any
                 kind.table
             );
         }
-        // The coverage is judged on a table keyed by PNU first that serves sections (`*_json`).
+        // The coverage is judged on a table keyed by PNU first that serves sections (`*_json`),
+        // but for one held to its placed input's PNUs (`input_pnus_check`, root ADR-0272 addendum).
         let versions = contract(kind.table)?;
+        let held_to_input = kind.result_checks().iter().any(|check| {
+            check.name == foundation_publisher_silver::kind_versions_stage::INPUT_PNUS_CHECK
+        });
         let sections = content_columns(versions)
             .iter()
             .any(|column| column.ends_with("_json"));
@@ -264,7 +268,7 @@ fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> any
             .is_some_and(|latest| latest.key.first() == Some(&"pnu"));
         assert_eq!(
             judges(COVERAGE_GATE, kind.table)?,
-            sections && by_pnu,
+            sections && by_pnu && !held_to_input,
             "{COVERAGE_GATE} on {}",
             kind.table
         );

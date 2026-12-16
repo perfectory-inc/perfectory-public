@@ -29,8 +29,8 @@ use serde_json::Value;
 
 use crate::auction_placement_stage as placement;
 use crate::kind_versions_stage::{
-    elapsed, fill, is_plain, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE, PARCEL_SOURCE,
-    PLACE_IDS, SPOOL_SQL,
+    elapsed, fill, input_pnus_check, is_plain, KindVersionsStage, ResultCheck, RowSet,
+    CODE_CHANGE_SOURCE, PARCEL_SOURCE, PLACE_IDS, SPOOL_SQL,
 };
 use crate::onbid_kind_stage::{column_type, contract, load_current, value};
 use crate::parcel_nearby_stage::Source;
@@ -673,6 +673,12 @@ impl KindVersionsStage for CourtAuctionKind {
 
     fn pnu_spools(&self) -> Vec<&'static str> {
         vec![ENTRIES]
+    }
+
+    // The documents are the placed rounds and sale results as of the build: a PNU whose rounds
+    // closed with no sale result leaves by rule (root ADR-0272 addendum).
+    fn result_checks(&self) -> Vec<ResultCheck> {
+        vec![input_pnus_check(ENTRIES, self.section_column())]
     }
 
     fn spool_more(

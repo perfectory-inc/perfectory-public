@@ -75,6 +75,40 @@ pub struct RowSet {
     pub distinct: bool,
 }
 
+/// The check of a kind whose documents are exactly its placed input's PNUs (root ADR-0272 addendum).
+///
+/// Every PNU the input holds is built with a non-empty section, and no other PNU is: the auctions
+/// serve the Silver current set as of the build, so a round that closed leaves by rule and no count
+/// of PNUs can tell that from a loss.
+pub const INPUT_PNUS_CHECK: &str = "every_input_pnu_is_built_and_no_other";
+
+/// [`INPUT_PNUS_CHECK`] over the loaded input `inputs` (a `pnu` column) and `built`'s `section`.
+#[must_use]
+pub fn input_pnus_check(inputs: &str, section: &str) -> ResultCheck {
+    let breaches = |select: &str, missing: &str, extra: &str| {
+        format!(
+            "SELECT {select} FROM ( \
+               SELECT {missing} AS breach FROM (SELECT DISTINCT pnu FROM {inputs}) i \
+               WHERE NOT EXISTS (SELECT 1 FROM built b WHERE b.pnu = i.pnu \
+                 AND coalesce(b.{section}, '') NOT IN ('[]', '{{}}', 'null', '')) \
+               UNION ALL \
+               SELECT {extra} AS breach FROM built b \
+               WHERE coalesce(b.{section}, '') NOT IN ('[]', '{{}}', 'null', '') \
+                 AND NOT EXISTS (SELECT 1 FROM {inputs} i WHERE i.pnu = b.pnu))"
+        )
+    };
+    ResultCheck {
+        name: INPUT_PNUS_CHECK,
+        sql: breaches("count(*)", "i.pnu", "b.pnu"),
+        blocking: true,
+        samples_sql: Some(breaches(
+            "breach",
+            "'not built: ' || i.pnu",
+            "'no input: ' || b.pnu",
+        )),
+    }
+}
+
 /// A check of one 시도's result, run before that 시도 is appended (root ADR-0615 §7).
 ///
 /// `sql` counts the rows that break the rule, over the 시도's `built` (the documents the run built),
@@ -1432,6 +1466,10 @@ pub(crate) use test_reads::{changed_for_test, partial_for_test, read_for_test};
 
 #[cfg(test)]
 mod commit_table_tests;
+
+/// The check of a kind held to its placed input's PNUs, on synthetic rows.
+#[cfg(test)]
+mod input_pnus_tests;
 
 /// The current-row rule a row set's spool is read and checked by, on synthetic rows: an editions
 /// table refuses two editions tied on its order, per group; a newest-per-key table refuses a key
