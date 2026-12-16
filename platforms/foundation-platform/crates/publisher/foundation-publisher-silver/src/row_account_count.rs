@@ -1,5 +1,6 @@
-//! The counts a load's [`RowAccount`] is made of, in `DuckDB` (root ADR-0609, 2026-12-16 addendum 3):
-//! one place that groups rows as the table's `contract_rows_by_sido` check does
+//! The counts a load's [`RowAccount`] is made of, in `DuckDB`.
+//!
+//! Root ADR-0609, 2026-12-16 addendum 3: one place that groups rows as the table's `contract_rows_by_sido` check does
 //! ([`RowAccount::group_sql`]) and reads a relation's current rows by the table's own query, so a
 //! load counts its rows the way the check will count the table.
 
@@ -77,8 +78,9 @@ pub enum Replaces<'a> {
     Nothing,
 }
 
-/// The account of `rows` (a FROM item of the table's columns) appended to `contract`'s table:
-/// every row read, those of them that are not current among themselves (another row of the key
+/// The account of `rows` (a FROM item of the table's columns) appended to `contract`'s table.
+///
+/// Every row read, those of them that are not current among themselves (another row of the key
 /// won) dropped as duplicate keys, and the current rows they stand in for (`replaces`).
 ///
 /// # Errors
@@ -114,8 +116,9 @@ pub fn release_account(
     Ok(account)
 }
 
-/// The account of the staged `files` appended to `contract`'s table, whose rows at the head are
-/// `head` (a FROM item; `None` for a table with no snapshot): a table that keeps a current row per
+/// The account of the staged `files` appended to `contract`'s table.
+///
+/// The table's rows at the head are `head` (a FROM item; `None` for a table with no snapshot): a table that keeps a current row per
 /// key has the head's current rows of the files' keys replaced, one that keeps every row nothing.
 ///
 /// # Errors
@@ -162,8 +165,9 @@ pub fn staged_account(
     release_account(connection, contract, &rows, replaces)
 }
 
-/// The rows an export's `summary` says it read and did not write, each under its reason: its
-/// `rejected_row_reasons` (a reason-to-rows object every export gives), with no code to read a
+/// The rows an export's `summary` says it read and did not write, each under its reason.
+///
+/// Its `rejected_row_reasons` (a reason-to-rows object every export gives), with no code to read a
 /// 시도 from (a rejected row's code is what could not be read).
 ///
 /// # Errors
