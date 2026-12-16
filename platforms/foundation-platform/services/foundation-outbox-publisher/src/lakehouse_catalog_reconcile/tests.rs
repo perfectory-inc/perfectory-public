@@ -2,6 +2,8 @@ use std::{path::Path, sync::Arc};
 
 use iceberg::spec::{NestedField, PrimitiveType, Type};
 
+use lakehouse_domain::industrial_complex_lakehouse_contracts;
+
 use super::*;
 
 /// A real contracted table, so the declaration's table names resolve against the one registry.
