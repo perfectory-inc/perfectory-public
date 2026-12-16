@@ -15,9 +15,14 @@ def write_json(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="")
 
 
+# A parcel-source edge resolved by its own step, not placed by the place-link engine: the 공매 edge was
+# this sample until ADR 0646 PR 4b gave it to the engine, where an exemption is refused outright.
+RESOLVED_ELSEWHERE = "source-courtauction-go-kr-to-silver-court-auction-sale-result"
+
+
 def strip_resolver(graph: dict) -> None:
-    """Take the place-identity resolver off the 공매 parcel edge (ADR-0288 §1)."""
-    edge = next(e for e in graph["edges"] if e["id"] == "source-data-go-kr-onbid-to-silver-onbid-real-estate-item")
+    """Take the place-identity resolver off a parcel edge the place-link engine does not place (경매 매각결과, ADR-0288 §1)."""
+    edge = next(e for e in graph["edges"] if e["id"] == RESOLVED_ELSEWHERE)
     edge["via"] = [step for step in edge["via"]
                    if "place_identity_resolver" not in step and "place_identity_stage" not in step and "address_pnu" not in step]
 
@@ -32,7 +37,7 @@ def drop_pnu_resolution(graph: dict) -> None:
 def blank_pnu_resolution(graph: dict) -> None:
     """An un-reasoned (blank) exemption is not an exemption (planted on the 공매 edge so only the
     empty-reason diagnostic fires)."""
-    next(e for e in graph["edges"] if e["id"] == "source-data-go-kr-onbid-to-silver-onbid-real-estate-item")["pnu_resolution"] = "   "
+    next(e for e in graph["edges"] if e["id"] == RESOLVED_ELSEWHERE)["pnu_resolution"] = "   "
 
 
 def pnu_resolution_off_a_parcel_edge(graph: dict) -> None:
