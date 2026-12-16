@@ -1374,9 +1374,10 @@
       ],
       "namespaces_reason": "Root ADR-0626 rule 6: a namespace is the layer; reference and intelligence tables fold into silver at their component's switch.",
       "role_suffixes": [
-        "changes"
+        "changes",
+        "current"
       ],
-      "role_suffixes_reason": "Root ADR-0626 rule 7: the only suffix of a table name is a generated companion `<table>__<role>`, which its parent's contract declares.",
+      "role_suffixes_reason": "Root ADR-0626 rule 7: the only suffix of a table name is a generated companion `<table>__<role>`, which its parent's contract declares; __current holds a versioned table's current rows (root ADR-0656).",
       "singular_words_ending_in_s": [
         "gas",
         "loss",

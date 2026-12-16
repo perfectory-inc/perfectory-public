@@ -381,6 +381,7 @@ mod building_and_gold_columns;
 mod core_contracts;
 mod core_silver_columns;
 mod current_rows;
+mod current_table;
 mod legal_dong_and_place_id;
 mod map_edit_and_boundaries;
 
@@ -389,6 +390,7 @@ pub use core_silver_columns::*;
 pub use current_rows::{
     CurrentRowsError, CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE,
 };
+pub use current_table::{CURRENT_TABLES, CURRENT_TABLE_SUFFIX};
 pub use legal_dong_and_place_id::*;
 pub use map_edit_and_boundaries::*;
 
@@ -557,5 +559,6 @@ pub fn industrial_complex_lakehouse_contract_by_table_name(
 ) -> Option<&'static LakehouseTableContract> {
     industrial_complex_lakehouse_contracts()
         .iter()
+        .chain(CURRENT_TABLES)
         .find(|contract| contract.table_name == table_name)
 }

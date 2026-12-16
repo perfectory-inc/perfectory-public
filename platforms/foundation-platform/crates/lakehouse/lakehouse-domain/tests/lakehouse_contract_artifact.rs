@@ -174,6 +174,15 @@ fn contract_artifact_path() -> Result<std::path::PathBuf, &'static str> {
 }
 
 fn contract_json(contract: &LakehouseTableContract) -> Value {
+    let mut value = contract_fields(contract);
+    // The table that keeps its current rows (root ADR-0656), named only where one is kept.
+    if let Some(current) = contract.current_table() {
+        value["current_table"] = Value::String(current.table_name.as_str().to_owned());
+    }
+    value
+}
+
+fn contract_fields(contract: &LakehouseTableContract) -> Value {
     serde_json::json!({
         "table_name": contract.table_name,
         "physical_format": format!("{:?}", contract.physical_format),

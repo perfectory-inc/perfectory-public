@@ -178,7 +178,7 @@ pub enum TableNameError {
         word: String,
     },
     /// A suffix no generator makes.
-    #[error("{name}: `__{role}` is not a generated companion role; the only one is __changes (root ADR-0626 rule 7)")]
+    #[error("{name}: `__{role}` is not a generated companion role (__changes, __current; root ADR-0626 rule 7)")]
     RoleSuffix {
         /// The table name.
         name: String,

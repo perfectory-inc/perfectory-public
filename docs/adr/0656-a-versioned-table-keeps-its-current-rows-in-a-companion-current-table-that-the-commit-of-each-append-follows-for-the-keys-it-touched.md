@@ -1,0 +1,26 @@
+# ADR 0656: 버전을 쌓는 표는 현재 행을 동반 표 `<표>__current` 에 두고, 덧붙임 커밋마다 그 커밋이 건드린 키만 따라간다
+
+- Status: Accepted — 코디네이터 2026-12-16(SSOT 항목 2 설계 메모 승인, 조건 넷: 표마다 쓰는 이 하나·Dagster 풀로 직렬, R2 관리 합치기가 merge-on-read 삭제를 다루는지 확인, 레인당 5 USD 아래면 진행, #2506 별도), 번호 msg_9756de35039a. 사장 2026-12-16: "레인은 계약의 선언, 엔진 하나가 표·검사·경보를 만든다", "DuckDB MERGE, SQLMesh 아님", "첫 빌드는 레인의 다음 정상 실행 안에서(부분), 따로 대량 작업 없음"
+- Date: 2026-12-16
+- Builds on: [ADR-0564](./0564-a-gold-of-row-versions-is-born-as-its-own-versions-table-beside-the-replaced-one-and-its-current-row-rule-is-rendered-once-in-the-contract-artifact.md) §4(현재 행 규칙은 계약에 한 번), [ADR-0559](./0559-duckdb-in-the-publisher-runs-every-transform-and-query-spark-keeps-only-table-maintenance-and-a-transform-moves-only-on-an-engine-equality-verdict.md) §4·[ADR-0560](./0560-the-publisher-commits-duckdb-staged-parquet-with-iceberg-rust-fast-append-and-only-tables-whose-commit-is-an-append-move-off-spark.md) §2(커밋은 발행기 — 이 결정이 예외 하나를 둔다), [ADR-0626](./0626-every-kind-of-data-name-has-one-home-every-other-spelling-is-generated-and-a-name-outside-the-rules-is-refused.md) 규칙 7(동반 표 이름 `__<역할>`), [ADR-0630](./0630-an-aws-lane-runs-once-at-a-time-by-dagster-pools-and-the-run-queue-limit-comes-from-the-measured-database-not-from-run-kinds.md) §3(레인마다 풀 하나, 칸 하나)
+
+## 맥락
+
+`LatestPerKey` 표(75개)는 키의 모든 버전을 쌓고, 어느 행이 현재인지는 계약의 규칙(`current_rows_sql`)이 정한다. 규칙은 한 곳에 있지만 **읽는 이마다 전 이력을 다시 순위 매긴다**: 용도지역 Gold 는 `silver.land_use_plan` 957,261,996 행(측정)을 매번 순위 매기다 15.3 GiB 상한에서 멈췄고(2026-12-16), 표 건강 검사·레인의 "최신 보유분"(W147: 한 번에 싣는 에너지 레인의 `newest_held` 가 None)도 각자 같은 일을 한다.
+
+## 결정
+
+1. **동반 표.** 현재 행을 두는 표는 부모 계약을 동반 이름 `<표>__current` 로 둔 계약이다(`lakehouse-domain` `CURRENT_TABLES`): 같은 열·규칙·분할·정렬. 이름 규칙의 역할에 `current` 를 더한다. 조정기(`lakehouse-catalog-reconcile`)가 계약에서 만들고, 쓰기 방식 속성(`write.delete/update/merge.mode=merge-on-read`)을 둔다. Lakekeeper 선언·작업 표 목록은 부모를 쓰는 레인에게 동반 표 쓰기를 생성기가 함께 준다(`declared_definitions.py` — 손 목록 없음).
+2. **커밋 한 곳.** `LakehouseDataCommitter` 의 덧붙임이 커밋한 직후, 부모가 동반 표를 두면 따라간다(`CurrentRows`, 바이너리가 한 번 등록). 동반 표의 속성 `foundation.current-of-snapshot` 이 서 있는 부모 스냅숏이다.
+   - 그것이 이번 커밋의 부모 스냅숏이면: 이번 커밋이 올린 파일(실행 디스크의 준비 파일)의 키만, (동반 표의 그 키 행 ∪ 새 행) 위의 규칙으로 다시 고른다. 오래된 버전은 현재 행이나 제거 표시에 이미 밀리므로 전 이력 위의 규칙과 같다.
+   - 아니면(첫 빌드, 놓친 커밋): 부모의 머리에서 모든 키를, 키 첫 열 앞 두 글자 → 다섯 글자 조각마다 로컬 분할 후 규칙(용도지역 Gold 의 시군구 방식과 같음).
+   - 바꾸기는 한 트랜잭션: 그 키 행 `DELETE` + 새 현재 행 `INSERT`. 동점 유지(`keep_ties`) 표도 같은 길이다.
+3. **DuckDB 만 이 표를 쓴다 — ADR-0559 §4·0560 §2 의 예외.** iceberg-rust 0.11 의 트랜잭션은 덧붙임뿐이라 삭제를 쓸 수 없다. 동반 표는 요약 속성을 읽는 이가 없는 읽기 모델이므로 `DuckDbParquetStage::open_keeping_current_tables` 한 곳만 카탈로그를 `READ_WRITE` 로 붙인다. 부모 표의 커밋은 계속 발행기의 `fast_append` 다.
+4. **쓰는 이 하나.** 부모를 쓰는 레인의 실행 안에서만 쓰이고, 레인은 Dagster 풀 칸 하나로 한 번에 한 실행이다.
+5. **단계.** 그림자 → 전환. 그림자 동안(`CURRENT_TABLES` = `silver.land_use_plan` 하나, 임시) 따라가기 실패는 경고로 남기고 부모 레인을 실패시키지 않으며 다음 커밋이 다시 만든다. 규칙의 답과 같음이 확인되면 모든 `LatestPerKey` 표로 넓히고(목록은 생성), 실패는 실행의 오류가 되며, 읽는 이들이 동반 표로 옮긴다.
+
+## 결과
+
+- 읽는 이는 순위를 다시 매기지 않는다. 첫 빌드는 각 레인의 다음 정상 커밋 안에서 한 번이고, 다시 수집하지 않으며 Bronze 는 손대지 않는다.
+- 남은 확인(그림자에서): DuckDB-iceberg 가 `DELETE`+`INSERT` 를 커밋 하나로 묶는지, R2 관리 합치기가 위치 삭제 파일을 합치는지(조건 2), 두 쓰는 이 시험(조건 1), 레인당 비용.
+- 아직 없음: 바뀐 키 기록 `<표>__changes`(다음 단계, W121 의 계산 원천과 함께), 커밋 없는 실행에서의 첫 빌드(다음 커밋까지 기다림).

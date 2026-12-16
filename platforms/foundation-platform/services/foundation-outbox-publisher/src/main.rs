@@ -660,6 +660,10 @@ fn main() -> anyhow::Result<()> {
             return Ok(());
         }
     };
+    // Every commit of a versioned table that keeps a current table brings it along (root ADR-0656).
+    foundation_publisher_core::lakehouse_data_commit::register_current_rows(std::sync::Arc::new(
+        foundation_publisher_silver::current_rows_follow::DuckDbCurrentRows,
+    ));
     let started = std::time::Instant::now();
     let result = run_command_runtime(command);
     if result.is_err() {

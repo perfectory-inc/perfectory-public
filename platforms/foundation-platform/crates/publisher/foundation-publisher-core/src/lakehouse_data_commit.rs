@@ -19,9 +19,14 @@
 //! A run that writes a declared rebuild (root ADR-0124, 2026-12-15 addendum 5) sees the rebuild's
 //! branch as `main` and appends to the branch (`rebuild_view`).
 
+mod column_type;
 mod commit_line;
+mod current_table;
 mod rebuild_view;
 pub mod row_account;
+
+use column_type::iceberg_type;
+pub use current_table::{register_current_rows, CurrentRows, CURRENT_OF_PROPERTY};
 pub use row_account::{Reason, RowAccount, Unit, Unkept};
 
 use std::{
@@ -752,6 +757,13 @@ impl LakehouseDataCommitter {
             .with_context(|| format!("{table_name} has no current snapshot after the append"))?;
         commit_line::report(table_name, snapshot, added_records);
         row_account::record(table_name, account, parent_snapshot_id.is_none())?;
+        self.follow_append(
+            request.contract,
+            snapshot.snapshot_id(),
+            parent_snapshot_id,
+            request.files,
+        )
+        .await;
         Ok(AppendOutcome::Appended {
             snapshot: IcebergSnapshotManifestList {
                 table_name: table_name.to_owned(),
@@ -787,33 +799,6 @@ fn table_ident(table_name: &str) -> anyhow::Result<TableIdent> {
         NamespaceIdent::from_strs(namespace.split('.'))?,
         table.to_owned(),
     ))
-}
-
-/// The Iceberg type of a contract column's logical type.
-fn iceberg_type(logical_type: &str) -> anyhow::Result<PrimitiveType> {
-    Ok(match logical_type {
-        "string" => PrimitiveType::String,
-        "long" => PrimitiveType::Long,
-        "int" | "integer" => PrimitiveType::Int,
-        "double" => PrimitiveType::Double,
-        "boolean" => PrimitiveType::Boolean,
-        "date" => PrimitiveType::Date,
-        "timestamp" => PrimitiveType::Timestamptz,
-        "binary" => PrimitiveType::Binary,
-        other => match decimal_type(other) {
-            Some((precision, scale)) => PrimitiveType::Decimal { precision, scale },
-            None => bail!("no Iceberg type here for the contract type {other}"),
-        },
-    })
-}
-
-/// `decimal(P,S)` of a contract column, as its precision and scale.
-fn decimal_type(logical_type: &str) -> Option<(u32, u32)> {
-    let (precision, scale) = logical_type
-        .strip_prefix("decimal(")?
-        .strip_suffix(')')?
-        .split_once(',')?;
-    Some((precision.trim().parse().ok()?, scale.trim().parse().ok()?))
 }
 
 /// A contract's schema (field ids in column order), partition spec and sort order: the shape

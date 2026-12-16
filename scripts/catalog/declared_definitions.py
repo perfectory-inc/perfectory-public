@@ -611,6 +611,18 @@ CATALOG_LAKEKEEPER = "lakekeeper"
 TABLE_WRITER_GROUPS = ("silver", "gold")
 
 
+# The node id suffix of a current table in the declaration (root ADR-0656); the table name is the artifact's.
+CURRENT_SUFFIX = "#current"
+CONTRACT_ARTIFACT = ROOT / "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+
+
+def current_tables(tables):
+    """{table: its current table} of `tables`, as the Rust contract artifact names them (root ADR-0656)."""
+    contracts = read_json(CONTRACT_ARTIFACT)["contracts"]
+    return {table: contracts[table]["current_table"] for table in tables
+            if table in contracts and contracts[table].get("current_table")}
+
+
 def lakekeeper_declaration(documents, aws, job_specs=None):
     """What the Lakekeeper catalog holds, from the graph (root ADR-0624 §2, ADR-0626 §9): never a hand list.
 
@@ -681,6 +693,12 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
             prefixes += lane.get("read_prefixes") or []
         ledger[job["id"]] = sorted({prefix.removeprefix("bronze/source=").rstrip("/")
                                     for prefix in prefixes if prefix.startswith("bronze/source=")})
+    # A versioned table's current table (root ADR-0656) is written by the commit that appends the table, in the same
+    # lane: the contract artifact names it, and it is held and granted with its table, never listed by hand.
+    current_of = current_tables(held.values())
+    for grants in lanes.values():
+        grants["write"] = sorted({*grants.get("write", []), *(current_of[t] for t in grants.get("write", []) if t in current_of)})
+    held = {**held, **{f"{node}{CURRENT_SUFFIX}": current_of[table] for node, table in list(held.items()) if table in current_of}}
     written = {table for grants in lanes.values() for table in grants.get("write", [])}
     unwritten = sorted(set(held.values()) - written)
     if unwritten:
@@ -704,11 +722,17 @@ def job_tables(documents):
     def ends(job, edge):
         return (edge["from"],) if reads_only(job) else (edge["from"], edge["to"])
 
+    # A job that writes a versioned table also writes its current table (root ADR-0656): the commit keeps both.
+    current_of = current_tables(tables.values())
+
+    def touched(job):
+        named = {tables[end] for edge in carried_edges(job, edges) for end in ends(job, edge) if end in tables}
+        written = {tables[edge["to"]] for edge in carried_edges(job, edges) if edge["to"] in tables} if not reads_only(job) else set()
+        return sorted(named | {current_of[table] for table in written if table in current_of})
+
     return {"schema_version": JOB_TABLES_SCHEMA,
             "generated_by": "scripts/catalog/declared_definitions.py (root ADR-0418); never edited, never committed",
-            "jobs": {job["id"]: sorted({tables[end] for edge in carried_edges(job, edges)
-                                          for end in ends(job, edge) if end in tables})
-                     for job in jobs}}
+            "jobs": {job["id"]: touched(job) for job in jobs}}
 
 
 def load_module(name, path, search):

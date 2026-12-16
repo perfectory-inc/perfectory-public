@@ -110,6 +110,8 @@ pub mod serving_scratch;
 /// Shared FLOOR producer and native resource contract support.
 pub mod lakehouse_engine_contract;
 
+/// Keeps a versioned table's `<table>__current` after the publisher's commit (root ADR-0656).
+pub mod current_rows_follow;
 /// `DuckDB` computes a transform's rows and stages them as Parquet an Iceberg table can adopt
 /// (root ADR-0559, ADR-0560).
 pub mod duckdb_parquet_stage;

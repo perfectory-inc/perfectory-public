@@ -60,7 +60,9 @@ use iceberg::{
     Catalog, NamespaceIdent, TableIdent,
 };
 use lakehouse_domain::naming::naming_registry;
-use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
+use lakehouse_domain::{
+    industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract, CURRENT_TABLES,
+};
 use lakehouse_infrastructure::iceberg_rest_catalog::{rebuild_branch, REBUILD_MARK};
 use lakehouse_infrastructure::{
     AllowedTables, IcebergRestCatalog, LakehouseCatalogClient, LakehouseCatalogConfig,
@@ -204,6 +206,35 @@ fn declared_properties() -> anyhow::Result<BTreeMap<String, String>> {
         .context("lakehouse-maintenance.contract.json names no aws.table_properties")
 }
 
+/// How a current table's changes are written (root ADR-0656): merge-on-read, the only mode
+/// duckdb-iceberg writes (its `DELETE`, `UPDATE` and `MERGE INTO` leave positional delete files
+/// and refuse a copy-on-write table).
+const CURRENT_TABLE_MODES: [(&str, &str); 3] = [
+    ("write.delete.mode", "merge-on-read"),
+    ("write.update.mode", "merge-on-read"),
+    ("write.merge.mode", "merge-on-read"),
+];
+
+/// The properties `contract`'s table is declared with: every table's, and a current table's write
+/// modes ([`CURRENT_TABLE_MODES`]).
+fn table_properties(
+    declared: &BTreeMap<String, String>,
+    contract: &LakehouseTableContract,
+) -> BTreeMap<String, String> {
+    let mut properties = declared.clone();
+    if CURRENT_TABLES
+        .iter()
+        .any(|current| current.table_name == contract.table_name)
+    {
+        properties.extend(
+            CURRENT_TABLE_MODES
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned())),
+        );
+    }
+    properties
+}
+
 /// The declared properties a live table lacks (to set) and the ones it holds at another value
 /// (drift).
 fn property_changes(
@@ -229,7 +260,6 @@ fn property_changes(
 /// The declared tables' contracts, refusing a declaration that names a table with no contract, a
 /// table outside the declared namespaces, or a grant on a table it does not declare.
 fn validate(declaration: &Declaration) -> anyhow::Result<Vec<&'static LakehouseTableContract>> {
-    let contracts = industrial_complex_lakehouse_contracts();
     let mut declared = Vec::with_capacity(declaration.tables.len());
     for table in &declaration.tables {
         let namespace = table.split_once('.').map(|(namespace, _)| namespace);
@@ -242,9 +272,9 @@ fn validate(declaration: &Declaration) -> anyhow::Result<Vec<&'static LakehouseT
             "{table}: not in a declared namespace {:?}",
             declaration.warehouse.namespaces
         );
-        let contract = contracts
-            .iter()
-            .find(|contract| contract.table_name == table)
+        // A current table (`<table>__current`, root ADR-0656) is its parent's contract under the
+        // companion name: the one lookup answers both.
+        let contract = industrial_complex_lakehouse_contract_by_table_name(table)
             .with_context(|| format!("{table}: no table contract declares it"))?;
         // G3 (root ADR-0626 §7): the reconciler is the only creator, so a name outside the rules is
         // never created, an old name on the rename work list included: a switched table takes its
@@ -874,7 +904,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             if let Some(found) = schema_drift(loaded.metadata().current_schema(), &schema) {
                 drift.push(format!("table {table}: {found}"));
             }
-            let (missing, wrong) = property_changes(loaded.metadata().properties(), &properties);
+            let (missing, wrong) = property_changes(
+                loaded.metadata().properties(),
+                &table_properties(&properties, contract),
+            );
             drift.extend(
                 wrong
                     .into_iter()

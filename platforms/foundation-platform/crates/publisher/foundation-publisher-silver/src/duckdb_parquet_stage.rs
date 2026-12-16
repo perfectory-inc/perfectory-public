@@ -367,6 +367,13 @@ pub const LAKEHOUSE_CATALOG: &str = "lakehouse";
 /// every reader of a table depends on (root ADR-0559 §4); the publisher commits (root ADR-0560 §2).
 pub const LAKEHOUSE_ACCESS: &str = "READ_ONLY";
 
+/// How the one stage that keeps current tables attaches the catalog: read-write (root ADR-0656,
+/// the exception to ADR-0559 §4 and ADR-0560 §2). A current table (`<table>__current`) is a read
+/// model no reader takes summary properties from, and its `DELETE` of the rows a commit replaced is
+/// what iceberg-rust cannot write (its transactions append, 0.11.0): `DuckDB`'s `DELETE` and
+/// `INSERT` write it, and the publisher still commits every versioned table.
+pub const CURRENT_TABLE_ACCESS: &str = "READ_WRITE";
+
 /// How httpfs widens the wait between two R2 requests: it doubles, as ADR-0102's reads do
 /// (`R2ReadPolicy::delay` in foundation-outbox, Spark's `S3FileIO`).
 const HTTP_RETRY_BACKOFF: f32 = 2.0;
@@ -389,20 +396,20 @@ fn r2_read_settings() -> anyhow::Result<String> {
 }
 
 /// The statement that attaches `warehouse` at `catalog_uri` as [`LAKEHOUSE_CATALOG`].
-fn attach_lakehouse(warehouse: &str, catalog_uri: &str) -> String {
+fn attach_lakehouse(warehouse: &str, catalog_uri: &str, access: &str) -> String {
     format!(
         "ATTACH '{warehouse}' AS {LAKEHOUSE_CATALOG} \
-         (TYPE iceberg, ENDPOINT '{catalog_uri}', ACCESS_DELEGATION_MODE 'none', {LAKEHOUSE_ACCESS})"
+         (TYPE iceberg, ENDPOINT '{catalog_uri}', ACCESS_DELEGATION_MODE 'none', {access})"
     )
 }
 
 /// The statement that attaches the Lakekeeper `warehouse` at `catalog_uri` as [`LAKEHOUSE_CATALOG`]:
 /// access delegation is duckdb-iceberg's default, the credential the catalog vends per table on load
 /// (root ADR-0624 P7, T9), so the stage holds no storage key.
-fn attach_lakehouse_vended(warehouse: &str, catalog_uri: &str) -> String {
+fn attach_lakehouse_vended(warehouse: &str, catalog_uri: &str, access: &str) -> String {
     format!(
         "ATTACH '{warehouse}' AS {LAKEHOUSE_CATALOG} \
-         (TYPE iceberg, ENDPOINT '{catalog_uri}', SECRET lakehouse_catalog, {LAKEHOUSE_ACCESS})"
+         (TYPE iceberg, ENDPOINT '{catalog_uri}', SECRET lakehouse_catalog, {access})"
     )
 }
 
@@ -930,6 +937,22 @@ impl DuckDbParquetStage {
     /// Returns an error when the directory cannot be made, an extension does not load, a setting
     /// holds a quote, or the catalog refuses the token. The error never carries a credential.
     pub fn open_reading_lakehouse(parent: &Path, read: &LakehouseRead) -> anyhow::Result<Self> {
+        Self::open_lakehouse(parent, read, LAKEHOUSE_ACCESS)
+    }
+
+    /// [`Self::open_reading_lakehouse`] with the catalog attached read-write
+    /// ([`CURRENT_TABLE_ACCESS`]): only the keeper of current tables opens it (root ADR-0656).
+    ///
+    /// # Errors
+    /// As [`Self::open_reading_lakehouse`].
+    pub fn open_keeping_current_tables(
+        parent: &Path,
+        read: &LakehouseRead,
+    ) -> anyhow::Result<Self> {
+        Self::open_lakehouse(parent, read, CURRENT_TABLE_ACCESS)
+    }
+
+    fn open_lakehouse(parent: &Path, read: &LakehouseRead, access: &str) -> anyhow::Result<Self> {
         std::fs::create_dir_all(parent)?;
         let directory = tempfile::Builder::new()
             .prefix(".duckdb-stage-")
@@ -976,7 +999,11 @@ impl DuckDbParquetStage {
                     ))
                     .map_err(|_| anyhow::anyhow!("DuckDB refused the lakehouse credentials"))?;
                 connection
-                    .execute_batch(&attach_lakehouse(&read.warehouse, &read.catalog_uri))
+                    .execute_batch(&attach_lakehouse(
+                        &read.warehouse,
+                        &read.catalog_uri,
+                        access,
+                    ))
                     .map_err(|_| {
                         anyhow::anyhow!("DuckDB could not attach the lakehouse catalog")
                     })?;
@@ -1014,7 +1041,11 @@ impl DuckDbParquetStage {
                     ))
                     .map_err(|_| anyhow::anyhow!("DuckDB refused the lakehouse credentials"))?;
                 connection
-                    .execute_batch(&attach_lakehouse_vended(&read.warehouse, &read.catalog_uri))
+                    .execute_batch(&attach_lakehouse_vended(
+                        &read.warehouse,
+                        &read.catalog_uri,
+                        access,
+                    ))
                     .map_err(|_| {
                         anyhow::anyhow!("DuckDB could not attach the lakehouse catalog")
                     })?;

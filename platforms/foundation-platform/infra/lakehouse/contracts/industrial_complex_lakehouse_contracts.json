@@ -4757,7 +4757,8 @@
         "column": "source_record_id",
         "object_prefix": null,
         "object_suffix_separator": null
-      }
+      },
+      "current_table": "silver.land_use_plan__current"
     },
     "silver.land_use_zone_code": {
       "table_name": "silver.land_use_zone_code",

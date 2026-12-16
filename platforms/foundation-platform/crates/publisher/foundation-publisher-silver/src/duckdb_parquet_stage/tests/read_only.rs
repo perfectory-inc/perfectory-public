@@ -10,7 +10,7 @@ use super::super::{
 #[test]
 fn the_lakehouse_is_attached_read_only() {
     assert_eq!(LAKEHOUSE_ACCESS, "READ_ONLY");
-    let statement = attach_lakehouse("warehouse", "https://catalog.invalid");
+    let statement = attach_lakehouse("warehouse", "https://catalog.invalid", LAKEHOUSE_ACCESS);
     assert!(
         statement.ends_with(&format!(", {LAKEHOUSE_ACCESS})")),
         "the lakehouse must be attached read-only: {statement}"
@@ -21,7 +21,11 @@ fn the_lakehouse_is_attached_read_only() {
 fn the_lakekeeper_catalog_is_attached_read_only_with_its_vended_credentials() {
     // Root ADR-0624 P7: no access delegation 'none' and no storage key; the table's own read
     // credential comes from load-table (T9).
-    let statement = attach_lakehouse_vended("warehouse", "http://catalog.invalid:8181/catalog");
+    let statement = attach_lakehouse_vended(
+        "warehouse",
+        "http://catalog.invalid:8181/catalog",
+        LAKEHOUSE_ACCESS,
+    );
     assert!(
         statement.ends_with(&format!(", {LAKEHOUSE_ACCESS})")),
         "the lakehouse must be attached read-only: {statement}"
