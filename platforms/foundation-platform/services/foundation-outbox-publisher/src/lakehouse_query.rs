@@ -11,8 +11,8 @@
 //! ...", "snapshot_id": <optional>}`.
 //! stdout: one JSON object per query, in the order asked: `{"table", "snapshot_id", "rows": [{...}]}`;
 //! `"absent": true` and no rows when the catalog has no such table (the SQL is not run); `snapshot_id`
-//! null when the table has no snapshot yet (the SQL reads it as it is). A query `DuckDB` refuses
-//! answers `"error"`, and the run goes on to the next.
+//! null when the table has no snapshot yet (the SQL reads it as it is). A query `DuckDB` refuses, or a
+//! table the catalog refuses the caller, answers `"error"`, and the run goes on to the next.
 //!
 //! The work directory is `FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK` (the calling job's state):
 //! `DuckDB` spills there past its share of what the calling unit may still hold (`open_engine`).
@@ -97,14 +97,17 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             table: asked.table.clone(),
             ..Answer::default()
         };
+        // A table the catalog refuses this lane (no grant) answers its error like a failed read: the
+        // caller judges it, and the run goes on to the next.
         match asked.snapshot_id {
             Some(snapshot) => answer.snapshot_id = Some(snapshot),
-            None => match reader.main_snapshot(&asked.table).await? {
-                None => answer.absent = true,
-                Some(snapshot) => answer.snapshot_id = snapshot,
+            None => match reader.main_snapshot(&asked.table).await {
+                Ok(None) => answer.absent = true,
+                Ok(Some(snapshot)) => answer.snapshot_id = snapshot,
+                Err(error) => answer.error = Some(format!("{error:#}")),
             },
         }
-        if !answer.absent {
+        if !answer.absent && answer.error.is_none() {
             match statement(&asked, answer.snapshot_id).and_then(|sql| reader.json_rows(&sql)) {
                 Ok(rows) => answer.rows = rows,
                 Err(error) => answer.error = Some(format!("{error:#}")),
