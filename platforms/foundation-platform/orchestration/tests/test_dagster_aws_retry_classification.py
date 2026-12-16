@@ -10,6 +10,7 @@ import ast
 import pathlib
 import sys
 import unittest
+from unittest import mock
 
 try:
     import dagster
@@ -53,13 +54,38 @@ class TheOneClassification(unittest.TestCase):
         self.assertTrue(self.collect_lane.retried_in_run(True, None))
         self.assertFalse(self.collect_lane.retried_in_run(False, self.report(self.collect_lane.REFUSED_EXIT)))
 
+    def failure(self, make, *args, **kwargs):
+        """The Failure `make` returns and the run tags it set (a stand-in for the step's context)."""
+        context = mock.Mock()
+        context.run.run_id = "run-1"
+        failure = make(context, *args, **kwargs)
+        tags = {}
+        for call in context.instance.add_run_tags.call_args_list:
+            self.assertEqual(call.args[0], "run-1")
+            tags.update(call.args[1])
+        return failure, tags
+
     def test_a_step_failure_carries_the_classification(self):
+        # SSOT item 23: what is not retried in its run is not retried as a run either (dagster.yaml run_retries
+        # retry_on_asset_or_op_failure; Dagster's run retry reads only its run tag, never the step's allow_retries).
         failed = self.collect_lane.RunFailed("boom", self.report(1))
-        self.assertTrue(self.collect_lane.step_failure("lane", "export", failed, load=False).allow_retries)
-        self.assertFalse(self.collect_lane.step_failure("lane", "commit", failed, load=True).allow_retries)
         oom = self.collect_lane.RunFailed("killed", self.report(-9))
-        self.assertFalse(self.collect_lane.step_failure("lane", "export", oom, load=False).allow_retries)
-        self.assertFalse(self.collect_lane.deterministic_failure("reported another edition").allow_retries)
+        cases = [
+            ((self.collect_lane.step_failure, "lane", "export", failed), {"load": False}, True),
+            ((self.collect_lane.step_failure, "lane", "commit", failed), {"load": True}, False),
+            ((self.collect_lane.step_failure, "lane", "export", oom), {"load": False}, False),
+            ((self.collect_lane.deterministic_failure, "reported another edition"), {}, False),
+        ]
+        for (make, *args), kwargs, passing in cases:
+            with self.subTest(args=args, kwargs=kwargs):
+                failure, tags = self.failure(make, *args, **kwargs)
+                self.assertEqual(failure.allow_retries, passing)
+                self.assertEqual(tags, {} if passing else self.collect_lane.NO_RUN_RETRY)
+
+    def test_the_run_tag_is_the_one_dagster_reads(self):
+        from dagster._core.storage.tags import RETRY_ON_ASSET_OR_OP_FAILURE_TAG
+
+        self.assertEqual(self.collect_lane.NO_RUN_RETRY, {RETRY_ON_ASSET_OR_OP_FAILURE_TAG: "false"})
 
 
 if __name__ == "__main__":

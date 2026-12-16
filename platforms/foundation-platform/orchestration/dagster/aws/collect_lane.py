@@ -678,7 +678,8 @@ def files_run_tags(platform, job_id, lane, job_list=None):
 def step_retry(platform):
     """The one retry of every lane's step (contract `collect.step_retry`, root ADR-0623 2026-12-09 addendum), as
     Dagster's RetryPolicy arguments: the attempts, the base wait in seconds, and the names of its Backoff and Jitter.
-    Dagster's run retries take only a run whose worker died (dagster.yaml run_retries); no lane carries retry tags."""
+    Dagster's run retries (dagster.yaml run_retries) start a failed run again, unless a step of it failed
+    deterministically (deterministic_failure)."""
     retry = platform["collect"]["step_retry"]
     return {"max_retries": retry["max_retries"], "delay": retry["delay_seconds"], "backoff": retry["backoff"],
             "jitter": retry["jitter"]}
@@ -714,24 +715,39 @@ def retried_in_run(load, report):
     return not load
 
 
-def step_failure(job_id, step, error, load, metadata=None):
+def step_failure(context, job_id, step, error, load, metadata=None):
     """The Failure a lane's step raises for `error` (NotReady, RunFailed): every step's one route into Dagster's
     RetryPolicy (W145). A failed run is retried in the run only as retried_in_run classifies it (`load`: whether the
-    step is a load's); a lane that is not ready is not, since its inputs do not change in minutes. `metadata`: what the
-    Failure carries (a run's memory facts, collect_lane.memory_facts)."""
+    step is a load's); a lane that is not ready is not, since its inputs do not change in minutes. One that is not is a
+    deterministic_failure. `metadata`: what the Failure carries (a run's memory facts, collect_lane.memory_facts)."""
     from dagster import Failure
 
     report = getattr(error, "report", None)
-    passing = isinstance(error, RunFailed) and retried_in_run(load, report)
-    return Failure(f"{job_id} {step}: {error}", allow_retries=passing, metadata=metadata)
+    if isinstance(error, RunFailed) and retried_in_run(load, report):
+        return Failure(f"{job_id} {step}: {error}", allow_retries=True, metadata=metadata)
+    return deterministic_failure(context, f"{job_id} {step}: {error}", metadata)
 
 
-def deterministic_failure(message):
+# Dagster's run tag that keeps its run retries (dagster.yaml run_retries) off a run whose step failed: read when the run
+# fails, to set dagster/will_retry (dagster 1.13.27 _core/execution/retries.py auto_reexecution_should_retry_run).
+NO_RUN_RETRY = {"dagster/retry_on_asset_or_op_failure": "false"}
+
+
+def no_run_retry(context):
+    """Keeps Dagster's run retry off this run (NO_RUN_RETRY): a step of it failed in a way a later run meets again.
+    Dagster's run retry does not read a step's Failure(allow_retries=False); its own tag on the run is the switch."""
+    context.instance.add_run_tags(context.run.run_id, NO_RUN_RETRY)
+
+
+def deterministic_failure(context, message, metadata=None):
     """The Failure of a step that would meet the same stop again: its command broke its contract with the step (a report
-    without what it owes, of another partition), or what it waits for does not come in minutes. No retry (W145)."""
+    without what it owes, of another partition), or what it waits for does not come in minutes. Retried neither in the
+    run (W145) nor by Dagster's run retries (no_run_retry, SSOT item 23, 2026-12-16): the lanes' one decision that a
+    failure does not pass. A transient one does run again: in its run (step_retry), then as a new run."""
     from dagster import Failure
 
-    return Failure(message, allow_retries=False)
+    no_run_retry(context)
+    return Failure(message, allow_retries=False, metadata=metadata)
 
 
 def state_prefix(platform, job_id):

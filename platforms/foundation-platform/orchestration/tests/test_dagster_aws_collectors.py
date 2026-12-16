@@ -1192,6 +1192,8 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
         self.assertEqual(checks["unfetched"].severity, dagster.AssetCheckSeverity.ERROR)
         self.assertEqual(attempts(result), 1, "a retry would find the same files lacking: one failure, one alarm "
                          "(W123n); Dagster retries no failed check, whatever the step's retry")
+        self.assertEqual(instance.get_run_by_id(result.run_id).tags.get("dagster/retry_on_asset_or_op_failure"), "false",
+                         "nor does a new run: Dagster's run retry passes over it (SSOT item 23)")
         self.assertEqual(checks["unfetched"].metadata["files lacking"].value, 4)
         self.assertEqual(set(checks["unfetched"].metadata["late"].value), {"vworldkr__x"})
         self.assertEqual(instance.get_dynamic_partitions(f"{self.JOB}_files"), ["R1"])

@@ -839,7 +839,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 collect_lane.memory_facts(platform, lane, error.report, context.log.warning, job_id),
                 decided=True), context)
             # Dagster's RetryPolicy passes over a Failure that allows no retry (1.13.27 plan/utils.py).
-            raise Failure(str(error), allow_retries=retried and not (stopped or spent)) from None
+            if retried and not (stopped or spent):
+                raise Failure(str(error), allow_retries=True) from None
+            raise collect_lane.deterministic_failure(context, str(error)) from None
         word = result["outcome"]
         if result["report"].outcome is None:
             context.log.warning(f"{job_id}: the command reported no outcome; it counts as {word}, as on the host")
@@ -872,6 +874,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             # Its blocking check fails the step, and Dagster retries no check failure (1.13.27 plan/utils.py: a
             # DagsterError passes the RetryPolicy by), so the run failure alarm reports it once (W123n).
             context.log.info(f"{job_id}: files lacking past the bound; this step is not retried")
+            collect_lane.no_run_retry(context)
 
         def version(each):
             return data_version(context.instance, each, wrote, run_id)
@@ -1049,7 +1052,7 @@ def files_definitions(job_id, lane, platform, job_list):
             if tasked:
                 answers.append(task_lane.collect(context, job_id, lane, platform, tasked, endpoints))
         except (collect_lane.NotReady, collect_lane.RunFailed) as error:
-            raise collect_lane.step_failure(job_id, "files", error, load=False) from None
+            raise collect_lane.step_failure(context, job_id, "files", error, load=False) from None
         result = answers[0] if len(answers) == 1 else task_lane.merged(answers, "")
         summary = result["report"].summary or {}
         reported = summary.get("files", {})
@@ -1210,6 +1213,9 @@ def contract_definitions(job_id, lane, platform, declaration):
                                     severity=AssetCheckSeverity(severity), metadata=metadata)
 
         judged = [(table, verdict(table, check)) for table, check in pairs]
+        if any(not result.passed and result.severity == AssetCheckSeverity.ERROR for _, result in judged):
+            # A blocking check that refused fails the run; the same tables meet the same rule in a new run.
+            collect_lane.no_run_retry(context)
         yield from in_selection((result for _, result in judged), context,
                                 unjudged="the contract step gave no verdict of it")
         # A table the lane rebuilds was judged on its rebuild's branch (collect_lane.contract_checks): published when
@@ -1225,7 +1231,7 @@ def contract_definitions(job_id, lane, platform, declaration):
                     context.log.info(f"{job_id}: {json.dumps(record, ensure_ascii=False)}")
             except collect_lane.RunFailed as error:
                 # A publish is a lakehouse write as a load is: its own exit is not retried in the run (W145).
-                raise collect_lane.step_failure(job_id, "publish", error, load=True) from None
+                raise collect_lane.step_failure(context, job_id, "publish", error, load=True) from None
 
     return contract
 

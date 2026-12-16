@@ -90,11 +90,14 @@ run_launcher:
     task_definition_prefix:
       env: DAGSTER_RUN_TASK_DEFINITION_PREFIX
 
-# A run task that died (Spot, memory) is found by the launcher's health check and failed; a dead run is
-# retried once. A run whose asset or op failed is not: a lane's failed step is retried within its run by the one
-# RetryPolicy every lane asset carries, its waits growing exponentially with jitter (contract collect.step_retry,
-# root ADR-0623 2026-12-09 addendum), and a step a rule stopped is not retried at all. No lane carries retry
-# tags. A run whose task
+# A failed run starts again with no person (SSOT item 23, coordinator 2026-12-16), from its failure, at most twice: a run
+# task that died (Spot, memory; found by the launcher's health check), and a run whose step failed past the attempts the
+# lanes' one RetryPolicy gave it in its run (contract collect.step_retry, about 26 minutes) in a way a later run may pass:
+# an outage longer than that (the NAT's of 2026-12-16 04:52Z cut 15 tile partitions nobody could start again). A step
+# that failed deterministically (a rule's stop, an OOM kill, a broken report, a blocking check's refusal) is retried
+# neither in its run nor as a run: collect_lane.deterministic_failure / no_run_retry tag its run
+# dagster/retry_on_asset_or_op_failure=false, the run tag Dagster reads (1.13.27 _core/execution/retries.py), since its
+# run retry does not read a step's Failure(allow_retries=False). A run whose task
 # has not started in ten minutes (a cold pull of the code location image from GHCR) is failed, and so is
 # one past the platform's one ceiling (root ADR-0623 §3).
 # The ceiling is the one-day freshness promise (root ADR-0630 §1). It was three days while the one-time RTMS
@@ -106,8 +109,8 @@ run_monitoring:
   max_runtime_seconds: 86400
 run_retries:
   enabled: true
-  max_retries: 1
-  retry_on_asset_or_op_failure: false
+  max_retries: 2
+  retry_on_asset_or_op_failure: true
 
 # A run's output lives in CloudWatch Logs: its task definition logs to the platform's log group under the
 # run family's stream prefix, and the task's end does not lose it. Dagster keeps no copy (no bucket, and no

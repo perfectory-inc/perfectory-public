@@ -90,20 +90,20 @@ def plain_launch(log, extra):
     return launch
 
 
-def versions(summary):
+def versions(context, summary):
     """{prefix: input version} the inputs step reported; a step that reported none failed."""
     held = (summary or {}).get("prefixes")
     if not isinstance(held, dict) or not held:
-        raise collect_lane.deterministic_failure("the inputs step reported no prefix version")
+        raise collect_lane.deterministic_failure(context, "the inputs step reported no prefix version")
     return {str(prefix): str(version) for prefix, version in held.items()}
 
 
-def latest_partitions(instance, lane, wanted):
+def latest_partitions(context, lane, wanted):
     """The partition each prefix of `wanted` last materialized (its `partition` metadata), or a Failure naming the
     ones without one: a merge waits for every prefix (eager() requests it only then, §2)."""
     found, missing = [], []
     for prefix in sorted(wanted):
-        records = instance.fetch_materializations(
+        records = context.instance.fetch_materializations(
             AssetRecordsFilter(asset_key=key(lane, PARTITIONS), asset_partitions=[prefix]), limit=1).records
         entry = records[0].asset_materialization.metadata.get("partition") if records else None
         if entry is None:
@@ -111,7 +111,7 @@ def latest_partitions(instance, lane, wanted):
         else:
             found.append(entry.value)
     if missing:
-        raise collect_lane.deterministic_failure(f"no archive yet of {', '.join(missing)}")
+        raise collect_lane.deterministic_failure(context, f"no archive yet of {', '.join(missing)}")
     return found
 
 
@@ -166,7 +166,7 @@ def definitions(job_id, lane, platform, job_list, code_changed):
             answer = task_lane.run(context, job_id, lane, platform, environment)
         except (collect_lane.NotReady, collect_lane.RunFailed) as error:
             facts = collect_lane.memory_facts(platform, lane, error.report, context.log.warning, job_id)
-            raise collect_lane.step_failure(job_id, step, error, collect_lane.started_by_inputs(lane),
+            raise collect_lane.step_failure(context, job_id, step, error, collect_lane.started_by_inputs(lane),
                                             metadata=facts) from None
         facts = collect_lane.memory_facts(platform, lane, answer["report"], context.log.warning, job_id)
         return answer["outcome"], answer["report"].summary or {}, facts
@@ -183,11 +183,11 @@ def definitions(job_id, lane, platform, job_list, code_changed):
                 boto3.client("ssm", region_name=region), boto3.client("lambda", region_name=region), context.log.info,
                 plain_launch(context.log.info, step_environment(lane, INPUTS, context.run.run_id)))
         except (collect_lane.NotReady, collect_lane.RunFailed) as error:
-            raise collect_lane.step_failure(job_id, "inputs", error, collect_lane.started_by_inputs(lane)) from None
+            raise collect_lane.step_failure(context, job_id, "inputs", error, collect_lane.started_by_inputs(lane)) from None
         # An observation records no output metadata: its memory is the run's log line (and its warning near the limit).
         context.log.info(f"{job_id} inputs: "
                          f"{collect_lane.memory_facts(platform, lane, answer['report'], context.log.warning, job_id)}")
-        held = versions(answer["report"].summary)
+        held = versions(context, answer["report"].summary)
         known = set(context.instance.get_dynamic_partitions(partitions_def.name))
         added = [prefix for prefix in sorted(held) if prefix not in known]
         if added:
@@ -202,7 +202,7 @@ def definitions(job_id, lane, platform, job_list, code_changed):
     def partitions(context):
         outcome, partition, facts = run_task(context, "partition", prefix=context.partition_key)
         if partition.get("prefix") != context.partition_key or not partition.get("key"):
-            raise collect_lane.deterministic_failure(f"{job_id}: the partition step reported {partition!r}")
+            raise collect_lane.deterministic_failure(context, f"{job_id}: the partition step reported {partition!r}")
         # Every bake materializes (§2: eager() asks a merge only once every prefix has); the archive's name is its
         # content, so the same rows are the same version.
         return MaterializeResult(data_version=DataVersion(partition["key"]),
@@ -217,13 +217,16 @@ def definitions(job_id, lane, platform, job_list, code_changed):
            description="The prefixes' archives merged and gated for the served head (root ADR-0618 §2).")
     def merged(context):
         wanted = context.instance.get_dynamic_partitions(partitions_def.name)
-        listed = latest_partitions(context.instance, lane, wanted)
+        listed = latest_partitions(context, lane, wanted)
         _, evidence, facts = run_task(context, "merge", partitions=compact(listed))
         if not evidence.get("evidence_key"):
-            raise collect_lane.deterministic_failure(f"{job_id}: the merge step reported no evidence")
+            raise collect_lane.deterministic_failure(context, f"{job_id}: the merge step reported no evidence")
         metadata = {name: evidence[name] for name in ("evidence_key", "snapshot", "merged_key", "partitions",
                                                       "subpixel") if evidence.get(name) is not None}
         refusal = evidence.get("refusal")
+        if not evidence.get("passed"):
+            # The blocking gate refused the merge: a new run gates the same archives again.
+            collect_lane.no_run_retry(context)
         yield MaterializeResult(data_version=DataVersion(evidence["evidence_key"]),
                                 metadata={**metadata, "passed": bool(evidence.get("passed")), **facts},
                                 check_results=[AssetCheckResult(
@@ -238,7 +241,7 @@ def definitions(job_id, lane, platform, job_list, code_changed):
         records = context.instance.fetch_materializations(merged_key, limit=1).records
         metadata = records[0].asset_materialization.metadata if records else {}
         if "evidence_key" not in metadata:
-            raise collect_lane.deterministic_failure(f"{job_id}: no merge to release")
+            raise collect_lane.deterministic_failure(context, f"{job_id}: no merge to release")
         # The step reads the evidence and refuses one that did not pass (§2 (나)): a release run alone, or one the
         # blocking check did not hold, publishes nothing ungated.
         outcome, _, facts = run_task(context, "release", evidence_key=metadata["evidence_key"].value)
