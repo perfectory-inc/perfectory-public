@@ -23,6 +23,8 @@ COPY config/naming.contract.json /workspace/config/naming.contract.json
 COPY config/environment-variable-naming.contract.json /workspace/config/environment-variable-naming.contract.json
 # lakehouse-domain derives the HUB family lanes' Silver tables from their family files (root ADR-0551).
 COPY infra/lakehouse/contracts/hub-lane-family-*.v1.json /workspace/infra/lakehouse/contracts/
+# What a PNU is: foundation-shared-kernel compiles it in (SSOT item 3).
+COPY infra/lakehouse/contracts/pnu.contract.json /workspace/infra/lakehouse/contracts/pnu.contract.json
 RUN --mount=type=secret,id=sccache --mount=type=bind,from=sccache,target=/opt/sccache \
     if [ -s /run/secrets/sccache ]; then . /run/secrets/sccache; "$RUSTC_WRAPPER" --start-server || unset RUSTC_WRAPPER; fi \
     && cargo build --locked --release -p foundation-api --bin foundation-api --bin foundation-migrate \
