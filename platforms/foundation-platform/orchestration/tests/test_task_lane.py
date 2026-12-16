@@ -227,6 +227,10 @@ class TheTaskReportsAsTheLaneRunner(unittest.TestCase):
         self.assertEqual(override["command"][2:],
                          ["vworld_dataset_sweep", "run-1", "20991231DS99999-9-20261101,20991231DS99999-8-20261101"])
         self.assertTrue(override["command"][1].endswith("task_lane.py"))
+        # Its image holds no baked versions: the run gives it the lane's (root ADR-0653).
+        self.assertEqual(override["environment"], task_lane.version_environment(SWEEP))
+        self.assertEqual(override["environment"],
+                         [{"name": collect_lane.CODE_VERSION_ENV, "value": collect_lane.code_version(SWEEP)}])
 
     def test_the_task_lists_only_the_endpoints_its_plan_named(self):
         # W123n: every RAON file's run listed every V-World endpoint (108 s of its 270 s, 2026-12-03).
@@ -417,10 +421,11 @@ class ALanesWholeRunInItsTask(unittest.TestCase):
         self.assertEqual(override["command"][0], "/usr/bin/python3")
         self.assertTrue(override["command"][1].endswith("task_lane.py"))
         self.assertEqual(override["command"][2:], ["synthetic_tile_bake", "run-1"])
+        version = task_lane.version_environment(TILES_LANE)
         self.assertEqual(override["environment"],
-                         [{"name": "FOUNDATION_PLATFORM_SYNTHETIC_TILES_FORCE_FULL_REASON", "value": "first"}])
+                         [*version, {"name": "FOUNDATION_PLATFORM_SYNTHETIC_TILES_FORCE_FULL_REASON", "value": "first"}])
         [plain] = task_lane.lane_task_params(TILES_LANE, "j", "r", {}, {})["overrides"]["containerOverrides"]
-        self.assertNotIn("environment", plain)
+        self.assertEqual(plain["environment"], version, "the tiles image holds no baked versions: the run gives it")
 
     def test_the_task_runs_the_lane_s_own_command_with_the_task_s_environment(self):
         self.assertIs(collect_lane.task_of(TILES_LANE), TILES_LANE["task"])

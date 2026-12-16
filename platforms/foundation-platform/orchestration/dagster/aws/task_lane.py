@@ -102,7 +102,8 @@ def task_params(platform, lane, job_id, run_id, network, releases, endpoints=Non
     if endpoints:
         command.append(",".join(endpoints))
     return {**network, "taskDefinition": task["family"],
-            "overrides": {"containerOverrides": [{"name": task["container"], "command": command}]}}
+            "overrides": {"containerOverrides": [{"name": task["container"], "command": command,
+                                                  "environment": version_environment(lane)}]}}
 
 
 def lane_task_params(lane, job_id, run_id, network, environment):
@@ -110,10 +111,17 @@ def lane_task_params(lane, job_id, run_id, network, environment):
     with `environment` (the run's tags read as the collector reads them: an attended bake's reason, the engine's
     log filter), none of it secret; the lane's keys are vended in the task."""
     task = lane["task"]
-    override = {"name": task["container"], "command": [task["python"], str(PROGRAM), job_id, run_id]}
-    if environment:
-        override["environment"] = [{"name": name, "value": value} for name, value in sorted(environment.items())]
+    override = {"name": task["container"], "command": [task["python"], str(PROGRAM), job_id, run_id],
+                "environment": sorted([*version_environment(lane), *({"name": name, "value": value}
+                                                                      for name, value in (environment or {}).items())],
+                                      key=lambda each: each["name"])}
     return {**network, "taskDefinition": task["family"], "overrides": {"containerOverrides": [override]}}
+
+
+def version_environment(lane):
+    """The lane's code version (collect_lane.code_version) as the task's environment: the task's image (the tile tools,
+    RAON's) holds no baked versions (code_versions.BAKED), so the run, whose image does, gives it (root ADR-0653)."""
+    return [{"name": collect_lane.CODE_VERSION_ENV, "value": collect_lane.code_version(lane)}]
 
 
 def answer(job_id, messages, memory=None):

@@ -1134,7 +1134,8 @@ def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None
         # Its last line: time, peak RSS and bytes landed, measured as the host copy measures them.
         "FOUNDATION_PLATFORM_RUN_USAGE": "1",
         # The version a build records and compares (root ADR-0653): its asset's, never one the binary computes.
-        CODE_VERSION_ENV: code_version(lane),
+        # A lane's task (task_lane.py) runs in an image without the baked versions: its run gives it the version.
+        CODE_VERSION_ENV: os.environ.get(CODE_VERSION_ENV) or code_version(lane),
         "FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER": "r2",
         "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT": endpoint(credentials),
         "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET": credentials["bucket"],
