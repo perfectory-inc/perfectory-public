@@ -39,10 +39,11 @@ pub struct WrittenRuntimeManifest {
     pub sha256: String,
 }
 
-/// Writes the manifest Catalog marks active to `storage` (root ADR-0254 §1), holding
-/// [`WRITE_LOCK`] from before it reads it until both objects are written. `None` when no manifest
-/// is active yet. A run again writes the same bytes, so a release that failed after its promotion
-/// and before this write repairs the objects when it runs again.
+/// Writes the manifest Catalog marks active to `storage` (root ADR-0254 §1).
+///
+/// It holds [`WRITE_LOCK`] from before it reads the manifest until both objects are written.
+/// `None` when no manifest is active yet. A run again writes the same bytes, so a release that
+/// failed after its promotion and before this write repairs the objects when it runs again.
 ///
 /// # Errors
 ///

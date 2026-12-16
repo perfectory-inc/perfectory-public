@@ -272,7 +272,7 @@ pub fn validate_foundation_r2_bucket(
 
 #[cfg(test)]
 mod tests {
-    use super::{validate_bronze_driver, validate_catalog_driver, validate_foundation_r2_bucket};
+    use super::{validate_bronze_driver, validate_foundation_r2_bucket};
     use super::{
         validate_execution_context, ExecutionContext, RuntimeEnvironment, EXECUTION_CONTEXT_ENV,
         RUNTIME_ENVIRONMENT_ENV,
