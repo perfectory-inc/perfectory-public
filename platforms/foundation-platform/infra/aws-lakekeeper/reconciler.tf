@@ -151,7 +151,7 @@ resource "terraform_data" "reconcile" {
     environment = {
       REGION          = local.region
       CLUSTER         = aws_ecs_cluster.lakekeeper.name
-      SUBNETS         = join(",", local.subnets)
+      SUBNETS         = join(",", local.egress_subnets)
       SECURITY_GROUP  = aws_security_group.reconciler.id
       TASK_DEFINITION = "${aws_ecs_task_definition.reconciler.family}:${aws_ecs_task_definition.reconciler.revision}"
       WAIT_MINUTES    = "15"

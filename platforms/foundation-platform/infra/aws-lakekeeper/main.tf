@@ -94,6 +94,20 @@ data "aws_subnets" "private" {
   tags = { tier = "private" }
 }
 
+# The private subnet of the platform's NAT zone, the databases' zone too (aws-platform.contract.json network.egress.nat.zone):
+# the one-off tasks run there, as the platform's do (infra/aws main.tf egress_subnets); the services stay in every zone.
+data "aws_subnets" "egress" {
+  filter {
+    name   = "vpc-id"
+    values = [data.aws_vpc.platform.id]
+  }
+  filter {
+    name   = "availability-zone"
+    values = [local.platform.network.egress.nat.zone]
+  }
+  tags = { tier = "private" }
+}
+
 moved {
   from = aws_ecs_cluster.dev
   to   = aws_ecs_cluster.lakekeeper
@@ -144,7 +158,8 @@ data "aws_iam_policy_document" "ecs_tasks_assume" {
 }
 
 locals {
-  subnets = sort(data.aws_subnets.private.ids)
+  subnets        = sort(data.aws_subnets.private.ids)
+  egress_subnets = sort(data.aws_subnets.egress.ids)
   # Every container logs to the rig's group under its own prefix.
   logs = { for prefix in ["database-bootstrap", "authz-migrate", "authz", "catalog-migrate", "catalog", "reconciler", "probe"] : prefix => {
     logDriver = "awslogs"

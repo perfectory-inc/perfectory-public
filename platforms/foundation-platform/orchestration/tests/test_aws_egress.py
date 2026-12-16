@@ -15,6 +15,7 @@ module, with one Elastic IP.
 from __future__ import annotations
 
 import json
+import re
 import unittest
 
 import aws_stack
@@ -121,10 +122,26 @@ class NoTaskHoldsAPublicAddress(unittest.TestCase):
         egress = aws_stack.contract()["network"]["egress"]
         self.assertIn("NAT's zone", egress["runs_zone_reason"])
         processes = aws_stack.stack(STACK)["locals"]["dagster_processes"]
-        self.assertEqual(processes["daemon"]["subnets"], ["${aws_subnet.private[local.contract.network.egress.nat.zone].id}"])
+        self.assertEqual(processes["daemon"]["subnets"], "${local.egress_subnets}")
         self.assertEqual(processes["webserver"]["subnets"], "${[for subnet in aws_subnet.private : subnet.id]}")
         self.assertIn(egress["nat"]["zone"], aws_stack.contract()["network"]["private_subnets"])
         self.assertEqual(aws_stack.stack(PLATFORM / "infra" / "aws-lakekeeper")["locals"]["subnets"], "${sort(data.aws_subnets.private.ids)}")
+
+
+    def test_every_task_that_is_no_service_goes_out_in_the_nat_s_zone(self) -> None:
+        # W136 (2026-12-17): the checks and the rollout's one-off tasks sat in every private subnet, so half of them read
+        # R2 through the NAT across a zone (CloudTrail RunTask 12-15: 119 checks, 61 of them in ap-northeast-2a, the NAT in
+        # 2c; Cost Explorer APN2-DataTransfer-Regional-Bytes 0.4 USD a day on 12-12..14, 4.8 on 12-15).
+        self.assertEqual(aws_stack.stack(STACK)["locals"]["egress_subnets"],
+                         ["${aws_subnet.private[local.contract.network.egress.nat.zone].id}"])
+        lakekeeper = PLATFORM / "infra" / "aws-lakekeeper"
+        self.assertEqual(aws_stack.stack(lakekeeper)["locals"]["egress_subnets"], "${sort(data.aws_subnets.egress.ids)}")
+        for directory in self.STACKS:
+            for path in sorted(directory.glob("*.tf")):
+                for value in re.findall(r"SUBNETS\s*=\s*(.+)", path.read_text(encoding="utf-8")):
+                    self.assertEqual(value.strip(), 'join(",", local.egress_subnets)', path.name)
+        self.assertIn("Subnets        = local.egress_subnets", (STACK / "check.tf").read_text(encoding="utf-8"))
+        self.assertIn("Name=availability-zone,Values=$zone", (lakekeeper / "probe.sh").read_text(encoding="utf-8"))
 
 
 class TheContractNamesTheExceptions(unittest.TestCase):

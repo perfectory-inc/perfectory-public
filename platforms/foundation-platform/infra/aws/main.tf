@@ -297,6 +297,14 @@ output "public_subnet_ids" {
   value = { for zone, subnet in aws_subnet.public : zone => subnet.id }
 }
 
+# The private subnet of the NAT's zone, which is the databases' zone too (contract network.egress.nat.zone): every task
+# that is not a service runs here (the daemon, so every run and the tasks a run starts; the checks; the rollout's one-off
+# tasks), so what it reads from R2 and the registries leaves through the NAT, and what it asks the databases, without
+# crossing a zone (contract network.egress.runs_zone_reason). The services stay in every zone.
+locals {
+  egress_subnets = [aws_subnet.private[local.contract.network.egress.nat.zone].id]
+}
+
 output "private_subnet_ids" {
   value = { for zone, subnet in aws_subnet.private : zone => subnet.id }
 }

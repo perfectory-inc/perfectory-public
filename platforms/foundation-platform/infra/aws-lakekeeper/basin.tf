@@ -133,7 +133,7 @@ resource "terraform_data" "basin" {
     environment = {
       REGION          = local.region
       CLUSTER         = aws_ecs_cluster.lakekeeper.name
-      SUBNETS         = join(",", local.subnets)
+      SUBNETS         = join(",", local.egress_subnets)
       SECURITY_GROUP  = aws_security_group.probe.id
       TASK_DEFINITION = "${aws_ecs_task_definition.basin.family}:${aws_ecs_task_definition.basin.revision}"
       WAIT_MINUTES    = "10"

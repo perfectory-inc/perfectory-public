@@ -424,7 +424,7 @@ locals {
       } : name => {
       REGION          = local.contract.region
       CLUSTER         = aws_ecs_cluster.platform.name
-      SUBNETS         = join(",", [for subnet in aws_subnet.private : subnet.id])
+      SUBNETS         = join(",", local.egress_subnets)
       SECURITY_GROUP  = aws_security_group.tasks.id
       TASK_DEFINITION = "${task.family}:${task.revision}"
       WAIT_MINUTES    = tostring(local.database.one_off_wait_minutes)

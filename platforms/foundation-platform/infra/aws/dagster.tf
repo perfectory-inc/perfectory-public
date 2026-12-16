@@ -469,7 +469,7 @@ locals {
       # In the NAT's zone (contract network.egress.runs_zone_reason): every run takes the daemon's subnet
       # (dagster.yaml use_current_ecs_task_config) and gives it to the tasks it starts, so what they read from R2
       # and the image registries leaves through the NAT without crossing a zone.
-      subnets = [aws_subnet.private[local.contract.network.egress.nat.zone].id]
+      subnets = local.egress_subnets
     }
   }
 }

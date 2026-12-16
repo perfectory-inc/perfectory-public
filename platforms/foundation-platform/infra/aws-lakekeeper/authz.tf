@@ -122,7 +122,7 @@ resource "terraform_data" "authz_migrate" {
     environment = {
       REGION          = local.region
       CLUSTER         = aws_ecs_cluster.lakekeeper.name
-      SUBNETS         = join(",", local.subnets)
+      SUBNETS         = join(",", local.egress_subnets)
       SECURITY_GROUP  = aws_security_group.authz.id
       TASK_DEFINITION = "${aws_ecs_task_definition.authz_migrate.family}:${aws_ecs_task_definition.authz_migrate.revision}"
       WAIT_MINUTES    = "15"

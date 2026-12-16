@@ -477,7 +477,7 @@ resource "aws_sfn_state_machine" "check" {
           CapacityProviderStrategy = [for each in local.contract.ecs.run_capacity_provider_strategy : { CapacityProvider = each.capacityProvider, Weight = each.weight }]
           NetworkConfiguration = {
             AwsvpcConfiguration = {
-              Subnets        = [for subnet in aws_subnet.private : subnet.id]
+              Subnets        = local.egress_subnets
               SecurityGroups = [aws_security_group.check.id]
               AssignPublicIp = "DISABLED"
             }

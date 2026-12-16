@@ -250,7 +250,7 @@ resource "terraform_data" "database_bootstrap" {
     environment = {
       REGION          = local.region
       CLUSTER         = aws_ecs_cluster.lakekeeper.name
-      SUBNETS         = join(",", local.subnets)
+      SUBNETS         = join(",", local.egress_subnets)
       SECURITY_GROUP  = aws_security_group.database_bootstrap.id
       TASK_DEFINITION = "${aws_ecs_task_definition.database_bootstrap.family}:${aws_ecs_task_definition.database_bootstrap.revision}"
       WAIT_MINUTES    = "15"

@@ -29,7 +29,9 @@ principal="$1"
 shift
 command_json="$(python3 -c 'import json,sys;print(json.dumps(sys.argv[1:]))' "$@")"
 vpc="$(aws ec2 describe-vpcs --region "$region" --filters Name=tag:Name,Values=perfectory-platform --query 'Vpcs[0].VpcId' --output text)"
-subnets="$(aws ec2 describe-subnets --region "$region" --filters "Name=vpc-id,Values=$vpc" Name=tag:tier,Values=private \
+# The private subnet of the NAT's zone (network.egress.nat.zone), where every one-off task runs (infra/aws main.tf).
+zone="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["network"]["egress"]["nat"]["zone"])' "$platform")"
+subnets="$(aws ec2 describe-subnets --region "$region" --filters "Name=vpc-id,Values=$vpc" Name=tag:tier,Values=private "Name=availability-zone,Values=$zone" \
   --query 'Subnets[].SubnetId' --output text | tr '\t' ',')"
 group="$(aws ec2 describe-security-groups --region "$region" --filters "Name=vpc-id,Values=$vpc" "Name=group-name,Values=$name-probe" \
   --query 'SecurityGroups[0].GroupId' --output text)"
