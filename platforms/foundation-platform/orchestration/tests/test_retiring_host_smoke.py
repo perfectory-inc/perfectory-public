@@ -1,6 +1,6 @@
 """A retiring host's release is refused at the staging smoke (scripts/deploy/foundation-release.sh, W136 2026-12-16).
 
-The data host's /data filled and every deploy failed building the staging smoke's image; config/autodeploy.contract.json
+The data host's /data filled and every deploy failed building the staging smoke's image; config/deploy-steps.contract.json
 host_retiring makes foundation-deploy.sh run only the shutdown, and the smoke refuse such a release before building.
 """
 
@@ -26,7 +26,7 @@ class ARetiringReleaseIsRefusedAtTheSmoke(unittest.TestCase):
         self.addCleanup(shutil.rmtree, root, True)
         if contract is not None:
             (root / "config").mkdir()
-            (root / "config/autodeploy.contract.json").write_text(json.dumps(contract))
+            (root / "config/deploy-steps.contract.json").write_text(json.dumps(contract))
         text = (PLATFORM / "scripts/deploy/foundation-release.sh").read_text(encoding="utf-8")
         functions = "".join(re.search(rf"^{name}\(\) {{\n.*?^}}\n", text, re.S | re.M).group(0)
                             for name in ("host_retiring", "staging_smoke"))
@@ -46,7 +46,7 @@ class ARetiringReleaseIsRefusedAtTheSmoke(unittest.TestCase):
         self.assertIn("the host is retiring", refused.stderr)
 
     def test_the_repository_says_the_host_is_retiring(self):
-        contract = json.loads((PLATFORM / "config/autodeploy.contract.json").read_text(encoding="utf-8"))
+        contract = json.loads((PLATFORM / "config/deploy-steps.contract.json").read_text(encoding="utf-8"))
         self.assertIs(contract["host_retiring"], True)
 
 

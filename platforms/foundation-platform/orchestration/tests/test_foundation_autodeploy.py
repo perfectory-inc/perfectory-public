@@ -769,7 +769,7 @@ class TheWholeDeploy(unittest.TestCase):
 
     def test_a_retiring_host_runs_only_its_shutdown(self):
         # 2026-12-16: the data host's /data filled and every deploy failed building the staging smoke's image, so
-        # the deploy that shuts it down (#2496) never ran. A checkout whose autodeploy contract says host_retiring
+        # the deploy that shuts it down (#2496) never ran. A checkout whose deploy-steps contract says host_retiring
         # deploys nothing: no DAG paused, no release step, only scripts/ops/retire-host-data-plane.sh; 75 (asked
         # again next tick, no attempt counted) while the final dump runs.
         contract = self.root / "autodeploy.contract.json"

@@ -82,10 +82,9 @@ class ReleaseChanges(unittest.TestCase):
                                              "jobs the deploy holds until the release is live: none"])
 
     def test_the_real_tree_reads(self):
-        # The committed inputs have the shape this reads: the release against itself changes nothing.
-        self.assertEqual(self.run_script(PLATFORM, PLATFORM), ["lakehouse tables this release changes: none",
-                                                                "postgres migrations this release adds: none",
-                                                                "jobs the deploy holds until the release is live: none"])
+        # The committed inputs have the shape this reads: the release against itself changes nothing. (The copy says
+        # nothing of a retiring host, which would hold no job before reading anything:
+        # test_a_retiring_host_holds_nothing.)
         copy = self.new
         shutil.rmtree(copy)
         steps = json.loads((PLATFORM / "config/deploy-steps.contract.json").read_text(encoding="utf-8"))
@@ -94,6 +93,11 @@ class ReleaseChanges(unittest.TestCase):
                          *steps["steps"]["lakehouse-migrate"]["inputs"]):
             (copy / relative).parent.mkdir(parents=True, exist_ok=True)
             (shutil.copytree if (PLATFORM / relative).is_dir() else shutil.copy)(PLATFORM / relative, copy / relative)
+        steps.pop("host_retiring", None)
+        (copy / "config/deploy-steps.contract.json").write_text(json.dumps(steps), encoding="utf-8")
+        self.assertEqual(self.run_script(PLATFORM, copy), ["lakehouse tables this release changes: none",
+                                                            "postgres migrations this release adds: none",
+                                                            "jobs the deploy holds until the release is live: none"])
         contracts = json.loads((copy / "infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json").read_text(encoding="utf-8"))
         contracts["contracts"]["silver.building_register_floor"]["columns"].append(
             {"name": "added", "logical_type": "string", "required": False})
@@ -101,6 +105,17 @@ class ReleaseChanges(unittest.TestCase):
         lines = self.run_script(PLATFORM, copy)
         self.assertEqual(lines[0], "lakehouse tables this release changes: silver.building_register_floor")
         self.assertIn("building_register_floor", lines[2].split(": ", 1)[1].split(", "))
+
+    def test_a_retiring_host_holds_nothing(self):
+        # 2026-12-16: the data host's scheduler container stopped, so a deploy that paused a DAG stopped at step 0 and
+        # never handed the host to the release that shuts it down. A retiring release holds no job, a migration or not.
+        self.write(self.new, "config/deploy-steps.contract.json", {**STEPS, "host_retiring": True})
+        (self.new / "migrations/0002_second.sql").write_text("select 2;\n")
+        hold = self.running.parent / "hold"
+        subprocess.run([sys.executable, "-I", "-B", str(SCRIPT), str(self.running), str(self.new), "--hold-file", str(hold)],
+                       check=True, capture_output=True, timeout=30)
+        self.assertEqual(hold.read_text(encoding="utf-8"), "")
+        self.assertEqual(self.run_script(), ["jobs the deploy holds until the release is live: none (the host is retiring)"])
 
     def test_a_job_whose_orchestrator_changes_is_held(self):
         # Root ADR-0583 §6: the deploy that switches a group pauses its Airflow DAGs at step 0 and starts its

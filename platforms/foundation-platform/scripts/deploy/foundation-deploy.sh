@@ -156,13 +156,13 @@ fi
 passed() { grep -qx "done $1" "${progress}"; }
 mark() { printf 'done %s\n' "$1" >>"${progress}"; }
 
-# A retiring host (config/autodeploy.contract.json host_retiring, owner 2026-12-16) takes no release: its /data is
+# A retiring host (config/deploy-steps.contract.json host_retiring, owner 2026-12-16) takes no release: its /data is
 # full, and every deploy failed building the staging smoke's image. Its deploy pauses, builds, smokes and switches
 # nothing and runs only the shutdown (scripts/ops/retire-host-data-plane.sh): the final dump streams to the bucket,
 # then the host's timers and containers stop; volumes stay. While the dump runs the deploy exits 75, which
 # foundation-autodeploy.sh asks again on its next tick without counting an attempt.
 here="$(readlink -f "$(dirname "${BASH_SOURCE[0]}")")"
-retiring="${here}/../../config/autodeploy.contract.json"
+retiring="${here}/../../config/deploy-steps.contract.json"
 if [[ -f "${retiring}" ]] \
   && python3 -I -B -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1])).get("host_retiring") is True else 1)' "${retiring}"; then
   log "the host is retiring: ${sha} is not deployed, the data host shuts down (owner 2026-12-16)"

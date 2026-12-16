@@ -1216,7 +1216,7 @@ apply_datahub() {
 # contract gives the run `staging-smoke` and is bounded by config/staging-gate.contract.json; its
 # exit status is this step's. The off switch skips it and says so; nothing else does.
 staging_smoke_off_switch=/etc/foundation-platform/staging-gate.off
-# host_retiring <autodeploy contract>: whether it says the host is retiring (a missing file says not).
+# host_retiring <deploy-steps contract>: whether it says the host is retiring (a missing file says not).
 host_retiring() {
   [[ -f "$1" ]] && python3 -I -B -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1])).get("host_retiring") is True else 1)' "$1"
 }
@@ -1230,11 +1230,11 @@ staging_smoke() {
   fi
   assert_installed_release "${release_id}"
   target="$(release_path "${release_id}")"
-  # A retiring host takes no new release (config/autodeploy.contract.json host_retiring, owner 2026-12-16): its
+  # A retiring host takes no new release (config/deploy-steps.contract.json host_retiring, owner 2026-12-16): its
   # /data is full, and the smoke's image build failed every deploy here. The deploy that reaches this step is the one
   # the host trusted before this release (foundation-autodeploy.sh); it stops here, before anything is written to
   # /data, and the next attempt, run by this release's foundation-deploy.sh, only shuts the host down.
-  if host_retiring "${target}/config/autodeploy.contract.json"; then
+  if host_retiring "${target}/config/deploy-steps.contract.json"; then
     printf 'staging smoke: %s is not deployed, the host is retiring; the next attempt shuts it down\n' "${release_id}" >&2
     exit 1
   fi

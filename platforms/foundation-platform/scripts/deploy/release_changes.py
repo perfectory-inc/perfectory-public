@@ -267,6 +267,14 @@ def main(argv: list[str]) -> int:
         print("usage: release_changes.py <running release> <new release> [--hold-file <path>] [--host]", file=sys.stderr)
         return 64
     running, new = Path(argv[0]), Path(argv[1])
+    if deploy_steps.contract_of(new).get("host_retiring") is True:
+        # A retiring host takes no release (config/deploy-steps.contract.json host_retiring): nothing to hold, so the
+        # deploy the host trusted before pauses no DAG, which it could not once the scheduler's container stopped
+        # (2026-12-16), and reaches the step that hands the host to this release's deploy, which only shuts it down.
+        print("jobs the deploy holds until the release is live: none (the host is retiring)")
+        if hold_file is not None:
+            hold_file.write_text("", encoding="utf-8")
+        return 0
     tables, every = changed_tables(running, new, host)
     said = []
     if every and host is not None:
