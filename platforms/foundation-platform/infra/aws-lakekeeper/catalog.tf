@@ -11,7 +11,7 @@
 locals {
   catalog = local.env.catalog
   # The version contract's pin, as compose files spell it; the task runs it by the index digest.
-  catalog_image = replace("quay.io/lakekeeper/catalog:v0.15.1@sha256:22dcb6044c106a962c242b70051bd226bd50c9134c763121d8713c37fe9a70ec", "/:[^:/@]+@/", "@")
+  catalog_image = replace("quay.io/lakekeeper/catalog:v0.15.3@sha256:44c71546537d905e6b0a4c4e0b754998e0f8c65b6eab0b7b3c40849082dfb628", "/:[^:/@]+@/", "@")
   catalog_url   = "http://catalog.${aws_service_discovery_private_dns_namespace.lakekeeper.name}:${local.catalog.port}"
   # The issuer's own URI (Cognito: https://cognito-idp.<region>.amazonaws.com/<pool id>), whose
   # .well-known/openid-configuration Lakekeeper reads.

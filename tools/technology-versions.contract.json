@@ -68,7 +68,7 @@
     "prom/prometheus:v3.5.0": "sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996",
     "public.ecr.aws/aws-cli/aws-cli:2.34.39": "sha256:9718d8901c16f636fe9d135c52fd5e88d7788f25afee1f95049b15a8e458b474",
     "public.ecr.aws/docker/library/python:3.14.10-slim-trixie": "sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604",
-    "quay.io/lakekeeper/catalog:v0.15.1": "sha256:22dcb6044c106a962c242b70051bd226bd50c9134c763121d8713c37fe9a70ec",
+    "quay.io/lakekeeper/catalog:v0.15.3": "sha256:44c71546537d905e6b0a4c4e0b754998e0f8c65b6eab0b7b3c40849082dfb628",
     "python:3.11-bookworm": "sha256:44a0a52367a650db49c0a09d2ecf3abf3940061538a3ec6ae456ba251bd3b149",
     "python:3.14.10-slim-trixie": "sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604",
     "rust:1.99.1-bookworm": "sha256:665b6e0a9290a7298236c08c6e4f1e754e3f0d9b70421c434daa3dfba888d63e",
