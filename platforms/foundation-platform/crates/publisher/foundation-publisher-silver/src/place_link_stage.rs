@@ -191,6 +191,23 @@ impl PlaceSource {
     fn keyed_by_code(&self) -> bool {
         self.row_key.contains(&self.code)
     }
+
+    /// Whether a key's current rows lie in one 시도, so a national run places the source one 시도 at
+    /// a time ([`Part`]): its code is a key column, or its table keeps no ties, so a key has one
+    /// current row. On 2026-12-16 the first national run with 실거래 (keyed by its deal, not its
+    /// PNU) placed it whole and ran out of its 9.4 GiB after two hours.
+    fn splits_by_sido(&self) -> anyhow::Result<bool> {
+        if self.keyed_by_code() {
+            return Ok(true);
+        }
+        let contract = lakehouse_domain::industrial_complex_lakehouse_contracts()
+            .iter()
+            .find(|contract| contract.table_name == self.table.as_str())
+            .with_context(|| format!("no lakehouse contract for {}", self.table))?;
+        Ok(contract
+            .current_row_latest()
+            .is_some_and(|latest| !latest.keep_ties))
+    }
 }
 
 /// The sources the contract's `place_sources` names, in its order.
@@ -502,7 +519,7 @@ pub fn load_shared(
 /// The parts a national run reads `place` in ([`Part`]).
 ///
 /// They are the 시도 its codes begin with, in order, and whether some code begins with no two
-/// digits; `None` for a source not keyed by its code, which is read whole. Read over every row of
+/// digits; `None` for a source a key of which may lie in two 시도 ([`PlaceSource::splits_by_sido`]), which is read whole. Read over every row of
 /// the table, removed ones too, so a 시도 whose rows all left is still read (empty) and its links
 /// of an earlier run are removed.
 ///
@@ -513,7 +530,7 @@ pub fn parts(
     source: &Source<'_>,
     place: &PlaceSource,
 ) -> anyhow::Result<Option<(Vec<String>, bool)>> {
-    if !place.keyed_by_code() {
+    if !place.splits_by_sido()? {
         return Ok(None);
     }
     let code = &place.code;
@@ -628,8 +645,26 @@ fn current_of(
     place: &PlaceSource,
     columns: &[&str],
 ) -> anyhow::Result<String> {
-    if part == Part::Nation || !place.keyed_by_code() {
+    if part == Part::Nation {
         return current_rows(connection, source, &place.table, columns, "source_current");
+    }
+    if !place.keyed_by_code() {
+        // A key's rows may lie in two 시도 until its current row is chosen: chosen over the nation
+        // once a source, kept until [`release_nation`], and each part filtered from it.
+        let nation = nation_table(place)?;
+        let held: i64 = connection.query_row(
+            "SELECT count(*) FROM duckdb_tables() WHERE temporary AND table_name = ?",
+            [&nation],
+            |row| row.get(0),
+        )?;
+        if held == 0 {
+            current_rows(connection, source, &place.table, columns, &nation)?;
+        }
+        connection.execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE source_current AS SELECT * FROM {nation} WHERE {};",
+            part.filter(&place.code)?
+        ))?;
+        return Ok("SELECT * FROM source_current".to_owned());
     }
     let local = place.table.replace('.', "_");
     let mut read = source.of(&place.table)?;
@@ -652,6 +687,32 @@ fn current_of(
     );
     connection.execute_batch(&format!("DROP VIEW temp.main.{local};"))?;
     current
+}
+
+/// The temporary table that holds `place`'s current rows of the nation while its parts are read.
+fn nation_table(place: &PlaceSource) -> anyhow::Result<String> {
+    ensure!(
+        place
+            .source
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'),
+        "{} is not a plain source name",
+        place.source
+    );
+    Ok(format!("nation_current_{}", place.source))
+}
+
+/// Drops the nation's current rows of `place` that its parts were read from, once its last part is
+/// placed.
+///
+/// # Errors
+/// The source name is not plain, or `DuckDB` refuses the statement.
+pub fn release_nation(connection: &Connection, place: &PlaceSource) -> anyhow::Result<()> {
+    connection.execute_batch(&format!(
+        "DROP TABLE IF EXISTS temp.main.{};",
+        nation_table(place)?
+    ))?;
+    Ok(())
 }
 
 /// Step 1 (§1): each row's PNU from its own code by its recipe (`@pnu@`, `@reason@`), or why it

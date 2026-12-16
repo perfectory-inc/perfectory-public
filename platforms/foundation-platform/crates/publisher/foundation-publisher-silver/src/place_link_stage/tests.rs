@@ -553,6 +553,23 @@ fn a_source_keyed_by_its_code_reads_one_part_at_a_time() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// 실거래 is keyed by its deal and keeps no ties, so a key has one current row and a national run
+/// places it one 시도 at a time; the building title keeps ties under a key that is not its code.
+#[test]
+fn a_source_with_one_current_row_a_key_splits_by_sido() -> anyhow::Result<()> {
+    let sources = place_sources()?;
+    let named = |name: &str| {
+        sources
+            .iter()
+            .find(|source| source.source == name)
+            .with_context(|| format!("the method list names no {name} source"))
+    };
+    assert!(named("real_transaction")?.splits_by_sido()?);
+    assert!(named("land_characteristic")?.splits_by_sido()?);
+    assert!(!building()?.splits_by_sido()?);
+    Ok(())
+}
+
 #[test]
 fn every_source_names_columns_its_silver_table_declares() -> anyhow::Result<()> {
     let tables = lakehouse_domain::industrial_complex_lakehouse_contracts();

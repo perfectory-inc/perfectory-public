@@ -396,7 +396,8 @@ async fn build() -> anyhow::Result<()> {
             source.source.clone(),
             stage::rules_version(&methods, &source.recipe),
         );
-        // A national run reads a source keyed by its code one part at a time (stage::Part).
+        // A national run reads a source whose keys each lie in one 시도 one part at a time
+        // (stage::Part).
         let found = match &sido {
             Some(_) => None,
             None => stage::parts(connection, &read, source)?,
@@ -425,6 +426,7 @@ async fn build() -> anyhow::Result<()> {
                 (&mut loaded, &mut counts),
             )?;
         }
+        stage::release_nation(duck.connection(), source)?;
     }
     println!(
         "gold-versions {LINK} placed {} in {:.1}s (memory peak {:?} bytes)",
