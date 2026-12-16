@@ -646,6 +646,9 @@ locals {
   always_on_services = merge(
     { for process, service in local.dagster.services : service.name => aws_ecs_service.dagster[process].name },
     { for location in keys(local.code_locations) : "code-${location}" => aws_ecs_service.code_server[location].name },
+    # identity and staff once they run (count): every aws_ecs_service of the stack is here (W147, a test reads the stack).
+    { for service in aws_ecs_service.identity : "identity" => service.name },
+    { for service in aws_ecs_service.staff : "staff" => service.name },
   )
   near_limit = {
     memory = { metric = "MemoryUtilization", statistic = "Maximum", percent = local.contract.alarms.near_limit.memory_percent }

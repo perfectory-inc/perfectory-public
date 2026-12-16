@@ -178,6 +178,23 @@ class EveryAlwaysOnServiceIsNamedNearItsLimit(unittest.TestCase):
             self.assertTrue(0 < declared[key] < 100, key)
         self.assertIn("local.near_limit", references(body("aws_cloudwatch_metric_alarm.near_limit")["threshold"]))
 
+    def test_no_service_of_either_stack_is_left_out(self):
+        # W147 (coordinator 2026-12-16): one alarm pair per always-on service, generated from the stack's services; a new
+        # service joins its stack's always_on_services, or this fails. Both stacks share the contract's shares.
+        lakekeeper = aws_stack.PLATFORM / "infra" / "aws-lakekeeper"
+        for directory in (aws_stack.STACK, lakekeeper):
+            services = {address for address, _ in aws_stack.blocks(directory) if address.startswith("aws_ecs_service.")}
+            named = references(body("local.always_on_services", directory))
+            for address in services:
+                self.assertTrue(any(reference.startswith(address) for reference in named), f"{directory.name}: {address}")
+        near = body("local.near_limit", lakekeeper)
+        self.assertEqual(near["memory"]["percent"], "${local.platform.alarms.near_limit.memory_percent}")
+        self.assertEqual(near["cpu"]["percent"], "${local.platform.alarms.near_limit.cpu_percent}")
+        alarm = body("aws_cloudwatch_metric_alarm.near_limit", lakekeeper)
+        self.assertEqual(alarm["alarm_actions"], ["${data.aws_sns_topic.alarms[0].arn}"])
+        declared = aws_stack.contract()["alarms"]["near_limit"]
+        self.assertEqual((declared["memory_percent"], declared["cpu_percent"]), (90, 90), "sustained 90 % (W147)")
+
 
 if __name__ == "__main__":
     unittest.main()
