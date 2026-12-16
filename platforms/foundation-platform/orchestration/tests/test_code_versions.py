@@ -123,8 +123,8 @@ class EveryLaneHasItsVersion(unittest.TestCase):
 
 
 class AFixtureOutputMovesItsVersion(unittest.TestCase):
-    """Root ADR-0653 guard (coordinator 2026-12-15): a change that moves a lane's fixture outputs (its entry stages'
-    tests) and no version fails, naming the declarations to raise."""
+    """Root ADR-0653 guard (coordinator 2026-12-15): a change that moves a lane's fixture outputs (the expected rows under
+    its entry modules' fixtures/ directories) and no version fails, naming the declarations to raise."""
 
     def test_no_lane_s_fixtures_moved_since_the_base_under_one_version(self):
         # CI gives the change's base (CHANGE_SCOPE_BASE, fetch-depth 0); here, the merge base with origin/main.
@@ -134,7 +134,6 @@ class AFixtureOutputMovesItsVersion(unittest.TestCase):
         if not base:
             self.skipTest("no base commit to compare with")
         now = code_versions.fixture_record(PLATFORM)
-        self.assertGreater(len(now), 30, "most lanes' entry modules hold fixture tests")
         with tempfile.TemporaryDirectory() as directory:
             then = code_versions.fixture_record(code_versions.tree_at(base, pathlib.Path(directory), PLATFORM))
         self.assertEqual(code_versions.fixture_verdicts(then, now, PLATFORM), [])
@@ -156,6 +155,18 @@ class AFixtureOutputMovesItsVersion(unittest.TestCase):
             was, {lane: {"fixtures": {"t.rs": "a", "u.rs": "c"}, "version": "v"}}, PLATFORM)), 1)
         self.assertEqual(code_versions.fixture_verdicts(
             {lane: {"fixtures": {"t.rs": "a", "u.rs": "c"}, "version": "v"}}, was, PLATFORM), [])
+
+
+    def test_only_the_expected_rows_beside_a_module_are_its_fixtures(self):
+        # Coordinator 2026-12-16 (W136): test code that expects no rows moves nothing; the rows the tests expect do.
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            for each in ("src/a.rs", "src/a/tests.rs", "src/a/b_tests.rs", "src/a/fixtures/rows.json",
+                         "src/a/fixtures/deep/more.csv", "src/c/mod.rs", "src/c/tests.rs", "src/c/fixtures/rows.json"):
+                (root / each).parent.mkdir(parents=True, exist_ok=True)
+                (root / each).write_text("x", encoding="utf-8")
+            self.assertEqual(code_versions.fixtures_beside(root, {"src/a.rs", "src/c/mod.rs"}),
+                             ["src/a/fixtures/deep/more.csv", "src/a/fixtures/rows.json", "src/c/fixtures/rows.json"])
 
 
 class TheImageBakesTheVersions(unittest.TestCase):

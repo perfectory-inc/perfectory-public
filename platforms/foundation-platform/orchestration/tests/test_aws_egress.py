@@ -2,7 +2,9 @@
 module, with one Elastic IP.
 
 - the module is pinned to one exact version, as every module of a stack CI applies (a range would let a new release
-  of someone else's code reach an apply unreviewed);
+  of someone else's code reach an apply unreviewed); a module copied into the stack (a local source) has no registry
+  pin, so its directory's upstream.json names the upstream and the exact release it was copied from (fck-nat since
+  #2491, W147);
 - its role carries the workload boundary and is named within the managed names (its role, policy and instance profile
   take the module's name), it has no SSM policy and no SSH (no shell into it), and it replaces a failed instance itself;
 - it routes the private subnets' route table, and its address is the Elastic IP the stack makes;
@@ -12,6 +14,7 @@ module, with one Elastic IP.
 
 from __future__ import annotations
 
+import json
 import unittest
 
 import aws_stack
@@ -21,15 +24,30 @@ PLATFORM = aws_stack.PLATFORM
 STACK = PLATFORM / "infra" / "aws"
 
 
+EXACT = r"^\d+\.\d+\.\d+$"
+
+
+def pinned(stack_dir, module) -> tuple[str, str]:
+    """(source, exact version) of a module: the registry's pin, or a local copy's upstream.json."""
+    if module["source"].startswith("./"):
+        upstream = json.loads((stack_dir / module["source"] / "upstream.json").read_text(encoding="utf-8"))
+        return upstream["source"], upstream["version"]
+    return module["source"], module.get("version", "")
+
+
 class TheNatInstance(unittest.TestCase):
     def test_every_module_of_a_ci_stack_is_pinned_to_one_version(self) -> None:
         for name, stack in aws_stack.contract()["ci"]["stacks"].items():
-            for address, module in aws_stack.stack(PLATFORM / stack["dir"])["module"].items():
-                self.assertRegex(module.get("version", ""), r"^\d+\.\d+\.\d+$", f"{name}: module.{address}")
+            stack_dir = PLATFORM / stack["dir"]
+            for address, module in aws_stack.stack(stack_dir)["module"].items():
+                with self.subTest(f"{name}: module.{address}"):
+                    if module["source"].startswith("./"):
+                        self.assertNotIn("version", module, "a local copy takes no registry version")
+                    self.assertRegex(pinned(stack_dir, module)[1], EXACT)
 
     def test_the_module_its_role_and_its_route(self) -> None:
         nat = aws_stack.stack(STACK)["module"]["nat"]
-        self.assertEqual((nat["source"], nat["version"]), ("RaJiska/fck-nat/aws", "1.6.1"))
+        self.assertEqual(pinned(STACK, nat), ("RaJiska/fck-nat/aws", "1.6.1"))
         self.assertEqual(nat["name"], "${local.project}-nat")
         self.assertIn(f"{aws_stack.contract()['tags']['project']}", aws_stack.contract()["ci"]["managed_names"])
         self.assertEqual(nat["permissions_boundary_arn"], "${local.workload_boundary}")

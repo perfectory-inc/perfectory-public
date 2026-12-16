@@ -98,8 +98,7 @@
       "source_slugs": [
         "vworldkr__land_characteristic"
       ],
-      "description": "AL_D195 CSV 속성을 PNU로 연결한다. 도형은 기존 필지 경계가 소유한다.",
-      "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; subdivision convergence tracked by ADR-0288"
+      "description": "AL_D195 CSV 속성을 PNU로 연결한다. 도형은 기존 필지 경계가 소유한다."
     },
     {
       "from": "reference-legal-dong-code-snapshot",

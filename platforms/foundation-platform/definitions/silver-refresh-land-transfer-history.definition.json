@@ -102,8 +102,7 @@
       "source_slugs": [
         "vworldkr__land_transfer_history"
       ],
-      "description": "AL_D157 전체 사건을 PNU·이력순번으로 보존한다. 폐쇄·말소 사건도 연혁에 남는다.",
-      "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; subdivision convergence tracked by ADR-0288"
+      "description": "AL_D157 전체 사건을 PNU·이력순번으로 보존한다. 폐쇄·말소 사건도 연혁에 남는다."
     },
     {
       "from": "reference-legal-dong-code-snapshot",

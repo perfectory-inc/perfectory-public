@@ -1336,7 +1336,7 @@ class TheWholeDeploy(unittest.TestCase):
         # ADR-0177); a smoke that passed lets the deploy go on to the switch.
         self.assertEqual(self.released(),
                          ["prepare", "floor-config", "staging-smoke", "activate", "units", "migrate", "timers", "status",
-                          "observability", "datahub", "trino"])
+                          "observability", "datahub", "trino", "retire-data-plane"])
         self.assertEqual(self.dags(), {**{job: "unpause" for job in self.ENABLED},
                                        **{job: "pause" for job in self.DISABLED}})
         # Nothing was deferred, so nothing is started out of its schedule (root ADR-0260).
@@ -1452,7 +1452,7 @@ class TheWholeDeploy(unittest.TestCase):
         self.as_a_first_attempt_left_it()
         result = self.deploy()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(self.released(), ["datahub", "trino"])
+        self.assertEqual(self.released(), ["datahub", "trino", "retire-data-plane"])
         log = self.root / "airflow.log"
         self.assertNotIn("dags pause", log.read_text() if log.exists() else "", "nothing is paused again")
 

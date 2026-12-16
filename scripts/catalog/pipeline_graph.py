@@ -25,6 +25,11 @@ DATA_RELATION = "feeds"
 RESOLVER_VIA = {
     "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs",
 }
+# Root ADR-0646 §1.1: a parcel Silver the place-link engine places (it feeds gold.place_link through the
+# engine) reaches its place id by the bridge, as of its own date: its source edge needs no pnu_resolution,
+# and keeps none.
+PLACE_LINK_TABLE = "gold.place_link"
+PLACE_LINK_VIA = "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
 # ADR-0483 (ADR-0288 §5): the stable place id is the join key of every parcel source. A PNU-keyed Gold
 # that a resolver-placed Silver feeds carries `place_id`, read from the place-id bridge by a feeds edge.
 # 2026-11-11 (read-only): no Gold carried one, so a join across a 법정동 code change fell back to the PNU.
@@ -260,6 +265,9 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
         bindings.extend((b["kind"], b["value"]) for b in node.get("runtime_bindings", []))
     if len(bindings) != len(set(bindings)):
         problems.append("duplicate runtime binding")
+    engine_placed = {e["from"] for e in edges if e.get("to") in by_id
+                     and by_id[e["to"]].get("table_name") == PLACE_LINK_TABLE
+                     and isinstance(e.get("via"), list) and PLACE_LINK_VIA in e["via"]}
     for edge in edges:
         if edge["from"] not in by_id or edge["to"] not in by_id:
             problems.append(f"edge endpoints: {edge['id']}")
@@ -277,7 +285,10 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
         resolution = edge.get("pnu_resolution")
         parcel_source = (source["type"] == "source_group" and edge.get("relation") == DATA_RELATION
                          and target.get("table_name") in pnu_silver)
-        if parcel_source:
+        if parcel_source and edge["to"] in engine_placed:
+            if resolution is not None:
+                problems.append(f"pnu_resolution on a source the place-link engine places: {edge['id']}")
+        elif parcel_source:
             resolved_by_via = isinstance(via, list) and bool(set(via) & RESOLVER_VIA)
             declared = isinstance(resolution, str) and bool(resolution.strip())
             if not resolved_by_via and not declared:
