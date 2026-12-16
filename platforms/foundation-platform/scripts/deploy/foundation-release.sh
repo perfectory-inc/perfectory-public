@@ -51,6 +51,7 @@ usage:
   foundation-release.sh datahub
   foundation-release.sh observability
   foundation-release.sh trino
+  foundation-release.sh retire-data-plane
   foundation-release.sh rollback
   foundation-release.sh prune
   foundation-release.sh host-retention
@@ -1156,6 +1157,8 @@ redact_logged_credentials() {
 #     (W133, 2026-12-09); a drop-in binds it to loopback.
 #   retire-host-staff-plane: the host's foundation-api, its identity loopbacks and the console's containers, once the
 #     AWS staff task serves them (W130e).
+#   retire-host-data-plane: the data host's last deploy (owner 2026-12-16, W136): the final dump of its database, then
+#     its timers, the autodeploy and every non-AI container off, volumes kept; foundation-deploy.sh step 11.
 #   ai-node-boot-kernel: GRUB would have booted a kernel with no NVIDIA module (W133, 2026-12-09); it now boots a
 #     saved entry kept on a kernel that has the installed driver's module.
 run_one_off_step() {
@@ -1304,6 +1307,13 @@ case "${command}" in
     # shellcheck source=trino-follows-the-release.sh
     source "${release_root}/current/scripts/deploy/trino-follows-the-release.sh"
     apply_trino
+    ;;
+  retire-data-plane)
+    # The deploy's last step (foundation-deploy.sh step 11): after its Airflow and monitoring steps, so what this
+    # turns off stays off.
+    [[ "$#" == 1 ]] || usage
+    assert_current_release
+    run_one_off_step "retire-host-data-plane"
     ;;
   units)
     # Right after `activate` (foundation-deploy.sh step 4): the unit files of the release `current`
