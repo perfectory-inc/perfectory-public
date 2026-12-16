@@ -426,7 +426,7 @@ impl OnbidSource {
     }
 
     /// The macros the rows are read with: the shared Python readers, then the Onbid ones with the
-    /// contract's PNU rule.
+    /// contract's PNU dialect.
     ///
     /// # Errors
     /// Returns an error when the contract lacks the PNU rule.
@@ -451,24 +451,9 @@ impl OnbidSource {
             })
             .collect::<anyhow::Result<Vec<_>>>()?
             .join(" ");
-        let digits = rule
-            .get("ledger_kind_digits")
-            .and_then(Value::as_array)
-            .context("pnu.ledger_kind_digits")?
-            .iter()
-            .map(|digit| {
-                digit
-                    .as_str()
-                    .map(|digit| format!("'{digit}'"))
-                    .context("a ledger digit")
-            })
-            .collect::<anyhow::Result<Vec<_>>>()?
-            .join(", ");
         Ok(format!(
             "{PYTHON_VALUES_SQL}\n{}",
-            VALUES_SQL
-                .replace("{pnu_dialect}", &dialect)
-                .replace("{ledger_kind_digits}", &format!("[{digits}]"))
+            VALUES_SQL.replace("{pnu_dialect}", &dialect)
         ))
     }
 

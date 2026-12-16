@@ -24,7 +24,7 @@ from pyspark.storagelevel import StorageLevel
 from lakehouse_engine import (apply_catalog_settings, assert_catalog_env, assert_iceberg_runtime_loaded, current_snapshot,
                               iceberg_packages)
 from lakehouse_snapshot_pins import load_source_snapshot_pins, read_pinned_iceberg
-from platform_contracts import (column_names, current_row_latest, current_rows, ensure_contract_table,
+from platform_contracts import (column_names, current_row_latest, pnu_pattern, current_rows, ensure_contract_table,
     load_lakehouse_contract, partition_column_names, required_column_names, sort_order, with_contract_columns)
 from parcel_panel_silver_to_gold import normalize_utc_timestamp, validate_identifier
 
@@ -67,8 +67,7 @@ BUILD_COLUMNS = {
 }
 # Inputs whose change the incremental rebuild cannot map to PNUs; a change to one rebuilds whole.
 WHOLE_TABLE_INPUTS: tuple[str, ...] = ()
-R2_CONTRACT_PATH = Path(__file__).resolve().parents[4] / "config" / "r2-connections.contract.json"
-PNU_PATTERN = "^(?:" + json.loads(R2_CONTRACT_PATH.read_text(encoding="utf-8"))["building_by_pnu_gateway"]["object_key"]["pnu_pattern"] + ")$"
+PNU_PATTERN = f"^(?:{pnu_pattern()})$"
 JSON_OPTIONS = {"ignoreNullFields": "false"}
 
 

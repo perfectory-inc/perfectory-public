@@ -60,8 +60,11 @@ fn every_change_field_group_is_a_list_of_names() {
 fn the_pnu_assembly_names_four_code_fields_and_two_ledger_kinds() {
     let pnu = collection().pnu_assembly;
     assert_eq!(pnu.legal_dong_code_fields.len(), 4);
-    assert!(pnu.ledger_kind_digits.contains(&pnu.flat_ledger_kind));
-    assert!(pnu.ledger_kind_digits.contains(&pnu.mountain_ledger_kind));
+    for kind in [pnu.flat_ledger_kind, pnu.mountain_ledger_kind] {
+        assert!(foundation_shared_kernel::pnu::is_pnu(&format!(
+            "9999999999{kind}00010000"
+        )));
+    }
     assert_ne!(pnu.flat_ledger_kind, pnu.mountain_ledger_kind);
 }
 

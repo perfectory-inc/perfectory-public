@@ -57,4 +57,4 @@ SELECT d.mgmt_key AS mgm_bldrgst_pk, d.pnu, d.dong_name, d.ho_name, p.base_date,
        'unit-official-price/base-date-v2/' || substr(d.pnu, 1, 2) || '/@batch@' AS source_record_id
 FROM unit_reference_prices p
 JOIN unit_dictionary d ON p.mgmt_key = d.mgmt_key
-WHERE regexp_matches(d.pnu, '^[0-9]{19}$') AND @scope@;
+WHERE is_pnu(d.pnu) AND @scope@;

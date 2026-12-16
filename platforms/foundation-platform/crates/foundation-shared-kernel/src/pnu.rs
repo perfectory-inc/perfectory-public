@@ -1,13 +1,45 @@
 //! Parcel Number Unit value object.
 //!
-//! Foundation Platform treats PNU as a canonical 19-digit parcel identity string. Keeping this as a
-//! validated value object prevents downstream services from mixing arbitrary location strings
-//! with parcel identifiers.
+//! A PNU is the canonical 19-digit parcel number its one contract defines
+//! (`infra/lakehouse/contracts/pnu.contract.json`, SSOT item 3): the kernel, every `DuckDB` engine
+//! (`is_pnu`) and the Python jobs read that pattern, so no reader keeps a second meaning of PNU.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+/// The PNU contract, compiled in.
+const CONTRACT: &str = include_str!("../../../infra/lakehouse/contracts/pnu.contract.json");
+
+/// The contract's pattern, matched whole by every reader.
+static PATTERN: LazyLock<String> = LazyLock::new(|| {
+    let contract: serde_json::Value =
+        serde_json::from_str(CONTRACT).expect("pnu.contract.json is JSON");
+    contract["pattern"]
+        .as_str()
+        .expect("pnu.contract.json names its pattern")
+        .to_owned()
+});
+
+/// The pattern, anchored, for the kernel's own checks.
+static MATCHER: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(&format!("^(?:{})$", pattern())).expect("pnu.contract.json pattern compiles")
+});
+
+/// The canonical PNU pattern, unanchored, as `DuckDB`'s `regexp_full_match` and Python's
+/// `re.fullmatch` take it.
+#[must_use]
+pub fn pattern() -> &'static str {
+    &PATTERN
+}
+
+/// Whether `value` is a canonical PNU.
+#[must_use]
+pub fn is_pnu(value: &str) -> bool {
+    MATCHER.is_match(value)
+}
 
 /// Validated 19-digit Parcel Number Unit.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
@@ -23,32 +55,31 @@ pub enum PnuError {
     /// Input contained a non-digit character.
     #[error("PNU allows only ASCII digits, got {0:?}")]
     NonDigit(char),
-    /// The 대장구분 digit (position 11) is outside the standard cadastral code
-    /// table (1=토지대장, 2=임야대장, 8/9=폐쇄대장). Hub-register dialect values
-    /// (0=대지 등) must be converted before they reach a `Pnu` (ADR 0023).
-    #[error("PNU 대장구분 digit must be one of 1/2/8/9, got {0:?}")]
-    InvalidDaejangDigit(char),
+    /// Nineteen digits that are not the canonical form, such as a 대장구분 digit outside the
+    /// standard cadastral code table. A provider's dialect (the hub register's 0=대지) is the
+    /// resolver's to convert before it reaches a `Pnu` (ADR 0023, root ADR-0646).
+    #[error("PNU {0:?} is not the canonical form of pnu.contract.json")]
+    NotCanonical(String),
 }
 
 impl Pnu {
     /// Parses and validates a PNU.
     ///
     /// # Errors
-    /// Returns `PnuError::InvalidLength` when input is not 19 characters, or
-    /// `PnuError::NonDigit` when it contains a non-digit character.
+    /// The input is not the contract's canonical form; the error names the first visible cause
+    /// (its length, a non-digit, or else the form itself).
     pub fn parse(input: impl Into<String>) -> Result<Self, PnuError> {
         let raw: String = input.into();
+        if is_pnu(&raw) {
+            return Ok(Self(raw));
+        }
         if raw.len() != 19 {
             return Err(PnuError::InvalidLength(raw.len()));
         }
         if let Some(c) = raw.chars().find(|c| !c.is_ascii_digit()) {
             return Err(PnuError::NonDigit(c));
         }
-        let daejang = raw.as_bytes()[10] as char;
-        if !matches!(daejang, '1' | '2' | '8' | '9') {
-            return Err(PnuError::InvalidDaejangDigit(daejang));
-        }
-        Ok(Self(raw))
+        Err(PnuError::NotCanonical(raw))
     }
 
     /// Returns the canonical 19-digit PNU string.
@@ -734,8 +765,9 @@ mod tests {
         // 파서 레벨에서 차단해 재유입을 막는다 (ADR 0023).
         assert!(matches!(
             Pnu::parse("9999900101000010001"),
-            Err(PnuError::InvalidDaejangDigit('0'))
+            Err(PnuError::NotCanonical(_))
         ));
+        assert!(!super::is_pnu("9999900101000010001"));
         for pnu in [
             "9999900101100010001",
             "9999900101200010001",

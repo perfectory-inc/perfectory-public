@@ -195,10 +195,12 @@ fn extract_feature_pnu(
                 "VWorld cadastral feature at payload {payload_index} index {feature_index} must contain string properties.pnu"
             ))
         })?;
-    if raw.len() == 19 && raw.bytes().all(|byte| byte.is_ascii_digit()) {
+    if foundation_shared_kernel::pnu::is_pnu(raw) {
         Ok(raw.to_owned())
     } else {
-        Err(invalid_payload("pnu must be exactly 19 digits".to_owned()))
+        Err(invalid_payload(
+            "pnu must be a canonical PNU (pnu.contract.json)".to_owned(),
+        ))
     }
 }
 

@@ -268,9 +268,7 @@ pub fn join(lane: ByPnuLane, schema: &str, fragments: &[(&str, &[u8])]) -> anyho
                     && document
                         .get("pnu")
                         .and_then(JsonValue::as_str)
-                        .is_some_and(
-                            |pnu| pnu.len() == 19 && pnu.bytes().all(|b| b.is_ascii_digit())
-                        ),
+                        .is_some_and(foundation_shared_kernel::pnu::is_pnu),
                 "the documents fragment is not a {schema} document"
             );
             Ok(())

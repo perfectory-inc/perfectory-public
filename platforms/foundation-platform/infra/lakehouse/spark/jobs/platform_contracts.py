@@ -24,6 +24,13 @@ DEFAULT_CONTRACTS_PATH = (
     / "industrial_complex_lakehouse_contracts.json"
 )
 
+PNU_CONTRACT_PATH = Path(__file__).resolve().parents[2] / "contracts" / "pnu.contract.json"
+
+
+def pnu_pattern() -> str:
+    """What a PNU is (pnu.contract.json, SSOT item 3), unanchored: `re.fullmatch` takes it as it is,
+    a Spark `rlike` or a Trino `regexp_like` as `^(?:…)$`."""
+    return json.loads(PNU_CONTRACT_PATH.read_text(encoding="utf-8"))["pattern"]
 
 def load_lakehouse_artifact() -> dict[str, Any]:
     path = Path(os.getenv(CONTRACTS_PATH_ENV, str(DEFAULT_CONTRACTS_PATH)))

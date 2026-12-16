@@ -175,7 +175,7 @@ pub fn refusals(
     let sql = format!(
         "SELECT count(*), \
            count(*) FILTER (WHERE {required}), \
-           count(*) FILTER (WHERE NOT regexp_full_match(coalesce(pnu, ''), '[0-9]{{19}}')), \
+           count(*) FILTER (WHERE NOT is_pnu(pnu)), \
            count(*) FILTER (WHERE sido_code IS DISTINCT FROM pnu[1:2] \
                               OR sigungu_code IS DISTINCT FROM pnu[1:5] \
                               OR bjdong_code IS DISTINCT FROM pnu[1:10]), \

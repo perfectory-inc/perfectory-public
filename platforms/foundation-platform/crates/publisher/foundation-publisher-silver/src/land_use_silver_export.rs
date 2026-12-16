@@ -959,10 +959,10 @@ fn mapping_select(
         trims.insert(position);
         let pnu = trimmed(position);
         reasons.push(format!(
-            "CASE WHEN strlen({pnu}) <> 19 THEN 'pnu_length_' || strlen({pnu}) \
+            "CASE WHEN is_pnu({pnu}) THEN NULL \
+             WHEN strlen({pnu}) <> 19 THEN 'pnu_length_' || strlen({pnu}) \
              WHEN NOT regexp_full_match({pnu}, '[0-9]{{19}}') THEN 'pnu_non_digit' \
-             WHEN substr({pnu}, 11, 1) NOT IN ('1', '2', '8', '9') \
-             THEN 'pnu_daejang_digit_' || substr({pnu}, 11, 1) END"
+             ELSE 'pnu_daejang_digit_' || substr({pnu}, 11, 1) END"
         ));
     }
     let mut values = Vec::new();

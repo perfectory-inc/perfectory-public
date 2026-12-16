@@ -955,7 +955,10 @@ fn pnu_of_key(key: &str) -> anyhow::Result<&str> {
 
 fn parse_pnu(pnu: &str) -> anyhow::Result<u64> {
     by_pnu::check_pnu(LANE, pnu)?;
-    ensure!(pnu.len() == 19, "PNU {pnu} is not 19 digits");
+    ensure!(
+        foundation_shared_kernel::pnu::is_pnu(pnu),
+        "{pnu} is not a canonical PNU"
+    );
     pnu.parse::<u64>()
         .with_context(|| format!("PNU {pnu} is not a number"))
 }

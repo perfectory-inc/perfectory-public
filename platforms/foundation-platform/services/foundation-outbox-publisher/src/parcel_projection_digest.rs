@@ -39,8 +39,8 @@ pub async fn stream_projection_digest(
     let mut row_count = 0_i64;
     while let Some(row) = rows.try_next().await? {
         let pnu: String = row.try_get("pnu")?;
-        if pnu.len() != 19 || !pnu.bytes().all(|byte| byte.is_ascii_digit()) {
-            bail!("projection digest requires an ASCII 19-byte PNU, got {pnu:?}");
+        if !foundation_shared_kernel::pnu::is_pnu(&pnu) {
+            bail!("projection digest requires a canonical PNU, got {pnu:?}");
         }
         let ewkb: Vec<u8> = row.try_get("ewkb")?;
         digest.update(pnu.as_bytes());

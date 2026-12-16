@@ -89,6 +89,7 @@ from lakehouse_engine import (
     iceberg_packages,
 )
 from platform_contracts import (
+    pnu_pattern,
     column_names,
     current_row_latest,
     ensure_contract_table,
@@ -114,9 +115,8 @@ REQUIRED_GOLD_COLUMNS: tuple[str, ...] = required_column_names(GOLD_CONTRACT)
 GOLD_PARTITION_COLUMNS: tuple[str, ...] = partition_column_names(GOLD_CONTRACT)
 GOLD_SORT_COLUMNS: tuple[str, ...] = sort_order(GOLD_CONTRACT)
 
-# The API path constraint (foundation-api get_parcel_by_pnu) and the serving key grammar
-# (r2-connections.contract.json parcel_by_pnu_gateway.pnu_pattern) agree on this shape.
-PNU_PATTERN = r"^[0-9]{10}[1289][0-9]{8}$"
+# What a PNU is: pnu.contract.json (SSOT item 3).
+PNU_PATTERN = f"^(?:{pnu_pattern()})$"
 
 # The columns `row_digest` fingerprints (root ADR-0099): everything the serving document is
 # built from, and nothing about when or from which snapshot it was built. Derived by

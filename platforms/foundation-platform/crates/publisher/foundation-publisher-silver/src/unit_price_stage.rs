@@ -169,20 +169,6 @@ pub struct Registers {
     pub read_millis: BTreeMap<String, u64>,
 }
 
-/// The cadastral grammar a building document's PNU follows (`building_by_pnu_gateway.object_key`,
-/// the pattern the Spark job reads).
-///
-/// # Errors
-/// Returns an error when the gateway contract cannot be read.
-pub fn pnu_pattern() -> anyhow::Result<&'static str> {
-    Ok(
-        &foundation_publisher_core::by_pnu_gateway_contract::ByPnuLane::Building
-            .policy()?
-            .object_key
-            .pnu_pattern,
-    )
-}
-
 fn count(connection: &Connection, sql: &str) -> anyhow::Result<u64> {
     let value: i64 = connection.query_row(sql, [], |row| row.get(0))?;
     Ok(u64::try_from(value)?)
@@ -216,14 +202,9 @@ pub(crate) fn register(
     connection.execute_batch(&format!(
         "DELETE FROM {name} WHERE pnu IS NULL OR pnu = '';"
     ))?;
-    let pattern = pnu_pattern()?;
-    ensure!(
-        !pattern.contains('\''),
-        "the PNU grammar {pattern:?} holds a quote"
-    );
     let off_grammar = count(
         connection,
-        &format!("SELECT count(*) FROM {name} WHERE NOT regexp_full_match(pnu, '{pattern}')"),
+        &format!("SELECT count(*) FROM {name} WHERE NOT is_pnu(pnu)"),
     )?;
     ensure!(
         off_grammar == 0,

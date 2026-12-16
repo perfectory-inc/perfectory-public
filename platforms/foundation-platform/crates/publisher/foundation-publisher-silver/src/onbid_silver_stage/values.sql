@@ -2,7 +2,7 @@
 -- macros over the JSON value (root ADR-0559). They follow what that Python did, quirks included, so
 -- the rows a Spark load wrote are the rows this writes (python_values.sql runs first).
 -- Parameter: {pnu_dialect} (`WHEN '<provider digit>' THEN '<standard digit>'`, one per entry of the
--- source contract's pnu.provider_ledger_kind_digits), {ledger_kind_digits} (a list literal).
+-- source contract's pnu.provider_ledger_kind_digits).
 
 -- whole: a whole number from a number or a string of digits (commas allowed); None for anything else.
 CREATE OR REPLACE MACRO onbid_whole(v) AS
@@ -42,13 +42,12 @@ CREATE OR REPLACE MACRO onbid_kst_text(t) AS
 CREATE OR REPLACE MACRO onbid_kst(v) AS
   to_timestamp(epoch(TRY_CAST(onbid_kst_text(onbid_or_blank(v)) AS TIMESTAMP)) - 32400);
 
--- valid_pnu: the provider's ltnoPnu with its 11th digit read through the hub dialect, kept only when
--- it is what Pnu::parse accepts (19 ASCII digits, a standard 대장구분 digit); None otherwise.
+-- onbid_pnu: the provider's ltnoPnu with its 11th digit read through the hub dialect, kept only when
+-- the result is a PNU (is_pnu, pnu.contract.json); None otherwise.
 CREATE OR REPLACE MACRO onbid_pnu_digit(t) AS CASE substr(t, 11, 1) {pnu_dialect} END;
+CREATE OR REPLACE MACRO onbid_pnu_standard(t) AS left(t, 10) || onbid_pnu_digit(t) || substr(t, 12);
 CREATE OR REPLACE MACRO onbid_pnu(v) AS
-  CASE WHEN regexp_full_match(onbid_or_blank(v), '[0-9]{19}')
-            AND list_contains({ledger_kind_digits}, onbid_pnu_digit(onbid_or_blank(v)))
-       THEN left(onbid_or_blank(v), 10) || onbid_pnu_digit(onbid_or_blank(v)) || substr(onbid_or_blank(v), 12) END;
+  CASE WHEN is_pnu(onbid_pnu_standard(onbid_or_blank(v))) THEN onbid_pnu_standard(onbid_or_blank(v)) END;
 
 -- json_text: a list (or object) as received, less the private keys, as compact sorted JSON; None
 -- when it is None, "", [] or {}.

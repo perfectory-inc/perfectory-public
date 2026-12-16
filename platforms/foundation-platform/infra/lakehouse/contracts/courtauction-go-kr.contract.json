@@ -330,10 +330,9 @@
       "max_age_days": 30
     },
     "pnu_assembly": {
-      "$comment": "ADR-0290 §8. The 19-digit PNU from the goods-detail object: legal-dong code (4 fields) + ledger-kind digit (산 -> 임야 2, else 토지 1) + 본번 + 부번. Prose lots do not assemble. Measured 2026-10-21: assemblable for 98.6% of 매각대상.",
+      "$comment": "ADR-0290 §8. The 19-digit PNU from the goods-detail object: legal-dong code (4 fields) + ledger-kind digit (산 -> 임야 2, else 토지 1) + 본번 + 부번, kept only when it is a PNU (pnu.contract.json). Prose lots do not assemble. Measured 2026-10-21: assemblable for 98.6% of 매각대상.",
       "legal_dong_code_fields": ["rprsAdongSdCd", "rprsAdongSggCd", "rprsAdongEmdCd", "rprsAdongRiCd"],
       "lot_field": "rprsLtnoAddr",
-      "ledger_kind_digits": ["1", "2", "8", "9"],
       "flat_ledger_kind": "1",
       "mountain_ledger_kind": "2"
     }

@@ -118,7 +118,7 @@ pub fn open_engine(database: Option<&Path>, spill: Option<&Path>) -> anyhow::Res
     if let Some(bytes) = ceiling {
         connection.execute("SET max_temp_directory_size = ?", [format!("{bytes}B")])?;
     }
-    connection.execute_batch(STATEMENT_METRICS)?;
+    connection.execute_batch(&session_sql())?;
     // What the engine was given and from what, once per engine: the evidence of a run that is
     // killed for memory (W129: no line said what `DuckDB` had planned for).
     tracing::info!(
@@ -145,6 +145,16 @@ pub fn open_engine(database: Option<&Path>, spill: Option<&Path>) -> anyhow::Res
 /// text is not a metric here: a `CREATE SECRET` is profiled too, and its line must not hold the
 /// key. The profiler's settings are a connection's own, so a second connection to the same
 /// engine is opened by [`clone_engine`].
+/// What every connection of an engine holds: [`STATEMENT_METRICS`] and `is_pnu(v)`, the canonical PNU
+/// form of `pnu.contract.json` (SSOT item 3) as the one test every statement asks, never a pattern of
+/// its own.
+fn session_sql() -> String {
+    format!(
+        "{STATEMENT_METRICS} CREATE OR REPLACE TEMP MACRO is_pnu(v) AS coalesce(regexp_full_match(v, '{}'), false);",
+        foundation_shared_kernel::pnu::pattern()
+    )
+}
+
 const STATEMENT_METRICS: &str = "SET enable_profiling = 'no_output'; \
      SET profiling_coverage = 'ALL'; \
      SET tracked_metrics = ['query.total_time', 'system.peak_buffer_memory', \
@@ -153,14 +163,14 @@ const STATEMENT_METRICS: &str = "SET enable_profiling = 'no_output'; \
 
 /// A second connection to the engine `connection` is on, measuring its statements too.
 ///
-/// The profiler's settings are a connection's own, unlike the engine's memory, threads, spill and
-/// log, so the clone sets them as [`open_engine`] does.
+/// The profiler's settings and the temporary `is_pnu` macro are a connection's own, unlike the
+/// engine's memory, threads, spill and log, so the clone sets them as [`open_engine`] does.
 ///
 /// # Errors
 /// `DuckDB` refuses the connection or a setting.
 pub fn clone_engine(connection: &Connection) -> anyhow::Result<Connection> {
     let clone = connection.try_clone()?;
-    clone.execute_batch(STATEMENT_METRICS)?;
+    clone.execute_batch(&session_sql())?;
     Ok(clone)
 }
 

@@ -48,7 +48,7 @@ pub const LINEAGE_MISSING: &str = "lineage_missing";
 const LOCATED_SQL: &str = "\
 CREATE OR REPLACE TEMP TABLE located AS \
 SELECT lp.* EXCLUDE (located, @pnu@), @located_pnu@ AS source_pnu FROM ( \
-  SELECT s.*, coalesce(s.@pnu@, CASE WHEN regexp_full_match(s.@raw@, '[0-9]{19}') THEN s.@raw@ END) AS located \
+  SELECT s.*, coalesce(s.@pnu@, CASE WHEN is_pnu(s.@raw@) THEN s.@raw@ END) AS located \
   FROM @source@ s) lp \
 LEFT JOIN crosswalk cw ON substr(lp.located, 1, 10) = cw.old_code";
 

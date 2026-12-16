@@ -675,7 +675,7 @@ async fn run_by_sido(
             ensure_no_commit_tables(connection)?;
             let invalid: i64 = connection.query_row(
                 &format!(
-                    "SELECT count(*) FROM built WHERE NOT regexp_full_match(pnu, '[0-9]{{19}}') \
+                    "SELECT count(*) FROM built WHERE NOT is_pnu(pnu) \
                      OR substr(pnu, 1, 2) <> '{sido}' OR {} IS NULL",
                     stage.section_column()
                 ),

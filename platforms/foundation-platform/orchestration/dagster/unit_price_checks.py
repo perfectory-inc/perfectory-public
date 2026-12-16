@@ -33,6 +33,10 @@ import observe_assets
 from asset_checks import Kind
 
 R2_CONNECTIONS = observe_assets.job_specs.PLATFORM_ROOT / "config" / "r2-connections.contract.json"
+# What a PNU is (SSOT item 3).
+PNU_PATTERN = json.loads(
+    (observe_assets.job_specs.PLATFORM_ROOT / "infra" / "lakehouse" / "contracts" / "pnu.contract.json").read_text(encoding="utf-8")
+)["pattern"]
 TRINO_URL = os.environ.get("FOUNDATION_DAGSTER_TRINO_URL", "http://127.0.0.1:18081")
 TRINO_CATALOG = "r2"  # the lakehouse catalog every reader names (scripts/ops/data-quality-check.py)
 
@@ -43,7 +47,7 @@ def per_sido_sql(table):
     return (
         "SELECT substr(pnu, 1, 2) AS sido, count(*) AS rows, "
         "count(*) - count(DISTINCT (pnu, building_id)) AS duplicate_keys, "
-        "count_if(NOT regexp_like(pnu, '^[0-9]{19}$')) AS malformed_pnu, "
+        f"count_if(NOT regexp_like(pnu, '^(?:{PNU_PATTERN})$')) AS malformed_pnu, "
         "count_if(published_at_utc IS NULL OR published_at_utc = '') AS missing_published_at "
         f"FROM {TRINO_CATALOG}.{namespace}.{name} GROUP BY 1 ORDER BY 1"
     )

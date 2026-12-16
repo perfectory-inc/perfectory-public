@@ -22,8 +22,8 @@
 -- inferred. Splits, merges and every other reason make no row: the history keeps them as the parcel's
 -- events (§5).
 
-CREATE OR REPLACE TEMP TABLE before_pnus AS SELECT pnu FROM before_raw WHERE regexp_full_match(pnu, '[0-9]{19}');
-CREATE OR REPLACE TEMP TABLE after_pnus AS SELECT pnu FROM after_raw WHERE regexp_full_match(pnu, '[0-9]{19}');
+CREATE OR REPLACE TEMP TABLE before_pnus AS SELECT pnu FROM before_raw WHERE is_pnu(pnu);
+CREATE OR REPLACE TEMP TABLE after_pnus AS SELECT pnu FROM after_raw WHERE is_pnu(pnu);
 
 CREATE OR REPLACE TEMP MACRO pair_method(source) AS
   CASE WHEN starts_with(source, 'official:') THEN 'code_change_official'
@@ -160,7 +160,7 @@ WITH records AS (
          string_agg(DISTINCT coalesce(reason_code, ''), ',' ORDER BY coalesce(reason_code, '')) AS reason_codes
   FROM number_changes
   WHERE NOT is_dong_level AND coalesce(quarantine_reason, '') = '' AND changed_on IS NOT NULL AND old_pnu <> new_pnu
-    AND regexp_full_match(old_pnu, '[0-9]{19}') AND regexp_full_match(new_pnu, '[0-9]{19}')
+    AND is_pnu(old_pnu) AND is_pnu(new_pnu)
   GROUP BY old_pnu, new_pnu
 )
 SELECT r.*, strftime(r.changed_on, '%Y-%m-%d') AS changed_day,

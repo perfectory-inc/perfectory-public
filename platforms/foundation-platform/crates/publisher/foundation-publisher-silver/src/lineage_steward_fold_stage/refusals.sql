@@ -5,8 +5,8 @@ FROM (
     SELECT ordinal, successor_pnu,
         CASE
             WHEN evidence_kind <> 'steward' THEN 'not a steward row'
-            WHEN NOT regexp_full_match(successor_pnu, '[0-9]{19}') THEN 'not a PNU'
-            WHEN grade = 'official' AND NOT regexp_full_match(coalesce(predecessor_pnu, ''), '[0-9]{19}')
+            WHEN NOT is_pnu(successor_pnu) THEN 'not a PNU'
+            WHEN grade = 'official' AND NOT is_pnu(predecessor_pnu)
                 THEN 'a link names a predecessor PNU'
             WHEN grade = 'pending' AND coalesce(predecessor_pnu, '') <> ''
                 THEN '''not a link'' names no predecessor'

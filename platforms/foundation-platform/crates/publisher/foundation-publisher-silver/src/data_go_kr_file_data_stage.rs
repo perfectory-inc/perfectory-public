@@ -1074,10 +1074,10 @@ pub fn link(
                 &rule["provider_pnu_column"],
                 "place_link.provider_pnu_column",
             )?)?;
-            // The provider's code is offered only when it is 19 digits; never copied.
+            // The provider's code is offered only when it is a PNU (`is_pnu`); never copied.
             connection.execute_batch(&format!(
                 "CREATE OR REPLACE TEMP TABLE place_rows AS \
-                 SELECT _row, CASE WHEN regexp_full_match(code, '[0-9]{{19}}') THEN code END AS pnu, NULL::VARCHAR AS address \
+                 SELECT _row, CASE WHEN is_pnu(code) THEN code END AS pnu, NULL::VARCHAR AS address \
                  FROM (SELECT _row, {code} AS code FROM {input})"
             ))?;
             place_identity_stage::offers(stage)?;

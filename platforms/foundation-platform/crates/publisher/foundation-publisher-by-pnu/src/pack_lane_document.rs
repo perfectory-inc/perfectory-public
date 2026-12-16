@@ -149,9 +149,7 @@ pub fn check(lane: &PackLane, schema: &str, bytes: &[u8]) -> anyhow::Result<()> 
     Ok(())
 }
 
-fn is_pnu(pnu: &str) -> bool {
-    pnu.len() == 19 && pnu.bytes().all(|byte| byte.is_ascii_digit())
-}
+use foundation_shared_kernel::pnu::is_pnu;
 
 #[cfg(test)]
 mod tests {

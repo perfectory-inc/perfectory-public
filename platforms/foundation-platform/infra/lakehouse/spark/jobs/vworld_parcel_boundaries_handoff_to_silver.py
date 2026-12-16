@@ -28,6 +28,7 @@ from platform_contracts import (
     declared_geometry_srid,
     load_lakehouse_contract,
     partition_column_names,
+    pnu_pattern,
     required_column_names,
     required_string_column_names,
     sort_order,
@@ -173,7 +174,7 @@ def build_candidate_frame(handoff: Any) -> Any:
 
 
 def pnu_is_invalid() -> Any:
-    return ~F.col("pnu").rlike(r"^[0-9]{19}$")
+    return ~F.col("pnu").rlike(f"^(?:{pnu_pattern()})$")
 
 
 def code_derivation_is_invalid() -> Any:

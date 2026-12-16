@@ -281,7 +281,7 @@ pub fn export_parcels(
                 // No file: the earlier edition is not loaded or held nothing, so no 지번 is asked for.
                 answers[earlier].file.as_ref().map(|_| {
                     format!(
-                        " AND regexp_full_match(pnu, '[0-9]{{19}}') \
+                        " AND is_pnu(pnu) \
                          AND substr(pnu, 11, 9) IN (SELECT lot FROM pair_lots_{earlier})"
                     )
                 })

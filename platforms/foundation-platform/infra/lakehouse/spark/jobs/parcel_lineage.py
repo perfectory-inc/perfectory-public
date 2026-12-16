@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
 import legal_dong_code_change_views as views
+import platform_contracts
 
 # Grades, strongest first (ADR-0113 §4). The effective link of an old parcel is its highest grade.
 GRADES = ("official", "inferred", "code_derived", "evidence_strong", "evidence_weak", "needs_review", "pending")
@@ -29,7 +30,7 @@ SPLIT_SIGNAL_OVERLAP = float(
         (Path(__file__).resolve().parents[2] / "contracts" / "code-go-kr-legal-dong.contract.json").read_text(encoding="utf-8")
     )["pairing"]["jibun_overlap_min_share"]
 )
-PNU_PATTERN = re.compile(r"[0-9]{19}")
+PNU_PATTERN = re.compile(platform_contracts.pnu_pattern())
 
 
 @dataclass(frozen=True)

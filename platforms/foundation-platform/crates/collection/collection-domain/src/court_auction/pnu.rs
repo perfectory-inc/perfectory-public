@@ -1,7 +1,7 @@
 use serde::Deserialize;
 
-/// Which fields a court auction object's PNU is assembled from, and the ledger-kind digits a
-/// standard PNU may carry (root ADR-0290 §8). The values come from the contract.
+/// Which fields a court auction object's PNU is assembled from (root ADR-0290 §8). The values come
+/// from the contract; what a PNU is, `pnu.contract.json` (`foundation_shared_kernel::pnu`).
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 pub struct PnuAssembly {
     /// The four fields whose values concatenate to the ten-digit legal-dong code, in order
@@ -9,8 +9,6 @@ pub struct PnuAssembly {
     pub legal_dong_code_fields: [String; 4],
     /// The field holding the lot, e.g. `"66-8"` or `"산80"`.
     pub lot_field: String,
-    /// The ledger-kind (대장구분) digits a standard PNU may carry (1/2/8/9).
-    pub ledger_kind_digits: Vec<char>,
     /// The ledger-kind digit of an ordinary lot (토지대장).
     pub flat_ledger_kind: char,
     /// The ledger-kind digit of a `산` lot (임야대장).
@@ -24,7 +22,7 @@ pub enum PnuUnresolved {
     LegalDongCode,
     /// The lot field was absent, or prose rather than `본번` / `본번-부번` / `산…`.
     Lot,
-    /// The assembled ledger-kind digit was not one the contract allows.
+    /// The assembled number is not a PNU: its ledger-kind digit is outside the canonical form.
     LedgerKind,
 }
 
@@ -56,13 +54,11 @@ pub fn assemble(
     } else {
         rule.flat_ledger_kind
     };
-    if !rule.ledger_kind_digits.contains(&ledger_kind) {
+    let pnu = format!("{code}{ledger_kind}{:04}{:04}", lot.bonbun, lot.bubun);
+    if !foundation_shared_kernel::pnu::is_pnu(&pnu) {
         return Err(PnuUnresolved::LedgerKind);
     }
-    Ok(format!(
-        "{code}{ledger_kind}{:04}{:04}",
-        lot.bonbun, lot.bubun
-    ))
+    Ok(pnu)
 }
 
 /// A lot read from the row: whether it is `산`, its 본번 and 부번.
@@ -103,7 +99,6 @@ mod tests {
                 "ri".to_owned(),
             ],
             lot_field: "lot".to_owned(),
-            ledger_kind_digits: vec!['1', '2', '8', '9'],
             flat_ledger_kind: '1',
             mountain_ledger_kind: '2',
         }
