@@ -36,6 +36,7 @@ jobs:
             scripts/ci/read_only_drift.py
             platforms/foundation-platform/orchestration/dags/redact.py
             platforms/foundation-platform/config/aws-platform.contract.json
+            scripts/ci/aws-role.py
           sparse-checkout-cone-mode: false
       - name: Name the AWS roles from the platform contract (SSOT item 8)
         id: aws
@@ -95,6 +96,7 @@ jobs:
             platforms/foundation-platform/orchestration/dags/redact.py
             scripts/ci/ci_alert.py
             platforms/foundation-platform/config/aws-platform.contract.json
+            scripts/ci/aws-role.py
           sparse-checkout-cone-mode: false
       - name: Name the AWS roles from the platform contract (SSOT item 8)
         id: aws

@@ -1154,6 +1154,20 @@ def role_arn(role: str) -> str:
 
 
 class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
+    def test_a_job_that_names_its_roles_checks_the_script_out(self) -> None:
+        # A sparse checkout lists the files a job reads; one without the script fails its first step
+        # (read-only-access 2026-12-16: "can't open file scripts/ci/aws-role.py").
+        for path in sorted(WORKFLOWS.glob("*.yml")):
+            for name, job in (aws_stack.yaml_file(path).get("jobs") or {}).items():
+                steps = job.get("steps") or []
+                if not any("aws-role.py" in str(step.get("run", "")) for step in steps):
+                    continue
+                for step in steps:
+                    sparse = (step.get("with") or {}).get("sparse-checkout") if str(step.get("uses", "")).startswith("actions/checkout@") else None
+                    if sparse:
+                        with self.subTest(workflow=path.name, job=name):
+                            self.assertIn("scripts/ci/aws-role.py", str(sparse).split())
+
     def test_the_plan_job_assumes_the_plan_role_and_nothing_else_does(self) -> None:
         jobs = workflow("aws-plan.yml")["jobs"]
         [plan] = assumed(jobs["plan"])
