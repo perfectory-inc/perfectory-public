@@ -176,7 +176,7 @@ journalctl -u foundation-postgres-backup.service --since today
 timer를 운영 상태로 인정하기 전에 첫 서비스 실행이 성공적으로 끝나야 한다.
 
 백업 자체 외에 호스트 timer 하나가 더 붙는다. 백업이 아예 돌지 않은 두 달(2026-07-26 → 10-02)이
-아무에게도 알려지지 않았기 때문이다. 릴리스가 설치·활성화한다(`scripts/deploy/foundation-release.sh`).
+아무에게도 알려지지 않았기 때문이다. 릴리스가 설치·활성화한다(scripts/deploy/foundation-release.sh(SSOT 19 에서 지움)).
 
 | 유닛(timer) | 언제 | 하는 일 |
 |---|---|---|
@@ -247,7 +247,7 @@ readlink /opt/foundation-platform/current
 
 ## 운영 Compose 진입점
 
-모든 운영 런타임 Compose 작업은 `scripts/deploy/foundation-runtime.sh`를 거쳐야 한다. 진입점은
+모든 운영 런타임 Compose 작업은 scripts/deploy/foundation-runtime.sh(SSOT 19 에서 지움)를 거쳐야 한다. 진입점은
 항상 `docker-compose.yml`과 `compose.recovery.yml`을 합치므로 API·관측성 서비스를 시작해도 복구
 설정 PostgreSQL 이미지가 로컬 개발 이미지로 바뀌거나 WAL 보관이 꺼지지 않는다.
 

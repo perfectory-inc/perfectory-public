@@ -159,7 +159,7 @@ last_reviewed: 2026-11-07
 
 - 결정: [ADR-0442](../adr/0442-production-readiness-is-one-table-a-day-built-from-the-definitions-sorted-by-what-users-see.md).
   막힘을 하나씩 고치며 다음 막힘을 찾지 않는다. `foundation-readiness-report.timer` 가 매일 22:10 UTC 에
-  `scripts/ops/readiness_report.py` 로 모든 작업·레인·원천·호스트를 정의에서 읽어 이 표를 만든다
+  scripts/ops/readiness_report.py(SSOT 19 에서 지움) 로 모든 작업·레인·원천·호스트를 정의에서 읽어 이 표를 만든다
   (`/var/lib/foundation-platform/readiness/readiness.md`). 아래는 그 첫 판(2026-11-07 11:30–11:45Z, ai-server 읽기 전용 실측)에
   주인을 붙인 사본이다. 사용자 영향 순.
 - 주인: W8c 법원경매 · W16 가드 · W17c Cloudflare · W18b 자동 승격 · W19 parquet · W20 낡은 필지/배포 보류 · W21 실패 유닛,

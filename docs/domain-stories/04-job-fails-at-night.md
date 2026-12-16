@@ -31,7 +31,7 @@ last_reviewed: 2026-10-17
 12. 에이전트가 ssh 로 journalctl·유닛·스크립트·env 파일을 읽어 진단한다. — **🔴 사고: #647 — 경로가 세 곳에 흩어져, 샌드박스 밖 경로를 찾는 데 시간이 듦**
 13. 에이전트가 고침을 병합하면 배포가 나가고, 다음 일정에 다시 돈다. — **🔴 사고: 배포가 돌고 있는 작업을 기다리느라 고침이 늦게 들어감**
 
-확인한 실물: `scripts/ops/notify-unit-failure.sh`, `scripts/ops/start-scheduled-job.sh`, `docs/adr/0208-the-data-flow-maps-problems-reach-slack-through-the-existing-alertmanager.md`, `docs/adr/0260-a-scheduled-job-ends-by-saying-its-outcome-and-silence-is-failure.md`
+확인한 실물: `scripts/ops/notify-unit-failure.sh`, scripts/ops/start-scheduled-job.sh(SSOT 19 에서 지움), `docs/adr/0208-the-data-flow-maps-problems-reach-slack-through-the-existing-alertmanager.md`, `docs/adr/0260-a-scheduled-job-ends-by-saying-its-outcome-and-silence-is-failure.md`
 
 ### 4-바뀐 뒤. 밤에 작업 실패
 

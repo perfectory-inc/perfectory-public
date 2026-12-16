@@ -23,7 +23,7 @@ Airflow 자격, 카탈로그 토큰과 화면 주소를 이 파일 하나가 갖
 
 | 항목 | 값 |
 |---|---|
-| 경로 | `/etc/foundation-platform/operations-map.env` (`scripts/deploy/foundation-runtime.sh` 의 `FOUNDATION_PLATFORM_OPERATIONS_MAP_ENV_FILE` 기본값) |
+| 경로 | `/etc/foundation-platform/operations-map.env` (scripts/deploy/foundation-runtime.sh(SSOT 19 에서 지움) 의 `FOUNDATION_PLATFORM_OPERATIONS_MAP_ENV_FILE` 기본값) |
 | 소유·권한 | `root:foundation-platform`, `0640` — `config/runtime-secrets.contract.json` 의 `operations-map` 항목 |
 | 누가 읽나 | 호스트에서는 아무도 읽지 않는다: W130e 뒤 foundation-api 는 AWS 직원 작업에서 돈다. `airflow-runtime.sh api-reader` 가 아직 쓰므로 Airflow 와 함께 은퇴한다(W136 S5) |
 | 배포 검사 | `foundation-release.sh` 의 `verify_runtime_secrets` 가 파일이 있으면 아래 이름이 전부 있는지 본다(이름만) |

@@ -50,7 +50,7 @@ last_reviewed: 2026-10-28
 
 | 무엇 | 원장 | PR 에서 거는 곳 |
 | --- | --- | --- |
-| Iceberg 표의 열·타입·행 유무·옛 데이터 파일 열 집합 | `infra/lakehouse/contracts/lakehouse-production-shape.json` | `infra/lakehouse/spark/tests/test_lakehouse_production_shape.py`(배포의 `lakehouse_schema_migrate.py` `plan_table` 을 원장 위에서 돌린다), `foundation-publisher-core` 의 `lakehouse_snapshot_scan/production_shape_tests.rs`(옛 모양 Parquet 을 현재 계약으로 읽는다) |
+| Iceberg 표의 열·타입·행 유무·옛 데이터 파일 열 집합 | `infra/lakehouse/contracts/lakehouse-production-shape.json` | infra/lakehouse/spark/tests/test_lakehouse_production_shape.py(SSOT 19 에서 지움)(배포의 `lakehouse_schema_migrate.py` `plan_table` 을 원장 위에서 돌린다), `foundation-publisher-core` 의 `lakehouse_snapshot_scan/production_shape_tests.rs`(옛 모양 Parquet 을 현재 계약으로 읽는다) |
 | Postgres 에서 행이 있는 표 | `config/postgres-production-shape.json` | `.github/workflows/foundation-ci.yml` `postgres-integration` 의 `cargo xtask ci postgres-production-shape` — 새 마이그레이션을 main 스키마+합성 행 위에 적용 |
 
 원장은 손으로 고치지 않는다. 운영에서 캡처 스크립트로만 다시 만든다(`scripts/ops/lakehouse-production-shape.py`,

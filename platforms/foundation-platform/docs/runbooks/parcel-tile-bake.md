@@ -14,7 +14,7 @@ last_reviewed: 2026-10-29
 | 무엇 | 정본 |
 | --- | --- |
 | 굽는 판(edition) | `infra/lakehouse/contracts/vworld-parcel-source-objects.json` 의 `served_edition` (ADR-0291·ADR-0379: 준비도 관문을 거친 승격이 기록) |
-| 굽기 순서 | `scripts/ops/parcel-tile-bake.sh` 머리말 |
+| 굽기 순서 | scripts/ops/parcel-tile-bake.sh(SSOT 19 에서 지움) 머리말 |
 | 예약·시간 한계·풀 | `orchestration/jobs.v1.json` 의 `parcel_served_gold`·`parcel_tile_bake`, `infra/systemd/foundation-parcel-tile-bake@.service` (루트 ADR-0253) |
 | 컨테이너 이미지·메모리 상한·작업 디스크 | `config/tile-bake-containers.contract.json` (작업 루트 `work_disk.production_root`) |
 | 동등성 표본 | `config/tile-equivalence.contract.json` (ADR-0133 §4, ADR-0135) |
@@ -57,7 +57,7 @@ PostGIS 는 읽지도 쓰지도 않는다. 마지막 줄은 승격했으면 `fou
 
 두 작업은 `enabled: false` 로 등록된다. 새 판을 지도에 올리기 전에 사람이 예행한다(루트 ADR-0253 2항).
 예행은 운영자가 **이름으로 고른 판**(`<YYYYMM>`, 계약이 가진 판)을 굽고, 아무것도 서비스하지 않는다
-(`scripts/ops/parcel-tile-bake.sh` 머리말: 계약이 Silver 가 아직 적재하지 않은 판도 가질 수 있어 판을 이름으로 받는다).
+(scripts/ops/parcel-tile-bake.sh(SSOT 19 에서 지움) 머리말: 계약이 Silver 가 아직 적재하지 않은 판도 가질 수 있어 판을 이름으로 받는다).
 조작 명령은 모두 터미널에서 직접 친다(`ssh -t`) — 시작 동작은 `--requested-at`·`--reason` 이 맨 뒤에 있어야 하고,
 10분 지난 요청은 거부된다(`by-pnu-pack-operator.sh` 의 `attended_start`, 루트 ADR-0270 §2b).
 

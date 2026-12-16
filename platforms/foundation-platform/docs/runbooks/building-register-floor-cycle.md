@@ -8,7 +8,7 @@ last_reviewed: 2026-11-22
 # 건축물대장 층별 정보(FLOOR) 주기
 
 `foundation-building-register-floor.service`(작업 `building_register_floor`, 매일 08:20)가
-`scripts/ops/building-register-floor-cycle.sh` 로 발행기의 `run-building-register-floor-cycle` 을 한 번 돌린다.
+scripts/ops/building-register-floor-cycle.sh(SSOT 19 에서 지움) 로 발행기의 `run-building-register-floor-cycle` 을 한 번 돌린다.
 Spark 는 쓰지 않는다(root ADR-0599). 예전의 수동 원격 실행기 `run-remote-lakehouse-job` 과 그 smoke 작업들은
 없어졌다: 그 작업들이 싣던 `silver_scalar_handoff_to_lakehouse.py` 가 이 주기와 함께 사라졌다.
 

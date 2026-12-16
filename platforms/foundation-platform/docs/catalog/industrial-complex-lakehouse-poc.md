@@ -412,7 +412,7 @@ partition, sort, quality gate, snapshot lineage 를 먼저 고정하고, 실제 
 5. Gold/serving pointer promotion guard
 
 실제 정비(합치기·스냅숏 만료·고아 청소)는 정기 작업 `lakehouse_maintenance`
-(`infra/lakehouse/spark/jobs/lakehouse_maintenance.py`, 계약 `infra/lakehouse/contracts/lakehouse-maintenance.contract.json`,
+(infra/lakehouse/spark/jobs/lakehouse_maintenance.py(SSOT 19 에서 지움), 계약 `infra/lakehouse/contracts/lakehouse-maintenance.contract.json`,
 root ADR-0238)가 Iceberg 의 표준 프로시저로 한다. 한때 있던 Rust 계획기(`plan_lakehouse_maintenance`)는
 시험 밖에서 부르는 곳이 없어 2026-11-04 지웠다.
 

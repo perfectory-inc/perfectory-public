@@ -17,10 +17,10 @@ Airflow 가 일정·재시도·실행 이력·계보를 맡고, 작업 자체는
 |---|---|
 | 작업이 무엇을 어떤 계정·환경으로 돌리나 | `infra/systemd/*.service` |
 | 언제 돌리나, 자원 묶음, 데이터 지도 연결, Airflow 가 돌리나(`enabled`) | `orchestration/jobs.v1.json` |
-| DAG | `orchestration/dags/foundation_jobs.py` (작업 목록에서 만들어짐) |
-| Airflow 컨테이너 | `compose.orchestration.yml`, 실행은 `scripts/deploy/airflow-runtime.sh` |
+| DAG | orchestration/dags/foundation_jobs.py(SSOT 19 에서 지움) (작업 목록에서 만들어짐) |
+| Airflow 컨테이너 | `compose.orchestration.yml`, 실행은 scripts/deploy/airflow-runtime.sh(SSOT 19 에서 지움) |
 | 서버 쪽 권한 | `foundation-release.sh timers` 가 만드는 계정 `foundation-scheduler`, `/etc/sudoers.d/foundation-scheduler` |
-| Airflow 가 서버에서 돌릴 수 있는 유일한 명령 | `scripts/ops/start-scheduled-job.sh` |
+| Airflow 가 서버에서 돌릴 수 있는 유일한 명령 | scripts/ops/start-scheduled-job.sh(SSOT 19 에서 지움) |
 | 작업이 시작 직전에 받는 검사 | `infra/systemd/foundation-release-admission.conf` — `timers` 가 각 작업 unit 에, 템플릿 인스턴스는 템플릿(`foundation-x@.service.d/`)에 설치한다 ([ADR-0134](../../../../docs/adr/0134-production-installs-only-canonical-main-and-keeps-artifacts-outside-the-release.md)) |
 | 배포기를 sudo 로 실행할 수 있는 경로 | 제어 체크아웃의 `foundation-release.sh` 하나 (`deployer-access` 가 설치) |
 

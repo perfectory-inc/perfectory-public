@@ -18,9 +18,9 @@ VWorld 연속지적도(MK/30563)는 판(provider edition, `YYYYMM`)마다 전국
 | 판과 그 객체·추출일·핸드오프 자리, 지도가 쓰는 판 | `infra/lakehouse/contracts/vworld-parcel-source-objects.json` (`editions`, `served_edition`) |
 | 판에서 파생되는 것(`source_snapshot_id`, `valid_from_utc`, 핸드오프 키, 짝 맞추기의 판 쌍) | `infra/lakehouse/spark/jobs/vworld_parcel_editions.py` (셸은 이 명령으로만 계약을 읽는다) |
 | 매일 확인·수집 작업 | AWS 레인만(`aws_jobs`, 호스트 유닛 없음; root ADR-0623 덧붙임 2026-12-02): 레인 `vworld_parcel_edition`, 명령 `collect-vworld-parcel-edition`(계획·목록·받기와 계약 규칙의 판 받아들이기) |
-| ZIP 측정 | `infra/lakehouse/spark/jobs/vworld_parcel_edition_members.py` (`tools/technology-versions.contract.json` 이 고정한 GDAL 이미지) |
+| ZIP 측정 | infra/lakehouse/spark/jobs/vworld_parcel_edition_members.py(SSOT 19 에서 지움) (`tools/technology-versions.contract.json` 이 고정한 GDAL 이미지) |
 | 작업 기록 | `/var/lib/foundation-platform/vworld-parcel-edition/journal.log`, 실행마다 `runs/<시각>/`, 제안 `proposed/<판>.json` |
-| 변환·적재 | `scripts/load/vworld-parcel-handoff-export.sh`, `scripts/load/lakehouse-batch-load.sh` (둘 다 `VWORLD_PARCEL_EDITION` 하나만 받는다) |
+| 변환·적재 | `scripts/load/vworld-parcel-handoff-export.sh`, scripts/load/lakehouse-batch-load.sh(SSOT 19 에서 지움) (둘 다 `VWORLD_PARCEL_EDITION` 하나만 받는다) |
 | 발행기 적재 | 발행기 `run-parcel-boundaries-silver`. 뿌리 전환 PR-B 가 AWS 레인으로 잇는다(root ADR-0635). 그때까지는 아래 4 절의 손 단계가 운영자의 길이다 |
 
 ## 1. 끝에서 끝까지
@@ -94,7 +94,7 @@ ADR-0490 §5). 그래서 계약 파일에 없는 판을 더할 뿐, 계약 파�
 `served_edition` 은 손으로 고치지 않는다 — `vworld_parcel_editions.validate` 가 원장(`promotions`) 마지막 항목과 다른 값을 거부한다.
 
 1. 판정 작업 `parcel_edition_readiness`(매시 10분)이 판정을 쓴다(읽기만; Trino 파티션 메타데이터·최신 제공자 목록·타일 굽기 저널):
-   `scripts/ops/parcel-edition-readiness.sh` → `/var/lib/foundation-platform/parcel-editions/readiness.json`, 판마다
+   scripts/ops/parcel-edition-readiness.sh(SSOT 19 에서 지움) → `/var/lib/foundation-platform/parcel-editions/readiness.json`, 판마다
    `ready` 또는 `not ready: <첫 실패 단계>`(`source` → `silver` → `rehearsal`).
 2. 서빙판보다 새 판이 `ready` 이면 판정이 스스로 승격한다(루트 ADR-0490 §5, 요청자 `edition-controller`). 승격은 호스트 원장
    `/var/lib/foundation-platform/parcel-editions/served-ledger.jsonl`(계약 `host_promotions_ledger`)에 한 줄로 덧붙고, 그 순간부터

@@ -22,8 +22,8 @@ DAG 의 run 이다(루트 ADR-0609 §1). 실행이 OpenLineage 로 DataHub 에 �
 
 | 무엇 | 위치 |
 |---|---|
-| 업스트림 compose(이미지 digest 고정)와 우리 설정(포트·비밀값·로그인·메모리) | `infra/datahub/compose.yml` (별도 override 파일 없음) |
-| 실행 스크립트 | `scripts/deploy/datahub-runtime.sh` |
+| 업스트림 compose(이미지 digest 고정)와 우리 설정(포트·비밀값·로그인·메모리) | infra/datahub/compose.yml(SSOT 19 에서 지움) (별도 override 파일 없음) |
+| 실행 스크립트 | scripts/deploy/datahub-runtime.sh(SSOT 19 에서 지움) |
 | 비밀값·상태 | `config/host-layout.contract.json` 의 `datahub.state_dir`(`/var/lib/foundation-platform/datahub`, root 0700) 하나뿐이다. 다른 곳에 설치된 장비(`adopt_from`)는 배포의 `foundation-release.sh datahub` 가 한 번 복사해 옮긴다. 컴포즈 명령은 root 로 돈다 |
 | Zitadel 로그인 앱 | identity-platform `config/staff-console-applications.v1.json` 의 `datahub` 줄 |
 
@@ -41,7 +41,7 @@ DAG 의 run 이다(루트 ADR-0609 §1). 실행이 OpenLineage 로 DataHub 에 �
 
 ## 실물 수집
 
-`scripts/deploy/datahub-runtime.sh ingest lakehouse-iceberg` 가 `infra/datahub/recipes/lakehouse-iceberg.yml` 로
+`scripts/deploy/datahub-runtime.sh ingest lakehouse-iceberg` 가 infra/datahub/recipes/lakehouse-iceberg.yml(SSOT 19 에서 지움) 로
 레이크하우스 카탈로그의 모든 표(이름·칸·타입·스냅숏)를 읽어 온다. 행은 읽지 않는다. 레시피의 `${변수}` 는 실행하는
 프로세스의 환경에서 이름으로만 넘기며 값을 찍지 않는다(R2 reader 키·카탈로그 토큰). 매일 실행은 Airflow 가 맡는다
 (ADR-0118); 그 전까지는 손으로 돌린다.
@@ -79,7 +79,7 @@ JSON 스키마로 계약을 검증한다(`validation_errors` 가 0 이어야 한
 
 작업 `data_quality`(매일 07:20 UTC, `scripts/ops/data-quality-check.py`)가 계약 파일(`contracts/data`)의 기계 규칙을
 레이크하우스에 돌린다. 규칙마다 결과를 Dagster 자산 검사로 남긴다(루트 ADR-0609 §2). 검사는 코드 위치가 같은 계약
-파일에서 선언한다(`orchestration/dagster/contract_checks.py`). 유닛은 결과를 Pipes `report_asset_check` 줄로 저널에 쓰고,
+파일에서 선언한다(orchestration/dagster/contract_checks.py(SSOT 19 에서 지움)). 유닛은 결과를 Pipes `report_asset_check` 줄로 저널에 쓰고,
 그 유닛을 돌린 op 가 평가로 기록한다.
 
 | 검사 | 판정 |
