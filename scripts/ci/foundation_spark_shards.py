@@ -34,6 +34,7 @@ from typing import Callable
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
+import change_scope  # noqa: E402
 import foundation_ci_scope  # noqa: E402
 
 WORKSPACE = "platforms/foundation-platform"
@@ -196,9 +197,7 @@ def plan(
 
 
 def changed_paths() -> set[str] | None:
-    event = os.environ.get("CHANGE_SCOPE_EVENT", "")
-    base = os.environ.get("CHANGE_SCOPE_BASE", "")
-    head = os.environ.get("CHANGE_SCOPE_HEAD", "")
+    event, base, head = change_scope.scope_env(ROOT)
     if event not in NARROWED_EVENTS or not base or not head or set(base) == {"0"}:
         return None
     try:
@@ -233,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     files, why = selected_files(
         gated, changed_paths(), suites_answer,
-        lambda: contract_tables(os.environ["CHANGE_SCOPE_BASE"], os.environ["CHANGE_SCOPE_HEAD"]),
+        lambda: contract_tables(*change_scope.scope_env(ROOT)[1:]),
         lambda name, tables: named_tables(name, tables, module_source),
     )
     durations = json.loads(DURATIONS.read_text(encoding="utf-8"))["seconds"]

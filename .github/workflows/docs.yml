@@ -13,15 +13,17 @@
 name: docs
 
 on:
+  # A worker branch is the presubmit (owner 2026-12-17, the CI middle option): it narrows like a pull request,
+  # against where it left main (scripts/ci/change_scope.py presubmit). main itself is not checked again.
   push:
-    branches: [main]
+    branches: ["w/**"]
   pull_request:
     branches: [main]
   merge_group:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/w/') }}
 
 permissions:
   contents: read

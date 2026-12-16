@@ -2,8 +2,10 @@ name: intelligence-ci
 on:
   # Required context must also be runnable for a history-free public root.
   workflow_dispatch:
+  # A worker branch is the presubmit (owner 2026-12-17, the CI middle option): it narrows like a pull request,
+  # against where it left main (scripts/ci/change_scope.py presubmit). main itself is not checked again.
   push:
-    branches: [main]
+    branches: ["w/**"]
   pull_request:
     branches: [main]
   merge_group:
@@ -23,7 +25,7 @@ permissions:
 
 concurrency:
   group: intelligence-ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/w/') }}
 
 jobs:
   # Root ADR-0202: whether this workflow's area changed (tools/ci/change-scope.json).
@@ -135,7 +137,7 @@ jobs:
       # Saved from main's runs only (root ADR-0269), and only when apt-install.sh downloaded a set the
       # restored cache did not hold.
       - name: Save apt package cache
-        if: ${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && (github.event_name == 'push' || github.event_name == 'schedule') }}
+        if: ${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/perfectory/apt

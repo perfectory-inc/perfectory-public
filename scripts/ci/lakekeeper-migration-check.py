@@ -39,6 +39,8 @@ AREA = "platforms/foundation-platform"
 # The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / AREA / "orchestration" / "dags"))
 from redact import redact  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import change_scope  # noqa: E402
 
 CONTRACTS = f"{AREA}/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
 DEFINITIONS = f"{AREA}/definitions"
@@ -182,7 +184,7 @@ def held_at(root: Path, base: str) -> set[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
-    parser.add_argument("--base", default=os.environ.get("CHANGE_SCOPE_BASE", ""))
+    parser.add_argument("--base", default=change_scope.scope_env()[1])
     args = parser.parse_args(argv)
     base = args.base.strip()
     if not base or set(base) == {"0"}:

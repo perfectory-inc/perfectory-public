@@ -1,7 +1,9 @@
 name: monorepo-guard
 on:
+  # A worker branch is the presubmit (owner 2026-12-17, the CI middle option): it narrows like a pull request,
+  # against where it left main (scripts/ci/change_scope.py presubmit). main itself is not checked again.
   push:
-    branches: [main]
+    branches: ["w/**"]
   pull_request:
     branches: [main]
   merge_group:
@@ -15,7 +17,7 @@ permissions:
 
 concurrency:
   group: monorepo-guard-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/w/') }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -63,11 +65,11 @@ jobs:
       # verifies every file against its pin on the way in and on every read. A key that already
       # exists is left alone (the save warns and succeeds), so this writes once per pin set.
       - name: Fill pinned release binaries
-        if: github.event_name == 'push' || github.event_name == 'schedule'
+        if: github.ref == 'refs/heads/main'
         shell: bash
         run: python3 scripts/ci/fetch_pinned.py prefetch --prune
       - name: Save pinned release binaries
-        if: github.event_name == 'push' || github.event_name == 'schedule'
+        if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/perfectory/pinned

@@ -14,15 +14,17 @@ on:
   # p50 176 s, p90 767 s beside the day's pull requests (20 runners in all).
   schedule:
     - cron: "27 17 * * *"
+  # A worker branch is the presubmit (owner 2026-12-17, the CI middle option): it narrows like a pull request,
+  # against where it left main (scripts/ci/change_scope.py presubmit). main itself is not checked again.
   push:
-    branches: [main]
+    branches: ["w/**"]
 
 permissions:
   contents: read
 
 concurrency:
   group: identity-ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/w/') }}
 
 defaults:
   run:

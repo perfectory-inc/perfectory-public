@@ -40,6 +40,10 @@ RUN_ALL = frozenset({CONTRACT, SELECTOR})
 ALWAYS_RUN_EVENTS = frozenset({"workflow_dispatch", "schedule"})
 # The events that narrow; a scoped workflow that takes one also keeps a schedule (checked).
 NARROWED_EVENTS = frozenset({"pull_request", "merge_group"})
+# A push to a worker branch is the presubmit (owner 2026-12-17, the CI middle option): it narrows like a pull request,
+# against the commit where it left main. There is no pull request and no merge queue; main is checked after the push
+# (ci-compiler-cache-fill) and in full every night.
+PRESUBMIT_REF = "refs/heads/w/"
 # The verification tool every area CI runs lives outside every area (ADR-0004, ADR-0010).
 XTASK_RUN = re.compile(r"cargo\s+.*xtask\s+(verify|integration)")
 # xtask installs an area's Debian packages through scripts/ci/apt-install.sh (tools/xtask/src/process.rs).
@@ -192,6 +196,32 @@ def push_verified_by_queue(workflow: str) -> str | None:
         return None
     api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
     return queue_verified(event, tree_of(ROOT, head), lambda: queue_runs(repository, workflow, token, api))
+
+
+def presubmit(event: str, base: str, head: str, ref: str, root: Path = ROOT) -> tuple[str, str]:
+    """(event, base) as every selector compares: a push to a worker branch (`PRESUBMIT_REF`) is a pull request
+    based on its merge base with main; any other event is as given. No merge base: a push with no base, which runs
+    everything."""
+    if event != "push" or not ref.startswith(PRESUBMIT_REF):
+        return event, base
+    command = ["git", "-C", str(root), "merge-base", "origin/main", head or "HEAD"]
+    try:
+        fork = subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"change-scope: no merge base with origin/main, running everything: {error}", file=sys.stderr)
+        return event, ""
+    return ("pull_request", fork) if fork else (event, "")
+
+
+def scope_env(root: Path = ROOT) -> tuple[str, str, str]:
+    """(event, base, head) of this run: CHANGE_SCOPE_EVENT, CHANGE_SCOPE_BASE and CHANGE_SCOPE_HEAD read through
+    `presubmit`. Every selector reads its comparison here."""
+    head = os.environ.get("CHANGE_SCOPE_HEAD", "")
+    event, base = presubmit(
+        os.environ.get("CHANGE_SCOPE_EVENT", ""), os.environ.get("CHANGE_SCOPE_BASE", ""), head,
+        os.environ.get("GITHUB_REF", ""), root,
+    )
+    return event, base, head
 
 
 def git_changed_paths(root: Path, base: str, head: str) -> set[str] | None:
@@ -937,8 +967,8 @@ def suite_answer(
 def suites_main(args: argparse.Namespace) -> int:
     """Print the suite selection for `cargo xtask verify --part suites --affected`, tab-separated:
     `all <why>` or `some <why>`, then `test <path>` and `node <directory>` lines (none: nothing runs)."""
-    event = os.environ.get("CHANGE_SCOPE_EVENT", "")
-    changed = git_changed_paths(ROOT, os.environ.get("CHANGE_SCOPE_BASE", ""), os.environ.get("CHANGE_SCOPE_HEAD", ""))
+    event, base, head = scope_env()
+    changed = git_changed_paths(ROOT, base, head)
     if changed is not None:
         changed -= set(args.without)
     workspace = args.workspace.strip("/")
@@ -975,8 +1005,8 @@ def crates_main(args: argparse.Namespace) -> int:
     member: `changed` (its tests and its dependents' run: nextest `rdeps()`), `reader` (only its own
     tests run: `package()`), `affected` (every member built, linted and tested). With `--includes
     NAME` print nothing and exit 0 when that member is verified, 3 when it is not."""
-    event = os.environ.get("CHANGE_SCOPE_EVENT", "")
-    changed = git_changed_paths(ROOT, os.environ.get("CHANGE_SCOPE_BASE", ""), os.environ.get("CHANGE_SCOPE_HEAD", ""))
+    event, base, head = scope_env()
+    changed = git_changed_paths(ROOT, base, head)
     workspace = args.workspace.strip("/")
     members = workspace_members(ROOT, workspace)
     if args.includes is not None and args.includes not in members:
@@ -1039,12 +1069,12 @@ def main(argv: list[str] | None = None) -> int:
             print("OK change-scope")
         return 1 if errors else 0
 
-    event = os.environ.get("CHANGE_SCOPE_EVENT", "")
+    event, base, head = scope_env()
     verified = push_verified_by_queue(args.workflow)
     if verified:
         run, reason = False, f"the merge queue passed this tree: {verified}"
     else:
-        changed = git_changed_paths(ROOT, os.environ.get("CHANGE_SCOPE_BASE", ""), os.environ.get("CHANGE_SCOPE_HEAD", ""))
+        changed = git_changed_paths(ROOT, base, head)
         run, reason = decide(load_contract(), args.workflow, event, changed)
     print(json.dumps({"workflow": args.workflow, "event": event, "run": run, "reason": reason}, ensure_ascii=False))
     output = os.environ.get("GITHUB_OUTPUT")

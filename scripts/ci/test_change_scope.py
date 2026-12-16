@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -228,6 +229,54 @@ class QueueVerifiedTest(unittest.TestCase):
     def test_all_zero_base_is_unknown(self) -> None:
         self.assertIsNone(cs.git_changed_paths(cs.ROOT, "0" * 40, "abc"))
         self.assertIsNone(cs.git_changed_paths(cs.ROOT, "", "abc"))
+
+
+class PresubmitTest(unittest.TestCase):
+    """Owner 2026-12-17, the CI middle option: a push to w/** narrows like a pull request, from where it left main."""
+
+    def repository(self) -> tuple[Path, str, str]:
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+
+        def git(*args: str) -> str:
+            return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+        git("init", "-q", "-b", "main")
+        git("config", "user.email", "ci@example.invalid")
+        git("config", "user.name", "ci")
+        (root / "a.txt").write_text("a\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "fork")
+        fork = git("rev-parse", "HEAD")
+        git("checkout", "-q", "-b", "w/worker-topic")
+        (root / "b.txt").write_text("b\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "work")
+        head = git("rev-parse", "HEAD")
+        git("checkout", "-q", "main")
+        (root / "c.txt").write_text("c\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "main moved on")
+        git("update-ref", "refs/remotes/origin/main", "main")
+        return root, fork, head
+
+    def test_a_worker_branch_push_is_a_pull_request_from_its_merge_base(self) -> None:
+        root, fork, head = self.repository()
+        event, base = cs.presubmit("push", "0" * 40, head, "refs/heads/w/worker-topic", root)
+        self.assertEqual((event, base), ("pull_request", fork))
+        self.assertEqual(cs.git_changed_paths(root, base, head), {"b.txt"})
+
+    def test_other_events_and_refs_are_as_given(self) -> None:
+        root, _, head = self.repository()
+        for event, ref in (("push", "refs/heads/main"), ("schedule", "refs/heads/main"),
+                           ("pull_request", "refs/pull/1/merge"), ("merge_group", "refs/heads/w/x")):
+            with self.subTest(event=event, ref=ref):
+                self.assertEqual(cs.presubmit(event, "b", head, ref, root), (event, "b"))
+
+    def test_no_merge_base_runs_everything(self) -> None:
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        self.assertEqual(cs.presubmit("push", "b", "abc", "refs/heads/w/x", root), ("push", ""))
 
 
 class CheckTest(unittest.TestCase):

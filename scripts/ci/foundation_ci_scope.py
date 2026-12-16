@@ -570,6 +570,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--gate needs --github-env")
     if args.skipped_jobs and (not args.github_output or not args.affected):
         parser.error("--skipped-jobs needs --affected and --github-output")
+    import change_scope
+
+    args.event_name, args.base = change_scope.presubmit(
+        args.event_name, args.base, args.head, os.environ.get("GITHUB_REF", ""), args.repository
+    )
     return args
 
 

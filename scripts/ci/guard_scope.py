@@ -304,14 +304,14 @@ def main(argv: list[str] | None = None) -> int:
             if "always" in entry:
                 print(f"{entry['name']} {entry.get('budget_seconds', 0)}")
         return 0
-    event = os.environ.get("CHANGE_SCOPE_EVENT", "")
+    event, compared_base, head = cs.scope_env(ROOT)
     verified = cs.push_verified_by_queue("monorepo-guard.yml")
     if verified:
         print(f"guard-scope: the merge queue passed this tree, no guard runs again: {verified}", file=sys.stderr)
         return 0
     changed = base = None
     if event in SCOPED_EVENTS:
-        compared = os.environ.get("CHANGE_SCOPE_BASE", ""), os.environ.get("CHANGE_SCOPE_HEAD", "")
+        compared = compared_base, head
         changed = cs.git_changed_paths(ROOT, *compared)
         if changed and cs.CONTRACT in changed:
             base = base_contract(ROOT, *compared)
