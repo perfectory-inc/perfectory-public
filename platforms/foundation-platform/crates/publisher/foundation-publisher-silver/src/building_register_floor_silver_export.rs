@@ -44,7 +44,7 @@ const DEFAULT_TITLE_SOURCE_SLUG: &str =
 /// # Errors
 /// 입력·정규화·출력·정리 또는 완료 증거 검증이 실패하면 오류를 반환한다.
 pub async fn run() -> anyhow::Result<()> {
-    let config = ExportConfig::from_env().await?;
+    let config = ExportConfig::from_env()?;
     let report = export_handoff(&config).await?;
     tracing::info!(
         input_object_count = report.input_object_count,
@@ -97,7 +97,7 @@ enum OutputFormat {
 }
 
 impl ExportConfig {
-    async fn from_env() -> anyhow::Result<Self> {
+    fn from_env() -> anyhow::Result<Self> {
         let given = settings::load_args(
             [
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_BRONZE_ROOT",
