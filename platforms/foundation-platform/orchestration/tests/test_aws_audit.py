@@ -7,6 +7,7 @@ where the importer does not read. The assets themselves come with the code PR (r
 """
 
 import fnmatch
+import importlib.util
 import json
 import pathlib
 import sys
@@ -116,7 +117,14 @@ class TheImportReadsOnlyGithubsEvents(unittest.TestCase):
     def test_the_writer_writes_where_the_importer_reads(self):
         workflow = (ROOT / ".github" / "workflows" / "audit-events.yml").read_text(encoding="utf-8")
         self.assertIn('audit_github_events.py "${args[@]}"', workflow)
-        self.assertIn(f"role/perfectory-ci/{CONTRACT['ci']['audit']['role']}", workflow)
+        # The role is named from the contract by scripts/ci/aws-role.py (SSOT item 8), the job reading its output.
+        self.assertIn("run: python3 scripts/ci/aws-role.py audit", workflow)
+        self.assertIn("role-to-assume: ${{ steps.aws.outputs.audit }}", workflow)
+        spec = importlib.util.spec_from_file_location("aws_role", ROOT / "scripts" / "ci" / "aws-role.py")
+        aws_role = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(aws_role)
+        named = dict(line.split("=", 1) for line in aws_role.outputs(CONTRACT, ["audit"]))
+        self.assertTrue(named["audit"].endswith(f"role/perfectory-ci/{CONTRACT['ci']['audit']['role']}"), named)
         self.assertIn(f"environment: {CONTRACT['ci']['audit']['environment']}", workflow)
         self.assertNotIn("perfectory-ci-apply", workflow)
         self.assertEqual(AUDIT["github_prefix"], "github/")
