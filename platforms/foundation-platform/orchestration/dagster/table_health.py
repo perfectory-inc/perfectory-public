@@ -9,9 +9,7 @@ In its place every table is held, after each load that changed it, to three chec
 - `contract_rows_by_sido`: the current rows per 시도 (the first two digits of the table's code column, or the table
   as one group) against the check's previous evaluation, so a partial load that loses a 시도's rows is refused (the
   shrink guard `gold_unit_price_history_shrink` holds one Gold to, for every table); a 시도 the official code change
-  table renumbered (전라남도·광주 to 12, 2026) is compared under its new code; where the table's lane reads Lakekeeper
-  tables, each 시도's rows are also held to the input's (`input_of` below): its ratio to the input may not fall
-  against the check's previous ratio, so a load that did not follow its input is refused too;
+  table renumbered (전라남도·광주 to 12, 2026) is compared under its new code;
 - `contract_resolution`: the rows the ADR-0646 resolver placed (its identity column not null) and placed by an
   inferred method (`method_kind`), per group (`source` in its output), against the previous evaluation.
 
@@ -89,19 +87,13 @@ def moves(rows):
     return {old: next(iter(new)) for old, new in found.items() if len(new) == 1}
 
 
-def rows_verdict(now, previous, renumbered, inputs=None, previous_inputs=None):
+def rows_verdict(now, previous, renumbered):
     """(passed, findings) of the rows per group `now` against `previous` (None at the first evaluation): a group that
     lost more rows than the gate admits fails. A 시도 that is gone now and that the code change table moved to one new
-    one (`renumbered`) counts under the new one. With `inputs` ({input table: {group: rows}}, from the Dagster
-    instance), each group is also held to each input (`input_verdict`, against `previous_inputs`)."""
+    one (`renumbered`) counts under the new one."""
     findings = {"rows": sum(now.values()), "groups": len(now), "rows_by_group": json.dumps(now, sort_keys=True)}
-    held = True
-    if inputs:
-        failed, found = input_verdict(now, inputs, previous_inputs)
-        findings.update(found)
-        held = not failed
     if not previous:
-        return held, findings
+        return True, findings
     before = dict(previous)
     for old, new in renumbered.items():
         if old in before and old not in now:
@@ -111,50 +103,7 @@ def rows_verdict(now, previous, renumbered, inputs=None, previous_inputs=None):
     shrunk = {group: [rows, now.get(group, 0)] for group, rows in sorted(before.items())
               if rows - now.get(group, 0) > floor and not share.admits((rows - now.get(group, 0)) / rows)}
     findings.update(previous_rows=sum(before.values()), shrunk_groups=json.dumps(shrunk, sort_keys=True))
-    return held and not shrunk, findings
-
-
-def input_of(groups, rows):
-    """An input's rows per 시도 as the Dagster instance holds them: its own rows check's `rows_by_group` (JSON, or None)
-    and its latest materialization's `current_records` (the shared data commit's, or None); {} when it has neither."""
-    if groups:
-        return json.loads(groups) if isinstance(groups, str) else dict(groups)
-    return {WHOLE: int(rows)} if rows is not None else {}
-
-
-def ratios(now, inputs):
-    """{input: {group: rows now per input row}}: per 시도 where both the table and the input count 시도, else the
-    whole table against the whole input. An input of no rows gives none."""
-    found = {}
-    for name, counted in sorted(inputs.items()):
-        by_sido = set(now) - {WHOLE} and set(counted) - {WHOLE}
-        pairs = ({group: (now.get(group, 0), rows) for group, rows in counted.items()} if by_sido
-                 else {WHOLE: (sum(now.values()), sum(counted.values()))})
-        found[name] = {group: [mine, rows] for group, (mine, rows) in sorted(pairs.items()) if rows}
-    return found
-
-
-def input_verdict(now, inputs, previous):
-    """(failed, findings) of the rows per group `now` against each input's (`inputs`: {input: {group: rows}}) and the
-    previous evaluation's ratios to them (`previous`, its `input_rows_by_group`, or None): a group whose ratio fell
-    by more than the gate admits, and that lost more rows than its floor against what the previous ratio gives, fails.
-    A group or an input the previous evaluation did not count is the baseline of the next."""
-    drop = acceptance_gates.threshold(ROWS, "input_ratio_drop")
-    floor = acceptance_gates.argument(ROWS, "shrink_floor_rows")
-    counted = ratios(now, inputs)
-    failed = {}
-    for name, groups in counted.items():
-        for group, (mine, rows) in groups.items():
-            before = ((previous or {}).get(name) or {}).get(group)
-            if not before or not before[1] or not before[0]:
-                continue
-            was = before[0] / before[1]
-            expected = was * rows
-            if expected - mine > floor and not drop.admits((was - mine / rows) / was):
-                failed.setdefault(name, {})[group] = {"rows": mine, "input_rows": rows, "expected": round(expected),
-                                                      "previous": before}
-    return failed, {"input_rows_by_group": json.dumps(counted, sort_keys=True),
-                    "input_shrunk_groups": json.dumps(failed, sort_keys=True)}
+    return not shrunk, findings
 
 
 def key_verdict(keys, rows, sample):

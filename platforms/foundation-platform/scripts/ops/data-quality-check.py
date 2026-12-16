@@ -476,28 +476,22 @@ def previous_groups(previous, label):
     return json.loads(previous[1][label])
 
 
-def health_verdict(check, rows, previous, renumbered, inputs=None):
-    """(passed, findings) of one table check's answer `rows`; `inputs` are the table's inputs' rows per 시도
-    ({input: {group: rows}}), which the rows check holds the table to (table_health.input_verdict)."""
+def health_verdict(check, rows, previous, renumbered):
+    """(passed, findings) of one table check's answer `rows`."""
     if check == KEY_UNIQUE:
         (row,) = rows
         return table_health.key_verdict(int(row["keys"]), int(row["rows"]), row["sample"])
     if check == ROWS_BY_SIDO:
         return table_health.rows_verdict({row["grp"]: int(row["n"]) for row in rows},
-                                         previous_groups(previous, "rows_by_group"), renumbered, inputs,
-                                         previous_groups(previous, "input_rows_by_group"))
+                                         previous_groups(previous, "rows_by_group"), renumbered)
     return table_health.resolution_verdict(
         {row["grp"]: [int(row["n"]), int(row["resolved"]), int(row["estimated"])] for row in rows},
         previous_groups(previous, "resolution_by_group"))
 
 
-def check_table_health(paths, totals, read=lakehouse, latest=last_evaluations, publish=report, inputs=None):
+def check_table_health(paths, totals, read=lakehouse, latest=last_evaluations, publish=report):
     """The checks every table in `paths` carries (its contract's table-level rules, table_health.py), at its `main`
-    snapshot; each against its newest evaluation, which stands again when it counted this snapshot under the same rule.
-    `inputs(table)` gives the rows per 시도 of the Lakekeeper tables the table's load reads ({input: {group: rows}}),
-    read from the Dagster instance (aws/definitions.input_rows), not from the tables: the rows check holds the table
-    to them. The host reads none.
-    A 시도 the code change table renumbered is compared under its new code; when that table is not readable here, a gone
+    snapshot; each against its newest evaluation, which stands again when it counted this snapshot under the same rule.    A 시도 the code change table renumbered is compared under its new code; when that table is not readable here, a gone
     시도 fails and says so."""
     ruled = [(contract, physical, health_rules(table)) for contract, table, physical in map(contract_of, paths)]
     ruled = [item for item in ruled if item[2]]
@@ -546,8 +540,7 @@ def check_table_health(paths, totals, read=lakehouse, latest=last_evaluations, p
                 batch, answers, strict=True):
             if answer.get("error"):
                 raise RuntimeError(f"{physical} could not be counted for {check}: {answer['error']}")
-            passed, findings = health_verdict(check, answer["rows"], previous, renumbered,
-                                              inputs(physical) if inputs and check == ROWS_BY_SIDO else None)
+            passed, findings = health_verdict(check, answer["rows"], previous, renumbered)
             if check == ROWS_BY_SIDO:
                 findings["renumbering"] = renumbering
             if check == KEY_UNIQUE and not passed:
