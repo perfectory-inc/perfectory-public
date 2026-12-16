@@ -114,7 +114,7 @@ mod tests {
             ),
             (
                 "LandUseType",
-                LandUseType::ALL.map(LandUseType::as_str).to_vec(),
+                LandUseType::all().iter().map(|v| v.as_str()).collect(),
             ),
         ];
         for (name, values) in expected {

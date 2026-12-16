@@ -130,7 +130,7 @@ fn value_list(reference: &str) -> Result<Vec<&'static str>, ListingFilterError> 
     match reference.rsplit('/').next() {
         Some("ListingType") => Ok(ListingType::ALL.iter().map(|v| v.as_str()).collect()),
         Some("TransactionType") => Ok(TransactionType::ALL.iter().map(|v| v.as_str()).collect()),
-        Some("LandUseType") => Ok(LandUseType::ALL.iter().map(|v| v.as_str()).collect()),
+        Some("LandUseType") => Ok(LandUseType::all().iter().map(|v| v.as_str()).collect()),
         _ => Err(malformed(format!("no value list for {reference}"))),
     }
 }
@@ -517,14 +517,14 @@ mod tests {
             "min_price_krw": 100_000_000,
             "max_price_krw": null,
             "admin_code": "99999",
-            "land_use_type": "factory_site",
+            "land_use_type": "공장용지",
         });
         let from_json = ListingFilter::from_json(&json).expect("json");
         let from_pairs = ListingFilter::from_pairs([
             ("types", "factory"),
             ("min_price_krw", "100000000"),
             ("admin_code", "99999"),
-            ("land_use_type", "factory_site"),
+            ("land_use_type", "공장용지"),
         ])
         .expect("pairs");
         assert_eq!(from_json, from_pairs);
@@ -563,7 +563,7 @@ mod tests {
         let filter = ListingFilter::from_pairs([
             ("admin_code", "99999001"),
             ("types", "factory"),
-            ("land_use_type", "factory_site"),
+            ("land_use_type", "공장용지"),
         ])
         .expect("filter");
         let clauses = filter.clauses().expect("clauses");

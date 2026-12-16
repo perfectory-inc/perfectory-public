@@ -2,13 +2,15 @@
 # foundation-release-build.py) reads it and puts the image in the signed release; the data host never
 # builds it, and its job scripts (platforms/foundation-platform/scripts/ops/intelligence-document-*.sh)
 # run it under the caps config/document-extraction.contract.json states. It sits at the platform root
-# because the build context is the whole platform (config/ and jobs/). Nothing starts it from here.
+# because the build context is the platforms directory: the image takes its own config/ and jobs/ and the
+# foundation platform's land-category table (jobs/document_text/Dockerfile.dockerignore names exactly
+# those files). Nothing starts it from here.
 services:
   document-text:
     image: intelligence-document-text:local
     build:
-      context: .
-      dockerfile: jobs/document_text/Dockerfile
+      context: ..
+      dockerfile: intelligence-platform/jobs/document_text/Dockerfile
     profiles: ["build-only"]
     network_mode: none
     mem_limit: 2g

@@ -532,7 +532,7 @@ async fn parcel_copy_records_its_foundation_source_and_an_unsourced_copy_is_refu
 
     let denormalize = ListingParcelDenormalize {
         admin_code: EupmyeondongCode::try_new("99999001").unwrap(),
-        land_use_type: LandUseType::FactorySite,
+        land_use_type: "공장용지".parse::<LandUseType>().expect("legal 지목"),
         zoning: None,
         source_contract: "foundation-platform.parcel_by_pnu_profile.v1".to_owned(),
         source_snapshot_id: "999990000000000002".to_owned(),
@@ -593,7 +593,7 @@ async fn a_listing_copied_before_the_source_migration_still_saves() {
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("update listing set parcel_land_use_type = 'factory_site' where id = $1")
+    sqlx::query("update listing set parcel_land_use_type = '공장용지' where id = $1")
         .bind(listing.id.as_str())
         .execute(&pool)
         .await

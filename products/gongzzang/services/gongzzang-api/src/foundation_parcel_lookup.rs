@@ -116,19 +116,15 @@ fn parcel_info_from_response(
         )));
     }
 
+    // 지목 comes from the cadastral characteristics only: the parcel's `kind` is an industrial
+    // complex lot use, not a 지목, and is not translated into one (SSOT item 14).
     let land_use_type = response
         .characteristics
         .as_ref()
         .and_then(|value| value.land_category.as_deref())
-        .map(land_use_type_from_foundation_platform_category)
-        .map(Ok)
-        .or_else(|| {
-            response
-                .kind
-                .as_deref()
-                .map(land_use_type_from_foundation_platform_kind)
-        })
-        .transpose()?;
+        .map(str::parse::<LandUseType>)
+        .transpose()
+        .map_err(|error| LookupError::Parse(error.to_string()))?;
 
     Ok(ParcelInfo {
         admin: admin_from_pnu(requested_pnu)?,
@@ -202,20 +198,6 @@ fn parcel_info_from_response(
                 snapshot_id: source.iceberg_snapshot_id.clone(),
             }),
     })
-}
-
-fn land_use_type_from_foundation_platform_category(category: &str) -> LandUseType {
-    match category {
-        "대" => LandUseType::Building,
-        "전" => LandUseType::Field,
-        "답" => LandUseType::Paddy,
-        "임야" => LandUseType::Forest,
-        "공장용지" => LandUseType::FactorySite,
-        "창고용지" => LandUseType::WarehouseSite,
-        "도로" => LandUseType::Road,
-        "공원" => LandUseType::Park,
-        _ => LandUseType::Other,
-    }
 }
 
 /// Maps Foundation's assessment integer into the product money type (root ADR-0085 §3).
@@ -296,17 +278,6 @@ fn admin_from_pnu(pnu: &Pnu) -> Result<AdminDivision, LookupError> {
         .map_err(|error| LookupError::Parse(format!("invalid PNU admin hierarchy: {error}")))
 }
 
-fn land_use_type_from_foundation_platform_kind(kind: &str) -> Result<LandUseType, LookupError> {
-    match kind {
-        "factory" => Ok(LandUseType::FactorySite),
-        "support" => Ok(LandUseType::Building),
-        "public" | "river" | "other" => Ok(LandUseType::Other),
-        other => Err(LookupError::Parse(format!(
-            "unknown Foundation Platform parcel kind: {other}"
-        ))),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
@@ -339,7 +310,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lookup_success_maps_foundation_platform_kind_and_pnu_admin() {
+    async fn lookup_success_maps_pnu_admin_and_no_land_use_from_kind() {
         let base_url = spawn_foundation_platform_response(
             REQUEST_PNU,
             "HTTP/1.1 200 OK",
@@ -353,7 +324,7 @@ mod tests {
         assert_eq!(info.admin.sido.as_str(), "99");
         assert_eq!(info.admin.sigungu.as_str(), "99999");
         assert_eq!(info.admin.eupmyeondong.as_str(), "99999005");
-        assert_eq!(info.land_use_type, Some(LandUseType::FactorySite));
+        assert_eq!(info.land_use_type, None);
         assert!(info.zoning.is_none());
         assert!(info.official_land_price_per_m2.is_none());
         assert!(info.gosi_year_month.is_none());
@@ -441,7 +412,10 @@ mod tests {
 
         let info = lookup.lookup_by_pnu(&pnu).await.unwrap().unwrap();
 
-        assert_eq!(info.land_use_type, Some(LandUseType::FactorySite));
+        assert_eq!(
+            info.land_use_type,
+            Some("공장용지".parse::<LandUseType>().unwrap())
+        );
         assert_eq!(
             info.characteristics.expect("characteristics"),
             ParcelCharacteristics {

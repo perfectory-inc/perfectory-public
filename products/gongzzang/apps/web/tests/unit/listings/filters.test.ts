@@ -47,7 +47,7 @@ describe("toSearchParams (round trip)", () => {
       transactions: ["sale"],
       min_area_m2: 200,
       admin_code: "99999",
-      land_use_type: "factory_site",
+      land_use_type: "공장용지",
       sort: "price_asc",
     };
     expect(parseFiltersFromSearchParams(toSearchParams(f))).toEqual(f);

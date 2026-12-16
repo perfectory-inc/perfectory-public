@@ -1,0 +1,150 @@
+{
+  "$comment": "The one table of 지목 (land categories). Gongzzang's LandUseType and the intelligence document job read it; nothing else spells the categories (SSOT item 14).",
+  "source": "공간정보의 구축 및 관리 등에 관한 법률 시행령 제58조 (지목 28종의 순서와 이름), 지적업무처리규정 (지목 부호)",
+  "categories": [
+    {
+      "code": "01",
+      "name": "전",
+      "symbol": "전"
+    },
+    {
+      "code": "02",
+      "name": "답",
+      "symbol": "답"
+    },
+    {
+      "code": "03",
+      "name": "과수원",
+      "symbol": "과"
+    },
+    {
+      "code": "04",
+      "name": "목장용지",
+      "symbol": "목"
+    },
+    {
+      "code": "05",
+      "name": "임야",
+      "symbol": "임"
+    },
+    {
+      "code": "06",
+      "name": "광천지",
+      "symbol": "광"
+    },
+    {
+      "code": "07",
+      "name": "염전",
+      "symbol": "염"
+    },
+    {
+      "code": "08",
+      "name": "대",
+      "symbol": "대"
+    },
+    {
+      "code": "09",
+      "name": "공장용지",
+      "symbol": "장"
+    },
+    {
+      "code": "10",
+      "name": "학교용지",
+      "symbol": "학"
+    },
+    {
+      "code": "11",
+      "name": "주차장",
+      "symbol": "차"
+    },
+    {
+      "code": "12",
+      "name": "주유소용지",
+      "symbol": "주"
+    },
+    {
+      "code": "13",
+      "name": "창고용지",
+      "symbol": "창"
+    },
+    {
+      "code": "14",
+      "name": "도로",
+      "symbol": "도"
+    },
+    {
+      "code": "15",
+      "name": "철도용지",
+      "symbol": "철"
+    },
+    {
+      "code": "16",
+      "name": "제방",
+      "symbol": "제"
+    },
+    {
+      "code": "17",
+      "name": "하천",
+      "symbol": "천"
+    },
+    {
+      "code": "18",
+      "name": "구거",
+      "symbol": "구"
+    },
+    {
+      "code": "19",
+      "name": "유지",
+      "symbol": "유"
+    },
+    {
+      "code": "20",
+      "name": "양어장",
+      "symbol": "양"
+    },
+    {
+      "code": "21",
+      "name": "수도용지",
+      "symbol": "수"
+    },
+    {
+      "code": "22",
+      "name": "공원",
+      "symbol": "공"
+    },
+    {
+      "code": "23",
+      "name": "체육용지",
+      "symbol": "체"
+    },
+    {
+      "code": "24",
+      "name": "유원지",
+      "symbol": "원"
+    },
+    {
+      "code": "25",
+      "name": "종교용지",
+      "symbol": "종"
+    },
+    {
+      "code": "26",
+      "name": "사적지",
+      "symbol": "사"
+    },
+    {
+      "code": "27",
+      "name": "묘지",
+      "symbol": "묘"
+    },
+    {
+      "code": "28",
+      "name": "잡종지",
+      "symbol": "잡"
+    }
+  ],
+  "aliases_reason": "Written forms documents use for a category besides its legal name and symbol; a reader of free text accepts them, a stored value is always the legal name.",
+  "aliases": {
+    "대지": "대"
+  }
+}

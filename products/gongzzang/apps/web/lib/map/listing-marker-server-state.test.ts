@@ -25,7 +25,7 @@ describe("listing marker server state", () => {
       min_area_m2: 100,
       max_price_krw: 900_000_000,
       admin_code: "99999",
-      land_use_type: "factory_site",
+      land_use_type: "공장용지",
       sort: "price_asc",
     };
 
@@ -35,7 +35,7 @@ describe("listing marker server state", () => {
       min_area_m2: 100,
       max_price_krw: 900_000_000,
       admin_code: "99999",
-      land_use_type: "factory_site",
+      land_use_type: "공장용지",
     });
   });
 

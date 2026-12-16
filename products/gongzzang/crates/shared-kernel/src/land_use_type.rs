@@ -1,172 +1,154 @@
-//! `LandUseType` — 한국 토지대장 지목.
+//! `LandUseType` — 지목 (공간정보관리법 시행령 제58조의 28종).
 //!
-//! 한국 표준 28종 中 산업용 부동산 도메인 핵심 9종 + `Other` (포괄).
-//! Spec § 8.4 `Parcel.land_use_type` 매핑. R2 정적 데이터에서 fetch.
+//! The categories come from the one table,
+//! `platforms/foundation-platform/config/land-categories.contract.json` (SSOT item 14). A value
+//! is the category's legal name: the word the cadastral source writes and the screen shows.
 
 use std::fmt;
 use std::str::FromStr;
+use std::sync::LazyLock;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use thiserror::Error;
-use utoipa::ToSchema;
+use utoipa::openapi::schema::{ObjectBuilder, Schema, Type};
+use utoipa::openapi::RefOr;
+use utoipa::{PartialSchema, ToSchema};
 
-/// 지목 (9값).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum LandUseType {
-    /// 대 (일반 건축물 부지).
-    Building,
-    /// 전 (밭).
-    Field,
-    /// 답 (논).
-    Paddy,
-    /// 임야.
-    Forest,
-    /// 공장용지.
-    FactorySite,
-    /// 창고용지.
-    WarehouseSite,
-    /// 도로.
-    Road,
-    /// 공원.
-    Park,
-    /// 기타 (토지대장 28종 중 위 외).
-    Other,
+/// The 지목 table as the platform declares it.
+pub const LAND_CATEGORIES_CONTRACT: &str = include_str!(
+    "../../../../../platforms/foundation-platform/config/land-categories.contract.json"
+);
+
+#[derive(Deserialize)]
+struct Contract<'a> {
+    #[serde(borrow)]
+    categories: Vec<Category<'a>>,
 }
+
+#[derive(Deserialize)]
+struct Category<'a> {
+    name: &'a str,
+}
+
+static CATEGORIES: LazyLock<Result<Vec<LandUseType>, String>> = LazyLock::new(|| {
+    serde_json::from_str::<Contract<'static>>(LAND_CATEGORIES_CONTRACT)
+        .map(|contract| {
+            contract
+                .categories
+                .into_iter()
+                .map(|category| LandUseType(category.name))
+                .collect()
+        })
+        .map_err(|error| error.to_string())
+});
+
+/// 지목 하나 (the table's legal name).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LandUseType(&'static str);
 
 /// `LandUseType` 파싱 에러.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum LandUseTypeError {
-    /// 미지원 값.
-    #[error("unknown land_use_type: '{0}' (expected: building, field, paddy, forest, factory_site, warehouse_site, road, park, other)")]
+    /// Not a legal name in the table.
+    #[error(
+        "unknown land_use_type: '{0}' (expected a 지목 name from land-categories.contract.json)"
+    )]
     Unknown(String),
 }
 
 impl LandUseType {
-    /// Every value, in declaration order.
-    pub const ALL: [Self; 9] = [
-        Self::Building,
-        Self::Field,
-        Self::Paddy,
-        Self::Forest,
-        Self::FactorySite,
-        Self::WarehouseSite,
-        Self::Road,
-        Self::Park,
-        Self::Other,
-    ];
+    /// Every category, in the table's (legal) order.
+    #[must_use]
+    pub fn all() -> &'static [Self] {
+        CATEGORIES.as_deref().unwrap_or(&[])
+    }
 
-    /// 정규화된 `snake_case` 문자열 (`R2` 데이터 매핑).
+    /// The legal name.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Building => "building",
-            Self::Field => "field",
-            Self::Paddy => "paddy",
-            Self::Forest => "forest",
-            Self::FactorySite => "factory_site",
-            Self::WarehouseSite => "warehouse_site",
-            Self::Road => "road",
-            Self::Park => "park",
-            Self::Other => "other",
-        }
+        self.0
     }
 }
 
 impl fmt::Display for LandUseType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
+        f.write_str(self.0)
     }
 }
 
 impl FromStr for LandUseType {
     type Err = LandUseTypeError;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "building" => Ok(Self::Building),
-            "field" => Ok(Self::Field),
-            "paddy" => Ok(Self::Paddy),
-            "forest" => Ok(Self::Forest),
-            "factory_site" => Ok(Self::FactorySite),
-            "warehouse_site" => Ok(Self::WarehouseSite),
-            "road" => Ok(Self::Road),
-            "park" => Ok(Self::Park),
-            "other" => Ok(Self::Other),
-            other => Err(LandUseTypeError::Unknown(other.to_owned())),
-        }
+        Self::all()
+            .iter()
+            .copied()
+            .find(|category| category.0 == s)
+            .ok_or_else(|| LandUseTypeError::Unknown(s.to_owned()))
     }
 }
+
+impl Serialize for LandUseType {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for LandUseType {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        name.parse().map_err(serde::de::Error::custom)
+    }
+}
+
+impl PartialSchema for LandUseType {
+    fn schema() -> RefOr<Schema> {
+        ObjectBuilder::new()
+            .schema_type(Type::String)
+            .description(Some("지목 (land-categories.contract.json 의 28종 이름)."))
+            .enum_values(Some(Self::all().iter().map(|category| category.0)))
+            .into()
+    }
+}
+
+impl ToSchema for LandUseType {}
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
+
     use super::*;
 
     #[test]
-    fn as_str_matches_spec_for_each_variant() {
-        assert_eq!(LandUseType::Building.as_str(), "building");
-        assert_eq!(LandUseType::Field.as_str(), "field");
-        assert_eq!(LandUseType::Paddy.as_str(), "paddy");
-        assert_eq!(LandUseType::Forest.as_str(), "forest");
-        assert_eq!(LandUseType::FactorySite.as_str(), "factory_site");
-        assert_eq!(LandUseType::WarehouseSite.as_str(), "warehouse_site");
-        assert_eq!(LandUseType::Road.as_str(), "road");
-        assert_eq!(LandUseType::Park.as_str(), "park");
-        assert_eq!(LandUseType::Other.as_str(), "other");
+    fn the_table_holds_the_28_legal_categories() {
+        assert!(CATEGORIES.is_ok(), "{CATEGORIES:?}");
+        assert_eq!(LandUseType::all().len(), 28);
+        assert_eq!(LandUseType::all()[8].as_str(), "공장용지");
     }
 
     #[test]
-    fn from_str_parses_each_variant() {
-        for v in [
-            LandUseType::Building,
-            LandUseType::Field,
-            LandUseType::Paddy,
-            LandUseType::Forest,
-            LandUseType::FactorySite,
-            LandUseType::WarehouseSite,
-            LandUseType::Road,
-            LandUseType::Park,
-            LandUseType::Other,
-        ] {
-            assert_eq!(LandUseType::from_str(v.as_str()).unwrap(), v);
+    fn every_name_round_trips() {
+        for category in LandUseType::all() {
+            assert_eq!(LandUseType::from_str(category.as_str()).unwrap(), *category);
         }
     }
 
     #[test]
-    fn from_str_rejects_unknown() {
-        let err = LandUseType::from_str("residential").unwrap_err();
-        assert!(matches!(err, LandUseTypeError::Unknown(s) if s == "residential"));
+    fn an_alias_or_unknown_word_is_not_a_stored_value() {
+        for word in ["residential", "대지", "factory_site"] {
+            assert_eq!(
+                LandUseType::from_str(word).unwrap_err(),
+                LandUseTypeError::Unknown(word.to_owned())
+            );
+        }
     }
 
     #[test]
-    fn display_matches_as_str() {
-        assert_eq!(format!("{}", LandUseType::FactorySite), "factory_site");
-    }
-
-    #[test]
-    fn serde_roundtrip() {
-        let v = LandUseType::WarehouseSite;
-        let json = serde_json::to_string(&v).expect("serialize");
-        assert_eq!(json, r#""warehouse_site""#);
+    fn serde_uses_the_legal_name() {
+        let value: LandUseType = "창고용지".parse().unwrap();
+        let json = serde_json::to_string(&value).expect("serialize");
+        assert_eq!(json, "\"창고용지\"");
         let back: LandUseType = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back, v);
-    }
-
-    #[test]
-    fn copy_and_hash() {
-        use std::collections::HashSet;
-        let a = LandUseType::Building;
-        let b = a;
-        assert_eq!(a, b);
-        let mut set = HashSet::new();
-        set.insert(LandUseType::Building);
-        set.insert(LandUseType::Forest);
-        assert_eq!(set.len(), 2);
-    }
-
-    #[test]
-    fn from_str_rejects_empty() {
-        let err = LandUseType::from_str("").unwrap_err();
-        assert!(matches!(err, LandUseTypeError::Unknown(_)));
+        assert_eq!(back, value);
+        assert!(serde_json::from_str::<LandUseType>("\"other\"").is_err());
     }
 }

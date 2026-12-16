@@ -29,12 +29,20 @@ from .pages import Page, citation_holds
 KSIC = Path(__file__).resolve().parents[3] / "config" / "ksic-divisions.json"
 
 TOTAL_LABELS = {"계", "합계", "총계", "총면적"}
-# 공간정보관리법 시행령 제58조 지목 28종의 부호(약칭)와 정식 이름.
-JIMOK = set("전답과목임광염대장학차주창도철제구유양수공체원종사묘잡") | {
-    "임야", "대지", "공장용지", "학교용지", "주차장", "주유소용지", "창고용지", "도로", "철도용지", "제방", "구거",
-    "유지", "양어장", "수도용지", "공원", "체육용지", "유원지", "종교용지", "사적지", "묘지", "잡종지", "과수원",
-    "목장용지", "광천지", "염전", "하천",
-}
+# 지목 28종의 정식 이름·부호와 문서가 쓰는 다른 표기: 플랫폼의 표 하나에서 읽는다 (SSOT 14).
+# The repo and the image lay the platforms out alike (platforms/ and /opt), so one path serves both.
+LAND_CATEGORIES = (
+    Path(__file__).resolve().parents[4] / "foundation-platform" / "config" / "land-categories.contract.json"
+)
+
+
+def _jimok() -> set[str]:
+    table = json.loads(LAND_CATEGORIES.read_text(encoding="utf-8"))
+    words = {word for category in table["categories"] for word in (category["name"], category["symbol"])}
+    return words | set(table["aliases"])
+
+
+JIMOK = _jimok()
 
 NUMBER = re.compile(r"^[\d,]*\d(?:\.\d+)?$")
 DELTA = re.compile(r"^[감증]\)\s*[\d,]*\d(?:\.\d+)?$")
