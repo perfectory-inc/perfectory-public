@@ -95,7 +95,7 @@ class Cloudwatch:
 
 
 class Ce:
-    """Cost Explorer's anomaly listings, each in pages."""
+    """Cost Explorer's answers, each listing's in pages (the cost tests add theirs to pages)."""
 
     def __init__(self, monitors=(), subscriptions=()):
         self.pages = {"get_anomaly_monitors": list(monitors) or [{"AnomalyMonitors": []}],
@@ -223,6 +223,50 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertNotIn("someone@example.com", json.dumps(lines))
         self.assertEqual(ce.asked[1], ("get_anomaly_monitors", {"NextPageToken": "p"}))
         self.assertEqual(lines[-1], {"check": "aws-describe", "ok": True, "rows": 4})
+
+    def test_cost_prints_30_days_by_service_then_the_month_to_date_and_its_forecast(self):
+        ce = Ce()
+        ce.pages["get_cost_and_usage"] = [
+            {"ResultsByTime": [{"Groups": [{"Keys": ["Amazon Elastic Compute Cloud - Compute"],
+                                            "Metrics": {"UnblendedCost": {"Amount": "10.004", "Unit": "USD"}}},
+                                           {"Keys": ["Amazon Elastic Container Service"],
+                                            "Metrics": {"UnblendedCost": {"Amount": "5", "Unit": "USD"}}}]}],
+             "NextPageToken": "n"},
+            {"ResultsByTime": [{"Groups": [{"Keys": ["Amazon Elastic Container Service"],
+                                            "Metrics": {"UnblendedCost": {"Amount": "7.5", "Unit": "USD"}}},
+                                           {"Keys": ["Amazon Simple Storage Service"],
+                                            "Metrics": {"UnblendedCost": {"Amount": "0.1", "Unit": "USD"}}}]}]},
+            {"ResultsByTime": [{"Total": {"UnblendedCost": {"Amount": "8.0", "Unit": "USD"}}}]}]
+        ce.pages["get_cost_forecast"] = [{"Total": {"Amount": "12.3", "Unit": "USD"}}]
+        code, lines = run(["cost", "{}"], clients={"ce": ce}, now=lambda: 1797411600.0)  # 2026-12-16T09:00Z
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[:3], [{"service": "Amazon Elastic Container Service", "usd_30d": 12.5},
+                                     {"service": "Amazon Elastic Compute Cloud - Compute", "usd_30d": 10.0},
+                                     {"service": "Amazon Simple Storage Service", "usd_30d": 0.1}])
+        self.assertEqual(lines[3], {"total_30d_usd": 22.6, "from": "2026-11-16", "to": "2026-12-16"})
+        self.assertEqual(lines[4], {"month_to_date_usd": 8.0, "from": "2026-12-01", "to": "2026-12-16"})
+        self.assertEqual(lines[5], {"forecast_rest_of_month_usd": 12.3, "month_end_usd": 20.3, "to": "2027-01-01"})
+        self.assertEqual(lines[-1], {"check": "cost", "ok": True, "rows": 6})
+        grouped, page, to_date, forecast = ce.asked
+        self.assertEqual(grouped, ("get_cost_and_usage", {
+            "TimePeriod": {"Start": "2026-11-16", "End": "2026-12-16"}, "Granularity": "MONTHLY", "Metrics": ["UnblendedCost"],
+            "GroupBy": [{"Type": "DIMENSION", "Key": "SERVICE"}]}))
+        self.assertEqual(page[1]["NextPageToken"], "n")
+        self.assertEqual(to_date[1]["TimePeriod"], {"Start": "2026-12-01", "End": "2026-12-16"})
+        self.assertNotIn("GroupBy", to_date[1])
+        self.assertEqual(forecast, ("get_cost_forecast", {"TimePeriod": {"Start": "2026-12-16", "End": "2027-01-01"},
+                                                          "Metric": "UNBLENDED_COST", "Granularity": "MONTHLY"}))
+
+    def test_cost_on_the_first_has_nothing_to_date(self):
+        ce = Ce()
+        ce.pages["get_cost_and_usage"] = [{"ResultsByTime": [{"Groups": []}]}]
+        ce.pages["get_cost_forecast"] = [{"Total": {"Amount": "30", "Unit": "USD"}}]
+        code, lines = run(["cost", "{}"], clients={"ce": ce}, now=lambda: 1796101200.0)  # 2026-12-01T05:00Z
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[:3], [{"total_30d_usd": 0.0, "from": "2026-11-01", "to": "2026-12-01"},
+                                     {"month_to_date_usd": 0.0, "from": "2026-12-01", "to": "2026-12-01"},
+                                     {"forecast_rest_of_month_usd": 30.0, "month_end_usd": 30.0, "to": "2027-01-01"}])
+        self.assertEqual([listing for listing, _ in ce.asked], ["get_cost_and_usage", "get_cost_forecast"])
 
     def test_rightsizing_prints_the_enrollment_and_each_service_s_recommendation_across_pages(self):
         arn = "arn:aws:ecs:ap-northeast-2:111122223333:service/perfectory-platform/perfectory-platform-identity"
