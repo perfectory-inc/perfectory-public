@@ -124,13 +124,16 @@ class DataQualityJobTests(unittest.TestCase):
         self.assertEqual(self.sleep.call_count, 1)
 
     def publisher_answers(self, *exits):
-        """subprocess.run as the publisher's `lakehouse-query` would exit, in turn."""
-        def run(argv, **_options):
+        """subprocess.run as the publisher's `lakehouse-query` would exit, in turn: its answers in the file the
+        caller names, a log line on its stdout (DuckDB's Metrics lines, 2026-12-16), which the job leaves to its own log."""
+        def run(argv, **options):
+            self.assertFalse({"capture_output", "stdout", "stderr"} & set(options), "the publisher's log is the job's log")
             status, output = exits[len(calls)]
             calls.append(argv)
             if status:
-                raise subprocess.CalledProcessError(status, argv, output, "the catalog did not answer")
-            return subprocess.CompletedProcess(argv, 0, output, "")
+                raise subprocess.CalledProcessError(status, argv, "", "the catalog did not answer")
+            pathlib.Path(argv[argv.index("--answers") + 1]).write_text(output, encoding="utf-8")
+            return subprocess.CompletedProcess(argv, 0, '[Metrics] 120 {"query.total_time": 0.5}\n', "")
         calls = []
         return run, calls
 

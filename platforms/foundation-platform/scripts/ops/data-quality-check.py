@@ -58,6 +58,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 
@@ -172,25 +173,30 @@ def checked_in_datahub(contract_id):
                                        for assertion in dataset["assertions"]["assertions"])
 
 
-def run_publisher(lines):
-    """What the current release's publisher's `lakehouse-query` answers to `lines` (JSON queries)."""
+def run_publisher(lines, arguments):
+    """The current release's publisher's `lakehouse-query` asked `lines` (JSON queries), with `arguments`."""
     WORK.mkdir(parents=True, exist_ok=True)
     environment = {**os.environ, "FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK": str(WORK)}
-    return subprocess.run(
-        ["bash", "-c", 'source "$1" --current && exec "${PUBLISHER_BIN}" lakehouse-query', "-",
-         str(ADMITTED_RUNTIME)],
-        input="".join(f"{line}\n" for line in lines), capture_output=True, text=True, check=True,
-        timeout=1500, env=environment).stdout
+    subprocess.run(
+        ["bash", "-c", 'source "$1" --current && shift && exec "${PUBLISHER_BIN}" lakehouse-query "$@"', "-",
+         str(ADMITTED_RUNTIME), *arguments],
+        input="".join(f"{line}\n" for line in lines), text=True, check=True, timeout=1500, env=environment)
 
 
 def lakehouse(queries, run=run_publisher):
     """One answer per query, in order: {table, snapshot_id, rows, absent?, error?}. `queries` are
-    (table, sql reading `{source}`, snapshot id or None)."""
+    (table, sql reading `{source}`, snapshot id or None). `run(lines, arguments)` runs the publisher's
+    `lakehouse-query` with `arguments`: `--answers` names the file it answers in (answers_file.rs), read here alone.
+    Its stdout and stderr are its log (its tracing, DuckDB's Metrics lines) and go to this job's log as they are
+    (2026-12-16: five lanes' contract steps took a Metrics line for an answer)."""
     if not queries:
         return []
     lines = [json.dumps({"table": table, "sql": sql, **({"snapshot_id": snapshot} if snapshot else {})})
              for table, sql, snapshot in queries]
-    answered = internal_http.retry_run(lambda: run(lines), describe="lakehouse-query")
+    with tempfile.TemporaryDirectory(prefix="lakehouse-query-") as scratch:
+        path = pathlib.Path(scratch) / "answers.jsonl"
+        internal_http.retry_run(lambda: run(lines, ["--answers", str(path)]), describe="lakehouse-query")
+        answered = path.read_text(encoding="utf-8")
     answers = [json.loads(line) for line in answered.splitlines() if line.strip()]
     if len(answers) != len(queries):
         raise RuntimeError(f"the publisher answered {len(answers)} of {len(queries)} queries")

@@ -887,12 +887,14 @@ class TheLaneAsDeclared(unittest.TestCase):
 
 # The publisher's `lakehouse-query`: DESCRIBE answers the columns in FAKE_COLUMNS, at snapshot 7; the table checks'
 # queries (table_health.py) no groups, no shared key and no renumbered 시도; every other query a count of none. It records the catalog client it was given, never a value.
+# It answers in the file the caller names and logs on its stdout, as the publisher does (answers_file.rs).
 QUERY = r"""
 import json, os, sys
 columns = os.environ["FAKE_COLUMNS"].split(",")
 held = sorted(name for name in os.environ if name.startswith("FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_"))
 open(os.environ["FAKE_SEEN"], "a").write(json.dumps({"argv": sys.argv[1:], "client": held,
     "work": bool(os.environ.get("FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK"))}) + "\n")
+answers = open(sys.argv[sys.argv.index("--answers") + 1], "w")
 for line in sys.stdin:
     query = json.loads(line)
     sql = query["sql"]
@@ -904,7 +906,9 @@ for line in sys.stdin:
         rows = [{"keys": 0, "rows": 0, "sample": "[]"}]
     else:
         rows = [{"total": 0}]
-    print(json.dumps({"table": query["table"], "snapshot_id": 7, "rows": rows}))
+    print('[Metrics] 120 {"query.total_time": 0.5}')
+    answers.write(json.dumps({"table": query["table"], "snapshot_id": 7, "rows": rows}) + "\n")
+answers.close()
 """
 
 
@@ -944,8 +948,9 @@ class AContractCheckedLoad(unittest.TestCase):
         health = {check: passed for _, check, passed, _, _ in found if check != "contract_columns_present"}
         self.assertTrue(health and all(health.values()), health)
         self.assertIn("contract_rows_by_sido", health)
-        self.assertEqual(calls[0], {"argv": ["lakehouse-query"], "work": True,
-                                    "client": ["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_ID"]})
+        argv = calls[0].pop("argv")
+        self.assertEqual(argv[:2], ["lakehouse-query", "--answers"], "the answers go to the file the lane names")
+        self.assertEqual(calls[0], {"work": True, "client": ["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_ID"]})
 
     def test_a_missing_column_fails_at_error(self):
         found, _ = self.judge(lambda names: names[1:])

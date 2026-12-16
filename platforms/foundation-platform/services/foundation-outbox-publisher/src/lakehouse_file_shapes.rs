@@ -8,7 +8,8 @@
 //! hand-written snapshot scan (audit row 3, W121 2026-12-02).
 //!
 //! stdin: one table per line, `<namespace>.<name>` and optionally its cluster key column.
-//! stdout: one JSON object per table, in the order asked:
+//! Answers, in the file `--answers` names (`answers_file`; stdout is the process's log): one JSON
+//! object per table, in the order asked:
 //! `{"table", "snapshot_id", "files", "shapes": [[field id, ...], ...], "bounds": [[lower, upper], ...]}`.
 //! A table with no snapshot has `snapshot_id` null and no file; `bounds` is present only when a key
 //! was asked, sorted, and leaves out a file the manifest recorded no text bound of the key for.
@@ -21,6 +22,8 @@ use foundation_publisher_silver::duckdb_parquet_stage::{
     table_in, DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG,
 };
 use serde::Serialize;
+
+use crate::answers_file::{Answers, AnswersFile};
 
 /// One line of stdin: the table and the cluster key whose bounds are wanted.
 #[derive(Debug, Eq, PartialEq)]
@@ -133,7 +136,7 @@ fn table_files(
     })
 }
 
-pub(crate) async fn run() -> anyhow::Result<()> {
+pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
     // The read-only catalog token and the read-only key pair (or the lane's catalog client): this
     // command can change nothing.
     let catalog = CatalogSettings::reader_from_env()?.rest_catalog().await?;
@@ -146,6 +149,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         let line = line.context("failed to read the asked tables from stdin")?;
         tables.extend(asked(&line)?);
     }
+    let mut answers = Answers::open(&file)?;
     for asked in tables {
         let snapshot = catalog
             .load_current_snapshot_manifest_list(&asked.table)
@@ -162,9 +166,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             Some(snapshot) => table_files(&stage, &asked, snapshot.snapshot_id)
                 .with_context(|| format!("failed to read the manifests of {}", asked.table))?,
         };
-        println!("{}", serde_json::to_string(&answer)?);
+        answers.write(&answer)?;
     }
-    Ok(())
+    answers.finish()
 }
 
 #[cfg(test)]
