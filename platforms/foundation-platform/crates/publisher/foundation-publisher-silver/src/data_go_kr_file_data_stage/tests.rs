@@ -490,6 +490,14 @@ fn a_job_s_lane_loads_only_its_files_and_the_lane_of_no_job_none_of_them() -> an
 #[test]
 fn a_typed_edition_is_its_data_member_its_columns_made_by_the_contract_s_sql() -> anyhow::Result<()>
 {
+    type Row = (
+        Option<i64>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        i32,
+    );
     let (directory, stage) = stage()?;
     let file = factory()?;
     let text = format!(
@@ -504,14 +512,6 @@ fn a_typed_edition_is_its_data_member_its_columns_made_by_the_contract_s_sql() -
     )?;
     assert_eq!(read_file(&stage, &file, &path)?, 3);
     keyed(&stage, &file)?;
-    type Row = (
-        Option<i64>,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        i32,
-    );
     let rows: Vec<Row> = stage
         .connection()
         .prepare(

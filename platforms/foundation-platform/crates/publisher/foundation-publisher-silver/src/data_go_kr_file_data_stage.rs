@@ -218,7 +218,7 @@ const CANDIDATE_COUNT: &str = "pnu_candidate_count";
 /// Whether `contract`'s table appends whole editions read newest first, rather than versions per
 /// key: an edition is then the unit of a change (root ADR-0654).
 #[must_use]
-pub fn keeps_editions(contract: &LakehouseTableContract) -> bool {
+pub const fn keeps_editions(contract: &LakehouseTableContract) -> bool {
     matches!(contract.row_versions, LakehouseRowVersions::Editions { .. })
 }
 
@@ -318,10 +318,10 @@ impl FileEntry {
         &self,
         contract: &LakehouseTableContract,
     ) -> anyhow::Result<Vec<String>> {
-        let mut columns = match self.silver_columns()? {
-            Some(made) => made.into_iter().map(|(name, _)| name).collect(),
-            None => vec!["provider_fields_json".to_owned()],
-        };
+        let mut columns = self.silver_columns()?.map_or_else(
+            || vec!["provider_fields_json".to_owned()],
+            |made| made.into_iter().map(|(name, _)| name).collect(),
+        );
         columns.extend(
             self.link_columns(contract)?
                 .iter()
@@ -766,10 +766,11 @@ pub fn read_file(stage: &DuckDbParquetStage, file: &FileEntry, path: &Path) -> a
     Ok(u64::try_from(sink.rows)?)
 }
 
-/// The id of the edition at `path`: for a table of editions read newest first, what the zip's data
-/// member is named by (the first group the member pattern captures, the provider's 기준일), since
-/// the newest edition is the one whose id orders last; otherwise the Bronze leaf
-/// ([`PlannedFile::snapshot_id`]).
+/// The id of the edition at `path`.
+///
+/// For a table of editions read newest first, what the zip's data member is named by (the first
+/// group the member pattern captures, the provider's 기준일), since the newest edition is the one
+/// whose id orders last; otherwise the Bronze leaf ([`PlannedFile::snapshot_id`]).
 ///
 /// # Errors
 /// A table of editions whose file is not a zip whose member pattern captures the id, or whose
@@ -1408,11 +1409,13 @@ pub fn affected_filter(link: PlaceLink, prefixes_known: bool) -> String {
     filter
 }
 
-/// What [`current`] reads for a follow whose rows a code change can move are `affected`
-/// ([`affected_filter`]): those rows of a table of versions per key, the whole newest edition of a
-/// table of editions (which a moved link appends again whole).
+/// What [`current`] reads for a follow.
+///
+/// A code change can move the rows `affected` keeps ([`affected_filter`]): those rows of a table
+/// of versions per key, the whole newest edition of a table of editions (which a moved link appends
+/// again whole).
 #[must_use]
-pub fn follow_read<'a>(contract: &LakehouseTableContract, affected: &'a str) -> &'a str {
+pub const fn follow_read<'a>(contract: &LakehouseTableContract, affected: &'a str) -> &'a str {
     if keeps_editions(contract) {
         "TRUE"
     } else {
@@ -1420,10 +1423,11 @@ pub fn follow_read<'a>(contract: &LakehouseTableContract, affected: &'a str) -> 
     }
 }
 
-/// `file_staged`: the rows of `file_current` that `affected` keeps ([`affected_filter`]) linked
-/// again (`file_follow_in`, then [`link`]), with this run's instant. For a table of editions it is
-/// the edition once more, every row at this run's instant and the moved ones linked again, when any
-/// link moved, else nothing.
+/// `file_staged`: the rows of `file_current` that `affected` keeps, linked again.
+///
+/// The rows ([`affected_filter`]) go through `file_follow_in`, then [`link`], with this run's
+/// instant. For a table of editions it is the edition once more, every row at this run's instant
+/// and the moved ones linked again, when any link moved, else nothing.
 ///
 /// # Errors
 /// Returns a `DuckDB` failure.
