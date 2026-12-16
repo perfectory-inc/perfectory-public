@@ -409,3 +409,11 @@ tick 마다 다시 요청되므로(12-10 덧붙임), 결정적인 실패 하나�
   `collect_lane.deterministic_failure`(재시도 없음)다.
 - **가드.** `test_dagster_aws_retry_classification`: `orchestration/dagster/aws/*.py` 의 모든 `Failure(...)` 는 `allow_retries` 를
   밝힌다. 기본값의 `Failure` 가 다시 들어오면 실패한다.
+
+## 2026-12-16 addendum: run retries take a transient failure, one decision keeps a deterministic one off (SSOT item 23, W136)
+
+A failed run starts again with no person: `orchestration/dagster/aws/dagster.yaml` `run_retries` (`retry_on_asset_or_op_failure: true`, `max_retries: 2`), Dagster's own re-execution from the failure. It takes what the lanes' one `RetryPolicy` (contract `collect.step_retry`, about 26 minutes in the run) did not outlast: on 2026-12-16 04:52Z the NAT outage cut 15 partitions of the zoning tile backfill, and nobody could start them again without SSO.
+
+Dagster's run retry does not read a step's `Failure(allow_retries=False)` (1.13.27 `_core/execution/retries.py` `auto_reexecution_should_retry_run`); it reads the run tag `dagster/retry_on_asset_or_op_failure` when the run fails. So the lanes' one decision that a failure does not pass, `collect_lane.deterministic_failure` (and `step_failure` for a failure `retried_in_run` does not retry), tags its run `false` (`collect_lane.no_run_retry`), and a blocking check that refuses (unfetched files past their bound, a data contract, a tile release gate) tags it the same way. Such a run starts again only if its worker died.
+
+Kept: a load's `FAILED_RUNS`/`SPENT` budget (definitions.py). It bounds the runs `failed_again()` starts at the waiting cron's ticks and the one ask per release (`spent_loads_on_new_release`), each a run of its own group; the run retries' count is per run group, so it does not bound them.

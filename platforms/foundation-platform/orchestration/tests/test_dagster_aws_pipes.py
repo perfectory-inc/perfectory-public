@@ -220,23 +220,33 @@ class UnderPipes(unittest.TestCase):
         self.assertFalse(stopped.success)
         self.assertEqual(collectors().attempts(stopped), 1)
 
-    def test_only_a_run_whose_worker_died_is_started_again(self):
-        # dagster.yaml run_retries: a run whose worker died (a Spot reclaim, a lost task) starts again once; a run whose
-        # step failed does not, its step had the retry's attempts, and no lane's run tags say otherwise.
+    def test_a_failed_run_starts_again_unless_its_step_failed_deterministically(self):
+        # dagster.yaml run_retries (SSOT item 23, 2026-12-16): a run whose worker died (a Spot reclaim, a lost task) or
+        # whose step failed past its in-run attempts in a way a later run may pass (an outage: the NAT's of 04:52Z cut 15
+        # tile partitions) starts again with no person; a step that failed deterministically (a rule's stop) tagged its
+        # run (collect_lane.no_run_retry), and Dagster starts that run again only if its worker died.
         import yaml
         from dagster._core.events import RunFailureReason
         from dagster._core.execution.retries import auto_reexecution_should_retry_run
         from dagster._core.test_utils import instance_for_test
 
         settings = yaml.safe_load((AWS / "dagster.yaml").read_text(encoding="utf-8"))["run_retries"]
+        self.assertTrue(settings["enabled"] and settings["retry_on_asset_or_op_failure"])
         _, collect_lane = collectors().load(hosted=set())
         platform = collect_lane.contract()
         tags = collect_lane.run_tags(platform, self.JOB, platform["collect"]["lanes"][self.JOB])
         with instance_for_test(overrides={"run_retries": settings}) as instance:
             cut, _ = self.run_lane("changed", exit_code=1, instance=instance)
-            run = instance.get_run_by_id(cut.run_id).with_tags(tags)
-            self.assertFalse(auto_reexecution_should_retry_run(instance, run, RunFailureReason.STEP_FAILURE))
-            self.assertTrue(auto_reexecution_should_retry_run(instance, run, RunFailureReason.UNEXPECTED_TERMINATION))
+            stopped, _ = self.run_lane("stopped", instance=instance)
+
+            def retried(result, reason=RunFailureReason.STEP_FAILURE):
+                run = instance.get_run_by_id(result.run_id)
+                return auto_reexecution_should_retry_run(instance, run.with_tags({**run.tags, **tags}), reason)
+
+            self.assertFalse(cut.success or stopped.success)
+            self.assertTrue(retried(cut), "a collector's exit 1 may pass in a later run")
+            self.assertFalse(retried(stopped), "a rule's stop meets the rule again")
+            self.assertTrue(retried(stopped, RunFailureReason.UNEXPECTED_TERMINATION), "a dead worker is the platform's")
 
     def test_every_lane_step_carries_the_lanes_one_retry(self):
         # One RetryPolicy, declared once in the contract (collect.step_retry) and given by the lane factory to every

@@ -232,13 +232,16 @@ class TheStepsAreTheCommand(unittest.TestCase):
         with mock.patch.object(self.tile_lane.subprocess, "run", return_value=done):
             report = self.tile_lane.plain_launch(logged.append, {})(["publisher", "run-tile-step"], {})
         self.assertEqual((report.outcome, report.failed), ("unchanged", None))
-        self.assertEqual(self.tile_lane.versions(report.summary), {"11": "rows:3;digest_sum:7", "26": "rows:1;digest_sum:2"})
+        self.assertEqual(self.tile_lane.versions(mock.Mock(), report.summary), {"11": "rows:3;digest_sum:7", "26": "rows:1;digest_sum:2"})
         self.assertEqual(len(logged), 3)
 
     def test_an_inputs_step_that_reported_no_prefix_fails(self):
         for summary in (None, {}, {"prefixes": {}}, {"prefixes": []}):
+            context = mock.Mock()
             with self.subTest(summary=summary), self.assertRaisesRegex(dagster.Failure, "no prefix version"):
-                self.tile_lane.versions(summary)
+                self.tile_lane.versions(context, summary)
+            # Not retried as a run either: the same step reports the same nothing (SSOT item 23).
+            context.instance.add_run_tags.assert_called_once_with(context.run.run_id, self.collect_lane.NO_RUN_RETRY)
 
     def test_a_failed_command_is_a_failed_report(self):
         done = mock.Mock(returncode=3, stdout="")
