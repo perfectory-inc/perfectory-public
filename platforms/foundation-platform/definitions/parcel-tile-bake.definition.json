@@ -40,7 +40,7 @@
       "priority_weight": 31,
       "retries": 0,
       "pipeline_graph_edges": [
-        "gold-parcel-boundary-served-versions-to-parcel-tiles"
+        "gold-parcel-boundary-to-parcel-tiles"
       ],
       "enabled": false,
       "disabled_reason": "Off on the host for good (W135): the parcel tiles bake from gold.parcel_boundary, which lives in the Lakekeeper catalog the host cannot reach, as the AWS lane of the same id (config/aws-platform.contract.json collect.lanes.parcel_tile_bake, the four assets of root ADR-0618 §2, handover none). Off since 2026-11-24 before that: the national join never finished in its time bound (root ADR-0613). Nothing is lost while it is off: the tiles keep serving the active release.",

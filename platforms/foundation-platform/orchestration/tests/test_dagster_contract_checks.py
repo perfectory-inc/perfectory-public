@@ -106,7 +106,7 @@ class TheContractsDeclareTheChecks(unittest.TestCase):
 
         _, graph = observe_assets.contracts()
         with self.assertRaisesRegex(observe_assets.job_specs.JobListError, "contract"):
-            asset_checks.declared(graph, {"g": [{"asset": "gold-unit-price-panel",
+            asset_checks.declared(graph, {"g": [{"asset": "gold-unit-price",
                                                  "check": "contract_columns_present", "blocking": False}]})
 
     def test_the_quality_job_names_every_real_check_as_the_code_location_does(self):

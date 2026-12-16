@@ -148,7 +148,7 @@ schema:
         description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "silver-building-register-floors"
+    value: "silver-building-register-floor"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"

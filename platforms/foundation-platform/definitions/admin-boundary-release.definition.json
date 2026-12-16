@@ -10,9 +10,9 @@
       "description": "The newest 읍면동 boundary round into silver.administrative_boundary, forward only, as the AWS lane of this id (run-administrative-boundary, B4c of the Basin move, root ADR-0635 addendum): the host's rounds.py, convert.sh, merge.py and Spark handoff ported to the publisher. Its place ids are the place-id versions lane's and its admin tile fold map_edit_fold_admin's; the host's release script and its Spark place-id release are gone (W136, host retirement B2).",
       "pipeline_graph_edges": [
         "source-vworld-dataset-to-silver-administrative-boundary",
-        "reference-legal-dong-code-change-to-silver-administrative-boundary",
-        "reference-legal-dong-code-snapshot-to-silver-administrative-boundary",
-        "silver-parcel-boundaries-to-silver-administrative-boundary"
+        "silver-legal-dong-code-change-to-silver-administrative-boundary",
+        "silver-legal-dong-code-to-silver-administrative-boundary",
+        "silver-parcel-boundary-to-silver-administrative-boundary"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -27,10 +27,10 @@
       "pipeline_graph_edges": [
         "silver-parcel-registry-to-gold-place-id-registry",
         "silver-administrative-boundary-to-gold-place-id-registry",
-        "reference-legal-dong-code-change-to-gold-place-id-registry",
+        "silver-legal-dong-code-change-to-gold-place-id-registry",
         "silver-parcel-registry-to-gold-place-id-bridge",
         "silver-administrative-boundary-to-gold-place-id-bridge",
-        "reference-legal-dong-code-change-to-gold-place-id-bridge"
+        "silver-legal-dong-code-change-to-gold-place-id-bridge"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -49,13 +49,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
       ],
-      "table_name": "silver.administrative_boundary",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.administrative_boundary"
-        }
-      ],
       "catalog": "lakekeeper"
     },
     {
@@ -67,13 +60,6 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
-      ],
-      "table_name": "gold.place_id_changelog",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.place_id_changelog"
-        }
       ],
       "unscheduled": "replaced"
     },
@@ -88,13 +74,6 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/place_id_versions_build.rs"
       ],
-      "table_name": "gold.place_id_registry",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.place_id_registry"
-        }
-      ],
       "catalog": "lakekeeper"
     },
     {
@@ -107,13 +86,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/place_id_versions_build.rs"
-      ],
-      "table_name": "gold.place_id_bridge",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.place_id_bridge"
-        }
       ],
       "catalog": "lakekeeper"
     }
@@ -133,7 +105,7 @@
       ]
     },
     {
-      "from": "reference-legal-dong-code-change",
+      "from": "silver-legal-dong-code-change",
       "to": "silver-administrative-boundary",
       "relation": "feeds",
       "status": "implemented",
@@ -143,7 +115,7 @@
       "description": "번호가 바뀐 읍면동이 옛 읍면동의 id 를 잇도록, 선행 코드를 변경표의 짝으로 읽는다(루트 ADR-0113 §9, ADR-0145). 손으로 만든 선행 코드 파일은 없다."
     },
     {
-      "from": "reference-legal-dong-code-snapshot",
+      "from": "silver-legal-dong-code",
       "to": "silver-administrative-boundary",
       "relation": "feeds",
       "status": "implemented",
@@ -153,7 +125,7 @@
       "description": "가장 새 법정동 코드 목록이 회차가 덮어야 할 시도, 있는 코드, 시군구 이름을 정한다(merge.py 를 옮김)."
     },
     {
-      "from": "silver-parcel-boundaries",
+      "from": "silver-parcel-boundary",
       "to": "silver-administrative-boundary",
       "relation": "feeds",
       "status": "implemented",
@@ -193,7 +165,7 @@
       "description": "경계 스냅숏을 차례로 읽어 admin unit(national)을 짓는다(루트 ADR-0113 §8). 경계가 움직였을 때만 그 unit 을 다시 짓는다."
     },
     {
-      "from": "reference-legal-dong-code-change",
+      "from": "silver-legal-dong-code-change",
       "to": "gold-place-id-registry",
       "relation": "feeds",
       "status": "implemented",
@@ -223,7 +195,7 @@
       "description": "경계 스냅숏을 차례로 읽어 admin unit(national)을 짓는다(루트 ADR-0113 §8). 경계가 움직였을 때만 그 unit 을 다시 짓는다."
     },
     {
-      "from": "reference-legal-dong-code-change",
+      "from": "silver-legal-dong-code-change",
       "to": "gold-place-id-bridge",
       "relation": "feeds",
       "status": "implemented",

@@ -114,6 +114,47 @@ def kebab(name):
     return name.replace("_", "-")
 
 
+# A table node's name is its data contract's (root ADR-0123, SSOT item 6): the node id is the table name in kebab
+# case, and the table name and its runtime binding are filled from the Rust contract artifact, never written.
+TABLE_TYPES = ("silver_table", "gold_table", "intelligence_table")
+TABLE_FIELDS = ("table_name", "runtime_bindings")
+CONTRACTS_PATH = "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+
+
+def table_ids(root):
+    """{node id: table name} of every table the contract artifact under `root` declares; None without one (a commit
+    from before its table nodes were derived)."""
+    path = root / CONTRACTS_PATH
+    if not path.exists():
+        return None
+    ids = {}
+    for table in read_json(path)["contracts"]:
+        node = kebab(table.replace(".", "-"))
+        if node in ids:
+            raise DefinitionError(f"{CONTRACTS_PATH}: {ids[node]} and {table} name the same node {node}")
+        ids[node] = table
+    return ids
+
+
+def with_table_names(definitions, ids):
+    """`definitions` with each table node's name and binding filled from its contract (`table_ids`)."""
+    for group, definition in definitions.items():
+        for node in definition.get("assets", []):
+            if node.get("type") not in TABLE_TYPES or "table_name" in node:
+                continue
+            table = (ids or {}).get(node["id"])
+            if table is None:
+                raise DefinitionError(f"{group}{SUFFIX}: table node {node['id']} is no data contract's table in kebab "
+                                      f"case ({CONTRACTS_PATH}); name the node after its table")
+            at_end = list(node).index("evidence_refs") + 1 if "evidence_refs" in node else len(node)
+            fields = list(node.items())
+            fields[at_end:at_end] = [("table_name", table),
+                                     ("runtime_bindings", [{"kind": "lakehouse_contract", "value": table}])]
+            node.clear()
+            node.update(fields)
+    return definitions
+
+
 def read_json(path):
     return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
 
@@ -222,6 +263,9 @@ def split(documents):
                 if item["id"] != edge_id(item):
                     raise DefinitionError(f"{path}: edge {item['id']} is not named `<from>-to-<to>` ({edge_id(item)})")
                 del item["id"]
+            if name == "nodes" and item.get("type") in TABLE_TYPES:
+                for field in TABLE_FIELDS:
+                    item.pop(field, None)
             group = groups[name][item_id]
             definition = definitions.setdefault(group, {"definition": DEFINITION, "group": group})
             if shape == "list":
@@ -827,14 +871,14 @@ def read_definitions(directory):
             raise DefinitionError(f"{group}{SUFFIX}: a HUB family lane's definition is derived from its family "
                                   "file entry (root ADR-0551); remove the file")
         definitions[group] = definition
-    return platform, definitions
+    return platform, with_table_names(definitions, table_ids(root))
 
 
 
 # The tables the 시군구 crosswalk reads besides the change table (root ADR-0635, sigungu_crosswalk.rs CrosswalkPins): its
 # declared table, whose newest build it composes through, and the code snapshots, whose newest a current build was made
 # from. Every export that composes PNUs through it reads them, so each is an edge of its job (root ADR-0624 A1).
-CROSSWALK_INPUTS = ("silver-sigungu-crosswalk", "reference-legal-dong-code-snapshot")
+CROSSWALK_INPUTS = ("silver-sigungu-crosswalk", "silver-legal-dong-code")
 CROSSWALK_VIA = "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
 
 
@@ -849,7 +893,7 @@ def crosswalk_reads(target, status):
         "description": "The export composes each PNU through the newest build of silver.sigungu_crosswalk, read at "
                        "its head (root ADR-0635).",
     }, {
-        "from": "reference-legal-dong-code-snapshot",
+        "from": "silver-legal-dong-code",
         "to": target,
         "relation": "feeds",
         "status": status,
@@ -879,7 +923,7 @@ def family_definitions(contracts):
             snake = lane.replace("-", "_")
             table = f"silver.{snake}"
             edges.append(f"source-building-hub-bulk-to-silver-{lane}")
-            edges.append(f"reference-legal-dong-code-change-to-silver-{lane}")
+            edges.append(f"silver-legal-dong-code-change-to-silver-{lane}")
             edges.extend(f"{crosswalk_input}-to-silver-{lane}" for crosswalk_input in CROSSWALK_INPUTS)
             estimates.append(entry["first_run"]["estimate_seconds"])
             definitions[f"silver-{lane}"] = {
@@ -893,8 +937,6 @@ def family_definitions(contracts):
                     "status": "contract_only",
                     "owner": "foundation-platform",
                     "evidence_refs": [f"{FAMILY_CONTRACTS}/{path.name}", family["decision"]],
-                    "table_name": table,
-                    "runtime_bindings": [{"kind": "lakehouse_contract", "value": table}],
                     # B2 of the Basin move (root ADR-0635 addendum, W121e): the family's tables and its run on AWS.
                     "catalog": CATALOG_LAKEKEEPER,
                 }],
@@ -915,7 +957,7 @@ def family_definitions(contracts):
                 }, {
                     # A read only its code named until W109f (root ADR-0624 A1): the export composes each PNU through
                     # the 시군구 crosswalk of the code change table (sigungu_crosswalk.rs).
-                    "from": "reference-legal-dong-code-change",
+                    "from": "silver-legal-dong-code-change",
                     "to": f"silver-{lane}",
                     "relation": "feeds",
                     # As the lane's source edge: its table is a contract until the family run lands it.
@@ -1001,6 +1043,12 @@ def check(root):
     problems = [f"{path}: generated from {DEFINITIONS} (root ADR-0418); remove it from git: git rm --cached {path}"
                 for path in tracked(root, GENERATED)]
     problems += naming_problems(root, {path: json.loads(text) for path, text in files.items() if path in (NAMING, GRAPH, R2)})
+    for path in sorted((root / DEFINITIONS).glob(f"*{SUFFIX}")):
+        for node in read_json(path).get("assets", []):
+            written = [field for field in TABLE_FIELDS if field in node]
+            if node.get("type") in TABLE_TYPES and written:
+                problems.append(f"{DEFINITIONS}/{path.name}: {node['id']} writes {written}; a table node's name is its "
+                                "data contract's, filled from the contract artifact (SSOT item 6): delete them")
     for path, text in files.items():
         target = root / path
         if target.exists() and target.read_bytes() != text.encode("utf-8"):
@@ -1056,6 +1104,10 @@ def show(root, rev, path):
         family.mkdir(parents=True)
         for name, data in _files(root, rev, FAMILY_CONTRACTS, FAMILY_GLOB).items():
             (family / name).write_bytes(data)
+        held = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{CONTRACTS_PATH}"], capture_output=True, check=False)
+        if held.returncode == 0:
+            (tree / CONTRACTS_PATH).parent.mkdir(parents=True, exist_ok=True)
+            (tree / CONTRACTS_PATH).write_bytes(held.stdout)
         documents = generate(*read_definitions(directory))
         if path in documents:
             return dump(documents[path])

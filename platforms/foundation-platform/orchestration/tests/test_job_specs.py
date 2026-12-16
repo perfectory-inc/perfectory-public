@@ -397,7 +397,7 @@ class TheRealJobList(unittest.TestCase):
         self.assertNotIn("pool_slots", floor)
         self.assertEqual(floor["memory_claim"], {"units": [floor["systemd_service"]]})
         self.assertEqual(floor["pipeline_graph_edges"], [
-            "source-building-hub-bulk-to-silver-building-register-floors"
+            "source-building-hub-bulk-to-silver-building-register-floor"
         ])
         release = (job_specs.PLATFORM_ROOT / "scripts/deploy/foundation-release.sh").read_text()
         self.assertIn('"${release_root}"/current/infra/systemd/*.service', release)
@@ -939,7 +939,7 @@ class EveryBakedSurfaceHasAJob(unittest.TestCase):
 
     def test_removing_a_bake_job_exposes_its_surface(self):
         def drop(jobs):
-            edge = "gold-parcel-zoning-versions-to-parcel-zoning-by-pnu-section-packs"
+            edge = "gold-parcel-zoning-to-parcel-zoning-by-pnu-section-packs"
             for job in [*jobs["jobs"], *jobs["aws_jobs"]]:
                 if edge in job["pipeline_graph_edges"]:
                     job["pipeline_graph_edges"].remove(edge)
@@ -961,7 +961,7 @@ class EveryBakedSurfaceHasAJob(unittest.TestCase):
         def unreasoned(jobs):
             # Every baked surface has a job now; take the parcel tile bake's edge away to need one.
             bake = next(job for job in jobs["jobs"] if job["id"] == "parcel_tile_bake")
-            bake["pipeline_graph_edges"].remove("gold-parcel-boundary-served-versions-to-parcel-tiles")
+            bake["pipeline_graph_edges"].remove("gold-parcel-boundary-to-parcel-tiles")
             jobs["serving_surfaces_without_a_job"].append({"surface": "parcel-tiles", "reason": ""})
         self.assertEqual(self.problems(mutate_jobs=unreasoned), ["exemption 'parcel-tiles' gives no reason"])
 
@@ -992,7 +992,7 @@ class EveryDatasetSaysHowItIsMade(unittest.TestCase):
     def test_a_dataset_that_says_nothing_is_refused(self):
         problems = self.problems(mutate_jobs=self.unwritten)
         self.assertEqual(problems, [
-            "dataset 'silver-industrial-complexes' has no job in jobs.v1.json and does not say why (unscheduled)"])
+            "dataset 'silver-industrial-complex' has no job in jobs.v1.json and does not say why (unscheduled)"])
 
     def test_removing_a_job_edge_exposes_its_dataset(self):
         def drop(jobs):
@@ -1009,13 +1009,13 @@ class EveryDatasetSaysHowItIsMade(unittest.TestCase):
 
     def test_an_unknown_value_a_missing_runbook_or_a_wrong_node_is_refused(self):
         for node_id, change, expected in [
-            ("silver-industrial-complexes", {"unscheduled": "sometimes"}, "not one of"),
-            ("silver-industrial-complexes", {"runbook_ref": "no/such/runbook.md"}, "names no file"),
+            ("silver-industrial-complex", {"unscheduled": "sometimes"}, "not one of"),
+            ("silver-industrial-complex", {"runbook_ref": "no/such/runbook.md"}, "names no file"),
             ("gongzzang-panel", {"unscheduled": "on_event"}, "is not a lakehouse dataset"),
             ("silver-complex-parcel-memberships", {"unscheduled": "needs_job"}, "is not a lakehouse dataset"),
         ]:
             with self.subTest(node=node_id):
-                ours = node_id == "silver-industrial-complexes"
+                ours = node_id == "silver-industrial-complex"
                 planted = {"unscheduled": "on_event", **change} if ours else change
                 problems = self.problems(
                     mutate_jobs=self.unwritten if ours else lambda jobs: None,

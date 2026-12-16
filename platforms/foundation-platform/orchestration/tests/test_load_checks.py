@@ -36,11 +36,14 @@ class LoadChecks(unittest.TestCase):
         tables = set(re.findall(r'"(silver\.court_auction_[a-z_]+)"', STAGE.read_text(encoding="utf-8")))
         self.assertGreaterEqual(len(tables), 26)
         definition = json.loads(DEFINITION.read_text(encoding="utf-8"))
-        node_of = {asset.get("table_name"): asset["id"] for asset in definition["assets"]}
+        nodes = {asset["id"] for asset in definition["assets"]}
         declared = {(check["asset"], check["check"]) for check in definition["asset_checks"]}
         for table in sorted(tables):
+            # A table node is named after its table (scripts/catalog/declared_definitions.py table_ids).
+            node = table.replace(".", "-").replace("_", "-")
+            self.assertIn(node, nodes, table)
             for name in check_names():
-                self.assertIn((node_of[table], name), declared, f"{table} {name}")
+                self.assertIn((node, name), declared, f"{table} {name}")
 
 
 if __name__ == "__main__":

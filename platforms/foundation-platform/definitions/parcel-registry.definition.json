@@ -9,12 +9,12 @@
       "started_by": "inputs",
       "description": "Register the served cadastral edition's regions in silver.parcel_registry (root ADR-0243), as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-parcel-registry, B4 of the Basin move, root ADR-0635 addendum): the regions the registry holds nothing for, smallest first, one region at a time, and then the readiness candidate's regions over silver.parcel_lineage (root ADR-0490 §4a). Its place ids are the place-id versions lane's (gold_place_id_versions_build); the host's cycle and its Spark place-id release are gone (W136, host retirement B2).",
       "pipeline_graph_edges": [
-        "silver-parcel-boundaries-to-silver-parcel-registry",
+        "silver-parcel-boundary-to-silver-parcel-registry",
         "silver-parcel-lineage-to-silver-parcel-registry",
         "silver-land-forest-ledger-to-silver-parcel-registry",
         "silver-parcel-lineage-run-to-silver-parcel-registry",
-        "reference-legal-dong-code-snapshot-to-silver-parcel-registry",
-        "reference-legal-dong-code-change-to-silver-parcel-registry"
+        "silver-legal-dong-code-to-silver-parcel-registry",
+        "silver-legal-dong-code-change-to-silver-parcel-registry"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -33,19 +33,12 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
       ],
-      "table_name": "silver.parcel_registry",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.parcel_registry"
-        }
-      ],
       "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
     {
-      "from": "reference-legal-dong-code-snapshot",
+      "from": "silver-legal-dong-code",
       "to": "silver-parcel-registry",
       "relation": "validates",
       "status": "implemented",
@@ -56,7 +49,7 @@
       "description": "레인의 계약 단계가 silver.parcel_registry 의 지역 규칙(contract_region_codes_paired, 루트 ADR-0609)을 판정하려고 현재 법정동 코드 표(폐지만 남은 코드)를 읽는다. 목록과 권한은 간선에서만 나오므로, 간선이 없으면 lakehouse-query 가 표를 거절해 run 이 실패한다(2026-12-10 lineage_derive b7f652cd)."
     },
     {
-      "from": "reference-legal-dong-code-change",
+      "from": "silver-legal-dong-code-change",
       "to": "silver-parcel-registry",
       "relation": "validates",
       "status": "implemented",
@@ -67,7 +60,7 @@
       "description": "레인의 계약 단계가 silver.parcel_registry 의 지역 규칙(contract_region_codes_paired, 루트 ADR-0609)을 판정하려고 법정동 코드 변경 표(짝이 있는 옛 코드)를 읽는다. 목록과 권한은 간선에서만 나오므로, 간선이 없으면 lakehouse-query 가 표를 거절해 run 이 실패한다(2026-12-10 lineage_derive b7f652cd)."
     },
     {
-      "from": "silver-parcel-boundaries",
+      "from": "silver-parcel-boundary",
       "to": "silver-parcel-registry",
       "relation": "feeds",
       "status": "implemented",

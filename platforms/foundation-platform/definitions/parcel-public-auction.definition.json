@@ -44,19 +44,19 @@
       "priority_weight": 20,
       "retries": 0,
       "pipeline_graph_edges": [
-        "silver-onbid-real-estate-item-to-gold-parcel-public-auction-versions",
-        "silver-onbid-real-estate-item-photo-to-gold-parcel-public-auction-versions",
-        "silver-onbid-real-estate-item-detail-to-gold-parcel-public-auction-versions",
-        "silver-onbid-item-bid-info-to-gold-parcel-public-auction-versions",
-        "silver-onbid-item-bid-result-to-gold-parcel-public-auction-versions",
-        "silver-onbid-announcement-to-gold-parcel-public-auction-versions",
-        "silver-onbid-announcement-bid-result-to-gold-parcel-public-auction-versions",
-        "silver-onbid-announcement-detail-to-gold-parcel-public-auction-versions",
-        "silver-parcel-boundaries-to-gold-parcel-public-auction-versions",
-        "silver-parcel-lineage-to-gold-parcel-public-auction-versions",
-        "silver-parcel-lineage-run-to-gold-parcel-public-auction-versions",
-        "reference-legal-dong-code-change-to-gold-parcel-public-auction-versions",
-        "gold-place-id-bridge-to-gold-parcel-public-auction-versions"
+        "silver-onbid-real-estate-item-to-gold-parcel-public-auction",
+        "silver-onbid-real-estate-item-photo-to-gold-parcel-public-auction",
+        "silver-onbid-real-estate-item-detail-to-gold-parcel-public-auction",
+        "silver-onbid-item-bid-info-to-gold-parcel-public-auction",
+        "silver-onbid-item-bid-result-to-gold-parcel-public-auction",
+        "silver-onbid-announcement-to-gold-parcel-public-auction",
+        "silver-onbid-announcement-bid-result-to-gold-parcel-public-auction",
+        "silver-onbid-announcement-detail-to-gold-parcel-public-auction",
+        "silver-parcel-boundary-to-gold-parcel-public-auction",
+        "silver-parcel-lineage-to-gold-parcel-public-auction",
+        "silver-parcel-lineage-run-to-gold-parcel-public-auction",
+        "silver-legal-dong-code-change-to-gold-parcel-public-auction",
+        "gold-place-id-bridge-to-gold-parcel-public-auction"
       ],
       "enabled": false,
       "enabled_since": null,
@@ -117,7 +117,7 @@
       "priority_class": "publish",
       "retries": 0,
       "pipeline_graph_edges": [
-        "gold-parcel-public-auction-versions-to-parcel-public-auction-by-pnu-section-packs"
+        "gold-parcel-public-auction-to-parcel-public-auction-by-pnu-section-packs"
       ],
       "enabled": false,
       "enabled_since": null,
@@ -131,7 +131,7 @@
   ],
   "assets": [
     {
-      "id": "gold-parcel-public-auction-versions",
+      "id": "gold-parcel-public-auction",
       "type": "gold_table",
       "title": "필지 공매 by-PNU 표(판을 쌓는 표)",
       "description": "루트 ADR-0287 의 공매 by-PNU 표를 판을 쌓는 표로(루트 ADR-0564 §1·§2): gold.parcel_public_auction 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 빌드 시각에 열린 회차를 싣고, 커밋마다 그 시각을 적는다(foundation.as-of). 레인이 옛 표를 넘겨받았다(루트 ADR-0564 §6-4, B5 W136): 입력의 머리와 빌드 시각으로 짓고, 굽기가 이 표의 현재 행을 읽는다.",
@@ -141,13 +141,6 @@
         "platforms/foundation-platform/definitions/parcel-public-auction.definition.json",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_kind_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
-      ],
-      "table_name": "gold.parcel_public_auction",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.parcel_public_auction"
-        }
       ],
       "catalog": "lakekeeper"
     },
@@ -168,7 +161,7 @@
   "dependencies": [
     {
       "from": "silver-onbid-real-estate-item",
-      "to": "gold-parcel-public-auction-versions",
+      "to": "gold-parcel-public-auction",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -178,7 +171,7 @@
     },
     {
       "from": "silver-onbid-real-estate-item-photo",
-      "to": "gold-parcel-public-auction-versions",
+      "to": "gold-parcel-public-auction",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -188,7 +181,7 @@
     },
     {
       "from": "silver-onbid-real-estate-item-detail",
-      "to": "gold-parcel-public-auction-versions",
+      "to": "gold-parcel-public-auction",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -198,7 +191,7 @@
     },
     {
       "from": "silver-onbid-item-bid-info",
-      "to": "gold-parcel-public-auction-versions",
+      "to": "gold-parcel-public-auction",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -208,7 +201,7 @@
     },
     {
       "from": "silver-onbid-item-bid-result",
-      "to": "gold-parcel-public-auction-versions",
+      "to": "gold-parcel-public-auction",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -218,7 +211,7 @@
     },
     {
       "from": "silver-onbid-announcement",
-      "to": "gold-parcel-public-auction-versions",
+      "to": "gold-parcel-public-auction",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -228,7 +221,7 @@
     },
     {
       "from": "silver-onbid-announcement-bid-result",
-      "to": "gold-parcel-public-auction-versions",
+      "to": "gold-parcel-public-auction",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -238,7 +231,7 @@
     },
     {
       "from": "silver-onbid-announcement-detail",
-      "to": "gold-parcel-public-auction-versions",
+      "to": "gold-parcel-public-auction",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -247,8 +240,8 @@
       "description": "공고 상세: 첨부 목록, 본문(20,000 자를 넘으면 싣지 않고 그렇다고 적는다)."
     },
     {
-      "from": "silver-parcel-boundaries",
-      "to": "gold-parcel-public-auction-versions",
+      "from": "silver-parcel-boundary",
+      "to": "gold-parcel-public-auction",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -258,7 +251,7 @@
     },
     {
       "from": "silver-parcel-lineage",
-      "to": "gold-parcel-public-auction-versions",
+      "to": "gold-parcel-public-auction",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -268,7 +261,7 @@
     },
     {
       "from": "silver-parcel-lineage-run",
-      "to": "gold-parcel-public-auction-versions",
+      "to": "gold-parcel-public-auction",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -277,8 +270,8 @@
       "description": "계보의 도출 실행 표지: 묶음마다 가장 새 표지의 실행이 내놓은 행만 읽는다(parcel_lineage_stage::current_lineage, 루트 ADR-0645 2026-12-09 덧붙임)."
     },
     {
-      "from": "reference-legal-dong-code-change",
-      "to": "gold-parcel-public-auction-versions",
+      "from": "silver-legal-dong-code-change",
+      "to": "gold-parcel-public-auction",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -288,7 +281,7 @@
     },
     {
       "from": "gold-place-id-bridge",
-      "to": "gold-parcel-public-auction-versions",
+      "to": "gold-parcel-public-auction",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -297,7 +290,7 @@
       "description": "행마다 그 필지의 place_id(루트 ADR-0483)."
     },
     {
-      "from": "gold-parcel-public-auction-versions",
+      "from": "gold-parcel-public-auction",
       "to": "parcel-public-auction-by-pnu-section-packs",
       "relation": "feeds",
       "status": "implemented",

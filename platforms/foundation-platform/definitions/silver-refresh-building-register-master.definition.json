@@ -14,13 +14,6 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/hub-building-register-master-source-objects.json",
         "docs/adr/0357-the-building-register-master-lands-in-silver-as-the-site-total.md"
       ],
-      "table_name": "silver.building_register_master",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.building_register_master"
-        }
-      ],
       "catalog": "lakekeeper"
     }
   ],
@@ -41,7 +34,7 @@
       "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; subdivision convergence tracked by ADR-0288"
     },
     {
-      "from": "reference-legal-dong-code-change",
+      "from": "silver-legal-dong-code-change",
       "to": "silver-building-register-master",
       "relation": "feeds",
       "status": "implemented",
@@ -61,7 +54,7 @@
       "description": "The export composes each PNU through the newest build of silver.sigungu_crosswalk, read at its head (root ADR-0635)."
     },
     {
-      "from": "reference-legal-dong-code-snapshot",
+      "from": "silver-legal-dong-code",
       "to": "silver-building-register-master",
       "relation": "feeds",
       "status": "implemented",
@@ -79,9 +72,9 @@
       "description": "Silver refresh of the 총괄표제부 lane `building-register-master` (root ADR-0169 ②, ADR-0357): pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_register_master already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed sites' rows and a removal marker per vanished site (lane contract compare.content_columns; root ADR-0318), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback (root ADR-0171). Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit (root ADR-0599, ADR-0605).",
       "pipeline_graph_edges": [
         "source-building-hub-bulk-to-silver-building-register-master",
-        "reference-legal-dong-code-change-to-silver-building-register-master",
+        "silver-legal-dong-code-change-to-silver-building-register-master",
         "silver-sigungu-crosswalk-to-silver-building-register-master",
-        "reference-legal-dong-code-snapshot-to-silver-building-register-master"
+        "silver-legal-dong-code-to-silver-building-register-master"
       ],
       "expected_outcome": {
         "changes_within_hours": null,

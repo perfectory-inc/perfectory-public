@@ -92,13 +92,6 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial-land-sale-notice.contract.json"
       ],
-      "table_name": "silver.industrial_land_sale_notice_fetch_attempt",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.industrial_land_sale_notice_fetch_attempt"
-        }
-      ],
       "catalog": "lakekeeper"
     },
     {
@@ -111,13 +104,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial-land-sale-notice.contract.json"
-      ],
-      "table_name": "silver.industrial_land_sale_notice_attachment",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.industrial_land_sale_notice_attachment"
-        }
       ],
       "catalog": "lakekeeper"
     }

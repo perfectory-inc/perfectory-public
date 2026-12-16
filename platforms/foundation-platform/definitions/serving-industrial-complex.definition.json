@@ -19,7 +19,7 @@
   ],
   "dependencies": [
     {
-      "from": "gold-complex-catalog-versions",
+      "from": "gold-industrial-complex-profile",
       "to": "serving-industrial-complex",
       "relation": "feeds",
       "status": "implemented",
@@ -37,7 +37,7 @@
       "started_by": "inputs",
       "description": "The industrial-complex canonical load (root ADR-0040, ADR-0426; scripts/ops/industrial-complex-canonical-load.sh → publisher load-industrial-complex-canonical): the publisher reads the current rows of gold.industrial_complex_profile and inserts or updates catalog.industrial_complex by official complex code, keeping each row's id; nothing is deleted. Its own job since the catalog's takeover (root ADR-0564 §6, W103): it was a step of the lineage cycle after the Spark region-code merge, and the versions build now follows the code pairs on every build, so the load follows that build's `changed`. `changed` when a row was inserted or updated, otherwise `unchanged`.",
       "pipeline_graph_edges": [
-        "gold-complex-catalog-versions-to-serving-industrial-complex"
+        "gold-industrial-complex-profile-to-serving-industrial-complex"
       ],
       "expected_outcome": {
         "changes_within_hours": null,

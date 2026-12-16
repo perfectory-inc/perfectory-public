@@ -85,7 +85,7 @@ schema:
         description: "no 시도 loses its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "silver-adm-dong-code-linkage"
+    value: "silver-administrative-dong-to-legal-dong"
   - property: "declaredStatus"
     value: "contract_only"
   - property: "servingRole"

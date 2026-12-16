@@ -14,13 +14,6 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "docs/adr/0092-hub-registers-land-through-layout-contracts-and-streams.md"
       ],
-      "table_name": "silver.building_register_apartment_price",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.building_register_apartment_price"
-        }
-      ],
       "catalog": "lakekeeper"
     }
   ],
@@ -41,7 +34,7 @@
       "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; subdivision convergence tracked by ADR-0288"
     },
     {
-      "from": "reference-legal-dong-code-change",
+      "from": "silver-legal-dong-code-change",
       "to": "silver-building-register-apartment-price",
       "relation": "feeds",
       "status": "implemented",
@@ -61,7 +54,7 @@
       "description": "The export composes each PNU through the newest build of silver.sigungu_crosswalk, read at its head (root ADR-0635)."
     },
     {
-      "from": "reference-legal-dong-code-snapshot",
+      "from": "silver-legal-dong-code",
       "to": "silver-building-register-apartment-price",
       "relation": "feeds",
       "status": "implemented",
@@ -79,9 +72,9 @@
       "description": "Silver refresh of the 공동주택가격 lane `building-register-apartment-price` (root ADR-0169 ②): pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_register_apartment_price already records it or a newer one (`unchanged`), export, load and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback (root ADR-0171). Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit (root ADR-0599, ADR-0605).",
       "pipeline_graph_edges": [
         "source-building-hub-bulk-to-silver-building-register-apartment-price",
-        "reference-legal-dong-code-change-to-silver-building-register-apartment-price",
+        "silver-legal-dong-code-change-to-silver-building-register-apartment-price",
         "silver-sigungu-crosswalk-to-silver-building-register-apartment-price",
-        "reference-legal-dong-code-snapshot-to-silver-building-register-apartment-price"
+        "silver-legal-dong-code-to-silver-building-register-apartment-price"
       ],
       "expected_outcome": {
         "changes_within_hours": null,

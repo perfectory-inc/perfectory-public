@@ -41,10 +41,10 @@
       "priority_weight": 20,
       "retries": 0,
       "pipeline_graph_edges": [
-        "silver-building-register-titles-to-gold-unit-price-panel",
-        "silver-building-register-units-to-gold-unit-price-panel",
-        "silver-unit-official-price-to-gold-unit-price-panel",
-        "gold-building-panel-to-gold-unit-price-panel"
+        "silver-building-register-title-to-gold-unit-price",
+        "silver-building-register-unit-to-gold-unit-price",
+        "silver-unit-official-price-to-gold-unit-price",
+        "gold-building-panel-to-gold-unit-price"
       ],
       "enabled": false,
       "disabled_reason": "retired: replaced by the AWS lane gold_unit_price_versions_build in B5 of the Basin move (root ADR-0635 addendum, W136; the verdict is the T17 compare), which builds the unit prices into gold.unit_official_price. Its Spark table gold.unit_price stays in Basin, frozen, until the unit-price lane's bake moves to the new table with the building lane it follows (W129); this job is deleted with gold_panel_rebuild (cleanup ledger).",
@@ -96,11 +96,11 @@
       "priority_weight": 3,
       "retries": 0,
       "pipeline_graph_edges": [
-        "silver-parcel-boundaries-to-gold-unit-official-price",
-        "silver-building-register-titles-to-gold-unit-official-price",
-        "silver-building-register-units-to-gold-unit-official-price",
+        "silver-parcel-boundary-to-gold-unit-official-price",
+        "silver-building-register-title-to-gold-unit-official-price",
+        "silver-building-register-unit-to-gold-unit-official-price",
         "silver-unit-official-price-to-gold-unit-official-price",
-        "reference-legal-dong-code-change-to-gold-unit-official-price",
+        "silver-legal-dong-code-change-to-gold-unit-official-price",
         "gold-building-profile-to-gold-unit-official-price"
       ],
       "enabled": false,
@@ -115,7 +115,7 @@
   ],
   "assets": [
     {
-      "id": "gold-unit-price-panel",
+      "id": "gold-unit-price",
       "type": "gold_table",
       "title": "호 공시가격 by-PNU 패널",
       "description": "PNU의 건물마다 그 건물이 싣는 호들의 공시가격 이력(루트 ADR-0190, ADR-0204). 건물에 연결되지 않은 호는 nil UUID 행에 모인다. 건물 패널과 떨어져 있어 가격 판은 건물 행을 건드리지 않는다.",
@@ -124,13 +124,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/unit_price_panel_silver_to_gold.py"
-      ],
-      "table_name": "gold.unit_price",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.unit_price"
-        }
       ]
     },
     {
@@ -144,20 +137,13 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_price_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "table_name": "gold.unit_official_price",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.unit_official_price"
-        }
-      ],
       "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
     {
-      "from": "silver-building-register-titles",
-      "to": "gold-unit-price-panel",
+      "from": "silver-building-register-title",
+      "to": "gold-unit-price",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -165,8 +151,8 @@
       ]
     },
     {
-      "from": "silver-building-register-units",
-      "to": "gold-unit-price-panel",
+      "from": "silver-building-register-unit",
+      "to": "gold-unit-price",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -175,7 +161,7 @@
     },
     {
       "from": "silver-unit-official-price",
-      "to": "gold-unit-price-panel",
+      "to": "gold-unit-price",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -184,7 +170,7 @@
     },
     {
       "from": "gold-building-panel",
-      "to": "gold-unit-price-panel",
+      "to": "gold-unit-price",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -193,7 +179,7 @@
       "description": "단가 Gold 는 건물 Gold 가 만들어진 표제부·전유부 판에 핀을 맞춘다(gold-panel-rebuild.contract.json pins_from, root ADR-0190). 단가 작업이 자기 작업이 된 뒤(root ADR-0333) 이 간선이 건물 Gold 커밋 뒤에 단가를 다시 만들게 하는 순서다."
     },
     {
-      "from": "silver-building-register-titles",
+      "from": "silver-building-register-title",
       "to": "gold-unit-official-price",
       "relation": "feeds",
       "status": "implemented",
@@ -203,7 +189,7 @@
       "description": "표제부의 현재 행이 건물이다: 키·PNU·카탈로그 id(UUIDv8). 근거 있는 링크가 가리키는 건물의 PNU 아래에 호를 둔다."
     },
     {
-      "from": "silver-building-register-units",
+      "from": "silver-building-register-unit",
       "to": "gold-unit-official-price",
       "relation": "feeds",
       "status": "implemented",
@@ -223,7 +209,7 @@
       "description": "가장 새 vintage 의 배치 하나를 읽는다; 한 vintage 에 배치가 여럿이면 표가 붙인 순서(적재 원장·스냅숏 시각)의 마지막이다(루트 ADR-0182). 기준일 최신 순으로 호마다 접는다."
     },
     {
-      "from": "silver-parcel-boundaries",
+      "from": "silver-parcel-boundary",
       "to": "gold-unit-official-price",
       "relation": "feeds",
       "status": "implemented",
@@ -233,7 +219,7 @@
       "description": "서빙 필지와 그 시도를 읽어 호를 그 PNU 의 시도마다 나눈다."
     },
     {
-      "from": "reference-legal-dong-code-change",
+      "from": "silver-legal-dong-code-change",
       "to": "gold-unit-official-price",
       "relation": "feeds",
       "status": "implemented",
@@ -273,7 +259,7 @@
   },
   "asset_checks": [
     {
-      "asset": "gold-unit-price-panel",
+      "asset": "gold-unit-price",
       "check": "rows_valid_per_sido",
       "blocking": false
     }

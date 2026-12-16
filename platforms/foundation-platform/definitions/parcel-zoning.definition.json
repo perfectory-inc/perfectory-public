@@ -54,12 +54,12 @@
       "priority_class": "publish",
       "retries": 0,
       "pipeline_graph_edges": [
-        "gold-parcel-zoning-versions-to-parcel-zoning-by-pnu-section-packs",
-        "gold-parcel-price-versions-to-parcel-price-by-pnu-section-packs",
-        "gold-parcel-characteristics-versions-to-parcel-characteristics-by-pnu-section-packs",
-        "gold-parcel-forest-ledger-versions-to-parcel-forest-ledger-by-pnu-section-packs",
-        "gold-parcel-transfer-history-versions-to-parcel-transfer-history-by-pnu-section-packs",
-        "gold-parcel-land-rights-versions-to-parcel-land-rights-by-pnu-section-packs"
+        "gold-parcel-zoning-to-parcel-zoning-by-pnu-section-packs",
+        "gold-parcel-price-to-parcel-price-by-pnu-section-packs",
+        "gold-parcel-characteristic-to-parcel-characteristics-by-pnu-section-packs",
+        "gold-parcel-forest-ledger-to-parcel-forest-ledger-by-pnu-section-packs",
+        "gold-parcel-transfer-history-to-parcel-transfer-history-by-pnu-section-packs",
+        "gold-parcel-land-right-to-parcel-land-rights-by-pnu-section-packs"
       ],
       "enabled": false,
       "disabled_reason": "AWS lane pending: an AWS bake lane for each of the six kinds, whose Gold is built on AWS since W148 (gold.parcel_zoning and the rest). Its parcel and building lanes bake on AWS since W129 (by_pnu_parcel_bake, by_pnu_building_bake, from gold.parcel_profile and gold.building_profile), and the per-PNU object surfaces, which no lane wrote since root ADR-0274, left the graph; what it still carries is the six kind lanes. The PR that gives the six kinds their AWS bake lanes deletes this job, its script and its Spark change set.",
@@ -73,7 +73,7 @@
   ],
   "assets": [
     {
-      "id": "gold-parcel-zoning-versions",
+      "id": "gold-parcel-zoning",
       "type": "gold_table",
       "title": "필지 용도지역 판정 by-PNU 표(판을 쌓는 표)",
       "description": "필지 용도지역 판정 by-PNU 표를 판을 쌓는 표로(루트 ADR-0193, ADR-0564 §1·§2): PNU 마다 필지 프로필과 같은 용도지역 섹션 문서를 담고, 섹션이 있는 서빙 필지만 행이 있다. 섹션의 행과 문서 SQL 은 필지 프로필과 한 벌(land_section_stage)이다. 바뀐 PNU 의 행만 version_seq·row_state 를 붙여 덧붙이고, 시도마다 커밋한다. 발행기 안의 DuckDB 가 AWS 레인으로 계산한다.",
@@ -83,13 +83,6 @@
         "platforms/foundation-platform/config/r2-connections.contract.json",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_section_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
-      ],
-      "table_name": "gold.parcel_zoning",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.parcel_zoning"
-        }
       ],
       "catalog": "lakekeeper"
     },
@@ -145,7 +138,7 @@
       "description": "필지 레인의 첫 AWS 굽기(넘겨받기)는 지금 묶음이 서빙하는 Basin 의 gold.parcel_panel 를 그 묶음이 반영한 스냅숏으로 읽어 문서마다 달라진 까닭을 맞춘다(루트 ADR-0564 §6-5, W129). 넘겨받기가 끝나면 이 간선과 표는 함께 빠진다."
     },
     {
-      "from": "gold-parcel-zoning-versions",
+      "from": "gold-parcel-zoning",
       "to": "parcel-zoning-by-pnu-section-packs",
       "relation": "feeds",
       "status": "implemented",
@@ -154,7 +147,7 @@
       ]
     },
     {
-      "from": "gold-parcel-price-versions",
+      "from": "gold-parcel-price",
       "to": "parcel-price-by-pnu-section-packs",
       "relation": "feeds",
       "status": "implemented",
@@ -163,7 +156,7 @@
       ]
     },
     {
-      "from": "gold-parcel-characteristics-versions",
+      "from": "gold-parcel-characteristic",
       "to": "parcel-characteristics-by-pnu-section-packs",
       "relation": "feeds",
       "status": "implemented",
@@ -172,7 +165,7 @@
       ]
     },
     {
-      "from": "gold-parcel-forest-ledger-versions",
+      "from": "gold-parcel-forest-ledger",
       "to": "parcel-forest-ledger-by-pnu-section-packs",
       "relation": "feeds",
       "status": "implemented",
@@ -181,7 +174,7 @@
       ]
     },
     {
-      "from": "gold-parcel-transfer-history-versions",
+      "from": "gold-parcel-transfer-history",
       "to": "parcel-transfer-history-by-pnu-section-packs",
       "relation": "feeds",
       "status": "implemented",
@@ -190,7 +183,7 @@
       ]
     },
     {
-      "from": "gold-parcel-land-rights-versions",
+      "from": "gold-parcel-land-right",
       "to": "parcel-land-rights-by-pnu-section-packs",
       "relation": "feeds",
       "status": "implemented",
@@ -210,7 +203,7 @@
     },
     {
       "from": "silver-land-use-plan",
-      "to": "gold-parcel-zoning-versions",
+      "to": "gold-parcel-zoning",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -219,8 +212,8 @@
       "description": "필지의 현재 용도지역 행을 서빙 법정동 코드로 다시 매겨 필지 프로필과 같은 섹션 문서로 접는다(DuckDB, 루트 ADR-0193). 행이 바뀐 PNU 만 다시 짓는다."
     },
     {
-      "from": "silver-parcel-boundaries",
-      "to": "gold-parcel-zoning-versions",
+      "from": "silver-parcel-boundary",
+      "to": "gold-parcel-zoning",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -230,7 +223,7 @@
     },
     {
       "from": "silver-land-use-zone-code",
-      "to": "gold-parcel-zoning-versions",
+      "to": "gold-parcel-zoning",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -239,8 +232,8 @@
       "description": "용도지역 코드의 부모를 따라 앵커를 찾는다. 앵커가 바뀐 코드를 가진 PNU 만 다시 짓는다."
     },
     {
-      "from": "reference-legal-dong-code-change",
-      "to": "gold-parcel-zoning-versions",
+      "from": "silver-legal-dong-code-change",
+      "to": "gold-parcel-zoning",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -321,10 +314,10 @@
       "started_by": "inputs",
       "description": "용도지역 kind Gold as a table of appended row versions (root ADR-0193, ADR-0564 §1·§2; the publisher's build-parcel-zoning-versions through run-gold-versions; land_section_stage::LAND_ZONING): gold.parcel_zoning, the 용도지역 verdicts of inclusion 1·2 of silver.land_use_plan, each zone code resolved to its anchor through silver.land_use_zone_code, folded by the same section SQL the parcel profile composes (one copy, land_section_stage) and kept only on the served parcels that have the section, as the Spark kind build it replaces did. Computed by DuckDB inside the publisher and appended as the keys whose digest changed (a removal marker for a key that left), one commit a 시도. Built on AWS from its inputs' heads, never a shadow (the kind line's gold_table is this table): its first build holds every key, and the verdict is the count of each 시도 against the Spark Gold left in Basin (frozen since 2026-11-26). A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows or served parcels changed.",
       "pipeline_graph_edges": [
-        "silver-land-use-plan-to-gold-parcel-zoning-versions",
-        "silver-parcel-boundaries-to-gold-parcel-zoning-versions",
-        "silver-land-use-zone-code-to-gold-parcel-zoning-versions",
-        "reference-legal-dong-code-change-to-gold-parcel-zoning-versions"
+        "silver-land-use-plan-to-gold-parcel-zoning",
+        "silver-parcel-boundary-to-gold-parcel-zoning",
+        "silver-land-use-zone-code-to-gold-parcel-zoning",
+        "silver-legal-dong-code-change-to-gold-parcel-zoning"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -365,7 +358,7 @@
       "started_by": "inputs",
       "description": "Reflect each new Gold snapshot of gold.parcel_zoning, the 용도지역 kind's table of appended row versions built on AWS (gold_zoning_versions_build, land_section_stage), in R2 by-PNU serving as the parcel-zoning lane's section packs (root ADR-0147, ADR-0193 §9), as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation (root ADR-0274). Its first run is the takeover from the host's packs (root ADR-0564 §6): the contract's first 시도 alone, held by the blocking first_sido_held check, then every shard into the same generation, published whole. The host's by_pnu_serving_bake baked this lane until 2026-11-26 (W129, ADR-0646 PR 6, coordinator 2026-12-16).",
       "pipeline_graph_edges": [
-        "gold-parcel-zoning-versions-to-parcel-zoning-by-pnu-section-packs"
+        "gold-parcel-zoning-to-parcel-zoning-by-pnu-section-packs"
       ],
       "expected_outcome": {
         "changes_within_hours": null,

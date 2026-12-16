@@ -95,7 +95,7 @@ schema:
         description: "the rows with a pnu and those placed by an inferred method do not worsen"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "gold-parcel-regulation-zones-versions"
+    value: "gold-parcel-regulation-zone"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"

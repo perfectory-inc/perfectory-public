@@ -13,13 +13,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "docs/adr/0317-unit-price-vintages-are-stored-as-versions-and-any-vintage-is-rebuilt-exactly.md"
-      ],
-      "table_name": "silver.building_register_apartment_price_versions",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.building_register_apartment_price_versions"
-        }
       ]
     }
   ]

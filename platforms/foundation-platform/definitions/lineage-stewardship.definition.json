@@ -23,7 +23,7 @@
       ]
     },
     {
-      "id": "reference-legal-dong-code-snapshot",
+      "id": "silver-legal-dong-code",
       "type": "silver_table",
       "title": "법정동코드 스냅숏",
       "description": "행정표준코드 법정동코드 전체자료(코드·이름·존재/폐지)를 받은 날마다 쌓는다. 날짜·후속코드가 없는 원천이라 개편은 두 스냅숏의 비교로만 보인다(루트 ADR-0113).",
@@ -31,13 +31,6 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
-      ],
-      "table_name": "silver.legal_dong_code",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.legal_dong_code"
-        }
       ],
       "catalog": "lakekeeper"
     },
@@ -52,17 +45,10 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/vworld-parcel-number-change-history.contract.json"
       ],
-      "table_name": "silver.parcel_number_change_history",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.parcel_number_change_history"
-        }
-      ],
       "catalog": "lakekeeper"
     },
     {
-      "id": "reference-legal-dong-code-change",
+      "id": "silver-legal-dong-code-change",
       "type": "silver_table",
       "title": "법정동 코드 변경 원장",
       "description": "지역 코드(시도·시군구·읍면동·리) 변경의 유일한 정본이다(루트 ADR-0145). 옛 코드 → 새 코드 짝을 근거(날짜·이름 규칙(루트 ADR-0645 §4(b)), 필지 번호 공식 이력, 지번 겹침, 스튜어드)와 함께 쌓는다(ADR-0143, ADR-0144). 허브 내보내기의 시군구 대응표·행정경계 id 의 선행 코드·필지 계보의 동 짝은 모두 이 표의 view 다. 어느 근거로도 정해지지 않은 코드는 스튜어드 목록이나 판단 대기로 남는다.",
@@ -71,13 +57,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_pairs.py",
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_views.py"
-      ],
-      "table_name": "silver.legal_dong_code_change",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.legal_dong_code_change"
-        }
       ],
       "catalog": "lakekeeper"
     },
@@ -93,17 +72,10 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_stewardship_lane.rs"
       ],
-      "table_name": "silver.sigungu_crosswalk",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.sigungu_crosswalk"
-        }
-      ],
       "catalog": "lakekeeper"
     },
     {
-      "id": "reference-legal-dong-code-current",
+      "id": "silver-legal-dong-code-current",
       "type": "silver_table",
       "title": "법정동 코드 오늘 해석",
       "description": "코드 변경 표가 옮기는 코드마다 오늘 효력 있는 코드(사슬 끝까지, 갈라짐·순환은 표시)를 한 번 계산해 둔 표다(SSOT 항목 1). 변경 표의 머리와 실행일(KST)에서 계산하는 현재 표이고(루트 ADR-0656), 변경 표를 쓰는 짝짓기 레인이 커밋과 실행마다 머리나 날이 움직였을 때만 행을 바꾼다.",
@@ -113,13 +85,6 @@
         "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/lakehouse/current_table.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_code_change_stage/code_current.sql",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/current_rows_follow.rs"
-      ],
-      "table_name": "silver.legal_dong_code_current",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.legal_dong_code_current"
-        }
       ],
       "catalog": "lakekeeper"
     },
@@ -135,13 +100,6 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_transfer_relation_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_stewardship_lane.rs"
       ],
-      "table_name": "silver.land_transfer_relation",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.land_transfer_relation"
-        }
-      ],
       "catalog": "lakekeeper"
     },
     {
@@ -154,13 +112,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
       ],
-      "table_name": "silver.parcel_lineage",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.parcel_lineage"
-        }
-      ],
       "catalog": "lakekeeper"
     },
     {
@@ -172,13 +123,6 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
-      ],
-      "table_name": "silver.parcel_lineage_run",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.parcel_lineage_run"
-        }
       ],
       "catalog": "lakekeeper"
     },
@@ -194,19 +138,12 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_stewardship_lane.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_review_queue_versions_build.rs"
       ],
-      "table_name": "gold.lineage_review_queue",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.lineage_review_queue"
-        }
-      ],
       "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
     {
-      "from": "reference-legal-dong-code-snapshot",
+      "from": "silver-legal-dong-code",
       "to": "silver-land-transfer-relation",
       "relation": "validates",
       "status": "implemented",
@@ -217,7 +154,7 @@
       "description": "레인의 계약 단계가 silver.land_transfer_relation 의 지역 규칙(contract_region_codes_paired, 루트 ADR-0609)을 판정하려고 현재 법정동 코드 표(폐지만 남은 코드)를 읽는다. 목록과 권한은 간선에서만 나오므로, 간선이 없으면 lakehouse-query 가 표를 거절해 run 이 실패한다(2026-12-10 lineage_derive b7f652cd)."
     },
     {
-      "from": "reference-legal-dong-code-change",
+      "from": "silver-legal-dong-code-change",
       "to": "silver-land-transfer-relation",
       "relation": "validates",
       "status": "implemented",
@@ -239,7 +176,7 @@
       "description": "계보 도출이 묶음마다 행을 쌓은 뒤 그 실행의 표지를 쓴다. 행이 0이어도 쓴다."
     },
     {
-      "from": "reference-legal-dong-code-change",
+      "from": "silver-legal-dong-code-change",
       "to": "silver-sigungu-crosswalk",
       "relation": "feeds",
       "status": "implemented",
@@ -250,8 +187,8 @@
       "description": "짝짓기 레인이 짝짓기마다 변경 표의 시군구 view(투영)를 빌드 하나로 쓴다(루트 ADR-0635). 같은 투영은 같은 빌드라 다시 쓰지 않는다."
     },
     {
-      "from": "reference-legal-dong-code-change",
-      "to": "reference-legal-dong-code-current",
+      "from": "silver-legal-dong-code-change",
+      "to": "silver-legal-dong-code-current",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -262,7 +199,7 @@
     },
     {
       "from": "source-mois-standard-code",
-      "to": "reference-legal-dong-code-snapshot",
+      "to": "silver-legal-dong-code",
       "relation": "feeds",
       "status": "disabled",
       "via": [
@@ -275,7 +212,7 @@
     },
     {
       "from": "source-code-go-kr",
-      "to": "reference-legal-dong-code-snapshot",
+      "to": "silver-legal-dong-code",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -288,8 +225,8 @@
       "description": "전체 표 응답을 Bronze 에 남기고, 형식이 계약과 같고 표가 줄지 않았을 때만 스냅숏으로 쌓는다."
     },
     {
-      "from": "silver-parcel-boundaries",
-      "to": "reference-legal-dong-code-change",
+      "from": "silver-parcel-boundary",
+      "to": "silver-legal-dong-code-change",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -316,7 +253,7 @@
     },
     {
       "from": "silver-parcel-number-change-history",
-      "to": "reference-legal-dong-code-change",
+      "to": "silver-legal-dong-code-change",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -326,8 +263,8 @@
       "description": "날짜를 읽을 수 있는 모든 해의 공식 짝이(바닥 날짜 없음, 루트 ADR-0645 §4(a)) 날짜·이름 규칙 다음, 지번 단계보다 먼저 정한다: 동 단위 행이 새 코드 하나를 가리키거나, 필지 행이 옛 동의 필지를 모두 새 동 하나로 옮길 때. 공식 짝과 지번 근거가 다르게 정하면 아무것도 쓰지 않고 멈춘다. 표가 행을 가질 때만 켜진다."
     },
     {
-      "from": "reference-legal-dong-code-snapshot",
-      "to": "reference-legal-dong-code-change",
+      "from": "silver-legal-dong-code",
+      "to": "silver-legal-dong-code-change",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -336,7 +273,7 @@
       "description": "폐지 코드는 먼저 같은 날(또는 다음 날) 생성된 코드 중 같은 상위 단위 아래 시도를 뺀 이름이 같은 하나와 짝짓는다. 못 정한 것은 필지 번호 공식 이력, 지번 겹침 순으로 넘기고, 그래도 안 되면 스튜어드 목록으로 간다."
     },
     {
-      "from": "reference-legal-dong-code-change",
+      "from": "silver-legal-dong-code-change",
       "to": "silver-parcel-lineage",
       "relation": "feeds",
       "status": "implemented",
@@ -347,7 +284,7 @@
       "description": "계보는 동·리 짝을 직접 계산하지 않고 변경표에서 읽는다(루트 ADR-0145 §2). 공식 원천의 짝(코드 표 규칙, 30527 동 행)만 읽고 지번 겹침·스튜어드 짝은 세기만 한다(루트 ADR-0645 §4). 변경표는 계보를 증거로 읽지 않는다."
     },
     {
-      "from": "silver-parcel-boundaries",
+      "from": "silver-parcel-boundary",
       "to": "silver-parcel-lineage",
       "relation": "feeds",
       "status": "implemented",
@@ -387,7 +324,7 @@
       "description": "필지고유번호변동연혁(VWorld 30527)의 옛 PNU → 새 PNU 기록은 공식 계보다(parcel_number_change): 동 단위가 아니고, 날짜가 창 안이며(가장 이른 판 쌍은 이력의 처음부터), 두 끝이 모두 1:1 인 기록(루트 ADR-0645 §3). 그 창에 기록이 늦게 더해지면 그 묶음을 다시 도출한다(루트 ADR-0329 §3 개정)."
     },
     {
-      "from": "silver-building-register-titles",
+      "from": "silver-building-register-title",
       "to": "silver-parcel-lineage",
       "relation": "feeds",
       "status": "implemented",
@@ -396,7 +333,7 @@
       ]
     },
     {
-      "from": "reference-legal-dong-code-snapshot",
+      "from": "silver-legal-dong-code",
       "to": "serving-lineage-stewardship",
       "relation": "feeds",
       "status": "implemented",
@@ -408,7 +345,7 @@
     },
     {
       "from": "serving-lineage-stewardship",
-      "to": "reference-legal-dong-code-change",
+      "to": "silver-legal-dong-code-change",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -571,7 +508,7 @@
       "description": "넘겨받기 PR 이 스튜어드 순환의 넘김 파일을 이 표의 현재 행에서 쓰게 하면(판정 equal 뒤, 루트 ADR-0564 §6) 스튜어드 DB 가 이 표를 읽는다. 그때까지 아무도 읽지 않는 그림자다."
     },
     {
-      "from": "reference-legal-dong-code-current",
+      "from": "silver-legal-dong-code-current",
       "to": "gold-place-id-bridge",
       "relation": "feeds",
       "status": "planned",
@@ -597,10 +534,10 @@
       "description": "The parcel lineage on AWS (root ADR-0635, coordinator 2026-12-03): the publisher's run-lineage-stewardship with STEPS=lineage builds silver.land_transfer_relation (the relation lines of the land transfer history, root ADR-0645 §2) when the history or its rules moved, derives silver.parcel_lineage per sido group within its deadline from the official links alone (rules v3, root ADR-0645 §3), folds the steward decisions into it, and builds gold.lineage_review_queue, loading the steward database when the queue took a commit. Split from lineage_stewardship because the relation build reads silver.land_transfer_history and the queue silver.real_transaction, tables of later switches: one lane reads one catalog. Paused until those switches.",
       "pipeline_graph_edges": [
         "silver-land-transfer-history-to-silver-land-transfer-relation",
-        "reference-legal-dong-code-snapshot-to-silver-land-transfer-relation",
-        "reference-legal-dong-code-change-to-silver-land-transfer-relation",
-        "silver-parcel-boundaries-to-silver-parcel-lineage",
-        "reference-legal-dong-code-change-to-silver-parcel-lineage",
+        "silver-legal-dong-code-to-silver-land-transfer-relation",
+        "silver-legal-dong-code-change-to-silver-land-transfer-relation",
+        "silver-parcel-boundary-to-silver-parcel-lineage",
+        "silver-legal-dong-code-change-to-silver-parcel-lineage",
         "silver-land-transfer-relation-to-silver-parcel-lineage",
         "silver-parcel-number-change-history-to-silver-parcel-lineage",
         "serving-lineage-stewardship-to-silver-parcel-lineage",
@@ -631,11 +568,11 @@
       "started_by": "inputs",
       "description": "Parcel lineage stewardship cycle: fold steward decisions, then build the review queue (root ADR-0115) as gold.lineage_review_queue with the publisher's DuckDB (build-lineage-review-queue-versions at its inputs' heads: only the items that changed are appended) and load the steward database from the handoff it writes, one per unit, from the table's current rows, when the queue changed or the database never took it (root ADR-0564 §6-9, the queue's takeover; the Spark jobs lineage_review_queue_to_gold and place_reference_queue_to_gold are gone). First it loads any pending 필지고유번호변동연혁 handoff into silver.parcel_number_change_history (root ADR-0144 §4), then loads and pairs any pending legal-dong code handoff (root ADR-0143), reading the official links of the pairing window once that table holds rows: the snapshot into silver.legal_dong_code, the changes into silver.legal_dong_code_change (the one record of region code changes, root ADR-0145), and the crosswalk projection the hub exports read, a view of that table; a failure there fails the run before lineage starts. Then it derives silver.parcel_lineage (root ADR-0113 §1): for each consecutive pair of the parcel editions the source contract holds, once per sido group (parcel_lineage_scheduled.py), skipping groups already held and starting none after FOUNDATION_LINEAGE_DERIVE_DEADLINE_MINUTES (60), so a backlog spreads over the next runs.",
       "pipeline_graph_edges": [
-        "reference-legal-dong-code-snapshot-to-reference-legal-dong-code-change",
-        "silver-parcel-boundaries-to-reference-legal-dong-code-change",
-        "silver-parcel-number-change-history-to-reference-legal-dong-code-change",
-        "reference-legal-dong-code-change-to-silver-sigungu-crosswalk",
-        "reference-legal-dong-code-change-to-reference-legal-dong-code-current"
+        "silver-legal-dong-code-to-silver-legal-dong-code-change",
+        "silver-parcel-boundary-to-silver-legal-dong-code-change",
+        "silver-parcel-number-change-history-to-silver-legal-dong-code-change",
+        "silver-legal-dong-code-change-to-silver-sigungu-crosswalk",
+        "silver-legal-dong-code-change-to-silver-legal-dong-code-current"
       ],
       "expected_outcome": {
         "changes_within_hours": null,

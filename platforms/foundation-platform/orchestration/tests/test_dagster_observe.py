@@ -434,7 +434,7 @@ class CodeLocationTest(unittest.TestCase):
         self.assertEqual(len({spec.key for spec in assets}), len(graph["nodes"]))
         groups = observe_assets.asset_groups()
         self.assertEqual({spec.metadata["pipeline_graph_node"]: spec.group_name for spec in assets}, groups)
-        self.assertEqual(groups["gold-unit-price-panel"], "gold_unit_price_rebuild")
+        self.assertEqual(groups["gold-unit-price"], "gold_unit_price_rebuild")
 
     def test_a_ledger_its_collector_schedules_from_is_feedback_and_any_other_cycle_is_refused(self):
         import observe_assets
@@ -495,7 +495,7 @@ class CodeLocationTest(unittest.TestCase):
         with self.assertRaisesRegex(observe_assets.job_specs.JobListError, "nodes"):
             asset_checks.build(graph, {"g": [{"asset": "no-such-node", "check": "rows_valid_per_sido", "blocking": False}]})
         with self.assertRaisesRegex(observe_assets.job_specs.JobListError, "implements"):
-            asset_checks.build(graph, {"g": [{"asset": "gold-unit-price-panel", "check": "no_such", "blocking": True}]})
+            asset_checks.build(graph, {"g": [{"asset": "gold-unit-price", "check": "no_such", "blocking": True}]})
         # An acceptance gate's check is where the gate list names it (root ADR-0647, addendum on stage 5).
         with self.assertRaisesRegex(observe_assets.job_specs.JobListError, "acceptance gate's"):
             asset_checks.build(graph, {"g": [{"asset": "silver-real-transaction", "check": "parcel_source_resolution",

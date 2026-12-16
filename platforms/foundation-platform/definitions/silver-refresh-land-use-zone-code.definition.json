@@ -13,13 +13,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
       ],
-      "table_name": "silver.land_use_zone_code",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.land_use_zone_code"
-        }
-      ],
       "catalog": "lakekeeper"
     }
   ],
@@ -39,7 +32,7 @@
       "description": "코드 사전의 계층을 그대로 읽는다."
     },
     {
-      "from": "reference-legal-dong-code-snapshot",
+      "from": "silver-legal-dong-code",
       "to": "silver-land-use-zone-code",
       "relation": "feeds",
       "status": "implemented",
@@ -49,7 +42,7 @@
       "description": "The load reads silver.legal_dong_code at its pinned snapshot: it its release covers the code list's 시도 (a read only its code named until W109f; the run's table list now refuses a read no edge names, root ADR-0624 A1)."
     },
     {
-      "from": "reference-legal-dong-code-change",
+      "from": "silver-legal-dong-code-change",
       "to": "silver-land-use-zone-code",
       "relation": "feeds",
       "status": "implemented",
@@ -67,8 +60,8 @@
       "description": "Silver refresh of the 용도지역 코드표 lane `land-use-zone-code` (root ADR-0169 ③): pick the newest national object, read from the ZIP members measured beside the Bronze ledger, and, unless silver.land_use_zone_code already records it or a newer one (`unchanged`), export each object, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed keys' rows and a removal marker per vanished key (lane contract compare.content_columns; root ADR-0311, ADR-0318), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback (root ADR-0171). Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit (root ADR-0599, ADR-0605).",
       "pipeline_graph_edges": [
         "source-vworld-dataset-to-silver-land-use-zone-code",
-        "reference-legal-dong-code-snapshot-to-silver-land-use-zone-code",
-        "reference-legal-dong-code-change-to-silver-land-use-zone-code"
+        "silver-legal-dong-code-to-silver-land-use-zone-code",
+        "silver-legal-dong-code-change-to-silver-land-use-zone-code"
       ],
       "expected_outcome": {
         "changes_within_hours": null,

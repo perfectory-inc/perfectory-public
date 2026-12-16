@@ -256,7 +256,7 @@ class TheGuardRefuses(unittest.TestCase):
         jobs = copy.deepcopy(real_jobs())
         gold = {**copy.deepcopy(next(job for job in jobs["jobs"] if job["id"] == "gold_unit_price_rebuild")),
                 "id": "gold_parcel_factories_rebuild", "enabled": False,
-                "pipeline_graph_edges": ["silver-airport-to-gold-parcel-nearby-versions"]}
+                "pipeline_graph_edges": ["silver-airport-to-gold-parcel-nearby-facility"]}
         jobs["jobs"].append(gold)
         loader = next(job for job in jobs["aws_jobs"] if job["id"] == "data_go_kr_file_data")
         jobs["aws_jobs"].remove(loader)
@@ -276,7 +276,7 @@ class TheGuardRefuses(unittest.TestCase):
         jobs = copy.deepcopy(real_jobs())
         gold = {**copy.deepcopy(next(job for job in jobs["jobs"] if job["id"] == "gold_unit_price_rebuild")),
                 "id": "gold_parcel_real_transaction_rebuild", "enabled": False,
-                "pipeline_graph_edges": ["silver-land-ownership-to-gold-parcel-real-transaction-versions"]}
+                "pipeline_graph_edges": ["silver-land-ownership-to-gold-parcel-real-transaction"]}
         jobs["jobs"].append(gold)
         loader = next(job for job in jobs["aws_jobs"] if job["id"] == "silver_refresh_land_ownership")
         jobs["aws_jobs"].remove(loader)

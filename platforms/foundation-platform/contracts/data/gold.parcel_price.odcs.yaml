@@ -103,7 +103,7 @@ schema:
         description: "the rows with a place_id and those placed by an inferred method do not worsen"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "gold-parcel-price-versions"
+    value: "gold-parcel-price"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"

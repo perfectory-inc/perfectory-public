@@ -37,10 +37,12 @@ def recorded(state, table):
 
 def declared_check(table, definitions):
     """The 시도 the check declared on `table` names, or None when no definition declares one."""
+    # A table node is named after its table (scripts/catalog/declared_definitions.py table_ids).
+    node = table.replace(".", "-").replace("_", "-")
     for definition in definitions:
-        assets = {asset["id"]: asset.get("table_name") for asset in definition.get("assets", [])}
+        assets = {asset["id"] for asset in definition.get("assets", [])}
         for check in definition.get("asset_checks", []):
-            if check["check"] == CHECK and assets.get(check["asset"]) == table:
+            if check["check"] == CHECK and check["asset"] == node and node in assets:
                 if "sido" not in check:
                     raise ValueError(f"{CHECK} on {check['asset']} names no sido: a verdict compares the one it names")
                 return check["sido"]

@@ -103,7 +103,7 @@ schema:
         description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "silver-court-auction-case-document-read"
+    value: "silver-court-auction-case-document-fetch-attempt"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"

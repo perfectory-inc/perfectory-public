@@ -10,7 +10,7 @@
       "description": "VWorld cadastral parcel editions (연속지적도, MK/30563; root ADR-0148): check the provider's newest edition against the source contract (vworld-parcel-source-objects.json); when it is new, collect its directly downloadable files into Bronze, measure each ZIP's members by ranged read, and propose the contract entry. No Spark: the Silver load runs from a release whose contract holds the edition (runbook vworld-parcel-editions.md). Exit 3 means an edition awaits the contract, not a fault: the job posts 'new edition waiting for contract entry' itself, and is not retried (a retry would only download and propose the same edition again).",
       "pipeline_graph_edges": [
         "vworld-parcel-edition-collection-to-source-vworld-dataset",
-        "source-vworld-dataset-to-silver-parcel-boundaries"
+        "source-vworld-dataset-to-silver-parcel-boundary"
       ],
       "expected_outcome": {
         "changes_within_hours": 1104,
@@ -23,9 +23,9 @@
       "started_by": "inputs",
       "description": "Silver load of the 연속지적도 parcel boundaries (root ADR-0635 §3, P5 #1864): the publisher's run-parcel-boundaries-silver reads the editions the collector accepted (control/parcel-editions/accepted/ laid over the source contract), converts each owed (edition, sido) ZIP with range requests and commits each sido once. The collector (vworld_parcel_edition) only collects and accepts; this was the runbook's hand step.",
       "pipeline_graph_edges": [
-        "source-vworld-dataset-to-silver-parcel-boundaries",
-        "reference-legal-dong-code-snapshot-to-silver-parcel-boundaries",
-        "reference-legal-dong-code-change-to-silver-parcel-boundaries"
+        "source-vworld-dataset-to-silver-parcel-boundary",
+        "silver-legal-dong-code-to-silver-parcel-boundary",
+        "silver-legal-dong-code-change-to-silver-parcel-boundary"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -47,7 +47,7 @@
       "surface_kind": "scheduler"
     },
     {
-      "id": "silver-parcel-boundaries",
+      "id": "silver-parcel-boundary",
       "type": "silver_table",
       "title": "필지 경계",
       "description": "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다.",
@@ -56,20 +56,13 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
       ],
-      "table_name": "silver.parcel_boundary",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.parcel_boundary"
-        }
-      ],
       "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
     {
-      "from": "reference-legal-dong-code-snapshot",
-      "to": "silver-parcel-boundaries",
+      "from": "silver-legal-dong-code",
+      "to": "silver-parcel-boundary",
       "relation": "validates",
       "status": "implemented",
       "via": [
@@ -79,8 +72,8 @@
       "description": "레인의 계약 단계가 silver.parcel_boundary 의 지역 규칙(contract_region_codes_paired, 루트 ADR-0609)을 판정하려고 현재 법정동 코드 표(폐지만 남은 코드)를 읽는다. 목록과 권한은 간선에서만 나오므로, 간선이 없으면 lakehouse-query 가 표를 거절해 run 이 실패한다(2026-12-10 lineage_derive b7f652cd)."
     },
     {
-      "from": "reference-legal-dong-code-change",
-      "to": "silver-parcel-boundaries",
+      "from": "silver-legal-dong-code-change",
+      "to": "silver-parcel-boundary",
       "relation": "validates",
       "status": "implemented",
       "via": [
@@ -103,7 +96,7 @@
     },
     {
       "from": "source-vworld-dataset",
-      "to": "silver-parcel-boundaries",
+      "to": "silver-parcel-boundary",
       "relation": "feeds",
       "status": "implemented",
       "via": [

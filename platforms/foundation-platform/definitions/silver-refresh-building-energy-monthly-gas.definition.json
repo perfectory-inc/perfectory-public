@@ -14,13 +14,6 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/hub-building-energy-monthly-gas-source-objects.json",
         "docs/adr/0396-monthly-building-energy-lands-in-silver-one-usage-month-per-release.md"
       ],
-      "table_name": "silver.building_energy_monthly_gas",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.building_energy_monthly_gas"
-        }
-      ],
       "catalog": "lakekeeper"
     }
   ],
@@ -41,7 +34,7 @@
       "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; a retired legal-dong code reaches its place through the one place-id bridge (root ADR-0646), not a rule of each consumer (ADR-0396)"
     },
     {
-      "from": "reference-legal-dong-code-change",
+      "from": "silver-legal-dong-code-change",
       "to": "silver-building-energy-monthly-gas",
       "relation": "feeds",
       "status": "implemented",
@@ -61,7 +54,7 @@
       "description": "The export composes each PNU through the newest build of silver.sigungu_crosswalk, read at its head (root ADR-0635)."
     },
     {
-      "from": "reference-legal-dong-code-snapshot",
+      "from": "silver-legal-dong-code",
       "to": "silver-building-energy-monthly-gas",
       "relation": "feeds",
       "status": "implemented",
@@ -79,9 +72,9 @@
       "description": "Silver refresh of the 월별 가스 lane `building-energy-monthly-gas` (root ADR-0169 ②, ADR-0396): every Bronze object is a release of one usage month; load the first object, oldest ledger month first, whose parts silver.building_energy_monthly_gas does not record yet (`unchanged` when every one is), compare, in the publisher's DuckDB, only that usage month's bucket with the table's current rows and append to main the rows of the 지번 whose month changed and a removal marker per 지번 that month no longer holds (compare.bucket_scope release; root ADR-0318), and read it back (`changed`). One release per run is the cap: a month is 1.46M rows, a hub part lane's monthly size. Started when a source_sweep run lands new files, and daily as the fallback (root ADR-0171). Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit (root ADR-0599, ADR-0605).",
       "pipeline_graph_edges": [
         "source-building-hub-bulk-to-silver-building-energy-monthly-gas",
-        "reference-legal-dong-code-change-to-silver-building-energy-monthly-gas",
+        "silver-legal-dong-code-change-to-silver-building-energy-monthly-gas",
         "silver-sigungu-crosswalk-to-silver-building-energy-monthly-gas",
-        "reference-legal-dong-code-snapshot-to-silver-building-energy-monthly-gas"
+        "silver-legal-dong-code-to-silver-building-energy-monthly-gas"
       ],
       "expected_outcome": {
         "changes_within_hours": null,

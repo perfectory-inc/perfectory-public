@@ -53,7 +53,7 @@ def exempt_an_engine_placed_source(graph: dict) -> None:
 
 def drop_place_id_bridge_edge(graph: dict) -> None:
     """A parcel source Gold stops reading the place-id bridge (root ADR-0483)."""
-    graph["edges"] = [e for e in graph["edges"] if e["id"] != "gold-place-id-bridge-to-gold-parcel-court-auction-versions"]
+    graph["edges"] = [e for e in graph["edges"] if e["id"] != "gold-place-id-bridge-to-gold-parcel-court-auction"]
 
 
 def main() -> None:

@@ -226,7 +226,7 @@ schema:
         description: "the rows with a pnu and those placed by an inferred method do not worsen"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "silver-building-register-unit-areas"
+    value: "silver-building-register-unit-area"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"

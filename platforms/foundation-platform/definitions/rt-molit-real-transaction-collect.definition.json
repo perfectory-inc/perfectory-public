@@ -14,13 +14,6 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/rt-molit-real-transaction.contract.json"
       ],
-      "table_name": "silver.real_transaction",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.real_transaction"
-        }
-      ],
       "catalog": "lakekeeper"
     }
   ],

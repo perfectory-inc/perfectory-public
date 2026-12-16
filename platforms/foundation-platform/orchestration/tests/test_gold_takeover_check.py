@@ -21,8 +21,8 @@ SPEC.loader.exec_module(check)
 
 TABLE = "gold.parcel_register_master"
 DEFINITION = {
-    "assets": [{"id": "gold-parcel-register-masters-versions", "table_name": TABLE}],
-    "asset_checks": [{"asset": "gold-parcel-register-masters-versions", "check": "takeover_equal",
+    "assets": [{"id": "gold-parcel-register-master"}],
+    "asset_checks": [{"asset": "gold-parcel-register-master", "check": "takeover_equal",
                       "blocking": True, "sido": "11"}],
 }
 EQUAL = {"reference_rows": 9, "same": 9, "different": 0, "only_reference": 0, "only_candidate": 0,
@@ -64,9 +64,9 @@ class Declared(unittest.TestCase):
     def test_a_run_that_built_two_tables_judges_each_its_own_way(self):
         # The place-id lane builds the registry and the bridge in one run (root ADR-0564 §6-9).
         other = "gold.parcel_demolition"
-        definition = {"assets": DEFINITION["assets"] + [{"id": "other", "table_name": other}],
+        definition = {"assets": DEFINITION["assets"] + [{"id": "gold-parcel-demolition"}],
                       "asset_checks": DEFINITION["asset_checks"] + [
-                          {"asset": "other", "check": "takeover_equal", "blocking": True, "sido": "41"}]}
+                          {"asset": "gold-parcel-demolition", "check": "takeover_equal", "blocking": True, "sido": "41"}]}
         both = run(tables=[TABLE, other])
         self.assertEqual(check.declared(both, [definition], {}), [(TABLE, "11"), (other, "41")])
         kept = run("unchanged", tables=[TABLE, other])

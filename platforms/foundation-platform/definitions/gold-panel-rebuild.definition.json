@@ -49,12 +49,12 @@
       "priority_class": "publish",
       "retries": 0,
       "pipeline_graph_edges": [
-        "silver-building-register-titles-to-gold-building-panel",
-        "silver-building-register-floors-to-gold-building-panel",
-        "silver-building-register-units-to-gold-building-panel",
-        "silver-building-register-unit-areas-to-gold-building-panel",
+        "silver-building-register-title-to-gold-building-panel",
+        "silver-building-register-floor-to-gold-building-panel",
+        "silver-building-register-unit-to-gold-building-panel",
+        "silver-building-register-unit-area-to-gold-building-panel",
         "silver-unit-official-price-to-gold-building-panel",
-        "silver-parcel-boundaries-to-gold-parcel-panel",
+        "silver-parcel-boundary-to-gold-parcel-panel",
         "silver-land-use-plan-to-gold-parcel-panel",
         "silver-land-use-zone-code-to-gold-parcel-panel",
         "silver-land-individual-price-to-gold-parcel-panel",
@@ -62,8 +62,8 @@
         "silver-land-forest-ledger-to-gold-parcel-panel",
         "silver-land-transfer-history-to-gold-parcel-panel",
         "silver-land-right-registration-to-gold-parcel-panel",
-        "reference-legal-dong-code-change-to-gold-parcel-panel",
-        "reference-legal-dong-code-snapshot-to-gold-parcel-panel",
+        "silver-legal-dong-code-change-to-gold-parcel-panel",
+        "silver-legal-dong-code-to-gold-parcel-panel",
         "silver-parcel-lineage-to-gold-parcel-panel"
       ],
       "enabled": false,
@@ -116,7 +116,7 @@
       "priority_weight": 3,
       "retries": 0,
       "pipeline_graph_edges": [
-        "silver-parcel-boundaries-to-gold-parcel-profile",
+        "silver-parcel-boundary-to-gold-parcel-profile",
         "silver-land-use-plan-to-gold-parcel-profile",
         "silver-land-use-zone-code-to-gold-parcel-profile",
         "silver-land-individual-price-to-gold-parcel-profile",
@@ -124,8 +124,8 @@
         "silver-land-forest-ledger-to-gold-parcel-profile",
         "silver-land-transfer-history-to-gold-parcel-profile",
         "silver-land-right-registration-to-gold-parcel-profile",
-        "reference-legal-dong-code-change-to-gold-parcel-profile",
-        "reference-legal-dong-code-snapshot-to-gold-parcel-profile",
+        "silver-legal-dong-code-change-to-gold-parcel-profile",
+        "silver-legal-dong-code-to-gold-parcel-profile",
         "gold-place-id-bridge-to-gold-parcel-profile"
       ],
       "enabled": false,
@@ -145,13 +145,13 @@
       "started_by": "inputs",
       "description": "Building panel Gold as a table of appended row versions, the building profile (root ADR-0100, ADR-0646 PR 4a, W138; the owner's word of 12-10, as the parcel profile): gold.building_profile, computed by DuckDB inside the publisher (the publisher's build-building-profile-versions through run-gold-versions; building_profile_stage::BUILDING_PROFILE) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. It reads the titles, floors, units, unit areas and unit prices once, nationally, by their contracts' current rows, places every unit under its building's PNU by the shared placing rule (building_unit_placement, the unit price lane's), and folds each PNU's buildings and unlinked units as the Spark building_panel_silver_to_gold does: the PNU is the source's own (root ADR-0646: no sigungu crosswalk), so a merged 시도's register lands under its own code. Every run builds every PNU (any input moves every document), and appends the ones that changed. Built on AWS from its inputs' heads, never a shadow (Serves::Table): its first build holds every key, and the verdict is the T17 compare of one 시도 against the Spark gold.building_panel left in Basin. The building lane's bake still reads that Spark table until it moves (W129).",
       "pipeline_graph_edges": [
-        "silver-parcel-boundaries-to-gold-building-profile",
-        "silver-building-register-titles-to-gold-building-profile",
-        "silver-building-register-floors-to-gold-building-profile",
-        "silver-building-register-units-to-gold-building-profile",
-        "silver-building-register-unit-areas-to-gold-building-profile",
+        "silver-parcel-boundary-to-gold-building-profile",
+        "silver-building-register-title-to-gold-building-profile",
+        "silver-building-register-floor-to-gold-building-profile",
+        "silver-building-register-unit-to-gold-building-profile",
+        "silver-building-register-unit-area-to-gold-building-profile",
         "silver-unit-official-price-to-gold-building-profile",
-        "reference-legal-dong-code-change-to-gold-building-profile"
+        "silver-legal-dong-code-change-to-gold-building-profile"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -170,13 +170,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/building_panel_silver_to_gold.py"
-      ],
-      "table_name": "gold.building_panel",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.building_panel"
-        }
       ]
     },
     {
@@ -190,13 +183,6 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_profile_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "table_name": "gold.building_profile",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.building_profile"
-        }
-      ],
       "catalog": "lakekeeper"
     },
     {
@@ -209,13 +195,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_panel_silver_to_gold.py"
-      ],
-      "table_name": "gold.parcel_panel",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.parcel_panel"
-        }
       ]
     },
     {
@@ -229,19 +208,12 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "table_name": "gold.parcel_profile",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.parcel_profile"
-        }
-      ],
       "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
     {
-      "from": "silver-building-register-titles",
+      "from": "silver-building-register-title",
       "to": "gold-building-panel",
       "relation": "feeds",
       "status": "implemented",
@@ -250,7 +222,7 @@
       ]
     },
     {
-      "from": "silver-building-register-floors",
+      "from": "silver-building-register-floor",
       "to": "gold-building-panel",
       "relation": "feeds",
       "status": "implemented",
@@ -259,7 +231,7 @@
       ]
     },
     {
-      "from": "silver-building-register-units",
+      "from": "silver-building-register-unit",
       "to": "gold-building-panel",
       "relation": "feeds",
       "status": "implemented",
@@ -268,7 +240,7 @@
       ]
     },
     {
-      "from": "silver-building-register-unit-areas",
+      "from": "silver-building-register-unit-area",
       "to": "gold-building-panel",
       "relation": "feeds",
       "status": "implemented",
@@ -286,7 +258,7 @@
       ]
     },
     {
-      "from": "silver-parcel-boundaries",
+      "from": "silver-parcel-boundary",
       "to": "gold-building-profile",
       "relation": "feeds",
       "status": "implemented",
@@ -296,7 +268,7 @@
       "description": "서빙 필지와 그 시도를 읽어 문서를 시도마다 나눈다."
     },
     {
-      "from": "silver-building-register-titles",
+      "from": "silver-building-register-title",
       "to": "gold-building-profile",
       "relation": "feeds",
       "status": "implemented",
@@ -306,7 +278,7 @@
       "description": "표제부의 현재 행: 건물 하나가 문서의 건물 하나다. PNU 는 원천 시군구·법정동·번지 그대로 짓는다."
     },
     {
-      "from": "silver-building-register-floors",
+      "from": "silver-building-register-floor",
       "to": "gold-building-profile",
       "relation": "feeds",
       "status": "implemented",
@@ -316,7 +288,7 @@
       "description": "층별개요의 가장 새 판: 건물의 층과 옥탑을 단다."
     },
     {
-      "from": "silver-building-register-units",
+      "from": "silver-building-register-unit",
       "to": "gold-building-profile",
       "relation": "feeds",
       "status": "implemented",
@@ -326,7 +298,7 @@
       "description": "전유부의 현재 행: 호를 공시가격 레인과 같은 놓기 규칙으로 건물의 PNU 아래 놓는다."
     },
     {
-      "from": "silver-building-register-unit-areas",
+      "from": "silver-building-register-unit-area",
       "to": "gold-building-profile",
       "relation": "feeds",
       "status": "implemented",
@@ -346,7 +318,7 @@
       "description": "공동주택가격의 현재 행: 호의 공시가격을 단다."
     },
     {
-      "from": "reference-legal-dong-code-change",
+      "from": "silver-legal-dong-code-change",
       "to": "gold-building-profile",
       "relation": "feeds",
       "status": "implemented",
@@ -366,7 +338,7 @@
       "description": "건물 레인의 AWS 굽기(by_pnu_building_bake, run-by-pnu-bake)가 이 표의 현재 행을 PNU 묶음으로 굽는다(W129). 첫 실행은 호스트가 gold.building_panel 에서 구운 묶음을 넘겨받는 전량 굽기다."
     },
     {
-      "from": "silver-parcel-boundaries",
+      "from": "silver-parcel-boundary",
       "to": "gold-parcel-panel",
       "relation": "feeds",
       "status": "implemented",
@@ -438,7 +410,7 @@
       ]
     },
     {
-      "from": "reference-legal-dong-code-change",
+      "from": "silver-legal-dong-code-change",
       "to": "gold-parcel-panel",
       "relation": "feeds",
       "status": "implemented",
@@ -449,7 +421,7 @@
       "description": "Silver 레인이 제 판의 코드로, 지도가 served 필지판의 코드로 PNU 를 쓰므로 1:1 로 번호만 바뀐 동·리는 served 판의 코드로 읽는다(2026-10-16: 시도 12 의 대지권이 202606 판의 29·46 과 맞지 않아 빠졌다). 분할·통합은 필지 계보(ADR-0113)의 몫이다."
     },
     {
-      "from": "reference-legal-dong-code-snapshot",
+      "from": "silver-legal-dong-code",
       "to": "gold-parcel-panel",
       "relation": "feeds",
       "status": "implemented",
@@ -480,7 +452,7 @@
       "description": "속성을 parcel_id 로 붙이고 스냅숏마다 ID 목록·연결 파일·변경 내역을 낸다(루트 ADR-0113 6·8항)."
     },
     {
-      "from": "silver-parcel-boundaries",
+      "from": "silver-parcel-boundary",
       "to": "gold-parcel-profile",
       "relation": "feeds",
       "status": "implemented",
@@ -560,7 +532,7 @@
       "description": "(권리 일련번호, 동, 층, 호, 실)마다 한 항목, 앞 200 개와 전체 수를 접는다."
     },
     {
-      "from": "reference-legal-dong-code-change",
+      "from": "silver-legal-dong-code-change",
       "to": "gold-parcel-profile",
       "relation": "feeds",
       "status": "implemented",
@@ -570,7 +542,7 @@
       "description": "재편으로 바뀐 코드의 행을 서빙 코드로 읽는다(루트 ADR-0329 §3). 이 표가 바뀌면 모든 PNU 를 다시 짓는다."
     },
     {
-      "from": "reference-legal-dong-code-snapshot",
+      "from": "silver-legal-dong-code",
       "to": "gold-parcel-profile",
       "relation": "feeds",
       "status": "implemented",

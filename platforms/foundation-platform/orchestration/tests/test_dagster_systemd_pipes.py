@@ -238,7 +238,7 @@ class AJobDagsterRunsTest(unittest.TestCase):
         import observe_assets
 
         real = asset_checks.definitions
-        shadow = {"asset": "gold-parcel-ownership-versions", "check": "takeover_equal", "blocking": True,
+        shadow = {"asset": "gold-parcel-ownership", "check": "takeover_equal", "blocking": True,
                   "sido": "41", "reads": ["silver-land-ownership"]}
         patcher = mock.patch.object(asset_checks, "definitions", lambda: {**real(), "synthetic-shadow": [shadow]})
         patcher.start()
@@ -402,9 +402,9 @@ class AJobDagsterRunsTest(unittest.TestCase):
         unit = util.module_from_spec(spec)
         spec.loader.exec_module(unit)
         keys = observe_assets.node_keys(observe_assets.contracts()[1])
-        for node, table in (("gold-parcel-register-masters-versions", "gold.parcel_register_master"),
-                            ("gold-parcel-demolitions-versions", "gold.parcel_demolition"),
-                            ("gold-parcel-energy-versions", "gold.parcel_energy_use")):
+        for node, table in (("gold-parcel-register-master", "gold.parcel_register_master"),
+                            ("gold-parcel-demolition", "gold.parcel_demolition"),
+                            ("gold-parcel-energy-use", "gold.parcel_energy_use")):
             with self.subTest(node=node):
                 params = unit.report(table, "41", 0, {}, {})["params"]
                 self.assertEqual(params["asset_key"], keys[node].to_user_string())

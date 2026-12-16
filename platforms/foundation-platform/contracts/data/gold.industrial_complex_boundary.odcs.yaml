@@ -103,7 +103,7 @@ schema:
         description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "gold-industrial-complex-boundary-served-versions"
+    value: "gold-industrial-complex-boundary"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"

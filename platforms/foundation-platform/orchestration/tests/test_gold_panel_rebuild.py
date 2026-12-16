@@ -540,11 +540,11 @@ class Registration(unittest.TestCase):
         jobs = {job["id"]: job for job in json.loads(job_specs.JOBS.read_text(encoding="utf-8"))["jobs"]}
         job = jobs["gold_unit_price_rebuild"]
         self.assertEqual(set(job["pipeline_graph_edges"]),
-                         {edge["id"] for edge in graph["edges"] if edge["to"] == "gold-unit-price-panel"})
-        self.assertIn("gold-building-panel-to-gold-unit-price-panel", job["pipeline_graph_edges"])
+                         {edge["id"] for edge in graph["edges"] if edge["to"] == "gold-unit-price"})
+        self.assertIn("gold-building-panel-to-gold-unit-price", job["pipeline_graph_edges"])
         self.assertEqual((job["started_by"], job["pool"], job.get("pool_slots"), job["retries"]), ("inputs", "spark", None, 0))
         self.assertLess(job["priority_weight"], jobs["gold_panel_rebuild"]["priority_weight"])
-        self.assertEqual(job_specs.writer_of("gold-unit-price-panel"), "gold_unit_price_rebuild")
+        self.assertEqual(job_specs.writer_of("gold-unit-price"), "gold_unit_price_rebuild")
         self.assertIn("gold_panel_rebuild", {spec.job_id: spec for spec in job_specs.load_specs()}["gold_unit_price_rebuild"].producers)
         unit = job_specs.service_unit_text(job["systemd_service"])
         self.assertIn("gold-panel-rebuild.sh unit-price", unit)

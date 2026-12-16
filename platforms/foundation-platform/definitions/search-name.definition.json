@@ -9,11 +9,11 @@
       "started_by": "inputs",
       "description": "The names text search serves (root ADR-0657 §1, ADR-0655 E6; publisher build-search-name-versions through run-gold-versions): gold.search_name, one row a name — each industrial complex with the words said for it, each 법정동 of the newest code list at its level, each company of the factories' Gold on its parcel with its place id — and the centre of its served boundary, each source read at its pin by its contract's current rows. DuckDB inside the publisher builds the whole table in one pass and the shared whole-table build appends the names whose digest moved and a removal marker for a name that left, one commit. Its one reader is the search index's sync (root ADR-0657 §2).",
       "pipeline_graph_edges": [
-        "gold-complex-catalog-versions-to-gold-search-name",
-        "gold-industrial-complex-boundary-served-versions-to-gold-search-name",
-        "gold-administrative-boundary-served-versions-to-gold-search-name",
-        "reference-legal-dong-code-snapshot-to-gold-search-name",
-        "gold-parcel-factories-versions-to-gold-search-name"
+        "gold-industrial-complex-profile-to-gold-search-name",
+        "gold-industrial-complex-boundary-to-gold-search-name",
+        "gold-administrative-boundary-to-gold-search-name",
+        "silver-legal-dong-code-to-gold-search-name",
+        "gold-parcel-factory-to-gold-search-name"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -32,13 +32,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/search_name_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
-      ],
-      "table_name": "gold.search_name",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.search_name"
-        }
       ],
       "catalog": "lakekeeper"
     },
@@ -59,7 +52,7 @@
   ],
   "dependencies": [
     {
-      "from": "gold-complex-catalog-versions",
+      "from": "gold-industrial-complex-profile",
       "to": "gold-search-name",
       "relation": "feeds",
       "status": "implemented",
@@ -69,7 +62,7 @@
       "description": "산단마다 현재 행의 이름·시도·시군구(현재 코드)를 이름 한 줄로 읽는다. 이름이 산업단지로 끝나면 공단·산단으로 부르는 말을 별칭으로 더한다."
     },
     {
-      "from": "gold-industrial-complex-boundary-served-versions",
+      "from": "gold-industrial-complex-boundary",
       "to": "gold-search-name",
       "relation": "feeds",
       "status": "implemented",
@@ -79,7 +72,7 @@
       "description": "산단 경계의 현재 행 중심점을 그 산단 이름의 좌표로 쓴다."
     },
     {
-      "from": "gold-administrative-boundary-served-versions",
+      "from": "gold-administrative-boundary",
       "to": "gold-search-name",
       "relation": "feeds",
       "status": "implemented",
@@ -89,7 +82,7 @@
       "description": "시도·시군구·읍면동 경계의 현재 행 중심점을 그 법정동 이름의 좌표로 쓴다(리는 그 읍면동의 중심)."
     },
     {
-      "from": "reference-legal-dong-code-snapshot",
+      "from": "silver-legal-dong-code",
       "to": "gold-search-name",
       "relation": "feeds",
       "status": "implemented",
@@ -99,7 +92,7 @@
       "description": "가장 새 법정동 판의 존재 코드마다 이름 한 줄을 만든다(시도·시군구·읍면동·리)."
     },
     {
-      "from": "gold-parcel-factories-versions",
+      "from": "gold-parcel-factory",
       "to": "gold-search-name",
       "relation": "feeds",
       "status": "implemented",

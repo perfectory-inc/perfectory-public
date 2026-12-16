@@ -20,7 +20,7 @@
   ],
   "dependencies": [
     {
-      "from": "silver-parcel-boundaries",
+      "from": "silver-parcel-boundary",
       "to": "serving-parcel-boundary",
       "relation": "feeds",
       "status": "implemented",

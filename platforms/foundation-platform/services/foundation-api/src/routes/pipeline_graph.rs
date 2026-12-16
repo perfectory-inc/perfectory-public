@@ -819,7 +819,7 @@ mod tests {
                 .as_array()
                 .expect("nodes")
                 .iter()
-                .find(|node| node["id"] == "silver-industrial-complexes")
+                .find(|node| node["id"] == "silver-industrial-complex")
                 .expect("industrial complex table")["status"],
             "implemented"
         );

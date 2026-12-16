@@ -107,7 +107,7 @@ schema:
         description: "the rows with a place_id and those placed by an inferred method do not worsen"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "gold-parcel-demolitions-versions"
+    value: "gold-parcel-demolition"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"

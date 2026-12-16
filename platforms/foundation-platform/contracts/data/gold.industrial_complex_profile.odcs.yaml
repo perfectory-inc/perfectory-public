@@ -201,7 +201,7 @@ schema:
         description: "no 시도 loses its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "gold-complex-catalog-versions"
+    value: "gold-industrial-complex-profile"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"

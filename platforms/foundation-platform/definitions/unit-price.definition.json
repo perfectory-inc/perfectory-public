@@ -11,7 +11,7 @@
       "pipeline_graph_edges": [
         "gold-unit-official-price-to-unit-price-by-pnu-section-packs",
         "gold-building-profile-to-unit-price-by-pnu-section-packs",
-        "gold-unit-price-panel-to-unit-price-by-pnu-section-packs"
+        "gold-unit-price-to-unit-price-by-pnu-section-packs"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -46,7 +46,7 @@
       "description": "호 공시가격 굽기는 건물 레인이 서빙하는 건물 Gold 스냅숏의 커밋이 읽은 대장 스냅숏을 자기 스냅숏의 것과 맞춰 본 뒤에만 굽는다(documents_follow_lane). 그래서 이 표의 스냅숏 이력을 읽는다. 굽는 표가 아니라서 이 간선은 고정(pin)도, 레인 목록의 Gold 표도 아니다."
     },
     {
-      "from": "gold-unit-price-panel",
+      "from": "gold-unit-price",
       "to": "unit-price-by-pnu-section-packs",
       "relation": "validates",
       "status": "implemented",

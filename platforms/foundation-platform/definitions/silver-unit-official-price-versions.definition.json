@@ -16,13 +16,6 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_official_price_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/unit_official_price_versions_build.rs"
       ],
-      "table_name": "silver.unit_official_price",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.unit_official_price"
-        }
-      ],
       "catalog": "lakekeeper"
     },
     {
@@ -35,13 +28,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "docs/adr/0317-unit-price-vintages-are-stored-as-versions-and-any-vintage-is-rebuilt-exactly.md"
-      ],
-      "table_name": "silver.unit_official_price_versions",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.unit_official_price_versions"
-        }
       ]
     }
   ],

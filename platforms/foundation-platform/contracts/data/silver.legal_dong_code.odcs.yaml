@@ -85,7 +85,7 @@ schema:
         description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "reference-legal-dong-code-snapshot"
+    value: "silver-legal-dong-code"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"

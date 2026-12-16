@@ -148,13 +148,6 @@
       "evidence_refs": [
         "platforms/intelligence-platform/config/document-extraction.contract.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
-      ],
-      "table_name": "intelligence.document_text_outcome",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "intelligence.document_text_outcome"
-        }
       ]
     },
     {
@@ -167,13 +160,6 @@
       "evidence_refs": [
         "platforms/intelligence-platform/config/document-extraction.contract.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
-      ],
-      "table_name": "intelligence.document_text_page",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "intelligence.document_text_page"
-        }
       ]
     },
     {
@@ -186,13 +172,6 @@
       "evidence_refs": [
         "platforms/intelligence-platform/config/document-extraction.contract.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
-      ],
-      "table_name": "intelligence.document_fact",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "intelligence.document_fact"
-        }
       ]
     },
     {
@@ -205,13 +184,6 @@
       "evidence_refs": [
         "platforms/intelligence-platform/config/document-extraction.contract.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
-      ],
-      "table_name": "intelligence.document_fact_outcome",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "intelligence.document_fact_outcome"
-        }
       ]
     },
     {
@@ -224,13 +196,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/intelligence-platform/config/document-extraction.contract.json"
-      ],
-      "table_name": "gold.complex_document_facts",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.complex_document_facts"
-        }
       ]
     }
   ],

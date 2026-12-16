@@ -244,7 +244,7 @@ schema:
         description: "no 시도 loses its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "silver-industrial-complexes"
+    value: "silver-industrial-complex"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"

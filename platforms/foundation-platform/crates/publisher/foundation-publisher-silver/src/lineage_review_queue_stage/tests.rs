@@ -238,9 +238,10 @@ fn every_source_with_a_lane_feeds_the_queue_in_the_pipeline_graph() -> anyhow::R
             continue;
         }
         let definition: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path)?)?;
+        // A table node is named after its table (scripts/catalog/declared_definitions.py table_ids).
         for asset in definition["assets"].as_array().into_iter().flatten() {
-            if let Some(table) = asset["table_name"].as_str() {
-                assets.insert(table.to_owned(), asset.clone());
+            if let Some(id) = asset["id"].as_str() {
+                assets.insert(id.to_owned(), asset.clone());
             }
         }
         for edge in definition["dependencies"].as_array().into_iter().flatten() {
@@ -252,12 +253,14 @@ fn every_source_with_a_lane_feeds_the_queue_in_the_pipeline_graph() -> anyhow::R
     let without: Vec<&str> = inputs()
         .into_iter()
         .filter(|table| {
-            assets.get(*table).is_some_and(|asset| {
-                !matches!(
-                    asset["status"].as_str(),
-                    Some("contract_only" | "collected_only")
-                ) && !asset["id"].as_str().is_some_and(|id| feeding.contains(id))
-            })
+            assets
+                .get(&table.replace(['.', '_'], "-"))
+                .is_some_and(|asset| {
+                    !matches!(
+                        asset["status"].as_str(),
+                        Some("contract_only" | "collected_only")
+                    ) && !asset["id"].as_str().is_some_and(|id| feeding.contains(id))
+                })
         })
         .collect();
     assert!(

@@ -112,7 +112,7 @@ schema:
         description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "silver-court-auction-appraisal-report-read"
+    value: "silver-court-auction-appraisal-report-fetch-attempt"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"

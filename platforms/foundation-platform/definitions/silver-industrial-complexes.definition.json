@@ -16,7 +16,7 @@
       "surface_kind": "scheduler"
     },
     {
-      "id": "silver-industrial-complexes",
+      "id": "silver-industrial-complex",
       "type": "silver_table",
       "title": "산업단지 기본 정보",
       "description": "ILIS 주소 근거와 브이월드 산업단지 프로필로 단지마다 한 행을 쌓는다. 입력이 바뀌면 발행기 안의 DuckDB 가 바뀐 단지만 붙인다(루트 ADR-0033, ADR-0559).",
@@ -25,13 +25,6 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
-      ],
-      "table_name": "silver.industrial_complex",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.industrial_complex"
-        }
       ],
       "catalog": "lakekeeper"
     }
@@ -49,7 +42,7 @@
     },
     {
       "from": "source-ilis-address",
-      "to": "silver-industrial-complexes",
+      "to": "silver-industrial-complex",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -67,7 +60,7 @@
     },
     {
       "from": "source-vworld-dataset",
-      "to": "silver-industrial-complexes",
+      "to": "silver-industrial-complex",
       "relation": "feeds",
       "status": "implemented",
       "source_slugs": [
@@ -90,8 +83,8 @@
       "started_by": "inputs",
       "description": "Silver load of the industrial complexes (root ADR-0033; started by a new object of its inputs (the ILIS address sources the daily collector lands, source-ilis-address, apart from the hourly notice details of source-ilis; the profile workbook the daily sweep lands), the schedule being the fallback; the AWS lane's run-industrial-complex-silver; the publisher's plan-industrial-complex-silver-inputs and load-industrial-complex-silver, DuckDB inside the publisher and its own Iceberg append, root ADR-0559; it was the Spark job industrial_complex_bronze_to_silver.py, started by hand): the newest Bronze object of each input (the vworldkr__industrial_complex_profile workbook, the ILIS complex list and notice list, the ILIS detail of each complex the list lacks, the vworldkr__boundary_sigungu archive whose .dbf is the district authority), `unchanged` without fetching anything when the table's commits record every one; otherwise the address resolution and the export (build-industrial-complex-address-resolution, export-industrial-complex-bronze-raw-jsonl, unchanged), the Spark job's gates, and one commit that appends only the complexes whose content differs from their current row and records every input, even when no complex changed. One pass over the nation: the input is one 1,442-row workbook and a 98 MB boundary archive (the declared exception to a regional split). No Spark.",
       "pipeline_graph_edges": [
-        "source-ilis-address-to-silver-industrial-complexes",
-        "source-vworld-dataset-to-silver-industrial-complexes"
+        "source-ilis-address-to-silver-industrial-complex",
+        "source-vworld-dataset-to-silver-industrial-complex"
       ],
       "expected_outcome": {
         "changes_within_hours": null,

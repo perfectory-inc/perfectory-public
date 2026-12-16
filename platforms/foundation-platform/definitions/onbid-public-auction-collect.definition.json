@@ -38,13 +38,6 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-onbid.contract.json"
       ],
-      "table_name": "silver.onbid_real_estate_item",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.onbid_real_estate_item"
-        }
-      ],
       "catalog": "lakekeeper"
     },
     {
@@ -57,13 +50,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-onbid.contract.json"
-      ],
-      "table_name": "silver.onbid_real_estate_item_photo",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.onbid_real_estate_item_photo"
-        }
       ],
       "catalog": "lakekeeper"
     },
@@ -78,13 +64,6 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-onbid.contract.json"
       ],
-      "table_name": "silver.onbid_item_bid_result",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.onbid_item_bid_result"
-        }
-      ],
       "catalog": "lakekeeper"
     },
     {
@@ -97,13 +76,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-onbid.fields.json"
-      ],
-      "table_name": "silver.onbid_announcement",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.onbid_announcement"
-        }
       ],
       "catalog": "lakekeeper"
     },
@@ -118,13 +90,6 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-onbid.fields.json"
       ],
-      "table_name": "silver.onbid_announcement_bid_result",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.onbid_announcement_bid_result"
-        }
-      ],
       "catalog": "lakekeeper"
     },
     {
@@ -137,13 +102,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-onbid.fields.json"
-      ],
-      "table_name": "silver.onbid_announcement_detail",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.onbid_announcement_detail"
-        }
       ],
       "catalog": "lakekeeper"
     },
@@ -158,13 +116,6 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-onbid.fields.json"
       ],
-      "table_name": "silver.onbid_real_estate_item_detail",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.onbid_real_estate_item_detail"
-        }
-      ],
       "catalog": "lakekeeper"
     },
     {
@@ -177,13 +128,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-onbid.fields.json"
-      ],
-      "table_name": "silver.onbid_item_bid_info",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.onbid_item_bid_info"
-        }
       ],
       "catalog": "lakekeeper"
     }

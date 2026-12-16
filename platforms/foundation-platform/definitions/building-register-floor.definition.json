@@ -45,7 +45,7 @@
       },
       "priority_weight": 100,
       "pipeline_graph_edges": [
-        "source-building-hub-bulk-to-silver-building-register-floors"
+        "source-building-hub-bulk-to-silver-building-register-floor"
       ],
       "enabled": false,
       "enabled_since": null,
@@ -59,7 +59,7 @@
   ],
   "assets": [
     {
-      "id": "silver-building-register-floors",
+      "id": "silver-building-register-floor",
       "type": "silver_table",
       "title": "건물 층별 정보",
       "description": "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다.",
@@ -68,20 +68,13 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
       ],
-      "table_name": "silver.building_register_floor",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.building_register_floor"
-        }
-      ],
       "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
     {
       "from": "source-building-hub-bulk",
-      "to": "silver-building-register-floors",
+      "to": "silver-building-register-floor",
       "relation": "feeds",
       "status": "implemented",
       "via": [

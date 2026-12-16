@@ -44,9 +44,9 @@
       "priority_weight": 20,
       "retries": 0,
       "pipeline_graph_edges": [
-        "silver-building-register-sub-parcel-to-gold-parcel-sub-parcels-versions",
-        "silver-parcel-boundaries-to-gold-parcel-sub-parcels-versions",
-        "reference-legal-dong-code-change-to-gold-parcel-sub-parcels-versions"
+        "silver-building-register-sub-parcel-to-gold-parcel-sub-parcel",
+        "silver-parcel-boundary-to-gold-parcel-sub-parcel",
+        "silver-legal-dong-code-change-to-gold-parcel-sub-parcel"
       ],
       "enabled": false,
       "enabled_since": null,
@@ -104,7 +104,7 @@
       "priority_class": "publish",
       "retries": 0,
       "pipeline_graph_edges": [
-        "gold-parcel-sub-parcels-versions-to-parcel-sub-parcels-by-pnu-section-packs"
+        "gold-parcel-sub-parcel-to-parcel-sub-parcels-by-pnu-section-packs"
       ],
       "enabled": false,
       "enabled_since": null,
@@ -127,17 +127,10 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/config/r2-connections.contract.json"
-      ],
-      "table_name": "gold.parcel_sub_parcels",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.parcel_sub_parcels"
-        }
       ]
     },
     {
-      "id": "gold-parcel-sub-parcels-versions",
+      "id": "gold-parcel-sub-parcel",
       "type": "gold_table",
       "title": "필지 부속지번 by-PNU 표(판을 쌓는 표)",
       "description": "루트 ADR-0399 의 부속지번 by-PNU 표를 판을 쌓는 표로(루트 ADR-0564 §1·§2): gold.parcel_sub_parcels 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 레인이 굽는 표다(넘겨받기, 루트 ADR-0564 §6-4): 입력의 머리로 짓는다.",
@@ -147,13 +140,6 @@
         "platforms/foundation-platform/config/r2-connections.contract.json",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_sub_parcel_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
-      ],
-      "table_name": "gold.parcel_sub_parcel",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.parcel_sub_parcel"
-        }
       ],
       "catalog": "lakekeeper"
     },
@@ -174,7 +160,7 @@
   "dependencies": [
     {
       "from": "silver-building-register-sub-parcel",
-      "to": "gold-parcel-sub-parcels-versions",
+      "to": "gold-parcel-sub-parcel",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -183,8 +169,8 @@
       "description": "현재 부속지번 행을 양 끝(대장 대지·부속 필지)에서 읽어 두 PNU 를 서빙 법정동 코드로 다시 매기고 서빙 필지판의 PNU 에 문서로 접는다(DuckDB, 루트 ADR-0399). 두 읽기 사이에 달라진 연결의 양 끝 PNU 만 다시 짓는다."
     },
     {
-      "from": "silver-parcel-boundaries",
-      "to": "gold-parcel-sub-parcels-versions",
+      "from": "silver-parcel-boundary",
+      "to": "gold-parcel-sub-parcel",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -193,8 +179,8 @@
       "description": "서빙 필지판의 PNU 가 문서의 전체 집합이다(루트 ADR-0292). 들고 난 필지만 다시 짓는다."
     },
     {
-      "from": "reference-legal-dong-code-change",
-      "to": "gold-parcel-sub-parcels-versions",
+      "from": "silver-legal-dong-code-change",
+      "to": "gold-parcel-sub-parcel",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -203,7 +189,7 @@
       "description": "재편으로 바뀐 코드의 행을 양 끝 모두 서빙 코드로 읽는다(루트 ADR-0329 §3). 이 표가 바뀌면 모든 PNU 를 다시 짓는다."
     },
     {
-      "from": "gold-parcel-sub-parcels-versions",
+      "from": "gold-parcel-sub-parcel",
       "to": "parcel-sub-parcels-by-pnu-section-packs",
       "relation": "feeds",
       "status": "implemented",

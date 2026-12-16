@@ -47,13 +47,6 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/industryland-or-kr.contract.json"
       ],
-      "table_name": "silver.industrial_complex_notice_detail",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.industrial_complex_notice_detail"
-        }
-      ],
       "catalog": "lakekeeper"
     },
     {
@@ -66,13 +59,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/industryland-or-kr.contract.json"
-      ],
-      "table_name": "silver.industrial_complex_notice_attachment",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.industrial_complex_notice_attachment"
-        }
       ],
       "catalog": "lakekeeper"
     }

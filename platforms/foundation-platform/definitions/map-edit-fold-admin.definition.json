@@ -45,9 +45,9 @@
         "map-edit-store-to-silver-map-edit-ledger",
         "silver-map-edit-ledger-to-gold-map-edit-stale",
         "gold-map-edit-stale-to-map-edit-stale-alert",
-        "gold-administrative-boundary-served-versions-to-gold-map-edit-stale",
+        "gold-administrative-boundary-to-gold-map-edit-stale",
         "silver-administrative-boundary-to-gold-map-edit-stale",
-        "reference-legal-dong-code-snapshot-to-gold-map-edit-stale"
+        "silver-legal-dong-code-to-gold-map-edit-stale"
       ],
       "enabled": false,
       "enabled_since": null,
@@ -84,13 +84,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
       ],
-      "table_name": "silver.map_edit_ledger",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.map_edit_ledger"
-        }
-      ],
       "catalog": "lakekeeper"
     },
     {
@@ -102,13 +95,6 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
-      ],
-      "table_name": "gold.map_edit_stale",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.map_edit_stale"
-        }
       ],
       "catalog": "lakekeeper"
     },
@@ -134,17 +120,10 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
       ],
-      "table_name": "gold.administrative_boundary_served",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.administrative_boundary_served"
-        }
-      ],
       "unscheduled": "replaced"
     },
     {
-      "id": "gold-administrative-boundary-served-versions",
+      "id": "gold-administrative-boundary",
       "type": "gold_table",
       "title": "행정경계 서빙본 (판을 쌓는 표)",
       "description": "최신 읍면동 경계 판(silver.administrative_boundary)에 지도 편집 원장(silver.map_edit_ledger)의 적용되는 편집을 모두 얹은 서빙본을 판을 쌓는 표로(루트 ADR-0618 덧붙임 6, ADR-0564 §1·§2, ADR-0621): 옛 gold.administrative_boundary_served 의 칸에 row_digest·version_seq·row_state 를 더해 내용이 바뀐 행정구역만 덧붙인다. 발행기 안의 DuckDB 가 표 전체를 한 번에 짓는다. 행정경계 타일 레인과 접기 레인이 이 표의 머리를 읽는다.",
@@ -154,13 +133,6 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_served_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
-      ],
-      "table_name": "gold.administrative_boundary",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "gold.administrative_boundary"
-        }
       ],
       "catalog": "lakekeeper"
     }
@@ -241,7 +213,7 @@
     },
     {
       "from": "silver-administrative-boundary",
-      "to": "gold-administrative-boundary-served-versions",
+      "to": "gold-administrative-boundary",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -252,7 +224,7 @@
     },
     {
       "from": "silver-map-edit-ledger",
-      "to": "gold-administrative-boundary-served-versions",
+      "to": "gold-administrative-boundary",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -262,8 +234,8 @@
       "description": "admin 편집을 읽어 그 편집이 얹힌 원천 상태가 그대로일 때만 적용한다(루트 ADR-0621)."
     },
     {
-      "from": "reference-legal-dong-code-snapshot",
-      "to": "gold-administrative-boundary-served-versions",
+      "from": "silver-legal-dong-code",
+      "to": "gold-administrative-boundary",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -272,7 +244,7 @@
       "description": "현재 효력 있는 법정동 코드만 서빙한다(편집의 코드도 그 목록으로 확인한다)."
     },
     {
-      "from": "gold-administrative-boundary-served-versions",
+      "from": "gold-administrative-boundary",
       "to": "admin-tiles",
       "relation": "feeds",
       "status": "implemented",
@@ -283,7 +255,7 @@
       "description": "AWS 타일 레인 admin_tile_bake 가 머리의 현재 행 전체를 한 접두(all)로 굽고, 머리의 내용 지문을 입력 버전으로 본다(루트 ADR-0618 덧붙임 6)."
     },
     {
-      "from": "gold-administrative-boundary-served-versions",
+      "from": "gold-administrative-boundary",
       "to": "gold-map-edit-stale",
       "relation": "feeds",
       "status": "implemented",
@@ -304,7 +276,7 @@
       "description": "판정은 머리가 지어진 판을 그 고정값으로 읽는다."
     },
     {
-      "from": "reference-legal-dong-code-snapshot",
+      "from": "silver-legal-dong-code",
       "to": "gold-map-edit-stale",
       "relation": "feeds",
       "status": "implemented",
@@ -315,7 +287,7 @@
       "description": "판정은 머리가 지어진 코드 목록을 그 고정값으로 읽는다."
     },
     {
-      "from": "gold-administrative-boundary-served-versions",
+      "from": "gold-administrative-boundary",
       "to": "silver-map-edit-ledger",
       "relation": "anchors",
       "status": "implemented",
@@ -335,7 +307,7 @@
       "description": "원장 레인이 편집을 고정할 때 이 표를 편집의 판이 지어진 고정 스냅숏으로 읽는다(루트 ADR-0621 §3). 머리가 아니라서 그 변화는 레인의 입력이 아니다(계약 pinned_reads)."
     },
     {
-      "from": "reference-legal-dong-code-snapshot",
+      "from": "silver-legal-dong-code",
       "to": "silver-map-edit-ledger",
       "relation": "feeds",
       "status": "implemented",
@@ -367,12 +339,12 @@
       "description": "The store's new edits of both polygon units into silver.map_edit_ledger as the AWS lane of this id (W135, root ADR-0618 addendum 6; publisher run-map-edit-fold, step ledger): the gateway's unfolded edits of each unit the ledger does not hold, each pinned to the source state it was made over (the served snapshot of the release it was saved over and the Silver snapshots that build recorded, read at those snapshots: the lane's pinned_reads), appended once. It starts when the store's head moves (observed source map_edit_store, a sensor tick in the code server), so nothing runs without a staff edit. The two served versions builds follow the ledger. One writer of the ledger, as map_edit_stale is of the stale table (the host's two folds, map_edit_fold_admin and map_edit_fold_complex, were kept half an hour apart for it).",
       "pipeline_graph_edges": [
         "map-edit-store-to-silver-map-edit-ledger",
-        "gold-administrative-boundary-served-versions-to-silver-map-edit-ledger",
+        "gold-administrative-boundary-to-silver-map-edit-ledger",
         "silver-administrative-boundary-to-silver-map-edit-ledger",
-        "reference-legal-dong-code-snapshot-to-silver-map-edit-ledger",
-        "gold-industrial-complex-boundary-served-versions-to-silver-map-edit-ledger",
+        "silver-legal-dong-code-to-silver-map-edit-ledger",
+        "gold-industrial-complex-boundary-to-silver-map-edit-ledger",
         "silver-industrial-complex-boundary-to-silver-map-edit-ledger",
-        "silver-industrial-complexes-to-silver-map-edit-ledger"
+        "silver-industrial-complex-to-silver-map-edit-ledger"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -387,12 +359,12 @@
       "pipeline_graph_edges": [
         "silver-map-edit-ledger-to-gold-map-edit-stale",
         "gold-map-edit-stale-to-map-edit-stale-alert",
-        "gold-administrative-boundary-served-versions-to-gold-map-edit-stale",
+        "gold-administrative-boundary-to-gold-map-edit-stale",
         "silver-administrative-boundary-to-gold-map-edit-stale",
-        "reference-legal-dong-code-snapshot-to-gold-map-edit-stale",
-        "gold-industrial-complex-boundary-served-versions-to-gold-map-edit-stale",
+        "silver-legal-dong-code-to-gold-map-edit-stale",
+        "gold-industrial-complex-boundary-to-gold-map-edit-stale",
         "silver-industrial-complex-boundary-to-gold-map-edit-stale",
-        "silver-industrial-complexes-to-gold-map-edit-stale"
+        "silver-industrial-complex-to-gold-map-edit-stale"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -405,9 +377,9 @@
       "started_by": "inputs",
       "description": "The served administrative boundaries as a table of appended row versions (W135, root ADR-0618 addendum 6, ADR-0564 §1-§2; publisher build-administrative-boundary-versions through run-gold-versions): gold.administrative_boundary, the newest 읍면동 boundary round with every applied admin edit of silver.map_edit_ledger (map_edit_fold_stage, root ADR-0621), computed whole by DuckDB inside the publisher on the shared Gold versions driver and appended as the units whose row_digest changed, its commit recording its pins. Its readers are the admin tile lane and the fold lane's judgment. Nothing to do when the base commit was built from the same pins and code.",
       "pipeline_graph_edges": [
-        "silver-administrative-boundary-to-gold-administrative-boundary-served-versions",
-        "silver-map-edit-ledger-to-gold-administrative-boundary-served-versions",
-        "reference-legal-dong-code-snapshot-to-gold-administrative-boundary-served-versions"
+        "silver-administrative-boundary-to-gold-administrative-boundary",
+        "silver-map-edit-ledger-to-gold-administrative-boundary",
+        "silver-legal-dong-code-to-gold-administrative-boundary"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -420,7 +392,7 @@
       "started_by": "inputs",
       "description": "The admin boundary tiles as the four tile assets of root ADR-0618 §2 on AWS (W135, addendum 6; publisher run-tile-step, tiles unit admin): one prefix, all, whose input version is gold.administrative_boundary's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff (polygon_handoff_export), the merge gates it and the release publishes it and records the fold in the map-edit gateway, which retires the folded edits from the overlay.",
       "pipeline_graph_edges": [
-        "gold-administrative-boundary-served-versions-to-admin-tiles"
+        "gold-administrative-boundary-to-admin-tiles"
       ],
       "expected_outcome": {
         "changes_within_hours": null,

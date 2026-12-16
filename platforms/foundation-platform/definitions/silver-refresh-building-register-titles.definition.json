@@ -4,7 +4,7 @@
   "group": "silver-refresh-building-register-titles",
   "assets": [
     {
-      "id": "silver-building-register-titles",
+      "id": "silver-building-register-title",
       "type": "silver_table",
       "title": "건물 표제부",
       "description": "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다.",
@@ -13,20 +13,13 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
       ],
-      "table_name": "silver.building_register_title",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.building_register_title"
-        }
-      ],
       "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
     {
       "from": "source-building-hub-bulk",
-      "to": "silver-building-register-titles",
+      "to": "silver-building-register-title",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -38,8 +31,8 @@
       ]
     },
     {
-      "from": "reference-legal-dong-code-change",
-      "to": "silver-building-register-titles",
+      "from": "silver-legal-dong-code-change",
+      "to": "silver-building-register-title",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -49,7 +42,7 @@
     },
     {
       "from": "silver-sigungu-crosswalk",
-      "to": "silver-building-register-titles",
+      "to": "silver-building-register-title",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -58,8 +51,8 @@
       "description": "The export composes each PNU through the newest build of silver.sigungu_crosswalk, read at its head (root ADR-0635)."
     },
     {
-      "from": "reference-legal-dong-code-snapshot",
-      "to": "silver-building-register-titles",
+      "from": "silver-legal-dong-code",
+      "to": "silver-building-register-title",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -75,10 +68,10 @@
       "started_by": "inputs",
       "description": "Silver refresh of the 표제부 lane `building-register-titles` (root ADR-0169 ②): pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_register_title already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed keys' rows and a removal marker per vanished key (lane contract compare.content_columns; root ADR-0311, ADR-0318), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback (root ADR-0171). Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit (root ADR-0599, ADR-0605).",
       "pipeline_graph_edges": [
-        "source-building-hub-bulk-to-silver-building-register-titles",
-        "reference-legal-dong-code-change-to-silver-building-register-titles",
-        "silver-sigungu-crosswalk-to-silver-building-register-titles",
-        "reference-legal-dong-code-snapshot-to-silver-building-register-titles"
+        "source-building-hub-bulk-to-silver-building-register-title",
+        "silver-legal-dong-code-change-to-silver-building-register-title",
+        "silver-sigungu-crosswalk-to-silver-building-register-title",
+        "silver-legal-dong-code-to-silver-building-register-title"
       ],
       "expected_outcome": {
         "changes_within_hours": 1104,
