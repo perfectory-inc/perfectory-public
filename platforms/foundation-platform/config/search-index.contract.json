@@ -1,0 +1,52 @@
+{
+  "$comment": "Root ADR-0657 §2: the one declaration of the text search index. The publisher's sync-search-names (the Dagster asset search/name_index and the search task's init container) applies `settings` every run and moves gold.search_name into `index`; the domain-1 service's GET /v1/search reads `index` and `fields`. Nothing else restates these values. settings is Meilisearch's own settings body (Meilisearch docs, Settings API), applied as is.",
+  "table": "gold.search_name",
+  "index": "names",
+  "next_index": "names_next",
+  "sync_index": "search_sync",
+  "sync_document": "names",
+  "primary_key": "id",
+  "batch_documents": 10000,
+  "kinds": [
+    "complex",
+    "region",
+    "factory"
+  ],
+  "settings": {
+    "searchableAttributes": [
+      "name",
+      "aliases",
+      "display_name",
+      "chosung"
+    ],
+    "filterableAttributes": [
+      "kind",
+      "sido",
+      "sigungu",
+      "_geo"
+    ],
+    "sortableAttributes": [
+      "_geo"
+    ],
+    "displayedAttributes": [
+      "id",
+      "name_id",
+      "kind",
+      "name",
+      "display_name",
+      "sido",
+      "sigungu",
+      "legal_dong_code",
+      "place_id",
+      "complex_id",
+      "_geo"
+    ],
+    "typoTolerance": {
+      "minWordSizeForTypos": {
+        "oneTypo": 2,
+        "twoTypos": 8
+      }
+    }
+  },
+  "settings_reason": "Owner 2026-12-16 (ADR-0655 decision 10, coordinator-approved Korean settings): a two-syllable word takes one typo (oneTypo 2: 남똥 finds 남동, measured), 초성 is its own searchable column, the words said for a complex are `aliases`. A name is found by its kind and filtered by 시도/시군구; results nearest the map's centre first (_geo)."
+}

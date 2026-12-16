@@ -163,6 +163,7 @@ platforms/foundation-platform/services/foundation-outbox-publisher/src/media_ind
 platforms/foundation-platform/services/foundation-outbox-publisher/src/media_store.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/onbid_silver_load.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/r2_inventory_audit.rs:1
+platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/silver_load_objects.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/table_move.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/vworld_parcel_number_change_collect.rs:1

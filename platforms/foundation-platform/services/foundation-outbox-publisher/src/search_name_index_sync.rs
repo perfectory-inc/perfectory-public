@@ -1,0 +1,523 @@
+//! The search index follows `gold.search_name`: the names that moved since the index's last sync,
+//! never the whole table again (root ADR-0657 §2).
+//!
+//! One command, two callers: the Dagster asset `search/name_index` after each commit of the table,
+//! and the search task's init container when the task starts on an empty disk. The index remembers
+//! the table's `version_seq` it last applied (the sync index's one document); a run reads the keys
+//! appended after it, upserts their current rows by the contract's rule and deletes the keys whose
+//! current row is gone. With no record, or another scope, it builds the next index from the current
+//! rows and swaps it in, so the served index is never empty. The settings are
+//! `config/search-index.contract.json`'s, applied every run. A run whose index then holds another
+//! count than the table's current rows fails.
+
+use std::{collections::BTreeSet, path::PathBuf, time::Duration};
+
+use anyhow::{bail, ensure, Context};
+use foundation_publisher_silver::duckdb::Connection;
+use foundation_publisher_silver::duckdb_parquet_stage::{
+    table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead,
+};
+use foundation_shared_kernel::settings;
+use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
+use meilisearch_sdk::{
+    client::{Client, SwapIndexes},
+    indexes::Index,
+    settings::Settings,
+    task_info::TaskInfo,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+
+use crate::gold_versions_support::contract as table_contract;
+
+/// The index's one declaration (root ADR-0657 §2).
+const INDEX_CONTRACT: &str = include_str!("../../../config/search-index.contract.json");
+/// The search engine's address inside the VPC.
+const URL_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_URL";
+/// The engine's key that may write documents and settings.
+const KEY_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY";
+/// The 시도 the index holds, two digits each, comma-separated; unset: every 시도.
+const SIDO_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_SIDO";
+/// Where the run's `DuckDB` stage lives; unset: the system's temporary directory.
+const WORK_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_WORK_DIR";
+/// How long one engine task may take before the run gives up.
+const TASK_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// `config/search-index.contract.json`.
+#[derive(Debug, Deserialize)]
+struct IndexContract {
+    table: String,
+    index: String,
+    next_index: String,
+    sync_index: String,
+    sync_document: String,
+    primary_key: String,
+    batch_documents: usize,
+    settings: Settings,
+}
+
+/// What the sync index remembers: the table's commit the index holds, over which 시도.
+#[derive(Debug, Deserialize, Serialize)]
+struct SyncState {
+    id: String,
+    version_seq: i64,
+    snapshot_id: i64,
+    scope: Vec<String>,
+}
+
+/// A name as the index holds it.
+#[derive(Debug, Serialize)]
+struct NameDocument {
+    id: String,
+    name_id: String,
+    kind: String,
+    name: String,
+    display_name: String,
+    aliases: Vec<String>,
+    chosung: String,
+    sido: Option<String>,
+    sigungu: Option<String>,
+    legal_dong_code: Option<String>,
+    place_id: Option<String>,
+    complex_id: Option<String>,
+    #[serde(rename = "_geo", skip_serializing_if = "Option::is_none")]
+    geo: Option<Geo>,
+}
+
+/// A point as the engine's geosearch reads it.
+#[derive(Debug, Serialize)]
+struct Geo {
+    lat: f64,
+    lng: f64,
+}
+
+/// The index's id of `name_id`: the engine takes only letters, digits, `-` and `_` in an id, and
+/// a name id holds a kind, a colon and a source's key.
+fn document_id(name_id: &str) -> String {
+    Sha256::digest(name_id.as_bytes())
+        .iter()
+        .take(16)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// The 시도 of `SIDO_ENV`, sorted; empty for every 시도.
+fn scope_from(value: Option<&str>) -> anyhow::Result<Vec<String>> {
+    let mut scope: Vec<String> = value
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|sido| !sido.is_empty())
+        .map(str::to_owned)
+        .collect();
+    for sido in &scope {
+        ensure!(
+            sido.len() == 2 && sido.bytes().all(|byte| byte.is_ascii_digit()),
+            "{SIDO_ENV}: {sido:?} is not a 시도 (two digits)"
+        );
+    }
+    scope.sort();
+    scope.dedup();
+    Ok(scope)
+}
+
+/// The names of `scope` as a key filter: a filter keeps whole keys, never some versions of a key.
+fn scope_filter(scope: &[String]) -> String {
+    if scope.is_empty() {
+        return "TRUE".to_owned();
+    }
+    let listed = scope
+        .iter()
+        .map(|sido| format!("'{sido}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("name_id IN (SELECT name_id FROM search_versions WHERE sido IN ({listed}))")
+}
+
+/// The current rows among the keys `filter` keeps, by the table's contract (root ADR-0564 §4).
+fn current_rows(
+    connection: &Connection,
+    table: &str,
+    filter: &str,
+) -> anyhow::Result<Vec<NameDocument>> {
+    let template = table_contract(table)?
+        .current_rows_sql_template()
+        .with_context(|| format!("{table} keeps no versions per key"))?;
+    let query = template
+        .replace(
+            CURRENT_ROWS_COLUMNS,
+            "name_id, kind, name, display_name, aliases_json, chosung, sido, sigungu, \
+             legal_dong_code, place_id, complex_id, lon, lat",
+        )
+        .replace(CURRENT_ROWS_SOURCE, "search_versions")
+        .replace(CURRENT_ROWS_FILTER, filter);
+    let mut statement = connection.prepare(&query)?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, String>(4)?,
+            row.get::<_, String>(5)?,
+            row.get::<_, Option<String>>(6)?,
+            row.get::<_, Option<String>>(7)?,
+            row.get::<_, Option<String>>(8)?,
+            row.get::<_, Option<String>>(9)?,
+            row.get::<_, Option<String>>(10)?,
+            row.get::<_, Option<f64>>(11)?,
+            row.get::<_, Option<f64>>(12)?,
+        ))
+    })?;
+    let mut documents = Vec::new();
+    for row in rows {
+        let (
+            name_id,
+            kind,
+            name,
+            display_name,
+            aliases,
+            chosung,
+            sido,
+            sigungu,
+            dong,
+            place,
+            complex,
+            lon,
+            lat,
+        ) = row?;
+        let aliases: Vec<String> = serde_json::from_str(&aliases)
+            .with_context(|| format!("{name_id}: aliases_json is not a list of words"))?;
+        documents.push(NameDocument {
+            id: document_id(&name_id),
+            geo: lat.zip(lon).map(|(lat, lng)| Geo { lat, lng }),
+            name_id,
+            kind,
+            name,
+            display_name,
+            aliases,
+            chosung,
+            sido,
+            sigungu,
+            legal_dong_code: dong,
+            place_id: place,
+            complex_id: complex,
+        });
+    }
+    Ok(documents)
+}
+
+/// The keys `filter` keeps that have no current row: their newest version is a removal marker.
+fn removed_keys(
+    connection: &Connection,
+    filter: &str,
+    kept: &BTreeSet<&str>,
+) -> anyhow::Result<Vec<String>> {
+    let mut statement = connection.prepare(&format!(
+        "SELECT DISTINCT name_id FROM search_versions WHERE {filter}"
+    ))?;
+    let keys = statement
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(keys
+        .into_iter()
+        .filter(|key| !kept.contains(key.as_str()))
+        .map(|key| document_id(&key))
+        .collect())
+}
+
+/// Waits for an engine task and refuses one that failed.
+async fn finished(client: &Client, task: TaskInfo, what: &str) -> anyhow::Result<()> {
+    let task = task
+        .wait_for_completion(client, None, Some(TASK_TIMEOUT))
+        .await
+        .with_context(|| format!("the search engine did not finish {what}"))?;
+    if task.is_failure() {
+        bail!(
+            "the search engine refused {what}: {:?}",
+            task.unwrap_failure()
+        );
+    }
+    Ok(())
+}
+
+/// Adds `documents` to `index` in the contract's batches.
+async fn add(
+    client: &Client,
+    index: &Index,
+    documents: &[NameDocument],
+    contract: &IndexContract,
+) -> anyhow::Result<()> {
+    for batch in documents.chunks(contract.batch_documents.max(1)) {
+        let task = index
+            .add_or_replace(batch, Some(&contract.primary_key))
+            .await
+            .context("the search engine refused a batch of names")?;
+        finished(client, task, "a batch of names").await?;
+    }
+    Ok(())
+}
+
+/// The sync index's record, if the index has one.
+async fn state(client: &Client, contract: &IndexContract) -> Option<SyncState> {
+    client
+        .index(&contract.sync_index)
+        .get_document::<SyncState>(&contract.sync_document)
+        .await
+        .ok()
+}
+
+/// What a run does to the index, read from the table before the engine is touched.
+enum Plan {
+    /// The index holds the table's newest version: nothing to write.
+    Unchanged,
+    /// The names appended since the index's record: their current rows and the removed keys.
+    Delta {
+        current: Vec<NameDocument>,
+        gone: Vec<String>,
+    },
+    /// No record, or another scope: every current row, into the next index.
+    Rebuild { current: Vec<NameDocument> },
+}
+
+/// The run's reading of the table at `head`: the newest `version_seq`, the plan against `held`
+/// and how many current names the scope has.
+fn plan(
+    contract: &IndexContract,
+    head: i64,
+    scope: &[String],
+    held: Option<&SyncState>,
+) -> anyhow::Result<(i64, Plan, usize)> {
+    let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
+    let duck = DuckDbParquetStage::open_reading_lakehouse(&work, &LakehouseRead::from_env()?)?;
+    let connection = duck.connection();
+    let pinned = table_at(
+        &contract.table,
+        lakehouse_infrastructure::SnapshotPin::head(head),
+    )?;
+    let source = with_contract_columns(connection, table_contract(&contract.table)?, &pinned)?;
+    // The table is a few hundred thousand rows: read once.
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE search_versions AS SELECT * FROM {source};"
+    ))?;
+    let head_seq: i64 = connection.query_row(
+        "SELECT coalesce(max(version_seq), 0) FROM search_versions",
+        [],
+        |row| row.get(0),
+    )?;
+    let in_scope = scope_filter(scope);
+    let whole = current_rows(connection, &contract.table, &in_scope)?;
+    let expected = whole.len();
+    let held = held.filter(|held| held.scope == scope && held.version_seq <= head_seq);
+    let plan = match held {
+        Some(held) if held.version_seq == head_seq => Plan::Unchanged,
+        Some(held) => {
+            let touched = format!(
+                "{in_scope} AND name_id IN (SELECT name_id FROM search_versions WHERE version_seq > {})",
+                held.version_seq
+            );
+            let current = current_rows(connection, &contract.table, &touched)?;
+            let kept: BTreeSet<&str> = current
+                .iter()
+                .map(|document| document.name_id.as_str())
+                .collect();
+            let gone = removed_keys(connection, &touched, &kept)?;
+            Plan::Delta { current, gone }
+        }
+        None => Plan::Rebuild { current: whole },
+    };
+    Ok((head_seq, plan, expected))
+}
+
+/// Builds the next index from `current` and swaps it in: the served index is never empty.
+async fn rebuild(
+    client: &Client,
+    contract: &IndexContract,
+    current: &[NameDocument],
+) -> anyhow::Result<()> {
+    if let Ok(stale) = client.get_index(&contract.next_index).await {
+        finished(client, stale.delete().await?, "the stale next index").await?;
+    }
+    let task = client
+        .create_index(&contract.next_index, Some(&contract.primary_key))
+        .await?;
+    finished(client, task, "the next index").await?;
+    let next = client.index(&contract.next_index);
+    finished(
+        client,
+        next.set_settings(&contract.settings).await?,
+        "the settings",
+    )
+    .await?;
+    add(client, &next, current, contract).await?;
+    if client.get_index(&contract.index).await.is_err() {
+        let task = client
+            .create_index(&contract.index, Some(&contract.primary_key))
+            .await?;
+        finished(client, task, "the index").await?;
+    }
+    let task = client
+        .swap_indexes([&SwapIndexes {
+            indexes: (contract.index.clone(), contract.next_index.clone()),
+            rename: None,
+        }])
+        .await?;
+    finished(client, task, "the swap").await?;
+    finished(client, next.delete().await?, "the old index").await
+}
+
+/// Runs one sync (`sync-search-names`).
+///
+/// # Errors
+/// A setting is missing or malformed, the table or the engine cannot be read or written, or the
+/// index then holds another count than the table's current rows.
+pub async fn run() -> anyhow::Result<()> {
+    let contract: IndexContract = serde_json::from_str(INDEX_CONTRACT)
+        .context("config/search-index.contract.json is not the index's shape")?;
+    let scope = scope_from(settings::one(SIDO_ENV)?.as_deref())?;
+    let client = Client::new(
+        settings::required(URL_ENV)?,
+        Some(settings::required(KEY_ENV)?),
+    )
+    .context("the search engine's address is not usable")?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+    let Some(head) = catalog
+        .load_input_pin(&contract.table)
+        .await?
+        .with_context(|| format!("{} does not exist", contract.table))?
+    else {
+        println!(
+            "search-sync {} holds no snapshot yet: nothing to index",
+            contract.table
+        );
+        foundation_publisher_core::pipes::outcome("unchanged", Some(&json!({"head": null})));
+        return Ok(());
+    };
+    // A record without its index (a new disk) is no record.
+    let held = if client.get_index(&contract.index).await.is_ok() {
+        state(&client, &contract).await
+    } else {
+        None
+    };
+    let (head_seq, plan, expected) = plan(&contract, head, &scope, held.as_ref())?;
+    let index = client.index(&contract.index);
+    let (mode, upserted, deleted) = match plan {
+        Plan::Unchanged => ("unchanged", 0, 0),
+        Plan::Delta { current, gone } => {
+            finished(
+                &client,
+                index.set_settings(&contract.settings).await?,
+                "the settings",
+            )
+            .await?;
+            add(&client, &index, &current, &contract).await?;
+            if !gone.is_empty() {
+                finished(
+                    &client,
+                    index.delete_documents(&gone).await?,
+                    "the removed names",
+                )
+                .await?;
+            }
+            ("changed", current.len(), gone.len())
+        }
+        Plan::Rebuild { current } => {
+            rebuild(&client, &contract, &current).await?;
+            ("rebuilt", current.len(), 0)
+        }
+    };
+    let record = SyncState {
+        id: contract.sync_document.clone(),
+        version_seq: head_seq,
+        snapshot_id: head,
+        scope: scope.clone(),
+    };
+    let task = client
+        .index(&contract.sync_index)
+        .add_or_replace(&[record], Some("id"))
+        .await?;
+    finished(&client, task, "the sync record").await?;
+    let holds = usize::try_from(index.get_stats().await?.number_of_documents)?;
+    ensure!(
+        holds == expected,
+        "the search index holds {holds} names, {} holds {expected} current names of its scope",
+        contract.table
+    );
+    let summary = json!({
+        "table": contract.table, "snapshot_id": head, "version_seq": head_seq, "scope": scope,
+        "mode": mode, "upserted": upserted, "deleted": deleted, "names": holds,
+    });
+    println!("search-sync {summary}");
+    foundation_publisher_core::pipes::outcome(
+        if mode == "unchanged" {
+            "unchanged"
+        } else {
+            "changed"
+        },
+        Some(&summary),
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_document_id_is_letters_and_digits_and_the_same_for_one_name() {
+        let id = document_id("factory:9999910100100010000:가상공업");
+        assert_eq!(id.len(), 32);
+        assert!(id.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert_eq!(id, document_id("factory:9999910100100010000:가상공업"));
+        assert_ne!(id, document_id("factory:9999910100100010000:나상정밀"));
+    }
+
+    #[test]
+    fn a_scope_is_sorted_two_digit_sido() -> anyhow::Result<()> {
+        assert_eq!(scope_from(Some(" 99, 98,99 "))?, ["98", "99"]);
+        assert!(scope_from(None)?.is_empty());
+        assert!(scope_from(Some("9a")).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn the_contract_reads() -> anyhow::Result<()> {
+        let contract: IndexContract = serde_json::from_str(INDEX_CONTRACT)?;
+        assert_eq!(contract.table, "gold.search_name");
+        assert_ne!(contract.index, contract.next_index);
+        Ok(())
+    }
+
+    #[test]
+    fn a_sync_reads_upserts_and_removals_by_the_contract() -> anyhow::Result<()> {
+        let connection = Connection::open_in_memory()?;
+        connection.execute_batch(
+            "CREATE TABLE search_versions (name_id VARCHAR, kind VARCHAR, name VARCHAR, \
+               display_name VARCHAR, aliases_json VARCHAR, chosung VARCHAR, sido VARCHAR, \
+               sigungu VARCHAR, legal_dong_code VARCHAR, place_id VARCHAR, complex_id VARCHAR, \
+               lon DOUBLE, lat DOUBLE, version_seq BIGINT, row_state VARCHAR); \
+             INSERT INTO search_versions VALUES \
+               ('region:9999910100', 'region', '둘동', '가상도 둘동', '[]', 'ㄷㄷ', '99', '99999', \
+                '9999910100', NULL, NULL, 126.5, 37.5, 1, NULL), \
+               ('region:9999910200', 'region', '옛동', '가상도 옛동', '[]', 'ㅇㄷ', '99', '99999', \
+                '9999910200', NULL, NULL, NULL, NULL, 1, NULL), \
+               ('region:9999910200', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, \
+                NULL, NULL, 2, 'removed'), \
+               ('region:9800000000', 'region', '옆도', '옆도', '[]', 'ㅇㄷ', '98', NULL, \
+                '9800000000', NULL, NULL, NULL, NULL, 2, NULL);",
+        )?;
+        let in_scope = scope_filter(&["99".to_owned()]);
+        let touched = format!(
+            "{in_scope} AND name_id IN (SELECT name_id FROM search_versions WHERE version_seq > 1)"
+        );
+        let current = current_rows(&connection, "gold.search_name", &touched)?;
+        assert!(current.is_empty(), "the one touched name of 99 was removed");
+        let gone = removed_keys(&connection, &touched, &BTreeSet::new())?;
+        assert_eq!(gone, [document_id("region:9999910200")]);
+        let whole = current_rows(&connection, "gold.search_name", &in_scope)?;
+        assert_eq!(whole.len(), 1);
+        assert!(whole[0].geo.is_some());
+        Ok(())
+    }
+}

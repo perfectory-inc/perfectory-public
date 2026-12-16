@@ -88,6 +88,7 @@ mod industrial_complex_notice_collect;
 mod industrial_land_sale_notice_collect;
 mod lakehouse_object_listing;
 mod onbid_silver_load;
+mod search_name_index_sync;
 mod served_basin_rows;
 mod silver_load_lane;
 mod silver_load_objects;
@@ -503,6 +504,8 @@ enum Command {
     BuildIndustrialComplexBoundaryVersions,
     #[command(name = "build-search-name-versions")]
     BuildSearchNameVersions,
+    #[command(name = "sync-search-names")]
+    SyncSearchNames,
     #[command(name = "build-parcel-public-auction-versions")]
     BuildParcelPublicAuctionVersions,
     #[command(name = "build-unit-price-versions")]
@@ -1138,6 +1141,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::BuildSearchNameVersions => Box::pin(kind_versions_build::run(
             &kind_versions_build::SEARCH_NAME_BUILD,
         )),
+        Command::SyncSearchNames => Box::pin(search_name_index_sync::run()),
         Command::BuildParcelFactoriesVersions => {
             Box::pin(kind_versions_build::run(&kind_versions_build::FACTORIES_BUILD))
         }
