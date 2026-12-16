@@ -1,7 +1,12 @@
 //! The current rows of a regionally spooled row set ([`KindVersionsStage::current_rows_per_region`]),
 //! chosen when a 시도 loads, one 시군구 at a time.
 
-use super::*;
+use std::path::Path;
+
+use anyhow::{ensure, Context};
+use duckdb::Connection;
+
+use super::{fill, regional_rule, sql_dir, RowSet, PART_DIGITS, REGIONAL_LOAD_SOURCE};
 
 /// One 시도 of a regionally spooled row set: its current rows by the contract's rule, on served
 /// PNUs only, as `pnu` and the set's columns. A source that forbids ties is refused when a key of
