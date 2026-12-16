@@ -82,7 +82,8 @@ fn each_part_builds_the_documents_one_build_of_everything_makes() -> anyhow::Res
          CREATE TABLE {DEALS_READ} AS SELECT * FROM deals_raw; \
          CREATE TABLE {LINEAGE_READ} AS SELECT * FROM lineage; \
          CREATE TABLE served AS SELECT pnu FROM parcels; \
-         CREATE TABLE place_ids AS SELECT pnu, 'P-' || pnu AS place_id FROM parcels;"
+         CREATE TABLE place_ids AS SELECT pnu, 'P-' || pnu AS place_id, \
+         CAST(NULL AS VARCHAR) AS place_unit FROM parcels;"
     ))?;
     RealTransactionKind::months(&connection, "")?;
 

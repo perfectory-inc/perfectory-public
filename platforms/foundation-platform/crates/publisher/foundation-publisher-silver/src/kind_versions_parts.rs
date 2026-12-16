@@ -59,6 +59,31 @@ pub(crate) fn build_by_prefix(
     published_at_utc: &str,
     digits: usize,
 ) -> anyhow::Result<u64> {
+    let parts = build_parts(
+        stage,
+        connection,
+        all,
+        source_snapshot_id,
+        published_at_utc,
+        digits,
+    )?;
+    // The resolver gives each built row its place's unit once the stage built them (root ADR-0646
+    // §6.3, PR 6): no stage sets it.
+    if stage.carries_place_id() {
+        crate::place_id_join::fill_place_units(connection, PLACE_IDS)?;
+    }
+    Ok(parts)
+}
+
+/// [`build_by_prefix`]'s parts, each built by the stage.
+fn build_parts(
+    stage: &dyn KindVersionsStage,
+    connection: &Connection,
+    all: bool,
+    source_snapshot_id: &str,
+    published_at_utc: &str,
+    digits: usize,
+) -> anyhow::Result<u64> {
     if stage.whole_region_reason().is_some() {
         stage.build(connection, all, source_snapshot_id, published_at_utc)?;
         return Ok(1);

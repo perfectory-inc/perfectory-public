@@ -29,6 +29,12 @@ const COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: false,
     },
+    // Its place's birth unit, decided with the id (`place_id_join::fill_place_units`, ADR-0646 §6.3).
+    LakehouseColumn {
+        name: "place_unit",
+        logical_type: "string",
+        required: false,
+    },
     LakehouseColumn {
         name: "row_digest",
         logical_type: "string",

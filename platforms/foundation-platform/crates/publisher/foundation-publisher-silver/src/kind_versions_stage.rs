@@ -1355,10 +1355,11 @@ pub fn load_region(
         let name = format!("{PLACE_IDS}{suffix}");
         let body = part(&name).map_or_else(
             || {
-                "SELECT CAST(NULL AS VARCHAR) AS pnu, CAST(NULL AS VARCHAR) AS place_id WHERE FALSE"
+                "SELECT CAST(NULL AS VARCHAR) AS pnu, CAST(NULL AS VARCHAR) AS place_id, \
+                 CAST(NULL AS VARCHAR) AS place_unit WHERE FALSE"
                     .to_owned()
             },
-            |read| format!("SELECT pnu, place_id FROM {read}"),
+            |read| format!("SELECT pnu, place_id, place_unit FROM {read}"),
         );
         connection.execute_batch(&format!("CREATE OR REPLACE TABLE {name} AS {body};"))?;
     }

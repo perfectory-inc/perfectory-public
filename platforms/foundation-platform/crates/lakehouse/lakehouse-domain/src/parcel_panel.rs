@@ -97,6 +97,12 @@ const GOLD_PARCEL_PANEL_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: false,
     },
+    // Its place's birth unit, decided with the id (`place_id_join::fill_place_units`, ADR-0646 §6.3).
+    LakehouseColumn {
+        name: "place_unit",
+        logical_type: "string",
+        required: false,
+    },
     // Deterministic SHA-256 of the content columns only, lineage excluded (root ADR-0099).
     // The daily delta job compares this fingerprint across snapshots to name the parcels
     // whose serving documents must be re-baked.

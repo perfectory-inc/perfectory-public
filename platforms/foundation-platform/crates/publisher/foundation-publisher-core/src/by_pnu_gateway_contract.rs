@@ -537,7 +537,11 @@ pub const PACK_LANE_NON_CONTENT_COLUMNS: [&str; 4] = [
 /// The Gold join columns a kind may carry and its document does not (root ADR-0483): the parcel's
 /// stable place id and its 본번 group's, for the joins ADR-0288 §5 makes by place id. The lakehouse
 /// contract's `by_pnu_kind::PLACE_IDENTITY_COLUMNS` names the same.
-pub const PACK_LANE_JOIN_COLUMNS: [&str; 2] = ["place_id", "main_lot_group_place_ids"];
+pub const PACK_LANE_JOIN_COLUMNS: [&str; 3] = [
+    "place_id",
+    lakehouse_domain::PLACE_UNIT_COLUMN,
+    "main_lot_group_place_ids",
+];
 
 /// The columns a table of appended row versions adds to its replaced table's (root ADR-0564 §2): its
 /// commit number and its removal marker. They order a key's versions and are no part of a document; a

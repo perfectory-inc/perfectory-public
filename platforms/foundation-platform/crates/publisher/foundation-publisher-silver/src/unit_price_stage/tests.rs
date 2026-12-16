@@ -254,7 +254,17 @@ fn every_content_column_moves_the_row_digest() -> anyhow::Result<()> {
         .columns
         .iter()
         .map(|column| column.name)
-        .filter(|name| !["row_digest", "source_snapshot_id", "published_at_utc"].contains(name))
+        // The place's unit is the resolver's, folded into the digest after the build
+        // (`place_id_join::fill_place_units`).
+        .filter(|name| {
+            ![
+                "row_digest",
+                "source_snapshot_id",
+                "published_at_utc",
+                "place_unit",
+            ]
+            .contains(name)
+        })
         .collect();
     assert_eq!(content, ["pnu", "building_id", "units_json", "place_id"]);
     let connection = Connection::open_in_memory()?;
@@ -263,7 +273,8 @@ fn every_content_column_moves_the_row_digest() -> anyhow::Result<()> {
             "CREATE OR REPLACE TABLE prices AS SELECT 'u' AS mgm_bldrgst_pk, '20990101' AS base_date, \
                CAST({units} AS BIGINT) AS price_won, '{pnu}' AS pnu, '{building}' AS building_id, \
                'unit' AS unit_id; \
-             CREATE OR REPLACE TABLE place_ids AS SELECT '{BUILDING_PNU}' AS pnu, '{place}' AS place_id; \
+             CREATE OR REPLACE TABLE place_ids AS SELECT '{BUILDING_PNU}' AS pnu, '{place}' AS place_id, \
+                 CAST(NULL AS VARCHAR) AS place_unit; \
              CREATE OR REPLACE TABLE built (pnu VARCHAR, building_id VARCHAR, units_json VARCHAR, \
                place_id VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
                published_at_utc VARCHAR);"

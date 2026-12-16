@@ -30,6 +30,9 @@ const PARCEL_HOST: &str = "parcel_by_pnu_gateway";
 /// The join columns a parcel kind line may name in `place_identity`, in the order they are added
 /// (root ADR-0483). Each is a string: a place id, or a JSON array of them.
 pub const PLACE_IDENTITY_COLUMNS: [&str; 2] = ["place_id", "main_lot_group_place_ids"];
+/// The pack unit of the code a place was born under, beside its `place_id` in every table that
+/// carries one (root ADR-0646 §6.3): the by-PNU bake packs the place there.
+pub const PLACE_UNIT_COLUMN: &str = "place_unit";
 
 #[derive(Deserialize)]
 struct Contract {
@@ -153,6 +156,11 @@ fn table(
             if joins.iter().any(|join| join == name) {
                 columns.push(column(name, "string", false));
             }
+            // The place's unit rides with its id: the resolver decides it, never a lane line (root
+            // ADR-0646 §6.3, `place_id_join::fill_place_units`).
+            if name == "place_id" {
+                columns.push(column(PLACE_UNIT_COLUMN, "string", false));
+            }
         }
     }
     columns.extend([
@@ -252,6 +260,7 @@ mod tests {
                             ("deals_json", "string", true),
                             ("attached_via", "string", false),
                             ("place_id", "string", false),
+                            ("place_unit", "string", false),
                             ("main_lot_group_place_ids", "string", false)
                         ],
                         lineage.to_vec()

@@ -39,6 +39,10 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "place_unit"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "row_digest"
         physicalType: "string"
         logicalType: "string"

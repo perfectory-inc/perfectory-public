@@ -43,6 +43,10 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "place_unit"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "main_lot_group_place_ids"
         physicalType: "string"
         logicalType: "string"

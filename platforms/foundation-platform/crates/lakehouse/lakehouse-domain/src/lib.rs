@@ -92,7 +92,7 @@ pub use building_register_apartment_price::{
 pub use building_register_exclusive_unit::SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT;
 pub use building_register_master::SILVER_BUILDING_REGISTER_MASTER;
 pub use building_register_sub_parcel::SILVER_BUILDING_REGISTER_SUB_PARCEL;
-pub use by_pnu_kind::{by_pnu_kind_table_error, by_pnu_kind_tables};
+pub use by_pnu_kind::{by_pnu_kind_table_error, by_pnu_kind_tables, PLACE_UNIT_COLUMN};
 pub use data_go_kr_file_data::{
     DATA_GO_KR_FILE_DATA_TABLES, SILVER_ADM_DONG_CODE_LINKAGE, SILVER_AIRPORT,
     SILVER_COMMERCIAL_DISTRICT, SILVER_DONG_POPULATION, SILVER_ELEVATOR_INSTALLATION,
