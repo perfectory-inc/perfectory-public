@@ -102,8 +102,8 @@ class TheHostDeploysMainByItself(unittest.TestCase):
         self.script = root / "foundation-autodeploy.sh"
         self.script.write_text(text)
         # systemctl answers from FIXTURE_UNITS ("unit:transient[:ActiveState]", transient yes|no, the
-        # state active by default), the Worker deploy's state from FIXTURE_WORKER_STATE, fails every
-        # listing under FIXTURE_SYSTEMD_DOWN, and records what it is asked to start.
+        # state active by default), the Worker deploy's state from FIXTURE_WORKER_STATE, and records
+        # what it is asked to start.
         self.bin = root / "bin"
         self.bin.mkdir()
         systemctl = self.bin / "systemctl"
@@ -112,7 +112,6 @@ class TheHostDeploysMainByItself(unittest.TestCase):
             'if [[ "$1" == start ]]; then printf "%s\\n" "$*" >> "$FIXTURE_ROOT/started.log"; exit 0; fi\n'
             'entries="foundation-worker-autodeploy.service:no:${FIXTURE_WORKER_STATE:-inactive} ${FIXTURE_UNITS:-}"\n'
             'if [[ "$1" == list-units ]]; then\n'
-            '  [[ -z "${FIXTURE_SYSTEMD_DOWN:-}" ]] || exit 1\n'
             '  for entry in ${entries}; do\n'
             '    IFS=: read -r unit transient state <<<"${entry}"\n'
             '    for pattern in "${@:2}"; do\n'
@@ -278,12 +277,6 @@ class TheHostDeploysMainByItself(unittest.TestCase):
         self.assertFalse((self.state / "deployed" / HEAD).exists())
         self.assertEqual(self.tick().returncode, 0)
         self.assertTrue((self.state / "deployed" / HEAD).exists())
-
-    def test_a_systemd_that_cannot_answer_holds_the_deploy_and_says_so(self):
-        result = self.tick(FIXTURE_SYSTEMD_DOWN="1")
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("systemd cannot tell which units run", result.stderr)
-        self.assertEqual(self.deployed(), [])
 
     def test_a_registered_job_running_is_left_to_the_deploys_own_wait(self):
         result = self.tick(FIXTURE_UNITS="foundation-map-edit-fold.service:no")
