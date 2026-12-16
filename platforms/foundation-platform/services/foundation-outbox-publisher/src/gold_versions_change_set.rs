@@ -320,11 +320,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         (&upserts, &deletes, 0),
         current_total,
         max_delta_fraction,
-        (
-            (before_code != after_code, None),
-            &revision,
-            (Vec::new(), 0),
-        ),
+        ((before_code != after_code, None), &revision),
         (&upserts_path, &deletes_path, &summary_path),
     )
 }
