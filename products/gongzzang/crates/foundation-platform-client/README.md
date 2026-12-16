@@ -13,7 +13,6 @@ last_reviewed: 2026-11-11
 
 - 제품 문서: [`docs/README.md`](../../docs/README.md)
 - Foundation 계약(제공자 정본): [`platforms/foundation-platform/docs/openapi/catalog.v1.json`](../../../../platforms/foundation-platform/docs/openapi/catalog.v1.json)
-- 소비자 사본·고정: 이 크레이트의 `openapi/catalog.v1.json`과
-  [`foundation-platform-catalog-api-contract.v1.pin.json`](../../docs/architecture/foundation-platform-catalog-api-contract.v1.pin.json)
-  (`tests/catalog_contract_pin.rs`가 대조)
+- 소비자 고정: [`foundation-platform-catalog-api-contract.v1.pin.json`](../../docs/architecture/foundation-platform-catalog-api-contract.v1.pin.json)
+  이 쓰는 엔드포인트·필드를 적고, `tests/catalog_contract_pin.rs`가 제공자 정본을 그 자리에서 읽어 대조한다(사본 없음)
 - 검증: `cargo test -p foundation-platform-client`

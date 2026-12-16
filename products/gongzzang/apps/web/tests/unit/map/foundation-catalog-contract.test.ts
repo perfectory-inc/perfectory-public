@@ -6,17 +6,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { startFoundationVectorManifestPolling } from "@/lib/map/foundation-vector-source-refresh";
 
 const webRoot = resolve(__dirname, "../../..");
-// The reviewed snapshot that docs/architecture/foundation-platform-catalog-api-contract.v1.pin.json
-// pins by hash; the generated types must be exactly what it produces.
+// The provider's own document (SSOT item 20: no consumer copy); the generated types must be
+// exactly what it produces.
 const snapshot = resolve(
   webRoot,
-  "../../crates/foundation-platform-client/openapi/catalog.v1.json",
+  "../../../../platforms/foundation-platform/docs/openapi/catalog.v1.json",
 );
 const generated = resolve(webRoot, "lib/api/foundation-catalog.generated.ts");
 const normalize = (text: string) => text.replaceAll("\r\n", "\n").trim();
 
 describe("Foundation Catalog contract types", () => {
-  it("are what the pinned OpenAPI snapshot generates", async () => {
+  it("are what the provider's OpenAPI document generates", async () => {
     const expected = normalize(
       astToString(await openapiTS(JSON.parse(readFileSync(snapshot, "utf8")))),
     );

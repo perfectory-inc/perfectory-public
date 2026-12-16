@@ -22,7 +22,8 @@
         ".cargo/config.toml",
         "rust-toolchain.toml",
         "platforms/identity-platform/docs/openapi/identity.v1.json",
-        "platforms/identity-platform/config/workload-principal-policy.v1.json"
+        "platforms/identity-platform/config/workload-principal-policy.v1.json",
+        "platforms/foundation-platform/config/land-categories.contract.json"
       ]
     },
     "identity-ci.yml": {
@@ -50,7 +51,9 @@
         "platforms/foundation-platform/contracts/schema-registry/registry.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/vworld-land-use-zone-area-source-objects.json",
         ".github/workflows/gongzzang-*.yml",
-        "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs"
+        "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs",
+        "platforms/foundation-platform/docs/openapi/catalog.v1.json",
+        "platforms/foundation-platform/config/land-categories.contract.json"
       ]
     },
     "gongzzang-db-migrations.yml": {
@@ -67,7 +70,9 @@
         "platforms/foundation-platform/contracts/schema-registry/registry.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/vworld-land-use-zone-area-source-objects.json",
         ".github/workflows/gongzzang-*.yml",
-        "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs"
+        "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs",
+        "platforms/foundation-platform/docs/openapi/catalog.v1.json",
+        "platforms/foundation-platform/config/land-categories.contract.json"
       ]
     },
     "gongzzang-frontend.yml": {
@@ -91,7 +96,7 @@
         "products/gongzzang/.markdownlint.json",
         "products/gongzzang/.markdownlint-cli2.jsonc",
         "products/gongzzang/.markdownlintignore",
-        "products/gongzzang/crates/foundation-platform-client/openapi/catalog.v1.json",
+        "platforms/foundation-platform/docs/openapi/catalog.v1.json",
         "scripts/tiles/vector-tile-manifest.local.json",
         "platforms/foundation-platform/config/r2-connections.contract.json",
         "platforms/foundation-platform/config/cdn-front-door.contract.json",
@@ -118,7 +123,9 @@
         "platforms/foundation-platform/infra/lakehouse/contracts/vworld-land-use-zone-area-source-objects.json",
         ".github/workflows/gongzzang-*.yml",
         "tools/xtask/**",
-        "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs"
+        "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs",
+        "platforms/foundation-platform/docs/openapi/catalog.v1.json",
+        "platforms/foundation-platform/config/land-categories.contract.json"
       ]
     },
     "gongzzang-walking-skeleton.yml": {
@@ -134,7 +141,9 @@
         "platforms/foundation-platform/contracts/schema-registry/registry.json",
         "platforms/foundation-platform/infra/lakehouse/contracts/vworld-land-use-zone-area-source-objects.json",
         ".github/workflows/gongzzang-*.yml",
-        "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs"
+        "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs",
+        "platforms/foundation-platform/docs/openapi/catalog.v1.json",
+        "platforms/foundation-platform/config/land-categories.contract.json"
       ]
     },
     "foundation-ci.yml": {

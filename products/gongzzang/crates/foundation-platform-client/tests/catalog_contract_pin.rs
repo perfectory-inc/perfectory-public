@@ -1,20 +1,21 @@
 //! Foundation Catalog provider-contract pin verification.
+//!
+//! The pin names the endpoints and fields gongzzang consumes; they are checked against the
+//! provider's own document, read where the platform keeps it (SSOT item 20: no consumer copy).
 
 use std::collections::BTreeSet;
 use std::error::Error;
 
 use serde::Deserialize;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
-const PROVIDER_SNAPSHOT: &[u8] = include_bytes!("../openapi/catalog.v1.json");
+const PROVIDER_DOCUMENT: &[u8] =
+    include_bytes!("../../../../../platforms/foundation-platform/docs/openapi/catalog.v1.json");
 const CONSUMER_PIN: &str = "docs/architecture/foundation-platform-catalog-api-contract.v1.pin.json";
 
 #[derive(Debug, Deserialize)]
 struct ContractPin {
     source_path: String,
-    snapshot_path: String,
-    source_sha256: String,
     endpoints: Vec<EndpointPin>,
 }
 
@@ -30,22 +31,13 @@ struct EndpointPin {
 }
 
 #[test]
-fn catalog_snapshot_hash_and_consumed_surface_match_the_pin() -> Result<(), Box<dyn Error>> {
+fn consumed_surface_matches_the_provider_document() -> Result<(), Box<dyn Error>> {
     let product_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let pin: ContractPin =
         serde_json::from_str(&std::fs::read_to_string(product_root.join(CONSUMER_PIN))?)?;
-    let openapi: Value = serde_json::from_slice(PROVIDER_SNAPSHOT)?;
+    let openapi: Value = serde_json::from_slice(PROVIDER_DOCUMENT)?;
 
     assert_eq!(pin.source_path, "docs/openapi/catalog.v1.json");
-    assert_eq!(
-        pin.snapshot_path,
-        "crates/foundation-platform-client/openapi/catalog.v1.json"
-    );
-    assert_eq!(
-        format!("{:x}", Sha256::digest(PROVIDER_SNAPSHOT)),
-        pin.source_sha256,
-        "provider snapshot bytes changed without updating the reviewed pin"
-    );
 
     for endpoint in pin.endpoints {
         assert_eq!(

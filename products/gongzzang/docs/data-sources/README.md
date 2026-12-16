@@ -54,7 +54,7 @@ V-World 와 data.go.kr 의 카탈로그 연동은 파운데이션 이 소유한�
   카탈로그 변경 라우트를 거부한다(CI `gongzzang-ci.yml`).
 - `docs/architecture/foundation-platform-boundary.v1.json` — 경로 소유권 목록. `cargo run -p repo-guard -- capability-layout`
   이 도메인 크레이트와 대조한다.
-- `crates/foundation-platform-client/tests/catalog_contract_pin.rs` — 고정 계약을 크레이트의 파운데이션 OpenAPI 스냅숏(`openapi/catalog.v1.json`)과 대조한다.
+- `crates/foundation-platform-client/tests/catalog_contract_pin.rs` — 고정 계약을 파운데이션 OpenAPI 정본(`platforms/foundation-platform/docs/openapi/catalog.v1.json`)과 대조한다.
 
 ## 기본 시스템 규칙
 
