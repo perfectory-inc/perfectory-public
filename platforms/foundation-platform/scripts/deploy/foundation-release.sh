@@ -951,16 +951,20 @@ apply_observability() {
 # once, in the repository, and a deploy cannot leave an older copy behind. Scratch is cleaned
 # right away rather than at the OS's next daily tmpfiles run, and journald is restarted only when
 # its drop-in changed.
-# The files its glob arguments matched, one a line, none for a glob that matched nothing: bash leaves such a glob
+# The files its glob arguments matched, none for a glob that matched nothing: bash leaves such a glob
 # as the pattern itself, so a loop over it acted on a file that is not there. Every loop over a release or host
-# directory reads its files from here (mapfile), never from the bare glob: `cat <dir>/*.conf` on an empty directory
+# directory reads its files from here, never from the bare glob: `cat <dir>/*.conf` on an empty directory
 # stopped `timers` (2026-10-13), and once W130e (#2335) retired the release's last *.path unit every deploy stopped
 # at the unit install for four days (2026-12-11 to 12-16, W136). Not nullglob: under it a command given only an
 # unmatched glob runs with no argument at all (`cat` then reads its stdin).
+#     matched_files <array name> <glob>...    sets the named array to the files that exist
 matched_files() {
+  local -n matched_into="$1"
   local path
+  shift
+  matched_into=()
   for path in "$@"; do
-    [[ -e "${path}" ]] && printf '%s\n' "${path}"
+    [[ -e "${path}" ]] && matched_into+=("${path}")
   done
   return 0
 }
@@ -968,7 +972,7 @@ matched_files() {
 # The drop-ins' digest, also when there are none yet: the first deploy finds the directory empty.
 journald_dropins_digest() {
   local -a dropins
-  mapfile -t dropins < <(matched_files /etc/systemd/journald.conf.d/*.conf)
+  matched_files dropins /etc/systemd/journald.conf.d/*.conf
   if ((${#dropins[@]})); then cat -- "${dropins[@]}"; fi | sha256sum
 }
 
@@ -977,8 +981,8 @@ install_host_retention() {
   local -a scratch journald
   install -d -o root -g root -m 0755 /etc/tmpfiles.d /etc/systemd/journald.conf.d
   journald_before="$(journald_dropins_digest)"
-  mapfile -t scratch < <(matched_files "${host}"/tmpfiles.d/*.conf)
-  mapfile -t journald < <(matched_files "${host}"/journald.conf.d/*.conf)
+  matched_files scratch "${host}"/tmpfiles.d/*.conf
+  matched_files journald "${host}"/journald.conf.d/*.conf
   for file in "${scratch[@]}"; do
     install -o root -g root -m 0644 -t /etc/tmpfiles.d "${file}"
     systemd-tmpfiles --clean "/etc/tmpfiles.d/${file##*/}"
@@ -1013,8 +1017,8 @@ prepare_job_state_directories() {
   local accounts name ids
   local -a sysusers tmpfiles
   [[ -f "${conf}" ]] || return 0
-  mapfile -t sysusers < <(matched_files "${release}"/infra/sysusers/*.conf)
-  mapfile -t tmpfiles < <(matched_files "${release}"/infra/tmpfiles/*.conf)
+  matched_files sysusers "${release}"/infra/sysusers/*.conf
+  matched_files tmpfiles "${release}"/infra/tmpfiles/*.conf
   # The accounts the directories name first, each a container's uid (infra/sysusers): sysusers picks
   # another uid when the asked one is taken; then the container could not write what it owns, so a
   # uid other than the one its file states stops the deploy here instead.
@@ -1055,8 +1059,8 @@ install_release_units() {
   prepare_floor_state || floor_status=$?
   # Every unit the release ships, not a list of them here: a job's service added to infra/systemd
   # is installed by the same release that lists it in orchestration/jobs.v1.json.
-  mapfile -t units < <(matched_files "${release_root}"/current/infra/systemd/*.service \
-    "${release_root}"/current/infra/systemd/*.timer "${release_root}"/current/infra/systemd/*.path)
+  matched_files units "${release_root}"/current/infra/systemd/*.service \
+    "${release_root}"/current/infra/systemd/*.timer "${release_root}"/current/infra/systemd/*.path
   for unit in "${units[@]}"; do
     [[ "${unit##*/}" != "${floor_unit}" || "${floor_status}" == 0 ]] || continue
     install -o root -g root -m 0644 -t /etc/systemd/system "${unit}"

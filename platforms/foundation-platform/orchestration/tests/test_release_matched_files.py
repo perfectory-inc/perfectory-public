@@ -27,7 +27,7 @@ class AGlobThatMatchesNothingNamesNoFile(unittest.TestCase):
             systemd.mkdir(parents=True)
             for name in ("foundation-a.service", "foundation-a.timer"):
                 (systemd / name).write_text("[Unit]\n", encoding="utf-8")
-            script = (function("matched_files") + 'mapfile -t units < <(matched_files "$1"/*.service "$1"/*.timer "$1"/*.path)\n'
+            script = (function("matched_files") + 'matched_files units "$1"/*.service "$1"/*.timer "$1"/*.path\n'
                       'printf "%s\\n" "${units[@]##*/}"\n')
             listed = subprocess.run(["bash", "-c", "set -Eeuo pipefail\n" + script, "_", str(systemd)],
                                     check=True, capture_output=True, text=True).stdout.split()
@@ -35,7 +35,7 @@ class AGlobThatMatchesNothingNamesNoFile(unittest.TestCase):
 
     def test_an_empty_directory_names_none(self):
         with tempfile.TemporaryDirectory() as root:
-            script = function("matched_files") + 'mapfile -t found < <(matched_files "$1"/*.conf)\necho "${#found[@]}"\n'
+            script = function("matched_files") + 'matched_files found "$1"/*.conf\necho "${#found[@]}"\n'
             count = subprocess.run(["bash", "-c", "set -Eeuo pipefail\n" + script, "_", root],
                                    check=True, capture_output=True, text=True).stdout.strip()
         self.assertEqual(count, "0")
