@@ -38,7 +38,7 @@ use lakehouse_domain::{LakehouseRowVersions, LakehouseTableContract};
 use serde_json::{json, Value};
 
 use crate::{
-    duckdb_parquet_stage::DuckDbParquetStage,
+    duckdb_parquet_stage::{clone_engine, DuckDbParquetStage},
     place_identity_stage::{self, PlacePins, CODE_CHANGE_TABLE},
     provider_csv,
     silver_changes::{self, REMOVED},
@@ -599,7 +599,7 @@ fn push_csv(
 ) -> anyhow::Result<()> {
     let part = provider_csv::stage_text(stage.directory(), text)?;
     // The appender holds the stage's connection; the records stream on a second one.
-    let reader = stage.connection().try_clone()?;
+    let reader = clone_engine(stage.connection())?;
     let mut header_read = false;
     // One cell more than the header: a longer row then shows as one.
     provider_csv::for_each_record(&reader, &part, b',', header.len() + 1, |record, mut row| {

@@ -118,6 +118,7 @@ pub fn open_engine(database: Option<&Path>, spill: Option<&Path>) -> anyhow::Res
     if let Some(bytes) = ceiling {
         connection.execute("SET max_temp_directory_size = ?", [format!("{bytes}B")])?;
     }
+    connection.execute_batch(STATEMENT_METRICS)?;
     // What the engine was given and from what, once per engine: the evidence of a run that is
     // killed for memory (W129: no line said what `DuckDB` had planned for).
     tracing::info!(
@@ -129,6 +130,37 @@ pub fn open_engine(database: Option<&Path>, spill: Option<&Path>) -> anyhow::Res
         "duckdb engine opened"
     );
     Ok(connection)
+}
+
+/// Every statement's own measure, by `DuckDB`: one `Metrics` log line per metric on stdout when
+/// the statement ends — its time, the most memory its buffer manager held, the most it spilled,
+/// and what it allocated in all (four lines a statement; the rest of the metrics stay off).
+///
+/// `DuckDB` 2.0's profiler and log (`enable_profiling = 'no_output'` keeps the profile for the
+/// log alone, `profiling_coverage = 'ALL'` takes a `COPY` or `CREATE TABLE … AS` as well as a
+/// `SELECT`; metrics <https://duckdb.org/docs/2.0/dev/metrics>, the `Metrics` log type
+/// <https://duckdb.org/docs/2.0/operations_manual/logging/overview>). It is the measure the
+/// memory work had no line for: which statement held how much (W129, W143), where the process's
+/// own peak (`process_memory::cgroup_peak_bytes`) says only how much in all. The statement's
+/// text is not a metric here: a `CREATE SECRET` is profiled too, and its line must not hold the
+/// key. The profiler's settings are a connection's own, so a second connection to the same
+/// engine is opened by [`clone_engine`].
+const STATEMENT_METRICS: &str = "SET enable_profiling = 'no_output'; \
+     SET profiling_coverage = 'ALL'; \
+     SET tracked_metrics = ['query.total_time', 'system.peak_buffer_memory', \
+     'system.peak_temp_dir_size', 'system.total_memory_allocated']; \
+     CALL enable_logging('Metrics', storage = 'stdout');";
+
+/// A second connection to the engine `connection` is on, measuring its statements as
+/// [`open_engine`]'s does (the profiler's settings are a connection's own; the engine's memory,
+/// threads and spill are the engine's).
+///
+/// # Errors
+/// `DuckDB` refuses the connection or a setting.
+pub fn clone_engine(connection: &Connection) -> anyhow::Result<Connection> {
+    let clone = connection.try_clone()?;
+    clone.execute_batch(STATEMENT_METRICS)?;
+    Ok(clone)
 }
 
 /// Each row `query` answers on `connection`, as `to_json` renders it, handed to `each` as it is

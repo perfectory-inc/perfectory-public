@@ -3,8 +3,8 @@
 //! than its memory holds at `DuckDB`'s own sizing.
 
 use super::super::{
-    disk_share, held_threads, in_any_order, memory_limit, DuckDbParquetStage, DISK_SHARE,
-    MEMORY_PER_THREAD, MEMORY_SHARE,
+    clone_engine, disk_share, held_threads, in_any_order, memory_limit, open_engine,
+    DuckDbParquetStage, DISK_SHARE, MEMORY_PER_THREAD, MEMORY_SHARE,
 };
 
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -132,5 +132,40 @@ fn a_read_in_any_order_gives_back_the_order_it_found() -> anyhow::Result<()> {
         ordered(&connection)?,
         "a failed read gives the order back too"
     );
+    Ok(())
+}
+
+/// Every statement of an engine, and of a second connection to it, is measured by `DuckDB`: the
+/// profile it logs holds the statement's peak buffer memory and spill, and no statement text.
+#[test]
+fn every_statement_is_measured_by_duckdb_without_its_text() -> anyhow::Result<()> {
+    let connection = open_engine(None, None)?;
+    let metrics = |connection: &duckdb::Connection| -> anyhow::Result<Vec<String>> {
+        connection.execute_batch(
+            "CREATE OR REPLACE TABLE measured AS SELECT range AS a FROM range(1000)",
+        )?;
+        let info = connection
+            .get_profiling_info()
+            .ok_or_else(|| anyhow::anyhow!("the statement was not profiled"))?;
+        let mut names: Vec<String> = info
+            .metrics
+            .into_keys()
+            .map(|name| name.to_lowercase())
+            .collect();
+        names.sort();
+        Ok(names)
+    };
+    for names in [metrics(&connection)?, metrics(&clone_engine(&connection)?)?] {
+        for wanted in ["peak_buffer_memory", "peak_temp_dir_size", "total_time"] {
+            assert!(
+                names.iter().any(|name| name.ends_with(wanted)),
+                "{wanted} is not among {names:?}"
+            );
+        }
+        assert!(
+            !names.iter().any(|name| name.ends_with("sql")),
+            "a profiled statement's text would carry a secret's key: {names:?}"
+        );
+    }
     Ok(())
 }
