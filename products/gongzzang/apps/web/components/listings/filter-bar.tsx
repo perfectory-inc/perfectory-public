@@ -33,7 +33,7 @@ const UNIT_FORMATS: Record<string, (value: number) => string> = {
 };
 
 /**
- * 상단 필터 막대. 필터는 카탈로그(listing-filter-catalog.contract.json)가 그린다: 필터를 하나 더하면
+ * 상단 필터 막대. 필터는 카탈로그(플랫폼 platforms/foundation-platform/config/filter-catalog.contract.json 의 listings)가 그린다: 필터를 하나 더하면
  * 카탈로그 항목 하나뿐이고 이 파일은 바뀌지 않는다. 정렬만 목록의 것이다.
  */
 export function FilterBar() {

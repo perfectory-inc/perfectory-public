@@ -2,7 +2,7 @@
 //!
 //! `packages/api-types` generates the web's TypeScript types from the committed
 //! `services/gongzzang-api/openapi.json`, so the listing value lists are spelled once, in Rust, and
-//! the listing filters once, in `crates/listing-domain/listing-filter-catalog.contract.json`
+//! the listing filters once, in the listings section of `platforms/foundation-platform/config/filter-catalog.contract.json`
 //! (published as `components.schemas.ListingFilter`; root ADR-0655 E4, SSOT item 4).
 //! Regenerate from the area root with
 //! `cargo run -p gongzzang-api --bin export-gongzzang-openapi -- services/gongzzang-api/openapi.json`.

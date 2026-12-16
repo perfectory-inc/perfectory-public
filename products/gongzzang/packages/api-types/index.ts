@@ -24,7 +24,7 @@ import * as generated from "./generated/schema";
 
 /**
  * The listing filter catalog as the API publishes it (`components.schemas.ListingFilter`, from
- * `crates/listing-domain/listing-filter-catalog.contract.json`; root ADR-0655 E4, SSOT item 4).
+ * the listings section of `platforms/foundation-platform/config/filter-catalog.contract.json`; root ADR-0655 E4, SSOT item 4).
  * The web reads its filter names and value types from here and spells none of them.
  */
 export const listingFilterSchema = openapi.components.schemas.ListingFilter;

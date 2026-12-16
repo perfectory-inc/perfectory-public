@@ -86,7 +86,7 @@ fn parse_u32(name: &str, raw: Option<&str>) -> Result<Option<u32>, ProblemRespon
 /// `GET /listings` — 카드 list 검색 (인증 필수).
 ///
 /// `pnu`, `page`, `size`, `sort` page the list; every other parameter is a listing filter from
-/// the filter catalog (`crates/listing-domain/listing-filter-catalog.contract.json`), the same
+/// the platform filter catalog (its listings section, SSOT item 4), the same
 /// filter the map markers and their count apply.
 #[tracing::instrument(skip(state, auth, params))]
 pub async fn get_listings(

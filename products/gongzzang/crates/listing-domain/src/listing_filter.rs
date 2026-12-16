@@ -1,6 +1,6 @@
 //! Listing filters: one catalog-driven type for the card list, the map markers and their count.
 //!
-//! `listing-filter-catalog.contract.json` (root ADR-0655 E4, SSOT item 4) declares every filter:
+//! The listings section of the platform filter catalog (root ADR-0655 E4, SSOT item 4) declares every filter:
 //! its wire name, value type, bounds and how the server applies it. This module reads that file;
 //! no filter is spelled in code. A value list a filter references is the Rust enum the
 //! `OpenAPI` document publishes under the same name.
