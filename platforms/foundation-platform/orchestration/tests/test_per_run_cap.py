@@ -191,12 +191,19 @@ class EveryJobFitsItsUnit(unittest.TestCase):
                 self.assertTrue(f"`{job['id']}`" in roadmap, f"{job['id']}: open_exception not on the roadmap")
 
 
+def fifteen_minute_job():
+    """An enabled job of the real list at a 15-minute limit, committing as it goes: the reconciler, given the limit
+    outbox_publish had before it left the host (W136, 2026-12-16)."""
+    job = copy.deepcopy(next(job for job in real_jobs()["jobs"] if job["id"] == "asset_reconcile"))
+    job.update(time_limit_minutes=15, commits="as_it_goes")
+    return job
+
+
 class TheGuardRefuses(unittest.TestCase):
     """Synthetic cases: each one a way the two incidents could come back."""
 
     def one(self, **cap):
-        jobs = copy.deepcopy(real_jobs())
-        job = next(job for job in jobs["jobs"] if job["id"] == "outbox_publish")
+        job = fifteen_minute_job()
         job["per_run_cap"].update(cap)
         return problems({"jobs": [job]})
 
@@ -220,8 +227,7 @@ class TheGuardRefuses(unittest.TestCase):
         self.assertRegex(" ".join(self.one(measured_run_seconds=None, unmeasured_reason="new")), "no measured runs")
 
     def first_run(self, estimate, **job):
-        jobs = copy.deepcopy(real_jobs())
-        one = next(j for j in jobs["jobs"] if j["id"] == "outbox_publish")  # 15-minute limit, as_it_goes
+        one = fifteen_minute_job()
         one.update({"commits": "as_it_goes", "retries": 0, **job})
         one["per_run_cap"].update(measured_run_seconds=None,
                                   first_run={"estimate_seconds": estimate, "estimated_from": "a neighbour's run"})

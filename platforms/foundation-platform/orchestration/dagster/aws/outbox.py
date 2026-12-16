@@ -14,8 +14,9 @@
   materialization, and the check `outbox_drains` warns when a row was quarantined or pending grew since the run
   before (coordinator 2026-12-03, W123f).
 
-The host's job outbox_publish relays the host's database, a different one: it stays until the last producer writing
-the host's database moves (ADR-0636 §2; orchestration/tests/test_aws_outbox_relay.py holds it).
+The host's job outbox_publish relayed the host's database, a different one, until its last producer moved: the host's
+foundation-api (W130e) and the host's Bronze collectors; bronze_epoch, the host's last job, writes no outbox row
+(ADR-0636 §2; removed W136 2026-12-16).
 """
 
 import json

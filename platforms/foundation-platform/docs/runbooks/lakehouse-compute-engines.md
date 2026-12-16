@@ -654,7 +654,7 @@ systemctl cat foundation-map-edit-fold@complex.service | grep 'admission.py veri
 
 `timers` 가 등록 작업의 unit 과 `foundation-lakehouse-migrate.service` 에 `10-release-admission.conf` 를 설치한다.
 템플릿 인스턴스는 템플릿(`foundation-map-edit-fold@.service.d/`)에 들어간다. 각 작업을 한 번 시작해
-(`sudo systemctl start foundation-outbox-publish.service; systemctl show -p Result --value foundation-outbox-publish.service`
+(`sudo systemctl start foundation-asset-reconcile.service; systemctl show -p Result --value foundation-asset-reconcile.service`
 가 `success`) 확인한 뒤 DAG 를 켠다. 등록 작업은 더 이상 `/var/lib/foundation-platform/bin` 의 바이너리를 쓰지 않는다.
 그 파일은 지우지 않는다. 수동 적재 스크립트(`scripts/load/*-handoff-export.sh`)는 새 release 안에 `bin/` 이 없으므로
 `FOUNDATION_PLATFORM_PUBLISHER_BIN=/opt/foundation-platform/artifacts/<sha>/foundation-outbox-publisher` 를 명시해 돌린다.
@@ -704,7 +704,7 @@ sudo systemctl daemon-reload
 readlink /opt/foundation-platform/current                                  # releases/$old
 sudo find /etc/systemd/system -name 10-release-admission.conf | wc -l      # 0
 systemctl cat foundation-building-register-floor.service | grep -c foundation-floor.env   # 1
-for svc in foundation-outbox-publish.service \
+for svc in foundation-asset-reconcile.service \
     'foundation-map-edit-fold@admin.service' 'foundation-map-edit-fold@complex.service'; do
   sudo systemctl start "$svc"
   printf '%s %s\n' "$svc" "$(systemctl show -p Result --value "$svc")"   # 각 줄 success

@@ -41,8 +41,8 @@ container's cgroup id with its name (container_names), which cAdvisor cannot see
 socket and the FoundationContainerMemoryNearCap rule looks up (root ADR-0385), and dagster.prom,
 whether Dagster's code location loads and when the dual run last compared (dagster_state; the
 FoundationDagster*/FoundationDualRun* rules, root ADR-0431). Into asset-reconcile.prom also go, for
-every lane and tile layer the lane index names, since when the lane is meant to be served and how far
-each tile layer's served release is behind its snapshot table (served_surfaces, root ADR-0522). The
+every lane the lane index names, since when the lane is meant to be served (served_surfaces, root
+ADR-0522; a tile layer is an AWS tile lane, held by Dagster since the host's API retired, W136). The
 FoundationAsset* rules turn them into asset_lag_seconds and asset_unscheduled_seconds and alert. The
 idle-since times are kept under the job's state path between ticks. It changes no data: its outcome
 is `unchanged`, or `failed` when no asset could be read.
@@ -99,10 +99,8 @@ QUEUE_RETRY_CAP = 3600.0
 # within seconds of its slot, and a start waiting in Airflow's own pool is a queued DAG run, which
 # `select` already skips (root ADR-0467).
 MISSED_START_GRACE = 900.0
-# What users are served, lane by lane and tile layer by tile layer (scripts/catalog/declared_definitions.py
-# `lane_index`, root ADR-0418), and the route their maps read the tile layers' releases from (root ADR-0522).
+# What users are served, lane by lane (scripts/catalog/declared_definitions.py `lane_index`, root ADR-0418).
 LANE_INDEX = PLATFORM / "config" / "by-pnu-lane-index.v1.json"
-RUNTIME_MANIFEST_ROUTE = "foundation_platform.public.runtime_manifest_v2"
 
 
 @dataclass(frozen=True)
@@ -404,68 +402,22 @@ def lane_behind_since(asset: Asset, table, reads) -> float | None:
     return min(changes, default=0.0)
 
 
-def served_surfaces(now: float, index: dict, jobs: dict, budget_hours: float, table, runtime_manifest) -> list[str]:
-    """Every lane and tile layer of the lane index held to the serving freshness budget (root ADR-0522),
-    whatever else measures it.
-
-    A by-PNU lane's age is the hourly serving monitor's, and a lane whose monitor timer was never turned
-    on had no series at all: 2026-11-11 parcel-nearby and parcel-real-transaction were registered with
-    their bakes enabled and nothing said they served nothing. So each lane says since when it is meant to
-    serve (its earliest enabled bake's `enabled_since`; 0 when no bake of it is enabled, so an unmeasured
-    one is said at once). A tile layer had no freshness series at all: 2026-11-11 the parcels unit served
-    a 2026-09-28 release while its Gold had changed since 10-15. Its data time is the oldest row change
-    of its snapshot table after the snapshot the served runtime manifest names (root ADR-0444's rule; a
-    snapshot expiry no longer keeps gives the oldest kept change, a lower bound); none when it cannot be
-    told, and FoundationTileUnitUnmeasured says so."""
+def served_surfaces(now: float, index: dict, jobs: dict, budget_hours: float) -> list[str]:
+    """Every lane of the lane index held to the serving freshness budget (root ADR-0522), whatever else
+    measures it. A by-PNU lane's age is the hourly serving monitor's, and a lane whose monitor timer was
+    never turned on had no series at all: 2026-11-11 parcel-nearby and parcel-real-transaction were
+    registered with their bakes enabled and nothing said they served nothing. So each lane says since when
+    it is meant to serve (its earliest enabled bake's `enabled_since`; 0 when no bake of it is enabled, so
+    an unmeasured one is said at once). The tile layers were measured here against the runtime manifest
+    the host's foundation-api answered; they are AWS tile lanes now, held by Dagster's freshness and stale
+    status, and that API is retired (W136, 2026-12-16)."""
     lines = [f"foundation_serving_freshness_budget_seconds {budget_hours * 3600:.0f}"]
     enabled = {job["id"]: job["enabled_since"] for job in jobs["jobs"] if job.get("enabled") and job.get("enabled_since")}
     for lane in index["lanes"]:
         since = [datetime.fromisoformat(enabled[job["id"]].replace("Z", "+00:00")).timestamp()
                  for job in lane["bake_jobs"] if job["id"] in enabled]
         lines.append(f'foundation_by_pnu_lane_registered_since_timestamp_seconds{{lane="{lane["lane"]}"}} {min(since, default=0.0):.0f}')
-    try:
-        units = runtime_manifest()["publication_units"]
-    except Exception as error:  # noqa: BLE001 -- the lanes above stand; no unit is measured
-        print(f"asset_reconcile: could not read the tile runtime manifest: {type(error).__name__}: {error}", file=sys.stderr)
-        return lines
-    for unit in index["tile_units"]:
-        key, served = unit["unit"], units.get(unit["unit"])
-        lines.append(f'foundation_tile_unit_served{{unit="{key}"}} {int(served is not None)}')
-        if served is None:
-            continue
-        try:
-            history = table(unit["snapshot_table"])
-        except Exception as error:  # noqa: BLE001 -- this unit is unmeasured, the others stand
-            print(f"asset_reconcile: could not read {unit['snapshot_table']} for the {key} tiles: {type(error).__name__}: {error}",
-                  file=sys.stderr)
-            continue
-        if history["head"] is None:
-            continue
-        went, _, oldest = moved(history, history["head"], served["canonical_iceberg_snapshot_id"])
-        if went and oldest is None:
-            continue
-        lines.append(f'foundation_tile_unit_behind_seconds{{unit="{key}"}} {max(now - oldest, 0.0) if went else 0.0:.0f}')
     return lines
-
-
-def runtime_manifest_reader(platform: Path = PLATFORM):
-    """The tile runtime manifest users' maps read, from foundation-api on the host: its loopback
-    address (host-layout.contract.json `readiness`) and the public route's path (the traffic policy
-    registry's `foundation_platform.public.runtime_manifest_v2`)."""
-    import urllib.parse  # noqa: PLC0415
-    import urllib.request  # noqa: PLC0415
-
-    layout = json.loads((platform / "config" / "host-layout.contract.json").read_text(encoding="utf-8"))
-    base = urllib.parse.urlsplit(layout["readiness"]["foundation-api"])
-    routes = json.loads((platform / "docs" / "architecture" / "traffic-auth-policy-registry.v1.json")
-                        .read_text(encoding="utf-8"))
-    path = next(route["path"] for route in routes["public_routes"] if route["id"] == RUNTIME_MANIFEST_ROUTE)
-    url = urllib.parse.urlunsplit((base.scheme, base.netloc, path, "", ""))
-
-    def read():
-        with urllib.request.urlopen(url, timeout=20) as response:  # noqa: S310 -- a fixed loopback address
-            return json.loads(response.read().decode("utf-8"))
-    return read
 
 
 def tick(now: float, found: list[Asset], table, reads, running, pool_full, state: dict, timed_out=lambda service: False,
@@ -706,10 +658,6 @@ HELP = """# HELP foundation_asset_lag_seconds Newest unread input change less th
 # TYPE foundation_serving_freshness_budget_seconds gauge
 # HELP foundation_by_pnu_lane_registered_since_timestamp_seconds Since when the lane is meant to be served: its earliest enabled bake's enabled_since, 0 when none is enabled (root ADR-0522).
 # TYPE foundation_by_pnu_lane_registered_since_timestamp_seconds gauge
-# HELP foundation_tile_unit_served Whether the tile runtime manifest users' maps read serves the lane index's tile unit (root ADR-0522).
-# TYPE foundation_tile_unit_served gauge
-# HELP foundation_tile_unit_behind_seconds How long the tile unit has served data behind its snapshot table: since the oldest row change after the snapshot its release names (root ADR-0522); 0 when it serves every change.
-# TYPE foundation_tile_unit_behind_seconds gauge
 # HELP foundation_asset_reconcile_timestamp_seconds When the asset reconciler last finished a tick.
 # TYPE foundation_asset_reconcile_timestamp_seconds gauge
 # HELP foundation_host_runs_derived_compute Whether this host's host_scope runs derived compute (1) or only collection and what it needs (0) (jobs.v1.json host_scope, root ADR-0625).
@@ -1141,11 +1089,9 @@ def main() -> int:
     metrics += missed_metrics
     try:
         budget = json.loads(by_pnu_kinds.CONTRACT_PATH.read_text(encoding="utf-8"))["by_pnu_section_packs"]["freshness_budget_hours"]
-        metrics += served_surfaces(now, json.loads(LANE_INDEX.read_text(encoding="utf-8")), jobs, float(budget), table,
-                                   runtime_manifest_reader())
-    except (OSError, ValueError, KeyError, StopIteration) as error:
-        # The rules then hold no registration and no tile unit: FoundationTileUnitUnmeasured says so.
-        print(f"asset_reconcile: could not read the served lanes and tile layers: {type(error).__name__}: {error}",
+        metrics += served_surfaces(now, json.loads(LANE_INDEX.read_text(encoding="utf-8")), jobs, float(budget))
+    except (OSError, ValueError, KeyError) as error:
+        print(f"asset_reconcile: could not read the served lanes: {type(error).__name__}: {error}",
               file=sys.stderr)
     # One series the alert rules read to leave the derived compute's own pages out while the host runs none
     # of it (infra/observability/alertmanager/alertmanager.yml inhibit_rules, root ADR-0625).

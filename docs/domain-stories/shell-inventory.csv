@@ -37,7 +37,6 @@ platforms/foundation-platform/scripts/ops/measure-building-section-packs.sh,124,
 platforms/foundation-platform/scripts/ops/notify-unit-failure.sh,90,true,systemd-job,keep,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/parcel-tile-bake.sh,243,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/postgres-production-shape.sh,30,true,ci,xtask,Called from scripts/ci/foundation-postgres-production-shape.sh
-platforms/foundation-platform/scripts/ops/publish-outbox.sh,21,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/staging-smoke.sh,258,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/ops/start-scheduled-job.sh,171,true,systemd-job,runner,Started by a systemd unit per jobs.v1.json/runbook
 platforms/foundation-platform/scripts/recovery/check-identity-backup-freshness.sh,28,true,systemd-job,runner,Backup/restore drill started by a systemd unit

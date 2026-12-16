@@ -11,7 +11,7 @@ slack-ticket alertname=FoundationScheduledJobProblem service=data-flow severity=
 slack-ticket alertname=FoundationJobMissedStartNotTaken service=data-flow severity=ticket pool=spark
 slack-ticket alertname=FoundationJobOutcomeMissing service=job-outcome severity=ticket job_id=media_reconcile expectation=done
 slack-ticket alertname=FoundationDagsterCodeLocationDown service=dual-run severity=ticket
-slack-ticket alertname=FoundationTileUnitUnmeasured service=serving-freshness severity=ticket bake_job=parcel_tile_bake
+slack-ticket alertname=FoundationByPnuLaneUnmeasured service=serving-freshness severity=ticket lane=parcel-nearby
 slack-ticket alertname=FoundationHostOomKill service=host severity=ticket
 slack-ticket alertname=FoundationReleaseMissing service=deploy severity=ticket
 # Pages: one message per rule with a channel mention while it fires.

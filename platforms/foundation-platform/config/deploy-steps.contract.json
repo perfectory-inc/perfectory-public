@@ -64,10 +64,6 @@
     "postgres-chain": {
       "always": "The runtime image is the release's own and carries its migrations (sqlx::migrate!), so the chain postgres, bootstrap, migrate, grants, finalize, api runs each deploy; the chain is run to completion before the API is replaced (2026-10-14) and is asked for as an end state, never with --no-deps (2026-09-02, scripts/guard/the-deploy-does-not-restate-the-compose-chain.sh), so compose re-runs its idempotent one-shots once per `up`. Measured 77 s on 2026-10-27.",
       "budget_seconds": 150
-    },
-    "start-once.outbox_publish": {
-      "inputs": ["scripts/ops/publish-outbox.sh", "scripts/ops/admitted-writer-runtime.sh", "scripts/ops/database-url.sh",
-                 "infra/systemd/foundation-outbox-publish.service", "crates/foundation-outbox", "migrations"]
     }
   }
 }
