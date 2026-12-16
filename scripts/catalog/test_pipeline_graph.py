@@ -40,6 +40,12 @@ def pnu_resolution_off_a_parcel_edge(graph: dict) -> None:
     next(e for e in graph["edges"] if e.get("relation") != "feeds")["pnu_resolution"] = "x"
 
 
+def exempt_an_engine_placed_source(graph: dict) -> None:
+    """A source the place-link engine places keeps an exemption (root ADR-0646 §1.1): the bridge places
+    it, so the exemption is a stale rule."""
+    next(e for e in graph["edges"] if e["to"] == "silver-land-use-plan" and e["from"].startswith("source-"))["pnu_resolution"] = "x"
+
+
 def drop_place_id_bridge_edge(graph: dict) -> None:
     """A parcel source Gold stops reading the place-id bridge (root ADR-0483)."""
     graph["edges"] = [e for e in graph["edges"] if e["id"] != "gold-place-id-bridge-to-gold-parcel-court-auction-versions"]
@@ -78,6 +84,7 @@ def main() -> None:
             ("rust-resolved table loses its exemption", "skips the place-identity resolver", drop_pnu_resolution),
             ("empty pnu_resolution", "empty pnu_resolution", blank_pnu_resolution),
             ("pnu_resolution off a parcel edge", "non-parcel-source edge", pnu_resolution_off_a_parcel_edge),
+            ("an engine-placed source keeps an exemption", "a source the place-link engine places", exempt_an_engine_placed_source),
             ("parcel source Gold without the bridge", "does not read gold.place_id_bridge: gold.parcel_court_auction",
              drop_place_id_bridge_edge),
             ("wrong source selector", "edge source selector", lambda g: next(e for e in g["edges"] if "source_slugs" in e).update(source_slugs=["nonexistent-source"])),

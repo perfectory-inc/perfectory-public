@@ -98,8 +98,7 @@
       "source_slugs": [
         "vworldkr__land_individual_price"
       ],
-      "description": "D151 CSV만 연결한다. D150 DBF는 Bronze에 남는다.",
-      "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes / ADR-0145), not a raw provider code; subdivision convergence tracked by ADR-0288"
+      "description": "D151 CSV만 연결한다. D150 DBF는 Bronze에 남는다."
     },
     {
       "from": "reference-legal-dong-code-snapshot",
