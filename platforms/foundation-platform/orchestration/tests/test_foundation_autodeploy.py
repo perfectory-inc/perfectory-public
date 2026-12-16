@@ -784,6 +784,31 @@ class TheWholeDeploy(unittest.TestCase):
             capture_output=True, text=True, check=False, timeout=120,
         )
 
+    def test_a_retiring_host_runs_only_its_shutdown(self):
+        # 2026-12-16: the data host's /data filled and every deploy failed building the staging smoke's image, so
+        # the deploy that shuts it down (#2496) never ran. A checkout whose autodeploy contract says host_retiring
+        # deploys nothing: no DAG paused, no release step, only scripts/ops/retire-host-data-plane.sh; 75 (asked
+        # again next tick, no attempt counted) while the final dump runs.
+        contract = self.root / "autodeploy.contract.json"
+        contract.write_text('{"host_retiring": true}')
+        text = self.script.read_text()
+        line = next(line for line in text.splitlines() if line.startswith("retiring="))
+        self.script.write_text(text.replace(line, bash_assignment("retiring", contract), 1))
+        (self.root / "ops").mkdir()
+        (self.root / "ops/retire-host-data-plane.sh").write_text(
+            'echo "retire-host-data-plane dump: ${FIXTURE_SHUTDOWN:-wrote control/evidence/host_final/x.dump}"\n'
+            '[[ -z "${FIXTURE_SHUTDOWN_FAILS:-}" ]]\n')
+        waiting = self.deploy(FIXTURE_SHUTDOWN="waiting (foundation-host-final-dump started)")
+        self.assertEqual(waiting.returncode, 75, waiting.stdout + waiting.stderr)
+        failed = self.deploy(FIXTURE_SHUTDOWN_FAILS="1")
+        self.assertEqual(failed.returncode, 1, failed.stdout + failed.stderr)
+        done = self.deploy()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("DONE: the data host is shut down", done.stdout)
+        self.assertEqual((self.released(), self.dags()), ([], {}), "nothing paused, built, smoked or switched")
+        self.assertFalse((self.root / "admission.log").exists(), "no step 0")
+        self.assertEqual(os.readlink(self.root / "opt/perfectory-control/current"), str(pathlib.Path("releases") / ("d" * 40)))
+
     def dags(self):
         """Each DAG's state after the deploy, from the last pause or unpause Airflow was told."""
         state = {}
@@ -1461,6 +1486,7 @@ class TheWholeDeploy(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("DONE: production runs", result.stdout)
         self.assertIn("DAGS MAY STILL BE PAUSED", result.stderr)
+
 
 
 if __name__ == "__main__":

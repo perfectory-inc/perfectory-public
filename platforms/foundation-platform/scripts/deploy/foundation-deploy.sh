@@ -156,6 +156,31 @@ fi
 passed() { grep -qx "done $1" "${progress}"; }
 mark() { printf 'done %s\n' "$1" >>"${progress}"; }
 
+# A retiring host (config/autodeploy.contract.json host_retiring, owner 2026-12-16) takes no release: its /data is
+# full, and every deploy failed building the staging smoke's image. Its deploy pauses, builds, smokes and switches
+# nothing and runs only the shutdown (scripts/ops/retire-host-data-plane.sh): the final dump streams to the bucket,
+# then the host's timers and containers stop; volumes stay. While the dump runs the deploy exits 75, which
+# foundation-autodeploy.sh asks again on its next tick without counting an attempt.
+here="$(readlink -f "$(dirname "${BASH_SOURCE[0]}")")"
+retiring="${here}/../../config/autodeploy.contract.json"
+if [[ -f "${retiring}" ]] \
+  && python3 -I -B -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1])).get("host_retiring") is True else 1)' "${retiring}"; then
+  log "the host is retiring: ${sha} is not deployed, the data host shuts down (owner 2026-12-16)"
+  if ! report="$(bash "${here}/../ops/retire-host-data-plane.sh")"; then
+    printf '%s\n' "${report}"
+    echo "foundation-deploy: the shutdown failed; the next attempt runs it again" >&2
+    exit 1
+  fi
+  printf '%s\n' "${report}"
+  if grep -q -E ': waiting' <<<"${report}"; then
+    echo "foundation-deploy: the shutdown waits for the final dump; asking again on the next tick"
+    exit 75
+  fi
+  rm -f "${progress}"
+  echo "foundation-deploy: DONE: the data host is shut down"
+  exit 0
+fi
+
 log "pre-flight: the approval settings ${sha}'s pending migrations wait for are set (root ADR-0259 §4)"
 # Before step 0: a migration that would refuse in step 4 stops the deploy here, with no DAG paused
 # and no container recreated. On 2026-10-14 #465's refused after activate had recreated the API,
