@@ -7,6 +7,7 @@
     "Security (vulnerability) updates automerge once CI is green, even a major: the vulnerability risk outweighs the regression risk and CI is the gate (ADR-0302 amends ADR-0097 for security only).",
     "Renovate fixes the advisories of direct dependencies only; a transitive one is fixed by the weekly lockfile maintenance (root ADR-0628). It has no PR limit of its own: the open draft minor PRs held the repository's limits every Monday, so it never opened (2026-12-01, seven transitive advisories). The dashboard's lock file maintenance checkbox runs it at once.",
     "The dependency dashboard is one issue listing pending, blocked and rate-limited updates, with the manual-run checkbox (root ADR-0568 8).",
+    "OpenTofu providers and modules (platforms/foundation-platform/infra/*): the terraform manager moves the exact version in every stack and its .terraform.lock.hcl hashes in one branch per update kind, read from the OpenTofu registry the lock files name (root ADR-0627, 2026-12-16 addendum).",
     "Python pins are the uv-compiled requirements.txt files (their header names the uv pip compile command): the pip-compile manager moves the direct pins of the requirements.in beside each and regenerates the hashed file, so security fixes reach them too."
   ],
   "extends": ["config:recommended"],
@@ -34,7 +35,7 @@
     "branchConcurrentLimit": 0,
     "prHourlyLimit": 0
   },
-  "enabledManagers": ["cargo", "npm", "github-actions", "custom.regex", "pip-compile"],
+  "enabledManagers": ["cargo", "npm", "github-actions", "custom.regex", "pip-compile", "terraform"],
   "pip-compile": {
     "managerFilePatterns": ["/(^|/)requirements\\.txt$/"]
   },
@@ -104,6 +105,17 @@
   ],
   "packageRules": [
     {
+      "description": "Every stack's lock file names registry.opentofu.org; Renovate's default is the Terraform registry (the terraform manager's readme, 'Terraform vs OpenTofu').",
+      "matchDatasources": ["terraform-provider", "terraform-module"],
+      "registryUrls": ["https://registry.opentofu.org"]
+    },
+    {
+      "description": "required_version is the opentofu image's and moves with it through the custom manager above, not as a separate Terraform release.",
+      "matchManagers": ["terraform"],
+      "matchDepTypes": ["required_version"],
+      "enabled": false
+    },
+    {
       "description": "Runtime and toolchain moves are their own wave with full re-verification (root ADR-0097 decision 1).",
       "matchDepNames": ["node", "pnpm", "rust", "packageManager"],
       "enabled": false
@@ -141,6 +153,12 @@
       "automerge": true
     },
     {
+      "matchManagers": ["terraform"],
+      "matchUpdateTypes": ["patch", "digest", "pin", "pinDigest"],
+      "groupName": "opentofu provider patch updates",
+      "automerge": true
+    },
+    {
       "matchDatasources": ["docker"],
       "matchUpdateTypes": ["patch", "digest", "pin", "pinDigest"],
       "groupName": "container image patch updates",
@@ -168,6 +186,12 @@
       "matchDatasources": ["npm"],
       "matchUpdateTypes": ["minor"],
       "groupName": "npm minor updates",
+      "draftPR": true
+    },
+    {
+      "matchManagers": ["terraform"],
+      "matchUpdateTypes": ["minor"],
+      "groupName": "opentofu provider minor updates",
       "draftPR": true
     },
     {
