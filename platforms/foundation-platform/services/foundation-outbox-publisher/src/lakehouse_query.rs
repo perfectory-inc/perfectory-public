@@ -9,7 +9,8 @@
 //!
 //! stdin: one JSON object per line, `{"table": "<namespace>.<name>", "sql": "... {source} | {table}
 //! ...", "snapshot_id": <optional>}`.
-//! stdout: one JSON object per query, in the order asked: `{"table", "snapshot_id", "rows": [{...}]}`;
+//! Answers, in the file the caller names (`answers_file`; stdout is the process's log): one JSON
+//! object per query, in the order asked: `{"table", "snapshot_id", "rows": [{...}]}`;
 //! `"absent": true` and no rows when the catalog has no such table (the SQL is not run); `snapshot_id`
 //! null when the table has no snapshot yet (the SQL reads it as it is). A query `DuckDB` refuses, or a
 //! table the catalog refuses the caller, answers `"error"`, and the run goes on to the next.
@@ -23,6 +24,7 @@ use std::path::Path;
 use anyhow::{bail, Context};
 use serde::{Deserialize, Serialize};
 
+use crate::answers_file::Answers;
 use crate::lakehouse_reader::{source, LakehouseReader};
 use foundation_shared_kernel::settings;
 
@@ -91,6 +93,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         let line = line.context("failed to read the queries from stdin")?;
         queries.extend(query(&line)?);
     }
+    let mut answers = Answers::open()?;
     let reader = LakehouseReader::open(Path::new(&settings::required(WORK_ENV)?)).await?;
     for asked in queries {
         let mut answer = Answer {
@@ -113,9 +116,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 Err(error) => answer.error = Some(format!("{error:#}")),
             }
         }
-        println!("{}", serde_json::to_string(&answer)?);
+        answers.write(&answer)?;
     }
-    Ok(())
+    answers.finish()
 }
 
 #[cfg(test)]

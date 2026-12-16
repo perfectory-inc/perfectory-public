@@ -98,6 +98,7 @@ mod vworld_parcel_edition_collect;
 mod vworld_parcel_number_change_collect;
 mod vworld_raon_archives_collect;
 use foundation_publisher_core::industrial_complex_gold_profile_store;
+mod answers_file;
 mod lakehouse_catalog_reconcile;
 mod lakehouse_catalog_writes_check;
 mod lakehouse_file_shapes;

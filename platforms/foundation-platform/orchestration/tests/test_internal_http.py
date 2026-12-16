@@ -124,13 +124,15 @@ class DataQualityJobTests(unittest.TestCase):
         self.assertEqual(self.sleep.call_count, 1)
 
     def publisher_answers(self, *exits):
-        """subprocess.run as the publisher's `lakehouse-query` would exit, in turn."""
-        def run(argv, **_options):
+        """subprocess.run as the publisher's `lakehouse-query` would exit, in turn: its answers in the file the
+        caller names, a log line on its stdout (DuckDB's Metrics lines, 2026-12-16)."""
+        def run(argv, **options):
             status, output = exits[len(calls)]
             calls.append(argv)
             if status:
-                raise subprocess.CalledProcessError(status, argv, output, "the catalog did not answer")
-            return subprocess.CompletedProcess(argv, 0, output, "")
+                raise subprocess.CalledProcessError(status, argv, "", "the catalog did not answer")
+            pathlib.Path(options["env"][self.job.ANSWERS_ENV]).write_text(output, encoding="utf-8")
+            return subprocess.CompletedProcess(argv, 0, '[Metrics] 120 {"query.total_time": 0.5}\n', "")
         calls = []
         return run, calls
 
@@ -146,7 +148,7 @@ class DataQualityJobTests(unittest.TestCase):
     def test_a_publisher_that_stays_down_fails_the_run_instead_of_hiding_tables(self):
         run, calls = self.publisher_answers(*[(1, "")] * internal_http.DAILY_JOB_POLICY.attempts)
         with mock.patch.object(self.job.subprocess, "run", run):
-            with self.assertRaises(subprocess.CalledProcessError):
+            with self.assertRaisesRegex(RuntimeError, "exited 1: the catalog did not answer"):
                 self.job.lakehouse([("silver.t", "DESCRIBE SELECT * FROM {source}", None)])
         self.assertEqual(len(calls), internal_http.DAILY_JOB_POLICY.attempts)
 

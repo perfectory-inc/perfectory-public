@@ -867,12 +867,14 @@ class TheLaneAsDeclared(unittest.TestCase):
 
 # The publisher's `lakehouse-query`: DESCRIBE answers the columns in FAKE_COLUMNS, at snapshot 7; the table checks'
 # queries (table_health.py) no groups, no shared key and no renumbered 시도; every other query a count of none. It records the catalog client it was given, never a value.
+# It answers in the file the caller names and logs on its stdout, as the publisher does (answers_file.rs).
 QUERY = r"""
 import json, os, sys
 columns = os.environ["FAKE_COLUMNS"].split(",")
 held = sorted(name for name in os.environ if name.startswith("FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_"))
 open(os.environ["FAKE_SEEN"], "a").write(json.dumps({"argv": sys.argv[1:], "client": held,
     "work": bool(os.environ.get("FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK"))}) + "\n")
+answers = open(os.environ["FOUNDATION_PLATFORM_ANSWERS_FILE"], "w")
 for line in sys.stdin:
     query = json.loads(line)
     sql = query["sql"]
@@ -884,7 +886,9 @@ for line in sys.stdin:
         rows = [{"keys": 0, "rows": 0, "sample": "[]"}]
     else:
         rows = [{"total": 0}]
-    print(json.dumps({"table": query["table"], "snapshot_id": 7, "rows": rows}))
+    print('[Metrics] 120 {"query.total_time": 0.5}')
+    answers.write(json.dumps({"table": query["table"], "snapshot_id": 7, "rows": rows}) + "\n")
+answers.close()
 """
 
 
