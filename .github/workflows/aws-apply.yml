@@ -43,10 +43,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Every job on the arm runner (W136, 2026-12-16): on x86 the first job waited 2-6 min for a runner the release
+  # build's x86 jobs hold, on arm about 15 s; OpenTofu, its provider locks (every platform's hashes), the AWS CLI and the
+  # stacks' bash steps are the same there, as the Lakekeeper canary's plan on arm shows.
   target:
     name: Choose the release to apply
     if: ${{ github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     outputs:
       commit: ${{ steps.newest.outputs.commit }}
@@ -70,7 +73,7 @@ jobs:
     needs: [target, ci]
     if: ${{ !cancelled() && needs.target.outputs.commit != '' }}
     name: Apply platform
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 230
     environment: aws-platform-prod
     concurrency:
@@ -209,7 +212,7 @@ jobs:
     # every apply), so a release applies prod; only the canary waits for its own inputs.
     needs: [target, lakekeeper-canary]
     name: Apply lakekeeper-prod
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 230
     environment: aws-platform-prod
     concurrency:
@@ -266,7 +269,7 @@ jobs:
     # this job, which left an earlier run's rollback applied (W133).
     if: ${{ github.ref == 'refs/heads/main' }}
     name: Apply the CI's own permissions
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 50
     environment: aws-ci-iam
     concurrency:
@@ -318,7 +321,7 @@ jobs:
     needs: [ci]
     if: ${{ needs.ci.outputs.changes == 'true' }}
     name: Plan every stack as the plan role
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 50
     environment: aws-platform-prod
     concurrency:
@@ -362,7 +365,7 @@ jobs:
     needs: [ci, ci-check]
     if: ${{ !cancelled() && needs.ci-check.result == 'failure' }}
     name: Roll the CI's own permissions back
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 50
     environment: aws-ci-iam
     concurrency:
@@ -411,7 +414,7 @@ jobs:
     # a release (W133).
     if: ${{ github.ref == 'refs/heads/main' }}
     name: Check the CI identity's fixed layer needs no SSO apply
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     environment: aws-ci-iam
     concurrency:
