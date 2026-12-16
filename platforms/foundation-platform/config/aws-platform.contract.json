@@ -2340,15 +2340,16 @@
         ]
       },
       "registered_factory": {
+        "$comment": "The registered factories' Silver load (root ADR-0654, W149): the data.go.kr file data part loads the files whose own_job is JOB, here the one registered_factory file, as data_go_kr_file_data loads the files that name none.",
         "role": "silver-registered-factory",
-        "command": "run-registered-factory-silver",
-        "env_prefix": "FOUNDATION_PLATFORM_REGISTERED_FACTORY_SILVER",
+        "command": "run-data-go-kr-file-data-silver",
+        "env_prefix": "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_SILVER",
         "started_by": "inputs",
         "size": "medium",
         "handover": "handoff",
         "state": "table",
         "secrets": [],
-        "environment": {},
+        "environment": {"JOB": "registered_factory"},
         "work_dirs": [],
         "write_prefixes": [],
         "read_prefixes": [

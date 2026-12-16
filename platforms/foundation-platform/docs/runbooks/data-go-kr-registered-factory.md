@@ -25,8 +25,10 @@ last_reviewed: 2026-11-22
 2. `plan-silver-load-objects`: R2 만 보고 쌓을 판을 정한다. 이 원천의 Bronze zip 가운데 `silver.registered_factory`
    의 커밋 요약(`foundation.ingest-batch-objects`)이 아직 기록하지 않은 것, 계약의 `silver_load` 범위(최근 7일,
    한 번에 하나) 안에서 오래된 것부터. 없으면 `unchanged` 로 끝난다(적재를 부르지 않는다).
-3. 발행기의 `load-registered-factory-silver`(발행기 안의 DuckDB, 루트 ADR-0559; Spark 없음): 멤버를 검사하고(행 수 한계는
-   표가 가진 최신 판과 비교), 주소로 PNU 를 찾고(지번 → 도로명), `silver.registered_factory` 에 판 전체를 한 번 쌓는다.
+3. 발행기의 `load-data-go-kr-file-data-silver`(AWS 는 `run-data-go-kr-file-data-silver`)가 환경 `JOB=registered_factory` 로
+   이 파일만 맡는다(data.go.kr 파일 공용 부품, 루트 ADR-0654; 발행기 안의 DuckDB, 루트 ADR-0559; Spark 없음): 멤버를
+   검사하고(행 수 한계는 표가 가진 최신 판과 비교), 계약의 `silver_columns` 로 열을 만들고, 주소로 PNU 를 찾고(지번 →
+   도로명), `silver.registered_factory` 에 판 전체를 한 번 쌓는다.
 
 대기열은 없다. 적재가 실패하면 그 zip 은 표에 기록이 없으니 다음 실행이 다시 받는다. 7일 넘게 실패가 이어지면
 계획이 그 zip 을 쌓지 않고 `unrecorded_outside_window` 로 알린다(스냅숏 보존 30일보다 짧게 둔 범위).
@@ -45,8 +47,8 @@ last_reviewed: 2026-11-22
 | `parcel_absent` | 만든 PNU 가 현재 필지에 없다 |
 | `road_not_found` / `road_ambiguous` | 같은 도로명 주소의 표제부가 없다 / 여러 PNU 에 걸친다 |
 
-도형 포함관계(좌표가 필지 안)로는 정하지 않는다. 일치율은 실행 요약 줄 `registered-factory-summary-json` 의 `match_rate`
-와 `by_basis`·`unresolved_reasons` 다.
+도형 포함관계(좌표가 필지 안)로는 정하지 않는다. 일치율은 실행 요약 줄 `data-go-kr-file-data-summary-json` 의 판마다
+`link_rate` 와 `by_basis`·`unresolved_reasons` 다.
 
 ## 법정동 코드 변경 따라가기
 

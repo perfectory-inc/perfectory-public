@@ -67,7 +67,6 @@ LANE_COMMANDS = {
     "run-onbid-public-auction-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     "run-data-go-kr-file-data-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     "run-industrial-complex-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
-    "run-registered-factory-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     "run-legal-dong-code-snapshot-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     "run-parcel-number-change-history-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     "run-rt-molit-real-transaction-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},

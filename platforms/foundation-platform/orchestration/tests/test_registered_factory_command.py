@@ -2,7 +2,7 @@
 
 The script runs from an installed release layout (as in test_parcel_number_change_collect_command.py).
 The publisher is a stand-in: it answers the collect command, the plan command with a plan of
-FAKE_OWED zips, and the load command (load-registered-factory-silver, DuckDB inside the publisher,
+FAKE_OWED zips, and the load command (load-data-go-kr-file-data-silver for the job registered_factory, DuckDB inside the publisher,
 root ADR-0559) with a summary line, recording the plans it was given. What runs for real is the
 script: a day nothing is owed ends `unchanged` without a load, an owed edition is loaded from the plan
 directory and the copies are removed whether the load succeeds or not, and a missing variable stops
@@ -45,14 +45,15 @@ if sys.argv[1] == "collect-data-go-kr-file-data":
     out = os.environ["FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_OUTPUT_DIR"]
     json.dump({"objects": []}, open(os.path.join(out, "manifest.json"), "w", encoding="utf-8"))
     sys.exit(0)
-if sys.argv[1] == "load-registered-factory-silver":
-    root = os.environ["FOUNDATION_PLATFORM_REGISTERED_FACTORY_PLAN_ROOT"]
+if sys.argv[1] == "load-data-go-kr-file-data-silver":
+    assert os.environ["FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_SILVER_JOB"] == "registered_factory"
+    root = os.environ["FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_PLAN_ROOT"]
     plans = sorted(name for name in os.listdir(root) if os.path.isfile(os.path.join(root, name, "plan.json")))
     with open(os.path.join(os.environ["FAKE_STATE"], "load.log"), "a", encoding="utf-8") as log:
         log.write(" ".join(plans) + "\n")
     if os.environ.get("FAKE_LOAD_FAIL") == "1":
         sys.exit(1)
-    print('registered-factory-summary-json {"status": "loaded"}')
+    print('data-go-kr-file-data-summary-json {"status": "loaded"}')
     sys.exit(0)
 assert sys.argv[1] == "plan-silver-load-objects", sys.argv
 prefix = "FOUNDATION_PLATFORM_SILVER_LOAD_"

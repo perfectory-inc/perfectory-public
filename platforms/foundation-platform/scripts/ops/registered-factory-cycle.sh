@@ -9,10 +9,11 @@
 #   2. 계획 — plan-silver-load-objects 가 R2 만 보고 쌓을 판을 정한다: 이 원천의 Bronze zip 가운데
 #             silver.registered_factory 의 커밋 요약이 아직 기록하지 않은 것, 계약의 범위(silver_load) 안에서
 #             오래된 것부터 하나. 이 실행의 폴더로 받는다. 없으면 unchanged 로 끝난다(적재를 부르지 않는다).
-#   3. 적재 — 발행기의 load-registered-factory-silver 가(발행기 안의 DuckDB 가 행을 만들고 발행기가 Iceberg 에
-#             덧붙인다, 루트 ADR-0559) 멤버(이름·CP949·머리글·행 수 한계)를 검사하고, 주소로 PNU 를 찾아(지번 →
-#             도로명) silver.registered_factory 에 판 전체를 한 번 쌓는다. 요약 줄(registered-factory-summary-json)에
-#             단계별 건수와 일치율이 있다. Spark 는 쓰지 않는다.
+#   3. 적재 — 발행기의 load-data-go-kr-file-data-silver 가 작업 registered_factory 의 파일만 맡아(data.go.kr 파일
+#             공용 부품, 루트 ADR-0654; 발행기 안의 DuckDB 가 행을 만들고 발행기가 Iceberg 에 덧붙인다, 루트 ADR-0559)
+#             멤버(이름·CP949·머리글·행 수 한계)를 검사하고, 주소로 PNU 를 찾아(지번 → 도로명)
+#             silver.registered_factory 에 판 전체를 한 번 쌓는다. 요약 줄(data-go-kr-file-data-summary-json)에
+#             판마다 건수와 일치율이 있다. Spark 는 쓰지 않는다.
 #
 # 대기열은 없다. 적재가 실패하면 그 zip 은 표에 기록이 없어 다음 실행의 계획이 다시 받는다. 받은 사본은 성공하든
 # 실패하든 지운다.
@@ -104,10 +105,11 @@ fi
 
 # 3. 적재: 발행기 안의 DuckDB 가 계획의 zip 을 읽는다. 계획 폴더들의 뿌리를 넘긴다.
 lakehouse_run_log "${run_log}"
-FOUNDATION_PLATFORM_REGISTERED_FACTORY_PLAN_ROOT="${LAKEHOUSE_STATE_ROOT}/runs/${run_id}" \
-  "${PUBLISHER_BIN}" load-registered-factory-silver >> "${run_log}" 2>&1
+FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_PLAN_ROOT="${LAKEHOUSE_STATE_ROOT}/runs/${run_id}" \
+  FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_SILVER_JOB=registered_factory \
+  "${PUBLISHER_BIN}" load-data-go-kr-file-data-silver >> "${run_log}" 2>&1
 
-summary="$(grep '^registered-factory-summary-json ' "${run_log}" | tail -1)"
+summary="$(grep '^data-go-kr-file-data-summary-json ' "${run_log}" | tail -1)"
 # A zip no load recorded for longer than the window means loads have been failing: it is loaded now,
 # and the run fails so the gap raises an alert (the plan names it `late`).
 late="$(python3 -I -c 'import json, sys; print(len(json.load(open(sys.argv[1], encoding="utf-8")).get("selection", {}).get("late", [])))' "${plan_dir}/plan.json")"

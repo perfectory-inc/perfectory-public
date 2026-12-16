@@ -199,7 +199,6 @@ mod parcel_boundaries_silver_load;
 mod parcel_number_change_history_load;
 mod parcel_registry_load;
 mod real_estate_broker_lookup_load;
-mod registered_factory_silver_load;
 mod rt_molit_silver_load;
 mod unit_official_price_projection_load;
 mod unit_official_price_versions_build;
@@ -252,8 +251,6 @@ enum Command {
     LoadDataGoKrOnbidSilver,
     #[command(name = "load-data-go-kr-file-data-silver")]
     LoadDataGoKrFileDataSilver,
-    #[command(name = "load-registered-factory-silver")]
-    LoadRegisteredFactorySilver,
     #[command(name = "load-legal-dong-code-snapshot")]
     LoadLegalDongCodeSnapshot,
     #[command(name = "probe-parcel-registry")]
@@ -628,8 +625,6 @@ enum Command {
     RunIndustrialComplexNoticeSilver,
     #[command(name = "run-data-go-kr-file-data-silver")]
     RunDataGoKrFileDataSilver,
-    #[command(name = "run-registered-factory-silver")]
-    RunRegisteredFactorySilver,
     #[command(name = "run-legal-dong-code-snapshot-silver")]
     RunLegalDongCodeSnapshotSilver,
     #[command(name = "run-parcel-number-change-history-silver")]
@@ -841,7 +836,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::LoadDataGoKrFileDataSilver => {
             Box::pin(data_go_kr_file_data_silver_load::run())
         }
-        Command::LoadRegisteredFactorySilver => Box::pin(registered_factory_silver_load::run()),
         Command::LoadLegalDongCodeSnapshot => Box::pin(legal_dong_code_snapshot_load::run()),
         Command::ProbeParcelRegistry => Box::pin(parcel_registry_load::probe()),
         Command::LoadParcelRegistry => Box::pin(parcel_registry_load::run()),
@@ -1248,7 +1242,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(industrial_complex_notice_silver_load::run_lane())
         }
         Command::RunDataGoKrFileDataSilver => Box::pin(data_go_kr_file_data_silver_load::run_lane()),
-        Command::RunRegisteredFactorySilver => Box::pin(registered_factory_silver_load::run_lane()),
         Command::RunLegalDongCodeSnapshotSilver => {
             Box::pin(legal_dong_code_snapshot_load::run_lane())
         }
