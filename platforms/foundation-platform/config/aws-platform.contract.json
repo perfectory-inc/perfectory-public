@@ -2423,15 +2423,16 @@
         ]
       },
       "parcel_number_change_history_silver": {
+        "$comment": "The official PNU change record's Silver load (root ADR-0654, W149): the contract files' one Silver part loads the files whose own_job is JOB, here vworld-parcel-number-change-history.contract.json's silver_files entry.",
         "role": "silver-parcel-number-change",
-        "command": "run-parcel-number-change-history-silver",
-        "env_prefix": "FOUNDATION_PLATFORM_PARCEL_NUMBER_CHANGE_HISTORY_SILVER",
+        "command": "run-data-go-kr-file-data-silver",
+        "env_prefix": "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_SILVER",
         "started_by": "inputs",
         "size": "medium",
         "handover": "none",
         "state": "table",
         "secrets": [],
-        "environment": {},
+        "environment": {"JOB": "parcel_number_change_history"},
         "work_dirs": [],
         "write_prefixes": [],
         "read_prefixes": [

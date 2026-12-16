@@ -11,9 +11,10 @@ use foundation_publisher_core::acceptance_gates;
 use serde_json::json;
 
 use super::{
-    affected_filter, changes, check_edition_size, decode, edition_id, follow_read, follow_record,
-    keeps_editions, keyed, last_followed, link, read_file, Changes, FileDataSource, FileEntry,
-    PlaceInputs, PlaceLink, PlannedFile, ROWS_GATE, SHRINK_GATE,
+    affected_filter, changes, check_edition_size, current, decode, edition_id, file_values,
+    follow_read, follow_record, keeps_editions, keeps_events, keyed, last_followed, link,
+    read_file, snapshot_of, staged_edition, Changes, FileDataSource, FileEntry, PlaceInputs,
+    PlaceLink, PlannedFile, ROWS_GATE, SHRINK_GATE,
 };
 use crate::{
     duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL},
@@ -408,6 +409,7 @@ fn an_edition_id_is_the_bronze_leaf_without_its_extension() {
         object_key: "bronze/source=datagokr__port/port-12345.csv".to_owned(),
         slug: "port".to_owned(),
         path: std::path::PathBuf::new(),
+        ledger: serde_json::Value::Null,
     };
     assert_eq!(planned.snapshot_id(), "port-12345");
 }
@@ -464,6 +466,7 @@ fn planned(path: std::path::PathBuf) -> PlannedFile {
             .to_owned(),
         slug: "registered_factory".to_owned(),
         path,
+        ledger: serde_json::Value::Null,
     }
 }
 
@@ -613,5 +616,112 @@ fn an_edition_of_a_table_of_editions_is_appended_whole_and_a_follow_reads_it_who
     let stations = table("silver.railway_station")?;
     assert!(!keeps_editions(stations));
     assert_eq!(follow_read(stations, "c.pnu IS NULL"), "c.pnu IS NULL");
+    Ok(())
+}
+
+// --- a Bronze file of another source contract: the official PNU change record (root ADR-0654) -----
+
+#[test]
+fn the_official_pnu_change_record_reads_folds_and_quarantines_as_its_reader_did(
+) -> anyhow::Result<()> {
+    let (directory, stage) = stage()?;
+    let file = FileDataSource::compiled_for(Some("parcel_number_change_history"))?
+        .files
+        .into_iter()
+        .next()
+        .context("the job has its file")?;
+    assert_eq!(file.source_slug(), "vworldkr__parcel_number_change_history");
+    assert_eq!(file.place_link()?, PlaceLink::Unlinked);
+    let expected: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/parcel_number_change_history.rows.json"
+    ))?;
+    let member = expected["regions"][0][0].as_str().context("a member")?;
+    let region = expected["regions"][0][1].as_str().context("a region")?;
+    let path = directory.path().join("history.zip");
+    {
+        let mut archive = zip::ZipWriter::new(std::fs::File::create(&path)?);
+        archive.start_file(member, zip::write::SimpleFileOptions::default())?;
+        archive.write_all(include_str!("fixtures/parcel_number_change_history.txt").as_bytes())?;
+        archive.finish()?;
+    }
+    let checksum = <sha2::Sha256 as sha2::Digest>::digest(std::fs::read(&path)?)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    let collected = expected["collected"].as_str().context("a collection day")?;
+    let mut planned = PlannedFile {
+        object_key: format!(
+            "bronze/source=vworldkr__parcel_number_change_history/MK30527-1--sha256-{checksum}.zip"
+        ),
+        slug: file.slug.clone(),
+        path,
+        ledger: json!({"provider_updated_at": "2099-07-10", "collected_at": format!("{collected}T03:00:00+00:00")}),
+    };
+    file.check_bronze_key(&planned)?;
+    read_file(&stage, &file, &planned.path)?;
+    file_values(&stage, &file, &planned)?;
+    keyed(&stage, &file)?;
+    let rows = stage
+        .connection()
+        .prepare(
+            "SELECT json_array(old_pnu, new_pnu, is_dong_level, reason_code, CAST(changed_on AS VARCHAR), \
+             changed_on_raw, quarantine_reason, source_sigungu_code, source_line_number, duplicate_count)::VARCHAR, \
+             source_file_name, source_region_code, CAST(provider_updated_on AS VARCHAR) \
+             FROM file_keyed ORDER BY source_line_number",
+        )?
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let read = rows
+        .iter()
+        .map(|(row, _, _, _)| serde_json::from_str::<serde_json::Value>(row))
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(serde_json::Value::Array(read), expected["rows"]);
+    assert!(rows
+        .iter()
+        .all(|(_, name, code, day)| name == member && code == region && day == "2099-07-10"));
+    let contract = table("silver.parcel_number_change_history")?;
+    assert!(keeps_events(contract));
+    let snapshot = snapshot_of(&stage, &file, contract, &planned)?;
+    assert_eq!(snapshot, "MK30527-1@2099-07-10");
+    // An event the table holds is not appended again.
+    let place_pins = pins();
+    link(
+        &stage,
+        &file,
+        "file_keyed",
+        PlaceInputs {
+            pins: &place_pins,
+            title_contract: table(crate::place_identity_stage::TITLE_TABLE)?,
+        },
+    )?;
+    let at = chrono::Utc
+        .with_ymd_and_hms(2099, 7, 15, 0, 0, 0)
+        .single()
+        .context("a valid instant")?;
+    staged_edition(&stage, contract, &planned, &snapshot, at)?;
+    stage.connection().execute_batch(
+        "CREATE TABLE held AS SELECT * FROM file_staged ORDER BY source_line_number LIMIT 1",
+    )?;
+    current(&stage, &file, contract, "held", "TRUE")?;
+    assert_eq!(
+        changes(&stage, &file, contract, &snapshot, at)?,
+        Changes {
+            appended: 8,
+            removed: 0
+        }
+    );
+    // A key naming other bytes is refused.
+    planned.object_key = planned.object_key.replace(&checksum, &"0".repeat(64));
+    assert!(file.check_bronze_key(&planned).is_err());
+    assert!(file.recorded_without_rows(
+        "bronze/source=vworldkr__parcel_number_change_history/MK30527-20--sha256-00.xlsx"
+    )?);
     Ok(())
 }

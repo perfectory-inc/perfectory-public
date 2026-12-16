@@ -180,10 +180,21 @@ load_parcel_number_change_handoffs() {
   for handoff in $(find "${pending}" -mindepth 1 -maxdepth 1 -type d ! -name '.*' 2>/dev/null | sort); do
     name="$(basename "${handoff}")"
     cp -R "${handoff}" "${work}/parcel-number-change/${name}"
-    # 공식 이력은 발행기 안의 DuckDB 가 쌓는다(루트 ADR-0559): Spark 를 띄우지 않는다.
-    FOUNDATION_PLATFORM_PARCEL_NUMBER_CHANGE_HANDOFF_DIR="${work}/parcel-number-change/${name}" \
-    FOUNDATION_PLATFORM_PARCEL_NUMBER_CHANGE_SUMMARY_OUTPUT="${work}/parcel-number-change/${name}/load-summary.json" \
-      publisher load-parcel-number-change-history >> "${run_log}" 2>&1
+    # 공식 이력은 계약 파일의 공용 Silver 부품이 작업 parcel_number_change_history 로 쌓는다(루트 ADR-0654,
+    # 발행기 안의 DuckDB): 넘김을 그 부품이 읽는 계획(plan.json)으로 옮겨 적는다 — 파일·키·제공자 갱신일·수집일.
+    python3 -I - "${work}/parcel-number-change/${name}" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+handoff = json.loads((root / "handoff.json").read_text(encoding="utf-8"))
+objects = [{"object_key": item["object_key"], "source_slug": "vworldkr__parcel_number_change_history",
+            "local_path": item["local_path"], "provider_updated_at": item["updated_at"],
+            "collected_at": handoff["staged_at_utc"]} for item in handoff["objects"]]
+(root / "plan.json").write_text(json.dumps({"schema_version": "foundation-platform.silver_load_objects.v1",
+                                            "objects": objects}), encoding="utf-8")
+PY
+    FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_PLAN_ROOT="${work}/parcel-number-change/${name}" \
+    FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_SILVER_JOB=parcel_number_change_history \
+      publisher load-data-go-kr-file-data-silver >> "${run_log}" 2>&1
     mv "${handoff}" "${PARCEL_NUMBER_CHANGE_STATE_ROOT}/loaded/${name}"
     parcel_number_change_loaded=$((parcel_number_change_loaded + 1))
     job_journal "${journal}" "parcel-number-change loaded handoff=${name} run=${run_id}"

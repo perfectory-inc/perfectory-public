@@ -19,9 +19,9 @@ home (ADR-0145 §1); the pairing never reads the parcel lineage (ADR-0145 §2).
     vworld_parcel_number_change_history.py endpoint-catalog | changed-files | landed-objects   (collection, no Spark)
     vworld_parcel_number_change_history.py stage-handoff --inventory I --evidence E --download-dir D --state-dir S
 
-The load itself left Spark (root ADR-0559): the publisher's `load-parcel-number-change-history` reads a
-handoff by the same rules (`foundation_publisher_silver::parcel_number_change_history_stage`, held to this
-module's `parse_rows` by its fixture) and appends it. What stays here is the collection, which checks a file
+The load itself left Spark (root ADR-0559): the contract files' one Silver part reads the files by the same rules
+(`foundation_publisher_silver::data_go_kr_file_data_stage`, root ADR-0654, held to this module's `parse_rows` by
+its fixture) and appends them. What stays here is the collection, which checks a file
 before it is handed off, and the readers of the rows.
 
 One file is one load: loading the same Bronze object twice is refused by the ingest registry. A

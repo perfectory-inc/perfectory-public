@@ -57,7 +57,7 @@
     {
       "id": "parcel_number_change_history_silver",
       "dagster_group": "silver",
-      "description": "Silver load of the 필지고유번호변동연혁 (root ADR-0635, ADR-0144 §4, W122 #1868): the publisher's run-parcel-number-change-history-silver plans the V-World objects no commit of silver.parcel_number_change_history records (the Bronze ledger) and appends them, oldest first. The pairing reads it as the official history once it holds a snapshot.",
+      "description": "Silver load of the 필지고유번호변동연혁 (root ADR-0635, ADR-0144 §4, W122 #1868): the contract files' one Silver part (run-data-go-kr-file-data-silver with JOB parcel_number_change_history, root ADR-0654) plans the V-World objects no commit of silver.parcel_number_change_history records (the Bronze ledger) and appends them, oldest first. The pairing reads it as the official history once it holds a snapshot.",
       "pipeline_graph_edges": [
         "source-vworld-dataset-to-silver-parcel-number-change-history"
       ],

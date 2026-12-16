@@ -492,7 +492,7 @@
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/infra/lakehouse/spark/jobs/vworld_parcel_number_change_history.py",
-          "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_number_change_history_stage.rs"
+          "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage.rs"
         ],
         "tables": [
           "silver.parcel_number_change_history"

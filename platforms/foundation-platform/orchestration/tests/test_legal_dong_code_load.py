@@ -89,11 +89,13 @@ PUBLISHER = textwrap.dedent("""
         pathlib.Path(os.environ[prefix + "LATEST_MARKER_OUTPUT"]).write_text(json.dumps(
             {"snapshot_date": os.environ[prefix + "DATE"], "source_record_id": os.environ[prefix + "SOURCE_RECORD_ID"]}))
         pathlib.Path(os.environ[prefix + "SUMMARY_OUTPUT"]).write_text("{}")
-    elif sys.argv[1] == "load-parcel-number-change-history":
-        # The official history's load (DuckDB inside the publisher, root ADR-0559): it reads the handoff it is given.
-        prefix = "FOUNDATION_PLATFORM_PARCEL_NUMBER_CHANGE_"
-        assert (pathlib.Path(os.environ[prefix + "HANDOFF_DIR"]) / "handoff.json").is_file(), os.environ[prefix + "HANDOFF_DIR"]
-        pathlib.Path(os.environ[prefix + "SUMMARY_OUTPUT"]).write_text("{}")
+    elif sys.argv[1] == "load-data-go-kr-file-data-silver":
+        # The official history's load: the contract files' one Silver part, as its job (root ADR-0654). It reads
+        # the plan the cycle wrote from the handoff.
+        assert os.environ["FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_SILVER_JOB"] == "parcel_number_change_history"
+        plan = json.loads((pathlib.Path(os.environ["FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_PLAN_ROOT"]) / "plan.json").read_text())
+        assert plan["schema_version"] == "foundation-platform.silver_load_objects.v1", plan
+        assert all(item["source_slug"] == "vworldkr__parcel_number_change_history" for item in plan["objects"]), plan
     elif sys.argv[1] == "export-legal-dong-pairing-inputs":
         # The lakehouse rows the rules read (DuckDB inside the publisher, root ADR-0559), in two phases.
         pair = pathlib.Path(os.environ["FOUNDATION_PLATFORM_LEGAL_DONG_PAIRING_DIR"])
@@ -201,7 +203,10 @@ class Harness(unittest.TestCase):
     def stage_parcel_number_change(self, name):
         handoff = self.parcel / "pending" / name
         handoff.mkdir(parents=True)
-        (handoff / "handoff.json").write_text("{}")
+        (handoff / "handoff.json").write_text(json.dumps({"staged_at_utc": "2099-07-02T00:00:00+00:00", "objects": [{
+            "object_key": "bronze/source=vworldkr__parcel_number_change_history/MK30527-1--sha256-" + "0" * 64 + ".zip",
+            "local_path": "MK30527-1.zip", "file_key": "MK30527-1", "checksum_sha256": "0" * 64,
+            "updated_at": "2099-07-01"}]}))
 
     def latest_snapshot(self, snapshot_date="20990701"):
         (self.legal / "latest-legal-dong-snapshot.json").write_text(json.dumps(
@@ -254,7 +259,7 @@ class PairingOwed(Harness):
         result = self.run_cycle()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.jobs(), ["legal_dong_code_change_pairs.py"])
-        self.assertIn("load-parcel-number-change-history", self.publisher(), "the official history is the publisher's load")
+        self.assertIn("load-data-go-kr-file-data-silver", self.publisher(), "the official history is the publisher's load")
         self.assertIn("load-legal-dong-code-snapshot", self.publisher(), "the snapshot is the publisher's load")
         self.assertIsNone(self.marker())
         paid = json.loads((self.legal / "last-pairing.json").read_text())
@@ -306,7 +311,7 @@ class PairingOwed(Harness):
         result = self.run_cycle()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.jobs(), [])
-        self.assertIn("load-parcel-number-change-history", self.publisher())
+        self.assertIn("load-data-go-kr-file-data-silver", self.publisher())
         self.assertEqual(self.marker()["owed_since_run"], "run1")
         self.assertIn("no legal-dong snapshot loaded yet", self.journal_lines()[-1])
 

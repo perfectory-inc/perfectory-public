@@ -242,18 +242,6 @@ fn legal_dong_pairing_commands_are_explicit() -> anyhow::Result<()> {
 }
 
 #[test]
-fn load_parcel_number_change_history_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "load-parcel-number-change-history"
-        ])?,
-        Command::LoadParcelNumberChangeHistory
-    );
-    Ok(())
-}
-
-#[test]
 fn load_courtauction_go_kr_silver_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
@@ -732,10 +720,6 @@ fn the_ledger_move_and_the_sale_notice_lane_commands_are_explicit() -> anyhow::R
         (
             "run-legal-dong-code-snapshot-silver",
             Command::RunLegalDongCodeSnapshotSilver,
-        ),
-        (
-            "run-parcel-number-change-history-silver",
-            Command::RunParcelNumberChangeHistorySilver,
         ),
         (
             "run-parcel-boundaries-silver",
