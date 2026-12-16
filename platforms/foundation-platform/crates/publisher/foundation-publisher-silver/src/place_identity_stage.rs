@@ -171,9 +171,10 @@ pub(crate) fn reference_sql() -> anyhow::Result<String> {
     ))
 }
 
-/// [`reference_from_loaded`] reading each code's resolution from `current` (a relation of
-/// `silver.legal_dong_code_current`'s columns, resolved as of its run's day) instead of walking the
-/// pairs itself (SSOT item 1).
+/// [`reference_from_loaded`] over the code-current read model (SSOT item 1).
+///
+/// It reads each code's resolution from `current` (a relation of `silver.legal_dong_code_current`'s
+/// columns, resolved as of its run's day) instead of walking the pairs itself.
 ///
 /// # Errors
 /// Returns a `DuckDB` failure.

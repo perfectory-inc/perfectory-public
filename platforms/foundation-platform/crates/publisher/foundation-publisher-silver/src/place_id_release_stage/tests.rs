@@ -231,6 +231,7 @@ fn parcel_release(
 
 /// `silver_legal_dong_code_current` as the pairing lane computes it from the change table
 /// (`code_current_compute`), as of `today`.
+#[allow(clippy::literal_string_with_formatting_args)] // `{today}` and the table name are the SQL's placeholders.
 fn compute_code_current(connection: &Connection, today: &str) -> anyhow::Result<()> {
     use crate::legal_dong_code_change_stage::code_current_compute;
     connection.execute_batch(&format!(
