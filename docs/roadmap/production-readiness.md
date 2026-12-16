@@ -407,6 +407,9 @@ Bronze 키는 2026-11-28 전에 쓰였고 `bronze/` 의 30일 잠금이 마지�
 | A3c | `outbox_publish`: 호스트 DB 의 outbox 를 보낸다. 호스트 `foundation-api` 가 compose 에 있는 동안 생산자라 남는다(`test_aws_outbox_relay`, ADR-0636 §2). outbox 마지막 사건 2026-11-20·미발행 0·API 쓰기 72시간 0 | 호스트 API 를 compose 에서 빼는 PR 이 이 작업도 지운다 | 코디네이터(호스트 API 은퇴) |
 | A4 | `asset_reconcile` 과 꺼진 호스트 Gold·by-PNU·타일 작업, `legal_dong_code_change_views.py`: 마지막 호스트 Gold 와 같은 PR 에서 지운다(그 작업 자신의 은퇴 조건) | main 의 `jobs` 에 `bronze_epoch` 만 남는다(A3c 가 먼저 끝났을 때) | W138 |
 | A5 | 핸드셰이크 apply·ops #9 | 코디네이터가 알림 | 코디네이터·사장 |
+| A3d | 호스트 배포 복구: 12-11 부터 `foundation-release.sh` 의 빈 `*.path` glob 이 배포를 멈췄다. glob 반복은 모두 있는 파일만 돈다(`matched_files`) | 호스트 `/var/lib/perfectory/autodeploy/deployed/` 에 #2473 뒤 커밋, 그 배포의 `retire-host-staff-plane` 줄이 `foundation-api`·두 identity 중계·dawneer·console-tunnel 모두 `removed`/`gone` | #2473 |
+| A3e | 런타임 매니페스트의 AWS 생산자: 타일 release 가 쓰고 `tiles.perfectory.io/runtime-manifest` 가 낸다. 웹 미리보기 `deploy.sh` 는 호스트 API(ssh) 대신 그 고정 주소에서 찍는다 | `curl https://tiles.perfectory.io/runtime-manifest` 가 200 이고 `schema_version` 2 | #2483 |
+| A3f | `infra/edge` apply 가 호스트(`edge_settings.py`·`foundation-edge-settings.service`)에서 `cloudflare-apply.yml` 로 옮기고, 호스트 프로그램·유닛을 같은 PR 에서 지운다 | 호스트 `systemctl list-unit-files 'foundation-edge-settings*'` 가 빈다 | W142b |
 | A6 | 호스트 DB 덤프·복원 리허설 | 2026-12-15 23:28Z: `pg_dump -Fc` 96.6 MB(8초, sha256 `229fc05f2e196e23e712db9204cacab40d4ca0e23424d318c9929b11dab5558a`), 버리는 컨테이너에 `pg_restore`(8초), 표 88 개·행 1,469,599 가 표마다 정확히 같다(불일치 0). 은퇴한 PostGIS 두 표(`serving_postgis.parcel_boundary_mirror` 62 GB·`parcel_boundary_publication` 50 GB)는 스키마만 담았다: 레이크하우스에서 다시 만들 수 있고, 전체는 pgBackRest 물리 백업이 담는다 | 끝 |
 
 **2026-12-28 당일**
