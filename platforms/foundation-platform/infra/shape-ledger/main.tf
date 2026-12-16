@@ -31,20 +31,36 @@ terraform {
   # fallback is gone since. The key provider and method names are kept: a renamed one cannot read what
   # it wrote.
   encryption {
+    # Each data key is bound to this stack (KMS encryption context, shown in CloudTrail): a state of another edge
+    # stack under the same key does not decrypt here. The method edge (the old name, no context) reads a state
+    # written before the context (W142b, 2026-12-16) until this stack's next apply rewrites it; it goes once every
+    # edge stack has applied since.
+    key_provider "aws_kms" "edge_stack" {
+      kms_key_id         = var.state_kms_key_id
+      region             = var.state_kms_region
+      key_spec           = "AES_256"
+      encryption_context = { opentofu_stack = "shape-ledger" }
+    }
     key_provider "aws_kms" "edge" {
       kms_key_id = var.state_kms_key_id
       region     = var.state_kms_region
       key_spec   = "AES_256"
     }
+    method "aes_gcm" "edge_stack" {
+      keys = key_provider.aws_kms.edge_stack
+    }
     method "aes_gcm" "edge" {
       keys = key_provider.aws_kms.edge
     }
     state {
-      method   = method.aes_gcm.edge
+      method   = method.aes_gcm.edge_stack
       enforced = true
+      fallback {
+        method = method.aes_gcm.edge
+      }
     }
     plan {
-      method   = method.aes_gcm.edge
+      method   = method.aes_gcm.edge_stack
       enforced = true
     }
   }
