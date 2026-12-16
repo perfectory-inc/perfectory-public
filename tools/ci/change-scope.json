@@ -981,6 +981,19 @@
         ]
       },
       {
+        "name": "every-output-has-a-running-producer-self-test",
+        "paths": []
+      },
+      {
+        "name": "every-output-has-a-running-producer",
+        "paths": [
+          "platforms/foundation-platform/definitions/**",
+          "platforms/foundation-platform/orchestration/jobs.v1.json",
+          "platforms/foundation-platform/config/aws-platform.contract.json",
+          "tools/ci/outputs-without-a-producer.baseline.json"
+        ]
+      },
+      {
         "name": "a-release-keeps-the-jobs-it-switches-off-self-test",
         "paths": []
       },

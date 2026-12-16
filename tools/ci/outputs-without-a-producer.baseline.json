@@ -1,0 +1,165 @@
+{
+  "$comment": "Outputs of the declared definitions with no running producer: no enabled host job and no unpaused AWS lane carries an edge into them (scripts/guard/every-output-has-a-running-producer.py). Shrink-only: each entry names who gives it a producer, and goes when one runs (--shrink). A new gap is added by hand, with an owner, never by the script.",
+  "gaps": [
+    {
+      "output": "building-by-pnu-section-packs",
+      "owner": "W136",
+      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다"
+    },
+    {
+      "output": "building-by-pnu-serving",
+      "owner": "W136",
+      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다"
+    },
+    {
+      "output": "dawneer-audit-page",
+      "owner": "coordinator",
+      "reason": "감사 사슬의 AWS 이전(W130 P3, ADR-0584) 동안 호스트 audit_import·audit_digest 가 꺼져 있다. 다음 배정은 coordinator"
+    },
+    {
+      "output": "gold-administrative-boundary-served",
+      "owner": "W136",
+      "reason": "판 표(kind_versions_build: parcel_profile·building_profile·unit_official_price·*_boundary_served versions)가 대신한 얼린 Spark 표. 굽기가 판 표를 읽게 되어 읽는 곳이 0이 되면 지운다"
+    },
+    {
+      "output": "gold-building-panel",
+      "owner": "W136",
+      "reason": "판 표(kind_versions_build: parcel_profile·building_profile·unit_official_price·*_boundary_served versions)가 대신한 얼린 Spark 표. 굽기가 판 표를 읽게 되어 읽는 곳이 0이 되면 지운다"
+    },
+    {
+      "output": "gold-industrial-complex-boundary-served",
+      "owner": "W136",
+      "reason": "판 표(kind_versions_build: parcel_profile·building_profile·unit_official_price·*_boundary_served versions)가 대신한 얼린 Spark 표. 굽기가 판 표를 읽게 되어 읽는 곳이 0이 되면 지운다"
+    },
+    {
+      "output": "gold-parcel-boundary-served",
+      "owner": "W136",
+      "reason": "판 표(kind_versions_build: parcel_profile·building_profile·unit_official_price·*_boundary_served versions)가 대신한 얼린 Spark 표. 굽기가 판 표를 읽게 되어 읽는 곳이 0이 되면 지운다"
+    },
+    {
+      "output": "gold-parcel-characteristics",
+      "owner": "W148",
+      "reason": "6종 Gold 를 AWS 공용 kind_versions_build 로(coordinator 2026-12-16 msg_0b37ac6af6b5, dispatch ctx_1c2c50d9a9db). 이 Spark 표는 판 표가 대신하고, 읽는 곳이 0이 되면 지운다"
+    },
+    {
+      "output": "gold-parcel-forest-ledger",
+      "owner": "W148",
+      "reason": "6종 Gold 를 AWS 공용 kind_versions_build 로(coordinator 2026-12-16 msg_0b37ac6af6b5, dispatch ctx_1c2c50d9a9db). 이 Spark 표는 판 표가 대신하고, 읽는 곳이 0이 되면 지운다"
+    },
+    {
+      "output": "gold-parcel-land-rights",
+      "owner": "W148",
+      "reason": "6종 Gold 를 AWS 공용 kind_versions_build 로(coordinator 2026-12-16 msg_0b37ac6af6b5, dispatch ctx_1c2c50d9a9db). 이 Spark 표는 판 표가 대신하고, 읽는 곳이 0이 되면 지운다"
+    },
+    {
+      "output": "gold-parcel-panel",
+      "owner": "W136",
+      "reason": "판 표(kind_versions_build: parcel_profile·building_profile·unit_official_price·*_boundary_served versions)가 대신한 얼린 Spark 표. 굽기가 판 표를 읽게 되어 읽는 곳이 0이 되면 지운다"
+    },
+    {
+      "output": "gold-parcel-price",
+      "owner": "W148",
+      "reason": "6종 Gold 를 AWS 공용 kind_versions_build 로(coordinator 2026-12-16 msg_0b37ac6af6b5, dispatch ctx_1c2c50d9a9db). 이 Spark 표는 판 표가 대신하고, 읽는 곳이 0이 되면 지운다"
+    },
+    {
+      "output": "gold-parcel-regulation-zones",
+      "owner": "coordinator",
+      "reason": "일부러 꺼 둠(coordinator 2026-12-16 msg_0b37ac6af6b5): 한 번도 발행된 적 없는 레인(ADR-0375)"
+    },
+    {
+      "output": "gold-parcel-transfer-history",
+      "owner": "W148",
+      "reason": "6종 Gold 를 AWS 공용 kind_versions_build 로(coordinator 2026-12-16 msg_0b37ac6af6b5, dispatch ctx_1c2c50d9a9db). 이 Spark 표는 판 표가 대신하고, 읽는 곳이 0이 되면 지운다"
+    },
+    {
+      "output": "gold-parcel-zoning",
+      "owner": "W148",
+      "reason": "6종 Gold 를 AWS 공용 kind_versions_build 로(coordinator 2026-12-16 msg_0b37ac6af6b5, dispatch ctx_1c2c50d9a9db). 이 Spark 표는 판 표가 대신하고, 읽는 곳이 0이 되면 지운다"
+    },
+    {
+      "output": "gold-place-id-changelog",
+      "owner": "coordinator",
+      "reason": "만드는 작업이 없다(ADR-0481 의 Spark 경로가 꺼짐, AWS 레인 없음). 다음 배정은 coordinator"
+    },
+    {
+      "output": "gold-unit-price-panel",
+      "owner": "W136",
+      "reason": "판 표(kind_versions_build: parcel_profile·building_profile·unit_official_price·*_boundary_served versions)가 대신한 얼린 Spark 표. 굽기가 판 표를 읽게 되어 읽는 곳이 0이 되면 지운다"
+    },
+    {
+      "output": "parcel-by-pnu-section-packs",
+      "owner": "W136",
+      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다"
+    },
+    {
+      "output": "parcel-by-pnu-serving",
+      "owner": "W136",
+      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다"
+    },
+    {
+      "output": "parcel-characteristics-by-pnu-section-packs",
+      "owner": "W136",
+      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다; 이 종류의 Gold 는 W148 이 AWS 에 만든다"
+    },
+    {
+      "output": "parcel-edition-readiness",
+      "owner": "coordinator",
+      "reason": "호스트 parcel_edition_readiness 가 꺼져 있다(W130c). 다음 배정은 coordinator"
+    },
+    {
+      "output": "parcel-factories-by-pnu-section-packs",
+      "owner": "coordinator",
+      "reason": "AWS 레인이 계약에서 paused 다(config/aws-platform.contract.json). 다시 켜면 이 줄을 지운다"
+    },
+    {
+      "output": "parcel-forest-ledger-by-pnu-section-packs",
+      "owner": "W136",
+      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다; 이 종류의 Gold 는 W148 이 AWS 에 만든다"
+    },
+    {
+      "output": "parcel-land-rights-by-pnu-section-packs",
+      "owner": "W136",
+      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다; 이 종류의 Gold 는 W148 이 AWS 에 만든다"
+    },
+    {
+      "output": "parcel-nearby-by-pnu-section-packs",
+      "owner": "coordinator",
+      "reason": "AWS 레인이 계약에서 paused 다(config/aws-platform.contract.json). 다시 켜면 이 줄을 지운다"
+    },
+    {
+      "output": "parcel-price-by-pnu-section-packs",
+      "owner": "W136",
+      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다; 이 종류의 Gold 는 W148 이 AWS 에 만든다"
+    },
+    {
+      "output": "parcel-real-transaction-by-pnu-section-packs",
+      "owner": "coordinator",
+      "reason": "AWS 레인이 계약에서 paused 다(config/aws-platform.contract.json). 다시 켜면 이 줄을 지운다"
+    },
+    {
+      "output": "parcel-regulation-zones-by-pnu-section-packs",
+      "owner": "coordinator",
+      "reason": "일부러 꺼 둠(coordinator 2026-12-16 msg_0b37ac6af6b5): 한 번도 발행된 적 없는 레인(ADR-0375)"
+    },
+    {
+      "output": "parcel-transfer-history-by-pnu-section-packs",
+      "owner": "W136",
+      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다; 이 종류의 Gold 는 W148 이 AWS 에 만든다"
+    },
+    {
+      "output": "parcel-zoning-by-pnu-section-packs",
+      "owner": "W136",
+      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다; 이 종류의 Gold 는 W148 이 AWS 에 만든다"
+    },
+    {
+      "output": "rekor-audit-witness",
+      "owner": "coordinator",
+      "reason": "감사 사슬의 AWS 이전(W130 P3, ADR-0584) 동안 호스트 audit_import·audit_digest 가 꺼져 있다. 다음 배정은 coordinator"
+    },
+    {
+      "output": "unit-price-by-pnu-section-packs",
+      "owner": "W136",
+      "reason": "W136 by-PNU 굽기 확장(coordinator 2026-12-16 msg_d6459a3f25d6): run-by-pnu-bake 가 객체 레인·묶음 레인을 AWS 판 표에서 굽는다. 호스트 by_pnu_serving_bake 는 2026-11-26 이후 돌지 않았다"
+    }
+  ]
+}

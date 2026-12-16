@@ -34,6 +34,10 @@ AI 에이전트 공용 라우터(루트). 영역 안에서 작업할 때는 **�
 
 모든 처리는 바뀐 것만 다시 하고, 각 단위는 자기 몫만 읽는다. 작업·Silver 레인·Gold 표·CI always 항목·배포 단계는 처리 범위를 기존 SSOT 에 `changed-keys`·`new-objects`·`skip-if-unchanged`·`full` 중 하나로 선언하고, `full` 은 `full_reason`·잰 비용·고칠 곳을 함께 적는 예외다. 가드: `scripts/guard/every-job-declares-its-scope.sh`(작업마다 scope, `full` 목록은 줄기만 한다), 매일 `shape-ledger-check.py`(키로 읽는 표의 파일 배치와 커밋 증폭). 근거: [ADR-0314](./docs/adr/0314-partial-processing-is-the-default-and-full-is-a-contract-exception.md) — 2026-10-26 0.12% 변경이 4.27 GB 표 전부를 다시 썼다.
 
+### 만드는 출력에는 도는 생산자가 있다
+
+정의가 `implemented`·`partial` 로 적은 출력(Silver·Gold 표, 서빙 경로)은 켜진 호스트 작업이나 멈추지 않은 AWS 레인 하나가 만든다. 호스트 작업을 끄거나 지우거나 레인을 멈추기 전에 그 출력의 AWS 레인이 먼저 돈다. 모르는 빈칸은 담당자와 이유를 적어 `tools/ci/outputs-without-a-producer.baseline.json` 에 두고, 목록은 줄기만 한다. 가드: `scripts/guard/every-output-has-a-running-producer.sh`. 근거: 2026-12-10 호스트 by_pnu_serving_bake 를 끈 뒤 /parcels/by-pnu/ 가 20일 동안 발행되지 않았고 아무 검사도 몰랐다(W136).
+
 ### 검증 결과를 그 문면대로 읽어라 (반복 발생한 오류)
 
 근거: [ADR-0012 검증 결과는 그 문면대로여야 한다](./docs/adr/0012-verification-results-must-mean-what-they-say.md).
