@@ -489,7 +489,9 @@ def lane_index(documents):
     lanes = []
     for lane in ("parcel", "building", *kinds):
         serving = [n for n in (f"{lane}-by-pnu-section-packs", f"{lane}-by-pnu-serving") if n in nodes]
-        gold = sorted({edges[e]["from"] for e in edges if edges[e]["to"] in serving
+        # The tables it bakes: what feeds its serving nodes. A table its bake only checks against (the unit price
+        # lane reads the building Gold the building lane serves, relation validates) is not one.
+        gold = sorted({edges[e]["from"] for e in edges if edges[e]["to"] in serving and edges[e]["relation"] == "feeds"
                        and nodes[edges[e]["from"]]["type"] == "gold_table"})
         line = kinds.get(lane, {})
         lanes.append({
@@ -646,7 +648,7 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
             "select": sorted({held[e["from"]] for e in carried if e["from"] in held}),
             "write": sorted({held[e["to"]] for e in carried if e["to"] in held and e["relation"] == "feeds" and writer}),
             "pin": sorted({held[e["from"]] for e in carried
-                           if e["from"] in held and e["to"] in baked and not reads_only(job)}),
+                           if e["from"] in held and e["to"] in baked and e["relation"] == "feeds" and not reads_only(job)}),
         }
         # A collector's edge into a table is the lineage of the load that reads its Bronze: it opens no catalog, so
         # only what its grants would be couples it (W121f B3: the rt.molit collector stays on the host, the provider

@@ -122,6 +122,19 @@ impl ApprovedBuildingLinks {
         .await
     }
 
+    /// The active approvals from the runtime database the run names, or none when it names none (a
+    /// bake on AWS, which reaches no ledger database): every link must then carry its source
+    /// evidence, and a link that cites an approval is refused as one no longer active would be.
+    ///
+    /// # Errors
+    /// A database named and not read.
+    pub async fn load_current_or_none() -> anyhow::Result<Self> {
+        match foundation_shared_kernel::settings::one("DATABASE_URL")? {
+            Some(database_url) => Self::load(&database_url).await,
+            None => Ok(Self::default()),
+        }
+    }
+
     /// A single execution-time snapshot of the existing active application reader.
     /// This is an independent validation boundary, not a distributed transaction lock.
     pub async fn load(database_url: &str) -> anyhow::Result<Self> {

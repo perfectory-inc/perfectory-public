@@ -627,15 +627,17 @@ class Registration(unittest.TestCase):
         # this job's contract is where that table gets built.
         # A kind line's Gold is derived from its name (root ADR-0193 §9), and so is its rebuild entry.
         import gold_rebuild
+        import platform_contracts
         lanes = json.loads((PLATFORM / "config/r2-connections.contract.json").read_text(encoding="utf-8"))["by_pnu_lanes"]
         contract = gold_rebuild.load_contract()
         kinds = by_pnu_kinds.kinds()
         # A kind whose producer left Spark bakes the table of appended row versions the publisher builds
-        # (root ADR-0564, ADR-0567); this job does not rebuild it.
+        # (root ADR-0564, ADR-0567), and so does a lane whose Gold is such a table (the unit price lane
+        # since its build moved to AWS, W129); this job does not rebuild it.
         # Nor a section of the host panel, whose versions table is built on AWS (root ADR-0193 addendum 2026-12-16).
         served = [kinds[name].gold_table if name in kinds else lane["gold_table"] for name, lane in lanes.items()
-                  if name not in kinds or not (gold_rebuild.producer_left_spark(kinds[name].producer)
-                                               or kinds[name].follows_host_panel)]
+                  if (not (gold_rebuild.producer_left_spark(kinds[name].producer) or kinds[name].follows_host_panel)
+                      if name in kinds else platform_contracts.replaced_of(lane["gold_table"]) is None)]
         self.assertTrue(served)
         self.assertEqual(sorted(set(served) - set(contract["tables"])), [])
         self.assertEqual(len(served), len(set(served)))

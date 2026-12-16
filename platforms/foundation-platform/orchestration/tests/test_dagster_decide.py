@@ -254,7 +254,7 @@ class TheOwedRunsTest(unittest.TestCase):
             self.assertIsInstance(evaluate(context), SkipReason)
             # A reconciler whose run was skipped (`waiting`) started nothing through Airflow either.
             reconciled(instance, [[spec.job_id, "aaaaaaaaaaaaaaaa"]], outcome="waiting")
-            reconciled(instance, [["by_pnu_unit_price_bake", "bbbbbbbbbbbbbbbb"]])
+            reconciled(instance, [["by_pnu_serving_bake", "bbbbbbbbbbbbbbbb"]])
             clock[0] += STEP
             context = build_sensor_context(instance=instance, cursor=context.cursor)
             self.assertIsInstance(evaluate(context), SkipReason, "nothing is owed to this job")
@@ -274,8 +274,9 @@ class TheOwedRunsTest(unittest.TestCase):
         jobs, graph = (copy.deepcopy(value) for value in observe_assets.contracts())
         before_any_switch(jobs)
         by_id = {job["id"]: job for job in jobs["jobs"]}
-        # The bake is the end of its chain: nothing started by its outputs has to move before it.
-        by_id["by_pnu_unit_price_bake"]["dagster_stage"] = "dagster"
+        # The bake is the end of its chain: nothing started by its outputs has to move before it. (The unit price
+        # bake, this test's job until W129, runs on AWS now.)
+        by_id["by_pnu_serving_bake"]["dagster_stage"] = "dagster"
         reconciler = next(job for job in jobs["jobs"] if job.get("reconciles"))
         stages = (*observe_assets.job_specs.IMPLEMENTED_DAGSTER_STAGES, "dagster")
         seen = []

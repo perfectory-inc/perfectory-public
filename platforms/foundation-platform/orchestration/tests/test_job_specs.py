@@ -173,8 +173,6 @@ class TheUnpauseOrder(unittest.TestCase):
                 if producer in enabled:
                     with self.subTest(reader=reader, producer=producer):
                         self.assertLess(order.index(reader), order.index(producer))
-        # The pair that dropped the event on 2026-10-10.
-        self.assertLess(order.index("by_pnu_serving_bake"), order.index("gold_panel_rebuild"))
 
     def test_a_deploy_unpauses_only_the_jobs_the_host_runs(self):
         # Root ADR-0625: a job the host_scope leaves out stays paused, whoever deploys.
@@ -603,6 +601,14 @@ def job(jobs, job_id):
     return next(entry for entry in jobs["jobs"] if entry["id"] == job_id)
 
 
+def plant_host_reader(jobs):
+    """Planted: the host's bake reads the parcel panel again, as before W129 moved that lane to AWS. The Basin move left
+    no enabled host job that host jobs alone feed (the unit price bake was the last, W129), and these rules stand until
+    the host-removal PR."""
+    job(jobs, "by_pnu_serving_bake")["pipeline_graph_edges"].append("gold-parcel-panel-to-parcel-by-pnu-section-packs")
+    return jobs
+
+
 def silver_refresh_lanes(*instances):
     """The Silver refresh lanes of the job list, read from their host unit (foundation-silver-refresh@<lane>), those
     whose lane starts with one of `instances` when given. Read, not listed: a list of them was edited by every PR that
@@ -645,12 +651,12 @@ class JobsStartedByTheirInputs(unittest.TestCase):
         self.assertLessEqual({"silver_refresh_building_register_titles", "silver_refresh_building_register_units",
                               "silver_refresh_building_register_unit_areas"},
                              set(specs["gold_panel_rebuild"].producers))
-        # The bake serves the panels and the panel-section kinds, whose versions tables AWS lanes build
-        # (root ADR-0193 addendum 2026-12-16). The own-producer public-auction kind bakes in its own job (root ADR-0303),
-        # so gold_public_auction_rebuild feeds that job, not this one; so do the ownership kind's
-        # (root ADR-0361) and the court auction kind's (root ADR-0353).
-        self.assertEqual(specs["by_pnu_serving_bake"].producers,
-                         ("gold_panel_rebuild",))
+        # The bake serves the panel-section kinds, whose versions tables AWS lanes build (root ADR-0193 addendum
+        # 2026-12-16); the panels bake on AWS from their versions tables (W129). So no host job feeds it. The
+        # own-producer public-auction kind bakes in its own job (root ADR-0303), so gold_public_auction_rebuild feeds
+        # that job, not this one; so do the ownership kind's (root ADR-0361) and the court auction kind's (root
+        # ADR-0353).
+        self.assertEqual(specs["by_pnu_serving_bake"].producers, ())
         self.assertEqual(specs["by_pnu_parcel_ownership_bake"].producers, ("gold_parcel_ownership_versions_build",))
         self.assertEqual(specs["by_pnu_parcel_regulation_zones_bake"].producers,
                          ("gold_parcel_regulation_zones_rebuild",))
@@ -725,6 +731,7 @@ class JobsStartedByTheirInputs(unittest.TestCase):
         # changing which jobs the host runs (W121e: the HUB units load this named moved): one whose writers are host
         # jobs and no lane, since a lane's job switched off is a writer on AWS (job_specs.on_aws, W121d).
         jobs, graph = real_inputs()
+        jobs = plant_host_reader(jobs)
         lanes = json.loads(job_specs.AWS_CONTRACT.read_text(encoding="utf-8"))["collect"]["lanes"]
         feeders = job_specs.producers(jobs, graph)
         subject = next(job["id"] for job in jobs["jobs"]
@@ -732,6 +739,7 @@ class JobsStartedByTheirInputs(unittest.TestCase):
                        and not set(feeders[job["id"]]) & set(lanes))
 
         def writers_off(jobs):
+            plant_host_reader(jobs)
             for job in jobs["jobs"]:
                 if job["id"] in feeders[subject]:
                     job.update(enabled=False, enabled_since=None, disabled_reason="switched off by the test",
@@ -971,9 +979,13 @@ class EveryBakedSurfaceHasAJob(unittest.TestCase):
     def test_the_by_pnu_bakes_are_registered_jobs(self):
         jobs, graph = real_inputs()
         edges = {edge["id"]: edge["to"] for edge in graph["edges"]}
-        produced = {edges[edge]: job["id"] for job in jobs["jobs"] for edge in job["pipeline_graph_edges"]}
-        self.assertEqual(produced["parcel-by-pnu-serving"], "by_pnu_serving_bake")
-        self.assertEqual(produced["building-by-pnu-serving"], "by_pnu_serving_bake")
+        produced = {edges[edge]: job["id"] for job in [*jobs["jobs"], *jobs["aws_jobs"]]
+                    for edge in job["pipeline_graph_edges"]}
+        # The parcel and building lanes bake on AWS from their versions tables (W129); the six kinds still name the
+        # host's bake until their own AWS lanes.
+        self.assertEqual(produced["parcel-by-pnu-section-packs"], "by_pnu_parcel_bake")
+        self.assertEqual(produced["building-by-pnu-section-packs"], "by_pnu_building_bake")
+        self.assertEqual(produced["parcel-zoning-by-pnu-section-packs"], "by_pnu_serving_bake")
 
     def problems(self, mutate_jobs=lambda jobs: None, mutate_graph=lambda graph: None):
         jobs, graph = (copy.deepcopy(value) for value in real_inputs())
@@ -997,13 +1009,14 @@ class EveryBakedSurfaceHasAJob(unittest.TestCase):
 
     def test_removing_a_bake_job_exposes_its_surface(self):
         def drop(jobs):
-            bake(jobs)["pipeline_graph_edges"].remove("gold-building-panel-to-building-by-pnu-serving")
+            bake(jobs)["pipeline_graph_edges"].remove("gold-parcel-zoning-versions-to-parcel-zoning-by-pnu-section-packs")
         self.assertEqual(self.problems(mutate_jobs=drop), [
-            "baked serving surface 'building-by-pnu-serving' has no producing job in jobs.v1.json and no exemption"])
+            "baked serving surface 'parcel-zoning-by-pnu-section-packs' has no producing job in jobs.v1.json and no "
+            "exemption"])
 
     def test_a_stale_unknown_or_unreasoned_exemption_is_refused(self):
         for surface, reason, expected in [
-            ("parcel-by-pnu-serving", "kept by hand", "is stale"),
+            ("parcel-by-pnu-section-packs", "kept by hand", "is stale"),
             ("no-such-surface", "kept by hand", "is not a baked serving surface"),
             ("gongzzang-panel", "kept by hand", "is not a baked serving surface"),
         ]:
@@ -1462,7 +1475,7 @@ class TheDagsterStage(unittest.TestCase):
 
     def test_a_dagster_job_feeds_only_dagster_jobs(self):
         jobs, graph = (copy.deepcopy(value) for value in real_inputs())
-        before_any_switch(jobs)
+        before_any_switch(plant_host_reader(jobs))
         feeders = job_specs.producers(jobs, graph)
         by_id = {job["id"]: job for job in jobs["jobs"]}
         consumer = next(job_id for job_id, found in feeders.items()

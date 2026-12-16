@@ -29,7 +29,6 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, SecondsFormat, Utc};
-use lakehouse_domain::{GOLD_BUILDING_PANEL, GOLD_PARCEL_PANEL};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -98,13 +97,9 @@ pub fn readable_document_schema_versions(lane: ByPnuLane) -> Vec<&'static str> {
         .collect()
 }
 
-/// The lane's Gold table.
-pub const fn gold_table(lane: ByPnuLane) -> &'static str {
-    match lane {
-        ByPnuLane::Parcel => GOLD_PARCEL_PANEL.table_name,
-        ByPnuLane::Building => GOLD_BUILDING_PANEL.table_name,
-        ByPnuLane::Pack(lane) => lane.gold.table_name,
-    }
+/// The lane's Gold table ([`ByPnuLane::gold`]).
+pub fn gold_table(lane: ByPnuLane) -> &'static str {
+    lane.gold().table_name
 }
 
 /// Runs the lane's manifest publication.

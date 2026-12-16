@@ -2,63 +2,16 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "unit-price",
-  "jobs": [
+  "aws_jobs": [
     {
       "id": "by_pnu_unit_price_bake",
       "dagster_group": "gold",
-      "scope": "changed-keys",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "Reflect each new Gold snapshot of gold.unit_price (root ADR-0190) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh unit-price), as section packs: a change set decides a create-only patch, a reflect-only manifest or a full new generation, as every lane does. Its own job and asset since root ADR-0333, out of `by_pnu_serving_bake all`, where it waited behind the parcel lane (a 20-hour national re-bake on 2026-10-23..28). Its documents follow the building lane's (documents_follow_lane): it bakes a unit price Gold only once the building lane serves a building Gold built from the same register snapshots, and otherwise ends `waiting` until it does, a state the asset reconciler (asset_reconcile) re-checks every five minutes, not a run order inside one unit. Started when gold_unit_price_rebuild commits a new snapshot, by the reconciler when that event was lost or the building lane caught up, and at 10:55 as the fallback (root ADR-0171), apart from the 10:15 and 10:45 bakes so no two clock starts crowd the host at once; each run's containers are its own one-offs (tools/semgrep/rules/batch-containers.yml). One slot and MemoryMax=3G (root ADR-0138): its whole generation is 169,117 documents in nine shards, and with the parcel and public-auction bakes beside it the pool holds 22g, no more than the release builder.",
-      "capabilities": [
-        "unit_price_section_pack_patches"
-      ],
-      "systemd_service": "foundation-by-pnu-unit-price-bake.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/data/foundation-platform/by-pnu-bake"
-      ],
-      "schedule": "55 10 * * *",
-      "started_by": "inputs",
-      "stop_grace_minutes": 30,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 60,
-      "memory_max": "3G",
-      "memory_measured_peak": "308M",
-      "memory_measured": "journal `memory peak` 2026-10-18..11-08, 22 runs, highest 2026-11-08 (foundation-by-pnu-unit-price-bake)",
-      "disk_max": "4G",
-      "disk_measured": "not measured: computed bound for a job whose command opens a DuckDB stage over tables of thousands to millions of rows (its stage database and staged files). The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 18,
-          "p50": 5,
-          "p90": 547,
-          "max": 557,
-          "timeouts": 0,
-          "from": "2026-10-29T07:18:40Z",
-          "to": "2026-11-03T15:50:32Z"
-        }
-      },
-      "pool": "duckdb",
-      "memory_claim": {
-        "units": [
-          "foundation-by-pnu-unit-price-bake.service"
-        ],
-        "beside": "2560m"
-      },
-      "priority_weight": 10,
-      "priority_class": "publish",
-      "retries": 0,
+      "description": "Reflect each new Gold snapshot of gold.unit_official_price, the unit prices' table of appended row versions built on AWS (root ADR-0190, ADR-0564), in R2 by-PNU serving as the unit price lane's section packs, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation. Its documents follow the building lane's (documents_follow_lane): it bakes a snapshot only once the building lane serves a gold.building_profile commit that read the same register snapshots as that snapshot's commit (the rebuild contract's pins_from), and otherwise ends `waiting` (by_pnu_bake_lane/follow.rs, the host's lane_follow_gate.py read from the AWS commits). Its first run is the takeover from the host's gold.unit_price packs (root ADR-0564 §6), an attended full bake. The host unit foundation-by-pnu-unit-price-bake.service baked it until 2026-11-26 (W129, coordinator 2026-12-16).",
       "pipeline_graph_edges": [
+        "gold-unit-official-price-to-unit-price-by-pnu-section-packs",
+        "gold-building-profile-to-unit-price-by-pnu-section-packs",
         "gold-unit-price-panel-to-unit-price-by-pnu-section-packs"
       ],
-      "enabled": false,
-      "disabled_reason": "AWS lane pending, owner W136 (coordinator 2026-12-10, msg_c1207a4f4874): host_scope=collection took this derived job off the host and no AWS lane runs it yet, so it runs nowhere until its lane lands; that PR turns it on (collect_lane.runs_nowhere).",
-      "enabled_since": null,
-      "dagster_stage": "airflow",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
@@ -82,13 +35,24 @@
   ],
   "dependencies": [
     {
-      "from": "gold-unit-price-panel",
+      "from": "gold-building-profile",
       "to": "unit-price-by-pnu-section-packs",
-      "relation": "feeds",
+      "relation": "validates",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/bake.rs"
-      ]
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs"
+      ],
+      "description": "호 공시가격 굽기는 건물 레인이 서빙하는 건물 Gold 스냅숏의 커밋이 읽은 대장 스냅숏을 자기 스냅숏의 것과 맞춰 본 뒤에만 굽는다(documents_follow_lane). 그래서 이 표의 스냅숏 이력을 읽는다. 굽는 표가 아니라서 이 간선은 고정(pin)도, 레인 목록의 Gold 표도 아니다."
+    },
+    {
+      "from": "gold-unit-price-panel",
+      "to": "unit-price-by-pnu-section-packs",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/takeover.rs"
+      ],
+      "description": "호 공시가격 레인의 첫 AWS 굽기(넘겨받기)는 지금 묶음이 서빙하는 Basin 의 gold.unit_price 를 그 묶음이 반영한 스냅숏으로 읽어 문서마다 달라진 까닭을 맞춘다(루트 ADR-0564 §6-5, W129). 넘겨받기가 끝나면 이 간선과 표는 함께 빠진다."
     }
   ],
   "by_pnu_lanes": {
@@ -96,7 +60,7 @@
       "decision": "docs/adr/0190-unit-prices-are-their-own-gold-panel-and-by-pnu-lane.md",
       "pack_only": true,
       "pack_only_reason": "a lane of one kind of data (root ADR-0190) is born serving from section packs: it never had an object lane, so its first publish is the pack-only cut-over gate and its Worker never reads objects",
-      "gold_table": "gold.unit_price",
+      "gold_table": "gold.unit_official_price",
       "document_key_suffix": {
         "column": "building_id",
         "pattern": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
@@ -105,7 +69,7 @@
       "latency_baseline_lane": "building",
       "latency_baseline_lane_reason": "every PNU with a priced unit has a building document (a unit price is served under the PNU its building document carries it), so the building preview reads the same PNUs through the same Worker code at the same placement: the pack-only gate (나) holds this lane's cold and warm reads to the bounds it holds a cut-over to",
       "documents_follow_lane": "building",
-      "documents_follow_lane_reason": "a unit's price is served under the PNU its building document carries it, and the Gold rebuild places the units of both panels from the same register snapshots (gold-panel-rebuild.contract.json pins_from). This lane bakes in its own job (by_pnu_unit_price_bake, root ADR-0333) and only a Gold built from the same register snapshots as the building Gold the building lane serves (scripts/ops/lane_follow_gate.py); otherwise it waits, so it does not publish units under PNUs the served building documents do not yet carry them under",
+      "documents_follow_lane_reason": "a unit's price is served under the PNU its building document carries it, and the Gold build places the units from the same register snapshots as the building Gold (gold-panel-rebuild.contract.json pins_from). This lane bakes in its own AWS lane (by_pnu_unit_price_bake, root ADR-0333) and only a Gold snapshot whose commit read the same register snapshots as the building Gold snapshot the building lane serves (services/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs); otherwise it waits, so it does not publish units under PNUs the served building documents do not yet carry them under",
       "latency_p95_max_ms": 700,
       "latency_p95_max_ms_reason": "the baseline's documents carry more than this lane's (the building document carried the unit price history until root ADR-0190), so a slow building read could hide a slow lane inside the increase bound. Gate (나) also holds this lane's own cold and warm p95 to an absolute bound: the slowest cold pack p95 a lane now serves measured at its cut-over (parcel generation 1, 1,379 ms from ai-server, root ADR-0162) The bound is on the Worker's own p95 (Server-Timing total, over at least analytics_min_coverage of its answers), not the client's (root ADR-0463): on 2026-11-09 every Korean client entered Cloudflare at LAX and the client pack p95 of four kind lanes was 1,623-2,283 ms while the Worker's was 154-206 ms. 700 ms is the server p95 of the same parcel generation 1 cut-over (703 ms), the slowest host the bound was set from; every kind lane measured since answered within 251 ms",
       "connection": "lakehouse",
@@ -204,7 +168,7 @@
       "check": "serves_the_newest_gold",
       "blocking": false,
       "reads": [
-        "gold-unit-price-panel"
+        "gold-unit-official-price"
       ]
     }
   ],
