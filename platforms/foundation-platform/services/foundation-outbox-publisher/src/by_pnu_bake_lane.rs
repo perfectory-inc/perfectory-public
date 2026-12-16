@@ -237,6 +237,14 @@ impl Lane {
             }
         }
 
+        let first = plan::takeover_first(&served, earlier.as_ref(), &self.prefixes)?;
+        if let Some(first) = &first {
+            self.log(&format!(
+                "the takeover from {} bakes {first:?} alone first; its first_sido_held check judges it, and the run after it bakes the rest and publishes (W129)",
+                served.served_gold_table.as_deref().unwrap_or("-")
+            ));
+        }
+        let prefixes = first.as_deref().unwrap_or(&self.prefixes);
         let full =
             plan::full_before_change_set(&served, pinned.as_deref(), &head, self.forced.as_deref());
         let (mode, reason, change, delta) = match full {
@@ -281,9 +289,9 @@ impl Lane {
             ]
         };
         ensure!(
-            self.prefixes.is_empty() || mode == Mode::Full,
+            prefixes.is_empty() || mode == Mode::Full,
             "refused: the run names PREFIXES {:?}, which limit a full bake, and this run would {}; nothing was baked or published",
-            self.prefixes,
+            prefixes,
             mode.word()
         );
         if mode == Mode::Reflect {
@@ -353,9 +361,9 @@ impl Lane {
                 let queue = if plan_path.is_file() {
                     lines(&plan_path)?
                 } else {
-                    plan::cover(&self.prefixes)
+                    plan::cover(prefixes)
                 };
-                plan::holds(&queue, &self.prefixes)?;
+                plan::holds(&queue, prefixes)?;
                 (Some(plan_path), queue)
             }
             _ => {
@@ -387,7 +395,7 @@ impl Lane {
                 plan::shard_valid(&prefix),
                 "refused: the shard plan holds '{prefix}'"
             );
-            if !plan::within(&prefix, &self.prefixes) {
+            if !plan::within(&prefix, prefixes) {
                 deferred.push(prefix);
                 continue;
             }
@@ -421,7 +429,23 @@ impl Lane {
             }
         }
         if !deferred.is_empty() {
-            return self.limited(&gold, generation, &summaries, &done, &deferred);
+            let held = self.limited(
+                (&gold, generation, prefixes),
+                &summaries,
+                (&done, &deferred),
+                findings,
+            )?;
+            if !held {
+                // No bake under way: the next run bakes the first 시도 again.
+                write_json(
+                    &progress_path,
+                    &serde_json::to_value(Progress {
+                        refused_incomplete: true,
+                        ..progress
+                    })?,
+                )?;
+            }
+            return Ok("unchanged");
         }
         let shards = done
             .iter()
@@ -508,28 +532,42 @@ impl Lane {
     }
 
     /// The end of a run limited to its PREFIXES: what its shards baked and compared, and nothing
-    /// published. The generation stays the lane's progress, so the next run bakes the `deferred`
-    /// shards into it and publishes the whole.
+    /// published, with the `first_sido_held` verdict on them in `findings`. When it holds, the
+    /// generation stays the lane's progress, so the next run bakes the `deferred` shards into it and
+    /// publishes the whole.
     fn limited(
         &self,
-        gold: &str,
-        generation: u64,
+        (gold, generation, prefixes): (&str, u64, &[String]),
         summaries: &Path,
-        done: &[String],
-        deferred: &[String],
-    ) -> anyhow::Result<&'static str> {
+        (done, deferred): (&[String], &[String]),
+        findings: &mut pipes::Findings,
+    ) -> anyhow::Result<bool> {
         let mut documents = 0;
+        let mut withheld = 0;
         let mut baked = Vec::new();
         for prefix in done {
             let summary = read_json(&summaries.join(format!("shard-{prefix}.json")))?;
             documents += summary["exported_row_count"].as_u64().unwrap_or(0);
+            withheld += summary["withheld"].as_array().map_or(0, Vec::len);
             baked.push(summary);
         }
+        let held = plan::first_sido_held(documents, withheld);
+        findings.first_sido = Some(pipes::FirstSido {
+            prefixes: prefixes.to_vec(),
+            shards: u64::try_from(done.len())?,
+            documents,
+            withheld: u64::try_from(withheld)?,
+            held,
+        });
         self.log(&format!(
-            "baked shards {} of generation {generation} from Gold snapshot {gold}: {documents} documents; not published, the run is limited to PREFIXES {:?}; the next run bakes the other {} shards into the same generation and publishes it",
+            "baked shards {} of generation {generation} from Gold snapshot {gold}: {documents} documents; not published, the run is limited to PREFIXES {:?}; {}",
             done.join(","),
-            self.prefixes,
-            deferred.len()
+            prefixes,
+            if held {
+                format!("first_sido_held passes, so the next run bakes the other {} shards into the same generation and publishes it", deferred.len())
+            } else {
+                format!("first_sido_held fails ({withheld} withheld), so no bake is under way and the next run bakes these shards again")
+            }
         ));
         if let Some(report) = takeover_report(baked.iter())? {
             self.log(&format!(
@@ -544,7 +582,7 @@ impl Lane {
                 self.log(&format!("  {}", line.as_str().unwrap_or_default()));
             }
         }
-        Ok("unchanged")
+        Ok(held)
     }
 
     /// Why the lane may not bake `gold` yet, when the lane it follows serves no Gold built from the

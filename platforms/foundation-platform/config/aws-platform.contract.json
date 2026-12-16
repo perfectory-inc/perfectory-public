@@ -1419,8 +1419,6 @@
         "started_by": "inputs",
         "size": "xlarge",
         "handover": "none",
-        "paused": true,
-        "paused_reason": "Its packs are the host's last bake from Basin's gold.parcel_panel, frozen since 2026-11-26 (W129, coordinator 2026-12-16). The takeover is the attended full bake that unpauses this lane: one 시도's shards first (the run tag perfectory-platform/bake-prefixes, nothing published), its takeover report read, then a run tagged perfectory-platform/full-bake-reason that bakes the rest into the same generation and publishes it whole. It stays paused until then, so no run takes over before that report is read.",
         "secrets": [],
         "environment": {
           "LANE": "parcel"
@@ -1439,8 +1437,6 @@
         "started_by": "inputs",
         "size": "xlarge",
         "handover": "none",
-        "paused": true,
-        "paused_reason": "Its packs are the host's last bake from Basin's gold.building_panel, frozen since 2026-11-26 (W129, coordinator 2026-12-16). The takeover is the attended full bake that unpauses this lane: one 시도's shards first (the run tag perfectory-platform/bake-prefixes, nothing published), its takeover report read, then a run tagged perfectory-platform/full-bake-reason that bakes the rest into the same generation and publishes it whole. It stays paused until then, so no run takes over before that report is read.",
         "secrets": [],
         "environment": {
           "LANE": "building"
@@ -1459,8 +1455,6 @@
         "started_by": "inputs",
         "size": "large",
         "handover": "none",
-        "paused": true,
-        "paused_reason": "Its packs are the host's last bake from Basin's gold.unit_price, frozen since 2026-11-26 (W129, coordinator 2026-12-16). The takeover is the attended full bake that unpauses this lane: one 시도's shards first (the run tag perfectory-platform/bake-prefixes, nothing published), its takeover report read, then a run tagged perfectory-platform/full-bake-reason that bakes the rest into the same generation and publishes it whole. It stays paused until then, so no run takes over before that report is read. It follows the building lane: it bakes nothing until the building lane serves gold.building_profile from the same register snapshots, so its takeover comes after the building lane's.",
         "secrets": [],
         "environment": {
           "LANE": "unit-price"

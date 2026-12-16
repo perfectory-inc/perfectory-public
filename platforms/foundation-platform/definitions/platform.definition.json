@@ -530,6 +530,10 @@
         "cumulative_change_break_even_ratio": 0.29,
         "max_cumulative_change_ratio_reason": "Root ADR-0274 §2, measured in the bake journal 2026-10-08..17: a full bake of a one-section lane runs at 7.8-9.1 thousand documents per second (parcel generation 3, 39,861,511 in 85m05s; transfer history generation 3, 39,802,785 in 72m54s); a patch at 2.6 thousand per second (forest ledger, 250,845 in 1m38s) to 4.7 thousand per second after a fixed 5m22s (parcel). The patch stops being cheaper at 11.4M-20.6M of a 40M lane, 29-52% of the base: cumulative_change_break_even_ratio is the low end, and the bound sits under it. Read cost is bounded by max_patches and the Worker's per-prefix patch skip, not by this ratio. On 2026-10-17 transfer history's 7,173,987 changes (18%) went full at 0.05 (73 minutes); at 0.25 they are a patch (25-46 minutes). Measured on lanes of one section; the contract refuses a lane of more sections until they are measured.",
         "max_delta_fraction": 0.5,
+        "takeover_first_sido": {
+          "prefix": "36",
+          "reason": "W129, owner 2026-12-16: a by-PNU lane's takeover never bakes the whole country at once and no person starts it. Its first run bakes this 시도's shards alone and publishes nothing; the blocking first_sido_held check (orchestration/dagster/aws/findings.py) judges them, and only when it passes does the run after it bake the rest into the same generation and publish. 36 (세종) is one 시군구, the smallest whole 시도 to bake and judge."
+        },
         "over_max_delta_fraction": {
           "decision": "docs/adr/0346-a-change-set-over-the-delta-bound-goes-full-when-a-record-explains-it.md",
           "explained_by": [

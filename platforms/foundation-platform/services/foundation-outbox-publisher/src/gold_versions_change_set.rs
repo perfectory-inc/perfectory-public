@@ -35,8 +35,8 @@ use crate::gold_versions_commit::{
 use foundation_shared_kernel::settings;
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_";
-/// The R2 contract: the explanation names it accepts.
-const CONNECTIONS: &str = include_str!("../../../config/r2-connections.contract.json");
+/// The R2 contract: the explanation names it accepts, and the 시도 a by-PNU takeover bakes first.
+pub(crate) const CONNECTIONS: &str = include_str!("../../../config/r2-connections.contract.json");
 /// The summary's job name.
 pub(crate) const JOB_NAME: &str = "gold_versions_change_set";
 /// The summary schema the delta job writes (`by_pnu_panel_delta.RUN_SUMMARY_SCHEMA_VERSION`).

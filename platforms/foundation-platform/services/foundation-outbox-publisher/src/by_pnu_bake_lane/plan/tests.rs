@@ -3,9 +3,10 @@ use std::collections::BTreeSet;
 use serde_json::{json, Value};
 
 use super::{
-    after_change_set, change_set, complete, cover, edition_barrier, full_before_change_set, holds,
-    pinned, prefixes, served, shard_children, shard_valid, target, within, Bake, Change, ChangeSet,
-    LaneState, Mode, Progress, Schemas, Served, FIRST_SHARDS,
+    after_change_set, change_set, complete, cover, edition_barrier, first_sido_held,
+    full_before_change_set, holds, pinned, prefixes, served, shard_children, shard_valid,
+    takeover_first, target, within, Bake, Change, ChangeSet, LaneState, Mode, Progress, Schemas,
+    Served, FIRST_SHARDS,
 };
 
 fn state() -> Value {
@@ -95,6 +96,53 @@ fn packs_of_the_replaced_table_are_a_takeover_baked_whole() {
     assert!(served.takeover());
     let reason = full_before_change_set(&served, None, "900", None).expect("full");
     assert!(reason.contains("takeover"), "{reason}");
+}
+
+#[test]
+fn a_takeover_s_first_run_bakes_one_sido_alone_and_the_next_the_rest_once_it_held(
+) -> anyhow::Result<()> {
+    let mut taken = state();
+    taken["section_packs"]["gold_table"] = json!("gold.synthetic_kind");
+    let LaneState::Serves(served) = served(&taken).expect("state") else {
+        panic!("cut over")
+    };
+    // The run the sensor starts meets the takeover with nothing under way: it bakes the contract's
+    // one 시도 alone, no person starting it.
+    let first = takeover_first(&served, None, &[])?.expect("one 시도 first");
+    assert_eq!(first.len(), 1);
+    assert!(shard_valid(&first[0]), "{first:?}");
+    // A run that names its own PREFIXES bakes those.
+    assert_eq!(takeover_first(&served, None, &["99".to_owned()])?, None);
+    // The run after a held first 시도 finds its full bake under way and bakes the rest.
+    let under_way = Progress {
+        gold_iceberg_snapshot_id: "900".to_owned(),
+        mode: "full".to_owned(),
+        base_generation: served.base,
+        target: served.base + 1,
+        refused_incomplete: false,
+    };
+    assert_eq!(takeover_first(&served, Some(&under_way), &[])?, None);
+    // A first 시도 that did not hold leaves no bake under way: the next run bakes it again.
+    let refused = Progress {
+        refused_incomplete: true,
+        ..under_way.clone()
+    };
+    assert_eq!(
+        takeover_first(&served, Some(&refused), &[])?,
+        Some(first.clone())
+    );
+    let patch = Progress {
+        mode: "patch".to_owned(),
+        ..under_way
+    };
+    assert_eq!(takeover_first(&served, Some(&patch), &[])?, Some(first));
+    // A lane that is no takeover bakes as asked.
+    assert_eq!(takeover_first(&lane(), None, &[])?, None);
+    // It holds when it baked documents and withheld none.
+    assert!(first_sido_held(120, 0));
+    assert!(!first_sido_held(0, 0));
+    assert!(!first_sido_held(120, 2));
+    Ok(())
 }
 
 #[test]

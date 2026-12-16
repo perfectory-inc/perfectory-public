@@ -76,6 +76,20 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
         [result] = self.findings.results(self.key, {self.findings.SUMMARY_KEY: {"heads_warmed": 3, "heads_unwarmed": 1}})
         self.assertEqual((result.metadata["warmed"].value, result.metadata["not warmed"].value), (3, 1))
 
+    def test_a_takeover_s_first_sido_blocks_unless_it_baked_documents_and_withheld_none(self):
+        # W129, owner 2026-12-16: the lane bakes one 시도 alone first, and nothing is served yet.
+        findings, key = self.findings, self.key
+        [spec] = [spec for spec in findings.specs(key, findings.COMMAND) if spec.name == findings.FIRST_SIDO_HELD]
+        self.assertTrue(spec.blocking)
+        first = {"prefixes": ["99"], "shards": 1, "documents": 120, "withheld": 0, "held": True}
+        [result] = findings.results(key, {findings.SUMMARY_KEY: {"first_sido": first}})
+        self.assertEqual((result.check_name, result.passed, result.severity.value), (findings.FIRST_SIDO_HELD, True, "ERROR"))
+        self.assertEqual((result.metadata["prefixes"].value, result.metadata["documents"].value), ("99", 120))
+        [refused] = findings.results(key, {findings.SUMMARY_KEY: {"first_sido": {**first, "withheld": 2, "held": False}}})
+        self.assertFalse(refused.passed)
+        self.assertEqual(findings.results(key, {findings.SUMMARY_KEY: {"heads_warmed": 0, "heads_unwarmed": 0}})[0].check_name,
+                         findings.HEADS_WARM, "a run that is no first 시도 judges it not")
+
     def test_a_versions_build_whose_inputs_lost_its_base_pins_warns(self):
         findings, key, reported = self.findings, dagster.AssetKey(["iceberg", "gold", "x"]), self.reported
         self.assertEqual([spec.name for spec in findings.specs(key, findings.VERSIONS_COMMAND)], [findings.BASE_PINS_HELD])

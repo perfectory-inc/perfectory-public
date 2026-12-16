@@ -514,6 +514,26 @@ pub struct Findings {
     /// The served units whose warming read failed: their first visitor reads the heads from R2.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub heads_unwarmed: Option<u64>,
+    /// What a takeover's first run baked of the one 시도 it bakes alone; none from every other run. The blocking
+    /// `first_sido_held` check judges it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_sido: Option<FirstSido>,
+}
+
+/// A takeover's first run, limited to one 시도 by the lane itself (W129, owner 2026-12-16): the run after it bakes
+/// the rest and publishes only when it held.
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
+pub struct FirstSido {
+    /// The PNU prefixes it baked.
+    pub prefixes: Vec<String>,
+    /// The shards it baked.
+    pub shards: u64,
+    /// The documents they hold.
+    pub documents: u64,
+    /// The documents that answer only that they are withheld (root ADR-0325 §4).
+    pub withheld: u64,
+    /// Whether it held: documents baked and none withheld.
+    pub held: bool,
 }
 
 /// The command's outcome (`changed`, `unchanged`, `waiting`, `skipped`, or a word a lane refuses).

@@ -19,7 +19,13 @@ the publish (root ADR-0154, 2026-12-15 addendum, W139d): those packs are served,
 from R2 (the 2026-12-11 cold panel). The bake reports `heads_warmed` and `heads_unwarmed` in its findings, 0 and 0 from a
 run that published no pack.
 
-Only the bake's command reports served_current and heads_warm (COMMAND), and only the versions command base_pins_held
+first_sido_held: ERROR, blocking, when a takeover's first run, which bakes the one 시도 the R2 contract names alone
+(by_pnu_serving_patches.takeover_first_sido, W129, owner 2026-12-16: never the whole country at once, and no person
+starts it), baked no documents or withheld some. It publishes nothing either way; the bake keeps its generation as the
+lane's progress only when it held, so the run after it bakes the rest and publishes, and a failed one leaves the next
+run to bake that 시도 again. The bake reports `first_sido` in its findings, none from every other run.
+
+Only the bake's command reports served_current, heads_warm and first_sido_held (COMMAND), and only the versions command base_pins_held
 (VERSIONS_COMMAND), so only their lanes declare them: a check no run of a lane could judge would
 stand there without a result (root ADR-0647, addendum 2026-12-11). A bake run that reports no Gold head (a waiting run)
 judges nothing: the check is not judged (definitions.in_selection), as the step gives every check it was asked for. A failure is the lane's incident
@@ -35,7 +41,8 @@ from dagster import AssetCheckResult, AssetCheckSeverity, AssetCheckSpec
 SERVED_CURRENT = "served_current"
 BASE_PINS_HELD = "base_pins_held"
 HEADS_WARM = "heads_warm"
-CHECKS = (SERVED_CURRENT, BASE_PINS_HELD, HEADS_WARM)
+FIRST_SIDO_HELD = "first_sido_held"
+CHECKS = (SERVED_CURRENT, BASE_PINS_HELD, HEADS_WARM, FIRST_SIDO_HELD)
 # The summary's entry a command reports them in.
 SUMMARY_KEY = "findings"
 # The command that reports them: the by-PNU bake's (by_pnu_bake_lane.rs, foundation_publisher_core::pipes::Findings).
@@ -46,12 +53,16 @@ VERSIONS_COMMAND = "run-gold-versions"
 
 def specs(key, command):
     """The check of a lane's own asset `key` when the lane's `command` reports it: not blocking, as the packs it speaks
-    of are already served, and a build that lost a pin built every key."""
+    of are already served, and a build that lost a pin built every key; first_sido_held blocking, as nothing is
+    served yet."""
     return [AssetCheckSpec(SERVED_CURRENT, asset=key, description=(
         "At the end of a serving run the served packs reflect the Gold head it read (findings.py).")),
         AssetCheckSpec(HEADS_WARM, asset=key, description=(
             "Every pack a serving run published had its head read through the live hostname right after the publish "
-            "(findings.py)."))] * (command == COMMAND) + [
+            "(findings.py).")),
+        AssetCheckSpec(FIRST_SIDO_HELD, asset=key, blocking=True, description=(
+            "A takeover's first run, which bakes one 시도 alone, baked documents and withheld none; only then does the "
+            "next run bake the rest and publish (findings.py)."))] * (command == COMMAND) + [
         AssetCheckSpec(BASE_PINS_HELD, asset=key, description=(
             "The versions build's inputs still held the pins its base commit recorded (findings.py)."))] * (
         command == VERSIONS_COMMAND)
@@ -75,6 +86,14 @@ def results(key, summary):
         results.append(AssetCheckResult(check_name=HEADS_WARM, asset_key=key, passed=not unwarmed,
                                         severity=AssetCheckSeverity.WARN,
                                         metadata={"warmed": int(warmed), "not warmed": int(unwarmed)}))
+    first = found.get("first_sido")
+    if isinstance(first, dict):
+        results.append(AssetCheckResult(check_name=FIRST_SIDO_HELD, asset_key=key, passed=bool(first.get("held")),
+                                        severity=AssetCheckSeverity.ERROR,
+                                        metadata={"prefixes": ",".join(first.get("prefixes") or []),
+                                                  "shards": int(first.get("shards") or 0),
+                                                  "documents": int(first.get("documents") or 0),
+                                                  "withheld": int(first.get("withheld") or 0)}))
     lost = found.get("lost_base_pins")
     if isinstance(lost, dict):
         results.append(AssetCheckResult(check_name=BASE_PINS_HELD, asset_key=key, passed=not lost,

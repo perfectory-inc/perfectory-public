@@ -273,6 +273,9 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                 elif spec.name == findings.HEADS_WARM and lane["command"] == findings.COMMAND \
                         and "heads_unwarmed" in bake:
                     continue
+                elif spec.name == findings.FIRST_SIDO_HELD and lane["command"] == findings.COMMAND \
+                        and "findings.first_sido = Some(" in bake:
+                    continue
                 elif spec.name == findings.BASE_PINS_HELD and lane["command"] == findings.VERSIONS_COMMAND \
                         and '"lost_base_pins"' in versions and "with_findings(" in versions:
                     continue
