@@ -476,6 +476,15 @@ def computed_reads(source: str, text: str, tracked: set[str], tracked_dirs: set[
                 if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)]
     assigned += [(node.target.id, node.value) for node in ast.walk(tree)
                  if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None]
+    # A parameter's default is what a helper reads when its caller passes nothing (W136, 2026-12-16): the AWS tests read
+    # the stack through aws_stack.stack(directory=STACK), which globs its *.tf; #2491 changed infra/aws/nat.tf and
+    # test_aws_egress, which reads nat.tf that way, was not selected, so main went red.
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            positional = node.args.posonlyargs + node.args.args
+            defaulted = list(zip(positional[len(positional) - len(node.args.defaults):], node.args.defaults))
+            defaulted += [(arg, default) for arg, default in zip(node.args.kwonlyargs, node.args.kw_defaults) if default is not None]
+            assigned += [(arg.arg, default) for arg, default in defaulted]
     env: dict[str, PurePosixPath] = {}
     tainted: set[str] = set()
     for _ in range(3):  # a name may be assigned from one assigned later in the file
