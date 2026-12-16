@@ -20,6 +20,7 @@ export function ListingSummaryCard({
   data: ListingDetail;
 }) {
   const t = useTranslations("panels.listing.summary");
+  const tValues = useTranslations("listings.values");
   const [imageBroken, setImageBroken] = useState(false);
   const cover = data.photos?.[0];
 
@@ -56,8 +57,8 @@ export function ListingSummaryCard({
         </div>
       )}
       <header className="flex items-center gap-2">
-        <Badge>{t(`type.${data.listing_type}` as never)}</Badge>
-        <Badge variant="outline">{t(`transaction.${data.transaction_type}` as never)}</Badge>
+        <Badge>{tValues(`ListingType.${data.listing_type}`)}</Badge>
+        <Badge variant="outline">{tValues(`TransactionType.${data.transaction_type}`)}</Badge>
       </header>
       <h2 className="text-[length:var(--text-title-lg)] font-semibold text-[var(--color-ink)]">
         {data.title}

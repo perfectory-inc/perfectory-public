@@ -37,6 +37,12 @@ use utoipa::OpenApi;
 )]
 struct GongzzangApiDoc;
 
+/// The catalog's filter names in the order its document writes them.
+#[derive(serde::Deserialize)]
+struct CatalogOrder {
+    properties: indexmap::IndexMap<String, serde::de::IgnoredAny>,
+}
+
 /// `export-gongzzang-openapi <output>`.
 #[derive(clap::Parser)]
 #[command(name = "export-gongzzang-openapi")]
@@ -49,10 +55,13 @@ struct Cli {
 /// marker tiles' zoom ranges (SSOT item 15: the web reads them here, the tile API enforces them).
 ///
 /// The catalog goes out whole: its `x-filter.column` is also the marker tile's feature property,
-/// which the web's instant map filter reads.
+/// which the web's instant map filter reads. `x-order` adds the order the contract writes its
+/// filters in, which the document's sorted keys lose; the web draws its filter panel in it.
 fn document() -> Result<serde_json::Value, Box<dyn std::error::Error>> {
     let mut document = serde_json::to_value(GongzzangApiDoc::openapi())?;
-    let catalog: serde_json::Value = serde_json::from_str(LISTING_FILTER_CATALOG)?;
+    let mut catalog: serde_json::Value = serde_json::from_str(LISTING_FILTER_CATALOG)?;
+    let order: CatalogOrder = serde_json::from_str(LISTING_FILTER_CATALOG)?;
+    catalog["x-order"] = serde_json::json!(order.properties.keys().collect::<Vec<_>>());
     let schemas = document
         .pointer_mut("/components/schemas")
         .and_then(serde_json::Value::as_object_mut)

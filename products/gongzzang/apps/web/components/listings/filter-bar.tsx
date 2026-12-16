@@ -1,5 +1,5 @@
 "use client";
-import { cardSearchSortValues, transactionTypeValues } from "@gongzzang/api-types";
+import { cardSearchSortValues } from "@gongzzang/api-types";
 import {
   MultiSelect,
   RangeSlider,
@@ -10,94 +10,56 @@ import {
   SelectValue,
 } from "@gongzzang/ui";
 import { useTranslations } from "next-intl";
-import type { ListingType, SortKey, TransactionType } from "@/lib/listings/filters";
+import type { ReactNode } from "react";
+import {
+  type FilterControl,
+  filterControls,
+  positionsFromRange,
+  rangeFromPositions,
+  sliderValue,
+} from "@/lib/listings/filter-panel";
+import type { ListingFilters, ListingFiltersPatch, SortKey } from "@/lib/listings/filters";
 import { formatAreaM2, formatPriceKrw } from "@/lib/listings/format";
 import { useListingsStore } from "@/stores/listings";
 
-// 공짱 = 산업용 부동산. 현재 노출 = 공장 / 창고 / 토지 (3종).
-// backend schema 는 6종 (office, knowledge_industry_center, logistics_center 자리).
-const TYPES: ListingType[] = ["factory", "warehouse", "industrial_land"];
-const TXNS = transactionTypeValues;
 const SORTS = cardSearchSortValues;
+const CONTROLS = filterControls();
+const ANY = "__any__";
 
-const AREA_MIN = 0;
-const AREA_MAX = 10_000;
-const PRICE_MIN = 0;
-const PRICE_MAX = 100_000_000_000; // 1000억
+/** How a slider unit the catalog names reads on screen. */
+const UNIT_FORMATS: Record<string, (value: number) => string> = {
+  krw: formatPriceKrw,
+  m2: formatAreaM2,
+};
 
 /**
- * 상단 horizontal bar 형태의 필터.
- * 매물 종류 + 거래방식 chip + 면적/가격 range + 정렬 select.
+ * 상단 필터 막대. 필터는 카탈로그(listing-filter-catalog.contract.json)가 그린다: 필터를 하나 더하면
+ * 카탈로그 항목 하나뿐이고 이 파일은 바뀌지 않는다. 정렬만 목록의 것이다.
  */
 export function FilterBar() {
   const t = useTranslations("listings");
   const filters = useListingsStore((s) => s.filters);
   const patch = useListingsStore((s) => s.patchFilters);
 
-  const typeOptions = TYPES.map((v) => ({ value: v, label: t(`type.${v}`) }));
-  const txnOptions = TXNS.map((v) => ({ value: v, label: t(`transaction.${v}`) }));
-
   const labelClass =
     "text-[length:var(--text-caption-uppercase)] font-medium tracking-[var(--tracking-uppercase)] uppercase text-[var(--color-muted)] whitespace-nowrap";
+  const label = (key: string, fallback?: string) =>
+    t.has(`filter.${key}`) ? t(`filter.${key}` as never) : (fallback ?? key);
+  const valueLabel = (schema: string, value: string) =>
+    t.has(`values.${schema}.${value}`) ? t(`values.${schema}.${value}` as never) : value;
+
+  const field = (key: string, text: string, control: ReactNode) => (
+    <div key={key} className="flex items-center gap-3">
+      <span className={labelClass}>{text}</span>
+      {control}
+    </div>
+  );
 
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-3 bg-[var(--color-canvas)] px-6 py-3.5">
-      <div className="flex items-center gap-3">
-        <span className={labelClass}>{t("filter.type")}</span>
-        <MultiSelect
-          options={typeOptions}
-          value={filters.types ?? []}
-          onValueChange={(v) => patch({ types: v as ListingType[] })}
-        />
-      </div>
-      <div className="flex items-center gap-3">
-        <span className={labelClass}>{t("filter.transaction")}</span>
-        <MultiSelect
-          options={txnOptions}
-          value={filters.transactions ?? []}
-          onValueChange={(v) => patch({ transactions: v as TransactionType[] })}
-        />
-      </div>
-      <div className="flex items-center gap-3">
-        <span className={labelClass}>{t("filter.areaM2")}</span>
-        <div className="w-44">
-          <RangeSlider
-            min={AREA_MIN}
-            max={AREA_MAX}
-            step={100}
-            value={[filters.min_area_m2 ?? AREA_MIN, filters.max_area_m2 ?? AREA_MAX]}
-            onValueChange={([min, max]) =>
-              patch({
-                min_area_m2: min === AREA_MIN ? undefined : min,
-                max_area_m2: max === AREA_MAX ? undefined : max,
-              })
-            }
-            minAriaLabel={t("filter.minValueAria")}
-            maxAriaLabel={t("filter.maxValueAria")}
-            formatValue={formatAreaM2}
-          />
-        </div>
-      </div>
-      <div className="flex items-center gap-3">
-        <span className={labelClass}>{t("filter.priceKrw")}</span>
-        <div className="w-44">
-          <RangeSlider
-            min={PRICE_MIN}
-            max={PRICE_MAX}
-            step={10_000_000}
-            value={[filters.min_price_krw ?? PRICE_MIN, filters.max_price_krw ?? PRICE_MAX]}
-            onValueChange={([min, max]) =>
-              patch({
-                min_price_krw: min === PRICE_MIN ? undefined : min,
-                max_price_krw: max === PRICE_MAX ? undefined : max,
-              })
-            }
-            minAriaLabel={t("filter.minValueAria")}
-            maxAriaLabel={t("filter.maxValueAria")}
-            formatValue={formatPriceKrw}
-          />
-        </div>
-      </div>
+      {CONTROLS.map((control) =>
+        renderControl(control, filters, patch, { label, valueLabel, field, t }),
+      )}
       <div className="ml-auto flex items-center gap-3">
         <span className={labelClass}>{t("filter.sort")}</span>
         <Select value={filters.sort} onValueChange={(v) => patch({ sort: v as SortKey })}>
@@ -115,4 +77,90 @@ export function FilterBar() {
       </div>
     </div>
   );
+}
+
+type Render = {
+  label: (key: string, fallback?: string) => string;
+  valueLabel: (schema: string, value: string) => string;
+  field: (key: string, text: string, control: ReactNode) => ReactNode;
+  t: ReturnType<typeof useTranslations<"listings">>;
+};
+
+function renderControl(
+  control: FilterControl,
+  filters: ListingFilters,
+  patch: (next: ListingFiltersPatch) => void,
+  { label, valueLabel, field, t }: Render,
+): ReactNode {
+  const current = filters as Record<string, unknown>;
+  const set = (name: string, value: unknown) => patch({ [name]: value } as ListingFiltersPatch);
+  switch (control.kind) {
+    case "in":
+      return field(
+        control.name,
+        label(control.name, control.description),
+        <MultiSelect
+          options={control.values.map((v) => ({
+            value: v,
+            label: valueLabel(control.valueSchema, v),
+          }))}
+          value={(current[control.name] as string[] | undefined) ?? []}
+          onValueChange={(v) => set(control.name, v)}
+        />,
+      );
+    case "eq": {
+      const text = label(control.name, control.description);
+      return field(
+        control.name,
+        text,
+        <Select
+          value={(current[control.name] as string | undefined) ?? ANY}
+          onValueChange={(v) => set(control.name, v === ANY ? undefined : v)}
+        >
+          <SelectTrigger className="h-9 w-36" aria-label={text}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ANY}>{t("filter.any")}</SelectItem>
+            {control.values.map((v) => (
+              <SelectItem key={v} value={v}>
+                {valueLabel(control.valueSchema, v)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>,
+      );
+    }
+    case "range": {
+      const { slider, integer } = control;
+      const format =
+        (slider.unit && UNIT_FORMATS[slider.unit]) || ((v: number) => v.toLocaleString("ko-KR"));
+      return field(
+        control.column,
+        label(control.column, control.description),
+        <div className="w-44">
+          <RangeSlider
+            min={0}
+            max={slider.steps}
+            step={1}
+            value={positionsFromRange(slider, [
+              current[control.min] as number | undefined,
+              current[control.max] as number | undefined,
+            ])}
+            onValueChange={(positions) => {
+              const [low, high] = rangeFromPositions(slider, positions, integer);
+              patch({ [control.min]: low, [control.max]: high } as ListingFiltersPatch);
+            }}
+            minAriaLabel={t("filter.minValueAria")}
+            maxAriaLabel={t("filter.maxValueAria")}
+            formatValue={(position) =>
+              position <= 0
+                ? format(0)
+                : `${format(sliderValue(slider, position, integer))}${position >= slider.steps ? "+" : ""}`
+            }
+          />
+        </div>,
+      );
+    }
+  }
 }

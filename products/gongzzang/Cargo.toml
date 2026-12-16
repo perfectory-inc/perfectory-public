@@ -61,6 +61,7 @@ print_stderr = "deny"
 [workspace.dependencies]
 gongzzang-workspace-hack = { path = "crates/gongzzang-workspace-hack" }
 utoipa = { version = "5", features = ["axum_extras", "chrono", "uuid"] }
+indexmap = { version = "2", features = ["serde"] }
 async-trait = "0.1"
 aws-sdk-s3 = { version = "=1.157.0", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
 # Prometheus text through the exporter, as the platforms render theirs (root ADR-0410 R1).

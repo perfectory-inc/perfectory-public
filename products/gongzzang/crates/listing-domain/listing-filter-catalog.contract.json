@@ -1,5 +1,5 @@
 {
-  "$comment": "The one declaration of the listing filters (root ADR-0655 E4, SSOT item 4). A JSON Schema object: each property is one filter, its wire name, value type and bounds; x-filter names how the server applies it (op: in | gte | lte | prefix | eq; column: the listing and marker projection column). export-gongzzang-openapi publishes it as components.schemas.ListingFilter (x-filter.column left out of the published document), packages/api-types generates the web's types from that, and the server's parser, predicate and filter hash read this file. Add a filter here and nowhere else.",
+  "$comment": "The one declaration of the listing filters (root ADR-0655 E4, SSOT item 4). A JSON Schema object: each property is one filter, its wire name, value type and bounds; x-filter names how the server applies it (op: in | gte | lte | prefix | eq; column: the listing and marker projection column) and, on the gte half of a gte/lte pair, the screen slider that sets both (slider: scale linear | log, min, max, steps, unit; the slider's ends mean unbounded, the server filters the exact values sent). The web filter panel is drawn from this alone: in -> chips over the referenced value list, a gte/lte pair -> one slider, eq -> one select. export-gongzzang-openapi publishes it as components.schemas.ListingFilter (x-filter.column left out of the published document), packages/api-types generates the web's types from that, and the server's parser, predicate and filter hash read this file. Add a filter here and nowhere else.",
   "title": "ListingFilter",
   "description": "매물 목록·지도 마커·개수가 함께 쓰는 필터.",
   "type": "object",
@@ -35,7 +35,14 @@
       "minimum": 0,
       "x-filter": {
         "op": "gte",
-        "column": "area_m2"
+        "column": "area_m2",
+        "slider": {
+          "scale": "linear",
+          "min": 0,
+          "max": 10000,
+          "steps": 100,
+          "unit": "m2"
+        }
       }
     },
     "max_area_m2": {
@@ -54,7 +61,14 @@
       "minimum": 0,
       "x-filter": {
         "op": "gte",
-        "column": "price_krw"
+        "column": "price_krw",
+        "slider": {
+          "scale": "log",
+          "min": 10000000,
+          "max": 100000000000,
+          "steps": 100,
+          "unit": "krw"
+        }
       }
     },
     "max_price_krw": {

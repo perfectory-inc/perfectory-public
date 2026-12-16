@@ -62,14 +62,14 @@ export function ListingCard({ data }: ListingCardProps) {
             />
           ) : (
             <div className="flex h-full items-center justify-center text-[length:var(--text-caption)] text-[var(--color-muted)]">
-              {t(`type.${data.listing_type}`)}
+              {t(`values.ListingType.${data.listing_type}`)}
             </div>
           )}
         </div>
         <div className="flex flex-col gap-2 p-5">
           <div className="flex items-center gap-2">
-            <Badge variant="default">{t(`type.${data.listing_type}`)}</Badge>
-            <Badge variant="outline">{t(`transaction.${data.transaction_type}`)}</Badge>
+            <Badge variant="default">{t(`values.ListingType.${data.listing_type}`)}</Badge>
+            <Badge variant="outline">{t(`values.TransactionType.${data.transaction_type}`)}</Badge>
           </div>
           <h3 className="line-clamp-1 text-[length:var(--text-title-md)] font-semibold leading-[var(--leading-title)] text-[var(--color-ink)]">
             {data.title}

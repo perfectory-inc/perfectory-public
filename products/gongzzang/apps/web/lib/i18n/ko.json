@@ -953,20 +953,7 @@
         "area": "면적",
         "price": "가격",
         "photoUnavailable": "사진을 불러오지 못했어요",
-        "viewOriginal": "원본 보기",
-        "type": {
-          "factory": "공장",
-          "warehouse": "창고",
-          "office": "오피스",
-          "knowledge_industry_center": "지식산업센터",
-          "industrial_land": "산업용지",
-          "logistics_center": "물류센터"
-        },
-        "transaction": {
-          "sale": "매매",
-          "monthly_rent": "월세",
-          "jeonse": "전세"
-        }
+        "viewOriginal": "원본 보기"
       }
     }
   },
