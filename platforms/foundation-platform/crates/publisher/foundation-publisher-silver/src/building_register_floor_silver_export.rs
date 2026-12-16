@@ -8,13 +8,8 @@ use std::{
 };
 
 mod blocking;
-mod committed_inputs;
 mod completed_handoff;
-pub mod floor_load;
 mod floor_scratch;
-pub mod history_gate;
-pub mod history_gate_run;
-mod history_witness;
 #[cfg(test)]
 mod hub_bulk_decoder;
 mod input_evidence;
@@ -24,23 +19,15 @@ mod output_layout_tests;
 mod parquet_row_writer;
 mod ready_summary;
 mod scratch_blob;
-mod selection;
 mod source_inputs;
-mod source_inspection;
-mod staging;
 #[cfg(test)]
 mod title_counts_loader;
 
 use crate::silver_handoff_io::utc_setting;
-use anyhow::{bail, Context};
+use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
-pub use committed_inputs::CommittedInputs;
 use floor_scratch::FloorScratch;
 use foundation_shared_kernel::settings::{self, setting, Given};
-pub use history_witness::{
-    source_identity_from_semantic, HistoryWitness, HISTORY_CONTAINER_PATH, HISTORY_PATH_ENV,
-    HISTORY_SHA256_ENV,
-};
 use lakehouse_application::{
     build_building_register_floor_normalization_proposal_input,
     build_building_register_floor_silver_handoff,
@@ -48,42 +35,16 @@ use lakehouse_application::{
     BuildingRegisterFloorSilverRow, PublicDataBuildingRegisterFloorBronzeJsonInput,
 };
 use parquet_row_writer::ParquetSilverRowWriter;
-pub use selection::{select_inputs, FloorInputSelection};
-
-/// Writes one bounded JSON selection from the committed Bronze ledger to stdout.
-/// # Errors
-/// Returns an error for missing or ambiguous inputs, invalid evidence or output failures.
-pub async fn select_inputs_cli() -> anyhow::Result<()> {
-    selection::run().await
-}
 
 /// Default 표제부 Bronze source slug used as the building-title floor-count witness.
 const DEFAULT_TITLE_SOURCE_SLUG: &str =
     crate::building_register_source_role::SourceRole::Title.slug();
 
-/// Stages exactly the authenticated FLOOR/title Bronze objects for a full export.
-/// # Errors
-/// Rejects unauthenticated inputs, unsafe paths, mismatched bytes or failed storage reads.
-pub async fn stage_inputs() -> anyhow::Result<()> {
-    let config = ExportConfig::from_env().await?;
-    staging::run(config).await
-}
-
 /// Runs the local Bronze-to-Silver handoff export.
 /// # Errors
 /// 입력·정규화·출력·정리 또는 완료 증거 검증이 실패하면 오류를 반환한다.
 pub async fn run() -> anyhow::Result<()> {
-    let inspection_path = source_inspection::path_from_env()?;
     let config = ExportConfig::from_env().await?;
-    if let Some(path) = inspection_path {
-        source_inspection::run(&config, &path).await?;
-        tracing::info!(
-            receipt_path = %path.display(),
-            source_snapshot_id = %config.source_snapshot_id,
-            "building-register floor source inspection succeeded"
-        );
-        return Ok(());
-    }
     let report = export_handoff(&config).await?;
     tracing::info!(
         input_object_count = report.input_object_count,
@@ -100,8 +61,6 @@ struct ExportConfig {
     bronze_local_object_root: PathBuf,
     source_selector: SourceSelector,
     exact_inputs: Option<source_inputs::ExactInputs>,
-    committed_inputs: Option<committed_inputs::CommittedInputs>,
-    reuse_completed: bool,
     output_path: PathBuf,
     proposal_input_path: Option<PathBuf>,
     summary_path: Option<PathBuf>,
@@ -152,17 +111,13 @@ impl ExportConfig {
             ]
             .map(setting),
         )?;
-        let exact_inputs = source_inputs::ExactInputs::from_env()?;
-        let committed_inputs = committed_inputs::from_env(exact_inputs.as_ref()).await?;
-        let mut config = Self {
+        Ok(Self {
             ingested_at_utc: crate::building_register_snapshot::ingested_at_utc()?,
             bronze_local_object_root: PathBuf::from(given.required(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_BRONZE_ROOT",
             )?),
             source_selector: SourceSelector::from_env()?,
-            exact_inputs,
-            committed_inputs: committed_inputs.clone(),
-            reuse_completed: completed_handoff::reuse_flag()?,
+            exact_inputs: source_inputs::ExactInputs::from_env()?,
             output_path: PathBuf::from(given.required(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_OUTPUT_PATH",
             )?),
@@ -174,19 +129,13 @@ impl ExportConfig {
             summary_path: given
                 .optional("FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_SUMMARY_PATH")
                 .map(PathBuf::from),
-            source_snapshot_id: match &committed_inputs {
-                Some(inputs) => inputs.source_snapshot_id()?,
-                None => given.required(
-                    "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_SOURCE_SNAPSHOT_ID",
-                )?,
-            },
-            valid_from_utc: match &committed_inputs {
-                Some(inputs) => inputs.valid_from_utc()?,
-                None => utc_setting(
-                    &given,
-                    "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_VALID_FROM_UTC",
-                )?,
-            },
+            source_snapshot_id: given.required(
+                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_SOURCE_SNAPSHOT_ID",
+            )?,
+            valid_from_utc: utc_setting(
+                &given,
+                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_VALID_FROM_UTC",
+            )?,
             max_rows: positive_usize(
                 &given,
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_MAX_ROWS",
@@ -197,10 +146,7 @@ impl ExportConfig {
             )?,
             output_format: OutputFormat::from_env()?,
             title_source_slug: source_inputs::title_source_slug_from_env()?,
-        };
-        completed_handoff::validate_flag(&config)?;
-        completed_handoff::restore_time(&mut config)?;
-        Ok(config)
+        })
     }
 }
 
@@ -227,36 +173,17 @@ async fn prepare_handoff(
     let input_evidence_before =
         input_evidence::capture_selected_cancellable(&object_paths, &title_paths, cancellation)
             .await?;
-    if let Some(committed) = &config.committed_inputs {
-        committed.verify(config, &input_evidence_before)?;
-    }
     let lock = config
         .summary_path
         .as_ref()
         .map(|path| completed_handoff::lock(path))
         .transpose()?;
     if let Some(summary_path) = &config.summary_path {
-        if completed_handoff::summary_exists(summary_path)? {
-            if !config.reuse_completed {
-                bail!(
-                    "floor ready summary already exists: {}",
-                    summary_path.display()
-                );
-            }
-            cancellation.check()?;
-            let report = completed_handoff::reuse(
-                config,
-                &input_evidence_before,
-                summary_path,
-                cancellation,
-            )?;
-            cancellation.check()?;
-            return Ok(PreparedExport {
-                report,
-                summary: None,
-                _lock: lock,
-            });
-        }
+        ensure!(
+            !completed_handoff::summary_exists(summary_path)?,
+            "floor ready summary already exists: {}",
+            summary_path.display()
+        );
     }
     let mut scratch = if object_paths.iter().any(|path| {
         path.extension()
@@ -861,8 +788,6 @@ mod tests {
             .join("building_register_floors-summary.json");
 
         let report = export_handoff(&ExportConfig {
-            committed_inputs: None,
-            reuse_completed: false,
             exact_inputs: None,
             ingested_at_utc: Utc::now(),
             bronze_local_object_root: root.clone(),
@@ -934,8 +859,6 @@ mod tests {
             .join("building_register_floors-prefix.jsonl");
 
         let report = export_handoff(&ExportConfig {
-            committed_inputs: None,
-            reuse_completed: false,
             exact_inputs: None,
             ingested_at_utc: Utc::now(),
             bronze_local_object_root: root.clone(),
@@ -981,8 +904,6 @@ mod tests {
             .join("building_register_floor_proposals-hub.jsonl");
 
         let report = export_handoff(&ExportConfig {
-            committed_inputs: None,
-            reuse_completed: false,
             exact_inputs: None,
             ingested_at_utc: Utc::now(),
             bronze_local_object_root: root.clone(),
@@ -1042,8 +963,6 @@ mod tests {
             .join("building_register_floor_proposals-hub.jsonl");
 
         let report = export_handoff(&ExportConfig {
-            committed_inputs: None,
-            reuse_completed: false,
             exact_inputs: None,
             ingested_at_utc: Utc::now(),
             bronze_local_object_root: root.clone(),
@@ -1098,8 +1017,6 @@ mod tests {
             .join("building_register_floors-hub-limited.jsonl");
 
         let report = export_handoff(&ExportConfig {
-            committed_inputs: None,
-            reuse_completed: false,
             exact_inputs: None,
             ingested_at_utc: Utc::now(),
             bronze_local_object_root: root.clone(),
@@ -1143,8 +1060,6 @@ mod tests {
             .join("building_register_floor_proposals");
 
         let report = export_handoff(&ExportConfig {
-            committed_inputs: None,
-            reuse_completed: false,
             exact_inputs: None,
             ingested_at_utc: Utc::now(),
             bronze_local_object_root: root.clone(),
@@ -1200,8 +1115,6 @@ mod tests {
             .join("building_register_floors_parquet");
 
         let report = export_handoff(&ExportConfig {
-            committed_inputs: None,
-            reuse_completed: false,
             exact_inputs: None,
             ingested_at_utc: Utc::now(),
             bronze_local_object_root: root.clone(),
@@ -1253,8 +1166,6 @@ mod tests {
             .join("building_register_floor_proposals.jsonl");
 
         let report = export_handoff(&ExportConfig {
-            committed_inputs: None,
-            reuse_completed: false,
             exact_inputs: None,
             ingested_at_utc: Utc::now(),
             bronze_local_object_root: root.clone(),
@@ -1304,8 +1215,6 @@ mod tests {
         fs::write(output_dir.join("part-000003.parquet"), b"stale parquet")?;
 
         export_handoff(&ExportConfig {
-            committed_inputs: None,
-            reuse_completed: false,
             exact_inputs: None,
             ingested_at_utc: Utc::now(),
             bronze_local_object_root: root.clone(),

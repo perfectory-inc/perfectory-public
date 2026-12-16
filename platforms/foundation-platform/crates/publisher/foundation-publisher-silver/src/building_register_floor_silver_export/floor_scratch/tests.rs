@@ -71,8 +71,6 @@ fn config(root: &Path) -> anyhow::Result<ExportConfig> {
             "hubgokr__building_register_floor_overview".to_owned(),
         ),
         exact_inputs: None,
-        committed_inputs: None,
-        reuse_completed: false,
         output_path: root.join("silver/floor.jsonl"),
         proposal_input_path: None,
         summary_path: None,

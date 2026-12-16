@@ -188,8 +188,6 @@ mod tests {
         let config = ExportConfig {
             bronze_local_object_root: root.path().into(),
             source_selector: SourceSelector::Exact(floor_slug.into()),
-            committed_inputs: None,
-            reuse_completed: false,
             exact_inputs: Some(exact.clone()),
             output_path: root.path().join("floor.jsonl"),
             proposal_input_path: None,

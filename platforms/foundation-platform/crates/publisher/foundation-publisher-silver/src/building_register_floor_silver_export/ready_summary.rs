@@ -37,8 +37,6 @@ pub(super) fn prepare(
                 "output_format": config.output_format.wire_name()
             },
             "selected_input_evidence": selected,
-            "reuse_evidence": completed_handoff::evidence(config, selected, report, cancellation)?,
-            "committed_inputs": config.committed_inputs,
             "ingested_at_utc": config.ingested_at_utc,
             "valid_from_utc": config.valid_from_utc,
             "output": {

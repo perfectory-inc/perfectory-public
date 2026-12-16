@@ -56,45 +56,6 @@ pub(super) fn validate(
     Ok(())
 }
 
-pub(super) fn validate_inspection(
-    config: &ExportConfig,
-    receipt: &Path,
-    objects: &[PathBuf],
-    titles: &[PathBuf],
-) -> anyhow::Result<()> {
-    validate(config, objects, titles)?;
-    let receipt = resolve(receipt)?;
-    let bronze = resolve(&config.bronze_local_object_root.join("bronze"))?;
-    ensure!(
-        !overlap(&receipt, &bronze),
-        "floor inspection receipt overlaps Bronze: {}",
-        receipt.display()
-    );
-    for path in objects
-        .iter()
-        .chain(titles)
-        .chain(std::iter::once(&config.output_path))
-        .chain(config.proposal_input_path.iter())
-        .chain(config.summary_path.iter())
-    {
-        let other = resolve(path)?;
-        ensure!(
-            !overlap(&receipt, &other) && !same_existing_file(&receipt, &other)?,
-            "floor inspection receipt overlaps input or output: {}",
-            receipt.display()
-        );
-    }
-    if let Some(summary) = &config.summary_path {
-        let lock = resolve(&super::completed_handoff::lock_path(summary))?;
-        ensure!(
-            !overlap(&receipt, &lock) && !same_existing_file(&receipt, &lock)?,
-            "floor inspection receipt overlaps summary lock: {}",
-            receipt.display()
-        );
-    }
-    Ok(())
-}
-
 fn overlap(left: &Path, right: &Path) -> bool {
     left.starts_with(right) || right.starts_with(left)
 }

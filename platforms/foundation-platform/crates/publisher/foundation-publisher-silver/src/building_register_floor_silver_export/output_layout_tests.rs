@@ -7,8 +7,6 @@ fn config(root: &Path) -> ExportConfig {
         bronze_local_object_root: root.to_path_buf(),
         source_selector: SourceSelector::Exact("floor-test".into()),
         exact_inputs: None,
-        committed_inputs: None,
-        reuse_completed: false,
         output_path: root.join("silver/rows.jsonl"),
         proposal_input_path: Some(root.join("proposals/rows.jsonl")),
         summary_path: Some(root.join("audit/ready.json")),

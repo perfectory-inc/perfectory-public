@@ -167,8 +167,6 @@ async fn parquet_close_failure_prevents_export_ready_summary() -> Result<()> {
         bronze_local_object_root: root.path().to_path_buf(),
         source_selector: SourceSelector::Exact(source_slug.to_owned()),
         exact_inputs: None,
-        committed_inputs: None,
-        reuse_completed: false,
         output_path: output,
         proposal_input_path: None,
         summary_path: Some(summary.clone()),
