@@ -73,6 +73,7 @@
     {
       "id": "silver_refresh_building_register_units",
       "dagster_group": "silver",
+      "started_by": "inputs",
       "description": "Silver refresh of the 전유부 lane `building-register-units` (root ADR-0169 ②): pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_register_unit already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed keys' rows and a removal marker per vanished key (lane contract compare.content_columns; root ADR-0311, ADR-0318), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback (root ADR-0171). Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit (root ADR-0599, ADR-0605).",
       "pipeline_graph_edges": [
         "source-building-hub-bulk-to-silver-building-register-units",

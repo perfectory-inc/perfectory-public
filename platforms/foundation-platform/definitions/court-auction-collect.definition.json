@@ -1616,6 +1616,7 @@
     {
       "id": "court_auction_collect",
       "dagster_group": "collect",
+      "started_by": "inputs",
       "description": "법원경매정보 list searches (root ADR-0280, ADR-0289; the AWS lane's collect-courtauction-go-kr): the item search's four combinations and the sale-result search's two, every page, asked as a browser on a pool of sessions at the adaptive pace of the contract (courtauction-go-kr.contract.json collection.session and collection.pace). A block (the site's ipcheck=false, a redirect, HTML where JSON belongs) is not a refusal: the blocked session is renewed after the contract's wait and the page asked again, with no bound and no person to clear anything. Any hour, unless an operator narrows the hours for a bounded time (switches/court_auction_collect.window, root ADR-0282). When the list pass was not cut short, the same run asks the due 물건상세 on the same pool at the goods_detail pace (root ADR-0384), stores each photo once in the shared media store and, after the run's Bronze lands, makes their display ladders within the contract's budget, whose seconds the detail asking leaves free inside the run's time budget (root ADR-0427 §7). The run's time budget is its only early end; a run that got no answer at all fails. Hands nothing on: court_auction_silver finds what it owes in R2. No Spark.",
       "pipeline_graph_edges": [
         "source-courtauction-go-kr-to-silver-court-auction-item",

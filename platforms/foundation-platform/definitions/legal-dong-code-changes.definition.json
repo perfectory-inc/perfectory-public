@@ -6,6 +6,7 @@
     {
       "id": "legal_dong_code_changes",
       "dagster_group": "collect",
+      "started_by": "inputs",
       "description": "Legal-dong code changes from code.go.kr (root ADR-0143, ADR-0144), the collection half: first ask the site's own change-period filter which codes were created or abolished inside the window the last full run anchored (about 70 KB, root ADR-0322 §2); when it lists the same rows and no full reconcile is owed (code-go-kr-legal-dong.contract.json full_table.changed_since_probe), record the confirmation and stop. Otherwise land the full table (codes, parents, created and abolished dates) in Bronze (requests at least 15 seconds apart; the change-notice board is not a source), refuse a response whose shape changed or a table outside the acceptance gate legal_dong_full_table_size (root ADR-0647), record when the table was last confirmed, and, only when the table's rows changed, write a pending-load handoff. No Spark: lineage_stewardship loads and pairs the handoff under its spark slots before its own steps.",
       "pipeline_graph_edges": [
         "source-code-go-kr-to-reference-legal-dong-code-snapshot"
@@ -18,6 +19,7 @@
     {
       "id": "legal_dong_code_snapshot_silver",
       "dagster_group": "silver",
+      "started_by": "inputs",
       "description": "Silver load of the 법정동 code tables (root ADR-0635, W122 #1868): the publisher's run-legal-dong-code-snapshot-silver plans the code.go.kr table objects no commit of silver.legal_dong_code records (plan-silver-load-objects, the Bronze ledger) and appends one snapshot per object, oldest first. The pairing (lineage_stewardship) starts on its change.",
       "pipeline_graph_edges": [
         "source-code-go-kr-to-reference-legal-dong-code-snapshot"

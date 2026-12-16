@@ -551,6 +551,7 @@
     {
       "id": "lineage_derive",
       "dagster_group": "silver",
+      "started_by": "inputs",
       "description": "The parcel lineage on AWS (root ADR-0635, coordinator 2026-12-03): the publisher's run-lineage-stewardship with STEPS=lineage builds silver.land_transfer_relation (the relation lines of the land transfer history, root ADR-0645 §2) when the history or its rules moved, derives silver.parcel_lineage per sido group within its deadline from the official links alone (rules v3, root ADR-0645 §3), folds the steward decisions into it, and builds gold.lineage_review_queue, loading the steward database when the queue took a commit. Split from lineage_stewardship because the relation build reads silver.land_transfer_history and the queue silver.real_transaction, tables of later switches: one lane reads one catalog. Paused until those switches.",
       "pipeline_graph_edges": [
         "silver-land-transfer-history-to-silver-land-transfer-relation",
@@ -585,6 +586,7 @@
     {
       "id": "lineage_stewardship",
       "dagster_group": "silver",
+      "started_by": "inputs",
       "description": "Parcel lineage stewardship cycle: fold steward decisions, then build the review queue (root ADR-0115) as gold.lineage_review_queue with the publisher's DuckDB (build-lineage-review-queue-versions at its inputs' heads: only the items that changed are appended) and load the steward database from the handoff it writes, one per unit, from the table's current rows, when the queue changed or the database never took it (root ADR-0564 §6-9, the queue's takeover; the Spark jobs lineage_review_queue_to_gold and place_reference_queue_to_gold are gone). First it loads any pending 필지고유번호변동연혁 handoff into silver.parcel_number_change_history (root ADR-0144 §4), then loads and pairs any pending legal-dong code handoff (root ADR-0143), reading the official links of the pairing window once that table holds rows: the snapshot into silver.legal_dong_code, the changes into silver.legal_dong_code_change (the one record of region code changes, root ADR-0145), and the crosswalk projection the hub exports read, a view of that table; a failure there fails the run before lineage starts. Then it derives silver.parcel_lineage (root ADR-0113 §1): for each consecutive pair of the parcel editions the source contract holds, once per sido group (parcel_lineage_scheduled.py), skipping groups already held and starting none after FOUNDATION_LINEAGE_DERIVE_DEADLINE_MINUTES (60), so a backlog spreads over the next runs.",
       "pipeline_graph_edges": [
         "reference-legal-dong-code-snapshot-to-reference-legal-dong-code-change",

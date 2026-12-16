@@ -6,6 +6,7 @@
     {
       "id": "vworld_parcel_edition",
       "dagster_group": "collect",
+      "started_by": "inputs",
       "description": "VWorld cadastral parcel editions (연속지적도, MK/30563; root ADR-0148): check the provider's newest edition against the source contract (vworld-parcel-source-objects.json); when it is new, collect its directly downloadable files into Bronze, measure each ZIP's members by ranged read, and propose the contract entry. No Spark: the Silver load runs from a release whose contract holds the edition (runbook vworld-parcel-editions.md). Exit 3 means an edition awaits the contract, not a fault: the job posts 'new edition waiting for contract entry' itself, and is not retried (a retry would only download and propose the same edition again).",
       "pipeline_graph_edges": [
         "vworld-parcel-edition-collection-to-source-vworld-dataset",
@@ -19,6 +20,7 @@
     {
       "id": "parcel_boundaries_silver",
       "dagster_group": "silver",
+      "started_by": "inputs",
       "description": "Silver load of the 연속지적도 parcel boundaries (root ADR-0635 §3, P5 #1864): the publisher's run-parcel-boundaries-silver reads the editions the collector accepted (control/parcel-editions/accepted/ laid over the source contract), converts each owed (edition, sido) ZIP with range requests and commits each sido once. The collector (vworld_parcel_edition) only collects and accepts; this was the runbook's hand step.",
       "pipeline_graph_edges": [
         "source-vworld-dataset-to-silver-parcel-boundaries",

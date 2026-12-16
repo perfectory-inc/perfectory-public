@@ -87,6 +87,7 @@
     {
       "id": "silver_industrial_complexes",
       "dagster_group": "silver",
+      "started_by": "inputs",
       "description": "Silver load of the industrial complexes (root ADR-0033; started by a new object of its inputs (the ILIS address sources the daily collector lands, source-ilis-address, apart from the hourly notice details of source-ilis; the profile workbook the daily sweep lands), the schedule being the fallback; the AWS lane's run-industrial-complex-silver; the publisher's plan-industrial-complex-silver-inputs and load-industrial-complex-silver, DuckDB inside the publisher and its own Iceberg append, root ADR-0559; it was the Spark job industrial_complex_bronze_to_silver.py, started by hand): the newest Bronze object of each input (the vworldkr__industrial_complex_profile workbook, the ILIS complex list and notice list, the ILIS detail of each complex the list lacks, the vworldkr__boundary_sigungu archive whose .dbf is the district authority), `unchanged` without fetching anything when the table's commits record every one; otherwise the address resolution and the export (build-industrial-complex-address-resolution, export-industrial-complex-bronze-raw-jsonl, unchanged), the Spark job's gates, and one commit that appends only the complexes whose content differs from their current row and records every input, even when no complex changed. One pass over the nation: the input is one 1,442-row workbook and a 98 MB boundary archive (the declared exception to a regional split). No Spark.",
       "pipeline_graph_edges": [
         "source-ilis-address-to-silver-industrial-complexes",
@@ -100,6 +101,7 @@
     {
       "id": "industrial_complex_address_source_collect",
       "dagster_group": "collect",
+      "started_by": "inputs",
       "description": "산업입지정보시스템(ILIS) 산업단지 목록·고시 목록·상세, the address source of silver.industrial_complex (root ADR-0033; scripts/ops/industrial-complex-address-source-collect.sh, the publisher's collect-industrial-complex-address-source): the complex list (il/danji/list.do) and the notice list (il/danref/list.do) in one request each, then one detail request (il/danji/det/info.do) for each complex of the newest vworldkr__industrial_complex_profile workbook in Bronze that the list does not carry (four of 1,442 measured 2026-08-16), two seconds between requests, the count checked against the run's ceiling before the requests it counts. Each answer lands in Bronze once (write-once, deduplicated by content): an answer equal to the last one makes no object and the run reports unchanged. A new object starts the Silver load of the industrial complexes. No Spark.",
       "pipeline_graph_edges": [
         "ilis-address-source-collection-to-source-ilis-address"

@@ -138,8 +138,15 @@ LEDGER_IMPORT = "bronze_ledger_import"
 LEDGER_EXPORTS = "control/evidence/ledger_move/"
 
 
-def contract():
-    return json.loads(CONTRACT.read_text(encoding="utf-8"))
+def contract(job_list=None):
+    """The platform contract, each lane's `started_by` its job's (SSOT item 5: what starts a job is said once, by its
+    definition, and the lane of the same id states none)."""
+    platform = json.loads(CONTRACT.read_text(encoding="utf-8"))
+    started = {entry["id"]: entry.get("started_by") for entry in all_jobs(job_list)}
+    for job_id, lane in platform["collect"]["lanes"].items():
+        if started.get(job_id) is not None:
+            lane["started_by"] = started[job_id]
+    return platform
 
 
 def jobs():

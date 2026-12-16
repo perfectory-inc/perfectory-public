@@ -6,6 +6,7 @@
     {
       "id": "gold_place_link_versions_build",
       "dagster_group": "gold",
+      "started_by": "inputs",
       "description": "Root ADR-0646's place links: the rows of each source the method list's place_sources names placed in its three steps (the publisher's build-place-link-versions through run-gold-versions): the source's own PNU by its recipe (no crosswalk), the bridge read as of the row's own date with redirects followed, and the source's documents of each place id read through the links alone (no PNU column after step 2). One slice a source (the lane's slices): Dagster asks for the slices whose own source table, shared input or own code changed, and the build places only those. DuckDB inside the publisher computes them; the publisher appends the keys whose digest changed to gold.place_link and each source's panel (gold.place_building_panel, gold.place_land_panel), one commit a table. A shadow no reader serves; its summary reports each source's links of each 시도 by method and by reason.",
       "pipeline_graph_edges": [
         "silver-building-register-titles-to-gold-place-link",

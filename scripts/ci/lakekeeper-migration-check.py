@@ -46,6 +46,7 @@ FAMILIES = f"{AREA}/infra/lakehouse/contracts"
 CATALOG = f"{AREA}/config/lakekeeper-prod.contract.json"
 DECLARATION = f"{AREA}/config/lakekeeper-declaration.v1.json"
 PLATFORM = f"{AREA}/config/aws-platform.contract.json"
+JOBS = f"{AREA}/orchestration/jobs.v1.json"
 DATA_CONTRACTS = f"{AREA}/contracts/data"
 
 
@@ -196,8 +197,14 @@ def main(argv: list[str] | None = None) -> int:
     head = json.loads((args.root / CONTRACTS).read_text(encoding="utf-8"))["contracts"]
     base_contracts = (at_base(args.root, base, CONTRACTS) or {}).get("contracts", {})
     contracts = {path.name.removesuffix(".odcs.yaml") for path in (args.root / DATA_CONTRACTS).glob("*.odcs.yaml")}
-    published = publishers(json.loads(declaration.read_text(encoding="utf-8")),
-                           json.loads((args.root / PLATFORM).read_text(encoding="utf-8")), contracts)
+    platform = json.loads((args.root / PLATFORM).read_text(encoding="utf-8"))
+    # What starts a lane is its job's started_by, said by its definition only (SSOT item 5): the generated job list's.
+    listed = json.loads((args.root / JOBS).read_text(encoding="utf-8"))
+    started = {job["id"]: job.get("started_by") for job in [*listed["jobs"], *listed.get("aws_jobs", [])]}
+    for job_id, lane in platform["collect"]["lanes"].items():
+        if started.get(job_id) is not None:
+            lane["started_by"] = started[job_id]
+    published = publishers(json.loads(declaration.read_text(encoding="utf-8")), platform, contracts)
     found = refusals(base_contracts, head, base_catalog.get("reconciler", {}).get("rebuild", {}),
                      head_catalog["reconciler"].get("rebuild", {}), declared,
                      set(head_catalog.get("migrated_state", {}).get("tables", {})), held_at(args.root, base), published)

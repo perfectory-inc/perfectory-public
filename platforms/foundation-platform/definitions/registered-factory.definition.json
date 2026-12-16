@@ -6,6 +6,7 @@
     {
       "id": "registered_factory_collect",
       "dagster_group": "collect",
+      "started_by": "inputs",
       "description": "The collection of the registered factory file (data.go.kr 15105482) (root ADR-0401; the publisher's collect-data-go-kr-file-data): the portal's metadata once per file, and a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json), each into its Bronze source as received. Split out of registered_factory's cycle (W109g, root switch PR-A) so that its AWS lane (config/aws-platform.contract.json collect.lanes, same id) runs beside it in overlap, Bronze only (root ADR-0616 §7); the load follows as registered_factory, started by this job's Bronze.",
       "pipeline_graph_edges": [
         "data-go-kr-file-collection-to-source-data-go-kr-file-data"
@@ -18,6 +19,7 @@
     {
       "id": "registered_factory",
       "dagster_group": "silver",
+      "started_by": "inputs",
       "description": "The Silver load of the registered factory file (data.go.kr 15105482) (the AWS lane registered_factory: run-data-go-kr-file-data-silver with JOB=registered_factory), started by registered_factory_collect's Bronze (W109g split the cycle; the collection and its AWS overlap lane are that job). 한국산업단지공단 전국등록공장현황 from data.go.kr (root ADR-0280 §4; the AWS lanes registered_factory_collect and registered_factory): ask the portal once which file is current and, only when it is not the last one landed, land the zip in Bronze, check its member against the source contract (name, CP949, header, row bounds), give each row the PNU its address resolves to (jibun address through the 법정동 code table and silver.parcel_boundary, else road address through silver.building_register_title) and append the edition to silver.registered_factory with its match rate (the data.go.kr file data part for the job registered_factory, root ADR-0654: DuckDB inside the publisher and its own Iceberg append, root ADR-0559; no Spark). `unchanged` without a load on the days the file is the same (the provider publishes about once a year).",
       "pipeline_graph_edges": [
         "source-data-go-kr-file-data-to-silver-registered-factory",

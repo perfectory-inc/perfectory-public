@@ -526,8 +526,11 @@ def lane_index(documents):
 
 # What an AWS-only job states (root ADR-0623 note 2026-12-02): no field of a host unit, its schedule or its caps; a
 # job that commits nothing (a read-only check) reads the start of each edge it carries and writes no end of one.
-AWS_JOB_FIELDS = ("id", "dagster_group", "description", "pipeline_graph_edges", "commits", "expected_outcome")
-AWS_JOB_REQUIRED = ("id", "dagster_group", "description", "pipeline_graph_edges")
+AWS_JOB_FIELDS = ("id", "dagster_group", "description", "pipeline_graph_edges", "commits", "expected_outcome", "started_by")
+AWS_JOB_REQUIRED = ("id", "dagster_group", "description", "pipeline_graph_edges", "started_by")
+# What starts a job: its inputs (a load), or else its beat (a collector). SSOT item 5: said once, by its definition; the
+# AWS lane of the same id states none (collect_lane.contract fills it in from the job list).
+STARTED_BY = ("inputs", "schedule")
 COMMITS_NOTHING = "nothing"
 DAGSTER_GROUPS = ("gold", "silver", "collect", "operations")
 SYSTEMD = "platforms/foundation-platform/infra/systemd"
@@ -576,6 +579,8 @@ def aws_jobs_checked(root, documents, aws):
             raise DefinitionError(f"{job_id}: an AWS-only job states {missing}")
         if job["dagster_group"] not in DAGSTER_GROUPS:
             raise DefinitionError(f"{job_id}: dagster_group must be one of {list(DAGSTER_GROUPS)}")
+        if job["started_by"] not in STARTED_BY:
+            raise DefinitionError(f"{job_id}: started_by must be one of {list(STARTED_BY)}")
         if job.get("commits", COMMITS_NOTHING) != COMMITS_NOTHING:
             raise DefinitionError(f"{job_id}: an AWS-only job's commits is {COMMITS_NOTHING!r} or absent")
         unknown = [edge for edge in job["pipeline_graph_edges"] if edge not in edges]
@@ -589,6 +594,10 @@ def aws_jobs_checked(root, documents, aws):
         if lanes and lanes.get(job_id, {}).get("handover") != "none":
             raise DefinitionError(f"{job_id}: an AWS-only job is the job of a lane with no host copy "
                                   "(config/aws-platform.contract.json collect.lanes, same id, handover none)")
+    for lane_id, lane in lanes.items():
+        if "started_by" in lane:
+            raise DefinitionError(f"{lane_id}: what starts a lane is its job's started_by (its definition, SSOT item 5), "
+                                  "not the lane's (config/aws-platform.contract.json collect.lanes)")
     aws_only = {job.get("id") for job in listed}
     switched_off = {job["id"] for job in documents[JOBS]["jobs"] if job.get("enabled") is False}
     for lane_id, lane in lanes.items():
@@ -889,6 +898,7 @@ def family_definitions(contracts):
         "aws_jobs": [{
             "id": "silver_refresh_hub_lane_family",
             "dagster_group": "silver",
+            "started_by": "inputs",
             "description": (
                 f"Silver refresh of the {len(estimates)} HUB family lanes (root ADR-0169 ②, ADR-0551; "
                 f"{', '.join(files)}), one run for all, as the AWS lane of the same id (config/aws-platform.contract.json "

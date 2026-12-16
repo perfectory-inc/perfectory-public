@@ -6,6 +6,7 @@
     {
       "id": "parcel_registry",
       "dagster_group": "gold",
+      "started_by": "inputs",
       "description": "Register the served cadastral edition's regions in silver.parcel_registry (root ADR-0243), as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-parcel-registry, B4 of the Basin move, root ADR-0635 addendum): the regions the registry holds nothing for, smallest first, one region at a time, and then the readiness candidate's regions over silver.parcel_lineage (root ADR-0490 §4a). Its place ids are the place-id versions lane's (gold_place_id_versions_build); the host's cycle and its Spark place-id release are gone (W136, host retirement B2).",
       "pipeline_graph_edges": [
         "silver-parcel-boundaries-to-silver-parcel-registry",

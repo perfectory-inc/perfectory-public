@@ -6,6 +6,7 @@
     {
       "id": "parcel_number_change_history_silver",
       "dagster_group": "silver",
+      "started_by": "inputs",
       "description": "Silver load of the 필지고유번호변동연혁 (root ADR-0635, ADR-0144 §4, W122 #1868): the contract files' one Silver part (run-data-go-kr-file-data-silver with JOB parcel_number_change_history, root ADR-0654) plans the V-World objects no commit of silver.parcel_number_change_history records (the Bronze ledger) and appends them, oldest first. The pairing reads it as the official history once it holds a snapshot.",
       "pipeline_graph_edges": [
         "source-vworld-dataset-to-silver-parcel-number-change-history"
@@ -18,6 +19,7 @@
     {
       "id": "parcel_number_change_history",
       "dagster_group": "collect",
+      "started_by": "inputs",
       "description": "VWorld 필지고유번호변동연혁 (MK/30527; root ADR-0144 §4, ADR-0145), the collection half: list the dataset's 시도 files, and only when a file's provider update date changed (the provider reuses file numbers), land it in Bronze, read it back with the reader key, refuse a file whose shape changed, that shrank past the contract's bound or whose dateless rows exceed it, and write a pending-load handoff. No Spark: lineage_stewardship loads the handoff into silver.parcel_number_change_history under its spark slots and the 법정동 code pairing reads the window's links as its official step. Its AWS lane (config/aws-platform.contract.json collect.lanes, same id; a handoff, W101e 2026-12-03) runs while this job is off: the publisher's collect-vworld-parcel-number-change lists the dataset, refuses a file the contract has not read and puts every listed release the ledger does not hold into Bronze, content-addressed; it writes no handoff, since the AWS load reads the Bronze objects.",
       "pipeline_graph_edges": [
         "source-vworld-dataset-to-silver-parcel-number-change-history"

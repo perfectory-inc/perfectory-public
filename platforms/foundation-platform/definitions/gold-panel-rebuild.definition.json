@@ -142,6 +142,7 @@
     {
       "id": "gold_building_profile_versions_build",
       "dagster_group": "gold",
+      "started_by": "inputs",
       "description": "Building panel Gold as a table of appended row versions, the building profile (root ADR-0100, ADR-0646 PR 4a, W138; the owner's word of 12-10, as the parcel profile): gold.building_profile, computed by DuckDB inside the publisher (the publisher's build-building-profile-versions through run-gold-versions; building_profile_stage::BUILDING_PROFILE) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. It reads the titles, floors, units, unit areas and unit prices once, nationally, by their contracts' current rows, places every unit under its building's PNU by the shared placing rule (building_unit_placement, the unit price lane's), and folds each PNU's buildings and unlinked units as the Spark building_panel_silver_to_gold does: the PNU is the source's own (root ADR-0646: no sigungu crosswalk), so a merged 시도's register lands under its own code. Every run builds every PNU (any input moves every document), and appends the ones that changed. Built on AWS from its inputs' heads, never a shadow (Serves::Table): its first build holds every key, and the verdict is the T17 compare of one 시도 against the Spark gold.building_panel left in Basin. The building lane's bake still reads that Spark table until it moves (W129).",
       "pipeline_graph_edges": [
         "silver-parcel-boundaries-to-gold-building-profile",

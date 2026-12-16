@@ -121,7 +121,7 @@ class TheFoldLanesStartOnTheirInputs(unittest.TestCase):
         self.assertIn("iceberg/silver/map_edit_ledger", self.deps("gold.administrative_boundary"))
 
     def test_neither_fold_lane_has_a_beat(self):
-        lanes = CONTRACT["collect"]["lanes"]
+        lanes = self.collect_lane.contract()["collect"]["lanes"]
         for job_id in ("map_edit_ledger", "map_edit_stale"):
             self.assertTrue(self.collect_lane.started_by_inputs(lanes[job_id]), job_id)
             self.assertNotIn("beat", lanes[job_id], job_id)
