@@ -23,7 +23,8 @@ last_reviewed: 2026-11-11
 - `ListingRepository` 트레이트: 저장·조회, 카드 검색(`CardSearchQuery`/`ListingCardSummary`), 상세
   (`ListingDetail`), 조회수, 필지 비정규화, 매물 표지 타일·마스크·변경분·삭제 표시·개수·필터 계약.
   `Postgres` 구현은 `gongzzang-persistence`의 `PgListingRepository`.
-- `marker_filter`: 매물 표지 필터 정규화와 해시(`ListingMarkerFilterSpec`, `ListingMarkerFilter`).
+- `listing_filter`: 매물 필터(`ListingFilter`) — 목록·지도 표지·개수가 함께 쓰는 하나의 필터. 이름·값 규칙은 `listing-filter-catalog.contract.json`(SSOT 4번) 한 곳에서 읽어요.
+- `filter_catalog`: 그 카탈로그 파일을 그대로 싣는 상수.
 
 ## 의존
 

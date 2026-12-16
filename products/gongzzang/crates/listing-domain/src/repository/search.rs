@@ -1,30 +1,15 @@
 use shared_kernel::id::{Id, UserMarker};
-use shared_kernel::land_use_type::LandUseType;
-use shared_kernel::listing_type::ListingType;
 use shared_kernel::pnu::Pnu;
-use shared_kernel::transaction_type::TransactionType;
+
+use crate::listing_filter::ListingFilter;
 
 /// Card list search query.
 #[derive(Debug, Clone)]
 pub struct CardSearchQuery {
     /// Exact PNU filter.
     pub pnu: Option<Pnu>,
-    /// Administrative code prefix filter.
-    pub admin_code_prefix: Option<String>,
-    /// Land use type filter.
-    pub land_use_type: Option<LandUseType>,
-    /// Listing type filter.
-    pub types: Option<Vec<ListingType>>,
-    /// Transaction type filter.
-    pub transactions: Option<Vec<TransactionType>>,
-    /// Minimum area in square meters.
-    pub min_area_m2: Option<f64>,
-    /// Maximum area in square meters.
-    pub max_area_m2: Option<f64>,
-    /// Minimum price in KRW.
-    pub min_price_krw: Option<i64>,
-    /// Maximum price in KRW.
-    pub max_price_krw: Option<i64>,
+    /// The listing filter the map markers and their count also apply.
+    pub filter: ListingFilter,
     /// Zero-based page number.
     pub page: u32,
     /// Page size.

@@ -65,7 +65,7 @@ describe("retargetListingMarkerSources", () => {
       [LISTING_MARKER_TILE_SOURCE_ID]: base,
       [LISTING_MARKER_DELTA_TILE_SOURCE_ID]: delta,
     };
-    const registeredHash = `lst_filter_v1_${"b".repeat(64)}`;
+    const registeredHash = `lst_filter_v2_${"b".repeat(64)}`;
 
     retargetListingMarkerSources(
       { getSource: (id) => sources[id] },

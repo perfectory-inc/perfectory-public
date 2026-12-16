@@ -56,7 +56,6 @@ export function buildListingMarkerTileSource(
   input: BuildListingMarkerTileSourceInput,
 ): MarkerTileSource {
   assertFilterHash(input.filterHash);
-  assertSupportedListingFilterHash(input.filterHash);
   assertZoomRange(input.minzoom, input.maxzoom);
 
   return {
@@ -109,12 +108,6 @@ export function createListingMarkerOverlayState(
 function assertFilterHash(filterHash: string): void {
   if (/^[A-Za-z0-9._:-]+$/.test(filterHash)) return;
   throw new Error("marker tile filterHash must be a non-empty stable identifier");
-}
-
-function assertSupportedListingFilterHash(filterHash: string): void {
-  if (filterHash === ALL_ACTIVE_MARKER_FILTER_HASH) return;
-  if (/^lst_filter_v1_[0-9a-f]{64}$/.test(filterHash)) return;
-  throw new Error(`unsupported listing marker tile filterHash: ${filterHash}`);
 }
 
 function assertZoomRange(minzoom: number, maxzoom: number): void {

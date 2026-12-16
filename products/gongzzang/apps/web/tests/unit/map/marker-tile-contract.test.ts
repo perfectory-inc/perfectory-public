@@ -38,7 +38,7 @@ describe("Gongzzang listing marker tile source", () => {
   });
 
   it("accepts Gongzzang-owned registered listing marker filter hashes", () => {
-    const registeredHash = `lst_filter_v1_${"a".repeat(64)}`;
+    const registeredHash = `lst_filter_v2_${"a".repeat(64)}`;
 
     const source = buildListingMarkerTileSource({
       filterHash: registeredHash,

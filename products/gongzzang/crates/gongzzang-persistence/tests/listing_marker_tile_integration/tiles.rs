@@ -1,12 +1,10 @@
 use chrono::Utc;
 use gongzzang_persistence::listing::PgListingRepository;
 use listing_domain::repository::{
-    ListingMarkerFilter, ListingMarkerFilterSpec, ListingMarkerTileQuery, ListingRepository,
-    LISTING_MARKER_ID_PROPERTY,
+    ListingFilter, ListingMarkerTileQuery, ListingRepository, LISTING_MARKER_ID_PROPERTY,
 };
 use shared_kernel::listing_type::ListingType;
 use shared_kernel::mutation::MutationContext;
-use shared_kernel::transaction_type::TransactionType;
 
 use super::{
     activate_listing, lock_marker_tile_tests, make_listing, make_listing_of_type,
@@ -51,15 +49,14 @@ async fn listing_marker_tile_applies_normalized_filter_spec() {
         .await
         .unwrap();
 
-    let warehouse_only = ListingMarkerFilterSpec {
-        types: vec![ListingType::Warehouse],
-        transactions: vec![TransactionType::Sale],
-        min_area_m2: Some(300),
-        max_area_m2: Some(400),
-        min_price_krw: Some(100_000_000),
-        max_price_krw: Some(900_000_000),
-    }
-    .try_normalized()
+    let warehouse_only = ListingFilter::from_pairs([
+        ("types", "warehouse"),
+        ("transactions", "sale"),
+        ("min_area_m2", "300"),
+        ("max_area_m2", "400"),
+        ("min_price_krw", "100000000"),
+        ("max_price_krw", "900000000"),
+    ])
     .expect("warehouse filter");
 
     let tile = repo
@@ -67,7 +64,7 @@ async fn listing_marker_tile_applies_normalized_filter_spec() {
             14,
             SYNTHETIC_Z14_X,
             SYNTHETIC_Z14_Y,
-            ListingMarkerFilter::Normalized(warehouse_only),
+            (warehouse_only),
         ))
         .await
         .unwrap();
@@ -101,7 +98,7 @@ async fn listing_marker_tile_aggregates_low_zoom_without_dropping_records() {
         11,
         SYNTHETIC_Z11_X,
         SYNTHETIC_Z11_Y,
-        ListingMarkerFilter::AllActive,
+        ListingFilter::default(),
     )
     .expect("low zoom listing marker query");
     let tile = repo.find_listing_marker_tile(query).await.unwrap();
@@ -143,7 +140,7 @@ async fn listing_marker_tile_represents_every_active_listing_on_same_pnu() {
             14,
             SYNTHETIC_Z14_X,
             SYNTHETIC_Z14_Y,
-            ListingMarkerFilter::AllActive,
+            ListingFilter::default(),
         ))
         .await
         .unwrap();
@@ -180,7 +177,7 @@ async fn listing_marker_tile_uses_auto_projection_without_manual_upsert() {
             14,
             SYNTHETIC_Z14_X,
             SYNTHETIC_Z14_Y,
-            ListingMarkerFilter::AllActive,
+            ListingFilter::default(),
         ))
         .await
         .unwrap();
@@ -232,7 +229,7 @@ async fn listing_marker_save_rejects_active_listing_without_anchor() {
 #[tokio::test]
 async fn listing_marker_tile_validation_rejects_out_of_range_coordinates() {
     let _guard = lock_marker_tile_tests().await;
-    assert!(ListingMarkerTileQuery::try_new(25, 0, 0, ListingMarkerFilter::AllActive).is_err());
-    assert!(ListingMarkerTileQuery::try_new(4, 16, 0, ListingMarkerFilter::AllActive).is_err());
-    assert!(ListingMarkerTileQuery::try_new(4, 0, 16, ListingMarkerFilter::AllActive).is_err());
+    assert!(ListingMarkerTileQuery::try_new(25, 0, 0, ListingFilter::default()).is_err());
+    assert!(ListingMarkerTileQuery::try_new(4, 16, 0, ListingFilter::default()).is_err());
+    assert!(ListingMarkerTileQuery::try_new(4, 0, 16, ListingFilter::default()).is_err());
 }

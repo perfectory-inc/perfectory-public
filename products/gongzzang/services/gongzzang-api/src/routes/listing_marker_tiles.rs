@@ -6,7 +6,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use listing_domain::repository::{
-    ListingMarkerFilter, ListingMarkerTileQuery, LISTING_MARKER_TILE_CONTENT_TYPE,
+    ListingFilter, ListingMarkerTileQuery, LISTING_MARKER_TILE_CONTENT_TYPE,
 };
 use serde::Deserialize;
 
@@ -118,7 +118,7 @@ fn parse_listing_marker_tile_query(
     z_raw: &str,
     x_raw: &str,
     y_pbf: &str,
-    filter: ListingMarkerFilter,
+    filter: ListingFilter,
 ) -> Result<ListingMarkerTileQuery, ProblemResponse> {
     let y_raw = y_pbf.strip_suffix(".pbf").ok_or_else(|| {
         problem(
@@ -170,29 +170,21 @@ mod tests {
 
     #[test]
     fn parses_listing_marker_tile_path_with_pbf_suffix() {
-        let query = parse_listing_marker_tile_query(
-            "14",
-            "8780",
-            "6345.pbf",
-            ListingMarkerFilter::AllActive,
-        )
-        .expect("query");
+        let query =
+            parse_listing_marker_tile_query("14", "8780", "6345.pbf", ListingFilter::default())
+                .expect("query");
 
         assert_eq!(query.z, 14);
         assert_eq!(query.x, 8780);
         assert_eq!(query.y, 6345);
-        assert_eq!(query.filter, ListingMarkerFilter::AllActive);
+        assert_eq!(query.filter, ListingFilter::default());
     }
 
     #[test]
     fn parses_listing_marker_low_zoom_tile_path() {
-        let query = parse_listing_marker_tile_query(
-            "13",
-            "4390",
-            "3172.pbf",
-            ListingMarkerFilter::AllActive,
-        )
-        .expect("low zoom listing marker tile must be accepted");
+        let query =
+            parse_listing_marker_tile_query("13", "4390", "3172.pbf", ListingFilter::default())
+                .expect("low zoom listing marker tile must be accepted");
 
         assert_eq!(query.z, 13);
         assert_eq!(query.x, 4390);
@@ -201,7 +193,7 @@ mod tests {
 
     #[test]
     fn rejects_listing_marker_tile_path_without_pbf_suffix() {
-        let err = parse_listing_marker_tile_query("8", "10", "11", ListingMarkerFilter::AllActive)
+        let err = parse_listing_marker_tile_query("8", "10", "11", ListingFilter::default())
             .expect_err("z below listing marker tile minimum must be rejected");
 
         assert_eq!(err.status, StatusCode::BAD_REQUEST);

@@ -3,41 +3,27 @@ use listing_domain::repository::{
 };
 use sqlx::{PgPool, Row};
 
+use super::filter_predicate::FilterPredicate;
 use crate::error_map::map_sqlx_err;
 
 pub(super) async fn find_listing_marker_mask(
     pool: &PgPool,
     query: ListingMarkerMaskQuery,
 ) -> Result<ListingMarkerMask, RepoError> {
-    let filter = query.filter.into_spec();
-    let types = filter
-        .types
-        .iter()
-        .map(|value| value.as_str().to_owned())
-        .collect::<Vec<_>>();
-    let transactions = filter
-        .transactions
-        .iter()
-        .map(|value| value.as_str().to_owned())
-        .collect::<Vec<_>>();
-
-    let row = sqlx::query(
+    let filter = FilterPredicate::render(&query.filter, "f", 4)?;
+    let sql = format!(
         r"
         WITH matching AS (
             SELECT
-                marker_id,
-                anchor_snapshot_id
-            FROM listing_marker_projection
-            WHERE listing_status = 'active'
-              AND visibility_scope = 'public'
-              AND (cardinality($4::text[]) = 0 OR listing_type = ANY($4::text[]))
-              AND (cardinality($5::text[]) = 0 OR transaction_type = ANY($5::text[]))
-              AND ($6::numeric IS NULL OR area_m2 >= $6::numeric)
-              AND ($7::numeric IS NULL OR area_m2 <= $7::numeric)
-              AND ($8::bigint IS NULL OR price_krw >= $8::bigint)
-              AND ($9::bigint IS NULL OR price_krw <= $9::bigint)
+                p.marker_id,
+                p.anchor_snapshot_id
+            FROM listing_marker_projection p
+            JOIN listing f ON f.id = p.listing_id
+            WHERE p.listing_status = 'active'
+              AND p.visibility_scope = 'public'
+              AND {predicate}
               AND ST_Intersects(
-                  ST_Transform(anchor_point, 3857),
+                  ST_Transform(p.anchor_point, 3857),
                   ST_TileEnvelope($1, $2, $3)
               )
         )
@@ -47,19 +33,18 @@ pub(super) async fn find_listing_marker_mask(
             max(anchor_snapshot_id) AS anchor_snapshot_id
         FROM matching
         ",
-    )
-    .bind(i32::from(query.z))
-    .bind(i32::try_from(query.x).map_err(|e| RepoError::Database(e.to_string()))?)
-    .bind(i32::try_from(query.y).map_err(|e| RepoError::Database(e.to_string()))?)
-    .bind(types)
-    .bind(transactions)
-    .bind(filter.min_area_m2)
-    .bind(filter.max_area_m2)
-    .bind(filter.min_price_krw)
-    .bind(filter.max_price_krw)
-    .fetch_one(pool)
-    .await
-    .map_err(map_sqlx_err)?;
+        predicate = filter.sql
+    );
+    let row = filter
+        .bind(
+            sqlx::query(&sql)
+                .bind(i32::from(query.z))
+                .bind(i32::try_from(query.x).map_err(|e| RepoError::Database(e.to_string()))?)
+                .bind(i32::try_from(query.y).map_err(|e| RepoError::Database(e.to_string()))?),
+        )
+        .fetch_one(pool)
+        .await
+        .map_err(map_sqlx_err)?;
 
     Ok(ListingMarkerMask {
         encoding: ListingMarkerMaskEncoding::Show,

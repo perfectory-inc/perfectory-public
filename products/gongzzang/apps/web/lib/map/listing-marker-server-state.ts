@@ -1,19 +1,11 @@
-import type { ListingFilters, ListingType, TransactionType } from "@/lib/listings/filters";
+import type { ListingFilter } from "@gongzzang/api-types";
+import { filterOf, type ListingFilters } from "@/lib/listings/filters";
 import { API } from "@/lib/routes";
 
 export type ListingMarkerServerKeyInput = {
   filterHash: string;
   projectionVersion: number | undefined;
   anchorSnapshotId: string | undefined;
-};
-
-export type ListingMarkerFilterRequest = {
-  types: ListingType[];
-  transactions: TransactionType[];
-  min_area_m2: number | undefined;
-  max_area_m2: number | undefined;
-  min_price_krw: number | undefined;
-  max_price_krw: number | undefined;
 };
 
 export type ListingMarkerFilterRegistrationResponse = {
@@ -50,17 +42,9 @@ export function buildListingMarkerServerKey(input: ListingMarkerServerKeyInput):
   ].join("|");
 }
 
-export function buildListingMarkerFilterRequest(
-  filters: ListingFilters,
-): ListingMarkerFilterRequest {
-  return {
-    types: [...filters.types],
-    transactions: [...filters.transactions],
-    min_area_m2: filters.minAreaM2,
-    max_area_m2: filters.maxAreaM2,
-    min_price_krw: filters.minPriceKrw,
-    max_price_krw: filters.maxPriceKrw,
-  };
+/** The registration body: the same catalog filter the card list sends. */
+export function buildListingMarkerFilterRequest(filters: ListingFilters): ListingFilter {
+  return filterOf(filters);
 }
 
 export function buildListingMarkerCountUrl(filterHash: string, origin: string): string {

@@ -1,7 +1,7 @@
 //! Shared helpers for listing marker public map routes.
 
 use axum::http::StatusCode;
-use listing_domain::repository::{ListingMarkerFilter, ALL_ACTIVE_LISTING_MARKER_FILTER_HASH};
+use listing_domain::repository::{ListingFilter, ALL_ACTIVE_LISTING_MARKER_FILTER_HASH};
 
 use crate::http::problem::{problem, ProblemResponse};
 use crate::listing_marker_serving::ListingMarkerServingGateway;
@@ -14,10 +14,10 @@ pub fn is_stable_filter_hash(value: &str) -> bool {
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '-'))
 }
 
-/// Resolve a public listing marker filter hash to the typed filter payload.
+/// Resolve a public listing marker filter hash to its filter.
 ///
-/// Built-in filters remain code-owned. User-composed filters are resolved from the registry, so
-/// public tile/count routes never infer filter semantics from an opaque hash string.
+/// The empty filter's hash is fixed; every other filter is resolved from the registry, so public
+/// tile/count routes never infer filter semantics from an opaque hash string.
 ///
 /// # Errors
 ///
@@ -25,9 +25,9 @@ pub fn is_stable_filter_hash(value: &str) -> bool {
 pub async fn resolve_listing_marker_filter(
     serving: &ListingMarkerServingGateway,
     filter_hash: &str,
-) -> Result<ListingMarkerFilter, ProblemResponse> {
+) -> Result<ListingFilter, ProblemResponse> {
     if filter_hash == ALL_ACTIVE_LISTING_MARKER_FILTER_HASH {
-        return Ok(ListingMarkerFilter::AllActive);
+        return Ok(ListingFilter::default());
     }
 
     let spec = serving
@@ -43,7 +43,7 @@ pub async fn resolve_listing_marker_filter(
             )
         })?;
 
-    spec.map(ListingMarkerFilter::Normalized).ok_or_else(|| {
+    spec.ok_or_else(|| {
         problem(
             "map/listing-marker-filter-not-found",
             "listing marker filter was not found",
@@ -63,32 +63,29 @@ mod tests {
     use listing_domain::entity::Listing;
     use listing_domain::repository::{
         CardSearchQuery, ListingCardSummary, ListingDetail, ListingMarkerCount,
-        ListingMarkerDeltas, ListingMarkerFilter, ListingMarkerFilterSpec, ListingMarkerMask,
-        ListingMarkerMaskQuery, ListingMarkerOverlayTileQuery, ListingMarkerRegisteredFilter,
-        ListingMarkerTile, ListingMarkerTileQuery, ListingMarkerTombstones,
-        ListingParcelDenormalize, ListingRepository, NormalizedListingMarkerFilterSpec, RepoError,
+        ListingMarkerDeltas, ListingMarkerMask, ListingMarkerMaskQuery,
+        ListingMarkerOverlayTileQuery, ListingMarkerRegisteredFilter, ListingMarkerTile,
+        ListingMarkerTileQuery, ListingMarkerTombstones, ListingParcelDenormalize,
+        ListingRepository, RepoError,
     };
     use shared_kernel::id::{Id, ListingMarker as ListingIdMarker, UserMarker};
     use shared_kernel::listing_status::ListingStatus;
-    use shared_kernel::listing_type::ListingType;
     use shared_kernel::mutation::MutationContext;
-    use shared_kernel::transaction_type::TransactionType;
 
     use super::*;
 
     #[tokio::test]
     async fn resolves_registered_listing_filter_hash_from_repository() {
-        let filter = ListingMarkerFilterSpec {
-            types: vec![ListingType::Warehouse],
-            transactions: vec![TransactionType::Sale],
-            min_area_m2: Some(300),
-            max_area_m2: Some(400),
-            min_price_krw: Some(100_000_000),
-            max_price_krw: Some(900_000_000),
-        }
-        .try_normalized()
-        .expect("normalized filter");
-        let filter_hash = filter.filter_hash();
+        let filter = ListingFilter::from_pairs([
+            ("types", "warehouse"),
+            ("transactions", "sale"),
+            ("min_area_m2", "300"),
+            ("max_area_m2", "400"),
+            ("min_price_krw", "100000000"),
+            ("max_price_krw", "900000000"),
+        ])
+        .expect("filter");
+        let filter_hash = filter.hash();
         let repo: Arc<dyn ListingRepository> = Arc::new(FakeListingRepository {
             filter_hash: filter_hash.clone(),
             filter: filter.clone(),
@@ -99,12 +96,12 @@ mod tests {
             .await
             .expect("registered filter");
 
-        assert_eq!(resolved, ListingMarkerFilter::Normalized(filter));
+        assert_eq!(resolved, filter);
     }
 
     struct FakeListingRepository {
         filter_hash: String,
-        filter: NormalizedListingMarkerFilterSpec,
+        filter: ListingFilter,
     }
 
     #[async_trait]
@@ -157,14 +154,14 @@ mod tests {
 
         async fn count_listing_markers(
             &self,
-            _filter: NormalizedListingMarkerFilterSpec,
+            _filter: ListingFilter,
         ) -> Result<ListingMarkerCount, RepoError> {
             panic!("unused")
         }
 
         async fn register_listing_marker_filter(
             &self,
-            _filter: NormalizedListingMarkerFilterSpec,
+            _filter: ListingFilter,
         ) -> Result<ListingMarkerRegisteredFilter, RepoError> {
             panic!("unused")
         }
@@ -172,7 +169,7 @@ mod tests {
         async fn resolve_listing_marker_filter(
             &self,
             filter_hash: &str,
-        ) -> Result<Option<NormalizedListingMarkerFilterSpec>, RepoError> {
+        ) -> Result<Option<ListingFilter>, RepoError> {
             Ok((filter_hash == self.filter_hash).then(|| self.filter.clone()))
         }
 

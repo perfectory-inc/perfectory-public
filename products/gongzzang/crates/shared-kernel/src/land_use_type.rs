@@ -8,9 +8,10 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use utoipa::ToSchema;
 
 /// 지목 (9값).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LandUseType {
     /// 대 (일반 건축물 부지).
@@ -42,6 +43,19 @@ pub enum LandUseTypeError {
 }
 
 impl LandUseType {
+    /// Every value, in declaration order.
+    pub const ALL: [Self; 9] = [
+        Self::Building,
+        Self::Field,
+        Self::Paddy,
+        Self::Forest,
+        Self::FactorySite,
+        Self::WarehouseSite,
+        Self::Road,
+        Self::Park,
+        Self::Other,
+    ];
+
     /// 정규화된 `snake_case` 문자열 (`R2` 데이터 매핑).
     #[must_use]
     pub const fn as_str(self) -> &'static str {

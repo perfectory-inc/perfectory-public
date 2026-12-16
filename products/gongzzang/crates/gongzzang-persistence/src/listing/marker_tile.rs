@@ -4,6 +4,7 @@ use listing_domain::repository::{
 };
 use sqlx::{PgPool, Row};
 
+use super::filter_predicate::FilterPredicate;
 use crate::error_map::map_sqlx_err;
 
 pub(super) async fn find_listing_marker_tile(
@@ -25,19 +26,9 @@ async fn find_exact_listing_marker_tile(
     pool: &PgPool,
     query: ListingMarkerTileQuery,
 ) -> Result<ListingMarkerTile, RepoError> {
-    let filter = query.filter.into_spec();
-    let types = filter
-        .types
-        .iter()
-        .map(|value| value.as_str().to_owned())
-        .collect::<Vec<_>>();
-    let transactions = filter
-        .transactions
-        .iter()
-        .map(|value| value.as_str().to_owned())
-        .collect::<Vec<_>>();
-
-    let row = sqlx::query(&format!(
+    let filter = FilterPredicate::render(&query.filter, "f", 5)?;
+    let predicate = &filter.sql;
+    let sql = format!(
         r"
         WITH unanchored_active AS (
             SELECT COUNT(*)::int8 AS count
@@ -83,14 +74,10 @@ async fn find_exact_listing_marker_tile(
                     ORDER BY p.rank_score DESC, p.listing_updated_at DESC, p.listing_id ASC
                 )::int4 AS rank
             FROM listing_marker_projection p
+            JOIN listing f ON f.id = p.listing_id
             WHERE p.listing_status = 'active'
               AND p.visibility_scope = 'public'
-              AND (cardinality($4::text[]) = 0 OR p.listing_type = ANY($4::text[]))
-              AND (cardinality($5::text[]) = 0 OR p.transaction_type = ANY($5::text[]))
-              AND ($6::numeric IS NULL OR p.area_m2 >= $6::numeric)
-              AND ($7::numeric IS NULL OR p.area_m2 <= $7::numeric)
-              AND ($8::bigint IS NULL OR p.price_krw >= $8::bigint)
-              AND ($9::bigint IS NULL OR p.price_krw <= $9::bigint)
+              AND {predicate}
               AND ST_Intersects(
                   ST_Transform(p.anchor_point, 3857),
                   ST_TileEnvelope($1, $2, $3)
@@ -126,7 +113,7 @@ async fn find_exact_listing_marker_tile(
             WHERE geom IS NOT NULL
         ),
         tile AS (
-            SELECT ST_AsMVT(represented, $10, 4096, 'geom') AS bytes
+            SELECT ST_AsMVT(represented, $4, 4096, 'geom') AS bytes
             FROM represented
         )
         SELECT
@@ -139,20 +126,18 @@ async fn find_exact_listing_marker_tile(
             0::int8 AS aggregate_count,
             (SELECT max(anchor_snapshot_id) FROM represented) AS anchor_snapshot_id
         ",
-    ))
-    .bind(i32::from(query.z))
-    .bind(i32::try_from(query.x).map_err(|e| RepoError::Database(e.to_string()))?)
-    .bind(i32::try_from(query.y).map_err(|e| RepoError::Database(e.to_string()))?)
-    .bind(types)
-    .bind(transactions)
-    .bind(filter.min_area_m2)
-    .bind(filter.max_area_m2)
-    .bind(filter.min_price_krw)
-    .bind(filter.max_price_krw)
-    .bind(LISTING_MARKER_TILE_LAYER)
-    .fetch_one(pool)
-    .await
-    .map_err(map_sqlx_err)?;
+    );
+    let row = filter
+        .bind(
+            sqlx::query(&sql)
+                .bind(i32::from(query.z))
+                .bind(i32::try_from(query.x).map_err(|e| RepoError::Database(e.to_string()))?)
+                .bind(i32::try_from(query.y).map_err(|e| RepoError::Database(e.to_string()))?)
+                .bind(LISTING_MARKER_TILE_LAYER),
+        )
+        .fetch_one(pool)
+        .await
+        .map_err(map_sqlx_err)?;
 
     let unanchored_active_count: i64 = row
         .try_get("unanchored_active_count")
@@ -199,19 +184,9 @@ async fn find_aggregate_listing_marker_tile(
     pool: &PgPool,
     query: ListingMarkerTileQuery,
 ) -> Result<ListingMarkerTile, RepoError> {
-    let filter = query.filter.into_spec();
-    let types = filter
-        .types
-        .iter()
-        .map(|value| value.as_str().to_owned())
-        .collect::<Vec<_>>();
-    let transactions = filter
-        .transactions
-        .iter()
-        .map(|value| value.as_str().to_owned())
-        .collect::<Vec<_>>();
-
-    let row = sqlx::query(&format!(
+    let filter = FilterPredicate::render(&query.filter, "f", 5)?;
+    let predicate = &filter.sql;
+    let sql = format!(
         r"
         WITH unanchored_active AS (
             SELECT COUNT(*)::int8 AS count
@@ -248,14 +223,10 @@ async fn find_aggregate_listing_marker_tile(
                 p.anchor_snapshot_id,
                 p.projection_version
             FROM listing_marker_projection p
+            JOIN listing f ON f.id = p.listing_id
             WHERE p.listing_status = 'active'
               AND p.visibility_scope = 'public'
-              AND (cardinality($4::text[]) = 0 OR p.listing_type = ANY($4::text[]))
-              AND (cardinality($5::text[]) = 0 OR p.transaction_type = ANY($5::text[]))
-              AND ($6::numeric IS NULL OR p.area_m2 >= $6::numeric)
-              AND ($7::numeric IS NULL OR p.area_m2 <= $7::numeric)
-              AND ($8::bigint IS NULL OR p.price_krw >= $8::bigint)
-              AND ($9::bigint IS NULL OR p.price_krw <= $9::bigint)
+              AND {predicate}
               AND ST_Intersects(
                   ST_Transform(p.anchor_point, 3857),
                   ST_TileEnvelope($1, $2, $3)
@@ -310,7 +281,7 @@ async fn find_aggregate_listing_marker_tile(
             FROM represented
         ),
         tile AS (
-            SELECT ST_AsMVT(tile_features, $10, 4096, 'geom') AS bytes
+            SELECT ST_AsMVT(tile_features, $4, 4096, 'geom') AS bytes
             FROM tile_features
         )
         SELECT
@@ -323,20 +294,18 @@ async fn find_aggregate_listing_marker_tile(
             (SELECT COUNT(*)::int8 FROM represented) AS aggregate_count,
             (SELECT max(anchor_snapshot_id) FROM represented) AS anchor_snapshot_id
         ",
-    ))
-    .bind(i32::from(query.z))
-    .bind(i32::try_from(query.x).map_err(|e| RepoError::Database(e.to_string()))?)
-    .bind(i32::try_from(query.y).map_err(|e| RepoError::Database(e.to_string()))?)
-    .bind(types)
-    .bind(transactions)
-    .bind(filter.min_area_m2)
-    .bind(filter.max_area_m2)
-    .bind(filter.min_price_krw)
-    .bind(filter.max_price_krw)
-    .bind(LISTING_MARKER_TILE_LAYER)
-    .fetch_one(pool)
-    .await
-    .map_err(map_sqlx_err)?;
+    );
+    let row = filter
+        .bind(
+            sqlx::query(&sql)
+                .bind(i32::from(query.z))
+                .bind(i32::try_from(query.x).map_err(|e| RepoError::Database(e.to_string()))?)
+                .bind(i32::try_from(query.y).map_err(|e| RepoError::Database(e.to_string()))?)
+                .bind(LISTING_MARKER_TILE_LAYER),
+        )
+        .fetch_one(pool)
+        .await
+        .map_err(map_sqlx_err)?;
 
     let unanchored_active_count: i64 = row
         .try_get("unanchored_active_count")

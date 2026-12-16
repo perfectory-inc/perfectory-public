@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use crate::marker_filter::ListingMarkerFilter;
+use crate::listing_filter::ListingFilter;
 
 /// Gongzzang listing marker vector-tile layer name.
 pub const LISTING_MARKER_TILE_LAYER: &str = "listing";
@@ -26,7 +26,7 @@ pub const LISTING_MARKER_TILE_EXACT_MIN_ZOOM: u8 = 14;
 pub const LISTING_MARKER_TILE_MAX_ZOOM: u8 = 22;
 
 /// Validated tile query for the listing marker PBF surface.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ListingMarkerTileQuery {
     /// Web mercator zoom.
     pub z: u8,
@@ -34,14 +34,14 @@ pub struct ListingMarkerTileQuery {
     pub x: u32,
     /// Web mercator y coordinate.
     pub y: u32,
-    /// Typed marker filter.
-    pub filter: ListingMarkerFilter,
+    /// The listing filter (empty: every public active listing).
+    pub filter: ListingFilter,
 }
 
 impl ListingMarkerTileQuery {
     /// Build a query without validation. Use only when inputs are already trusted.
     #[must_use]
-    pub const fn new(z: u8, x: u32, y: u32, filter: ListingMarkerFilter) -> Self {
+    pub const fn new(z: u8, x: u32, y: u32, filter: ListingFilter) -> Self {
         Self { z, x, y, filter }
     }
 
@@ -55,7 +55,7 @@ impl ListingMarkerTileQuery {
         z: u8,
         x: u32,
         y: u32,
-        filter: ListingMarkerFilter,
+        filter: ListingFilter,
     ) -> Result<Self, ListingMarkerTileQueryError> {
         if !(LISTING_MARKER_TILE_MIN_ZOOM..=LISTING_MARKER_TILE_MAX_ZOOM).contains(&z) {
             return Err(ListingMarkerTileQueryError::InvalidZoom { z });
@@ -118,7 +118,7 @@ pub struct ListingMarkerTile {
 }
 
 /// Listing marker mask request for a loaded tile.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ListingMarkerMaskQuery {
     /// Web mercator zoom.
     pub z: u8,
@@ -126,8 +126,8 @@ pub struct ListingMarkerMaskQuery {
     pub x: u32,
     /// Web mercator y coordinate.
     pub y: u32,
-    /// Typed marker filter.
-    pub filter: ListingMarkerFilter,
+    /// The listing filter (empty: every public active listing).
+    pub filter: ListingFilter,
     /// Projection version of the already loaded base tile.
     pub base_version: Option<i64>,
 }

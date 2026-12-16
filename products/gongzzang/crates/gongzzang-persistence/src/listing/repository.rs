@@ -3,11 +3,10 @@
 use async_trait::async_trait;
 use listing_domain::entity::Listing;
 use listing_domain::repository::{
-    CardSearchQuery, ListingCardSummary, ListingDetail, ListingMarkerCount, ListingMarkerDeltas,
-    ListingMarkerMask, ListingMarkerMaskQuery, ListingMarkerOverlayTileQuery,
+    CardSearchQuery, ListingCardSummary, ListingDetail, ListingFilter, ListingMarkerCount,
+    ListingMarkerDeltas, ListingMarkerMask, ListingMarkerMaskQuery, ListingMarkerOverlayTileQuery,
     ListingMarkerRegisteredFilter, ListingMarkerTile, ListingMarkerTileQuery,
-    ListingMarkerTombstones, ListingParcelDenormalize, ListingRepository,
-    NormalizedListingMarkerFilterSpec, RepoError,
+    ListingMarkerTombstones, ListingParcelDenormalize, ListingRepository, RepoError,
 };
 use shared_kernel::id::{Id, ListingMarker as ListingIdMarker, UserMarker};
 use shared_kernel::listing_status::ListingStatus;
@@ -103,18 +102,18 @@ impl ListingRepository for PgListingRepository {
         marker_projection::upsert_listing_marker_projection(&self.pool, id).await
     }
 
-    #[instrument(skip(self, filter), fields(filter_hash = %filter.filter_hash()))]
+    #[instrument(skip(self, filter), fields(filter_hash = %filter.hash()))]
     async fn count_listing_markers(
         &self,
-        filter: NormalizedListingMarkerFilterSpec,
+        filter: ListingFilter,
     ) -> Result<ListingMarkerCount, RepoError> {
         marker_count::count_listing_markers(&self.pool, filter).await
     }
 
-    #[instrument(skip(self, filter), fields(filter_hash = %filter.filter_hash()))]
+    #[instrument(skip(self, filter), fields(filter_hash = %filter.hash()))]
     async fn register_listing_marker_filter(
         &self,
-        filter: NormalizedListingMarkerFilterSpec,
+        filter: ListingFilter,
     ) -> Result<ListingMarkerRegisteredFilter, RepoError> {
         marker_filter_registry::register_listing_marker_filter(&self.pool, filter).await
     }
@@ -123,7 +122,7 @@ impl ListingRepository for PgListingRepository {
     async fn resolve_listing_marker_filter(
         &self,
         filter_hash: &str,
-    ) -> Result<Option<NormalizedListingMarkerFilterSpec>, RepoError> {
+    ) -> Result<Option<ListingFilter>, RepoError> {
         marker_filter_registry::resolve_listing_marker_filter(&self.pool, filter_hash).await
     }
 

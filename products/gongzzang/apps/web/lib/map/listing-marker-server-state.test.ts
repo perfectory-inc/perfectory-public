@@ -18,37 +18,35 @@ describe("listing marker server state", () => {
     ).toBe("listing|all-active-v1|123|snapshot-test-v1");
   });
 
-  it("serializes fast marker filters to the backend snake_case request shape", () => {
+  it("registers the same catalog filter the card list sends, without the sort", () => {
     const filters: ListingFilters = {
       types: ["factory"],
       transactions: ["sale"],
-      minAreaM2: 100,
-      maxAreaM2: 500,
-      minPriceKrw: 100_000_000,
-      maxPriceKrw: 900_000_000,
-      sort: "created_at_desc",
-      adminCode: "11110101",
-      landUseType: "factory_site",
+      min_area_m2: 100,
+      max_price_krw: 900_000_000,
+      admin_code: "99999",
+      land_use_type: "factory_site",
+      sort: "price_asc",
     };
 
     expect(buildListingMarkerFilterRequest(filters)).toEqual({
       types: ["factory"],
       transactions: ["sale"],
       min_area_m2: 100,
-      max_area_m2: 500,
-      min_price_krw: 100_000_000,
       max_price_krw: 900_000_000,
+      admin_code: "99999",
+      land_use_type: "factory_site",
     });
   });
 
   it("builds count URLs from a stable filter hash without viewport coordinates", () => {
     const url = buildListingMarkerCountUrl(
-      `lst_filter_v1_${"a".repeat(64)}`,
+      `lst_filter_v2_${"a".repeat(64)}`,
       "http://localhost:3900",
     );
 
     expect(url).toBe(
-      `http://localhost:3900/api/proxy/map/v1/marker-counts/listing?filter_hash=lst_filter_v1_${"a".repeat(64)}`,
+      `http://localhost:3900/api/proxy/map/v1/marker-counts/listing?filter_hash=lst_filter_v2_${"a".repeat(64)}`,
     );
     expect(url).not.toContain("bbox=");
     expect(url).not.toContain("bounds=");

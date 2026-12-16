@@ -15,6 +15,7 @@ import { fetchRegisterMasters } from "@/lib/api/register-masters";
 import { fetchRegulationZones } from "@/lib/api/regulation-zones";
 import { fetchSubParcels } from "@/lib/api/sub-parcels";
 import { fetchListings } from "@/lib/listings/api";
+import { DEFAULT_LISTING_FILTERS } from "@/lib/listings/filters";
 
 export const parcelBuildingsQuery = (pnu: string) => ({
   queryKey: ["panel", "parcel", "buildings", pnu] as const,
@@ -114,17 +115,7 @@ export const parcelRealTransactionQuery = (pnu: string) => ({
 export function fetchParcelListings(pnu: string, signal?: AbortSignal) {
   return fetchListings(
     {
-      filters: {
-        types: [],
-        transactions: [],
-        minAreaM2: undefined,
-        maxAreaM2: undefined,
-        minPriceKrw: undefined,
-        maxPriceKrw: undefined,
-        sort: "created_at_desc",
-        adminCode: undefined,
-        landUseType: undefined,
-      },
+      filters: DEFAULT_LISTING_FILTERS,
       pnu,
     },
     signal,

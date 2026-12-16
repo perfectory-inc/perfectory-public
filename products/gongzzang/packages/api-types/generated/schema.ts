@@ -13,6 +13,39 @@ export interface components {
          */
         ContactVisibility: "public" | "login_required" | "verified_only";
         /**
+         * @description 지목 (9값).
+         * @enum {string}
+         */
+        LandUseType: "building" | "field" | "paddy" | "forest" | "factory_site" | "warehouse_site" | "road" | "park" | "other";
+        /**
+         * ListingFilter
+         * @description 매물 목록·지도 마커·개수가 함께 쓰는 필터.
+         */
+        ListingFilter: {
+            /** @description 행정구역 코드 앞자리 (시도 2 / 시군구 5 / 읍면동 8자리). */
+            admin_code?: string;
+            /** @description 지목. */
+            land_use_type?: components["schemas"]["LandUseType"];
+            /** @description 최대 면적 (㎡, 포함). */
+            max_area_m2?: number;
+            /**
+             * Format: int64
+             * @description 최대 가격 (원, 포함).
+             */
+            max_price_krw?: number;
+            /** @description 최소 면적 (㎡, 포함). */
+            min_area_m2?: number;
+            /**
+             * Format: int64
+             * @description 최소 가격 (원, 포함).
+             */
+            min_price_krw?: number;
+            /** @description 거래 유형 (하나라도 맞으면). */
+            transactions?: components["schemas"]["TransactionType"][];
+            /** @description 매물 유형 (하나라도 맞으면). */
+            types?: components["schemas"]["ListingType"][];
+        };
+        /**
          * @description 매물 상태 (6값).
          * @enum {string}
          */
@@ -45,6 +78,7 @@ type ReadonlyArray<T> = [
 ] ? Readonly<Exclude<T, undefined>> : Readonly<Exclude<T, undefined>[]>;
 export const cardSearchSortValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["CardSearchSort"]> = ["created_at_desc", "price_asc", "price_desc", "area_asc", "area_desc"];
 export const contactVisibilityValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ContactVisibility"]> = ["public", "login_required", "verified_only"];
+export const landUseTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["LandUseType"]> = ["building", "field", "paddy", "forest", "factory_site", "warehouse_site", "road", "park", "other"];
 export const listingStatusValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ListingStatus"]> = ["draft", "pending_review", "active", "sold", "expired", "rejected"];
 export const listingTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["ListingType"]> = ["factory", "warehouse", "office", "knowledge_industry_center", "industrial_land", "logistics_center"];
 export const transactionTypeValues: ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["TransactionType"]> = ["sale", "monthly_rent", "jeonse"];

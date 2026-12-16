@@ -46,7 +46,7 @@ export function FilterBar() {
         <span className={labelClass}>{t("filter.type")}</span>
         <MultiSelect
           options={typeOptions}
-          value={filters.types}
+          value={filters.types ?? []}
           onValueChange={(v) => patch({ types: v as ListingType[] })}
         />
       </div>
@@ -54,7 +54,7 @@ export function FilterBar() {
         <span className={labelClass}>{t("filter.transaction")}</span>
         <MultiSelect
           options={txnOptions}
-          value={filters.transactions}
+          value={filters.transactions ?? []}
           onValueChange={(v) => patch({ transactions: v as TransactionType[] })}
         />
       </div>
@@ -65,11 +65,11 @@ export function FilterBar() {
             min={AREA_MIN}
             max={AREA_MAX}
             step={100}
-            value={[filters.minAreaM2 ?? AREA_MIN, filters.maxAreaM2 ?? AREA_MAX]}
+            value={[filters.min_area_m2 ?? AREA_MIN, filters.max_area_m2 ?? AREA_MAX]}
             onValueChange={([min, max]) =>
               patch({
-                minAreaM2: min === AREA_MIN ? undefined : min,
-                maxAreaM2: max === AREA_MAX ? undefined : max,
+                min_area_m2: min === AREA_MIN ? undefined : min,
+                max_area_m2: max === AREA_MAX ? undefined : max,
               })
             }
             minAriaLabel={t("filter.minValueAria")}
@@ -85,11 +85,11 @@ export function FilterBar() {
             min={PRICE_MIN}
             max={PRICE_MAX}
             step={10_000_000}
-            value={[filters.minPriceKrw ?? PRICE_MIN, filters.maxPriceKrw ?? PRICE_MAX]}
+            value={[filters.min_price_krw ?? PRICE_MIN, filters.max_price_krw ?? PRICE_MAX]}
             onValueChange={([min, max]) =>
               patch({
-                minPriceKrw: min === PRICE_MIN ? undefined : min,
-                maxPriceKrw: max === PRICE_MAX ? undefined : max,
+                min_price_krw: min === PRICE_MIN ? undefined : min,
+                max_price_krw: max === PRICE_MAX ? undefined : max,
               })
             }
             minAriaLabel={t("filter.minValueAria")}

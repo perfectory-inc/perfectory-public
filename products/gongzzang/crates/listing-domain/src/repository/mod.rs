@@ -17,9 +17,9 @@ mod marker_tile;
 mod read_models;
 mod search;
 
-pub use crate::marker_filter::{
-    ListingMarkerFilter, ListingMarkerFilterError, ListingMarkerFilterSpec,
-    NormalizedListingMarkerFilterSpec, ALL_ACTIVE_LISTING_MARKER_FILTER_HASH,
+pub use crate::listing_filter::{
+    FilterClause, FilterOp, FilterValue, ListingFilter, ListingFilterError,
+    ALL_ACTIVE_LISTING_MARKER_FILTER_HASH,
 };
 pub use marker_tile::{
     ListingMarkerCount, ListingMarkerDeltas, ListingMarkerMask, ListingMarkerMaskEncoding,
@@ -127,7 +127,7 @@ pub trait ListingRepository: Send + Sync {
     /// Returns [`RepoError::Database`] when the projection index query fails.
     async fn count_listing_markers(
         &self,
-        filter: NormalizedListingMarkerFilterSpec,
+        filter: ListingFilter,
     ) -> Result<ListingMarkerCount, RepoError>;
 
     /// Register a normalized marker filter and return its stable hash.
@@ -137,7 +137,7 @@ pub trait ListingRepository: Send + Sync {
     /// Returns [`RepoError::Database`] when the registry write fails.
     async fn register_listing_marker_filter(
         &self,
-        filter: NormalizedListingMarkerFilterSpec,
+        filter: ListingFilter,
     ) -> Result<ListingMarkerRegisteredFilter, RepoError>;
 
     /// Resolve a registered marker filter hash to its normalized payload.
@@ -148,7 +148,7 @@ pub trait ListingRepository: Send + Sync {
     async fn resolve_listing_marker_filter(
         &self,
         filter_hash: &str,
-    ) -> Result<Option<NormalizedListingMarkerFilterSpec>, RepoError>;
+    ) -> Result<Option<ListingFilter>, RepoError>;
 
     /// Find listings owned by a user, optionally constrained by listing status.
     ///

@@ -18,67 +18,50 @@ describe("listing marker id property", () => {
   });
 });
 
+const passes = (column: string, clause: unknown[]) => ["any", ["!", ["has", column]], clause];
+
 describe("buildListingMarkerLayerFilter", () => {
-  it("returns an all expression when fast filters are empty", () => {
-    expect(
-      buildListingMarkerLayerFilter({
-        types: [],
-        transactions: [],
-        minAreaM2: undefined,
-        maxAreaM2: undefined,
-        minPriceKrw: undefined,
-        maxPriceKrw: undefined,
-        sort: "created_at_desc",
-        adminCode: undefined,
-        landUseType: undefined,
-      }),
-    ).toEqual(["all"]);
+  it("returns an all expression when no filter is set", () => {
+    expect(buildListingMarkerLayerFilter({ sort: "created_at_desc" })).toEqual(["all"]);
   });
 
-  it("builds type transaction price and area predicates", () => {
+  it("builds one clause per catalog filter, in catalog order, over the column property", () => {
     expect(
       buildListingMarkerLayerFilter({
         types: ["factory", "industrial_land"],
         transactions: ["sale"],
-        minAreaM2: 300,
-        maxAreaM2: 1000,
-        minPriceKrw: 100_000_000,
-        maxPriceKrw: 5_000_000_000,
+        min_area_m2: 300,
+        max_area_m2: 1000,
+        min_price_krw: 100_000_000,
+        max_price_krw: 5_000_000_000,
+        admin_code: "99999",
         sort: "created_at_desc",
-        adminCode: undefined,
-        landUseType: undefined,
       }),
     ).toEqual([
       "all",
-      ["in", ["get", "listing_type"], ["literal", ["factory", "industrial_land"]]],
-      ["in", ["get", "transaction_type"], ["literal", ["sale"]]],
-      [">=", ["to-number", ["get", "area_m2"]], 300],
-      ["<=", ["to-number", ["get", "area_m2"]], 1000],
-      [">=", ["to-number", ["get", "price_krw"]], 100_000_000],
-      ["<=", ["to-number", ["get", "price_krw"]], 5_000_000_000],
+      passes("admin_code", ["==", ["slice", ["to-string", ["get", "admin_code"]], 0, 5], "99999"]),
+      passes("area_m2", ["<=", ["to-number", ["get", "area_m2"]], 1000]),
+      passes("price_krw", ["<=", ["to-number", ["get", "price_krw"]], 5_000_000_000]),
+      passes("area_m2", [">=", ["to-number", ["get", "area_m2"]], 300]),
+      passes("price_krw", [">=", ["to-number", ["get", "price_krw"]], 100_000_000]),
+      passes("transaction_type", ["in", ["get", "transaction_type"], ["literal", ["sale"]]]),
+      passes("listing_type", [
+        "in",
+        ["get", "listing_type"],
+        ["literal", ["factory", "industrial_land"]],
+      ]),
     ]);
   });
 
   it("adds tombstone ids as a hide predicate before listing predicates", () => {
     expect(
-      buildListingMarkerLayerFilter(
-        {
-          types: ["factory"],
-          transactions: [],
-          minAreaM2: undefined,
-          maxAreaM2: undefined,
-          minPriceKrw: undefined,
-          maxPriceKrw: undefined,
-          sort: "created_at_desc",
-          adminCode: undefined,
-          landUseType: undefined,
-        },
-        ["lm_lst_01HXY3NK0Z9F6S1B2C3D4E5F6G"],
-      ),
+      buildListingMarkerLayerFilter({ types: ["factory"], sort: "created_at_desc" }, [
+        "lm_lst_01HXY3NK0Z9F6S1B2C3D4E5F6G",
+      ]),
     ).toEqual([
       "all",
       ["!", ["in", ["get", "id"], ["literal", ["lm_lst_01HXY3NK0Z9F6S1B2C3D4E5F6G"]]]],
-      ["in", ["get", "listing_type"], ["literal", ["factory"]]],
+      passes("listing_type", ["in", ["get", "listing_type"], ["literal", ["factory"]]]),
     ]);
   });
 });

@@ -1,51 +1,16 @@
-use std::str::FromStr;
-
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::{Extension, Json};
 use chrono::{DateTime, Utc};
-use listing_domain::repository::{CardSearchQuery, CardSearchSort};
+use listing_domain::repository::{CardSearchQuery, CardSearchSort, ListingFilter};
 use product_identity_infrastructure::middleware::AuthenticatedUser;
-use serde::{Deserialize, Serialize};
-use shared_kernel::land_use_type::LandUseType;
-use shared_kernel::listing_type::ListingType;
+use serde::Serialize;
 use shared_kernel::money::MoneyKrw;
 use shared_kernel::pnu::Pnu;
-use shared_kernel::transaction_type::TransactionType;
 
 use crate::http::problem::{problem, ProblemResponse};
 
 use super::state::ListingsState;
-
-/// `GET /listings` 쿼리 파라미터.
-#[derive(Debug, Deserialize)]
-pub struct ListingsQuery {
-    /// 필지 PNU 19자리 — 폴리곤 클릭 시 해당 필지 매물만 (ADR 0018, SP9 T4).
-    pub pnu: Option<String>,
-    /// 행정구역 코드 (시도 2 / 시군구 5 / 읍면동 8자리). prefix 매치로 처리해 시도/
-    /// 시군구/읍면동 어느 단계든 사용 가능.
-    pub admin_code: Option<String>,
-    /// 지목 필터 (예: `factory_site`, `warehouse_site`).
-    pub land_use_type: Option<String>,
-    /// 매물 유형 필터: comma-separated (예: `"factory,warehouse"`).
-    pub types: Option<String>,
-    /// 거래 유형 필터: comma-separated (예: `"sale,jeonse"`).
-    pub transaction: Option<String>,
-    /// 최소 면적 (m²).
-    pub min_area_m2: Option<f64>,
-    /// 최대 면적 (m²).
-    pub max_area_m2: Option<f64>,
-    /// 최소 가격 (원).
-    pub min_price_krw: Option<i64>,
-    /// 최대 가격 (원).
-    pub max_price_krw: Option<i64>,
-    /// 페이지 번호 (0-indexed, default 0).
-    pub page: Option<u32>,
-    /// 페이지 당 항목 수 (default 20, max 100).
-    pub size: Option<u32>,
-    /// 정렬: `created_at_desc`(기본) | `price_asc` | `price_desc` | `area_asc` | `area_desc`.
-    pub sort: Option<String>,
-}
 
 /// 카드 응답 단건.
 #[derive(Debug, Serialize)]
@@ -96,141 +61,85 @@ pub struct ListingsResponse {
     pub has_next: bool,
 }
 
+/// The card list's own parameters; every other query parameter is a listing filter.
+const PAGE_PARAMETERS: [&str; 4] = ["pnu", "page", "size", "sort"];
+
+fn invalid_filter(title: &'static str, detail: String) -> ProblemResponse {
+    problem(
+        "listings/invalid-filter",
+        title,
+        StatusCode::BAD_REQUEST,
+        Some(detail),
+    )
+}
+
+fn parse_u32(name: &str, raw: Option<&str>) -> Result<Option<u32>, ProblemResponse> {
+    raw.filter(|s| !s.is_empty())
+        .map(|s| {
+            s.parse::<u32>().map_err(|e| {
+                invalid_filter("페이지 파라미터가 올바르지 않아요", format!("{name}: {e}"))
+            })
+        })
+        .transpose()
+}
+
 /// `GET /listings` — 카드 list 검색 (인증 필수).
-#[allow(clippy::too_many_lines)]
-#[tracing::instrument(
-    skip(state, auth),
-    fields(
-        page = q.page,
-        size = q.size,
-        sort = ?q.sort,
-    ),
-)]
+///
+/// `pnu`, `page`, `size`, `sort` page the list; every other parameter is a listing filter from
+/// the filter catalog (`crates/listing-domain/listing-filter-catalog.contract.json`), the same
+/// filter the map markers and their count apply.
+#[tracing::instrument(skip(state, auth, params))]
 pub async fn get_listings(
     State(state): State<ListingsState>,
     Extension(auth): Extension<AuthenticatedUser>,
-    Query(q): Query<ListingsQuery>,
+    Query(params): Query<Vec<(String, String)>>,
 ) -> Result<Json<ListingsResponse>, ProblemResponse> {
+    let value = |name: &str| {
+        params
+            .iter()
+            .rev()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+    };
+
     // size 검증: 0 은 has_next 무한 루프를 유발, 100 초과는 서버 부하 방지.
-    let size = q.size.unwrap_or(20);
+    let size = parse_u32("size", value("size"))?.unwrap_or(20);
     if size == 0 || size > 100 {
-        return Err(problem(
-            "listings/invalid-filter",
+        return Err(invalid_filter(
             "size 파라미터는 1~100 사이여야 해요",
-            StatusCode::BAD_REQUEST,
-            Some(format!("got size={size}, allowed 1..=100")),
+            format!("got size={size}, allowed 1..=100"),
         ));
     }
+    let page = parse_u32("page", value("page"))?.unwrap_or(0);
 
-    let types = if let Some(s) = q.types.as_deref().filter(|s| !s.is_empty()) {
-        let parsed: Result<Vec<ListingType>, _> = s
-            .split(',')
-            .map(|t| ListingType::from_str(t.trim()))
-            .collect();
-        Some(parsed.map_err(|e| {
-            problem(
-                "listings/invalid-filter",
-                "types 필터 값이 올바르지 않아요",
-                StatusCode::BAD_REQUEST,
-                Some(e.to_string()),
-            )
-        })?)
-    } else {
-        None
-    };
-
-    let transactions = if let Some(s) = q.transaction.as_deref().filter(|s| !s.is_empty()) {
-        let parsed: Result<Vec<TransactionType>, _> = s
-            .split(',')
-            .map(|t| TransactionType::from_str(t.trim()))
-            .collect();
-        Some(parsed.map_err(|e| {
-            problem(
-                "listings/invalid-filter",
-                "transaction 필터 값이 올바르지 않아요",
-                StatusCode::BAD_REQUEST,
-                Some(e.to_string()),
-            )
-        })?)
-    } else {
-        None
-    };
-
-    let sort = match q.sort.as_deref() {
+    let sort = match value("sort").filter(|s| !s.is_empty()) {
         None => CardSearchSort::default(),
         Some(raw) => CardSearchSort::ALL
             .into_iter()
             .find(|sort| sort.as_str() == raw)
             .ok_or_else(|| {
-                problem(
-                    "listings/invalid-filter",
-                    "sort 값이 올바르지 않아요",
-                    StatusCode::BAD_REQUEST,
-                    Some(format!("unknown sort: {raw}")),
-                )
+                invalid_filter("sort 값이 올바르지 않아요", format!("unknown sort: {raw}"))
             })?,
     };
 
-    let page = q.page.unwrap_or(0);
-
-    // ADR 0018 SP9 T4: pnu/admin_code/land_use_type 검증.
-    let pnu_filter = q
-        .pnu
-        .as_deref()
+    // ADR 0018 SP9 T4: 폴리곤 클릭 시 해당 필지 매물만.
+    let pnu_filter = value("pnu")
         .filter(|s| !s.is_empty())
         .map(Pnu::try_new)
         .transpose()
-        .map_err(|e| {
-            problem(
-                "listings/invalid-filter",
-                "pnu 가 유효하지 않아요",
-                StatusCode::BAD_REQUEST,
-                Some(e.to_string()),
-            )
-        })?;
+        .map_err(|e| invalid_filter("pnu 가 유효하지 않아요", e.to_string()))?;
 
-    // admin_code prefix — 2/5/8 자리만 허용 (시도/시군구/읍면동). 그 외는 잘못된
-    // 입력 — DB LIKE 가 받기는 하나 의미 없는 prefix 차단.
-    let admin_prefix_filter = match q.admin_code.as_deref().filter(|s| !s.is_empty()) {
-        None => None,
-        Some(s) => {
-            if !matches!(s.len(), 2 | 5 | 8) || !s.chars().all(|c| c.is_ascii_digit()) {
-                return Err(problem(
-                    "listings/invalid-filter",
-                    "admin_code 는 2 / 5 / 8 자리 숫자여야 해요",
-                    StatusCode::BAD_REQUEST,
-                    Some(format!("got '{s}'")),
-                ));
-            }
-            Some(s.to_owned())
-        }
-    };
-
-    let land_use_filter = q
-        .land_use_type
-        .as_deref()
-        .filter(|s| !s.is_empty())
-        .map(LandUseType::from_str)
-        .transpose()
-        .map_err(|e| {
-            problem(
-                "listings/invalid-filter",
-                "land_use_type 가 유효하지 않아요",
-                StatusCode::BAD_REQUEST,
-                Some(e.to_string()),
-            )
-        })?;
+    let filter = ListingFilter::from_pairs(
+        params
+            .iter()
+            .filter(|(key, _)| !PAGE_PARAMETERS.contains(&key.as_str()))
+            .map(|(key, value)| (key.as_str(), value.as_str())),
+    )
+    .map_err(|e| invalid_filter("매물 필터 값이 올바르지 않아요", e.to_string()))?;
 
     let query = CardSearchQuery {
         pnu: pnu_filter,
-        admin_code_prefix: admin_prefix_filter,
-        land_use_type: land_use_filter,
-        types,
-        transactions,
-        min_area_m2: q.min_area_m2,
-        max_area_m2: q.max_area_m2,
-        min_price_krw: q.min_price_krw,
-        max_price_krw: q.max_price_krw,
+        filter,
         page,
         size,
         sort,

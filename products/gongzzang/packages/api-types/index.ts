@@ -2,6 +2,7 @@ export type { components, paths } from "./generated/schema";
 export {
   cardSearchSortValues,
   contactVisibilityValues,
+  landUseTypeValues,
   listingStatusValues,
   listingTypeValues,
   transactionTypeValues,
@@ -12,6 +13,26 @@ import type { components } from "./generated/schema";
 type Schemas = components["schemas"];
 export type CardSearchSort = Schemas["CardSearchSort"];
 export type ContactVisibility = Schemas["ContactVisibility"];
+export type LandUseType = Schemas["LandUseType"];
+export type ListingFilter = Schemas["ListingFilter"];
 export type ListingStatus = Schemas["ListingStatus"];
 export type ListingType = Schemas["ListingType"];
 export type TransactionType = Schemas["TransactionType"];
+
+import openapi from "../../services/gongzzang-api/openapi.json";
+import * as generated from "./generated/schema";
+
+/**
+ * The listing filter catalog as the API publishes it (`components.schemas.ListingFilter`, from
+ * `crates/listing-domain/listing-filter-catalog.contract.json`; root ADR-0655 E4, SSOT item 4).
+ * The web reads its filter names and value types from here and spells none of them.
+ */
+export const listingFilterSchema = openapi.components.schemas.ListingFilter;
+
+/** The generated value list a schema `$ref` names (`#/components/schemas/ListingType` → `listingTypeValues`). */
+export function valueListOf(reference: string): readonly string[] | undefined {
+  const name = reference.split("/").pop() ?? "";
+  const key = `${name.charAt(0).toLowerCase()}${name.slice(1)}Values`;
+  const list = (generated as Record<string, unknown>)[key];
+  return Array.isArray(list) ? (list as readonly string[]) : undefined;
+}

@@ -68,7 +68,7 @@ pub async fn get_listing_marker_count(
 
     let count = state
         .serving
-        .count_listing_markers(filter_hash, filter.into_spec())
+        .count_listing_markers(filter_hash, filter)
         .await
         .map_err(|e| {
             tracing::warn!(error = %e, "listing marker count query failed");

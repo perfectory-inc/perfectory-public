@@ -8,6 +8,7 @@
 
 mod card_summaries;
 mod detail;
+mod filter_predicate;
 mod marker_count;
 mod marker_delta;
 mod marker_filter_registry;

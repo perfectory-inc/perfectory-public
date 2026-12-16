@@ -7,10 +7,10 @@ use crate::listing_marker_policy::{
 };
 use deadpool_redis::redis::{self, AsyncCommands};
 use listing_domain::repository::{
-    ListingMarkerCount, ListingMarkerDeltas, ListingMarkerMask, ListingMarkerMaskQuery,
-    ListingMarkerOverlayTileQuery, ListingMarkerRegisteredFilter, ListingMarkerTile,
-    ListingMarkerTileQuery, ListingMarkerTombstones, ListingRepository,
-    NormalizedListingMarkerFilterSpec, RepoError,
+    ListingFilter, ListingMarkerCount, ListingMarkerDeltas, ListingMarkerMask,
+    ListingMarkerMaskQuery, ListingMarkerOverlayTileQuery, ListingMarkerRegisteredFilter,
+    ListingMarkerTile, ListingMarkerTileQuery, ListingMarkerTombstones, ListingRepository,
+    RepoError,
 };
 use tokio::time::sleep;
 use ulid::Ulid;
@@ -53,7 +53,7 @@ impl ListingMarkerServingGateway {
 
     pub async fn register_listing_marker_filter(
         &self,
-        filter: NormalizedListingMarkerFilterSpec,
+        filter: ListingFilter,
     ) -> Result<ListingMarkerRegisteredFilter, RepoError> {
         self.listing_repo
             .register_listing_marker_filter(filter)
@@ -63,7 +63,7 @@ impl ListingMarkerServingGateway {
     pub async fn resolve_listing_marker_filter(
         &self,
         filter_hash: &str,
-    ) -> Result<Option<NormalizedListingMarkerFilterSpec>, RepoError> {
+    ) -> Result<Option<ListingFilter>, RepoError> {
         self.listing_repo
             .resolve_listing_marker_filter(filter_hash)
             .await
@@ -103,7 +103,7 @@ impl ListingMarkerServingGateway {
     pub async fn count_listing_markers(
         &self,
         filter_hash: &str,
-        filter: NormalizedListingMarkerFilterSpec,
+        filter: ListingFilter,
     ) -> Result<ListingMarkerCount, RepoError> {
         if self.redis_pool.is_none() {
             return self.listing_repo.count_listing_markers(filter).await;

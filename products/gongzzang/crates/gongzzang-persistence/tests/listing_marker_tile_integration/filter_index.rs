@@ -1,11 +1,8 @@
 use gongzzang_persistence::listing::PgListingRepository;
 use listing_domain::repository::{
-    ListingMarkerFilter, ListingMarkerFilterSpec, ListingMarkerMaskEncoding,
-    ListingMarkerMaskQuery, ListingMarkerOverlayTileQuery, ListingRepository,
-    LISTING_MARKER_ID_PROPERTY,
+    ListingFilter, ListingMarkerMaskEncoding, ListingMarkerMaskQuery,
+    ListingMarkerOverlayTileQuery, ListingRepository, LISTING_MARKER_ID_PROPERTY,
 };
-use shared_kernel::listing_type::ListingType;
-use shared_kernel::transaction_type::TransactionType;
 
 use super::{
     activate_listing, lock_marker_tile_tests, make_listing, mvt_property_keys, seed_anchor,
@@ -28,15 +25,14 @@ async fn listing_marker_count_applies_price_area_and_type_filters() {
         .await
         .unwrap();
 
-    let matching_filter = ListingMarkerFilterSpec {
-        types: vec![ListingType::Factory],
-        transactions: vec![TransactionType::Sale],
-        min_area_m2: Some(300),
-        max_area_m2: Some(400),
-        min_price_krw: Some(100_000_000),
-        max_price_krw: Some(900_000_000),
-    }
-    .try_normalized()
+    let matching_filter = ListingFilter::from_pairs([
+        ("types", "factory"),
+        ("transactions", "sale"),
+        ("min_area_m2", "300"),
+        ("max_area_m2", "400"),
+        ("min_price_krw", "100000000"),
+        ("max_price_krw", "900000000"),
+    ])
     .expect("matching filter");
     let count = repo.count_listing_markers(matching_filter).await.unwrap();
     assert_eq!(count.total_count, 1);
@@ -46,15 +42,14 @@ async fn listing_marker_count_applies_price_area_and_type_filters() {
         Some("snapshot-test-v1")
     );
 
-    let non_matching_filter = ListingMarkerFilterSpec {
-        types: vec![ListingType::Warehouse],
-        transactions: vec![TransactionType::Sale],
-        min_area_m2: Some(300),
-        max_area_m2: Some(400),
-        min_price_krw: Some(100_000_000),
-        max_price_krw: Some(900_000_000),
-    }
-    .try_normalized()
+    let non_matching_filter = ListingFilter::from_pairs([
+        ("types", "warehouse"),
+        ("transactions", "sale"),
+        ("min_area_m2", "300"),
+        ("max_area_m2", "400"),
+        ("min_price_krw", "100000000"),
+        ("max_price_krw", "900000000"),
+    ])
     .expect("non-matching filter");
     let count = repo
         .count_listing_markers(non_matching_filter)
@@ -70,22 +65,21 @@ async fn listing_marker_filter_registry_round_trips_normalized_filter() {
     truncate_all(&pool).await;
     let repo = PgListingRepository::new(pool);
 
-    let filter = ListingMarkerFilterSpec {
-        types: vec![ListingType::Warehouse, ListingType::Factory],
-        transactions: vec![TransactionType::Sale],
-        min_area_m2: Some(300),
-        max_area_m2: Some(1000),
-        min_price_krw: Some(100_000_000),
-        max_price_krw: Some(5_000_000_000),
-    }
-    .try_normalized()
+    let filter = ListingFilter::from_pairs([
+        ("types", "warehouse,factory"),
+        ("transactions", "sale"),
+        ("min_area_m2", "300"),
+        ("max_area_m2", "1000"),
+        ("min_price_krw", "100000000"),
+        ("max_price_krw", "5000000000"),
+    ])
     .expect("normalized filter");
 
     let registered = repo
         .register_listing_marker_filter(filter.clone())
         .await
         .unwrap();
-    assert_eq!(registered.filter_hash, filter.filter_hash());
+    assert_eq!(registered.filter_hash, filter.hash());
 
     let resolved = repo
         .resolve_listing_marker_filter(&registered.filter_hash)
@@ -116,7 +110,7 @@ async fn listing_marker_mask_returns_show_ids_for_loaded_tile() {
             z: 0,
             x: 0,
             y: 0,
-            filter: ListingMarkerFilter::AllActive,
+            filter: ListingFilter::default(),
             base_version: None,
         })
         .await
@@ -210,16 +204,7 @@ async fn listing_marker_deltas_returns_recent_public_features_for_loaded_tile() 
 }
 
 async fn all_active_marker_version(repo: &PgListingRepository) -> i64 {
-    let all_active = ListingMarkerFilterSpec {
-        types: vec![],
-        transactions: vec![],
-        min_area_m2: None,
-        max_area_m2: None,
-        min_price_krw: None,
-        max_price_krw: None,
-    }
-    .try_normalized()
-    .expect("all-active filter");
+    let all_active = ListingFilter::default();
     repo.count_listing_markers(all_active)
         .await
         .unwrap()

@@ -5,9 +5,7 @@ use std::sync::Arc;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use listing_domain::repository::{
-    ListingMarkerFilter, ListingMarkerMaskQuery, ListingMarkerTileQuery,
-};
+use listing_domain::repository::{ListingFilter, ListingMarkerMaskQuery, ListingMarkerTileQuery};
 use serde::{Deserialize, Serialize};
 
 use crate::http::problem::{problem, ProblemResponse};
@@ -129,7 +127,7 @@ fn parse_listing_marker_mask_query(
     z_raw: &str,
     x_raw: &str,
     y_raw: &str,
-    filter: ListingMarkerFilter,
+    filter: ListingFilter,
     base_version: Option<i64>,
 ) -> Result<ListingMarkerMaskQuery, ProblemResponse> {
     let z = z_raw.parse::<u8>().map_err(|e| {
