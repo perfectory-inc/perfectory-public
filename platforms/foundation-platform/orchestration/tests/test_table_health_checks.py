@@ -25,9 +25,14 @@ TABLE = "silver.example"
 CHANGES = "silver.legal_dong_code_change"
 
 
-def contract(rules):
-    return {"id": TABLE, "customProperties": [
-        {"property": "currentRowsSql", "value": "SELECT {columns} FROM {source} WHERE {filter} AND row_state <> 'removed'"}],
+FLAT = "SELECT {columns} FROM {source} WHERE {filter} AND row_state <> 'removed'"
+# A table that keeps every version of a key: its current rows are the newest per key, as the contract's rule ranks them.
+RANKED = ("SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY place_id DESC NULLS LAST) AS r "
+          "FROM {source} WHERE {filter}) WHERE r = 1 AND row_state <> 'removed'")
+
+
+def contract(rules, template=FLAT):
+    return {"id": TABLE, "customProperties": [{"property": "currentRowsSql", "value": template}],
         "schema": [{"physicalName": TABLE, "properties": [{"name": "pnu"}], "quality": rules}]}
 
 
@@ -42,7 +47,7 @@ class TheTableChecks(unittest.TestCase):
     def setUp(self):
         self.job = load_quality_job()
 
-    def run_checks(self, rows, rules, previous=None, snapshot=7, changes=()):
+    def run_checks(self, rows, rules, previous=None, snapshot=7, changes=(), template=FLAT):
         """One check_table_health run: `rows` (pnu, place_id, method_kind, source, row_state) as the table at
         `snapshot`, `previous` {check: (passed, metadata)} as Dagster's newest evaluations."""
         con = duckdb.connect()
@@ -69,7 +74,7 @@ class TheTableChecks(unittest.TestCase):
                                 "rows": [dict(zip(names, row, strict=True)) for row in result.fetchall()]})
             return answers
 
-        self.job.contract_of = lambda _path: (contract(rules), contract(rules)["schema"][0], TABLE)
+        self.job.contract_of = lambda _path: (contract(rules, template), contract(rules, template)["schema"][0], TABLE)
         self.job.check_table_health(["x"], self.job.new_totals(), read=read,
                                     latest=lambda wanted: {key: value for key, value in (previous or {}).items()
                                                            if key in wanted},
@@ -137,6 +142,22 @@ class TheTableChecks(unittest.TestCase):
         restated, _ = self.run_checks(doubled, [KEYED], previous={
             (TABLE, "contract_key_unique"): (False, {**found["contract_key_unique"][2]})}, snapshot=9)
         self.assertEqual(restated["contract_key_unique"][:2], (False, "ERROR"))
+
+    def test_a_versioned_table_is_counted_in_buckets_of_its_keys_and_adds_up(self):
+        # 2026-12-16: one statement ranking every version of silver.building_register_unit_area spilled past the
+        # reader's 15.2 GiB temp ceiling. Every bucket holds all versions of its keys, so the counts are the table's.
+        rows = [(f"99999{i:014d}", "v2", "official", "land", "current") for i in range(200)]
+        rows += [(f"99999{i:014d}", "v1", "official", "land", "current") for i in range(200)]
+        rows += [("9999900000000000007", "v2", "inferred", "land", "current")]
+        found, queries = self.run_checks(rows, [KEYED, ROWS, PLACED], template=RANKED)
+        counted = [sql for _, sql in queries if not sql.startswith(("DESCRIBE", "SELECT DISTINCT"))]
+        self.assertEqual(len(counted), 3 * self.job.BUCKETS)
+        self.assertTrue(all("hash(pnu) %" in sql for sql in counted))
+        passed, _, metadata = found["contract_key_unique"]
+        self.assertFalse(passed, "the newest version of one key is tied")
+        self.assertEqual((metadata["duplicated_keys"], metadata["duplicated_rows"]), (1, 2))
+        self.assertIn("9999900000000000007", metadata["sample"])
+        self.assertEqual(json.loads(found["contract_rows_by_sido"][2]["rows_by_group"]), {"99": 201})
 
     def test_more_inferred_places_of_a_source_fail(self):
         official = [(f"99999{i:014d}", f"p{i}", "official", "land", "current") for i in range(1000)]
