@@ -18,7 +18,7 @@ import {
   type Resolved,
   withRetry,
 } from "./packs";
-import { cacheOrigin, LANE, laneOfPath, LANES, lanePacks, OWN, policy, type ServedLane } from "./lane";
+import { cacheOrigin, LANE, laneOfPath, LANES, lanePacks, OWN, PARCEL, policy, type ServedLane } from "./lane";
 import { documentSchemas } from "./schemas";
 
 const patchPolicy = connectionContract.by_pnu_serving_patches;
@@ -313,6 +313,7 @@ function matchesEtag(request: Request, etag: string): boolean {
 /// Why a pack read became an outage, in the words the logs and `Server-Timing` use: an
 /// inconsistency the data itself shows, or R2 not answering within the read policy.
 function outageClass(error: unknown): string {
+  if (error instanceof LaneOutage) return error.outage;
   if (error instanceof PackReadUnavailable) return "r2-unavailable";
   if (error instanceof PackFormatError) return "pack-inconsistent";
   return "unexpected";
@@ -336,6 +337,16 @@ function serverTiming(trace: ReadTrace | null, started: number, outcome: string)
   return parts.join(", ");
 }
 
+/// The plan of the `places` index a request finds its PNU's place in (root ADR-0646 §6.2): the plan
+/// itself when it is of the parcel lane (a preview's generation included), else the parcel lane's
+/// served state, from the same bucket.
+async function placesOf(reads: PackReads, plan: PackPlan): Promise<PackPlan> {
+  if (plan.lane.indexSections.length > 0) return plan;
+  const parcel = await resolvePlan(reads, PARCEL);
+  if (parcel.packs === undefined) throw new LaneOutage("no-place-index");
+  return parcel.packs;
+}
+
 /// The joined document of a PNU from section packs (root ADR-0147 §3): the same JSON the object
 /// held, with the same headers, 404 semantics and edge caching under the served-state fingerprint.
 async function packResponse(
@@ -355,16 +366,20 @@ async function packResponse(
   };
   let resolved: Resolved;
   try {
+    // The place a PNU is of comes from the parcel lane's `places` index (root ADR-0646 §6.2), so
+    // the served state an answer is copied under names both.
+    const places = await placesOf(reads, plan);
+    const fingerprint = places === plan ? plan.fingerprint : `${plan.fingerprint}~${places.fingerprint}`;
     // A PNU read before under this served state is one edge lookup, as on the object path; a
     // tombstone or an absence is never copied, so only documents answer from here.
-    const cached = await answerFromCache(plan.fingerprint, pnu, page);
+    const cached = await answerFromCache(fingerprint, pnu, page);
     if (cached !== null) {
       reads.trace.note(lanePacks.anchor_section, "edge-answer");
       resolved = { kind: "document", ...cached };
     } else {
-      resolved = await resolvePacks(reads, plan, pnu, page);
+      resolved = await resolvePacks(reads, plan, places, pnu, page);
       if (resolved.kind === "document") {
-        ctx.waitUntil(caches.default.put(answerCacheUrl(plan.fingerprint, pnu, page), answerCacheResponse(resolved)));
+        ctx.waitUntil(caches.default.put(answerCacheUrl(fingerprint, pnu, page), answerCacheResponse(resolved)));
       }
     }
   } catch (error) {

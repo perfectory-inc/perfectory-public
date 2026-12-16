@@ -15,7 +15,7 @@
 //! Reading and writing check different things, as for the v2 envelope: a reader holds the block
 //! to what the format needs, a writer also to the contract as it is now.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::ensure;
 use serde::{Deserialize, Serialize};
@@ -86,6 +86,12 @@ pub struct PackPatch {
     pub deleted: u64,
     /// The legal dongs the patch wrote packs for, sorted.
     pub units: Vec<String>,
+    /// An index section's units, where they are not the documents' (root ADR-0646 §6.2).
+    ///
+    /// The parcel lane's `places` is packed by PNU, its documents by place. Absent for a section
+    /// whose units are `units`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub index_units: BTreeMap<String, Vec<String>>,
     /// The document schema the patch's documents were baked under, when it is not the base's
     /// (`SectionPacksState::document_schema_version`): a version that expands the base's adds
     /// optional fields only, so a patch of it goes over the base, and the base's documents stay
@@ -108,7 +114,28 @@ pub struct CutoverRecord {
     pub latency_waiver: Option<String>,
 }
 
+impl PackPatch {
+    /// The units `section`'s packs of the patch are written for.
+    ///
+    /// An index section's own, else the documents' (`index_units`).
+    pub fn units_of(&self, section: &str) -> &[String] {
+        self.index_units.get(section).unwrap_or(&self.units)
+    }
+}
+
 impl SectionPacksState {
+    /// Whether the packs are of another pack format than the contract's.
+    ///
+    /// None of them can be read now, so only a whole generation follows, baked as a takeover's
+    /// switch is, the first 시도 alone first (root ADR-0646 §6.3 PR 6), and its documents are held to
+    /// nothing served.
+    ///
+    /// # Errors
+    /// Returns an error when the contract cannot be read.
+    pub fn is_other_format(&self) -> anyhow::Result<bool> {
+        Ok(self.format_version != section_pack_policy()?.format_version)
+    }
+
     /// The block's `schema_version` for its sections: the parted one when any names a parts index.
     ///
     /// # Errors
@@ -276,17 +303,24 @@ impl SectionPacksState {
                 "section_packs patches must be newest first with distinct numbers"
             );
         }
+        let well_formed = |units: &[String]| {
+            !units.is_empty()
+                && units.windows(2).all(|pair| pair[0] < pair[1])
+                && units.iter().all(|unit| {
+                    crate::r2_layout::by_pnu_packs::dong_of(unit).len() == self.unit_prefix_length
+                        && crate::r2_layout::by_pnu_packs::check_unit(unit).is_ok()
+                })
+        };
         for patch in &self.patches {
             ensure!(
                 patch.patch >= 1
                     && patch.upserted + patch.deleted > 0
-                    && !patch.units.is_empty()
-                    && patch.units.windows(2).all(|pair| pair[0] < pair[1])
-                    && patch.units.iter().all(|unit| {
-                        crate::r2_layout::by_pnu_packs::dong_of(unit).len()
-                            == self.unit_prefix_length
-                            && crate::r2_layout::by_pnu_packs::check_unit(unit).is_ok()
-                    }),
+                    && well_formed(&patch.units)
+                    && patch.index_units.values().all(|units| well_formed(units))
+                    && patch
+                        .index_units
+                        .keys()
+                        .all(|name| { self.sections.iter().any(|section| &section.name == name) }),
                 "section_packs patch {} must hold changes under sorted distinct {}-digit units",
                 patch.patch,
                 self.unit_prefix_length
@@ -413,6 +447,7 @@ pub mod tests {
             upserted: 1,
             deleted: 1,
             units: units.iter().map(|unit| (*unit).to_owned()).collect(),
+            index_units: BTreeMap::new(),
             document_schema_version: None,
             document_schema_revision: None,
         }

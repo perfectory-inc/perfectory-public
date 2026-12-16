@@ -15,14 +15,14 @@
 //!       20   header            JSON      [`PackHeader`], compact, UTF-8
 //!            index             entries   sorted by PNU, distinct
 //!            body              bytes     the documents' gzip members back to back
-//! index entry: key (19 ASCII digits) | offset u32 LE (from the body start) | length u32 LE
-//!              | state u8 (1 document, 2 tombstone; a tombstone has length 0)
+//! index entry: key (key_length ASCII bytes) | offset u32 LE (from the body start)
+//!              | length u32 LE | state u8 (1 document, 2 tombstone; a tombstone has length 0)
 //! ```
 //!
-//! That is format 1, whose keys are PNUs. Format 2 (root ADR-0204) is the same layout for a lane
-//! whose document key is a PNU and a suffix (unit-price: the PNU and a building id): its header
-//! states `key_length`, every key is that long, and an entry is `key_length + 9` bytes. A pack
-//! whose keys are PNUs is always written as format 1, so the packs already served keep their bytes.
+//! The header states `key_length`; every key of one pack is that long, and an entry is
+//! `key_length + 9` bytes (root ADR-0204). A document section's key is its place id, the PNU of the
+//! Gold row it is of, then the lane's suffix (root ADR-0646 §6.3, `by_pnu_packs::place_key`); an
+//! index section's key is a PNU. The PNU-keyed format 1 is gone (PR 6): no reader of it is left.
 //!
 //! A document past what one request may copy is served as pages (root ADR-0325): its entry's
 //! member is page 1, pages 2.. follow it in the body, and the header's `pages` table names every
@@ -46,7 +46,6 @@ use crate::by_pnu_gateway_contract::section_pack_policy;
 
 /// Bytes before the header: magic, format version, reserved, header length, index length.
 pub const PREFIX_BYTES: usize = crate::by_pnu_gateway_contract::PACK_PREFIX_BYTES;
-const PNU_BYTES: usize = 19;
 /// Bytes after an entry's key: offset, length, state.
 const ENTRY_TAIL_BYTES: usize = 9;
 const STATE_DOCUMENT: u8 = 1;
@@ -65,7 +64,10 @@ pub struct PackHeader {
     pub generation: u64,
     /// The patch this pack belongs to; `None` for a base pack.
     pub patch: Option<u64>,
-    /// The legal dong (PNU prefix of the contract's `unit_prefix_length`) every entry is under.
+    /// The unit the pack is of.
+    ///
+    /// A document section's birth unit of its places, an index section's dong of its PNUs (the
+    /// contract's `unit_prefix_length`), or one part of either.
     pub unit: String,
     pub gold_table: String,
     pub gold_iceberg_snapshot_id: String,
@@ -76,15 +78,22 @@ pub struct PackHeader {
     pub index_length: u64,
     pub body_length: u64,
     pub body_sha256: String,
-    /// Bytes of every key of a format 2 pack (root ADR-0204); absent in format 1, whose keys are
-    /// 19-digit PNUs.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub key_length: Option<u64>,
+    /// Bytes of every key (root ADR-0204).
+    pub key_length: u64,
     /// The keys whose document is served as pages (root ADR-0325), each with every page's member
     /// length: the first is the entry's own member, the others follow it in the body in order.
     /// Absent from a pack where every document is whole, so such a pack keeps its bytes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pages: BTreeMap<String, Vec<u32>>,
+    /// The document keys whose PNU is no longer its place's newest code, with the day it ended.
+    ///
+    /// The day is the resolver's `place_code_until` (root ADR-0646 §6.3).
+    ///
+    /// A request for a code of the place that has no document of its own is answered by the place's
+    /// newest: a key not named here, else the latest of these. Absent where every key is its
+    /// place's newest code.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub superseded: BTreeMap<String, String>,
 }
 
 /// What the writer is told; the counts, lengths and checksum are the writer's to fill in.
@@ -109,7 +118,7 @@ pub enum EntryState {
 /// One index entry as read.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IndexEntry {
-    /// The entry's key: a PNU, or a PNU and its lane's suffix (root ADR-0204).
+    /// The entry's key: a place key (`by_pnu_packs::place_key`) or, in an index section, a PNU.
     pub pnu: String,
     pub offset: u32,
     pub length: u32,
@@ -122,6 +131,7 @@ pub struct PackWriter {
     entries: Vec<IndexEntry>,
     body: Vec<u8>,
     pages: BTreeMap<String, Vec<u32>>,
+    superseded: BTreeMap<String, String>,
 }
 
 impl PackWriter {
@@ -141,7 +151,26 @@ impl PackWriter {
             entries: Vec::new(),
             body: Vec::new(),
             pages: BTreeMap::new(),
+            superseded: BTreeMap::new(),
         })
+    }
+
+    /// Records that the document just pushed under `key` is of a code its place left on `until` (a `YYYY-MM-DD` day).
+    ///
+    /// [`PackHeader::superseded`].
+    ///
+    /// # Errors
+    /// Refuses a key that is not the last document pushed, and a day of another form.
+    pub fn supersede(&mut self, key: &str, until: &str) -> anyhow::Result<()> {
+        ensure!(
+            self.entries
+                .last()
+                .is_some_and(|entry| entry.pnu == key && entry.state == EntryState::Document),
+            "{key} is superseded only right after its document"
+        );
+        ensure!(is_day(until), "{key} names {until:?}, not a YYYY-MM-DD day");
+        self.superseded.insert(key.to_owned(), until.to_owned());
+        Ok(())
     }
 
     /// Appends `pnu`'s document, compressed alone.
@@ -236,14 +265,9 @@ impl PackWriter {
 
     fn check_next(&self, pnu: &str) -> anyhow::Result<()> {
         ensure!(
-            is_key(
-                pnu,
-                &self.identity.unit,
-                section_pack_policy()?.max_key_bytes
-            ),
-            "{pnu:?} is not a key of legal dong {}: its 19-digit PNU, then printable ASCII other \
-             than '/'",
-            self.identity.unit
+            is_key(pnu, section_pack_policy()?.max_key_bytes),
+            "{pnu:?} is not a pack key: printable ASCII other than '/', at most the contract's \
+             max_key_bytes"
         );
         if let Some(last) = self.entries.last() {
             ensure!(
@@ -275,15 +299,7 @@ impl PackWriter {
             policy.max_index_entries
         );
         let key_length = self.entries[0].pnu.len();
-        // A pack of PNU keys is format 1, byte for byte as before root ADR-0204.
-        let (version, header_key_length) = if key_length == PNU_BYTES {
-            (policy.format_version, None)
-        } else {
-            (
-                policy.wide_key_format_version,
-                Some(u64::try_from(key_length)?),
-            )
-        };
+        let version = policy.format_version;
         let mut index = Vec::with_capacity(self.entries.len() * (key_length + ENTRY_TAIL_BYTES));
         for entry in &self.entries {
             index.extend_from_slice(entry.pnu.as_bytes());
@@ -315,8 +331,9 @@ impl PackWriter {
             index_length: u64::try_from(index.len())?,
             body_length: u64::try_from(self.body.len())?,
             body_sha256: format!("{:x}", Sha256::digest(&self.body)),
-            key_length: header_key_length,
+            key_length: u64::try_from(key_length)?,
             pages: self.pages,
+            superseded: self.superseded,
         };
         let header = serde_json::to_vec(&header).context("failed to serialize a pack header")?;
         let head = PREFIX_BYTES + header.len() + index.len();
@@ -384,10 +401,9 @@ pub fn read_prefix(bytes: &[u8]) -> anyhow::Result<PackPrefix> {
     );
     let version = u16::from_le_bytes([bytes[8], bytes[9]]);
     ensure!(
-        version == policy.format_version || version == policy.wide_key_format_version,
-        "pack format version {version} is not the contract's {} or {}",
-        policy.format_version,
-        policy.wide_key_format_version
+        version == policy.format_version,
+        "pack format version {version} is not the contract's {}",
+        policy.format_version
     );
     ensure!(
         bytes[10] == 0 && bytes[11] == 0,
@@ -428,28 +444,15 @@ pub fn read_head(bytes: &[u8]) -> anyhow::Result<(PackHeader, Vec<IndexEntry>)> 
         "the pack header's format version disagrees with its prefix"
     );
     let policy = section_pack_policy()?;
-    // Format 1 keys are PNUs; format 2 states its key length (root ADR-0204).
-    let key_length = if prefix.format_version == policy.format_version {
-        ensure!(
-            header.key_length.is_none(),
-            "a format {} pack states a key length",
-            policy.format_version
-        );
-        PNU_BYTES
-    } else {
-        header
-            .key_length
-            .and_then(|length| usize::try_from(length).ok())
-            .filter(|length| (PNU_BYTES + 1..=policy.max_key_bytes).contains(length))
-            .with_context(|| {
-                format!(
-                    "a format {} pack states no key length between {} and {}",
-                    policy.wide_key_format_version,
-                    PNU_BYTES + 1,
-                    policy.max_key_bytes
-                )
-            })?
-    };
+    let key_length = usize::try_from(header.key_length)
+        .ok()
+        .filter(|length| (1..=policy.max_key_bytes).contains(length))
+        .with_context(|| {
+            format!(
+                "the pack states key length {}, not 1 to {}",
+                header.key_length, policy.max_key_bytes
+            )
+        })?;
     let entry_bytes = key_length + ENTRY_TAIL_BYTES;
     ensure!(
         prefix.index_length % entry_bytes == 0,
@@ -466,8 +469,8 @@ pub fn read_head(bytes: &[u8]) -> anyhow::Result<(PackHeader, Vec<IndexEntry>)> 
     for raw in bytes[header_end..prefix.head_length()].chunks_exact(entry_bytes) {
         let pnu = std::str::from_utf8(&raw[..key_length])
             .ok()
-            .filter(|key| is_key(key, &header.unit, policy.max_key_bytes))
-            .context("a pack index entry names no key of the pack's dong")?;
+            .filter(|key| is_key(key, policy.max_key_bytes))
+            .context("a pack index entry names no pack key")?;
         let tail = &raw[key_length..];
         let state = match tail[8] {
             STATE_DOCUMENT => EntryState::Document,
@@ -510,7 +513,26 @@ pub fn read_head(bytes: &[u8]) -> anyhow::Result<(PackHeader, Vec<IndexEntry>)> 
         "a base pack holds a tombstone"
     );
     check_pages(&header, &entries, policy)?;
+    for (key, until) in &header.superseded {
+        ensure!(
+            is_day(until)
+                && entries
+                    .binary_search_by(|entry| entry.pnu.as_str().cmp(key))
+                    .ok()
+                    .is_some_and(|position| entries[position].state == EntryState::Document),
+            "the pack header supersedes {key} on {until:?}, no document of its index on a day"
+        );
+    }
     Ok((header, entries))
+}
+
+/// A `YYYY-MM-DD` day, as the resolver writes `place_code_until`.
+fn is_day(value: &str) -> bool {
+    value.len() == 10
+        && value.bytes().enumerate().all(|(index, byte)| match index {
+            4 | 7 => byte == b'-',
+            _ => byte.is_ascii_digit(),
+        })
 }
 
 /// The header's pages table (root ADR-0325) names document entries only, each with 2 to
@@ -665,20 +687,11 @@ fn magic(policy: &crate::by_pnu_gateway_contract::SectionPackPolicy) -> anyhow::
     Ok(magic)
 }
 
-fn is_digits(raw: &str) -> bool {
-    !raw.is_empty() && raw.bytes().all(|byte| byte.is_ascii_digit())
-}
-
-/// A key of a pack of `unit`: the 19-digit PNU of its dong, then nothing (format 1) or a suffix of
-/// printable ASCII other than '/' (format 2, root ADR-0204), at most `max` bytes in all.
-fn is_key(key: &str, unit: &str, max: usize) -> bool {
-    key.len() <= max
-        && key.get(..PNU_BYTES).is_some_and(|pnu| {
-            is_digits(pnu) && pnu.starts_with(crate::r2_layout::by_pnu_packs::dong_of(unit))
-        })
+/// A pack key: printable ASCII other than '/', at most `max` bytes (root ADR-0204).
+fn is_key(key: &str, max: usize) -> bool {
+    (1..=max).contains(&key.len())
         && key
             .bytes()
-            .skip(PNU_BYTES)
             .all(|byte| byte.is_ascii_graphic() && byte != b'/')
 }
 

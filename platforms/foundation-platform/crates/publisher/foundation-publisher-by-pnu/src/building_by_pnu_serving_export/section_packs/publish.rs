@@ -438,7 +438,8 @@ async fn base(
         );
     }
     let by_section = packs_by_section(config.lane, summaries)?;
-    let contract = &config.lane.section_packs()?.sections;
+    let lane_packs = config.lane.section_packs()?;
+    let contract = &lane_packs.sections;
     let mut units: Option<BTreeSet<String>> = None;
     for (section, (generation, packs)) in &by_section {
         let documents: u64 = packs.iter().map(|pack| pack.documents).sum();
@@ -446,15 +447,18 @@ async fn base(
             documents == expected && packs.iter().all(|pack| pack.tombstones == 0),
             "section {section} holds {documents} documents but Gold holds {expected} rows"
         );
-        let these = packs
-            .iter()
-            .map(|pack| pack.unit.clone())
-            .collect::<BTreeSet<_>>();
-        ensure!(
-            units.as_ref().is_none_or(|units| *units == these),
-            "section {section} covers other legal dongs than the other sections"
-        );
-        units = Some(these);
+        // The `places` index is packed by PNU, the documents by place (root ADR-0646 §6.2).
+        if !lane_packs.is_index(section) {
+            let these = packs
+                .iter()
+                .map(|pack| pack.unit.clone())
+                .collect::<BTreeSet<_>>();
+            ensure!(
+                units.as_ref().is_none_or(|units| *units == these),
+                "section {section} covers other legal dongs than the other sections"
+            );
+            units = Some(these);
+        }
         let (generations, _) = store.list_pack_numbers(section).await?;
         ensure!(
             generations.last() == Some(generation),
@@ -566,6 +570,22 @@ async fn base(
                 // A whole generation is of the lane's table: after a takeover's switch the packs
                 // name the versions table, so the next bake patches it (root ADR-0564 §6).
                 gold_table(config.lane).clone_into(&mut next.gold_table);
+                // And of this release's pack format and sections: the switch from another format
+                // replaces every pack (root ADR-0646 §6.3 PR 6), and a section the contract added
+                // (the parcel lane's `places`) joins in contract order.
+                next.format_version = policy.format_version;
+                next.unit_prefix_length = policy.unit_prefix_length;
+                next.sections = contract
+                    .iter()
+                    .map(|name| {
+                        current
+                            .sections
+                            .iter()
+                            .find(|section| &section.name == name)
+                            .cloned()
+                            .map_or_else(|| section_state(name, 0), Ok)
+                    })
+                    .collect::<anyhow::Result<_>>()?;
             } else {
                 same_table(config.lane, current)?;
                 ensure!(
@@ -916,7 +936,9 @@ async fn patched(
         current.newest_patch()
     );
     let by_section = packs_by_section(config.lane, summaries)?;
+    let lane_packs = config.lane.section_packs()?;
     let mut units: Option<BTreeSet<String>> = None;
+    let mut index_units = BTreeMap::new();
     for section in &current.sections {
         let (generation, packs) = by_section.get(&section.name).with_context(|| {
             format!("no summary holds patch {patch} of section {}", section.name)
@@ -930,7 +952,12 @@ async fn patched(
         let mut documents = BTreeSet::new();
         let mut tombstones = 0_u64;
         for pack in packs {
-            documents.extend(pack.pnus.iter().cloned());
+            // A panel key names its Gold row's key after its unit and place (root ADR-0646 §6.3).
+            documents.extend(
+                pack.pnus
+                    .iter()
+                    .map(|key| by_pnu_packs::gold_key_of(key).to_owned()),
+            );
             tombstones += pack.tombstones;
         }
         let changed = upserts.union(&deletes).cloned().collect::<BTreeSet<_>>();
@@ -946,12 +973,16 @@ async fn patched(
             .iter()
             .map(|pack| pack.unit.clone())
             .collect::<BTreeSet<_>>();
-        ensure!(
-            units.as_ref().is_none_or(|units| *units == these),
-            "patch {patch} covers other legal dongs in section {}",
-            section.name
-        );
-        units = Some(these);
+        if lane_packs.is_index(&section.name) {
+            index_units.insert(section.name.clone(), these.into_iter().collect());
+        } else {
+            ensure!(
+                units.as_ref().is_none_or(|units| *units == these),
+                "patch {patch} covers other legal dongs in section {}",
+                section.name
+            );
+            units = Some(these);
+        }
         verify_packs(
             store,
             &section.name,
@@ -972,6 +1003,7 @@ async fn patched(
             upserted: u64::try_from(upserts.len())?,
             deleted: u64::try_from(deletes.len())?,
             units: units.unwrap_or_default().into_iter().collect(),
+            index_units,
             document_schema_version: (baked != current.document_schema_version)
                 .then(|| baked.to_owned()),
             document_schema_revision: manifest_publish::document_schema_revision(config.lane),

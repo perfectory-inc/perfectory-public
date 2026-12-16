@@ -46,7 +46,7 @@ use super::sections::{self, PackDocument, PackProvenance, Renderer};
 use super::takeover::{BasinReader, BasinServed, Explained, Takeover, TakeoverCheck};
 use super::{gate, read};
 use crate::by_pnu_gateway_contract::ByPnuLane;
-use crate::by_pnu_pack::{self, Pack, PackIdentity, PackWriter};
+use crate::by_pnu_pack;
 use crate::by_pnu_section_pack_manifest::SectionPacksState;
 use crate::by_pnu_serving_manifest::ServedManifest;
 use crate::by_pnu_serving_patch_export::{self as patch_export, PatchTarget};
@@ -67,6 +67,55 @@ pub const fn summary_schema_version(lane: ByPnuLane) -> &'static str {
 const DEFAULT_MAX_CONCURRENCY: usize = 16;
 /// How many differing PNUs a refusal names.
 const MAX_DIFFERING: usize = 20;
+
+/// What one pass of a run bakes (root ADR-0646 §6.3, PR 6).
+///
+/// The document sections, keyed by place and packed under each place's birth unit, or the parcel
+/// lane's `places` index, keyed by PNU and packed under each PNU's dong. A shard prefix holds the
+/// column each pass packs by, so no unit is written by two shards.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Pass {
+    Documents,
+    Index,
+}
+
+impl Pass {
+    /// The pass of `config`'s sections, which are all document sections or all index ones.
+    ///
+    /// # Errors
+    /// Refuses sections of both kinds: [`run`] bakes them as two passes.
+    pub(super) fn of(config: &BakeConfig) -> anyhow::Result<Self> {
+        let contract = config.lane.section_packs()?;
+        let index = config
+            .sections
+            .iter()
+            .filter(|section| contract.is_index(section))
+            .count();
+        ensure!(
+            index == 0 || index == config.sections.len(),
+            "one pass bakes document sections or the index, not both: {:?}",
+            config.sections
+        );
+        Ok(if index == 0 {
+            Self::Documents
+        } else {
+            Self::Index
+        })
+    }
+
+    /// The column a shard's prefix holds.
+    const fn shard_column(self) -> &'static str {
+        match self {
+            Self::Documents => "place_unit",
+            Self::Index => "pnu",
+        }
+    }
+}
+
+/// Each deleted key of a patch, with the unit and place key its document was packed under.
+///
+/// Read from the row versions the scan kept (the removal marker and the versions before it).
+pub(super) type Removed = BTreeMap<String, (String, String)>;
 
 #[derive(Clone, Debug)]
 pub struct BakeConfig {
@@ -91,6 +140,10 @@ pub struct BakeConfig {
 
 pub use super::dong_records::DongProgress;
 use super::dong_records::{read_dong_record, write_dong_record, DongIdentity, DongRecord};
+
+mod round_trip;
+use round_trip::entries;
+pub(super) use round_trip::{check_round_trip, lay_out_pack, Cut, LaidOut, UnitCheck};
 
 impl BakeConfig {
     fn from_env(lane: ByPnuLane) -> anyhow::Result<Self> {
@@ -257,6 +310,29 @@ pub struct WithheldDocument {
 }
 
 impl PackExportSummary {
+    /// Adds the `places` index pass of the same shard (root ADR-0646 §6.2).
+    ///
+    /// Its sections, packs, totals and parts, and what it read. The row counts, equality and switch
+    /// stay the document pass's: the index holds the same parcel rows as its documents, keyed by
+    /// PNU.
+    pub(super) fn add_index(&mut self, index: Self) {
+        self.sections.extend(index.sections);
+        self.section_generations.extend(index.section_generations);
+        self.totals.extend(index.totals);
+        self.packs.extend(index.packs);
+        self.packs
+            .sort_by(|a, b| (&a.section, &a.unit).cmp(&(&b.section, &b.unit)));
+        self.parts.extend(index.parts);
+        self.paged_documents += index.paged_documents;
+        self.withheld.extend(index.withheld);
+        if let (Some(read), Some(more)) = (self.read.as_mut(), index.read) {
+            read.data_files += more.data_files;
+            read.skipped_data_files += more.skipped_data_files;
+            read.bytes_read += more.bytes_read;
+        }
+        self.elapsed_seconds += index.elapsed_seconds;
+    }
+
     /// The generation `section` was written under.
     pub fn generation_of(&self, section: &str) -> u64 {
         self.section_generations
@@ -433,9 +509,39 @@ pub async fn run(lane: ByPnuLane, basin: Arc<dyn BasinReader>) -> anyhow::Result
             )
             .await?;
     }
-    let (rows, gold_record_count, shard_read) =
-        scan(&config, &renderer, &lakehouse, &snapshot, probe.as_ref()).await?;
+    // The parcel lane's `places` index is a pass of its own, sharded by PNU (`Pass`).
+    let contract = lane.section_packs()?;
+    let (index_sections, document_sections): (Vec<String>, Vec<String>) = config
+        .sections
+        .iter()
+        .cloned()
+        .partition(|section| contract.is_index(section));
     let provenance = snapshot_provenance(&snapshot);
+    if document_sections.is_empty() {
+        let mut summary = bake_index(
+            &config,
+            &store,
+            &provenance,
+            &renderer,
+            &lakehouse,
+            &snapshot,
+        )
+        .await?;
+        summary.gold_record_count =
+            Some(gate::gold_record_count(lane, &snapshot.snapshot_id.to_string(), None).await?);
+        write_summary(&config.summary_path, &summary)?;
+        return Ok(());
+    }
+    config.sections = document_sections;
+    let (rows, gold_record_count, shard_read, removed) = scan(
+        &config,
+        Pass::Documents,
+        &renderer,
+        &lakehouse,
+        &snapshot,
+        probe.as_ref(),
+    )
+    .await?;
     // Before anything is written: a refused probe leaves no pack behind.
     let expansion_probe = match &probe {
         Some(probe) => Some(
@@ -459,13 +565,29 @@ pub async fn run(lane: ByPnuLane, basin: Arc<dyn BasinReader>) -> anyhow::Result
         &store,
         &provenance,
         &rows,
+        &removed,
         &renderer,
         takeover.as_ref(),
     )
     .await?;
+    drop(rows);
     summary.gold_record_count = Some(gold_record_count);
     summary.expansion_probe = expansion_probe;
     summary.read = Some(shard_read);
+    if !index_sections.is_empty() {
+        let mut index_config = config.clone();
+        index_config.sections = index_sections;
+        let index = bake_index(
+            &index_config,
+            &store,
+            &provenance,
+            &renderer,
+            &lakehouse,
+            &snapshot,
+        )
+        .await?;
+        summary.add_index(index);
+    }
     write_summary(&config.summary_path, &summary)?;
     tracing::info!(
         generation = summary.generation,
@@ -493,19 +615,24 @@ fn snapshot_provenance(snapshot: &IcebergSnapshotManifestList) -> PackProvenance
 /// read.
 async fn scan(
     config: &BakeConfig,
+    pass: Pass,
     renderer: &Renderer,
     lakehouse: &TableReader,
     snapshot: &IcebergSnapshotManifestList,
     probe: Option<&Probe>,
-) -> anyhow::Result<(Vec<JsonMap<String, JsonValue>>, u64, ShardRead)> {
+) -> anyhow::Result<(Vec<JsonMap<String, JsonValue>>, u64, ShardRead, Removed)> {
     let rows = scan_snapshot_rows_kept(
         sections::gold_table(config.lane),
         lakehouse,
         snapshot,
         |row| scan_keeps(config, renderer, probe, row),
         Some(MAX_ROWS_PER_RUN),
-        // Only the data files whose PNU bounds can hold the shard are opened (root ADR-0164).
-        config.pnu_prefix.as_deref().map(KeptPrefix::pnu),
+        // Only the data files whose bounds of the pass's column can hold the shard are opened
+        // (root ADR-0164), and only the rows of the shard are kept.
+        config.pnu_prefix.as_deref().map(|prefix| KeptPrefix {
+            column: pass.shard_column(),
+            prefix,
+        }),
     )
     .await?;
     // The scheduled bake splits a shard on these words, as it does for the object export.
@@ -522,6 +649,10 @@ async fn scan(
         bytes_read: rows.read_file_bytes,
     };
     let gold = sections::gold_table(config.lane);
+    let removed = match (pass, &config.patch) {
+        (Pass::Documents, Some(patch)) => removed_addresses(renderer, &rows.rows, patch)?,
+        _ => Removed::new(),
+    };
     // A table of appended row versions holds every version of a kept key: the documents are of its
     // current rows, by the contract's one rule (root ADR-0564 §4), and its rows are the current rows
     // the catalog records for the snapshot. A key whose newest row is a removal marker has none.
@@ -544,7 +675,61 @@ async fn scan(
         .filter_map(|row| renderer.key(row).ok())
         .collect::<Vec<_>>();
     patch_export::refuse_live_deletes(config.patch.as_ref(), kept_keys.iter().map(String::as_str))?;
-    Ok((kept, live, read))
+    Ok((kept, live, read, removed))
+}
+
+/// Where each deleted key of the patch was packed.
+///
+/// The place of the row versions the scan kept of it (all of the shard's, the removal marker among
+/// them). A key of no placed version in the shard is another shard's, or was never packed by place;
+/// the run's count of tombstones against the change set's deletes (`plan::complete`) refuses a key
+/// no shard found.
+///
+/// # Errors
+/// Refuses a key whose versions were placed under two places: only a whole generation re-bakes it.
+fn removed_addresses(
+    renderer: &Renderer,
+    rows: &[JsonMap<String, JsonValue>],
+    patch: &PatchTarget,
+) -> anyhow::Result<Removed> {
+    let mut removed = Removed::new();
+    for row in rows {
+        let Ok(key) = renderer.key(row) else {
+            continue;
+        };
+        if !patch.deleted.contains(&key) {
+            continue;
+        }
+        let Ok(address) = renderer.address(row) else {
+            continue;
+        };
+        if let Some(earlier) = removed.insert(key.clone(), address.clone()) {
+            ensure!(
+                earlier == address,
+                "{key} was packed under two places, {earlier:?} and {address:?}; a whole generation \
+                 re-bakes it (root ADR-0646 §6.3)"
+            );
+        }
+    }
+    Ok(removed)
+}
+
+/// The `places` index pass of the parcel lane (root ADR-0646 §6.2).
+///
+/// The shard's PNUs, scanned by PNU, each keyed by itself under its dong.
+async fn bake_index(
+    config: &BakeConfig,
+    store: &ByPnuServingStore,
+    provenance: &PackProvenance,
+    renderer: &Renderer,
+    lakehouse: &TableReader,
+    snapshot: &IcebergSnapshotManifestList,
+) -> anyhow::Result<PackExportSummary> {
+    let (rows, _, read, removed) =
+        scan(config, Pass::Index, renderer, lakehouse, snapshot, None).await?;
+    let mut summary = bake(config, store, provenance, &rows, &removed, renderer, None).await?;
+    summary.read = Some(read);
+    Ok(summary)
 }
 
 /// Whether the scan keeps `row`. The change set and the delete list name the lane's keys (root
@@ -564,12 +749,10 @@ pub(super) fn scan_keeps(
     ) else {
         return true;
     };
-    patch_export::keeps(
-        &key,
-        config.pnu_prefix.as_deref(),
-        config.upserts.as_ref(),
-        config.patch.as_ref(),
-    ) || probe.is_some_and(|probe| probe.keeps(pnu))
+    // The shard is the scan's prefix of the pass's column (`Pass::shard_column`): a document's
+    // place may be born in another dong than its key's PNU.
+    patch_export::keeps(&key, None, config.upserts.as_ref(), config.patch.as_ref())
+        || probe.is_some_and(|probe| probe.keeps(pnu))
 }
 
 /// Where each baked section goes, and what a section re-baked alone is joined with.
@@ -740,6 +923,7 @@ struct Run<'a> {
     renderer: &'a Renderer,
     plan: &'a Plan,
     takeover: Option<&'a Takeover>,
+    pass: Pass,
 }
 
 /// Builds and writes the packs of the kept rows.
@@ -752,44 +936,46 @@ pub async fn bake(
     store: &ByPnuServingStore,
     provenance: &PackProvenance,
     rows: &[JsonMap<String, JsonValue>],
+    removed: &Removed,
     renderer: &Renderer,
     takeover: Option<&Takeover>,
 ) -> anyhow::Result<PackExportSummary> {
     let started = Instant::now();
+    let pass = Pass::of(config)?;
     // By key: a lane keyed narrower than a PNU (root ADR-0204) has several rows per PNU, and its
     // patch's upserts name keys.
-    let selected = select_rows_by(
-        rows,
-        config.upserts.as_ref(),
-        config.pnu_prefix.as_deref(),
-        |row| renderer.key(row),
-    )?;
-    // Rows are grouped by dong and turned into documents one dong at a time, inside the write
-    // job: a shard's documents are never all in memory beside its rows.
-    let mut units: BTreeMap<String, Vec<&JsonMap<String, JsonValue>>> = BTreeMap::new();
-    for row in &selected {
-        let pnu = row
-            .get("pnu")
-            .and_then(JsonValue::as_str)
-            .context("a Gold row is missing pnu")?;
-        units
-            .entry(by_pnu_packs::unit_of(pnu)?.to_owned())
-            .or_default()
-            .push(row);
-    }
-    let in_shard = |pnu_or_unit: &str| {
+    let selected = select_pass_rows(config, pass, rows, renderer)?;
+    let in_shard = |unit: &str| {
         config
             .pnu_prefix
             .as_deref()
-            .is_none_or(|prefix| pnu_or_unit.starts_with(prefix))
+            .is_none_or(|prefix| unit.starts_with(prefix))
     };
+    // Rows are grouped by unit and turned into documents one unit at a time, inside the write
+    // job: a shard's documents are never all in memory beside its rows.
+    let mut units: BTreeMap<String, Vec<&JsonMap<String, JsonValue>>> = BTreeMap::new();
+    for row in &selected {
+        let unit = match pass {
+            Pass::Documents => renderer.address(row)?.0,
+            Pass::Index => sections::places_entry(row)?.0,
+        };
+        ensure!(
+            in_shard(&unit),
+            "a row of unit {unit} was kept outside the shard {:?}",
+            config.pnu_prefix
+        );
+        units.entry(unit).or_default().push(row);
+    }
     let mut tombstones: BTreeMap<String, Vec<String>> = BTreeMap::new();
     if let Some(patch) = &config.patch {
-        for pnu in patch.deleted.iter().filter(|pnu| in_shard(pnu)) {
-            tombstones
-                .entry(by_pnu_packs::unit_of(pnu)?.to_owned())
-                .or_default()
-                .push(pnu.clone());
+        for key in &patch.deleted {
+            let address = match pass {
+                Pass::Documents => removed.get(key).cloned(),
+                Pass::Index => Some((by_pnu_packs::unit_of(key)?.to_owned(), key.clone())),
+            };
+            if let Some((unit, packed)) = address.filter(|(unit, _)| in_shard(unit)) {
+                tombstones.entry(unit).or_default().push(packed);
+            }
         }
     }
     let plan = plan(config, store, provenance).await?;
@@ -829,6 +1015,7 @@ pub async fn bake(
         renderer,
         plan: &plan,
         takeover,
+        pass,
     };
     // Futures are built in a loop, not in a `map` closure: a closure over borrowed rows makes
     // the command's future fail the higher-ranked `Send` check of the command table.
@@ -940,6 +1127,42 @@ pub async fn bake(
     })
 }
 
+/// The rows a pass packs.
+///
+/// The kept rows a patch names (each key once), every kept row of a base. A shard of places finds
+/// only the listed keys whose place is born in it; the others are another shard's, and the run's
+/// count against the change set (`plan::complete`) refuses a key no shard found. Every other shard
+/// holds each listed key of its prefix.
+fn select_pass_rows<'a>(
+    config: &BakeConfig,
+    pass: Pass,
+    rows: &'a [JsonMap<String, JsonValue>],
+    renderer: &Renderer,
+) -> anyhow::Result<Vec<&'a JsonMap<String, JsonValue>>> {
+    let (Pass::Documents, Some(_), Some(listed)) =
+        (pass, config.pnu_prefix.as_deref(), config.upserts.as_ref())
+    else {
+        return select_rows_by(
+            rows,
+            config.upserts.as_ref(),
+            config.pnu_prefix.as_deref(),
+            |row| renderer.key(row),
+        );
+    };
+    let (mut seen, mut selected) = (BTreeSet::new(), Vec::new());
+    for row in rows {
+        let key = renderer.key(row)?;
+        if listed.contains(&key) {
+            ensure!(
+                seen.insert(key.clone()),
+                "Gold snapshot carries more than one row for {key}"
+            );
+            selected.push(row);
+        }
+    }
+    Ok(selected)
+}
+
 /// Refuses to add packs to a directory that holds packs of another Gold snapshot.
 async fn refuse_a_foreign_generation(
     config: &BakeConfig,
@@ -967,66 +1190,6 @@ async fn refuse_a_foreign_generation(
     Ok(())
 }
 
-/// What one dong's packs were checked against before they were written.
-#[derive(Debug, Default)]
-pub(super) struct UnitCheck {
-    pub(super) compared: u64,
-    pub(super) equal: u64,
-    /// The first PNUs that did not answer as they must.
-    pub(super) differing: Vec<String>,
-    pub(super) candidates: Vec<String>,
-    /// Documents of the dong served as pages, and the ones withheld (root ADR-0325).
-    pub(super) paged: u64,
-    pub(super) withheld: Vec<WithheldDocument>,
-    /// The switch of a takeover: documents held to their served answer, every one equal but those
-    /// whose Gold row moved across catalogs (`takeover_explained`).
-    pub(super) takeover_compared: u64,
-    pub(super) takeover_explained: Explained,
-}
-
-impl UnitCheck {
-    fn tally(&mut self, pnu: &str, equal: bool) {
-        self.compared += 1;
-        if equal {
-            self.equal += 1;
-        } else if self.differing.len() < MAX_DIFFERING {
-            self.differing.push(pnu.to_owned());
-        }
-    }
-
-    /// Refuses a dong any of whose PNUs did not answer as it must.
-    ///
-    /// # Errors
-    /// Names the dong and the first differing PNUs.
-    pub(super) fn require_equal(&self, unit: &str) -> anyhow::Result<()> {
-        ensure!(
-            self.equal == self.compared,
-            "legal dong {unit}: {} of {} PNUs answer from the packs as they must; differing: {:?}. \
-             Nothing of this dong is written",
-            self.equal,
-            self.compared,
-            self.differing
-        );
-        Ok(())
-    }
-}
-
-/// One dong: its documents, every baked section's pack laid out and read back in memory, the
-/// gateway's answer joined from them (and from the served sections beside a section re-baked
-/// alone) and compared with the object documents (gate 가), then the packs written.
-/// One pack laid out for one unit of one dong: the section, the unit (the dong or one of its
-/// parts), the bytes, and the documents and deletes it holds.
-pub(super) struct LaidOut {
-    pub(super) section: String,
-    pub(super) unit: String,
-    pub(super) bytes: Vec<u8>,
-    pub(super) documents: Vec<PackDocument>,
-    pub(super) deleted: Vec<String>,
-}
-
-/// The dongs a base bake cut into parts, as `(section, (dong, count))`.
-pub(super) type Cut = Vec<(String, (String, u32))>;
-
 /// `write_unit`, or the record of the same dong an earlier run of this build finished
 /// (`DongProgress`); a dong it writes is recorded once its packs are written.
 async fn write_or_resume(
@@ -1051,7 +1214,10 @@ async fn write_or_resume(
         rows: u64::try_from(rows.len())?,
         deleted: u64::try_from(deleted.len())?,
     };
-    let path = progress.dir.join(format!("{dong}.json"));
+    let path = progress.dir.join(match run.pass {
+        Pass::Documents => format!("{dong}.json"),
+        Pass::Index => format!("{dong}.index.json"),
+    });
     if let Some(record) = read_dong_record(&path)?.filter(|record| record.identity == identity) {
         let check = UnitCheck {
             compared: record.compared,
@@ -1098,7 +1264,11 @@ async fn write_unit(
 ) -> anyhow::Result<(Vec<PackEntry>, UnitCheck, Cut)> {
     let documents = rows
         .iter()
-        .map(|row| run.renderer.render(run.provenance, row))
+        .map(|row| match run.pass {
+            Pass::Documents => run.renderer.placed(run.provenance, row),
+            Pass::Index => sections::places_entry(row),
+        })
+        .map(|placed| placed.map(|(_, document)| document))
         .collect::<anyhow::Result<Vec<_>>>()?;
     let patch = run.config.patch.as_ref().map(|patch| patch.patch);
     let mut laid_out = Vec::with_capacity(run.config.sections.len());
@@ -1195,7 +1365,10 @@ fn lay_out_parts(
     let mut laid_out = Vec::new();
     for part in 0..count {
         let unit = by_pnu_packs::part_unit(dong, part, count)?;
-        let mine = |pnu: &str| count <= 1 || by_pnu_packs::fnv1a32(pnu) % count == part;
+        // A place's keys stay in one part (`Parts::unit_of`): it hashes the key's anchor.
+        let mine = |key: &str| {
+            count <= 1 || by_pnu_packs::fnv1a32(by_pnu_packs::anchor_of(key)) % count == part
+        };
         let documents = documents
             .iter()
             .filter(|document| mine(&document.pnu))
@@ -1226,234 +1399,6 @@ fn lay_out_parts(
         });
     }
     Ok(laid_out)
-}
-
-pub(super) fn lay_out_pack(
-    config: &BakeConfig,
-    generation: u64,
-    provenance: &PackProvenance,
-    section: &str,
-    unit: &str,
-    documents: &[PackDocument],
-    deleted: &[String],
-) -> anyhow::Result<Vec<u8>> {
-    let mut writer = PackWriter::new(PackIdentity {
-        lane: config.lane.unit().to_owned(),
-        section: section.to_owned(),
-        generation,
-        patch: config.patch.as_ref().map(|patch| patch.patch),
-        unit: unit.to_owned(),
-        gold_table: provenance.table.clone(),
-        gold_iceberg_snapshot_id: provenance.iceberg_snapshot_id.clone(),
-    })?;
-    for (pnu, document) in entries(documents, deleted) {
-        match document {
-            Some(document) if document.more_pages.is_empty() => {
-                writer.push_document(pnu, &sections::fragment(document, section)?)?;
-            }
-            // A document past one request goes in as its pages (root ADR-0325).
-            Some(document) => {
-                let mut pages = vec![sections::fragment(document, section)?];
-                pages.extend(document.more_pages.iter().cloned());
-                writer.push_pages(pnu, &pages)?;
-            }
-            None => writer.push_tombstone(pnu)?,
-        }
-    }
-    writer.finish()
-}
-
-fn entries<'a>(
-    documents: &'a [PackDocument],
-    deleted: &'a [String],
-) -> Vec<(&'a str, Option<&'a PackDocument>)> {
-    let mut entries: Vec<(&str, Option<&PackDocument>)> = documents
-        .iter()
-        .map(|document| (document.pnu.as_str(), Some(document)))
-        .chain(deleted.iter().map(|pnu| (pnu.as_str(), None)))
-        .collect();
-    entries.sort_by(|a, b| a.0.cmp(b.0));
-    entries
-}
-
-/// Gate (가) on one dong, before anything is written.
-///
-/// - Every baked section's pack, read back from its bytes, holds exactly the fragment the
-///   document cuts; anything else is a format defect and stops the run.
-/// - The gateway's answer for every document, joined from the baked packs and the `served`
-///   sections beside them (a section re-baked alone), is compared byte for byte with the object
-///   document the same row renders; every other PNU the served sections answer must not answer
-///   as a document. Both are tallied in [`UnitCheck`], so `equal` is counted, not assumed.
-/// - Every delete answers as a tombstone.
-pub(super) fn check_round_trip(
-    lane: ByPnuLane,
-    laid_out: &[LaidOut],
-    served: &[read::SectionPacksOfUnit],
-    documents: &[PackDocument],
-    deleted: &[String],
-    patch: Option<u64>,
-    candidates_per_million: Option<u64>,
-) -> anyhow::Result<UnitCheck> {
-    let candidates_per_million = match candidates_per_million {
-        Some(rate) => rate,
-        None => {
-            crate::by_pnu_gateway_contract::section_pack_policy()?
-                .cutover_gate
-                .sample_candidates_per_million
-        }
-    };
-    let mut baked: Vec<read::SectionPacksOfUnit> = Vec::new();
-    for laid in laid_out {
-        let section = &laid.section;
-        let pack = Pack::read(&laid.bytes)?;
-        for document in &laid.documents {
-            let entry = pack.find(&document.pnu).with_context(|| {
-                format!("the {section} pack {} lost {}", laid.unit, document.pnu)
-            })?;
-            ensure!(
-                pack.document(entry)?.as_deref()
-                    == Some(sections::fragment(document, section)?.as_slice()),
-                "the {section} pack {} does not read back the fragment of {}",
-                laid.unit,
-                document.pnu
-            );
-            // Every page of a paged document reads back, and no other (root ADR-0325).
-            ensure!(
-                pack.page_count(entry) == 1 + document.more_pages.len(),
-                "the {section} pack {} holds {} pages of {}, not {}",
-                laid.unit,
-                pack.page_count(entry),
-                document.pnu,
-                1 + document.more_pages.len()
-            );
-            for (page, bytes) in (2..).zip(&document.more_pages) {
-                ensure!(
-                    pack.page(entry, page)?.as_ref() == Some(bytes),
-                    "the {section} pack {} does not read back page {page} of {}",
-                    laid.unit,
-                    document.pnu
-                );
-            }
-        }
-        ensure!(
-            pack.entries.len() == laid.documents.len() + laid.deleted.len(),
-            "the {section} pack {} holds {} entries for {} documents and {} deletes",
-            laid.unit,
-            pack.entries.len(),
-            laid.documents.len(),
-            laid.deleted.len()
-        );
-        let entry = match baked.iter_mut().find(|known| &known.name == section) {
-            Some(entry) => entry,
-            None => {
-                baked.push(read::SectionPacksOfUnit {
-                    name: section.clone(),
-                    patches: Vec::new(),
-                    bases: Vec::new(),
-                });
-                baked.last_mut().context("a section was just pushed")?
-            }
-        };
-        match patch {
-            Some(number) => entry.patches.push((number, pack)),
-            None => entry.bases.push(pack),
-        }
-    }
-    // Every document and delete is in exactly one unit of each baked section.
-    for section in &baked {
-        let held = section
-            .patches
-            .iter()
-            .map(|(_, pack)| pack)
-            .chain(section.bases.iter())
-            .map(|pack| pack.entries.len())
-            .sum::<usize>();
-        ensure!(
-            held == documents.len() + deleted.len(),
-            "the {} packs of this dong hold {held} entries for {} documents and {} deletes",
-            section.name,
-            documents.len(),
-            deleted.len()
-        );
-    }
-    // Contract order; a section neither baked here nor served beside them has no pack in this
-    // dong, and a document then cannot answer.
-    let mut joined = Vec::new();
-    for name in &lane.section_packs()?.sections {
-        joined.push(
-            baked
-                .iter()
-                .chain(served)
-                .find(|section| &section.name == name)
-                .cloned()
-                .unwrap_or_else(|| read::SectionPacksOfUnit {
-                    name: name.clone(),
-                    patches: Vec::new(),
-                    bases: Vec::new(),
-                }),
-        );
-    }
-    let packs = read::UnitPacks {
-        lane,
-        sections: joined,
-    };
-    let mut check = UnitCheck::default();
-    for document in documents {
-        let answer = match read::resolve(&packs, &document.pnu) {
-            // The bake reads back what it just wrote, under this release's schema.
-            Ok(read::Resolved::Document(fragments)) => read::joined_bytes(
-                lane,
-                &[crate::by_pnu_serving_manifest_publish::document_schema_version(lane)],
-                &fragments,
-            )
-            .ok(),
-            _ => None,
-        };
-        check.tally(
-            &document.pnu,
-            answer.as_deref() == Some(document.bytes.as_slice()),
-        );
-        if patch.is_none() && gate::is_sample_candidate_at(&document.pnu, candidates_per_million)? {
-            check.candidates.push(document.pnu.clone());
-        }
-    }
-    let rendered = documents
-        .iter()
-        .map(|document| document.pnu.as_str())
-        .chain(deleted.iter().map(String::as_str))
-        .collect::<BTreeSet<_>>();
-    let mut beside = BTreeSet::new();
-    for section in served {
-        for pack in section
-            .patches
-            .iter()
-            .map(|(_, pack)| pack)
-            .chain(section.bases.iter())
-        {
-            beside.extend(
-                pack.entries
-                    .iter()
-                    .map(|entry| entry.pnu.as_str())
-                    .filter(|pnu| !rendered.contains(pnu)),
-            );
-        }
-    }
-    for pnu in beside {
-        let answers = !matches!(
-            read::resolve(&packs, pnu),
-            Ok(read::Resolved::Tombstone | read::Resolved::Absent)
-        );
-        if answers {
-            check.tally(pnu, false);
-        }
-    }
-    for pnu in deleted {
-        ensure!(
-            matches!(read::resolve(&packs, pnu)?, read::Resolved::Tombstone),
-            "the packs do not answer {pnu} as deleted"
-        );
-    }
-    Ok(check)
 }
 
 async fn write_pack(run: &Run<'_>, laid: LaidOut) -> anyhow::Result<PackEntry> {

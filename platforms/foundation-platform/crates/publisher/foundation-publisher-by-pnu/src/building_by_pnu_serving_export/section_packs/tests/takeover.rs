@@ -60,6 +60,7 @@ impl Lane {
             &self.store,
             &pack_provenance(NEXT_SNAPSHOT),
             rows,
+            &std::collections::BTreeMap::new(),
             &Renderer::Building(ApprovedBuildingLinks::default()),
             Some(takeover),
         )

@@ -21,13 +21,20 @@ use serde_json::{Map as JsonMap, Value as JsonValue};
 
 use super::super::building_document::{self, BuildingByPnuDocument, BuildingByPnuPage, Served};
 use crate::building_link_evidence::ApprovedBuildingLinks;
-use crate::by_pnu_gateway_contract::{ByPnuLane, PackLane};
+use crate::by_pnu_gateway_contract::{ByPnuLane, PackLane, PLACES_SECTION};
 use crate::pack_lane_document;
 use crate::parcel_by_pnu_serving_export::parcel_document;
+use crate::r2_layout::by_pnu_packs;
 
 pub const DOCUMENTS: &str = "documents";
-/// Every section this file can cut.
+/// Every document section this file can cut.
 pub const KNOWN_SECTIONS: [&str; 1] = [DOCUMENTS];
+/// The place a Gold row's document is of, decided by the one resolver (root ADR-0646 §6.3).
+const PLACE_ID: &str = "place_id";
+/// The place's birth unit, decided with it (`place_id_join::fill_place_units`).
+const PLACE_UNIT: &str = "place_unit";
+/// The day the row's PNU stopped being its place's newest code; null while it is.
+const PLACE_CODE_UNTIL: &str = "place_code_until";
 
 /// Refuses a contract whose section list for `lane` is not exactly what this file cuts, with
 /// `documents` as the anchor: a section nobody bakes would 503 every request, and a section the
@@ -38,10 +45,21 @@ pub const KNOWN_SECTIONS: [&str; 1] = [DOCUMENTS];
 pub fn check_contract_sections(lane: ByPnuLane) -> anyhow::Result<()> {
     let packs = lane.section_packs()?;
     ensure!(
-        packs.sections.iter().map(String::as_str).eq(KNOWN_SECTIONS),
+        packs
+            .document_sections()
+            .map(String::as_str)
+            .eq(KNOWN_SECTIONS),
         "the contract's {} sections {:?} are not the sections the bake cuts {KNOWN_SECTIONS:?}",
         lane.unit(),
         packs.sections
+    );
+    // The alias door is the parcel lane's, baked from its rows (root ADR-0646 §6.2).
+    ensure!(
+        packs.index_sections.is_empty()
+            || (matches!(lane, ByPnuLane::Parcel) && packs.index_sections == [PLACES_SECTION]),
+        "only the parcel lane holds an index section, {PLACES_SECTION}; the contract's {} names {:?}",
+        lane.unit(),
+        packs.index_sections
     );
     ensure!(
         packs.anchor_section == DOCUMENTS,
@@ -67,6 +85,10 @@ pub struct PackDocument {
     pub more_pages: Vec<Vec<u8>>,
     /// Why the document is withheld (root ADR-0325 §4); `bytes` is then the page that says so.
     pub withheld: Option<String>,
+    /// The day the row's PNU stopped being its place's newest code (`place_code_until`, root ADR-0646 §6.3).
+    ///
+    /// `None` while it is the newest.
+    pub superseded: Option<String>,
 }
 
 impl PackDocument {
@@ -77,6 +99,7 @@ impl PackDocument {
             bytes,
             more_pages: Vec::new(),
             withheld: None,
+            superseded: None,
         }
     }
 }
@@ -132,6 +155,62 @@ impl Renderer {
         }
     }
 
+    /// Where a row's document is packed (root ADR-0646 §6.3, PR 6).
+    ///
+    /// Its place's birth unit and its place key ([`by_pnu_packs::place_key`]). The resolver decided
+    /// both at the Gold build; the bake only reads them, and refuses a row the resolver has not
+    /// placed.
+    ///
+    /// # Errors
+    /// Refuses a row without a place id of a UUID's length or a birth unit of the contract's
+    /// grammar, and what [`Self::key`] refuses.
+    pub(crate) fn address(
+        &self,
+        row: &JsonMap<String, JsonValue>,
+    ) -> anyhow::Result<(String, String)> {
+        let key = self.key(row)?;
+        let place = row
+            .get(PLACE_ID)
+            .and_then(JsonValue::as_str)
+            .filter(|place| place.len() == by_pnu_packs::PLACE_ID_CHARS)
+            .with_context(|| {
+                format!("{key} has no place id: the resolver placed no row of it (root ADR-0646)")
+            })?;
+        let unit = place_unit(row, &key)?;
+        let packed = by_pnu_packs::place_key(&unit, place, &key);
+        Ok((unit, packed))
+    }
+
+    /// A row's document as it is packed.
+    ///
+    /// [`Self::render`] under its place key, marked superseded when its PNU is no longer its
+    /// place's newest code, with the birth unit it goes under.
+    ///
+    /// # Errors
+    /// What [`Self::address`] and [`Self::render`] refuse, a document of another key than its
+    /// row's, and an end day that is not a day.
+    pub(crate) fn placed(
+        &self,
+        provenance: &PackProvenance,
+        row: &JsonMap<String, JsonValue>,
+    ) -> anyhow::Result<(String, PackDocument)> {
+        let (unit, key) = self.address(row)?;
+        let mut document = self.render(provenance, row)?;
+        ensure!(
+            by_pnu_packs::pnu_of(&key) == by_pnu_packs::pnu_of(&document.pnu)
+                && key.ends_with(document.pnu.as_str()),
+            "the document of {key} is rendered under {}",
+            document.pnu
+        );
+        document.pnu = key;
+        document.superseded = match row.get(PLACE_CODE_UNTIL) {
+            None | Some(JsonValue::Null) => None,
+            Some(JsonValue::String(day)) => Some(day.get(..10).unwrap_or(day).to_owned()),
+            Some(other) => anyhow::bail!("{} names place_code_until {other}", document.pnu),
+        };
+        Ok((unit, document))
+    }
+
     /// One row's served document, held to its lane's registered schema (root ADR-0336, 2026-12-15
     /// addendum): every document the bake writes passes here.
     ///
@@ -162,6 +241,7 @@ impl Renderer {
                             more_pages: pages.collect(),
                             pnu: document.pnu,
                             withheld: None,
+                            superseded: None,
                         }
                     }
                     Served::Withheld { page, reason } => PackDocument {
@@ -169,6 +249,7 @@ impl Renderer {
                         bytes: page,
                         more_pages: Vec::new(),
                         withheld: Some(reason),
+                        superseded: None,
                     },
                 })
             }
@@ -205,13 +286,52 @@ impl Renderer {
     }
 }
 
-/// The bytes one section holds for `document`: for `documents`, the served bytes themselves.
+/// A row's birth unit: a dong code of the contract's length, never a part.
+fn place_unit(row: &JsonMap<String, JsonValue>, key: &str) -> anyhow::Result<String> {
+    let unit = row
+        .get(PLACE_UNIT)
+        .and_then(JsonValue::as_str)
+        .filter(|unit| !unit.contains('-'))
+        .with_context(|| format!("{key} has no place unit: the resolver placed no row of it"))?;
+    by_pnu_packs::check_unit(unit)?;
+    Ok(unit.to_owned())
+}
+
+/// A parcel row's entry of the `places` index section (root ADR-0646 §6.2), with the dong it is packed under.
+///
+/// The row's PNU, keyed by itself, answering its place id and birth unit. A Worker that is asked
+/// for a PNU reads it first, then the place's documents under that unit.
+///
+/// # Errors
+/// Refuses a row without a PNU, a place id or a birth unit.
+pub fn places_entry(row: &JsonMap<String, JsonValue>) -> anyhow::Result<(String, PackDocument)> {
+    let pnu = row
+        .get("pnu")
+        .and_then(JsonValue::as_str)
+        .filter(|pnu| foundation_shared_kernel::pnu::is_pnu(pnu))
+        .context("a parcel row has no PNU")?;
+    let place = row
+        .get(PLACE_ID)
+        .and_then(JsonValue::as_str)
+        .filter(|place| place.len() == by_pnu_packs::PLACE_ID_CHARS)
+        .with_context(|| format!("{pnu} has no place id: the resolver placed no row of it"))?;
+    let unit = place_unit(row, pnu)?;
+    let bytes = serde_json::to_vec(&serde_json::json!({PLACE_ID: place, PLACE_UNIT: unit}))?;
+    Ok((
+        by_pnu_packs::unit_of(pnu)?.to_owned(),
+        PackDocument::whole(pnu.to_owned(), bytes),
+    ))
+}
+
+/// The bytes one section holds for `document`.
+///
+/// The served bytes themselves, of a document section or of the `places` index.
 ///
 /// # Errors
 /// Refuses a section this file does not cut.
 pub fn fragment(document: &PackDocument, section: &str) -> anyhow::Result<Vec<u8>> {
     ensure!(
-        section == DOCUMENTS,
+        section == DOCUMENTS || section == PLACES_SECTION,
         "a served document has no section {section:?}"
     );
     Ok(document.bytes.clone())

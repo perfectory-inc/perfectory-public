@@ -5,12 +5,14 @@
 //! the object document the same Gold row renders (`bake.rs`). A difference stops the bake. This
 //! command adds the bake summaries of one generation up: one Gold snapshot, every contract section,
 //! a base and no patch, and exactly the Gold row count compared. It reads files and the catalog's
-//! table metadata only, so the gate costs no R2 read.
+//! table metadata, and, for a lane other than the parcel lane, the parcel lane's `places` entry of
+//! each sampled PNU (root ADR-0646 §6.2).
 //!
 //! It also draws the live check's sample: the PNUs the bakes recorded as candidates (a seeded hash,
-//! `gate::is_sample_candidate`), the contract's `latency_sample_size` of them with the lowest rank.
-//! The probe (`latency.rs`) reads exactly those, and the publish holds both files to the same
-//! sample digest.
+//! `gate::is_sample_candidate`), the contract's `latency_sample_size` of them with the lowest rank,
+//! less those the Worker does not answer under their PNU (`answered_by_key`). The probe
+//! (`latency.rs`), the canary and the monitor read exactly those, and the publish holds both files
+//! to the same sample digest.
 //!
 //! The Gold row count every document is held to is the catalog's record of the summaries'
 //! snapshot (`gate::gold_record_count`); `PACK_EXPECTED_DOCUMENT_COUNT`, when an operator states
@@ -24,6 +26,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context};
+use futures_util::{stream, StreamExt as _};
 
 use super::bake::{summary_schema_version, PackExportSummary};
 use super::gate::{self, EqualityEvidence};
@@ -31,6 +34,7 @@ use super::publish;
 use crate::by_pnu_gateway_contract::{section_pack_policy, ByPnuLane};
 use crate::by_pnu_serving_store::{local_root, ByPnuServingStore};
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
+use crate::r2_layout::by_pnu_packs;
 use foundation_shared_kernel::settings;
 
 #[derive(Clone, Debug)]
@@ -76,6 +80,82 @@ impl EqualityConfig {
     }
 }
 
+/// The sampled keys the Worker answers under their own PNU, with their units (root ADR-0646 §6.2).
+///
+/// The sample gate (나), the canary and the monitor read. A request names a PNU, and the Worker of a
+/// lane other than the parcel lane finds its place through the parcel lane's served `places` index:
+/// a key whose PNU the index does not name, or names under another place, is answered otherwise
+/// (not found, or the place's document of another code), so it is left out of the sample. The
+/// parcel lane's own keys are its index's, baked from the same rows into the probed generation.
+///
+/// # Errors
+/// Refuses when the parcel lane's index cannot be read, and a sample none of whose keys it names.
+async fn answered_by_key(
+    lane: ByPnuLane,
+    keys: Vec<String>,
+    units: Vec<String>,
+    concurrency: usize,
+) -> anyhow::Result<(Vec<String>, Vec<String>)> {
+    if matches!(lane, ByPnuLane::Parcel) {
+        return Ok((keys, units));
+    }
+    let store = crate::by_pnu_serving_store::ByPnuServingStore::open(
+        ByPnuLane::Parcel,
+        &lane_output(lane)?,
+    )?;
+    let (bytes, _) = store.read_manifest().await?;
+    let state = crate::by_pnu_serving_manifest::ServedManifest::parse(ByPnuLane::Parcel, &bytes)?
+        .section_packs
+        .context("the parcel lane serves no section packs: no PNU finds its place")?;
+    let view = super::read::PackView::served(&store, ByPnuLane::Parcel, &state).await?;
+    let (store, view) = (&store, &view);
+    let placed = stream::iter(keys.iter().cloned())
+        .map(|key| async move {
+            let place = super::read::place_of(store, view, by_pnu_packs::pnu_of(&key)).await?;
+            anyhow::Ok(place.as_deref() == Some(by_pnu_packs::anchor_of(&key)))
+        })
+        .buffered(concurrency.max(1))
+        .collect::<Vec<_>>()
+        .await
+        .into_iter()
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    let mut kept = (Vec::new(), Vec::new());
+    for (index, key) in keys.into_iter().enumerate() {
+        if placed[index] {
+            if let Some(unit) = units.get(index) {
+                kept.1.push(unit.clone());
+            }
+            kept.0.push(key);
+        }
+    }
+    ensure!(
+        !kept.0.is_empty(),
+        "the parcel lane's places index names no PNU of the {} sample under its place",
+        lane.unit()
+    );
+    tracing::info!(
+        sampled = placed.len(),
+        answered_by_key = kept.0.len(),
+        lane = lane.unit(),
+        "the sample keeps the keys the Worker answers under their PNU"
+    );
+    Ok(kept)
+}
+
+/// The store configuration the lane's runs name.
+fn lane_output(
+    lane: ByPnuLane,
+) -> anyhow::Result<crate::industrial_complex_gold_profile_store::ProfileStoreConfig> {
+    let env =
+        |name: &str| -> anyhow::Result<Option<String>> { Ok(settings::one(&lane.env(name))?) };
+    crate::industrial_complex_gold_profile_store::ProfileStoreConfig::parse(
+        env("OUTPUT_STORAGE_DRIVER")?
+            .unwrap_or_else(|| "local".to_owned())
+            .as_str(),
+        crate::by_pnu_serving_store::local_root(env("OUTPUT_ROOT")?),
+    )
+}
+
 /// Every `*.json` file of `dir`, sorted.
 pub fn summary_paths(dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
     let mut paths = std::fs::read_dir(dir)
@@ -99,7 +179,17 @@ fn read_summary(path: &Path) -> anyhow::Result<PackExportSummary> {
 pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     super::sections::check_contract_sections(lane)?;
     let config = EqualityConfig::from_env(lane).await?;
-    let evidence = verify(&config)?;
+    let mut evidence = verify(&config)?;
+    let concurrency = section_pack_policy()?.cutover_gate.probe_concurrency;
+    (evidence.sample, evidence.sample_units) = answered_by_key(
+        lane,
+        std::mem::take(&mut evidence.sample),
+        std::mem::take(&mut evidence.sample_units),
+        concurrency,
+    )
+    .await?;
+    evidence.sample_sha256 = gate::sample_digest(&evidence.sample);
+    evidence.passed = evidence.verdict();
     write_evidence(&config.evidence_path, &evidence)?;
     tracing::info!(
         compared = evidence.compared,

@@ -1,5 +1,7 @@
 //! `inspect-<lane>-by-pnu-section-packs`: what the packs say about one PNU (root ADR-0147 §7).
 //!
+//! The PNU is named by its pack key (root ADR-0646 §6.3): a panel key leads with its place's birth
+//! unit and id, as the bake's summary and the parcel lane's `places` entry name it.
 //! Prints, as one JSON document on stdout: for every section, which pack answered (base or patch),
 //! the entry's state and the section's fragment; then the gateway's answer for the PNU and, when
 //! it is a document, the joined document. Reads the live manifest's `section_packs`, or with
@@ -51,7 +53,7 @@ pub async fn inspect(
     generation: Option<u64>,
 ) -> anyhow::Result<JsonValue> {
     let lane = store.lane();
-    by_pnu::check_key(lane, pnu)?;
+    by_pnu::check_key(lane, by_pnu_packs::gold_key_of(pnu))?;
     let (view, from, schemas) = match generation {
         // An unpublished generation is this release's bake: its schema.
         Some(generation) => (
@@ -93,7 +95,7 @@ pub(super) async fn inspect_unpublished(
     view: &PackView,
     generation: u64,
 ) -> anyhow::Result<JsonValue> {
-    by_pnu::check_key(store.lane(), pnu)?;
+    by_pnu::check_key(store.lane(), by_pnu_packs::gold_key_of(pnu))?;
     inspect_view(
         store,
         pnu,
@@ -113,7 +115,7 @@ pub async fn inspect_state(
     pnu: &str,
     state: &crate::by_pnu_section_pack_manifest::SectionPacksState,
 ) -> anyhow::Result<JsonValue> {
-    by_pnu::check_key(store.lane(), pnu)?;
+    by_pnu::check_key(store.lane(), by_pnu_packs::gold_key_of(pnu))?;
     let view = PackView::served(store, store.lane(), state).await?;
     inspect_view(
         store,

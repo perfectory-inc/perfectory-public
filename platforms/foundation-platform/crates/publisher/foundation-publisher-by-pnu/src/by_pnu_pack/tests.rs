@@ -4,6 +4,13 @@ const UNIT: &str = "9999900000";
 const PNU_A: &str = "9999900000100000000";
 const PNU_B: &str = "9999900000100010000";
 const PNU_C: &str = "9999900000200000000";
+const PLACE_ONE: &str = "99999999-9999-5999-9999-000000000001";
+const PLACE_TWO: &str = "99999999-9999-5999-9999-000000000002";
+
+/// A panel key of the dong (root ADR-0646 §6.3): the unit, a place, then a PNU.
+fn placed(place: &str, pnu: &str) -> String {
+    crate::r2_layout::by_pnu_packs::place_key(UNIT, place, pnu)
+}
 
 /// Where the golden packs live: beside the Worker's tests, which read the same files.
 pub fn golden_dir() -> anyhow::Result<std::path::PathBuf> {
@@ -55,11 +62,16 @@ fn identity(patch: Option<u64>) -> PackIdentity {
     }
 }
 
+/// A patch of two places: place one's code A (superseded), its code B deleted, place two's C.
 fn sample_patch() -> anyhow::Result<Vec<u8>> {
     let mut writer = PackWriter::new(identity(Some(2)))?;
-    writer.push_document(PNU_A, br#"[{"building_id":"a","floors":[]}]"#)?;
-    writer.push_tombstone(PNU_B)?;
-    writer.push_document(PNU_C, br#"[]"#)?;
+    writer.push_document(
+        &placed(PLACE_ONE, PNU_A),
+        br#"[{"building_id":"a","floors":[]}]"#,
+    )?;
+    writer.supersede(&placed(PLACE_ONE, PNU_A), "2025-01-01")?;
+    writer.push_tombstone(&placed(PLACE_ONE, PNU_B))?;
+    writer.push_document(&placed(PLACE_TWO, PNU_C), br#"[]"#)?;
     writer.finish()
 }
 
@@ -73,15 +85,28 @@ fn a_pack_reads_back_every_entry_by_binary_search() -> anyhow::Result<()> {
         (2, 1)
     );
     assert_eq!(pack.header.patch, Some(2));
-    let a = pack.find(PNU_A).context("A is in the index")?;
+    assert_eq!(pack.header.key_length, 65);
+    assert_eq!(
+        pack.header.superseded,
+        BTreeMap::from([(placed(PLACE_ONE, PNU_A), "2025-01-01".to_owned())])
+    );
+    let a = pack
+        .find(&placed(PLACE_ONE, PNU_A))
+        .context("A is in the index")?;
     assert_eq!(
         pack.document(a)?.as_deref(),
         Some(br#"[{"building_id":"a","floors":[]}]"#.as_slice())
     );
-    let b = pack.find(PNU_B).context("B is in the index")?;
+    let b = pack
+        .find(&placed(PLACE_ONE, PNU_B))
+        .context("B is in the index")?;
     assert_eq!(b.state, EntryState::Tombstone);
     assert_eq!(pack.document(b)?, None);
-    assert!(pack.find("9999900000300000000").is_none());
+    assert!(
+        pack.find(PNU_A).is_none(),
+        "a PNU alone is not a key of this pack"
+    );
+    assert!(pack.find(&placed(PLACE_TWO, PNU_A)).is_none());
     // The head alone (one range read) is enough to search.
     let head = read_prefix(&bytes)?.head_length();
     let (header, entries) = read_head(&bytes[..head])?;
@@ -96,7 +121,9 @@ fn a_pack_reads_back_every_entry_by_binary_search() -> anyhow::Result<()> {
 fn one_entry_is_one_standalone_gzip_member() -> anyhow::Result<()> {
     let bytes = sample_patch()?;
     let pack = Pack::read(&bytes)?;
-    let entry = pack.find(PNU_C).context("C is in the index")?;
+    let entry = pack
+        .find(&placed(PLACE_TWO, PNU_C))
+        .context("C is in the index")?;
     let start = read_prefix(&bytes)?.head_length() + usize::try_from(entry.offset)?;
     let member = &bytes[start..start + usize::try_from(entry.length)?];
     assert_eq!(&member[..2], &[0x1f, 0x8b]);
@@ -112,16 +139,53 @@ fn the_format_bytes_are_pinned() -> anyhow::Result<()> {
 #[test]
 fn the_writer_refuses_what_the_format_cannot_hold() -> anyhow::Result<()> {
     let mut writer = PackWriter::new(identity(None))?;
-    writer.push_document(PNU_B, b"{}")?;
-    assert!(writer.push_document(PNU_A, b"{}").is_err(), "out of order");
-    assert!(writer.push_document(PNU_B, b"{}").is_err(), "repeated");
+    writer.push_document(&placed(PLACE_ONE, PNU_B), b"{}")?;
     assert!(
-        writer.push_document("9999900001100000000", b"{}").is_err(),
-        "another dong"
+        writer
+            .push_document(&placed(PLACE_ONE, PNU_A), b"{}")
+            .is_err(),
+        "out of order"
     );
     assert!(
-        writer.push_tombstone(PNU_C).is_err(),
+        writer
+            .push_document(&placed(PLACE_ONE, PNU_B), b"{}")
+            .is_err(),
+        "repeated"
+    );
+    assert!(
+        writer.push_document(PNU_C, b"{}").is_err(),
+        "a key of another length"
+    );
+    assert!(
+        writer
+            .push_document(&format!("{UNIT}{PLACE_TWO}{PNU_A}/"), b"{}")
+            .is_err(),
+        "a slash"
+    );
+    assert!(
+        writer
+            .push_document(
+                &format!("{UNIT}{PLACE_TWO}{PNU_A}{}", "a".repeat(64)),
+                b"{}"
+            )
+            .is_err(),
+        "longer than max_key_bytes"
+    );
+    assert!(
+        writer.push_tombstone(&placed(PLACE_TWO, PNU_C)).is_err(),
         "a tombstone in a base pack"
+    );
+    assert!(
+        writer
+            .supersede(&placed(PLACE_ONE, PNU_A), "2025-01-01")
+            .is_err(),
+        "a key that is not the last document pushed"
+    );
+    assert!(
+        writer
+            .supersede(&placed(PLACE_ONE, PNU_B), "2025-1-1")
+            .is_err(),
+        "a day of another form"
     );
     assert!(
         PackWriter::new(identity(None))?.finish().is_err(),
@@ -225,96 +289,29 @@ fn the_reader_refuses_a_corrupt_pack() -> anyhow::Result<()> {
     let header_length = usize::try_from(u32::from_le_bytes([
         bytes[12], bytes[13], bytes[14], bytes[15],
     ]))?;
-    state[PREFIX_BYTES + header_length + 27] = 9;
+    // The first entry's state: after its 65-byte key, offset and length.
+    state[PREFIX_BYTES + header_length + 65 + 8] = 9;
     assert!(read_head(&state).is_err(), "an unknown entry state");
     Ok(())
 }
 
-/// A key of the wide format (root ADR-0204): the PNU, then a building id.
-fn wide(pnu: &str, building: char) -> String {
-    format!("{pnu}{}", building.to_string().repeat(36))
-}
-
-fn sample_wide_patch() -> anyhow::Result<Vec<u8>> {
-    let mut writer = PackWriter::new(identity(Some(2)))?;
-    writer.push_document(&wide(PNU_A, '0'), br#"{"units":[]}"#)?;
-    writer.push_document(&wide(PNU_A, 'a'), br#"{"units":[1]}"#)?;
-    writer.push_tombstone(&wide(PNU_B, 'b'))?;
-    writer.finish()
-}
-
+/// The parcel lane's `places` index (root ADR-0646 §6.2) is keyed by PNU.
+///
+/// A pack of 19-byte keys states that length as every pack states its own.
 #[test]
-fn a_pack_of_wide_keys_is_format_two_and_reads_back_by_key() -> anyhow::Result<()> {
-    let policy = crate::by_pnu_gateway_contract::section_pack_policy()?;
-    let bytes = sample_wide_patch()?;
+fn a_pack_of_pnu_keys_states_its_key_length() -> anyhow::Result<()> {
+    let mut writer = PackWriter::new(identity(None))?;
+    writer.push_document(PNU_A, br#"{"place_id":"a"}"#)?;
+    writer.push_document(PNU_C, br#"{"place_id":"c"}"#)?;
+    let bytes = writer.finish()?;
     let pack = Pack::read(&bytes)?;
-    assert_eq!(pack.header.format_version, policy.wide_key_format_version);
-    assert_eq!(pack.header.key_length, Some(55));
+    assert_eq!(pack.header.key_length, 19);
+    assert!(pack.header.superseded.is_empty());
+    assert!(!String::from_utf8_lossy(&bytes).contains("\"superseded\""));
     assert_eq!(
-        u16::from_le_bytes([bytes[8], bytes[9]]),
-        policy.wide_key_format_version
-    );
-    let a = pack
-        .find(&wide(PNU_A, 'a'))
-        .context("A's second building is in the index")?;
-    assert_eq!(
-        pack.document(a)?.as_deref(),
-        Some(br#"{"units":[1]}"#.as_slice())
-    );
-    assert_eq!(
-        pack.find(&wide(PNU_B, 'b')).map(|entry| entry.state),
-        Some(EntryState::Tombstone)
-    );
-    assert!(
-        pack.find(PNU_A).is_none(),
-        "a PNU alone is not a key of this pack"
-    );
-    let head = read_prefix(&bytes)?.head_length();
-    assert_eq!(read_head(&bytes[..head])?.1, pack.entries);
-    // A pack of PNU keys is still format 1, without a key length: the served packs keep their bytes.
-    let narrow = Pack::read(&sample_patch()?)?;
-    assert_eq!(narrow.header.format_version, policy.format_version);
-    assert_eq!(narrow.header.key_length, None);
-    Ok(())
-}
-
-#[test]
-fn the_wide_format_bytes_are_pinned() -> anyhow::Result<()> {
-    assert_golden("format-wide-key.golden.pack", &sample_wide_patch()?)
-}
-
-#[test]
-fn a_wide_key_is_one_length_a_pnu_of_the_dong_and_no_slash() -> anyhow::Result<()> {
-    let mut writer = PackWriter::new(identity(None))?;
-    writer.push_document(&wide(PNU_A, 'a'), b"{}")?;
-    assert!(
-        writer.push_document(&format!("{PNU_B}x"), b"{}").is_err(),
-        "a key of another length"
-    );
-    assert!(
-        writer.push_document(PNU_B, b"{}").is_err(),
-        "a PNU key beside wide ones"
-    );
-    let mut writer = PackWriter::new(identity(None))?;
-    assert!(
-        writer.push_document(&format!("{PNU_A}a/b"), b"{}").is_err(),
-        "a slash"
-    );
-    assert!(
-        writer.push_document(&format!("{PNU_A}a b"), b"{}").is_err(),
-        "a space"
-    );
-    assert!(
-        writer
-            .push_document(&format!("{PNU_A}{}", "a".repeat(64)), b"{}")
-            .is_err(),
-        "longer than max_key_bytes"
-    );
-    assert!(
-        writer
-            .push_document(&wide("9999900001100000000", 'a'), b"{}")
-            .is_err(),
-        "another dong"
+        pack.document(pack.find(PNU_C).context("C is in the index")?)?
+            .as_deref(),
+        Some(br#"{"place_id":"c"}"#.as_slice())
     );
     Ok(())
 }
@@ -465,16 +462,37 @@ fn a_pages_table_that_does_not_describe_the_body_is_refused() -> anyhow::Result<
     Ok(())
 }
 
+/// The header's key length and superseded table must describe the index.
+///
+/// A pack that claims another key length, or supersedes a key it holds no document of, is refused.
 #[test]
-fn the_reader_holds_the_version_and_the_key_length_together() -> anyhow::Result<()> {
-    let policy = crate::by_pnu_gateway_contract::section_pack_policy()?;
-    // A wide pack that claims format 1 would be read with 28-byte entries: refused.
-    let mut claims_one = sample_wide_patch()?;
-    claims_one[8..10].copy_from_slice(&policy.format_version.to_le_bytes());
-    assert!(Pack::read(&claims_one).is_err());
-    // A PNU pack that claims format 2 states no key length: refused.
-    let mut claims_two = sample_patch()?;
-    claims_two[8..10].copy_from_slice(&policy.wide_key_format_version.to_le_bytes());
-    assert!(Pack::read(&claims_two).is_err());
+fn the_reader_holds_the_header_to_its_index() -> anyhow::Result<()> {
+    let bytes = sample_patch()?;
+    let (header, _) = read_head(&bytes)?;
+    let rewrite = |changed: &PackHeader| -> anyhow::Result<Vec<u8>> {
+        let json = serde_json::to_vec(changed)?;
+        let prefix = read_prefix(&bytes)?;
+        let mut out = bytes[..PREFIX_BYTES].to_vec();
+        out[12..16].copy_from_slice(&u32::try_from(json.len())?.to_le_bytes());
+        out.extend_from_slice(&json);
+        out.extend_from_slice(&bytes[PREFIX_BYTES + prefix.header_length..]);
+        Ok(out)
+    };
+    read_head(&rewrite(&header)?)?;
+    let mut length = header.clone();
+    length.key_length = 19;
+    assert!(read_head(&rewrite(&length)?).is_err(), "another key length");
+    let mut tombstone = header.clone();
+    tombstone
+        .superseded
+        .insert(placed(PLACE_ONE, PNU_B), "2025-01-01".to_owned());
+    assert!(
+        read_head(&rewrite(&tombstone)?).is_err(),
+        "a superseded tombstone"
+    );
+    let mut day = header.clone();
+    day.superseded
+        .insert(placed(PLACE_ONE, PNU_A), "yesterday".to_owned());
+    assert!(read_head(&rewrite(&day)?).is_err(), "no day");
     Ok(())
 }

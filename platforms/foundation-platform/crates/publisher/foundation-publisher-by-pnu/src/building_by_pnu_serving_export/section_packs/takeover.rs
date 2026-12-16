@@ -304,9 +304,24 @@ impl Takeover {
         is_patch: bool,
         store: &ByPnuServingStore,
     ) -> anyhow::Result<Option<Self>> {
-        let Some(state) = served.filter(|state| state.gold_table != table) else {
+        let Some(state) = served else {
             return Ok(None);
         };
+        if state.is_other_format()? {
+            // Packs of the format this release deleted cannot be read: the whole generation is
+            // held to nothing served, and the first 시도 baked alone is the check that judges it
+            // (root ADR-0646 §6.3 PR 6).
+            ensure!(
+                !is_patch,
+                "the lane's packs are of pack format {}, and a patch cannot go over them: the switch \
+                 bakes a whole generation (root ADR-0646 §6.3 PR 6)",
+                state.format_version
+            );
+            return Ok(None);
+        }
+        if state.gold_table == table {
+            return Ok(None);
+        }
         ensure!(
             !is_patch,
             "the lane's packs were baked from {}, and a patch of {table} cannot go over them: no \

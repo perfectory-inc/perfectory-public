@@ -6,6 +6,7 @@ import connectionContract from "../../../config/r2-connections.contract.json";
 import { LANES, resolveLane } from "../src/lane";
 import { subjectOfLane } from "../src/schemas";
 import { startGateway } from "./miniflare";
+import { placesKey, placesPack } from "./places";
 
 // A lane written as a host and a kind (root ADR-0193 §4) is served by its host's Worker under its
 // own paths: its own manifest, pack root, capabilities and edge copies. The pack bytes are the
@@ -46,7 +47,14 @@ function manifest(unit: string, withPacks: boolean): string {
             gold_table: "gold.synthetic",
             reflected_gold_iceberg_snapshot_id: "999990000000000001",
             document_count: 2,
-            sections: [{ name: "documents", generation: 1, gold_iceberg_snapshot_id: "999990000000000001", document_count: 2, pack_count: 1, patch_floor: 0 }],
+            sections: (unit === "parcel-by-pnu" ? PARCEL.section_packs.sections : ["documents"]).map((name) => ({
+              name,
+              generation: 1,
+              gold_iceberg_snapshot_id: "999990000000000001",
+              document_count: 2,
+              pack_count: 1,
+              patch_floor: 0,
+            })),
             patches: [],
           },
         }
@@ -71,6 +79,13 @@ describe("a kind lane on the parcel host (root ADR-0193 §4)", () => {
     await (await runtime.getR2Bucket(PARCEL.r2_binding)).put(key, body);
   }
 
+  /// The parcel lane's served place index, which a kind lane finds a PNU's place in (root ADR-0646
+  /// §6.2); the parcel lane serves no document here.
+  async function places(): Promise<void> {
+    await put(PARCEL.object_key.manifest_object, manifest("parcel-by-pnu", true));
+    await put(placesKey(UNIT), placesPack([PNU]));
+  }
+
   const pack = async () => new Uint8Array(await readFile(new URL("g1-documents.pack", fixtures)));
   const packKey = (root: string) => `${root}/documents/g1/${UNIT}${PACK_POLICY.suffix}`;
   const read = (prefix: string) =>
@@ -91,14 +106,16 @@ describe("a kind lane on the parcel host (root ADR-0193 §4)", () => {
   it("serves the zoning lane from its own manifest and pack root, beside the parcel lane", async () => {
     expect(ZONING).toBeDefined();
     runtime = await start();
+    await places();
     await put(ZONING!.manifestObject, manifest("parcel-zoning-by-pnu", true));
     await put(packKey(ZONING!.packRoot), await pack());
     const documents = JSON.parse(await readFile(new URL("documents.json", fixtures), "utf8")) as { base: Record<string, string> };
     const answer = await read(ZONING!.prefix);
     expect(answer.status).toBe(200);
     expect(await answer.text()).toBe(documents.base[PNU]);
-    // The parcel lane has published nothing here: its own path is an outage, not the zoning answer.
-    expect((await read(PARCEL.request_path.prefix)).status).toBe(503);
+    // The parcel lane serves only its place index here: its own path holds no document, never the
+    // zoning answer.
+    expect((await read(PARCEL.request_path.prefix)).status).toBe(404);
     const capabilities = await runtime.dispatchFetch(`https://catalog.example.test${ZONING!.capabilities}`);
     expect(((await capabilities.json()) as { unit: string }).unit).toBe("parcel-zoning-by-pnu");
   });
@@ -107,6 +124,7 @@ describe("a kind lane on the parcel host (root ADR-0193 §4)", () => {
     // 2026-10-13: the zoning lane's first gate (b) read its preview 10,000 times and got 503 each
     // time; the preview read the (absent) manifest before it looked at the generation it was asked.
     runtime = await start(true);
+    await places();
     await put(packKey(ZONING!.packRoot), await pack());
     const documents = JSON.parse(await readFile(new URL("documents.json", fixtures), "utf8")) as { base: Record<string, string> };
     const preview = await runtime.dispatchFetch(`https://catalog.example.test${ZONING!.prefix}${PNU}?packs=g1`, {
@@ -119,6 +137,7 @@ describe("a kind lane on the parcel host (root ADR-0193 §4)", () => {
     await runtime.dispose();
     // A version that is not a preview never serves a named generation the manifest does not name.
     runtime = await start(false);
+    await places();
     await put(packKey(ZONING!.packRoot), await pack());
     const live = await runtime.dispatchFetch(`https://catalog.example.test${ZONING!.prefix}${PNU}?packs=g1`);
     expect([404, 503]).toContain(live.status);
@@ -128,6 +147,7 @@ describe("a kind lane on the parcel host (root ADR-0193 §4)", () => {
     // 2026-10-13: gate (b) timed the zoning lane's R2 reads against the parcel preview's answers,
     // 9,502 of 9,505 of them edge copies an earlier probe run had left.
     runtime = await start(true);
+    await places();
     await put(packKey(ZONING!.packRoot), await pack());
     const source = async (query: string) => {
       const response = await runtime!.dispatchFetch(`https://catalog.example.test${ZONING!.prefix}${PNU}${query}`, {
@@ -153,6 +173,7 @@ describe("a kind lane on the parcel host (root ADR-0193 §4)", () => {
     await put(PARCEL.object_key.manifest_object, manifest("parcel-by-pnu", true));
     await put(ZONING!.manifestObject, manifest("parcel-zoning-by-pnu", true));
     await put(packKey(PARCEL.section_packs.root), await pack());
+    await put(placesKey(UNIT), placesPack([PNU]));
     expect((await read(PARCEL.request_path.prefix)).status).toBe(200);
     expect((await read(PARCEL.request_path.prefix)).status).toBe(200);
     expect((await read(ZONING!.prefix)).status).toBe(404);

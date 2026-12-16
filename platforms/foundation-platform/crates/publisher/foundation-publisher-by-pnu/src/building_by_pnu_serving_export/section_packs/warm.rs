@@ -88,7 +88,12 @@ pub async fn served_keys(
                 .unit;
             keys.insert(key_of_unit(&unit, &parts)?);
         }
-        for dong in state.patches.iter().flat_map(|patch| &patch.units) {
+        for dong in state.patches.iter().flat_map(|patch| {
+            patch
+                .units
+                .iter()
+                .chain(patch.index_units.values().flatten())
+        }) {
             for unit in parts.units_of_dong(dong)? {
                 keys.insert(key_of_unit(&unit, &parts)?);
             }

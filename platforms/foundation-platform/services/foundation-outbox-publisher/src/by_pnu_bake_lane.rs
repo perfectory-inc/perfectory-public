@@ -230,7 +230,7 @@ impl Lane {
         if let Some(first) = &first {
             self.log(&format!(
                 "the takeover from {} bakes {first:?} alone first; its first_sido_held check judges it, and the run after it bakes the rest and publishes (W129)",
-                served.served_gold_table.as_deref().unwrap_or("-")
+                served.switched_from()
             ));
         }
         let prefixes = first.as_deref().unwrap_or(&self.prefixes);

@@ -73,6 +73,11 @@ pub struct LaneState {
 pub struct PackLaneState {
     /// The Gold table the packs were baked from; a takeover's switch moves it (root ADR-0564 §6).
     gold_table: String,
+    /// The packs are of another pack format than the contract's.
+    ///
+    /// The run bakes a whole generation as a takeover's switch does
+    /// (`SectionPacksState::is_other_format`).
+    format_switch: bool,
     reflected_gold_iceberg_snapshot_id: String,
     /// The document schema the base generation was baked under.
     document_schema_version: String,
@@ -271,6 +276,7 @@ async fn pack_lane_state(
         .unwrap_or(0);
     Ok(PackLaneState {
         gold_table: packs.gold_table.clone(),
+        format_switch: packs.is_other_format()?,
         reflected_gold_iceberg_snapshot_id: packs.reflected_gold_iceberg_snapshot_id.clone(),
         document_schema_version: packs.document_schema_version.clone(),
         newest_document_schema_version: packs.newest_document_schema_version().to_owned(),

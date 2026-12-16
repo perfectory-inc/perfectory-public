@@ -41,6 +41,8 @@ pub(super) struct Served {
     pub(super) served_gold_table: Option<String>,
     /// The table the lane bakes now.
     pub(super) lane_gold_table: String,
+    /// The packs are of another pack format than the contract's (root ADR-0646 §6.3 PR 6).
+    pub(super) format_switch: bool,
     pub(super) max_patches: u64,
     pub(super) max_ratio: f64,
     pub(super) max_delta_fraction: f64,
@@ -177,6 +179,7 @@ pub(super) fn served(state: &Value) -> anyhow::Result<LaneState> {
             .as_str()
             .context("the lane state names no Gold table")?
             .to_owned(),
+        format_switch: packs["format_switch"].as_bool().unwrap_or(false),
         max_patches: count(policy, "max_patches")?,
         max_ratio: policy["max_cumulative_change_ratio"]
             .as_f64()
@@ -203,12 +206,27 @@ fn revisions(export: Option<u64>, served: &Value) -> Option<String> {
 }
 
 impl Served {
-    /// Whether the packs were baked from another table than the lane bakes now (a takeover, root
-    /// ADR-0564 §6).
+    /// Whether the packs are of another table or another pack format than the lane bakes now.
+    ///
+    /// Another table is a takeover (root ADR-0564 §6); another format is root ADR-0646 §6.3 PR 6.
+    ///
+    /// Both are switched by one whole generation, its first 시도 alone first.
     pub(super) fn takeover(&self) -> bool {
+        self.format_switch
+            || self
+                .served_gold_table
+                .as_ref()
+                .is_some_and(|served| served != &self.lane_gold_table)
+    }
+
+    /// What the switch is from, for the run's log: the served table, or the served pack format.
+    pub(super) fn switched_from(&self) -> String {
+        if self.format_switch {
+            return "the served pack format".to_owned();
+        }
         self.served_gold_table
-            .as_ref()
-            .is_some_and(|served| served != &self.lane_gold_table)
+            .clone()
+            .unwrap_or_else(|| "-".to_owned())
     }
 
     /// The revision the change set records for a document whose schema grew or was revised; none
@@ -257,6 +275,12 @@ pub(super) fn full_before_change_set(
         return Some(format!(
             "finishing the full bake pinned to Gold snapshot {pinned} (Gold is now at {gold_now}); the next run patches it forward (root ADR-0310)"
         ));
+    }
+    if served.format_switch {
+        return Some(
+            "the served packs are of another pack format than the contract's (root ADR-0646 §6.3 PR 6)"
+                .to_owned(),
+        );
     }
     if served.takeover() {
         return Some(format!(

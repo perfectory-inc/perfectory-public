@@ -103,10 +103,9 @@ pub(super) async fn run(
         if changed.is_some_and(|changed| changed.contains(&key)) {
             continue;
         }
-        by_dong
-            .entry(by_pnu_packs::unit_of(pnu)?.to_owned())
-            .or_default()
-            .push(renderer.render(provenance, row)?);
+        // Under its place key, in its place's birth unit, as the bake packs it (root ADR-0646 §6.3).
+        let (unit, document) = renderer.placed(provenance, row)?;
+        by_dong.entry(unit).or_default().push(document);
     }
     let view = PackView::served(store, lane, &probe.state).await?;
     // Served answers are read as every reader reads them: under the recorded versions and the

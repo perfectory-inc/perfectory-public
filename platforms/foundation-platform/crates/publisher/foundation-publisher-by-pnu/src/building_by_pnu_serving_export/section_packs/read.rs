@@ -59,7 +59,7 @@ impl PackView {
                 generation: section.generation,
                 patches: state
                     .patches_of(section)
-                    .map(|patch| (patch.patch, patch.units.clone()))
+                    .map(|patch| (patch.patch, patch.units_of(&section.name).to_vec()))
                     .collect(),
                 parts,
             });
@@ -240,6 +240,58 @@ pub(super) async fn read_pack(store: &ByPnuServingStore, key: &str) -> anyhow::R
     Pack::read(&bytes).with_context(|| format!("{key} is not a readable section pack"))
 }
 
+/// The place the parcel lane's `places` index (root ADR-0646 §6.2) names for `pnu`.
+///
+/// `view` is a view of the parcel lane; the entry is read as the Worker reads it before any
+/// document.
+///
+/// `None` when no live entry names the PNU.
+///
+/// # Errors
+/// Refuses a view without the index, and a pack or entry that does not read.
+pub async fn place_of(
+    store: &ByPnuServingStore,
+    view: &PackView,
+    pnu: &str,
+) -> anyhow::Result<Option<String>> {
+    use crate::by_pnu_gateway_contract::PLACES_SECTION;
+    let section = view
+        .sections
+        .iter()
+        .find(|section| section.name == PLACES_SECTION)
+        .with_context(|| {
+            format!(
+                "the {} packs hold no {PLACES_SECTION} index",
+                view.lane.unit()
+            )
+        })?;
+    let unit = section.parts.unit_of(pnu)?;
+    let base = by_pnu_packs::pack_key(view.lane, &section.name, section.generation, None, &unit)?;
+    let in_base = store.exists(&base).await?;
+    let index = PackView {
+        lane: view.lane,
+        sections: vec![section.clone()],
+    };
+    let packs = load_unit(
+        store,
+        &index,
+        by_pnu_packs::unit_of(pnu)?,
+        &|_, candidate| in_base && candidate == unit,
+    )
+    .await?;
+    let Some(of_unit) = packs.sections.first() else {
+        return Ok(None);
+    };
+    Ok(match find(of_unit, pnu)? {
+        Found::Document { bytes, .. } => serde_json::from_slice::<serde_json::Value>(&bytes)
+            .with_context(|| format!("the {PLACES_SECTION} entry of {pnu} is not JSON"))?
+            .get("place_id")
+            .and_then(serde_json::Value::as_str)
+            .map(ToOwned::to_owned),
+        Found::Tombstone { .. } | Found::Absent => None,
+    })
+}
+
 /// One section's entry for `pnu`.
 ///
 /// # Errors
@@ -276,9 +328,15 @@ pub fn find(section: &SectionPacksOfUnit, pnu: &str) -> anyhow::Result<Found> {
 /// # Errors
 /// Refuses sections that disagree with the anchor.
 pub fn resolve(packs: &UnitPacks, pnu: &str) -> anyhow::Result<Resolved> {
-    let anchor = &packs.lane.section_packs()?.anchor_section;
+    let contract = packs.lane.section_packs()?;
+    let anchor = &contract.anchor_section;
     let mut found = Vec::with_capacity(packs.sections.len());
-    for section in &packs.sections {
+    // An index section is keyed by a PNU and never part of a document (root ADR-0646 §6.2).
+    for section in packs
+        .sections
+        .iter()
+        .filter(|section| !contract.is_index(&section.name))
+    {
         found.push((section.name.clone(), find(section, pnu)?));
     }
     let anchor_found = found

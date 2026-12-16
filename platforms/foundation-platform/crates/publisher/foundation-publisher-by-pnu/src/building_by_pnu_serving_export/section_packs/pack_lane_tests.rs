@@ -44,7 +44,25 @@ fn row(pnu: &str, building: &str, price: u64) -> JsonMap<String, JsonValue> {
         ("row_digest".to_owned(), json!("a".repeat(64))),
         ("source_snapshot_id".to_owned(), json!("synthetic")),
         ("published_at_utc".to_owned(), json!("2099-01-01T00:00:00Z")),
+        // The resolver's columns (root ADR-0646 §6.3): the PNU's own place, of its dong.
+        ("place_id".to_owned(), json!(place_of(pnu))),
+        ("place_unit".to_owned(), json!(&pnu[..10])),
+        ("place_code_until".to_owned(), JsonValue::Null),
     ])
+}
+
+/// The synthetic place of a test PNU, named by its last 12 digits.
+fn place_of(pnu: &str) -> String {
+    format!("99999999-9999-5999-9999-{}", &pnu[7..])
+}
+
+/// The pack key of a PNU's document of `building`: its dong, its place, then the Gold key.
+fn key_of(pnu: &str, building: &str) -> String {
+    crate::r2_layout::by_pnu_packs::place_key(
+        &pnu[..10],
+        &place_of(pnu),
+        &format!("{pnu}{building}"),
+    )
 }
 
 struct Work {
@@ -248,9 +266,9 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
         row(PNU_B, BUILDING_1, 200),
     ];
     let keys = [
-        format!("{PNU_A}{BUILDING_1}"),
-        format!("{PNU_A}{BUILDING_2}"),
-        format!("{PNU_B}{BUILDING_1}"),
+        key_of(PNU_A, BUILDING_1),
+        key_of(PNU_A, BUILDING_2),
+        key_of(PNU_B, BUILDING_1),
     ];
     let config = BakeConfig {
         lane,
@@ -277,6 +295,7 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
         &store,
         &provenance,
         &rows,
+        &std::collections::BTreeMap::new(),
         &Renderer::load(lane).await?,
         None,
     )

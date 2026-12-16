@@ -55,6 +55,21 @@ export interface ServedLane {
   /// A lane keyed narrower than a PNU (root ADR-0204, contract `document_key_suffix`): what follows
   /// the PNU in its key, requested as `<prefix><pnu>/<suffix>`. `null` for a lane keyed by PNU.
   keySuffix: RegExp | null;
+  /// The lane's sections in contract order, and the index sections among them (root ADR-0646
+  /// §6.2: the parcel lane's `places`, keyed by PNU). A lane derived from a block packs its
+  /// documents only.
+  sections: readonly string[];
+  indexSections: readonly string[];
+}
+
+/// The index sections a gateway block's `section_packs` names.
+function indexSectionsOf(packs: unknown): readonly string[] {
+  const index = (packs as { index_sections?: unknown }).index_sections;
+  if (index === undefined) return [];
+  if (!Array.isArray(index) || !index.every((name) => typeof name === "string")) {
+    throw new Error("section_packs.index_sections is not a list of section names");
+  }
+  return index as string[];
 }
 
 /// The contract's `document_key_suffix.pattern` of an entry, anchored; `null` when it names none.
@@ -87,6 +102,8 @@ export function resolveLane(name: string, host: Gateway, kind: string, keySuffix
     packRoot: withKind(host.section_packs.root, "packs", kind),
     cacheScope: `${name}:`,
     keySuffix,
+    sections: host.section_packs.sections.filter((section) => !indexSectionsOf(host.section_packs).includes(section)),
+    indexSections: [],
   };
 }
 
@@ -102,7 +119,31 @@ export const OWN: ServedLane = {
   packRoot: lanePacks.root,
   cacheScope: "",
   keySuffix: keySuffixOf(policy),
+  sections: lanePacks.sections,
+  indexSections: indexSectionsOf(lanePacks),
 };
+
+const parcelBlock = connectionContract.parcel_by_pnu_gateway;
+
+/// The parcel lane, whose `places` index finds the place of every PNU a request names (root
+/// ADR-0646 §6.2): this Worker's own lane, or the parcel block's, read from the same bucket.
+export const PARCEL: ServedLane =
+  LANE === "parcel"
+    ? OWN
+    : {
+        name: "parcel",
+        unit: "parcel-by-pnu",
+        prefix: parcelBlock.request_path.prefix,
+        capabilities: parcelBlock.request_path.capabilities,
+        acceptedQueries: [],
+        manifestObject: parcelBlock.object_key.manifest_object,
+        manifestHistoryDir: parcelBlock.object_key.manifest_history_dir,
+        packRoot: parcelBlock.section_packs.root,
+        cacheScope: "parcel:",
+        keySuffix: null,
+        sections: parcelBlock.section_packs.sections,
+        indexSections: indexSectionsOf(parcelBlock.section_packs),
+      };
 
 const derived = Object.entries(connectionContract.by_pnu_lanes as Record<string, Record<string, unknown>>)
   .filter(([, entry]) => entry.host === `${LANE}_by_pnu_gateway`)

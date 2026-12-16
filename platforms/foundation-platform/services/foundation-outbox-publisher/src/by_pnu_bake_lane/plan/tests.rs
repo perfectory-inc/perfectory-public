@@ -98,6 +98,25 @@ fn packs_of_the_replaced_table_are_a_takeover_baked_whole() {
     assert!(reason.contains("takeover"), "{reason}");
 }
 
+/// Packs of a pack format the release no longer reads are switched as a takeover is.
+///
+/// One whole generation, its first 시도 alone first, no person starting it (root ADR-0646 §6.3 PR 6).
+#[test]
+fn packs_of_another_format_are_switched_as_a_takeover_is() -> anyhow::Result<()> {
+    let mut old = state();
+    old["section_packs"]["gold_table"] = json!("gold.synthetic_kind_versions");
+    old["section_packs"]["format_switch"] = json!(true);
+    let LaneState::Serves(served) = served(&old)? else {
+        panic!("cut over")
+    };
+    assert!(served.takeover());
+    assert_eq!(served.switched_from(), "the served pack format");
+    let reason = full_before_change_set(&served, None, "900", None).expect("full");
+    assert!(reason.contains("pack format"), "{reason}");
+    assert!(takeover_first(&served, None, &[])?.is_some());
+    Ok(())
+}
+
 #[test]
 fn a_takeover_s_first_run_bakes_one_sido_alone_and_the_next_the_rest_once_it_held(
 ) -> anyhow::Result<()> {

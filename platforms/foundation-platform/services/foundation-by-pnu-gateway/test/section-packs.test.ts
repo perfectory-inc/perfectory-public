@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { findEntry, parseHead, parseSectionPacks } from "../src/packs";
 import { startGateway } from "./miniflare";
+import { putPlaces } from "./places";
 
 // The golden packs and documents are written by the publisher's own tests
 // (`foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/tests.rs`), so
@@ -99,6 +100,7 @@ describe("foundation building gateway section packs (root ADR-0147)", () => {
       await bucket.put(packKey(section, null), new Uint8Array(await readFile(new URL(`g1-${section}.pack`, fixtures))));
       await bucket.put(packKey(section, 1), new Uint8Array(await readFile(new URL(`g1-p1-${section}.pack`, fixtures))));
     }
+    await putPlaces(bucket, [PNU_A, PNU_B]);
     return started;
   }
 
@@ -284,7 +286,7 @@ describe("foundation building gateway section packs (root ADR-0147)", () => {
 
   it.each([
     ["an unknown block schema", { schema_version: 99 }],
-    ["another format", { format_version: 2 }],
+    ["another format", { format_version: PACK_POLICY.format_version + 1 }],
     ["a missing section", { sections: [] }],
     ["patches oldest first", { patches: [{ patch: 1, units: [UNIT] }, { patch: 2, units: [UNIT] }] }],
     ["a short unit", { patches: [{ patch: 1, units: ["99999"] }] }],
@@ -372,15 +374,21 @@ describe("foundation building gateway section packs (root ADR-0147)", () => {
 });
 
 describe("section pack format (golden bytes)", () => {
-  it("reads the publisher's golden pack: header, index search, tombstone", async () => {
+  it("reads the publisher's golden pack: header, place keys, superseded table, tombstone (root ADR-0646 §6.3)", async () => {
     const bytes = new Uint8Array(await readFile(new URL("format.golden.pack", fixtures)));
     const head = parseHead(bytes, "");
     if (head === null) throw new Error("the golden head is incomplete");
+    const one = `${UNIT}99999999-9999-5999-9999-000000000001`;
+    const two = `${UNIT}99999999-9999-5999-9999-000000000002`;
     expect(head.entryCount).toBe(3);
-    expect(findEntry(head, "9999900000100000000")?.state).toBe(1);
-    expect(findEntry(head, "9999900000100010000")).toMatchObject({ state: 2, length: 0 });
-    expect(findEntry(head, "9999900000300000000")).toBeNull();
-    const entry = findEntry(head, "9999900000200000000");
+    expect(head.keyLength).toBe(65);
+    expect(findEntry(head, `${one}9999900000100000000`)?.state).toBe(1);
+    expect(findEntry(head, `${one}9999900000100010000`)).toMatchObject({ state: 2, length: 0 });
+    expect(head.superseded).toEqual(new Map([[`${one}9999900000100000000`, "2025-01-01"]]));
+    // A PNU alone, or a key under another place, is in no entry.
+    expect(findEntry(head, "9999900000100000000")).toBeNull();
+    expect(findEntry(head, `${two}9999900000100000000`)).toBeNull();
+    const entry = findEntry(head, `${two}9999900000200000000`);
     if (entry === null) throw new Error("C is missing");
     const member = bytes.slice(head.bodyStart + entry.offset, head.bodyStart + entry.offset + entry.length);
     const decoded = await new Response(new Blob([member]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
@@ -390,32 +398,10 @@ describe("section pack format (golden bytes)", () => {
     const corrupt = bytes.slice();
     corrupt[0] = 0;
     expect(() => parseHead(corrupt, "")).toThrow();
-  });
-
-  it("reads the publisher's format 2 golden pack by its PNU-and-suffix keys (root ADR-0204)", async () => {
-    const bytes = new Uint8Array(await readFile(new URL("format-wide-key.golden.pack", fixtures)));
-    const head = parseHead(bytes, "");
-    if (head === null) throw new Error("the golden head is incomplete");
-    expect(new DataView(bytes.buffer).getUint16(8, true)).toBe(PACK_POLICY.wide_key_format_version);
-    expect(head.keyLength).toBe(55);
-    expect(head.entryCount).toBe(3);
-    const second = findEntry(head, `9999900000100000000${"a".repeat(36)}`);
-    if (second === null) throw new Error("A's second building is missing");
-    const member = bytes.slice(head.bodyStart + second.offset, head.bodyStart + second.offset + second.length);
-    const decoded = await new Response(new Blob([member]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
-    expect(decoded).toBe('{"units":[1]}');
-    expect(findEntry(head, `9999900000100000000${"0".repeat(36)}`)?.state).toBe(1);
-    expect(findEntry(head, `9999900000100010000${"b".repeat(36)}`)).toMatchObject({ state: 2, length: 0 });
-    // A PNU alone, or a key of another length, is in no entry of a format 2 pack.
-    expect(findEntry(head, "9999900000100000000")).toBeNull();
-    expect(findEntry(head, `9999900000100000000${"a".repeat(35)}`)).toBeNull();
-    // A format 1 pack still reads with 19-byte keys.
-    const narrow = parseHead(new Uint8Array(await readFile(new URL("format.golden.pack", fixtures))), "");
-    expect(narrow?.keyLength).toBe(19);
-    // The version and the key length are read together: a format 2 pack that claims format 1 is refused.
-    const claimsOne = bytes.slice();
-    new DataView(claimsOne.buffer).setUint16(8, PACK_POLICY.format_version, true);
-    expect(() => parseHead(claimsOne, "")).toThrow();
+    // A pack of another format version is refused, whatever its index.
+    const other = bytes.slice();
+    new DataView(other.buffer).setUint16(8, PACK_POLICY.format_version + 1, true);
+    expect(() => parseHead(other, "")).toThrow();
   });
 
   it("the lane serves exactly one section, the contract's anchor (root ADR-0151)", () => {

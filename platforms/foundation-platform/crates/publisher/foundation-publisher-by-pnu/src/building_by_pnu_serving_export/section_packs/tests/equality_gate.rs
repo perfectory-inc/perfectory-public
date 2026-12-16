@@ -166,7 +166,7 @@ fn the_equality_gate_compares_the_member_bytes_not_the_parsed_document() -> anyh
         let mut compact = serde_json::to_vec(document)?;
         compact.push(b'\n');
         assert_ne!(compact, document.to_bytes()?);
-        writer.push_document(&document.pnu, &compact)?;
+        writer.push_document(&key_of(&document.pnu), &compact)?;
     }
     let served = read::SectionPacksOfUnit {
         name: sections::DOCUMENTS.to_owned(),
@@ -178,7 +178,7 @@ fn the_equality_gate_compares_the_member_bytes_not_the_parsed_document() -> anyh
             lane: LANE,
             sections: vec![served.clone()],
         },
-        PNU_A,
+        &key_of(PNU_A),
     )?)?;
     assert_ne!(
         answer,

@@ -337,6 +337,19 @@ pub fn resolve_lane_entry(
             })?;
         *path = Value::String(derived);
     }
+    // The `places` index is the parcel lane's own (root ADR-0646 §6.2): a lane derived from its
+    // block packs its documents and finds PNUs through the parcel lane's index.
+    if let Some(packs) = block
+        .pointer_mut("/section_packs")
+        .and_then(Value::as_object_mut)
+    {
+        packs.remove("index_sections_reason");
+        if let Some(Value::Array(index)) = packs.remove("index_sections") {
+            if let Some(Value::Array(sections)) = packs.get_mut("sections") {
+                sections.retain(|section| !index.contains(section));
+            }
+        }
+    }
     let derived = block
         .as_object_mut()
         .ok_or_else(|| format!("{host} is not an object"))?;
@@ -708,6 +721,11 @@ pub struct LaneSectionPacks {
     pub sections: Vec<String>,
     /// The section whose entry decides whether a PNU answers at all (document, tombstone, absent).
     pub anchor_section: String,
+    /// Sections keyed by a PNU and never joined into a document (root ADR-0646 §6.2, PR 6).
+    ///
+    /// The parcel lane's [`PLACES_SECTION`], the alias door every lane's Worker reads first.
+    #[serde(default)]
+    pub index_sections: Vec<String>,
     /// The cut-over gate's preview Worker: its own name and hostname, never a live route.
     pub preview_worker: Option<PreviewWorker>,
     /// The live Worker's gradual rollout of the pack path.
@@ -717,6 +735,23 @@ pub struct LaneSectionPacks {
     /// The scheduled job that keeps the packs current, and the capability its job entry must
     /// declare before the first pack publish (root ADR-0147, runbook 7절).
     pub scheduled_bake: ScheduledPackBake,
+}
+
+/// The parcel lane's index section: each served PNU's `{place_id, place_unit}` (root ADR-0646 §6.2).
+pub const PLACES_SECTION: &str = "places";
+
+impl LaneSectionPacks {
+    /// The sections a document is cut into and joined from: every section but the index sections.
+    pub fn document_sections(&self) -> impl Iterator<Item = &String> {
+        self.sections
+            .iter()
+            .filter(|section| !self.index_sections.contains(section))
+    }
+
+    /// Whether `section` is an index section, keyed by a PNU.
+    pub fn is_index(&self, section: &str) -> bool {
+        self.index_sections.iter().any(|index| index == section)
+    }
 }
 
 /// One gradual deployment step's hold before its health is judged, and the traffic it needs. The
@@ -762,10 +797,8 @@ pub struct ScheduledPackBake {
 #[derive(Debug, Deserialize)]
 pub struct SectionPackPolicy {
     pub magic: String,
+    /// The one pack format: its header states `key_length` (root ADR-0204, ADR-0646 §6.3).
     pub format_version: u16,
-    /// The format of a pack whose keys are longer than a PNU (root ADR-0204): its header states
-    /// `key_length`.
-    pub wide_key_format_version: u16,
     /// The longest key a pack index holds.
     pub max_key_bytes: usize,
     /// The `schema_version` of the manifest's `section_packs` block.
@@ -796,8 +829,10 @@ pub struct SectionPackPolicy {
     pub cutover_gate: CutoverGatePolicy,
 }
 
-/// Parts of a large dong (root ADR-0163): a dong of total size S is cut into
-/// `ceil(S / part_target_bytes)` parts, a PNU into part `fnv1a32(pnu) mod K`.
+/// Parts of a large dong (root ADR-0163).
+///
+/// A dong of total size S is cut into `ceil(S / part_target_bytes)` parts, a key into part
+/// `fnv1a32(anchor) mod K` (its place id, or an index section's PNU: `by_pnu_packs::anchor_of`).
 #[derive(Debug, Deserialize)]
 pub struct PackPartsPolicy {
     pub part_target_bytes: u64,
@@ -1124,8 +1159,6 @@ fn check_section_packs(contract: &R2ConnectionContract) -> Result<(), String> {
     let gate = &packs.cutover_gate;
     if packs.magic.len() != 8
         || packs.format_version == 0
-        || packs.wide_key_format_version == 0
-        || packs.wide_key_format_version == packs.format_version
         || !(20..=255).contains(&packs.max_key_bytes)
         || packs.compression != "gzip"
         || !(1..=19).contains(&packs.unit_prefix_length)
@@ -1221,6 +1254,11 @@ fn check_section_packs(contract: &R2ConnectionContract) -> Result<(), String> {
         if !named
             || synthetic_starved
             || !seen.contains(lane.anchor_section.as_str())
+            || lane.is_index(&lane.anchor_section)
+            || lane
+                .index_sections
+                .iter()
+                .any(|index| index != PLACES_SECTION || !seen.contains(index.as_str()))
             || lane.root.ends_with('/')
             || lane.scheduled_bake.job.is_empty()
             || lane.scheduled_bake.capability.is_empty()

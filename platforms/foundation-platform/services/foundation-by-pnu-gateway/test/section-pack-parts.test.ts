@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { fetchByPnu, forgetPlans } from "../src/index";
 import { fnv1a32, forgetPacks, parseSectionPacks, partsKey, partUnit } from "../src/packs";
+import { keyOf, parcelManifest, placeOf, placesKey, placesPack } from "./places";
 
 // Parts of a large dong (root ADR-0163): the Worker reads a section generation's parts index once,
 // checked against the sha256 the manifest names, and looks a PNU up in the pack of its part. The
@@ -43,12 +44,13 @@ const MANIFEST_KEY = GATEWAY.object_key.manifest_object;
 const SECTION = PACKS.anchor_section;
 const fixtures = new URL("fixtures/section-packs/", import.meta.url);
 
-/// The dong's part count in these tests, and each PNU's part from the contract's own vectors: the
-/// expectations never come from the function under test.
+/// The dong's part count in these tests, and each PNU's part from the contract's own vectors of
+/// its place (a document key's anchor, root ADR-0646 §6.3): the expectations never come from the
+/// function under test.
 const K = 2;
 function vectorPart(pnu: string): number {
-  const vector = PARTS.hash_test_vectors.find((entry) => entry.input === pnu);
-  if (vector === undefined) throw new Error(`the contract has no hash vector for ${pnu}`);
+  const vector = PARTS.hash_test_vectors.find((entry) => entry.input === placeOf(pnu));
+  if (vector === undefined) throw new Error(`the contract has no hash vector for the place of ${pnu}`);
   return vector.fnv1a32 % K;
 }
 const PART_A = `${DONG}-${vectorPart(PNU_A)}`;
@@ -140,8 +142,8 @@ describe("fnv1a32 (root ADR-0163 §5)", () => {
   it("places a PNU in its dong when the dong has one part, else in {dong}-{part}", () => {
     expect(partUnit(new Map(), PACK_POLICY.unit_prefix_length, PNU_A)).toBe(DONG);
     expect(partUnit(new Map([[DONG, 1]]), PACK_POLICY.unit_prefix_length, PNU_A)).toBe(DONG);
-    expect(partUnit(new Map([[DONG, K]]), PACK_POLICY.unit_prefix_length, PNU_A)).toBe(PART_A);
-    expect(partUnit(new Map([[DONG, K]]), PACK_POLICY.unit_prefix_length, PNU_B)).toBe(PART_B);
+    expect(partUnit(new Map([[DONG, K]]), PACK_POLICY.unit_prefix_length, keyOf(PNU_A))).toBe(PART_A);
+    expect(partUnit(new Map([[DONG, K]]), PACK_POLICY.unit_prefix_length, keyOf(PNU_B))).toBe(PART_B);
     expect(PART_A).not.toBe(PART_B);
   });
 });
@@ -244,6 +246,9 @@ describe("a parted section generation, served (root ADR-0163)", () => {
   beforeEach(async () => {
     documents = JSON.parse(await readFile(new URL("documents.json", fixtures), "utf8")) as typeof documents;
     objects = new Map();
+    // The parcel lane's place index (root ADR-0646 §6.2), which every request reads first.
+    objects.set(connectionContract.parcel_by_pnu_gateway.object_key.manifest_object, new TextEncoder().encode(parcelManifest()));
+    objects.set(placesKey(DONG), placesPack([PNU_A, PNU_B]));
     asked = [];
     edge = new Map();
     pending = [];
@@ -287,10 +292,11 @@ describe("a parted section generation, served (root ADR-0163)", () => {
     expect((await get(PNU_A)).status).toBe(200);
     expect((await get(PNU_B)).status).toBe(404);
     expect(parsed).not.toHaveBeenCalled();
-    // A new isolate parses the edge copy once.
+    // A new isolate parses each edge copy once: the lane's, and the parcel lane's whose place
+    // index it reads (root ADR-0646 §6.2).
     forgetPlans();
     expect((await get(PNU_A)).status).toBe(200);
-    expect(parsed).toHaveBeenCalledTimes(1);
+    expect(parsed).toHaveBeenCalledTimes(2);
   });
 
   it("an unparted dong of a parted generation is read under its dong", async () => {
@@ -308,8 +314,9 @@ describe("a parted section generation, served (root ADR-0163)", () => {
     expect(first.status).toBe(200);
     const timing = first.headers.get("server-timing") ?? "";
     expect(timing).toMatch(new RegExp(`parts-${SECTION};dur=\\d+;desc="r2 gets=1"`));
-    // The pack reads are still its head and the document: the index is not a cost of the PNU's first read.
-    expect(timing).toMatch(/r2;dur=\d+;desc="gets=2 retries=0"/);
+    // The pack reads are still a head and a range for the place index, and for the document: the
+    // parts index is not a cost of the PNU's first read.
+    expect(timing).toMatch(/r2;dur=\d+;desc="gets=4 retries=0"/);
     const second = await get(PNU_B, "", preview);
     expect(second.status).toBe(404);
     expect(second.headers.get("server-timing")).toContain(`parts-${SECTION};dur=0;desc="memory gets=0"`);

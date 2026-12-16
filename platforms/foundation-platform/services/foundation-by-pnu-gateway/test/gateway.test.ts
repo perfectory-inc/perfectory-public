@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { MANIFEST_SCHEMA_VERSIONS, parseAllowedOrigins, parseManifest } from "../src/index";
 import { startGateway, wranglerConfig } from "./miniflare";
+import { putPlaces } from "./places";
 
 // The HTTP surface every lane's Worker shares, held for the building and the parcel lane on the
 // pack path, the only one they have (root ADR-0274). The packs are the publisher's golden packs
@@ -93,11 +94,14 @@ describe.each(LANES)("foundation $lane gateway", ({ lane, gateway: GATEWAY, docu
     const bucket = await runtime.getR2Bucket(R2_BINDING);
     await bucket.put(MANIFEST_KEY, manifest());
     for (const section of GATEWAY.section_packs.sections) {
+      if (section === "places") continue;
       await bucket.put(
         `${GATEWAY.section_packs.root}/${section}/g1/${UNIT}${PACK_POLICY.suffix}`,
         new Uint8Array(await readFile(new URL(`g1-${section}.pack`, fixtures))),
       );
     }
+    // The place index (root ADR-0646 §6.2): the parcel lane's own section, or its served state.
+    await putPlaces(bucket, [PNU], lane !== "parcel");
     await bucket.put("bronze/vworld/2026/raw.jsonl", "{}\n");
   });
 

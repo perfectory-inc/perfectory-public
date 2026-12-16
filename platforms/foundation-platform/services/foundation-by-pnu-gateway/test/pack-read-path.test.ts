@@ -12,12 +12,15 @@ import {
   headCacheUrl,
   packKey,
   packReads,
+  parseSectionPacks,
   previewPlan,
   readPack,
   resolvePacks,
   type PackPlan,
   type PackReads,
 } from "../src/packs";
+import { PARCEL } from "../src/lane";
+import { parcelManifest, placesKey, placesPack } from "./places";
 
 // The read path of root ADR-0233: every pack, whatever its size, is read by its head (kept in
 // isolate memory and the colo's edge cache, ADR-0154 2026-12-12 addendum) and then the one document by range; the answer of a PNU lives in the edge cache
@@ -47,6 +50,17 @@ function unpartedPlan(): PackPlan {
   return { ...plan, sections: plan.sections.map(({ name, generation, patchFloor }) => ({ name, generation, patchFloor })), edgeHeads: true };
 }
 
+/// The parcel lane's place index the requests find their place in (root ADR-0646 §6.2): generation
+/// 1, unparted, as served.
+function places(): PackPlan {
+  const plan = previewPlan(1, null, PARCEL);
+  return { ...plan, sections: plan.sections.map(({ name, generation, patchFloor }) => ({ name, generation, patchFloor })), edgeHeads: true };
+}
+/// The fingerprint of the parcel lane's served state the answers are copied under, beside the lane's.
+const PLACES_FINGERPRINT = parseSectionPacks(JSON.parse(parcelManifest()).section_packs, 64, PARCEL)?.fingerprint ?? "";
+const PLACES_ROOT = `${connectionContract.parcel_by_pnu_gateway.section_packs.root}/`;
+const PARCEL_MANIFEST = connectionContract.parcel_by_pnu_gateway.object_key.manifest_object;
+
 interface Asked {
   key: string;
   /// An offset and length, or `{ header }` for a `Range` header.
@@ -72,6 +86,19 @@ interface BucketOptions {
   headerBytes?: number;
 }
 
+/// An object read as R2 serves it: a `Range` header clamped to the object, an offset range exactly.
+function plainly(bytes: Uint8Array | undefined, range: { offset?: number; length?: number } | Headers | undefined) {
+  if (bytes === undefined) return null;
+  let slice = bytes;
+  if (range instanceof Headers) {
+    const [, from = "0", to = "0"] = (range.get("Range") ?? "").match(/^bytes=(\d+)-(\d+)$/) ?? [];
+    slice = bytes.slice(Number(from), Math.min(Number(to) + 1, bytes.length));
+  } else if (range !== undefined) {
+    slice = bytes.slice(range.offset ?? 0, (range.offset ?? 0) + (range.length ?? bytes.length));
+  }
+  return { etag: ETAG, size: bytes.length, body: new Blob([slice]).stream(), arrayBuffer: async () => slice.buffer };
+}
+
 /// R2 as a stricter bucket than the real one: a range past the object's end is an error (so no
 /// read may rely on R2 clamping it), a conditional read under another tag returns no body (as R2
 /// does), and an unranged body streams in 7-byte chunks, counting what was pulled and cancelled.
@@ -86,6 +113,14 @@ function strictBucket(objects: Record<string, Uint8Array>, options: BucketOption
       opts?: { range?: { offset?: number; length?: number } | Headers; onlyIf?: { etagMatches?: string } },
     ) {
       const header = opts?.range instanceof Headers ? (opts.range.get("Range") ?? "") : undefined;
+      // The place index's reads are the same for every request; these tests count the lane's own.
+      if (wanted === PARCEL_MANIFEST) {
+        const text = new TextDecoder().decode(objects[wanted]);
+        return { body: null, etag: "parcel-manifest-etag", text: async () => text };
+      }
+      // The place index's reads are the same for every request: served plainly, uncounted; these
+      // tests count, fail and stall the lane's own reads.
+      if (wanted.startsWith(PLACES_ROOT)) return plainly(objects[wanted], opts?.range);
       asked.push({
         key: wanted,
         range: header === undefined ? (opts?.range as Asked["range"]) : { header },
@@ -147,7 +182,10 @@ function strictBucket(objects: Record<string, Uint8Array>, options: BucketOption
 }
 
 async function goldenPacks(): Promise<Record<string, Uint8Array>> {
-  const objects: Record<string, Uint8Array> = {};
+  const objects: Record<string, Uint8Array> = {
+    [PARCEL_MANIFEST]: new TextEncoder().encode(parcelManifest()),
+    [placesKey(UNIT)]: placesPack([PNU_A]),
+  };
   for (const section of PACKS.sections) {
     objects[key(section)] = new Uint8Array(await readFile(new URL(`g1-${section}.pack`, fixtures)));
   }
@@ -196,7 +234,7 @@ describe("one read rule: head, then the document by range", () => {
   it("every pack is read by one ranged head read and the document by range, never streamed", async () => {
     const objects = await goldenPacks();
     const { bucket, asked, streamed } = strictBucket(objects);
-    const resolved = await resolvePacks(reads(bucket), unpartedPlan(), PNU_A);
+    const resolved = await resolvePacks(reads(bucket), unpartedPlan(), places(), PNU_A);
     expect(resolved.kind).toBe("document");
     // Per section: the head by one `Range` header read of the pack's first bytes (root ADR-0233),
     // then the document by one offset range whose entity tag is compared on the answer (ADR-0154).
@@ -214,7 +252,7 @@ describe("one read rule: head, then the document by range", () => {
     const objects = await goldenPacks();
     const name = key(PACKS.anchor_section);
     const { bucket, asked } = strictBucket(objects, { headerBytes: 25 });
-    const resolved = await resolvePacks(reads(bucket), unpartedPlan(), PNU_A);
+    const resolved = await resolvePacks(reads(bucket), unpartedPlan(), places(), PNU_A);
     expect(resolved.kind).toBe("document");
     const ranges = asked.filter((read) => read.key === name).map((read) => read.range);
     expect(ranges[0]).toEqual({ header: "bytes=0-262143" });
@@ -235,7 +273,7 @@ describe("one read rule: head, then the document by range", () => {
       base: Record<string, string>;
     };
     const { bucket } = strictBucket(objects);
-    const resolved = await resolvePacks(reads(bucket), unpartedPlan(), PNU_A);
+    const resolved = await resolvePacks(reads(bucket), unpartedPlan(), places(), PNU_A);
     if (resolved.kind !== "document") throw new Error("no document");
     const decoded = await new Response(
       new Blob([resolved.member]).stream().pipeThrough(new DecompressionStream("gzip")),
@@ -258,10 +296,10 @@ describe("copies: heads in isolate memory and the colo's edge cache, answers at 
     const objects = await goldenPacks();
     const { bucket, asked } = strictBucket(objects);
     const plan = unpartedPlan();
-    await resolvePacks(reads(bucket), plan, PNU_A);
+    await resolvePacks(reads(bucket), plan, places(), PNU_A);
     const heads = asked.filter((read) => read.range === undefined).length;
     const trace = new ReadTrace();
-    await resolvePacks(reads(bucket, { trace }), plan, PNU_A);
+    await resolvePacks(reads(bucket, { trace }), plan, places(), PNU_A);
     // The head is remembered; only the document is read again.
     expect(asked.filter((read) => read.range === undefined)).toHaveLength(heads);
     expect([...trace.sections.values()].every((source) => source === "memory-head+range")).toBe(true);
@@ -271,14 +309,14 @@ describe("copies: heads in isolate memory and the colo's edge cache, answers at 
   it("a new isolate takes a head another isolate read from the edge cache: only the document reaches R2", async () => {
     const objects = await goldenPacks();
     const { bucket, asked } = strictBucket(objects);
-    const first = await resolvePacks(reads(bucket), unpartedPlan(), PNU_A);
+    const first = await resolvePacks(reads(bucket), unpartedPlan(), places(), PNU_A);
     await Promise.all(pending);
     const heads = PACKS.sections.map((section) => headCacheUrl(key(section)));
     expect([...edge.keys()].filter((url) => heads.includes(url))).toHaveLength(PACKS.sections.length);
     forgetPacks();
     const before = asked.length;
     const trace = new ReadTrace();
-    const second = await resolvePacks(reads(bucket, { trace }), unpartedPlan(), PNU_A);
+    const second = await resolvePacks(reads(bucket, { trace }), unpartedPlan(), places(), PNU_A);
     expect(second).toEqual(first);
     const after = asked.slice(before);
     expect(after.filter((read) => read.range?.header !== undefined)).toEqual([]);
@@ -301,7 +339,7 @@ describe("copies: heads in isolate memory and the colo's edge cache, answers at 
     const objects = await goldenPacks();
     const name = key(PACKS.anchor_section);
     const { bucket, asked } = strictBucket(objects, { rangeEtag: "a-newer-tag" });
-    await expect(resolvePacks(reads(bucket), unpartedPlan(), PNU_A)).rejects.toBeInstanceOf(PackFormatError);
+    await expect(resolvePacks(reads(bucket), unpartedPlan(), places(), PNU_A)).rejects.toBeInstanceOf(PackFormatError);
     // Read once, refused, and not retried: retrying cannot make it right.
     const ranged = asked.filter((read) => read.key === name && read.range?.offset !== undefined);
     expect(ranged).toHaveLength(1);
@@ -317,6 +355,7 @@ describe("R2 retries within a deadline", () => {
     const resolved = await resolvePacks(
       reads(bucket, { trace, sleep: async (ms) => void slept.push(ms) }),
       unpartedPlan(),
+      places(),
       PNU_A,
     );
     expect(resolved.kind).toBe("document");
@@ -331,7 +370,7 @@ describe("R2 retries within a deadline", () => {
   it("a persistent R2 error ends as unavailable after the bounded attempts", async () => {
     const objects = await goldenPacks();
     const { bucket, asked } = strictBucket(objects, { failures: Number.POSITIVE_INFINITY });
-    await expect(resolvePacks(reads(bucket), unpartedPlan(), PNU_A)).rejects.toBeInstanceOf(PackReadUnavailable);
+    await expect(resolvePacks(reads(bucket), unpartedPlan(), places(), PNU_A)).rejects.toBeInstanceOf(PackReadUnavailable);
     expect(asked.length).toBeLessThanOrEqual(PACKS.sections.length * READ.r2_attempts);
   });
 
@@ -343,7 +382,7 @@ describe("R2 retries within a deadline", () => {
     const { bucket, asked } = strictBucket(objects, { stalls: 1 });
     const trace = new ReadTrace();
     const started = Date.now();
-    const resolved = await resolvePacks(reads(bucket, { trace }), unpartedPlan(), PNU_A);
+    const resolved = await resolvePacks(reads(bucket, { trace }), unpartedPlan(), places(), PNU_A);
     const elapsed = Date.now() - started;
     expect(resolved.kind).toBe("document");
     expect(trace.failures).toEqual([`${PACKS.anchor_section}:pack:timeout`]);
@@ -501,7 +540,7 @@ describe("R2 retries within a deadline", () => {
     expect(cold.headers.get("server-timing")).toContain('desc="r2-head+range"');
     await Promise.all(pending);
     // The copy sits under the plan's fingerprint: another generation names another entry.
-    expect(edge.has(answerCacheUrl(previewPlan(1, null).fingerprint, PNU_A))).toBe(true);
+    expect(edge.has(answerCacheUrl(`${previewPlan(1, null).fingerprint}~${PLACES_FINGERPRINT}`, PNU_A))).toBe(true);
     expect(answerCacheUrl(previewPlan(2, null).fingerprint, PNU_A)).not.toBe(answerCacheUrl(previewPlan(1, null).fingerprint, PNU_A));
     // A new isolate, the pack copy gone from it: only the answer's edge copy is left.
     forgetPacks();
@@ -552,8 +591,9 @@ describe("R2 retries within a deadline", () => {
     expect(timing).not.toContain("edge-answer");
     expect(timing).toContain('desc="r2-head+range"');
     expect(asked.length).toBeGreaterThan(before);
-    // A preview's generation is unpublished and its gate measures first reads: no head goes to the edge.
-    expect([...edge.keys()].some((url) => url.includes("/pack-head/"))).toBe(false);
+    // A preview's generation is unpublished and its gate measures first reads: no head of it goes to
+    // the edge (the served place index's heads do).
+    expect([...edge.keys()].some((url) => url.includes("/pack-head/") && !url.includes(PLACES_ROOT))).toBe(false);
   });
 
   // Root ADR-0233: gunzip costs the Worker 5.8 ms per decompressed MB and a building document
@@ -600,7 +640,8 @@ describe("R2 retries within a deadline", () => {
     expect(preview.status).toBe(200);
     const timing = preview.headers.get("server-timing") ?? "";
     expect(timing).toContain('outcome;desc="document"');
-    expect(timing).toMatch(/r2;dur=\d+;desc="gets=2 retries=0"/);
+    // A head and a range for the place index, and for the document.
+    expect(timing).toMatch(/r2;dur=\d+;desc="gets=4 retries=0"/);
     for (const section of PACKS.sections) expect(timing).toContain(`pack-${section};dur=`);
     expect(timing).toMatch(/total;dur=\d+/);
     const live = await fetchByPnu(new Request(url), env(false), ctx);
@@ -619,8 +660,8 @@ describe("a PNU's candidate packs are read at once, then searched newest first (
   const patched = (): PackPlan => ({
     ...unpartedPlan(),
     patches: [
-      { patch: 2, units: new Set([UNIT]) },
-      { patch: 1, units: new Set([UNIT]) },
+      { patch: 2, units: new Set([UNIT]), indexUnits: new Map() },
+      { patch: 1, units: new Set([UNIT]), indexUnits: new Map() },
     ],
   });
   const patchKey = (patch: number) => packKey({ name: PACKS.anchor_section, generation: 1 }, patch, UNIT);
@@ -637,13 +678,14 @@ describe("a PNU's candidate packs are read at once, then searched newest first (
     const gated = {
       async get(...args: Parameters<Pick<R2Bucket, "get">["get"]>) {
         const answer = bucket.get(...args);
+        if (args[0].startsWith(PLACES_ROOT)) return answer;
         await new Promise((resolve) => setTimeout(resolve, 20));
         if (askedWhenFirstAnswered < 0) askedWhenFirstAnswered = asked.length;
         return answer;
       },
     } as unknown as Pick<R2Bucket, "get">;
     const trace = new ReadTrace();
-    const resolved = await resolvePacks(reads(gated, { trace }), patched(), PNU_A);
+    const resolved = await resolvePacks(reads(gated, { trace }), patched(), places(), PNU_A);
     expect(resolved.kind).toBe("document");
     expect(askedWhenFirstAnswered).toBe(3);
     expect(asked.slice(0, 3).map((read) => read.key)).toEqual([patchKey(2), patchKey(1), key(PACKS.anchor_section)]);
@@ -663,7 +705,7 @@ describe("a PNU's candidate packs are read at once, then searched newest first (
         return bucket.get(wanted, opts);
       },
     } as unknown as Pick<R2Bucket, "get">;
-    const resolved = await resolvePacks(reads(failing, { sleep: async () => undefined }), patched(), PNU_A);
+    const resolved = await resolvePacks(reads(failing, { sleep: async () => undefined }), patched(), places(), PNU_A);
     expect(resolved.kind).toBe("document");
   });
 
@@ -676,7 +718,7 @@ describe("a PNU's candidate packs are read at once, then searched newest first (
         return bucket.get(wanted, opts);
       },
     } as unknown as Pick<R2Bucket, "get">;
-    await expect(resolvePacks(reads(failing, { sleep: async () => undefined }), patched(), PNU_A)).rejects.toBeInstanceOf(
+    await expect(resolvePacks(reads(failing, { sleep: async () => undefined }), patched(), places(), PNU_A)).rejects.toBeInstanceOf(
       PackReadUnavailable,
     );
   });

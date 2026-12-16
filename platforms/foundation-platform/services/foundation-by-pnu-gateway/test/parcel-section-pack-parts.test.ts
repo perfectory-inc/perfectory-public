@@ -6,6 +6,7 @@ import connectionContract from "../../../config/r2-connections.contract.json";
 import { fetchByPnu } from "../src/index";
 import { fnv1a32, forgetPacks, partsKey } from "../src/packs";
 import { subjectOfLane } from "../src/schemas";
+import { placeOf, placesKey, placesPack } from "./places";
 
 // The parcel lane reads parts with the same code as the building lane (root ADR-0160, ADR-0163);
 // these hold it to the parcel block: its pack root and its manifest unit, in the index too. The
@@ -70,11 +71,16 @@ function manifest(index: string): string {
         name,
         generation: 1,
         patch_floor: 0,
-        parts: {
-          key: partsKey({ name, generation: 1 }),
-          sha256: createHash("sha256").update(index).digest("hex"),
-          parted_units: 1,
-        },
+        // The documents are parted; the place index is not.
+        ...(name === SECTION
+          ? {
+              parts: {
+                key: partsKey({ name, generation: 1 }),
+                sha256: createHash("sha256").update(index).digest("hex"),
+                parted_units: 1,
+              },
+            }
+          : {}),
       })),
       patches: [],
     },
@@ -118,9 +124,11 @@ describe("foundation parcel gateway parts (root ADR-0163, ADR-0160)", () => {
     forgetPacks();
     vi.stubGlobal("caches", { default: { match: async () => undefined, put: async () => undefined } });
     documents = JSON.parse(await readFile(new URL("documents.json", fixtures), "utf8")) as typeof documents;
-    const part = `${DONG}-${fnv1a32(PNU_A) % K}`;
+    // A document's part is its place's (root ADR-0646 §6.3).
+    const part = `${DONG}-${fnv1a32(placeOf(PNU_A)) % K}`;
     objects = new Map([
       [`${PACKS.root}/${SECTION}/g1/${part}${PACK_POLICY.suffix}`, new Uint8Array(await readFile(new URL("g1-documents.pack", fixtures)))],
+      [placesKey(DONG), placesPack([PNU_A])],
     ]);
   });
 

@@ -64,19 +64,49 @@ impl Drop for Lane {
     }
 }
 
+/// The place of a test PNU (root ADR-0646 §6.3).
+///
+/// One synthetic place a PNU, named by its last 12 digits.
+fn place_of(pnu: &str) -> String {
+    format!("99999999-9999-5999-9999-{}", &pnu[7..])
+}
+
+/// The pack key of a test PNU's document: its dong, its place, then the PNU.
+fn key_of(pnu: &str) -> String {
+    by_pnu_packs::place_key(&pnu[..10], &place_of(pnu), pnu)
+}
+
+/// The resolver columns a Gold row carries (`place_id`, `place_unit`, `place_code_until`).
+///
+/// The PNU's own place, of its dong, its code current.
+fn placed(mut row: JsonMap<String, JsonValue>) -> JsonMap<String, JsonValue> {
+    let pnu = row["pnu"].as_str().unwrap_or_default().to_owned();
+    row.insert("place_id".to_owned(), json!(place_of(&pnu)));
+    row.insert("place_unit".to_owned(), json!(&pnu[..10]));
+    row.insert("place_code_until".to_owned(), JsonValue::Null);
+    row
+}
+
 fn spark_row() -> anyhow::Result<JsonMap<String, JsonValue>> {
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")?;
     let path = Path::new(&manifest_dir)
         .join("../../../infra/lakehouse/spark/tests/fixtures/building_panel_gold_row.json");
-    Ok(serde_json::from_slice(&std::fs::read(path)?)?)
+    Ok(placed(serde_json::from_slice(&std::fs::read(path)?)?))
 }
 
 fn empty_row(pnu: &str) -> JsonMap<String, JsonValue> {
-    JsonMap::from_iter([
+    placed(JsonMap::from_iter([
         ("pnu".to_owned(), json!(pnu)),
         ("buildings_json".to_owned(), json!("[]")),
         ("unlinked_units_json".to_owned(), json!("[]")),
-    ])
+    ]))
+}
+
+/// What a patch deleting `pnus` removes: each PNU's key under its place, as the scan finds it.
+fn removed_of(pnus: &[&str]) -> std::collections::BTreeMap<String, (String, String)> {
+    pnus.iter()
+        .map(|pnu| ((*pnu).to_owned(), (pnu[..10].to_owned(), key_of(pnu))))
+        .collect()
 }
 
 /// The Spark row with its first unit's newest price changed: one changed document.
@@ -130,7 +160,7 @@ fn as_pack(
     document: &super::super::building_document::BuildingByPnuDocument,
 ) -> anyhow::Result<PackDocument> {
     Ok(PackDocument::whole(
-        document.pnu.clone(),
+        key_of(&document.pnu),
         document.to_bytes()?,
     ))
 }
@@ -472,7 +502,7 @@ impl Lane {
             bases.contains(&(name.to_owned(), unit.to_owned()))
         })
         .await?;
-        read::resolve(&packs, pnu)
+        read::resolve(&packs, &key_of(pnu))
     }
 }
 
@@ -839,20 +869,25 @@ async fn a_large_dong_is_one_pack_read_by_head_and_range() -> anyhow::Result<()>
 #[tokio::test]
 async fn a_document_past_one_request_is_paged_and_the_lane_still_publishes() -> anyhow::Result<()> {
     let rows = vec![
-        building_document::tests::large_row(PNU_A, 4, 150, 10, 1_000)?,
-        building_document::tests::large_row(PNU_B, 1, 1, 0, 600_000)?,
+        placed(building_document::tests::large_row(
+            PNU_A, 4, 150, 10, 1_000,
+        )?),
+        placed(building_document::tests::large_row(
+            PNU_B, 1, 1, 0, 600_000,
+        )?),
         empty_row(PNU_C),
     ];
     let lane = Lane::serving_objects("paged", &rows).await?;
     let base = lane.bake(&rows, SNAPSHOT, None).await?;
     assert_eq!(base.exported_row_count, 3);
     assert_eq!(base.paged_documents, 1);
+    let withheld_key = key_of(PNU_B);
     assert_eq!(
         base.withheld
             .iter()
             .map(|document| document.key.as_str())
             .collect::<Vec<_>>(),
-        vec![PNU_B]
+        vec![withheld_key.as_str()]
     );
     let summaries = lane.summaries("paged", &[&base])?;
     let equality = lane.equality(&summaries, 3)?;
@@ -874,7 +909,9 @@ async fn a_document_past_one_request_is_paged_and_the_lane_still_publishes() -> 
     assert!(first.page.count >= 2, "{:?}", first.page);
     let key = by_pnu_packs::pack_key(LANE, sections::DOCUMENTS, 1, None, UNIT)?;
     let pack = crate::by_pnu_pack::Pack::read(&std::fs::read(lane.root.join(key))?)?;
-    let entry = pack.find(PNU_A).context("A is in its dong's pack")?;
+    let entry = pack
+        .find(&key_of(PNU_A))
+        .context("A is in its dong's pack")?;
     let mut pages = Vec::new();
     for page in 1..=pack.page_count(entry) {
         let bytes = pack
@@ -1152,9 +1189,9 @@ async fn a_new_generation_is_served_and_patches_follow_it() -> anyhow::Result<()
     assert!(matches!(lane.answer(PNU_B).await?, Resolved::Tombstone));
     // The hourly monitor reads what the patch wrote though its gate sample has none of it (root
     // ADR-0448): the patch's document, never its tombstone.
-    for sample in [vec![], vec![PNU_B.to_owned()]] {
+    for sample in [vec![], vec![key_of(PNU_B)]] {
         let chosen = served_sample(&lane.store, sample, 2, &Target::Served).await?;
-        assert_eq!(chosen, [PNU_A]);
+        assert_eq!(chosen, [key_of(PNU_A)]);
     }
 
     // An empty change set: no summaries, only the reflected snapshot moves.

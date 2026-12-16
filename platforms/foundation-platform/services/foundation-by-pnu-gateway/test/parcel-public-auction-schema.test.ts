@@ -7,6 +7,7 @@ import registry from "../../../contracts/schema-registry/registry.json";
 import { LANES } from "../src/lane";
 import { documentSchemas, recordsReadableDocuments, subjectOfLane } from "../src/schemas";
 import { startGateway } from "./miniflare";
+import { putPlaces } from "./places";
 
 // Root ADR-0336. 2026-10-27..29: the public auction document went from v1 to v2 (an optional media
 // index per round) and every reader that held its own copy of the version string broke on its own.
@@ -96,6 +97,7 @@ describe("the public auction subject's majors come from the registry (root ADR-0
       const bucket = await runtime.getR2Bucket(connectionContract.parcel_by_pnu_gateway.r2_binding);
       await bucket.put(AUCTION!.manifestObject, manifest(documentSchema, patchSchema));
       await bucket.put(`${AUCTION!.packRoot}/documents/g1/${UNIT}${PACK_POLICY.suffix}`, pack);
+      await putPlaces(bucket, [PNU]);
       expect((await read()).status, `${documentSchema} ${patchSchema}`).toBe(status);
       const capabilities = (await (
         await runtime.dispatchFetch(`https://catalog.example.test${AUCTION!.capabilities}`)

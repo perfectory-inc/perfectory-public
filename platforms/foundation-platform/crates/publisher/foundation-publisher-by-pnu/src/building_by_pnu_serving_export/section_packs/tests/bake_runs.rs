@@ -51,6 +51,7 @@ impl Lane {
             &self.store,
             &pack_provenance(snapshot),
             rows,
+            &removed_of(patch.map_or(&[][..], |(_, _, deletes)| deletes)),
             &Renderer::Building(ApprovedBuildingLinks::default()),
             None,
         )
