@@ -131,9 +131,6 @@ retry_owed() {
 }
 # Deploys ${target}: the last part of every tick that deploys, a resumed one too (root ADR-0597).
 deploy_target() {
-  # Whether a unit runs is job_units.py's answer (root ADR-0184). A systemd that cannot answer is not
-  # "nothing runs": the tick fails, and its OnFailure says so. Assign its output before testing it;
-  # a failure inside `[[ -n "$(...)" ]]` would not stop the script.
   # No wait for an operator's unit here (root ADR-0441): a run keeps the release it started with. The
   # deploy itself waits for one only when its release holds jobs (foundation-deploy.sh, exit 75).
   # A Worker deploy does not hold the deploy: it reads the trees it pinned at its start, which the prune
