@@ -13,7 +13,7 @@
 //!    update date (root ADR-0168), which is the host's "update date changed" check without a state
 //!    file of its own (`state: ledger`). A file the provider re-uploaded lands as a new object.
 //!
-//! The rows are the AWS load's (`run-parcel-number-change-history-silver`, which reads the source's
+//! The rows are the AWS load's (`run-data-go-kr-file-data-silver` as the job `parcel_number_change_history`, root ADR-0654, which reads the source's
 //! Bronze objects): this command parses none and writes no handoff. A provider that refuses the
 //! account ends the ingest with 77 (root ADR-0363); the run then says it waits for the owner.
 //! Without `..._LIVE_WRITE=1` a run lists and says what it would collect, and collects nothing.

@@ -22,7 +22,6 @@ from pathlib import Path
 SPARK_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SPARK_DIR / "jobs"))
 
-import acceptance_gates  # noqa: E402
 import vworld_parcel_number_change_history as job  # noqa: E402
 
 CONTRACT = job.load_source_contract()
@@ -103,16 +102,6 @@ class ParserTest(unittest.TestCase):
         last = job.parse_rows(SAMPLE, CONTRACT)[-1]
         self.assertIsNone(last["changed_on"])
         self.assertEqual((last["changed_on_raw"], last["quarantine_reason"]), ("X9A00000", "unparseable_land_mov_ymd"))
-        job.check_rows(job.parse_rows(SAMPLE, CONTRACT), MEMBER)  # one in 1,004 is within the share
-
-    def test_a_file_of_dateless_rows_is_refused(self):
-        allowed = int(acceptance_gates.argument(job.FILE_GATE, "quarantined_rows_floor"))
-        small = text(line(parcel("9999910400", 1), parcel("9999910500", 1), ymd=""),
-                     *[line(parcel("9999910400", n), parcel("9999910500", n)) for n in range(2, 40)])
-        job.check_rows(job.parse_rows(small, CONTRACT), MEMBER)  # one bad row in a small file passes
-        planted = text(*[line(parcel("9999910400", n), parcel("9999910500", n), ymd="") for n in range(1, allowed + 2)])
-        with self.assertRaisesRegex(job.SourceFormatError, "quarantined"):
-            job.check_rows(job.parse_rows(planted, CONTRACT), MEMBER)
 
     def test_a_row_with_a_malformed_pnu_is_kept_and_quarantined(self):
         # Measured: one real row with 3-digit 본번·부번. It is kept, quarantined, and never evidence.
@@ -122,15 +111,12 @@ class ParserTest(unittest.TestCase):
         self.assertFalse(rows[1]["is_dong_level"])
         self.assertEqual(job.official_links(rows, date(2099, 1, 1)), [(dong("9999910100"), dong("9999810100"), "20990701")])
 
-    def test_a_moved_header_short_row_or_letters_in_every_pnu_are_refused_whole(self):
+    def test_a_moved_header_or_a_long_row_is_refused_whole(self):
         moved = HEADER.replace("OLD_BOBN|OLD_BUBN", "OLD_BUBN|OLD_BOBN")
         with self.assertRaisesRegex(job.SourceFormatError, "header"):
             job.parse_rows(text(line(dong("9999910100"), dong("9999810100")), header=moved), CONTRACT)
         with self.assertRaisesRegex(job.SourceFormatError, "fields"):
             job.parse_rows(text(line(dong("9999910100"), dong("9999810100")) + "|extra"), CONTRACT)
-        letters = text(*[line(f"99999A{n:04d}000000000", dong("9999810100")) for n in range(1, 10)])
-        with self.assertRaisesRegex(job.SourceFormatError, "quarantined"):
-            job.check_rows(job.parse_rows(letters, CONTRACT), MEMBER)
 
     def test_the_zip_must_hold_one_named_utf8_member(self):
         self.assertEqual(job.read_member(zipped(SAMPLE), CONTRACT)[0], MEMBER)
@@ -138,12 +124,6 @@ class ParserTest(unittest.TestCase):
             job.read_member(zipped(SAMPLE, member="other.txt"), CONTRACT)
         with self.assertRaisesRegex(job.SourceFormatError, "not a zip"):
             job.read_member(b"<html>login</html>", CONTRACT)
-
-    def test_a_shrunk_file_is_refused(self):
-        job.check_shrink(100, 100, MEMBER)
-        job.check_shrink(100, None, MEMBER)
-        with self.assertRaisesRegex(job.SourceFormatError, "shrunk"):
-            job.check_shrink(90, 100, MEMBER)
 
     def test_the_pairing_reads_dated_unquarantined_links_in_its_window_once(self):
         rows = job.parse_rows(SAMPLE, CONTRACT)
@@ -265,13 +245,6 @@ class HandoffTest(unittest.TestCase):
             job.stage_handoff(files, self.evidence(key("5"), status="failed"), self.downloads, self.state, CONTRACT, NOW)
         self.assertFalse((self.state / "accepted.json").exists())
         self.assertFalse((self.state / "pending").exists())
-
-    def test_a_shrunk_replacement_refuses_the_handoff(self):
-        (self.state / "accepted.json").write_text(json.dumps({"files": {key("5"): {"updated_at": "2099-06-01", "rows": 5000}}}), encoding="utf-8")
-        (self.downloads / f"{key('5')}.zip").write_bytes(zipped(SAMPLE))
-        with self.assertRaisesRegex(job.SourceFormatError, "shrunk"):
-            job.stage_handoff([item("5", "ABPD_UNQ_NO_CHG_HIST_합성.zip")], self.evidence(key("5")), self.downloads,
-                              self.state, CONTRACT, NOW)
 
     def test_a_handoff_file_whose_bytes_changed_is_not_loaded(self):
         (self.downloads / f"{key('5')}.zip").write_bytes(zipped(SAMPLE))

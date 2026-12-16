@@ -54,3 +54,21 @@
 - 등록공장의 값이 두 곳에서 공용 규칙을 따른다(계산값, 같은 입력에서): 도로명으로 찾은 행의 `legal_dong_code` 는 PNU 앞 10 자리, 지번 단계에서 못 찾은 행은 비운다(전에는 주소가 가리킨 법정동을 남겼다). 빈 줄은 줄 번호에 센다(`source_line_number`, 앞 판의 행은 그대로). 키·행 수·`pnu`·`pnu_basis` 는 같아야 하고, AWS 그림자 실행으로 잰다.
 - 등록공장 레인은 Bronze 가 없어도 돈다(`always_load`): 법정동 변경 따라가기가 새 판을 기다리지 않는다(사장 2026-10-31 "자료가 코드를 따른다").
 - 호스트 `registered-factory-cycle.sh load`(작업은 꺼져 있다)는 같은 명령 `load-data-go-kr-file-data-silver` 를 `JOB` 과 함께 부른다. 호스트 은퇴(W136)와 함께 사라진다.
+
+
+## Addendum 2026-12-16 — 둘째 조각: 다른 원천 계약의 Bronze 파일(필지고유번호변동연혁, W149)
+
+`parcel_number_change_history` 레인을 같은 부품으로 옮기고 `parcel_number_change_history_stage.rs`(+시험)·`parcel_number_change_history_load.rs`(+시험)·명령 `load-parcel-number-change-history`·`run-parcel-number-change-history-silver` 를 지운다. 레인 고유 Rust 없이 계약 항목이 선언한다. 부품에 더한 것은 모두 일반 선언이다.
+
+| 선언 | 뜻 |
+| --- | --- |
+| 원천 계약의 `silver_files` | 다른 원천 계약도 같은 모양의 항목을 둔다. 부품이 컴파일해 넣는 계약 목록은 `SOURCE_CONTRACTS` 한 곳 |
+| `{"$ref": "#/…"}` | 같은 계약의 값(머리줄·멤버 패턴·인코딩·구분자·키 패턴·`silver_load`)을 다시 쓰지 않고 가리킨다 |
+| `bronze_source`, `bronze_key.pattern` | Bronze 원천 이름, 내용 주소 키의 `sha256` 으로 받은 바이트 확인(ADR-0152) |
+| `recorded_without_rows` | 데이터 옆의 증거 파일(표 정의 xlsx)은 행 없이 기록 |
+| `member.quoting: none`·`delimiter`·`only_member`·`fold_duplicates` | 따옴표 없는 구분자 줄(파이썬 `splitlines`), 멤버 하나뿐, 같은 줄은 첫 줄에 한 번(`duplicate_count`) |
+| `place_link.kind: none` | 장소 링크 없는 기록 |
+| `snapshot_id` | 판 id 의 DuckDB 식. 파일 값은 매크로 `object_key()`·`bronze_file_key()`·`provider_updated_at()`·`collected_at()`·`member_name()`·`member_capture()` |
+| 표 계약 `Events` | 모든 행이 현재, `row_key` 열이 같은 사건(null-safe)이 없을 때만 붙인다(ADR-0318 §8) |
+
+옛 단계의 행 하한·격리 비율 관문(숫자로 결과를 짐작하는 관문)은 부품에 옮기지 않고 받아들임 관문 `parcel_number_change_history_file` 과 꺼진 호스트 인계(Spark 잡 `stage-handoff`)의 같은 검사도 지운다(관문이 표의 Dagster 검사로 선언된 채 보고자가 없으면 안 된다): 격리 행은 버리지 않고 `quarantine_reason` 으로 남으며, 행 회계(W121g RowAccount)가 들어오면 data.go.kr 파일의 두 관문도 지운다. 옛 읽기의 fixture(합성 99999)를 부품 시험으로 옮겨 같은 행이 나오는지 잰다. 호스트 `legal-dong-code-load.sh`(작업은 꺼져 있다)는 넘김을 계획(plan.json)으로 옮겨 같은 명령을 부른다.

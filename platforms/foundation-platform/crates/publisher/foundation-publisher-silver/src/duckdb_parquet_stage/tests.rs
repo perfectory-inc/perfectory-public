@@ -1001,7 +1001,7 @@ async fn a_parcel_registry_step_is_the_first_append_into_the_empty_table() -> an
 }
 
 /// The official parcel number changes' first file into the empty table (root ADR-0389), as
-/// `load-parcel-number-change-history` appends it: a commit that records the file.
+/// the contract files' Silver part (`run-data-go-kr-file-data-silver`, root ADR-0654) appends it: a commit that records the file.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_parcel_number_change_file_is_the_first_append_into_the_empty_table() -> anyhow::Result<()>
 {

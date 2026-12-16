@@ -71,11 +71,79 @@
     ]
   },
   "quarantine": {
-    "$comment": "Measured 2026-10-05 over all 19 시도 files: some rows carry a blank or non-date LAND_MOV_YMD (text in the date column, reasons 43/81), and one 서울 row of 41,450 has 3-digit 본번·부번. Such a row is kept with quarantine_reason set (unparseable_land_mov_ymd, malformed_pnu), never dropped and never used as evidence. A date later than the day after the collection is quarantined too (implausible_land_mov_ymd): the provider cannot have recorded a change that has not happened. How many quarantined rows refuse a file whole, its floor and its shrink are the acceptance gate parcel_number_change_history_file (contracts/acceptance-gates.contract.json, root ADR-0647)."
+    "$comment": "Measured 2026-10-05 over all 19 시도 files: some rows carry a blank or non-date LAND_MOV_YMD (text in the date column, reasons 43/81), and one 서울 row of 41,450 has 3-digit 본번·부번. Such a row is kept with quarantine_reason set (unparseable_land_mov_ymd, malformed_pnu), never dropped and never used as evidence. A date later than the day after the collection is quarantined too (implausible_land_mov_ymd): the provider cannot have recorded a change that has not happened. No count refuses a file: there is no floor, quarantine share or shrink gate (root ADR-0654, owner 2026-12-16: no hand-number gates); the rows a load keeps and drops are its row account."
   },
   "silver_load": {
-    "$comment": "The AWS lane run-parcel-number-change-history-silver (root ADR-0631, ADR-0626 §4; W121 2026-12-02): plan-silver-load-objects lists vworldkr__parcel_number_change_history in the ledger, leaves out the objects silver.parcel_number_change_history records, and fetches up to max_objects, oldest first: one release of the 시도 zips with the old-name files beside them fits one pass, compared one after another (root ADR-0318). The file key is the content-addressed key's and the provider's update day the ledger row's provider_updated_at. A file waiting past window_days unloaded fails the run after it is loaded: the load starts when its collector lands a release, and the window stays inside the horizon (lakehouse-maintenance.contract.json retain_days less 2, refused otherwise; W121e: 45 was refused at the first AWS run).",
+    "$comment": "The AWS lane parcel_number_change_history_silver (run-data-go-kr-file-data-silver with JOB parcel_number_change_history, root ADR-0654; root ADR-0631, ADR-0626 §4; W121 2026-12-02): plan-silver-load-objects lists vworldkr__parcel_number_change_history in the ledger, leaves out the objects silver.parcel_number_change_history records, and fetches up to max_objects, oldest first: one release of the 시도 zips with the old-name files beside them fits one pass, compared one after another (root ADR-0318). The file key is the content-addressed key's and the provider's update day the ledger row's provider_updated_at. A file waiting past window_days unloaded fails the run after it is loaded: the load starts when its collector lands a release, and the window stays inside the horizon (lakehouse-maintenance.contract.json retain_days less 2, refused otherwise; W121e: 45 was refused at the first AWS run).",
     "window_days": 7,
     "max_objects": 40
+  },
+  "silver_files": {
+    "parcel_number_change_history": {
+      "$comment": "The Silver load of the 시도 zips (root ADR-0654): the one Silver part of every contract file loads them as its job parcel_number_change_history (the AWS lane parcel_number_change_history, run-data-go-kr-file-data-silver with JOB). It was parcel_number_change_history_stage.rs and its load; each value below is that reader's. Each {\"$ref\"} is this contract's own value, stated once above. A row repeated exactly in a file is kept once at its first line (duplicate_count); a row whose event the table already holds is not appended (silver.parcel_number_change_history keeps events, root ADR-0318 §8); the table definition (xlsx) is recorded with no rows.",
+      "own_job": "parcel_number_change_history",
+      "table": "silver.parcel_number_change_history",
+      "bronze_source": "vworldkr__parcel_number_change_history",
+      "bronze_key": {
+        "pattern": {
+          "$ref": "#/bronze_objects/key_pattern"
+        }
+      },
+      "recorded_without_rows": "\\.xlsx$",
+      "format": "zip",
+      "member": {
+        "name_pattern": {
+          "$ref": "#/files/member_name_pattern"
+        },
+        "only_member": true,
+        "encoding": {
+          "$ref": "#/files/encoding"
+        },
+        "quoting": "none",
+        "delimiter": {
+          "$ref": "#/files/delimiter"
+        },
+        "header": {
+          "$ref": "#/header"
+        },
+        "fold_duplicates": true
+      },
+      "silver_columns": {
+        "$comment": "Each cell is read stripped (py_ws()). A PNU is its five parts joined as written (pnu_parts); a part that is not its width of digits makes the row malformed_pnu. A date later than the day after the collection (the ledger's collected_at) cannot have been recorded: implausible_land_mov_ymd.",
+        "old_pnu": "trim(\"OLD_ADM_SECT_CD\", py_ws()) || trim(\"OLD_LAND_LOC_CD\", py_ws()) || trim(\"OLD_LEDG_GBN\", py_ws()) || trim(\"OLD_BOBN\", py_ws()) || trim(\"OLD_BUBN\", py_ws())",
+        "new_pnu": "trim(\"ADM_SECT_CD\", py_ws()) || trim(\"LAND_LOC_CD\", py_ws()) || trim(\"LEDG_GBN\", py_ws()) || trim(\"BOBN\", py_ws()) || trim(\"BUBN\", py_ws())",
+        "is_dong_level": "NOT (NOT (regexp_full_match(trim(\"OLD_ADM_SECT_CD\", py_ws()), '[0-9]{5}') AND regexp_full_match(trim(\"OLD_LAND_LOC_CD\", py_ws()), '[0-9]{5}') AND regexp_full_match(trim(\"OLD_LEDG_GBN\", py_ws()), '[0-9]{1}') AND regexp_full_match(trim(\"OLD_BOBN\", py_ws()), '[0-9]{4}') AND regexp_full_match(trim(\"OLD_BUBN\", py_ws()), '[0-9]{4}') AND regexp_full_match(trim(\"ADM_SECT_CD\", py_ws()), '[0-9]{5}') AND regexp_full_match(trim(\"LAND_LOC_CD\", py_ws()), '[0-9]{5}') AND regexp_full_match(trim(\"LEDG_GBN\", py_ws()), '[0-9]{1}') AND regexp_full_match(trim(\"BOBN\", py_ws()), '[0-9]{4}') AND regexp_full_match(trim(\"BUBN\", py_ws()), '[0-9]{4}'))) AND ends_with(trim(\"OLD_ADM_SECT_CD\", py_ws()) || trim(\"OLD_LAND_LOC_CD\", py_ws()) || trim(\"OLD_LEDG_GBN\", py_ws()) || trim(\"OLD_BOBN\", py_ws()) || trim(\"OLD_BUBN\", py_ws()), '000000000') AND ends_with(trim(\"ADM_SECT_CD\", py_ws()) || trim(\"LAND_LOC_CD\", py_ws()) || trim(\"LEDG_GBN\", py_ws()) || trim(\"BOBN\", py_ws()) || trim(\"BUBN\", py_ws()), '000000000')",
+        "reason_code": "nullif(trim(\"LAND_MOV_RSN_CD\", py_ws()), '')",
+        "changed_on": "CASE WHEN regexp_full_match(trim(\"LAND_MOV_YMD\", py_ws()), '[0-9]{8}') THEN CAST(try_strptime(trim(\"LAND_MOV_YMD\", py_ws()), '%Y%m%d') AS DATE) END",
+        "changed_on_raw": "nullif(trim(\"LAND_MOV_YMD\", py_ws()), '')",
+        "quarantine_reason": "CASE WHEN CASE WHEN regexp_full_match(trim(\"LAND_MOV_YMD\", py_ws()), '[0-9]{8}') THEN CAST(try_strptime(trim(\"LAND_MOV_YMD\", py_ws()), '%Y%m%d') AS DATE) END > CAST(left(collected_at(), 10) AS DATE) + 1 THEN 'implausible_land_mov_ymd' WHEN NOT (regexp_full_match(trim(\"OLD_ADM_SECT_CD\", py_ws()), '[0-9]{5}') AND regexp_full_match(trim(\"OLD_LAND_LOC_CD\", py_ws()), '[0-9]{5}') AND regexp_full_match(trim(\"OLD_LEDG_GBN\", py_ws()), '[0-9]{1}') AND regexp_full_match(trim(\"OLD_BOBN\", py_ws()), '[0-9]{4}') AND regexp_full_match(trim(\"OLD_BUBN\", py_ws()), '[0-9]{4}') AND regexp_full_match(trim(\"ADM_SECT_CD\", py_ws()), '[0-9]{5}') AND regexp_full_match(trim(\"LAND_LOC_CD\", py_ws()), '[0-9]{5}') AND regexp_full_match(trim(\"LEDG_GBN\", py_ws()), '[0-9]{1}') AND regexp_full_match(trim(\"BOBN\", py_ws()), '[0-9]{4}') AND regexp_full_match(trim(\"BUBN\", py_ws()), '[0-9]{4}')) THEN 'malformed_pnu' WHEN (CASE WHEN regexp_full_match(trim(\"LAND_MOV_YMD\", py_ws()), '[0-9]{8}') THEN CAST(try_strptime(trim(\"LAND_MOV_YMD\", py_ws()), '%Y%m%d') AS DATE) END) IS NULL THEN 'unparseable_land_mov_ymd' END",
+        "source_sigungu_code": "nullif(trim(\"COL_ADM_SECT_CD\", py_ws()), '')",
+        "duplicate_count": "duplicate_count",
+        "source_file_name": "member_name()",
+        "source_region_code": "member_capture()",
+        "provider_updated_on": "CAST(provider_updated_at() AS DATE)"
+      },
+      "row_key": {
+        "kind": "columns",
+        "columns": [
+          "old_pnu",
+          "new_pnu",
+          "is_dong_level",
+          "reason_code",
+          "changed_on",
+          "changed_on_raw",
+          "quarantine_reason",
+          "source_sigungu_code",
+          "source_region_code"
+        ]
+      },
+      "place_link": {
+        "kind": "none"
+      },
+      "snapshot_id": "bronze_file_key() || '@' || provider_updated_at()",
+      "silver_load": {
+        "$ref": "#/silver_load"
+      }
+    }
   }
 }

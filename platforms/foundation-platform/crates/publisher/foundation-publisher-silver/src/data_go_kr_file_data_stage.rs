@@ -26,27 +26,38 @@
 //! moves a link appends the edition again ([`keeps_editions`]). A file whose entry names an
 //! `own_job` runs in that job's lane ([`FileDataSource::compiled_for`]).
 
-use std::{
-    io::Read as _,
-    path::{Path, PathBuf},
-};
+use std::path::PathBuf;
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
 use foundation_publisher_core::{acceptance_gates, pipes};
 use lakehouse_domain::{LakehouseRowVersions, LakehouseTableContract};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use crate::{
-    duckdb_parquet_stage::{clone_engine, DuckDbParquetStage},
+    duckdb_parquet_stage::DuckDbParquetStage,
     place_identity_stage::{self, PlacePins, CODE_CHANGE_TABLE},
-    provider_csv,
     silver_changes::{self, REMOVED},
     silver_load_plan::PLAN_SCHEMA,
 };
 
 pub(crate) const CONTRACT: &str =
     include_str!("../../../../infra/lakehouse/contracts/data-go-kr-file-data.contract.json");
+/// Every source contract whose files this part loads, and where each lists them (root ADR-0654).
+///
+/// The data.go.kr file contract lists its files under `files`, another source contract its Bronze
+/// files under `silver_files`, in the same shape. A value `{"$ref": "#/<pointer>"}` is the value at
+/// that JSON pointer of its own contract, so a contract states each fact once.
+const SOURCE_CONTRACTS: [(&str, &str); 2] = [
+    (CONTRACT, "files"),
+    (
+        include_str!(
+            "../../../../infra/lakehouse/contracts/vworld-parcel-number-change-history.contract.json"
+        ),
+        "silver_files",
+    ),
+];
 const CHANGES_SQL: &str = include_str!("data_go_kr_file_data_stage/changes.sql");
 const SEPARATOR: char = '\u{1f}';
 const PARCEL_LINK_COLUMNS: [&str; 4] = [
@@ -74,6 +85,8 @@ pub enum PlaceLink {
     AdmDongViaLinkage,
     /// The 행정동 ↔ 법정동 bridge itself.
     IsTheBridge,
+    /// No place: the rows are records of their own (`none`, e.g. the official PNU change record).
+    Unlinked,
 }
 
 impl PlaceLink {
@@ -95,10 +108,10 @@ impl PlaceLink {
     /// The table's link columns, in the contract's order.
     #[must_use]
     pub const fn columns(self) -> &'static [&'static str] {
-        if self.parcel() {
-            &PARCEL_LINK_COLUMNS
-        } else {
-            &AREA_LINK_COLUMNS
+        match self {
+            Self::Unlinked => &[],
+            _ if self.parcel() => &PARCEL_LINK_COLUMNS,
+            _ => &AREA_LINK_COLUMNS,
         }
     }
 }
@@ -106,7 +119,8 @@ impl PlaceLink {
 /// One file of the contract: a dataset and its Silver table.
 #[derive(Clone, Debug)]
 pub struct FileEntry {
-    /// The dataset slug: the Bronze source is `datagokr__<slug>`.
+    /// The dataset slug: the Bronze source is `datagokr__<slug>`, unless the entry names its
+    /// `bronze_source`.
     pub slug: String,
     /// The Silver table it loads, as the contract names it.
     table: String,
@@ -137,11 +151,18 @@ impl FileDataSource {
     /// The contract is not the JSON this reads, a file names a table no contract declares, or no
     /// file names the job.
     pub fn compiled_for(job: Option<&str>) -> anyhow::Result<Self> {
-        let contract: serde_json::Map<String, Value> = serde_json::from_str(CONTRACT)?;
-        let files = contract
-            .get("files")
-            .and_then(Value::as_object)
-            .context("the file data contract lists no files")?
+        let mut listed = Vec::new();
+        for (text, list) in SOURCE_CONTRACTS {
+            let contract: Value = serde_json::from_str(text)?;
+            let entries = contract
+                .get(list)
+                .and_then(Value::as_object)
+                .with_context(|| format!("a source contract lists no {list}"))?;
+            for (slug, entry) in entries.iter().filter(|(slug, _)| !slug.starts_with('$')) {
+                listed.push((slug.clone(), resolved(entry, &contract)?));
+            }
+        }
+        let files = listed
             .iter()
             .filter(|(_, entry)| entry.get("own_job").and_then(Value::as_str) == job)
             .map(|(slug, entry)| {
@@ -177,6 +198,34 @@ impl FileDataSource {
             .find(|file| file.slug == slug)
             .with_context(|| format!("{slug} is not a file this load reads"))
     }
+}
+
+/// `value` with each `{"$ref": "#/<pointer>"}` replaced by the value at that pointer of `root`.
+fn resolved(value: &Value, root: &Value) -> anyhow::Result<Value> {
+    Ok(match value {
+        Value::Object(map) => match map.get("$ref").and_then(Value::as_str) {
+            Some(reference) => {
+                let pointer = reference.strip_prefix('#').with_context(|| {
+                    format!("{reference:?} is not a reference into its contract")
+                })?;
+                root.pointer(pointer)
+                    .with_context(|| format!("{reference:?} names nothing in its contract"))?
+                    .clone()
+            }
+            None => Value::Object(
+                map.iter()
+                    .map(|(key, item)| Ok((key.clone(), resolved(item, root)?)))
+                    .collect::<anyhow::Result<_>>()?,
+            ),
+        },
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| resolved(item, root))
+                .collect::<anyhow::Result<_>>()?,
+        ),
+        other => other.clone(),
+    })
 }
 
 /// A file entry's `silver_load`: (window days, the most objects one plan owes).
@@ -222,6 +271,13 @@ pub const fn keeps_editions(contract: &LakehouseTableContract) -> bool {
     matches!(contract.row_versions, LakehouseRowVersions::Editions { .. })
 }
 
+/// Whether `contract`'s table keeps events: every row is current, and a row is appended once, when
+/// no row of the table is the same event (its `row_key` columns, compared null-safe).
+#[must_use]
+pub const fn keeps_events(contract: &LakehouseTableContract) -> bool {
+    matches!(contract.row_versions, LakehouseRowVersions::Events { .. })
+}
+
 /// `'text'` as a SQL literal.
 pub(crate) fn literal(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
@@ -237,7 +293,9 @@ impl FileEntry {
     /// The Bronze source (root ADR-0014 `{provider}__{dataset}`).
     #[must_use]
     pub fn source_slug(&self) -> String {
-        format!("datagokr__{}", self.slug)
+        self.entry["bronze_source"]
+            .as_str()
+            .map_or_else(|| format!("datagokr__{}", self.slug), str::to_owned)
     }
 
     /// The file's `silver_load`: (window days, the most objects one plan owes).
@@ -288,6 +346,7 @@ impl FileEntry {
                 "legal_dong_by_names" => PlaceLink::LegalDongByNames,
                 "adm_dong_via_linkage" => PlaceLink::AdmDongViaLinkage,
                 "is_the_bridge" => PlaceLink::IsTheBridge,
+                "none" => PlaceLink::Unlinked,
                 other => bail!("{}: unknown place_link kind {other:?}", self.slug),
             },
         )
@@ -385,6 +444,78 @@ impl FileEntry {
     /// Whether a CSV row shorter than the header reads as empty cells (`short_rows`:
     /// `read_as_empty_cells`, as the registered factories' Spark job read them); otherwise it is
     /// refused. A longer row is always refused.
+    /// The delimiter of a part read with no quoting (`quoting: none`); `None` for the CSV reader.
+    fn split_by(&self) -> anyhow::Result<Option<String>> {
+        let spec = self.spec()?;
+        Ok(match spec.get("quoting").map(Value::as_str) {
+            None => None,
+            Some(Some("none")) => Some(text(&spec["delimiter"], "delimiter")?.to_owned()),
+            Some(other) => bail!("{}: unknown quoting {other:?}", self.slug),
+        })
+    }
+
+    /// Whether a row the part repeats exactly (its cells stripped) is kept once, at its first line,
+    /// with `duplicate_count` (`fold_duplicates`).
+    fn folds_duplicates(&self) -> anyhow::Result<bool> {
+        Ok(self.spec()?["fold_duplicates"].as_bool().unwrap_or(false))
+    }
+
+    /// The edition id's `DuckDB` expression (`snapshot_id`), over the file's values
+    /// ([`file_values`]).
+    #[must_use]
+    pub fn snapshot_sql(&self) -> Option<&str> {
+        self.entry["snapshot_id"].as_str()
+    }
+
+    /// An object of the source this load records with no rows (`recorded_without_rows`: a file kept
+    /// beside the data as evidence, such as the provider's table definition).
+    ///
+    /// # Errors
+    /// The pattern is no regular expression.
+    pub fn recorded_without_rows(&self, object_key: &str) -> anyhow::Result<bool> {
+        self.entry["recorded_without_rows"]
+            .as_str()
+            .map_or(Ok(false), |pattern| {
+                Ok(regex::Regex::new(pattern)?.is_match(object_key))
+            })
+    }
+
+    /// Refuses a planned file whose bytes are not the SHA-256 its content-addressed key names
+    /// (`bronze_key.pattern`'s `sha256` group, root ADR-0152), when the entry names the pattern.
+    ///
+    /// # Errors
+    /// The key is not the pattern's, or the bytes are another file's.
+    pub fn check_bronze_key(&self, planned: &PlannedFile) -> anyhow::Result<()> {
+        let Some(pattern) = self.entry["bronze_key"]["pattern"].as_str() else {
+            return Ok(());
+        };
+        let named = regex::Regex::new(pattern)?
+            .captures(&planned.object_key)
+            .and_then(|found| found.name("sha256"))
+            .map(|checksum| checksum.as_str().to_owned())
+            .with_context(|| {
+                format!(
+                    "{:?} is not a content-addressed key of {}",
+                    planned.object_key, self.slug
+                )
+            })?;
+        let digest = Sha256::digest(std::fs::read(&planned.path)?).iter().fold(
+            String::new(),
+            |mut hex, byte| {
+                use std::fmt::Write as _;
+                // Writing to a String cannot fail.
+                let _ = write!(hex, "{byte:02x}");
+                hex
+            },
+        );
+        ensure!(
+            digest == named,
+            "{} does not name the bytes the plan fetched",
+            planned.object_key
+        );
+        Ok(())
+    }
+
     fn short_rows_read_as_empty(&self) -> anyhow::Result<bool> {
         Ok(match self.spec()?.get("short_rows").map(Value::as_str) {
             None => false,
@@ -399,6 +530,10 @@ impl FileEntry {
     /// # Errors
     /// The edition is out of its bounds, or the list gives the file no floor.
     pub fn check_bounds(&self, rows: u64, previous: u64) -> anyhow::Result<()> {
+        // The gates list the data.go.kr files only; a Bronze file of another source has none.
+        if self.entry.get("bronze_source").is_some() {
+            return Ok(());
+        }
         check_edition_size(&self.slug, &self.table, rows, previous)
     }
 }
@@ -475,6 +610,8 @@ pub struct PlannedFile {
     pub slug: String,
     /// Where the plan put it.
     pub path: PathBuf,
+    /// Its object in the plan: the ledger's `provider_updated_at` and `collected_at` among them.
+    pub ledger: Value,
 }
 
 impl PlannedFile {
@@ -533,6 +670,7 @@ pub fn planned_files(
                 object_key: key.to_owned(),
                 slug: file.slug.clone(),
                 path: plan_dir.join(local),
+                ledger: item.clone(),
             });
         }
     }
@@ -541,230 +679,9 @@ pub fn planned_files(
 
 // --- reading -------------------------------------------------------------------------------------
 
-/// Python's `str.isspace`: Unicode white space and the four information separators.
-pub(crate) const fn py_space(character: char) -> bool {
-    character.is_whitespace() || matches!(character, '\u{1c}'..='\u{1f}')
-}
-
-pub(crate) fn py_strip(text: &str) -> &str {
-    text.trim_matches(py_space)
-}
-
-/// `bytes` read strictly in `encoding`, as Python's codec of that name reads them.
-pub(crate) fn decode(bytes: &[u8], encoding: &str) -> anyhow::Result<String> {
-    let strict_utf8 = |bytes: &[u8]| {
-        std::str::from_utf8(bytes)
-            .map(str::to_owned)
-            .context("a byte is not UTF-8")
-    };
-    match encoding {
-        "cp949" => encoding_rs::EUC_KR
-            .decode_without_bom_handling_and_without_replacement(bytes)
-            .map(std::borrow::Cow::into_owned)
-            .context("a byte is not cp949"),
-        "utf-8" => strict_utf8(bytes),
-        "utf-8-sig" => strict_utf8(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes)),
-        other => bail!("no reader of the encoding {other:?}"),
-    }
-}
-
-/// The rows of one file going onto the stage as `file_rows(_row, source_line_number, cells)`:
-/// `cells` is the row's cells as a JSON array of strings.
-struct RowSink<'a> {
-    appender: duckdb::Appender<'a>,
-    rows: i64,
-}
-
-impl RowSink<'_> {
-    fn push(&mut self, line: usize, cells: &[impl AsRef<str>]) -> anyhow::Result<()> {
-        let cells = serde_json::to_string(&cells.iter().map(AsRef::as_ref).collect::<Vec<_>>())?;
-        self.rows += 1;
-        self.appender
-            .append_row(duckdb::params![self.rows, i32::try_from(line)?, cells])?;
-        Ok(())
-    }
-}
-
-/// One data part, `text` decoded, read by `DuckDB`'s CSV reader (`provider_csv`): refused unless its
-/// header is `header` exactly and every row has the header's width (or less, when `short_as_empty`:
-/// the missing cells are then empty). A row's line number is its record's place in the part (the
-/// header is record 1); a row of blank cells is left out and still counted.
-fn push_csv(
-    stage: &DuckDbParquetStage,
-    sink: &mut RowSink<'_>,
-    text: &str,
-    header: &[String],
-    name: &str,
-    short_as_empty: bool,
-) -> anyhow::Result<()> {
-    let part = provider_csv::stage_text(stage.directory(), text)?;
-    // The appender holds the stage's connection; the records stream on a second one.
-    let reader = clone_engine(stage.connection())?;
-    let mut header_read = false;
-    // One cell more than the header: a longer row then shows as one.
-    provider_csv::for_each_record(&reader, &part, b',', header.len() + 1, |record, mut row| {
-        if record == 1 {
-            let found = row.iter().map(|cell| py_strip(cell)).collect::<Vec<_>>();
-            ensure!(found == header, "{name}: the header is not the contract's");
-            header_read = true;
-            return Ok(());
-        }
-        if row.iter().all(|cell| py_strip(cell).is_empty()) {
-            return Ok(());
-        }
-        ensure!(
-            row.len() == header.len() || (short_as_empty && row.len() < header.len()),
-            "{name}: row {record} does not have the header's {} cells",
-            header.len()
-        );
-        row.resize(header.len(), String::new());
-        sink.push(usize::try_from(record)?, &row)
-    })?;
-    ensure!(header_read, "{name}: the header is not the contract's");
-    Ok(())
-}
-
-/// A zip member's name as written: zips from Windows tools store UTF-8 names without the flag.
-pub(crate) fn member_name(
-    member: &zip::read::ZipFile<'_, std::fs::File>,
-) -> anyhow::Result<String> {
-    match std::str::from_utf8(member.name_raw()) {
-        Ok(name) => Ok(name.to_owned()),
-        Err(_) => Ok(member.name()?.into_owned()),
-    }
-}
-
-/// What Python's `str()` makes of a 표준데이터 field.
-fn page_cell(value: Option<&Value>) -> anyhow::Result<String> {
-    Ok(match value {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::String(text)) => text.clone(),
-        Some(Value::Number(number)) if number.is_i64() || number.is_u64() => number.to_string(),
-        Some(other) => bail!("a field is neither text nor a whole number: {other}"),
-    })
-}
-
-/// One 표준데이터 pass: the collector's raw lines, one `columns` answer (`totalCount`), then each
-/// `rows` answer (a JSON array of rows keyed by column code). A row's fields go in header order
-/// (an absent or null field is empty); row n is numbered n + 1, as a CSV line would be.
-fn push_pages(sink: &mut RowSink<'_>, path: &Path, header: &[String]) -> anyhow::Result<()> {
-    let mut text = String::new();
-    flate2::read::GzDecoder::new(std::fs::File::open(path)?)
-        .read_to_string(&mut text)
-        .context("the pass is not gzip UTF-8 text")?;
-    let mut total = None;
-    let mut rows = 0_usize;
-    for line in text.lines() {
-        if py_strip(line).is_empty() {
-            continue;
-        }
-        let answer: Value = serde_json::from_str(line)?;
-        let body: Value = serde_json::from_str(
-            answer["body"]
-                .as_str()
-                .context("an answer has no body text")?,
-        )?;
-        if answer["kind"] == "columns" {
-            total = Some(match &body["totalCount"] {
-                Value::String(count) => count.trim().parse::<usize>()?,
-                count => usize::try_from(count.as_u64().context("totalCount is no count")?)?,
-            });
-            continue;
-        }
-        let Some(items) = body.as_array().filter(|_| answer["kind"] == "rows") else {
-            bail!("a line is neither the column list nor a page of rows");
-        };
-        for item in items {
-            let item = item.as_object().context("a row is not an object")?;
-            let extra = item
-                .keys()
-                .filter(|name| !header.contains(name))
-                .collect::<std::collections::BTreeSet<_>>();
-            ensure!(
-                extra.is_empty(),
-                "the answer has fields the contract header does not name: {extra:?}"
-            );
-            rows += 1;
-            let cells = header
-                .iter()
-                .map(|name| page_cell(item.get(name)))
-                .collect::<anyhow::Result<Vec<_>>>()?;
-            sink.push(rows + 1, &cells)?;
-        }
-    }
-    ensure!(
-        Some(rows) == total,
-        "{rows} rows, but the column list reports {total:?}"
-    );
-    Ok(())
-}
-
-/// Reads the file at `path` as `file_rows`; returns how many data rows it holds.
-///
-/// # Errors
-/// The file does not decode strictly in the contract's encoding, a header is not the contract's,
-/// a row has another width, a zip holds no member (or more than the one) the contract names, or a
-/// pass's rows are not the total it reports.
-pub fn read_file(stage: &DuckDbParquetStage, file: &FileEntry, path: &Path) -> anyhow::Result<u64> {
-    let header = file.header()?;
-    let short_as_empty = file.short_rows_read_as_empty()?;
-    let connection = stage.connection();
-    connection.execute_batch(
-        "CREATE OR REPLACE TEMP TABLE file_rows (_row BIGINT NOT NULL, source_line_number INTEGER NOT NULL, cells VARCHAR NOT NULL)",
-    )?;
-    let mut sink = RowSink {
-        appender: connection.appender("file_rows")?,
-        rows: 0,
-    };
-    let slug = &file.slug;
-    match file.format()? {
-        "standard_pages" => {
-            push_pages(&mut sink, path, &header).with_context(|| slug.clone())?;
-        }
-        "csv" => {
-            let encoding = text(&file.entry["encoding"], "encoding")?;
-            let text = decode(&std::fs::read(path)?, encoding).with_context(|| slug.clone())?;
-            push_csv(stage, &mut sink, &text, &header, slug, short_as_empty)?;
-        }
-        "zip" => {
-            let member = &file.entry["member"];
-            let pattern = text(&member["name_pattern"], "member.name_pattern")?;
-            let encoding = text(&member["encoding"], "member.encoding")?;
-            let every = member["every_match"].as_bool().unwrap_or(false);
-            let pattern = regex::Regex::new(pattern)?;
-            let mut archive = zip::ZipArchive::new(std::fs::File::open(path)?)?;
-            let mut found = 0_usize;
-            for index in 0..archive.len() {
-                let mut entry = archive.by_index(index)?;
-                let name = member_name(&entry)?;
-                if !pattern.is_match(&name) {
-                    continue;
-                }
-                found += 1;
-                let mut bytes = Vec::new();
-                entry.read_to_end(&mut bytes)?;
-                let text = decode(&bytes, encoding).with_context(|| format!("{slug} {name}"))?;
-                drop(bytes);
-                push_csv(
-                    stage,
-                    &mut sink,
-                    &text,
-                    &header,
-                    &format!("{slug} {name}"),
-                    short_as_empty,
-                )?;
-            }
-            ensure!(
-                found > 0 && (found == 1 || every),
-                "{slug}: expected {} matching {pattern}, found {found}",
-                if every { "members" } else { "one member" }
-            );
-        }
-        other => bail!("{slug}: no reader of the format {other:?}"),
-    }
-    sink.appender.flush()?;
-    Ok(u64::try_from(sink.rows)?)
-}
+mod read;
+pub use read::{file_values, read_file, snapshot_of};
+pub(crate) use read::{member_name, py_space};
 
 /// The id of the edition at `path`.
 ///
@@ -842,12 +759,24 @@ pub fn keyed(stage: &DuckDbParquetStage, file: &FileEntry) -> anyhow::Result<()>
             .map(|(name, sql)| Ok(format!("{sql} AS {}", quoted(name)?)))
             .collect::<anyhow::Result<Vec<_>>>()?
             .join(", ");
+        // A row the part repeats exactly (its cells stripped) is kept once, at its first line.
+        let (rows, counted) = if file.folds_duplicates()? {
+            (
+                "(SELECT min(_row) AS _row, min(source_line_number) AS source_line_number, \
+                 CAST(count(*) AS INTEGER) AS duplicate_count, arg_min(cells, _row) AS cells FROM \
+                 (SELECT *, list_transform(from_json(cells, '[\"VARCHAR\"]'), lambda c: trim(c, py_ws())) AS same \
+                 FROM file_rows) GROUP BY same)",
+                ", duplicate_count",
+            )
+        } else {
+            ("file_rows", "")
+        };
         return stage
             .connection()
             .execute_batch(&format!(
                 "CREATE OR REPLACE TEMP TABLE file_keyed AS SELECT _row, source_line_number, {columns} FROM (\
-                 SELECT _row, source_line_number, {cells} FROM (\
-                 SELECT _row, source_line_number, from_json(cells, '[\"VARCHAR\"]') AS c FROM file_rows))"
+                 SELECT _row, source_line_number{counted}, {cells} FROM (\
+                 SELECT _row, source_line_number{counted}, from_json(cells, '[\"VARCHAR\"]') AS c FROM {rows}))"
             ))
             .with_context(|| format!("DuckDB failed to make the columns of {}", file.slug));
     }
@@ -947,11 +876,13 @@ pub fn current(
             .replace("{columns}", &columns)
             .replace("{source}", compared_with)
             .replace("{filter}", "TRUE"),
+        // Every row of a table of events is current.
+        None if keeps_events(contract) => format!("SELECT {columns} FROM {compared_with}"),
         None => contract
             .newest_edition_sql(compared_with, &names, "TRUE")
             .with_context(|| {
                 format!(
-                    "{} keeps neither versions per key nor editions read newest first",
+                    "{} keeps neither versions per key, nor editions read newest first, nor events",
                     contract.table_name
                 )
             })?,
@@ -1071,6 +1002,10 @@ pub fn link(
     let rule = &file.entry["place_link"];
     let connection = stage.connection();
     let sql = match file.place_link()? {
+        PlaceLink::Unlinked => {
+            // A column the table does not name, so `l.* EXCLUDE (_row)` stays a list.
+            format!("CREATE OR REPLACE TEMP TABLE file_link AS SELECT _row, TRUE AS unlinked FROM {input}")
+        }
         PlaceLink::AdmDongViaLinkage => format!(
             "CREATE OR REPLACE TEMP TABLE file_link AS SELECT _row, NULL::VARCHAR AS legal_dong_code, \
              {} AS administrative_dong_code, NULL::VARCHAR AS legal_dong_unresolved_reason FROM {input}",
@@ -1204,6 +1139,32 @@ pub fn changes(
                 columns.join(", ")
             ))
             .with_context(|| format!("DuckDB failed to stage the edition of {}", file.slug))?;
+        return Ok(Changes {
+            appended: count(stage, "file_changes")?,
+            removed: 0,
+        });
+    }
+    if keeps_events(contract) {
+        let same = file
+            .key_columns()?
+            .with_context(|| {
+                format!(
+                    "{}: a table of events names its event's columns (row_key)",
+                    file.slug
+                )
+            })?
+            .iter()
+            .map(|column| Ok(format!("h.{0} IS NOT DISTINCT FROM s.{0}", quoted(column)?)))
+            .collect::<anyhow::Result<Vec<_>>>()?
+            .join(" AND ");
+        stage
+            .connection()
+            .execute_batch(&format!(
+                "CREATE OR REPLACE TEMP TABLE file_changes AS SELECT {} FROM file_staged s \
+                 WHERE NOT EXISTS (SELECT 1 FROM file_current h WHERE {same})",
+                columns.join(", ")
+            ))
+            .with_context(|| format!("DuckDB failed to compare the events of {}", file.slug))?;
         return Ok(Changes {
             appended: count(stage, "file_changes")?,
             removed: 0,

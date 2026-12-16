@@ -330,12 +330,12 @@
         "ingest-vworld-dataset-files",
         "platforms/foundation-platform/scripts/ops/parcel-number-change-collect.sh",
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/vworld_parcel_number_change_history.py",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_number_change_history_stage.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage.rs"
       ],
       "source_slugs": [
         "vworldkr__parcel_number_change_history"
       ],
-      "description": "제공자 갱신일이 바뀐 시도 파일만 Bronze 에 받고, 읽기 키로 되읽어 계약의 형식과 받아들임 관문 parcel_number_change_history_file(격리·줄어듦 한계, 루트 ADR-0647)로 검사한 뒤 넘김을 쓴다. AWS 에서는 수집 레인 parcel_number_change_history 가 받고 적재 레인 parcel_number_change_history_silver 가 쌓는다."
+      "description": "제공자 갱신일이 바뀐 시도 파일만 Bronze 에 받고, 읽기 키로 되읽어 계약의 형식으로 검사한 뒤 넘김을 쓴다(격리 행은 버리지 않고 quarantine_reason 으로 남는다; 행 수·격리 비율의 숫자 관문은 없다, 루트 ADR-0654). AWS 에서는 수집 레인 parcel_number_change_history 가 받고 적재 레인 parcel_number_change_history_silver 가 쌓는다."
     },
     {
       "from": "silver-parcel-number-change-history",

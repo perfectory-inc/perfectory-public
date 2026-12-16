@@ -193,7 +193,6 @@ mod legal_dong_code_snapshot_load;
 mod legal_dong_pairing_load;
 mod lineage_stewardship_lane;
 mod parcel_boundaries_silver_load;
-mod parcel_number_change_history_load;
 mod parcel_registry_load;
 mod real_estate_broker_lookup_load;
 mod rt_molit_silver_load;
@@ -254,8 +253,6 @@ enum Command {
     ProbeParcelRegistry,
     #[command(name = "load-parcel-registry")]
     LoadParcelRegistry,
-    #[command(name = "load-parcel-number-change-history")]
-    LoadParcelNumberChangeHistory,
     #[command(name = "export-legal-dong-pairing-inputs")]
     ExportLegalDongPairingInputs,
     #[command(name = "append-legal-dong-code-changes")]
@@ -626,8 +623,6 @@ enum Command {
     RunDataGoKrFileDataSilver,
     #[command(name = "run-legal-dong-code-snapshot-silver")]
     RunLegalDongCodeSnapshotSilver,
-    #[command(name = "run-parcel-number-change-history-silver")]
-    RunParcelNumberChangeHistorySilver,
     #[command(name = "run-parcel-boundaries-silver")]
     RunParcelBoundariesSilver,
     #[command(name = "run-industrial-complex-silver")]
@@ -838,9 +833,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::LoadLegalDongCodeSnapshot => Box::pin(legal_dong_code_snapshot_load::run()),
         Command::ProbeParcelRegistry => Box::pin(parcel_registry_load::probe()),
         Command::LoadParcelRegistry => Box::pin(parcel_registry_load::run()),
-        Command::LoadParcelNumberChangeHistory => {
-            Box::pin(parcel_number_change_history_load::run())
-        }
         Command::ExportLegalDongPairingInputs => Box::pin(legal_dong_pairing_load::export()),
         Command::AppendLegalDongCodeChanges => Box::pin(legal_dong_pairing_load::append_changes()),
         Command::IntelligenceDocuments => Box::pin(intelligence_documents_load::run()),
@@ -1248,9 +1240,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunDataGoKrFileDataSilver => Box::pin(data_go_kr_file_data_silver_load::run_lane()),
         Command::RunLegalDongCodeSnapshotSilver => {
             Box::pin(legal_dong_code_snapshot_load::run_lane())
-        }
-        Command::RunParcelNumberChangeHistorySilver => {
-            Box::pin(parcel_number_change_history_load::run_lane())
         }
         Command::RunParcelBoundariesSilver => Box::pin(parcel_boundaries_silver_load::run()),
         Command::RunIndustrialComplexSilver => Box::pin(industrial_complex_silver_load::run_lane()),

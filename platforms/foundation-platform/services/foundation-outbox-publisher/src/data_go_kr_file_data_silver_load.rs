@@ -36,10 +36,10 @@ use foundation_publisher_core::{
 };
 use foundation_publisher_silver::{
     data_go_kr_file_data_stage::{
-        affected_filter, changed_prefixes, changes, current, edition_filter, edition_id,
+        affected_filter, changed_prefixes, changes, current, edition_filter, file_values,
         follow_read, follow_record, keyed, last_followed, link, link_breakdown, linked,
-        planned_files, read_file, relinked, staged_edition, FileDataSource, FileEntry, PlaceInputs,
-        PlannedFile,
+        planned_files, read_file, relinked, snapshot_of, staged_edition, FileDataSource, FileEntry,
+        PlaceInputs, PlannedFile,
     },
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, PYTHON_VALUES_SQL},
     onbid_silver_stage::plan_dirs,
@@ -131,8 +131,10 @@ impl Run {
         let table_contract = contract(&file.table())?;
         let mut line = {
             let stage = &*locked(stage)?;
+            file.check_bronze_key(planned)?;
             let rows = read_file(stage, file, &planned.path)?;
-            let snapshot = edition_id(file, table_contract, planned)?;
+            file_values(stage, file, planned)?;
+            let snapshot = snapshot_of(stage, file, table_contract, planned)?;
             keyed(stage, file)?;
             let previous = current(
                 stage,
@@ -321,6 +323,12 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
     for planned in &files {
         let file = run.source.file(&planned.slug)?;
         let pass = run.pass(&mut passes, &stage, &file.table()).await?;
+        // A file kept beside the data as evidence is recorded with no rows: the plan owes it no more.
+        if file.recorded_without_rows(&planned.object_key)? {
+            pass.add(&stage, std::slice::from_ref(&planned.object_key), None)?;
+            editions.push(json!({"dataset": file.slug, "object": planned.object_key, "recorded_without_rows": true}));
+            continue;
+        }
         editions.push(run.load(&stage, pass, file, planned)?);
         if file.place_link()?.followed() {
             followed.insert(file.table());

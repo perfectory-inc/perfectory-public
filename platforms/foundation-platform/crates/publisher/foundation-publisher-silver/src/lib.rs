@@ -181,7 +181,6 @@ pub mod legal_dong_pairing_stage;
 pub mod parcel_boundaries_stage;
 /// The parcel nearby kind's Gold in `DuckDB` (root ADR-0465, ADR-0564 §9).
 pub mod parcel_nearby_stage;
-pub mod parcel_number_change_history_stage;
 /// The parcel panel's Gold in `DuckDB` (root ADR-0096, ADR-0564 §9 차례 5).
 pub mod parcel_panel_stage;
 pub mod parcel_registry_stage;
