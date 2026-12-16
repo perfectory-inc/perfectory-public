@@ -798,17 +798,6 @@ impl LakehouseDataCommitter {
     }
 }
 
-fn table_ident(table_name: &str) -> anyhow::Result<TableIdent> {
-    let (namespace, table) = table_name
-        .rsplit_once('.')
-        .filter(|(namespace, table)| !namespace.is_empty() && !table.is_empty())
-        .with_context(|| format!("{table_name} is not namespace.table"))?;
-    Ok(TableIdent::new(
-        NamespaceIdent::from_strs(namespace.split('.'))?,
-        table.to_owned(),
-    ))
-}
-
 /// A contract's schema (field ids in column order), partition spec and sort order: the shape
 /// [`LakehouseDataCommitter::create_table_if_absent`] creates, and the one the catalog's reconciler
 /// holds a declared table to (root ADR-0624 A6).
