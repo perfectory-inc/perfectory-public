@@ -149,8 +149,6 @@ class Reconciler(unittest.TestCase):
         self.assertNotIn("by_pnu_public_auction_bake", current)
         self.assertNotIn("gold_unit_price_rebuild", current)
         self.assertNotIn("by_pnu_parcel_real_transaction_bake", current)
-        self.assertIn("by_pnu_unit_price_bake", current)
-
     def test_a_lane_no_cut_over_has_published_is_not_owed_its_bake(self):
         # Root ADR-0468: the building-permit and nearby bakes, switched on before the auto-promotion published
         # their lanes, say `not cut over yet` and record no read. Owed every tick, a `publish` job's asset would
@@ -236,10 +234,10 @@ class Reconciler(unittest.TestCase):
         # The parcel-nearby Gold (root ADR-0567) runs on AWS since B5 of the Basin move (W129): Dagster starts it.
         self.assertNotIn("gold_parcel_nearby_rebuild", self.assets)
         # Every lane the panel bake serves is an asset of its own, fed from its one Gold table; inside
-        # the one unit the kinds follow the parcel lane by run order, so none follows across jobs.
+        # the one unit the kinds follow the parcel lane by run order, so none follows across jobs. The parcel and
+        # building lanes bake on AWS from their versions tables (W129), which Dagster starts by their inputs.
         self.assertEqual({lane: (asset.lane_table, asset.follows, asset.uri) for lane, asset in self.lanes.items()},
                          {lane: (table, None, f"perfectory://{lane}-by-pnu-section-packs") for lane, table in {
-                             "parcel": "gold.parcel_panel", "building": "gold.building_panel",
                              "parcel-zoning": "gold.parcel_zoning", "parcel-price": "gold.parcel_price",
                              "parcel-characteristics": "gold.parcel_characteristic",
                              "parcel-forest-ledger": "gold.parcel_forest_ledger",
@@ -250,8 +248,9 @@ class Reconciler(unittest.TestCase):
         self.assertEqual(price.inputs, ("silver.building_register_title", "silver.building_register_unit",
                                         "silver.unit_official_price"))
         self.assertEqual(price.pins_from["gold_table"], "gold.building_panel")
-        lane = self.assets["by_pnu_unit_price_bake"]
-        self.assertEqual((lane.lane, lane.lane_table, lane.follows), ("unit-price", "gold.unit_price", "building"))
+        # The unit price lane bakes on AWS too (W129): its gate on the building lane is the bake's own
+        # (by_pnu_bake_lane/follow.rs), so the host reconciler names no asset of it.
+        self.assertNotIn("by_pnu_unit_price_bake", self.assets)
         auction = self.assets["by_pnu_public_auction_bake"]
         self.assertEqual((auction.lane, auction.lane_table, auction.follows),
                          ("parcel-public-auction", "gold.parcel_public_auction", None))
@@ -420,17 +419,6 @@ class Reconciler(unittest.TestCase):
         owed, _, _, _ = self.tick()
         self.assertTrue(any(line.startswith("foundation-asset-owed gold_unit_price_rebuild ") for line in owed))
 
-    def test_a_lane_waiting_for_the_lane_it_follows_waits_until_that_lane_moves(self):
-        self.catalog["gold.unit_price"] = table(*self.catalog["gold.unit_price"]["snapshots"], snap("302", "301", 20))
-        self.reads["unit-price"] = {"read_snapshot_id": "301", "outcome": "waiting", "gold_snapshot_id": "302",
-                                    "waiting_on": {"lane": "building", "read_snapshot_id": "201"}}
-        owed, metrics, state, _ = self.tick()
-        self.assertFalse(any("by_pnu_unit_price_bake" in line for line in owed))
-        self.assertNotIn("unscheduled_since", state["perfectory://unit-price-by-pnu-section-packs"])
-        self.reads["building"] = {"read_snapshot_id": "202", "outcome": "served"}
-        owed, _, _, _ = self.tick()
-        self.assertTrue(any(line.startswith("foundation-asset-owed by_pnu_unit_price_bake ") for line in owed))
-
     def test_a_gold_not_built_yet_is_owed_its_first_build_and_its_lane_nothing(self):
         # 2026-10-30: a new kind's Gold (the court auction's, root ADR-0353) does not exist until its first
         # build, and the catalog answers 404; the unit price Gold stands in while that kind is off.
@@ -456,7 +444,8 @@ class Reconciler(unittest.TestCase):
     def test_an_asset_that_cannot_be_read_does_not_stop_the_others(self):
         del self.catalog["gold.unit_price"]
         owed, metrics, _, errors = self.tick()
-        self.assertEqual(len(errors), 2)
+        # The unit price Gold's rebuild is the one reader of it left here (its lane bakes on AWS, W129).
+        self.assertEqual(len(errors), 1)
         self.assertTrue(any("by_pnu_public_auction_bake" in line for line in owed))
         self.assertIn('foundation_asset_reconcile_error{asset="iceberg://gold.unit_price",job_id="gold_unit_price_rebuild"} 1',
                       metrics)
@@ -499,24 +488,24 @@ class Reconciler(unittest.TestCase):
 
     def test_a_failed_lane_is_owed_again_after_its_backoff_under_a_new_key(self):
         # 2026-10-29 07:19Z and 07:40Z the unit price bake failed; every tick after owed the key already
-        # started, so the trigger skipped it as existing. A failure is now a version of its own.
-        self.catalog["gold.unit_price"] = table(*self.catalog["gold.unit_price"]["snapshots"], snap("302", "301", 20))
+        # started, so the trigger skipped it as existing. A failure is now a version of its own. (The public
+        # auction lane stands in: the unit price lane bakes on AWS since W129. Its Gold is ahead of its read.)
         owed, _, _, _ = self.tick(30)
-        [before] = [line for line in owed if " by_pnu_unit_price_bake " in line]
-        self.reads["unit-price"] = {"read_snapshot_id": "301", "outcome": "failed", "at": at(32)[:19] + "Z",
+        [before] = [line for line in owed if " by_pnu_public_auction_bake " in line]
+        self.reads["parcel-public-auction"] = {"read_snapshot_id": "101", "outcome": "failed", "at": at(32)[:19] + "Z",
                                     "consecutive_failures": 1}
         owed, metrics, state, _ = self.tick(35)
-        self.assertFalse(any(" by_pnu_unit_price_bake " in line for line in owed), "inside its ten-minute backoff")
-        self.assertNotIn("unscheduled_since", state["perfectory://unit-price-by-pnu-section-packs"])
+        self.assertFalse(any(" by_pnu_public_auction_bake " in line for line in owed), "inside its ten-minute backoff")
+        self.assertNotIn("unscheduled_since", state["perfectory://parcel-public-auction-by-pnu-section-packs"])
         owed, _, _, _ = self.tick(43)
-        [first] = [line for line in owed if " by_pnu_unit_price_bake " in line]
+        [first] = [line for line in owed if " by_pnu_public_auction_bake " in line]
         self.assertNotEqual(first, before)
         # The second failure in a row waits twenty minutes, and owes another key.
-        self.reads["unit-price"] = {**self.reads["unit-price"], "at": at(50)[:19] + "Z", "consecutive_failures": 2}
+        self.reads["parcel-public-auction"] = {**self.reads["parcel-public-auction"], "at": at(50)[:19] + "Z", "consecutive_failures": 2}
         owed, _, _, _ = self.tick(65)
-        self.assertFalse(any(" by_pnu_unit_price_bake " in line for line in owed))
+        self.assertFalse(any(" by_pnu_public_auction_bake " in line for line in owed))
         owed, _, _, _ = self.tick(71)
-        [second] = [line for line in owed if " by_pnu_unit_price_bake " in line]
+        [second] = [line for line in owed if " by_pnu_public_auction_bake " in line]
         self.assertNotIn(second, (before, first))
         self.assertEqual(asset_reconcile.failure_backoff(9), 4 * 3600)
 
@@ -537,29 +526,29 @@ class Reconciler(unittest.TestCase):
 
     def test_2026_11_07_a_lane_serving_its_newest_inputs_is_not_behind_however_old_its_manifest(self):
         # Root ADR-0444: zoning served 10-17's packs, which reflect its Gold, built from the newest Silver
-        # there was; the parcel lane's Gold was built before a transfer history load it never served.
+        # there was; a lane whose Gold was built before a load it never served is behind since that load (the
+        # parcel lane then; a kind here, the parcel lane bakes on AWS since W129).
         self.panel_caught_up()
         self.catalog["silver.land_use_plan"] = table(snap("61", None, 0), snap("62", "61", 5, operation="replace", added=9))
         self.catalog["gold.parcel_zoning"] = table(snap("71", None, 0, operation="overwrite",
                                                         pins={"silver.land_use_plan": "61"}))
         self.reads["parcel-zoning"] = {"read_snapshot_id": "71", "outcome": "served"}
-        self.catalog["silver.land_transfer_history"] = table(snap("81", None, 0), snap("82", "81", 10), snap("83", "82", 20))
-        self.catalog["gold.parcel_panel"] = table(snap("91", None, 0, operation="overwrite",
-                                                       pins={"silver.land_transfer_history": "81"}))
-        self.reads["parcel"] = {"read_snapshot_id": "91", "outcome": "served"}
         _, metrics, _, errors = self.tick(100, panel=True)
         self.assertEqual(errors, [])
         self.assertEqual(self.behind(metrics, "parcel-zoning"), 0, "a compaction changes no row")
-        self.assertEqual(self.behind(metrics, "parcel"), 90 * 60, "since the first load it does not serve")
+        self.catalog["silver.land_use_plan"] = table(*self.catalog["silver.land_use_plan"]["snapshots"],
+                                                     snap("63", "62", 10, added=4))
+        _, metrics, _, _ = self.tick(100, panel=True)
+        self.assertEqual(self.behind(metrics, "parcel-zoning"), 90 * 60, "since the first load it does not serve")
         # A Gold built from that load and not yet baked: still behind since the load, not the Gold.
-        self.catalog["gold.parcel_panel"] = table(*self.catalog["gold.parcel_panel"]["snapshots"],
-                                                  snap("92", "91", 60, operation="overwrite",
-                                                       pins={"silver.land_transfer_history": "83"}))
+        self.catalog["gold.parcel_zoning"] = table(*self.catalog["gold.parcel_zoning"]["snapshots"],
+                                                   snap("72", "71", 60, operation="overwrite",
+                                                        pins={"silver.land_use_plan": "63"}))
         _, metrics, _, _ = self.tick(100, panel=True)
-        self.assertEqual(self.behind(metrics, "parcel"), 90 * 60)
-        self.reads["parcel"] = {"read_snapshot_id": "92", "outcome": "served"}
+        self.assertEqual(self.behind(metrics, "parcel-zoning"), 90 * 60)
+        self.reads["parcel-zoning"] = {"read_snapshot_id": "72", "outcome": "served"}
         _, metrics, _, _ = self.tick(100, panel=True)
-        self.assertEqual(self.behind(metrics, "parcel"), 0)
+        self.assertEqual(self.behind(metrics, "parcel-zoning"), 0)
 
     def test_a_lane_whose_data_time_cannot_be_told_has_no_series(self):
         # No read yet, or a Gold that records no pins: the alert falls back to the manifest's age.
@@ -568,21 +557,22 @@ class Reconciler(unittest.TestCase):
         _, metrics, _, _ = self.tick(panel=True)
         self.assertIsNone(self.behind(metrics, "parcel-forest-ledger"))
         self.assertIsNone(self.behind(metrics, "parcel-zoning"), "its synthetic Gold records no pins")
-        self.assertEqual(self.behind(metrics, "building"), 0)
 
     def test_2026_11_08_a_gold_that_only_recorded_new_pins_serves_them(self):
         # 12:32Z gold.building_panel committed an empty append with the Silver pins it was rebuilt from
-        # (no PNU's row changed); the lane still served the snapshot below it and read 106 hours behind.
+        # (no PNU's row changed); the lane still served the snapshot below it and read 106 hours behind. (A kind
+        # here: the building lane bakes on AWS since W129.)
         self.panel_caught_up()
-        self.catalog["silver.building_register_title"] = table(snap("11", None, 0), snap("12", "11", 10))
+        self.catalog["silver.land_use_plan"] = table(snap("61", None, 0), snap("62", "61", 10, added=3))
+        self.catalog["gold.parcel_zoning"] = table(snap("71", None, 0, operation="overwrite",
+                                                        pins={"silver.land_use_plan": "61"}))
+        self.reads["parcel-zoning"] = {"read_snapshot_id": "71", "outcome": "served"}
         _, metrics, _, _ = self.tick(100, panel=True)
-        self.assertEqual(self.behind(metrics, "building"), 90 * 60)
-        self.catalog["gold.building_panel"] = table(*self.catalog["gold.building_panel"]["snapshots"],
-                                                    snap("202", "201", 60, added=0,
-                                                         pins={"silver.building_register_title": "12",
-                                                               "silver.building_register_unit": "21"}))
+        self.assertEqual(self.behind(metrics, "parcel-zoning"), 90 * 60)
+        self.catalog["gold.parcel_zoning"] = table(*self.catalog["gold.parcel_zoning"]["snapshots"],
+                                                   snap("72", "71", 60, added=0, pins={"silver.land_use_plan": "62"}))
         owed, metrics, _, _ = self.tick(100, panel=True)
-        self.assertEqual(self.behind(metrics, "building"), 0)
+        self.assertEqual(self.behind(metrics, "parcel-zoning"), 0)
         self.assertEqual(self.panel_owed(owed), [], "no row to bake")
 
     def test_the_lane_reads_count_the_failures_in_a_row(self):
@@ -1019,43 +1009,6 @@ class CodeChangedStarts(unittest.TestCase):
         named = {line.split()[1] for line in owed}
         self.assertEqual(named, set(job_specs.requeued(self.jobs, self.reconciler))
                          - {job["id"] for job in self.jobs["jobs"] if job.get("takes_turns")})
-
-
-class FollowGate(unittest.TestCase):
-    """scripts/ops/lane_follow_gate.py: the unit price lane bakes only a Gold built from the registers
-    the building Gold the building lane serves was built from (root ADR-0190, ADR-0333)."""
-
-    def setUp(self):
-        import lane_follow_gate
-        self.gate = lane_follow_gate
-        units = {"silver.building_register_title": "11", "silver.building_register_unit": "21"}
-        self.catalog = {
-            "gold.building_panel": table(snap("201", None, 0, operation="overwrite", pins=units),
-                                         snap("202", "201", 10, operation="overwrite",
-                                              pins={**units, "silver.building_register_title": "12"})),
-            "gold.unit_price": table(snap("301", None, 0, operation="overwrite", pins={**units, "silver.unit_official_price": "41"}),
-                                     snap("302", "301", 20, operation="overwrite",
-                                          pins={**units, "silver.building_register_title": "12",
-                                                "silver.unit_official_price": "41"})),
-        }
-
-    def served(self, snapshot):
-        return {"published": {"reflected_gold_iceberg_snapshot_id": "1"},
-                "section_packs": {"reflected_gold_iceberg_snapshot_id": snapshot}}
-
-    def test_only_the_unit_price_lane_follows_another_this_way(self):
-        self.assertEqual(self.gate.followed_lane("unit-price"), "building")
-        self.assertEqual(self.gate.followed_lane("parcel-public-auction"), "", "an own-producer kind pins nothing")
-        self.assertEqual(self.gate.followed_lane("parcel-zoning"), "", "a section kind bakes inside its host's run")
-
-    def test_it_bakes_what_the_building_lane_serves_and_waits_otherwise(self):
-        verdict = lambda snapshot, served: self.gate.verdict("unit-price", snapshot, self.served(served),  # noqa: E731
-                                                              self.catalog.__getitem__)
-        self.assertEqual(verdict("302", "202"), "ok")
-        self.assertEqual(verdict("301", "201"), "ok")
-        self.assertTrue(verdict("302", "201").startswith("waiting 201 "), "the building lane is behind")
-        self.assertTrue(verdict("301", "202").startswith("waiting 202 "), "the unit price Gold is behind")
-        self.assertTrue(verdict("302", None).startswith("waiting - "))
 
 
 if __name__ == "__main__":

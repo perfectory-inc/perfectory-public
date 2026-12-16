@@ -3,9 +3,9 @@ use std::collections::BTreeSet;
 use serde_json::{json, Value};
 
 use super::{
-    after_change_set, change_set, complete, edition_barrier, full_before_change_set, pinned,
-    served, shard_children, shard_valid, target, Bake, Change, ChangeSet, LaneState, Mode,
-    Progress, Schemas, Served,
+    after_change_set, change_set, complete, cover, edition_barrier, full_before_change_set, holds,
+    pinned, prefixes, served, shard_children, shard_valid, target, within, Bake, Change, ChangeSet,
+    LaneState, Mode, Progress, Schemas, Served, FIRST_SHARDS,
 };
 
 fn state() -> Value {
@@ -295,4 +295,28 @@ fn the_edition_barrier_is_open_only_while_one_edition_was_ever_promoted() {
     )
     .is_err());
     assert!(edition_barrier(&json!({})).is_err());
+}
+
+/// An attended run's first 시도: its shard first, then shards covering every other PNU once.
+#[test]
+fn a_run_limited_to_one_sido_bakes_it_first_and_leaves_a_whole_cover() -> anyhow::Result<()> {
+    let first = prefixes(Some("30"))?;
+    let shards = cover(&first);
+    assert_eq!(shards[0], "30");
+    assert!(shards.contains(&"31".to_owned()) && shards.contains(&"39".to_owned()));
+    assert!(!shards.contains(&"3".to_owned()));
+    assert!(shards.contains(&"1".to_owned()) && shards.contains(&"9".to_owned()));
+    assert_eq!(
+        shards.len(),
+        1 + 9 + 8,
+        "30, then 31..39 and 1,2,4..9 for the rest"
+    );
+    assert_eq!(cover(&[]), FIRST_SHARDS.map(str::to_owned).to_vec());
+    assert!(within("301", &first) && !within("31", &first) && within("31", &[]));
+    holds(&shards, &first)?;
+    assert!(holds(&cover(&[]), &first).is_err());
+    assert!(prefixes(Some("3,30")).is_err());
+    assert!(prefixes(Some("all")).is_err());
+    assert!(prefixes(None)?.is_empty());
+    Ok(())
 }

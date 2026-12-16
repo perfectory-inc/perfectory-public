@@ -1007,12 +1007,18 @@ def save(store, bucket, prefix, run_id, directory, now=None):
 # An attended run's reason for a full bake of a by-PNU lane (run-by-pnu-bake, root ADR-0635 B5): what the host's console
 # request file was, a tag of the run a person starts (the Dagster job with the lane's run tags, ADR-0623 §4).
 FULL_BAKE_REASON_TAG = "perfectory-platform/full-bake-reason"
+# The PNU prefixes an attended full bake bakes first and alone (a 시도's two digits, comma-separated): the first publish
+# of a lane taken over, one 시도 before every other (W129, coordinator 2026-12-16). The run bakes those shards of the new
+# generation and publishes nothing; a run without the tag bakes the rest into the same generation and publishes it.
+BAKE_PREFIXES_TAG = "perfectory-platform/bake-prefixes"
 
 
 def attended_environment(lane, tags):
-    """What an attended run's tags give the lane's command: the reason for a full bake, or nothing."""
-    reason = (tags.get(FULL_BAKE_REASON_TAG) or "").strip()
-    return {f"{lane['env_prefix']}_FORCE_FULL_REASON": reason} if reason else {}
+    """What an attended run's tags give the lane's command: the reason for a full bake and the prefixes it bakes
+    first, or nothing."""
+    given = {"FORCE_FULL_REASON": (tags.get(FULL_BAKE_REASON_TAG) or "").strip(),
+             "PREFIXES": (tags.get(BAKE_PREFIXES_TAG) or "").strip()}
+    return {f"{lane['env_prefix']}_{name}": value for name, value in given.items() if value}
 
 
 # A Silver load's re-derivation (root ADR-0120, 2026-12-10 addendum; owner 10-31: all data follows code changes). A

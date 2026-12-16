@@ -728,16 +728,21 @@ class ByPnuServingBake(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         # Every lane of the contract in its order; a kind line (root ADR-0193 §4) is baked like the
         # others, EXCEPT a lane another job bakes: the own-producer kind (root ADR-0303) and the unit
-        # price lane (root ADR-0333, one job per asset), which `all` skips. Their superseded
-        # generations are still retired below, like every lane's.
+        # price lane (root ADR-0333, one job per asset; on AWS since W129), which `all` skips. Their
+        # superseded generations are still retired below, like every lane's.
         lanes = json.loads((job_specs.PLATFORM_ROOT / "config/r2-connections.contract.json").read_text(encoding="utf-8"))["by_pnu_lanes"]
         elsewhere = {lane: job_specs.writer_of(f"{lane}-by-pnu-section-packs") for lane in lanes}
         elsewhere = {lane: job for lane, job in elsewhere.items() if job != "by_pnu_serving_bake"}
         # The same answer the lane index the definitions generate gives (root ADR-0418 §8c), not a list
-        # written here: a new lane with its own bake joins it by itself.
+        # written here: a new lane with its own bake joins it by itself. A lane with no host bake job
+        # bakes in an AWS-only job (`aws_jobs`), which the index does not list.
         index = json.loads((job_specs.PLATFORM_ROOT / "config/by-pnu-lane-index.v1.json").read_text(encoding="utf-8"))
-        self.assertEqual(elsewhere, {lane["lane"]: lane["bake_jobs"][0]["id"] for lane in index["lanes"]
-                                     if lane["lane"] in lanes and lane["bake_jobs"][0]["id"] != "by_pnu_serving_bake"})
+        aws_only = {job["id"] for job in json.loads(job_specs.JOBS.read_text(encoding="utf-8"))["aws_jobs"]}
+        self.assertEqual({lane: job for lane, job in elsewhere.items() if job not in aws_only},
+                         {lane["lane"]: lane["bake_jobs"][0]["id"] for lane in index["lanes"]
+                          if lane["lane"] in lanes and lane["bake_jobs"] and lane["bake_jobs"][0]["id"] != "by_pnu_serving_bake"})
+        self.assertEqual({lane for lane, job in elsewhere.items() if job in aws_only},
+                         {lane["lane"] for lane in index["lanes"] if lane["lane"] in lanes and not lane["bake_jobs"]})
         self.assertTrue(elsewhere, "the contract names lanes with a bake of their own")
         baked = [lane for lane in lanes if lane not in elsewhere]
         self.assertEqual([call["command"] for call in calls if call["command"].startswith("show-")],
@@ -1441,17 +1446,14 @@ class SectionPackBake(unittest.TestCase):
         self.assertTrue(last.startswith("foundation-job-outcome failed"), last)
         self.assertIn("building-withheld", last)
 
-    def test_the_job_declares_the_capability_the_first_pack_publish_requires(self):
+    def test_the_scheduled_bake_is_the_aws_lane_that_bakes_the_building_profile(self):
+        # The building lane serves packs, so the object-to-pack first publish (and the capability it asks
+        # of the scheduled bake) is behind it: its scheduled bake is the AWS lane (W129).
         contract = json.loads((job_specs.PLATFORM_ROOT / "config/r2-connections.contract.json").read_text(encoding="utf-8"))
         wanted = contract["building_by_pnu_gateway"]["section_packs"]["scheduled_bake"]
-        jobs = json.loads(job_specs.JOBS.read_text(encoding="utf-8"))["jobs"]
-        [job] = [job for job in jobs if job["id"] == wanted["job"]]
-        self.assertIn(wanted["capability"], job["capabilities"])
-        self.assertIn("gold-building-panel-to-building-by-pnu-section-packs", job["pipeline_graph_edges"])
-        # The claim is the script's: it bakes and publishes packs.
-        script = (OPS / "by-pnu-serving-bake.sh").read_text(encoding="utf-8")
-        for command in ("export-${UNIT}-by-pnu-section-packs", "publish-${UNIT}-by-pnu-section-packs"):
-            self.assertIn(command, script)
+        jobs = json.loads(job_specs.JOBS.read_text(encoding="utf-8"))
+        [job] = [job for job in jobs.get("aws_jobs", []) if job["id"] == wanted["job"]]
+        self.assertIn("gold-building-profile-to-building-by-pnu-section-packs", job["pipeline_graph_edges"])
 
 
 class ParcelSectionPackBake(unittest.TestCase):
@@ -1486,13 +1488,12 @@ class ParcelSectionPackBake(unittest.TestCase):
         self.assertEqual(self.exports(calls), [])
         self.assertEqual(self.published(calls), [])
 
-    def test_the_job_declares_the_parcel_capability(self):
+    def test_the_scheduled_bake_is_the_aws_lane_that_bakes_the_parcel_profile(self):
         contract = json.loads((job_specs.PLATFORM_ROOT / "config/r2-connections.contract.json").read_text(encoding="utf-8"))
         wanted = contract["parcel_by_pnu_gateway"]["section_packs"]["scheduled_bake"]
-        jobs = json.loads(job_specs.JOBS.read_text(encoding="utf-8"))["jobs"]
-        [job] = [job for job in jobs if job["id"] == wanted["job"]]
-        self.assertIn(wanted["capability"], job["capabilities"])
-        self.assertIn("gold-parcel-panel-to-parcel-by-pnu-section-packs", job["pipeline_graph_edges"])
+        jobs = json.loads(job_specs.JOBS.read_text(encoding="utf-8"))
+        [job] = [job for job in jobs.get("aws_jobs", []) if job["id"] == wanted["job"]]
+        self.assertIn("gold-parcel-profile-to-parcel-by-pnu-section-packs", job["pipeline_graph_edges"])
 
 
 if __name__ == "__main__":

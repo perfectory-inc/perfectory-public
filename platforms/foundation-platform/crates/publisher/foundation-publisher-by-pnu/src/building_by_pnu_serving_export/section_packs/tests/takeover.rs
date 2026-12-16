@@ -21,7 +21,7 @@ impl BasinReader for NoBasinReads {
     }
 }
 
-/// The versions table the lane switches to; the cut-over baked `gold.building_panel`.
+/// A table the lane switches to; the cut-over baked the lane's own (`sections::gold_table`).
 const VERSIONS: &str = "gold.building_panel_versions";
 
 impl Lane {
@@ -80,7 +80,7 @@ async fn the_switch_refuses_any_document_the_served_packs_do_not_answer() -> any
     let record = same.takeover.context("the switch records its check")?;
     assert_eq!(
         (record.served_table.as_str(), record.compared),
-        ("gold.building_panel", 2)
+        (sections::gold_table(LANE).table_name, 2)
     );
 
     // A changed document: refused, nothing of the dong written.
@@ -118,7 +118,7 @@ async fn the_switch_check_runs_for_another_table_and_refuses_a_patch() -> anyhow
     // The lane's own table, or nothing served yet: no switch.
     assert!(Takeover::needed(
         LANE,
-        "gold.building_panel",
+        sections::gold_table(LANE).table_name,
         served().await?,
         false,
         &lane.store

@@ -188,11 +188,11 @@ mod tests {
         })
     }
 
-    /// The parcel panel's lane is found and loaded; a table no lane bakes and a lane without a
+    /// The parcel profile's lane is found and loaded; a table no lane bakes and a lane without a
     /// registered schema are not checked, and say why.
     #[tokio::test]
     async fn the_rules_are_the_lane_s_or_the_reason_there_are_none() -> anyhow::Result<()> {
-        let parcel = DocumentRules::load("gold.parcel_panel").await?;
+        let parcel = DocumentRules::load("gold.parcel_profile").await?;
         assert!(matches!(
             parcel.as_ref().map(|rules| rules.lane),
             Ok(ByPnuLane::Parcel)

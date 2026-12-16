@@ -875,13 +875,14 @@ def by_pnu_lane_of(node_id):
 
 
 def writer_of(node_id, jobs=None, graph=None):
-    """The job whose pipeline-graph edges end at `node_id`, or None (the job that makes that asset)."""
+    """The job whose pipeline-graph edges end at `node_id`, or None (the job that makes that asset): a
+    host job, else an AWS-only job (`aws_jobs`), so a host script never takes up an asset AWS makes."""
     jobs = jobs if jobs is not None else json.loads(JOBS.read_text(encoding="utf-8"))
     graph = graph if graph is not None else json.loads(GRAPH.read_text(encoding="utf-8"))
     # From the edges alone: the host scripts ask this, and nothing else of the job list need hold.
     ends = {edge["id"]: edge["to"] for edge in graph["edges"]}
-    return next((job["id"] for job in jobs["jobs"] for edge in job.get("pipeline_graph_edges", [])
-                 if ends.get(edge) == node_id), None)
+    return next((job["id"] for job in [*jobs["jobs"], *jobs.get("aws_jobs", [])]
+                 for edge in job.get("pipeline_graph_edges", []) if ends.get(edge) == node_id), None)
 
 
 def datasets(jobs, graph):

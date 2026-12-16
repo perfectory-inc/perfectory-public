@@ -279,3 +279,22 @@ fn a_versions_table_s_order_and_removal_columns_are_no_part_of_a_document() {
     }
     assert!(pack_lane_content_column("nearby_json"));
 }
+
+/// The parcel and building lanes bake their panels' tables of appended row versions, built on AWS
+/// (root ADR-0564 §9, ADR-0646 PR 4a), and the unit price lane its prices' (root ADR-0190).
+#[test]
+fn every_host_lane_bakes_its_panels_versions_table() -> anyhow::Result<()> {
+    let unit_price = ByPnuLane::named("unit-price")?.context("the unit price lane")?;
+    for (lane, table) in [
+        (ByPnuLane::Parcel, "gold.parcel_profile"),
+        (ByPnuLane::Building, "gold.building_profile"),
+        (unit_price, "gold.unit_official_price"),
+    ] {
+        assert_eq!(lane.gold().table_name, table, "{}", lane.name());
+        assert!(
+            lakehouse_domain::replaced_of(table).is_some(),
+            "{table} is a table of appended row versions"
+        );
+    }
+    Ok(())
+}

@@ -149,6 +149,29 @@ pub(crate) fn verdict(
     }
 }
 
+/// The SQL of a row's document key (root ADR-0204): its PNU, or its PNU followed by the column the
+/// lane that bakes `table` suffixes its keys with (the unit price lane's building id). The table's
+/// row key must be exactly that: a key the documents do not carry could not be patched.
+///
+/// # Errors
+/// A key that does not start with the PNU, or whose rest is not the baking lane's key suffix.
+fn document_key(table: &str, key: &[&str]) -> anyhow::Result<String> {
+    let suffix = foundation_publisher_core::by_pnu_gateway_contract::ByPnuLane::all()?
+        .into_iter()
+        .find(|lane| lane.gold().table_name == table)
+        .and_then(|lane| lane.pack_lane())
+        .and_then(|lane| lane.key_suffix.as_ref())
+        .map(|suffix| suffix.column);
+    match (key, suffix) {
+        (["pnu"], None) => Ok("pnu".to_owned()),
+        (["pnu", column], Some(suffix)) if *column == suffix => Ok(format!("pnu || {column}")),
+        _ => anyhow::bail!(
+            "{table}'s key is {key:?} and the lane baking it suffixes its document keys with \
+             {suffix:?}: the change set names document keys"
+        ),
+    }
+}
+
 fn write_list(path: &Path, keys: &BTreeSet<String>) -> anyhow::Result<()> {
     let mut text = String::new();
     for key in keys {
@@ -186,11 +209,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let latest = contract
         .current_row_latest()
         .with_context(|| format!("{table} is no table of appended row versions"))?;
-    ensure!(
-        latest.key == ["pnu"],
-        "{table}'s key is {:?}; the change set names PNUs",
-        latest.key
-    );
+    let key = document_key(&table, latest.key)?;
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
     let history = catalog
         .load_main_snapshot_history(&table)
@@ -237,20 +256,21 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         let order = latest.newest_first.join(" DESC, ");
         let source =
             |at: i64| foundation_publisher_silver::duckdb_parquet_stage::table_at(&table, at);
+        let partition = latest.key.join(", ");
         connection.execute_batch(&format!(
-            "CREATE OR REPLACE TABLE moved AS SELECT pnu, {removal} = 'removed' AS removed FROM ( \
-               SELECT pnu, {removal}, row_number() OVER (PARTITION BY pnu ORDER BY {order} DESC) AS newest \
+            "CREATE OR REPLACE TABLE moved AS SELECT k, {removal} = 'removed' AS removed FROM ( \
+               SELECT {key} AS k, {removal}, row_number() OVER (PARTITION BY {partition} ORDER BY {order} DESC) AS newest \
                FROM {} WHERE version_seq > {before} AND version_seq <= {after}) WHERE newest = 1;",
             source(current)?
         ))?;
         // A key that came and went between the two is no delete: the reflected snapshot never
         // served it.
         connection.execute_batch(&format!(
-            "CREATE OR REPLACE TABLE served_before AS {};",
+            "CREATE OR REPLACE TABLE served_before AS SELECT {key} AS k FROM ({});",
             latest.current_rows_sql(
                 &with_contract_columns(connection, contract, &source(baseline)?)?,
-                &["pnu"],
-                "pnu IN (SELECT pnu FROM moved)"
+                latest.key,
+                &format!("{key} IN (SELECT k FROM moved)")
             )
         ))?;
         let keys = |sql: &str| -> anyhow::Result<BTreeSet<String>> {
@@ -260,13 +280,13 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 .collect::<Result<_, _>>()
                 .context("DuckDB failed to read the changed keys")
         };
-        upserts = keys("SELECT pnu FROM moved WHERE NOT coalesce(removed, FALSE)")?;
+        upserts = keys("SELECT k FROM moved WHERE NOT coalesce(removed, FALSE)")?;
         deletes = keys(
-            "SELECT pnu FROM moved WHERE coalesce(removed, FALSE) AND pnu IN (SELECT pnu FROM served_before)",
+            "SELECT k FROM moved WHERE coalesce(removed, FALSE) AND k IN (SELECT k FROM served_before)",
         )?;
         let new_count: i64 = connection.query_row(
             "SELECT count(*) FROM moved WHERE NOT coalesce(removed, FALSE) \
-             AND pnu NOT IN (SELECT pnu FROM served_before)",
+             AND k NOT IN (SELECT k FROM served_before)",
             [],
             |row| row.get(0),
         )?;
@@ -486,6 +506,20 @@ mod tests {
             "not_a_delta",
             "nothing recorded"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_document_key_is_the_pnu_and_the_lane_s_key_suffix() -> anyhow::Result<()> {
+        // The unit price lane's documents are keyed by PNU and building id (root ADR-0204): its change
+        // set names those keys, as the Spark delta job did (by_pnu_panel_delta KEY_SUFFIX_COLUMNS).
+        assert_eq!(document_key("gold.parcel_profile", &["pnu"])?, "pnu");
+        assert_eq!(
+            document_key("gold.unit_official_price", &["pnu", "building_id"])?,
+            "pnu || building_id"
+        );
+        assert!(document_key("gold.unit_official_price", &["pnu"]).is_err());
+        assert!(document_key("gold.parcel_profile", &["pnu", "building_id"]).is_err());
         Ok(())
     }
 
