@@ -222,7 +222,7 @@ class MovedReadersPickTheOldRuleRowsTest(unittest.TestCase):
             values = ", ".join("(" + ", ".join(f"'{row[name]}'" for name in names) + ")" for row in case["rows"])
             frame = self.spark.sql(f"SELECT * FROM VALUES {values} AS t({', '.join(names)})")
             read = newest_edition(frame, load_lakehouse_contract(case["table"]))
-            self.assertEqual(sorted(row.id for row in read.collect()), sorted(case["read"]), case["name"])
+            self.assertEqual(sorted(row.id for row in read.collect()), sorted(case["read"]), case["case"])
 
 
 if __name__ == "__main__":
