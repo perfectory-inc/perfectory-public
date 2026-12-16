@@ -263,18 +263,21 @@ async fn run_lane(
             .await?
             .unwrap_or_default();
         // Older than the newest the table holds: never loaded, and nothing of it is read (a part lane's manifest);
-        // the newest release always decides, so the run says why it loads nothing.
-        let newest_held = ingested
-            .iter()
-            .filter_map(|record| {
-                release::run_identity_month(lane.id(), record).or_else(|| {
-                    contract
-                        .handoff_prefix
-                        .as_deref()
-                        .and_then(|prefix| part_month(prefix, record))
-                })
-            })
-            .max();
+        // the newest release always decides, so the run says why it loads nothing. The editions the table records
+        // count as the append's order check counts them (duckdb_release refuse_out_of_order): a table whose records
+        // are handoff keys no identity reads (a lane that loads as one run) holds its months there, and without them
+        // the oldest release was staged and refused on every run (W147: building_energy_monthly_gas and _electricity,
+        // 202606 against 202607..202612, 2026-12-16).
+        let recorded = catalog
+            .load_recorded_editions(&contract.table)
+            .await?
+            .unwrap_or_default();
+        let newest_held = newest_held(
+            lane.id(),
+            contract.handoff_prefix.as_deref(),
+            &ingested,
+            recorded,
+        );
         let last = std::ptr::eq(release, releases.last().unwrap_or(release));
         if !last && newest_held.is_some_and(|newest| release.vintage() < newest) {
             continue;
@@ -300,6 +303,28 @@ async fn run_lane(
     loaded
         .or(held)
         .context("the ledger holds no complete release")
+}
+
+/// The newest provider month a table holds: a month its recorded identities or handoff part keys name, or an edition
+/// it records (a month, `YYYYMM`), as the append's order check reads them (duckdb_release refuse_out_of_order).
+pub(super) fn newest_held(
+    lane: &str,
+    handoff_prefix: Option<&str>,
+    ingested: &BTreeSet<String>,
+    recorded: BTreeSet<String>,
+) -> Option<String> {
+    ingested
+        .iter()
+        .filter_map(|record| {
+            release::run_identity_month(lane, record)
+                .or_else(|| handoff_prefix.and_then(|prefix| part_month(prefix, record)))
+        })
+        .chain(
+            recorded.into_iter().filter(|edition| {
+                edition.len() == 6 && edition.bytes().all(|b| b.is_ascii_digit())
+            }),
+        )
+        .max()
 }
 
 /// The run's catalog (`CatalogSettings`: on Lakekeeper, the lane's client).

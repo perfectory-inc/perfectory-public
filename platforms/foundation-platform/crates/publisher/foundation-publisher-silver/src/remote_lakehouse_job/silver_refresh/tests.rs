@@ -319,6 +319,43 @@ fn the_run_identity_names_the_lane_month_and_exact_bytes() -> anyhow::Result<()>
     Ok(())
 }
 
+/// A table whose records are handoff keys no identity reads holds its months in its recorded editions: the run skips
+/// a release older than those, as the append's order check would refuse it (W147, 2026-12-16).
+#[test]
+fn the_newest_held_month_counts_the_recorded_editions() {
+    let handoff = BTreeSet::from([
+        "work/hubgokr__synthetic/OPN20990710SYNTHETIC/run=r/part-0001.jsonl.gz".to_owned(),
+    ]);
+    let recorded = BTreeSet::from([
+        "209906".to_owned(),
+        "209912".to_owned(),
+        "not-a-month".to_owned(),
+    ]);
+    assert_eq!(
+        newest_held(Lane::Titles.id(), None, &handoff, recorded.clone()).as_deref(),
+        Some("209912")
+    );
+    assert_eq!(
+        newest_held(Lane::Titles.id(), None, &handoff, BTreeSet::new()),
+        None
+    );
+    let identity = BTreeSet::from([format!(
+        "silver-refresh-{}-209911-{}",
+        Lane::Titles.id(),
+        "c".repeat(16)
+    )]);
+    assert_eq!(
+        newest_held(
+            Lane::Titles.id(),
+            None,
+            &identity,
+            BTreeSet::from(["209910".to_owned()])
+        )
+        .as_deref(),
+        Some("209911")
+    );
+}
+
 // ---- lanes and their contracts ------------------------------------------------------------
 
 /// Root ADR-0599: every lane loads through `DuckDB` inside the publisher, so a lane the path
