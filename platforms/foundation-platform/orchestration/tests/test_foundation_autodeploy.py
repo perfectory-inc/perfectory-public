@@ -102,8 +102,8 @@ class TheHostDeploysMainByItself(unittest.TestCase):
         self.script = root / "foundation-autodeploy.sh"
         self.script.write_text(text)
         # systemctl answers from FIXTURE_UNITS ("unit:transient[:ActiveState]", transient yes|no, the
-        # state active by default), the Worker deploy's state from FIXTURE_WORKER_STATE, fails every
-        # listing under FIXTURE_SYSTEMD_DOWN, and records what it is asked to start.
+        # state active by default), the Worker deploy's state from FIXTURE_WORKER_STATE, and records
+        # what it is asked to start.
         self.bin = root / "bin"
         self.bin.mkdir()
         systemctl = self.bin / "systemctl"
@@ -112,7 +112,6 @@ class TheHostDeploysMainByItself(unittest.TestCase):
             'if [[ "$1" == start ]]; then printf "%s\\n" "$*" >> "$FIXTURE_ROOT/started.log"; exit 0; fi\n'
             'entries="foundation-worker-autodeploy.service:no:${FIXTURE_WORKER_STATE:-inactive} ${FIXTURE_UNITS:-}"\n'
             'if [[ "$1" == list-units ]]; then\n'
-            '  [[ -z "${FIXTURE_SYSTEMD_DOWN:-}" ]] || exit 1\n'
             '  for entry in ${entries}; do\n'
             '    IFS=: read -r unit transient state <<<"${entry}"\n'
             '    for pattern in "${@:2}"; do\n'
@@ -219,8 +218,7 @@ class TheHostDeploysMainByItself(unittest.TestCase):
         self.assertIn("nothing to deploy after", result.stdout)
         self.assertEqual(self.deployed(), [])
         self.assertFalse((self.root / "asked.log").exists(), "its checks are not even asked for")
-        self.assertEqual(self.started(), ["start --no-block foundation-worker-autodeploy.service",
-                                          "start --no-block foundation-edge-settings.service"])
+        self.assertEqual(self.started(), ["start --no-block foundation-worker-autodeploy.service"])
 
     def test_a_commit_inside_the_release_scope_is_deployed(self):
         head = self.main_changing("platforms/foundation-platform/scripts/deploy/x.sh")
@@ -236,13 +234,11 @@ class TheHostDeploysMainByItself(unittest.TestCase):
     def test_a_host_on_main_lets_the_workers_catch_up(self):
         # Root ADR-0175: the Worker deploy retries a Worker still behind on the ticks after a deploy.
         self.assertEqual(self.tick(head=CURRENT).returncode, 0)
-        self.assertEqual(self.started(), ["start --no-block foundation-worker-autodeploy.service",
-                                          "start --no-block foundation-edge-settings.service"])
+        self.assertEqual(self.started(), ["start --no-block foundation-worker-autodeploy.service"])
 
     def test_a_deploy_that_succeeded_starts_the_worker_deploy_without_waiting_for_it(self):
         self.assertEqual(self.tick().returncode, 0)
-        self.assertEqual(self.started(), ["start --no-block foundation-worker-autodeploy.service",
-                                          "start --no-block foundation-edge-settings.service"])
+        self.assertEqual(self.started(), ["start --no-block foundation-worker-autodeploy.service"])
 
     def test_a_deploy_that_failed_does_not_start_the_worker_deploy(self):
         self.assertEqual(self.tick(FIXTURE_DEPLOY_EXIT="1").returncode, 1)
@@ -255,13 +251,6 @@ class TheHostDeploysMainByItself(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("waiting for", result.stdout)
         self.assertEqual(self.deployed(), [HEAD])
-
-    def test_an_edge_apply_under_way_holds_the_next_host_deploy(self):
-        # Root ADR-0436: it reads the control checkout the deploy is about to move.
-        result = self.tick(FIXTURE_UNITS="foundation-edge-settings.service:no:activating")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("waiting for the edge settings", result.stdout)
-        self.assertEqual(self.deployed(), [])
 
     def test_a_new_commit_whose_checks_passed_is_deployed_once(self):
         result = self.tick()
@@ -288,12 +277,6 @@ class TheHostDeploysMainByItself(unittest.TestCase):
         self.assertFalse((self.state / "deployed" / HEAD).exists())
         self.assertEqual(self.tick().returncode, 0)
         self.assertTrue((self.state / "deployed" / HEAD).exists())
-
-    def test_a_systemd_that_cannot_answer_holds_the_deploy_and_says_so(self):
-        result = self.tick(FIXTURE_SYSTEMD_DOWN="1")
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("systemd cannot tell which units run", result.stderr)
-        self.assertEqual(self.deployed(), [])
 
     def test_a_registered_job_running_is_left_to_the_deploys_own_wait(self):
         result = self.tick(FIXTURE_UNITS="foundation-map-edit-fold.service:no")

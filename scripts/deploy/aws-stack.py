@@ -910,8 +910,8 @@ def plan_every_stack(commit: str) -> tuple[str, bool]:
 
 
 def task_roots() -> list[str]:
-    """The OpenTofu roots no stack names: applied inside a task (infra/identity-zitadel, by the identity config task)
-    or on the data host (infra/edge). No plan ever reads them, so their validation and tests run on every event."""
+    """The OpenTofu roots no stack names: applied inside a task (infra/identity-zitadel, by the identity config task).
+    No plan ever reads them, so their validation and tests run on every event."""
     named = {stack["dir"] for stack in stacks(contract()).values()}
     found = sorted({str(path.parent.relative_to(PLATFORM)).replace("\\", "/") for path in (PLATFORM / "infra").glob("*/*.tf")})
     return [directory for directory in found if directory not in named]

@@ -43,7 +43,7 @@ last_reviewed: 2026-07-29
 - [ai-server 메모리 예산 — 컨테이너 상한과 실측](./host-memory-budget.md)
 - [호스트 디스크 배치 — OS 는 시스템 디스크, Docker·containerd 는 데이터 디스크](./host-layout.md)
 - [Worker 자동 배포 — 토큰 한 번 두기·켜고 끄기·확인](./worker-autodeploy.md)
-- [더니어 엣지 설정 — Access·Tunnel·DNS 를 호스트가 코드로 맞춘다](./edge-settings.md)
+- [엣지 스택 — Cloudflare·서울 앞문을 CI 가 코드로 맞춘다](./edge-settings.md)
 - [AWS 플랫폼 계정의 바탕 — 예산·상태 버킷·망을 노트북에서 적용한다](./aws-platform.md)
 - [Lakekeeper — 레이크하우스 카탈로그의 dev 리그와 운영(prod)을 한 스택에서 적용한다](./lakekeeper.md)
 - [배포 경보 — 드레인·배포·DAG 멈춤이 길 때](./deploy-alerts.md)

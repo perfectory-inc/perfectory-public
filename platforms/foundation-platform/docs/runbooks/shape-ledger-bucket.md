@@ -15,7 +15,7 @@ last_reviewed: 2026-11-11
 
 | 무엇 | 어디 | 누가 만드나 |
 | --- | --- | --- |
-| 버킷 `foundation-platform-shape-ledger-prod` | Cloudflare R2 | `foundation-edge-settings.service` 가 `infra/shape-ledger/main.tf` 를 적용 |
+| 버킷 `foundation-platform-shape-ledger-prod` | Cloudflare R2 | `cloudflare-apply.yml` 이 `infra/shape-ledger/main.tf` 를 적용(루트 ADR-0637) |
 | 공개 읽기 주소 `https://shape-ledger.perfectory.io` | 그 버킷의 사용자 도메인 | 같은 적용 |
 | 잠금 규칙(`shape-ledger/objects/`·`shape-ledger/history/` 무기한) | 그 버킷 | 같은 적용 |
 | 쓰기 열쇠 | 점검 유닛의 RuntimeDirectory `writer.json`, 실행마다 20분 | 유닛의 root `ExecStartPre` 가 계정 토큰으로 발급(`scripts/ops/shape-ledger-writer-key.py`) |
@@ -42,8 +42,8 @@ last_reviewed: 2026-11-11
   기다린다.
 - 48시간 넘게 한 번도 못 올렸으면 `failed … over 48h` 로 실패하고 경보가 간다. 그동안 CI 는 마지막으로 올라간 머리로 판정하며, 그
   머리의 `checked_at` 이 72시간보다 오래면 CI 요약에 경고가 찍힌다.
-- 흔한 원인: `ExecStartPre` 줄이 `no key minted: …`(토큰 파일 없음·버킷 아직 없음·R2 거절). 버킷이 없으면 엣지 적용 로그
-  `journalctl -u foundation-edge-settings.service` 의 `shape ledger` 줄을 본다.
+- 흔한 원인: `ExecStartPre` 줄이 `no key minted: …`(토큰 파일 없음·버킷 아직 없음·R2 거절). 버킷이 없으면
+  `cloudflare-apply.yml` 의 `shape-ledger` 작업 로그를 본다.
 - 표 배치 실패(`LAYOUT …`)는 원장과 무관하게 바로 실패다(루트 ADR-0314).
 
 ## 확인 (읽기만)

@@ -141,3 +141,7 @@ AWS 스택은 이미 GitHub Actions 에서 OIDC 로 적용한다(ADR-0627). 호�
   - Zone Settings Write
   - Zone Read
   - DNS Write
+
+## 덧붙임 2026-12-16: 호스트의 콘솔 엣지 적용을 지운다 (W142b)
+
+결정 6 의 "그때"가 왔다. 2026-12-10 에 `infra/identity-edge` 가 콘솔 엣지(조직·IdP·정책·앱·터널·경로·DNS)를 import 로 받았다(W130c, cloudflare-apply 48512170205). 그 뒤 호스트의 `infra/edge` 는 같은 객체를 다른 상태로 쥔 두 번째 적용 길이었다. 그래서 `infra/edge`, `scripts/deploy/edge_settings.py`, `foundation-edge-settings.service`, 그 런타임 비밀 묶음(`console-tunnel`·`edge-settings`), 컨테이너 크기, 이미지 핀을 지웠다. `foundation-autodeploy.sh` 는 그 유닛을 시작하지도 기다리지도 않는다. 이제 모든 엣지 스택은 `cloudflare-apply.yml` 이 적용한다. `identity-edge` 는 콘솔 터널 토큰을 이름으로 다시 읽지 않고, 자기가 가진 터널에서 읽는다. R2 상태 버킷의 `edge/terraform.tfstate` 는 읽는 곳 없는 객체로 남는다.

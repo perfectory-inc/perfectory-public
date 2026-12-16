@@ -103,11 +103,8 @@ write_metrics() {
 # failures reach Slack through its own OnFailure and never change this deploy's outcome. A host
 # whose release does not carry the unit yet just does not start it.
 worker_unit=foundation-worker-autodeploy.service
-# The console's edge settings (root ADR-0436) follow main the same way, with the same token file.
-edge_unit=foundation-edge-settings.service
 start_worker_deploy() {
   systemctl start --no-block "${worker_unit}" >/dev/null 2>&1 || true
-  systemctl start --no-block "${edge_unit}" >/dev/null 2>&1 || true
 }
 
 
@@ -134,27 +131,12 @@ retry_owed() {
 }
 # Deploys ${target}: the last part of every tick that deploys, a resumed one too (root ADR-0597).
 deploy_target() {
-  # Whether a unit runs is job_units.py's answer (root ADR-0184). A systemd that cannot answer is not
-  # "nothing runs": the tick fails, and its OnFailure says so. Assign its output before testing it;
-  # a failure inside `[[ -n "$(...)" ]]` would not stop the script.
-  running_units() {
-    python3 -I -B "${platform}/scripts/deploy/job_units.py" running "$@" \
-      || { log "systemd cannot tell which units run; asking again next time" >&2; exit 1; }
-  }
   # No wait for an operator's unit here (root ADR-0441): a run keeps the release it started with. The
   # deploy itself waits for one only when its release holds jobs (foundation-deploy.sh, exit 75).
-  reason=systemd_unreadable # until it answers
-  # An edge apply reads the control checkout and the release this deploy is about to replace. A Worker
-  # deploy does not hold it: it reads the trees it pinned at its start, which the prune refuses while it
-  # holds them (worker_autodeploy.py run). 2026-11-21 one generated contract flag (r2-connections
-  # versions_table) redeployed all six Workers at ~30 min each, and every host deploy waited for them.
-  running="$(running_units "${edge_unit}")"
-  if [[ -n "${running}" ]]; then
-    reason=worker_deploy
-    log "${target}: waiting for the edge settings (${edge_unit})"
-    exit 0
-  fi
-
+  # A Worker deploy does not hold the deploy: it reads the trees it pinned at its start, which the prune
+  # refuses while it holds them (worker_autodeploy.py run). 2026-11-21 one generated contract flag
+  # (r2-connections versions_table) redeployed all six Workers at ~30 min each, and every host deploy waited.
+  # The console's edge is CI's (infra/identity-edge, root ADR-0637), so no host apply holds it either.
   reason=deploying
   write_metrics
   log "deploying ${target} over ${current} (${checks#* })"

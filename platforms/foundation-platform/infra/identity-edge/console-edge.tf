@@ -1,6 +1,6 @@
 # The console's edge (root ADR-0436 2026-12-10 addendum, W130c, coordinator decision B): the Access organization, the
 # console's identity provider, policy and application, its tunnel, the tunnel's route and its DNS record. The host's
-# edge apply (infra/edge, edge_settings.py) made them; this stack adopted them by import (cloudflare-apply 48512170205:
+# former edge apply (deleted, W142b) made them; this stack adopted them by import (cloudflare-apply 48512170205:
 # 7 imported, 0 destroyed), and the import blocks are gone since. A plan that destroys or replaces the application, the
 # tunnel or the record is a stop. Staff sign in at the AWS Zitadel: the one-time PIN and the host's e-mail allowlist
 # are gone from the console.

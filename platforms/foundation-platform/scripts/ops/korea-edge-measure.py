@@ -15,8 +15,8 @@ Every read of every door runs through two routes:
   (config/cdn-front-door.contract.json) or, while the door still answers on Cloudflare, its public one;
 - cloudfront: the public hostname through CloudFront. Before the switch the public name still resolves
   to Cloudflare, so curl connects to the distribution by name (--connect-to, TLS for the public name:
-  the distribution holds its certificate); the distribution's name comes from --cloudfront, which the
-  edge apply logs (journalctl -u foundation-edge-settings.service: "front door <door>: <name>"). After
+  the distribution holds its certificate); the distribution's name comes from --cloudfront, which comes
+  from the cdn stack (infra/cdn, applied by cloudflare-apply.yml). After
   the switch the public name is the distribution and needs no --cloudfront.
 
 Each answer gives its entry point (Cloudflare: the cf-ray suffix; CloudFront: x-amz-cf-pop), whether

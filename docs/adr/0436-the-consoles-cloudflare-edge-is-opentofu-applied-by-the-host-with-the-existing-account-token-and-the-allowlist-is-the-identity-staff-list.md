@@ -1,6 +1,6 @@
 # ADR 0436: 더니어의 Cloudflare 엣지(Access·Tunnel·DNS)는 OpenTofu 코드다 — 호스트가 이미 가진 계정 토큰으로 적용하고, 허용 목록은 신원 플랫폼의 직원 목록이다
 
-- Status: Accepted
+- Status: Superseded by ADR-0637 (2026-12-16: 콘솔 엣지는 `infra/identity-edge` 가 CI 에서 적용한다(W130c import). 호스트의 `infra/edge`·`edge_settings.py`·`foundation-edge-settings.service` 는 지웠다, W142b)
 - Date: 2026-11-07
 - Revises: [ADR-0434](./0434-dawneer-is-served-from-the-data-host-behind-cloudflare-access-and-a-tunnel-and-relays-zitadels-sign-in-pages.md)
   §3(이메일 목록은 소유자가 Access 정책에 넣는다), §7(첫 판은 소유자가 손으로), "소유자가 한 번 하는 일" 1–4
