@@ -27,7 +27,17 @@
         "silver-land-right-registration-to-gold-place-link",
         "silver-land-right-registration-to-gold-place-land-panel",
         "silver-land-ownership-to-gold-place-link",
-        "silver-land-ownership-to-gold-place-land-panel"
+        "silver-land-ownership-to-gold-place-land-panel",
+        "silver-real-transaction-to-gold-place-link",
+        "silver-real-transaction-to-gold-place-land-panel",
+        "silver-court-auction-item-to-gold-place-link",
+        "silver-court-auction-item-to-gold-place-land-panel",
+        "silver-onbid-real-estate-item-to-gold-place-link",
+        "silver-onbid-real-estate-item-to-gold-place-land-panel",
+        "silver-building-permit-basis-outline-to-gold-place-link",
+        "silver-building-permit-basis-outline-to-gold-place-land-panel",
+        "silver-housing-permit-basis-outline-to-gold-place-link",
+        "silver-housing-permit-basis-outline-to-gold-place-land-panel"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -297,6 +307,106 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
       ],
       "description": "3단계: 토지소유의 현재 행마다 문서 하나 — 소유 줄(gold.parcel_ownership 의 owners 와 같은 칸, 이름 없음), PNU 칸 없음 — 를 원천 행 열쇠로 연결 표에 잇는다."
+    },
+    {
+      "from": "silver-real-transaction",
+      "to": "gold-place-link",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "1단계: 실거래의 Silver pnu 를 그대로 PNU 로 쓰고(pnu_as_given), 기준 날짜는 deal_date(거래일, 지번이 그날의 것). 행 열쇠는 표 계약의 열쇠다."
+    },
+    {
+      "from": "silver-real-transaction",
+      "to": "gold-place-land-panel",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "3단계: 실거래 행마다 gold.parcel_real_transaction 의 행 열쇠(source_pnu)와 Silver 열쇠 칸만 싣는다 — 문서 본문은 gold.parcel_real_transaction 가 갖고, by-PNU 팩(ADR-0646 PR 6)이 (원천, 행 열쇠)로 place_id 를 붙인다."
+    },
+    {
+      "from": "silver-court-auction-item",
+      "to": "gold-place-link",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "1단계: 법원경매 물건의 Silver pnu 를 그대로 PNU 로 쓰고(pnu_as_given), 기준 날짜는 없음(Bronze 추출일). 행 열쇠는 표 계약의 열쇠다."
+    },
+    {
+      "from": "silver-court-auction-item",
+      "to": "gold-place-land-panel",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "3단계: 법원경매 물건 행마다 gold.parcel_court_auction 의 행 열쇠(source_pnu)와 Silver 열쇠 칸만 싣는다 — 문서 본문은 gold.parcel_court_auction 가 갖고, by-PNU 팩(ADR-0646 PR 6)이 (원천, 행 열쇠)로 place_id 를 붙인다."
+    },
+    {
+      "from": "silver-onbid-real-estate-item",
+      "to": "gold-place-link",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "1단계: 공매 물건의 Silver pnu 를 그대로 PNU 로 쓰고(pnu_as_given), 기준 날짜는 없음(Bronze 추출일). 행 열쇠는 표 계약의 열쇠다."
+    },
+    {
+      "from": "silver-onbid-real-estate-item",
+      "to": "gold-place-land-panel",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "3단계: 공매 물건 행마다 gold.parcel_public_auction 의 행 열쇠(source_pnu)와 Silver 열쇠 칸만 싣는다 — 문서 본문은 gold.parcel_public_auction 가 갖고, by-PNU 팩(ADR-0646 PR 6)이 (원천, 행 열쇠)로 place_id 를 붙인다."
+    },
+    {
+      "from": "silver-building-permit-basis-outline",
+      "to": "gold-place-link",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "1단계: 건축인허가 기본개요의 Silver pnu 를 그대로 PNU 로 쓰고(pnu_as_given), 기준 날짜는 없음(Bronze 추출일). 행 열쇠는 표 계약의 열쇠다."
+    },
+    {
+      "from": "silver-building-permit-basis-outline",
+      "to": "gold-place-land-panel",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "3단계: 건축인허가 기본개요 행마다 gold.parcel_building_permit 의 행 열쇠(source_pnu)와 Silver 열쇠 칸만 싣는다 — 문서 본문은 gold.parcel_building_permit 가 갖고, by-PNU 팩(ADR-0646 PR 6)이 (원천, 행 열쇠)로 place_id 를 붙인다."
+    },
+    {
+      "from": "silver-housing-permit-basis-outline",
+      "to": "gold-place-link",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "1단계: 주택인허가 기본개요의 Silver pnu 를 그대로 PNU 로 쓰고(pnu_as_given), 기준 날짜는 없음(Bronze 추출일). 행 열쇠는 표 계약의 열쇠다."
+    },
+    {
+      "from": "silver-housing-permit-basis-outline",
+      "to": "gold-place-land-panel",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+      ],
+      "description": "3단계: 주택인허가 기본개요 행마다 gold.parcel_building_permit 의 행 열쇠(source_pnu)와 Silver 열쇠 칸만 싣는다 — 문서 본문은 gold.parcel_building_permit 가 갖고, by-PNU 팩(ADR-0646 PR 6)이 (원천, 행 열쇠)로 place_id 를 붙인다."
     },
     {
       "from": "gold-place-building-panel",

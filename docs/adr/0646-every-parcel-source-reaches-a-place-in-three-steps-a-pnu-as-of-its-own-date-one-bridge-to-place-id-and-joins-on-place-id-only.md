@@ -352,3 +352,5 @@ place_id 의 열린 줄이 다리에 있다(1:1 로 이름을 바꿀 수 있다)
 문서 칸은 Silver 글자 그대로다. 오늘 `gold.parcel_panel` 이 하는 고르기(용도지역의 포함 구분 1·2, 사전·앵커 잇기, 대지권 쪽 나누기, 이동이력 세 부분 열쇠의 첫 줄)는 옮기지 않는다(덧붙임 6 과 같다). 토지소유 문서에 사람 이름 칸은 없다.
 
 수용: 원천마다 시도 하나를 AWS 레인(`gold_place_link_versions_build` 의 조각 `place/<원천>`)에서 돌려 놓인 줄·이유 줄 수를 잰다. 토지이용계획은 현재 행이 2.5억이라 시도씩 읽는다. 되돌림: 원천 줄 하나를 지우면 그 조각이 없어진다.
+
+**같은 날, 4b 둘째 묶음(W129 답: 패널 A):** 실거래·법원경매 물건·공매 물건·건축/주택인허가 기본개요 다섯 원천을 같은 `gold.place_land_panel` 에 원천별 줄로 놓는다(새 표 없음). 1단계는 Silver 의 `pnu` 칸 그대로(`pnu_as_given`), 기준 날짜는 실거래만 `deal_date`(§0 표), 나머지는 Bronze 추출일이다. 문서 본문은 각 레인의 기존 Gold(`gold.parcel_real_transaction`·`parcel_court_auction`·`parcel_public_auction`·`parcel_building_permit`)가 갖고, 원천 줄 문서는 그 Gold 의 행 열쇠(`source_pnu`)와 Silver 열쇠 칸만 싣는다 — PR 6 이 (원천, 행 열쇠)로 place_id 를 붙인다. 인허가 둘의 면제를 지운다(실거래·경매·공매의 원천 간선은 해석기를 지나 면제가 없었다). 실거래는 코드가 열쇠 칸이 아니라 전국을 한 번에 읽는다(현재 행 약 5,800만): 첫 실행의 메모리를 레인 로그(DuckDB Metrics, #2484)에서 본다.

@@ -27,6 +27,16 @@
     {"source": "land_right_registration", "table": "silver.land_right_registration", "code": "pnu", "recipe": "pnu_as_given", "vintage": "data_reference_date", "panel": "gold.place_land_panel",
      "document": [["source_pnu", "pnu"], ["right_serial_no", "right_serial_no"], ["building_name", "building_name"], ["dong_name", "dong_name"], ["floor_name", "floor_name"], ["ho_name", "ho_name"], ["room_name", "room_name"], ["right_ratio", "right_ratio"], ["closure_kind", "closure_kind_name"], ["closure_kind_code", "closure_kind_code"]]},
     {"source": "land_ownership", "table": "silver.land_ownership", "code": "pnu", "recipe": "pnu_as_given", "vintage": "data_reference_date", "panel": "gold.place_land_panel",
-     "document": [["source_pnu", "pnu"], ["collective_building_serial_no", "collective_building_serial_no"], ["dong_name", "dong_name"], ["floor_name", "floor_name"], ["ho_name", "ho_name"], ["room_name", "room_name"], ["co_owner_serial_no", "co_owner_serial_no"], ["base_year_month", "base_year_month"], ["ownership_kind", "ownership_kind_code"], ["ownership_kind_name", "ownership_kind_name"], ["residence_kind_name", "residence_kind_name"], ["state_agency_kind_name", "state_agency_kind_name"], ["ownership_change_reason", "ownership_change_reason"], ["ownership_changed_on", "ownership_changed_on"], ["co_owner_count", "co_owner_count"]]}
+     "document": [["source_pnu", "pnu"], ["collective_building_serial_no", "collective_building_serial_no"], ["dong_name", "dong_name"], ["floor_name", "floor_name"], ["ho_name", "ho_name"], ["room_name", "room_name"], ["co_owner_serial_no", "co_owner_serial_no"], ["base_year_month", "base_year_month"], ["ownership_kind", "ownership_kind_code"], ["ownership_kind_name", "ownership_kind_name"], ["residence_kind_name", "residence_kind_name"], ["state_agency_kind_name", "state_agency_kind_name"], ["ownership_change_reason", "ownership_change_reason"], ["ownership_changed_on", "ownership_changed_on"], ["co_owner_count", "co_owner_count"]]},
+    {"source": "real_transaction", "table": "silver.real_transaction", "code": "pnu", "recipe": "pnu_as_given", "vintage": "deal_date", "panel": "gold.place_land_panel",
+     "document": [["source_pnu", "pnu"], ["dataset_slug", "dataset_slug"], ["deal_ym", "deal_ym"], ["transaction_key", "row_key"]]},
+    {"source": "court_auction_item", "table": "silver.court_auction_item", "code": "pnu", "recipe": "pnu_as_given", "vintage": null, "panel": "gold.place_land_panel",
+     "document": [["source_pnu", "pnu"], ["court_office_code", "court_office_code"], ["case_no", "case_no"], ["property_seq", "property_seq"], ["item_seq", "item_seq"]]},
+    {"source": "onbid_real_estate_item", "table": "silver.onbid_real_estate_item", "code": "pnu", "recipe": "pnu_as_given", "vintage": null, "panel": "gold.place_land_panel",
+     "document": [["source_pnu", "pnu"], ["cltr_mng_no", "cltr_mng_no"], ["pbct_cdtn_no", "pbct_cdtn_no"]]},
+    {"source": "building_permit_basis_outline", "table": "silver.building_permit_basis_outline", "code": "pnu", "recipe": "pnu_as_given", "vintage": null, "panel": "gold.place_land_panel",
+     "document": [["source_pnu", "pnu"], ["mgmt_key", "mgmt_key"]]},
+    {"source": "housing_permit_basis_outline", "table": "silver.housing_permit_basis_outline", "code": "pnu", "recipe": "pnu_as_given", "vintage": null, "panel": "gold.place_land_panel",
+     "document": [["source_pnu", "pnu"], ["mgmt_key", "mgmt_key"]]}
   ]
 }
