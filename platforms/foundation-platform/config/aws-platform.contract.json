@@ -3395,7 +3395,8 @@
     "reads": {
       "config/search-index.contract.json": [
         "table",
-        "parcels.registry"
+        "parcels.registry",
+        "regions.codes"
       ]
     },
     "engine_image": "getmeili/meilisearch:v1.60.1",
