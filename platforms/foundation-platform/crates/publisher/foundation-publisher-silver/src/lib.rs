@@ -174,7 +174,6 @@ pub mod kind_versions_spool_store;
 pub mod kind_versions_stage;
 /// The parcel ownership kind's Gold in `DuckDB` (root ADR-0361).
 pub mod land_ownership_stage;
-/// The six land sections of the parcel profile, each also its own kind's Gold (root ADR-0193).
 pub mod land_section_stage;
 /// The relation lines of the land movement history (root ADR-0645 §2).
 pub mod land_transfer_relation_stage;

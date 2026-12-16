@@ -1,6 +1,6 @@
-//! The six land sections of the parcel profile, each also its own by-PNU kind (root ADR-0193):
-//! 용도지역, 공시지가, 토지특성, 임야대장, 토지이동이력, 대지권.
+//! The six land sections of the parcel profile, each also its own by-PNU kind (root ADR-0193).
 //!
+//! 용도지역, 공시지가, 토지특성, 임야대장, 토지이동이력, 대지권.
 //! A section's rows ([`land_section_row_sets`]), its lookup (the zone codes' anchors), its
 //! refusals and its document statement live here once. The parcel profile (`parcel_panel_stage`)
 //! composes the six into one row per served PNU; each kind's own build ([`LandSection`], one
