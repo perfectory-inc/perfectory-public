@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KINDS } from "@/lib/panel/codec";
+import platformHosts from "./platform-hosts.json";
 
 // The gateway's contract block is the source of the path, the names and the bounds (root ADR-0255).
 const rum = JSON.parse(
@@ -63,7 +64,7 @@ describe("real-user beacon", () => {
 
     const sent = beacons();
     expect(sent).toHaveLength(2);
-    expect(sent.every(({ url }) => url === `https://map-edits.perfectory.io${rum.path}`)).toBe(
+    expect(sent.every(({ url }) => url === `https://${platformHosts.public.map_edit_gateway}${rum.path}`)).toBe(
       true,
     );
     const entries = sent.flatMap(({ body }) => {

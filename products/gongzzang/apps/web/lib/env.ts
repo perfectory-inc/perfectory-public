@@ -1,4 +1,5 @@
 import { z } from "zod";
+import platformHosts from "./platform-hosts.json";
 
 /**
  * Shared client/server schema. Only NEXT_PUBLIC_* values are inlined into the
@@ -124,7 +125,11 @@ const tilesManifestUrl = isProduction ? optionalProductionPublicUrl : optionalUr
 // Cloudflare Worker. Defaults to the platform serving host in development.
 // Symmetric with NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: a real serving default that is still a
 // public https URL in production, overridable per environment.
-const parcelEdgeBaseUrl = requiredProductionPublicUrl.default("https://catalog.perfectory.io");
+// The serving hosts are the gateways' `public_hostname`s of the foundation connection contract, generated into
+// ./platform-hosts.json (scripts/catalog/declared_definitions.py, SSOT item 7): no host is written here.
+const platformServingUrl = (gateway: keyof typeof platformHosts.public) =>
+  requiredProductionPublicUrl.default(`https://${platformHosts.public[gateway]}`);
+const parcelEdgeBaseUrl = platformServingUrl("parcel_by_pnu_gateway");
 
 const PublicEnvSchema = z.object({
   NEXT_PUBLIC_API_BASE_URL: publicApiBaseUrl,
@@ -132,19 +137,12 @@ const PublicEnvSchema = z.object({
   NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL: foundationPlatformBaseUrl,
   NEXT_PUBLIC_TILES_MANIFEST_URL: tilesManifestUrl,
   NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: parcelEdgeBaseUrl,
-  NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: requiredProductionPublicUrl.default(
-    "https://buildings.perfectory.io",
-  ),
-  // The unit price lane's gateway (root ADR-0190): `by_pnu_lanes.unit-price.public_hostname` in the
-  // foundation connection contract.
-  NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL: requiredProductionPublicUrl.default(
-    "https://unit-prices.perfectory.io",
-  ),
+  NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: platformServingUrl("building_by_pnu_gateway"),
+  // The unit price lane's gateway (root ADR-0190).
+  NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL: platformServingUrl("by_pnu_lanes.unit-price"),
   // The edit store's public overlay of admin polygon edits not yet baked into the tiles (root
-  // ADR-0112). Its host is `map_edit_gateway.public_hostname` in the foundation connection contract.
-  NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL: requiredProductionPublicUrl.default(
-    "https://map-edits.perfectory.io",
-  ),
+  // ADR-0112).
+  NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL: platformServingUrl("map_edit_gateway"),
   // The share of page views that send real-user timings (root ADR-0255).
   NEXT_PUBLIC_RUM_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0.1),
 });

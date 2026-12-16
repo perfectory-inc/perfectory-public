@@ -5,6 +5,10 @@ import { describe, expect, it } from "vitest";
 import { ParcelPublicAuctionCard } from "@/components/panels/parcel/public-auction";
 import type { PublicAuctionRound } from "@/lib/api/public-auction";
 import koMessages from "@/lib/i18n/ko.json";
+import platformHosts from "@/lib/platform-hosts.json";
+
+// The parcel edge's default host (lib/env.ts), the connection contract's (SSOT item 7).
+const CATALOG = `https://${platformHosts.public.parcel_by_pnu_gateway}`;
 
 // Synthetic 64-hex content addresses only (public-fixture-safety): no real onbid media.
 const sha = (c: string) => c.repeat(64);
@@ -74,17 +78,17 @@ describe("public auction gallery", () => {
     expect(images.map((img) => img.getAttribute("alt"))).toEqual(["정면 사진", "공매 물건 사진"]);
     // Root ADR-0634: the tile shows the edge's smallest WebP of the stored file, not the file itself.
     expect(screen.getByRole("img", { name: "정면 사진" }).getAttribute("src")).toBe(
-      `https://catalog.perfectory.io/cdn-cgi/image/width=400,fit=scale-down,format=webp/media/display/sha256/${sha("a")}.jpg`,
+      `${CATALOG}/cdn-cgi/image/width=400,fit=scale-down,format=webp/media/display/sha256/${sha("a")}.jpg`,
     );
 
     // Appraisals are links: titled one keeps its title, the untitled one uses the fallback label.
     const titled = screen.getByRole("link", { name: "감정평가서 1" });
     expect(titled.getAttribute("href")).toBe(
-      `https://catalog.perfectory.io/media/display/sha256/${sha("b")}.pdf`,
+      `${CATALOG}/media/display/sha256/${sha("b")}.pdf`,
     );
     expect(titled.getAttribute("target")).toBe("_blank");
     expect(screen.getByRole("link", { name: "감정평가서" }).getAttribute("href")).toBe(
-      `https://catalog.perfectory.io/media/display/sha256/${sha("d")}.pdf`,
+      `${CATALOG}/media/display/sha256/${sha("d")}.pdf`,
     );
   });
 
@@ -110,7 +114,7 @@ describe("public auction gallery", () => {
       },
     ]);
     const sized = (width: number, format: string) =>
-      `https://catalog.perfectory.io/cdn-cgi/image/width=${width},fit=scale-down,format=${format}/media/display/sha256/${sha("e")}.jpg`;
+      `${CATALOG}/cdn-cgi/image/width=${width},fit=scale-down,format=${format}/media/display/sha256/${sha("e")}.jpg`;
     const set = (format: string, widths: number[]) =>
       widths.map((width) => `${sized(width, format)} ${width}w`).join(", ");
     const image = screen.getByRole("img", { name: "정면 사진" });
@@ -122,7 +126,7 @@ describe("public auction gallery", () => {
       sources.map((source) => [source.getAttribute("type"), source.getAttribute("srcset")]),
     ).toEqual([["image/avif", set("avif", [400, 960])]]);
     expect(screen.getByRole("link", { name: "정면 사진" }).getAttribute("href")).toBe(
-      `https://catalog.perfectory.io/media/display/sha256/${sha("e")}.jpg`,
+      `${CATALOG}/media/display/sha256/${sha("e")}.jpg`,
     );
   });
 
@@ -146,7 +150,7 @@ describe("public auction gallery", () => {
     ]);
     fireEvent.error(screen.getByRole("img", { name: "정면 사진" }));
     expect(screen.getByRole("img", { name: "정면 사진" }).getAttribute("src")).toBe(
-      `https://catalog.perfectory.io/media/display/sha256/${sha("a")}.jpg`,
+      `${CATALOG}/media/display/sha256/${sha("a")}.jpg`,
     );
   });
 
@@ -219,10 +223,10 @@ describe("public auction gallery", () => {
     expect(screen.getByText("2099-01-01")).toBeTruthy(); // the provider's yyyyMMdd, as a date
     expect(screen.getByText("유찰")).toBeTruthy();
     expect(screen.getByRole("img", { name: "위치도" }).getAttribute("src")).toBe(
-      `https://catalog.perfectory.io/media/display/sha256/${sha("f")}.png`,
+      `${CATALOG}/media/display/sha256/${sha("f")}.png`,
     );
     expect(screen.getByRole("link", { name: "합성 감정평가법인" }).getAttribute("href")).toBe(
-      `https://catalog.perfectory.io/media/display/sha256/${sha("e")}.pdf`,
+      `${CATALOG}/media/display/sha256/${sha("e")}.pdf`,
     );
     expect(screen.getByText("합성 기관")).toBeTruthy();
     expect(screen.getByRole("link", { name: "공고문.pdf" })).toBeTruthy();

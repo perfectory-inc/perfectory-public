@@ -17,10 +17,6 @@ repo=$(git -C "$here" rev-parse --show-toplevel)
 # shellcheck source=../../../../tools/container-images.env
 source "$repo/tools/container-images.env"
 ref=${1:-origin/main}
-# The preview carries a snapshot of the runtime manifest the tile edge serves, which every tile
-# release writes (root ADR-0254, ADR-0636 §3 addendum 2026-12-16; platform contract
-# vector_tile_gateway.runtime_manifest). Releases are immutable; redeploy when the map shows an old one.
-manifest_url="https://tiles.perfectory.io/runtime-manifest"
 max_gzip_kib=3072 # the free plan's compressed Worker size limit
 
 if [[ -z "${NAVER_MAPS_CLIENT_ID:-}" && -f "$repo/products/gongzzang/apps/web/.env.local" ]]; then
@@ -41,6 +37,17 @@ origin=$(front_door_origin)
 workers_dev=$(preview_origin)
 commit=$(git -C "$repo" rev-parse --verify "${ref}^{commit}")
 echo "preview ${origin} (origin ${workers_dev}) from ${ref} (${commit})"
+
+# The platform's hostnames at that commit: apps/web/lib/platform-hosts.json, generated from the connection and
+# front door contracts and never committed (SSOT item 7). The build, the Worker and the manifest below read it.
+hosts_json="$work/platform-hosts.json"
+python3 "$repo/scripts/catalog/declared_definitions.py" show --root "$repo" --rev "$commit" \
+  --path products/gongzzang/apps/web/lib/platform-hosts.json >"$hosts_json"
+tiles_host=$(node -e 'process.stdout.write(require(process.argv[1]).public.vector_tile_gateway)' "$hosts_json")
+# The preview carries a snapshot of the runtime manifest the tile edge serves, which every tile
+# release writes (root ADR-0254, ADR-0636 §3 addendum 2026-12-16; platform contract
+# vector_tile_gateway.runtime_manifest). Releases are immutable; redeploy when the map shows an old one.
+manifest_url="https://${tiles_host}/runtime-manifest"
 
 # The preview has no identity, no session store and no Rust API (lib/preview.ts). These values only
 # satisfy apps/web/lib/env.ts: reserved .invalid hosts and throwaway random strings, never production.
@@ -67,8 +74,11 @@ vars=(
 
 echo "== build (${NODE_VERIFY_IMAGE}, @opennextjs/cloudflare ${OPENNEXT_VERSION})"
 printf '%s\n' "${vars[@]}" >"$work/build.env"
-git -C "$repo" archive --format=tar "$commit" products/gongzzang platforms/foundation-platform/config |
-  docker run -i --rm --env-file "$work/build.env" "$NODE_VERIFY_IMAGE" bash -c "
+git -C "$repo" archive --format=tar -o "$work/src.tar" "$commit" products/gongzzang platforms/foundation-platform/config
+mkdir -p "$work/generated/products/gongzzang/apps/web/lib"
+cp "$hosts_json" "$work/generated/products/gongzzang/apps/web/lib/platform-hosts.json"
+tar -rf "$work/src.tar" -C "$work/generated" products/gongzzang/apps/web/lib/platform-hosts.json
+docker run -i --rm --env-file "$work/build.env" "$NODE_VERIFY_IMAGE" bash -c "
     set -euo pipefail
     mkdir /src && tar -xf - -C /src
     cd /src/products/gongzzang
@@ -82,12 +92,13 @@ git -C "$repo" archive --format=tar "$commit" products/gongzzang platforms/found
     cp ../../scripts/web-preview/open-next.config.ts ../../scripts/web-preview/wrangler.jsonc .
     npx opennextjs-cloudflare build >&2
     tar -cf - .open-next
-  " >"$work/build.tar"
+  " <"$work/src.tar" >"$work/build.tar"
 
 app="$work/app"
 mkdir -p "$app"
 tar -xf "$work/build.tar" -C "$app"
 cp "$here"/{wrangler.jsonc,worker.mjs,edge-relay.mjs} "$app/"
+cp "$hosts_json" "$app/platform-hosts.json"
 
 echo "== runtime manifest snapshot"
 manifest="$app/.open-next/assets/catalog/v1/vector-tiles/runtime-manifest"
@@ -99,11 +110,11 @@ curl -fsS -m 20 "$manifest_url" | node -e '
     if (m.schema_version !== 2) throw new Error(`runtime manifest schema ${m.schema_version}, expected 2`);
     for (const unit of Object.values(m.publication_units)) {
       const template = new URL(unit.source.tiles_url_template.replace(/[{}]/g, "_"));
-      if (template.host !== "tiles.perfectory.io") throw new Error(`unexpected tile host ${template.host}`);
-      unit.source.tiles_url_template = unit.source.tiles_url_template.replace("https://tiles.perfectory.io", process.argv[1] + "/edge/tiles");
+      if (template.host !== process.argv[2]) throw new Error(`unexpected tile host ${template.host}`);
+      unit.source.tiles_url_template = unit.source.tiles_url_template.replace(`https://${process.argv[2]}`, process.argv[1] + "/edge/tiles");
     }
     process.stdout.write(JSON.stringify(m));
-  });' "$origin" >"$manifest"
+  });' "$origin" "$tiles_host" >"$manifest"
 
 echo "== size"
 (cd "$app" && wrangler deploy --dry-run --outdir "$work/dist") | tee "$work/dry-run.log" | grep -i "total upload" || true

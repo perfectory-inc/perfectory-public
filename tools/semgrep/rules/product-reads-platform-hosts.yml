@@ -1,0 +1,21 @@
+# The platform's hostnames live once, in the connection contract and the Seoul front door's doors; the product reads
+# them from apps/web/lib/platform-hosts.json, which scripts/catalog/declared_definitions.py generates from those
+# contracts (SSOT item 7). A product file that writes one is a second copy that a renamed gateway leaves behind.
+rules:
+  - id: product-reads-platform-hosts
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      A Gongzzang file writes a perfectory.io hostname. Read it from apps/web/lib/platform-hosts.json (generated
+      from the connection contract and cdn-front-door.contract.json) instead.
+    paths:
+      include:
+        - /products/gongzzang/apps/**/*.ts
+        - /products/gongzzang/apps/**/*.tsx
+        - /products/gongzzang/apps/**/*.mjs
+        - /products/gongzzang/scripts/**/*.mjs
+        - /products/gongzzang/scripts/**/*.sh
+        - /products/gongzzang/services/**/*.rs
+        - /products/gongzzang/crates/**/*.rs
+        - /products/gongzzang/.env.example
+    pattern-regex: \b[a-z0-9-]+\.perfectory\.io\b

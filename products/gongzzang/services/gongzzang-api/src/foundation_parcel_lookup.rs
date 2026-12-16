@@ -4,7 +4,7 @@
 //! integration because Foundation Platform is an external runtime dependency of the
 //! API service, not a domain crate concern.
 //!
-//! Parcel detail is read from the public R2 edge (`catalog.perfectory.io`), not the
+//! Parcel detail is read from the public R2 edge (the connection contract's `parcel_by_pnu_gateway`), not the
 //! `catalog/v1` API: root ADR-0109 makes the R2 edge the single serving surface for
 //! parcel detail and retires foundation-api's postgres detail path. The wire object
 //! is the same [`CatalogParcelResponse`]; only the transport changed.

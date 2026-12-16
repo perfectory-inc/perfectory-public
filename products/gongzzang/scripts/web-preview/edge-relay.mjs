@@ -2,32 +2,32 @@
 // lists is exactly what the preview must not do. So the browser asks this Worker same-origin and
 // the Worker asks the edge without an Origin header, the way any server does.
 //
-// The hostnames are the `public_hostname`s of platforms/foundation-platform/config/
-// r2-connections.contract.json, or the door's `origin_hostname` where the Seoul front door
-// (config/cdn-front-door.contract.json, root ADR-0461) stands before one: this Worker already
-// runs on Cloudflare, so it asks the edge Worker there instead of going out to CloudFront and back.
-// edge-relay.test.mjs fails when they drift.
-export const EDGES = {
-  tiles: "tiles-origin.perfectory.io",
-  parcels: "catalog-origin.perfectory.io",
-  buildings: "buildings.perfectory.io",
-  "unit-prices": "unit-prices.perfectory.io",
-  "map-edits": "map-edits.perfectory.io",
-};
+// The hostnames come from apps/web/lib/platform-hosts.json, generated from the connection contract and the Seoul
+// front door (scripts/catalog/declared_definitions.py, SSOT item 7): a gateway's `public_hostname`, or the door's
+// `origin_hostname` where the front door (root ADR-0461) stands before one: this Worker already runs on Cloudflare,
+// so it asks the edge Worker there instead of going out to CloudFront and back.
+/** The relayed edges by the name the app asks for, from the generated hosts. */
+export function edgesFrom(hosts) {
+  return {
+    tiles: hosts.origin.vector_tile_gateway,
+    parcels: hosts.origin.parcel_by_pnu_gateway,
+    buildings: hosts.public.building_by_pnu_gateway,
+    "unit-prices": hosts.public["by_pnu_lanes.unit-price"],
+    "map-edits": hosts.public.map_edit_gateway,
+  };
+}
 
 // The one write relayed: the real-user beacon (root ADR-0255, the contract's
 // `map_edit_gateway.real_user_metrics.path`). The gateway would read this Worker's colo as the
 // country, so the browser's own goes along by name.
 export const RUM = { edge: "map-edits", path: "/rum", countryHeader: "x-rum-viewer-country" };
 
-// The preview's one public name: the Seoul front door's web_preview door (cdn-front-door.contract.json).
+// The preview's one public name is the Seoul front door's web_preview door (`hosts.web_preview`).
 // CloudFront adds X-Amz-Cf-Id to every request it sends its origin, so a request without it came to
 // the workers.dev name directly: an old link, which since 2026-11-09 serves a page built for the
 // door and fails its panel reads cross-origin. It is sent to the same path on the door instead.
-export const FRONT_DOOR = "web-preview.perfectory.io";
-
-/** The redirect to the front door for a request that did not come through it, else null. */
-export function frontDoorRedirect(request) {
+/** The redirect to the front door `frontDoor` for a request that did not come through it, else null. */
+export function frontDoorRedirect(request, frontDoor) {
   if (request.headers.has("x-amz-cf-id")) return null;
   const url = new URL(request.url);
   // 308 keeps a POST (the real-user beacon) a POST; 301 is the permanent move for reads.
@@ -35,7 +35,7 @@ export function frontDoorRedirect(request) {
   return new Response(null, {
     status,
     headers: {
-      location: `https://${FRONT_DOOR}${url.pathname}${url.search}`,
+      location: `https://${frontDoor}${url.pathname}${url.search}`,
       "cache-control": "no-store",
     },
   });
@@ -44,16 +44,16 @@ export function frontDoorRedirect(request) {
 const RELAY = /^\/edge\/([a-z-]+)(\/.*)$/;
 const FORWARDED_HEADERS = ["accept", "if-none-match"];
 
-/** The upstream request for a relayed path, or null when the path is not a relayed edge. */
-export function relayRequest(request) {
+/** The upstream request for a relayed path to one of `edges` (edgesFrom), or null when the path is not a relayed edge. */
+export function relayRequest(request, edges) {
   const url = new URL(request.url);
   const match = RELAY.exec(url.pathname);
-  if (!match || !Object.hasOwn(EDGES, match[1])) return null;
+  if (!match || !Object.hasOwn(edges, match[1])) return null;
   if (request.method === "POST" && match[1] === RUM.edge && match[2] === RUM.path && !url.search) {
     const headers = new Headers({ "content-type": "text/plain;charset=UTF-8" });
     const country = request.cf?.country;
     if (typeof country === "string") headers.set(RUM.countryHeader, country);
-    return new Request(`https://${EDGES[RUM.edge]}${RUM.path}`, {
+    return new Request(`https://${edges[RUM.edge]}${RUM.path}`, {
       method: "POST",
       headers,
       body: request.body,
@@ -68,7 +68,7 @@ export function relayRequest(request) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  return new Request(`https://${EDGES[match[1]]}${match[2]}${url.search}`, {
+  return new Request(`https://${edges[match[1]]}${match[2]}${url.search}`, {
     method: request.method,
     headers,
   });
