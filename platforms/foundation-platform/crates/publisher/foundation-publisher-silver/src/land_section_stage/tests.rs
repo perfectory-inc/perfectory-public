@@ -139,6 +139,7 @@ fn each_section_carries_its_kind_lines_columns_and_reads_its_row_set() -> anyhow
                 ![
                     "pnu",
                     "attached_via",
+                    "place_id",
                     "row_digest",
                     "source_snapshot_id",
                     "published_at_utc",
@@ -147,6 +148,15 @@ fn each_section_carries_its_kind_lines_columns_and_reads_its_row_set() -> anyhow
             })
             .collect();
         assert_eq!(content, section.columns, "{lane}");
+        // The kind line's place identity gave the table its place id; the section carries it.
+        assert!(
+            contract
+                .columns
+                .iter()
+                .any(|column| column.name == "place_id")
+                && section.carries_place_id(),
+            "{lane}"
+        );
         assert_eq!(section.row_sets().len(), 1, "{lane}");
         assert!(
             section.inputs().contains(&section.row_sets()[0].source),

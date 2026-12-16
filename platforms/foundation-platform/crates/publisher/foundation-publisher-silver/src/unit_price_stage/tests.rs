@@ -20,7 +20,11 @@ const OLDER: &str = "price:1|exclusive:2|vintage:209909";
 fn load(connection: &Connection, prices: &str) -> anyhow::Result<()> {
     connection.execute_batch(&format!(
         r"
-CREATE OR REPLACE TABLE place_ids (pnu VARCHAR, place_id VARCHAR);
+CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR,
+  code VARCHAR, valid_from VARCHAR, valid_to VARCHAR, release_id VARCHAR, published_at_utc TIMESTAMP);
+-- One line no priced parcel holds: the place-id spool refuses a bridge without a parcel line.
+INSERT INTO gold_place_id_bridge VALUES ('parcel', '99', 'synthetic-place', '9999999999999999999',
+  '2099-01-01', NULL, 'synthetic-release', TIMESTAMP '2099-01-01');
 CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB,
   source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP);
 INSERT INTO silver_parcel_boundary VALUES
@@ -256,13 +260,14 @@ fn every_content_column_moves_the_row_digest() -> anyhow::Result<()> {
         .map(|column| column.name)
         .filter(|name| !["row_digest", "source_snapshot_id", "published_at_utc"].contains(name))
         .collect();
-    assert_eq!(content, ["pnu", "building_id", "units_json"]);
+    assert_eq!(content, ["pnu", "building_id", "units_json", "place_id"]);
     let connection = Connection::open_in_memory()?;
-    let digest = |pnu: &str, building: &str, units: &str| -> anyhow::Result<String> {
+    let digest = |pnu: &str, building: &str, units: &str, place: &str| -> anyhow::Result<String> {
         connection.execute_batch(&format!(
             "CREATE OR REPLACE TABLE prices AS SELECT 'u' AS mgm_bldrgst_pk, '20990101' AS base_date, \
                CAST({units} AS BIGINT) AS price_won, '{pnu}' AS pnu, '{building}' AS building_id, \
                'unit' AS unit_id; \
+             CREATE OR REPLACE TABLE place_ids AS SELECT '{BUILDING_PNU}' AS pnu, '{place}' AS place_id; \
              CREATE OR REPLACE TABLE built (pnu VARCHAR, building_id VARCHAR, units_json VARCHAR, \
                place_id VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
                published_at_utc VARCHAR);"
@@ -270,11 +275,12 @@ fn every_content_column_moves_the_row_digest() -> anyhow::Result<()> {
         build(&connection, "999990000000000001", "2099-03-01T00:00:00Z")?;
         Ok(connection.query_row("SELECT row_digest FROM built", [], |row| row.get(0))?)
     };
-    let base = digest(BUILDING_PNU, "b", "1")?;
+    let base = digest(BUILDING_PNU, "b", "1", "p")?;
     for moved in [
-        digest(UNIT_PNU, "b", "1")?,
-        digest(BUILDING_PNU, "c", "1")?,
-        digest(BUILDING_PNU, "b", "2")?,
+        digest(UNIT_PNU, "b", "1", "p")?,
+        digest(BUILDING_PNU, "c", "1", "p")?,
+        digest(BUILDING_PNU, "b", "2", "p")?,
+        digest(BUILDING_PNU, "b", "1", "q")?,
     ] {
         assert_ne!(moved, base);
     }

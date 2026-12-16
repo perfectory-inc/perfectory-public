@@ -39,9 +39,10 @@ use duckdb::Connection;
 
 use crate::kind_versions_stage::{
     current_rows_query, elapsed, fill, is_plain, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE,
-    PARCEL_SOURCE,
+    PARCEL_SOURCE, PLACE_IDS,
 };
 use crate::parcel_nearby_stage::Source;
+use crate::place_id_join::BRIDGE_SOURCE;
 
 /// The rows the six sections read and the statements they run: raised when a change here moves a
 /// section's rows, so the parcel profile, which reaches this module, rebuilds too (root ADR-0653).
@@ -306,14 +307,15 @@ const DUPLICATE_ROWS: &str =
     "duplicate PNU rows inside one snapshot: the loaders break such ties by \
     md5(row(...)), which is not portable, so the build refuses them";
 
-/// One kind's documents: its section's present rows on the served PNUs of `@targets@`.
+/// One kind's documents: its section's present rows on the served PNUs of `@targets@`, each with
+/// its parcel's place id (`place_id_join`, root ADR-0646 PR 6: the bake keys its packs by it).
 const KIND_SQL: &str = "\
 INSERT INTO built \
 SELECT *, sha256(to_json({@digest@})::VARCHAR) AS row_digest, \
   '@source_snapshot_id@' AS source_snapshot_id, '@published_at_utc@' AS published_at_utc \
 FROM (WITH @ctes@, served_doc AS (SELECT DISTINCT pnu FROM served WHERE @targets@) \
-  SELECT d.pnu, @columns@, CAST(NULL AS VARCHAR) AS attached_via \
-  FROM @doc@ d JOIN served_doc USING (pnu))";
+  SELECT d.pnu, @columns@, CAST(NULL AS VARCHAR) AS attached_via, places.place_id \
+  FROM @doc@ d JOIN served_doc USING (pnu) LEFT JOIN @place_ids@ places ON places.pnu = d.pnu)";
 
 /// The six land sections' row sets: 용도지역, 공시지가, 토지특성, 임야대장, 토지이동이력, 대지권.
 ///
@@ -580,6 +582,7 @@ impl KindVersionsStage for LandSection {
             inputs.push(ZONE_CODE_SOURCE);
         }
         inputs.push(CODE_CHANGE_SOURCE);
+        inputs.push(BRIDGE_SOURCE);
         inputs
     }
 
@@ -595,6 +598,10 @@ impl KindVersionsStage for LandSection {
 
     fn row_sets(&self) -> Vec<RowSet> {
         self.own_row_set().into_iter().collect()
+    }
+
+    fn carries_place_id(&self) -> bool {
+        true
     }
 
     fn prepare(
@@ -622,7 +629,8 @@ impl KindVersionsStage for LandSection {
             .join(", ");
         connection.execute_batch(&format!(
             "CREATE OR REPLACE TABLE built (pnu VARCHAR, {columns}, attached_via VARCHAR, \
-             row_digest VARCHAR, source_snapshot_id VARCHAR, published_at_utc VARCHAR);"
+             place_id VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
+             published_at_utc VARCHAR);"
         ))?;
         Ok(())
     }
@@ -644,10 +652,11 @@ impl KindVersionsStage for LandSection {
             "pnu IN (SELECT pnu FROM targets)"
         };
         validate(connection, &[self], targets)?;
-        // The fingerprint is of the content columns with the null `attached_via` left out, as the
-        // other kinds' (`land_ownership_stage`).
+        // The fingerprint is of the content columns and the place id with the null `attached_via`
+        // left out, as the other kinds' (`land_ownership_stage`).
         let digest = std::iter::once("pnu")
             .chain(self.columns.iter().copied())
+            .chain(std::iter::once("place_id"))
             .map(|column| format!("'{column}': {column}"))
             .collect::<Vec<_>>()
             .join(", ");
@@ -667,6 +676,7 @@ impl KindVersionsStage for LandSection {
             .iter()
             .map(|(name, value)| (*name, value.as_str()))
             .collect();
+        values.push(("place_ids", PLACE_IDS));
         values.push(("source_snapshot_id", source_snapshot_id));
         values.push(("published_at_utc", published_at_utc));
         let at = Instant::now();

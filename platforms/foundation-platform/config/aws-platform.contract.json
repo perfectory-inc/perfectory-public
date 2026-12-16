@@ -1355,6 +1355,102 @@
         ],
         "read_prefixes": []
       },
+      "by_pnu_parcel_zoning_bake": {
+        "role": "by-pnu-parcel-zoning-bake",
+        "command": "run-by-pnu-bake",
+        "env_prefix": "FOUNDATION_PLATFORM_BY_PNU_BAKE",
+        "size": "large",
+        "handover": "none",
+        "secrets": [],
+        "environment": {
+          "LANE": "parcel-zoning"
+        },
+        "work_dirs": [],
+        "write_prefixes": [
+          "serving/parcels/zoning/"
+        ],
+        "read_prefixes": []
+      },
+      "by_pnu_parcel_price_bake": {
+        "role": "by-pnu-parcel-price-bake",
+        "command": "run-by-pnu-bake",
+        "env_prefix": "FOUNDATION_PLATFORM_BY_PNU_BAKE",
+        "size": "large",
+        "handover": "none",
+        "secrets": [],
+        "environment": {
+          "LANE": "parcel-price"
+        },
+        "work_dirs": [],
+        "write_prefixes": [
+          "serving/parcels/price/"
+        ],
+        "read_prefixes": []
+      },
+      "by_pnu_parcel_characteristics_bake": {
+        "role": "by-pnu-parcel-characteristics-bake",
+        "command": "run-by-pnu-bake",
+        "env_prefix": "FOUNDATION_PLATFORM_BY_PNU_BAKE",
+        "size": "large",
+        "handover": "none",
+        "secrets": [],
+        "environment": {
+          "LANE": "parcel-characteristics"
+        },
+        "work_dirs": [],
+        "write_prefixes": [
+          "serving/parcels/characteristics/"
+        ],
+        "read_prefixes": []
+      },
+      "by_pnu_parcel_forest_ledger_bake": {
+        "role": "by-pnu-parcel-forest-ledger-bake",
+        "command": "run-by-pnu-bake",
+        "env_prefix": "FOUNDATION_PLATFORM_BY_PNU_BAKE",
+        "size": "large",
+        "handover": "none",
+        "secrets": [],
+        "environment": {
+          "LANE": "parcel-forest-ledger"
+        },
+        "work_dirs": [],
+        "write_prefixes": [
+          "serving/parcels/forest-ledger/"
+        ],
+        "read_prefixes": []
+      },
+      "by_pnu_parcel_transfer_history_bake": {
+        "role": "by-pnu-parcel-transfer-history-bake",
+        "command": "run-by-pnu-bake",
+        "env_prefix": "FOUNDATION_PLATFORM_BY_PNU_BAKE",
+        "size": "large",
+        "handover": "none",
+        "secrets": [],
+        "environment": {
+          "LANE": "parcel-transfer-history"
+        },
+        "work_dirs": [],
+        "write_prefixes": [
+          "serving/parcels/transfer-history/"
+        ],
+        "read_prefixes": []
+      },
+      "by_pnu_parcel_land_rights_bake": {
+        "role": "by-pnu-parcel-land-rights-bake",
+        "command": "run-by-pnu-bake",
+        "env_prefix": "FOUNDATION_PLATFORM_BY_PNU_BAKE",
+        "size": "large",
+        "handover": "none",
+        "secrets": [],
+        "environment": {
+          "LANE": "parcel-land-rights"
+        },
+        "work_dirs": [],
+        "write_prefixes": [
+          "serving/parcels/land-rights/"
+        ],
+        "read_prefixes": []
+      },
       "by_pnu_parcel_bake": {
         "role": "by-pnu-parcel-bake",
         "command": "run-by-pnu-bake",

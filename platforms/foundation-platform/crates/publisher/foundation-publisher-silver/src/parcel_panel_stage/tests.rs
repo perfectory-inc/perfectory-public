@@ -22,7 +22,6 @@ const UNSERVED: &str = "9999910100100030000";
 pub fn load(connection: &Connection, extra: &str) -> anyhow::Result<()> {
     connection.execute_batch(&format!(
         r"
-CREATE OR REPLACE TABLE place_ids (pnu VARCHAR, place_id VARCHAR);
 CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, source_snapshot_id VARCHAR,
   valid_to_utc TIMESTAMP);
 INSERT INTO silver_parcel_boundary VALUES ('{P1}', NULL, '{EDITION}', NULL), ('{P2}', NULL, '{EDITION}', NULL),
@@ -104,6 +103,9 @@ INSERT INTO silver_legal_dong_code VALUES
 CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, code VARCHAR,
   valid_from VARCHAR, valid_to VARCHAR, method VARCHAR, release_id VARCHAR, published_at_utc TIMESTAMPTZ,
   row_digest VARCHAR, version_seq BIGINT, row_state VARCHAR);
+-- One line no served parcel holds: the place-id spool refuses a bridge without a parcel line.
+INSERT INTO gold_place_id_bridge VALUES ('parcel', '99', 'synthetic-place', '9999999999999999999',
+  '2099-01-01', NULL, NULL, 'synthetic-release', NULL, NULL, 1, NULL);
 {extra}"
     ))?;
     Ok(())

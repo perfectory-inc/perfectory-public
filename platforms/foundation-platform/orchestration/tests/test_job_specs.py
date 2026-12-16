@@ -913,11 +913,11 @@ class EveryBakedSurfaceHasAJob(unittest.TestCase):
         edges = {edge["id"]: edge["to"] for edge in graph["edges"]}
         produced = {edges[edge]: job["id"] for job in [*jobs["jobs"], *jobs["aws_jobs"]]
                     for edge in job["pipeline_graph_edges"]}
-        # The parcel and building lanes bake on AWS from their versions tables (W129); the six kinds still name the
-        # host's bake until their own AWS lanes.
+        # The parcel and building lanes bake on AWS from their versions tables (W129), and so do the six kinds, each
+        # its own AWS lane (ADR-0646 PR 6); the host's retired bake still names them until its removal.
         self.assertEqual(produced["parcel-by-pnu-section-packs"], "by_pnu_parcel_bake")
         self.assertEqual(produced["building-by-pnu-section-packs"], "by_pnu_building_bake")
-        self.assertEqual(produced["parcel-zoning-by-pnu-section-packs"], "by_pnu_serving_bake")
+        self.assertEqual(produced["parcel-zoning-by-pnu-section-packs"], "by_pnu_parcel_zoning_bake")
 
     def problems(self, mutate_jobs=lambda jobs: None, mutate_graph=lambda graph: None):
         jobs, graph = (copy.deepcopy(value) for value in real_inputs())
@@ -941,7 +941,10 @@ class EveryBakedSurfaceHasAJob(unittest.TestCase):
 
     def test_removing_a_bake_job_exposes_its_surface(self):
         def drop(jobs):
-            bake(jobs)["pipeline_graph_edges"].remove("gold-parcel-zoning-versions-to-parcel-zoning-by-pnu-section-packs")
+            edge = "gold-parcel-zoning-versions-to-parcel-zoning-by-pnu-section-packs"
+            for job in [*jobs["jobs"], *jobs["aws_jobs"]]:
+                if edge in job["pipeline_graph_edges"]:
+                    job["pipeline_graph_edges"].remove(edge)
         self.assertEqual(self.problems(mutate_jobs=drop), [
             "baked serving surface 'parcel-zoning-by-pnu-section-packs' has no producing job in jobs.v1.json and no "
             "exemption"])

@@ -33,6 +33,10 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "place_id"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "row_digest"
         physicalType: "string"
         logicalType: "string"
@@ -68,8 +72,8 @@ schema:
         engine: "foundation"
         implementation:
           check: "resolution"
-          identity: "pnu"
-        description: "the rows with a pnu and those placed by an inferred method do not worsen"
+          identity: "place_id"
+        description: "the rows with a place_id and those placed by an inferred method do not worsen"
 customProperties:
   - property: "pipelineGraphNode"
     value: "gold-parcel-characteristics"

@@ -6700,6 +6700,11 @@
           "required": false
         },
         {
+          "name": "place_id",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "row_digest",
           "logical_type": "string",
           "required": true
@@ -6766,6 +6771,11 @@
         },
         {
           "name": "attached_via",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "place_id",
           "logical_type": "string",
           "required": false
         },
@@ -6852,6 +6862,11 @@
           "required": false
         },
         {
+          "name": "place_id",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "row_digest",
           "logical_type": "string",
           "required": true
@@ -6933,6 +6948,11 @@
           "required": false
         },
         {
+          "name": "place_id",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "row_digest",
           "logical_type": "string",
           "required": true
@@ -7004,6 +7024,11 @@
         },
         {
           "name": "attached_via",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "place_id",
           "logical_type": "string",
           "required": false
         },
@@ -7090,6 +7115,11 @@
           "required": false
         },
         {
+          "name": "place_id",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "row_digest",
           "logical_type": "string",
           "required": true
@@ -7172,6 +7202,11 @@
           "required": false
         },
         {
+          "name": "place_id",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "row_digest",
           "logical_type": "string",
           "required": true
@@ -7250,6 +7285,11 @@
         },
         {
           "name": "attached_via",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "place_id",
           "logical_type": "string",
           "required": false
         },
