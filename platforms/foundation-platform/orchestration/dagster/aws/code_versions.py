@@ -384,9 +384,16 @@ def rust_version(platform: pathlib.Path, lane: dict) -> str:
     return digest.hexdigest()
 
 
+# What a lane's entry carries at run time that its contract entry does not: the job's started_by, which
+# collect_lane.contract() copies in (SSOT item 5: what starts a job is said once, by its definition).
+NOT_IN_THE_ENTRY = ("started_by",)
+
+
 def spec_key(lane: dict) -> str:
-    """A lane's key in the baked file: the digest of its contract entry, so a synthetic lane (a test's) finds none."""
-    return hashlib.sha256(json.dumps(lane, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    """A lane's key in the baked file: the digest of its contract entry as written (without NOT_IN_THE_ENTRY), so a
+    synthetic lane (a test's) finds none and the lane Dagster reads finds the one the image baked."""
+    entry = {key: value for key, value in lane.items() if key not in NOT_IN_THE_ENTRY}
+    return hashlib.sha256(json.dumps(entry, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def fixture_files(platform: pathlib.Path, lane: dict) -> list[str]:

@@ -179,6 +179,9 @@ class TheImageBakesTheVersions(unittest.TestCase):
             try:
                 with mock.patch.object(code_versions, "BAKED", baked):
                     self.assertEqual(code_versions.of(lane), "baked")
+                    # The lane as Dagster reads it carries its job's started_by (collect_lane.contract, SSOT item 5):
+                    # the 2026-12-16 release keyed it by that and no lane of the code location loaded.
+                    self.assertEqual(code_versions.of({**lane, "started_by": "inputs"}), "baked")
                     # A lane the image did not bake (a test's) is computed where the sources are.
                     self.assertEqual(code_versions.of({**lane, "size": "other"}),
                                      code_versions.rust_version(PLATFORM, {**lane, "size": "other"}))
