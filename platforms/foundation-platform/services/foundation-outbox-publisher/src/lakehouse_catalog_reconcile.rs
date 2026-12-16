@@ -12,7 +12,14 @@
 //! 5. registers each lane's principal and grants it what the declaration says on each table, and
 //!    takes back from a declared lane a grant its declaration no longer holds: a lane that stops
 //!    reading or writing a table loses it in the deploy that says so (W136, 2026-12-15: two lanes
-//!    whose host twins left kept a select they no longer declared, and the deploy failed on it).
+//!    whose host twins left kept a select they no longer declared, and the deploy failed on it);
+//! 6. brings back a declared table that is gone but still held by the warehouse's soft deletion
+//!    (Lakekeeper's undrop, the newest dropped table of that name) instead of making it again empty:
+//!    a drop is undone by the next apply, with its rows and snapshots;
+//! 7. protects every declared table of a protected namespace (the environment contract's
+//!    `reconciler.protected_namespaces`) with Lakekeeper's own table protection, so a drop through
+//!    the catalog is refused until someone takes the protection off on purpose (upstream concepts
+//!    "Protection"; `force` would bypass it and also skip the soft deletion, so nothing here uses it).
 //!
 //! It brings a declared table to a changed contract in the deploy that carries the contract (root
 //! ADR-0124, 2026-12-10 addenda): it adds the optional columns the contract declares, each at its
@@ -50,7 +57,7 @@ use iceberg::{
     spec::{NestedField, NestedFieldRef, Schema},
     table::Table,
     transaction::{ApplyTransactionAction, Transaction},
-    Catalog, NamespaceIdent,
+    Catalog, NamespaceIdent, TableIdent,
 };
 use lakehouse_domain::naming::naming_registry;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
@@ -87,6 +94,20 @@ struct Declaration {
     /// {table: id} of the declared rebuilds: a table not made under its id is made again.
     #[serde(default)]
     rebuild: BTreeMap<String, String>,
+    /// The namespaces whose declared tables Lakekeeper protects from a drop.
+    #[serde(default)]
+    protected_namespaces: Vec<String>,
+}
+
+impl Declaration {
+    /// Whether `table` (`<namespace>.<name>`) is in a protected namespace.
+    fn protects(&self, table: &str) -> bool {
+        table.split_once('.').is_some_and(|(namespace, _)| {
+            self.protected_namespaces
+                .iter()
+                .any(|protected| protected == namespace)
+        })
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -104,6 +125,56 @@ struct Warehouse {
 enum DriftMode {
     Fail,
     Report,
+}
+
+/// A soft-deleted tabular of the warehouse (`GET /management/v1/warehouse/{id}/deleted-tabulars`).
+#[derive(Debug, Deserialize)]
+struct Deleted {
+    id: String,
+    name: String,
+    namespace: Vec<String>,
+    typ: String,
+    #[serde(rename = "deleted-at")]
+    deleted_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// The newest soft-deleted table of each `<namespace>.<name>`: what an undrop brings back.
+fn newest_deleted(listed: Vec<Deleted>) -> BTreeMap<String, Deleted> {
+    let mut newest: BTreeMap<String, Deleted> = BTreeMap::new();
+    for item in listed.into_iter().filter(|item| item.typ == "table") {
+        let table = format!("{}.{}", item.namespace.join("."), item.name);
+        if newest
+            .get(&table)
+            .is_none_or(|kept| kept.deleted_at < item.deleted_at)
+        {
+            newest.insert(table, item);
+        }
+    }
+    newest
+}
+
+/// Every soft-deleted tabular of the warehouse, page by page.
+async fn deleted_tabulars(api: &Management, warehouse_id: &str) -> anyhow::Result<Vec<Deleted>> {
+    let mut listed = Vec::new();
+    let mut token: Option<String> = None;
+    loop {
+        let mut path = format!("/management/v1/warehouse/{warehouse_id}/deleted-tabulars");
+        if let Some(token) = &token {
+            path.push_str("?pageToken=");
+            path.push_str(token);
+        }
+        let page = api.call(Method::GET, &path, None, OK).await?;
+        let tabulars: Vec<Deleted> = serde_json::from_value(page["tabulars"].clone())
+            .context("the deleted tabulars' answer is not a list of them")?;
+        let empty = tabulars.is_empty();
+        listed.extend(tabulars);
+        match page["next-page-token"].as_str() {
+            Some(next) if !next.is_empty() && !empty && token.as_deref() != Some(next) => {
+                token = Some(next.to_owned());
+            }
+            _ => return Ok(listed),
+        }
+    }
 }
 
 /// A lane's grant on one table: (privilege, Lakekeeper user id).
@@ -197,6 +268,13 @@ fn validate(declaration: &Declaration) -> anyhow::Result<Vec<&'static LakehouseT
         ensure!(
             declaration.tables.contains(table),
             "a rebuild of {table}, which is not a declared table"
+        );
+    }
+    for namespace in &declaration.protected_namespaces {
+        ensure!(
+            declaration.warehouse.namespaces.contains(namespace),
+            "a protected namespace {namespace}, which is not a declared namespace {:?}",
+            declaration.warehouse.namespaces
         );
     }
     for (lane, grants) in &declaration.lanes {
@@ -728,7 +806,32 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .await?
         .with_allowed_tables(AllowedTables::default());
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
+    let deleted = newest_deleted(deleted_tabulars(&api, &warehouse_id).await?);
     for contract in &contracts {
+        if let Some(gone) = deleted.get(contract.table_name) {
+            let (namespace, name) = contract
+                .table_name
+                .split_once('.')
+                .context("a declared table name holds its namespace")?;
+            let ident = TableIdent::new(NamespaceIdent::new(namespace.to_owned()), name.to_owned());
+            if !catalog.table_exists(&ident).await? {
+                api.call(
+                    Method::POST,
+                    &format!("/management/v1/warehouse/{warehouse_id}/deleted-tabulars/undrop"),
+                    Some(&json!({"targets": [{"type": "table", "id": gone.id}]})),
+                    DONE,
+                )
+                .await
+                .with_context(|| {
+                    format!("failed to bring back the dropped {}", contract.table_name)
+                })?;
+                println!(
+                    "{}",
+                    json!({"restored": "table", "name": contract.table_name, "id": gone.id,
+                           "deleted_at": gone.deleted_at.to_rfc3339()})
+                );
+            }
+        }
         if committer.create_table_if_absent(contract).await? {
             println!("{}", json!({"made": "table", "name": contract.table_name}));
         }
@@ -805,6 +908,15 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             .await?;
     }
     for (table, id) in &table_ids {
+        if declaration.protects(table) {
+            let path = format!("/management/v1/warehouse/{warehouse_id}/table/{id}/protection");
+            let live = api.call(Method::GET, &path, None, OK).await?;
+            if live["protected"] != Value::Bool(true) {
+                api.call(Method::POST, &path, Some(&json!({"protected": true})), OK)
+                    .await?;
+                println!("{}", json!({"made": "protection", "table": table}));
+            }
+        }
         let path =
             format!("/management/v1/permissions/warehouse/{warehouse_id}/table/{id}/assignments");
         let answer = api.call(Method::GET, &path, None, OK).await?;

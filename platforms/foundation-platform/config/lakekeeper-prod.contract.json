@@ -91,6 +91,8 @@
   "reconciler": {
     "drift": "fail",
     "declaration": "config/lakekeeper-declaration.v1.json",
+    "protected_namespaces": ["gold"],
+    "protected_namespaces_reason": "W142b (coordinator 2026-12-16): every declared table of these namespaces carries Lakekeeper's table protection, set by the reconciler (upstream concepts 'Protection'): a drop through the catalog is refused until the protection is taken off on purpose. Gold holds what the product serves (each by-PNU bake pins a Gold snapshot, the declaration's pin grants); Silver is rebuilt from Bronze. No path of ours drops a declared table (a rebuild is a branch of the same table, root ADR-0124 2026-12-15 addendum 5). To drop one on purpose: take its protection off, then drop without force, so the soft deletion still keeps it for the warehouse's expiry and undrop brings it back (docs/runbooks/lakekeeper.md 'Restore a dropped table'); force skips both.",
     "rebuild": {
       "silver.building_permit_demolition_loss": "2026-12-10-release-history",
       "silver.land_characteristic": "2026-12-10-release-history",

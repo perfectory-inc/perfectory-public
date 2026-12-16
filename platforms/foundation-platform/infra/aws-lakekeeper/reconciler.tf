@@ -42,6 +42,8 @@ locals {
     # {table: id}: a declared table not made under its id is made again, empty, for its lane to load (root ADR-0124,
     # 2026-12-10 addendum); dev declares none.
     rebuild = try(local.reconciler.rebuild, {})
+    # The namespaces whose declared tables Lakekeeper protects from a drop (W142b).
+    protected_namespaces = try(local.reconciler.protected_namespaces, [])
   }
 }
 
