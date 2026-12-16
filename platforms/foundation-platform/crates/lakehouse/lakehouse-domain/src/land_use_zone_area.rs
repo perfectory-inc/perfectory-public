@@ -47,7 +47,7 @@ const SILVER_LAND_USE_ZONE_AREA_COLUMNS: &[LakehouseColumn] = &[
 
 /// Regulation areas of the served 용도지역지구 layers (root ADR-0362).
 pub const SILVER_LAND_USE_ZONE_AREA: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.land_use_zone_area",
+    table_name: crate::TableName::new("silver.land_use_zone_area"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::GeoParquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -112,7 +112,7 @@ const GOLD_LAND_USE_ZONE_AREA_BY_TILE_COLUMNS: &[LakehouseColumn] = &[
 /// The zoning tile handoff reads only the tiles a change touches. Append-only, maintained from
 /// the Silver rows appended since the snapshot it last maintained.
 pub const GOLD_LAND_USE_ZONE_AREA_BY_TILE: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.land_use_zone_area_by_tile",
+    table_name: crate::TableName::new("gold.land_use_zone_area_by_tile"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::GeoParquet,
     serving_role: LakehouseServingRole::SpatialLocator,

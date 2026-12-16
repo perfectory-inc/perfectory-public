@@ -77,7 +77,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 /// Append-only temporary-building observations, keyed by their own content. Values stay the provider's text.
 pub const SILVER_BUILDING_PERMIT_TEMPORARY_BUILDING: LakehouseTableContract =
     LakehouseTableContract {
-        table_name: "silver.building_permit_temporary_building",
+        table_name: crate::TableName::new("silver.building_permit_temporary_building"),
         layer: LakehouseLayer::Silver,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,

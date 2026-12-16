@@ -82,7 +82,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 /// Append-only structure-ledger observations, keyed by their own content. Values stay the provider's text.
 pub const SILVER_BUILDING_PERMIT_STRUCTURE_LEDGER: LakehouseTableContract =
     LakehouseTableContract {
-        table_name: "silver.building_permit_structure_ledger",
+        table_name: crate::TableName::new("silver.building_permit_structure_ledger"),
         layer: LakehouseLayer::Silver,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,

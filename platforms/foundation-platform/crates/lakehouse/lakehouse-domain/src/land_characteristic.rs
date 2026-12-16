@@ -157,7 +157,7 @@ const SILVER_LAND_CHARACTERISTIC_COLUMNS: &[LakehouseColumn] = &[
 
 /// Canonical source attributes without a second parcel geometry (root ADR-0087).
 pub const SILVER_LAND_CHARACTERISTIC: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.land_characteristic",
+    table_name: crate::TableName::new("silver.land_characteristic"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

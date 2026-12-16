@@ -175,7 +175,7 @@ struct Table {
 impl Table {
     fn commit(&self, published_at_utc: &str) -> Commit<'_> {
         Commit {
-            table: self.versions.table_name,
+            table: self.versions.table_name.as_str(),
             versions: self.versions,
             content_columns: self.content_columns.clone(),
             head: self.head,
@@ -240,7 +240,7 @@ fn place_part(
     }
     for scope in &scopes {
         for ((table, run), shape) in tables.iter_mut().zip(runs).zip(shapes) {
-            let name = table.versions.table_name;
+            let name = table.versions.table_name.as_str();
             if name != LINK && name != source.panel {
                 continue;
             }
@@ -472,7 +472,7 @@ async fn build() -> anyhow::Result<()> {
     });
     let table_list: Vec<&str> = tables
         .iter()
-        .map(|table| table.versions.table_name)
+        .map(|table| table.versions.table_name.as_str())
         .collect();
     if tables.iter().all(|table| table.diff.keys() == 0) {
         drop(duck);

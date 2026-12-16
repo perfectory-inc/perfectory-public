@@ -192,7 +192,7 @@ pub fn build_industrial_complex_silver_handoff(
     };
 
     Ok(IndustrialComplexSilverHandoff {
-        contract_table_name: SILVER_INDUSTRIAL_COMPLEXES.table_name,
+        contract_table_name: SILVER_INDUSTRIAL_COMPLEXES.table_name.as_str(),
         table_columns: column_names(&SILVER_INDUSTRIAL_COMPLEXES),
         transport_columns: industrial_complex_transport_columns(),
         jsonl,

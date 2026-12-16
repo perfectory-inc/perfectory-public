@@ -111,7 +111,7 @@ const GOLD_PARCEL_PANEL_COLUMNS: &[LakehouseColumn] = &[
 
 /// Gold projection for the parcel by-PNU serving bake (root ADR-0096).
 pub const GOLD_PARCEL_PANEL: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.parcel_panel",
+    table_name: crate::TableName::new("gold.parcel_panel"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,

@@ -71,7 +71,7 @@ pub(super) fn reader_as_store_keys() -> anyhow::Result<Vec<(String, std::ffi::Os
 /// # Errors
 /// A `pins_from` that is not well formed, or names a Gold no lane bakes.
 pub(super) fn follows(lane: ByPnuLane) -> anyhow::Result<Option<Follows>> {
-    let Some(replaced) = lakehouse_domain::replaced_of(lane.gold().table_name) else {
+    let Some(replaced) = lakehouse_domain::replaced_of(lane.gold().table_name.as_str()) else {
         return Ok(None);
     };
     let contract: Value = serde_json::from_str(REBUILD_CONTRACT)?;

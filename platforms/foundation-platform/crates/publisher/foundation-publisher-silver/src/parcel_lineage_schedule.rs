@@ -31,7 +31,9 @@ pub const BOUNDARIES_TABLE: &str = "silver.parcel_boundary";
 /// The code change table.
 pub const CODE_CHANGE_TABLE: &str = "silver.legal_dong_code_change";
 /// The relation lines of the land movement history (root ADR-0645 §2).
-pub const RELATION_TABLE: &str = lakehouse_domain::SILVER_LAND_TRANSFER_RELATION.table_name;
+pub const RELATION_TABLE: &str = lakehouse_domain::SILVER_LAND_TRANSFER_RELATION
+    .table_name
+    .as_str();
 /// The provider's official old -> new PNU records (`VWorld` 30527).
 pub const NUMBER_CHANGE_TABLE: &str = "silver.parcel_number_change_history";
 

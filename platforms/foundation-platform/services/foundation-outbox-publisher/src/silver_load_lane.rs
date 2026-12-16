@@ -135,7 +135,7 @@ impl TablePass {
         contract: &'static LakehouseTableContract,
         copied: Option<bool>,
     ) -> anyhow::Result<Self> {
-        let table = contract.table_name;
+        let table = contract.table_name.as_str();
         let head = head(catalog, table).await?;
         let recorded = catalog
             .load_ingested_batch_objects(table)
@@ -229,7 +229,7 @@ impl TablePass {
                 rows: 0,
             });
         }
-        let table = self.contract.table_name;
+        let table = self.contract.table_name.as_str();
         let shape = committer.table_shape(table).await?;
         let files = self.rows.write(
             &*locked(stage)?,
@@ -254,7 +254,7 @@ impl TablePass {
         let outcome = committer
             .append_at_head_keeping_record(
                 DataAppend {
-                    table_name: table,
+                    table_name.as_str(): table,
                     contract: self.contract,
                     account: &account,
                     files: &files,

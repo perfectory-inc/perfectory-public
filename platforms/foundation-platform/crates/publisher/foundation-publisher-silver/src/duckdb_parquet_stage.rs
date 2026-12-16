@@ -632,7 +632,7 @@ pub fn rows_at(
     stage
         .json_rows(&scan_shaped_select(
             contract,
-            &table_at(contract.table_name, snapshot)?,
+            &table_at(contract.table_name.as_str(), snapshot)?,
         )?)?
         .iter()
         .map(|row| Ok(serde_json::from_str(row)?))

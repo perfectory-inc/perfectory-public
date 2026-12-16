@@ -61,6 +61,7 @@ foundation-workspace-hack.workspace = true
 rustix = { workspace = true }
 
 [dev-dependencies]
+lakehouse-domain = { workspace = true, features = ["fixtures"] }
 async-trait = { workspace = true }
 # The stage's test commits into a real Iceberg table on local files (root ADR-0560 §8).
 iceberg = { workspace = true }

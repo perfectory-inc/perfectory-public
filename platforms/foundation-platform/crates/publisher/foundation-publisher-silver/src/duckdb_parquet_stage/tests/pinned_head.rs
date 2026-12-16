@@ -28,7 +28,7 @@ impl Lineage {
             .append_at_head(
                 DataAppend {
                     account: &RowAccount::changing(Unit::Rows, None),
-                    table_name: self.contract.table_name,
+                    table_name: self.contract.table_name.as_str(),
                     contract: self.contract,
                     files,
                     batch: &[batch.to_owned()],
@@ -190,7 +190,7 @@ impl Catalog for Racing {
             LakehouseDataCommitter::new(Arc::clone(&self.inner))
                 .append(DataAppend {
                     account: &RowAccount::changing(Unit::Rows, None),
-                    table_name: self.contract.table_name,
+                    table_name: self.contract.table_name.as_str(),
                     contract: self.contract,
                     files: std::slice::from_ref(&self.rival),
                     batch: &["rival".to_owned()],
@@ -350,7 +350,7 @@ async fn a_file_is_one_truncated_partition_or_refused() -> anyhow::Result<()> {
     .await?;
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
     let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
-    let shape = committer.table_shape(contract.table_name).await?;
+    let shape = committer.table_shape(contract.table_name.as_str()).await?;
     let rows = |sido: &str, count: u32| {
         let columns = contract
             .columns
@@ -373,7 +373,7 @@ async fn a_file_is_one_truncated_partition_or_refused() -> anyhow::Result<()> {
                 .append_at_head(
                     DataAppend {
                         account: &RowAccount::changing(Unit::Rows, None),
-                        table_name: contract.table_name,
+                        table_name: contract.table_name.as_str(),
                         contract,
                         files: &files,
                         batch: &[batch.to_owned()],

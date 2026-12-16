@@ -204,7 +204,7 @@ pub fn build_industrial_complex_boundary_silver_handoff(
     };
 
     Ok(IndustrialComplexBoundarySilverHandoff {
-        contract_table_name: SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES.table_name,
+        contract_table_name: SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES.table_name.as_str(),
         table_columns: column_names(&SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES),
         transport_columns: industrial_complex_boundary_transport_columns(),
         jsonl,

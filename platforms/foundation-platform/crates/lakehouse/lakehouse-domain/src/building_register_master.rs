@@ -74,7 +74,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 
 /// Append-only site observations. Values stay the provider's text: dates are `YYYYMMDD` or empty.
 pub const SILVER_BUILDING_REGISTER_MASTER: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.building_register_master",
+    table_name: crate::TableName::new("silver.building_register_master"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

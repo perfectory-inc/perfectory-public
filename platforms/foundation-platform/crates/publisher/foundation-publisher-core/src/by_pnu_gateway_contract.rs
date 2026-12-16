@@ -559,7 +559,7 @@ pub fn pack_lane_content_column(column: &str) -> bool {
 fn versions_or_itself(
     replaced: &'static LakehouseTableContract,
 ) -> &'static LakehouseTableContract {
-    versions_of(replaced.table_name)
+    versions_of(replaced.table_name.as_str())
         .and_then(industrial_complex_lakehouse_contract_by_table_name)
         .unwrap_or(replaced)
 }

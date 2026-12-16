@@ -249,7 +249,7 @@ pub(crate) const NEARBY_BUILD: KindBuild = KindBuild {
 pub(crate) const BOUNDARY_SERVED_BUILD: KindBuild = KindBuild {
     table: "gold.parcel_boundary",
     lane: Serves::Table("gold.parcel_boundary"),
-    replaced: lakehouse_domain::lakehouse::GOLD_PARCEL_BOUNDARY_SERVED.table_name,
+    replaced: lakehouse_domain::lakehouse::GOLD_PARCEL_BOUNDARY_SERVED.table_name.as_str(),
     job: "build-parcel-boundary-served-versions",
     partitioning: Partitioning::Sido {
         stage: &SERVED_BOUNDARIES,

@@ -23,7 +23,7 @@ use super::{
 };
 
 const FIXTURE: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.fixture_panel",
+    table_name: lakehouse_domain::TableName::fixture("gold.fixture_panel"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
@@ -235,7 +235,7 @@ fn reader(files: &[FixtureFile], unreadable: &[&str]) -> anyhow::Result<FixtureR
 
 fn snapshot() -> IcebergSnapshotManifestList {
     IcebergSnapshotManifestList {
-        table_name: FIXTURE.table_name.to_owned(),
+        table_name: FIXTURE.table_name.as_str().to_owned(),
         snapshot_id: 7,
         snapshot_timestamp_ms: 1_777_777_777_000,
         manifest_list_location: MANIFEST_LIST.to_owned(),

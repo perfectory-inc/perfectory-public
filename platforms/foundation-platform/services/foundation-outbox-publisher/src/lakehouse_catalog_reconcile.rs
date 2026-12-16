@@ -458,7 +458,7 @@ async fn rebuild(
     live: Table,
     id: &str,
 ) -> anyhow::Result<Table> {
-    let table = contract.table_name;
+    let table = contract.table_name.as_str();
     let Some(start) = committer.rebuild_start(table).await? else {
         let transaction = Transaction::new(&live);
         return transaction
@@ -808,7 +808,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
     let deleted = newest_deleted(deleted_tabulars(&api, &warehouse_id).await?);
     for contract in &contracts {
-        if let Some(gone) = deleted.get(contract.table_name) {
+        if let Some(gone) = deleted.get(contract.table_name.as_str()) {
             let (namespace, name) = contract
                 .table_name
                 .split_once('.')

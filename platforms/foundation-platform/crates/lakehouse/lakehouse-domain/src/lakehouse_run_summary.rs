@@ -223,12 +223,12 @@ impl SparkRunSummary {
         &self,
         contract: &LakehouseTableContract,
     ) -> Result<(), SparkRunSummaryError> {
-        if self.contract == contract.table_name {
+        if self.contract == contract.table_name.as_str() {
             return Ok(());
         }
 
         Err(SparkRunSummaryError::ContractMismatch {
-            expected: contract.table_name.to_owned(),
+            expected: contract.table_name.as_str().to_owned(),
             actual: self.contract.clone(),
         })
     }
@@ -324,7 +324,7 @@ impl SparkRunSummary {
                 let target_contract = format!("{namespace}.{table}");
                 if !target_matches_contract(&target_contract, contract, self.write_disposition) {
                     return Err(SparkRunSummaryError::ContractMismatch {
-                        expected: contract.table_name.to_owned(),
+                        expected: contract.table_name.as_str().to_owned(),
                         actual: target_contract,
                     });
                 }

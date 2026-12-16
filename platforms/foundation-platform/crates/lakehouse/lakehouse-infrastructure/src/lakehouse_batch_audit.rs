@@ -163,7 +163,7 @@ impl LakehouseBatchRunRepository for PgLakehouseBatchRunRepository {
              ORDER BY created_at DESC, recorded_at DESC, id DESC
              LIMIT 1",
         )
-        .bind(contract.table_name)
+        .bind(contract.table_name.as_str())
         .fetch_optional(&self.pool)
         .await
         .map_err(map_sqlx)?;

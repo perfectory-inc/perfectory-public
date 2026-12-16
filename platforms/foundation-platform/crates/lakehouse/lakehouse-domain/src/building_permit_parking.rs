@@ -69,7 +69,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 
 /// Append-only permit parking observations, keyed by 관리허가대장PK. Values stay the provider's text.
 pub const SILVER_BUILDING_PERMIT_PARKING: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.building_permit_parking",
+    table_name: crate::TableName::new("silver.building_permit_parking"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

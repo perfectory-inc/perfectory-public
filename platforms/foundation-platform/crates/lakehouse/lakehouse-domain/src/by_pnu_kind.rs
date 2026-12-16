@@ -161,7 +161,7 @@ fn table(
         column("published_at_utc", "string", true),
     ]);
     Ok(LakehouseTableContract {
-        table_name: leak(format!("gold.{}", lane.replace('-', "_"))),
+        table_name: crate::TableName::new(leak(format!("gold.{}", lane.replace('-', "_")))),
         layer: LakehouseLayer::Gold,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Projection,
@@ -206,7 +206,7 @@ mod tests {
             .iter()
             .map(|table| {
                 (
-                    table.table_name,
+                    table.table_name.as_str(),
                     table
                         .columns
                         .iter()

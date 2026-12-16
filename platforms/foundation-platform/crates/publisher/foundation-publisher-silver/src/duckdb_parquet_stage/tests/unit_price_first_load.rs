@@ -19,7 +19,7 @@ async fn a_unit_price_composition_is_the_first_append_into_the_empty_table() -> 
     )
     .await?;
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
-    let shape = committer.table_shape(table.table_name).await?;
+    let shape = committer.table_shape(table.table_name.as_str()).await?;
     let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
     let batch = "price:1|exclusive:2|vintage:209912".to_owned();
     let file = stage.write(
@@ -40,7 +40,7 @@ async fn a_unit_price_composition_is_the_first_append_into_the_empty_table() -> 
             .append_at_head(
                 DataAppend {
                     account: &RowAccount::changing(Unit::Rows, None),
-                    table_name: table.table_name,
+                    table_name: table.table_name.as_str(),
                     contract: table,
                     files: std::slice::from_ref(&file),
                     batch: std::slice::from_ref(&batch),

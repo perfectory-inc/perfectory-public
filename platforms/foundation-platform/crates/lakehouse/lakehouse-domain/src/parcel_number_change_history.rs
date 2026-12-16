@@ -99,7 +99,7 @@ const SILVER_PARCEL_NUMBER_CHANGE_HISTORY_COLUMNS: &[LakehouseColumn] = &[
 
 /// Every row of every 30527 province file, with the Bronze object it came from.
 pub const SILVER_PARCEL_NUMBER_CHANGE_HISTORY: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.parcel_number_change_history",
+    table_name: crate::TableName::new("silver.parcel_number_change_history"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

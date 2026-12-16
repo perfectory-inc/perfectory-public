@@ -44,7 +44,7 @@ struct LiveLakehouseTableInspector {
 #[async_trait]
 impl LakehouseTableInspector for LiveLakehouseTableInspector {
     async fn inspect(&self, contract: &LakehouseTableContract) -> TableInspection {
-        let metadata = match self.catalog.get_table_metadata(contract.table_name).await {
+        let metadata = match self.catalog.get_table_metadata(contract.table_name.as_str()).await {
             Ok(Some(metadata)) => metadata,
             Ok(None) => return TableInspection::Absent,
             Err(_) => {
@@ -68,7 +68,7 @@ impl LakehouseTableInspector for LiveLakehouseTableInspector {
         // (root ADR-0622 open question 1, closed 2026-12-16).
         let head = match self
             .catalog
-            .load_main_snapshot_history(contract.table_name)
+            .load_main_snapshot_history(contract.table_name.as_str())
             .await
         {
             Ok(Some(history)) => history.into_iter().next(),
@@ -172,7 +172,7 @@ async fn collect_inventory(
             } => {
                 present_table_count += 1;
                 LakehouseTableInventoryReport {
-                    table_name: contract.table_name,
+                    table_name: contract.table_name.as_str(),
                     state: "present",
                     exists: Some(true),
                     current_snapshot_id,
@@ -186,7 +186,7 @@ async fn collect_inventory(
             TableInspection::Absent => {
                 absent_table_count += 1;
                 LakehouseTableInventoryReport {
-                    table_name: contract.table_name,
+                    table_name: contract.table_name.as_str(),
                     state: "absent",
                     exists: Some(false),
                     current_snapshot_id: None,
@@ -200,7 +200,7 @@ async fn collect_inventory(
             TableInspection::ReadFailed { exists, error_kind } => {
                 failed_table_count += 1;
                 LakehouseTableInventoryReport {
-                    table_name: contract.table_name,
+                    table_name: contract.table_name.as_str(),
                     state: "read_failed",
                     exists,
                     current_snapshot_id: None,
@@ -276,7 +276,7 @@ mod tests {
     impl LakehouseTableInspector for FixtureInspector {
         async fn inspect(&self, contract: &LakehouseTableContract) -> TableInspection {
             self.outcomes
-                .get(contract.table_name)
+                .get(contract.table_name.as_str())
                 .cloned()
                 .unwrap_or(TableInspection::Absent)
         }
@@ -321,7 +321,7 @@ mod tests {
         let inspector = FixtureInspector {
             outcomes: BTreeMap::from([
                 (
-                    SILVER_INDUSTRIAL_COMPLEXES.table_name,
+                    SILVER_INDUSTRIAL_COMPLEXES.table_name.as_str(),
                     TableInspection::Present {
                         current_snapshot_id: Some(42),
                         row_count: 1_442,
@@ -331,7 +331,7 @@ mod tests {
                     },
                 ),
                 (
-                    GOLD_COMPLEX_CATALOG.table_name,
+                    GOLD_COMPLEX_CATALOG.table_name.as_str(),
                     TableInspection::ReadFailed {
                         exists: Some(true),
                         error_kind: "snapshot_manifest_read_failed",

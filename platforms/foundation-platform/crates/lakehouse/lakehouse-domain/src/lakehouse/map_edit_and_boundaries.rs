@@ -96,7 +96,7 @@ pub(super) const SILVER_MAP_EDIT_LEDGER_COLUMNS: &[LakehouseColumn] = &[
 
 /// Append-only lakehouse ledger of admin polygon edits (root ADR-0112 §7).
 pub const SILVER_MAP_EDIT_LEDGER: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.map_edit_ledger",
+    table_name: crate::TableName::new("silver.map_edit_ledger"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -129,7 +129,7 @@ pub const SILVER_MAP_EDIT_LEDGER: LakehouseTableContract = LakehouseTableContrac
 /// other input that holds no snapshot is one whose load has not run, and the build waits for it
 /// (root ADR-0635). The map-edit ledger: the store held no edit when the fold moved to AWS (W135,
 /// its first ledger run on 2026-12-10 found nothing pending in either unit).
-pub const BORN_EMPTY_TABLES: [&str; 1] = [SILVER_MAP_EDIT_LEDGER.table_name];
+pub const BORN_EMPTY_TABLES: [&str; 1] = [SILVER_MAP_EDIT_LEDGER.table_name.as_str()];
 
 pub(super) const GOLD_MAP_EDIT_STALE_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
@@ -185,7 +185,7 @@ pub(super) const GOLD_MAP_EDIT_STALE_COLUMNS: &[LakehouseColumn] = &[
 /// current list is, per unit and feature, the newest edit whose newest row is `stale`. Customers
 /// see the official polygon for those; staff redraw them through the edit API.
 pub const GOLD_MAP_EDIT_STALE: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.map_edit_stale",
+    table_name: crate::TableName::new("gold.map_edit_stale"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
@@ -264,7 +264,7 @@ pub(super) const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED_COLUMNS: &[LakehouseCol
 /// Gold projection of industrial complex boundaries as they are tiled: current official Silver boundaries with every ledgered admin edit applied (root ADR-0112 §7·§9).
 pub const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED: LakehouseTableContract =
     LakehouseTableContract {
-        table_name: "gold.industrial_complex_boundary_served",
+        table_name: crate::TableName::new("gold.industrial_complex_boundary_served"),
         layer: LakehouseLayer::Gold,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Projection,
@@ -354,7 +354,7 @@ pub(super) const SILVER_ADMINISTRATIVE_BOUNDARIES_COLUMNS: &[LakehouseColumn] = 
 /// Canonical Silver `GeoParquet` table for legal-dong administrative boundaries, one
 /// append-only snapshot per collected source (root ADR-0112).
 pub const SILVER_ADMINISTRATIVE_BOUNDARIES: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.administrative_boundary",
+    table_name: crate::TableName::new("silver.administrative_boundary"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::GeoParquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -451,7 +451,7 @@ pub(super) const GOLD_ADMINISTRATIVE_BOUNDARY_SERVED_COLUMNS: &[LakehouseColumn]
 /// The administrative boundaries exactly as they are tiled: the newest Silver snapshot with every
 /// ledgered `admin` edit applied (root ADR-0112 §7·§9).
 pub const GOLD_ADMINISTRATIVE_BOUNDARY_SERVED: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.administrative_boundary_served",
+    table_name: crate::TableName::new("gold.administrative_boundary_served"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
@@ -527,7 +527,7 @@ pub(super) const GOLD_PARCEL_BOUNDARY_SERVED_COLUMNS: &[LakehouseColumn] = &[
 /// The parcel boundaries exactly as they are tiled: one Silver `source_snapshot_id` with every
 /// ledgered `parcels` edit applied, built on the Spark executors (root ADR-0133 §2).
 pub const GOLD_PARCEL_BOUNDARY_SERVED: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.parcel_boundary_served",
+    table_name: crate::TableName::new("gold.parcel_boundary_served"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,

@@ -112,7 +112,7 @@ const SILVER_LAND_FOREST_LEDGER_COLUMNS: &[LakehouseColumn] = &[
 
 /// Canonical source attributes without a second parcel geometry (root ADR-0088).
 pub const SILVER_LAND_FOREST_LEDGER: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.land_forest_ledger",
+    table_name: crate::TableName::new("silver.land_forest_ledger"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

@@ -68,7 +68,7 @@ pub fn relation(
         Some(head) => with_contract_columns(
             stage.connection(),
             contract,
-            &crate::duckdb_parquet_stage::table_at(contract.table_name, head)?,
+            &crate::duckdb_parquet_stage::table_at(contract.table_name.as_str(), head)?,
         ),
         None => Ok(format!(
             "(SELECT {} WHERE false)",
@@ -443,7 +443,7 @@ pub fn stage_run_rows(
     path: &Path,
     run_id: &str,
 ) -> anyhow::Result<u64> {
-    let table = contract.table_name;
+    let table = contract.table_name.as_str();
     let held: Vec<&str> = contract.columns.iter().map(|column| column.name).collect();
     ensure!(
         columns.iter().map(String::as_str).eq(held.iter().copied()),

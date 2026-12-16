@@ -59,7 +59,7 @@ const SILVER_LAND_OWNERSHIP_COLUMNS: &[LakehouseColumn] = &[
 
 /// Ownership facts per parcel without a second parcel geometry (root ADR-0360).
 pub const SILVER_LAND_OWNERSHIP: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.land_ownership",
+    table_name: crate::TableName::new("silver.land_ownership"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

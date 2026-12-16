@@ -122,7 +122,7 @@ const SILVER_LAND_RIGHT_REGISTRATION_COLUMNS: &[LakehouseColumn] = &[
 
 /// Canonical source attributes without a second parcel geometry (root ADR-0091).
 pub const SILVER_LAND_RIGHT_REGISTRATION: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.land_right_registration",
+    table_name: crate::TableName::new("silver.land_right_registration"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

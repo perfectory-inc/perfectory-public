@@ -201,7 +201,7 @@ impl LakehouseTableContract {
         &self,
         rows: &'a [JsonMap<String, JsonValue>],
     ) -> Result<Vec<&'a JsonMap<String, JsonValue>>, CurrentRowsError> {
-        let table = self.table_name;
+        let table = self.table_name.as_str();
         let latest = self
             .current_row_latest()
             .ok_or(CurrentRowsError::NotVersioned(table))?;
@@ -347,7 +347,7 @@ mod version_order {
                         .collect();
                     let last = latest.newest_first.last().copied();
                     (!stamped.is_empty() && !last.is_some_and(|last| stamped.contains(&last)))
-                        .then_some(contract.table_name)
+                        .then_some(contract.table_name.as_str())
                 }
                 _ => None,
             })

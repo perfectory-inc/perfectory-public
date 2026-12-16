@@ -803,7 +803,10 @@ fn current_search_table(
         stage.connection(),
         table,
         "ca_current",
-        &format!("SELECT {columns} FROM {}", Role::staged(table.table_name)),
+        &format!(
+            "SELECT {columns} FROM {}",
+            Role::staged(table.table_name.as_str())
+        ),
     )?;
     Ok((directory, stage))
 }

@@ -38,7 +38,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 ];
 /// Gold building-panel projection, including explicitly unlinked units.
 pub const GOLD_BUILDING_PANEL: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.building_panel",
+    table_name: crate::TableName::new("gold.building_panel"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,

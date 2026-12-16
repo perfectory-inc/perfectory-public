@@ -156,14 +156,15 @@ fn scanned_tables() -> anyhow::Result<Vec<(&'static LakehouseTableContract, Tabl
         // catalog (root ADR-0626 rule 7, the twin): the ledger's record of that name is the replaced
         // Basin table's, not this table's (W129, the ownership takeover). Removed when Basin goes.
         .filter(|contract| {
-            lakehouse_domain::replaced_of(contract.table_name) != Some(contract.table_name)
+            lakehouse_domain::replaced_of(contract.table_name.as_str())
+                != Some(contract.table_name.as_str())
         })
         .filter(|contract| contract.table_name != RESHAPED_ON_LAKEKEEPER)
         .filter_map(|contract| {
             let recorded = if contract.table_name == LEGAL_DONG_ON_BASIN.0 {
                 LEGAL_DONG_ON_BASIN.1
             } else {
-                contract.table_name
+                contract.table_name.as_str()
             };
             Some((contract, ledger.tables.remove(recorded)?))
         })

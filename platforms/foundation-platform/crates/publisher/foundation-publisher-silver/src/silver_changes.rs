@@ -60,7 +60,7 @@ const REMOVALS_SQL: &str = include_str!("silver_changes/removals.sql");
 /// # Errors
 /// As [`crate::duckdb_parquet_stage::table_at`].
 pub fn at_head(contract: &LakehouseTableContract, head: i64) -> anyhow::Result<String> {
-    crate::duckdb_parquet_stage::table_at(contract.table_name, head)
+    crate::duckdb_parquet_stage::table_at(contract.table_name.as_str(), head)
 }
 
 /// The table's key: its contract's `current_row_latest` key.

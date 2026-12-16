@@ -421,7 +421,7 @@ impl LakehouseDataCommitter {
         &self,
         contract: &LakehouseTableContract,
     ) -> anyhow::Result<bool> {
-        self.create_table_if_absent_named(contract, contract.table_name)
+        self.create_table_if_absent_named(contract, contract.table_name.as_str())
             .await
     }
 

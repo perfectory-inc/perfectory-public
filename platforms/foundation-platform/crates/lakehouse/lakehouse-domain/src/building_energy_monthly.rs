@@ -68,7 +68,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 /// Append-only monthly 전기 usage rows by 지번. Values stay the provider's text.
 pub const SILVER_BUILDING_ENERGY_MONTHLY_ELECTRICITY: LakehouseTableContract =
     LakehouseTableContract {
-        table_name: "silver.building_energy_monthly_electricity",
+        table_name: crate::TableName::new("silver.building_energy_monthly_electricity"),
         layer: LakehouseLayer::Silver,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,
@@ -102,7 +102,7 @@ pub const SILVER_BUILDING_ENERGY_MONTHLY_ELECTRICITY: LakehouseTableContract =
 
 /// Append-only monthly 가스 usage rows by 지번. Values stay the provider's text.
 pub const SILVER_BUILDING_ENERGY_MONTHLY_GAS: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.building_energy_monthly_gas",
+    table_name: crate::TableName::new("silver.building_energy_monthly_gas"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

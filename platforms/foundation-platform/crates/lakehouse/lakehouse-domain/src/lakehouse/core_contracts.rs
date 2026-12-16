@@ -18,7 +18,7 @@ use super::{
 
 /// Canonical Silver table for industrial complex facts.
 pub const SILVER_INDUSTRIAL_COMPLEXES: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.industrial_complex",
+    table_name: crate::TableName::new("silver.industrial_complex"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -63,7 +63,7 @@ pub const SILVER_INDUSTRIAL_COMPLEXES: LakehouseTableContract = LakehouseTableCo
 
 /// Canonical Silver `GeoParquet` table for industrial complex boundaries.
 pub const SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.industrial_complex_boundary",
+    table_name: crate::TableName::new("silver.industrial_complex_boundary"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::GeoParquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -102,7 +102,7 @@ pub const SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES: LakehouseTableContract = Lakehou
 
 /// Canonical Silver `GeoParquet` table for cadastral parcel boundaries.
 pub const SILVER_PARCEL_BOUNDARIES: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.parcel_boundary",
+    table_name: crate::TableName::new("silver.parcel_boundary"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::GeoParquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -150,7 +150,7 @@ pub const SILVER_PARCEL_BOUNDARIES: LakehouseTableContract = LakehouseTableContr
 /// 접함(3) rows are preserved here and excluded only by the zoning projection — the source
 /// is carried whole, the judgment happens downstream.
 pub const SILVER_LAND_USE_PLAN: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.land_use_plan",
+    table_name: crate::TableName::new("silver.land_use_plan"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -185,7 +185,7 @@ pub const SILVER_LAND_USE_PLAN: LakehouseTableContract = LakehouseTableContract 
 
 /// Canonical Silver table for per-parcel official land price assessments (root ADR-0085).
 pub const SILVER_LAND_INDIVIDUAL_PRICE: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.land_individual_price",
+    table_name: crate::TableName::new("silver.land_individual_price"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -220,7 +220,7 @@ pub const SILVER_LAND_INDIVIDUAL_PRICE: LakehouseTableContract = LakehouseTableC
 /// 1,270 rows measured 2026-09-05. `parent_ucode` edges are what the zoning projection walks
 /// to reach the anchor set — the mapping is the tree, not a hand-written list.
 pub const SILVER_LAND_USE_ZONE_CODES: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.land_use_zone_code",
+    table_name: crate::TableName::new("silver.land_use_zone_code"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -248,7 +248,7 @@ pub const SILVER_LAND_USE_ZONE_CODES: LakehouseTableContract = LakehouseTableCon
 
 /// Canonical Silver table for official building-register floor rows.
 pub const SILVER_BUILDING_REGISTER_FLOORS: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.building_register_floor",
+    table_name: crate::TableName::new("silver.building_register_floor"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -300,7 +300,7 @@ pub const ORDINARY_LAND_PNU_NULL_SHARE_GATE: &str =
 /// their own register PKs. This is the table `catalog.building` projects from (root ADR-0073);
 /// the units and areas tables join it on the provider's shared `mgm_bldrgst_pk`.
 pub const SILVER_BUILDING_REGISTER_TITLES: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.building_register_title",
+    table_name: crate::TableName::new("silver.building_register_title"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -337,7 +337,7 @@ pub const SILVER_BUILDING_REGISTER_TITLES: LakehouseTableContract = LakehouseTab
 
 /// Canonical Silver table for official building-register unit rows.
 pub const SILVER_BUILDING_REGISTER_UNITS: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.building_register_unit",
+    table_name: crate::TableName::new("silver.building_register_unit"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -388,7 +388,7 @@ pub const SILVER_BUILDING_REGISTER_UNITS: LakehouseTableContract = LakehouseTabl
 /// Area rows join `silver.building_register_unit` directly on the provider's
 /// shared `mgm_bldrgst_pk`.
 pub const SILVER_BUILDING_REGISTER_UNIT_AREAS: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.building_register_unit_area",
+    table_name: crate::TableName::new("silver.building_register_unit_area"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -428,7 +428,7 @@ pub const SILVER_BUILDING_REGISTER_UNIT_AREAS: LakehouseTableContract = Lakehous
 
 /// Canonical Silver table for industrial complex to parcel membership.
 pub const SILVER_COMPLEX_PARCEL_MEMBERSHIPS: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.complex_parcel_memberships",
+    table_name: crate::TableName::new("silver.complex_parcel_memberships"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -456,7 +456,7 @@ pub const SILVER_COMPLEX_PARCEL_MEMBERSHIPS: LakehouseTableContract = LakehouseT
 
 /// Gold projection for API list/detail and consumer read models.
 pub const GOLD_COMPLEX_CATALOG: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.complex_catalog",
+    table_name: crate::TableName::new("gold.complex_catalog"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
@@ -484,7 +484,7 @@ pub const GOLD_COMPLEX_CATALOG: LakehouseTableContract = LakehouseTableContract 
 
 /// Gold spatial locator for bbox, tile, or H3 based pruning.
 pub const GOLD_COMPLEX_SPATIAL_LOCATOR: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.complex_spatial_locator",
+    table_name: crate::TableName::new("gold.complex_spatial_locator"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::SpatialLocator,

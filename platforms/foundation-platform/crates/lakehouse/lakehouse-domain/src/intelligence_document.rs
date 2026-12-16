@@ -46,7 +46,7 @@ const fn latest(key: &'static [&'static str]) -> LakehouseRowVersions {
 /// included (root ADR-0477 §3), unless its current outcome is a memory kill with attempts left
 /// (root ADR-0593).
 pub const INTELLIGENCE_DOCUMENT_TEXT_OUTCOME: LakehouseTableContract = LakehouseTableContract {
-    table_name: "intelligence.document_text_outcome",
+    table_name: crate::TableName::new("intelligence.document_text_outcome"),
     layer: LakehouseLayer::Intelligence,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -80,7 +80,7 @@ pub const INTELLIGENCE_DOCUMENT_TEXT_OUTCOME: LakehouseTableContract = Lakehouse
 /// One row per page; `char_start`..`char_end` place the page in the document's text (pages joined
 /// by form feed), and a citation holds only when that span equals its quote (root ADR-0477 §4).
 pub const INTELLIGENCE_DOCUMENT_TEXT_PAGE: LakehouseTableContract = LakehouseTableContract {
-    table_name: "intelligence.document_text_page",
+    table_name: crate::TableName::new("intelligence.document_text_page"),
     layer: LakehouseLayer::Intelligence,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -110,7 +110,7 @@ pub const INTELLIGENCE_DOCUMENT_TEXT_PAGE: LakehouseTableContract = LakehouseTab
 /// One value and its one citation; written only when its check passed (rule totals, citation,
 /// and for OCR pages the table total or the vision re-read, root ADR-0477 §5).
 pub const INTELLIGENCE_DOCUMENT_FACT: LakehouseTableContract = LakehouseTableContract {
-    table_name: "intelligence.document_fact",
+    table_name: crate::TableName::new("intelligence.document_fact"),
     layer: LakehouseLayer::Intelligence,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -148,7 +148,7 @@ pub const INTELLIGENCE_DOCUMENT_FACT: LakehouseTableContract = LakehouseTableCon
 /// The fact job's "done" record: a document read by this fact version, with what was found,
 /// what the rules could not close and what failed its check.
 pub const INTELLIGENCE_DOCUMENT_FACT_OUTCOME: LakehouseTableContract = LakehouseTableContract {
-    table_name: "intelligence.document_fact_outcome",
+    table_name: crate::TableName::new("intelligence.document_fact_outcome"),
     layer: LakehouseLayer::Intelligence,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -183,7 +183,7 @@ pub const INTELLIGENCE_DOCUMENT_FACT_OUTCOME: LakehouseTableContract = Lakehouse
 /// with the page it was read on. Written only by the fact job's fold step, which appends a row for
 /// each complex whose attachments got facts in the run; the newest row per complex is served.
 pub const GOLD_COMPLEX_DOCUMENT_FACTS: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.complex_document_facts",
+    table_name: crate::TableName::new("gold.complex_document_facts"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,

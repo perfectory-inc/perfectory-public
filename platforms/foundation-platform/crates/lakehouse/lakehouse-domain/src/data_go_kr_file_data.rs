@@ -73,7 +73,7 @@ const fn table(
     keep_ties: bool,
 ) -> LakehouseTableContract {
     LakehouseTableContract {
-        table_name,
+        table_name: crate::TableName::new(table_name),
         layer: LakehouseLayer::Silver,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,

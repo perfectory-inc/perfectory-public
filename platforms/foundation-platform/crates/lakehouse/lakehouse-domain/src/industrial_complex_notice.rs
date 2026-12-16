@@ -44,7 +44,7 @@ const LATEST: &[&str] = &[
 /// computes what is still owed from (root ADR-0484 §3).
 pub const SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL: LakehouseTableContract =
     LakehouseTableContract {
-        table_name: "silver.industrial_complex_notice_detail",
+        table_name: crate::TableName::new("silver.industrial_complex_notice_detail"),
         layer: LakehouseLayer::Silver,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,
@@ -90,7 +90,7 @@ pub const SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL: LakehouseTableContract =
 /// content-addressed media store (root ADR-0298, ADR-0484 §2).
 pub const SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT: LakehouseTableContract =
     LakehouseTableContract {
-        table_name: "silver.industrial_complex_notice_attachment",
+        table_name: crate::TableName::new("silver.industrial_complex_notice_attachment"),
         layer: LakehouseLayer::Silver,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,

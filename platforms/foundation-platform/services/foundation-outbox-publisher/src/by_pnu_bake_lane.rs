@@ -602,7 +602,7 @@ impl Lane {
             }
             LaneState::Serves(served) => *served,
         };
-        let table = followed.gold().table_name;
+        let table = followed.gold().table_name.as_str();
         if served.served_gold_table.as_deref() != Some(table) {
             return Ok(Some(format!(
                 "the {} lane it follows serves {}, not {table}",
@@ -616,7 +616,7 @@ impl Lane {
                 followed.name()
             )));
         };
-        let own_table = self.lane.gold().table_name;
+        let own_table = self.lane.gold().table_name.as_str();
         let differ = block_on(async {
             let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
             let history = |table: &'static str| {

@@ -371,7 +371,7 @@ pub fn build_building_register_floor_silver_handoff(
     };
 
     Ok(BuildingRegisterFloorSilverHandoff {
-        contract_table_name: SILVER_BUILDING_REGISTER_FLOORS.table_name,
+        contract_table_name: SILVER_BUILDING_REGISTER_FLOORS.table_name.as_str(),
         table_columns: column_names(&SILVER_BUILDING_REGISTER_FLOORS),
         transport_columns: building_register_floor_transport_columns(),
         jsonl,

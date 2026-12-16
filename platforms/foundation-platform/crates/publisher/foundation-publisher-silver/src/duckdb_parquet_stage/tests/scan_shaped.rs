@@ -11,7 +11,7 @@ fn a_scan_shaped_select_renders_dates_instants_and_decimals_as_the_scan_does() -
     use lakehouse_domain::LakehouseColumn;
 
     const SHAPED: LakehouseTableContract = LakehouseTableContract {
-        table_name: "silver.scan_shaped",
+        table_name: lakehouse_domain::TableName::fixture("silver.scan_shaped"),
         columns: &[
             LakehouseColumn {
                 name: "court_office_code",

@@ -985,12 +985,14 @@ impl LakehouseCatalog for IcebergRestCatalog {
         &self,
         contract: &'static LakehouseTableContract,
     ) -> Result<LakehouseTableSnapshot, LakehouseError> {
-        self.load_table(contract.table_name).await?.ok_or_else(|| {
-            LakehouseError::Upstream(format!(
-                "lakehouse table not found: {}",
-                contract.table_name
-            ))
-        })
+        self.load_table(contract.table_name.as_str())
+            .await?
+            .ok_or_else(|| {
+                LakehouseError::Upstream(format!(
+                    "lakehouse table not found: {}",
+                    contract.table_name
+                ))
+            })
     }
 
     async fn get_current_snapshot(

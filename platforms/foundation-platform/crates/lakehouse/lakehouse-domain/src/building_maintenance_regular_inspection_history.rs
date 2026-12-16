@@ -71,7 +71,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 /// parcel through `building_register_key` and the titles' current rows at read (root ADR-0404).
 pub const SILVER_BUILDING_MAINTENANCE_REGULAR_INSPECTION_HISTORY: LakehouseTableContract =
     LakehouseTableContract {
-        table_name: "silver.building_maintenance_regular_inspection_history",
+        table_name: crate::TableName::new("silver.building_maintenance_regular_inspection_history"),
         layer: LakehouseLayer::Silver,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,

@@ -69,7 +69,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 
 /// Append-only annex parking observations, keyed by their own content. Values stay the provider's text.
 pub const SILVER_BUILDING_PERMIT_ANNEX_PARKING: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.building_permit_annex_parking",
+    table_name: crate::TableName::new("silver.building_permit_annex_parking"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

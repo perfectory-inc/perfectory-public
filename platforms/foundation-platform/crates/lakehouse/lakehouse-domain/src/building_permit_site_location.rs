@@ -72,7 +72,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 
 /// Append-only site-parcel observations of permits and buildings. Values stay the provider's text.
 pub const SILVER_BUILDING_PERMIT_SITE_LOCATION: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.building_permit_site_location",
+    table_name: crate::TableName::new("silver.building_permit_site_location"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

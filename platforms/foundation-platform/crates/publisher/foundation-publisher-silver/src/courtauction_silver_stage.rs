@@ -1153,7 +1153,7 @@ pub fn finish_search(
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE {} AS SELECT {columns} FROM ca_search_rows r \
          JOIN ca_place p USING (court_office_code, case_no, property_seq, item_seq)",
-        Role::staged(contract.table_name)
+        Role::staged(contract.table_name.as_str())
     ))?;
     let mut grades = connection.prepare(
         "SELECT coalesce(pnu_basis, 'unresolved:' || coalesce(pnu_unresolved_reason, 'None')), count(*) \
@@ -1356,7 +1356,7 @@ pub fn follow_rows(
         contract,
         Some(table),
         &columns,
-        &Role::staged(contract.table_name),
+        &Role::staged(contract.table_name.as_str()),
         "TRUE",
     )?;
     let under = |column: &str| {
@@ -1457,7 +1457,7 @@ pub(crate) fn follow_search_of(
         ingested_at,
     )?;
     place()?;
-    let staged = Role::staged(contract.table_name);
+    let staged = Role::staged(contract.table_name.as_str());
     let snapshot = ingested_at.format("%Y%m%dT%H%M%SZ").to_string();
     let out = format!("{staged}_changed");
     // The same keys on both sides: only the rows whose placement moved, and no marker.

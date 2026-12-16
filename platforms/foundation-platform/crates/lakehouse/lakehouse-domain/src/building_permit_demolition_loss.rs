@@ -75,7 +75,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 
 /// Append-only demolition observations, keyed by their own content. Values stay the provider's text.
 pub const SILVER_BUILDING_PERMIT_DEMOLITION_LOSS: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.building_permit_demolition_loss",
+    table_name: crate::TableName::new("silver.building_permit_demolition_loss"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

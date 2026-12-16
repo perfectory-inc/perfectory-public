@@ -36,7 +36,7 @@ const GOLD_REAL_TRANSACTION_REGION_STATS_COLUMNS: &[LakehouseColumn] = &[
 
 /// Region statistics of 실거래, keyed by region code and period, not by PNU: hash-distributed.
 pub const GOLD_REAL_TRANSACTION_REGION_STATS: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.real_transaction_region_stats",
+    table_name: crate::TableName::new("gold.real_transaction_region_stats"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,

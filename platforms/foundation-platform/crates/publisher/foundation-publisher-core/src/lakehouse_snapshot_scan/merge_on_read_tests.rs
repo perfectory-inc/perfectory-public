@@ -21,7 +21,7 @@ use super::{
 };
 
 const FIXTURE: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.merge_on_read",
+    table_name: lakehouse_domain::TableName::fixture("gold.merge_on_read"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
@@ -116,7 +116,7 @@ fn expected() -> anyhow::Result<Expected> {
 
 fn snapshot(table: &JsonValue) -> anyhow::Result<IcebergSnapshotManifestList> {
     Ok(IcebergSnapshotManifestList {
-        table_name: FIXTURE.table_name.to_owned(),
+        table_name: FIXTURE.table_name.as_str().to_owned(),
         snapshot_id: table["snapshot_id"]
             .as_i64()
             .ok_or_else(|| anyhow::anyhow!("no snapshot id"))?,

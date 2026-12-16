@@ -604,7 +604,9 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
         "export-land-use-zone-area-silver-handoff" => {
             return Some(ExportCommand {
                 env_prefix: crate::land_use_zone_area_silver_export::ENV_PREFIX,
-                table: lakehouse_domain::SILVER_LAND_USE_ZONE_AREA.table_name,
+                table: lakehouse_domain::SILVER_LAND_USE_ZONE_AREA
+                    .table_name
+                    .as_str(),
                 handoff_suffix: crate::land_use_zone_area_silver_export::HANDOFF_SUFFIX,
                 member_matches: crate::land_use_zone_area_silver_export::converts_member,
             })
@@ -613,7 +615,7 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
     };
     Some(ExportCommand {
         env_prefix: lane.env_prefix,
-        table: lane.contract.table_name,
+        table: lane.contract.table_name.as_str(),
         handoff_suffix: HANDOFF_SUFFIX,
         member_matches: lane.member_matches,
     })
@@ -636,7 +638,7 @@ async fn run_lane(lane: &'static Lane) -> anyhow::Result<()> {
             write_already_present_summary(&config, lane)?;
             tracing::info!(
                 output = %config.output.describe(),
-                table = lane.contract.table_name,
+                table = lane.contract.table_name.as_str(),
                 "land-use Silver handoff already exists; nothing to do"
             );
             return Ok(());
@@ -652,7 +654,7 @@ async fn run_lane(lane: &'static Lane) -> anyhow::Result<()> {
         elapsed_milliseconds = report.elapsed_milliseconds,
         input = %config.input.describe(),
         output = %config.output.describe(),
-        table = lane.contract.table_name,
+        table = lane.contract.table_name.as_str(),
         "land-use Silver handoff export succeeded"
     );
     Ok(())

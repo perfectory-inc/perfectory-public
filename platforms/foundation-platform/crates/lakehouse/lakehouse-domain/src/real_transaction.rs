@@ -85,7 +85,7 @@ const SILVER_REAL_TRANSACTION_COLUMNS: &[LakehouseColumn] = &[
 
 /// Every 실거래 row of the twelve datasets, by bucket and content name (root ADR-0349).
 pub const SILVER_REAL_TRANSACTION: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.real_transaction",
+    table_name: crate::TableName::new("silver.real_transaction"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

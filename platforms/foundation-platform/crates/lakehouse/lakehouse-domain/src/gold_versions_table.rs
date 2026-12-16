@@ -126,7 +126,7 @@ pub fn gold_versions_table(
             .filter(|column| *column != PER_COMMIT_PARTITION)
             .collect()
     };
-    if partition_spec.is_empty() && !UNPARTITIONED.contains(&name) {
+    if partition_spec.is_empty() && !UNPARTITIONED.contains(&name.as_str()) {
         return Err(format!(
             "{name} is partitioned by commit only and its key does not start with pnu: its versions \
              table has no partition"
@@ -150,7 +150,9 @@ pub fn gold_versions_table(
         quality_gates.push(ADDED_DIGEST_GATE);
     }
     Ok(LakehouseTableContract {
-        table_name: twin.unwrap_or_else(|| leak_str(versions_table_name(name, None))),
+        table_name: crate::TableName::new(
+            twin.unwrap_or_else(|| leak_str(versions_table_name(&name, None))),
+        ),
         layer: LakehouseLayer::Gold,
         physical_format: replaced.physical_format,
         serving_role: replaced.serving_role,
@@ -190,7 +192,9 @@ pub fn gold_versions_pairs() -> &'static [(&'static str, &'static str)] {
             .chain(crate::by_pnu_kind::by_pnu_kind_tables().iter());
         replaced
             .filter_map(|table| match table.row_versions {
-                LakehouseRowVersions::Replaced { twin, .. } => Some((table.table_name, twin)),
+                LakehouseRowVersions::Replaced { twin, .. } => {
+                    Some((table.table_name.as_str(), twin))
+                }
                 _ => None,
             })
             .map(|(name, twin)| {
@@ -297,7 +301,7 @@ mod tests {
         partition_spec: &'static [&'static str],
     ) -> LakehouseTableContract {
         LakehouseTableContract {
-            table_name: "gold.example",
+            table_name: crate::TableName::new("gold.example"),
             layer: LakehouseLayer::Gold,
             physical_format: LakehousePhysicalFormat::Parquet,
             serving_role: LakehouseServingRole::Projection,

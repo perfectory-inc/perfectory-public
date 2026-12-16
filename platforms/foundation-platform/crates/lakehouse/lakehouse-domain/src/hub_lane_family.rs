@@ -309,7 +309,7 @@ fn table_contract(snake: &str, named: &[&str]) -> LakehouseTableContract {
     );
     columns.push(column(REMOVAL, "string", false));
     LakehouseTableContract {
-        table_name: leak(format!("silver.{snake}")),
+        table_name: crate::TableName::new(leak(format!("silver.{snake}"))),
         layer: LakehouseLayer::Silver,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,

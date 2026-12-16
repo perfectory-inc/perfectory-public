@@ -99,7 +99,7 @@ pub fn readable_document_schema_versions(lane: ByPnuLane) -> Vec<&'static str> {
 
 /// The lane's Gold table ([`ByPnuLane::gold`]).
 pub fn gold_table(lane: ByPnuLane) -> &'static str {
-    lane.gold().table_name
+    lane.gold().table_name.as_str()
 }
 
 /// Runs the lane's manifest publication.

@@ -40,7 +40,7 @@ const SILVER_REGISTERED_FACTORY_COLUMNS: &[LakehouseColumn] = &[
 
 /// Every row of every edition of the registered-factory file, with the PNU its address resolved to.
 pub const SILVER_REGISTERED_FACTORY: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.registered_factory",
+    table_name: crate::TableName::new("silver.registered_factory"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

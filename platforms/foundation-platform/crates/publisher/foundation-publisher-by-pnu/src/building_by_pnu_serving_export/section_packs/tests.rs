@@ -109,7 +109,7 @@ fn write_jobs(path: &Path, declares: bool) -> anyhow::Result<()> {
 
 fn provenance(snapshot: &str) -> GoldSnapshotProvenance {
     GoldSnapshotProvenance {
-        table: sections::gold_table(LANE).table_name.to_owned(),
+        table: sections::gold_table(LANE).table_name.as_str().to_owned(),
         iceberg_snapshot_id: snapshot.to_owned(),
         metadata_location: "s3://fixture/metadata.json".to_owned(),
         manifest_list_location: "s3://fixture/manifest.avro".to_owned(),
@@ -174,7 +174,7 @@ impl Lane {
             base_generation: 1,
             base_object_count: u64::try_from(rows.len())?,
             document_schema_version: BUILDING_DOCUMENT_SCHEMA_VERSION.to_owned(),
-            gold_table: sections::gold_table(LANE).table_name.to_owned(),
+            gold_table: sections::gold_table(LANE).table_name.as_str().to_owned(),
             gold_iceberg_snapshot_id: SNAPSHOT.to_owned(),
             reflected_gold_iceberg_snapshot_id: SNAPSHOT.to_owned(),
             pnu_prefix_length: crate::by_pnu_gateway_contract::by_pnu_serving_patch_policy()?

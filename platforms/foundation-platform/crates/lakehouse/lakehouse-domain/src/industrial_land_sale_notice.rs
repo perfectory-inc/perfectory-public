@@ -49,7 +49,7 @@ const LATEST: &[&str] = &[
 /// whose fingerprint differs from its last read is read again.
 pub const SILVER_INDUSTRIAL_LAND_SALE_NOTICE_FETCH_ATTEMPT: LakehouseTableContract =
     LakehouseTableContract {
-        table_name: "silver.industrial_land_sale_notice_fetch_attempt",
+        table_name: crate::TableName::new("silver.industrial_land_sale_notice_fetch_attempt"),
         layer: LakehouseLayer::Silver,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,
@@ -89,7 +89,7 @@ pub const SILVER_INDUSTRIAL_LAND_SALE_NOTICE_FETCH_ATTEMPT: LakehouseTableContra
 /// content-addressed media store (root ADR-0298, ADR-0603 §2).
 pub const SILVER_INDUSTRIAL_LAND_SALE_NOTICE_ATTACHMENT: LakehouseTableContract =
     LakehouseTableContract {
-        table_name: "silver.industrial_land_sale_notice_attachment",
+        table_name: crate::TableName::new("silver.industrial_land_sale_notice_attachment"),
         layer: LakehouseLayer::Silver,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,

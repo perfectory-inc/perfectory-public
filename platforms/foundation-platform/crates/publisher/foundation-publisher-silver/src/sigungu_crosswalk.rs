@@ -120,7 +120,7 @@ struct ParcelSourceObject {
 }
 
 /// The declared table the pairing lane writes each build of the crosswalk to (root ADR-0635).
-pub const CROSSWALK_TABLE: &str = SILVER_SIGUNGU_CROSSWALK.table_name;
+pub const CROSSWALK_TABLE: &str = SILVER_SIGUNGU_CROSSWALK.table_name.as_str();
 /// The code.go.kr full tables, the newest of which a current build was made from.
 pub const SNAPSHOT_TABLE: &str = crate::legal_dong_pairing_stage::SNAPSHOT_TABLE;
 /// The Iceberg table the crosswalk is a view of, and whose snapshot a build names (root ADR-0145).

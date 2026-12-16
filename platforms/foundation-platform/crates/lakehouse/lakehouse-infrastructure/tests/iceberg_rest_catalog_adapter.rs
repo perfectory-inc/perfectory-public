@@ -212,7 +212,7 @@ async fn missing_table_returns_none_instead_of_infrastructure_error() -> Result<
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let snapshot = catalog
-        .get_current_snapshot(SILVER_INDUSTRIAL_COMPLEXES.table_name)
+        .get_current_snapshot(SILVER_INDUSTRIAL_COMPLEXES.table_name.as_str())
         .await?;
 
     assert!(snapshot.is_none());

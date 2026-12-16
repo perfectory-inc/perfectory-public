@@ -102,7 +102,7 @@ const SILVER_ONBID_REAL_ESTATE_ITEM_COLUMNS: &[LakehouseColumn] = &[
 
 /// Every open item condition of every real-estate list pass, as its content changes.
 pub const SILVER_ONBID_REAL_ESTATE_ITEM: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.onbid_real_estate_item",
+    table_name: crate::TableName::new("silver.onbid_real_estate_item"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -162,7 +162,7 @@ const SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO_COLUMNS: &[LakehouseColumn] = &[
 /// "어느 물건이 어떤 사진 해시를 갖는가" — the reference, lineage and audit index for the
 /// content-addressed media the collector mirrored, so the by-PNU gold can join photos to an item.
 pub const SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.onbid_real_estate_item_photo",
+    table_name: crate::TableName::new("silver.onbid_real_estate_item_photo"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -261,7 +261,7 @@ const SILVER_ONBID_ITEM_BID_RESULT_COLUMNS: &[LakehouseColumn] = &[
 
 /// The result of each closed item condition, asked once when it leaves the item list.
 pub const SILVER_ONBID_ITEM_BID_RESULT: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.onbid_item_bid_result",
+    table_name: crate::TableName::new("silver.onbid_item_bid_result"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -316,7 +316,7 @@ const SILVER_ONBID_ANNOUNCEMENT_COLUMNS: &[LakehouseColumn] = &[
 
 /// Each announcement round (공고목록 getPbancList2, 15157216) as its content changes.
 pub const SILVER_ONBID_ANNOUNCEMENT: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.onbid_announcement",
+    table_name: crate::TableName::new("silver.onbid_announcement"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -369,7 +369,7 @@ const SILVER_ONBID_ANNOUNCEMENT_BID_RESULT_COLUMNS: &[LakehouseColumn] = &[
 
 /// Each announcement round's opening state (공고 입찰결과목록 getPbancBidRsltList2, 15157222) as it changes.
 pub const SILVER_ONBID_ANNOUNCEMENT_BID_RESULT: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.onbid_announcement_bid_result",
+    table_name: crate::TableName::new("silver.onbid_announcement_bid_result"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -425,7 +425,7 @@ const SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL_COLUMNS: &[LakehouseColumn] = &[
 
 /// Each item's detail (물건상세 getRlstDtlInf2, 15157247), once per item (root ADR-0339), as it changes: notices, the 공매재산명세서, tenancy, occupancy, rights, areas, corrections and appraisals; private persons' names are dropped (root ADR-0340 §5).
 pub const SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.onbid_real_estate_item_detail",
+    table_name: crate::TableName::new("silver.onbid_real_estate_item_detail"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -509,7 +509,7 @@ const SILVER_ONBID_ITEM_BID_INFO_COLUMNS: &[LakehouseColumn] = &[
 
 /// Each item's bid information (물건상세 입찰정보 getCltrBidInf2, 15157251), once per item, as it changes: bid method, restrictions, documents, evaluation, earlier rounds' results and every round's schedule.
 pub const SILVER_ONBID_ITEM_BID_INFO: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.onbid_item_bid_info",
+    table_name: crate::TableName::new("silver.onbid_item_bid_info"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -570,7 +570,7 @@ const SILVER_ONBID_ANNOUNCEMENT_DETAIL_COLUMNS: &[LakehouseColumn] = &[
 
 /// Each announcement's detail (공고상세 getPbancDtlInf2, 15157218): full text, attachments by content hash, qualifications, as it changes.
 pub const SILVER_ONBID_ANNOUNCEMENT_DETAIL: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.onbid_announcement_detail",
+    table_name: crate::TableName::new("silver.onbid_announcement_detail"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

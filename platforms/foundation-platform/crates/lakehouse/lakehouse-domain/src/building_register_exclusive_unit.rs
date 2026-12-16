@@ -108,7 +108,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 /// Append-only observations; management-key and unit-label uniqueness are not assumed.
 pub const SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT: LakehouseTableContract =
     LakehouseTableContract {
-        table_name: "silver.building_register_exclusive_unit",
+        table_name: crate::TableName::new("silver.building_register_exclusive_unit"),
         layer: LakehouseLayer::Silver,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,

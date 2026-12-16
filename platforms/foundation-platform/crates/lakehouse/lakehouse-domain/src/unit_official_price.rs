@@ -16,7 +16,7 @@ use crate::lakehouse::{
 /// or before it. Basin's table of this name holds the retired Spark join's batches, and its
 /// versions are [`SILVER_UNIT_OFFICIAL_PRICE_VERSIONS`], until Basin is switched off.
 pub const SILVER_UNIT_OFFICIAL_PRICE: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.unit_official_price",
+    table_name: crate::TableName::new("silver.unit_official_price"),
     ..SILVER_UNIT_OFFICIAL_PRICE_VERSIONS
 };
 
@@ -26,7 +26,7 @@ pub const SILVER_UNIT_OFFICIAL_PRICE: LakehouseTableContract = LakehouseTableCon
 /// batch Basin's `silver.unit_official_price` holds for it. Lakekeeper holds this shape under the
 /// entity's name, [`SILVER_UNIT_OFFICIAL_PRICE`].
 pub const SILVER_UNIT_OFFICIAL_PRICE_VERSIONS: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.unit_official_price_versions",
+    table_name: crate::TableName::new("silver.unit_official_price_versions"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

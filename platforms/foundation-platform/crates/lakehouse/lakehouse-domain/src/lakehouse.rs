@@ -145,8 +145,8 @@ pub struct LakehouseColumn {
 /// Static contract for a Catalog-owned lakehouse table.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LakehouseTableContract {
-    /// Fully qualified logical table name.
-    pub table_name: &'static str,
+    /// Fully qualified logical table name, declared here once (`TableName`).
+    pub table_name: crate::TableName,
     /// Medallion layer for this table.
     pub layer: LakehouseLayer,
     /// Physical file format.
@@ -204,7 +204,7 @@ impl LakehouseTableContract {
             ..
         } = self.row_versions
         else {
-            return Err(NewestEditionError::NotEditions(self.table_name));
+            return Err(NewestEditionError::NotEditions(self.table_name.as_str()));
         };
         let text = |row: &serde_json::Map<String, serde_json::Value>, column: &str| -> String {
             match row.get(column) {
@@ -255,7 +255,7 @@ impl LakehouseTableContract {
         }
         if let Some((_, editions)) = newest.values().find(|(_, editions)| editions.len() > 1) {
             return Err(NewestEditionError::Tied {
-                table: self.table_name,
+                table: self.table_name.as_str(),
                 editions: editions.clone(),
             });
         }

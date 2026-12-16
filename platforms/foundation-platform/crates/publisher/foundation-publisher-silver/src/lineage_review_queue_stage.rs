@@ -394,7 +394,7 @@ pub fn place_reference_sources() -> Vec<&'static str> {
                     .iter()
                     .all(|name| contract.columns.iter().any(|column| column.name == *name))
         })
-        .map(|contract| contract.table_name)
+        .map(|contract| contract.table_name.as_str())
         .collect();
     found.sort_unstable();
     found

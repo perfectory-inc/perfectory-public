@@ -30,7 +30,7 @@ use super::{
 };
 
 const FIXTURE: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.fixture_panel",
+    table_name: lakehouse_domain::TableName::fixture("gold.fixture_panel"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,

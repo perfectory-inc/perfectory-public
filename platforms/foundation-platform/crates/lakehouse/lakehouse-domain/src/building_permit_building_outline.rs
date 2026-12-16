@@ -82,7 +82,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 /// Append-only building (동) observations of permits. Values stay the provider's text.
 pub const SILVER_BUILDING_PERMIT_BUILDING_OUTLINE: LakehouseTableContract =
     LakehouseTableContract {
-        table_name: "silver.building_permit_building_outline",
+        table_name: crate::TableName::new("silver.building_permit_building_outline"),
         layer: LakehouseLayer::Silver,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,

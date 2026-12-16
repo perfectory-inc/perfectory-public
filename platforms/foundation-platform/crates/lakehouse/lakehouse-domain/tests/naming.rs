@@ -32,8 +32,12 @@ fn every_contract_table_follows_the_rules_or_is_on_the_rename_work_list() -> Tes
     let registry = naming_registry()?;
     let broken: Vec<String> = industrial_complex_lakehouse_contracts()
         .iter()
-        .filter(|contract| !registry.is_pending_rename(contract.table_name))
-        .filter_map(|contract| registry.check_table_name(contract.table_name).err())
+        .filter(|contract| !registry.is_pending_rename(contract.table_name.as_str()))
+        .filter_map(|contract| {
+            registry
+                .check_table_name(contract.table_name.as_str())
+                .err()
+        })
         .map(|error| error.to_string())
         .collect();
     assert!(
@@ -49,7 +53,7 @@ fn every_new_name_follows_the_rules_and_names_one_table() -> TestResult {
     let registry = naming_registry()?;
     let kept: BTreeSet<&str> = industrial_complex_lakehouse_contracts()
         .iter()
-        .map(|contract| contract.table_name)
+        .map(|contract| contract.table_name.as_str())
         .filter(|name| !registry.is_pending_rename(name))
         .collect();
     let mut targets = BTreeSet::new();
@@ -72,7 +76,7 @@ fn the_rename_work_list_names_only_tables_the_contracts_still_declare() -> TestR
     let registry = naming_registry()?;
     let declared: BTreeSet<&str> = industrial_complex_lakehouse_contracts()
         .iter()
-        .map(|contract| contract.table_name)
+        .map(|contract| contract.table_name.as_str())
         .collect();
     let stale: Vec<&str> = registry
         .renames

@@ -31,7 +31,7 @@ fn spark_contract_artifact_matches_rust_lakehouse_contracts() -> TestResult {
     for (table_name, expected) in exported {
         assert_eq!(
             contracts
-                .get(table_name)
+                .get(table_name.as_str())
                 .ok_or("missing exported contract")?,
             &expected,
             "contract artifact drifted for {table_name}"
@@ -187,7 +187,7 @@ fn contract_json(contract: &LakehouseTableContract) -> Value {
         })),
         // The one SQL rendering of the rule every SQL reader substitutes into (root ADR-0564 §4).
         "current_rows_sql": contract.current_rows_sql_template(),
-        "row_versions": row_versions_json(contract.table_name, &contract.row_versions),
+        "row_versions": row_versions_json(contract.table_name.as_str(), &contract.row_versions),
         "columns": contract.columns.iter().map(|column| {
             serde_json::json!({
                 "name": column.name,

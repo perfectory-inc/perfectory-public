@@ -698,13 +698,13 @@ pub(in crate::remote_lakehouse_job) async fn sido_heads(
     lakehouse_infrastructure::IcebergSnapshotManifestList,
     Option<lakehouse_infrastructure::IcebergSnapshotManifestList>,
 )> {
-    let table = REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
+    let table = REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name.as_str();
     let codes = catalog
         .load_current_snapshot_manifest_list(table)
         .await
         .with_context(|| format!("cannot resolve the {table} snapshot"))?
         .with_context(|| format!("{table} has no snapshot, so no 시도 lane knows its regions"))?;
-    let table = REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
+    let table = REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name.as_str();
     let pairs = catalog
         .load_current_snapshot_manifest_list(table)
         .await
@@ -736,7 +736,7 @@ pub(in crate::remote_lakehouse_job) async fn read_sido_calendar(
     let changes = crate::legal_dong_code_change_stage::read_pairs_in_force(
         stage.connection(),
         &crate::duckdb_parquet_stage::table_at(
-            REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name,
+            REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name.as_str(),
             snapshot.snapshot_id,
         )?,
         "ends_with(old_code, '00000000') AND ends_with(new_code, '00000000')",
@@ -761,7 +761,7 @@ fn rows_at(
         .map(|column| format!("CAST({0} AS VARCHAR) AS {0}", column.name))
         .collect::<Vec<_>>()
         .join(", ");
-    let relation = crate::duckdb_parquet_stage::table_at(contract.table_name, snapshot)?;
+    let relation = crate::duckdb_parquet_stage::table_at(contract.table_name.as_str(), snapshot)?;
     let mut statement = stage
         .connection()
         .prepare(&format!(

@@ -166,7 +166,7 @@ fn registry_source(
             .join(", ");
         return Ok(format!("(SELECT {typed} WHERE false)"));
     };
-    let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name, head)?;
+    let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name.as_str(), head)?;
     Ok(format!(
         "(SELECT * FROM {} WHERE id_rules_version = {})",
         with_contract_columns(stage.connection(), contract, &pinned)?,
@@ -962,7 +962,7 @@ pub fn ledger_unready(
     to_date: &str,
     to_sido: &[String],
 ) -> anyhow::Result<Option<String>> {
-    let table = SILVER_LAND_FOREST_LEDGER.table_name;
+    let table = SILVER_LAND_FOREST_LEDGER.table_name.as_str();
     let Some(pin) = pins.ledger else {
         return Ok(Some(format!("{table} has no snapshot")));
     };
@@ -1004,7 +1004,7 @@ fn on_ledger(stage: &DuckDbParquetStage, pins: Pins, request: &StepRequest) -> a
     let source = with_contract_columns(
         connection,
         &SILVER_LAND_FOREST_LEDGER,
-        &crate::duckdb_parquet_stage::table_at(SILVER_LAND_FOREST_LEDGER.table_name, pin)?,
+        &crate::duckdb_parquet_stage::table_at(SILVER_LAND_FOREST_LEDGER.table_name.as_str(), pin)?,
     )?;
     let current = SILVER_LAND_FOREST_LEDGER
         .current_rows_sql_template()

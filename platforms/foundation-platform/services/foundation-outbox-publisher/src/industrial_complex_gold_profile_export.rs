@@ -76,7 +76,7 @@ pub async fn run() -> anyhow::Result<()> {
 
     // Absent until the fact job's first fold: then no profile carries document facts.
     let facts_snapshot = catalog
-        .load_current_snapshot_manifest_list(GOLD_COMPLEX_DOCUMENT_FACTS.table_name)
+        .load_current_snapshot_manifest_list(GOLD_COMPLEX_DOCUMENT_FACTS.table_name.as_str())
         .await
         .context("failed to resolve the complex document facts snapshot")?;
 

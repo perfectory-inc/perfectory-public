@@ -29,7 +29,7 @@ const SILVER_REAL_TRANSACTION_REJECTED_COLUMNS: &[LakehouseColumn] = &[
 
 /// Every line of a 실거래가 export the Silver load rejected, with why and where it is in Bronze.
 pub const SILVER_REAL_TRANSACTION_REJECTED: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.real_transaction_rejected",
+    table_name: crate::TableName::new("silver.real_transaction_rejected"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

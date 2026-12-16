@@ -168,7 +168,7 @@ pub async fn run_parcel() -> anyhow::Result<()> {
         .await
         .context("failed to open the Iceberg catalog")?;
     let snapshot = catalog
-        .load_current_snapshot_manifest_list(GOLD_PARCEL_PANEL.table_name)
+        .load_current_snapshot_manifest_list(GOLD_PARCEL_PANEL.table_name.as_str())
         .await?
         .context("gold.parcel_panel has no current snapshot")?;
     ensure!(

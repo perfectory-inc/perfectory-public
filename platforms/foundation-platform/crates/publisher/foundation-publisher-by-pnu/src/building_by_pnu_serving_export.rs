@@ -90,12 +90,17 @@ pub async fn run() -> anyhow::Result<()> {
         .context("failed to open the Iceberg catalog")?;
     if let Some(pinned) = &config.expected_gold_snapshot {
         let pins = crate::by_pnu_serving_pins::SnapshotPins::for_output(&config.output).await?;
-        crate::by_pnu_serving_pins::pin_bake(&pins, LANE, GOLD_BUILDING_PANEL.table_name, pinned)
-            .await?;
+        crate::by_pnu_serving_pins::pin_bake(
+            &pins,
+            LANE,
+            GOLD_BUILDING_PANEL.table_name.as_str(),
+            pinned,
+        )
+        .await?;
     }
     let snapshot = crate::by_pnu_serving_pins::load_baked_snapshot(
         &catalog,
-        GOLD_BUILDING_PANEL.table_name,
+        GOLD_BUILDING_PANEL.table_name.as_str(),
         config.expected_gold_snapshot.as_deref(),
     )
     .await?;

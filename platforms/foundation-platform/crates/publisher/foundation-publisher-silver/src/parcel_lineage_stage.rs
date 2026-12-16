@@ -392,7 +392,7 @@ pub fn derivation_run_id(
         input("silver.parcel_boundary", pins.boundaries),
         input("silver.legal_dong_code_change", pins.code_changes),
         input("silver.parcel_number_change_history", pins.number_changes),
-        input(SILVER_LAND_TRANSFER_RELATION.table_name, pins.relations),
+        input(SILVER_LAND_TRANSFER_RELATION.table_name.as_str(), pins.relations),
         group.to_date,
         sido(&group.to_sido)?,
         group.to_snapshot_id,
@@ -465,7 +465,7 @@ pub fn load_inputs(
         connection,
         &crate::duckdb_parquet_stage::table_at_in(
             catalog,
-            SILVER_LAND_TRANSFER_RELATION.table_name,
+            SILVER_LAND_TRANSFER_RELATION.table_name.as_str(),
             pins.relations,
         )?,
         &in_sido("pnu", &all_sido)?,

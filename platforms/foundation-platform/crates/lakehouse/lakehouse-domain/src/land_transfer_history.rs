@@ -123,7 +123,7 @@ const SILVER_LAND_TRANSFER_HISTORY_COLUMNS: &[LakehouseColumn] = &[
 
 /// Canonical source attributes without a second parcel geometry (root ADR-0089).
 pub const SILVER_LAND_TRANSFER_HISTORY: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.land_transfer_history",
+    table_name: crate::TableName::new("silver.land_transfer_history"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -238,7 +238,7 @@ const SILVER_LAND_TRANSFER_RELATION_COLUMNS: &[LakehouseColumn] = &[
 /// history's current rows when the history or the rules moved, and appends only the lines that
 /// changed and a marker per line gone.
 pub const SILVER_LAND_TRANSFER_RELATION: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.land_transfer_relation",
+    table_name: crate::TableName::new("silver.land_transfer_relation"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

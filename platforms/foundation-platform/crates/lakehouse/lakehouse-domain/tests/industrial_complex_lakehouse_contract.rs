@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, error::Error, io};
 use lakehouse_domain::{
     industrial_complex_lakehouse_contracts, LakehouseColumn, LakehouseCurrentRowLatest,
     LakehouseLayer, LakehousePhysicalFormat, LakehouseServingRole, LakehouseTableContract,
-    LakehouseWriteDistribution, GOLD_COMPLEX_CATALOG, GOLD_COMPLEX_DOCUMENT_FACTS,
+    LakehouseWriteDistribution, TableName, GOLD_COMPLEX_CATALOG, GOLD_COMPLEX_DOCUMENT_FACTS,
     GOLD_COMPLEX_SPATIAL_LOCATOR, SILVER_BUILDING_PERMIT_BASIS_OUTLINE,
     SILVER_BUILDING_REGISTER_APARTMENT_PRICE_VERSIONS, SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT,
     SILVER_BUILDING_REGISTER_FLOORS, SILVER_BUILDING_REGISTER_MASTER,
@@ -320,7 +320,7 @@ fn appends_as_a_declared_family(table_name: &str) -> bool {
 /// The versioned tables, and only they, say which row is current (root ADR-0267).
 /// The 법원경매 tables whose newest row per key is current and where none vanishes (root ADR-0384,
 /// ADR-0454, ADR-0540).
-const COURT_AUCTION_NEWEST_PER_KEY: [&str; 15] = [
+const COURT_AUCTION_NEWEST_PER_KEY: [TableName; 15] = [
     SILVER_COURT_AUCTION_SALE_RESULT.table_name,
     SILVER_COURT_AUCTION_ITEM_DETAIL.table_name,
     SILVER_COURT_AUCTION_ITEM_PHOTO.table_name,
@@ -341,7 +341,7 @@ const COURT_AUCTION_NEWEST_PER_KEY: [&str; 15] = [
 /// Tables appended per run whose newest row per key is current: an ILIS notice read and its
 /// attachments (root ADR-0484), an industrial land sale notice read and its attachments (root
 /// ADR-0603), and a complex's panel facts per fold run (root ADR-0477 §5).
-const APPENDED_PER_RUN: &[&str] = &[
+const APPENDED_PER_RUN: &[TableName] = &[
     SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL.table_name,
     SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT.table_name,
     lakehouse_domain::SILVER_INDUSTRIAL_LAND_SALE_NOTICE_FETCH_ATTEMPT.table_name,
@@ -395,9 +395,9 @@ fn only_versioned_tables_define_a_current_row_rule() {
             || contract.table_name == SILVER_ONBID_REAL_ESTATE_ITEM.table_name
             || contract.table_name == SILVER_COURT_AUCTION_ITEM.table_name
             || contract.table_name == lakehouse_domain::SILVER_REAL_TRANSACTION.table_name
-            || appends_as_a_declared_family(contract.table_name)
+            || appends_as_a_declared_family(contract.table_name.as_str())
             // A Gold born as appended row versions (root ADR-0564 §1, §2): `gold_versions_table`.
-            || lakehouse_domain::replaced_of(contract.table_name).is_some()
+            || lakehouse_domain::replaced_of(contract.table_name.as_str()).is_some()
         {
             // A lane that appends its changes marks vanished keys (root ADR-0275, ADR-0311, ADR-0318).
             assert_eq!(contract.current_row_predicate, None);

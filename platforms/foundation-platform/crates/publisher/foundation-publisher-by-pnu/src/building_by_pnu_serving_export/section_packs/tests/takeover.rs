@@ -80,7 +80,7 @@ async fn the_switch_refuses_any_document_the_served_packs_do_not_answer() -> any
     let record = same.takeover.context("the switch records its check")?;
     assert_eq!(
         (record.served_table.as_str(), record.compared),
-        (sections::gold_table(LANE).table_name, 2)
+        (sections::gold_table(LANE).table_name.as_str(), 2)
     );
 
     // A changed document: refused, nothing of the dong written.
@@ -118,7 +118,7 @@ async fn the_switch_check_runs_for_another_table_and_refuses_a_patch() -> anyhow
     // The lane's own table, or nothing served yet: no switch.
     assert!(Takeover::needed(
         LANE,
-        sections::gold_table(LANE).table_name,
+        sections::gold_table(LANE).table_name.as_str(),
         served().await?,
         false,
         &lane.store
@@ -172,7 +172,7 @@ async fn a_switch_across_catalogs_needs_the_served_basin_table_named() -> anyhow
 #[test]
 fn packs_of_another_table_are_followed_only_by_a_whole_generation() -> anyhow::Result<()> {
     let mut state = crate::by_pnu_section_pack_manifest::tests::state(2)?;
-    state.gold_table = sections::gold_table(LANE).table_name.to_owned();
+    state.gold_table = sections::gold_table(LANE).table_name.as_str().to_owned();
     publish::same_table(LANE, &state)?;
     state.gold_table = "gold.building_panel_replaced".to_owned();
     let refused =

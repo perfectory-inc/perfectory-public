@@ -69,7 +69,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 
 /// Append-only major-repair observations, keyed by their own content. Values stay the provider's text.
 pub const SILVER_BUILDING_PERMIT_MAJOR_REPAIR: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.building_permit_major_repair",
+    table_name: crate::TableName::new("silver.building_permit_major_repair"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

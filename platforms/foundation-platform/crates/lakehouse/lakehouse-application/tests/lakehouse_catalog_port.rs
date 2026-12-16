@@ -31,7 +31,7 @@ impl LakehouseCatalog for RecordingLakehouseCatalog {
         contract: &'static LakehouseTableContract,
     ) -> Result<LakehouseTableSnapshot, LakehouseError> {
         Ok(LakehouseTableSnapshot {
-            table_name: contract.table_name.to_owned(),
+            table_name: contract.table_name.as_str().to_owned(),
             snapshot_id: "123456789".to_owned(),
             metadata_location: "r2://foundation-platform-lakehouse/metadata/metadata.json"
                 .to_owned(),
@@ -145,7 +145,7 @@ async fn port_names_iceberg_snapshot_without_cloudflare_specific_fields(
     let catalog = RecordingLakehouseCatalog;
 
     let snapshot = catalog
-        .get_current_snapshot(SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES.table_name)
+        .get_current_snapshot(SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES.table_name.as_str())
         .await?
         .ok_or_else(|| {
             LakehouseError::Persistence("test catalog returned no snapshot".to_owned())

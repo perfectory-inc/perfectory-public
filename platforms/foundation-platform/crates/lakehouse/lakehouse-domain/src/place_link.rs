@@ -40,7 +40,7 @@ const LINK_COLUMNS: &[LakehouseColumn] = &[
 /// key, as a bridge period of another scope is) and the source's row key. `source_pnu` is content,
 /// never a key: no Gold joins two sources on it (§3).
 pub const GOLD_PLACE_LINK: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.place_link",
+    table_name: crate::TableName::new("gold.place_link"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
@@ -71,7 +71,7 @@ const BUILDING_PANEL_COLUMNS: &[LakehouseColumn] = &[
 /// The building register titles of each place id (root ADR-0646 §3, the first slice of PR 4a):
 /// a shadow no reader serves yet.
 pub const GOLD_PLACE_BUILDING_PANEL: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.place_building_panel",
+    table_name: crate::TableName::new("gold.place_building_panel"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
@@ -103,7 +103,7 @@ const LAND_PANEL_COLUMNS: &[LakehouseColumn] = &[
 /// (the land characteristics' are its `characteristics_json`) with the source's own PNU as content.
 /// A shadow no reader serves yet.
 pub const GOLD_PLACE_LAND_PANEL: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.place_land_panel",
+    table_name: crate::TableName::new("gold.place_land_panel"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,

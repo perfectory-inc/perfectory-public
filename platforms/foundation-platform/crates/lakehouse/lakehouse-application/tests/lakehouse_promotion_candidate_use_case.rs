@@ -32,7 +32,7 @@ impl LakehouseBatchRunRepository for RecordingRepository {
             .map_err(|_| {
                 LakehouseError::Persistence("requested contracts mutex poisoned".to_owned())
             })?
-            .push(contract.table_name.to_owned());
+            .push(contract.table_name.as_str().to_owned());
         self.candidate
             .lock()
             .map_err(|_| LakehouseError::Persistence("candidate mutex poisoned".to_owned()))
@@ -208,7 +208,7 @@ async fn returns_latest_candidate_after_revalidating_stored_summary(
     let use_case = GetLakehousePromotionCandidate::new(repository.clone());
 
     let record = use_case
-        .execute(SILVER_INDUSTRIAL_COMPLEXES.table_name)
+        .execute(SILVER_INDUSTRIAL_COMPLEXES.table_name.as_str())
         .await?
         .ok_or_else(|| LakehouseError::Persistence("promotion candidate missing".to_owned()))?;
 
@@ -255,7 +255,7 @@ async fn rejects_repository_candidate_when_stored_summary_no_longer_matches_cont
     let use_case = GetLakehousePromotionCandidate::new(repository);
 
     let result = use_case
-        .execute(SILVER_INDUSTRIAL_COMPLEXES.table_name)
+        .execute(SILVER_INDUSTRIAL_COMPLEXES.table_name.as_str())
         .await;
 
     assert!(matches!(

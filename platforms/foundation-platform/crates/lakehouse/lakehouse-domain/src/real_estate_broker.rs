@@ -47,7 +47,7 @@ const SILVER_REAL_ESTATE_BROKER_OFFICE_COLUMNS: &[LakehouseColumn] = &[
 
 /// Every registered brokerage office, appended only where an office changed (root ADR-0511 §4).
 pub const SILVER_REAL_ESTATE_BROKER_OFFICE: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.real_estate_broker_office",
+    table_name: crate::TableName::new("silver.real_estate_broker_office"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -103,7 +103,7 @@ const SILVER_REAL_ESTATE_BROKER_MEMBER_COLUMNS: &[LakehouseColumn] = &[
 
 /// Every person registered to a brokerage office, as the office's roster (root ADR-0511 §4).
 pub const SILVER_REAL_ESTATE_BROKER_MEMBER: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.real_estate_broker_member",
+    table_name: crate::TableName::new("silver.real_estate_broker_member"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

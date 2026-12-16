@@ -72,7 +72,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 
 /// Append-only sub-parcel observations, many rows per register. Values stay the provider's text.
 pub const SILVER_BUILDING_REGISTER_SUB_PARCEL: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.building_register_sub_parcel",
+    table_name: crate::TableName::new("silver.building_register_sub_parcel"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

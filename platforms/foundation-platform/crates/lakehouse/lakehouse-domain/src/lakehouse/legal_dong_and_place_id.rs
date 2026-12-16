@@ -77,7 +77,7 @@ pub(super) const REFERENCE_LEGAL_DONG_CODE_SNAPSHOT_COLUMNS: &[LakehouseColumn] 
 /// 생성일, 폐지일, the lowest name and the 주민/지적 codes. Dates are `YYYYMMDD` text, blank when the
 /// source leaves them blank.
 pub const REFERENCE_LEGAL_DONG_CODE_SNAPSHOT: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.legal_dong_code",
+    table_name: crate::TableName::new("silver.legal_dong_code"),
     layer: LakehouseLayer::Reference,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -175,7 +175,7 @@ pub(super) const REFERENCE_LEGAL_DONG_CODE_CHANGE_COLUMNS: &[LakehouseColumn] = 
 /// evidence of the same change contradicts is withdrawn by a `supersession` row naming it (root
 /// ADR-0329): the row stays, and every view reads the pair in force instead.
 pub const REFERENCE_LEGAL_DONG_CODE_CHANGE: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.legal_dong_code_change",
+    table_name: crate::TableName::new("silver.legal_dong_code_change"),
     layer: LakehouseLayer::Reference,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -267,7 +267,7 @@ pub(super) const SILVER_SIGUNGU_CROSSWALK_COLUMNS: &[LakehouseColumn] = &[
 /// lane writes it on AWS, where the host's projection file cannot be read). A reader takes the newest
 /// build and refuses one whose change table snapshot is not the table's current one.
 pub const SILVER_SIGUNGU_CROSSWALK: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.sigungu_crosswalk",
+    table_name: crate::TableName::new("silver.sigungu_crosswalk"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -369,7 +369,7 @@ pub(super) const SILVER_PARCEL_LINEAGE_COLUMNS: &[LakehouseColumn] = &[
 /// Old parcel -> new parcel, with relation, grade and evidence, for one pair of cadastral snapshots
 /// (root ADR-0113 §1·§4). Append-only; the effective link is the highest grade per parcel.
 pub const SILVER_PARCEL_LINEAGE: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.parcel_lineage",
+    table_name: crate::TableName::new("silver.parcel_lineage"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -445,7 +445,7 @@ pub(super) const SILVER_PARCEL_LINEAGE_RUN_COLUMNS: &[LakehouseColumn] = &[
 /// latest marker, so a run that made no link leaves the bundle with none (root ADR-0645, 2026-12-09
 /// addendum). Append-only.
 pub const SILVER_PARCEL_LINEAGE_RUN: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.parcel_lineage_run",
+    table_name: crate::TableName::new("silver.parcel_lineage_run"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -526,7 +526,7 @@ pub(super) const SILVER_PARCEL_REGISTRY_COLUMNS: &[LakehouseColumn] = &[
 ///
 /// Every row names the edition it registered: readers fold as of an edition (root ADR-0490 §4a).
 pub const SILVER_PARCEL_REGISTRY: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.parcel_registry",
+    table_name: crate::TableName::new("silver.parcel_registry"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -596,7 +596,7 @@ pub(super) const GOLD_PLACE_ID_REGISTRY_COLUMNS: &[LakehouseColumn] = &[
 
 /// Every id a unit ever served and its status now (root ADR-0113 §8, the GERS registry).
 pub const GOLD_PLACE_ID_REGISTRY: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.place_id_registry",
+    table_name: crate::TableName::new("gold.place_id_registry"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
@@ -671,7 +671,7 @@ pub(super) const GOLD_PLACE_ID_BRIDGE_COLUMNS: &[LakehouseColumn] = &[
 
 /// Id <-> source code (PNU or legal-dong code) with the period the pair held (root ADR-0113 §8).
 pub const GOLD_PLACE_ID_BRIDGE: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.place_id_bridge",
+    table_name: crate::TableName::new("gold.place_id_bridge"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
@@ -750,7 +750,7 @@ pub(super) const GOLD_PLACE_ID_CHANGELOG_COLUMNS: &[LakehouseColumn] = &[
 
 /// What each release changed: added, retired, renumbered, redirected ids (root ADR-0113 §8).
 pub const GOLD_PLACE_ID_CHANGELOG: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.place_id_changelog",
+    table_name: crate::TableName::new("gold.place_id_changelog"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
@@ -823,7 +823,7 @@ pub(super) const GOLD_LINEAGE_REVIEW_QUEUE_COLUMNS: &[LakehouseColumn] = &[
 /// The parcels a person has to decide: best lineage grade `needs_review` or `pending`, no steward
 /// row yet (root ADR-0113 §10).
 pub const GOLD_LINEAGE_REVIEW_QUEUE: LakehouseTableContract = LakehouseTableContract {
-    table_name: "gold.lineage_review_queue",
+    table_name: crate::TableName::new("gold.lineage_review_queue"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,

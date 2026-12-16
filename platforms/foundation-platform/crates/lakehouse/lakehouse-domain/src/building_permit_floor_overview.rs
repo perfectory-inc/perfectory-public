@@ -76,7 +76,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 
 /// Append-only floor observations of permitted buildings. Values stay the provider's text.
 pub const SILVER_BUILDING_PERMIT_FLOOR_OVERVIEW: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.building_permit_floor_overview",
+    table_name: crate::TableName::new("silver.building_permit_floor_overview"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

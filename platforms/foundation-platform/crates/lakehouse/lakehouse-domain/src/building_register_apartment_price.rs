@@ -106,7 +106,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 /// [`SILVER_BUILDING_REGISTER_APARTMENT_PRICE_VERSIONS`], until Basin is switched off.
 pub const SILVER_BUILDING_REGISTER_APARTMENT_PRICE: LakehouseTableContract =
     LakehouseTableContract {
-        table_name: "silver.building_register_apartment_price",
+        table_name: crate::TableName::new("silver.building_register_apartment_price"),
         ..SILVER_BUILDING_REGISTER_APARTMENT_PRICE_VERSIONS
     };
 
@@ -117,7 +117,7 @@ pub const SILVER_BUILDING_REGISTER_APARTMENT_PRICE: LakehouseTableContract =
 /// name, [`SILVER_BUILDING_REGISTER_APARTMENT_PRICE`].
 pub const SILVER_BUILDING_REGISTER_APARTMENT_PRICE_VERSIONS: LakehouseTableContract =
     LakehouseTableContract {
-        table_name: "silver.building_register_apartment_price_versions",
+        table_name: crate::TableName::new("silver.building_register_apartment_price_versions"),
         layer: LakehouseLayer::Silver,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,

@@ -175,7 +175,7 @@ pub fn build_vworld_cadastral_silver_parcel_boundary_handoff(
     };
 
     Ok(VWorldCadastralSilverParcelBoundaryHandoff {
-        contract_table_name: SILVER_PARCEL_BOUNDARIES.table_name,
+        contract_table_name: SILVER_PARCEL_BOUNDARIES.table_name.as_str(),
         table_columns: column_names(&SILVER_PARCEL_BOUNDARIES),
         transport_columns: vworld_cadastral_parcel_boundary_transport_columns(),
         jsonl,

@@ -75,7 +75,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 
 /// Append-only housing approval observations. Values stay the provider's text: dates are `YYYYMMDD` or empty.
 pub const SILVER_HOUSING_PERMIT_BASIS_OUTLINE: LakehouseTableContract = LakehouseTableContract {
-    table_name: "silver.housing_permit_basis_outline",
+    table_name: crate::TableName::new("silver.housing_permit_basis_outline"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,

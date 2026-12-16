@@ -112,7 +112,7 @@ struct Table {
 impl Table {
     fn commit(&self, published_at_utc: &str) -> Commit<'_> {
         Commit {
-            table: self.versions.table_name,
+            table: self.versions.table_name.as_str(),
             versions: self.versions,
             content_columns: self.content_columns.clone(),
             head: self.head,
@@ -269,7 +269,7 @@ async fn build() -> anyhow::Result<()> {
     let (remap, ambiguous) = release::remap_of(connection)?;
     let runs: Vec<String> = tables
         .iter()
-        .map(|table| versions::run_id(table.versions.table_name, &pins, &code, &served))
+        .map(|table| versions::run_id(table.versions.table_name.as_str(), &pins, &code, &served))
         .collect();
     let mut steps: Vec<(String, String)> = Vec::new();
     let spool = tempfile::tempdir_in(work).context("no spool directory for the registry")?;
