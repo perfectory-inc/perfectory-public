@@ -522,8 +522,16 @@ async fn build() -> anyhow::Result<()> {
             ),
             (SOURCES_PROPERTY.to_owned(), names.join(",")),
         ]);
-        let snapshot =
-            versions::append(&committer, &catalog, &commit, &table.files, run, properties).await?;
+        let snapshot = versions::append(
+            &committer,
+            &catalog,
+            &commit,
+            &table.files,
+            run,
+            properties,
+            &table.diff,
+        )
+        .await?;
         let tags = versions::pin(&catalog, commit.table, snapshot, &table.pins).await?;
         println!(
             "committed {}: snapshot {snapshot} version_seq={} keys_changed={} (added {}, changed {}, \

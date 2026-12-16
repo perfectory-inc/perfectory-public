@@ -19,7 +19,9 @@
 //! names each Bronze object (`source_record_id`), so a run that stopped part way resumes at the
 //! first batch it does not hold, and a run of a loaded release writes nothing.
 use crate::legal_dong_code_change_stage::PairInForce;
+use crate::row_account_count::unkept_of_summary;
 use foundation_outbox::object_storage::WorkStoreSettings;
+use foundation_publisher_core::lakehouse_data_commit::Unkept;
 use std::{
     collections::{btree_map::Entry, BTreeMap, BTreeSet},
     path::Path,
@@ -902,13 +904,14 @@ pub(in crate::remote_lakehouse_job) async fn read_measured(
 /// task (orchestration/dagster/aws/edition_lane.py), and the commit takes them in order ([`load`]): no run holds two
 /// editions, so none sizes a pool of its own (the regions' pool of 2026-10-11 went with W144). Keeps each region's
 /// export summary as the edition's evidence and returns the handoffs and the rows each converted, in region order (no
-/// rows: the handoff was already in the work store).
+/// rows: the handoff was already in the work store), with the rows each read and rejected, by reason (the summary's
+/// `rejected_row_reasons`, `row_account_count::unkept_of_summary`).
 pub(in crate::remote_lakehouse_job) fn export_edition(
     contract: &LaneContract,
     rule: &LandRule,
     release: &LandRelease,
     runtime: &Runtime,
-) -> anyhow::Result<Vec<(String, Option<u64>)>> {
+) -> anyhow::Result<Vec<(String, Option<u64>, Vec<Unkept>)>> {
     let ExportKind::Land { env_prefix } = contract.kind else {
         bail!("a land release runs a land export");
     };
@@ -933,7 +936,10 @@ pub(in crate::remote_lakehouse_job) fn export_edition(
         )?;
         let raw = std::fs::read_to_string(&summary)
             .with_context(|| format!("the export left no {}", summary.display()))?;
-        handoffs.push((handoff, export_rows(&raw, &identity)?));
+        let unkept = unkept_of_summary(
+            &serde_json::from_str(&raw).context("the export summary is not JSON")?,
+        )?;
+        handoffs.push((handoff, export_rows(&raw, &identity)?, unkept));
         evidence.push(name);
     }
     execute::keep_files(
@@ -947,12 +953,14 @@ pub(in crate::remote_lakehouse_job) fn export_edition(
 
 /// Loads a release its edition's export left in the work store ([`export_edition`]): the handoffs read where they
 /// are, the release compared from a local copy, its changes one commit (root ADR-0599). `exported_rows` is what the
-/// export converted, when it converted every region. Returns the rows the release holds.
+/// export converted, when it converted every region, and `unkept` the rows its regions read and rejected, by reason.
+/// Returns the rows the release holds.
 pub(in crate::remote_lakehouse_job) async fn load(
     contract: &LaneContract,
     rule: &LandRule,
     release: &LandRelease,
     exported_rows: Option<u64>,
+    unkept: &[Unkept],
     runtime: &Runtime,
     catalog: &IcebergRestCatalog,
 ) -> anyhow::Result<u64> {
@@ -977,6 +985,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
             handoffs: &urls,
             expected_rows: exported_rows,
             work_store: Some(&work_store),
+            unkept,
         },
         &evidence_name,
         Vec::new(),

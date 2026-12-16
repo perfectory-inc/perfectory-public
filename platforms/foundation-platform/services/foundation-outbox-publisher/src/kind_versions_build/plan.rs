@@ -163,3 +163,41 @@ pub(super) async fn plan(
         shadow,
     })
 }
+
+/// The key ranges of `parts` (시군구), as a predicate on `pnu` of literals a scan can skip by.
+///
+/// # Errors
+/// Refuses a part that is not five digits, and no part at all.
+pub(crate) fn part_ranges(parts: &[String]) -> anyhow::Result<String> {
+    ensure!(!parts.is_empty(), "no 시군구 holds a changed key");
+    let ranges = parts
+        .iter()
+        .map(|part| {
+            let number: u32 = part
+                .parse()
+                .ok()
+                .filter(|_| part.len() == 5 && part.bytes().all(|byte| byte.is_ascii_digit()))
+                .with_context(|| format!("the 시군구 {part:?} is not five digits"))?;
+            Ok(if number == 99_999 {
+                format!("(pnu >= '{part}')")
+            } else {
+                format!("(pnu >= '{part}' AND pnu < '{:05}')", number + 1)
+            })
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    Ok(ranges.join(" OR "))
+}
+
+/// The key range of one 시도, as a predicate on `pnu` that skips the files outside it.
+pub(crate) fn sido_range(sido: &str) -> anyhow::Result<String> {
+    let number: u8 = sido
+        .parse()
+        .ok()
+        .filter(|_| sido.len() == 2 && sido.bytes().all(|byte| byte.is_ascii_digit()))
+        .with_context(|| format!("the 시도 {sido:?} is not two digits"))?;
+    Ok(if number == 99 {
+        format!("(pnu >= '{sido}')")
+    } else {
+        format!("(pnu >= '{sido}' AND pnu < '{:02}')", number + 1)
+    })
+}

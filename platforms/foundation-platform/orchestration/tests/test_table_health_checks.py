@@ -42,7 +42,7 @@ class TheTableChecks(unittest.TestCase):
     def setUp(self):
         self.job = load_quality_job()
 
-    def run_checks(self, rows, rules, previous=None, snapshot=7, changes=()):
+    def run_checks(self, rows, rules, previous=None, snapshot=7, changes=(), account=None):
         """One check_table_health run: `rows` (pnu, place_id, method_kind, source, row_state) as the table at
         `snapshot`, `previous` {check: (passed, metadata)} as Dagster's newest evaluations."""
         con = duckdb.connect()
@@ -73,7 +73,8 @@ class TheTableChecks(unittest.TestCase):
         self.job.check_table_health(["x"], self.job.new_totals(), read=read,
                                     latest=lambda wanted: {key: value for key, value in (previous or {}).items()
                                                            if key in wanted},
-                                    publish=lambda *report: reports.append(report))
+                                    publish=lambda *report: reports.append(report),
+                                    accounts=(lambda _table: account) if account is not None else None)
         return {check: (passed, severity, metadata) for _table, check, passed, severity, metadata in reports}, queries
 
     def test_a_load_that_loses_a_sido_is_refused_and_one_renumbered_is_not(self):
@@ -97,6 +98,56 @@ class TheTableChecks(unittest.TestCase):
         self.assertTrue(found["contract_rows_by_sido"][0], "the change table moved 98 to 97")
         found, _ = self.run_checks(moved, [ROWS], previous)
         self.assertFalse(found["contract_rows_by_sido"][0], "no pair: a 시도 gone is a 시도 lost")
+
+    def test_every_sido_is_held_exactly_to_what_the_load_said_became_of_its_rows(self):
+        before = [(f"99999{i:014d}", None, None, None, "current", "99") for i in range(100)]
+        before += [(f"99999{i + 100:014d}", None, None, None, "current", "98") for i in range(50)]
+        first, _ = self.run_checks(before, [ROWS])
+        previous = {(TABLE, "contract_rows_by_sido"): (True, {**first["contract_rows_by_sido"][2], "snapshot_id": "6"})}
+        # The load read 30 rows of 98, dropped 4 it could not place and 1 duplicate, and rebuilt 10 current rows.
+        after = before[:100] + before[100:140] + [(f"99999{i + 200:014d}", None, None, None, "current", "98")
+                                                  for i in range(25)]
+        account = {"unit": "rows", "property": "sido_code", "whole": False, "from_empty": False, "groups": {
+            "98": {"read": 30, "dropped": {"unresolved_pnu": 4, "duplicate_key": 1}, "replaced": 10}}}
+        found, _ = self.run_checks(after, [ROWS], previous, account=account)
+        passed, _, metadata = found["contract_rows_by_sido"]
+        self.assertTrue(passed, metadata)
+        self.assertEqual(json.loads(metadata["dropped_by_reason"]), {"duplicate_key": 1, "unresolved_pnu": 4},
+                         "each reason's rows are on the check's metadata")
+
+        one_short = {**account, "groups": {"98": {**account["groups"]["98"], "read": 31}}}
+        found, _ = self.run_checks(after, [ROWS], previous, account=one_short)
+        passed, severity, metadata = found["contract_rows_by_sido"]
+        self.assertFalse(passed, "one row nobody explains fails: no threshold")
+        self.assertEqual(severity, "ERROR")
+        self.assertEqual(json.loads(metadata["unexplained_groups"]), {"98": [66, 65]})
+
+        found, _ = self.run_checks(after, [ROWS], previous, account={})
+        self.assertFalse(found["contract_rows_by_sido"][0], "a table the run did not commit may not change")
+        found, _ = self.run_checks(before, [ROWS], previous, account={})
+        self.assertTrue(found["contract_rows_by_sido"][0])
+
+        other = {**account, "property": "pnu"}
+        found, _ = self.run_checks(after, [ROWS], previous, account=other)
+        self.assertIn("the table's 시도 is 'sido_code'", found["contract_rows_by_sido"][2]["unexplained"])
+
+    def test_a_load_of_the_whole_table_or_onto_an_empty_one_answers_for_every_sido(self):
+        before = [(f"99999{i:014d}", None, None, None, "current", "99") for i in range(20)]
+        before += [(f"99999{i + 100:014d}", None, None, None, "current", "98") for i in range(20)]
+        first, _ = self.run_checks(before, [ROWS])
+        previous = {(TABLE, "contract_rows_by_sido"): (True, {**first["contract_rows_by_sido"][2], "snapshot_id": "6"})}
+        whole = {"unit": "keys", "property": "sido_code", "whole": True, "from_empty": False, "groups": {
+            "99": {"read": 22, "dropped": {"outside_edition": 2}, "replaced": 0}}}
+        found, _ = self.run_checks(before[:20], [ROWS], previous, account=whole)
+        self.assertEqual(found["contract_rows_by_sido"][2]["unexplained_groups"], "{}",
+                         "a load of the whole table explains a 시도 it did not read gone")
+        found, _ = self.run_checks(before, [ROWS], previous, account=whole)
+        self.assertEqual(json.loads(found["contract_rows_by_sido"][2]["unexplained_groups"]), {"98": [0, 20]})
+
+        rebuilt = {"unit": "rows", "property": "sido_code", "whole": False, "from_empty": True, "groups": {
+            "99": {"read": 20, "dropped": {}, "replaced": 0}, "98": {"read": 20, "dropped": {}, "replaced": 0}}}
+        found, _ = self.run_checks(before, [ROWS], previous, account=rebuilt)
+        self.assertTrue(found["contract_rows_by_sido"][0], "a rebuild made again empty starts from nothing")
 
     def test_a_few_removals_pass(self):
         before = [(f"99999{i:014d}", None, None, None, "current") for i in range(10_000)]

@@ -21,6 +21,9 @@
 
 mod commit_line;
 mod rebuild_view;
+pub mod row_account;
+
+pub use row_account::{Reason, RowAccount, Unit, Unkept};
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -132,6 +135,9 @@ pub struct DataAppend<'a> {
     /// (`foundation.content-fingerprint`, `foundation.source-iceberg-snapshots`,
     /// `foundation.keys-changed`, `foundation.build-source-sha`).
     pub summary: BTreeMap<String, String>,
+    /// What became of the rows the load read ([`RowAccount`]): recorded on the table's
+    /// materialization with the commit, for its `contract_rows_by_sido` check.
+    pub account: &'a RowAccount,
 }
 
 /// What an append did.
@@ -609,6 +615,7 @@ impl LakehouseDataCommitter {
         keep_record: bool,
     ) -> anyhow::Result<AppendOutcome> {
         let table_name = request.table_name;
+        let account = request.account;
         let batch = batch_identities(request.batch)?;
         let held: Vec<&String> = batch
             .iter()
@@ -745,6 +752,7 @@ impl LakehouseDataCommitter {
             .current_snapshot()
             .with_context(|| format!("{table_name} has no current snapshot after the append"))?;
         commit_line::report(table_name, snapshot, added_records);
+        row_account::record(table_name, account, parent_snapshot_id.is_none())?;
         Ok(AppendOutcome::Appended {
             snapshot: IcebergSnapshotManifestList {
                 table_name: table_name.to_owned(),

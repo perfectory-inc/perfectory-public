@@ -27,7 +27,10 @@ use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use arrow_schema::{DataType, Field, Schema};
 use foundation_publisher_core::{
     lakehouse_catalog::CatalogSettings,
-    lakehouse_data_commit::{AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile},
+    lakehouse_data_commit::{
+        row_account::WHOLE, AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount,
+        StagedFile, Unit,
+    },
     lakehouse_rest_catalog,
 };
 use foundation_shared_kernel::settings;
@@ -413,6 +416,9 @@ async fn append(
         local_path,
         name: batch.to_owned(),
     }];
+    // The probe's table keeps every row: its synthetic rows are read and kept, none replaced.
+    let mut account = RowAccount::changing_of(Unit::Rows, &SMOKE);
+    account.read(WHOLE, u64::try_from(ROWS)?);
     committer
         .append(DataAppend {
             table_name: table,
@@ -421,6 +427,7 @@ async fn append(
             batch: &[batch.to_owned()],
             already_ingested: &BTreeSet::new(),
             summary: BTreeMap::new(),
+            account: &account,
         })
         .await
 }

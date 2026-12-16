@@ -45,6 +45,7 @@ pub(super) async fn first_append(
         LakehouseDataCommitter::new(Arc::clone(catalog))
             .append_at_head(
                 DataAppend {
+                    account: &RowAccount::changing(Unit::Rows, None),
                     table_name: table.table_name,
                     contract: table,
                     files: std::slice::from_ref(&file),

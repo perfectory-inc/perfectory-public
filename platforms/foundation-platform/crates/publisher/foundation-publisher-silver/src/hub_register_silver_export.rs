@@ -132,6 +132,9 @@ struct Part {
     bytes: u64,
 }
 
+/// The reason a HUB row is rejected: its line splits into another number of columns than the layout's.
+const WRONG_COLUMN_COUNT: &str = "wrong_column_count";
+
 #[derive(Debug, Serialize)]
 struct Report {
     schema_version: u32,
@@ -144,6 +147,9 @@ struct Report {
     rows_read: u64,
     rows_emitted: u64,
     rejected_rows: u64,
+    /// The rejected rows by reason, the key every export's summary gives them under (the release's
+    /// row account reads it, `row_account_count::unkept_of_summary`).
+    rejected_row_reasons: BTreeMap<String, u64>,
     /// Lines joined to the row before them because a value's line break cut it
     /// (`Layout::joins_broken_lines`); `rows_read` counts the joined row once.
     #[serde(skip_serializing_if = "is_zero")]
@@ -172,6 +178,7 @@ impl Report {
             rows_read: 0,
             rows_emitted: 0,
             rejected_rows: 0,
+            rejected_row_reasons: BTreeMap::new(),
             joined_lines: 0,
             pnu_ok: 0,
             pnu_bad: 0,
@@ -536,6 +543,10 @@ fn valid_width(
         "first row column count differs from HUB contract: {count}"
     );
     report.rejected_rows += 1;
+    *report
+        .rejected_row_reasons
+        .entry(WRONG_COLUMN_COUNT.to_owned())
+        .or_default() += 1;
     if report.rejected_rows <= 5 {
         let sample: String = text.chars().take(160).collect();
         tracing::warn!(

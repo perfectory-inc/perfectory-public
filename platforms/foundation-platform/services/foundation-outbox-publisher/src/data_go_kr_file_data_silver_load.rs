@@ -131,7 +131,10 @@ impl Run {
         let table_contract = contract(&file.table())?;
         let mut line = {
             let stage = &*locked(stage)?;
-            let rows = read_file(stage, file, &planned.path)?;
+            let read = read_file(stage, file, &planned.path)?;
+            // The records of blank cells the file holds: read, and no row (the table's row account).
+            pass.unkept().unkept(&read.unkept());
+            let rows = read.rows;
             let snapshot = edition_id(file, table_contract, planned)?;
             keyed(stage, file)?;
             let previous = current(
