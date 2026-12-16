@@ -173,7 +173,7 @@ async fn the_queryables_are_a_json_schema() -> Outcome {
         response
             .headers()
             .get(header::CONTENT_TYPE)
-            .map(|value| value.as_bytes()),
+            .map(axum::http::HeaderValue::as_bytes),
         Some(b"application/schema+json".as_slice())
     );
     Ok(())
