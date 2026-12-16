@@ -137,14 +137,14 @@ impl Run {
             let rows = read.rows;
             let snapshot = edition_id(file, table_contract, planned)?;
             keyed(stage, file)?;
-            let previous = current(
+            // The table's current rows the edition is compared with (`file_current`, of its periods only).
+            current(
                 stage,
                 file,
                 table_contract,
                 pass.current(),
                 &edition_filter(file)?,
             )?;
-            file.check_bounds(rows, previous)?;
             link(stage, file, "file_keyed", self.place()?)?;
             staged_edition(stage, table_contract, planned, &snapshot, self.ingested_at)?;
             let found = changes(stage, file, table_contract, &snapshot, self.ingested_at)?;

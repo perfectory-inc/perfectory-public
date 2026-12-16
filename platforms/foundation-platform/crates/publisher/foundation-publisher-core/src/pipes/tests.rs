@@ -34,13 +34,19 @@ fn a_check_is_the_protocols_envelope_on_the_tables_asset_with_its_severity() {
 #[test]
 fn a_gate_verdict_is_its_check_with_the_gate_s_severity() -> anyhow::Result<()> {
     let refused = gate_check(
-        "data_go_kr_file_rows",
-        "silver.port",
+        "real_transaction_unmasked_lot_link",
+        "silver.real_transaction",
         false,
         [("rows".to_owned(), json!(1))],
     )?;
-    assert_eq!(refused["params"]["asset_key"], "iceberg/silver/port");
-    assert_eq!(refused["params"]["check_name"], "data_go_kr_file_rows");
+    assert_eq!(
+        refused["params"]["asset_key"],
+        "iceberg/silver/real_transaction"
+    );
+    assert_eq!(
+        refused["params"]["check_name"],
+        "real_transaction_unmasked_lot_link"
+    );
     assert_eq!(refused["params"]["passed"], false);
     assert_eq!(refused["params"]["severity"], "ERROR");
     let shown = gate_check(
@@ -51,7 +57,13 @@ fn a_gate_verdict_is_its_check_with_the_gate_s_severity() -> anyhow::Result<()> 
     )?;
     assert_eq!(shown["params"]["severity"], "WARN");
     assert!(
-        gate_check("data_go_kr_file_rows", "silver.legal_dong_code", true, []).is_err(),
+        gate_check(
+            "real_transaction_unmasked_lot_link",
+            "silver.legal_dong_code",
+            true,
+            []
+        )
+        .is_err(),
         "a table the list does not name for the gate"
     );
     Ok(())
@@ -178,7 +190,10 @@ fn a_gate_judged_once_reports_its_verdict_as_it_was() -> anyhow::Result<()> {
     let path = std::env::temp_dir().join(format!("pipes-gate-once-{}.jsonl", std::process::id()));
     let session = session_writing_to(&path)?;
     session.gate(
-        ("data_go_kr_file_rows".to_owned(), "silver.port".to_owned()),
+        (
+            "real_transaction_unmasked_lot_link".to_owned(),
+            "silver.real_transaction".to_owned(),
+        ),
         judged(false, json!({"rows": 1})),
     );
     session.write_gates();
@@ -187,8 +202,8 @@ fn a_gate_judged_once_reports_its_verdict_as_it_was() -> anyhow::Result<()> {
     assert_eq!(
         checks,
         vec![(
-            "iceberg/silver/port".to_owned(),
-            "data_go_kr_file_rows".to_owned(),
+            "iceberg/silver/real_transaction".to_owned(),
+            "real_transaction_unmasked_lot_link".to_owned(),
             false,
             json!({"rows": {"raw_value": 1, "type": "__infer__"}}),
         )]

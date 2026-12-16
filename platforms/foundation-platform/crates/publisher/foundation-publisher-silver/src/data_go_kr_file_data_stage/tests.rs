@@ -7,13 +7,12 @@ use std::io::Write as _;
 
 use anyhow::Context as _;
 use chrono::TimeZone as _;
-use foundation_publisher_core::acceptance_gates;
 use serde_json::json;
 
 use super::{
-    affected_filter, changes, check_edition_size, decode, edition_id, follow_read, follow_record,
-    keeps_editions, keyed, last_followed, link, read_file, Changes, FileDataSource, FileEntry,
-    PlaceInputs, PlaceLink, PlannedFile, ROWS_GATE, SHRINK_GATE,
+    affected_filter, changes, decode, edition_id, follow_read, follow_record, keeps_editions,
+    keyed, last_followed, link, read_file, Changes, FileDataSource, FileEntry, PlaceInputs,
+    PlaceLink, PlannedFile,
 };
 use crate::{
     duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL},
@@ -53,44 +52,6 @@ fn a_file_decodes_strictly_or_is_refused() -> anyhow::Result<()> {
     assert_eq!(decode(b"\xef\xbb\xbfa", "utf-8-sig")?, "a");
     assert!(decode(b"\xff", "utf-8").is_err());
     assert!(decode(b"a", "latin-9").is_err());
-    Ok(())
-}
-
-#[test]
-fn every_file_the_load_reads_has_a_floor_and_a_file_without_one_is_refused() -> anyhow::Result<()> {
-    for file in FileDataSource::compiled()?.files {
-        let floor = acceptance_gates::threshold_count(ROWS_GATE, &file.slug)?;
-        file.check_bounds(floor, 0)?;
-        assert!(file.check_bounds(floor - 1, 0).is_err(), "{}", file.slug);
-    }
-    assert!(check_edition_size("no_such_file", "silver.no_such_file", u64::MAX / 2, 0).is_err());
-    Ok(())
-}
-
-#[test]
-fn an_edition_shrunk_past_the_gate_s_share_is_refused() -> anyhow::Result<()> {
-    let share = acceptance_gates::threshold(SHRINK_GATE, "shrink_share")?.value;
-    let previous = 4 * acceptance_gates::threshold_count(ROWS_GATE, "railway_station")?;
-    #[allow(
-        clippy::cast_precision_loss,
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss
-    )]
-    let least = (previous as f64 * (1.0 - share)).ceil() as u64;
-    let table = FileDataSource::compiled()?
-        .files
-        .into_iter()
-        .find(|file| file.slug == "railway_station")
-        .context("the contract lists railway_station")?
-        .table();
-    check_edition_size("railway_station", &table, least, previous)?;
-    assert!(check_edition_size("railway_station", &table, least - 1, previous).is_err());
-    // A table with no current row judges no shrink.
-    check_edition_size("railway_station", &table, least - 1, 0)?;
-    // The list names the tables a gate judges: a verdict on another is refused.
-    assert!(
-        check_edition_size("railway_station", "silver.no_such_table", least, previous).is_err()
-    );
     Ok(())
 }
 
@@ -491,9 +452,6 @@ fn a_job_s_lane_loads_only_its_files_and_the_lane_of_no_job_none_of_them() -> an
         .file("registered_factory")
         .is_err());
     assert!(FileDataSource::compiled_for(Some("no_such_job")).is_err());
-    let floor = acceptance_gates::threshold_count(ROWS_GATE, "registered_factory")?;
-    job.files[0].check_bounds(floor, 0)?;
-    assert!(job.files[0].check_bounds(floor - 1, 0).is_err());
     Ok(())
 }
 

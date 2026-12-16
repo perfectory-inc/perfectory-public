@@ -33,13 +33,14 @@ class AcceptanceGatesTest(unittest.TestCase):
             acceptance_gates.threshold_for("gold_unit_price_history_shrink", "gold.no_such_table")
 
     def test_a_gate_is_a_check_of_the_tables_it_names_and_blocks_when_it_refuses(self) -> None:
-        self.assertIn("silver.port", acceptance_gates.tables("data_go_kr_file_rows"))
+        self.assertIn("silver.real_transaction", acceptance_gates.tables("real_transaction_unmasked_lot_link"))
         self.assertEqual(acceptance_gates.tables("write_amplification"), (), "judged over the catalog, by no writing run")
-        self.assertEqual(acceptance_gates.on_table("silver.port"), ["data_go_kr_file_rows", "data_go_kr_file_shrink"])
-        self.assertTrue(acceptance_gates.blocking("data_go_kr_file_rows"))
+        self.assertEqual(acceptance_gates.on_table("silver.real_transaction"),
+                         ["parcel_source_resolution", "real_transaction_unmasked_lot_link"])
+        self.assertTrue(acceptance_gates.blocking("real_transaction_unmasked_lot_link"))
         self.assertFalse(acceptance_gates.blocking("parcel_source_resolution"), "a warning only shows")
-        metadata = acceptance_gates.check_metadata("data_go_kr_file_shrink")
-        self.assertEqual(metadata["acceptance_gate"], "data_go_kr_file_shrink")
+        metadata = acceptance_gates.check_metadata("legal_dong_full_table_size")
+        self.assertEqual(metadata["acceptance_gate"], "legal_dong_full_table_size")
         self.assertIn("reason", metadata["acceptance_gate_thresholds"]["shrink_share"])
 
     def test_an_undeclared_gate_or_number_is_an_error_not_a_default(self) -> None:
