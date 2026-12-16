@@ -12,16 +12,16 @@ use super::{edition_id, literal, text, FileEntry, PlannedFile};
 use crate::{duckdb_parquet_stage::DuckDbParquetStage, provider_csv};
 
 /// Python's `str.isspace`: Unicode white space and the four information separators.
-pub(crate) const fn py_space(character: char) -> bool {
+pub const fn py_space(character: char) -> bool {
     character.is_whitespace() || matches!(character, '\u{1c}'..='\u{1f}')
 }
 
-pub(crate) fn py_strip(text: &str) -> &str {
+fn py_strip(text: &str) -> &str {
     text.trim_matches(py_space)
 }
 
 /// `bytes` read strictly in `encoding`, as Python's codec of that name reads them.
-pub(crate) fn decode(bytes: &[u8], encoding: &str) -> anyhow::Result<String> {
+pub fn decode(bytes: &[u8], encoding: &str) -> anyhow::Result<String> {
     let strict_utf8 = |bytes: &[u8]| {
         std::str::from_utf8(bytes)
             .map(str::to_owned)
@@ -162,9 +162,7 @@ fn py_splitlines(text: &str) -> Vec<&str> {
 }
 
 /// A zip member's name as written: zips from Windows tools store UTF-8 names without the flag.
-pub(crate) fn member_name(
-    member: &zip::read::ZipFile<'_, std::fs::File>,
-) -> anyhow::Result<String> {
+pub fn member_name(member: &zip::read::ZipFile<'_, std::fs::File>) -> anyhow::Result<String> {
     match std::str::from_utf8(member.name_raw()) {
         Ok(name) => Ok(name.to_owned()),
         Err(_) => Ok(member.name()?.into_owned()),

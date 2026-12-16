@@ -642,13 +642,17 @@ fn the_official_pnu_change_record_reads_folds_and_quarantines_as_its_reader_did(
     {
         let mut archive = zip::ZipWriter::new(std::fs::File::create(&path)?);
         archive.start_file(member, zip::write::SimpleFileOptions::default())?;
-        archive.write_all(include_str!("fixtures/parcel_number_change_history.txt").as_bytes())?;
+        archive.write_all(include_bytes!("fixtures/parcel_number_change_history.txt"))?;
         archive.finish()?;
     }
     let checksum = <sha2::Sha256 as sha2::Digest>::digest(std::fs::read(&path)?)
         .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+        .fold(String::new(), |mut hex, byte| {
+            use std::fmt::Write as _;
+            // Writing to a String cannot fail.
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        });
     let collected = expected["collected"].as_str().context("a collection day")?;
     let mut planned = PlannedFile {
         object_key: format!(
