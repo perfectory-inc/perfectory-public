@@ -2,80 +2,6 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "gold-panel-rebuild",
-  "jobs": [
-    {
-      "id": "gold_panel_rebuild",
-      "dagster_group": "gold",
-      "scope": "full",
-      "full_reason": "It computes only the changed PNUs (root ADR-0180, ADR-0312), but writes whole: the copy-on-write MERGE rewrites every data file holding a changed PNU, and a national vintage's changes reach every file even in PNU range order (#896; about 1,400 changed PNUs a file, computed). Its unit price join appends a whole vintage whenever a hub price snapshot moves, and while that join and the hub registers were rewritten whole, root ADR-0326 sent the building panel to a full rebuild.",
-      "full_cost": "measured 2026-10-29 (journal and read-only Trino $snapshots): gold.parcel_panel 2026-10-26 incremental, 48,477 PNUs changed (0.12%), 3,096 s, wrote 4.266 GB of 4.266 GB (100%); gold.building_panel 2026-10-28 full, 6,667 s, 5,945,309 rows, 1.967 GB (100%); silver.unit_official_price appended 188,745,290 rows, 0.503 GB per join, five joins 2026-10-12..21. The shape-ledger check of 2026-10-29 12:36 still reports 100% bytes on the last commit of both panels.",
-      "full_tracked_by": "root ADR-0344 §6 (the merge-on-read MERGE and the delete fold are in, #959 and #960; the job becomes changed-keys once production measures a commit's bytes near the changed-key share) and PR #919 (root ADR-0317: the unit price join appends only changed keys)",
-      "interruptible": false,
-      "commits": "as_it_goes",
-      "description": "Rebuild gold.parcel_panel, then gold.building_panel, with their Spark producers when a Silver input changed rows since the snapshots the current Gold was built from; otherwise nothing (root ADR-0139). Before the building panel it joins silver.unit_official_price for the newest vintage both hub price tables hold, unless that vintage is already held (root ADR-0182). Each rebuild pins its inputs, refuses before writing a Gold that fails its checks or loses more rows than infra/lakehouse/contracts/gold-panel-rebuild.contract.json allows, and commits one new snapshot recording its pins. Started when a run of a job that writes one of those Silver inputs changed it, and at 08:45 as the fallback for hand loads (root ADR-0171); a committed rebuild starts the by-PNU bake, which bakes a Gold snapshot it does not serve yet, and the unit price rebuild (gold_unit_price_rebuild), which is its own job since root ADR-0333: on 2026-10-28 two runs of this job timed out under one 160-minute limit and cut gold.unit_price off both times.",
-      "systemd_service": "foundation-gold-panel-rebuild.service",
-      "systemd_timer": null,
-      "state_paths": [],
-      "schedule": "45 8 * * *",
-      "started_by": "inputs",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 160,
-      "memory_max": "512M",
-      "memory_measured_peak": "308M",
-      "memory_measured": "journal `memory peak` 2026-10-18..11-08, 57 runs, highest 2026-11-08 (foundation-gold-panel-rebuild)",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 48,
-          "p50": 191,
-          "p90": 9610,
-          "max": 9630,
-          "timeouts": 10,
-          "from": "2026-10-16T08:56:59Z",
-          "to": "2026-11-03T15:50:32Z"
-        },
-        "open_exception": {
-          "why": "Ten runs reached the 160-minute limit since 2026-10-20, the last two 2026-11-03T08:07Z and 10:53Z: the copy-on-write MERGE rewrites every file holding a changed PNU (see full_reason).",
-          "tracked_by": "root ADR-0344 §6 (Gold MERGE writes only the changed rows), as its full_tracked_by"
-        }
-      },
-      "pool": "spark",
-      "priority_weight": 30,
-      "priority_class": "publish",
-      "retries": 0,
-      "pipeline_graph_edges": [
-        "silver-building-register-title-to-gold-building-panel",
-        "silver-building-register-floor-to-gold-building-panel",
-        "silver-building-register-unit-to-gold-building-panel",
-        "silver-building-register-unit-area-to-gold-building-panel",
-        "silver-unit-official-price-to-gold-building-panel",
-        "silver-parcel-boundary-to-gold-parcel-panel",
-        "silver-land-use-plan-to-gold-parcel-panel",
-        "silver-land-use-zone-code-to-gold-parcel-panel",
-        "silver-land-individual-price-to-gold-parcel-panel",
-        "silver-land-characteristic-to-gold-parcel-panel",
-        "silver-land-forest-ledger-to-gold-parcel-panel",
-        "silver-land-transfer-history-to-gold-parcel-panel",
-        "silver-land-right-registration-to-gold-parcel-panel",
-        "silver-legal-dong-code-change-to-gold-parcel-panel",
-        "silver-legal-dong-code-to-gold-parcel-panel",
-        "silver-parcel-lineage-to-gold-parcel-panel"
-      ],
-      "enabled": false,
-      "disabled_reason": "awaits panel on Lakekeeper (W138; ADR-0646 PR 4a, coordinator-approved, W138 msg_b5e6301ebc05): host_scope=collection took this host Spark job (building_panel_silver_to_gold.py) off the host, and it retires by this path rather than moving: AWS kind_versions gold.building_profile shadow, then the 12-sido T17 compare, then W129 switches the bake input, then the Spark job and the sigungu mapping table are deleted together; the parcel side is W136 #2251. It runs nowhere until then (collect_lane.runs_nowhere).",
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      }
-    }
-  ],
   "aws_jobs": [
     {
       "id": "gold_building_profile_versions_build",
@@ -535,14 +461,6 @@
       "description": "필지 레인의 AWS 굽기(by_pnu_parcel_bake, run-by-pnu-bake)가 이 표의 현재 행을 PNU 묶음으로 굽는다(W129). 첫 실행은 호스트가 gold.parcel_panel 에서 구운 묶음을 넘겨받는 전량 굽기다."
     }
   ],
-  "host_memory": {
-    "gold_panel_rebuild": [
-      {
-        "project": "foundation-platform-compute",
-        "service": "spark"
-      }
-    ]
-  },
   "published_schemas": [
     {
       "subject": "foundation-platform.parcel_by_pnu_profile",

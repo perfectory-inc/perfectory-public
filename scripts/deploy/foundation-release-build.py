@@ -42,8 +42,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "platforms" / "foundation-platform"
-# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dags"))
+# The shared redaction of what a subprocess printed (orchestration/redact.py, W130).
+sys.path.insert(0, str(PLATFORM / "orchestration"))
 from redact import redact  # noqa: E402
 SCHEMA = "foundation-platform.release_manifest.v1"
 # Compose files whose `build:` entries are images the runtime starts; an image two files build from

@@ -1358,7 +1358,7 @@ def read_assets(job_ids, job_list):
 def definitions():
     platform = collect_lane.contract()
     job_list = collect_lane.jobs()
-    lanes = collect_lane.lanes_here(platform, job_list)
+    lanes = collect_lane.lanes_here(platform)
     declaration = collect_lane.lakekeeper_declaration()
     # A load starts after the loads it reads (collect_lane.producers); a cycle of them is a contract error, named here
     # before Dagster refuses the ops' cycle without naming the lanes (W135, coordinator 2026-12-09).

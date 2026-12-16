@@ -1,14 +1,11 @@
 """A collector on AWS, with no host under it (root ADR-0616 A3, ADR-0623): the one engine every lane runs.
 
 The lanes are the contract's (config/aws-platform.contract.json, collect.lanes): a job of the job list
-(orchestration/jobs.v1.json, same id; the job of a lane with no host copy is AWS-only, under `aws_jobs`, with no host
-unit), the publisher command it runs, its env prefix, its beat (a pointer into its
+(orchestration/jobs.v1.json `aws_jobs`, same id; SSOT 19 deleted the host's list with the host), the publisher command it runs, its env prefix, its beat (a pointer into its
 source contract), its size class, its hand-over kind and its scope. definitions.py makes one asset per lane from
 this module; nothing here names a lane. For a run:
 
-1. When: at the beat its source contract declares (ADR-0623 §1), only when no run of it is in progress. A
-   handoff lane (a provider quota) runs here only while its job is off on the host in the same release
-   (job_specs.runs_on_host), so the one switch that turns the host copy off turns this one on.
+1. When: at the beat its source contract declares (ADR-0623 §1), only when no run of it is in progress.
 2. Its lakehouse access, from the credential vendor (infra/aws/r2-vend) through the lane's own alias under the
    lane's own role, with the run's id: object read-write on its write prefixes and its state prefix (and read-only
    on its read prefixes), with an expiration. Step one of ADR-0623 §2-5: a collector commits as it goes and stops
@@ -21,7 +18,7 @@ this module; nothing here names a lane. For a run:
 5. The publisher's command, one subprocess in the run's temporary directory, launched by Dagster Pipes
    (definitions.py: PipesSubprocessClient, W119c): its output goes to the run's log stream, and it reports its
    outcome, what it waits for and its run summary as Pipes messages (foundation_publisher_core::pipes), which decide
-   as the host's outcome line does (job_specs.job_outcome). Then the state goes back as a new object, also when the
+   its outcome. Then the state goes back as a new object, also when the
    command failed or the run was stopped (the client forwards the stop to the command, which ends, before this
    module's own stop): what it asked and counted is spent either way.
 
@@ -71,12 +68,10 @@ import tempfile
 import typing
 import urllib.parse
 
-# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "dags"))
-from redact import redact  # noqa: E402
-
-# Each lane's Rust version (root ADR-0653), beside this file.
+# Beside this file: the shared redaction of what a subprocess printed (redact.py, W130) and each lane's Rust version
+# (code_versions.py, root ADR-0653).
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from redact import redact  # noqa: E402
 import catalog_tokens  # noqa: E402
 import code_versions  # noqa: E402
 
@@ -173,13 +168,13 @@ def jobs():
 
 
 def all_jobs(job_list=None):
-    """The host's jobs and the AWS-only ones (`aws_jobs`, root ADR-0623 note 2026-12-02)."""
+    """Every job: each an AWS lane's (`aws_jobs`, root ADR-0623 note 2026-12-02; SSOT 19)."""
     job_list = job_list or jobs()
-    return [*job_list["jobs"], *job_list.get("aws_jobs", [])]
+    return job_list.get("aws_jobs", [])
 
 
 def job(job_id, job_list=None):
-    """The job list's entry for `job_id`, host or AWS-only."""
+    """The job list's entry for `job_id`."""
     return next(entry for entry in all_jobs(job_list) if entry["id"] == job_id)
 
 
@@ -207,66 +202,64 @@ def description(job_id, lane, job_list=None):
     return job(job_id, job_list)["description"]
 
 
-def _dags(module):
-    dags = PLATFORM_ROOT / "orchestration" / "dags"
-    if str(dags) not in sys.path:
-        sys.path.insert(0, str(dags))
+def _beside(module):
+    """A module of this directory's (job_code_version, redact), imported by name."""
+    here = str(pathlib.Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
     return importlib.import_module(module)
 
 
-def _job_specs():
-    return _dags("job_specs")
-
-
-def on_host(job_list=None):
-    """The ids of the jobs the host runs in this release (root ADR-0625's one answer)."""
-    job_list = job_list or jobs()
-    return _job_specs().runs_on_host(job_list, json.loads(GRAPH.read_text(encoding="utf-8")))
-
-
-def lanes_here(platform=None, job_list=None):
-    """{job id: lane} of the lanes that run on AWS in this release: every overlap lane, and a handoff lane only
-    while its job is off on the host (contract collect.handover_reason); never a lane the contract pauses
-    (`paused`, with its `paused_reason`: root ADR-0626 §8 N2 paused onbid's lane for the Bronze epoch while its
-    host job stays off, so neither side writes)."""
+def lanes_here(platform=None):
+    """{job id: lane} of the lanes that run: every lane but one the contract pauses (`paused`, with its
+    `paused_reason`: root ADR-0626 §8 N2 paused onbid's lane for the Bronze epoch)."""
     platform = platform or contract()
-    hosted = on_host(job_list)
-    return {job_id: lane for job_id, lane in platform["collect"]["lanes"].items()
-            if not lane.get("paused") and (lane["handover"] in (OVERLAP, NONE) or job_id not in hosted)}
+    return {job_id: lane for job_id, lane in platform["collect"]["lanes"].items() if not lane.get("paused")}
 
 
-def runs_nowhere(platform=None, job_list=None, graph=None):
-    """The enabled jobs neither side runs, each with why: not on the host (job_specs.runs_on_host: enabled and of a class
-    its host_scope keeps) and no lane here (lanes_here). A lane the contract pauses counts only with its
-    `paused_reason`. host_scope=collection took every derived job off the host around 2026-11-13..27, and the 17 that
-    had no lane yet stopped with nothing failing (W121g; W134, coordinator 2026-12-10): a job the list keeps on must
-    run somewhere, or be off with its `disabled_reason`. A contract test, so a PR that leaves one is refused."""
+def runs_nowhere(platform=None, job_list=None):
+    """The jobs no lane runs, each with why: no lane, or a lane paused without its `paused_reason` (SSOT 19: every job is
+    an AWS lane's). A contract test, so a PR that leaves one is refused."""
     platform = platform or contract()
     job_list = job_list or jobs()
-    graph = graph if graph is not None else json.loads(GRAPH.read_text(encoding="utf-8"))
-    hosted = _job_specs().runs_on_host(job_list, graph)
-    lanes, here = platform["collect"]["lanes"], lanes_here(platform, job_list)
-    enabled = [job["id"] for job in job_list["jobs"] if job["enabled"]] + [job["id"] for job in job_list.get("aws_jobs", [])]
+    lanes = platform["collect"]["lanes"]
     nowhere = {}
-    for job_id in enabled:
-        lane = lanes.get(job_id)
-        if job_id in hosted or job_id in here or (lane and lane.get("paused") and str(lane.get("paused_reason", "")).strip()):
-            continue
-        nowhere[job_id] = ("no AWS lane" if lane is None else "paused with no paused_reason" if lane.get("paused")
-                           else f"its {lane['handover']} lane waits for the host, which does not run it")
+    for entry in all_jobs(job_list):
+        lane = lanes.get(entry["id"])
+        if lane is None:
+            nowhere[entry["id"]] = "no AWS lane"
+        elif lane.get("paused") and not str(lane.get("paused_reason", "")).strip():
+            nowhere[entry["id"]] = "paused with no paused_reason"
     return nowhere
 
 
-def switched_off(platform=None, job_list=None):
-    """{job id: its disabled_reason} of the jobs the list keeps off that no lane here runs either: what runs_nowhere
-    lets pass, printed by its contract test on every run so a job switched off while its lane is pending is not
-    forgotten (coordinator 2026-12-10). A job off on the host because its lane runs here is not among them. That
-    each says why is job_specs' rule (load_specs: off and without a timer, disabled_reason says what turns it on)."""
-    platform = platform or contract()
-    job_list = job_list or jobs()
-    here = lanes_here(platform, job_list)
-    return {job["id"]: job.get("disabled_reason", "") for job in job_list["jobs"]
-            if not job["enabled"] and job["id"] not in here}
+def bronze_slugs(entry, edges, node_id, end):
+    """The Bronze source slugs `entry`'s edges name where they meet node `node_id` at `end` ("to": what it lands into a
+    source group, "from": what it reads from one), as their `source_slugs`; None when one of them names none or none
+    of its edges is there: then it may be any of the group's (W101c 2026-12-02)."""
+    found, there = set(), False
+    for edge_id in entry.get("pipeline_graph_edges", []):
+        edge = edges.get(edge_id)
+        if edge is None or edge[end] != node_id:
+            continue
+        there = True
+        if not edge.get("source_slugs"):
+            return None
+        found.update(edge["source_slugs"])
+    return found if there else None
+
+
+def feeds_through(producer, reader, edges, kinds, shared):
+    """Whether `producer` writes what `reader` reads at one of the `shared` nodes: any node but a source group, or a
+    source group where the Bronze slugs the two name meet (a collector that lands only the parcel edition does not
+    feed a load of the group's other files; W121 and W101c 2026-12-02). An edge that names no slugs meets any."""
+    for node_id in shared:
+        if kinds.get(node_id) != "source_group":
+            return True
+        landed, read = bronze_slugs(producer, edges, node_id, "to"), bronze_slugs(reader, edges, node_id, "from")
+        if landed is None or read is None or landed & read:
+            return True
+    return False
 
 
 def resolve(document, pointer):
@@ -295,7 +288,7 @@ def code_version(lane, cut=None, rebuild=None):
         data = files_version(files)
     else:
         declared = lane["slices"]
-        data = _dags("job_code_version").lane_version(files, PLATFORM_ROOT,
+        data = _beside("job_code_version").lane_version(files, PLATFORM_ROOT,
                                                       (declared["contract"], declared["list"], cut["entry"]))
     version = hashlib.sha256(f"{code_versions.of(lane)}\n{data or ''}".encode()).hexdigest()
     if rebuild is None:
@@ -306,7 +299,7 @@ def code_version(lane, cut=None, rebuild=None):
 def files_version(files):
     """The digest of `files` (platform-relative) and the modules they import (job_code_version.lane_version); None for
     none."""
-    return _dags("job_code_version").lane_version(sorted(files), PLATFORM_ROOT)
+    return _beside("job_code_version").lane_version(sorted(files), PLATFORM_ROOT)
 
 
 @functools.cache
@@ -396,8 +389,8 @@ def unblank(env):
 
 def producers(job_id, platform=None, job_list=None, declaration=None):
     """The lanes here whose runs produce an input of lane `job_id`: the collectors whose jobs' edges end at a node one
-    of its edges starts from (job_specs.producers, the host's own answer for `started_by: inputs`), at a source group
-    only where the Bronze slugs their edges name meet (job_specs.feeds_through), or that write a Bronze prefix it reads
+    of its edges starts from, at a source group
+    only where the Bronze slugs their edges name meet (feeds_through), or that write a Bronze prefix it reads
     (contract `write_prefixes` and `read_prefixes`: the graph draws a source's Bronze and its Silver as one node, so a
     load and its own collector carry the same edge and the graph alone named no producer of
     legal_dong_code_snapshot_silver, nor the own collector of three more loads; W147, 2026-12-16); and the loads here
@@ -410,11 +403,11 @@ def producers(job_id, platform=None, job_list=None, declaration=None):
     kinds = {node["id"]: node["type"] for node in graph["nodes"]}
     by_id = {entry["id"]: entry for entry in all_jobs(job_list)}
     inputs = {edge["from"] for edge in carried_edges(by_id[job_id], edges)}
-    here = lanes_here(platform, job_list)
+    here = lanes_here(platform)
 
     def feeds(other):
         shared = {edge["to"] for edge in carried_edges(by_id[other], edges)} & inputs
-        return bool(shared) and _job_specs().feeds_through(by_id[other], by_id[job_id], edges, kinds, shared)
+        return bool(shared) and feeds_through(by_id[other], by_id[job_id], edges, kinds, shared)
 
     reads = platform["collect"]["lanes"].get(job_id, {}).get("read_prefixes", [])
 
@@ -499,7 +492,7 @@ def load_cycle(platform=None, job_list=None, declaration=None):
     platform = platform or contract()
     job_list = job_list or jobs()
     declaration = declaration or lakekeeper_declaration()
-    here = lanes_here(platform, job_list)
+    here = lanes_here(platform)
     ids = {entry["id"] for entry in all_jobs(job_list)}
     after = {job_id: producers(job_id, platform, job_list, declaration)
              for job_id, lane in here.items() if started_by_inputs(lane) and job_id in ids}
@@ -1259,7 +1252,7 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
     `task` too, of its files' task's command with that task's environment (task_lane.py, in the task).
 
     `launch(argv, env)` runs the command and returns its Report (definitions.py: through Dagster Pipes). A command
-    that reported no outcome counts as `changed`, as job_specs.job_outcome reads the host's. NotReady when it asked
+    that reported no outcome counts as `changed`. NotReady when it asked
     nothing; RunFailed when the vendor refused or the command failed (after its state was saved); both carry the
     command's report when it ran."""
     platform = contract()

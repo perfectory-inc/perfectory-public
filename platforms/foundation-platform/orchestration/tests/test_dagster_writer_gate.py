@@ -16,7 +16,7 @@ import sys
 import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dags"))
+sys.path.insert(0, str(PLATFORM / "orchestration"))
 sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster"))
 
 import dagster_writes  # noqa: E402
@@ -161,7 +161,7 @@ class DagstersPoolLimitsAreTheJobLists(unittest.TestCase):
     """Root ADR-0605: the deploy sets Dagster's own pool limits from jobs.v1.json pools and reads them back."""
 
     def test_the_gate_sets_every_limit_the_job_list_may_declare(self):
-        sys.path.insert(0, str(PLATFORM / "orchestration" / "dags"))
+        sys.path.insert(0, str(PLATFORM / "orchestration"))
         import job_specs  # noqa: PLC0415
         self.assertEqual(dagster_writes.MAX_POOL_LIMIT, job_specs.MAX_POOL_SLOTS)
 

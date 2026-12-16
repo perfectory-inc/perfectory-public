@@ -45,8 +45,8 @@ import subprocess
 import sys
 from typing import Any
 
-# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "orchestration" / "dags"))
+# The shared redaction of what a subprocess printed (orchestration/redact.py, W130).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "orchestration"))
 from redact import redact  # noqa: E402
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[1]

@@ -47,7 +47,7 @@
 
 ## Decision
 
-1. **작업의 코드 버전은 추론한다**(`orchestration/dags/job_code_version.py`). 작업의 유닛 파일(템플릿이면 `name@.service`)에서 시작해,
+1. **작업의 코드 버전은 추론한다**(`orchestration/dagster/aws/job_code_version.py`). 작업의 유닛 파일(템플릿이면 `name@.service`)에서 시작해,
    유닛·셸·Python 이 코드로 이름 대는 트리 파일을 따라간다. 접두(`/opt/foundation-platform/current/`, `${RELEASE_ROOT}/`, Spark 의
    `/workspace/`)는 떼고, 옆 파일과 트리에 하나뿐인 파일 이름도 찾는다. Python 은 옆 모듈의 import 를 따른다. 셸 주석, Python 주석·docstring
    은 코드가 아니다. 계약 등 데이터 파일(JSON·YAML·TOML·SQL)은 포함하되 따라가지 않는다: 그 산문이 이름 대는 것은 실행되는 것이 아니다.

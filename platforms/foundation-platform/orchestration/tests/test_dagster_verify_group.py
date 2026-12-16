@@ -11,7 +11,7 @@ import unittest
 from dataclasses import replace
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dags"))
+sys.path.insert(0, str(PLATFORM / "orchestration"))
 sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster"))
 
 HAS_DAGSTER = importlib.util.find_spec("dagster") is not None

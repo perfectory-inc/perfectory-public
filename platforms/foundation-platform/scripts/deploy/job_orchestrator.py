@@ -40,7 +40,7 @@ import pathlib
 import sys
 import urllib.request
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "orchestration" / "dags"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "orchestration"))
 import dagster_writes  # noqa: E402
 import job_specs  # noqa: E402
 

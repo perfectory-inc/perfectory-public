@@ -6,13 +6,13 @@ rehearse_prune_mutations() {
   local test_root="$1" repo_root="$2" release_script="$3" prune_program="$4"
   # The prune is its own program (foundation-release-prune.py): its mutations go there, and the
   # installer copy runs pointed at the mutated program. The copy sits in a tree of the release's shape, so it
-  # imports the shared redaction (orchestration/dags/redact.py) as the program does and fails only by its mutation.
+  # imports the shared redaction (orchestration/redact.py) as the program does and fails only by its mutation.
   mutate_prune() {
     local name="$1" expression="$2"
     local tree="${test_root}/mutated-${name}"
     local program="${tree}/scripts/deploy/foundation-release-prune.py"
     mkdir -p "${tree}/scripts/deploy" "${tree}/orchestration/dags"
-    cp "${repo_root}/orchestration/dags/redact.py" "${tree}/orchestration/dags/redact.py"
+    cp "${repo_root}/orchestration/redact.py" "${tree}/orchestration/redact.py"
     sed "${expression}" "${prune_program}" >"${program}"
     if cmp -s "${prune_program}" "${program}"; then
       printf 'mutation %s changed nothing; its expression no longer matches the prune program\n' "${name}" >&2

@@ -16,7 +16,7 @@ import sys
 import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dags"))
+sys.path.insert(0, str(PLATFORM / "orchestration"))
 
 import job_specs  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))

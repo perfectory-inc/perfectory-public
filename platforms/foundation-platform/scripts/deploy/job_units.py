@@ -350,7 +350,7 @@ def outcomes_path() -> str:
 
 
 def failed_code_version(job_id: str) -> str | None:
-    """The code version of `job_id` in this file's own release (orchestration/dags/job_code_version.py,
+    """The code version of `job_id` in this file's own release (orchestration/dagster/aws/job_code_version.py,
     root ADR-0499): the runner runs the job from the tree it runs from. None when it cannot be made."""
     dags = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "orchestration", "dags")
     if dags not in sys.path:

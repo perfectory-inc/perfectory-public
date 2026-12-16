@@ -14,8 +14,8 @@ area="$fixture/platforms/foundation-platform"
 mkdir -p "$area/scripts"
 cp -R "$root/platforms/foundation-platform/config" "$area/config"
 cp -R "$root/platforms/foundation-platform/scripts/deploy" "$area/scripts/deploy"
-# The deploy scripts import the shared redaction of a subprocess's output (orchestration/dags/redact.py, W130).
-mkdir -p "$area/orchestration/dags" && cp "$root/platforms/foundation-platform/orchestration/dags/redact.py" "$area/orchestration/dags/"
+# The deploy scripts import the shared redaction of a subprocess's output (orchestration/redact.py, W130).
+mkdir -p "$area/orchestration/dags" && cp "$root/platforms/foundation-platform/orchestration/redact.py" "$area/orchestration/dags/"
 mkdir -p "$area/infra" && cp -R "$root/platforms/foundation-platform/infra/systemd" "$area/infra/systemd"
 git -C "$fixture" init -q
 git -C "$fixture" add .

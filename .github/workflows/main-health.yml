@@ -36,7 +36,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            platforms/foundation-platform/orchestration/dags/redact.py
+            platforms/foundation-platform/orchestration/redact.py
             scripts/ci/main_health.py
             tools/ci/change-scope.json
             .github/workflows
@@ -64,7 +64,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            platforms/foundation-platform/orchestration/dags/redact.py
+            platforms/foundation-platform/orchestration/redact.py
             scripts/ci/ci_alert.py
           sparse-checkout-cone-mode: false
       - name: Compare with the run before
@@ -90,7 +90,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            platforms/foundation-platform/orchestration/dags/redact.py
+            platforms/foundation-platform/orchestration/redact.py
             scripts/ci/ci_alert.py
             platforms/foundation-platform/config/aws-platform.contract.json
             scripts/ci/aws-role.py

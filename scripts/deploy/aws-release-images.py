@@ -37,8 +37,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
+# The shared redaction of what a subprocess printed (orchestration/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration"))
 from redact import redact  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]

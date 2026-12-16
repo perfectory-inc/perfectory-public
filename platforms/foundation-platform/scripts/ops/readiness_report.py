@@ -41,7 +41,7 @@ sys.dont_write_bytecode = True
 PLATFORM = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PLATFORM / "scripts" / "deploy"))
 sys.path.insert(0, str(PLATFORM / "scripts" / "ops"))
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dags"))
+sys.path.insert(0, str(PLATFORM / "orchestration"))
 
 import job_outcomes  # noqa: E402
 import job_specs  # noqa: E402

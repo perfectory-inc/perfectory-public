@@ -1,4 +1,4 @@
-"""A job's code version (orchestration/dags/job_code_version.py, root ADR-0499), inferred from the tree.
+"""A job's code version (orchestration/dagster/aws/job_code_version.py, root ADR-0499), inferred from the tree.
 
 2026-11-10/11: data_go_kr_file_data, the zoning bake and the real transaction Gold failed, their fixes
 deployed hours later, and each waited for its next daily slot. The reconciler starts such a job once

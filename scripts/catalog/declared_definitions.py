@@ -79,14 +79,12 @@ LANE_INDEX_SCHEMA = "foundation-platform.by_pnu_lane_index.v1"
 # Every slot: the artifact, the path of the item collection in it, its shape (a list of objects
 # keyed by `key`, or an object keyed by name) and the definition section that holds its items.
 SLOTS = {
-    "jobs": (JOBS, ("jobs",), "list", "id", "jobs"),
-    # AWS-only jobs (root ADR-0623 note 2026-12-02): an AWS lane's job, with no host unit. Beside `jobs` in the same
-    # list, which every host reader reads (job_specs, the deploy's jq, foundation-jobs), so none of them sees one.
+    # Every job is an AWS lane's (root ADR-0623 note 2026-12-02; SSOT 19, 2026-12-16: the host's list was deleted with
+    # the host). The artifact's `jobs` stays an empty list for foundation-api's scheduled-jobs screen.
     "aws_jobs": (JOBS, ("aws_jobs",), "list", "id", "aws_jobs"),
     "nodes": (GRAPH, ("nodes",), "list", "id", "assets"),
     "edges": (GRAPH, ("edges",), "list", "id", "dependencies"),
     "by_pnu_lanes": (R2, ("by_pnu_lanes",), "map", None, "by_pnu_lanes"),
-    "host_memory": (MEMORY, ("scheduled_jobs", "memory"), "map", None, "host_memory"),
     "subjects": (REGISTRY, ("subjects",), "list", "subject", "published_schemas"),
 }
 SECTIONS = {slot[4]: name for name, slot in SLOTS.items()}
@@ -321,74 +319,17 @@ def generate(platform, definitions, ordered=True):
             put(documents[path], where, [items[name][i] for i in ids])
         else:
             put(documents[path], where, {i: items[name][i] for i in ids})
-    job_memory(documents)
     naming_registry(documents[NAMING])
     return documents
 
 
 SIZE = re.compile(r"([0-9]+)([KMG])")
 SIZE_BYTES = {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30}
-# A job's memory, beside its time_limit_minutes (root ADR-0574 §8), and the disk its DuckDB stage
-# holds (root ADR-0622): its unit's systemd_units entry.
-JOB_MEMORY = {"memory_max": "memory_max", "memory_measured_peak": "measured_peak",
-              "memory_measured": "measured", "memory_headroom_why": "headroom_why",
-              "disk_max": "disk_max", "disk_measured": "disk_measured"}
-
-
 def size_bytes(job_id, raw, field="memory_max"):
     match = SIZE.fullmatch(raw) if isinstance(raw, str) else None
     if not match:
         raise DefinitionError(f"job {job_id}: {field} {raw!r} is not a size like 512M or 4G")
     return int(match.group(1)) * SIZE_BYTES[match.group(2)]
-
-
-def job_memory(documents):
-    """The memory of every job's unit, from the job (root ADR-0574 §8): `systemd_units.unit_files` gets
-    each job unit's entry and `systemd_units.instances` the instances of a template that hold less than it.
-
-    A job states its unit's memory once, beside its time limit, and the disk its DuckDB stage holds
-    (`disk_max`, `disk_measured`; root ADR-0622: the stage opens only where that fits). A template is
-    held to its largest instance in each, so an instance no job names can take no more than any job's;
-    an instance that holds less gets its own entry, which scripts/ci/unit_memory.py renders into the
-    instance's drop-in. A unit a job runs that the platform definition also declares is refused: one
-    place.
-    """
-    section = documents[MEMORY]["systemd_units"]
-    declared = section["unit_files"]
-    by_file = {}
-    for job in documents[JOBS]["jobs"]:
-        if "memory_max" not in job or "memory_measured" not in job:
-            raise DefinitionError(f"job {job['id']}: states memory_max and memory_measured beside time_limit_minutes "
-                                  "(root ADR-0574 §8)")
-        if "disk_max" not in job or "disk_measured" not in job:
-            raise DefinitionError(f"job {job['id']}: states disk_max and disk_measured beside memory_max: the most its "
-                                  "DuckDB stage holds on disk, and where that comes from (root ADR-0622)")
-        size_bytes(job["id"], job["disk_max"], "disk_max")
-        service = job["systemd_service"]
-        name, at, rest = service.partition("@")
-        file = f"{name}@.{rest.rsplit('.', 1)[-1]}" if at else service
-        if file in declared:
-            raise DefinitionError(f"{PLATFORM_FILE}: systemd_units.unit_files {file}: a job runs it, so its memory is the "
-                                  f"job's memory_max ({job['id']}); remove the entry")
-        entry = {"class": "batch", **{key: job[field] for field, key in JOB_MEMORY.items() if field in job}}
-        # Two jobs that run one service state one memory: the unit cannot hold two.
-        same = next((item for item in by_file.get(file, []) if item[0] == service), None)
-        if same is not None:
-            if same[2] != entry:
-                raise DefinitionError(f"{service}: jobs {same[3]} and {job['id']} run it and state different memory")
-            continue
-        by_file.setdefault(file, []).append((service, size_bytes(job["id"], job["memory_max"]), entry, job["id"]))
-    instances = {}
-    for file, held in by_file.items():
-        largest = max(held, key=lambda item: item[1])
-        widest = max(held, key=lambda item: size_bytes(item[3], item[2]["disk_max"], "disk_max"))
-        template = {**largest[2], "disk_max": widest[2]["disk_max"], "disk_measured": widest[2]["disk_measured"]}
-        declared[file] = template
-        for service, cap, entry, _job in held:
-            if "@." in file and (cap != largest[1] or entry["disk_max"] != template["disk_max"]):
-                instances[service] = entry
-    section["unit_files"] = dict(sorted(declared.items()))
-    section["instances"] = dict(sorted(instances.items()))
 
 
 DOMAIN = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")
@@ -528,7 +469,7 @@ def lane_index(documents):
     the environment prefix, which the publisher reads (FOUNDATION_PLATFORM_<LANE>_BY_PNU_SERVING); a
     reader takes all of it from here instead of re-deriving it.
     """
-    r2, graph, jobs = documents[R2], documents[GRAPH], documents[JOBS]["jobs"]
+    r2, graph, jobs = documents[R2], documents[GRAPH], all_jobs(documents)
     kinds = r2.get("by_pnu_lanes", {})
     nodes = {node["id"]: node for node in graph["nodes"]}
     edges = {edge["id"]: edge for edge in graph["edges"]}
@@ -555,8 +496,8 @@ def lane_index(documents):
             "env_prefix": "FOUNDATION_PLATFORM_" + lane.upper().replace("-", "_") + "_BY_PNU_SERVING",
             "serving_nodes": serving,
             "gold_tables": [nodes[n]["table_name"] for n in gold],
-            "bake_jobs": [{"id": job["id"], "systemd_service": job["systemd_service"]} for job in writers(set(serving))],
-            "rebuild_jobs": [{"id": job["id"], "systemd_service": job["systemd_service"]} for job in writers(set(gold))],
+            "bake_jobs": [{"id": job["id"]} for job in writers(set(serving))],
+            "rebuild_jobs": [{"id": job["id"]} for job in writers(set(gold))],
         })
     # The map's tile layers, the other half of what users see (root ADR-0522): each `tiles` surface's
     # publication unit (its key in the runtime manifest) and the table whose snapshot a release names.
@@ -564,7 +505,7 @@ def lane_index(documents):
         "unit": node["publication_unit"]["key"],
         "serving_node": node["id"],
         "snapshot_table": node["publication_unit"]["snapshot_table"],
-        "bake_jobs": [{"id": job["id"], "systemd_service": job["systemd_service"]} for job in writers({node["id"]})],
+        "bake_jobs": [{"id": job["id"]} for job in writers({node["id"]})],
     } for node in graph["nodes"] if node.get("surface_kind") == "tiles"]
     return {"schema_version": LANE_INDEX_SCHEMA,
             "generated_by": "scripts/catalog/declared_definitions.py (root ADR-0418); never edited, never committed",
@@ -585,13 +526,11 @@ AWS_JOB_REQUIRED = ("id", "dagster_group", "description", "pipeline_graph_edges"
 STARTED_BY = ("inputs", "schedule")
 COMMITS_NOTHING = "nothing"
 DAGSTER_GROUPS = ("gold", "silver", "collect", "operations")
-SYSTEMD = "platforms/foundation-platform/infra/systemd"
 
 
 def all_jobs(documents):
-    """The host's jobs and the AWS-only ones: every job a graph-derived artifact reads."""
-    listed = documents[JOBS]
-    return [*listed["jobs"], *listed.get("aws_jobs", [])]
+    """Every job (each an AWS lane's since the host was retired, SSOT 19): every job a graph-derived artifact reads."""
+    return documents[JOBS].get("aws_jobs", [])
 
 
 def reads_only(job):
@@ -612,13 +551,12 @@ def carried_edges(job, edges):
 
 
 def aws_jobs_checked(root, documents, aws):
-    """Refuses an AWS-only job that is not one (root ADR-0623 note 2026-12-02): a field of the host's, a host unit
-    left for it, an edge the graph lacks, an id the host list also holds, or no lane of its own; and a lane with no
-    host copy (`handover: none`) whose job is not AWS-only, unless the host list holds it switched off: the release in
-    between, since the activation refuses a release that drops a job the running one has enabled (W101c 2026-12-02).
-    A lane with no host copy never has one that runs. By the end of the move every job is one."""
+    """Refuses an AWS-only job that is not one (root ADR-0623 note 2026-12-02): a field of the host's, an edge the
+    graph lacks, or no lane of its own; and a lane with no job (SSOT 19: every lane's job is in a definition's
+    aws_jobs, the host's list was deleted with the host)."""
     edges = {edge["id"] for edge in documents[GRAPH]["edges"]}
-    hosted = {job["id"] for job in documents[JOBS]["jobs"]}
+    if documents[JOBS].get("jobs"):
+        raise DefinitionError(f"{JOBS}: jobs is empty since the host was retired (SSOT 19); a job is a definition's aws_jobs")
     lanes = (aws.get("collect") or {}).get("lanes") or {}
     listed = documents[JOBS].get("aws_jobs", [])
     for job in listed:
@@ -640,11 +578,6 @@ def aws_jobs_checked(root, documents, aws):
         unknown = [edge for edge in job["pipeline_graph_edges"] if edge not in edges]
         if unknown:
             raise DefinitionError(f"{job_id}: pipeline-graph has no edge {unknown}")
-        if job_id in hosted:
-            raise DefinitionError(f"{job_id}: both a host job and an AWS-only job; one list holds it")
-        unit = root / SYSTEMD / f"foundation-{kebab(job_id)}.service"
-        if unit.exists():
-            raise DefinitionError(f"{job_id}: an AWS-only job has no host unit; remove {unit.relative_to(root).as_posix()}")
         if lanes and lanes.get(job_id, {}).get("handover") != "none":
             raise DefinitionError(f"{job_id}: an AWS-only job is the job of a lane with no host copy "
                                   "(config/aws-platform.contract.json collect.lanes, same id, handover none)")
@@ -653,11 +586,9 @@ def aws_jobs_checked(root, documents, aws):
             raise DefinitionError(f"{lane_id}: what starts a lane is its job's started_by (its definition, SSOT item 5), "
                                   "not the lane's (config/aws-platform.contract.json collect.lanes)")
     aws_only = {job.get("id") for job in listed}
-    switched_off = {job["id"] for job in documents[JOBS]["jobs"] if job.get("enabled") is False}
-    for lane_id, lane in lanes.items():
-        if lane.get("handover") == "none" and lane_id not in aws_only | switched_off:
-            raise DefinitionError(f"{lane_id}: a lane with no host copy has an AWS-only job (a definition's aws_jobs), "
-                                  "or a host job switched off for the release before it moves")
+    for lane_id in lanes:
+        if lane_id not in aws_only:
+            raise DefinitionError(f"{lane_id}: a lane's job is in a definition's aws_jobs, same id")
 
 
 CATALOG_LAKEKEEPER = "lakekeeper"
@@ -677,7 +608,7 @@ def current_tables(tables):
             if table in contracts and contracts[table].get("current_table")}
 
 
-def lakekeeper_declaration(documents, aws, job_specs=None):
+def lakekeeper_declaration(documents, aws):
     """What the Lakekeeper catalog holds, from the graph (root ADR-0624 §2, ADR-0626 §9): never a hand list.
 
     - tables: the table nodes whose definition says `catalog: lakekeeper` (their component has switched);
@@ -694,22 +625,12 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
       prefixes) and, for a lane that writes a table, the ones it reads (its read prefixes: its load plans from
       their ledger rows, ADR-0626 §4, whether or not their collector holds a grant), whose host ledger rows move
       to the AWS ledger with it (root ADR-0616 A1b, A4); and per lane that states `state: ledger` (what it has
-      done is the Bronze ledger) and runs on AWS in this release (not paused, its job not run by the host), its
+      done is the Bronze ledger) and runs (not paused), its
       write and read prefixes' sources, with or without a grant: it decides what Bronze holds from those rows, so
       they move in the release that turns its host writer off (the export refuses a source whose host writer still
       runs; W123g, coordinator 2026-12-03 (c)).
-
-    Refuses a job the host runs that touches such a table (`job_specs.runs_on_host`, the host's one answer: enabled
-    and of a class its host_scope keeps, root ADR-0625): the catalog's endpoint is private to the platform's VPC, so
-    a host job would read nothing or, through the old catalog under the new name, make a stray table and ask its
-    source's whole history again (W109e, the first switch). A job that is on but whose class the host does not run
-    (a derived Gold under `collection`) couples nothing: it moves later and reads the catalog then (coordinator
-    2026-11-29, W109f).
     """
     graph, jobs = documents[GRAPH], all_jobs(documents)
-    job_specs = job_specs or load_module("job_specs", ROOT / "platforms/foundation-platform/orchestration/dags/job_specs.py",
-                                         ROOT / "platforms/foundation-platform/orchestration/dags")
-    hosted = job_specs.runs_on_host(documents[JOBS], graph)
     nodes = {node["id"]: node for node in graph["nodes"]}
     edges = {edge["id"]: edge for edge in graph["edges"]}
     marked = [node for node in nodes.values() if node.get("catalog") == CATALOG_LAKEKEEPER]
@@ -729,17 +650,9 @@ def lakekeeper_declaration(documents, aws, job_specs=None):
             "pin": sorted({held[e["from"]] for e in carried
                            if e["from"] in held and e["to"] in baked and e["relation"] == "feeds" and not reads_only(job)}),
         }
-        # A collector's edge into a table is the lineage of the load that reads its Bronze: it opens no catalog, so
-        # only what its grants would be couples it (W121f B3: the rt.molit collector stays on the host, the provider
-        # refuses AWS addresses, while its Silver load moves).
-        touches = any(e["from"] in held or (e["to"] in held and writer) for e in carried)
-        if touches and job["id"] in hosted:
-            raise DefinitionError(f"{job['id']}: the host runs it and it touches a table of the Lakekeeper catalog, whose "
-                                  "endpoint only the AWS lanes reach; it runs there (a lane, its host job enabled false)")
         grants = {privilege: tables for privilege, tables in grants.items() if tables}
         lane = lanes_of.get(job["id"])
-        ledger_lane = (lane is not None and lane.get("state") == "ledger" and not lane.get("paused")
-                       and job["id"] not in hosted)
+        ledger_lane = lane is not None and lane.get("state") == "ledger" and not lane.get("paused")
         if lane is None or not (grants or ledger_lane):
             continue
         if grants:
@@ -835,23 +748,32 @@ def load_module(name, path, search):
         sys.path.remove(str(search))
 
 
+DEPENDENCIES_SCHEMA = "foundation-platform.orchestration_job_dependencies.v1"
+
+
+def dependency_document(documents):
+    """What each listed job reads, writes and waits on, as foundation-api's scheduled-jobs screen reads it (root
+    ADR-0188), one entry a job of the artifact's `jobs`: none since the host was retired (SSOT 19)."""
+    return {"schema_version": DEPENDENCIES_SCHEMA,
+            "generated_by": "scripts/catalog/declared_definitions.py (root ADR-0418); never edited, never committed",
+            "run_task_id": "run",
+            "jobs": [{"id": job["id"]} for job in documents[JOBS]["jobs"]]}
+
+
 def derived(root, documents, renderers_root=None):
     """The artifacts generated before root ADR-0415, from the generated sources, by their own renderers
     (those under `renderers_root`; the tree's own when None)."""
     renderers_root = renderers_root or root
-    dags = renderers_root / "platforms/foundation-platform/orchestration/dags"
     catalog = renderers_root / "scripts/catalog"
-    job_specs = load_module("job_specs", dags / "job_specs.py", dags)
     pipeline_map = load_module("render_pipeline_map", catalog / "render-pipeline-map.py", catalog)
     aws_jobs_checked(root, documents, read_json(root / AWS) if (root / AWS).is_file() else {})
     return {
         # The API example is the graph itself (render-pipeline-map.py `EXAMPLE`).
         EXAMPLE: dump(documents[GRAPH]),
-        DEPENDENCIES: job_specs.rendered_dependencies(documents[JOBS], documents[GRAPH]),
+        DEPENDENCIES: dump(dependency_document(documents)),
         MAP: pipeline_map.render(documents[GRAPH], read_json(root / ENDPOINTS)),
         LANE_INDEX: dump(lane_index(documents)),
-        LAKEKEEPER: dump(lakekeeper_declaration(documents, read_json(root / AWS) if (root / AWS).is_file() else {},
-                                                job_specs)),
+        LAKEKEEPER: dump(lakekeeper_declaration(documents, read_json(root / AWS) if (root / AWS).is_file() else {})),
         JOB_TABLES: dump(job_tables(documents)),
         PLATFORM_HOSTS: dump(platform_hosts(documents, read_json(root / CDN) if (root / CDN).is_file() else {"doors": {}})),
         LISTING_FILTERS: dump(listing_filters(read_json(root / FILTER_CATALOG))),

@@ -50,8 +50,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "orchestration" / "dags"))
+# The shared redaction of what a subprocess printed (orchestration/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "orchestration"))
 from redact import redact  # noqa: E402
 
 AREA = Path(__file__).resolve().parents[2]

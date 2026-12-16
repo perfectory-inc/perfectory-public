@@ -15,7 +15,7 @@ import sys
 import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dags"))
+sys.path.insert(0, str(PLATFORM / "orchestration"))
 sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
 import collect_lane  # noqa: E402
 import job_specs  # noqa: E402

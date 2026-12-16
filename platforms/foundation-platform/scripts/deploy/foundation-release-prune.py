@@ -7,8 +7,8 @@ it keeps, refuses and how it exits. Run from the control checkout, never from a 
 import contextlib, importlib.machinery, importlib.util, json, os, re, shutil, stat, subprocess, sys
 from pathlib import Path
 
-# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "orchestration" / "dags"))
+# The shared redaction of what a subprocess printed (orchestration/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "orchestration"))
 from redact import redact  # noqa: E402
 
 SHA = re.compile(r"[0-9a-f]{40}")

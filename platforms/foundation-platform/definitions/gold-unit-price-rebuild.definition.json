@@ -2,60 +2,6 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "gold-unit-price-rebuild",
-  "jobs": [
-    {
-      "id": "gold_unit_price_rebuild",
-      "dagster_group": "gold",
-      "scope": "changed-keys",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "Rebuild gold.unit_price (root ADR-0190) with its Spark producer (scripts/ops/gold-panel-rebuild.sh unit-price) when its inputs moved past the snapshots its current Gold recorded: the building registers at the snapshots the current building Gold was built from (pins_from), and silver.unit_official_price at its head; otherwise nothing (root ADR-0139). Only the PNUs whose inputs changed are recomputed and merged (root ADR-0180), whole when finding the change costs more than the rebuild (root ADR-0326). Its own job and asset since root ADR-0333: inside gold_panel_rebuild it shared one 160-minute limit with both panels, and on 2026-10-28 both runs timed out in it (the incremental run had 44 of its measured 44-60 minutes). Started when gold_panel_rebuild committed the building panel or joined a new price vintage, or a register Silver changed, by the asset reconciler (asset_reconcile) when an event was lost, and at 09:35 as the fallback (root ADR-0171); a committed rebuild starts the unit price bake (by_pnu_unit_price_bake). It does not join the unit prices itself: gold_panel_rebuild owns silver.unit_official_price.",
-      "systemd_service": "foundation-gold-unit-price-rebuild.service",
-      "systemd_timer": null,
-      "state_paths": [],
-      "schedule": "35 9 * * *",
-      "started_by": "inputs",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 80,
-      "memory_max": "512M",
-      "memory_measured_peak": "306M",
-      "memory_measured": "journal `memory peak` 2026-10-18..11-08, 11 runs, highest 2026-11-04 (foundation-gold-unit-price-rebuild)",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 7,
-          "p50": 40,
-          "p90": 1007,
-          "max": 1007,
-          "timeouts": 0,
-          "from": "2026-10-29T08:46:17Z",
-          "to": "2026-11-03T15:50:32Z"
-        }
-      },
-      "pool": "spark",
-      "priority_weight": 20,
-      "retries": 0,
-      "pipeline_graph_edges": [
-        "silver-building-register-title-to-gold-unit-price",
-        "silver-building-register-unit-to-gold-unit-price",
-        "silver-unit-official-price-to-gold-unit-price",
-        "gold-building-panel-to-gold-unit-price"
-      ],
-      "enabled": false,
-      "disabled_reason": "retired: replaced by the AWS lane gold_unit_price_versions_build in B5 of the Basin move (root ADR-0635 addendum, W136; the verdict is the T17 compare), which builds the unit prices into gold.unit_official_price. Its Spark table gold.unit_price stays in Basin, frozen, until the unit-price lane's bake moves to the new table with the building lane it follows (W129); this job is deleted with gold_panel_rebuild (cleanup ledger).",
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      }
-    }
-  ],
   "aws_jobs": [
     {
       "id": "gold_unit_price_versions_build",
@@ -214,14 +160,6 @@
       "description": "호 공시가격 레인의 AWS 굽기(by_pnu_unit_price_bake, run-by-pnu-bake)가 이 표의 현재 행을 PNU 묶음으로 굽는다(W129). 건물 레인이 서빙하는 건물 Gold 와 같은 대장 스냅숏으로 지은 스냅숏만 굽고, 아니면 기다린다."
     }
   ],
-  "host_memory": {
-    "gold_unit_price_rebuild": [
-      {
-        "project": "foundation-platform-compute",
-        "service": "spark"
-      }
-    ]
-  },
   "asset_checks": [
     {
       "asset": "gold-unit-price",

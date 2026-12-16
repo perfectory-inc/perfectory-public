@@ -22,7 +22,7 @@ import unittest
 from unittest import mock
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dags"))
+sys.path.insert(0, str(PLATFORM / "orchestration"))
 sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster"))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import moved_off  # noqa: E402

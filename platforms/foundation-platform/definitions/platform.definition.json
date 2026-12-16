@@ -4,177 +4,12 @@
   "artifacts": {
     "platforms/foundation-platform/orchestration/jobs.v1.json": {
       "schema_version": "foundation-platform.orchestration_jobs.v1",
-      "dag_id_prefix": "foundation_",
-      "dag_id_prefix_means": "A job's Airflow DAG id is this prefix and its id. orchestration/dags/job_specs.py names the DAGs with it, and foundation-api (GET /data-catalog/v1/scheduled-jobs, root ADR-0165) finds each job's run records in the data catalog under the flow its DAG reports as.",
-      "description": "Every scheduled data job (root ADR-0118, ADR-0122). What a job runs, as whom and with which environment is its systemd service in infra/systemd. Its time limit is time_limit_minutes here, rendered into the unit (root ADR-0270 §1). This list adds when it runs, its resource pool, the pipeline-graph edges it carries out (its lineage, read from docs/catalog/pipeline-graph.v1.json) and whether Airflow runs it yet. A job that checks data rather than moving it names no edges and sets reads_data_contracts: its inputs are the tables the data contracts cover.",
-      "pools": {
-        "spark": {
-          "slots": 1,
-          "description": "Jobs that start a Spark container (spark 20g, spark-small 2,560m) or the tile-bake containers and hold no unit cap of their own (root ADR-0605 §2): one run at a time. The 20g runs (lineage, the Gold rebuilds, the panel Gold rebuild) already took the whole pool, and the map-edit folds share one init container name, so they never overlap. Dagster's own pool of the same name (run granularity, orchestration/dagster/dagster.yaml) holds this slot for the runs it decides; the deploy sets its limit from here."
-        },
-        "duckdb": {
-          "slots": 2,
-          "description": "In-process DuckDB work in the publisher (root ADR-0599, ADR-0605 §2): the Silver refresh lanes, the FLOOR cycle, the Gold row-versions builds and the by-PNU bakes. Two runs at a time; each run's memory is its own unit's MemoryMax, admitted by its memory_claim against what the host has now (memory_claims_means), so a second run waits for memory, not for a slot, while the first one grows. A bake's spark-small step (2,560m) is its memory_claim.beside, taken while it runs. Dagster's own pool of the same name."
-        },
-        "gpu": {
-          "slots": 1,
-          "description": "The intelligence platform's document jobs (root ADR-0477 §6, ADR-0563): the text job's CPU-bound OCR and HWP printing and the fact job's rules and local model, an hour at a time. One slot: one document job on the GPU. The fact job's model memory is its memory_claim. Dagster's own pool of the same name."
-        }
-      },
-      "pools_means": "Every pool a job may name besides default_pool, with how many runs of its jobs run at once (root ADR-0605): a run takes one slot, as a Dagster pool of run granularity counts it, so a job states no slot count of its own. The slots are Dagster's own pool limits: scripts/deploy/airflow-runtime.sh sets exactly these in Dagster (orchestration/dagster/writer_gate.py ask pools, which also deletes a pool named nowhere here and reads them back) and in Airflow for the jobs it still runs, and scripts/deploy/job_units.py pool-full counts the same slots for a start outside Dagster until root ADR-0583's last PR deletes it. orchestration/dags/job_specs.py refuses a job naming any other pool. scripts/guard/every-container-has-a-memory-cap.sh adds, per pool, the largest static memory of as many of its jobs as it has slots; a job whose unit is admitted by its memory_claim adds none (root ADR-0605 §4). How long a job waits is measured, not computed: FoundationDagsterRunQueuedOverBudget fires when a run has waited in Dagster's queue, and FoundationJobQueueWaitOverBudget when a start has waited in the host's, longer than its class's queue_wait_budget_minutes; FoundationDagsterPoolLimitDrift when Dagster's limit of a pool is not its slots here. compose.orchestration.yml's AIRFLOW__CORE__PARALLELISM is at least the slots here plus one, so a default_pool job always has a slot (orchestration/tests/test_job_specs.py). A job's priority_weight is its tier in the order its pool's waiting runs start (FLOOR and the hourly Silver loads 100, the folds 50, the Silver refresh lanes 40, the panel Gold rebuild 30, the other Gold rebuilds 20, the bakes 10; 1 when absent), and job_specs.queue_weights raises it until the job is above every job of its pool that reads what it writes, from the pipeline graph's edges (root ADR-0558): a producer is never behind its consumer, and no weight is kept in step with the graph by hand. The tiers are ten apart so a chain of readers fits between two of them; lineage_stewardship names none and takes its place from the Gold rebuilds that read the code-change table it writes. Dagster's queue starts the higher dagster/priority first: class value x 1000 + that weight (job_specs.dagster_priority). retries (1 when absent) is how often a run is tried again after a failure. A takes_turns job starts at most once between scheduled starts of every job in its pool that cannot run beside it (scripts/ops/start-scheduled-job.sh); only a one-slot pool keeps two jobs apart, so since root ADR-0605 no job takes turns (the serving bake runs in the two-slot duckdb pool), and the mechanism goes with the host path in root ADR-0583's last PR.",
-      "priority_classes": {
-        "publish": {
-          "value": 1000,
-          "description": "What users read now and is going stale: a served by-PNU lane's bakes, and the Gold rebuilds those bakes wait on, which take this class from them (`priority_class_from`, root ADR-0439). A waiting claim of this class holds back every start of a lower class that would leave it no room, and makes a running backfill yield at its next step boundary.",
-          "queue_wait_budget_minutes": 120
-        },
-        "first_publish": {
-          "value": 500,
-          "description": "A by-PNU lane's first publish (the lane cut-over runner): what users will read next, below refreshing what they read now (root ADR-0439; 2026-11-07 07:42Z..09:00Z and from 09:12Z two cut-overs held the spark pool while the parcel lane served a 193-hour-old manifest, and the panel Gold rebuild that would refresh it could not start). It holds back every start of a lower class, as `publish` does.",
-          "queue_wait_budget_minutes": 360
-        },
-        "default": {
-          "value": 100,
-          "description": "Every job that names no class: the collectors, Silver loads, Gold rebuilds, folds and checks. It waits for capacity like any other; it is neither held for nor yielded to by its own class.",
-          "queue_wait_budget_minutes": 360
-        },
-        "backfill": {
-          "value": 10,
-          "yields_at_step_boundary": true,
-          "description": "Long, resumable background work whose each step is committed as it goes: it starts only on capacity no higher claim waits for, and while it runs it ends at its next step boundary as soon as a higher claim waits for its slots (`foundation-job-outcome waiting yielded ...`); its next start resumes at the step after the last one committed.",
-          "queue_wait_budget_minutes": 1440
-        }
-      },
-      "priority_classes_means": "Who gets the spark pool first when work waits for it (root ADR-0435; Kubernetes PriorityClass, Slurm QOS, Dagster run-queue priority): a job's priority_class, `default` when absent, or a capacity claimant's. Capacity, not the clock, decides when work starts: there is no time of day that refuses a start. A claim is a file in the host's capacity queue (/var/lib/foundation-run-now/capacity, root's) naming the claimant and the systemd unit it runs in; it counts only while that unit runs, so a crash leaves no reservation behind. scripts/deploy/job_units.py pool-full holds back a start (whoever started it) that would leave a live claim of a higher class no room in its pool, and job_units.py preempted tells a running job of a class that yields at a step boundary that a higher claim waits for its slots. A job's priority_weight still orders Airflow's own queue among the tasks waiting for the same pool; the class orders the host's. 2026-11-06 00:37Z: the parcel-ownership cut-over waited 45 minutes for the unit-price backfill and failed, then at 03:46Z a clock window refused it.",
-      "queue_aging": {
-        "points_per_hour": 100,
-        "max_points": 900
-      },
-      "queue_aging_means": "The host's start queue (root ADR-0462; Slurm's multifactor age factor, Dagster's run queue): a start its pool refused is recorded under /var/lib/foundation-jobs/queue (the scheduler account's, 0755, made with it by foundation-release.sh install_scheduler_access; scripts/deploy/job_units.py queue, by the scheduler's runner start-scheduled-job.sh) with since when it waits and how many times it was refused, and the asset reconciler starts it again (`requeues_refused_starts_in`) once its pool has room, after a backoff of five minutes doubling to an hour; its next start takes it off (job_units.py dequeue) and appends its wait to the queue's history.jsonl. While it waits its priority rises by points_per_hour for every hour, up to max_points, and so does a capacity claim's from when it was queued; at equal priority what was queued first goes first. A `default` start refused at 07:00 ties a `first_publish` claim after four hours, and goes first since every claim is queued anew before each Spark step; after nine it ties `publish`. Each class's queue_wait_budget_minutes is how long a start of it may wait before FoundationJobQueueWaitOverBudget alerts (the reconciler's foundation_job_queue_wait_seconds against foundation_job_queue_wait_budget_seconds). 2026-11-09 07:00Z: the ten first Silver loads were refused behind a lane cut-over's claim held through a latency step, nothing recorded them, and their next try was the next day's 07:00Z.",
-      "capacity_claimants": {
-        "by_pnu_lane_cutover": {
-          "pool": "spark",
-          "priority_class": "first_publish",
-          "unit": "foundation-by-pnu-lane-cutover-g*.service",
-          "work_units": [
-            "foundation-*-pack-bake-g*.service",
-            "foundation-gold-panel-rebuild-unconditional.service"
-          ],
-          "description": "The by-PNU lane cut-over runner (scripts/ops/by-pnu-lane-cutover.sh, root ADR-0190, ADR-0435): its Gold steps want the spark pool's one slot, and it is not an Airflow task, so it claims the pool for the whole run and waits for capacity instead of for a clock."
-        }
-      },
-      "capacity_claimants_means": "Work outside the job list that takes pool slots and claims them through the capacity queue (root ADR-0435): its pool (a live claim holds one of its slots, as one run does), its priority class, the unit pattern a live claim's unit must match, and work_units: the units its Spark steps run in, which with the pool's jobs are the work a live claim holds the pool for (root ADR-0462: the asset reconciler counts them under each live claim, and FoundationCapacityClaimHeldWithoutSpark fires when none runs). job_units.py claim refuses a claimant not named here.",
-      "memory_claims": {
-        "keep_available": "6g",
-        "static_reserve": {
-          "gpu": "1280m",
-          "spark": "20480m"
-        }
-      },
-      "memory_claims_means": "Memory a job's run takes that no pool slot stands for (root ADR-0563; Borg's reclaimed resources, Kubernetes' requests under limits): a job states memory_claim.units, the systemd units whose MemoryMax its run may fill (the local model runtime's weights), and scripts/deploy/job_units.py pool-full, the one admission every start and the reconciler ask, refuses it while the host's MemAvailable less what those units may still take is under keep_available; the refused start is queued and aged as one its pool refused (queue_aging_means), and its next schedule period tries again. It is admitted against what the host has now, not against the caps of everything that could run: the slots of a pool bound the caps (pools_means), and by caps a 24G model fits beside nothing, which is why the fact job claimed every spark slot and on 2026-11-13 waited 24,600 s for an empty pool while 30 GiB or more was available for 95% of the week. keep_available is what stays free after the claim: the spark-small sessions of the claiming job and of the text job (2,560m each) and a gigabyte. A claimed unit is batch class, so if the standing services later grow into their caps the kernel reclaims the model's mapped pages and then kills it first, and the job reads its documents again. tools/host-memory-budget.contract.json scheduled_jobs.memory_claims holds the measured availability the guard holds each claim to; A claim is admitted against MemAvailable less what every running claimed unit may still take, its own and every other claim's, so two claims started one after the other never count the same memory and a claim may be in a pool of more than one slot (root ADR-0605 §3). It also takes what each running claimant work unit may still take (capacity_claimants work_units: a cut-over's transient pack bakes), each running claimer's side container (memory_claim.beside, a bake's spark-small) and its own, and, while another claim runs, static_reserve: what the static pools can hold together (the host memory guard holds it to at least that), so two claims together never count on the OOM killer to make room for a Spark start. Ours and temporary: it goes when the duckdb pool fits the static room by its caps (root ADR-0605 §3).",
-      "time_limit_minutes_means": "How long one run may run, in minutes: the one number for it (root ADR-0270 §1). The crate foundation-jobs renders it into the TimeoutStartSec= line of the job's systemd unit (`cargo run -p foundation-jobs -- generate`) and its test refuses a unit that says anything else, and jobs that share a unit with different limits. The scheduler's limit for one start is time_limit_minutes + stop_grace_minutes (see stop_grace_minutes_means).",
-      "memory_max_means": "The job's unit's memory, stated once, beside time_limit_minutes (root ADR-0574 §8): memory_max (the hard cap, sized from the measured peak with headroom, ADR-0455), memory_measured (where that peak comes from, or why there is none yet), and optionally memory_measured_peak and memory_headroom_why. The declared-definitions generator writes it as the unit's systemd_units entry (class batch) and scripts/ci/unit_memory.py renders MemoryHigh, MemoryMax and OOMScoreAdjust from it. The jobs of one template's instances may state different memory and time limits: the template holds the largest of each, and an instance that holds less gets its own drop-ins, <instance>.service.d/50-memory.conf and 50-time-limit.conf, generated and checked like the unit lines, never written by hand. A unit a job runs is not declared in systemd_units.unit_files as well.",
-      "per_run_cap_means": "Root ADR-0386 (ADR-0299 H-cap, ADR-0300 P1): what bounds one run of the job, in one vocabulary for every job, and the measured run times that show the bound fits time_limit_minutes. unit: what one run does a bounded number of (request, download, object), or run when the job has no item loop and its whole run is the bound. limits: where each per-run count lives, as <file under platforms/foundation-platform>#<JSON pointer> into the source contract that the job reads (per_run_limit, max_objects, max_requests_per_run, max_downloads_per_run: the contracts keep their own names, this list says which are the per-run caps); empty for run. deadline: the pointer to the seconds after which the run starts no new item (run_time_budget_seconds), or null. measured_run_seconds: systemd's own journal of the unit, start to end, every run counted (failed ones too), from scripts/ops/job-run-times.py; from is the first run counted (the journal's start, or the merge named in from_change), to is when it was measured. A job fits when no measured run timed out and the longest took at most 90% of time_limit_minutes (the share #988 left rt-molit's Silver load: 1,800 s budget + 206 s object + 120 s of 2,400 s), and, when the deadline's contract section measures its items (measured_object_seconds, run_start_seconds), run_start_seconds + max_objects x p90 <= deadline and deadline + max + 120 < time_limit_minutes x 60. A job that does not fit says so in open_exception (why, tracked_by) and shows on the roadmap; a job that fits must not carry one. A job never run states measured_run_seconds null: off, with unmeasured_reason; or on for its first run (root ADR-0457), with first_run (estimate_seconds, computed from measured neighbours and at most 90% of time_limit_minutes; estimated_from, what it is computed from), commits as_it_goes and retries 0, so that run is bounded by its unit's own time limit and MemoryMax (root ADR-0455), loses at most the item in flight if stopped, and is not started again at once; the pull request that records its measured runs drops first_run. orchestration/tests/test_per_run_cap.py refuses anything else: the onbid collector timed out for four days and committed nothing (2026-10-22..26), and the rt-molit Silver load was killed at 40 minutes every hour (2026-10-30, #988).",
-      "stop_grace_minutes_means": "How much longer than time_limit_minutes the scheduler gives one start, in minutes: for the unit to stop and clean up (its TimeoutStopSec) and for the outcome to come back. One start's limit is time_limit_minutes + stop_grace_minutes, and every reader adds the two: the DAG's execution_timeout and SSH timeout and the starvation bound (orchestration/dags/job_specs.py scheduler_timeout_minutes), the deploy's wait for a started-once job (scripts/deploy/foundation-deploy.sh), and when the operations map calls a job late (foundation-api data_catalog/operations.rs). The crate foundation-jobs refuses a grace not longer than the unit's TimeoutStopSec (root ADR-0270 §1). It replaced timeout_minutes, which stated the sum by hand.",
-      "wait_limit_minutes_means": "How long one scheduled start may wait for the host before its run begins, in minutes (root ADR-0270 §2b, deploy D4): for a release build to finish or for its pool to have room. A start that is still blocked then runs nothing and says so. 0: it never waits. The rule here: a daily default_pool job waits up to 60 minutes (a release build took 2,590 s, measured 2026-10-03 in tools/release-build.contract.json); a job due every hour or half hour waits 0, since its next period is its retry; a spark-pool job waits 0, because a waiting start holds its pool slots and the folds' starvation bound (job_specs) has no room for it (root ADR-0605 removed that bound; the limit stays) — one due during a build is deferred and started by the deploy, until the build leaves the host (root ADR-0276). The scheduler's limit for one start is this plus time_limit_minutes plus stop_grace_minutes (orchestration/dags/job_specs.py scheduler_timeout_minutes); a start the deploy makes directly does not wait and takes the run's limit alone (run_limit_minutes).",
-      "state_paths_means": "Where a job writes and keeps state across runs, as absolute paths (root ADR-0266). The crate foundation-jobs renders them into the ReadWritePaths= line of the job's ProtectSystem=strict systemd unit and its test refuses a unit that says anything else, and jobs that share a unit with other paths (root ADR-0270 §1). orchestration/dags/job_specs.py refuses a job script whose state root comes from an EnvironmentFile or defaults outside these paths.",
-      "state_directories_means": "Every directory the host makes for the jobs, with its mode and owner (account and group of that name; foundation-platform when not stated) (root ADR-0270 §1). The crate foundation-jobs renders them into infra/tmpfiles/foundation-job-state.conf (not infra/host/tmpfiles.d, the retention rules the release cleans with), and the release applies it (systemd-tmpfiles --create) as soon as current switches, before migrate mounts anything, and again in timers: a path a unit or container uses exists with its owner before its first use (the 2026-10-15 class, #625). Each job state path is one of these or is named in state_paths_not_created_here; each of these is a job state path or lies under one. The lakehouse workspaces are 0777: the Spark container (uid 185) writes them. silver-refresh is 2770 so its lanes share the group. No job writes /var/lib/foundation-platform/lakehouse-ivy: every Spark run mounts its release's frozen jars read-only as its Ivy cache (root ADR-0134), so that path is no state path and the release no longer makes it (2026-10-18; the folder is left on the host).",
-      "commits_means": "When a run commits what it writes (root ADR-0301, ADR-0308). at_end: one commit when the run finishes, so a run stopped midway loses all its work (the onbid collector, 2026-10-26: a timed-out run committed nothing); such a job is never interruptible. as_it_goes: it commits file by file, table by table or pack by pack, or writes nothing a stop could lose, so a stopped run loses at most the unit in progress and its next run continues. Every job states it, so a new collector cannot reach production without saying which; orchestration/tests/test_job_specs.py refuses a job that does not, and an at_end job that is interruptible. On AWS a load whose job commits as it goes runs on Fargate Spot and one that commits at the end on demand (collect_lane.run_tags, W136): orchestration/tests/test_aws_run_capacity.py refuses an as_it_goes load nothing shows to resume.",
-      "scope_means": "What one run of the job processes when it has work (root ADR-0314): `changed-keys` only the keys whose content changed since the run before; `new-objects` only the source objects no earlier run recorded; `skip-if-unchanged` one indivisible input (a file, a release, a round, a table snapshot), and nothing when it is unchanged; `full` everything on every run, an exception that states full_reason (why), full_cost (what it measurably costs, dated) and full_tracked_by (the change that makes it partial, or why full is the right unit). scripts/guard/every-job-declares-its-scope.sh refuses a job without a scope, a full job without those three, and a full job tools/ci/full-scope-jobs.baseline.json does not list; that list only shrinks.",
-      "interruptible_means": "Whether a deploy may stop this job mid-run instead of waiting for it to finish (root ADR-0301). true: the job is append-only/resumable and a partial run is safe (a bake, rebuild, silver load, map-edit fold, boundary release, lakehouse maintenance, lineage, or a per-file-commit source sweep), so a deploy whose release holds it stops it at step 0, records it as owed a run and starts it when it gives the schedule back (root ADR-0308). false: stopping loses a run or leaves a half-written canonical result, so the deploy waits for it; every job whose `commits` is at_end is one (the collectors that commit at the end; they are short), and a few others. Every job states it; orchestration/tests/test_job_specs.py refuses a job that does not.",
-      "state_directories": [
-        {
-          "path": "/var/lib/foundation-platform/map-edit-fold",
-          "mode": "0755"
-        },
-        {
-          "path": "/var/lib/foundation-platform/map-edit-fold/lakehouse",
-          "mode": "0777"
-        },
-        {
-          "path": "/var/lib/foundation-jobs/metrics",
-          "mode": "0755",
-          "written_by": "the scheduled jobs' own Prometheus textfiles, each job one <name>.prom it replaces whole (root ADR-0330 §4); node-exporter reads the directory beside the deploy's (root ADR-0321 §5)"
-        },
-        {
-          "path": "/var/lib/foundation-jobs/switches",
-          "mode": "0755",
-          "owner": "foundation-api",
-          "written_by": "foundation-api, the operator switches (root ADR-0282 §3); the gate and the runner only read them"
-        },
-        {
-          "path": "/var/lib/foundation-jobs/switches/run-now.d",
-          "mode": "0755",
-          "owner": "foundation-api",
-          "written_by": "nobody since W130e (foundation-api runs in the AWS staff task, its run-now a ledger row); the gate still reads it until start-scheduled-job.sh goes (W136 S5)"
-        },
-        {
-          "path": "/var/lib/foundation-jobs/switches/cutover.d",
-          "mode": "0755",
-          "owner": "foundation-api",
-          "written_by": "nobody since W130e (foundation-api runs in the AWS staff task); the operator script still checks it until the by-PNU cut-over retires with the takeover check"
-        },
-        {
-          "path": "/var/lib/foundation-jobs/switches/full.d",
-          "mode": "0755",
-          "owner": "foundation-api",
-          "written_by": "foundation-api, the full bakes an operator approved (root ADR-0433 §5); the lane's by-PNU bake reads it and uses each once"
-        },
-        {
-          "path": "/var/lib/foundation-jobs/releases",
-          "mode": "0755",
-          "written_by": "the run-now dispatcher, the operator script and the cut-over runner, one progress line at a time per approved cut-over (root ADR-0433 §6; scripts/ops/release-progress.py); foundation-api reads it, mounted read-only"
-        },
-        {
-          "path": "/var/lib/foundation-platform/parcel-editions",
-          "mode": "0755"
-        },
-        {
-          "path": "/data/foundation-platform/by-pnu-bake",
-          "mode": "0755"
-        },
-        {
-          "path": "/data/foundation-platform/intelligence-documents",
-          "mode": "0755"
-        },
-        {
-          "path": "/data/foundation-platform/tile-bake",
-          "mode": "0755"
-        },
-        {
-          "path": "/var/lib/foundation-platform/asset-reconcile",
-          "mode": "0755"
-        },
-        {
-          "path": "/var/lib/foundation-platform/media-reconcile",
-          "mode": "0755"
-        }
-      ],
-      "state_paths_not_created_here": {},
-      "enabled_means": "Airflow starts the job's service on the schedule here; its systemd timer is gone from infra/systemd and the release retires it from the host (ADR-0122 §4). A job runs in exactly one of the two places.",
-      "enabled_since_means": "When the job was switched on, UTC (root ADR-0239): every enabled job states it and a disabled job does not. A scheduled start before it is not a start the job missed, so the operations map never calls a job late for a slot from before it was on. The pull request that switches a job on sets it to the time it is merged; job_specs.py refuses an enabled job without it.",
-      "check_service_means": "A systemd service that only decides whether the job has work, and a run of it takes no pool slot (root ADR-0277). When a job names one, its DAG runs it first in default_pool as task `check`, through the same host command (`<job> check`, scripts/ops/start-scheduled-job.sh); its last line `foundation-job-check unchanged` skips the run, so a run with nothing to do never waits for its pool. Any other answer, or none, starts the run, which decides again for itself: the check only saves the wait. foundation-release.sh timers grants the scheduler the service as it grants the job's, and every job service's release admission applies to it.",
-      "started_by_means": "What starts a job (root ADR-0171). `schedule`: Airflow starts it at its schedule. `inputs`: Airflow starts it as soon as a run of another job reports that it changed one of the job's inputs (the pipeline-graph nodes its edges start from), and at its schedule as well, the fallback for what no event announces: a hand load, a run outside Airflow, a run while its DAG was paused, a failed or deferred run. Each input and output is an Airflow asset named by its data catalog dataset; which job feeds which is read from the edges here, never written down a second time. A run says whether it changed its outputs with a last line `foundation-job-outcome changed|unchanged`; only `unchanged` withholds its output events, so a job that does not say counts as changed. orchestration/dags/job_specs.py refuses an `inputs` job no listed job feeds, an enabled one whose feeders are all off, one that writes its own input, and jobs that start each other in a circle.",
-      "jobs": null,
-      "reconciles_means": "The jobs the asset reconciler starts by state rather than by event (root ADR-0333 §7, Kubernetes controllers and Dagster declarative automation are level-triggered the same way). Each named job is an `inputs` job that makes exactly one asset (one the list keeps off it skips, as it skips one the host_scope leaves out: each such job is kept off with its disabled_reason, root ADR-0625 2026-12-10) (one output node of the pipeline graph): a Gold table, whose read versions are the source pins its commits record, or a by-PNU lane's section packs, whose read version is the Gold snapshot the lane's last run left served (by-pnu-serving-bake.sh appends it to the lane's reads.jsonl, and a failed run's failure); or a by-PNU bake whose every output is a lane's serving, each lane its own asset (by_pnu_serving_bake, until its lanes are jobs of their own). A job naming `reconciles` carries no pipeline-graph edges: it reads the inputs and outputs of the jobs it reconciles. orchestration/dags/job_specs.py refuses any other shape; scripts/ops/asset_reconcile.py and the reconciler's DAG read this list and nothing else.",
-      "requeues_refused_starts_in_means": "The pools whose refused starts the reconciler starts again from the host's start queue (root ADR-0462, queue_aging_means): every enabled job of those pools that Airflow starts, besides the jobs it reconciles. Only the reconciler names it (orchestration/dags/job_specs.py requeued); its owed line for a queued job is keyed by the job's refusals, so each retry starts once.",
-      "started_once_after_deploy_means": "The release deploy (scripts/deploy/foundation-deploy.sh, root ADR-0159) starts the job once under the new release, after the switch and before the DAGs are unpaused; a failed run alerts through the unit's own OnFailure and the DAGs are unpaused regardless (root ADR-0173). It marks the jobs short enough to run inside a deploy; the long jobs are left to their schedule (the daily source sweep since root ADR-0172 lets it fetch everything it lacks, which can take hours).",
-      "capabilities_means": "What a job's release can do that another command checks before relying on it. by_pnu_serving_bake's by_pnu_kind_section_pack_patches says the bake patches a kind lane's section packs once its manifest names them (root ADR-0147, ADR-0160); publish-building-by-pnu-section-packs refuses an object lane's first pack publish unless the installed release's job declares the capability its gateway contract names (config/r2-connections.contract.json, section_packs.scheduled_bake). The parcel, building and unit price lanes passed that gate long ago and bake on AWS (by_pnu_parcel_bake, by_pnu_building_bake, by_pnu_unit_price_bake, W129): an AWS-only job states no capability, and a lane that serves packs never meets the gate again.",
-      "disabled_reason_means": "A job may be listed before Airflow runs it: enabled false, no systemd timer, and disabled_reason says why it is off and what turns it on. The host refuses to start a job that is not enabled (scripts/ops/start-scheduled-job.sh), so a listed but disabled job runs nowhere until a deploy switches it on.",
-      "serving_surfaces_without_a_job_means": "Every pipeline-graph serving surface whose surface_kind is r2_baked_documents or tiles is produced by a job in this list (a job edge ends at it), or is named here with the reason it has none yet. orchestration/tests/test_job_specs.py refuses a baked surface with neither, and an entry here that is stale (the surface has a job, or is not a baked surface).",
-      "serving_surfaces_without_a_job": [],
-      "observers_means": "Schedulers that watch these jobs and run none of them (root ADR-0333 stage 0). `dagster`: Dagster with dagster-airlift in its \"observe\" step. Its assets and their mapping to each job's publish_outputs task are generated from this list and the pipeline graph (orchestration/dagster/observe_assets.py), so it materializes exactly what Airflow records events for (orchestration/tests/test_dagster_observe.py replays a recorded production day). When `enabled` is true, scripts/deploy/airflow-runtime.sh, which the deploy runs, turns on compose.orchestration.yml's `dagster-observe` profile, makes the instance's own database and role in airflow-db and its Airflow Viewer account, and restarts it on each release; when false, it stops and removes those two containers and leaves the database. Moving a job's execution to Dagster is a later, per-lane change, not this switch.",
-      "observers": {
-        "dagster": {
-          "enabled": true,
-          "decision": "docs/adr/0333-gold-tables-and-serving-lanes-are-partitioned-assets-materialized-by-upstream-partition-changes.md",
-          "ui": "http://127.0.0.1:19085"
-        }
-      },
-      "host_scope_means": "What this host runs (root ADR-0625): `all`, or `collection`, the jobs whose runs lose source data for good when they stop and the jobs those runs need. A job's class is computed from this list and the pipeline graph (orchestration/dags/job_specs.py host_classes), never written per job: `collection` is a job of the collect group; `collection_support` writes a node a collection job reads, lands Bronze itself (writes a source group), or reconciles the host's jobs (the reconciler folds every job's outcome ledger into the collectors' pages, root ADR-0480, ADR-0614); `service` drains a Postgres record no job writes (the outbox every Bronze landing writes, the audit chain); `derived` is everything else, which Bronze lets any host make again. A job runs on this host when it is enabled and its class is kept (job_specs.runs_on_host): the forced command (scripts/ops/start-scheduled-job.sh) refuses any other, the scheduler's sudoers name no other, Dagster holds no sensor of any other, the deploy neither starts nor unpauses any other and stops one that runs, the Airflow DAGs of the others stay paused, and the reconciler judges, reconciles and reports serving freshness only for the jobs that run here. Under `collection` the release also leaves the by-PNU controller and probes off and stops (never removes) the query engine and the data catalog (scripts/deploy/foundation-release.sh). 2026-11-27: the owner moves everything but AI off ai-server; collection stays until each lane's AWS copy is verified.",
-      "host_scope": "collection",
-      "dagster_stage_means": "Which orchestrator decides when a job runs and which runs it (root ADR-0431), absent meaning `airflow`. `airflow`: Airflow decides and runs, as it always has. `shadow`: Airflow still decides and runs; Dagster, observing those runs (observers.dagster), decides beside it by its own rules (the job's schedule, the materializations of its inputs) and its `dual_run_matches_airflow` check on the job's DAG asset compares the two decisions after every Airflow run (orchestration/dagster/dual_run.py). `proxied`: Airflow decides (the DAG, its schedule and pool stay) and its `run` task, dagster-airlift's proxied task in the release's Airflow image (orchestration/airflow/Dockerfile), launches the job's own Dagster job `foundation_job__<id>` (orchestration/dagster/run_jobs.py), which runs the job's systemd unit through the same forced command with the scheduler's key and logs its outputs' materializations; the run's outcome comes back to Airflow as a run tag, and Dagster's decisions are still compared. `dagster`: Dagster decides and runs, Airflow builds no DAG for the job. orchestration/dags/job_specs.py refuses a stage nothing implements yet, a switched-off job past `airflow`, a job past `shadow` while observers.dagster is off, a `dagster` job feeding an inputs-started job that is not `dagster` (downstream families move first), and a reconciler in a stage from which it cannot start the jobs it finds owed a run (root ADR-0565: `proxied` before the first of them is `dagster`, `dagster` after the last). Everything that reaches a `dagster` job reaches it through Dagster: the deploy stops and starts its sensor and launches its Dagster job, an operator's run-now launches it too (scripts/deploy/job_orchestrator.py).",
-      "expected_outcome_means": "What a job is expected to produce, beside whether its unit succeeded (root ADR-0480). Every job is held to `done`: a run or check that ended `changed` or `unchanged` within one schedule period plus its time and wait limits and an hour (or `done_within_hours`, when longer), so a job that only waits, is skipped, is refused its pool, fails or is never started is reported. `changes_within_hours` is how long it may go without a run that ended `changed`, with its `basis` (the provider's release cadence of docs/catalog/public-source-endpoint-catalog.v1.json and what was measured); null names why no change is owed (`no_change_bound_reason`). The scheduler's runner appends every outcome it says to the outcome ledger (scripts/deploy/job_units.py OUTCOMES); the asset reconciler compares it with these bounds (scripts/ops/job_outcomes.py, job-outcomes.prom) and the foundation-job-outcomes rules call the job's owner with its runbook. orchestration/tests/test_job_outcomes.py refuses a job without it."
+      "description": "Every data job (root ADR-0118; SSOT 19, 2026-12-16): each is an AWS lane's job (aws_jobs), run by the AWS Dagster code location (orchestration/dagster/aws), with the pipeline-graph edges it carries out (its lineage, read from docs/catalog/pipeline-graph.v1.json). Where and how a lane runs (its task, image, schedule, inputs) is config/aws-platform.contract.json collect.lanes; this list holds what the job is. The host's job list, its Airflow DAGs, host Dagster and systemd units were deleted with the host (SSOT 19).",
+      "commits_means": "When a run commits what it writes (root ADR-0301, ADR-0308). at_end: one commit when the run finishes, so a run stopped midway loses all its work. as_it_goes: it commits file by file, table by table or pack by pack, or writes nothing a stop could lose, so a stopped run loses at most the unit in progress and its next run continues. nothing (or absent): the job only reads, the start of each edge it carries. A load whose job commits as it goes runs on Fargate Spot and one that commits at the end on demand (collect_lane.run_tags, W136): orchestration/tests/test_aws_run_capacity.py refuses an as_it_goes load nothing shows to resume.",
+      "disk_max_means": "The most its DuckDB stage holds on the task's disk (root ADR-0622): the stage opens only where that fits.",
+      "expected_outcome_means": "What a job is expected to produce, beside whether its unit succeeded (root ADR-0480). Every job is held to `done`: a run or check that ended `changed` or `unchanged` within one schedule period plus its time and wait limits and an hour (or `done_within_hours`, when longer), so a job that only waits, is skipped, is refused its pool, fails or is never started is reported. `changes_within_hours` is how long it may go without a run that ended `changed`, with its `basis` (the provider's release cadence of docs/catalog/public-source-endpoint-catalog.v1.json and what was measured); null names why no change is owed (`no_change_bound_reason`). The scheduler's runner appends every outcome it says to the outcome ledger (scripts/deploy/job_units.py OUTCOMES); the asset reconciler compares it with these bounds (scripts/ops/job_outcomes.py, job-outcomes.prom) and the foundation-job-outcomes rules call the job's owner with its runbook. orchestration/tests/test_job_outcomes.py refuses a job without it.",
+      "jobs_means": "Empty since the host was retired (SSOT 19): no job runs on a host. Kept as an empty list for foundation-api's scheduled-jobs screen (GET /data-catalog/v1/scheduled-jobs), which reads it.",
+      "jobs": []
     },
     "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json": {
       "schema_version": 2,
@@ -1614,17 +1449,6 @@
     }
   },
   "order": {
-    "jobs": [
-      "map_edit_fold_admin",
-      "map_edit_fold_complex",
-      "parcel_edition_readiness",
-      "shape_ledger_check",
-      "gold_panel_rebuild",
-      "gold_unit_price_rebuild",
-      "parcel_served_gold",
-      "by_pnu_serving_bake",
-      "asset_reconcile"
-    ],
     "nodes": [
       "gold-building-panel",
       "gold-unit-price",
@@ -1876,8 +1700,6 @@
       "silver-administrative-boundary-to-gold-administrative-boundary-served",
       "silver-map-edit-ledger-to-gold-administrative-boundary-served",
       "gold-administrative-boundary-served-to-admin-tiles",
-      "silver-parcel-boundary-to-gold-parcel-boundary-served",
-      "silver-parcel-boundary-to-parcel-edition-readiness",
       "gold-parcel-boundary-served-to-parcel-tiles",
       "source-mois-standard-code-to-silver-legal-dong-code",
       "source-data-go-kr-onbid-to-silver-onbid-real-estate-item",
@@ -1942,13 +1764,6 @@
       "parcel-energy",
       "parcel-demolitions",
       "unit-price"
-    ],
-    "host_memory": [
-      "gold_panel_rebuild",
-      "gold_unit_price_rebuild",
-      "parcel_served_gold",
-      "map_edit_fold_admin",
-      "map_edit_fold_complex"
     ],
     "subjects": [
       "foundation-platform.parcel_public_auction_by_pnu",

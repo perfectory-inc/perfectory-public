@@ -69,8 +69,8 @@ grep -E 'foundation_job_outcome_(met|expected)_seconds' /var/lib/foundation-jobs
 
 ```sh
 # 작업이 닿는 파일과 지금 버전 (읽기만)
-python3 /opt/foundation-platform/current/orchestration/dags/job_code_version.py <job id> --files
-python3 /opt/foundation-platform/current/orchestration/dags/job_code_version.py <job id>
+python3 /opt/foundation-platform/current/orchestration/dagster/aws/job_code_version.py <job id> --files
+python3 /opt/foundation-platform/current/orchestration/dagster/aws/job_code_version.py <job id>
 ```
 
 ## 기대를 바꿀 때

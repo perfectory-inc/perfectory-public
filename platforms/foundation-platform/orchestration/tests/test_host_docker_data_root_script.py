@@ -17,7 +17,7 @@ import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = PLATFORM / "scripts/ops/host-docker-data-root.sh"
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dags"))
+sys.path.insert(0, str(PLATFORM / "orchestration"))
 from job_specs import unpause_order  # noqa: E402
 
 # An enabled job's DAG, read from the registry as the script reads it: a hand-named one went stale when B3 turned

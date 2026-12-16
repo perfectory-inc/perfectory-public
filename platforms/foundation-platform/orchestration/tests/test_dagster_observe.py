@@ -28,7 +28,7 @@ import unittest
 from collections import defaultdict
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PLATFORM / "orchestration" / "dags"))
+sys.path.insert(0, str(PLATFORM / "orchestration"))
 sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster"))
 
 import job_specs  # noqa: E402

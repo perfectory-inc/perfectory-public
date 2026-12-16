@@ -2,59 +2,6 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "parcel-edition-readiness",
-  "jobs": [
-    {
-      "id": "parcel_edition_readiness",
-      "dagster_group": "operations",
-      "scope": "skip-if-unchanged",
-      "interruptible": false,
-      "commits": "at_end",
-      "description": "Whether each cadastral edition the source contract holds is all there (root ADR-0291 §2, ADR-0379, ADR-0380): source measured and not re-uploaded, Silver within the row-loss bound of the served edition, rehearsal Gold and bake passed. Reads only Trino's partition metadata of silver.parcel_boundary, the edition collection's newest provider inventory and the tile bake journal, judges only the editions whose inputs moved since the last run, and writes the report foundation-api serves to the operator console. Hourly (root ADR-0490 §7): it is also the edition controller, which promotes a ready edition and rolls back a promotion whose first publish a lockstep lane's change-set gate refused, so a broken promotion is served at most an hour.",
-      "systemd_service": "foundation-parcel-edition-readiness.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/var/lib/foundation-platform/parcel-editions",
-        "/var/lib/foundation-jobs/metrics"
-      ],
-      "schedule": "10 * * * *",
-      "started_by": "schedule",
-      "stop_grace_minutes": 2,
-      "wait_limit_minutes": 30,
-      "time_limit_minutes": 10,
-      "memory_max": "1G",
-      "memory_measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as a shell cycle over the control API and Trino; runs logged CPU only; systemd logs the peak of every run under this cap",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 5,
-          "p50": 1,
-          "p90": 1,
-          "max": 1,
-          "timeouts": 0,
-          "from": "2026-11-04T02:28:59Z",
-          "to": "2026-11-05T02:34:05Z"
-        }
-      },
-      "pool": "default_pool",
-      "retries": 1,
-      "pipeline_graph_edges": [
-        "silver-parcel-boundary-to-parcel-edition-readiness"
-      ],
-      "enabled": false,
-      "disabled_reason": "AWS lane pending, owner W130c (coordinator 2026-12-10, msg_c1207a4f4874): host_scope=collection took this derived job off the host and no AWS lane runs it yet, so it runs nowhere until its lane lands; that PR turns it on (collect_lane.runs_nowhere).",
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "started_once_after_deploy": false,
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      }
-    }
-  ],
   "assets": [
     {
       "id": "parcel-edition-readiness",
@@ -68,18 +15,6 @@
         "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_edition_readiness.py"
       ],
       "surface_kind": "quality_gate"
-    }
-  ],
-  "dependencies": [
-    {
-      "from": "silver-parcel-boundary",
-      "to": "parcel-edition-readiness",
-      "relation": "validates",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/scripts/ops/parcel-edition-readiness.sh"
-      ],
-      "description": "판마다 행 수를 표의 파티션 메타데이터로만 잰다(데이터 파일을 읽지 않는다). 입력이 바뀐 판만 다시 판정한다."
     }
   ]
 }

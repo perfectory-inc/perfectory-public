@@ -35,8 +35,8 @@ import sys
 from pathlib import Path
 
 AREA = "platforms/foundation-platform"
-# The shared redaction of what a subprocess printed (orchestration/dags/redact.py, W130).
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / AREA / "orchestration" / "dags"))
+# The shared redaction of what a subprocess printed (orchestration/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / AREA / "orchestration"))
 from redact import redact  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import change_scope  # noqa: E402

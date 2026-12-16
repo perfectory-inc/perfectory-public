@@ -167,7 +167,7 @@ build_source() {
   cp "${repo_root}/scripts/deploy/runtime_secrets.py" "${dir}/scripts/deploy/"
   # runtime_secrets.py imports the shared redaction of a subprocess's output (W130); every release carries it.
   mkdir -p "${dir}/orchestration/dags"
-  cp "${repo_root}/orchestration/dags/redact.py" "${dir}/orchestration/dags/"
+  cp "${repo_root}/orchestration/redact.py" "${dir}/orchestration/dags/"
   cp "${repo_root}/config/r2-connections.contract.json" "${dir}/config/"
   # A group may hold the names another contract owns (`@config/...#/pointer`, root ADR-0550 §5).
   cp "${repo_root}/config/environment-variable-naming.contract.json" "${dir}/config/"

@@ -6,7 +6,7 @@ the check's name, one of the contract's checks.names, and its arguments, one JSO
 both again, runs the check with the task role's reads (the platform's one reader policy, contract reader) and prints
 one JSON line per row, then the verdict `{"check": <name>, "ok": <bool>, "rows": <n>}`. It exits 0 when the check ran,
 1 when it could not finish (the verdict says why) and 2 when it was refused. Every line passes through redact
-(orchestration/dags/redact.py), so a credential's shape in a log line a query returns never leaves the task.
+(orchestration/redact.py), so a credential's shape in a log line a query returns never leaves the task.
 
 The private repository's collect run reads these lines (its role reads this group alone) into its run summary and
 artifact, where a worker reads them with gh.
@@ -69,8 +69,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-# The shared redaction (orchestration/dags/redact.py, W130).
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "dags"))
+# The shared redaction (orchestration/redact.py, W130).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from redact import redact  # noqa: E402
 
 # The lanes' Lakekeeper client names (parameters, the declaration), the same text the catalog's stack writes.

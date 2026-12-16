@@ -25,7 +25,7 @@ COPY contracts/schema-registry /platform/contracts/schema-registry
 COPY config/aws-platform.contract.json /platform/config/aws-platform.contract.json
 COPY config/search-index.contract.json /platform/config/search-index.contract.json
 COPY config/gongzzang-listing-import.contract.json /platform/config/gongzzang-listing-import.contract.json
-COPY orchestration/dags/job_code_version.py /platform/orchestration/dags/job_code_version.py
+COPY orchestration/dagster/aws/job_code_version.py /platform/orchestration/dagster/aws/job_code_version.py
 COPY orchestration/dagster/aws/code_versions.py /platform/orchestration/dagster/aws/code_versions.py
 RUN python3 /platform/orchestration/dagster/aws/code_versions.py --write /code-versions.json
 
@@ -64,9 +64,6 @@ COPY definitions /opt/foundation-platform/current/definitions
 COPY contracts /opt/foundation-platform/current/contracts
 COPY infra/lakehouse/contracts /opt/foundation-platform/current/infra/lakehouse/contracts
 COPY docs/catalog /opt/foundation-platform/current/docs/catalog
-# job_specs (orchestration/dags) imports it: a lane reads whether its job runs on the host through
-# job_specs.runs_on_host, the host's one answer (aws/collect_lane.py lanes_here, root ADR-0625).
-COPY infra/datahub/dataset_names.py /opt/foundation-platform/current/infra/datahub/dataset_names.py
 # A load lane holds its tables to their data contracts with the quality job's own evaluation and its retry
 # (aws/collect_lane.py contract_checks, W109f).
 COPY scripts/ops/data-quality-check.py scripts/ops/internal_http.py /opt/foundation-platform/current/scripts/ops/

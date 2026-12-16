@@ -12,7 +12,7 @@ for an event (2026-10-28: asset event 3912 started nothing for 13 hours).
 import pathlib
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "orchestration" / "dags"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "orchestration"))
 from job_specs import load_specs, owed_by_inputs  # noqa: E402
 
 

@@ -41,7 +41,7 @@ import tarfile
 import tomllib
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1] / "dags"))
+sys.path.insert(0, str(HERE))
 import job_code_version  # noqa: E402
 
 PLATFORM_ROOT = HERE.parents[2]

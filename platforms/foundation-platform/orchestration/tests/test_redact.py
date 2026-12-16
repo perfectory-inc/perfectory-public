@@ -1,4 +1,4 @@
-"""The shared redaction (orchestration/dags/redact.py; incident W129 run 3f50b0f7: a subprocess's stderr echoed an AWS
+"""The shared redaction (orchestration/redact.py; incident W129 run 3f50b0f7: a subprocess's stderr echoed an AWS
 session token). Every secret shape is masked; digests and plain words stay, so an error still says what failed."""
 
 from __future__ import annotations

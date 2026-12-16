@@ -146,7 +146,7 @@ near 11 개: autodeploy 3,225M/3.5G·onbid-collect 2,489M/3G·industrial-complex
      릴리스로 되돌리면 그 릴리스는 드롭인을 모르므로 남은 것을 지운다:
      `rm -f /etc/systemd/system/foundation-*@*.service.d/50-{time-limit,memory}.conf && systemctl daemon-reload`(런북).
    - **함께 따라가는 것.** 메모리 요구(`memory_claim`, ADR-0563)와 풀의 합 검사는 인스턴스의 자기 상한으로 잰다. 작업 코드 판
-     (`orchestration/dags/job_code_version.py`, ADR-0499)은 자기 드롭인을 포함한다. 템플릿 파일은 모든 인스턴스의 판에 들어가므로,
+     (`orchestration/dagster/aws/job_code_version.py`, ADR-0499)은 자기 드롭인을 포함한다. 템플릿 파일은 모든 인스턴스의 판에 들어가므로,
      템플릿의 가장 큰 값이 바뀌면 형제 인스턴스의 판이 다 바뀐다(실패 중인 것만 한 번 다시 시작한다).
    - **견준 다른 길.** (a) 템플릿이 가장 작은 값을 갖고 큰 인스턴스가 올리는 드롭인을 받는 길: 작업 없는 인스턴스가 가장 작게
      묶여 안전하지만, 오늘의 레인 대부분이 큰 값이라 드롭인이 많아지고, 드롭인이 빠지면 작업이 상한에서 죽는다. 지금 길은 빠진

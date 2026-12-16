@@ -2,59 +2,6 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "parcel-served-gold",
-  "jobs": [
-    {
-      "id": "parcel_served_gold",
-      "dagster_group": "gold",
-      "scope": "full",
-      "full_reason": "A new cadastral edition rebuilds the national served Gold; an edition already baked or waiting does nothing.",
-      "full_cost": "measured 2026-10-13 (root ADR-0322 §4, the job is disabled since): the matching gate 13.5 minutes and the served Gold 59 minutes per edition, over about 39.9M parcels; the 2026-10-16 rehearsal failed before measuring.",
-      "full_tracked_by": "root ADR-0322 §4 and its progress notes (a fingerprint per 시도 so the served Gold redoes only the 시도 whose inputs changed); its tracking PR #953 was folded there",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "The first half of the national parcel tile bake from the lakehouse (root ADR-0133 §7, ADR-0194 5, ADR-0253): when the source contract's served cadastral edition is neither the one the tiles serve nor the one already waiting for its bake, build gold.parcel_boundary_served and its handoff parts (scripts/ops/parcel-tile-bake.sh gold). The ADR-0113 §7 matching gate that ran first is shelved (root ADR-0645 §8). A ready run starts parcel_tile_bake. Nothing reads PostGIS.",
-      "systemd_service": "foundation-parcel-tile-bake@gold.service",
-      "systemd_timer": null,
-      "state_paths": [
-        "/data/foundation-platform/tile-bake"
-      ],
-      "schedule": "30 7 * * *",
-      "started_by": "schedule",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 115,
-      "memory_max": "2G",
-      "memory_measured_peak": "954M",
-      "memory_measured": "2026-11-13..18 every bake run peaked at 939-954M under the old 1G cap (MemoryHigh 921M) and swapped up to 947M: the cap was sized as if the unit held only the script (GDAL and tippecanoe run in their own capped containers, config/tile-bake-containers.contract.json), but the publisher's bake-lakehouse-tiles runs in this unit too. It held the feature index of 39,876,546 parcels, 40 bytes each (1.6 GB), and eight runs reached the 115-minute limit inside the index build. The index is now built in sorted runs of 4 Mi records (160 MiB) merged from disk (lakehouse_tile_patch.rs INDEX_SORT_RUN_RECORDS); what the publisher still holds for a full national bake is the sorted id hashes (ServedIds, 16 bytes x 39.9M = 640 MB) and one run (160 MiB): computed about 0.9G, so 2G is above 1.5x the 954M peak and twice the computed demand; the next run logs the first uncapped peak",
-      "disk_max": "4G",
-      "disk_measured": "not measured: computed bound for a job whose command opens a DuckDB stage over tables of thousands to millions of rows (its stage database and staged files). The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": null,
-        "first_run": {
-          "estimate_seconds": 5400,
-          "estimated_from": "computed from the job's own steps measured on 2026-10-13 under contention (runbook parcel-tile-bake.md §4): the matching gate 13.5 minutes and the served Gold 59 minutes (Spark 41 minutes and the part hash check) over the 202606 edition's 39,861,511 parcels, 4,350 s; 202609 holds 39,876,546 (the 2026-10-15 handoff), so 5,400 s leaves a quarter more"
-        },
-        "unmeasured_reason": "switched off for good when the served boundaries moved to AWS (root ADR-0618 addendum 3, W135): nothing reads the Spark served Gold."
-      },
-      "pool": "spark",
-      "priority_weight": 31,
-      "retries": 0,
-      "pipeline_graph_edges": [
-        "silver-parcel-boundary-to-gold-parcel-boundary-served"
-      ],
-      "enabled": false,
-      "enabled_since": null,
-      "dagster_stage": "airflow",
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag (root ADR-0333) and its lane's behind-inputs bound (root ADR-0444); a change bound here would report a source that published nothing."
-      },
-      "disabled_reason": "Off for good since the served boundaries moved to AWS (root ADR-0618 addendum 3, W135): the parcel tile bake reads gold.parcel_boundary, the table of appended row versions its AWS lane gold_parcel_boundary_served_versions_build builds in the Lakekeeper catalog, so the Spark served Gold has no reader; its input silver.parcel_boundary lives in that catalog, which the host cannot reach. Its rows stay where they are (append-only)."
-    }
-  ],
   "aws_jobs": [
     {
       "id": "gold_parcel_boundary_served_versions_build",
@@ -103,15 +50,6 @@
   "dependencies": [
     {
       "from": "silver-parcel-boundary",
-      "to": "gold-parcel-boundary-served",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_boundary_served_gold.py"
-      ]
-    },
-    {
-      "from": "silver-parcel-boundary",
       "to": "gold-parcel-boundary",
       "relation": "feeds",
       "status": "implemented",
@@ -141,13 +79,5 @@
       ],
       "description": "AWS 타일 레인 parcel_tile_bake(루트 ADR-0618 §2 의 자산 넷)가 접두(시도)마다 머리의 그 시도를 읽어 굽고, 시도마다 머리의 상태(행 수·digest 합)를 입력 버전으로 본다(§10). 레인이 멈춰 있는 동안(다각형 편집 접기 전환 전)은 아무도 읽지 않는다."
     }
-  ],
-  "host_memory": {
-    "parcel_served_gold": [
-      {
-        "project": "foundation-platform-compute",
-        "service": "spark"
-      }
-    ]
-  }
+  ]
 }

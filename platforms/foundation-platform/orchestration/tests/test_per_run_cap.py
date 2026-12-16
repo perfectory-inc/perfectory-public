@@ -13,7 +13,7 @@ import tempfile
 import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location("job_specs_for_per_run_cap", PLATFORM / "orchestration" / "dags" / "job_specs.py")
+_spec = importlib.util.spec_from_file_location("job_specs_for_per_run_cap", PLATFORM / "orchestration" / "job_specs.py")
 job_specs = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(job_specs)
 ROADMAP = PLATFORM.parents[1] / "docs" / "roadmap" / "production-readiness.md"
