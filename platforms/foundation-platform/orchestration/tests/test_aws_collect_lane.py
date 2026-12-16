@@ -278,6 +278,12 @@ class Run(unittest.TestCase):
             self.collect(store, word="failed", exit_code=1)
         self.assertEqual(len(store.puts), 1)
 
+    def test_the_run_reads_its_command_s_peak_memory_whichever_launcher_ran_it(self):
+        # No launcher measures memory: collect reads it once the launch returns (root ADR-0574, W143).
+        with mock.patch.object(collect_lane, "peak_rss_kib", lambda: 2048):
+            result, _ = self.collect(Store())
+        self.assertEqual(result["report"].peak_rss_kib, 2048)
+
     def test_the_outcome_is_what_the_command_reported_and_none_counts_as_changed(self):
         def store():
             return Store({f"{self.prefix}aws/20261127T000000Z-r0.tar.gz": tarball({"state.json": b"aws"})})

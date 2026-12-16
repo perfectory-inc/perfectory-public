@@ -247,8 +247,7 @@ def session_launch(argv, env, asset_keys, run=subprocess.run):
                    MESSAGES_ENV: encoded({"path": str(messages)})}
         completed = run(argv, env=session, check=False)
         lines = [json.loads(line) for line in messages.read_text(encoding="utf-8").splitlines() if line.strip()]
-    # The command's peak memory in this task, which the task's message carries to the run (root ADR-0574, W143).
-    return report_of(lines, completed.returncode)._replace(peak_rss_kib=collect_lane.peak_rss_kib())
+    return report_of(lines, completed.returncode)
 
 
 def main(argv):
