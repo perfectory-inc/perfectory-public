@@ -14,7 +14,7 @@ dev 는 관문 시험을 돌린 리그(W109)이고 탐침이 있다. prod 는 Si
 **dev 리그는 내린다(사장 2026-12-02, 루트 ADR-0633).** 늘 켜 둔 리그는 플랫폼의 공유 RDS 의 연결과 메모리 대부분을 쥐었다(루트 ADR-0630).
 그 일이던 업그레이드 카나리아는 이제 GitHub Actions 의 작업이다(아래 "업그레이드 카나리아"): Lakekeeper prod 의 계획이 비지 않은 적용마다
 그 앞에서, 핀한 카탈로그·OpenFGA·PostgreSQL 과 모의 발급자를 러너의 컨테이너로 띄워 계약의 걸음을 돌리고 모두 지운다. dev 스택은 CI 의
-적용이 지운다(계약 `ci.stacks.lakekeeper-dev.retired`); 아래 표와 탐침의 dev 줄은 그 전의 기록이다.
+적용이 지웠고(2026-12-02), 그 계약 항목과 dev 계약 파일도 지웠다(W142b, 2026-12-16). 아래 표와 탐침의 dev 줄은 그 전의 기록이다.
 
 ## 결론
 
@@ -25,7 +25,7 @@ dev 는 관문 시험을 돌린 리그(W109)이고 탐침이 있다. prod 는 Si
 | 카탈로그: Lakekeeper(버전 계약의 `quay.io/lakekeeper/catalog`) 태스크 둘, `catalog.perfectory-lakekeeper-dev.internal:8181` | Fargate ARM 0.25 vCPU / 0.5 GB. 그 포트는 탐침의 보안 그룹에서만 | 같은 스택(`catalog.tf`). `lakekeeper migrate` 는 서비스가 옮기기 전의 일회성 태스크 |
 | 권한: OpenFGA(버전 계약의 `ghcr.io/openfga/openfga`) 태스크 하나, `authz.perfectory-lakekeeper-dev.internal:8081`(gRPC, 사전 공유 키) | 같은 클러스터. 그 포트는 카탈로그에서만 | 같은 스택(`authz.tf`). `openfga migrate` 가 먼저, 그다음 Lakekeeper 의 migrate 가 모델을 쓴다 |
 | 데이터베이스 `lakekeeper_dev`·`openfga_dev`, 로그인도 저마다 | 플랫폼의 RDS 인스턴스(Dagster·원장과 다른 데이터베이스와 로그인, 연결 수 제한) | 같은 스택의 부트스트랩 태스크(`database-bootstrap.sql`, master 로) |
-| 기계의 신원: Cognito 사용자 풀 `perfectory-lakekeeper-dev`, 주체마다 앱 클라이언트(client credentials) | Cognito(서울). 토큰 끝점 `perfectory-lakekeeper-dev.auth.ap-northeast-2.amazoncognito.com` | 같은 스택(`identity.tf`). 주체는 계약 `config/lakekeeper-dev.contract.json` 의 `identity.principals` |
+| 기계의 신원: Cognito 사용자 풀 `perfectory-lakekeeper-dev`, 주체마다 앱 클라이언트(client credentials) | Cognito(서울). 토큰 끝점 `perfectory-lakekeeper-dev.auth.ap-northeast-2.amazoncognito.com` | 같은 스택(`identity.tf`). 주체는 그때의 dev 계약의 `identity.principals` |
 | 탐침: 주체마다 태스크 정의 하나(`perfectory-lakekeeper-dev-probe-<주체>`, 익명 하나 더) | 같은 클러스터. 주체의 비밀은 그 탐침의 실행 역할만 넣는다 | 같은 스택(`probes.tf`, `probes/probe.py`). `probe.sh` 가 한 걸음을 돌리고 결과 줄을 찍는다 |
 | rust 탐침(T8): 릴리스의 AWS 코드 위치 이미지(digest), 그 안의 퍼블리셔가 `check-lakehouse-catalog-writes` 를 운영자로 | 같은 클러스터. 저장 키 없음, 비밀은 운영자의 클라이언트뿐 | 같은 스택(`probes.tf` 의 `rust_probe`). 적용 때 `code_location_image` 를 줄 때만 생긴다 |
 | 창고(warehouse) `foundation-platform-lakehouse-dev`, 네임스페이스 `silver`·`gold`, 표는 `tables/<네임스페이스>/<표>/`(표 전용 키 접두, 결정 2) | dev 버킷만. 저장 자격은 이 리그만 쓰는 새 Cloudflare 토큰(사장 결정 2026-11-27, A) | 창고 태스크(`./probe.sh warehouse warehouse-create`, 아래). 그 토큰을 읽는 것은 이 태스크뿐이다 |
@@ -329,13 +329,6 @@ micro 위에서 간헐 실패라(시험 기록의 T13) 카나리아는 T13 을 �
 잰 값: Lakekeeper 태스크의 메모리 최대 약 18 MB(0.5 GB 의 3.6 %), CPU 최대 21 %(0.25 vCPU 의). OpenFGA 는 CPU 최대 45 %(동시 100 로드), 메모리 최대 약 98 MB.
 공유 RDS 의 여유 메모리는 시험 전 약 160 MB 에서 시험 중 최저 84 MB 로, 연결은 최대 16 개로 늘었다. 로그는 시험이 가장 바쁠 때 4 시간에 56 MB 였다(감사 로그가 권한 확인마다 한 줄).
 
-## 내리기 (dev, 루트 ADR-0633)
+## 내리기 (루트 ADR-0633, ADR-0627 2026-12-16 덧붙임)
 
-손으로 하지 않는다. 계약의 `ci.stacks.lakekeeper-dev.retired` 가 있으면 aws-apply 의 `lakekeeper-dev` 작업(`aws-stack.py apply lakekeeper-dev`)이:
-
-1. 버리는 작업(`retired.drop_task`): 리그의 부트스트랩 태스크 정의로 `database-drop.sql`(`DROP DATABASE … WITH (FORCE)` 둘, `DROP ROLE` 둘)을 돌린다.
-   SQL 은 덮어쓰기의 환경 값이고 명령 줄에는 없다.
-2. `retired.keep`(R2 토큰의 칸과 그 정책)을 상태에서 빼낸다: infra/aws-ci 가 그 칸을 카나리아의 것으로 넘겨받았다(SSO 로 적용). 루트 ADR-0640 부터는 CI 신원의 0층 `infra/aws-ci-root` 가 그 칸을 지닌다.
-3. 나머지의 파괴 계획을 세우고 적용한다. 상태가 비면 다음부터는 할 일이 없다.
-
-dev 버킷의 `tables/` 아래 리그의 파일은 남는다(dev 버킷, 서빙하지 않는다). 뒤 PR 이 그 항목·작업·`config/lakekeeper-dev.contract.json` 을 지운다.
+dev 리그는 2026-12-02 에 내렸다. 그때는 래퍼의 `retired` 모드가 했다: 버리는 SQL, `state rm`, `-destroy`. 2026-12-16 에 그 모드와 dev 의 항목·작업·계약을 지웠다(W142b). 다음에 스택이나 자원을 내릴 때는 OpenTofu 의 블록으로 한다. 넘겨줄 것은 `removed { from = … lifecycle { destroy = false } }` 로 두고, 지울 것은 설정에서 지운다. 여느 변경처럼 PR 계획과 CI 적용을 지난다. 상태가 빈 스택은 계약 `ci.stacks` 에서 뺀다.

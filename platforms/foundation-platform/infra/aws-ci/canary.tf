@@ -7,7 +7,7 @@
 # secret value (the ceiling's NoWorkloadData leaves only this slot), so it is a role of its own.
 #
 # The slot was the dev rig's (infra/aws-lakekeeper/warehouse.tf); the rig's retirement took it out of that stack's
-# state before the destroy (contract ci.stacks.lakekeeper-dev.retired.keep), this stack adopted it as it was, value
+# state before the destroy (2026-12-02), this stack adopted it as it was, value
 # included (the owner places no new token, owner 2026-12-02), and the fixed layer keeps it since root ADR-0640
 # (infra/aws-ci-root slots.tf, with the policy that lets only this role read it).
 

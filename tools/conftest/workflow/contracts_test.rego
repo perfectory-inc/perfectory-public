@@ -452,7 +452,7 @@ aws_apply := {
 		"target": {"name": "Target", "runs-on": "ubuntu-24.04", "steps": [{"run": "echo"}]},
 		"platform": {"name": "Apply", "runs-on": "ubuntu-24.04", "environment": "aws-platform-prod",
 			"permissions": {"contents": "read", "id-token": "write"}, "steps": [{"run": "echo"}]},
-		"lakekeeper-dev": {"name": "Apply dev", "runs-on": "ubuntu-24.04", "environment": "aws-platform-prod",
+		"lakekeeper-prod": {"name": "Apply prod", "runs-on": "ubuntu-24.04", "environment": "aws-platform-prod",
 			"permissions": {"contents": "read", "id-token": "write"}, "steps": [{"run": "echo"}]},
 	},
 }

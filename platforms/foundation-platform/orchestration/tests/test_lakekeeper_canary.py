@@ -170,14 +170,6 @@ class TheIssuerAndTheSteps(unittest.TestCase):
                               *secrets["clients"].values()}, values)
         self.assertTrue(all(len(value) >= 8 for value in values))
 
-    def test_the_retired_rig_s_purge_is_its_own_dev_prefix_only(self) -> None:
-        bucket, prefix = self.module.retired_prefix()
-        dev = json.loads((PLATFORM / "config" / "lakekeeper-dev.contract.json").read_text(encoding="utf-8"))["warehouse"]
-        self.assertEqual((bucket, prefix), (dev["bucket"], dev["key_prefix"]))
-        self.assertNotIn("prod", bucket)
-        self.assertNotEqual(prefix, "")
-        self.assertNotIn("canary", prefix)
-
     def test_no_value_goes_on_a_docker_command_line(self) -> None:
         arguments = self.module.env_args({"A_SECRET": "hunter2-hunter2", "B": "x"})
         self.assertEqual(arguments, ["-e", "A_SECRET", "-e", "B"])

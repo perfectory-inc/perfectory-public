@@ -1166,7 +1166,7 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
             runs = " ".join(str(step.get("run", "")) for step in job["steps"])
             self.assertIn(f"aws-stack.py {expected[job_id]}", runs, job_id)
         self.assertEqual({job_id for job_id, job in jobs.items() if assumed(job)},
-                         set(expected) | {"lakekeeper-canary", "lakekeeper-dev-files", "ci", "ci-check", "ci-rollback", "ci-root"})
+                         set(expected) | {"lakekeeper-canary", "ci", "ci-check", "ci-rollback", "ci-root"})
 
     def test_a_stack_runs_after_the_one_it_names(self) -> None:
         jobs = workflow("aws-apply.yml")["jobs"]
@@ -1308,17 +1308,9 @@ class TheLakekeeperCanary(unittest.TestCase):
         self.assertLess(script.index("trap 'python3 scripts/ci/lakekeeper-canary.py down' EXIT"), script.index("lakekeeper-canary.py up"))
         self.assertIn("canary.sh", script)
 
-    def test_the_retired_rig_s_files_go_after_its_destroy_with_the_canary_role_alone(self) -> None:
-        job = workflow("aws-apply.yml")["jobs"]["lakekeeper-dev-files"]
-        self.assertIn("lakekeeper-dev", job["needs"])
-        self.assertEqual([step["role-to-assume"] for step in assumed(job)], [role_arn("canary")])
-        script = " ".join(str(step.get("run", "")) for step in job["steps"])
-        self.assertLess(script.index("::add-mask::$credential"), script.index("lakekeeper-canary.py purge-retired"))
-
     def test_prod_applies_after_the_canary(self) -> None:
         jobs = workflow("aws-apply.yml")["jobs"]
         self.assertIn("lakekeeper-canary", jobs["lakekeeper-prod"]["needs"])
-        self.assertNotIn("lakekeeper-dev", jobs["lakekeeper-prod"]["needs"])
 
     def test_prod_applies_only_when_the_canary_s_plan_of_prod_changes_anything(self) -> None:
         # W128b (2026-12-04): prod's apply took 6 minutes on every release (a snapshot and a reconcile run) although
@@ -1348,14 +1340,10 @@ class TheLakekeeperCanary(unittest.TestCase):
         self.assertEqual([resolve(value, ROOT_STACK) for value in condition["values"]],
                          [f"arn:aws:iam::{contract()['account']['id']}:role{ci()['path']}{ci()['canary']['role']}"])
 
-    def test_the_slot_is_the_retired_rig_s_and_the_rig_keeps_it_out_of_its_destroy(self) -> None:
+    def test_the_slot_s_arn_is_its_name_in_this_account(self) -> None:
         canary = ci()["canary"]
         self.assertTrue(canary["secret_arn"].startswith(
             f"arn:aws:secretsmanager:{contract()['region']}:{contract()['account']['id']}:secret:{canary['secret']}-"))
-        self.assertEqual(canary["secret"], f"{lakekeeper('dev')['name']}/r2-warehouse-credential")
-        keep = ci()["stacks"]["lakekeeper-dev"]["retired"]["keep"]
-        self.assertIn("aws_secretsmanager_secret.r2_warehouse_credential", keep)
-        self.assertIn("aws_secretsmanager_secret_policy.r2_warehouse_credential", keep)
 
 
 
