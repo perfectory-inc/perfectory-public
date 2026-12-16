@@ -403,7 +403,9 @@ async fn recently_written(
             let pack = super::read::read_pack(store, &key).await?;
             let mut documents = Vec::new();
             for entry in &pack.entries {
-                if by_pnu::check_key(lane, &entry.pnu).is_err() || seen.contains(&entry.pnu) {
+                if by_pnu::check_key(lane, by_pnu_packs::gold_key_of(&entry.pnu)).is_err()
+                    || seen.contains(&entry.pnu)
+                {
                     continue;
                 }
                 written.push(entry.pnu.clone());

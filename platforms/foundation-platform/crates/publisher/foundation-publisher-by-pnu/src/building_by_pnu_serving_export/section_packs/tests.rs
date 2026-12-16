@@ -1373,6 +1373,12 @@ async fn the_monitor_holds_the_live_hostname_to_the_lane() -> anyhow::Result<()>
             lane.cut_over(&rows).await?;
             assert!(lane.live().await?.section_packs.is_some());
         }
+        // Objects are read by PNU, packs by their pack keys (root ADR-0646 §6.3).
+        let pnus = if phase == "packs" {
+            pnus.iter().map(|pnu| key_of(pnu)).collect()
+        } else {
+            pnus.clone()
+        };
         let held = super::monitor::check_at(
             &lane.store,
             &faithful.uri(),
@@ -1388,11 +1394,7 @@ async fn the_monitor_holds_the_live_hostname_to_the_lane() -> anyhow::Result<()>
             super::monitor::check_at(&lane.store, &drifted.uri(), &pnus, 3_000.0, &Target::Served)
                 .await?;
         assert!(!report.passed, "{phase}: a drifted document passed");
-        assert_eq!(
-            report.drifted_from_served,
-            vec![PNU_A.to_owned()],
-            "{phase}"
-        );
+        assert_eq!(report.drifted_from_served, vec![pnus[0].clone()], "{phase}");
 
         let report =
             super::monitor::check_at(&lane.store, &failing.uri(), &pnus, 3_000.0, &Target::Served)
@@ -1417,10 +1419,11 @@ async fn the_monitor_holds_the_live_hostname_to_the_lane() -> anyhow::Result<()>
     )?);
     std::fs::remove_file(&object)?;
     std::fs::write(&object, b"{\"stale\":true}\n")?;
+    let keys: Vec<String> = pnus.iter().map(|pnu| key_of(pnu)).collect();
     let held = super::monitor::check_at(
         &lane.store,
         &faithful.uri(),
-        &pnus,
+        &keys,
         3_000.0,
         &Target::Served,
     )

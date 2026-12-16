@@ -37,7 +37,7 @@ async fn a_lagging_record_still_reads_documents_the_lane_may_serve() -> anyhow::
     lane.cut_over(&rows).await?;
     lane.record_document_schema(RETIRED)?;
     // What the monitor reads: the record says RETIRED, the documents are of the release's version.
-    let inspected = inspect::inspect(&lane.store, PNU_A, None).await?;
+    let inspected = inspect::inspect(&lane.store, &super::key_of(PNU_A), None).await?;
     assert_eq!(inspected["answer"], "document", "{inspected}");
     assert_eq!(
         inspected["document"]["schema_version"],

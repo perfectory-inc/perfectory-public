@@ -4,8 +4,8 @@
 use anyhow::Context as _;
 
 use super::{
-    changed_row, empty_row, joined, live_answering, object, spark_row, write_change_set, Lane,
-    NEXT_SNAPSHOT, PNU_A, PNU_B, SNAPSHOT,
+    changed_row, empty_row, joined, key_of, live_answering, object, spark_row, write_change_set,
+    Lane, NEXT_SNAPSHOT, PNU_A, PNU_B, SNAPSHOT,
 };
 use crate::building_by_pnu_serving_export::section_packs::{monitor, sections};
 use crate::by_pnu_serving_manifest_publish::previous_generation::PREVIOUS_PACK_STATE;
@@ -52,7 +52,8 @@ async fn a_rollback_serves_the_previous_pack_generation_while_it_is_kept() -> an
 
     // The rehearsal's read: a preview serving generation 1 is held to generation 1's packs, not to
     // what the lane serves now.
-    let pnus = vec![PNU_A.to_owned(), PNU_B.to_owned()];
+    // A pack lane is read by its pack keys (root ADR-0646 §6.3).
+    let pnus = vec![key_of(PNU_A), key_of(PNU_B)];
     let previous = live_answering(&rows, 200, 0, |body| body).await?;
     let held = monitor::check_at(
         &lane.store,
@@ -71,7 +72,7 @@ async fn a_rollback_serves_the_previous_pack_generation_while_it_is_kept() -> an
         &monitor::Target::Served,
     )
     .await?;
-    assert_eq!(against_live.drifted_from_served, vec![PNU_A.to_owned()]);
+    assert_eq!(against_live.drifted_from_served, vec![key_of(PNU_A)]);
 
     let config = |dry_run| PublishConfig {
         output: lane.output(),
@@ -158,7 +159,8 @@ async fn a_lane_of_one_generation_rolls_back_its_newest_pack_patch() -> anyhow::
     );
 
     // The preview serves generation 1's base, which is the state the rollback returns to.
-    let pnus = vec![PNU_A.to_owned(), PNU_B.to_owned()];
+    // A pack lane is read by its pack keys (root ADR-0646 §6.3).
+    let pnus = vec![key_of(PNU_A), key_of(PNU_B)];
     let base = live_answering(&rows, 200, 0, |body| body).await?;
     let held = monitor::check_at(
         &lane.store,
@@ -265,7 +267,8 @@ async fn the_preview_read_is_held_to_the_recorded_state_with_its_pack_patch() ->
 
     // A preview answering the recorded state, and only when asked for it by name.
     let base_b = object(&rows[1], SNAPSHOT)?;
-    let pnus = vec![PNU_A.to_owned(), PNU_B.to_owned()];
+    // A pack lane is read by its pack keys (root ADR-0646 §6.3).
+    let pnus = vec![key_of(PNU_A), key_of(PNU_B)];
     let target = monitor::Target::recorded(&lane.store, &name).await?;
     let faithful = recorded_preview(
         &name,
@@ -284,7 +287,7 @@ async fn the_preview_read_is_held_to_the_recorded_state_with_its_pack_patch() ->
     )
     .await?;
     let drifted = monitor::check_at(&lane.store, &base_only.uri(), &pnus, 3_000.0, &target).await?;
-    assert_eq!(drifted.drifted_from_served, vec![PNU_A.to_owned()]);
+    assert_eq!(drifted.drifted_from_served, vec![key_of(PNU_A)]);
 
     publish(&config(false), &lane.store, &lane.gateway.uri()).await?;
     let served = lane.live().await?.section_packs.context("packs")?;
