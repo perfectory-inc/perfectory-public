@@ -254,7 +254,7 @@ WORKSPACE = "platforms/foundation-platform"
 # all). Advisories change without a commit: the nightly full run and dependency-advisories.yml.
 SUPPLY_CHAIN_RULE = {
     "exact": [
-        "platforms/foundation-platform/deny.toml",
+        "deny.toml",
         "tools/cargo-deny.env",
         "tools/syft.env",
     ],

@@ -45,14 +45,14 @@ subtle = "2"
 # The Foundation webhook signature (routes/foundation_events.rs); the publisher's own is hmac 0.12.
 hmac = "0.12"
 # Used by listing photo upload/download presigning.
-aws-sdk-s3 = { version = "=1.157.0", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
+aws-sdk-s3 = { workspace = true }
 aws-smithy-types = "=1.9.1"
 utoipa = { workspace = true }
 gongzzang-workspace-hack.workspace = true
 
 [dev-dependencies]
-tempfile = "3"
-tower = "0.5"
+tempfile = { workspace = true }
+tower = { workspace = true }
 
 # Regenerates the traffic/auth policy artifacts from the registry SSOT.
 # Run: cargo run -p gongzzang-api --bin generate-traffic-auth-policy

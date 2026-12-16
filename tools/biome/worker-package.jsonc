@@ -1,0 +1,14 @@
+// What every Worker and console package (Dawneer's web, the foundation gateways) lints with besides
+// one-library-per-role.jsonc: their sources, not the build output or wrangler's state, and no rule set of
+// Biome's own. Each package's biome.json extends the two (root SSOT program item 13: five copies of this).
+{
+  "$schema": "https://biomejs.dev/schemas/2.5.12/schema.json",
+  "files": {
+    "includes": ["**", "!**/dist", "!**/.wrangler"]
+  },
+  "linter": {
+    "rules": {
+      "preset": "none"
+    }
+  }
+}

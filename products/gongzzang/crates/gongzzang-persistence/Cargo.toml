@@ -38,7 +38,7 @@ bigdecimal = "0.4"
 gongzzang-workspace-hack.workspace = true
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 gongzzang-outbox = { path = "../gongzzang-outbox", version = "0.1.0" }
 async-trait = { workspace = true }
 

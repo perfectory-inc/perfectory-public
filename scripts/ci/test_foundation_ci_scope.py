@@ -276,7 +276,7 @@ class FoundationCiScopeTest(unittest.TestCase):
     def test_a_manifest_or_policy_change_runs_supply_chain(self) -> None:
         for path in (
             "platforms/foundation-platform/crates/catalog/catalog-domain/Cargo.toml",
-            "platforms/foundation-platform/deny.toml",
+            "deny.toml",
             "tools/cargo-deny.env",
             "tools/syft.env",
             "platforms/foundation-platform/Cargo.lock",

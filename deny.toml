@@ -1,0 +1,120 @@
+# The one cargo-deny policy of every Cargo workspace (root SSOT program item 13, 2026-12-16). cargo-deny reads the
+# first deny.toml it finds walking up from the workspace's manifest, so no area keeps its own: five copies had
+# drifted (gongzzang without the unmaintained/unsound check or the openssl ban, an openssl wrapper chain the graph
+# had left, a header naming another area). An area's real exception is a line here with its reason.
+
+[graph]
+# hakari writes each workspace-hack crate (root ADR-0269); its plain version lines are the point, not a second
+# declaration. Every crate it names is a dependency of a member, so out of the graph it takes nothing out of the
+# licence, advisory and ban checks.
+exclude = [
+    "foundation-workspace-hack",
+    "gongzzang-workspace-hack",
+    "identity-workspace-hack",
+    "intelligence-workspace-hack",
+]
+all-features = true
+
+[advisories]
+yanked = "deny"
+# Fail on unmaintained/unsound advisories anywhere in the dependency graph, not just workspace-local crates, so
+# transitive advisories are caught rather than silently scope-excluded. Accepted findings are listed in `ignore`
+# with a justification (foundation-platform adversarial review PCR2-73 / remediation #10).
+unmaintained = "all"
+unsound = "all"
+# Every ignore carries its osv-scanner.toml ignoreUntil as its expiry (root ADR-0414). One workspace's ignore is
+# another's unused one, so each run only warns; scripts/ci/cargo-advisories.sh, which checks every workspace,
+# fails an ignore no workspace encounters.
+unused-ignored-advisory = "warn"
+ignore = [
+    { id = "RUSTSEC-2026-0543", expiry = "2027-02-16", reason = "chrono is unmaintained (informational, all versions; no fixed release exists as of 2026-11-18, latest 0.4.45); every workspace takes it directly or through sqlx-core, arrow, parquet, iceberg, openidconnect and others, so it cannot leave a lockfile by our change alone; mirrors osv-scanner.toml (root ADR-0414); review by 2027-02-16" },
+    { id = "RUSTSEC-2023-0071", expiry = "2027-02-16", reason = "rsa 0.9 Marvin timing attack on private-key operations; fixed in rsa 0.10, but openidconnect 4.1.0 (latest) requires rsa ^0.9.2 (ramosbugs/openidconnect-rs#140, open). Dawneer's console never holds an RSA private key: it only verifies the issuer's RS256 signatures with public keys; only the tests sign, with a key made at test time; mirrors osv-scanner.toml (root ADR-0414); review by 2027-02-16" },
+    { id = "RUSTSEC-2024-0436", expiry = "2027-02-02", reason = "parquet 59.1.0 still directly depends on paste; no compatible released Parquet 59.x removes it as of 2026-07-23" },
+    { id = "RUSTSEC-2026-0574", expiry = "2026-12-19", reason = "heapless 0.8.0 via rstar 0.12.2 via geo 0.33.1 (catalog-domain); unsound (informational), fixed only in heapless >=0.9.4, which needs rstar 0.14, which geo supports only on main (georust/geo#1641, merged 2026-11-12, unreleased; crates.io geo 0.33.1 requires rstar ^0.12); rstar uses only heapless::binary_heap (none of the flagged APIs; -0577's IntoIter::drop needs a panicking element Drop, rstar's elements are a reference and a distance); mirrors osv-scanner.toml (root ADR-0414); review by 2026-12-19" },
+    { id = "RUSTSEC-2026-0575", expiry = "2026-12-19", reason = "same as RUSTSEC-2026-0574 (heapless <0.9.4 unsound via rstar 0.12.2 via geo 0.33.1; georust/geo#1641 unreleased); review by 2026-12-19" },
+    { id = "RUSTSEC-2026-0576", expiry = "2026-12-19", reason = "same as RUSTSEC-2026-0574 (heapless <0.9.4 unsound via rstar 0.12.2 via geo 0.33.1; georust/geo#1641 unreleased); review by 2026-12-19" },
+    { id = "RUSTSEC-2026-0577", expiry = "2026-12-19", reason = "same as RUSTSEC-2026-0574 (heapless <0.9.4 unsound via rstar 0.12.2 via geo 0.33.1; georust/geo#1641 unreleased); review by 2026-12-19" },
+    { id = "RUSTSEC-2026-0578", expiry = "2026-12-19", reason = "same as RUSTSEC-2026-0574 (heapless <0.9.4 unsound via rstar 0.12.2 via geo 0.33.1; georust/geo#1641 unreleased); review by 2026-12-19" },
+    { id = "RUSTSEC-2026-0579", expiry = "2026-12-19", reason = "same as RUSTSEC-2026-0574 (heapless <0.9.4 unsound via rstar 0.12.2 via geo 0.33.1; georust/geo#1641 unreleased); review by 2026-12-19" },
+    { id = "RUSTSEC-2026-0580", expiry = "2026-12-19", reason = "same as RUSTSEC-2026-0574 (heapless <0.9.4 unsound via rstar 0.12.2 via geo 0.33.1; georust/geo#1641 unreleased); review by 2026-12-19" },
+    { id = "RUSTSEC-2026-0581", expiry = "2026-12-19", reason = "same as RUSTSEC-2026-0574 (heapless <0.9.4 unsound via rstar 0.12.2 via geo 0.33.1; georust/geo#1641 unreleased); review by 2026-12-19" },
+    { id = "RUSTSEC-2026-0582", expiry = "2026-12-19", reason = "same as RUSTSEC-2026-0574 (heapless <0.9.4 unsound via rstar 0.12.2 via geo 0.33.1; georust/geo#1641 unreleased); review by 2026-12-19" },
+]
+
+[licenses]
+confidence-threshold = 0.92
+unused-allowed-license = "allow"
+private = { ignore = true }
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+]
+# borrow-or-share (MIT-0, OSI approved: MIT without the attribution clause) is a dependency of fluent-uri under
+# jsonschema's `referencing`, the validator foundation's takeover verdict holds each document to the schema
+# registry with (root ADR-0564 Revision 2026-11-22, second). MIT-0 asks less than MIT.
+exceptions = [
+    { crate = "borrow-or-share", allow = ["MIT-0"] },
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "simplest-path"
+deny = [
+    # TLS is rustls (root ADR-0589): no workspace links openssl.
+    { crate = "openssl", use-instead = "rustls" },
+    { crate = "openssl-sys", use-instead = "rustls" },
+    { crate = "native-tls", use-instead = "rustls" },
+    # Root ADR-0589 Decision 5 and ADR-0636 (2026-12-03): Kafka left with the event backbone and the JobBus, having
+    # no consumer; it comes back only with a producer and a managed standard, in the change that lifts this line.
+    { crate = "rdkafka", reason = "root ADR-0589 Decision 5, ADR-0636: Kafka returns only with a producer" },
+    # Vector index / embedding provider crates (Intelligence ADR-0002). Prevents: the honest mistake of
+    # pinning an unapproved embedding provider or vector index without the engine ADR that ADR-0002
+    # makes its approval condition. Matches the resolved graph (direct, dev, build, transitive and
+    # renamed `package =` dependencies), so naming one in prose — chat_policy.rs ALLOWED_LATIN_TERMS
+    # lists qdrant and pgvector as spelling data — is not a dependency. Lifting a ban: write the
+    # engine ADR first, then update docs/technology-stack.md and this list in the same commit.
+    { crate = "qdrant", reason = "Intelligence ADR-0002: no unapproved vector index" },
+    { crate = "qdrant-client", reason = "Intelligence ADR-0002: no unapproved vector index" },
+    { crate = "pgvector", reason = "Intelligence ADR-0002: no unapproved vector index" },
+    { crate = "lancedb", reason = "Intelligence ADR-0002: no unapproved vector index" },
+    { crate = "lance", reason = "Intelligence ADR-0002: no unapproved vector index" },
+    { crate = "milvus", reason = "Intelligence ADR-0002: no unapproved vector index" },
+    { crate = "weaviate", reason = "Intelligence ADR-0002: no unapproved vector index" },
+    { crate = "weaviate-client", reason = "Intelligence ADR-0002: no unapproved vector index" },
+    { crate = "meilisearch", reason = "Intelligence ADR-0002: no unapproved search index" },
+    { crate = "tantivy", reason = "Intelligence ADR-0002: no unapproved search index" },
+    { crate = "opensearch", reason = "Intelligence ADR-0002: no unapproved search index" },
+    { crate = "elasticsearch", reason = "Intelligence ADR-0002: no unapproved search index" },
+    { crate = "fastembed", reason = "Intelligence ADR-0002: no unapproved embedding provider" },
+    { crate = "candle-core", reason = "Intelligence ADR-0002: no unapproved embedding provider" },
+    { crate = "candle-transformers", reason = "Intelligence ADR-0002: no unapproved embedding provider" },
+    { crate = "tiktoken-rs", reason = "Intelligence ADR-0002: no unapproved embedding provider" },
+    { crate = "async-openai", reason = "Intelligence ADR-0002: no unapproved embedding provider" },
+    { crate = "openai-api-rs", reason = "Intelligence ADR-0002: no unapproved embedding provider" },
+]
+
+[bans.workspace-dependencies]
+duplicates = "deny"
+include-path-dependencies = false
+unused = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+required-git-spec = "rev"
+allow-registry = [
+    "https://github.com/rust-lang/crates.io-index",
+]

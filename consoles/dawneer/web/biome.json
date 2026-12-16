@@ -1,18 +1,4 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.5.12/schema.json",
-  "extends": [
-    "../../../tools/biome/one-library-per-role.jsonc"
-  ],
-  "files": {
-    "includes": [
-      "**",
-      "!**/dist",
-      "!**/.wrangler"
-    ]
-  },
-  "linter": {
-    "rules": {
-      "preset": "none"
-    }
-  }
+  "extends": ["../../../tools/biome/one-library-per-role.jsonc", "../../../tools/biome/worker-package.jsonc"]
 }

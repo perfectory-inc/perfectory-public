@@ -79,4 +79,9 @@ if bash "$script" check "$work/both.md" "$work/clean" "$work/planted" >/dev/null
   fail "a clean workspace hid a refused one"
 fi
 
+# Checking every workspace, an ignore of the root deny.toml is stale only when no workspace encounters it.
+printf 'RUSTSEC-0000-0001\nRUSTSEC-0000-0002\nRUSTSEC-0000-0001\n' >"$work/not-detected"
+[ "$(bash "$script" stale 2 "$work/not-detected")" = RUSTSEC-0000-0001 ] \
+  || fail "an ignore one workspace encounters is called stale, or one none does is not"
+
 echo "OK cargo-advisories-self-test"

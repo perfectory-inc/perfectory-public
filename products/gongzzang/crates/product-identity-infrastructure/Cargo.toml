@@ -21,7 +21,7 @@ serde_json = { workspace = true }
 sqlx = { workspace = true, features = ["postgres", "runtime-tokio", "macros", "json", "chrono"] }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["sync", "time"] }
-tower = "0.5"
+tower = { workspace = true }
 tracing = { workspace = true }
 gongzzang-workspace-hack.workspace = true
 

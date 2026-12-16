@@ -5,8 +5,12 @@
 # pull request hours later (2026-10-16/17, zip twice).
 #
 #   check <summary.md> [workspace-dir...]
-#       cargo-deny check advisories in each workspace with its own deny.toml (default: every directory
-#       that holds a tracked Cargo.lock); writes a markdown summary; exits 1 when any workspace refuses.
+#       cargo-deny check advisories in each workspace (default: every directory that holds a tracked Cargo.lock)
+#       under the root deny.toml, which cargo-deny finds walking up (SSOT item 13); writes a markdown summary;
+#       exits 1 when any workspace refuses, or, checking every workspace, when an ignore of the root deny.toml is
+#       one no workspace encounters (each run only warns: one workspace's ignore is another's unused one).
+#   stale <workspaces> <not-detected>
+#       the ids all <workspaces> runs listed in <not-detected> (one id a line per run).
 set -euo pipefail
 
 fail() {
@@ -16,22 +20,26 @@ fail() {
 
 check() {
   [ "$#" -ge 1 ] || fail "usage: check <summary.md> [workspace-dir...]"
-  local summary="$1" dir log refused=0
+  local summary="$1" dir log refused=0 every=0
   shift
   local dirs=("$@")
   if [ "${#dirs[@]}" -eq 0 ]; then
     mapfile -t dirs < <(git ls-files '*Cargo.lock' | xargs -r -n1 dirname | sort -u)
+    every=1
   fi
+  # The ignores each workspace did not encounter, one id a line per workspace.
+  local unused
+  unused="$(mktemp)"
   [ "${#dirs[@]}" -gt 0 ] || fail "no Cargo workspace to check"
   command -v cargo-deny >/dev/null || fail "cargo-deny is not on PATH (cargo xtask ci install-cargo-deny)"
   log="$(mktemp)"
   : >"$summary"
   for dir in "${dirs[@]}"; do
     [ -f "$dir/Cargo.lock" ] || fail "$dir has no Cargo.lock"
-    local config=()
-    [ -f "$dir/deny.toml" ] && config=(--config "$dir/deny.toml")
-    # --config goes before `check` since cargo-deny 0.21.0 (PR#899 moved it to the top level; 0.19 took it only after).
-    if cargo-deny --locked --manifest-path "$dir/Cargo.toml" "${config[@]}" check --hide-inclusion-graph advisories >"$log" 2>&1; then
+    local status=0
+    cargo-deny --locked --manifest-path "$dir/Cargo.toml" check --hide-inclusion-graph advisories >"$log" 2>&1 || status=$?
+    not_detected "$log" >>"$unused"
+    if [ "$status" -eq 0 ]; then
       echo "ok $dir"
       continue
     fi
@@ -57,10 +65,34 @@ check() {
     } >>"$summary"
   done
   rm -f -- "$log"
+  if [ "$every" -eq 1 ]; then
+    local id stale=()
+    while read -r id; do stale+=("$id"); done < <(stale "${#dirs[@]}" "$unused")
+    if [ "${#stale[@]}" -gt 0 ]; then
+      refused=1
+      echo "STALE deny.toml ignores no workspace encounters: ${stale[*]}" >&2
+      printf '### deny.toml\n\nIgnores no workspace encounters (delete them and their osv-scanner.toml entries): %s\n\n' "${stale[*]}" >>"$summary"
+    fi
+  fi
+  rm -f -- "$unused"
   return "$refused"
+}
+
+# The ids every one of <workspaces> runs reported as not encountered in <not-detected>, one id a line per run: an
+# ignore the graph no longer needs (root ADR-0414).
+stale() {
+  sort "$2" | uniq -c | awk -v n="$1" '$1 == n { print $2 }'
+}
+
+# The advisory ids a cargo-deny log reports as not encountered: the `id = "…"` line under each
+# warning[advisory-not-detected], once each.
+not_detected() {
+  awk '/advisory-not-detected/ { want = 1; next }
+       want && match($0, /id = "[A-Za-z0-9-]+"/) { print substr($0, RSTART + 6, RLENGTH - 7); want = 0 }' "$1" | sort -u
 }
 
 case "${1:-}" in
   check) shift; check "$@" ;;
-  *) fail "usage: $0 check <summary.md> [workspace-dir...]" ;;
+  stale) shift; stale "$@" ;;
+  *) fail "usage: $0 check <summary.md> [workspace-dir...] | stale <workspaces> <not-detected>" ;;
 esac

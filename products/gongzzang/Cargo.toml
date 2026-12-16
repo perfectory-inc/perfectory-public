@@ -62,6 +62,7 @@ print_stderr = "deny"
 gongzzang-workspace-hack = { path = "crates/gongzzang-workspace-hack" }
 utoipa = { version = "5", features = ["axum_extras", "chrono", "uuid"] }
 async-trait = "0.1"
+aws-sdk-s3 = { version = "=1.157.0", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
 # Prometheus text through the exporter, as the platforms render theirs (root ADR-0410 R1).
 metrics = "0.24"
 metrics-exporter-prometheus = { version = "0.18", default-features = false }
@@ -95,7 +96,9 @@ sqlx = { version = "0.8", default-features = false, features = [
     "migrate",
 ] }
 thiserror = "1"
+tempfile = "3"
 tokio = "1"
+tower = "0.5"
 tower-http = "0.6"
 tracing = "0.1"
 tracing-subscriber = "0.3"
