@@ -1144,8 +1144,8 @@ const SALE_NOTICE_READ: &str = "SELECT 'ilis' AS notice_source, '99001' AS notic
 const SALE_NOTICE_ATTACHMENT: &str = "SELECT 'ilis' AS notice_source, '99001' AS notice_id, repeat('a', 64) AS sha256,      1 AS file_sequence, 'synthetic file' AS file_title, 'f1' AS provider_file_id, CAST(1234 AS BIGINT) AS provider_file_size,      'https://example.invalid/f1' AS source_url, 'pdf' AS media_format, CAST(1234 AS BIGINT) AS size_bytes,      to_timestamp(4071006246) AS fetched_at_utc, 'bronze/source=synthetic/detail-20990102t030405z-000.gz' AS source_record_id,      1 AS source_line_number, '20990102T030405Z' AS source_snapshot_id, to_timestamp(4071006245) AS ingested_at_utc";
 
 /// The ILIS notice Silver load's first object into each of its empty tables (root ADR-0389), as
-/// `load-industrial-complex-notice-silver` appends it, and the industrial land sale notice load's
-/// (`load-industrial-land-sale-notice-silver`, root ADR-0603) the same way: a commit that records the object, pinned
+/// the file data part's JSON lines entry appends it, and the industrial land sale notice entry's (root
+/// ADR-0603, ADR-0654) the same way: a commit that records the object, pinned
 /// on the head the rows were computed against (none yet). An object with no row of a table is
 /// recorded too (an empty commit), and an object `main` records is not appended again.
 #[tokio::test(flavor = "multi_thread")]

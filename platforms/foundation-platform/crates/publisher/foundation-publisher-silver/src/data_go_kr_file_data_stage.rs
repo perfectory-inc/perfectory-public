@@ -49,11 +49,21 @@ pub(crate) const CONTRACT: &str =
 /// The data.go.kr file contract lists its files under `files`, another source contract its Bronze
 /// files under `silver_files`, in the same shape. A value `{"$ref": "#/<pointer>"}` is the value at
 /// that JSON pointer of its own contract, so a contract states each fact once.
-const SOURCE_CONTRACTS: [(&str, &str); 2] = [
+const SOURCE_CONTRACTS: [(&str, &str); 4] = [
     (CONTRACT, "files"),
     (
         include_str!(
             "../../../../infra/lakehouse/contracts/vworld-parcel-number-change-history.contract.json"
+        ),
+        "silver_files",
+    ),
+    (
+        include_str!("../../../../infra/lakehouse/contracts/industryland-or-kr.contract.json"),
+        "silver_files",
+    ),
+    (
+        include_str!(
+            "../../../../infra/lakehouse/contracts/industrial-land-sale-notice.contract.json"
         ),
         "silver_files",
     ),
@@ -298,6 +308,18 @@ impl FileEntry {
             .map_or_else(|| format!("datagokr__{}", self.slug), str::to_owned)
     }
 
+    /// Every Bronze source the entry reads: its `bronze_sources` (one lane fed by several
+    /// providers), or its one source.
+    ///
+    /// # Errors
+    /// `bronze_sources` is not a list of texts.
+    pub fn source_slugs(&self) -> anyhow::Result<Vec<String>> {
+        if self.entry.get("bronze_sources").is_some() {
+            return texts(&self.entry["bronze_sources"], "bronze_sources");
+        }
+        Ok(vec![self.source_slug()])
+    }
+
     /// The file's `silver_load`: (window days, the most objects one plan owes).
     ///
     /// # Errors
@@ -531,7 +553,7 @@ impl FileEntry {
     /// The edition is out of its bounds, or the list gives the file no floor.
     pub fn check_bounds(&self, rows: u64, previous: u64) -> anyhow::Result<()> {
         // The gates list the data.go.kr files only; a Bronze file of another source has none.
-        if self.entry.get("bronze_source").is_some() {
+        if self.entry.get("bronze_source").is_some() || self.entry.get("bronze_sources").is_some() {
             return Ok(());
         }
         check_edition_size(&self.slug, &self.table, rows, previous)
@@ -654,10 +676,14 @@ pub fn planned_files(
                 .as_str()
                 .context("a planned object has no key")?;
             let found = item["source_slug"].as_str().unwrap_or_default();
-            let file = source
-                .files
-                .iter()
-                .find(|file| file.source_slug() == found)
+            let mut reading = None;
+            for file in &source.files {
+                if file.source_slugs()?.iter().any(|slug| slug == found) {
+                    reading = Some(file);
+                    break;
+                }
+            }
+            let file = reading
                 .with_context(|| format!("{key}: {found} is not a source this load reads"))?;
             let local = item["local_path"]
                 .as_str()
@@ -681,6 +707,9 @@ pub fn planned_files(
 
 mod read;
 pub use read::{file_values, read_file, snapshot_of};
+
+mod lines;
+pub use lines::{changed, changed_relation, stage_lines, RelationRows, LINES};
 pub(crate) use read::{member_name, py_space};
 
 /// The id of the edition at `path`.

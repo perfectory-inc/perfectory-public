@@ -16,8 +16,8 @@
 //! (`bronze_line_objects`, root ADR-0616 §3-1), whose gzip JSON Lines objects close every
 //! `close_after_seconds` under a content-qualified key (root ADR-0152), so a stopped run loses at
 //! most what it read since.
-//! The Silver load (`load-industrial-land-sale-notice-silver`) turns the lines into the read record
-//! and the attachment index. Nothing inside a notice or a file is read here (root ADR-0484 §1).
+//! The Silver load (the contract's `silver_files` entry, root ADR-0654) turns the lines into the read
+//! record and the attachment index. Nothing inside a notice or a file is read here (root ADR-0484 §1).
 
 mod factoryon;
 mod ilis;

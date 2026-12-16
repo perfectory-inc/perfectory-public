@@ -441,7 +441,7 @@ def step_lake_migrate_history(target):
     check("T17 equal count and hash per column", 0, len(differ), differ=differ, columns=len(names))
 
 
-# A load writes these, not the source (industrial_land_sale_notice_stage LOAD_COLUMNS): ingested_at_utc is when the
+# A load writes these, not the source (silver_changes::LOAD_COLUMNS): ingested_at_utc is when the
 # row was appended, and source_record_id is the Bronze key, which the Bronze epoch changed after the old catalog's
 # rows were written (root ADR-0626 §8 N2: the switch rebuilds them, they are not rewritten).
 LOAD_WRITTEN = ("source_record_id", "ingested_at_utc")

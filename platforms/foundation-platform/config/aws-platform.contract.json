@@ -2797,15 +2797,16 @@
         ]
       },
       "industrial_land_sale_notice_silver": {
+        "$comment": "The industrial land sale notices' Silver load (root ADR-0654, W149): the contract files' one Silver part loads the entries whose own_job is JOB, here industrial-land-sale-notice.contract.json's silver_files entry.",
         "role": "silver-sale-notice",
-        "command": "run-industrial-land-sale-notice-silver",
-        "env_prefix": "FOUNDATION_PLATFORM_INDUSTRIAL_LAND_SALE_NOTICE_SILVER",
+        "command": "run-data-go-kr-file-data-silver",
+        "env_prefix": "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_SILVER",
         "started_by": "inputs",
         "size": "small",
         "handover": "none",
         "state": "table",
         "secrets": [],
-        "environment": {},
+        "environment": {"JOB": "industrial_land_sale_notice"},
         "work_dirs": [],
         "write_prefixes": [
           "control/media_index/silver/industrial_land_sale_notice_attachment/"
@@ -2885,15 +2886,16 @@
         "read_prefixes": []
       },
       "industrial_complex_notice_silver": {
+        "$comment": "The ILIS notices' Silver load (root ADR-0654, W149): the contract files' one Silver part loads the entries whose own_job is JOB, here industryland-or-kr.contract.json's silver_files entry.",
         "role": "silver-complex-notice",
-        "command": "run-industrial-complex-notice-silver",
-        "env_prefix": "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_NOTICE_SILVER",
+        "command": "run-data-go-kr-file-data-silver",
+        "env_prefix": "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA_SILVER",
         "started_by": "inputs",
         "size": "small",
         "handover": "none",
         "state": "table",
         "secrets": [],
-        "environment": {},
+        "environment": {"JOB": "industrial_complex_notice"},
         "work_dirs": [],
         "write_prefixes": [
           "control/media_index/silver/industrial_complex_notice_attachment/"

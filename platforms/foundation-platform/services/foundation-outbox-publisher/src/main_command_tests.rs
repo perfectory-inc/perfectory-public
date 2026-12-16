@@ -250,19 +250,8 @@ fn load_data_go_kr_onbid_silver_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[test]
-fn load_industrial_complex_notice_silver_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "load-industrial-complex-notice-silver"
-        ])?,
-        Command::LoadIndustrialComplexNoticeSilver
-    );
-    Ok(())
-}
-
-/// The two halves of the industrial land sale notice lane (root ADR-0603).
+/// The collecting half of the industrial land sale notice lane (root ADR-0603); its Silver half is
+/// a contract entry of the file data part (root ADR-0654).
 #[test]
 fn industrial_land_sale_notice_commands_are_explicit() -> anyhow::Result<()> {
     assert_eq!(
@@ -271,13 +260,6 @@ fn industrial_land_sale_notice_commands_are_explicit() -> anyhow::Result<()> {
             "collect-industrial-land-sale-notices"
         ])?,
         Command::CollectIndustrialLandSaleNotices
-    );
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "load-industrial-land-sale-notice-silver"
-        ])?,
-        Command::LoadIndustrialLandSaleNoticeSilver
     );
     Ok(())
 }
@@ -690,14 +672,6 @@ fn the_ledger_move_and_the_sale_notice_lane_commands_are_explicit() -> anyhow::R
     for (name, command) in [
         ("export-bronze-ledger-rows", Command::ExportBronzeLedgerRows),
         ("import-bronze-ledger-rows", Command::ImportBronzeLedgerRows),
-        (
-            "run-industrial-land-sale-notice-silver",
-            Command::RunIndustrialLandSaleNoticeSilver,
-        ),
-        (
-            "run-industrial-complex-notice-silver",
-            Command::RunIndustrialComplexNoticeSilver,
-        ),
         (
             "run-data-go-kr-file-data-silver",
             Command::RunDataGoKrFileDataSilver,

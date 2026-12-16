@@ -18,7 +18,7 @@ last_reviewed: 2026-11-23
 | `industrial_land_sale_notice_ilis_collect` (매시, default_pool) | AWS 레인만(`aws_jobs`, 호스트 유닛 없음) | ILIS 분양공고 목록 POST 하나(바뀌었으면 그 답을 Bronze 에), 같은 목록 지문으로 읽지 않은 공고의 상세·첨부 |
 | `industrial_land_sale_notice_kicox_collect` (매시) | AWS 레인만(`aws_jobs`, 호스트 유닛 없음) | 한국산업단지공단 임대/분양 게시판의 목록 쪽을 새 것부터, 읽지 않은 글의 쪽·첨부 |
 | `industrial_land_sale_notice_lh_collect` (없음) | — | LH 토지 공고: 사장이 2026-11-23 보류했다(활용신청 요청 금지). 작업도 유닛도 없다. 원천 계약의 `sources.lh` 와 발행기의 `SOURCE=lh` 는 남는다. 다시 켜는 것은 `aws_jobs` 항목과 레인을 더하는 PR 이다 (root ADR-0623 덧붙임 2026-12-02) |
-| `industrial_land_sale_notice_silver` (수집이 Bronze 를 바꾸면) | AWS 레인만(`aws_jobs`, 호스트 유닛 없음) | `plan-silver-load-objects` 가 세 원천의 상세 객체 중 읽은 기록 표가 기록하지 않은 것을 받고 `load-industrial-land-sale-notice-silver`(발행기 안의 DuckDB): 새것·바뀐 첨부 색인 → 읽은 기록, 객체마다 커밋 |
+| `industrial_land_sale_notice_silver` (수집이 Bronze 를 바꾸면) | AWS 레인만(`aws_jobs`, 호스트 유닛 없음) | `plan-silver-load-objects` 가 세 원천의 상세 객체 중 읽은 기록 표가 기록하지 않은 것을 받고 공용 파일 부품이 원천 계약의 `silver_files` 항목을 돌린다(`run-data-go-kr-file-data-silver`, `JOB=industrial_land_sale_notice`, 발행기 안의 DuckDB, 루트 ADR-0654): 항목의 SQL 하나가 읽은 기록·첨부 색인을 만들고, 표마다 새것·바뀐 키만 붙인다. 패스마다 첨부 색인 → 읽은 기록 순서로 표마다 커밋 한 번 |
 
 상태: 레인마다 Dagster run 로그. 호스트 상태 디렉터리는 없다(수집기는 `state: table`).
 다음에 물을 공고는 매 실행 레이크하우스(`silver.industrial_land_sale_notice_fetch_attempt`)에서 계산한다. 다음 실행을 막는 상태 파일은 없다.

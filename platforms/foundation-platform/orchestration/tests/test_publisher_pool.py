@@ -27,9 +27,7 @@ LANE_COMMANDS = {
     "collect-code-go-kr-legal-dong": {f"{SERVICE}/code_go_kr_legal_dong_collect.rs": {"connect"}},
     "collect-data-go-kr-rtms": {f"{SERVICE}/data_go_kr_rtms_collect.rs": {"connect"}},
     "collect-industrial-land-sale-notices": {f"{SERVICE}/industrial_land_sale_notice_collect.rs": {"connect"}},
-    "run-industrial-land-sale-notice-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     "collect-industrial-complex-notice-attachments": {f"{SERVICE}/industrial_complex_notice_collect.rs": {"connect"}},
-    "run-industrial-complex-notice-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     # Its children open the steward database one step at a time (root ADR-0635).
     "run-lineage-stewardship": {f"{SERVICE}/lineage_review_items_load.rs": {"connect"},
                                 f"{SERVICE}/lineage_steward_fold.rs": {"connect"}},

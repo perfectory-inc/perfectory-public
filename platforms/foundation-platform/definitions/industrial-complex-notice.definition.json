@@ -22,7 +22,7 @@
     {
       "id": "industrial_complex_notice_silver",
       "dagster_group": "silver",
-      "description": "Silver load of the ILIS notice reads and attachments (root ADR-0484; the publisher's load-industrial-complex-notice-silver, DuckDB inside the publisher and its own Iceberg append, root ADR-0559): the notice detail objects no commit of silver.industrial_complex_notice_detail records (plan-silver-load-objects, R2 alone), oldest first, each committed on its own: first its attachments in the store to silver.industrial_complex_notice_attachment (new or changed (notice, hash) only), then one read row per notice to silver.industrial_complex_notice_detail. `unchanged` without starting the load when nothing is owed; no Spark.",
+      "description": "Silver load of the ILIS notice reads and attachments (root ADR-0484): the contract files' one Silver part runs industryland-or-kr.contract.json's silver_files entry (run-data-go-kr-file-data-silver with JOB=industrial_complex_notice, DuckDB inside the publisher and its own Iceberg append, root ADR-0559, ADR-0654). The notice detail objects no commit of silver.industrial_complex_notice_detail records (plan-silver-load-objects, R2 alone), oldest first: the entry's one SQL makes the attachments in the store and one read row per notice, each table appends its new or changed keys, and each pass commits silver.industrial_complex_notice_attachment, then silver.industrial_complex_notice_detail. `unchanged` without starting the load when nothing is owed; no Spark.",
       "pipeline_graph_edges": [
         "source-ilis-to-silver-industrial-complex-notice-detail",
         "source-ilis-to-silver-industrial-complex-notice-attachment"
@@ -83,7 +83,7 @@
       "status": "partial",
       "via": [
         "collect-industrial-complex-notice-attachments",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_complex_notice_stage.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage/lines.rs"
       ],
       "source_slugs": [
         "industrylandorkr__industrial_complex_notice_detail"
@@ -97,7 +97,7 @@
       "status": "partial",
       "via": [
         "collect-industrial-complex-notice-attachments",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_complex_notice_stage.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage/lines.rs"
       ],
       "source_slugs": [
         "industrylandorkr__industrial_complex_notice_detail"
