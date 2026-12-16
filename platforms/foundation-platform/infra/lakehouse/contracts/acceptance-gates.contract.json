@@ -769,7 +769,7 @@
       "dimension": "uniqueness",
       "severity": "error",
       "description": "Of a Lakekeeper table's current rows (its contract's current_rows_sql), the keys two or more rows share: the contract's current-row key, or in a table that keeps every row tied as newest, the whole row. Declared on every table by its data contract (duplicateValues), judged after each load that changed it.",
-      "businessImpact": "The Dagster asset check fails. With ERROR (it blocks what reads the table) when the load made the table share more keys than its previous evaluation did, a clean one sharing none; with WARN when the shared keys were there already (the table's first evaluation or since), so they show without stopping readers (table_health.key_severity).",
+      "businessImpact": "The Dagster asset check fails with ERROR: it blocks what reads the table, on any shared key, new or there already (no tier for old ones, coordinator 2026-12-16). A key shared by two versions of one read (a re-derivation) is told apart by the version order, which ends with what the commit stamps (lakehouse-domain current_rows version_order).",
       "authoritativeDefinitions": [
         {
           "type": "decision",

@@ -92,7 +92,7 @@ pub const SILVER_COURT_AUCTION_ITEM: LakehouseTableContract = LakehouseTableCont
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: KEY,
-        newest_first: &["source_snapshot_id"],
+        newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
         keep_ties: false,
     }),
@@ -122,7 +122,7 @@ pub const SILVER_COURT_AUCTION_SALE_RESULT: LakehouseTableContract = LakehouseTa
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: KEY,
-        newest_first: &["source_snapshot_id"],
+        newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: None,
         keep_ties: false,
     }),
@@ -157,7 +157,11 @@ macro_rules! with_load_columns {
 
 const DETAIL_KEY: &[&str] = &["court_office_code", "case_no", "property_seq"];
 const PHOTO_KEY: &[&str] = &["court_office_code", "case_no", "sha256"];
-const LATEST: &[&str] = &["source_snapshot_id", "source_line_number"];
+const LATEST: &[&str] = &[
+    "source_snapshot_id",
+    "source_line_number",
+    "ingested_at_utc",
+];
 
 /// One row per 물건상세 read, failed reads included: the record the next run's detail frontier is
 /// computed from (root ADR-0352, ADR-0384).
