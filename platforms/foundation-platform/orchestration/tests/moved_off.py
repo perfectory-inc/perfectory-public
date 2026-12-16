@@ -30,7 +30,6 @@ SWITCHED_ON = {
     "lakehouse_maintenance": "2026-10-14T19:37:57Z",
     "by_pnu_serving_bake": "2026-10-07T19:55:24Z",
     "by_pnu_public_auction_bake": "2026-10-28T00:00:00Z",
-    "by_pnu_unit_price_bake": "2026-10-29T12:00:00Z",
     "by_pnu_parcel_factories_bake": "2026-11-10T18:00:00Z",
     "by_pnu_parcel_nearby_bake": "2026-11-14T03:00:00Z",
     "gold_parcel_factories_versions_build": "2026-11-23T00:00:00Z",

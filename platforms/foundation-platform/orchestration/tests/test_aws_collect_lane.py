@@ -707,6 +707,15 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertEqual(collect_lane.attended_environment(lane, {collect_lane.FULL_BAKE_REASON_TAG: "  "}), {})
         self.assertEqual(collect_lane.attended_environment(lane, {"dagster/priority": "5"}), {})
 
+    def test_an_attended_takeover_bakes_one_sido_first(self):
+        # W129 (coordinator 2026-12-16): a taken-over lane's first publish is one 시도, then all.
+        lane = {"env_prefix": "FOUNDATION_PLATFORM_BY_PNU_BAKE"}
+        tags = {collect_lane.FULL_BAKE_REASON_TAG: "takeover from Basin", collect_lane.BAKE_PREFIXES_TAG: " 30 "}
+        self.assertEqual(collect_lane.attended_environment(lane, tags),
+                         {"FOUNDATION_PLATFORM_BY_PNU_BAKE_FORCE_FULL_REASON": "takeover from Basin",
+                          "FOUNDATION_PLATFORM_BY_PNU_BAKE_PREFIXES": "30"})
+        self.assertEqual(collect_lane.attended_environment(lane, {collect_lane.BAKE_PREFIXES_TAG: ""}), {})
+
     def test_a_silver_load_re_derives_under_its_code_version_until_a_run_succeeds_under_it(self):
         # Root ADR-0120 2026-12-10 addendum: Dagster's provenance says whether the lane was materialized under its
         # current code version; until it was, the shared plan gets the version (one name for every Silver load).

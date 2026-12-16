@@ -472,6 +472,80 @@ pub(super) fn shard_children(prefix: &str) -> Option<Vec<String>> {
     (prefix.len() < 10).then(|| (0..10).map(|digit| format!("{prefix}{digit}")).collect())
 }
 
+/// An attended run's PNU prefixes (`PREFIXES`, comma-separated): each a shard, none inside another.
+///
+/// # Errors
+/// Refuses a prefix that is no shard, `all`, and prefixes that overlap.
+pub(super) fn prefixes(setting: Option<&str>) -> anyhow::Result<Vec<String>> {
+    let Some(setting) = setting else {
+        return Ok(Vec::new());
+    };
+    let prefixes: Vec<String> = setting
+        .split(',')
+        .map(str::trim)
+        .filter(|prefix| !prefix.is_empty())
+        .map(str::to_owned)
+        .collect();
+    for prefix in &prefixes {
+        ensure!(
+            prefix != "all" && shard_valid(prefix),
+            "PREFIXES holds {prefix:?}: a prefix is one to ten digits of a PNU"
+        );
+        ensure!(
+            !prefixes
+                .iter()
+                .any(|other| other != prefix && prefix.starts_with(other.as_str())),
+            "PREFIXES holds {prefix:?} inside another of {prefixes:?}"
+        );
+    }
+    Ok(prefixes)
+}
+
+/// The shards a full bake starts with when its first are `first`: those, then the shards that cover
+/// every other PNU (the first shards, split where one of `first` lies inside), so no PNU is baked
+/// twice or left out. Without `first`, [`FIRST_SHARDS`].
+pub(super) fn cover(first: &[String]) -> Vec<String> {
+    fn fill(prefix: String, first: &[String], rest: &mut Vec<String>) {
+        if first.iter().any(|own| prefix.starts_with(own.as_str())) {
+            return;
+        }
+        if first.iter().any(|own| own.starts_with(prefix.as_str())) {
+            for digit in 0..10 {
+                fill(format!("{prefix}{digit}"), first, rest);
+            }
+        } else {
+            rest.push(prefix);
+        }
+    }
+    let mut shards = first.to_vec();
+    for shard in FIRST_SHARDS {
+        fill(shard.to_owned(), first, &mut shards);
+    }
+    shards
+}
+
+/// Refuses a plan that does not hold each of `prefixes` as a shard of its own or inside one it
+/// split: the plan of a generation half baked without them.
+///
+/// # Errors
+/// A prefix the plan holds only inside a wider shard, or not at all.
+pub(super) fn holds(plan: &[String], prefixes: &[String]) -> anyhow::Result<()> {
+    for prefix in prefixes {
+        ensure!(
+            plan.iter().any(|shard| shard.starts_with(prefix.as_str())),
+            "the shard plan of the generation being baked holds no shard {prefix} of its own ({}); the run bakes it whole without PREFIXES",
+            plan.join(",")
+        );
+    }
+    Ok(())
+}
+
+/// Whether the shard `prefix` is one a run limited to `prefixes` bakes: every shard when none is
+/// named, else one inside a named prefix (a named one, or a part it was split into).
+pub(super) fn within(prefix: &str, prefixes: &[String]) -> bool {
+    prefixes.is_empty() || prefixes.iter().any(|own| prefix.starts_with(own.as_str()))
+}
+
 /// What the run is publishing.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Bake<'a> {

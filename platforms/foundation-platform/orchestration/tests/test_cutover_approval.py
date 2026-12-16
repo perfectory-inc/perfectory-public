@@ -43,6 +43,9 @@ class ApprovedCutover(OperatorHarness):
         (probe / "by-pnu-edge-probe.py").write_text(cutover.FAKE_PROBE)
         self.env["FOUNDATION_CUTOVER_EDGE_PROBE"] = str(probe / "by-pnu-edge-probe.py")
         self.env["FOUNDATION_CUTOVER_VERIFY_PAUSE_SECONDS"] = "0"
+        # The inputs step's readiness check reads the catalog; its stand-in answers ready.
+        (probe / "gold_input_readiness.py").write_text(cutover.FAKE_INPUT_READINESS)
+        self.env["FOUNDATION_CUTOVER_INPUT_READINESS"] = str(probe / "gold_input_readiness.py")
         self.switches = self.root / "switches"
         self.used = self.root / "run-now/cutover-used"
         self.progress_dir = self.root / "releases"

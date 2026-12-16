@@ -357,7 +357,7 @@ class TheReconcilerStartsWhatIsOwed(unittest.TestCase):
         run.output = (b"asset iceberg://gold.unit_price: owed\n"
                       b"foundation-asset-owed gold_unit_price_rebuild 0123456789abcdef\n"
                       b"foundation-asset-owed outbox_publish 0123456789abcdef\n"
-                      b"foundation-asset-owed by_pnu_unit_price_bake fedcba9876543210\n"
+                      b"foundation-asset-owed by_pnu_serving_bake fedcba9876543210\n"
                       b"foundation-asset-owed gold_panel_rebuild 00112233aabbccdd\n"
                       b"foundation-job-outcome unchanged\n")
         ti = mock.Mock()
@@ -365,7 +365,7 @@ class TheReconcilerStartsWhatIsOwed(unittest.TestCase):
         ti.xcom_push.assert_any_call(key="outcome", value="unchanged")
         # A spark-pool job is owed a start again from the start queue (root ADR-0462); a default_pool job is not.
         ti.xcom_push.assert_any_call(key="owed", value=[["gold_unit_price_rebuild", "0123456789abcdef"],
-                                                       ["by_pnu_unit_price_bake", "fedcba9876543210"],
+                                                       ["by_pnu_serving_bake", "fedcba9876543210"],
                                                        ["gold_panel_rebuild", "00112233aabbccdd"]])
 
     def test_select_starts_a_job_once_per_key_unless_a_run_of_it_is_queued_or_running(self):

@@ -15,7 +15,8 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use lakehouse_domain::{
-    industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
+    industrial_complex_lakehouse_contract_by_table_name, versions_of, LakehouseTableContract,
+    GOLD_BUILDING_PANEL, GOLD_PARCEL_PANEL,
 };
 use serde::Deserialize;
 
@@ -106,6 +107,18 @@ impl ByPnuLane {
             Self::Parcel => "FOUNDATION_PLATFORM_PARCEL_BY_PNU_SERVING",
             Self::Building => "FOUNDATION_PLATFORM_BUILDING_BY_PNU_SERVING",
             Self::Pack(lane) => &lane.env_prefix,
+        }
+    }
+
+    /// The Gold table the lane bakes: a contract lane's `gold_table`; for the parcel and building
+    /// lanes, their panel's table of appended row versions, the profiles built on AWS (root ADR-0564
+    /// §9 차례 5, ADR-0646 PR 4a). A panel without one is named itself, and the bake refuses a table
+    /// that is not a versions table before anything is read.
+    pub fn gold(self) -> &'static LakehouseTableContract {
+        match self {
+            Self::Parcel => versions_or_itself(&GOLD_PARCEL_PANEL),
+            Self::Building => versions_or_itself(&GOLD_BUILDING_PANEL),
+            Self::Pack(lane) => lane.gold,
         }
     }
 
@@ -540,6 +553,15 @@ pub fn pack_lane_content_column(column: &str) -> bool {
     !PACK_LANE_NON_CONTENT_COLUMNS.contains(&column)
         && !PACK_LANE_JOIN_COLUMNS.contains(&column)
         && !PACK_LANE_VERSION_COLUMNS.contains(&column)
+}
+
+/// `replaced`'s table of appended row versions, or `replaced` itself when it has none.
+fn versions_or_itself(
+    replaced: &'static LakehouseTableContract,
+) -> &'static LakehouseTableContract {
+    versions_of(replaced.table_name)
+        .and_then(industrial_complex_lakehouse_contract_by_table_name)
+        .unwrap_or(replaced)
 }
 
 /// Resolves one entry, refusing a name, a baseline, a Gold table or a document the pack-only

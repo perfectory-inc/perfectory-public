@@ -182,8 +182,8 @@ class CapacityGoesByPriorityNotByClock(unittest.TestCase):
         # Root ADR-0439: a lane's first publish ranks below refreshing what users read now, and the
         # panel Gold rebuild takes the class of the bake that waits on it.
         self.assertEqual(listing["capacity_claimants"]["by_pnu_lane_cutover"]["priority_class"], "first_publish")
-        self.assertEqual((by_id["gold_panel_rebuild"]["priority_class"], by_id["gold_panel_rebuild"]["priority_class_from"]),
-                         ("publish", "by_pnu_serving_bake"))
+        # The panel Gold rebuild keeps its class; the bakes that read its versions table run on AWS (W129).
+        self.assertEqual(by_id["gold_panel_rebuild"]["priority_class"], "publish")
 
     def test_the_eleven_o_six_backfill_yields_to_the_waiting_cut_over_and_nothing_lower_starts(self):
         claimed = self.job_units("claim", str(JOBS), "by_pnu_lane_cutover", self.CUTOVER)
@@ -207,7 +207,7 @@ class CapacityGoesByPriorityNotByClock(unittest.TestCase):
         # while the parcel lane served a 193-hour-old manifest; the panel Gold rebuild and the bakes that
         # refresh served lanes now outrank a first publish.
         self.assertEqual(self.job_units("claim", str(JOBS), "by_pnu_lane_cutover", self.CUTOVER).returncode, 0)
-        for job in ("gold_panel_rebuild", "by_pnu_unit_price_bake", "by_pnu_serving_bake"):
+        for job in ("gold_panel_rebuild", "by_pnu_serving_bake"):
             with self.subTest(job=job):
                 free = self.job_units("pool-full", str(JOBS), job, units=[self.CUTOVER])
                 self.assertEqual(free.returncode, 0, free.stderr)

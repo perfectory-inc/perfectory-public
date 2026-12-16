@@ -18,8 +18,15 @@
 //! - a takeover bakes the head of the lane's table whole: the takeover verdict is the T17 compare
 //!   (coordinator 2026-12-04), not the host's build pair;
 //! - the edition barrier is read from the parcel source contract ([`plan::edition_barrier`]);
-//! - a lane whose table is not a versions table, or that follows another lane's documents, stays
-//!   the host's.
+//! - a lane whose rows another lane's documents place (the unit prices, under the building lane's
+//!   PNUs) waits until that lane serves a Gold built from the same inputs ([`follow`]), the host's
+//!   `lane_follow_gate.py`;
+//! - an attended run may bake a full generation's first shards alone (`PREFIXES`, one 시도's PNU
+//!   prefix) and publish nothing: its documents are read and compared before the rest is baked, and
+//!   the next run resumes the same generation with every other shard (`plan::cover`).
+//!
+//! Every lane bakes a table of appended row versions: the parcel and building lanes their profiles,
+//! each contract lane its `gold_table`.
 
 use std::{
     collections::BTreeSet,
@@ -48,6 +55,7 @@ use crate::{
 };
 use foundation_shared_kernel::settings;
 
+mod follow;
 mod plan;
 mod shadow;
 
@@ -79,10 +87,6 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
     let name = lane_env("LANE")?;
     let lane =
         ByPnuLane::named(&name)?.with_context(|| format!("the contract names no {name} lane"))?;
-    ensure!(
-        lane.pack_lane().is_some(),
-        "{name} is the host's: only a lane that serves section packs bakes here"
-    );
     let store = ProfileObjectStore::open(&ProfileStoreConfig::parse(STORAGE_DRIVER, None)?)
         .with_context(|| format!("{name}: the lane's packs are in the lakehouse bucket"))?;
     println!(
@@ -92,13 +96,14 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
     let gold_table = by_pnu_serving_manifest_publish::gold_table(lane);
     ensure!(
         lakehouse_domain::replaced_of(gold_table).is_some(),
-        "{name} bakes {gold_table}, not a table of appended row versions: its change set is Spark's, its bake the host's"
+        "{name} bakes {gold_table}, not a table of appended row versions: no change set reads it"
     );
     let bake = Lane {
         lane,
         work: PathBuf::from(lane_env("OUTPUT_DIR")?),
         state: PathBuf::from(lane_env("STATE_DIR")?),
         forced: settings::one(&format!("{PREFIX}_FORCE_FULL_REASON"))?,
+        prefixes: plan::prefixes(settings::one(&format!("{PREFIX}_PREFIXES"))?.as_deref())?,
         driver: (lane.env("OUTPUT_STORAGE_DRIVER"), STORAGE_DRIVER.into()),
         tokens: block_on(async { TokenHandover::open(&CatalogSettings::from_env()?).await })
             .unwrap_or_else(|error| {
@@ -141,6 +146,8 @@ struct Lane {
     /// What a cut run leaves to resume: kept as the lane's state object.
     state: PathBuf,
     forced: Option<String>,
+    /// An attended run's PNU prefixes: a full bake bakes their shards alone and publishes nothing.
+    prefixes: Vec<String>,
     /// [`STORAGE_DRIVER`] under the lane's name for it, set on every step.
     driver: (String, OsString),
     /// The run's catalog token, handed to every step: each step is a process of its own, and each
@@ -218,6 +225,17 @@ impl Lane {
         };
         let gold = pinned.clone().unwrap_or_else(|| head.clone());
         plan::edition_barrier(&serde_json::from_str(PARCEL_SOURCE_CONTRACT)?)?;
+        if let Some(follows) = follow::follows(self.lane)? {
+            if let Some(why) = self.behind(&follows, &gold)? {
+                self.log(&format!(
+                    "waiting: {why}; it bakes once that lane serves such a Gold (root ADR-0190)"
+                ));
+                // Not ready, as a load whose input has not loaded: the lane's ready check fails and the
+                // waiting tick (collect.waiting_load_cron) asks again until the followed lane serves it.
+                pipes::not_ready(&why);
+                return Ok("waiting");
+            }
+        }
 
         let full =
             plan::full_before_change_set(&served, pinned.as_deref(), &head, self.forced.as_deref());
@@ -262,6 +280,12 @@ impl Lane {
                 ),
             ]
         };
+        ensure!(
+            self.prefixes.is_empty() || mode == Mode::Full,
+            "refused: the run names PREFIXES {:?}, which limit a full bake, and this run would {}; nothing was baked or published",
+            self.prefixes,
+            mode.word()
+        );
         if mode == Mode::Reflect {
             let delta = delta.context("a reflect has a change set")?;
             let mut env = vec![
@@ -329,11 +353,9 @@ impl Lane {
                 let queue = if plan_path.is_file() {
                     lines(&plan_path)?
                 } else {
-                    plan::FIRST_SHARDS
-                        .iter()
-                        .map(|shard| (*shard).to_owned())
-                        .collect()
+                    plan::cover(&self.prefixes)
                 };
+                plan::holds(&queue, &self.prefixes)?;
                 (Some(plan_path), queue)
             }
             _ => {
@@ -357,12 +379,18 @@ impl Lane {
             served.highest_listed
         ));
         let mut done = Vec::new();
+        // The shards a run limited to its PREFIXES leaves to the next run.
+        let mut deferred = Vec::new();
         while !queue.is_empty() {
             let prefix = queue.remove(0);
             ensure!(
                 plan::shard_valid(&prefix),
                 "refused: the shard plan holds '{prefix}'"
             );
+            if !plan::within(&prefix, &self.prefixes) {
+                deferred.push(prefix);
+                continue;
+            }
             let summary = summaries.join(format!("shard-{prefix}.json"));
             if !summary.is_file() {
                 match self.export_shard(
@@ -378,7 +406,10 @@ impl Lane {
                         self.log(&format!("shard {prefix} holds more rows than one run may keep; splitting it into {}", children.join(",")));
                         queue.extend(children);
                         if let Some(plan_path) = &plan_path {
-                            write_lines(plan_path, done.iter().chain(queue.iter()))?;
+                            write_lines(
+                                plan_path,
+                                done.iter().chain(&deferred).chain(queue.iter()),
+                            )?;
                         }
                         continue;
                     }
@@ -386,8 +417,11 @@ impl Lane {
             }
             done.push(prefix);
             if let Some(plan_path) = &plan_path {
-                write_lines(plan_path, done.iter().chain(queue.iter()))?;
+                write_lines(plan_path, done.iter().chain(&deferred).chain(queue.iter()))?;
             }
+        }
+        if !deferred.is_empty() {
+            return self.limited(&gold, generation, &summaries, &done, &deferred);
         }
         let shards = done
             .iter()
@@ -471,6 +505,113 @@ impl Lane {
             withheld.iter().take(20).cloned().collect::<Vec<_>>().join(" ")
         );
         Ok("changed")
+    }
+
+    /// The end of a run limited to its PREFIXES: what its shards baked and compared, and nothing
+    /// published. The generation stays the lane's progress, so the next run bakes the `deferred`
+    /// shards into it and publishes the whole.
+    fn limited(
+        &self,
+        gold: &str,
+        generation: u64,
+        summaries: &Path,
+        done: &[String],
+        deferred: &[String],
+    ) -> anyhow::Result<&'static str> {
+        let mut documents = 0;
+        let mut baked = Vec::new();
+        for prefix in done {
+            let summary = read_json(&summaries.join(format!("shard-{prefix}.json")))?;
+            documents += summary["exported_row_count"].as_u64().unwrap_or(0);
+            baked.push(summary);
+        }
+        self.log(&format!(
+            "baked shards {} of generation {generation} from Gold snapshot {gold}: {documents} documents; not published, the run is limited to PREFIXES {:?}; the next run bakes the other {} shards into the same generation and publishes it",
+            done.join(","),
+            self.prefixes,
+            deferred.len()
+        ));
+        if let Some(report) = takeover_report(baked.iter())? {
+            self.log(&format!(
+                "the switch from {} compared {} documents of these shards; {} moved ({} added, {} removed)",
+                report["served_table"].as_str().unwrap_or_default(),
+                report["compared"],
+                report["documents"],
+                report["added"],
+                report["removed"]
+            ));
+            for line in report["report"].as_array().into_iter().flatten() {
+                self.log(&format!("  {}", line.as_str().unwrap_or_default()));
+            }
+        }
+        Ok("unchanged")
+    }
+
+    /// Why the lane may not bake `gold` yet, when the lane it follows serves no Gold built from the
+    /// same snapshots of the inputs both read; `None` when it may.
+    fn behind(&self, follows: &follow::Follows, gold: &str) -> anyhow::Result<Option<String>> {
+        let followed = follows.lane;
+        let state_path = self.work.join(format!("{}-state.json", followed.name()));
+        self.step(
+            &format!("show-{}-by-pnu-serving-state", followed.name()),
+            &[
+                (
+                    "FOUNDATION_PLATFORM_BY_PNU_SERVING_STATE_PATH".to_owned(),
+                    state_path.clone().into(),
+                ),
+                (followed.env("OUTPUT_STORAGE_DRIVER"), STORAGE_DRIVER.into()),
+            ]
+            .into_iter()
+            .chain(follow::reader_as_store_keys()?)
+            .collect::<Vec<_>>(),
+            &format!("{}-state", followed.name()),
+        )?;
+        let served = match plan::served(&read_json(&state_path)?)? {
+            LaneState::NotCutOver { .. } => {
+                return Ok(Some(format!(
+                    "the {} lane it follows serves nothing yet",
+                    followed.name()
+                )))
+            }
+            LaneState::Serves(served) => *served,
+        };
+        let table = followed.gold().table_name;
+        if served.served_gold_table.as_deref() != Some(table) {
+            return Ok(Some(format!(
+                "the {} lane it follows serves {}, not {table}",
+                followed.name(),
+                served.served_gold_table.as_deref().unwrap_or("-")
+            )));
+        }
+        let Some(theirs) = served.reflected else {
+            return Ok(Some(format!(
+                "the {} lane it follows serves no {table} snapshot",
+                followed.name()
+            )));
+        };
+        let own_table = self.lane.gold().table_name;
+        let differ = block_on(async {
+            let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+            let history = |table: &'static str| {
+                let catalog = &catalog;
+                async move {
+                    catalog
+                        .load_main_snapshot_history(table)
+                        .await?
+                        .with_context(|| format!("{table} has no snapshot"))
+                }
+            };
+            let mine = follow::pins_at(&history(own_table).await?, gold.parse()?)?;
+            let theirs_pins = follow::pins_at(&history(table).await?, theirs.parse()?)?;
+            follow::differing(&follows.inputs, &mine, &theirs_pins)
+        })?;
+        Ok((!differ.is_empty()).then(|| {
+            format!(
+                "{table} {theirs}, which the {} lane serves, was built from other snapshots of {} than {own_table} {gold}",
+                followed.name(),
+                differ.join(", ")
+            )
+        }))
     }
 
     /// The document schemas an earlier full bake's shards were baked with.
