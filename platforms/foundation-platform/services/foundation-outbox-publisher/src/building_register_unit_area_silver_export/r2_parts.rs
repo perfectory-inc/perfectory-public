@@ -3,17 +3,22 @@
 //!
 //! The manifest is the one `silver_refresh::validate_manifest` checks: every part full but the
 //! last, named `part-NNNN.parquet` under one `run=`, rows that add up, published after the
-//! last part so a reader never sees an incomplete release. A part is written by the shared
-//! Parquet writer into a local file and then copied to its object, as the HUB parts are (W138).
+//! last part so a reader never sees an incomplete release. A part is the rows' JSON Lines, each
+//! naming its part, written as Parquet by `DuckDB` (`json_lines_parquet`) into a local file and
+//! then copied to its object, as the HUB parts are (W138).
 
 use std::{fs, path::PathBuf};
 
 use anyhow::{ensure, Context};
-use foundation_publisher_silver::silver_handoff_io::{HandoffSink, OutputSink};
-use lakehouse_application::BuildingRegisterUnitAreaSilverRow;
+use foundation_publisher_silver::{
+    json_lines_parquet::JsonLinesParquet,
+    silver_handoff_io::{HandoffSink, OutputSink},
+};
+use lakehouse_application::{
+    building_register_unit_area_silver_part_row_to_jsonl, BuildingRegisterUnitAreaSilverRow,
+};
+use lakehouse_domain::SILVER_BUILDING_REGISTER_UNIT_AREAS;
 use serde::Serialize;
-
-use super::parquet_row_writer::ParquetUnitAreaRowWriter;
 
 #[derive(Debug, Serialize)]
 pub(super) struct Part {
@@ -77,7 +82,7 @@ impl Layout {
 
 /// One part being written: its local file and the object it goes to.
 struct OpenPart {
-    writer: ParquetUnitAreaRowWriter,
+    writer: JsonLinesParquet,
     path: PathBuf,
     key: String,
     rows: u64,
@@ -135,7 +140,11 @@ impl<O: FnMut(&OutputSink) -> anyhow::Result<HandoffSink>> PartWriter<O> {
                     .path()
                     .join(format!("part-{number:04}.parquet"));
                 self.current = Some(OpenPart {
-                    writer: ParquetUnitAreaRowWriter::new(path.clone(), None, Some(&key))?,
+                    writer: JsonLinesParquet::new(
+                        &SILVER_BUILDING_REGISTER_UNIT_AREAS,
+                        path.clone(),
+                        None,
+                    )?,
                     path,
                     key,
                     rows: 0,
@@ -144,7 +153,11 @@ impl<O: FnMut(&OutputSink) -> anyhow::Result<HandoffSink>> PartWriter<O> {
             let part = self.current.as_mut().context("no open part")?;
             let room = usize::try_from(self.layout.rows_per_part - part.rows)?;
             let (now, rest) = rows.split_at(room.min(rows.len()));
-            part.writer.write_rows(now)?;
+            for row in now {
+                let line = building_register_unit_area_silver_part_row_to_jsonl(row, &part.key)
+                    .context("failed to serialize a unit-area part row")?;
+                part.writer.write_line(&line)?;
+            }
             let written = u64::try_from(now.len())?;
             part.rows += written;
             self.rows += written;

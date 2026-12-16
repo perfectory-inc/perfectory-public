@@ -787,25 +787,6 @@ pub fn copy_release(
     copy: &Path,
 ) -> anyhow::Result<u64> {
     ensure!(!urls.is_empty(), "a release has at least one handoff");
-    let read = contract
-        .columns
-        .iter()
-        .map(|column| {
-            let read_type = if column.logical_type == "array<string>" {
-                "VARCHAR[]"
-            } else {
-                "VARCHAR"
-            };
-            format!("{}: '{read_type}'", column.name)
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    let columns = contract
-        .columns
-        .iter()
-        .map(|column| typed(column.name, column.logical_type))
-        .collect::<anyhow::Result<Vec<_>>>()?
-        .join(", ");
     let handoffs = urls
         .iter()
         .map(|url| literal(url))
@@ -854,15 +835,7 @@ pub fn copy_release(
             .join(", ");
         format!("SELECT {columns} FROM read_parquet([{handoffs}])")
     } else {
-        let compression = if named(&urls[0], "gz") {
-            "gzip"
-        } else {
-            "none"
-        };
-        format!(
-            "SELECT {columns} FROM read_json([{handoffs}], format = 'newline_delimited', \
-             compression = '{compression}', columns = {{{read}}})"
-        )
+        json_lines_relation(contract, urls)?
     };
     stage
         .connection()
@@ -883,6 +856,53 @@ pub fn copy_release(
         |row| row.get(0),
     )?;
     Ok(u64::try_from(rows)?)
+}
+
+/// The rows of JSON Lines files (gzip when named `.gz`) as `contract`'s table holds them: its
+/// columns, each read as text and cast to the table's type (`typed`), a missing key a null.
+///
+/// The one reader of the rows an export writes as JSON: a release's JSON Lines handoffs are copied
+/// with it, and an export's Parquet is its JSON Lines written by it (`json_lines_parquet`), so the
+/// two forms of a handoff hold the same values.
+///
+/// # Errors
+/// `urls` is empty, or a column of the table has no reader.
+pub fn json_lines_relation(
+    contract: &LakehouseTableContract,
+    urls: &[String],
+) -> anyhow::Result<String> {
+    let first = urls
+        .first()
+        .context("JSON Lines are read from at least one file")?;
+    let read = contract
+        .columns
+        .iter()
+        .map(|column| {
+            let read_type = if column.logical_type == "array<string>" {
+                "VARCHAR[]"
+            } else {
+                "VARCHAR"
+            };
+            format!("{}: '{read_type}'", column.name)
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let columns = contract
+        .columns
+        .iter()
+        .map(|column| typed(column.name, column.logical_type))
+        .collect::<anyhow::Result<Vec<_>>>()?
+        .join(", ");
+    let files = urls
+        .iter()
+        .map(|url| literal(url))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let compression = if named(first, "gz") { "gzip" } else { "none" };
+    Ok(format!(
+        "SELECT {columns} FROM read_json([{files}], format = 'newline_delimited', \
+         compression = '{compression}', columns = {{{read}}})"
+    ))
 }
 
 /// The release's local copy as a relation.
