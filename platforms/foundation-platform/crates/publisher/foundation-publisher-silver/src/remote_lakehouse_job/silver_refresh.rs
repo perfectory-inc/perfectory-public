@@ -416,6 +416,20 @@ async fn refresh_land(
                 })
                 .map(|release| release.vintage.as_str())
                 .collect();
+            if editions.is_empty() && !plan {
+                // Nothing to commit: the table's current table still follows its head (root ADR-0656).
+                if let Some(table) =
+                    lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(
+                        &contract.table,
+                    )
+                    .filter(|table| table.current_table().is_some())
+                {
+                    foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter::from_env()
+                        .await?
+                        .follow_current_of(table)
+                        .await;
+                }
+            }
             let line = editions_line(contract.lane, &editions);
             Ok((
                 line.clone(),

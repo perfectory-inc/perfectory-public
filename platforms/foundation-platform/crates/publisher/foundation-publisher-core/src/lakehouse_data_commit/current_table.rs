@@ -3,7 +3,10 @@
 use std::{path::PathBuf, sync::Arc};
 
 use anyhow::Context;
-use iceberg::transaction::{ApplyTransactionAction, Transaction};
+use iceberg::{
+    spec::{Operation, TableMetadata},
+    transaction::{ApplyTransactionAction, Transaction},
+};
 use lakehouse_domain::LakehouseTableContract;
 
 use super::{LakehouseDataCommitter, StagedFile};
@@ -78,9 +81,41 @@ impl LakehouseDataCommitter {
         }
     }
 
-    /// Brings `current` to `parent`'s snapshot `head` ([`CurrentRows::follow`]): only the keys of
-    /// `appended` when it stands at `head`'s parent (`after`), every key otherwise; then marks it
-    /// with `head` ([`CURRENT_OF_PROPERTY`]). The reconciler makes the table from its contract.
+    /// Brings `contract`'s current table to its table's head, when it keeps one and stands behind: a
+    /// run that committed nothing (a lane whose source has no new release) still builds it.
+    pub async fn follow_current_of(&self, contract: &LakehouseTableContract) {
+        let (Some(keeper), Some(current)) = (keeper(), contract.current_table()) else {
+            return;
+        };
+        let head = match self.load(contract.table_name.as_str()).await {
+            Ok(table) => table.metadata().current_snapshot_id(),
+            Err(error) => {
+                eprintln!(
+                    "WARNING {} could not be read to follow: {error:#}",
+                    contract.table_name
+                );
+                return;
+            }
+        };
+        let Some(head) = head else {
+            return;
+        };
+        // temporary (root ADR-0656 §shadow): reported, not the run's error, as in [`Self::follow_append`].
+        if let Err(error) = self
+            .follow(keeper.as_ref(), contract, current, head, None, &[])
+            .await
+        {
+            eprintln!(
+                "WARNING {} did not follow {}: {error:#}",
+                current.table_name, contract.table_name
+            );
+        }
+    }
+
+    /// Brings `current` to `parent`'s snapshot `head` ([`CurrentRows::follow`]), then marks it with
+    /// `head` ([`CURRENT_OF_PROPERTY`]). Nothing when it stands at rows `head` holds unchanged; only
+    /// the keys of `appended` when it stands at `after`'s rows (the snapshot `head` was appended
+    /// on); every key otherwise. The reconciler makes the table from its contract.
     pub(super) async fn follow(
         &self,
         keeper: &dyn CurrentRows,
@@ -97,7 +132,15 @@ impl LakehouseDataCommitter {
             .properties()
             .get(CURRENT_OF_PROPERTY)
             .and_then(|value| value.parse::<i64>().ok());
-        let only = (stands_at.is_some() && stands_at == after).then_some(appended);
+        let history = self.load(parent.table_name.as_str()).await?;
+        let rows_of = |at: Option<i64>| {
+            at.zip(stands_at)
+                .is_some_and(|(from, to)| same_rows(history.metadata(), from, to))
+        };
+        if rows_of(Some(head)) {
+            return Ok(());
+        }
+        let only = (rows_of(after) && !appended.is_empty()).then_some(appended);
         keeper.follow(parent, current, head, only).await?;
         let table = self.load(name).await?;
         let transaction = Transaction::new(&table);
@@ -110,4 +153,23 @@ impl LakehouseDataCommitter {
             .with_context(|| format!("failed to mark {name} with the snapshot it stands at"))?;
         Ok(())
     }
+}
+
+/// Whether a table holds the same rows at snapshot `from` as at its ancestor `to`: every snapshot
+/// after `to` up to `from` only rewrote files (`replace`, the compaction R2 and Spark run).
+fn same_rows(metadata: &TableMetadata, from: i64, to: i64) -> bool {
+    let mut at = from;
+    while at != to {
+        let Some(snapshot) = metadata.snapshot_by_id(at) else {
+            return false;
+        };
+        if snapshot.summary().operation != Operation::Replace {
+            return false;
+        }
+        let Some(parent) = snapshot.parent_snapshot_id() else {
+            return false;
+        };
+        at = parent;
+    }
+    true
 }
