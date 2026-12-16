@@ -908,7 +908,9 @@ def step_lake_filter_attributes(session, sido, spatial_load):
              f"c AS (SELECT pnu, any_value(lpad(trim(land_category_code), 2, '0')) AS jimok, any_value(area_m2) AS area "
              f"FROM ({traits}) GROUP BY pnu), "
              f"z AS (SELECT pnu, min(zone_code) FILTER (WHERE inclusion_code = '1') AS zone FROM ({plan}) GROUP BY pnu), "
-             f"p AS (SELECT pnu, arg_max(price_per_m2, base_year * 100 + base_month) AS price FROM ({price}) GROUP BY pnu), "
+             # The price and its month are strings in Silver (the provider's text): cast for the arg_max and the bands.
+             f"p AS (SELECT pnu, arg_max(TRY_CAST(price_per_m2 AS DOUBLE), TRY_CAST(base_year AS INTEGER) * 100 "
+             f"+ TRY_CAST(base_month AS INTEGER)) AS price FROM ({price}) GROUP BY pnu), "
              + (f"t AS (SELECT pnu, max(CAST(deal_ym AS VARCHAR)) AS last_trade_ym FROM ({deals}) GROUP BY pnu), "
                 if deals else "t AS (SELECT NULL::VARCHAR AS pnu, NULL::VARCHAR AS last_trade_ym), ")
              + (f"b AS (SELECT DISTINCT pnu FROM ({titles})), " if titles else "b AS (SELECT NULL::VARCHAR AS pnu), ")
