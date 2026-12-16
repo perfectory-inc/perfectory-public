@@ -651,7 +651,6 @@ class TheLaneAsDeclared(unittest.TestCase):
         for job_id, lane in LANES.items():
             self.assertIs(type(lane.get("paused", False)), bool, job_id)
             self.assertEqual(bool(lane.get("paused")), bool(lane.get("paused_reason")), job_id)
-        jobs = collect_lane.jobs()
         platform = json.loads(json.dumps(CONTRACT))
         first = sorted(platform["collect"]["lanes"])[0]
         platform["collect"]["lanes"][first]["paused"] = True
