@@ -110,7 +110,7 @@ pub const SILVER_ONBID_REAL_ESTATE_ITEM: LakehouseTableContract = LakehouseTable
     // A pass is one source_snapshot_id (its start, `YYYYMMDDTHHMMSSZ`), so the newest pass wins.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["cltr_mng_no", "pbct_cdtn_no"],
-        newest_first: &["source_snapshot_id"],
+        newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
         keep_ties: false,
     }),
@@ -174,7 +174,11 @@ pub const SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO: LakehouseTableContract = Lakehous
     // ADR-0339); a re-seen photo keeps one row. "처음 본 시각" is the earliest ingested_at_utc.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["cltr_mng_no", "sha256"],
-        newest_first: &["source_snapshot_id", "source_line_number"],
+        newest_first: &[
+            "source_snapshot_id",
+            "source_line_number",
+            "ingested_at_utc",
+        ],
         removal_column: None,
         keep_ties: false,
     }),
@@ -264,7 +268,7 @@ pub const SILVER_ONBID_ITEM_BID_RESULT: LakehouseTableContract = LakehouseTableC
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["cltr_mng_no", "pbct_cdtn_no"],
-        newest_first: &["source_snapshot_id"],
+        newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: None,
         keep_ties: false,
     }),
@@ -319,7 +323,7 @@ pub const SILVER_ONBID_ANNOUNCEMENT: LakehouseTableContract = LakehouseTableCont
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["onbid_pbanc_no", "pbct_no"],
-        newest_first: &["source_snapshot_id"],
+        newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: None,
         keep_ties: false,
     }),
@@ -372,7 +376,7 @@ pub const SILVER_ONBID_ANNOUNCEMENT_BID_RESULT: LakehouseTableContract = Lakehou
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["onbid_pbanc_no", "pbct_no"],
-        newest_first: &["source_snapshot_id"],
+        newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: None,
         keep_ties: false,
     }),
@@ -428,7 +432,7 @@ pub const SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL: LakehouseTableContract = Lakehou
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["cltr_mng_no"],
-        newest_first: &["source_snapshot_id"],
+        newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: None,
         keep_ties: false,
     }),
@@ -512,7 +516,7 @@ pub const SILVER_ONBID_ITEM_BID_INFO: LakehouseTableContract = LakehouseTableCon
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["cltr_mng_no"],
-        newest_first: &["source_snapshot_id"],
+        newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: None,
         keep_ties: false,
     }),
@@ -573,7 +577,7 @@ pub const SILVER_ONBID_ANNOUNCEMENT_DETAIL: LakehouseTableContract = LakehouseTa
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
         key: &["pbanc_mng_no", "pbct_no"],
-        newest_first: &["source_snapshot_id"],
+        newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: None,
         keep_ties: false,
     }),

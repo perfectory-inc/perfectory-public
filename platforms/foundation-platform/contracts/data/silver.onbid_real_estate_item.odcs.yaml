@@ -358,4 +358,4 @@ customProperties:
       - "silver.parcel_boundary"
       - "source-data-go-kr-onbid"
   - property: "currentRowsSql"
-    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY cltr_mng_no, pbct_cdtn_no ORDER BY source_snapshot_id DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"
+    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY cltr_mng_no, pbct_cdtn_no ORDER BY source_snapshot_id DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"

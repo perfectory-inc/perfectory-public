@@ -34,7 +34,11 @@ macro_rules! with_load_columns {
 
 const DETAIL_KEY: &[&str] = &["notice_sequence"];
 const ATTACHMENT_KEY: &[&str] = &["notice_sequence", "sha256"];
-const LATEST: &[&str] = &["source_snapshot_id", "source_line_number"];
+const LATEST: &[&str] = &[
+    "source_snapshot_id",
+    "source_line_number",
+    "ingested_at_utc",
+];
 
 /// One row per notice detail read, failed reads included: the record the collector's next run
 /// computes what is still owed from (root ADR-0484 §3).

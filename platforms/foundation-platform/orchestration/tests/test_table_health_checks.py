@@ -118,12 +118,12 @@ class TheTableChecks(unittest.TestCase):
         found, _ = self.run_checks(rows, [KEYED])
         passed, severity, metadata = found["contract_key_unique"]
         self.assertFalse(passed)
-        self.assertEqual(severity, "WARN")
+        self.assertEqual(severity, "ERROR")
         self.assertEqual((metadata["duplicated_keys"], metadata["duplicated_rows"]), (1, 2))
         self.assertIn("9999900000000000001", metadata["sample"])
 
-    def test_a_load_that_adds_a_shared_key_is_refused_and_one_already_there_only_shows(self):
-        # Coordinator 2026-12-16: ERROR where the previous verdict was clean; the keys a table already shared stay WARN.
+    def test_every_shared_key_is_refused_new_or_already_there(self):
+        # Coordinator msg_a9472d35b2dc: any duplicate is a blocking ERROR, with no WARN tier for keys a table already shared.
         clean = [(f"99999{i:014d}", None, None, None, "current") for i in range(3)]
         first, _ = self.run_checks(clean, [KEYED])
         self.assertTrue(first["contract_key_unique"][0])
@@ -133,10 +133,10 @@ class TheTableChecks(unittest.TestCase):
         self.assertEqual(found["contract_key_unique"][:2], (False, "ERROR"))
         again = {(TABLE, "contract_key_unique"): (False, found["contract_key_unique"][2])}
         found, _ = self.run_checks(doubled, [KEYED], previous=again, snapshot=9)
-        self.assertEqual(found["contract_key_unique"][:2], (False, "WARN"))
+        self.assertEqual(found["contract_key_unique"][:2], (False, "ERROR"))
         restated, _ = self.run_checks(doubled, [KEYED], previous={
             (TABLE, "contract_key_unique"): (False, {**found["contract_key_unique"][2]})}, snapshot=9)
-        self.assertEqual(restated["contract_key_unique"][:2], (False, "WARN"))
+        self.assertEqual(restated["contract_key_unique"][:2], (False, "ERROR"))
 
     def test_more_inferred_places_of_a_source_fail(self):
         official = [(f"99999{i:014d}", f"p{i}", "official", "land", "current") for i in range(1000)]

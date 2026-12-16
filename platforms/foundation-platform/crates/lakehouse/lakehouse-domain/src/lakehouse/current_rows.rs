@@ -313,3 +313,49 @@ pub enum CurrentRowsError {
         column: &'static str,
     },
 }
+
+/// A key's versions are told apart to the last row: the newest-first order of every table that keeps
+/// the newest version per key ends with a column its commit stamps (`ingested_at_utc`, or a Gold
+/// versions table's commit number `version_seq`).
+///
+/// What failing this prevents: a re-derivation (a lane's code version changed, root ADR-0120, #2220)
+/// appends a read again under its source snapshot and line, as a newer version of it. The court
+/// auction tables ordered their versions by snapshot and line alone, so the two versions tied, the
+/// current-row rule (`rank() = 1`) kept both, and four tables held 43,245 keys twice (W121g,
+/// 2026-12-16: `silver.court_auction_case_document_fetch_attempt` 31,492, `item_detail` 9,925,
+/// `sale_specification_fetch_attempt` 1,498, `appraisal_report_fetch_attempt` 330). A new contract
+/// fails here the day it is written, not after its first re-derivation.
+#[cfg(test)]
+mod version_order {
+    use crate::gold_versions_table::GOLD_VERSION_SEQ_COLUMN;
+    use crate::{industrial_complex_lakehouse_contracts, LakehouseRowVersions};
+
+    /// What a commit stamps on every row it appends.
+    const COMMIT_TIME: &str = "ingested_at_utc";
+
+    #[test]
+    fn every_newest_per_key_order_ends_with_what_its_commit_stamps() {
+        let untold: Vec<&str> = industrial_complex_lakehouse_contracts()
+            .iter()
+            .filter_map(|contract| match &contract.row_versions {
+                LakehouseRowVersions::LatestPerKey(latest) => {
+                    let stamped: Vec<&str> = contract
+                        .columns
+                        .iter()
+                        .map(|column| column.name)
+                        .filter(|name| [COMMIT_TIME, GOLD_VERSION_SEQ_COLUMN].contains(name))
+                        .collect();
+                    let last = latest.newest_first.last().copied();
+                    (!stamped.is_empty() && !last.is_some_and(|last| stamped.contains(&last)))
+                        .then_some(contract.table_name)
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(
+            untold.is_empty(),
+            "these tables order a key's versions by columns two commits can share, so a re-derived version ties \
+             with the one it replaces: end their newest_first with what the commit stamps: {untold:?}"
+        );
+    }
+}

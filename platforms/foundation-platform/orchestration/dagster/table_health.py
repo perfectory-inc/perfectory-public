@@ -111,17 +111,6 @@ def key_verdict(keys, rows, sample):
     return passed, {"duplicated_keys": keys, "duplicated_rows": rows, "sample": sample or "[]"}
 
 
-def key_severity(findings, previous):
-    """The severity of a failed key check: the gate's (ERROR, it blocks) when the table shares more keys than at its
-    previous evaluation, a clean one sharing none; WARN when the keys it shares were there already, at its first
-    evaluation or since (coordinator 2026-12-16: ERROR where the first verdict is clean). So a load that adds a
-    duplicate is refused, and a table that came with ties shows them without stopping what reads it, by the verdicts
-    alone: no list of tables."""
-    before = (previous[1] if previous else {}).get("duplicated_keys")
-    if before is None or int(findings["duplicated_keys"]) <= int(before):
-        return "WARN"
-    return severity(KEY)
-
 
 def noise_bound(added, previous_share):
     """Newly unresolved rows the added rows explain as chance, at the previous rate."""
