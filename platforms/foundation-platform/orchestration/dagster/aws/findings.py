@@ -25,9 +25,10 @@ stand there without a result (root ADR-0647, addendum 2026-12-11). A bake run th
 judges nothing: the check is not judged (definitions.in_selection), as the step gives every check it was asked for. A failure is the lane's incident
 (alerts.alarm_on_lane_incidents: one message per lane, one line when the check passes again), not the check alarm's.
 
-The same incident sensor holds the silences a run cannot report, as a lane that never ran: a collector its beat's run
-did not materialize (every collector's freshness, definitions.freshness_policy), a load behind its inputs for a day
-(alerts.judge_behind) and a sensor whose stored state a hand set against its code (alerts.judge_drift).
+The silences a run cannot report, as a lane that never ran, are alerts.py's too: a collector its beat's run did not
+materialize (every collector's freshness, definitions.freshness_policy, and a sensor whose stored state a hand set
+against its code, alerts.judge_drift, in the same incident sensor) and an asset behind its inputs past its window
+(alerts.alarm_on_behind_assets).
 """
 
 from dagster import AssetCheckResult, AssetCheckSeverity, AssetCheckSpec

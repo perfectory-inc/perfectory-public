@@ -338,9 +338,10 @@ def freshness_policy(lane, entry=None):
     coordinator 2026-12-10: 18 of the 19 collectors stated no freshness, so one that stopped running failed nothing.
 
     A load runs when its inputs change, so its age alone says nothing, and alerts.py holds it to its inputs
-    (judge_behind, which also counts any lane's asset Dagster holds MISSING while its inputs are not). A load whose job entry `entry` states how
-    often its outcome changes (`expected_outcome.changes_within_hours`: its sources change that often) is also held to
-    that window, so a served output whose inputs stop moving altogether is late too (coordinator 2026-12-16, W136: a
+    (alarm_on_behind_assets, which also counts any lane's asset Dagster holds MISSING while its inputs are not). A load
+    whose job entry `entry` states how often its outcome changes (`expected_outcome.changes_within_hours`: its sources
+    change that often) is held to that window instead (an asset is held one way, coordinator 2026-12-16, W147), so a
+    served output whose inputs stop moving altogether is late too (coordinator 2026-12-16, W136: a
     served output had no producer for 20 days and nothing noticed). A load that states none (a by-PNU bake, root
     ADR-0444) has the behind judge alone. dagster 1.13 freshness_evaluator.py; alerts.py posts a FAIL."""
     if collect_lane.started_by_inputs(lane):

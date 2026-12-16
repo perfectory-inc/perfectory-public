@@ -972,3 +972,26 @@ WARN 이면 WARN 이 아무 뜻도 없다. 위 2026-12-10(W134) 덧붙임의 계
 - 직전 평가 읽기(`latest_evaluations`)는 끝난 평가만 읽으므로 건너뛴 run 은 직전 판정을 지우지 않는다.
 - 레인 op(Pipes 로 명령을 띄우는 자산 op)는 typed event stream 이라 고른 검사마다 결과가 있어야 한다. 그래서 거기서는 W134 의 판정 안 됨이
   그대로다(관문의 첫 판 등).
+
+## 2026-12-16 덧붙임 (W147, 코디네이터 msg_8edc08cef66f): 경보 판정마다 Dagster 센서 하나, 모든 자산은 한 길로
+
+2026-12-10 덧붙임(W134)의 사건 센서 하나는 run 상태 변화·신선도·findings·뒤처짐·drift 를 한 tick 에 판정했다. 뒤처짐은
+매시 첫 3분에 모든 적재의 stale status 를 한 번에 읽었고, 12-16 08Z·09Z 에 그 tick 이 데몬의 60초를 넘었다. 이제
+판정마다 센서가 따로이고 상태는 Dagster 의 것이다(`alerts.py`).
+
+| 판정 | 센서 | 바뀐 것 |
+|---|---|---|
+| run 실패·회복 | `alarm_on_lane_failure`(Dagster `run_failure_sensor`), `alarm_on_lane_recovery`(`run_status_sensor` SUCCESS) | 상태 변화 기록을 손으로 읽던 커서·`CHANGES_PER_TICK` 삭제. 사건이 열렸는지는 같은 레인의 앞서 끝난 run 이 사건인 실패였는지로 읽는다(취소는 세지 않음) |
+| 신선도 FAIL·findings·drift | `alarm_on_lane_incidents` | 그대로(읽기 한 번씩) |
+| 입력보다 뒤처짐 | `alarm_on_behind_assets` | 시계 창(`BEHIND_EVERY`·`BEHIND_WINDOW`) 삭제. 커서가 어디까지 읽었는지 쥐고 tick 마다 `TICK_BUDGET` 만큼 이어 읽는다(Dagster 가 권하는 커서 나누기). 간격은 센서의 `minimum_interval_seconds` |
+| 검사 실패 | `alarm_on_check_failure` | 그대로 |
+
+모든 자산은 두 길 중 정확히 하나로 잡힌다(`test_dagster_aws_freshness` 구조 검사): 시계가 있는 자산은 FreshnessPolicy,
+입력을 따르는 자산은 뒤처짐(`alerts.held_by_inputs`). 둘 다 가진 적재(`changes_within_hours`)는 이제 창 하나만.
+입력도 정책도 없는 뿌리 자산은 허용하지 않는다: 감사(`audit/import`·`audit/digest`)는 자기 cron 의 정책을 받았다.
+cron 을 기다리는 자산(lakehouse 유지보수, `on_cron`)의 창은 하루 + 그 cron 간격이다(표가 바뀐 뒤 다음 박자에 돎).
+분할 자산은 분할 없이 stale status 가 없으므로(dagster 1.13 data_version.py) 그것을 읽는 자산이 잡히고 run 실패가 간다.
+이 검사가 처음 찾은 것: `legal_dong_code_snapshot_silver` 는 생산자가 없어 코드가 바뀔 때만 돌았다(#2513 이 고침).
+
+경보는 증상만이다: 재시도를 다 쓴 실패(W136 이 Dagster run 재시도를 켜면 `dagster/will_retry` 만 읽음), 신선도 FAIL,
+입력이 움직였는데 따라가지 않음. 전송은 그대로 SNS → Chatbot → Slack, 이름과 id 만.

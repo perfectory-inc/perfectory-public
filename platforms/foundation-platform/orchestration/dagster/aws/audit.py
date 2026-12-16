@@ -293,7 +293,14 @@ def weekly(now):
 def definitions(platform=None):
     """The two audit assets and their automation sensor, or nothing while `audit.enabled` is false."""
     from dagster import (AssetKey, AutomationCondition, AutomationConditionSensorDefinition, DefaultSensorStatus,
-                         Definitions, MaterializeResult, asset)
+                         Definitions, FreshnessPolicy, MaterializeResult, asset)
+    from dagster._utils.schedules import get_smallest_cron_interval
+
+    def on_time(cron):
+        # Its cron is its only start (no inputs to fall behind), so it is held to it as a collector to its beat: the run
+        # of each tick has materialized by the next one (definitions.freshness_policy; W147, coordinator 2026-12-16:
+        # every asset is held by a freshness policy or to its inputs).
+        return FreshnessPolicy.cron(deadline_cron=cron, lower_bound_delta=get_smallest_cron_interval(cron), timezone="UTC")
 
     platform = platform or collect_lane.contract()
     audit = platform.get("audit") or {}
@@ -304,6 +311,7 @@ def definitions(platform=None):
 
     @asset(key=import_key, group_name=KIND, kinds={"postgres"},
            automation_condition=AutomationCondition.on_cron(audit["import"]["cron"], cron_timezone="UTC"),
+           freshness_policy=on_time(audit["import"]["cron"]),
            description="CloudTrail's changes and GitHub's merged pull requests and deploys, into the audit chain "
                        "(root ADR-0642 §2).")
     def audit_import(context):
@@ -329,6 +337,7 @@ def definitions(platform=None):
 
     @asset(key=digest_key, group_name=KIND, kinds={"postgres"},
            automation_condition=AutomationCondition.on_cron(audit["digest"]["cron"], cron_timezone="UTC"),
+           freshness_policy=on_time(audit["digest"]["cron"]),
            description="The hourly digest of the audit chain, witnessed in Rekor with the KMS key (root ADR-0642 §3).")
     def audit_digest(context):
         import boto3
