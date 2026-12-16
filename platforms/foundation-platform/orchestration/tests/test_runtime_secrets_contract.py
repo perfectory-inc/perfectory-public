@@ -17,11 +17,7 @@ import tempfile
 import unittest
 
 ORCHESTRATION = pathlib.Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ORCHESTRATION / "dags"))
-
-import job_specs  # noqa: E402
-
-AREA = job_specs.PLATFORM_ROOT
+AREA = ORCHESTRATION.parent
 sys.path.insert(0, str(AREA / "scripts/deploy"))
 import runtime_secrets  # noqa: E402
 
@@ -111,7 +107,6 @@ class PlantedDefects(unittest.TestCase):
         self.area = pathlib.Path(self.temp.name)
         for relative in ("config", "infra/systemd", "scripts/ops", "scripts/recovery", "scripts/deploy", "docs/runbooks"):
             shutil.copytree(AREA / relative, self.area / relative)
-        shutil.copy(AREA / "infra/systemd/building-register-floor.env.example", self.area / "infra/systemd")
         self.assertEqual(runtime_secrets.check(self.area), [], "the copy starts clean")
 
     def contract(self):
@@ -126,24 +121,14 @@ class PlantedDefects(unittest.TestCase):
     def findings(self):
         return "\n".join(runtime_secrets.check(self.area))
 
-    def test_a_unit_whose_script_needs_a_name_its_files_do_not_hold(self):
-        # 2026-10-05: the collection script required the reader key; the unit's files did not hold it (that unit
-        # left with the host in W136; a reader that stays plays it).
-        contract = self.contract()
-        needs = self.consumer(contract, "bronze-object-members")["needs"]
-        for name in [n for n, g in needs.items() if g == "lakehouse-reader"]:
-            del needs[name]
-        self.write_contract(contract)
-        runtime_secrets.render(self.area)
-        self.assertIn(f"bronze-object-members: {READER} is required by its script but not in its needs", self.findings())
-
     def test_a_run_whose_script_needs_a_name_the_contract_does_not_give_it(self):
-        # 2026-10-04: the measurement ran without the Gold read's key pair.
+        # 2026-10-04: a measurement ran without the key pair its script reads (2026-10-05, a collection script the same).
+        (self.area / "scripts/ops/planted-reader.sh").write_text(f'#!/usr/bin/env bash\n: "${{{READER}:?}}"\n', encoding="utf-8")
         contract = self.contract()
-        self.consumer(contract, "measure-building-section-packs")["needs"] = {}
+        contract["consumers"].append({"run": "planted-reader", "scripts": ["scripts/ops/planted-reader.sh"],
+                                      "needs": {"FOUNDATION_ADMIN_PASSWORD": "recovery"}})
         self.write_contract(contract)
-        self.assertIn("measure-building-section-packs: FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID is required by its script",
-                      self.findings())
+        self.assertIn(f"planted-reader: {READER} is required by its script but not in its needs", self.findings())
 
     def test_a_hand_edited_environment_file_line(self):
         unit = self.area / "infra/systemd" / READER_UNIT
@@ -170,7 +155,7 @@ class PlantedDefects(unittest.TestCase):
 
     def test_a_need_that_a_later_file_overrides(self):
         contract = self.contract()
-        self.consumer(contract, "foundation-by-pnu-serving-bake.service")["needs"] = {
+        self.consumer(contract, READER_UNIT)["needs"] = {
             "FOUNDATION_PLATFORM_RUNTIME_ENV": "source-sweep"}
         self.write_contract(contract)
         self.assertIn("needs FOUNDATION_PLATFORM_RUNTIME_ENV from source-sweep, but map-edit-fold is loaded later and wins",
@@ -182,7 +167,7 @@ class PlantedDefects(unittest.TestCase):
 
     def test_a_group_loaded_without_a_reason(self):
         contract = self.contract()
-        self.consumer(contract, "foundation-gold-panel-rebuild.service")["unenumerated"] = {"map-edit-fold": " "}
+        self.consumer(contract, READER_UNIT)["unenumerated"] = {"map-edit-fold": " "}
         self.write_contract(contract)
         with self.assertRaisesRegex(runtime_secrets.ContractError, "needs its reason"):
             runtime_secrets.check(self.area)
@@ -479,14 +464,14 @@ class TheCommandLine(unittest.TestCase):
     def test_a_run_gets_its_systemd_run_properties_from_the_contract(self):
         contract = runtime_secrets.load(AREA)
         expected = " ".join(f"-p EnvironmentFile={line}"
-                            for line in runtime_secrets.rendered_lines(contract, contract.consumer("measure-building-section-packs")))
+                            for line in runtime_secrets.rendered_lines(contract, contract.consumer("section-pack-latency-probe")))
         self.assertTrue(expected)
         import contextlib  # noqa: PLC0415
         import io  # noqa: PLC0415
 
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(runtime_secrets.main(["properties", "measure-building-section-packs"]), 0)
+            self.assertEqual(runtime_secrets.main(["properties", "section-pack-latency-probe"]), 0)
         self.assertEqual(out.getvalue().strip(), expected)
 
 

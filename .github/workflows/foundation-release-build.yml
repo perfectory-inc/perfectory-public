@@ -1,9 +1,8 @@
 name: foundation-release-build
-# Each commit on main is built once into the release's artifacts, listed in one manifest and signed
+# Each commit on main is built once into the release's images, listed in one manifest and signed
 # with a Sigstore keyless SLSA provenance attestation over the manifest and every blob it names
-# (root ADR-0276 §2, §3, §9). The host installs only this (stage R3, ADR-0309): it pulls the release
-# by digest and verifies the attestation offline. It gates no pull request: a pull request does not
-# build a release.
+# (root ADR-0276 §2, §3, §9), beside the AWS images of the same commit and their record, which is
+# what an apply reads (aws-apply.yml). It gates no pull request: a pull request does not build a release.
 # workflow_dispatch rebuilds the same ref.
 on:
   push:
@@ -14,9 +13,9 @@ permissions:
 
 # One group for main's pushes (root ADR-0276 §9, its 2026-12-02 W120 note): the build that runs is never
 # cancelled, and a newer commit's run that waits replaces an older one that waits, so the commits between get
-# no release. Only the newest release is applied (aws-apply) and installed (the host's newest released commit),
-# and builds that ran at once each took about three times as long (2026-12-02: the release job 50-60 min and
-# the AWS images 40+ min with three or four at once, against 7-27 and 2-19 min alone). A manual run rebuilds
+# no release. Only the newest release is applied (aws-apply), and builds that ran at once each took about three
+# times as long (2026-12-02: the release job 50-60 min and the AWS images 40+ min with three or four at once,
+# against 7-27 and 2-19 min alone). A manual run rebuilds
 # its commit in a group of its own. Because a commit can be skipped, the change scope compares the commit with
 # the newest one whose release is whole (its AWS image record published), not with the push before it (job scope).
 concurrency:
@@ -24,10 +23,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Root ADR-0309: a commit that changes nothing the release is made of or the host reads
-  # (tools/ci/change-scope.json) since the newest commit whose release is whole gets no release,
-  # and the host does not deploy it. That commit, not the push before: a skipped or failed build's
-  # changes still count (root ADR-0276 §9, 2026-12-02 W120 note). When the registry cannot be read
+  # Root ADR-0309: a commit that changes nothing the release is made of (tools/ci/change-scope.json)
+  # since the newest commit whose release is whole gets no release. That commit, not the push before:
+  # a skipped or failed build's changes still count (root ADR-0276 §9, 2026-12-02 W120 note). When the registry cannot be read
   # the base is empty and the build runs. A manual run always builds. 2026-10-27: the web-only #879
   # got a 10.5 min release build and a 12 min deploy.
   #
@@ -82,8 +80,6 @@ jobs:
     # certificate is issued for, the attestation it records, and its own GITHUB_TOKEN's write to this
     # repository's package in GitHub's container registry. No stored secret; only aws-images and
     # aws-record below, which sign the AWS images of the same commit, hold the same (root ADR-0620).
-    outputs:
-      publisher: ${{ steps.release-images.outputs.publisher }}
     permissions:
       contents: read
       id-token: write
@@ -107,23 +103,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash scripts/ci/ghcr-login.sh docker
-      # The DuckDB extension files the release carries are pinned downloads (root ADR-0559 §6): the
-      # build takes them from the cache main filled, not from the network a release would wait on.
+      # The pinned sccache the build hands into BuildKit (the release build's sccache_context) is a
+      # pinned download (root ADR-0197): taken from the cache main filled, not from the network.
       - name: Restore pinned release binaries
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/perfectory/pinned
           key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
           restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
-      # The engine's Spark packages (Iceberg, Hadoop's S3 layer, Sedona: 508 MB of jars) are Ivy's cache,
-      # saved from main and keyed by the engine contract: scripts/ci/spark-packages.sh then resolves them
-      # with no network. 2026-11-19: Maven Central refused the runners, Ivy reported "module not found",
-      # and the merge queue merged nothing for two and a half hours.
-      - name: Restore Spark packages
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/perfectory/spark-packages/cache
-          key: spark-packages-v1-${{ runner.os }}-${{ hashFiles('platforms/foundation-platform/infra/lakehouse/contracts/lakehouse-engine.contract.json') }}
       # NV-8: only main writes the build cache, and a build imports only a cache digest main attested
       # (foundation-release-build.py signed_cache; gh attestation verify reads the attestations).
       - name: Build the release artifacts
@@ -136,7 +123,7 @@ jobs:
         run: |
           read_only=()
           [ "$GITHUB_REF" = refs/heads/main ] || read_only=(--cache-read-only)
-          python3 scripts/deploy/foundation-release-build.py --out "$RUNNER_TEMP/release" --cache-ref "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release" "${read_only[@]}" --ivy-cache "$HOME/.cache/perfectory/spark-packages"
+          python3 scripts/deploy/foundation-release-build.py --out "$RUNNER_TEMP/release" --cache-ref "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release" "${read_only[@]}"
       - name: Whether the build pushed its cache
         id: buildcache
         run: if [ -s "$RUNNER_TEMP/release/buildcache.sha256" ]; then echo pushed=true >>"$GITHUB_OUTPUT"; fi
@@ -145,13 +132,6 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
         with:
           subject-checksums: ${{ runner.temp }}/release/buildcache.sha256
-      # scripts/ci/spark-packages.sh asks for a save only when it had to download; main alone saves.
-      - name: Save Spark packages
-        if: ${{ always() && env.PERFECTORY_SPARK_PACKAGES_SAVE != '' && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/perfectory/spark-packages/cache
-          key: spark-packages-v1-${{ runner.os }}-${{ hashFiles('platforms/foundation-platform/infra/lakehouse/contracts/lakehouse-engine.contract.json') }}
       - name: Attest the manifest and every blob
         id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
@@ -180,10 +160,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash scripts/ci/release-push.sh "$RUNNER_TEMP/release" "$GITHUB_REPOSITORY_OWNER"
-      # The release's linux/amd64 publisher, which the AWS publisher index joins (root ADR-0620).
-      - name: Name the release's publisher
-        id: release-images
-        run: python3 -c 'import json, sys; print("publisher=" + json.load(open(sys.argv[1]))["images"]["publisher"]["oci_manifest"])' "$RUNNER_TEMP/release/manifest.json" >>"$GITHUB_OUTPUT"
       - name: Report what was built
         run: python3 scripts/ci/release-build-summary.py "$RUNNER_TEMP/release" >>"$GITHUB_STEP_SUMMARY"
       - name: Upload the release

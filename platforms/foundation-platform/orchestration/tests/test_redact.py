@@ -1,4 +1,4 @@
-"""The shared redaction (orchestration/redact.py; incident W129 run 3f50b0f7: a subprocess's stderr echoed an AWS
+"""The shared redaction (orchestration/redaction/redact.py; incident W129 run 3f50b0f7: a subprocess's stderr echoed an AWS
 session token). Every secret shape is masked; digests and plain words stay, so an error still says what failed."""
 
 from __future__ import annotations
@@ -7,7 +7,7 @@ import pathlib
 import sys
 import unittest
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "dags"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "redaction"))
 from redact import REDACTED, redact  # noqa: E402
 
 # Synthetic shapes only (no real credential): the lengths and prefixes are AWS's and R2's.

@@ -1,25 +1,23 @@
 #!/usr/bin/env python3
-"""Build one Foundation release in CI, as content-addressed blobs and one manifest (root ADR-0276 §2, stage R1).
+"""Build one Foundation release in CI, as content-addressed blobs and one manifest (root ADR-0276 §2).
 
-    foundation-release-build.py --out <dir> [--cache-ref <registry repository>]
+    foundation-release-build.py --out <dir> [--cache-ref <registry repository>] [--cache-read-only]
 
 Runs on a GitHub-hosted runner from a checkout of the commit it builds; nothing here holds a
-credential. It builds what the server's release admission builds today, from the same definitions,
-read from foundation-release-admission.py rather than repeated (its images, the Spark image and the
-engine's packages for the jars), and also every image a compose file builds (foundation-api and the
-recovery Postgres, which the server builds outside admission today), and the DuckDB extension files
-the engine contract pins, which this release's publisher must load with no network. It writes:
+credential. It builds the release's images, from the definitions in foundation-release-admission.py
+rather than repeated (each with the build contract's job count), and every image a compose file
+builds, once per Dockerfile. It writes:
 
     <dir>/manifest.json            foundation-platform.release_manifest.v1
-    <dir>/blobs/sha256/<digest>    every file, jar and OCI blob the manifest names, once
+    <dir>/blobs/sha256/<digest>    every OCI blob the manifest names, once
     <dir>/subjects.sha256          the manifest and every blob, for the provenance attestation
     <dir>/measurements.json        seconds, peak memory and bytes per build (not signed)
     <dir>/buildcache.sha256        the build-cache manifests this run pushed (main only), which the
                                    workflow attests so the next build imports only those (NV-8)
 
 The workflow (.github/workflows/foundation-release-build.yml) signs subjects.sha256 with a
-Sigstore keyless SLSA provenance attestation; the server will verify it before it installs anything
-(stage R2). Until stage R3 the server keeps building for itself and nothing reads these.
+Sigstore keyless SLSA provenance attestation and pushes each image by digest. scripts/deploy/aws-images-build.py
+builds the AWS images with this module's build_image and image_builds.
 """
 
 from __future__ import annotations
@@ -42,8 +40,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "platforms" / "foundation-platform"
-# The shared redaction of what a subprocess printed (orchestration/redact.py, W130).
-sys.path.insert(0, str(PLATFORM / "orchestration"))
+# The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
+sys.path.insert(0, str(PLATFORM / "orchestration" / "redaction"))
 from redact import redact  # noqa: E402
 SCHEMA = "foundation-platform.release_manifest.v1"
 # Compose files whose `build:` entries are images the runtime starts; an image two files build from
@@ -51,16 +49,13 @@ SCHEMA = "foundation-platform.release_manifest.v1"
 # Outside the platform tree: the Dawneer console's (root ADR-0434) with its source, the intelligence
 # document jobs' (root ADR-0477 §6) in platforms/, beside both platforms it reads, and the verification
 # image host crate tests run in (root ADR-0601) at the repository root, beside the toolchain pin it copies.
-COMPOSE_FILES = ("docker-compose.yml", "compose.recovery.yml", "compose.lakehouse.yml", "compose.orchestration.yml",
+COMPOSE_FILES = ("docker-compose.yml", "compose.recovery.yml", "compose.lakehouse.yml",
                  "../../consoles/dawneer/compose.yml", "../compose.document-jobs.yml",
                  "../../compose.verify-image.yml")
-FILE_MODES = {"foundation-outbox-publisher": "0555"}
-JAR_MODE = "0444"
-EXTENSION_MODE = "0444"
 
 
 def admission():
-    """The server's admission module: the one place the release's builds are defined."""
+    """foundation-release-admission.py as a module: the one place the release's images are defined."""
     path = ROOT / "scripts" / "deploy" / "foundation-release-admission.py"
     spec = importlib.util.spec_from_file_location("foundation_release_admission", path)
     module = importlib.util.module_from_spec(spec)
@@ -122,11 +117,11 @@ def compose_builds() -> list[tuple[str, str, str]]:
 
 
 def image_builds(release) -> list[tuple[str, str, str, dict]]:
-    """Admission's images first (with their contract's build arguments), then compose's, one per Dockerfile."""
-    limits = release.build_limits()
+    """The release's own images first (with their contract's build arguments), then compose's, one per Dockerfile."""
+    args = release.build_args()
     builds, dockerfiles = [], set()
-    for name, _tag, dockerfile, context in release.RELEASE_IMAGES:
-        builds.append((name, dockerfile, context, limits[name].get("build_args", {})))
+    for name, dockerfile, context in release.RELEASE_IMAGES:
+        builds.append((name, dockerfile, context, args.get(name, {})))
         dockerfiles.add(dockerfile)
     for name, dockerfile, context in compose_builds():
         if dockerfile not in dockerfiles:
@@ -365,75 +360,8 @@ def build_image(release, name: str, dockerfile: str, context: str, args: dict, w
     return record, measured
 
 
-def publisher_binary(archive: Path, config_digest: str, out: Path) -> None:
-    """The executable from the publisher image, through docker so the image ID is checked too."""
-    loaded = run("docker", "load", "-i", str(archive), capture=True)
-    match = re.search(r"Loaded image ID: (sha256:[0-9a-f]{64})", loaded)
-    image = match.group(1) if match else run("docker", "image", "inspect", "--format", "{{.Id}}",
-                                             loaded.strip().rsplit(" ", 1)[-1], capture=True).strip()
-    if image != config_digest:
-        raise ValueError(f"the loaded publisher image {image} is not its config {config_digest}")
-    container = run("docker", "create", image, capture=True).strip()
-    try:
-        run("docker", "cp", f"{container}:/usr/local/bin/foundation-outbox-publisher", str(out))
-    finally:
-        run("docker", "rm", container, capture=True)
-
-
-def resolve_jars(release, ivy: Path) -> list[Path]:
-    """The engine's packages as the server resolves them: spark-submit in the pinned Spark image
-    (tools/container-images.env SPARK_IMAGE, held equal to compose.lakehouse.yml's by the image guard).
-
-    scripts/ci/spark-packages.sh resolves them in `ivy` with no network when the directory already
-    holds them (CI restores it from the cache main saved), and from Maven Central otherwise.
-    """
-    packages = release.engine_packages(PLATFORM)
-    run("bash", str(ROOT / "scripts" / "ci" / "spark-packages.sh"), str(ivy), packages)
-    jars = sorted((ivy / "jars").glob("*.jar"))
-    if not jars or any(jar.is_symlink() or not jar.is_file() for jar in jars):
-        raise ValueError("the dependency resolver produced no jars or a non-regular one")
-    return jars
-
-
-def engine_extensions(release, work: Path) -> list[tuple[Path, str]]:
-    """The DuckDB extension files the release's contract pins (root ADR-0559 §6), fetched by the one
-    pinned fetcher of this commit and held to the contract: (path, artifact name)."""
-    fetched = work / "engine-extensions"
-    fetched.mkdir()
-    release.fetch_engine_extensions(PLATFORM, fetched, fetcher=ROOT / "scripts" / "ci" / "fetch_pinned.py",
-                                    environment=dict(os.environ))
-    release.require_engine_extensions(PLATFORM, fetched)
-    return [(fetched / name, name) for name in release.engine_extensions(PLATFORM)]
-
-
-def extensions_load_offline(tree: Path, publisher_image: str) -> None:
-    """This release's publisher loads this release's extension files with no network, before anything
-    is signed: the files are where the executable looks (beside it), they are builds for its DuckDB,
-    and nothing is fetched to load them. A release that fails here would fail in front of a running job."""
-    run("docker", "run", "--rm", "--network", "none", "--user", f"{os.getuid()}:{os.getgid()}",
-        "--mount", f"type=bind,src={tree},dst=/release,readonly",
-        "--entrypoint", "/release/foundation-outbox-publisher", publisher_image, "verify-lakehouse-engine-extensions")
-
-
-def generated_paths() -> tuple[str, ...]:
-    """The artifacts the declared definitions generate (scripts/catalog/declared_definitions.py), as
-    repository paths; this checkout holds them (CI generates them after its checkout, root ADR-0418)."""
-    path = ROOT / "scripts" / "catalog" / "declared_definitions.py"
-    spec = importlib.util.spec_from_file_location("declared_definitions", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return tuple(module.GENERATED)
-
-
 def layout_media_type(blobs: Path, digest: str) -> str:
     return json.loads((blobs / digest.split(":")[1]).read_text(encoding="utf-8"))["mediaType"]
-
-
-def toolchain() -> str:
-    match = re.search(r'(?m)^channel\s*=\s*"([^"]+)"', (ROOT / "rust-toolchain.toml").read_text(encoding="utf-8"))
-    if not match:
-        raise ValueError("rust-toolchain.toml names no channel")
-    return match.group(1)
 
 
 def main() -> int:
@@ -442,8 +370,6 @@ def main() -> int:
     parser.add_argument("--cache-ref", help="registry repository whose buildcache-<image> tags hold the build cache")
     parser.add_argument("--cache-read-only", action="store_true",
                         help="read the build cache and write none (a pull request's dry run, root ADR-0345)")
-    parser.add_argument("--ivy-cache", type=Path,
-                        help="Ivy directory kept between runs; the jars resolve from it with no network when it holds them")
     arguments = parser.parse_args()
     out = arguments.out
     if out.exists() and any(out.iterdir()):
@@ -453,7 +379,7 @@ def main() -> int:
     release = admission()
     commit = run("git", "rev-parse", "HEAD", cwd=ROOT, capture=True).strip()
     release.require_sha(commit)
-    images, measured, files, generated = {}, {}, {}, {}
+    images, measured = {}, {}
     with tempfile.TemporaryDirectory(prefix="release-build-") as temporary:
         work = Path(temporary)
         for name, dockerfile, context, args in image_builds(release):
@@ -462,55 +388,14 @@ def main() -> int:
                                                          cache_subjects=out / "buildcache.sha256")
             print(f"release-build {name}: {measured[name]['seconds']}s peak_memory={measured[name]['peak_memory_bytes']} "
                   f"blob_bytes={measured[name]['blob_bytes']}", flush=True)
-        binary = work / "foundation-outbox-publisher"
-        publisher_binary(work / "publisher.oci.tar", images["publisher"]["config"], binary)
-        started = time.monotonic()
-        jars = resolve_jars(release, arguments.ivy_cache or work / "ivy")
-        measured["jars"] = {"seconds": round(time.monotonic() - started)}
-        # The executable and the jars travel as one image of files (`FROM scratch`), so the registry
-        # holds them as it holds the images; the manifest names each file's own digest as well.
-        tree = work / "files"
-        (tree / "jars").mkdir(parents=True)
-        started = time.monotonic()
-        extensions = engine_extensions(release, work)
-        for path, name, mode in [(binary, "foundation-outbox-publisher", FILE_MODES["foundation-outbox-publisher"]),
-                                 *((jar, f"jars/{jar.name}", JAR_MODE) for jar in jars),
-                                 *((path, name, EXTENSION_MODE) for path, name in extensions)]:
-            (tree / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, tree / name)
-            (tree / name).chmod(int(mode, 8))
-            files[name] = {"sha256": f"sha256:{sha256_of(path)}", "size": path.stat().st_size, "mode": mode}
-        extensions_load_offline(tree, images["publisher"]["config"])
-        measured["engine_extensions"] = {"seconds": round(time.monotonic() - started), "files": len(extensions),
-                                         "bytes": sum(path.stat().st_size for path, _ in extensions)}
-        (work / "files.Dockerfile").write_text("FROM scratch\nCOPY . /\n", encoding="utf-8")
-        images["files"], measured["files"] = build_image(release, "files", str(work / "files.Dockerfile"), str(tree), {},
-                                                         work, blobs)
-        # The generated artifacts travel as their own image of files, at their repository paths, each
-        # named by its digest in the manifest (root ADR-0419): the host installs these bytes and
-        # renders nothing, so the host's generator and the release's can never disagree.
-        generated_tree = work / "generated"
-        for name in generated_paths():
-            source = ROOT / name
-            if not source.is_file() or source.is_symlink():
-                raise ValueError(f"{name} is not generated in this checkout; run scripts/ci/generate-declared.sh")
-            (generated_tree / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, generated_tree / name)
-            (generated_tree / name).chmod(0o444)
-            generated[name] = {"sha256": f"sha256:{sha256_of(source)}", "size": source.stat().st_size}
-        (work / "generated.Dockerfile").write_text("FROM scratch\nCOPY . /\n", encoding="utf-8")
-        images["generated"], measured["generated"] = build_image(
-            release, "generated", str(work / "generated.Dockerfile"), str(generated_tree), {}, work, blobs)
     manifest = {
         "schema_version": SCHEMA,
         "source_commit": commit,
         "workflow": ".github/workflows/foundation-release-build.yml",
         "run_url": (f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/"
                     f"{os.environ['GITHUB_RUN_ID']}" if os.environ.get("GITHUB_RUN_ID") else None),
-        "toolchain": {"rust": toolchain(), "buildkit": release.BUILDKIT_IMAGE,
+        "toolchain": {"buildkit": release.BUILDKIT_IMAGE,
                       "base_images": sorted({image for entry in measured.values() for image in entry.get("base_images", [])})},
-        "files": dict(sorted(files.items())),
-        "generated": dict(sorted(generated.items())),
         "images": images,
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -527,15 +412,12 @@ def main() -> int:
          "annotations": {"org.opencontainers.image.ref.name": name}} for name, image in images.items()]}
     (out / "index.json").write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
     subjects = [f"{sha256_of(out / 'manifest.json')}  manifest.json",
-                *(f"{blob.name}  blobs/sha256/{blob.name}" for blob in sorted(blobs.iterdir())),
-                *(f"{entry['sha256'].split(':')[1]}  files/{name}" for name, entry in sorted(files.items())),
-                *(f"{entry['sha256'].split(':')[1]}  generated/{name}" for name, entry in sorted(generated.items()))]
+                *(f"{blob.name}  blobs/sha256/{blob.name}" for blob in sorted(blobs.iterdir()))]
     (out / "subjects.sha256").write_text("\n".join(subjects) + "\n", encoding="utf-8")
     measured["total"] = {"blobs": len(named), "blob_bytes": sum(blob.stat().st_size for blob in blobs.iterdir())}
     (out / "measurements.json").write_text(json.dumps(measured, indent=2) + "\n", encoding="utf-8")
     print(f"release-build {commit}: {len(named)} blobs, {measured['total']['blob_bytes']} bytes", flush=True)
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

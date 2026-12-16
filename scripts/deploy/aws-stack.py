@@ -86,8 +86,8 @@ import urllib.error
 import urllib.request
 from typing import Callable
 
-# The shared redaction of what a subprocess printed (orchestration/redact.py, W130).
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration"))
+# The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/redaction"))
 from redact import redact  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]

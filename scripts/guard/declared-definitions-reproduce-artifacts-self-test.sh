@@ -13,9 +13,6 @@ inputs=(
   "scripts/catalog/definition.v1.schema.json"
   "scripts/catalog/render-pipeline-map.py"
   "scripts/catalog/pipeline_graph.py"
-  "platforms/foundation-platform/orchestration/dags/job_specs.py"
-  "platforms/foundation-platform/orchestration/dags/dagster_writes.py"
-  "platforms/foundation-platform/infra/datahub/dataset_names.py"
   "platforms/foundation-platform/docs/catalog/public-source-endpoint-catalog.v1.json"
   # The naming registry's consumers G1 holds to its areas (root ADR-0626 §1).
   "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-onbid.contract.json"
@@ -51,7 +48,7 @@ fixture() {
   # The HUB family files hold definitions of their own (root ADR-0551).
   mkdir -p "$root/platforms/foundation-platform/infra/lakehouse/contracts"
   cp platforms/foundation-platform/infra/lakehouse/contracts/hub-lane-family-*.v1.json     "$root/platforms/foundation-platform/infra/lakehouse/contracts/"
-  # job_specs.py reads the data contracts for a job that checks them (reads_data_contracts).
+  # The generator reads the data contracts a definition names (reads_data_contracts).
   cp platforms/foundation-platform/contracts/data/*.odcs.yaml "$root/platforms/foundation-platform/contracts/data/"
   git -C "$root" init -q
   git -C "$root" -c user.name=t -c user.email=t@example.invalid add -A
@@ -67,14 +64,14 @@ def rewrite(path, change):
     change(doc)
     path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 with_edges = next(p for p in groups if json.loads(p.read_text(encoding="utf-8")).get("dependencies"))
-with_jobs = [p for p in groups if json.loads(p.read_text(encoding="utf-8")).get("jobs")]
+with_jobs = [p for p in groups if json.loads(p.read_text(encoding="utf-8")).get("aws_jobs")]
 if edit == "edge-id":
     rewrite(with_edges, lambda doc: doc["dependencies"][0].update(id="written-by-hand"))
 elif edit == "twice":
-    job = json.loads(with_jobs[0].read_text(encoding="utf-8"))["jobs"][0]
-    rewrite(with_jobs[1], lambda doc: doc["jobs"].append(job))
+    job = json.loads(with_jobs[0].read_text(encoding="utf-8"))["aws_jobs"][0]
+    rewrite(with_jobs[1], lambda doc: doc["aws_jobs"].append(job))
 elif edit == "stale-order":
-    rewrite(definitions / "platform.definition.json", lambda doc: doc["order"]["jobs"].append("no_such_job"))
+    rewrite(definitions / "platform.definition.json", lambda doc: doc["order"]["edges"].append("no_such_edge"))
 elif edit == "foreign-check":
     with_assets = [p for p in groups if json.loads(p.read_text(encoding="utf-8")).get("assets")]
     node = json.loads(with_assets[0].read_text(encoding="utf-8"))["assets"][0]["id"]
@@ -82,7 +79,7 @@ elif edit == "foreign-check":
         {"asset": node, "check": "rows_valid_per_sido", "blocking": False}))
 elif edit == "hand-edit":
     path = root / "platforms/foundation-platform/orchestration/jobs.v1.json"
-    path.write_text(path.read_text(encoding="utf-8").replace('"enabled": true', '"enabled": false', 1), encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8").replace('"jobs": []', '"jobs": [{"id": "written_by_hand"}]', 1), encoding="utf-8")
 elif edit == "tracked":
     subprocess.run(["git", "-C", str(root), "add", "-f", "platforms/foundation-platform/orchestration/jobs.v1.json"], check=True)
 PY

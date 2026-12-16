@@ -63,9 +63,12 @@ class SparkLedger(unittest.TestCase):
             self.assertTrue(SESSION_START.search(call), call)
         self.assertIsNone(SESSION_START.search("frame.sparkSession.createDataFrame(rows)"))
 
-    def test_spark_keeps_one_standing_role_and_it_is_table_maintenance(self):
+    def test_no_job_of_this_folder_stays_on_spark(self):
+        # Spark's one standing role, table maintenance, is the AWS maintenance image's
+        # (orchestration/dagster/maintenance/spark_maintenance.py), outside this folder; the host's
+        # lakehouse_maintenance.py went with the host (SSOT 18/19).
         staying = {name: entry["stays"] for name, entry in self.ledger.items() if "stays" in entry}
-        self.assertEqual(staying, {"lakehouse_maintenance": "maintenance"})
+        self.assertEqual(staying, {})
 
     def test_every_line_still_on_spark_names_the_wave_it_moves_in(self):
         waves = set(self.engines["waves"])

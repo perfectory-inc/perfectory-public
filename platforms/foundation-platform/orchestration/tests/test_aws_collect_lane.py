@@ -232,7 +232,7 @@ class Run(unittest.TestCase):
         self.assertEqual(lane["handover"], collect_lane.NONE)
         unpaused = {**CONTRACT, "collect": {**CONTRACT["collect"], "lanes": {
             **LANES, "data_go_kr_rtms_collect": {**lane, "paused": False}}}}
-        self.assertIn("data_go_kr_rtms_collect", collect_lane.lanes_here(unpaused, collect_lane.jobs()))
+        self.assertIn("data_go_kr_rtms_collect", collect_lane.lanes_here(unpaused))
         prefix = collect_lane.state_prefix(CONTRACT, "data_go_kr_rtms_collect")
         with tempfile.TemporaryDirectory() as into:
             self.assertEqual(collect_lane.restore(Store(), "b", prefix, pathlib.Path(into), collect_lane.NONE),
@@ -615,14 +615,14 @@ class WhatBronzeLacks(unittest.TestCase):
 
 
 class TheLaneAsDeclared(unittest.TestCase):
-    def test_a_lane_is_told_the_disk_its_job_declares_as_the_host_unit_is(self):
+    def test_a_lane_is_told_the_disk_its_job_declares(self):
         # Root ADR-0622 2026-12-10 addendum: on the task's own disk the stage spills into what is free past it.
-        jobs = {"jobs": [{"id": "a", "disk_max": "8G"}, {"id": "b"}], "aws_jobs": [{"id": "c", "disk_max": "512M"}]}
+        jobs = {"jobs": [], "aws_jobs": [{"id": "a", "disk_max": "8G"}, {"id": "b"}, {"id": "c", "disk_max": "512M"}]}
         self.assertEqual(collect_lane.disk_environment("a", jobs), {collect_lane.DISK_MAX_ENV: str(8 << 30)})
         self.assertEqual(collect_lane.disk_environment("c", jobs), {collect_lane.DISK_MAX_ENV: str(512 << 20)})
         self.assertEqual(collect_lane.disk_environment("b", jobs), {})
         with self.assertRaises(ValueError):
-            collect_lane.disk_environment("a", {"jobs": [{"id": "a", "disk_max": "8 GB"}]})
+            collect_lane.disk_environment("a", {"jobs": [], "aws_jobs": [{"id": "a", "disk_max": "8 GB"}]})
         # Every lane's job reads, and the one name is the stage's (duckdb_parquet_stage::DISK_MAX_ENV).
         for job_id in LANES:
             collect_lane.disk_environment(job_id)
@@ -646,24 +646,6 @@ class TheLaneAsDeclared(unittest.TestCase):
                 short[job_id] = (lane["size"], disk, int(declared))
         self.assertEqual(short, {})
 
-    def test_a_handoff_lane_runs_here_only_while_its_job_is_off_on_the_host(self):
-        jobs = collect_lane.jobs()
-        hosted = collect_lane.on_host(jobs)
-        here = collect_lane.lanes_here(CONTRACT, jobs)
-        for job_id, lane in LANES.items():
-            if lane.get("paused"):
-                self.assertNotIn(job_id, here, job_id)
-            elif lane["handover"] == collect_lane.OVERLAP:
-                self.assertIn(job_id, here)
-            else:
-                self.assertEqual(job_id in here, job_id not in hosted, job_id)
-        switched = json.loads(json.dumps(jobs))
-        for entry in switched["jobs"]:
-            if entry["id"] in LANES and LANES[entry["id"]]["handover"] == collect_lane.HANDOFF:
-                entry["enabled"] = False
-        paused = {job_id for job_id, lane in LANES.items() if lane.get("paused")}
-        self.assertEqual(set(collect_lane.lanes_here(CONTRACT, switched)), set(LANES) - paused)
-
     def test_a_paused_lane_runs_nowhere_and_says_why(self):
         """Root ADR-0626 §8 N2: the Bronze epoch pauses onbid's handoff lane while its host job stays off."""
         for job_id, lane in LANES.items():
@@ -673,7 +655,7 @@ class TheLaneAsDeclared(unittest.TestCase):
         platform = json.loads(json.dumps(CONTRACT))
         first = sorted(platform["collect"]["lanes"])[0]
         platform["collect"]["lanes"][first]["paused"] = True
-        self.assertNotIn(first, collect_lane.lanes_here(platform, jobs))
+        self.assertNotIn(first, collect_lane.lanes_here(platform))
 
     def test_every_lane_s_beat_resolves_in_its_source_contract(self):
         for job_id, lane in BEATS.items():
@@ -1034,38 +1016,20 @@ class TheRootFileDataInOverlap(unittest.TestCase):
             self.assertIn(lane, {job["id"] for job in collect_lane.jobs()["aws_jobs"]}, f"{lane} is AWS-only")
 
 
-class EveryEnabledJobRunsSomewhere(unittest.TestCase):
-    """W134, coordinator 2026-12-10: host_scope=collection took the derived jobs off the host and 17 of them had no AWS
-    lane yet, so they stopped with nothing failing. A job the list keeps on runs on the host or has a lane here; a
-    paused lane counts only with its reason."""
+class EveryJobRunsSomewhere(unittest.TestCase):
+    """W134, coordinator 2026-12-10: 17 jobs once had no AWS lane and stopped with nothing failing. Every job is an AWS
+    lane's (SSOT 19); a paused lane counts only with its reason."""
 
-    def test_no_enabled_job_runs_nowhere_and_every_job_kept_off_says_why(self):
+    def test_no_job_runs_nowhere(self):
         self.assertEqual(collect_lane.runs_nowhere(), {})
-        off = collect_lane.switched_off()  # each says why: job_specs refuses one that does not
-        # Printed on every run, so a job switched off while its lane is pending is not forgotten.
-        print(f"\n{len(off)} jobs kept off that no lane runs:", *(f"  {job_id}: {reason[:160]}" for job_id, reason in sorted(off.items())),
-              sep="\n", file=sys.stderr)
 
-    def test_a_job_the_reconciler_skips_is_one_kept_off_with_its_reason(self):
-        # Coordinator 2026-12-10: the host's reconciler skips a job it names that the list keeps off (job_specs
-        # load_specs, as on_host skips one the scope leaves out). The skip hides nothing: each is printed above.
-        job_list = collect_lane.jobs()
-        collect_lane._job_specs().load_specs(job_list)
-        on = {job["id"] for job in job_list["jobs"] if job["enabled"]}
-        skipped = {name for job in job_list["jobs"] if job["enabled"] for name in job.get("reconciles", ()) if name not in on}
-        off = collect_lane.switched_off()
-        self.assertEqual(sorted(name for name in skipped if not off.get(name, "").strip()), [])
-
-    def test_a_job_with_neither_a_host_nor_a_lane_is_named_and_a_reasoned_pause_counts(self):
-        graph = {"nodes": [], "edges": []}
-        job_list = {"host_scope": "all", "jobs": [
-            {"id": "on_host", "enabled": True, "pipeline_graph_edges": []},
-            {"id": "off", "enabled": False, "pipeline_graph_edges": []}],
-            "aws_jobs": [{"id": job_id, "pipeline_graph_edges": []} for job_id in ("laned", "lost", "held", "hushed")]}
+    def test_a_job_without_a_lane_is_named_and_a_reasoned_pause_counts(self):
+        job_list = {"jobs": [], "aws_jobs": [{"id": job_id, "pipeline_graph_edges": []}
+                                             for job_id in ("laned", "lost", "held", "hushed")]}
         lanes = {"laned": {"handover": "none"},
                  "held": {"handover": "none", "paused": True, "paused_reason": "the Bronze epoch (root ADR-0626)"},
                  "hushed": {"handover": "none", "paused": True}}
-        nowhere = collect_lane.runs_nowhere({"collect": {"lanes": lanes}}, job_list, graph)
+        nowhere = collect_lane.runs_nowhere({"collect": {"lanes": lanes}}, job_list)
         self.assertEqual(nowhere, {"lost": "no AWS lane", "hushed": "paused with no paused_reason"})
 
 

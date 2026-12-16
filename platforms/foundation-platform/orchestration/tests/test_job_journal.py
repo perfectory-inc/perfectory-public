@@ -24,6 +24,7 @@ def run(script, **env):
                           capture_output=True, text=True, timeout=60, check=False)
 
 
+@unittest.skipUnless(os.name == "posix", "the helper is bash and python3 on the host (Windows finds WSL's bash first)")
 class TheHelper(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="job-journal-")
@@ -154,7 +155,7 @@ class AFailureInAFunctionReachesTheTrap(unittest.TestCase):
 class EveryJobUsesIt(unittest.TestCase):
     def test_the_check_sees_the_scripts_that_keep_a_journal(self):
         names = {path.name for path in job_scripts()}
-        self.assertLessEqual({"intelligence-document-text.sh", "intelligence-document-fact.sh", "media-reconcile.sh"}, names)
+        self.assertLessEqual({"intelligence-document-text.sh", "intelligence-document-fact.sh"}, names)
 
     def test_journal_lines_go_through_the_helper(self):
         for path in job_scripts():

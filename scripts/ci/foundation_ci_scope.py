@@ -25,7 +25,7 @@ GATES = (
     "compose-smoke",
     "spark-runtime",
     "static-release-toolchain-windows",
-    "dagster-observe",
+    "dagster-aws",
 )
 
 # Gates a pull request leaves to the merge queue (root ADR-0199). The boundary slice compiles the
@@ -153,50 +153,24 @@ RULES = {
             "platforms/foundation-platform/tests/static_release_toolchain/",
         ],
     },
-    # The Dagster observer (root ADR-0333 stage 0): its image and code location, and the contracts its
-    # assets are generated from, each of which the parity test replays a recorded day through.
-    "dagster-observe": {
+    # The AWS code location's Dagster tests, run with its own lock (scripts/verify/foundation-dagster-aws.sh): the
+    # location's code and the definitions, data contracts and declared artifacts it reads in place.
+    "dagster-aws": {
         "exact": [
-            "platforms/foundation-platform/compose.orchestration.yml",
             "platforms/foundation-platform/config/r2-connections.contract.json",
             "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json",
-            "platforms/foundation-platform/infra/datahub/dataset_names.py",
-            # The publish checks read the current-row rule and the photo producer (root ADR-0432).
-            "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-            "platforms/foundation-platform/infra/lakehouse/spark/jobs/platform_contracts.py",
-            "platforms/foundation-platform/orchestration/dags/job_specs.py",
-            # A proxied job's `run` task, run in the release's Airflow image (root ADR-0431 §5).
-            "platforms/foundation-platform/orchestration/dags/foundation_jobs.py",
-            "platforms/foundation-platform/orchestration/tests/test_airflow_proxied_run.py",
-            "platforms/foundation-platform/orchestration/tests/test_job_dags.py",
             "platforms/foundation-platform/orchestration/jobs.v1.json",
-            "platforms/foundation-platform/orchestration/tests/test_dagster_observe.py",
-            "platforms/foundation-platform/orchestration/tests/test_dagster_dual_run.py",
-            "platforms/foundation-platform/orchestration/tests/test_dagster_decide.py",
-            "platforms/foundation-platform/orchestration/tests/test_dagster_publish_checks.py",
-            "platforms/foundation-platform/orchestration/tests/test_dagster_contract_checks.py",
+            "platforms/foundation-platform/orchestration/redaction/redact.py",
             # The AWS location's load lanes run the quality job's evaluation of the contracts (W109f).
             "platforms/foundation-platform/scripts/ops/data-quality-check.py",
             "platforms/foundation-platform/scripts/ops/internal_http.py",
-            "platforms/foundation-platform/orchestration/tests/test_dagster_systemd_pipes.py",
-            # What may change Dagster, and who may ask (root ADR-0565 §8): the gate's rules, the host's
-            # writer, and their tests, which replay both callers' requests against Dagster itself.
-            "platforms/foundation-platform/orchestration/dags/dagster_writes.py",
-            "platforms/foundation-platform/scripts/deploy/job_orchestrator.py",
-            "platforms/foundation-platform/orchestration/tests/test_dagster_writer_gate.py",
-            "platforms/foundation-platform/orchestration/tests/test_dagster_job_orchestrator.py",
-            # The job list as it was before the AWS move, which the host's Dagster tests read (root ADR-0625).
-            "platforms/foundation-platform/orchestration/tests/moved_off.py",
-            "scripts/verify/foundation-dagster-observe.sh",
+            "scripts/verify/foundation-dagster-aws.sh",
         ],
         "prefixes": [
-            # The definitions themselves: the asset groups and checks are read from them in place.
             "platforms/foundation-platform/definitions/",
-            # The data contracts: their machine rules are asset checks, read in place (root ADR-0609 §2).
             "platforms/foundation-platform/contracts/data/",
             "platforms/foundation-platform/orchestration/dagster/",
-            "platforms/foundation-platform/orchestration/airflow/",
-            "platforms/foundation-platform/orchestration/tests/fixtures/",
+            "platforms/foundation-platform/orchestration/tests/",
         ],
     },
 }
@@ -295,13 +269,10 @@ REQUIRED_WITNESSES = {
         "command entrypoint": "platforms/foundation-platform/services/foundation-outbox-publisher/src/main.rs",
         "Windows gate entrypoint": "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/bin/verify-static-release-toolchain.rs",
     },
-    "dagster-observe": {
-        "runner": "scripts/verify/foundation-dagster-observe.sh",
-        "image": "platforms/foundation-platform/orchestration/dagster/Dockerfile",
-        "lock": "platforms/foundation-platform/orchestration/dagster/requirements.txt",
-        "job list": "platforms/foundation-platform/orchestration/jobs.v1.json",
-        "pipeline graph": "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json",
-        "parity test": "platforms/foundation-platform/orchestration/tests/test_dagster_observe.py",
+    "dagster-aws": {
+        "runner": "scripts/verify/foundation-dagster-aws.sh",
+        "lock": "platforms/foundation-platform/orchestration/dagster/requirements-aws.txt",
+        "image": "platforms/foundation-platform/orchestration/dagster/Dockerfile.aws",
     },
 }
 

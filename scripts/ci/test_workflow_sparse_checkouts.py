@@ -2,7 +2,7 @@
 """Every workflow job that checks out part of the repository checks out what its scripts import (W133).
 
 A job with `sparse-checkout` holds only the paths it names. scripts/ci/ci_alert.py began importing the shared
-redaction (platforms/foundation-platform/orchestration/redact.py, W130) and the decide jobs of
+redaction (platforms/foundation-platform/orchestration/redaction/redact.py, W130) and the decide jobs of
 dependency-advisories.yml, main-health.yml and security-alerts.yml, which check out ci_alert.py alone, could no longer
 run it: a verdict change would not have reached #alerts. This reads every workflow, and for each such job every
 `python3 <script>.py` and `bash <script>.sh` its steps run, and requires the script and every module of the repository
@@ -97,7 +97,7 @@ class EverySparseCheckoutHoldsWhatItRuns(unittest.TestCase):
 
     def test_the_closure_follows_a_sys_path_insert(self) -> None:
         needed = {path.relative_to(ROOT).as_posix() for path in closure((ROOT / "scripts/ci/ci_alert.py").resolve())}
-        self.assertIn("platforms/foundation-platform/orchestration/redact.py", needed)
+        self.assertIn("platforms/foundation-platform/orchestration/redaction/redact.py", needed)
 
 
 if __name__ == "__main__":

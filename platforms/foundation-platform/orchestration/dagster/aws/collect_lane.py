@@ -68,8 +68,8 @@ import tempfile
 import typing
 import urllib.parse
 
-# The shared redaction of what a subprocess printed (orchestration/redact.py, W130).
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+# The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "redaction"))
 from redact import redact  # noqa: E402
 
 # Each lane's Rust version (root ADR-0653), beside this file.

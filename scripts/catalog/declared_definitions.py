@@ -97,7 +97,7 @@ SOURCE_ARTIFACTS = tuple(dict.fromkeys(slot[0] for slot in SLOTS.values()))
 DERIVED_ARTIFACTS = (EXAMPLE, DEPENDENCIES, MAP, LANE_INDEX, LAKEKEEPER, JOB_TABLES, PLATFORM_HOSTS, LISTING_FILTERS)
 # Artifacts no definition section fills: the platform definition holds them whole. The naming registry
 # is the one home of every kind of data name (root ADR-0626 §1).
-PLATFORM_ARTIFACTS = (NAMING,)
+PLATFORM_ARTIFACTS = (NAMING, MEMORY)
 
 
 class DefinitionError(Exception):

@@ -64,12 +64,12 @@ class FoundationCiScopeTest(unittest.TestCase):
                 "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/static_release_toolchain.rs",
                 "platforms/foundation-platform/services/foundation-outbox-publisher/src/main.rs",
             ),
-            "dagster-observe": (
-                "scripts/verify/foundation-dagster-observe.sh",
-                "platforms/foundation-platform/orchestration/dagster/Dockerfile",
+            "dagster-aws": (
+                "scripts/verify/foundation-dagster-aws.sh",
+                "platforms/foundation-platform/orchestration/dagster/Dockerfile.aws",
+                "platforms/foundation-platform/orchestration/dagster/requirements-aws.txt",
                 "platforms/foundation-platform/orchestration/jobs.v1.json",
-                "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json",
-                "platforms/foundation-platform/orchestration/tests/fixtures/airflow-recorded-day.json",
+                "platforms/foundation-platform/orchestration/tests/test_dagster_aws_pipes.py",
             ),
         }
 
@@ -142,8 +142,8 @@ class FoundationCiScopeTest(unittest.TestCase):
         self.assertEqual(on_pull_request(["Cargo.lock"]), set())
         self.assertEqual(on_pull_request([".github/workflows/foundation-ci.yml"]), set())
         self.assertEqual(
-            scope.deferred_gates("pull_request", {"spark-runtime", "dagster-observe"}, None),
-            {"spark-runtime", "dagster-observe"},
+            scope.deferred_gates("pull_request", {"spark-runtime", "dagster-aws"}, None),
+            {"spark-runtime", "dagster-aws"},
             "unknown paths leave every gate to the merge queue",
         )
         self.assertEqual(scope.deferred_gates("merge_group", set(scope.GATES), [spark]), set())
@@ -189,7 +189,7 @@ class FoundationCiScopeTest(unittest.TestCase):
         # every gate, the Postgres integration job and the release dry run.
         self.assertEqual(
             skipped,
-            ["aws-images", "boundary-slice", "compose-smoke", "dagster-observe",
+            ["aws-images", "boundary-slice", "compose-smoke", "dagster-aws",
              "postgres-integration", "release-image", "spark-runtime", "static-release-toolchain-windows", "suites",
              "supply-chain"],
         )
@@ -368,14 +368,14 @@ class FoundationCiScopeTest(unittest.TestCase):
                 "platforms/foundation-platform/config/static-release-toolchain.contract.json",
             ),
             (
-                "dagster-observe",
+                "dagster-aws",
                 "prefixes",
                 "platforms/foundation-platform/orchestration/dagster/",
             ),
             (
-                "dagster-observe",
+                "dagster-aws",
                 "exact",
-                "platforms/foundation-platform/orchestration/jobs.v1.json",
+                "scripts/verify/foundation-dagster-aws.sh",
             ),
         )
         for gate, kind, route in mutations:
@@ -478,10 +478,10 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
         self.assertIn(
             "needs: [scope, rust-quality, suites, static-release-toolchain-windows, supply-chain, "
             "postgres-integration, compose-smoke, boundary-slice, spark-runtime, release-image, "
-            "aws-images, dagster-observe]",
+            "aws-images, dagster-aws]",
             self.workflow,
         )
-        # The eleven jobs and the area scope job (root ADR-0313, ADR-0345, ADR-0333 stage 0, the AWS images' check run).
+        # The eleven jobs and the area scope job (root ADR-0313, ADR-0345, the AWS Dagster tests, the AWS images' check run).
         self.assertEqual(self.workflow.count("REQUIRED_RESULT_"), 12)
         # Root ADR-0324: the scope job names the jobs with no work; each gate and the result read it.
         self.assertIn("--skipped-jobs", self._job_section("scope"))

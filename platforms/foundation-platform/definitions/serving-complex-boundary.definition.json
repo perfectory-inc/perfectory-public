@@ -23,7 +23,6 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/industrial_complex_boundaries_silver_to_postgis_handoff.py",
         "publish-industrial-complex-boundary-postgis"
       ]
     }

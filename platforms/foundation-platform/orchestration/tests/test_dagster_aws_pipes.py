@@ -108,7 +108,7 @@ class UnderPipes(unittest.TestCase):
     def run_lane(self, word, exit_code=0, instance=None, store=None, step_retry=None, catalog=None):
         import test_aws_collect_lane as plain
 
-        module, collect_lane = collectors().load(hosted=set(), step_retry=step_retry or collectors().ONE_ATTEMPT)
+        module, collect_lane = collectors().load(step_retry=step_retry or collectors().ONE_ATTEMPT)
         asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                      and definition.node_def.name == self.JOB)
         lane = collect_lane.contract()["collect"]["lanes"][self.JOB]
@@ -186,7 +186,7 @@ class UnderPipes(unittest.TestCase):
         # check fails, and the waiting cron asks again (start_condition).
         import test_aws_collect_lane as plain
 
-        _, collect_lane = collectors().load(hosted=set())
+        _, collect_lane = collectors().load()
         self.JOB = "industrial_land_sale_notice_silver"
         name = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["name"]
         client = {**{f"/{name}/principal/{self.JOB}/{field}": plain.CLIENT[field] for field in ("client_id", "client_secret")},
@@ -232,7 +232,7 @@ class UnderPipes(unittest.TestCase):
 
         settings = yaml.safe_load((AWS / "dagster.yaml").read_text(encoding="utf-8"))["run_retries"]
         self.assertTrue(settings["enabled"] and settings["retry_on_asset_or_op_failure"])
-        _, collect_lane = collectors().load(hosted=set())
+        _, collect_lane = collectors().load()
         platform = collect_lane.contract()
         tags = collect_lane.run_tags(platform, self.JOB, platform["collect"]["lanes"][self.JOB])
         with instance_for_test(overrides={"run_retries": settings}) as instance:
@@ -251,10 +251,10 @@ class UnderPipes(unittest.TestCase):
     def test_every_lane_step_carries_the_lanes_one_retry(self):
         # One RetryPolicy, declared once in the contract (collect.step_retry) and given by the lane factory to every
         # lane's step and its files' step: waits growing exponentially with jitter, about 1, 3, 7 and 15 minutes.
-        _, collect_lane = collectors().load(hosted=set())
+        _, collect_lane = collectors().load()
         platform = collect_lane.contract()
         retry = platform["collect"]["step_retry"]
-        module, _ = collectors().load(hosted=set(), step_retry=retry)
+        module, _ = collectors().load(step_retry=retry)
         want = dagster.RetryPolicy(max_retries=retry["max_retries"], delay=retry["delay_seconds"],
                                    backoff=dagster.Backoff[retry["backoff"]], jitter=dagster.Jitter[retry["jitter"]])
         names = {*platform["collect"]["lanes"], *(f"{job}_files" for job in platform["collect"]["lanes"])}

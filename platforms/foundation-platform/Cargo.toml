@@ -24,7 +24,6 @@ members = [
     "crates/technical/foundation-shapefile",
     "crates/technical/foundation-media-originals",
     "crates/technical/foundation-disposable-database",
-    "crates/ops/foundation-jobs",
     "crates/foundation-outbox",
     "crates/publisher/foundation-publisher-core",
     "crates/publisher/foundation-publisher-by-pnu",
@@ -69,7 +68,6 @@ print_stderr = "deny"
 
 [workspace.dependencies]
 foundation-workspace-hack = { path = "crates/foundation-workspace-hack" }
-foundation-jobs = { path = "crates/ops/foundation-jobs" }
 foundation-listing-api = { path = "services/foundation-listing-api" }
 anyhow = "1"
 apache-avro = "0.21.0"

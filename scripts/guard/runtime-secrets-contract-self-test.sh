@@ -19,9 +19,9 @@ fresh() {
   cp -R "$root/platforms/foundation-platform/scripts/ops" "$root/platforms/foundation-platform/scripts/recovery" \
     "$root/platforms/foundation-platform/scripts/deploy" "$area/scripts/"
   cp -R "$root/platforms/foundation-platform/docs/runbooks" "$area/docs/runbooks"
-  # runtime_secrets.py imports the shared redaction (orchestration/redact.py, W130).
-  mkdir -p "$area/orchestration/dags"
-  cp "$root/platforms/foundation-platform/orchestration/redact.py" "$area/orchestration/dags/"
+  # runtime_secrets.py imports the shared redaction (orchestration/redaction/redact.py, W130).
+  mkdir -p "$area/orchestration/redaction"
+  cp "$root/platforms/foundation-platform/orchestration/redaction/redact.py" "$area/orchestration/redaction/"
 }
 
 expect_pass() {
@@ -48,13 +48,15 @@ expect_fail() {
 fresh
 expect_pass "the repository's own tree"
 
-# 2026-10-05: the unit loses the reader file its script needs (an operator run that reads Bronze plays it now).
+# 2026-10-05: the unit loses the reader file its script needs. A planted operator run plays it: its script requires
+# the reader key and its needs leave the reader group out.
+printf '#!/usr/bin/env bash\n: "${FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID:?}"\n' >"$area/scripts/ops/planted-reader.sh"
 python3 - "$area/config/runtime-secrets.contract.json" <<'PY'
 import json, sys
 path = sys.argv[1]
 contract = json.load(open(path, encoding="utf-8"))
-unit = next(c for c in contract["consumers"] if c.get("run") == "bronze-object-members")
-unit["needs"] = {k: v for k, v in unit["needs"].items() if v != "lakehouse-reader"}
+contract["consumers"].append({"run": "planted-reader", "scripts": ["scripts/ops/planted-reader.sh"],
+                              "needs": {"FOUNDATION_ADMIN_PASSWORD": "recovery"}})
 json.dump(contract, open(path, "w", encoding="utf-8"), indent=2)
 PY
 python3 "$area/scripts/deploy/runtime_secrets.py" --area "$area" render >/dev/null

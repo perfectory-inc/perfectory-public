@@ -26,8 +26,8 @@ import sys
 from typing import Callable
 import pathlib
 
-# The shared redaction of what a subprocess printed (orchestration/redact.py, W130).
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration"))
+# The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/redaction"))
 from redact import redact  # noqa: E402
 
 QUEUE_BRANCH_PREFIX = "gh-readonly-queue/"

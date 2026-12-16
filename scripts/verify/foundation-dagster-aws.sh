@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Runs the AWS code location's Dagster tests (platforms/foundation-platform/orchestration/tests/test_dagster_*.py)
+# with the Dagster the location runs: an image of the same Python base, installed from the location's hashed lock
+# (orchestration/dagster/requirements-aws.txt, the one Dockerfile.aws installs). The default CI runner has no Dagster,
+# so those tests skip there ("requires dagster ..."); here the repository is mounted read-only and a test that still
+# skips for want of Dagster fails the run.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
+cd "$ROOT"
+
+if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+  echo "foundation-dagster-aws: Docker Engine is required" >&2
+  exit 1
+fi
+
+work="$(mktemp -d)"
+log="$work/tests.log"
+trap 'rm -rf "$work" 2>/dev/null || true' EXIT
+
+# The location image's own base, read from Dockerfile.aws so the two cannot drift.
+dagster_dir=platforms/foundation-platform/orchestration/dagster
+base="$(sed -n 's/^FROM \(python:[^ ]*\)$/\1/p' "$dagster_dir/Dockerfile.aws" | tail -1)"
+if [ -z "$base" ]; then
+  echo "foundation-dagster-aws: no final python base in $dagster_dir/Dockerfile.aws" >&2
+  exit 1
+fi
+SECONDS=0
+cat >"$work/Dockerfile" <<DOCKERFILE
+FROM $base
+COPY requirements-aws.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt && rm /tmp/requirements.txt
+DOCKERFILE
+docker build --quiet --tag foundation-dagster-aws-tests:local --file "$work/Dockerfile" ./platforms/foundation-platform/orchestration/dagster
+echo "foundation-dagster-aws: image ready in ${SECONDS}s"
+status=0
+docker run --pull=never --rm --network none -v "$ROOT:/repo:ro" -w /repo/platforms/foundation-platform \
+  -e PYTHONDONTWRITEBYTECODE=1 -e HOME=/tmp foundation-dagster-aws-tests:local \
+  python -m unittest discover -v -s orchestration/tests -p 'test_dagster_*.py' >"$log" 2>&1 || status=$?
+grep -v -E ' - dagster - (INFO|DEBUG) - ' "$log" | grep -v -E '^\s*$' || true
+if ((status)); then
+  echo "foundation-dagster-aws: FAILED (exit $status)" >&2
+  exit "$status"
+fi
+if grep -E "skipped '(requires|.*dagster)" "$log"; then
+  echo "foundation-dagster-aws: FAILED: the tests above skipped for want of the runtime this lane provides" >&2
+  exit 1
+fi
+echo "foundation-dagster-aws: OK"

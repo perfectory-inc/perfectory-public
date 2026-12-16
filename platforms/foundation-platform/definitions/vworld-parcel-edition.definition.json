@@ -101,8 +101,7 @@
       "status": "implemented",
       "via": [
         "export-vworld-cadastral-shapefile-silver-handoff",
-        "export-vworld-cadastral-silver-handoff-shard",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/vworld_parcel_boundaries_handoff_to_silver.py"
+        "export-vworld-cadastral-silver-handoff-shard"
       ],
       "source_slugs": [
         "vworldkr__parcel"

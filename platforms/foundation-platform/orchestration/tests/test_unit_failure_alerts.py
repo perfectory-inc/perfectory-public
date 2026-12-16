@@ -124,16 +124,10 @@ class TheReportersPostWhereComposePublishesAlertmanager(unittest.TestCase):
         [published] = re.findall(r'"127\.0\.0\.1:\$\{FOUNDATION_ALERTMANAGER_PORT:-(\d+)\}:9093"', compose)
         script = SCRIPT.read_text(encoding="utf-8")
         self.assertIn(f"http://127.0.0.1:${{FOUNDATION_ALERTMANAGER_PORT:-{published}}}/api/v2/alerts", script)
-        provider = (AREA / "scripts/ops/provider_alert.py").read_text(encoding="utf-8")
-        self.assertIn(f'os.environ.get("FOUNDATION_ALERTMANAGER_PORT", "{published}")', provider)
 
 
 class TheMonitorIsOneAlertPerLane(unittest.TestCase):
-    def test_the_monitor_reports_its_successes(self):
-        unit = (AREA / "infra/systemd/foundation-by-pnu-serving-monitor@.service").read_text(encoding="utf-8")
-        lines = unit.split("[Service]", 1)[0].splitlines()
-        self.assertIn("OnFailure=foundation-unit-failed@%n.service", lines)
-        self.assertIn("OnSuccess=foundation-unit-recovered@%n.service", lines)
+    def test_a_success_reaches_the_script_as_a_recovery(self):
         recovered = (AREA / "infra/systemd/foundation-unit-recovered@.service").read_text(encoding="utf-8")
         self.assertIn("scripts/ops/notify-unit-failure.sh --recovered %i", recovered)
 
@@ -143,26 +137,6 @@ class TheMonitorIsOneAlertPerLane(unittest.TestCase):
         self.assertIsNotNone(route, "Alertmanager has no route for unit failures")
         self.assertIn("- unit", route.group(0))
         self.assertIn("repeat_interval: 24h", route.group(0))
-
-
-class TheRecoveryJobsTryAgain(unittest.TestCase):
-    # Root ADR-0445 §5, 2026-11-08: the host OOM cut the Sunday full backup and the next try was the next
-    # night's timer; both restore drills were fixed that morning and would have stayed failed a week.
-    UNITS = {"foundation-postgres-backup": "2h", "foundation-identity-backup": "2h",
-             "foundation-postgres-restore-drill": "1d", "foundation-identity-restore-drill": "1d"}
-
-    def test_a_failed_run_retries_a_bounded_number_of_times_and_its_success_resolves_the_alert(self):
-        for unit, longest in self.UNITS.items():
-            text = (AREA / f"infra/systemd/{unit}.service").read_text(encoding="utf-8")
-            head, service = text.split("[Service]", 1)
-            head, service = head.splitlines(), service.splitlines()
-            self.assertIn("OnFailure=foundation-unit-failed@%n.service", head, unit)
-            self.assertIn("OnSuccess=foundation-unit-recovered@%n.service", head, unit)
-            self.assertIn("Restart=on-failure", service, unit)
-            self.assertIn(f"RestartMaxDelaySec={longest}", service, unit)
-            # Without a burst cap a broken run would restart forever.
-            self.assertTrue(any(line.startswith("StartLimitBurst=") for line in head), unit)
-            self.assertTrue(any(line.startswith("StartLimitIntervalSec=") for line in head), unit)
 
 
 if __name__ == "__main__":

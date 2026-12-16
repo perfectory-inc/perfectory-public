@@ -32,7 +32,7 @@ class TheFourAssets(unittest.TestCase):
     def setUpClass(cls):
         from test_dagster_aws_collectors import load
 
-        cls.module, cls.collect_lane = load(hosted=set())
+        cls.module, cls.collect_lane = load()
         import tile_lane
 
         cls.tile_lane = tile_lane

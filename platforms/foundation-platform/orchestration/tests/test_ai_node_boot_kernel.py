@@ -64,12 +64,6 @@ class TheDeploysCopy(unittest.TestCase):
                     if line.startswith("contract_kernel="))
         self.assertEqual(line, f"contract_kernel={NODE['gpu_unit']['kernel']}")
 
-    def test_the_deploy_runs_it_as_a_one_off_step_on_its_own_inputs(self):
-        steps = json.loads((PLATFORM / "config/deploy-steps.contract.json").read_text(encoding="utf-8"))["steps"]
-        self.assertEqual(steps["ai-node-boot-kernel"]["inputs"], ["scripts/ops/ai-node-boot-kernel.sh"])
-        release = (PLATFORM / "scripts/deploy/foundation-release.sh").read_text(encoding="utf-8")
-        self.assertIn('run_one_off_step "ai-node-boot-kernel"', release)
-
 
 @unittest.skipUnless(shutil.which("bash") and os.name == "posix", "the script is bash on the host")
 class TheBootKernel(unittest.TestCase):

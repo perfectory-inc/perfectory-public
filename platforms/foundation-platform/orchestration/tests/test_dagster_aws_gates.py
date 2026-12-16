@@ -91,7 +91,7 @@ class TheGatesAreChecksOfTheirTables(unittest.TestCase):
     gate list names it for, and what a failed command reported of a gate stands."""
 
     def test_each_lane_table_carries_the_gates_the_list_names_it_for(self):
-        module, _ = load(hosted=set())
+        module, _ = load()
         import acceptance_gates
 
         specs = {(spec.asset_key, spec.name): spec for definition in module.defs.assets
@@ -109,7 +109,7 @@ class TheGatesAreChecksOfTheirTables(unittest.TestCase):
         self.assertNotIn((real_transaction, "parcel_source_resolution"), specs)
 
     def test_a_failed_run_s_own_verdict_stands_and_a_refused_gate_beside_it(self):
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         port = dagster.AssetKey(["iceberg", "silver", "port"])
 
         class Reported:
@@ -127,7 +127,7 @@ class TheGatesAreChecksOfTheirTables(unittest.TestCase):
                          [("AssetCheckResult", "data_go_kr_file_rows", False), ("AssetCheckResult", module.LOADED, False)])
 
     def test_a_command_that_fails_hands_back_the_gate_it_refused(self):
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         platform = collect_lane.contract()
         port = dagster.AssetKey(["iceberg", "silver", "port"])
         with tempfile.TemporaryDirectory() as scratch:
@@ -151,7 +151,7 @@ class TheGatesAreChecksOfTheirTables(unittest.TestCase):
     def test_a_run_that_judged_no_gate_ends_with_each_not_judged_and_a_verdict_stands_over_it(self):
         """W135 2026-12-10: a first version is judged against nothing, so its command reports no gate; the step still
         gives Dagster every declared check, not judged (WARN, raises no alarm), and a reported verdict wins."""
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         port = dagster.AssetKey(["iceberg", "silver", "port"])
         gates = sorted(spec.name for spec in module.gate_specs([port]))
         self.assertTrue(gates)
@@ -190,7 +190,7 @@ class EveryCheckAnOpIsAskedForHasAResult(unittest.TestCase):
     LANE = "parcel_boundaries_silver"
 
     def contract(self):
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         platform, declaration = collect_lane.contract(), collect_lane.lakekeeper_declaration()
         check = module.contract_definitions(self.LANE, platform["collect"]["lanes"][self.LANE], platform, declaration)
         self.assertIsNotNone(check)
@@ -258,7 +258,7 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
     itself in every path, the run's summary, or the lane's command (root ADR-0647, addendum 2026-12-11)."""
 
     def test_every_check_a_lane_declares_has_its_reporter(self):
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         import acceptance_gates
 
         lanes = collect_lane.contract()["collect"]["lanes"]

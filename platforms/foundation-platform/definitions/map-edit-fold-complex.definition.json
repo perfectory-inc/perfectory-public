@@ -55,33 +55,12 @@
       ]
     },
     {
-      "from": "silver-map-edit-ledger",
-      "to": "gold-industrial-complex-boundary-served",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/industrial_complex_boundary_served_gold.py"
-      ],
-      "description": "호스트 Spark 서빙 Gold 의 입력이었다. 전환(W135) 뒤로는 gold.industrial_complex_boundary 가 짓는다."
-    },
-    {
-      "from": "silver-industrial-complex-boundary",
-      "to": "gold-industrial-complex-boundary-served",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/industrial_complex_boundary_served_gold.py"
-      ],
-      "description": "호스트 Spark 서빙 Gold 의 입력이었다. 전환(W135) 뒤로는 gold.industrial_complex_boundary 가 짓는다."
-    },
-    {
       "from": "gold-industrial-complex-boundary-served",
       "to": "complex-tiles",
       "relation": "feeds",
       "status": "disabled",
       "via": [
-        "bake-lakehouse-tiles",
-        "platforms/foundation-platform/scripts/ops/map-edit-fold.sh"
+        "bake-lakehouse-tiles"
       ],
       "description": "호스트 접기 스크립트의 굽기 입력이었다. 전환(W135) 뒤로는 AWS 타일 레인이 gold.industrial_complex_boundary 를 굽는다."
     },

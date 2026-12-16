@@ -29,8 +29,8 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# The shared redaction of what a subprocess printed (orchestration/redact.py, W130).
-sys.path.insert(0, str(ROOT / "platforms/foundation-platform/orchestration"))
+# The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
+sys.path.insert(0, str(ROOT / "platforms/foundation-platform/orchestration/redaction"))
 from redact import redact  # noqa: E402
 
 CONTRACT = ROOT / "platforms/foundation-platform/config/aws-platform.contract.json"

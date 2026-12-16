@@ -20,7 +20,6 @@
       ],
       "implementation": {
         "evaluatedBy": [
-          "platforms/foundation-platform/orchestration/dagster/place_identity_checks.py",
           "platforms/foundation-platform/orchestration/dagster/table_health.py"
         ],
         "tables": [

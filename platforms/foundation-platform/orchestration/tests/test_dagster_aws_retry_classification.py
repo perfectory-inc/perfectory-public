@@ -41,7 +41,7 @@ class TheOneClassification(unittest.TestCase):
     def setUpClass(cls):
         from test_dagster_aws_collectors import load
 
-        _, cls.collect_lane = load(hosted=set())
+        _, cls.collect_lane = load()
 
     def report(self, code):
         return self.collect_lane.Report(failed=f"exit {code}", code=code)

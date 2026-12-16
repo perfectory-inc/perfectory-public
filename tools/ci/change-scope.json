@@ -165,7 +165,7 @@
         "scripts/tiles/**",
         "scripts/verify/integration.sh",
         "scripts/verify/foundation-spark-runtime.sh",
-        "scripts/verify/foundation-dagster-observe.sh",
+        "scripts/verify/foundation-dagster-aws.sh",
         "scripts/verify/foundation-spark-runtime-files.sh",
         "scripts/ci/test_foundation_spark_runtime_files.py",
         "scripts/ci/foundation_spark_shards.py",
@@ -340,11 +340,7 @@
       "rustfmt.toml"
     ],
     "reads": {
-      "$comment": "Member -> repository paths it reads that its quoted paths cannot show (Bazel `data`, Nx `inputs`): a directory it opens by names it reads at run time. A change under one selects the member as if it held the file. 2026-11-11: #1268 edited a unit file; foundation-jobs opens infra/systemd by the job list's names and quotes only two test units, so its check did not run and main failed (run 42959846237). The reconciler's test reads the Lakekeeper declaration generated from the definitions (2026-12-03: a refused name stopped every aws-apply), so a definition change selects the publisher.",
-      "foundation-jobs": [
-        "platforms/foundation-platform/infra/systemd",
-        "platforms/foundation-platform/infra/tmpfiles"
-      ],
+      "$comment": "Member -> repository paths it reads that its quoted paths cannot show (Bazel `data`, Nx `inputs`): a directory it opens by names it reads at run time. A change under one selects the member as if it held the file. The reconciler's test reads the Lakekeeper declaration generated from the definitions (2026-12-03: a refused name stopped every aws-apply), so a definition change selects the publisher.",
       "foundation-outbox-publisher": [
         "platforms/foundation-platform/definitions",
         "platforms/foundation-platform/config/lakekeeper-prod.contract.json"
@@ -913,7 +909,7 @@
           "platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/**",
           "platforms/foundation-platform/crates/collection/**",
           "platforms/foundation-platform/infra/lakehouse/contracts/**",
-          "platforms/foundation-platform/orchestration/dags/**"
+          "tools/ci/fixed-provider-spacing.baseline.json"
         ]
       },
       {
@@ -924,8 +920,6 @@
           "scripts/catalog/definition.v1.schema.json",
           "platforms/foundation-platform/orchestration/jobs.v1.json",
           "platforms/foundation-platform/orchestration/job-dependencies.v1.json",
-          "platforms/foundation-platform/orchestration/dags/job_specs.py",
-          "platforms/foundation-platform/infra/datahub/dataset_names.py",
           "platforms/foundation-platform/contracts/data/**",
           "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json",
           "platforms/foundation-platform/docs/catalog/public-source-endpoint-catalog.v1.json",
@@ -945,8 +939,6 @@
           "scripts/catalog/definition.v1.schema.json",
           "platforms/foundation-platform/orchestration/jobs.v1.json",
           "platforms/foundation-platform/orchestration/job-dependencies.v1.json",
-          "platforms/foundation-platform/orchestration/dags/job_specs.py",
-          "platforms/foundation-platform/infra/datahub/dataset_names.py",
           "platforms/foundation-platform/contracts/data/**",
           "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json",
           "platforms/foundation-platform/docs/catalog/public-source-endpoint-catalog.v1.json",
@@ -980,16 +972,6 @@
         "name": "by-pnu-document-records-are-append-only",
         "paths": [
           "platforms/foundation-platform/contracts/by-pnu-documents/**"
-        ]
-      },
-      {
-        "name": "a-release-keeps-the-jobs-it-switches-off-self-test",
-        "paths": []
-      },
-      {
-        "name": "a-release-keeps-the-jobs-it-switches-off",
-        "paths": [
-          "platforms/foundation-platform/definitions/**"
         ]
       },
       {
@@ -1081,18 +1063,6 @@
         "budget_seconds": 10
       },
       {
-        "name": "a-deploy-verifies-the-schema-it-left-self-test",
-        "paths": [
-          "platforms/foundation-platform/scripts/deploy/**"
-        ]
-      },
-      {
-        "name": "a-deploy-verifies-the-schema-it-left",
-        "paths": [
-          "platforms/foundation-platform/scripts/deploy/**"
-        ]
-      },
-      {
         "name": "migration-approval-gates-self-test",
         "paths": [
           "tools/ci/migration-approval-gates.contract.json"
@@ -1103,18 +1073,6 @@
         "paths": [
           "tools/ci/migration-approval-gates.contract.json",
           "**/migrations/**"
-        ]
-      },
-      {
-        "name": "the-deploy-does-not-restate-the-compose-chain",
-        "paths": [
-          "platforms/foundation-platform/scripts/deploy/**",
-          "platforms/foundation-platform/docker-compose.yml",
-          "platforms/foundation-platform/compose*.yml",
-          "tools/conftest/compose/**",
-          "scripts/ci/compose_model.py",
-          "tools/conftest.env",
-          "tools/docker-compose.env"
         ]
       },
       {
@@ -1167,18 +1125,6 @@
         "name": "identity-endpoints-match-the-contract",
         "paths": [
           "platforms/identity-platform/**",
-          "platforms/foundation-platform/scripts/deploy/**"
-        ]
-      },
-      {
-        "name": "assert-runtime-migrations-self-test",
-        "paths": [
-          "platforms/foundation-platform/scripts/deploy/**"
-        ]
-      },
-      {
-        "name": "assert-runtime-environment-self-test",
-        "paths": [
           "platforms/foundation-platform/scripts/deploy/**"
         ]
       },

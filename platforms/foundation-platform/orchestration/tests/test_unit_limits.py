@@ -191,13 +191,10 @@ class ItsOwnTimerWritesTheTextfile(unittest.TestCase):
     """The 14-day journal read takes seconds, so it runs in its own unit, not in the asset
     reconciler, which already timed out at its three minutes seven times in the window."""
 
-    def test_the_unit_writes_where_node_exporter_reads_and_the_release_enables_its_timer(self):
+    def test_the_unit_writes_where_node_exporter_reads(self):
         unit = (PLATFORM / "infra/systemd/foundation-unit-limits.service").read_text(encoding="utf-8")
-        release = (PLATFORM / "scripts/deploy/foundation-release.sh").read_text(encoding="utf-8")
         self.assertIn("scripts/ops/unit_limits.py --write /var/lib/foundation-jobs/metrics\n", unit)
         self.assertIn("ReadWritePaths=/var/lib/foundation-jobs/metrics\n", unit)
-        self.assertIn("systemctl enable --now foundation-unit-limits.timer\n", release)
-        self.assertNotIn("unit_limits", (PLATFORM / "scripts/ops/asset_reconcile.py").read_text(encoding="utf-8"))
 
     def test_write_replaces_the_textfile_whole(self):
         lines = ok_run(0, 60, 420)

@@ -89,55 +89,6 @@ fn runtime_services_restart_and_batch_jobs_remain_one_shot() -> TestResult {
 }
 
 #[test]
-fn mutable_lakehouse_state_is_release_independent_and_prepared_for_runtime_uid() -> TestResult {
-    let lakehouse = read_area_file("compose.lakehouse.yml")?;
-    let runtime = read_area_file("scripts/deploy/foundation-runtime.sh")?;
-    let release = read_area_file("scripts/deploy/foundation-release.sh")?;
-    let runbook =
-        read_area_file("docs/runbooks/foundation-platform-low-cost-production-hardening.md")?;
-
-    assert!(lakehouse.contains(
-        "${FOUNDATION_PLATFORM_LAKEHOUSE_STATE_ROOT:-./target/lakehouse}:/workspace/target/lakehouse"
-    ));
-    assert!(lakehouse.contains(
-        "${FOUNDATION_PLATFORM_REMOTE_LAKEHOUSE_STATE_ROOT:-./target/remote-lakehouse}:/workspace/target/remote-lakehouse"
-    ));
-    for required in [
-        "FOUNDATION_PLATFORM_STATE_ROOT",
-        "FOUNDATION_PLATFORM_LAKEHOUSE_STATE_ROOT",
-        "FOUNDATION_PLATFORM_REMOTE_LAKEHOUSE_STATE_ROOT",
-    ] {
-        assert!(
-            runtime.contains(required),
-            "runtime wrapper is missing {required}"
-        );
-    }
-    for required in [
-        "prepare_mutable_state",
-        "${state_root}/lakehouse",
-        "${state_root}/remote-lakehouse",
-        "FOUNDATION_PLATFORM_LAKEHOUSE_UID",
-        "FOUNDATION_PLATFORM_LAKEHOUSE_GID",
-    ] {
-        assert!(
-            release.contains(required),
-            "release script is missing {required}"
-        );
-    }
-    for required in [
-        "/var/lib/foundation-platform/lakehouse",
-        "/var/lib/foundation-platform/remote-lakehouse",
-        "FOUNDATION_PLATFORM_COMPOSE_PROJECT=foundation-platform-compute",
-    ] {
-        assert!(
-            runbook.contains(required),
-            "production runbook is missing {required}"
-        );
-    }
-    Ok(())
-}
-
-#[test]
 fn api_image_is_locked_non_root_and_health_checked() -> TestResult {
     let dockerfile = read_area_file("services/foundation-api/Dockerfile")?;
 
@@ -355,37 +306,6 @@ fn observability_compose_scrapes_routes_and_persists_foundation_alerts() -> Test
             "Alertmanager is missing {required}"
         );
     }
-    // Docker resolves `current` when it creates a container, so a changed rule is read only by a
-    // recreated Prometheus: the digest of its files is a label, so compose recreates it when they
-    // change and only then (2026-11-10: a recreate on every deploy outlived its health check).
-    assert!(compose.contains("perfectory.config-digest: ${FOUNDATION_PROMETHEUS_CONFIG_DIGEST:"));
-    let runtime = read_area_file("scripts/deploy/foundation-runtime.sh")?;
-    assert!(runtime.contains("FOUNDATION_PROMETHEUS_CONFIG_DIGEST=\"$(config_digest prometheus)\""));
-    let release = read_area_file("scripts/deploy/foundation-release.sh")?;
-    assert!(release.contains("up -d --wait alertmanager prometheus node-exporter cadvisor"));
-    Ok(())
-}
-
-#[test]
-fn production_runtime_entrypoint_cannot_drop_the_recovery_overlay() -> TestResult {
-    let runtime = read_area_file("scripts/deploy/foundation-runtime.sh")?;
-    for required in [
-        "--project-directory \"${root_dir}\"",
-        "-f \"${root_dir}/docker-compose.yml\"",
-        "-f \"${root_dir}/compose.recovery.yml\"",
-        "--project-name \"${FOUNDATION_PLATFORM_COMPOSE_PROJECT}\"",
-        "--env-file \"${FOUNDATION_PLATFORM_ENV_FILE}\"",
-    ] {
-        assert!(
-            runtime.contains(required),
-            "production runtime entrypoint is missing {required}"
-        );
-    }
-
-    let runbook =
-        read_area_file("docs/runbooks/foundation-platform-low-cost-production-hardening.md")?;
-    assert!(runbook.contains("scripts/deploy/foundation-runtime.sh up"));
-    assert!(!runbook.contains("docker compose --project-name foundation-platform-runtime"));
     Ok(())
 }
 

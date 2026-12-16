@@ -62,8 +62,8 @@ def attempts(result):
     return sum(event.event_type_value in ("STEP_START", "STEP_RESTARTED") for event in result.all_events)
 
 
-def load(hosted=None, contract=None, step_retry=ONE_ATTEMPT):
-    """aws/definitions.py loaded afresh; `hosted` replaces the host's job set when given, `contract` the AWS
+def load(contract=None, step_retry=ONE_ATTEMPT):
+    """aws/definitions.py loaded afresh; `contract` the AWS
     contract (by default the real one with every lane's pause cleared), and `step_retry` its lanes' one step retry
     (collect.step_retry; by default one attempt, so a failing run here waits no minutes)."""
     sys.path.insert(0, str(AWS))
@@ -82,8 +82,6 @@ def load(hosted=None, contract=None, step_retry=ONE_ATTEMPT):
         return platform
 
     patches = [mock.patch.object(collect_lane, "contract", contract or unpaused)]
-    if hosted is not None:
-        patches.append(mock.patch.object(collect_lane, "on_host", return_value=set(hosted)))
     for patch in patches:
         patch.start()
     try:
@@ -99,29 +97,21 @@ def load(hosted=None, contract=None, step_retry=ONE_ATTEMPT):
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
 class OneAssetAndOneSensorPerLane(unittest.TestCase):
-    def test_overlap_lanes_always_and_handoff_lanes_only_when_off_on_the_host(self):
-        _, collect_lane = load(hosted=set())
+    def test_every_lane_has_its_assets(self):
+        # SSOT 19: every lane runs here, the host runs none.
+        module, collect_lane = load()
         lanes = switched(collect_lane, collect_lane.contract()["collect"]["lanes"])
-        handoff = {job_id for job_id, lane in lanes.items() if lane["handover"] == "handoff"}
-        module, collect_lane = load(hosted=handoff)
         declaration = collect_lane.lakekeeper_declaration()
         keys = {key.to_user_string() for key in module.defs.get_repository_def().asset_graph.get_all_asset_keys()}
-
-        def lane_keys(job_id, lane):
-            return {key.to_user_string() for key in module.lane_keys(job_id, lane, declaration)}
-
-        for job_id, lane in lanes.items():
-            # An overlap lane always runs, and so does a lane with no host copy (`none`, the RTMS lane).
-            self.assertEqual(lane_keys(job_id, lane) <= keys, lane["handover"] in ("overlap", "none"), job_id)
-        module, _ = load(hosted=set())
-        keys = {key.to_user_string() for key in module.defs.get_repository_def().asset_graph.get_all_asset_keys()}
-        self.assertTrue(set().union(*(lane_keys(job_id, lane) for job_id, lane in lanes.items())) <= keys)
+        lane_keys = set().union(*({key.to_user_string() for key in module.lane_keys(job_id, lane, declaration)}
+                                  for job_id, lane in lanes.items()))
+        self.assertLessEqual(lane_keys, keys)
         self.assertIn("source_read/onbid_public_auction_collect", keys)
 
     def test_a_load_lane_s_assets_are_its_tables_and_it_starts_on_its_collectors(self):
         # W109e: the sale notice load is eager() on the three collectors here, and materializes the two tables it
         # writes (root ADR-0626 §1: iceberg/<namespace>/<table>); its assets' group is silver.
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         graph = module.defs.get_repository_def().asset_graph
         for table in ("industrial_land_sale_notice_fetch_attempt", "industrial_land_sale_notice_attachment"):
             node = graph.get(dagster.AssetKey(["iceberg", "silver", table]))
@@ -140,7 +130,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         # inputs, loads too (W135: from the write grants of the tables it selects). The canonical load reads the
         # profile Gold build's table and writes only the AWS ledger, so it is its own asset; it writes outbox events
         # with its rows, so the relay follows it as it follows a collector.
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         graph = module.defs.get_repository_def().asset_graph
         canonical = dagster.AssetKey(["collect", "industrial_complex_canonical_load"])
         node = graph.get(canonical)
@@ -155,7 +145,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         # Coordinator 2026-12-10 (root ADR-0646): the place link lane is one asset a source of the method list; each
         # depends on its own source table and the shared bridge and registry, not on another source's table, and a
         # run of some slices names them to the command and materializes the ones it placed.
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         graph = module.defs.get_repository_def().asset_graph
         lane = collect_lane.contract()["collect"]["lanes"]["gold_place_link_versions_build"]
         cuts = collect_lane.slices(lane)
@@ -181,7 +171,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         # did on the rules' digest. A load's condition holds Dagster's code_version_changed() until its sensor asks
         # (definitions.CODE_CHANGED), and every lane's assets carry its version: the Rust it runs (root ADR-0653,
         # code_versions) with the release files it is given (platform_files and their imports).
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
 
         def operands(condition):
             found = {type(condition).__name__}
@@ -212,7 +202,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
     def test_each_sensor_and_each_lane_job_carry_its_lane_s_run_tags_and_its_op_its_lane_s_pool(self):
         # Root ADR-0630 §3: a person starts a lane by its job, which carries what the sensor's runs carry; the
         # lane's op is in the lane's pool, so every run of the lane is.
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         platform = collect_lane.contract()
         repository = module.defs.get_repository_def()
         # As a code server loads it: Dagster refuses a job named as an op (W120, the lane job named for its lane).
@@ -231,7 +221,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
     def test_each_sensor_is_evaluated_at_the_contract_s_interval_not_dagster_s_thirty_seconds(self):
         # Root ADR-0630 §2: at 30 s the 15 lanes' sensors ticked 25 times a minute, 52 SQL statements each, the
         # daemon at 79 % of its 0.25 vCPU and the database's CPU past its baseline (2026-12-02).
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         interval = collect_lane.contract()["dagster"]["automation"]["minimum_interval_seconds"]
         sensors = [sensor for sensor in module.defs.get_repository_def().sensor_defs
                    if sensor.name.endswith("_automation")]
@@ -240,7 +230,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         self.assertGreater(interval, 30)
 
     def test_a_paused_lane_has_no_asset_no_sensor_and_no_read_check(self):
-        _, collect_lane = load(hosted=set())
+        _, collect_lane = load()
         real = collect_lane.contract
 
         def paused():
@@ -248,7 +238,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
             platform["collect"]["lanes"]["onbid_public_auction_collect"]["paused"] = True
             return platform
 
-        module, _ = load(hosted=set(), contract=paused)
+        module, _ = load(contract=paused)
         keys = {key.to_user_string() for key in module.defs.get_repository_def().asset_graph.get_all_asset_keys()}
         sensors = {sensor.name for sensor in module.defs.get_repository_def().sensor_defs}
         self.assertNotIn("collect/onbid_public_auction_collect", keys)
@@ -257,7 +247,7 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         self.assertIn("collect/pension_workplace_collect", keys)
 
     def test_a_source_that_drops_what_ended_is_held_to_its_landed_bound(self):
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         node = module.defs.get_repository_def().asset_graph.get(dagster.AssetKey(["source_read", "onbid_public_auction_collect"]))
         bound = collect_lane.job("onbid_public_auction_collect")["expected_outcome"]["landed_within_hours"]
         self.assertEqual(node.freshness_policy.fail_window.to_timedelta(), datetime.timedelta(hours=bound))
@@ -277,7 +267,7 @@ class WhatARunReports(unittest.TestCase):
     JOB = "onbid_public_auction_collect"
 
     def run_lane(self, collect, instance=None, step_retry=ONE_ATTEMPT):
-        module, collect_lane = load(hosted=set(), step_retry=step_retry)
+        module, collect_lane = load(step_retry=step_retry)
         asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                      and definition.node_def.name == self.JOB)
         with mock.patch.object(collect_lane, "collect", collect), mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
@@ -297,7 +287,7 @@ class WhatARunReports(unittest.TestCase):
     def test_a_family_run_cut_off_materializes_only_the_tables_it_finished(self):
         # W121g, 2026-12-08: the run names the tables it finished (its outcome summary's `tables`); the others are not
         # materialized and fail their within-time-limit check, so the lane's condition asks for them again (cut_off).
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         job = "silver_refresh_hub_lane_family"
         keys = module.lane_keys(job, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())
         finished = [".".join(key.path[1:]) for key in keys[:3]]
@@ -321,7 +311,7 @@ class WhatARunReports(unittest.TestCase):
         self.assertEqual(reached, {key: key in keys[:3] for key in keys})
 
     def test_a_subset_run_tells_the_command_its_tables(self):
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         keys = module.lane_keys("silver_refresh_hub_lane_family", {"started_by": "inputs"},
                                 collect_lane.lakekeeper_declaration())
         lane = collect_lane.contract()["collect"]["lanes"]["silver_refresh_hub_lane_family"]
@@ -354,14 +344,14 @@ class WhatARunReports(unittest.TestCase):
         def not_ready(*args, **kwargs):
             raise collect_lane.NotReady("the source key slot has no value yet")
 
-        _, collect_lane = load(hosted=set())
+        _, collect_lane = load()
         result, _ = self.run_lane(not_ready)
         self.assertTrue(result.success)
         self.assertEqual(self.checks(result), {"ready": False, "collected": False})
         self.assertEqual(self.materialized(result), set())
 
     def test_a_command_that_says_it_is_not_ready_materializes_at_the_previous_version(self):
-        _, collect_lane = load(hosted=set())
+        _, collect_lane = load()
 
         def not_ready(*args, **kwargs):
             raise collect_lane.NotReady("silver.t holds no snapshot yet",
@@ -379,7 +369,7 @@ class WhatARunReports(unittest.TestCase):
         # and under Dagster Pipes that failed its run (test_dagster_aws_pipes.UnderPipes). It
         # materializes at the version it had, the first time at the waiting one, and what it last settled stays the run
         # that read: a load that waits for days is not fresh, and its code version is not taken as derived.
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         self.JOB = "industrial_land_sale_notice_silver"
         keys = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                     and definition.node_def.name == self.JOB).keys
@@ -415,7 +405,7 @@ class WhatARunReports(unittest.TestCase):
         # fails no longer holds the platform's back, so a load may meet a missing slot for hours: it waits (its ready
         # check fails, nothing is materialized, the run succeeds) and the waiting cron starts it again
         # (TheConditionStartsIt.test_a_load_that_waits_starts_again_at_each_waiting_tick_until_it_is_ready).
-        _, collect_lane = load(hosted=set())
+        _, collect_lane = load()
 
         def not_ready(*args, **kwargs):
             raise collect_lane.NotReady("the catalog client slot has no value yet")
@@ -432,7 +422,7 @@ class WhatARunReports(unittest.TestCase):
         # A table whose run failed is asked again at the waiting tick (definitions.failed_again) unless a rule ended
         # the run: NOT_STOPPED holds which, per table. (A retry budget of one run after the first: with none, a first
         # failure spends it.)
-        _, collect_lane = load(hosted=set())
+        _, collect_lane = load()
         self.JOB = "industrial_land_sale_notice_silver"
         verdicts = []
         for report in (None, collect_lane.Report(outcome=collect_lane.STOPPED)):
@@ -448,7 +438,7 @@ class WhatARunReports(unittest.TestCase):
         # Coordinator 2026-12-11 (collect_lane.retried_in_run): a load's command that exited 1 is asked again by
         # failed_again's next tick, not four more times in the run; an AWS call that failed before the command is the
         # platform's and runs again. A collector's exit 1 runs again; its refusal of the inputs does not.
-        _, collect_lane = load(hosted=set())
+        _, collect_lane = load()
         restarts = {}
         for job, name, report in (
                 ("industrial_land_sale_notice_silver", "load exit 1", collect_lane.Report(failed="x", code=1)),
@@ -471,7 +461,7 @@ class WhatARunReports(unittest.TestCase):
         # Coordinator 2026-12-10 (W134): a failure that comes back with the lane's code and inputs unchanged is treated
         # as a rule's stop once the lanes' one retry budget (collect.step_retry max_retries, the runs after the first)
         # is spent; its step is no longer retried. The retries of one run count as that run.
-        _, collect_lane = load(hosted=set())
+        _, collect_lane = load()
         self.JOB = "industrial_land_sale_notice_silver"
 
         def failed(*args, **kwargs):
@@ -497,7 +487,7 @@ class WhatARunReports(unittest.TestCase):
         # deployed after it; the lane runs only the publisher's Rust, so no code version moved and nothing asked it again
         # until an input would. A release asks once for a table a run of an earlier release stopped on a spent budget;
         # the same release asks nothing, nor does a rule's stop.
-        module, collect_lane = load(hosted=set(), step_retry=RETRY_AT_ONCE)
+        module, collect_lane = load(step_retry=RETRY_AT_ONCE)
         self.JOB = "industrial_land_sale_notice_silver"
         ask = module.defs.get_sensor_def(module.RELEASE_SENSOR)
         keys = module.lane_keys(self.JOB, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())
@@ -534,7 +524,7 @@ class WhatARunReports(unittest.TestCase):
         # Coordinator 2026-12-11 (W134): industrial_complex_edge_export last failed (12-10 12:20Z) in a release that
         # wrote FAILED_RUNS but no SPENT (#2228 to #2292), so the release sensor never asked it again. Such a check is
         # spent when its count passed the budget, as that release decided; SPENT, where written, decides.
-        module, _ = load(hosted=set())
+        module, _ = load()
         value = dagster.MetadataValue
         self.assertEqual(
             [module.spent_budget({module.FAILED_RUNS: value.int(2)}, 1),
@@ -545,7 +535,7 @@ class WhatARunReports(unittest.TestCase):
             [True, False, False, True, False])
 
     def test_a_failed_run_records_collected_failed_and_fails(self):
-        _, collect_lane = load(hosted=set())
+        _, collect_lane = load()
 
         def failed(*args, **kwargs):
             raise collect_lane.RunFailed("collect-data-go-kr-onbid exited 1 (failed)")
@@ -589,7 +579,7 @@ class TheConditionStartsIt(unittest.TestCase):
         return asked
 
     def test_a_new_collector_starts_at_once_then_at_each_beat_and_never_twice_for_one(self):
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         key = dagster.AssetKey(["collect", "pension_workplace_collect"])
         cron, _ = collect_lane.beat(collect_lane.contract()["collect"]["lanes"]["pension_workplace_collect"])
         minute, hour = (int(part) for part in cron.split()[:2])
@@ -600,7 +590,7 @@ class TheConditionStartsIt(unittest.TestCase):
         self.assertEqual(self.requests(module, key, [before, *after]), [1, 0, 1, 0])
 
     def test_a_new_load_starts_at_once_then_on_its_inputs(self):
-        module, _ = load(hosted=set())
+        module, _ = load()
         key = dagster.AssetKey(["iceberg", "silver", "industrial_land_sale_notice_fetch_attempt"])
         collector = dagster.AssetKey(["collect", "industrial_land_sale_notice_kicox_collect"])
         start = datetime.datetime(2026, 11, 27, tzinfo=datetime.timezone.utc)
@@ -619,7 +609,7 @@ class TheConditionStartsIt(unittest.TestCase):
     def test_a_load_that_waits_starts_again_at_each_waiting_tick_until_it_is_ready(self):
         # A load whose catalog slot (or a table it reads) is not there yet waits: while its last ready check failed,
         # each tick of the contract's waiting_load_cron starts it once; once a run finds it ready, none does.
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         # The lane's first table holds its ready check; its tables run together.
         key = module.lane_keys("industrial_land_sale_notice_silver", {"started_by": "inputs"},
                                collect_lane.lakekeeper_declaration())[0]
@@ -644,7 +634,7 @@ class TheConditionStartsIt(unittest.TestCase):
         # 15Z, longer than the step's retry; after the fix their conditions never asked again, and W121g re-executed
         # them by hand. While a table's latest run failed, each tick of the waiting cron asks for it once; a run a rule
         # ended (its NOT_STOPPED check failed) is not asked for again.
-        module, collect_lane = load(hosted=set(), step_retry=RETRY_AT_ONCE)
+        module, collect_lane = load(step_retry=RETRY_AT_ONCE)
         job = "industrial_land_sale_notice_silver"
         key = module.lane_keys(job, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())[0]
         asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
@@ -673,7 +663,7 @@ class TheConditionStartsIt(unittest.TestCase):
         # Coordinator 2026-12-10 (W134): after #2200, seven lanes that failed on an R2 403 and on a refused argument were
         # asked again at every waiting tick, each run holding a task for its step's retries. Past the retry budget with
         # the lane's code and inputs unchanged, no tick asks; a change of an input asks for it and starts a new count.
-        module, collect_lane = load(hosted=set(), step_retry=RETRY_AT_ONCE)
+        module, collect_lane = load(step_retry=RETRY_AT_ONCE)
         job = "industrial_land_sale_notice_silver"
         key = module.lane_keys(job, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())[0]
         asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
@@ -704,7 +694,7 @@ class TheConditionStartsIt(unittest.TestCase):
         # came until its inputs changed. Each table is its own asset; the run materializes what it finished and records
         # the others' within-time-limit check failed, and the next tick asks for exactly those, once. A run that waited
         # or failed records the check passed: it asks for nothing.
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         keys = module.lane_keys("silver_refresh_hub_lane_family", {"started_by": "inputs"},
                                 collect_lane.lakekeeper_declaration())
         self.assertGreater(len(keys), 3)
@@ -733,7 +723,7 @@ class TheConditionStartsIt(unittest.TestCase):
         # W129, 2026-12-10 (coordinator, W134): the ownership load's run of 15:35-15:56Z was in progress when its code
         # changed; code_version_changed() was true on that one tick only, the run's materialization handled it, and the
         # new code never ran. The change now holds until the lane's sensor asks: the tick after the run ends, once.
-        module, _ = load(hosted=set())
+        module, _ = load()
         key, source = dagster.AssetKey(["iceberg", "silver", "x_table"]), dagster.AssetKey(["collect", "x_collect"])
         start = datetime.datetime(2026, 11, 27, tzinfo=datetime.timezone.utc)
         state = {}
@@ -779,7 +769,7 @@ class TheConditionStartsIt(unittest.TestCase):
         self.assertEqual([ask("a", 0), ask("b", 1), ask("b", 2)], [1, 1, 0])
 
     def test_every_lane_has_the_one_condition(self):
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         graph = module.defs.get_repository_def().asset_graph
         lanes = switched(collect_lane, collect_lane.contract()["collect"]["lanes"])
         declaration = collect_lane.lakekeeper_declaration()
@@ -802,7 +792,7 @@ class TheContractHoldsTheLoad(unittest.TestCase):
     LOAD = "industrial_land_sale_notice_silver"
 
     def test_every_rule_of_every_switched_table_is_a_blocking_check(self):
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         sys.path.insert(0, str(AWS.parent))
         import contract_rules
 
@@ -822,7 +812,7 @@ class TheContractHoldsTheLoad(unittest.TestCase):
     def run_load(self, word, verdict, instance=None):
         """`verdict(table)`: (passed, severity, findings) of each rule of the table, as contract_checks reports every
         rule of each table it judges."""
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         sys.path.insert(0, str(AWS.parent))
         import contract_rules
 
@@ -865,7 +855,7 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         # W121g, coordinator 2026-12-16: the rows check holds a table to what this run's commits said became of the
         # rows they read (the shared commit's row_account on its materialization); a table the run did not commit,
         # or committed in another run, has nothing to explain: {}.
-        module, _ = load(hosted=set())
+        module, _ = load()
         instance = dagster.DagsterInstance.ephemeral()
         account = {"unit": "rows", "property": "pnu", "whole": False, "from_empty": False,
                    "groups": {"99": {"read": 3, "dropped": {"unresolved_pnu": 1}, "replaced": 0}}}
@@ -936,7 +926,7 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
                     and definition.node_def.name == name)
 
     def test_the_lane_s_files_are_one_asset_with_a_partition_per_file_started_once_each(self):
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         platform = collect_lane.contract()
         lane = platform["collect"]["lanes"][self.JOB]
         files = self.definition(module, f"{self.JOB}_files")
@@ -960,7 +950,7 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
     def test_a_lane_whose_plan_gives_its_task_many_files_runs_them_in_runs_of_that_many(self):
         # W123o: one file a run spent ~86% of 195 s on starts and stops (run 7cae805b); the RAON lane's sensor emits
         # backfills, whose runs follow the asset's multi_run policy and carry the sensor's tags (dagster 1.13.27).
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         platform = collect_lane.contract()
         job = "vworld_dataset_sweep"
         lane = platform["collect"]["lanes"][job]
@@ -975,7 +965,7 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
         self.assertEqual(sensor.run_tags, collect_lane.files_run_tags(platform, job, lane))
 
     def plan(self, files, instance):
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         report = collect_lane.Report(outcome="unchanged", summary={"job": self.JOB, "files": files})
 
         def collect(*args, **kwargs):
@@ -1001,7 +991,7 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
         self.assertNotEqual(first_version, second_version)
 
     def test_a_run_records_each_file_and_fails_for_a_failed_one_after_the_others(self):
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         instance = dagster.DagsterInstance.ephemeral()
         instance.add_dynamic_partitions(f"{self.JOB}_files", ["F1", "F2", "F3"])
         asked = {}
@@ -1033,7 +1023,7 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
         self.assertEqual(versions, {"F1": expected, "F2": expected}, "the files that landed, at their checksums' digest")
 
     def test_new_files_start_once_and_a_failed_one_is_not_started_again(self):
-        module, _ = load(hosted=set())
+        module, _ = load()
         key = dagster.AssetKey(["collect", self.JOB, "files"])
         instance, cursor, asked = dagster.DagsterInstance.ephemeral(), None, []
         instance.report_runless_asset_event(dagster.AssetMaterialization(dagster.AssetKey(["collect", self.JOB])))
@@ -1049,7 +1039,7 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
     def test_under_pipes_the_files_command_s_summary_records_each_file(self):
         import test_aws_collect_lane as plain
 
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         lane = collect_lane.contract()["collect"]["lanes"][self.JOB]
         instance = dagster.DagsterInstance.ephemeral()
         instance.add_dynamic_partitions(f"{self.JOB}_files", ["F1", "F2"])
@@ -1096,7 +1086,7 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
                     and definition.node_def.name == self.JOB)
 
     def plan(self, summary, known=(), tags=None, instance=None, step_retry=ONE_ATTEMPT):
-        module, collect_lane = load(hosted=set(), step_retry=step_retry)
+        module, collect_lane = load(step_retry=step_retry)
         asset = self.asset(module)
         instance = instance or dagster.DagsterInstance.ephemeral()
         instance.add_dynamic_partitions(f"{self.JOB}_files", list(known))
@@ -1118,7 +1108,7 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
         from dagster._core.storage.dagster_run import DagsterRun
         from dagster._core.test_utils import instance_for_test
 
-        _, collect_lane = load(hosted=set())
+        _, collect_lane = load()
         lane = collect_lane.contract()["collect"]["lanes"][self.JOB]
         pool = collect_lane.pool(self.JOB, lane)
         width = lane["files"]["task"]["backlog_width"]
@@ -1195,7 +1185,7 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
                             for release, listed, size, task in files]}
 
     def test_only_a_lane_that_states_a_bound_has_the_blocking_check(self):
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         graph = module.defs.resolve_asset_graph()
         unfetched = {key.asset_key.to_user_string() for key in graph.asset_check_keys if key.name == "unfetched"}
         self.assertEqual(unfetched, {f"collect/{self.JOB}"})
@@ -1269,7 +1259,7 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
         self.assertFalse(checks["unfetched"].passed)
 
     def test_a_plan_not_ready_leaves_it_unjudged(self):
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
 
         def not_ready(*args, **kwargs):
             raise collect_lane.NotReady("the ledger awaits its import")
@@ -1312,7 +1302,7 @@ def dequeued(in_progress, queued, seen=True):
     from dagster._core.test_utils import instance_for_test
     from dagster._daemon.run_coordinator.queued_run_coordinator_daemon import QueuedRunCoordinatorDaemon
 
-    module, collect_lane = load(hosted=set())
+    module, collect_lane = load()
     platform = collect_lane.contract()
     declaration = collect_lane.lakekeeper_declaration()
     repository = module.defs.get_repository_def()
@@ -1376,7 +1366,7 @@ class OneRunOfALaneAtATime(unittest.TestCase):
         # Root ADR-0630, 2026-12-05 note: data.go.kr limits each API on its own (root ADR-0629, addendum g) and Onbid
         # and RTMS ask none in common, so they run at once; the V-World login is one session of an account, so its
         # lanes take turns. Which key is a login is read from its slot's fields (collect.source_secret_fields).
-        _, collect_lane = load(hosted=set())
+        _, collect_lane = load()
         platform = collect_lane.contract()
         lanes = platform["collect"]["lanes"]
         self.assertEqual(collect_lane.pool(self.RTMS, lanes[self.RTMS], platform), self.RTMS)
@@ -1417,7 +1407,7 @@ class OneRunOfALaneAtATime(unittest.TestCase):
         """What each run holds of the database at worst (root ADR-0630 §4-§5, 2026-12-03 note): a lane's run, its
         worker's connections and its command's ledger pool as the contract declares it (sequential by default, a
         concurrent lane its width plus one up to concurrent_max, none for a ledgerless lane); the maintenance's."""
-        _, collect_lane = load(hosted=set())
+        _, collect_lane = load()
         platform = collect_lane.contract()
         queue = platform["dagster"]["run_queue"]
         pool = json.loads((PLATFORM / "config" / "ledger-database.contract.json").read_text(encoding="utf-8"))["publisher_pool"]
@@ -1449,7 +1439,7 @@ class OneRunOfALaneAtATime(unittest.TestCase):
         self.assertEqual((limit, budget, sum(worst[:limit])), (20, 108, 107))
 
     def test_runs_past_the_limit_wait_in_the_queue(self):
-        _, collect_lane = load(hosted=set())
+        _, collect_lane = load()
         lanes = sorted(switched(collect_lane, collect_lane.contract()["collect"]["lanes"]))
         limit = aws_concurrency()["runs"]["max_concurrent_runs"]
         self.assertGreater(len(lanes), limit)

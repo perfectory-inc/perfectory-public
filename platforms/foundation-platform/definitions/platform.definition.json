@@ -828,31 +828,13 @@
         {
           "name": "foundation-platform-compute",
           "files": [
-            "platforms/foundation-platform/compose.lakehouse.yml",
-            "platforms/foundation-platform/compose.lakehouse-native.yml"
+            "platforms/foundation-platform/compose.lakehouse.yml"
           ],
           "profiles": [
             "lakehouse-query",
             "lakehouse-batch",
             "lakehouse-control"
           ]
-        },
-        {
-          "name": "datahub",
-          "files": [
-            "platforms/foundation-platform/infra/datahub/compose.yml"
-          ],
-          "profiles": []
-        },
-        {
-          "name": "airflow",
-          "files": [
-            "platforms/foundation-platform/compose.orchestration.yml"
-          ],
-          "profiles": [
-            "dagster-observe"
-          ],
-          "profiles_why": "dagster-observe (root ADR-0333 stage 0) is off until orchestration/jobs.v1.json observers.dagster.enabled turns it on; it is counted as on, so switching it on needs no budget decision of its own."
         },
         {
           "name": "identity-platform-runtime",
@@ -897,28 +879,8 @@
         "decision": "docs/adr/0605-scheduled-job-pools-are-cut-by-the-resource-they-guard-and-counted-by-dagsters-own-pools-and-a-jobs-wait-is-measured-not-computed.md",
         "jobs": "platforms/foundation-platform/orchestration/jobs.v1.json",
         "units": "platforms/foundation-platform/infra/systemd",
-        "memory": null,
-        "why": "What each job in a declared pool runs, one at a time: compose services by host project, containers a contract caps, or its systemd unit's MemoryMax. A run takes one slot (root ADR-0605), so the guard adds, per pool, the largest of these of as many of its jobs as it has slots, and counts that instead of the largest one-shot job when it is larger. The release build refuses to start while a registered job runs (ADR-0137) and manual Spark loads run with the DAGs paused, so neither adds to it. A unit a job names in memory_claim is not one of its sources: it is admitted against the host's available memory when the job starts (memory_claims).",
-        "memory_claims": {
-          "decision": "docs/adr/0563-the-model-claims-the-memory-it-takes-not-the-spark-pool-and-a-complex-s-profile-is-exported-when-its-facts-or-its-row-change.md",
-          "rule": "A job's memory_claim (jobs.v1.json memory_claims_means) is admitted against the host's available memory, so it is held to what the host measurably has: the MemoryMax of the units it names plus keep_available fits in available.p05, the memory the host had available for 95% of the measured period. A claim that does not is a job that starves and the guard refuses it. Every claimed unit has a systemd_units entry of class batch. The caps of a claimed unit are not added to the scheduled load above: that sum is of caps, and the claim is the declared exception to it.",
-          "available": {
-            "source": "node_memory_MemAvailable_bytes, the host's Prometheus (node-exporter), 15 s samples",
-            "from": "2026-11-06T11:00:00Z",
-            "to": "2026-11-13T11:00:00Z",
-            "min": "8888m",
-            "p05": "31047m",
-            "p50": "44585m",
-            "max": "54691m",
-            "share_below_30g": 0.04,
-            "share_below_26g": 0.01
-          },
-          "claimed_measured": {
-            "foundation-by-pnu-lane-bake@.service": "journal `memory peak` 2026-10-18..11-08, 6 runs, highest 397M (foundation-by-pnu-lane-bake@parcel-public-auction, 2026-11-08) under the 5G cap; a lane bake claims its own instance in the duckdb pool since root ADR-0605, its spark-small step (2,560m) its memory_claim.beside.",
-            "foundation-by-pnu-serving-bake.service": "journal `memory peak` 2026-10-18..11-08, 25 runs, highest 13,517M (2026-10-29) under the 14G cap; it claims its own unit in the duckdb pool since root ADR-0605, its spark-small step (2,560m) its memory_claim.beside.",
-            "intelligence-model-runtime-ollama.service": "21.4 GB of RAM and 5.7 GB of VRAM with Qwen3.6-35B-A3B Q4 loaded and answering (2026-11-11, 16 ILIS notices, root ADR-0478; page cache of the mapped weights included). In production the model has not been asked yet: the one fact run (2026-11-12 20:49Z, one document) closed every table by rule and the runtime used 3.5 s of CPU."
-          }
-        }
+        "memory": {},
+        "why": "What each job in a declared pool runs, one at a time: compose services by host project, containers a contract caps, or its systemd unit's MemoryMax. A run takes one slot (root ADR-0605), so the guard adds, per pool, the largest of these of as many of its jobs as it has slots, and counts that instead of the largest one-shot job when it is larger. The release build refuses to start while a registered job runs (ADR-0137) and manual Spark loads run with the DAGs paused, so neither adds to it. A unit a job names in memory_claim is not one of its sources: it is admitted against the host's available memory when the job starts (memory_claims)."
       },
       "systemd_units": {
         "decision": "docs/adr/0455-one-job-cannot-take-the-host-every-unit-declares-its-memory-and-batch-is-killed-first.md",
@@ -943,80 +905,26 @@
           }
         },
         "unit_files": {
-          "foundation-autodeploy.service": {
-            "class": "control",
-            "memory_max": "3584M",
-            "measured_peak": "2253M",
-            "measured": "journal `memory peak` 2026-10-18..11-08, 236 runs, highest 2026-10-18 (foundation-autodeploy)"
-          },
-          "foundation-by-pnu-auto-promote.service": {
-            "class": "control",
-            "memory_max": "512M",
-            "measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as a shell script that asks the control API to promote; 17 runs logged CPU only; systemd logs the peak of every run under this cap"
-          },
-          "foundation-by-pnu-edge-probe.service": {
-            "class": "control",
-            "memory_max": "128M",
-            "measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as its 128M cap, set when it was written; it logged CPU only; systemd logs the peak of every run under this cap"
-          },
-          "foundation-by-pnu-screen-probe.service": {
-            "class": "control",
-            "memory_max": "128M",
-            "measured": "new 2026-11-11 (root ADR-0480); the edge probe's code with one document at a time, so sized as the edge probe's 128M cap; systemd logs the peak of every run under this cap"
-          },
-          "foundation-by-pnu-serving-monitor@.service": {
-            "class": "control",
-            "memory_max": "512M",
-            "measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as its 512M cap, set when it was written; it logged CPU only; systemd logs the peak of every run under this cap"
-          },
           "foundation-host-retention.service": {
             "class": "control",
             "memory_max": "512M",
             "measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as one python script that ages out files; 6 runs logged CPU only; systemd logs the peak of every run under this cap"
           },
-          "foundation-identity-backup-freshness.service": {
-            "class": "control",
-            "memory_max": "256M",
-            "measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as the check foundation-postgres-backup-freshness.service runs for the other database; systemd logs the peak of every run under this cap"
-          },
-          "foundation-identity-backup.service": {
-            "class": "recovery",
-            "memory_max": "256M",
-            "measured_peak": "26M",
-            "measured": "journal `memory peak` 2026-10-18..11-08, 2 runs, highest 2026-11-05 (foundation-identity-backup)"
-          },
-          "foundation-identity-restore-drill.service": {
+          "foundation-intelligence-document-fact.service": {
             "class": "batch",
             "memory_max": "1G",
-            "measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as its drill database runs in a capped container; cgroup peak 14M on 2026-11-08 (systemctl MemoryPeak); systemd logs the peak of every run under this cap"
+            "measured": "no run under this cap. journal `memory peak` 2026-11-12 20:55Z was 311.2M with its Spark steps in a container outside the unit; since root ADR-0559 the plan, the append and the fold's reads are the publisher's DuckDB inside it, held to 384 MiB by the loader, and the fold rule is python3 over the run's files. The image and the model runtime have their own caps. The job is paused (2026-11-20); its first run measures this one.",
+            "headroom_why": "Not 1.5 x a measured peak: none exists yet. 384 MiB of DuckDB plus the 312M measured without it is about 700M; 1G leaves a third above it.",
+            "disk_max": "4G",
+            "disk_measured": "not measured: computed bound for a job whose command opens a DuckDB stage over tables of thousands to millions of rows (its stage database and staged files). The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs."
           },
-          "foundation-lakehouse-migrate.service": {
-            "class": "batch",
-            "memory_max": "512M",
-            "measured_peak": "306M",
-            "measured": "journal `memory peak` 2026-10-18..11-08, 1 runs, highest 2026-11-06 (foundation-lakehouse-migrate)"
-          },
-          "foundation-postgres-backup-freshness.service": {
-            "class": "control",
-            "memory_max": "256M",
-            "measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as cgroup peak 25M on 2026-11-08 (systemctl MemoryPeak); systemd logs the peak of every run under this cap"
-          },
-          "foundation-postgres-backup.service": {
-            "class": "recovery",
-            "memory_max": "256M",
-            "measured_peak": "25M",
-            "measured": "journal `memory peak` 2026-10-18..11-08, 2 runs, highest 2026-11-05 (foundation-postgres-backup)"
-          },
-          "foundation-postgres-restore-drill.service": {
+          "foundation-intelligence-document-text.service": {
             "class": "batch",
             "memory_max": "1G",
-            "measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as its drill database runs in a capped container; cgroup peak 27M on 2026-11-08 (systemctl MemoryPeak); systemd logs the peak of every run under this cap"
-          },
-          "foundation-readiness-report.service": {
-            "class": "control",
-            "memory_max": "256M",
-            "measured_peak": "42M",
-            "measured": "journal `memory peak` 2026-10-18..11-08, 1 runs, highest 2026-11-07 (foundation-readiness-report)"
+            "measured": "no run under this cap. Its Spark steps ran in a container outside the unit; since root ADR-0559 the plan and the append are the publisher's DuckDB inside it, held to three fifths of what the unit has left when it opens (duckdb_parquet_stage MEMORY_SHARE; a fixed 384 MiB before) over tables of tens of thousands of rows, beside the job script, the Docker client and python3 (306M was the peak of the same shape without DuckDB, foundation-court-auction-silver-load.service). The image has its own cap. The job is paused (2026-11-20); its first run measures this one.",
+            "headroom_why": "Not 1.5 x a measured peak: none exists yet. 384 MiB of DuckDB plus the 306M shape is about 700M; 1G leaves a third above it.",
+            "disk_max": "4G",
+            "disk_measured": "not measured: computed bound for a job whose command opens a DuckDB stage over tables of thousands to millions of rows (its stage database and staged files). The stage logs `duckdb stage closed: disk_bytes=<n>` as it closes (root ADR-0622); a pull request replaces this bound with the highest logged value, nothing is kept between runs."
           },
           "foundation-unit-failed@.service": {
             "class": "control",
@@ -1032,12 +940,6 @@
             "class": "control",
             "memory_max": "256M",
             "measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as the script foundation-unit-failed@.service runs; systemd logs the peak of every run under this cap"
-          },
-          "foundation-worker-autodeploy.service": {
-            "class": "control",
-            "memory_max": "256M",
-            "measured_peak": "64M",
-            "measured": "journal `memory peak` 2026-10-18..11-08, 11 runs, highest 2026-11-04 (foundation-worker-autodeploy)"
           },
           "intelligence-model-runtime-ollama.service": {
             "class": "batch",
@@ -1062,8 +964,6 @@
           }
         },
         "services": {
-          "airflow/airflow-zitadel-loopback": "critical",
-          "datahub/zitadel-loopback": "critical",
           "foundation-platform-compute/spark": "batch",
           "foundation-platform-compute/spark-small": "batch",
           "foundation-platform-runtime/foundation-api": "critical",
@@ -1693,12 +1593,8 @@
       "unit-price-by-pnu-section-packs-to-gongzzang-panel",
       "parcel-by-pnu-section-packs-to-gongzzang-panel",
       "map-edit-store-to-silver-map-edit-ledger",
-      "silver-map-edit-ledger-to-gold-industrial-complex-boundary-served",
-      "silver-industrial-complex-boundary-to-gold-industrial-complex-boundary-served",
       "gold-industrial-complex-boundary-served-to-complex-tiles",
       "source-vworld-dataset-to-silver-administrative-boundary",
-      "silver-administrative-boundary-to-gold-administrative-boundary-served",
-      "silver-map-edit-ledger-to-gold-administrative-boundary-served",
       "gold-administrative-boundary-served-to-admin-tiles",
       "gold-parcel-boundary-served-to-parcel-tiles",
       "source-mois-standard-code-to-silver-legal-dong-code",

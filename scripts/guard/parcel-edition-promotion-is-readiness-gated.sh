@@ -4,9 +4,9 @@
 #
 # What failing this prevents: until 2026-10-21 served_edition was a literal moved by hand. 202606
 # stayed served four months while two newer editions sat collected, and nothing said whether a newer
-# one was all there. Now the value moves only through parcel_edition_readiness.py promote, which
-# refuses an edition that is not ready; a hand edit is refused here and in every reader that loads
-# the contract (vworld_parcel_editions.validate).
+# one was all there. Now the value moves only with its promotion in the ledger (the host's readiness
+# job, parcel_edition_readiness.py promote, left with the host, SSOT 19); a hand edit is refused here
+# and in every reader that loads the contract (vworld_parcel_editions.validate).
 set -euo pipefail
 
 root="${1:-$(cd "$(dirname "$0")/../.." && pwd)}"

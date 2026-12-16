@@ -14,8 +14,7 @@
       "target_state": "Every scheduled job and Spark load runs as an Airflow DAG with retry, run history and lineage; no systemd timer runs data work.",
       "runbook_ref": "platforms/foundation-platform/docs/runbooks/production-orchestrator-cutover.md",
       "evidence_refs": [
-        "platforms/foundation-platform/orchestration/jobs.v1.json",
-        "platforms/foundation-platform/orchestration/dags/foundation_jobs.py"
+        "platforms/foundation-platform/orchestration/jobs.v1.json"
       ],
       "surface_kind": "missing_capability"
     }

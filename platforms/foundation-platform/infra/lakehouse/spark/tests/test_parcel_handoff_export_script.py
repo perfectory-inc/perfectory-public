@@ -128,14 +128,13 @@ class ExportScriptTest(unittest.TestCase):
         self.assertRegex(code, r'-z "\$EDITION"', "판이 비면 멈춰야 한다")
         self.assertRegex(code, r'-z "\$SOURCE_SNAPSHOT_ID"', "원천 스냅숏 id 가 비면 멈춰야 한다")
 
-    def test_neither_script_spells_the_handoff_suffix_itself(self) -> None:
+    def test_the_script_does_not_spell_the_handoff_suffix_itself(self) -> None:
         """접미사는 목록 파일이 정본이다.
 
         스크립트가 직접 적으면 그것이 두 번째 정본이 되고, 압축을 켜거나 끌 때 한쪽만
-        고치게 된다. 그때 적재기는 있지도 않은 이름의 객체를 찾는다.
+        고치게 된다.
         """
-        loader = (ROOT / "scripts" / "load" / "lakehouse-batch-load.sh").read_text(encoding="utf-8")
-        for name, source in (("변환기", self.source), ("적재기", loader)):
+        for name, source in (("변환기", self.source),):
             code = "\n".join(
                 line
                 for line in source.splitlines()

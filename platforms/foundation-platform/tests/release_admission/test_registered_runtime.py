@@ -78,7 +78,7 @@ class AdmittedRuntimeTests(ReleaseFixture):
     """The helper binds a job to <base>/releases/<sha> and <base>/artifacts/<sha>, nothing else."""
 
     def test_sourcing_without_a_mode_is_refused_rather_than_reading_the_callers_arguments(self):
-        # `source file` with no arguments hands it the caller's: `map-edit-fold.sh complex`.
+        # `source file` with no arguments hands it the caller's arguments.
         script = 'set -- complex; source "$0"; printf "%s" "$PUBLISHER_BIN"'
         result = subprocess.run(["bash", "-eu", "-c", script, str(self.base / "current/scripts/ops" / HELPER)],
                                 text=True, capture_output=True)
@@ -169,41 +169,8 @@ class AdmittedRuntimeTests(ReleaseFixture):
         self.assertIn("read-only regular file", result.stderr)
 
 
-class MapEditFoldBinaryTests(ReleaseFixture):
-    """map-edit-fold.sh runs the admitted release's publisher, never a binary outside it."""
-
-    def run_fold(self, release, env_extra=None):
-        recorder = Path(self.temp.name) / "outside-publisher"
-        marker = Path(self.temp.name) / "outside-publisher-ran"
-        recorder.write_text(f"#!/bin/sh\n: > {marker}\n")
-        recorder.chmod(0o755)
-        # The paths production used before: an override and the shared state-directory binary.
-        env = dict(os.environ, FOUNDATION_MAP_EDIT_FOLD_PUBLISHER_BIN=str(recorder),
-                   PUBLISHER_BIN=str(recorder), PATH=f"{recorder.parent}:{os.environ['PATH']}")
-        env.update(env_extra or {})
-        result = subprocess.run(["bash", str(release / "scripts/ops/map-edit-fold.sh"), "complex"],
-                                env=env, text=True, capture_output=True, timeout=60)
-        return result, marker
-
-    def test_fold_without_its_release_artifacts_refuses_before_running_anything(self):
-        release_id = "c" * 40
-        release = self.install_release(release_id, scripts=(HELPER, "map-edit-fold.sh"))
-        (self.base / "current").unlink()
-        (self.base / "current").symlink_to(Path("releases") / release_id)
-        result, marker = self.run_fold(release)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("trusted release build output is missing", result.stderr)
-        self.assertFalse(marker.exists(), "map-edit-fold ran a publisher outside the admitted release")
-
-    def test_fold_with_a_substituted_publisher_refuses_before_running_anything(self):
-        release = self.install_release("d" * 40, scripts=(HELPER, "map-edit-fold.sh"))
-        self.seal_artifacts("d" * 40, b"built\n", manifest_publisher="0" * 64)
-        (self.base / "current").unlink()
-        (self.base / "current").symlink_to(Path("releases") / ("d" * 40))
-        result, marker = self.run_fold(release)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("publisher sha256 differs", result.stderr)
-        self.assertFalse(marker.exists())
+class PublisherBinaryTests(ReleaseFixture):
+    """A host job runs the admitted release's publisher, never a binary outside it."""
 
     def test_no_registered_job_names_a_publisher_outside_its_release(self):
         found = []
@@ -222,8 +189,7 @@ class MapEditFoldBinaryTests(ReleaseFixture):
                 self.assertNotIn("--packages", text, script.name)
                 self.assertIn('FOUNDATION_PLATFORM_LAKEHOUSE_IVY_CACHE="${RELEASE_JARS_DIR}" '
                               "FOUNDATION_PLATFORM_LAKEHOUSE_IVY_MODE=ro", text, script.name)
-        self.assertIn("map-edit-fold.sh", found)
-        self.assertIn("building-register-floor-cycle.sh", found)
+        self.assertEqual(found, ["intelligence-document-fact.sh", "intelligence-document-text.sh"])
 
 
 CATALOG_BLOCK = re.compile(r"^      - type: bind\n(?:        .*\n)*?        target: " + re.escape(CATALOG_TARGET)

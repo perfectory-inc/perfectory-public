@@ -18,10 +18,7 @@ def main(out: Path) -> int:
     for name, entry in measured.items():
         if name != "total":
             print(f"| {name} | {entry.get('seconds', '')} | {mib(entry.get('peak_memory_bytes'))} | {mib(entry.get('blob_bytes'))} |")
-    print(f"\n{measured['total']['blobs']} blobs, {mib(measured['total']['blob_bytes'])} MiB in all.\n")
-    print("| file | MiB |\n|---|---:|")
-    for name, entry in manifest["files"].items():
-        print(f"| {name} | {mib(entry['size'])} |")
+    print(f"\n{measured['total']['blobs']} blobs, {mib(measured['total']['blob_bytes'])} MiB in all.")
     return 0
 
 

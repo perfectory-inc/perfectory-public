@@ -102,33 +102,12 @@
       "description": "접기 레인이 게이트웨이의 접히지 않은 편집 중 원장에 없는 것을 편집이 얹힌 원천 상태에 고정해 한 번씩 덧붙인다(루트 ADR-0621 §3)."
     },
     {
-      "from": "silver-administrative-boundary",
-      "to": "gold-administrative-boundary-served",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/administrative_boundary_served_gold.py"
-      ],
-      "description": "호스트 Spark 서빙 Gold 의 입력이었다. 전환(W135) 뒤로는 gold.administrative_boundary 가 짓는다."
-    },
-    {
-      "from": "silver-map-edit-ledger",
-      "to": "gold-administrative-boundary-served",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/administrative_boundary_served_gold.py"
-      ],
-      "description": "호스트 Spark 서빙 Gold 의 입력이었다. 전환(W135) 뒤로는 gold.administrative_boundary 가 짓는다."
-    },
-    {
       "from": "gold-administrative-boundary-served",
       "to": "admin-tiles",
       "relation": "feeds",
       "status": "disabled",
       "via": [
-        "bake-lakehouse-tiles",
-        "platforms/foundation-platform/scripts/ops/map-edit-fold.sh"
+        "bake-lakehouse-tiles"
       ],
       "description": "호스트 접기 스크립트의 굽기 입력이었다. 전환(W135) 뒤로는 AWS 타일 레인이 gold.administrative_boundary 를 굽는다."
     },

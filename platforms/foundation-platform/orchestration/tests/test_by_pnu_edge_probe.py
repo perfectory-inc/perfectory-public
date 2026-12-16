@@ -241,28 +241,10 @@ class TheContract(unittest.TestCase):
 
 
 class TheUnits(unittest.TestCase):
-    def test_the_timer_runs_the_probe_every_quarter_hour_and_a_failure_reaches_slack(self):
-        systemd = PLATFORM / "infra/systemd"
-        timer = (systemd / "foundation-by-pnu-edge-probe.timer").read_text(encoding="utf-8")
-        unit = (systemd / "foundation-by-pnu-edge-probe.service").read_text(encoding="utf-8")
-        self.assertIn("OnCalendar=*-*-* *:07/15:00\n", timer)
-        self.assertIn("Unit=foundation-by-pnu-edge-probe.service\n", timer)
-        self.assertIn("OnFailure=foundation-unit-failed@%n.service\n", unit)
-        self.assertIn("/opt/foundation-platform/current/scripts/ops/by-pnu-edge-probe.py\n", unit)
-        # Public hostnames only: no file with a credential.
-        files = [line.split("=", 1)[1] for line in unit.splitlines() if line.startswith("EnvironmentFile=")]
-        self.assertTrue(files and all(f.startswith("-/etc/foundation-platform/") and f.endswith("-serving-monitor.env")
-                                      for f in files), files)
-        # The release enables it where the host runs derived compute and leaves it off under host_scope
-        # collection (scripts/deploy/host-scope.sh, root ADR-0625).
-        scope = (PLATFORM / "scripts/deploy/host-scope.sh").read_text(encoding="utf-8")
-        self.assertRegex(scope, r"(?m)^\s*derived_timers=\(.*\bfoundation-by-pnu-edge-probe\.timer\b")
-        self.assertIn('systemctl enable --now "${derived_timers[@]}"', scope)
-
-    def test_the_worker_deploy_runs_this_probe_and_retries_when_it_changes(self):
+    def test_the_worker_deploy_runs_this_probe(self):
         deploy = (PLATFORM / "scripts/deploy/worker_autodeploy.py").read_text(encoding="utf-8")
         self.assertIn('"scripts/ops/by-pnu-edge-probe.py"', deploy)
-        self.assertIn('PROBE_UNIT = "foundation-by-pnu-edge-probe.service"', deploy)
+        self.assertIn('script_module("by_pnu_edge_probe", "ops/by-pnu-edge-probe.py")', deploy)
 
 
 if __name__ == "__main__":
@@ -324,14 +306,3 @@ class TheWeeklyScreen(EdgeFixture):
         self.assertIn("foundation_screen_probe_pnus 1", text)
         self.assertIn("foundation_screen_probe_timestamp_seconds 1800000000", text)
 
-    def test_the_weekly_timer_runs_the_screen_and_a_failure_reaches_its_owner(self):
-        systemd = PLATFORM / "infra/systemd"
-        timer = (systemd / "foundation-by-pnu-screen-probe.timer").read_text(encoding="utf-8")
-        unit = (systemd / "foundation-by-pnu-screen-probe.service").read_text(encoding="utf-8")
-        self.assertIn("OnCalendar=Mon *-*-* 23:23:00\n", timer)
-        self.assertIn("by-pnu-edge-probe.py --screen\n", unit)
-        self.assertIn("OnFailure=foundation-unit-failed@%n.service\n", unit)
-        self.assertIn("X-Foundation-Owner=serving\n", unit)
-        scope = (PLATFORM / "scripts/deploy/host-scope.sh").read_text(encoding="utf-8")
-        self.assertRegex(scope, r"(?m)^\s*derived_timers=\(.*\bfoundation-by-pnu-screen-probe\.timer\b")
-        self.assertIn('systemctl enable --now "${derived_timers[@]}"', scope)

@@ -9,9 +9,7 @@
       "description": "The regulation-zone map tiles (root ADR-0373; scripts/ops/zoning-tile-bake.sh): unless the tiles already show silver.land_use_zone_area's current snapshot (`unchanged`, nothing read), first maintain gold.land_use_zone_area_by_tile, every zone filed under each z10 tile it touches, from only the Silver rows appended since the snapshot it last maintained (an Iceberg incremental append read; its first build reads the current rows once), then hand bake-lakehouse-tiles unit `zoning` only the current zones of the z10 tiles the changed zones touch and the changed ids (land_use_zone_area_tile_handoff.py, root ADR-0375 §2). The bake merges that change list into the served snapshot's feature index and publishes only the tiles the changes touch as a patch (root ADR-0323). A partial handoff never becomes a base: when the patch path declines, the bake exits 65 with lakehouse-tile-bake-partial-declined and the job hands it every current zone instead (the declared full exception), which rebakes only the layers whose rows changed (partitioned by layer, root ADR-0316). The first run registers the unit with its first release (root ADR-0374). The layers the lane does not load yet (lane contract pending_regions, RAON only) are named in the run's summary and journal, and so are the rows each run read. Started when the Silver lane reports a change, and daily as the fallback.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
-        "silver-land-use-zone-area-to-zoning-overlay-tiles",
-        "silver-land-use-zone-area-to-gold-land-use-zone-area-by-tile",
-        "gold-land-use-zone-area-by-tile-to-zoning-overlay-tiles"
+        "silver-land-use-zone-area-to-zoning-overlay-tiles"
       ],
       "commits": "at_end",
       "expected_outcome": {
@@ -49,7 +47,8 @@
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/config/tile-bake-containers.contract.json"
-      ]
+      ],
+      "unscheduled": "replaced"
     }
   ],
   "dependencies": [
@@ -59,35 +58,9 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/land_use_zone_area_tile_handoff.py",
-        "bake-lakehouse-tiles",
-        "platforms/foundation-platform/scripts/ops/zoning-tile-bake.sh"
+        "bake-lakehouse-tiles"
       ],
       "description": "Silver 현재 행을 한 스냅숏에 고정해 넘기고, 바뀐 구역이 닿는 타일만 패치로 낸다(루트 ADR-0373, ADR-0323). 서빙 Gold 표는 두지 않는다: 편집이 없어 Silver 현재 행이 곧 타일이다."
-    },
-    {
-      "from": "silver-land-use-zone-area",
-      "to": "gold-land-use-zone-area-by-tile",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/land_use_zone_area_by_tile.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/land_use_zone_area_tile_handoff.py",
-        "platforms/foundation-platform/scripts/ops/zoning-tile-bake.sh"
-      ],
-      "description": "서빙한 판 이후 Silver 에 덧붙은 행만 읽어(Iceberg 증분 append 읽기) 그 구역의 옛 타일 소속을 찾고 새 소속과 삭제 표시를 덧붙인다. 첫 유지만 현재 행 전부를 읽는다(선언된 전량 예외)."
-    },
-    {
-      "from": "gold-land-use-zone-area-by-tile",
-      "to": "zoning-overlay-tiles",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/land_use_zone_area_tile_handoff.py",
-        "bake-lakehouse-tiles",
-        "platforms/foundation-platform/scripts/ops/zoning-tile-bake.sh"
-      ],
-      "description": "바뀐 구역의 옛·새 상자가 닿는 z10 타일 파티션의 현재 행(이웃)과 바뀐 id 목록만 넘긴다. 굽기는 옛 지문 색인에 목록을 합쳐 패치를 낸다. 패치를 못 하면 넘김을 전량으로 다시 한다(루트 ADR-0375 §2)."
     }
   ]
 }

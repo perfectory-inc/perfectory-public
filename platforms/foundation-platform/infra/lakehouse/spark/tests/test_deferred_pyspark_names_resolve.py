@@ -10,8 +10,8 @@
 잘못 옮긴 이름 하나를 말해 줄 검사가 하나도 없었다.
 
 그래서 이 검사는 AST 로 같은 것을 본다: 함수 안에서 **읽는** 모든 전역 이름이 모듈에
-있거나, 내장이거나, `load_pyspark` 이 묶는 다섯 개 중 하나여야 한다. 그리고 `shared.X` 는
-공용 모듈에 X 가 실제로 있어야 한다.
+있거나, 내장이거나, `load_pyspark` 이 묶는 다섯 개 중 하나여야 한다. (공용 모듈 `spatial_silver_handoff`
+는 그것을 쓰던 핸드오프 잡들과 함께 지워졌다, SSOT 18/19.)
 
 함수 안의 import 도 같은 눈으로 본다: 가져오는 모듈이 있어야 하고, 이 디렉터리의 모듈에서
 이름을 가져오면 그 이름이 그 모듈에 있어야 한다. 2026-11-19 에 #1469 가 `data_go_kr_onbid.py`
@@ -40,24 +40,14 @@ sys.path.insert(0, str(JOBS_DIR))
 # 여기서 알려 준다. 이름이 늘면 이 목록도 늘어야 하고, 늘지 않으면 검사가 그렇다고 말한다.
 PYSPARK_BOUND = frozenset({"DataFrame", "SparkSession", "F", "T", "StorageLevel"})
 
-SHARED_MODULE = "spatial_silver_handoff"
+# 심은 위반을 읽힐 잡. 지연 import 를 쓰는 잡 가운데 하나다.
+PLANTED_IN = "gold_incremental"
 
 # CI 레인에 없어서 함수 안에서 가져오는 바깥 패키지. 여기 없는 모듈을 찾지 못하면 결함이다.
 DEFERRED_PACKAGES = frozenset({"pyspark"})
 
 # 확인 대상. 지연 import 를 쓰는 잡이 늘면 여기 더한다.
 MODULES = (
-    SHARED_MODULE,
-    "vworld_parcel_boundaries_handoff_to_silver",
-    "industrial_complex_boundaries_handoff_to_silver",
-    "industrial_complex_boundary_served_gold",
-    "administrative_boundary_served_gold",
-    "parcel_boundary_served_gold",
-    "served_gold_common",
-    "land_use_zone_area_tile_handoff",
-    "legal_dong_code_snapshot_to_reference",
-    "parcel_registry_frames",
-    "vworld_parcel_number_change_history",
     "gold_incremental",
     "changelog",
 )
@@ -124,7 +114,6 @@ def unresolved(module_name: str, source: str | None = None) -> list[str]:
     module = importlib.import_module(module_name)
     if source is None:
         source = (JOBS_DIR / f"{module_name}.py").read_text(encoding="utf-8")
-    shared = sys.modules.get(SHARED_MODULE)
     known = set(vars(module)) | set(dir(builtins)) | PYSPARK_BOUND
 
     # 중첩 함수는 감싸는 함수가 묶은 이름을 읽는다(클로저). 가장 바깥 함수에서 한 번만 걷고, 그
@@ -148,16 +137,6 @@ def unresolved(module_name: str, source: str | None = None) -> list[str]:
             if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Load):
                 if child.id not in visible:
                     problems.append(f"{module_name}.{node.name}:{child.lineno} -> {child.id}")
-            elif (
-                isinstance(child, ast.Attribute)
-                and isinstance(child.value, ast.Name)
-                and child.value.id == "shared"
-                and shared is not None
-                and not hasattr(shared, child.attr)
-            ):
-                problems.append(
-                    f"{module_name}.{node.name}:{child.lineno} -> shared.{child.attr}"
-                )
     return problems
 
 
@@ -182,21 +161,10 @@ class DeferredPysparkNamesResolveTest(unittest.TestCase):
             "    return a_name_that_does_not_exist + argument\n"
         )
 
-        problems = unresolved(SHARED_MODULE, planted)
+        problems = unresolved(PLANTED_IN, planted)
 
         self.assertEqual(len(problems), 1, f"없는 이름을 잡지 못했다: {problems}")
         self.assertIn("a_name_that_does_not_exist", problems[0])
-
-    def test_the_check_catches_a_shared_attribute_that_does_not_exist(self) -> None:
-        planted = (
-            "def a_planted_function(frame):\n"
-            "    return shared.a_function_the_shared_module_does_not_have(frame)\n"
-        )
-
-        problems = unresolved("vworld_parcel_boundaries_handoff_to_silver", planted)
-
-        self.assertEqual(len(problems), 1, f"없는 공용 속성을 잡지 못했다: {problems}")
-        self.assertIn("a_function_the_shared_module_does_not_have", problems[0])
 
     def test_a_nested_function_reads_the_names_its_enclosing_function_binds(self) -> None:
         planted = (
@@ -207,7 +175,7 @@ class DeferredPysparkNamesResolveTest(unittest.TestCase):
             "    return [inner(word) for word in rules]\n"
         )
 
-        self.assertEqual(unresolved(SHARED_MODULE, planted), [])
+        self.assertEqual(unresolved(PLANTED_IN, planted), [])
 
     def test_the_check_catches_a_missing_name_inside_a_nested_function(self) -> None:
         planted = (
@@ -217,7 +185,7 @@ class DeferredPysparkNamesResolveTest(unittest.TestCase):
             "    return inner\n"
         )
 
-        problems = unresolved(SHARED_MODULE, planted)
+        problems = unresolved(PLANTED_IN, planted)
 
         self.assertEqual(len(problems), 1, f"중첩 함수 안의 없는 이름을 잡지 못했다: {problems}")
         self.assertIn("a_name_that_does_not_exist", problems[0])
@@ -230,7 +198,7 @@ class DeferredPysparkNamesResolveTest(unittest.TestCase):
             "    return changed_only(frame)\n"
         )
 
-        problems = unresolved(SHARED_MODULE, planted)
+        problems = unresolved(PLANTED_IN, planted)
 
         self.assertEqual(len(problems), 1, f"없는 모듈의 import 를 잡지 못했다: {problems}")
         self.assertIn("a_module_that_was_deleted", problems[0])
@@ -242,7 +210,7 @@ class DeferredPysparkNamesResolveTest(unittest.TestCase):
             "    return recorded_steps(frame, a_name_it_does_not_have)\n"
         )
 
-        problems = unresolved(SHARED_MODULE, planted)
+        problems = unresolved(PLANTED_IN, planted)
 
         self.assertEqual(len(problems), 1, f"모듈에 없는 이름의 import 를 잡지 못했다: {problems}")
         self.assertIn("a_name_it_does_not_have", problems[0])
@@ -254,13 +222,13 @@ class DeferredPysparkNamesResolveTest(unittest.TestCase):
             "    return F.col(column)\n"
         )
 
-        self.assertEqual(unresolved(SHARED_MODULE, planted), [])
+        self.assertEqual(unresolved(PLANTED_IN, planted), [])
 
     def test_the_check_does_not_flag_the_deferred_pyspark_names(self) -> None:
         """`F` 를 결함으로 읽으면 이 검사는 매번 빨갛고 아무도 안 본다."""
         planted = "def a_planted_function(column):\n    return F.col(column)\n"
 
-        self.assertEqual(unresolved(SHARED_MODULE, planted), [])
+        self.assertEqual(unresolved(PLANTED_IN, planted), [])
 
 
 if __name__ == "__main__":

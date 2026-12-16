@@ -4,7 +4,7 @@
 so photos it had stored landed with no line naming them, and nothing compared R2 with the index.
 These tests plant an orphan and a missing object in a fake listing and pin that the reconciler finds
 both, leaves an orphan inside its grace alone, keeps what earlier runs' index reads named, reads the
-listing line by line, and that the job, its unit and its alerts are wired. Hashes are of synthetic
+listing line by line, and that its alerts read the gauges it writes. Hashes are of synthetic
 strings.
 
 2026-11-16..18: the listing (188,000 objects) loaded as one JSON document held the run at its memory
@@ -176,19 +176,12 @@ class Wiring(unittest.TestCase):
         config = media_reconcile.settings()
         self.assertEqual((config["prefix"], config["index_table"]), (PREFIX, TABLE))
 
-    def test_the_index_is_read_by_the_publisher_not_trino(self):
-        script = (PLATFORM / "scripts/ops/media-reconcile.sh").read_text(encoding="utf-8")
-        self.assertIn('"${PUBLISHER_BIN}" media-index-delta', script)
-        for text in (script, (PLATFORM / "scripts/ops/media_reconcile.py").read_text(encoding="utf-8")):
-            self.assertNotIn("docker", text)
-            self.assertNotIn("trino --", text)
+    def test_the_index_is_not_read_through_trino(self):
+        text = (PLATFORM / "scripts/ops/media_reconcile.py").read_text(encoding="utf-8")
+        self.assertNotIn("docker", text)
+        self.assertNotIn("trino --", text)
 
-    def test_the_job_runs_the_script_and_each_alert_reads_a_gauge_it_writes(self):
-        jobs = json.loads((ORCHESTRATION / "jobs.v1.json").read_text(encoding="utf-8"))["jobs"]
-        (job,) = [j for j in jobs if j["id"] == "media_reconcile"]
-        self.assertEqual(job["scope"], "new-objects")
-        unit = (PLATFORM / "infra/systemd" / job["systemd_service"]).read_text(encoding="utf-8")
-        self.assertIn("ExecStart=/opt/foundation-platform/current/scripts/ops/media-reconcile.sh", unit)
+    def test_each_alert_reads_a_gauge_it_writes(self):
         written = set(re.findall(r'\("([a-z_]+)", "', (PLATFORM / "scripts/ops/media_reconcile.py").read_text(encoding="utf-8")))
         rules = (PLATFORM / "infra/observability/prometheus/foundation-api.rules.yml").read_text(encoding="utf-8")
         read = set(re.findall(r"foundation_media_reconcile_([a-z_]+)", rules))

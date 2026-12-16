@@ -32,7 +32,7 @@ class ALaneByEdition(unittest.TestCase):
     def setUpClass(cls):
         from test_dagster_aws_collectors import load
 
-        cls.module, cls.collect_lane = load(hosted=set())
+        cls.module, cls.collect_lane = load()
         import edition_lane
 
         cls.edition_lane = edition_lane

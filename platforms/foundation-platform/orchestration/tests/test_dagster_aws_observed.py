@@ -105,7 +105,7 @@ class TheFoldLanesStartOnTheirInputs(unittest.TestCase):
     def setUpClass(cls):
         from test_dagster_aws_collectors import load
 
-        cls.module, cls.collect_lane = load(hosted=set())
+        cls.module, cls.collect_lane = load()
         cls.defs = cls.module.defs
 
     def deps(self, table):

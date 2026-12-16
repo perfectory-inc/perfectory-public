@@ -124,7 +124,7 @@
       "versions_twin": "gold.parcel_ownership",
       "gold_table": "gold.parcel_ownership",
       "decision": "docs/adr/0361-a-parcel-s-owners-are-their-own-by-pnu-kind.md",
-      "spark_held_test": "infra/lakehouse/spark/tests/test_land_ownership_gold.py"
+      "spark_held_test": "crates/publisher/foundation-publisher-silver/src/land_ownership_stage/tests.rs"
     }
   },
   "published_schemas": [
@@ -135,7 +135,7 @@
       "major": 1,
       "owner": {
         "lane": "parcel-ownership",
-        "producer": "infra/lakehouse/spark/jobs/land_ownership_silver_to_gold.py"
+        "producer": "crates/publisher/foundation-publisher-silver/src/land_ownership_stage.rs"
       },
       "revision": {
         "major": 1,

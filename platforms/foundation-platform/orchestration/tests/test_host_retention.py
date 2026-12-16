@@ -59,16 +59,6 @@ def rule_for(path: str) -> list[str]:
     return next(rule for rule in tmpfiles_rules() if rule[1] == path)
 
 
-def longest_job_minutes() -> int:
-    """The longest time limit with its stop grace of any job the definitions declare."""
-    longest = 0
-    for definition in (AREA / "definitions").glob("*.definition.json"):
-        for job in json.loads(definition.read_text(encoding="utf-8")).get("jobs", []):
-            minutes = (job.get("time_limit_minutes") or 0) + (job.get("stop_grace_minutes") or 0)
-            longest = max(longest, minutes)
-    return longest
-
-
 def within(path: str, root: str) -> bool:
     return path == root or path.startswith(root.rstrip("/") + "/")
 
@@ -114,13 +104,11 @@ class TheScratchRule(unittest.TestCase):
 class TheSparkTmpRule(unittest.TestCase):
     """Root ADR-0611: what killed Spark runs left in the containers' /tmp ages out, never a live run's."""
 
-    def test_it_ages_out_only_past_every_jobs_time_limit(self):
+    def test_it_ages_out_only_past_a_day_and_within_three(self):
         kind, path, mode, user, group, age = rule_for(SPARK_TMP)
         self.assertEqual((kind, mode, user, group), ("e", "-", "-", "-"))
         self.assertTrue(age.startswith("mM:"), "age by modification time, not by the last read")
-        longest = longest_job_minutes()
-        self.assertGreater(longest, 0, "no job's time limit was read")
-        self.assertGreater(age_days(age) * 24 * 60, longest, "a live run's files could age out")
+        self.assertGreater(age_days(age), 1, "a live run's files could age out")
         self.assertLessEqual(age_days(age), 3)
 
     def test_it_names_the_tree_every_spark_container_mounts(self):
@@ -140,7 +128,7 @@ class TheSparkTmpRule(unittest.TestCase):
             (dead / "shuffle_0_0_0.data").write_bytes(b"x")
             (live / "shuffle_0_0_0.data").write_bytes(b"x")
             stale = time.time() - 3 * DAY
-            started = time.time() - longest_job_minutes() * 60
+            started = time.time() - DAY
             for path, when in ((dead / "shuffle_0_0_0.data", stale), (dead, stale), (dead.parent, stale),
                                (live / "shuffle_0_0_0.data", started), (live, started), (live.parent, started)):
                 os.utime(path, (time.time(), when))
@@ -308,20 +296,6 @@ class TheImagePrune(unittest.TestCase):
         self.assertIn("PrivateTmp=true", unit)
         self.assertIn("Unit=foundation-host-retention.service\n", timer)
         self.assertIn("OnCalendar=", timer)
-
-
-class TheRelease(unittest.TestCase):
-    release = (AREA / "scripts" / "deploy" / "foundation-release.sh").read_text(encoding="utf-8")
-
-    def test_every_host_directory_the_release_ships_is_installed(self):
-        directories = sorted(path.name for path in HOST.iterdir() if path.is_dir())
-        self.assertEqual(directories, ["journald.conf.d", "tmpfiles.d"])
-        for directory in directories:
-            self.assertIn(f'"${{host}}"/{directory}/*.conf', self.release, directory)
-        self.assertIn("    install_host_retention\n", self.release)
-
-    def test_the_release_enables_the_daily_prune(self):
-        self.assertIn("systemctl enable --now foundation-host-retention.timer", self.release)
 
 
 class TheImageStore(unittest.TestCase):

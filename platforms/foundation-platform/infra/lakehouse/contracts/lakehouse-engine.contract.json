@@ -74,9 +74,6 @@
       "6": "Table DDL, once every writer of a table is off Spark."
     },
     "spark_sessions": {
-      "administrative_boundary_served_gold": {
-        "wave": 5
-      },
       "building_demolition_silver_to_gold": {
         "moved": {
           "pull_request": 1669,
@@ -122,12 +119,6 @@
           "fingerprint": "rows:1639313;content_hash_sum:15123884932718686327242686"
         }
       },
-      "by_pnu_kind_sizes": {
-        "wave": 2
-      },
-      "by_pnu_panel_delta": {
-        "wave": 2
-      },
       "court_auction_silver_to_gold": {
         "moved": {
           "pull_request": 2238,
@@ -166,15 +157,6 @@
       "gold_rebuild": {
         "wave": 2
       },
-      "industrial_complex_boundaries_handoff_to_silver": {
-        "wave": 5
-      },
-      "industrial_complex_boundaries_silver_to_postgis_handoff": {
-        "wave": 5
-      },
-      "industrial_complex_boundary_served_gold": {
-        "wave": 5
-      },
       "industrial_complex_bronze_to_silver": {
         "moved": {
           "pull_request": 1593,
@@ -196,29 +178,13 @@
           "fingerprint": null
         }
       },
-      "lakehouse_maintenance": {
-        "stays": "maintenance"
-      },
-      "lakehouse_schema_migrate": {
-        "wave": 6
-      },
       "land_ownership_silver_to_gold": {
         "wave": 2
-      },
-      "land_use_zone_area_tile_handoff": {
-        "wave": 5
       },
       "legal_dong_code_change_pairs": {
         "moved": {
           "pull_request": 1564,
           "rows": 312,
-          "fingerprint": null
-        }
-      },
-      "legal_dong_code_snapshot_to_reference": {
-        "moved": {
-          "pull_request": 1551,
-          "rows": 53403,
           "fingerprint": null
         }
       },
@@ -242,9 +208,6 @@
           "rows": null,
           "fingerprint": null
         }
-      },
-      "parcel_boundary_served_gold": {
-        "wave": 5
       },
       "parcel_lineage_scheduled": {
         "moved": {
@@ -322,21 +285,8 @@
           "fingerprint": "rows:21195732;digest_sum:195499190572848492389039524"
         }
       },
-      "spatial_silver_handoff": {
-        "wave": 5
-      },
       "unit_price_panel_silver_to_gold": {
         "wave": 2
-      },
-      "vworld_parcel_boundaries_handoff_to_silver": {
-        "wave": 5
-      },
-      "vworld_parcel_number_change_history": {
-        "moved": {
-          "pull_request": 1558,
-          "rows": 78,
-          "fingerprint": null
-        }
       }
     }
   }

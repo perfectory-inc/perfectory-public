@@ -22,7 +22,7 @@ dagster = collectors.dagster
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
 class EveryLaneIsHeldToItsCadence(unittest.TestCase):
     def test_every_collector_is_held_to_its_beat_and_every_load_to_the_window_its_job_states(self):
-        module, collect_lane = collectors.load(hosted=set())
+        module, collect_lane = collectors.load()
         graph = module.defs.get_repository_def().asset_graph
         lanes = collect_lane.lanes_here()
         self.assertTrue(lanes)

@@ -3,19 +3,18 @@
 
 2026-12-01: seven advisories were published against lockfiles main already had (RUSTSEC-2026-0620 in
 consoles/dawneer, six npm GHSAs). Main's push runs judged the whole tree, so they turned red without a
-commit changing anything, and the host's autodeploy (`scripts/deploy/release_checks.py`), which refuses
-a commit when any of its check runs failed, refused every main commit after ec6cf85e.
+commit changing anything, and the deploy gate of the day, which refused a commit when any of its check runs failed,
+refused every main commit after ec6cf85e.
 
-The deploy gate counts every run but those it names as reports (`REPORT_EVENTS`: schedule, manual).
+A run a schedule or a manual dispatch starts (`REPORT_EVENTS`) reports on the repository, not on a commit's code.
 This runs `scripts/ci/osv-scan.sh` with stand-ins for `docker` and `cargo` under every event and fails
-unless an event the deploy gate counts takes OSV-Scanner's PR mode (the pinned image, base against
+unless every other event takes OSV-Scanner's PR mode (the pinned image, base against
 head) and only a report event takes the whole-tree gate (`cargo xtask ci osv-gate`). It runs before the
 repository ratchet in `required/repository`.
 """
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import stat
 import subprocess
@@ -25,17 +24,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "ci" / "osv-scan.sh"
-GATE = ROOT / "platforms" / "foundation-platform" / "scripts" / "deploy" / "release_checks.py"
-# The events a pushed commit's or a change's checks come from; each decides a deploy unless the gate
-# calls it a report.
+# The events a pushed commit's or a change's checks come from; each judges its change unless it is a report.
 EVENTS = ("pull_request", "merge_group", "push", "schedule", "workflow_dispatch")
-
-
-def report_events() -> set[str]:
-    spec = importlib.util.spec_from_file_location("release_checks", GATE)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return set(module.REPORT_EVENTS)
+REPORT_EVENTS = {"schedule", "workflow_dispatch"}
 
 
 def path_taken(event: str, work: Path) -> str:
@@ -67,10 +58,7 @@ def path_taken(event: str, work: Path) -> str:
 
 
 def main() -> int:
-    reports = report_events()
-    if not reports or not reports < set(EVENTS):
-        print(f"FAIL osv-scan-events: release_checks.REPORT_EVENTS is {sorted(reports)}, not a part of {EVENTS}")
-        return 1
+    reports = REPORT_EVENTS
     failures = []
     with tempfile.TemporaryDirectory() as scratch:
         for event in EVENTS:
@@ -81,7 +69,7 @@ def main() -> int:
     if failures:
         for failure in failures:
             print(f"FAIL osv-scan-events: {failure}")
-        print("An event that decides a deploy must judge only what its change brings (root ADR-0628).")
+        print("An event that is not a report must judge only what its change brings (root ADR-0628).")
         return 1
     print(f"OK osv-scan-events: {', '.join(sorted(reports))} judge the whole tree; every other event its change")
     return 0

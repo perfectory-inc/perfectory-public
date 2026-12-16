@@ -6,6 +6,7 @@ import importlib.util
 import tempfile
 import unittest.mock
 import json
+import os
 import pathlib
 import unittest
 import urllib.error
@@ -41,15 +42,6 @@ class Differences(unittest.TestCase):
     def test_the_committed_ledgers_are_where_the_check_reads_them(self):
         for relative, key in ((check.LAKEHOUSE, "tables"), (check.POSTGRES, "tables_with_rows")):
             self.assertIn(key, json.loads((PLATFORM / relative).read_text(encoding="utf-8")))
-
-    def test_it_waits_for_its_aws_lane_and_says_so(self):
-        # host_scope=collection stopped it on the host, and a deploy starts no job the list keeps off; its AWS lane
-        # (owner W134) runs it again after every deploy and daily (root ADR-0625 2026-12-10 addendum).
-        jobs = json.loads((PLATFORM / "orchestration/jobs.v1.json").read_text(encoding="utf-8"))["jobs"]
-        job = next(job for job in jobs if job["id"] == "shape_ledger_check")
-        self.assertFalse(job["enabled"] or job["started_once_after_deploy"])
-        self.assertTrue(job["disabled_reason"].startswith("AWS lane pending, owner W134"))
-        self.assertEqual(job["systemd_service"], "foundation-shape-ledger-check.service")
 
 
 class WaitingThenFailed(unittest.TestCase):
@@ -265,6 +257,7 @@ class Publish(unittest.TestCase):
         self.assertIsNone(head)
         self.assertIn("no writer key", said)
 
+    @unittest.skipUnless(os.name == "posix", "RUNTIME_DIRECTORY is a colon list of POSIX paths (split(':') cuts a drive letter)")
     def test_shapes_go_by_their_hash_only_when_new_then_the_history_then_the_head(self):
         r2 = unittest.mock.Mock()
         r2.put.return_value = True
@@ -279,6 +272,7 @@ class Publish(unittest.TestCase):
         self.assertEqual(head["checked_at"], "2026-11-11T12:30:00Z")
         self.assertEqual(head["schema_version"], check.HEAD_SCHEMA)
 
+    @unittest.skipUnless(os.name == "posix", "RUNTIME_DIRECTORY is a colon list of POSIX paths (split(':') cuts a drive letter)")
     def test_the_same_shape_captured_48_hours_later_writes_only_the_head(self):
         r2 = unittest.mock.Mock()
         r2.put.return_value = True
@@ -321,6 +315,7 @@ class Publish(unittest.TestCase):
                                           "k", "s", b"{}", only_new=True))
         self.assertEqual(sent, ["HEAD", "PUT"])
 
+    @unittest.skipUnless(os.name == "posix", "RUNTIME_DIRECTORY is a colon list of POSIX paths (split(':') cuts a drive letter)")
     def test_a_failed_upload_is_said_and_does_not_fail_the_run_by_itself(self):
         r2 = unittest.mock.Mock()
         r2.put.side_effect = OSError("connection reset")
@@ -377,9 +372,6 @@ class WriterKey(unittest.TestCase):
         self.assertEqual((asked[1]["prefixes"], key["prefix"]), (["parcel-editions/"], "parcel-editions/"))
         with self.assertRaisesRegex(RuntimeError, "no key is minted for the prefix"):
             writer.mint("tok", "acct", "ledger-bucket", call, prefix="")
-        unit = (PLATFORM / "infra/systemd/foundation-parcel-edition-readiness.service").read_text(encoding="utf-8")
-        self.assertIn("scripts/ops/shape-ledger-writer-key.py parcel-editions/\n", unit)
-        self.assertIn("RuntimeDirectory=foundation-parcel-edition-readiness\n", unit)
 
     def test_a_refusal_names_the_status_and_codes_never_a_value(self):
         def call(token, method, path, body=None):
@@ -388,6 +380,7 @@ class WriterKey(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "HTTP 403, codes .10000."):
             writer.mint("tok", "acct", "ledger-bucket", call)
 
+    @unittest.skipUnless(os.name == "posix", "the token file is an absolute POSIX path under the root")
     def test_it_reads_the_token_from_the_cloudflare_deploy_group_and_the_bucket_from_the_contract(self):
         with tempfile.TemporaryDirectory() as root:
             self.assertEqual(writer.account_token(PLATFORM, pathlib.Path(root)), ("", ""))
@@ -396,13 +389,6 @@ class WriterKey(unittest.TestCase):
             path.write_text("CLOUDFLARE_ACCOUNT_ID=acct\nFOUNDATION_PLATFORM_WORKERS_WRITER_TOKEN=tok\n", encoding="utf-8")
             self.assertEqual(writer.account_token(PLATFORM, pathlib.Path(root)), ("tok", "acct"))
         self.assertEqual(writer.bucket(), "foundation-platform-shape-ledger-prod")
-
-    def test_the_unit_mints_as_root_into_its_runtime_directory(self):
-        unit = (PLATFORM / "infra/systemd/foundation-shape-ledger-check.service").read_text(encoding="utf-8")
-        self.assertIn("ExecStartPre=+/usr/bin/python3 /opt/perfectory-control/current/platforms/foundation-platform/"
-                      "scripts/ops/shape-ledger-writer-key.py", unit)
-        self.assertIn("RuntimeDirectory=foundation-shape-ledger", unit)
-        self.assertNotIn("cloudflare-deploy.env", unit, "the check's own process never loads the account token")
 
 
 r2_spec = importlib.util.spec_from_file_location("r2_object", PLATFORM / "scripts/ops/r2_object.py")

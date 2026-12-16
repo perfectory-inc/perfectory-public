@@ -36,7 +36,6 @@
       "relation": "schedules",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/scripts/ops/industrial-complex-address-source-collect.sh",
         "collect-industrial-complex-address-source"
       ]
     },

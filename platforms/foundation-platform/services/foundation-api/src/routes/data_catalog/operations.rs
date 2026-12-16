@@ -317,7 +317,7 @@ fn read_dependencies(path: &Path, list: &JobList) -> Result<Vec<JobDependencies>
     let listed: Vec<&str> = list.jobs.iter().map(|job| job.id.as_str()).collect();
     if rendered != listed {
         return Err(ApiError::Internal(format!(
-            "the job dependencies {} were rendered from another job list; run job_specs.py --write-dependencies",
+            "the job dependencies {} were rendered from another job list; run scripts/catalog/declared_definitions.py generate",
             path.display()
         )));
     }
