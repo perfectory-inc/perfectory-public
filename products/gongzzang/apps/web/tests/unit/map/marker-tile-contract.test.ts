@@ -1,6 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { GONGZZANG_MAP_ZOOM_POLICY } from "@/lib/map/map-zoom-policy";
+import {
+  LISTING_MARKER_RENDER_MAX_ZOOM,
+  LISTING_MARKER_RENDER_MIN_ZOOM,
+} from "@/lib/map/map-zoom-policy";
 import {
   ALL_ACTIVE_MARKER_FILTER_HASH,
   buildListingMarkerDeltaTileSource,
@@ -16,8 +19,8 @@ describe("Gongzzang listing marker tile source", () => {
     const source = buildListingMarkerTileSource({
       filterHash: ALL_ACTIVE_MARKER_FILTER_HASH,
       projectionVersion: null,
-      minzoom: GONGZZANG_MAP_ZOOM_POLICY.markers.listing.minZoom,
-      maxzoom: GONGZZANG_MAP_ZOOM_POLICY.markers.listing.maxZoom,
+      minzoom: LISTING_MARKER_RENDER_MIN_ZOOM,
+      maxzoom: LISTING_MARKER_RENDER_MAX_ZOOM,
       origin: "http://localhost:3900",
     });
 
@@ -43,8 +46,8 @@ describe("Gongzzang listing marker tile source", () => {
     const source = buildListingMarkerTileSource({
       filterHash: registeredHash,
       projectionVersion: null,
-      minzoom: GONGZZANG_MAP_ZOOM_POLICY.markers.listing.minZoom,
-      maxzoom: GONGZZANG_MAP_ZOOM_POLICY.markers.listing.maxZoom,
+      minzoom: LISTING_MARKER_RENDER_MIN_ZOOM,
+      maxzoom: LISTING_MARKER_RENDER_MAX_ZOOM,
       origin: "http://localhost:3900",
     });
 
@@ -62,7 +65,7 @@ describe("Gongzzang listing marker tile source", () => {
     const delta = buildListingMarkerDeltaTileSource({
       baseVersion: 41,
       minzoom: 0,
-      maxzoom: GONGZZANG_MAP_ZOOM_POLICY.markers.listing.maxZoom,
+      maxzoom: LISTING_MARKER_RENDER_MAX_ZOOM,
       origin: "http://localhost:3900",
     });
     const tombstoneUrl = buildListingMarkerTombstoneUrl({
@@ -100,8 +103,8 @@ describe("Gongzzang listing marker tile source", () => {
       buildListingMarkerTileSource({
         filterHash: "listing filter with spaces",
         projectionVersion: null,
-        minzoom: GONGZZANG_MAP_ZOOM_POLICY.markers.listing.minZoom,
-        maxzoom: GONGZZANG_MAP_ZOOM_POLICY.markers.listing.maxZoom,
+        minzoom: LISTING_MARKER_RENDER_MIN_ZOOM,
+        maxzoom: LISTING_MARKER_RENDER_MAX_ZOOM,
         origin: "http://localhost:3900",
       }),
     ).toThrow(/filterHash/);

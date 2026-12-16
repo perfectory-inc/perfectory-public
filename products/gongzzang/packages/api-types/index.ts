@@ -29,6 +29,10 @@ import * as generated from "./generated/schema";
  */
 export const listingFilterSchema = openapi.components.schemas.ListingFilter;
 
+/** Zooms the listing marker tile API serves, and the band where it carries one marker per listing (SSOT item 15). */
+export const listingMarkerTileZoom = openapi.components.schemas.ListingMarkerTileZoom;
+export const listingMarkerExactZoom = openapi.components.schemas.ListingMarkerExactZoom;
+
 /** The generated value list a schema `$ref` names (`#/components/schemas/ListingType` → `listingTypeValues`). */
 export function valueListOf(reference: string): readonly string[] | undefined {
   const name = reference.split("/").pop() ?? "";

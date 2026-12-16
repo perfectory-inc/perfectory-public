@@ -12,7 +12,10 @@ use std::path::PathBuf;
 use clap::Parser as _;
 
 use listing_domain::filter_catalog::LISTING_FILTER_CATALOG;
-use listing_domain::repository::CardSearchSort;
+use listing_domain::repository::{
+    CardSearchSort, LISTING_MARKER_TILE_EXACT_MIN_ZOOM, LISTING_MARKER_TILE_MAX_ZOOM,
+    LISTING_MARKER_TILE_MIN_ZOOM,
+};
 use shared_kernel::contact_visibility::ContactVisibility;
 use shared_kernel::land_use_type::LandUseType;
 use shared_kernel::listing_status::ListingStatus;
@@ -42,7 +45,8 @@ struct Cli {
     output: PathBuf,
 }
 
-/// The document: the derived components plus the filter catalog as `ListingFilter`.
+/// The document: the derived components, the filter catalog as `ListingFilter`, and the listing
+/// marker tiles' zoom ranges (SSOT item 15: the web reads them here, the tile API enforces them).
 ///
 /// The catalog goes out whole: its `x-filter.column` is also the marker tile's feature property,
 /// which the web's instant map filter reads.
@@ -54,6 +58,24 @@ fn document() -> Result<serde_json::Value, Box<dyn std::error::Error>> {
         .and_then(serde_json::Value::as_object_mut)
         .ok_or("the derived document has no components.schemas")?;
     schemas.insert("ListingFilter".to_owned(), catalog);
+    schemas.insert(
+        "ListingMarkerTileZoom".to_owned(),
+        serde_json::json!({
+            "type": "integer",
+            "description": "매물 표지 타일 API 가 받는 줌.",
+            "minimum": LISTING_MARKER_TILE_MIN_ZOOM,
+            "maximum": LISTING_MARKER_TILE_MAX_ZOOM,
+        }),
+    );
+    schemas.insert(
+        "ListingMarkerExactZoom".to_owned(),
+        serde_json::json!({
+            "type": "integer",
+            "description": "매물 표지 타일이 매물마다 표지 하나를 싣는 줌(그 아래는 묶음).",
+            "minimum": LISTING_MARKER_TILE_EXACT_MIN_ZOOM,
+            "maximum": LISTING_MARKER_TILE_MAX_ZOOM,
+        }),
+    );
     Ok(document)
 }
 

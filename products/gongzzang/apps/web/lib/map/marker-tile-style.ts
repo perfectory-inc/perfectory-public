@@ -1,5 +1,6 @@
 import { LISTING_TYPE_COLOR_FALLBACK } from "@gongzzang/ui/tokens.js";
 import {
+  LISTING_MARKER_DELTA_MIN_ZOOM,
   LISTING_MARKER_RENDER_MAX_ZOOM,
   LISTING_MARKER_RENDER_MIN_ZOOM,
 } from "@/lib/map/map-zoom-policy";
@@ -154,7 +155,7 @@ export function buildListingMarkerSourceRegistrations(
     }),
     buildListingMarkerDeltaLayerRegistration({
       baseVersion: version,
-      minzoom: 0,
+      minzoom: LISTING_MARKER_DELTA_MIN_ZOOM,
       maxzoom: LISTING_MARKER_RENDER_MAX_ZOOM,
       origin,
     }),

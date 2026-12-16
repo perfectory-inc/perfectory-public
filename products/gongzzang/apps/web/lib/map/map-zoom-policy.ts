@@ -1,32 +1,7 @@
-export const GONGZZANG_MAP_ZOOM_POLICY = {
-  foundationPlatform: {
-    exactParcelAnchorMinZoom: 12,
-  },
-  levels: {
-    sido: {
-      min: 0,
-      max: 9,
-    },
-    sig: {
-      min: 10,
-      max: 11,
-    },
-    emd: {
-      min: 12,
-      max: 13,
-    },
-    parcel: {
-      min: 14,
-      max: 22,
-    },
-  },
-  markers: {
-    listing: {
-      minZoom: 14,
-      maxZoom: 22,
-    },
-  },
-} as const;
+import { listingMarkerExactZoom, listingMarkerTileZoom } from "@gongzzang/api-types";
 
-export const LISTING_MARKER_RENDER_MIN_ZOOM = GONGZZANG_MAP_ZOOM_POLICY.markers.listing.minZoom;
-export const LISTING_MARKER_RENDER_MAX_ZOOM = GONGZZANG_MAP_ZOOM_POLICY.markers.listing.maxZoom;
+// The listing marker zooms are the tile API's own (published in its OpenAPI document): markers
+// render in the band where a tile carries one marker per listing; deltas cover every zoom the API serves.
+export const LISTING_MARKER_RENDER_MIN_ZOOM = listingMarkerExactZoom.minimum;
+export const LISTING_MARKER_RENDER_MAX_ZOOM = listingMarkerExactZoom.maximum;
+export const LISTING_MARKER_DELTA_MIN_ZOOM = listingMarkerTileZoom.minimum;

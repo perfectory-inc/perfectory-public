@@ -1,6 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { GONGZZANG_MAP_ZOOM_POLICY } from "@/lib/map/map-zoom-policy";
+import {
+  LISTING_MARKER_RENDER_MAX_ZOOM,
+  LISTING_MARKER_RENDER_MIN_ZOOM,
+} from "@/lib/map/map-zoom-policy";
 import {
   buildListingMarkerDeltaLayerRegistration,
   buildListingMarkerLayerRegistration,
@@ -16,8 +19,8 @@ describe("listing marker tile map style", () => {
     const registration = buildListingMarkerLayerRegistration({
       filterHash: "all-active-v1",
       projectionVersion: null,
-      minzoom: GONGZZANG_MAP_ZOOM_POLICY.markers.listing.minZoom,
-      maxzoom: GONGZZANG_MAP_ZOOM_POLICY.markers.listing.maxZoom,
+      minzoom: LISTING_MARKER_RENDER_MIN_ZOOM,
+      maxzoom: LISTING_MARKER_RENDER_MAX_ZOOM,
       origin: "http://localhost:3900",
     });
 
@@ -44,7 +47,7 @@ describe("listing marker tile map style", () => {
     const registration = buildListingMarkerDeltaLayerRegistration({
       baseVersion: 41,
       minzoom: 0,
-      maxzoom: GONGZZANG_MAP_ZOOM_POLICY.markers.listing.maxZoom,
+      maxzoom: LISTING_MARKER_RENDER_MAX_ZOOM,
       origin: "http://localhost:3900",
     });
 

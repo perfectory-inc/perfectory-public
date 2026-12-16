@@ -45,6 +45,10 @@ export interface components {
             /** @description 매물 유형 (하나라도 맞으면). */
             types?: components["schemas"]["ListingType"][];
         };
+        /** @description 매물 표지 타일이 매물마다 표지 하나를 싣는 줌(그 아래는 묶음). */
+        ListingMarkerExactZoom: number;
+        /** @description 매물 표지 타일 API 가 받는 줌. */
+        ListingMarkerTileZoom: number;
         /**
          * @description 매물 상태 (6값).
          * @enum {string}
