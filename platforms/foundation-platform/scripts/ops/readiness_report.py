@@ -6,8 +6,7 @@ Every row comes from a definition the repository already keeps, never from a lis
 - every enabled job of orchestration/jobs.v1.json: its unit's (and its check unit's) last success and last failure from
   systemd's own journal (the events scripts/ops/job-run-times.py reads), the last error line of its
   last failed run, and whether the last success is inside the budget its schedule declares (one
-  schedule period plus its time limit); the operations map's problem for it (failed, or blocked by a
-  failed input: foundation-api's foundation_scheduled_job_problem, root ADR-0195); and the outcomes
+  schedule period plus its time limit); and the outcomes
   its definition expects that it missed (jobs.v1.json expected_outcome, folded from the outcome ledger
   by the asset reconciler, root ADR-0480): a job whose unit succeeds and that produces nothing is
   `silent`;
@@ -17,10 +16,10 @@ Every row comes from a definition the repository already keeps, never from a lis
   monitor's verdict (the monitor reads the lane's sample PNUs from the live hostname, root ADR-0306),
   the asset reconciler's lag of its packs behind their Gold (asset-reconcile.prom, root ADR-0333), and
   its bake and Gold rebuild jobs' rows;
-- every Bronze source foundation-api reports (foundation_platform_ingestion_run_last_finished_at_seconds);
 - the host: memory and swap, the data disks, failed units, and timers that never fired.
 
-Read-only: it asks systemd, the journal, the metrics textfiles and foundation-api's /metrics, and
+Read-only: it asks systemd, the journal and the metrics textfiles (foundation-api's /metrics went with the
+host's API, W136 2026-12-16: the operations map and the sources are AWS's), and
 writes readiness.json and readiness.md under its state directory (FOUNDATION_READINESS_REPORT_DIR)
 and readiness-report.prom for node-exporter. `--print` writes nothing and prints the table.
 Rows are sorted by what a user sees first: a served lane past its budget, then what feeds a lane,
@@ -36,7 +35,6 @@ import shutil
 import subprocess
 import sys
 import time
-import urllib.request
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -56,7 +54,6 @@ JOBS = PLATFORM / "orchestration" / "jobs.v1.json"
 LANES = PLATFORM / "config" / "by-pnu-lane-index.v1.json"
 METRICS_DIR = Path(os.environ.get("FOUNDATION_READINESS_METRICS_DIR", "/var/lib/foundation-jobs/metrics"))
 OUT_DIR = Path(os.environ.get("FOUNDATION_READINESS_REPORT_DIR", "/var/lib/foundation-platform/readiness"))
-API_METRICS = os.environ.get("FOUNDATION_READINESS_API_METRICS_URL", "http://127.0.0.1:18080/metrics")
 DISKS = ("/", "/data")
 JOURNAL_DAYS = 14
 # Impact order: what users see first.
@@ -94,7 +91,7 @@ def unit_runs(events: list[dict]) -> dict:
     return last
 
 
-def job_row(job: dict, runs: dict, reason: str | None, problems: list[dict], now: float,
+def job_row(job: dict, runs: dict, reason: str | None, now: float,
             missed: list[dict] | None = None) -> dict:
     """`missed`: the expected outcomes the job missed (job_outcomes.overdue): a unit that succeeded and
     produced nothing is `silent`, not ok (root ADR-0480)."""
@@ -109,8 +106,6 @@ def job_row(job: dict, runs: dict, reason: str | None, problems: list[dict], now
         state = "failing"
     elif stale:
         state = "stale"
-    if any(p["kind"] == "blocked" for p in problems) and state == "ok":
-        state = "blocked"
     missed = missed or []
     if missed and state == "ok":
         state = "silent"
@@ -121,7 +116,6 @@ def job_row(job: dict, runs: dict, reason: str | None, problems: list[dict], now
         "success_age_hours": None if success is None else round((now - success) / 3600, 1),
         "result": result_of(runs["failure"][1], reason) if failing else None,
         "reason": reason if failing else None,
-        "problems": sorted({f'{p["kind"]}: {p["summary"]}' for p in problems}),
         "outcome_missed": [f'{m["expectation"]}: none in {round((m["expected_seconds"] + m["overdue_seconds"]) / 3600, 1)} h'
                            f' (bound {round(m["expected_seconds"] / 3600, 1)} h)' for m in missed],
     }
@@ -176,16 +170,6 @@ def lane_row(lane: dict, metrics: dict, monitor_result: str, jobs_by_id: dict) -
         "gold_tables": lane["gold_tables"], "feeding_jobs": [j["id"] for j in feeding],
         "feeding_enabled": live,
     }
-
-
-def source_rows(api: list[tuple[str, dict, float]], now: float) -> list[dict]:
-    rows = []
-    for name, labels, value in api:
-        if name == "foundation_platform_ingestion_run_last_finished_at_seconds":
-            rows.append({"kind": "source", "id": labels.get("source") or labels.get("source_slug", "?"),
-                         "impact": "collection", "state": "failing" if labels.get("status") == "failed" else "ok",
-                         "last_finished_utc": iso(value), "age_hours": round((now - value) / 3600, 1)})
-    return rows
 
 
 def host_rows(meminfo: str, disks: dict, failed_units: list[str], never_fired: list[str], memory: list[dict]) -> list[dict]:
@@ -257,15 +241,6 @@ def main(argv: list[str]) -> int:
     jobs = job_specs.on_host_file(JOBS)["jobs"]
     by_id = {job["id"]: job for job in jobs}
     try:
-        api = samples(urllib.request.urlopen(API_METRICS, timeout=30).read().decode("utf-8"))
-    except OSError as error:
-        print(f"readiness_report: foundation-api metrics unread ({error})", file=sys.stderr)
-        api = []
-    problems: dict[str, list[dict]] = {}
-    for name, labels, value in api:
-        if name == "foundation_scheduled_job_problem" and value == 1:
-            problems.setdefault(labels.get("job_id", ""), []).append(labels)
-    try:
         summary = json.loads(OUTCOMES_SUMMARY.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         print(f"readiness_report: the job outcomes are unread ({error})", file=sys.stderr)
@@ -284,7 +259,7 @@ def main(argv: list[str]) -> int:
         runs = unit_runs(sorted((e for unit in units for e in events[unit]), key=lambda e: int(e["__REALTIME_TIMESTAMP"])))
         failed_unit = next((unit for unit in units if unit_runs(events[unit])["failure"] == runs["failure"]), units[0])
         reason = failure_reason(failed_unit, runs["failure"][0]) if runs["failure"] else None
-        rows.append(job_row(job, runs, reason, problems.get(job["id"], []), now, missed.get(job["id"])))
+        rows.append(job_row(job, runs, reason, now, missed.get(job["id"])))
     textfiles = []
     for path in sorted(METRICS_DIR.glob("*.prom")):
         try:
@@ -295,7 +270,6 @@ def main(argv: list[str]) -> int:
     for lane in json.loads(LANES.read_text(encoding="utf-8"))["lanes"]:
         result = run(["systemctl", "show", "-p", "Result", "--value", f'foundation-by-pnu-serving-monitor@{lane["lane"]}.service']).strip()
         rows.append(lane_row(lane, metrics, result, by_id))
-    rows += source_rows(api, now)
     failed = run(["systemctl", "--failed", "--plain", "--no-legend", "--no-pager"]).split()
     failed_units = sorted({word for word in failed if word.endswith((".service", ".timer", ".path"))})
     never_fired = [timer for timer in run(["systemctl", "list-timers", "--all", "--plain", "--no-legend", "--no-pager",

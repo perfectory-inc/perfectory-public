@@ -4,7 +4,7 @@
 #   airflow-runtime.sh init-secrets        create the runtime env file and the scheduler's SSH key
 #                                         once (0600); never prints a secret
 #   airflow-runtime.sh provision EMAIL...  pre-create staff accounts (Admin); sign-in is Zitadel only
-#   airflow-runtime.sh trigger JOB         run one enabled job now, e.g. `trigger outbox_publish`
+#   airflow-runtime.sh trigger JOB         run one enabled job now, e.g. `trigger asset_reconcile`
 #   airflow-runtime.sh api-reader          create (or re-key) the read-only account Foundation's
 #                                         operations map reads failed runs' logs with (root
 #                                         ADR-0195) and write its sign-in to

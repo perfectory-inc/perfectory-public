@@ -48,7 +48,7 @@ class Jobs(unittest.TestCase):
     def test_a_failure_after_the_last_success_is_failing_with_systemds_word(self):
         runs = report.unit_runs([event(NOW - 7200, "x.service: Deactivated successfully."),
                                  event(NOW - 600, "x.service: Failed with result 'timeout'.")])
-        row = report.job_row(job(), runs, "Error: boom", [], NOW)
+        row = report.job_row(job(), runs, "Error: boom", NOW)
         self.assertEqual((row["state"], row["result"], row["reason"]), ("failing", "timeout", "Error: boom"))
 
     def test_a_spark_container_killed_by_its_memory_limit_is_oom_kill_not_exit_code(self):
@@ -56,19 +56,14 @@ class Jobs(unittest.TestCase):
         runs = report.unit_runs([event(NOW - 7200, "x.service: Deactivated successfully."),
                                  event(NOW - 600, "x.service: Failed with result 'exit-code'.")])
         reason = "lakehouse-spark-run: oom-kill: the spark container of p ran out of its memory limit (Docker oom event); exit 137"
-        self.assertEqual(report.job_row(job(), runs, reason, [], NOW)["result"], "oom-kill")
-        self.assertEqual(report.job_row(job(), runs, "Error: boom", [], NOW)["result"], "exit-code")
+        self.assertEqual(report.job_row(job(), runs, reason, NOW)["result"], "oom-kill")
+        self.assertEqual(report.job_row(job(), runs, "Error: boom", NOW)["result"], "exit-code")
 
     def test_a_success_older_than_one_period_and_the_limit_is_stale(self):
         runs = report.unit_runs([event(NOW - 86400 - 90 * 60 - 1, "Finished x.")])
-        self.assertEqual(report.job_row(job(), runs, None, [], NOW)["state"], "stale")
+        self.assertEqual(report.job_row(job(), runs, None, NOW)["state"], "stale")
         runs = report.unit_runs([event(NOW - 86400, "Finished x.")])
-        self.assertEqual(report.job_row(job(), runs, None, [], NOW)["state"], "ok")
-
-    def test_the_operations_maps_blocked_problem_marks_an_ok_job(self):
-        runs = report.unit_runs([event(NOW - 60, "Finished x.")])
-        row = report.job_row(job(), runs, None, [{"kind": "blocked", "summary": "앞 단계가 실패"}], NOW)
-        self.assertEqual(row["state"], "blocked")
+        self.assertEqual(report.job_row(job(), runs, None, NOW)["state"], "ok")
 
 
 class Lanes(unittest.TestCase):

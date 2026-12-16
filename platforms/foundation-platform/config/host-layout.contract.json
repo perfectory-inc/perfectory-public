@@ -30,7 +30,6 @@
   "free_space_factor": 2,
   "free_space_reason": "The copy needs the bytes it copies, and the old trees stay until the owner checks the host: twice the measured size keeps room for both and for growth during the run.",
   "readiness": {
-    "foundation-api": "http://127.0.0.1:18080/readyz",
     "identity-api": "http://127.0.0.1:18082/readyz",
     "airflow-api": "http://127.0.0.1:19080/api/v2/monitor/health",
     "datahub-gms": "http://127.0.0.1:18095/health"

@@ -73,9 +73,9 @@ bash /opt/foundation-platform/current/scripts/deploy/airflow-runtime.sh provisio
 ## 확인
 
 ```bash
-airflow-runtime.sh exec airflow-scheduler airflow dags list-runs foundation_outbox_publish -o plain | head
+airflow-runtime.sh exec airflow-scheduler airflow dags list-runs foundation_asset_reconcile -o plain | head
 systemctl list-timers --all | grep foundation        # 옮긴 작업의 타이머는 없어야 한다
-journalctl -u foundation-outbox-publish.service -n 20 # Airflow 가 시작한 실행도 여기에 남는다
+journalctl -u foundation-asset-reconcile.service -n 20 # Airflow 가 시작한 실행도 여기에 남는다
 ```
 
 데이터 카탈로그(DataHub)에서 작업 `foundation_<id>` 의 실행과 입력·출력이 보인다.

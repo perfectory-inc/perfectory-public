@@ -1607,7 +1607,6 @@
   "order": {
     "jobs": [
       "building_register_floor",
-      "outbox_publish",
       "map_edit_fold_admin",
       "map_edit_fold_complex",
       "parcel_edition_readiness",

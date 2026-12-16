@@ -2,59 +2,6 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "outbox-publish",
-  "jobs": [
-    {
-      "id": "outbox_publish",
-      "dagster_group": "operations",
-      "scope": "new-objects",
-      "interruptible": true,
-      "commits": "as_it_goes",
-      "description": "Outbox publish tick: deliver pending catalog events of the host's database to their receivers (root ADR-0079). The AWS relay (asset outbox/catalog, root ADR-0636) delivers the AWS database's, a different one, so this job stays until the last producer writing the host's database moves: every job the host runs outside the operations group (a collector's Bronze write adds its orphan_candidate.displaced, a load or a Gold its catalog events) and the host's foundation-api (a review's apply, a map edit); orchestration/tests/test_aws_outbox_relay.py fails while it is off and one runs (coordinator 2026-12-03, W123f).",
-      "systemd_service": "foundation-outbox-publish.service",
-      "systemd_timer": "foundation-outbox-publish.timer",
-      "state_paths": [],
-      "schedule": "0,30 * * * *",
-      "started_by": "schedule",
-      "stop_grace_minutes": 5,
-      "wait_limit_minutes": 0,
-      "time_limit_minutes": 15,
-      "memory_max": "1280M",
-      "memory_measured_peak": "770M",
-      "memory_measured": "journal `memory peak` 2026-10-18..11-08, 341 runs, highest 2026-11-08 (foundation-outbox-publish)",
-      "disk_max": "1G",
-      "disk_measured": "not measured: runs no DuckDB stage (none of the publisher's stage commands is in its unit's scripts), so the stage's open check never reads it; 1G is its share of a task's disk on AWS beside its state_paths.",
-      "per_run_cap": {
-        "unit": "run",
-        "limits": [],
-        "deadline": null,
-        "measured_run_seconds": {
-          "runs": 951,
-          "p50": 1,
-          "p90": 1,
-          "max": 25,
-          "timeouts": 0,
-          "from": "2026-10-16T02:56:13Z",
-          "to": "2026-11-03T15:50:32Z"
-        }
-      },
-      "pool": "default_pool",
-      "pipeline_graph_edges": [
-        "serving-outbox-to-gongzzang-catalog-consumer-receiver",
-        "serving-outbox-to-dawneer-catalog-consumer-receiver",
-        "outbox-catalog-event-fanout-to-event-fabric-registry",
-        "outbox-catalog-event-fanout-to-gongzzang-catalog-consumer-receiver",
-        "outbox-catalog-event-fanout-to-dawneer-catalog-consumer-receiver"
-      ],
-      "enabled": true,
-      "enabled_since": "2026-10-01T09:45:24Z",
-      "dagster_stage": "shadow",
-      "started_once_after_deploy": true,
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "An operation, not a data producer: `unchanged` is its normal outcome. That it keeps finishing is the done bound."
-      }
-    }
-  ],
   "assets": [
     {
       "id": "event-fabric-registry",

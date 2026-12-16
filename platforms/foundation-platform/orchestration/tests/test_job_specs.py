@@ -196,11 +196,11 @@ class TheHostScope(unittest.TestCase):
                 self.assertEqual(self.classes[job["id"]], "collection", job["id"])
         kept = {job_id for job_id, kind in self.classes.items() if kind in ("collection_support", "service")}
         # The coordinator's list of 2026-11-27: the Silver the collectors read their owed work from, the
-        # reconciler that judges the collectors, the outbox and the audit chain. The services are that list; the
+        # reconciler that judges the collectors and the audit chain (the host's outbox relay left with W136, 2026-12-16). The services are that list; the
         # Silver part is read from the job list and the graph, so a PR that moves a load or a collector to AWS edits
         # nothing here (W121d: a hand list of it was edited by every switch PR). An AWS-only job (`aws_jobs`, root
         # ADR-0623 note 2026-12-02) is on no host list and has no class here.
-        services = {"asset_reconcile", "outbox_publish", "audit_digest", "audit_import"}
+        services = {"asset_reconcile", "audit_digest", "audit_import"}
         self.assertLessEqual(services, kept)
         carried = job_specs.job_nodes(self.jobs, self.graph)
         collector_reads = {node for job in self.jobs["jobs"] if self.classes[job["id"]] == "collection"
@@ -643,7 +643,7 @@ class JobsStartedByTheirInputs(unittest.TestCase):
         self.assertNotIn("silver_unit_official_price_versions_build", gold.producers)
         self.assertNotIn("gold_panel_rebuild", gold.producers)
         # What the outside world or staff drive stays on the clock.
-        for root in ["outbox_publish", "map_edit_fold_admin", "map_edit_fold_complex"]:
+        for root in ["map_edit_fold_admin", "map_edit_fold_complex"]:
             self.assertEqual(specs[root].started_by, "schedule", root)
 
     def test_an_enabled_job_says_since_when_and_a_disabled_one_does_not(self):
@@ -660,8 +660,8 @@ class JobsStartedByTheirInputs(unittest.TestCase):
 
     def test_a_job_no_listed_job_feeds_is_refused(self):
         # Started by its inputs with nothing writing them, only its fallback would ever start it.
-        self.refused(lambda jobs: job(jobs, "outbox_publish").update(started_by="inputs"),
-                     "outbox_publish: started by its inputs, but no job in the list writes any of them")
+        self.refused(lambda jobs: job(jobs, "bronze_epoch").update(started_by="inputs"),
+                     "bronze_epoch: started by its inputs, but no job in the list writes any of them")
 
     def test_an_enabled_job_whose_host_feeders_are_off_is_fed_by_the_aws_only_jobs(self):
         # An enabled job started by its inputs whose host writers are all off and whose inputs nothing on AWS writes
@@ -880,7 +880,7 @@ class ThePoolsTheSchedulerHas(unittest.TestCase):
         compose = (job_specs.PLATFORM_ROOT / "compose.orchestration.yml").read_text(encoding="utf-8")
         [parallelism] = re.findall(r'AIRFLOW__CORE__PARALLELISM: "(\d+)"', compose)
         slots = sum(job_specs.declared_pools(real_inputs()[0]).values())
-        # Every declared pool full at once, and outbox_publish (default_pool) still starts.
+        # Every declared pool full at once, and asset_reconcile (default_pool) still starts.
         self.assertGreaterEqual(int(parallelism), slots + 1)
 
     def test_the_small_spark_differs_from_spark_only_in_its_cap_and_name(self):
