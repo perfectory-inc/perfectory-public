@@ -5,9 +5,8 @@
   "name": "perfectory-lakekeeper-prod",
   "title": "Lakekeeper prod",
   "tags": { "purpose": "lakehouse-catalog" },
-  "probes": false,
   "secret_recovery_days": 7,
-  "environment_reason": "No probes: the tests run in dev, and T13 at 50 concurrent and T17 run here at A1 as one-off tasks of their own (acceptance). A deleted secret can be restored for 7 days (Secrets Manager's minimum recovery window).",
+  "environment_reason": "The probes run in the upgrade canary (config/lakekeeper-canary.contract.json); T13 at 50 concurrent and T17 run here as one-off tasks of their own (acceptance). A deleted secret can be restored for 7 days (Secrets Manager's minimum recovery window).",
   "acceptance": {
     "namespace": "probe",
     "cpu": 1024,

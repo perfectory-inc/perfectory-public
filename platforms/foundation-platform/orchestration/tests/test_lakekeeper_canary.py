@@ -60,7 +60,7 @@ class ItRunsWhatProdRuns(unittest.TestCase):
     def test_the_images_are_the_stack_s_pins(self) -> None:
         images = self.contract["images"]
         stack = "\n".join(path.read_text(encoding="utf-8") for path in STACK.glob("*.tf"))
-        for role in ("authz", "catalog", "probe"):
+        for role in ("authz", "catalog"):
             self.assertIn(images[role].split("@")[1], stack, role)
         versions = json.loads((ROOT / "tools" / "technology-versions.contract.json").read_text(encoding="utf-8"))["container_images"]
         for role in ("postgres", "authz", "catalog", "issuer", "probe"):

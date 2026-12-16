@@ -196,7 +196,7 @@ class TheStacksAgreeOnTheParameterAndBasinOffLeavesNothing(unittest.TestCase):
         # The resolver's task role writes that parameter and nothing else.
         [statement] = aws_stack.body("data.aws_iam_policy_document.basin", LAKEKEEPER)["statement"]
         self.assertEqual((statement["actions"], statement["resources"]),
-                         (["ssm:PutParameter"], ["${aws_ssm_parameter.basin_served_tables[0].arn}"]))
+                         (["ssm:PutParameter"], ["${aws_ssm_parameter.basin_served_tables.arn}"]))
 
     def test_nothing_of_the_basin_read_is_left_once_basin_is_off(self):
         # A9 (root ADR-0624): Basin off, and every piece above goes in the same change.

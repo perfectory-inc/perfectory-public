@@ -1,32 +1,31 @@
-# The lakehouse catalog, self-hosted open-source Lakekeeper (root ADR-0624, accepted by the owner 2026-11-27), in two
-# environments from one module: dev, the test rig and upgrade canary (W109), and prod, the catalog Silver and Gold
-# commit to (step A1). var.environment names the contract, config/lakekeeper-<environment>.contract.json, which
-# holds every name, size and difference (the state key too, so a plan can never mix the two); the account, the
+# The lakehouse catalog, self-hosted open-source Lakekeeper (root ADR-0624, accepted by the owner 2026-11-27): prod,
+# the catalog Silver and Gold commit to (step A1). The dev rig is retired (root ADR-0633); the upgrade canary runs the
+# same images and probes in CI's containers (scripts/ci/lakekeeper-canary.py). var.environment names the contract,
+# config/lakekeeper-<environment>.contract.json, which holds every name and size (the state key too); the account, the
 # region, the tags, the state bucket and the platform's network are config/aws-platform.contract.json's.
 #
 # What it makes (every name is the contract's name): its own ECS cluster; OpenFGA (authz.tf) and Lakekeeper
 # (catalog.tf) on Fargate ARM, each with its own database and login, made by a one-off bootstrap task, and its
-# migration as a one-off task (database.tf); dev's databases are on the platform's RDS instance, prod's on an
-# instance of its own (database.tf, root ADR-0624 decision 4); a Cognito user pool whose app clients are the
+# migration as a one-off task (database.tf), on an instance of its own (database.tf, root ADR-0624 decision 4); a Cognito user pool whose app clients are the
 # machine identities (identity.tf); a private DNS name as the internal endpoint; the reconciler task that makes the
 # warehouse, namespaces, declared tables and grants and checks drift (reconciler.tf); the warehouse's R2
-# credential slot (warehouse.tf); prod's alarms (alarms.tf); and dev's probes (probes.tf, logscan.tf; the T11b
-# maintenance runner became the maintenance code location, root ADR-0632). It reads the platform stack by name and changes nothing of it but, in dev, ingress rules on the
-# platform database's security group.
+# credential slot (warehouse.tf); the alarms (alarms.tf); and the acceptance task (acceptance.tf, probes.tf). It reads
+# the platform stack by name and changes nothing of it but the egress rules to the catalog of the platform's tasks and
+# checks (catalog.tf).
 #
 # Applied from the laptop with the SSO profile (docs/runbooks/lakekeeper.md).
 
 variable "environment" {
-  description = "dev or prod: names the contract config/lakekeeper-<environment>.contract.json and so the state key. Give it at init and at plan."
+  description = "prod: names the contract config/lakekeeper-<environment>.contract.json and so the state key. Give it at init and at plan."
   type        = string
   validation {
-    condition     = contains(["dev", "prod"], var.environment)
-    error_message = "dev or prod."
+    condition     = var.environment == "prod"
+    error_message = "prod: the dev rig is retired (root ADR-0633)."
   }
 }
 
 variable "code_location_image" {
-  description = "The release's AWS code-location image by digest (aws-release-images.py's dagster_image), whose publisher the reconciler (and in dev the rust probe) runs; null: neither exists."
+  description = "The release's AWS code-location image by digest (aws-release-images.py's dagster_image), whose publisher the reconciler runs; null: no reconciler or acceptance task."
   type        = string
   default     = null
   validation {
@@ -46,7 +45,7 @@ locals {
   env      = jsondecode(file("${path.module}/../../config/lakekeeper-${var.environment}.contract.json"))
   versions = jsondecode(file("${path.module}/../../../../tools/technology-versions.contract.json"))
   name     = local.env.name
-  # The operator: the principal the reconciler (and dev's warehouse probe) runs as; it bootstraps Lakekeeper.
+  # The operator: the principal the reconciler runs as; it bootstraps Lakekeeper.
   operator = local.env.identity.operator
   region   = local.platform.region
   account  = local.platform.account.id
@@ -93,18 +92,6 @@ data "aws_subnets" "private" {
     values = [data.aws_vpc.platform.id]
   }
   tags = { tier = "private" }
-}
-
-# The platform's database, for an environment whose databases live on it (dev).
-data "aws_db_instance" "platform" {
-  count                  = local.env.databases.instance == null ? 1 : 0
-  db_instance_identifier = local.platform.database.identifier
-}
-
-data "aws_security_group" "platform_database" {
-  count  = local.env.databases.instance == null ? 1 : 0
-  vpc_id = data.aws_vpc.platform.id
-  name   = "perfectory-platform-database"
 }
 
 moved {

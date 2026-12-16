@@ -5,8 +5,7 @@
 # master user, the way infra/aws/database-bootstrap.sql makes Dagster's. Passwords are generated at apply time and
 # written write-only: the state holds only the secrets' ARNs.
 #
-# Where they live is the contract's databases.instance: none (dev) is the platform's shared RDS instance; an object
-# (prod) is an instance of this stack's own (root ADR-0624 decision 4 and §7): Single-AZ with automated backups and
+# They live on an instance of this stack's own, the contract's databases.instance (root ADR-0624 decision 4 and §7): Single-AZ with automated backups and
 # point-in-time restore now, Multi-AZ at launch (owner 2026-11-27), which is that one contract value, done by RDS in
 # place with no data move.
 
@@ -15,18 +14,12 @@ locals {
   own       = local.databases.instance
   # psql comes from the platform's mirror of the version contract's postgres image (root ADR-0619 §7).
   postgres_image = "${local.platform.images.repository}@${local.versions.container_images["postgres:17-alpine"]}"
-  database = local.own == null ? {
-    address         = data.aws_db_instance.platform[0].address
-    port            = data.aws_db_instance.platform[0].port
-    master_username = local.platform.database.master_username
-    master_secret   = data.aws_db_instance.platform[0].master_user_secret[0].secret_arn
-    security_group  = data.aws_security_group.platform_database[0].id
-    } : {
-    address         = aws_db_instance.catalog[0].address
-    port            = aws_db_instance.catalog[0].port
+  database = {
+    address         = aws_db_instance.catalog.address
+    port            = aws_db_instance.catalog.port
     master_username = local.own.master_username
-    master_secret   = aws_db_instance.catalog[0].master_user_secret[0].secret_arn
-    security_group  = aws_security_group.database[0].id
+    master_secret   = aws_db_instance.catalog.master_user_secret[0].secret_arn
+    security_group  = aws_security_group.database.id
   }
   database_address = [
     { name = "PGHOST", value = local.database.address },
@@ -36,9 +29,8 @@ locals {
   master_secret = local.database.master_secret
 }
 
-# The own instance (prod): in the platform's database subnets (infra/aws), reached only by this stack's tasks.
+# The own instance: in the platform's database subnets (infra/aws), reached only by this stack's tasks.
 resource "aws_security_group" "database" {
-  count       = local.own == null ? 0 : 1
   name        = "${local.name}-database"
   description = "${local.env.title} database: PostgreSQL from the catalog, OpenFGA and the bootstrap only"
   vpc_id      = data.aws_vpc.platform.id
@@ -46,7 +38,6 @@ resource "aws_security_group" "database" {
 
 # max_connections is set, so the alarm's share of it is a number (alarms.tf) and the logins' limits fit under it.
 resource "aws_db_parameter_group" "catalog" {
-  count  = local.own == null ? 0 : 1
   name   = local.own.identifier
   family = "postgres${local.own.engine_version}"
   parameter {
@@ -60,7 +51,6 @@ resource "aws_db_parameter_group" "catalog" {
 # Logs (RDSOSMetrics), with AWS's managed policy for that and nothing else (RDS user guide, Setting up Enhanced
 # Monitoring).
 data "aws_iam_policy_document" "rds_monitoring_assume" {
-  count = local.own == null ? 0 : 1
   statement {
     actions = ["sts:AssumeRole"]
     principals {
@@ -76,21 +66,18 @@ data "aws_iam_policy_document" "rds_monitoring_assume" {
 }
 
 resource "aws_iam_role" "rds_monitoring" {
-  count                = local.own == null ? 0 : 1
   name                 = "${local.name}-rds-monitoring"
   description          = "RDS Enhanced Monitoring of ${local.own.identifier} (platform contract database.observability_reason)."
-  assume_role_policy   = data.aws_iam_policy_document.rds_monitoring_assume[0].json
+  assume_role_policy   = data.aws_iam_policy_document.rds_monitoring_assume.json
   permissions_boundary = local.workload_boundary
 }
 
 resource "aws_iam_role_policy_attachment" "rds_monitoring" {
-  count      = local.own == null ? 0 : 1
-  role       = aws_iam_role.rds_monitoring[0].name
+  role       = aws_iam_role.rds_monitoring.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonRDSEnhancedMonitoringRole"
 }
 
 resource "aws_db_instance" "catalog" {
-  count                       = local.own == null ? 0 : 1
   identifier                  = local.own.identifier
   engine                      = "postgres"
   engine_version              = local.own.engine_version
@@ -101,9 +88,9 @@ resource "aws_db_instance" "catalog" {
   storage_encrypted           = true
   username                    = local.own.master_username
   manage_master_user_password = true
-  parameter_group_name        = aws_db_parameter_group.catalog[0].name
+  parameter_group_name        = aws_db_parameter_group.catalog.name
   db_subnet_group_name        = local.platform.database.identifier
-  vpc_security_group_ids      = [aws_security_group.database[0].id]
+  vpc_security_group_ids      = [aws_security_group.database.id]
   publicly_accessible         = false
   multi_az                    = local.own.multi_az
   # Automated backups are what point-in-time restore replays (to any second of the retention window).
@@ -113,7 +100,7 @@ resource "aws_db_instance" "catalog" {
   deletion_protection        = true
   # What the database itself shows, as the platform's (config/aws-platform.contract.json database.observability_reason).
   monitoring_interval                   = local.platform.database.monitoring_interval_seconds
-  monitoring_role_arn                   = aws_iam_role.rds_monitoring[0].arn
+  monitoring_role_arn                   = aws_iam_role.rds_monitoring.arn
   performance_insights_enabled          = true
   performance_insights_retention_period = local.platform.database.performance_insights_retention_days
   database_insights_mode                = "standard"

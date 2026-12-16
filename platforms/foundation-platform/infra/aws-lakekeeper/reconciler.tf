@@ -100,7 +100,6 @@ resource "aws_iam_role_policy" "reconciler_execution" {
 
 # The publisher's own posture on AWS: its code-location runs keep a writable root file system (infra/aws).
 resource "aws_ecs_task_definition" "reconciler" {
-  count                    = var.code_location_image == null ? 0 : 1
   family                   = "${local.name}-reconciler"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
@@ -133,15 +132,17 @@ resource "aws_ecs_task_definition" "reconciler" {
   }])
   # Its role may read the operator's parameters before a task of it runs (the reconcile run in the same apply).
   depends_on = [aws_iam_role_policy.reconciler_execution]
+  lifecycle {
+    enabled = var.code_location_image != null
+  }
 }
 
 # Runs when its definition changes: a new image, or a new declaration; and on every dispatched apply (rebuild_request is
 # its run id). A failed run (drift in
 # fail mode, a refused call) fails the apply and stays tainted, so the next apply runs it again.
 resource "terraform_data" "reconcile" {
-  count = var.code_location_image == null ? 0 : 1
   triggers_replace = {
-    definition = aws_ecs_task_definition.reconciler[0].revision
+    definition = aws_ecs_task_definition.reconciler.revision
     rebuild    = var.rebuild_request
   }
   provisioner "local-exec" {
@@ -152,9 +153,12 @@ resource "terraform_data" "reconcile" {
       CLUSTER         = aws_ecs_cluster.lakekeeper.name
       SUBNETS         = join(",", local.subnets)
       SECURITY_GROUP  = aws_security_group.reconciler.id
-      TASK_DEFINITION = "${aws_ecs_task_definition.reconciler[0].family}:${aws_ecs_task_definition.reconciler[0].revision}"
+      TASK_DEFINITION = "${aws_ecs_task_definition.reconciler.family}:${aws_ecs_task_definition.reconciler.revision}"
       WAIT_MINUTES    = "15"
     }
   }
   depends_on = [aws_ecs_service.catalog, aws_vpc_security_group_egress_rule.reconciler, aws_vpc_security_group_ingress_rule.catalog]
+  lifecycle {
+    enabled = var.code_location_image != null
+  }
 }

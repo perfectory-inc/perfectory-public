@@ -12,7 +12,7 @@
 # alone, and each run role's own IAM policy names the one client secret it may decrypt (infra/aws collect.tf,
 # maintenance.tf). So the policy's size does not grow with the lanes (a statement per lane reached 88 % of KMS's 32,768
 # with 51 principals, 2026-12-04; root ADR-0624's 2026-12-04 note, coordinator decision E). The few other readers (the
-# reconciler, dev's probes, CI's roles) are named here, by aws:PrincipalArn, not as principals, so no role need exist
+# reconciler, CI's roles) are named here, by aws:PrincipalArn, not as principals, so no role need exist
 # when the policy is put. The account's root administers the key and does no other cryptography. CI's plan role
 # decrypts through SSM to refresh (provider 6.72.0 reads a parameter decrypted), its apply role encrypts too; both see
 # only values this stack's state already holds (the client secret is Cognito's computed attribute, identity.tf).
@@ -32,10 +32,6 @@ locals {
   secret_readers = merge(
     # The reconciler's execution role, which the acceptance task runs under too.
     { operator = { role = "/${aws_iam_role.reconciler_execution.name}", principals = [local.operator] } },
-    { for name, probe in local.probes : "probe-${name}" => {
-      role = "/${aws_iam_role.probe_execution[name].name}", principals = [probe.principal]
-    } if probe.client },
-    { for role in aws_iam_role.logscan_execution : "logscan" => { role = "/${role.name}", principals = keys(local.principals) } },
     # The platform's readers (identity.tf), each its own client alone; the roles are the platform stack's, named here.
     { for name, role in local.readers : "reader-${name}" => { role = "/${role}", principals = [name] } },
   )

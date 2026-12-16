@@ -1,5 +1,4 @@
-# What the catalog's load is measured by (root ADR-0624 §7) and what alarms on it (prod: the contract's alarms;
-# dev has none, so its tests never page). Every signal is AWS's own metric or a metric filter on the logs the tasks
+# What the catalog's load is measured by (root ADR-0624 §7) and what alarms on it (the contract's alarms). Every signal is AWS's own metric or a metric filter on the logs the tasks
 # already write; none is our code.
 #
 # - Pool saturation: a Lakekeeper pool that waited out its timeout logs sqlx's "pool timed out while waiting for an
@@ -9,7 +8,7 @@
 # - A refused authorization: Lakekeeper's internal_authorization_error, the 503 every call gets while OpenFGA fails.
 # - The database's freeable memory near its floor (the shared micro fell to 84 MB in the tests).
 #
-# The metric filters exist in both environments (they cost nothing); the alarms publish to the platform's alarm topic
+# The alarms publish to the platform's alarm topic
 # (infra/aws), whose messages carry names only.
 
 locals {
@@ -45,12 +44,11 @@ resource "aws_cloudwatch_log_metric_filter" "signal" {
 }
 
 data "aws_sns_topic" "alarms" {
-  count = local.alarms == null ? 0 : 1
-  name  = local.platform.alarms.topic
+  name = local.platform.alarms.topic
 }
 
 resource "aws_cloudwatch_metric_alarm" "log_signal" {
-  for_each = local.alarms == null ? {} : {
+  for_each = {
     pool-timeouts        = { statistic = "Sum", extended = null, threshold = 1, why = "a Lakekeeper pool waited out its timeout for a database connection" }
     authorization-errors = { statistic = "Sum", extended = null, threshold = 1, why = "Lakekeeper could not reach or use OpenFGA, so calls got 503" }
     check-latency        = { statistic = null, extended = "p95", threshold = local.alarms.check_latency_p95_ms, why = "OpenFGA's check p95 is near Lakekeeper's authorization deadline" }
@@ -68,11 +66,11 @@ resource "aws_cloudwatch_metric_alarm" "log_signal" {
   comparison_operator = "GreaterThanOrEqualToThreshold"
   # No matching line is no datapoint: nothing is wrong.
   treat_missing_data = "notBreaching"
-  alarm_actions      = [data.aws_sns_topic.alarms[0].arn]
+  alarm_actions      = [data.aws_sns_topic.alarms.arn]
 }
 
 resource "aws_cloudwatch_metric_alarm" "database" {
-  for_each = local.alarms == null || local.own == null ? {} : {
+  for_each = {
     connections = {
       metric    = "DatabaseConnections", statistic = "Maximum", operator = "GreaterThanThreshold"
       threshold = floor(local.own.max_connections * local.alarms.database_connections_percent / 100)
@@ -88,12 +86,12 @@ resource "aws_cloudwatch_metric_alarm" "database" {
   alarm_description   = "${local.env.title}: ${each.value.why} (root ADR-0624 §7)."
   namespace           = "AWS/RDS"
   metric_name         = each.value.metric
-  dimensions          = { DBInstanceIdentifier = aws_db_instance.catalog[0].identifier }
+  dimensions          = { DBInstanceIdentifier = aws_db_instance.catalog.identifier }
   statistic           = each.value.statistic
   period              = 60
   evaluation_periods  = local.alarms.window_minutes
   datapoints_to_alarm = local.alarms.window_minutes
   threshold           = each.value.threshold
   comparison_operator = each.value.operator
-  alarm_actions       = [data.aws_sns_topic.alarms[0].arn]
+  alarm_actions       = [data.aws_sns_topic.alarms.arn]
 }

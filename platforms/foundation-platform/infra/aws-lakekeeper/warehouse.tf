@@ -1,20 +1,16 @@
 # The warehouse's R2 storage credential: a Cloudflare account API token of this environment only, R2 "Admin Read &
 # Write" (upstream storage-s3 "Cloudflare R2", v0.15.1: R2's temp-access-credentials endpoint accepts no other),
-# never the existing CLOUDFLARE_API_TOKEN (owner decision 2026-11-27, option A): perfectory-lakekeeper-dev for dev,
-# perfectory-lakekeeper-prod for prod. The owner puts its value once (docs/runbooks/lakekeeper.md); OpenTofu makes
+# never the existing CLOUDFLARE_API_TOKEN (owner decision 2026-11-27, option A): perfectory-lakekeeper-prod. The owner puts its value once (docs/runbooks/lakekeeper.md); OpenTofu makes
 # the slot only and never holds a value.
 #
-# Lakekeeper reads no AWS secret: the reconciler (reconciler.tf; in dev also the warehouse probe) hands the credential
+# Lakekeeper reads no AWS secret: the reconciler (reconciler.tf) hands the credential
 # to Lakekeeper once, in POST /management/v1/warehouse, and Lakekeeper keeps it encrypted in its own database with the
-# catalog's encryption key (catalog.tf). So those tasks' execution roles are the slot's only readers, and the slot's
+# catalog's encryption key (catalog.tf). So its execution role (the acceptance and Basin tasks run under it too) is the slot's only reader, and the slot's
 # own policy refuses every other principal, the applier included. The warehouse is the contract's (warehouse). Until
 # the owner puts the value, a task that injects it cannot start: no warehouse is made before then.
 
 locals {
-  r2_credential_readers = concat(
-    [aws_iam_role.reconciler_execution.arn],
-    [for name, role in aws_iam_role.probe_execution : role.arn if name == "warehouse"],
-  )
+  r2_credential_readers = [aws_iam_role.reconciler_execution.arn]
 }
 
 resource "aws_secretsmanager_secret" "r2_warehouse_credential" {

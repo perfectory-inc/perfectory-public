@@ -26,7 +26,6 @@ locals {
 }
 
 resource "aws_ssm_parameter" "basin_served_tables" {
-  count       = local.basin_served ? 1 : 0
   name        = local.basin_parameter
   description = "The Basin table each by-PNU bake lane still serves, by lane (probes/basin.py writes it; root ADR-0564 §6-5)."
   type        = "String"
@@ -34,58 +33,68 @@ resource "aws_ssm_parameter" "basin_served_tables" {
   value       = "{}"
   # The resolver writes the value; the apply makes the parameter only.
   lifecycle {
+    enabled        = local.basin_served
     ignore_changes = [value, tier]
   }
 }
 
 data "aws_iam_policy_document" "basin_logs" {
-  count = local.basin_served ? 1 : 0
   statement {
     sid       = "WriteTheResolversLogs"
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
     resources = ["${aws_cloudwatch_log_group.lakekeeper.arn}:log-stream:probe/basin/*"]
   }
+  lifecycle {
+    enabled = local.basin_served
+  }
 }
 
 resource "aws_iam_role_policy" "basin_logs" {
-  count  = local.basin_served ? 1 : 0
   name   = "basin-logs"
   role   = aws_iam_role.reconciler_execution.id
-  policy = data.aws_iam_policy_document.basin_logs[0].json
+  policy = data.aws_iam_policy_document.basin_logs.json
+  lifecycle {
+    enabled = local.basin_served
+  }
 }
 
 resource "aws_iam_role" "basin" {
-  count                = local.basin_served ? 1 : 0
   name                 = "${local.name}-basin"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
+  lifecycle {
+    enabled = local.basin_served
+  }
 }
 
 data "aws_iam_policy_document" "basin" {
-  count = local.basin_served ? 1 : 0
   statement {
     sid       = "WriteTheServedTables"
     actions   = ["ssm:PutParameter"]
-    resources = [aws_ssm_parameter.basin_served_tables[0].arn]
+    resources = [aws_ssm_parameter.basin_served_tables.arn]
+  }
+  lifecycle {
+    enabled = local.basin_served
   }
 }
 
 resource "aws_iam_role_policy" "basin" {
-  count  = local.basin_served ? 1 : 0
   name   = "basin"
-  role   = aws_iam_role.basin[0].id
-  policy = data.aws_iam_policy_document.basin[0].json
+  role   = aws_iam_role.basin.id
+  policy = data.aws_iam_policy_document.basin.json
+  lifecycle {
+    enabled = local.basin_served
+  }
 }
 
 resource "aws_ecs_task_definition" "basin" {
-  count                    = local.basin_served ? 1 : 0
   family                   = "${local.name}-probe-basin"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = 256
   memory                   = 512
   execution_role_arn       = aws_iam_role.reconciler_execution.arn
-  task_role_arn            = aws_iam_role.basin[0].arn
+  task_role_arn            = aws_iam_role.basin.arn
   runtime_platform {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
@@ -109,12 +118,14 @@ resource "aws_ecs_task_definition" "basin" {
     logConfiguration       = local.logs["probe"]
   }])
   depends_on = [aws_iam_role_policy.reconciler_execution, aws_iam_role_policy.basin_logs]
+  lifecycle {
+    enabled = local.basin_served
+  }
 }
 
 resource "terraform_data" "basin" {
-  count = local.basin_served ? 1 : 0
   triggers_replace = {
-    definition = aws_ecs_task_definition.basin[0].revision
+    definition = aws_ecs_task_definition.basin.revision
   }
   provisioner "local-exec" {
     interpreter = ["bash"]
@@ -123,10 +134,13 @@ resource "terraform_data" "basin" {
       REGION          = local.region
       CLUSTER         = aws_ecs_cluster.lakekeeper.name
       SUBNETS         = join(",", local.subnets)
-      SECURITY_GROUP  = aws_security_group.probe[0].id
-      TASK_DEFINITION = "${aws_ecs_task_definition.basin[0].family}:${aws_ecs_task_definition.basin[0].revision}"
+      SECURITY_GROUP  = aws_security_group.probe.id
+      TASK_DEFINITION = "${aws_ecs_task_definition.basin.family}:${aws_ecs_task_definition.basin.revision}"
       WAIT_MINUTES    = "10"
     }
   }
   depends_on = [aws_iam_role_policy.basin, aws_vpc_security_group_egress_rule.probe]
+  lifecycle {
+    enabled = local.basin_served
+  }
 }

@@ -815,15 +815,15 @@ class TheSnapshotBeforeAnApply(unittest.TestCase):
         module = load()
         stack = module.contract()["ci"]["stacks"]["lakekeeper-prod"]
         release = [{"address": address, "actions": ["delete", "create"]} for address in
-                   ("aws_ecs_task_definition.reconciler[0]", "terraform_data.reconcile[0]", "aws_ecs_task_definition.acceptance[0]")]
+                   ("aws_ecs_task_definition.reconciler", "terraform_data.reconcile", "aws_ecs_task_definition.acceptance")]
         self.assertEqual(module.database_work(stack, release), [])
         migration = [*release, {"address": "terraform_data.catalog_migrate", "actions": ["delete", "create"]},
-                     {"address": "aws_db_instance.catalog[0]", "actions": ["update"]}]
-        self.assertEqual(module.database_work(stack, migration), ["aws_db_instance.catalog[0]", "terraform_data.catalog_migrate"])
+                     {"address": "aws_db_instance.catalog", "actions": ["update"]}]
+        self.assertEqual(module.database_work(stack, migration), ["aws_db_instance.catalog", "terraform_data.catalog_migrate"])
         # And the apply hands the snapshot step exactly that.
         calls = self.run_apply(module, "lakekeeper-prod", [change["address"] for change in release])
         self.assertIn(("snapshot", []), calls)
-        calls = self.run_apply(module, "lakekeeper-prod", ["terraform_data.reconcile[0]", "terraform_data.catalog_migrate"])
+        calls = self.run_apply(module, "lakekeeper-prod", ["terraform_data.reconcile", "terraform_data.catalog_migrate"])
         self.assertIn(("snapshot", ["terraform_data.catalog_migrate"]), calls)
 
     def test_the_database_work_is_what_the_database_admits(self) -> None:

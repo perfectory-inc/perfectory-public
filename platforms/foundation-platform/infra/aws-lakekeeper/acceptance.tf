@@ -16,23 +16,26 @@ locals {
 }
 
 data "aws_iam_policy_document" "acceptance_logs" {
-  count = local.acceptance ? 1 : 0
   statement {
     sid       = "WriteTheAcceptanceLogs"
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
     resources = ["${aws_cloudwatch_log_group.lakekeeper.arn}:log-stream:probe/operator/*"]
   }
+  lifecycle {
+    enabled = local.acceptance
+  }
 }
 
 resource "aws_iam_role_policy" "acceptance_logs" {
-  count  = local.acceptance ? 1 : 0
   name   = "acceptance-logs"
   role   = aws_iam_role.reconciler_execution.id
-  policy = data.aws_iam_policy_document.acceptance_logs[0].json
+  policy = data.aws_iam_policy_document.acceptance_logs.json
+  lifecycle {
+    enabled = local.acceptance
+  }
 }
 
 resource "aws_ecs_task_definition" "acceptance" {
-  count                    = local.acceptance ? 1 : 0
   family                   = "${local.name}-probe-operator"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
@@ -66,4 +69,7 @@ resource "aws_ecs_task_definition" "acceptance" {
   }])
   # Its role may read the operator's parameters before a task of it runs (the reconcile run in the same apply).
   depends_on = [aws_iam_role_policy.reconciler_execution]
+  lifecycle {
+    enabled = local.acceptance
+  }
 }

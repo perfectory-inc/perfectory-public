@@ -5,30 +5,24 @@ doc_type: runbook
 last_reviewed: 2026-12-02
 ---
 
-# Lakekeeper — 레이크하우스 카탈로그의 dev 리그와 운영(prod)을 한 스택에서 적용한다
+# Lakekeeper — 레이크하우스 카탈로그(prod)를 한 스택에서 적용한다
 
-카탈로그의 결정은 루트 ADR-0624 다(사장 승인 2026-11-27). 스택 `infra/aws-lakekeeper` 하나가 두 환경을 짓는다: 입력은 `environment`
-(`dev`·`prod`) 하나이고, 그것이 계약 `config/lakekeeper-<환경>.contract.json` 을 고르며 이름·크기·차이(상태 키까지)는 모두 그 계약에 있다.
-dev 는 관문 시험을 돌린 리그(W109)이고 탐침이 있다. prod 는 Silver·Gold 가 커밋할 카탈로그(A1, W109c)이고 제 DB 인스턴스·경보·조정기가 있다.
+카탈로그의 결정은 루트 ADR-0624 다(사장 승인 2026-11-27). 스택 `infra/aws-lakekeeper` 가 prod 를 짓는다: 입력 `environment`(`prod`)가
+계약 `config/lakekeeper-prod.contract.json` 을 고르며 이름·크기(상태 키까지)는 모두 그 계약에 있다. Silver·Gold 가 커밋하는 카탈로그(A1, W109c)이고
+제 DB 인스턴스·경보·조정기·인수 태스크가 있다.
 
 **dev 리그는 내린다(사장 2026-12-02, 루트 ADR-0633).** 늘 켜 둔 리그는 플랫폼의 공유 RDS 의 연결과 메모리 대부분을 쥐었다(루트 ADR-0630).
 그 일이던 업그레이드 카나리아는 이제 GitHub Actions 의 작업이다(아래 "업그레이드 카나리아"): Lakekeeper prod 의 계획이 비지 않은 적용마다
 그 앞에서, 핀한 카탈로그·OpenFGA·PostgreSQL 과 모의 발급자를 러너의 컨테이너로 띄워 계약의 걸음을 돌리고 모두 지운다. dev 스택은 CI 의
-적용이 지웠고(2026-12-02), 그 계약 항목과 dev 계약 파일도 지웠다(W142b, 2026-12-16). 아래 표와 탐침의 dev 줄은 그 전의 기록이다.
+적용이 지웠고(2026-12-02), 그 계약 항목과 dev 계약 파일, 스택의 dev 갈래(공유 RDS·탐침 태스크·logscan)도 지웠다(W142b, 2026-12-16).
+아래 "시험 기록" 은 dev 리그 때의 기록이다.
 
 ## 결론
 
 | 무엇 | 어디 | 누가 만드나 |
 | --- | --- | --- |
 | prod: ECS 클러스터 `perfectory-lakekeeper-prod`, Lakekeeper 둘·OpenFGA 둘, 제 RDS `perfectory-lakekeeper-prod`, Cognito 풀, 조정기, 경보, 창고 R2 자격(사장이 넣음 2026-11-28), 창고 `foundation-platform-lakehouse-prod`·네임스페이스 `silver`·`gold`, 인수 태스크(아래) | 같은 계정·VPC. `catalog.perfectory-lakekeeper-prod.internal:8181`, 부르는 것은 조정기뿐(레인은 제 구성 요소와 함께) | `infra/aws-lakekeeper`, `environment=prod`(상태 키 `lakekeeper-prod/terraform.tfstate`). 2026-11-27 W109c 적용, 2026-11-28 W109d 가 조정기로 창고를 만들었다 |
-| ECS 클러스터 `perfectory-lakekeeper-dev` | 플랫폼 계정(서울), 플랫폼 VPC 의 공개 서브넷(들어오는 규칙은 아래 보안 그룹뿐) | `infra/aws-lakekeeper`, `environment=dev`(상태는 플랫폼 상태 버킷의 `lakekeeper-dev/terraform.tfstate`) |
-| 카탈로그: Lakekeeper(버전 계약의 `quay.io/lakekeeper/catalog`) 태스크 둘, `catalog.perfectory-lakekeeper-dev.internal:8181` | Fargate ARM 0.25 vCPU / 0.5 GB. 그 포트는 탐침의 보안 그룹에서만 | 같은 스택(`catalog.tf`). `lakekeeper migrate` 는 서비스가 옮기기 전의 일회성 태스크 |
-| 권한: OpenFGA(버전 계약의 `ghcr.io/openfga/openfga`) 태스크 하나, `authz.perfectory-lakekeeper-dev.internal:8081`(gRPC, 사전 공유 키) | 같은 클러스터. 그 포트는 카탈로그에서만 | 같은 스택(`authz.tf`). `openfga migrate` 가 먼저, 그다음 Lakekeeper 의 migrate 가 모델을 쓴다 |
-| 데이터베이스 `lakekeeper_dev`·`openfga_dev`, 로그인도 저마다 | 플랫폼의 RDS 인스턴스(Dagster·원장과 다른 데이터베이스와 로그인, 연결 수 제한) | 같은 스택의 부트스트랩 태스크(`database-bootstrap.sql`, master 로) |
-| 기계의 신원: Cognito 사용자 풀 `perfectory-lakekeeper-dev`, 주체마다 앱 클라이언트(client credentials) | Cognito(서울). 토큰 끝점 `perfectory-lakekeeper-dev.auth.ap-northeast-2.amazoncognito.com` | 같은 스택(`identity.tf`). 주체는 그때의 dev 계약의 `identity.principals` |
-| 탐침: 주체마다 태스크 정의 하나(`perfectory-lakekeeper-dev-probe-<주체>`, 익명 하나 더) | 같은 클러스터. 주체의 비밀은 그 탐침의 실행 역할만 넣는다 | 같은 스택(`probes.tf`, `probes/probe.py`). `probe.sh` 가 한 걸음을 돌리고 결과 줄을 찍는다 |
-| rust 탐침(T8): 릴리스의 AWS 코드 위치 이미지(digest), 그 안의 퍼블리셔가 `check-lakehouse-catalog-writes` 를 운영자로 | 같은 클러스터. 저장 키 없음, 비밀은 운영자의 클라이언트뿐 | 같은 스택(`probes.tf` 의 `rust_probe`). 적용 때 `code_location_image` 를 줄 때만 생긴다 |
-| 창고(warehouse) `foundation-platform-lakehouse-dev`, 네임스페이스 `silver`·`gold`, 표는 `tables/<네임스페이스>/<표>/`(표 전용 키 접두, 결정 2) | dev 버킷만. 저장 자격은 이 리그만 쓰는 새 Cloudflare 토큰(사장 결정 2026-11-27, A) | 창고 태스크(`./probe.sh warehouse warehouse-create`, 아래). 그 토큰을 읽는 것은 이 태스크뿐이다 |
+| (dev 리그) | 2026-12-02 내림(루트 ADR-0633). 같은 이미지·탐침(`probes/probe.py`, `probes/log-scan.sh`)과 rust 탐침은 CI 의 업그레이드 카나리아가 컨테이너로 돌린다 | `scripts/ci/lakekeeper-canary.py`(아래 "업그레이드 카나리아") |
 
 ## 적용
 
@@ -36,7 +30,7 @@ dev 는 관문 시험을 돌린 리그(W109)이고 탐침이 있다. prod 는 Si
 [AWS 플랫폼 런북의 'CI 의 계획과 적용'](./aws-platform.md)). prod 의 적용은 계획이 비지 않을 때 먼저 제 DB 인스턴스의 수동 스냅숏
 (`<인스턴스>-pre-apply-<커밋>-<시각>`)이 쓸 수 있게 되기를 기다리고, 이 단계가 만든 스냅숏 중 보존(계약 `snapshot_before_apply.retention_days`)
 을 넘긴 것을 지운다. 마이그레이션이 잘못되면 그 스냅숏을 인스턴스 이름으로 복원한다.
-노트북은 비상 때만이고 같은 스크립트로 한다. 스택 이름이 환경을 고른다: `lakekeeper-dev`, `lakekeeper-prod`. 스크립트가 `environment` 와 릴리스 커밋의 확인된 코드 위치 이미지(`code_location_image`)를 주고, 화면에는 계획의 이름만 낸다.
+노트북은 비상 때만이고 같은 스크립트로 한다. 스택 이름은 `lakekeeper-prod` 다. 스크립트가 `environment` 와 릴리스 커밋의 확인된 코드 위치 이미지(`code_location_image`)를 주고, 화면에는 계획의 이름만 낸다.
 
 ```bash
 export AWS_PROFILE=perfectory-platform-prod-admin
@@ -47,15 +41,14 @@ python3 scripts/deploy/aws-stack.py apply lakekeeper-prod --commit <같은 커�
 아래의 `-replace` 같은 일회성 조작은 스택 디렉터리에서 `tofu` 를 바로 돌린다. 그때 `TF_DATA_DIR` 은 스크립트의 것(`~/.cache/perfectory/tofu/<스택>/data`)이고,
 Git Bash 에서는 드라이브 문자 꼴(`cygpath -m`)로 준다(`MSYS_NO_PATHCONV=1` 이면 tofu.exe 가 `/c/...` 꼴을 못 읽는다).
 
-계약이 다르게 하는 것: dev 는 플랫폼의 공유 RDS 에 데이터베이스 둘(`databases.instance` 없음)과 탐침(`probes`), 드리프트는 보고만(`reconciler.drift`
-`report`), 경보 없음. prod 는 제 RDS 인스턴스 `perfectory-lakekeeper-prod`(db.t4g.small, 지금 Single-AZ, 자동 백업 7 일과 시점 복원),
+계약이 정하는 것: 제 RDS 인스턴스 `perfectory-lakekeeper-prod`(db.t4g.small, 지금 Single-AZ, 자동 백업 7 일과 시점 복원),
 OpenFGA 둘, 드리프트는 실패(`fail`), 경보 다섯(아래), 비밀의 복구 기간 7 일, 로그 보존 365 일, Cognito 풀의 삭제 보호.
 
-rust 탐침(T8)과 조정기는 릴리스의 코드 위치 이미지로 돈다. 스크립트가 `--commit` 의 서명을 확인한 `dagster_image` 를 늘
+조정기·인수 태스크는 릴리스의 코드 위치 이미지로 돈다. 스크립트가 `--commit` 의 서명을 확인한 `dagster_image` 를 늘
 `code_location_image` 로 준다(스택은 계약의 릴리스 저장소 밖 이미지와 태그를 거부한다). 그 이미지의 퍼블리셔가 이 카탈로그에 쓰는 길을 그대로 잰다.
 
 적용은 일회성 태스크 셋을 차례로 돌리고 기다린다(`infra/aws/pre-deploy.sh`): 데이터베이스 부트스트랩 → OpenFGA migrate → OpenFGA
-서비스 → Lakekeeper migrate → Lakekeeper 서비스. 하나라도 0 이 아니면 적용이 거기서 멈춘다. 로그는 `/perfectory-lakekeeper-dev` 다.
+서비스 → Lakekeeper migrate → Lakekeeper 서비스. 하나라도 0 이 아니면 적용이 거기서 멈춘다. 로그는 `/perfectory-lakekeeper-prod` 다.
 
 처음 적용 뒤 한 번: 운영자(부트스트랩 주체)가 Lakekeeper 를 부트스트랩한다. 다른 주체가 먼저 부르면 그 주체가 관리자가 되므로 바로 한다.
 
@@ -66,9 +59,8 @@ rust 탐침(T8)과 조정기는 릴리스의 코드 위치 이미지로 돈다. 
 
 ## 사장이 한 번 하는 것: 창고의 R2 토큰을 넣기
 
-사장 결정 2026-11-27(A): 환경마다 그 카탈로그만 쓰는 **새** Cloudflare 계정 API 토큰이다. 기존 `CLOUDFLARE_API_TOKEN` 은 쓰지 않는다.
-dev 는 `perfectory-lakekeeper-dev`(넣었다, 2026-11-27), prod 는 `perfectory-lakekeeper-prod` 다. 아래는 prod 의 것이고, dev 는 이름의 `prod` 를
-`dev` 로 읽는다.
+사장 결정 2026-11-27(A): 그 카탈로그만 쓰는 **새** Cloudflare 계정 API 토큰 `perfectory-lakekeeper-prod` 다. 기존 `CLOUDFLARE_API_TOKEN` 은
+쓰지 않는다(카나리아는 옛 dev 리그의 토큰 `perfectory-lakekeeper-dev` 를 쓴다, 아래 "업그레이드 카나리아").
 
 1. Cloudflare 대시보드 → R2 Object Storage → Overview → `{} API` 의 **Manage API tokens** → **Create Account API token**.
    이름은 `perfectory-lakekeeper-prod`, 권한은 **Admin Read & Write**(Lakekeeper 문서: R2 의 임시 자격 끝점이 이것만 받는다).
@@ -87,18 +79,18 @@ Remove-Variable value, token, secretKey, keyId, account, plain
 ```
 
 비밀은 `<계정 ID>:<Access Key ID>:<Secret Access Key>:<Token value>` 한 줄이다. 따옴표가 없어 PowerShell 5.1 이 그대로 넘긴다.
-그 비밀은 조정기(`<이름>-reconciler-execution`, dev 는 창고 탐침 `perfectory-lakekeeper-dev-probe-warehouse-execution` 도)의 실행 역할만 읽는다. 비밀 자체의 정책이 다른 모든 주체의 읽기를
+그 비밀은 조정기의 실행 역할(`<이름>-reconciler-execution`, 인수·Basin 태스크도 그 역할로 돈다)만 읽는다. 비밀 자체의 정책이 다른 모든 주체의 읽기를
 거부한다(적용하는 관리자도 `AccessDeniedException`). Lakekeeper 는 AWS 의 비밀을 읽지 않는다. 창고 태스크가 창고를 만들 때 한 번 넘기고,
 Lakekeeper 는 그것을 제 데이터베이스에 암호화해 둔다(`catalog-encryption-key`).
 
-넣은 뒤 창고를 만든다. prod 는 조정기가(아래), dev 는 처음에 창고 탐침이 만들었다(`./probe.sh warehouse warehouse-create`).
+넣은 뒤 조정기가 창고를 만든다(아래).
 값이 들기 전에는 그 비밀을 넣는 태스크가 시작하지 못한다: 사장이 넣기 전에 운영 R2 에는 아무것도 쓰이지 않는다.
 
 ## 조정기 (reconcile-lakehouse-catalog)
 
 퍼블리셔의 `reconcile-lakehouse-catalog`(`services/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs`)가 운영자 주체로
 Lakekeeper 를 한 번 부트스트랩하고, 창고(R2 자격을 넘겨)·네임스페이스 `silver`·`gold`·선언된 표(Rust 표 계약에서)·레인의 권한을 만들고,
-선언 밖의 네임스페이스·표·권한과 계약과 다른 표 모양·창고 프로필을 드리프트로 센다(prod 는 실패, dev 는 보고). 지우는 것은 없다.
+선언 밖의 네임스페이스·표·권한과 계약과 다른 표 모양·창고 프로필을 드리프트로 센다(계약 `reconciler.drift` `fail`, 카나리아는 `report`). 지우는 것은 없다.
 선언은 계약의 `warehouse`·`reconciler` 다. A1 에는 표도 레인도 선언하지 않는다(코디네이터 2026-11-27): 구성 요소의 전환 PR 이 제 표와 레인의
 권한을 더한다.
 
@@ -123,7 +115,7 @@ prod 에는 사장이 토큰을 넣은 뒤에만 이미지를 준다(그 전에�
 | `perfectory-lakekeeper-prod-database-connections` | DB 연결이 `max_connections` 150 의 80 % 를 넘음 5 분 |
 | `perfectory-lakekeeper-prod-database-memory` | DB 여유 메모리가 256 MB 아래 5 분 |
 
-지표는 로그의 지표 필터이고 두 환경 모두에 있다(이름공간 `Perfectory/<이름>`). 2026-11-27 dev 에서 확인: OpenFGA 의 `query_duration_ms` 는
+지표는 로그의 지표 필터다(이름공간 `Perfectory/<이름>`). 2026-11-27 dev 에서 확인: OpenFGA 의 `query_duration_ms` 는
 문자열이지만 필터가 숫자로 싣고 p95 가 나온다(동시 10 의 T13 묶음에서 1 분 112 건, p95 616 ms).
 
 ## 운영 인수 시험 (prod, A1: T13·T17)
@@ -218,10 +210,10 @@ Cognito 클라이언트와 SSM 매개변수(`/perfectory-lakekeeper-prod/princip
 ## 탐침
 
 ```bash
-./probe.sh <주체> <걸음> [인자...]   # dev. 주체: bootstrap, lane-a, lane-b, outsider, anonymous, warehouse, logscan
 LAKEKEEPER_ENVIRONMENT=prod ./probe.sh operator <걸음> [인자...]   # prod 의 인수 태스크(위)
 ```
 
+- 아래 걸음은 업그레이드 카나리아가 컨테이너로 돌린다(`lakekeeper-canary.py step <주체> <걸음>`). prod 의 인수 태스크는 `lake-migrate`·`lake-probe-drop` 등 제 걸음만.
 - 주체 `rust`: 퍼블리셔의 `check-lakehouse-catalog-writes`(T8, `services/foundation-outbox-publisher/src/lakehouse_catalog_writes_check.rs`).
   iceberg-rust 0.11 이 OAuth2(클라이언트 자격)로 토큰을 받고, load-table 이 준 벤딩 자격만으로 우리 커미터가 `silver.w109_rust_smoke` 를
   만들고 덧붙이고, 우리 REST 클라이언트가 태그를 만들고 지우고, `main` 이 떠난 가지를 지우고, 적재 가지를 게시한다. 마지막에 틀린 정적 키를
@@ -234,7 +226,7 @@ LAKEKEEPER_ENVIRONMENT=prod ./probe.sh operator <걸음> [인자...]   # prod �
   (창고를 지운다: 저장 프로필의 키 접두는 바꿀 수 없어 접두를 바꾸면 창고를 새로 만든다). 창고 태스크(R2 토큰을 쥔 유일한 태스크):
   `warehouse-create`, `warehouse-list|put|hash|delete <키>…`, `warehouse-vend-check`. prod 의 인수 태스크만: `lake-migrate <표>`(T17),
   `lake-probe-drop`.
-- `logscan <분>`: 로그 그룹에서 리그의 비밀 값(R2 토큰 빼고 전부)과 JWT·키 모양을 센다(`probes/log-scan.sh`). 값과 줄은 찍지 않는다.
+- `logscan <분>`: 카나리아 run 의 컨테이너 로그에서 비밀 값과 JWT·키 모양을 센다(`probes/log-scan.sh`). 값과 줄은 찍지 않는다.
 - T11b 의 정비 실행기(상류 Spark 와 Iceberg 1.12.0, 벤딩 자격만)는 운영의 정비 코드 위치가 되었다(root ADR-0632,
   `orchestration/dagster/maintenance`). 아래 "표 정비" 를 본다.
 - 줄마다 JSON 하나이고 토큰·비밀·응답 본문은 찍지 않는다(쥔 비밀의 값은 줄에서 가린다). 끝 코드 0 은 모든 검사가 맞았다는 뜻이다.

@@ -99,29 +99,34 @@ resource "aws_security_group" "catalog" {
   }
 }
 
-# Who may call the catalog: the reconciler, and in dev the probes. Lanes come with their component (root ADR-0624 A1).
+# Who may call the catalog: the reconciler, and the acceptance and Basin tasks. Lanes come with their component (root
+# ADR-0624 A1).
 # The platform's Dagster service and run tasks (infra/aws dagster.tf), whose lanes call the catalog: only while the
 # declaration grants a lane a table.
 data "aws_security_group" "platform_tasks" {
-  count  = length(local.lane_principals) > 0 ? 1 : 0
   vpc_id = data.aws_vpc.platform.id
   name   = "perfectory-platform-tasks"
+  lifecycle {
+    enabled = length(local.lane_principals) > 0
+  }
 }
 
 # The platform's production checks (infra/aws check.tf), whose lake checks call the catalog as a reader: only while
 # the catalog has readers (identity.tf).
 data "aws_security_group" "platform_checks" {
-  count  = length(local.readers) > 0 ? 1 : 0
   vpc_id = data.aws_vpc.platform.id
   name   = local.platform.ci.check.task.security_group
+  lifecycle {
+    enabled = length(local.readers) > 0
+  }
 }
 
 resource "aws_vpc_security_group_ingress_rule" "catalog" {
   for_each = merge(
     { reconciler = aws_security_group.reconciler.id },
-    { for group in aws_security_group.probe : "probes" => group.id },
-    { for group in data.aws_security_group.platform_tasks : "lanes" => group.id },
-    { for group in data.aws_security_group.platform_checks : "checks" => group.id },
+    local.acceptance ? { probes = aws_security_group.probe.id } : {},
+    length(local.lane_principals) > 0 ? { lanes = data.aws_security_group.platform_tasks.id } : {},
+    length(local.readers) > 0 ? { checks = data.aws_security_group.platform_checks.id } : {},
   )
   security_group_id            = aws_security_group.catalog.id
   ip_protocol                  = "tcp"
@@ -132,22 +137,26 @@ resource "aws_vpc_security_group_ingress_rule" "catalog" {
 
 # Out of the platform's tasks to the catalog's port: that group allows only TLS and its database otherwise.
 resource "aws_vpc_security_group_egress_rule" "lanes_to_catalog" {
-  count                        = length(data.aws_security_group.platform_tasks)
-  security_group_id            = data.aws_security_group.platform_tasks[0].id
+  security_group_id            = data.aws_security_group.platform_tasks.id
   ip_protocol                  = "tcp"
   from_port                    = local.catalog.port
   to_port                      = local.catalog.port
   referenced_security_group_id = aws_security_group.catalog.id
+  lifecycle {
+    enabled = length(local.lane_principals) > 0
+  }
 }
 
 # Out of the checks to the catalog's port: that group allows only TLS and the Dagster webserver otherwise.
 resource "aws_vpc_security_group_egress_rule" "checks_to_catalog" {
-  count                        = length(data.aws_security_group.platform_checks)
-  security_group_id            = data.aws_security_group.platform_checks[0].id
+  security_group_id            = data.aws_security_group.platform_checks.id
   ip_protocol                  = "tcp"
   from_port                    = local.catalog.port
   to_port                      = local.catalog.port
   referenced_security_group_id = aws_security_group.catalog.id
+  lifecycle {
+    enabled = length(local.readers) > 0
+  }
 }
 
 moved {
