@@ -62,10 +62,6 @@ if (scenario.flow === "journey") {
   const most = flow.units.length * tiles + panelPaths.length + (flow.building ? 1 : 0) + 1;
   if (most > flow.max_requests_per_iteration) throw new Error("the journey could ask " + most + " requests, over its bound");
 }
-if (scenario.flow === "shadow") {
-  const most = 1 + 4 * flow.pnus_per_tile;
-  if (most > flow.max_requests_per_iteration) throw new Error("the shadow look could ask " + most + " requests, over its bound");
-}
 if (scenario.flow === "spread") {
   const most = 1 + flow.pnus_per_tile * (1 + flow.spread_lanes.length);
   if (most > flow.max_requests_per_iteration) throw new Error("the spread look could ask " + most + " requests, over its bound");
@@ -450,65 +446,6 @@ function cachePair(data, x, y) {
   const block = (cx, cy) => around(cx, cy, pair.viewport_radius).map((cell) => ({ url: tileUrl(unit, flow.zoom, cell.x, cell.y), kind: "tile" }));
   for (let i = 0; i < pair.repeats; i++) step(flow.steps.same, block(x, y));
   for (let i = 1; i <= pair.repeats; i++) step(flow.steps.shifted, block(x + i * width, y));
-}
-
-// The shadow read store against the packs (root ADR-0651, flows.shadow): the 시도 its lane projects (its environment in
-// config/aws-platform.contract.json) and the read path's base address, which the runner checked (prod_check.py).
-const shadowLane = flow.shadow_lane;
-let shadowSido = null;
-let shadowBase = null;
-if (shadowLane !== undefined) {
-  const projecting = Object.values(platform.collect.lanes).find((lane) => lane.environment && lane.environment.LANE === shadowLane && lane.environment.SHADOW_SIDO);
-  if (projecting === undefined) throw new Error("no lane projects " + shadowLane + " into the shadow table");
-  shadowSido = projecting.environment.SHADOW_SIDO;
-  shadowBase = __ENV.SHADOW_URL;
-  if (!shadowBase) throw new Error("a shadow scenario needs SHADOW_URL");
-  for (const path of ["r2", "dynamodb"]) {
-    for (const read of ["cold", "warm"]) thresholds["shadow_ms{path:" + path + ",read:" + read + "}"] = ["max>=0"];
-  }
-  for (const read of ["cold", "warm"]) {
-    for (const outcome of ["equal", "unequal", "skipped"]) thresholds["shadow_compared{read:" + read + ",outcome:" + outcome + "}"] = ["count>=0"];
-  }
-}
-const shadowMs = new Trend("shadow_ms", true);
-const shadowCompared = new Counter("shadow_compared");
-
-// Whether two answers are the same: the same status, and for a document the same bytes (k6 decodes the gzip of each).
-function sameAnswer(packs, shadow) {
-  if (shadow.headers["X-Shadow-Skip"]) return "skipped";
-  if (packs.status !== shadow.status) return "unequal";
-  if (packs.status !== 200) return "equal";
-  const a = new Uint8Array(packs.body);
-  const b = new Uint8Array(shadow.body);
-  if (a.length !== b.length) return "unequal";
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return "unequal";
-  return "equal";
-}
-
-export function shadow(data) {
-  begin();
-  const seed = pick(data.seeds);
-  const scale = 2 ** (flow.zoom - load.sampling.seed_zoom);
-  const jitter = () => Math.floor(between(-flow.jitter_tiles, flow.jitter_tiles + scale));
-  const [tile] = step(flow.steps.tile, [{ url: tileUrl(data.units[load.sampling.seed_unit], flow.zoom, seed.x * scale + jitter(), seed.y * scale + jitter()), kind: "tile", binary: true }]);
-  const pnus = pnusOf(tile.body).filter((pnu) => pnu.startsWith(shadowSido));
-  const chosen = [];
-  for (let i = 0; i < flow.pnus_per_tile && pnus.length > 0; i++) chosen.push(pnus.splice(Math.floor(Math.random() * pnus.length), 1)[0]);
-  if (chosen.length === 0) return;
-  const path = lanePrefix(shadowLane);
-  const requests = [];
-  for (const pnu of chosen) {
-    requests.push({ url: "https://" + parcelGateway.public_hostname + path + pnu, kind: "panel", binary: true });
-    requests.push({ url: shadowBase + path + pnu, kind: "panel", binary: true });
-  }
-  for (const read of ["cold", "warm"]) {
-    const answers = step(flow.steps[read], requests);
-    for (let at = 0; at < answers.length; at += 2) {
-      shadowMs.add(answers[at].timings.duration, { path: "r2", read });
-      shadowMs.add(answers[at + 1].timings.duration, { path: "dynamodb", read });
-      shadowCompared.add(1, { read, outcome: sameAnswer(answers[at], answers[at + 1]) });
-    }
-  }
 }
 
 // The packs' cold read on keys over every 시도 and lane (root ADR-0651, flows.spread): one tile of the country's

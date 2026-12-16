@@ -45,10 +45,7 @@ artifact, where a worker reads them with gh.
   itself), the files it put under the run's prefix (checks.load.results: the summary, every sample, k6's web dashboard
   report), the Workers whose load-test token it sent (checks.load.load_tokens: those Workers do not count the run as
   visitors, W139b) and the last lines k6 logged. It runs in its own task (contract checks.load: a role that only puts
-  those files and reads those tokens, a public address), so it reaches nothing else of the platform's. A shadow
-  scenario (its flow names a `shadow_lane`, root ADR-0651) also takes `shadow_url`, the shadow read path's base address (the
-  platform stack's output by_pnu_shadow_endpoint), and refuses one that is not an HTTP API of the account's Region;
-  every other scenario refuses it.
+  those files and reads those tokens, a public address), so it reaches nothing else of the platform's.
 """
 
 import base64
@@ -104,8 +101,6 @@ SERVING_PREFIX = json.loads((PLATFORM_ROOT / "config" / "naming.contract.json").
 RUN_NAME = re.compile(r"^prod-check-[0-9]{1,20}$")
 # How far from now the launcher's start_at may be: its delay is minutes, and a clock this far off is not one to trust.
 START_SKEW_SECONDS = 900
-# The shadow read path's base address (infra/aws by-pnu-shadow.tf): an HTTP API's default endpoint, the Region filled in.
-SHADOW_URL = r"^https://[a-z0-9]{10}\.execute-api\.{region}\.amazonaws\.com$"
 # k6's exit codes (k6 errext/exitcodes): the run ended, a threshold failed, a signal stopped it (the task's SIGTERM,
 # passed on: k6 stops gracefully and still writes its summary), the script stopped itself (the budget).
 K6_ENDED = {0: "finished", 99: "thresholds crossed", 105: "stopped by a signal", 108: "stopped itself"}
@@ -496,13 +491,6 @@ def load_test(args, context):
     run = args.get("run")
     if run is not None and not (isinstance(run, str) and RUN_NAME.fullmatch(run)):
         raise Refused("run is the launcher's execution name, prod-check-<digits>")
-    shadow = "shadow_lane" in load["flows"][load["scenarios"][name]["flow"]]
-    shadow_url = args.get("shadow_url")
-    if shadow != (shadow_url is not None):
-        raise Refused(f"{name} {'takes' if shadow else 'takes no'} shadow_url")
-    if shadow and not (isinstance(shadow_url, str)
-                       and re.fullmatch(SHADOW_URL.replace("{region}", re.escape(platform["region"])), shadow_url)):
-        raise Refused("shadow_url is the shadow read path's HTTP API endpoint in the account's Region")
     now = context.now()
     start_at = bounded(args, "start_at", 0, 2**53, int(now * 1000)) / 1000
     if abs(start_at - now) > START_SKEW_SECONDS:
@@ -522,7 +510,6 @@ def load_test(args, context):
         command = ["k6", "run", "--quiet", "--no-color", "--no-usage-report", "--execution-segment", own,
                    "--execution-segment-sequence", sequence, "--out", f"csv={stream}", "-e", f"SCENARIO={name}",
                    "-e", f"INSTANCES={instances}", "-e", f"SUMMARY_PATH={summary}"]
-        command += ["-e", f"SHADOW_URL={shadow_url}"] if shadow else []
         command += [str(LOAD_SCRIPT)]
         code, output, busiest = context.run(command, {"K6_WEB_DASHBOARD": "true", "K6_WEB_DASHBOARD_HOST": "127.0.0.1",
                                                       "K6_WEB_DASHBOARD_EXPORT": str(dashboard),
@@ -550,7 +537,7 @@ CHECKS = {
     "metric-stats": (metric_stats, ("namespace", "metric", "dimensions", "stats", "minutes", "period")),
     "lake-snapshot": (lake_snapshot, ("table", "limit", "property")),
     "r2-list": (r2_list, ("prefix", "depth", "limit")),
-    "load-test": (load_test, ("scenario", "instance", "instances", "start_at", "run", "shadow_url")),
+    "load-test": (load_test, ("scenario", "instance", "instances", "start_at", "run")),
 }
 
 

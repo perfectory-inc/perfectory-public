@@ -297,7 +297,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
     def test_metric_stats_reads_one_metric_by_its_own_query_and_refuses_a_shape_it_does_not_take(self):
         cloudwatch = CloudWatch([{"MetricDataResults": [{"Id": "m0", "Label": "p95", "Timestamps": ["t"], "Values": [12.5]}], "NextToken": "n"},
                                  {"MetricDataResults": [{"Id": "m1", "Label": "SampleCount", "Timestamps": ["t"], "Values": [3.0]}]}])
-        args = {"namespace": "AWS/DynamoDB", "metric": "SuccessfulRequestLatency", "dimensions": {"TableName": "t", "Operation": "GetItem"},
+        args = {"namespace": "AWS/ECS", "metric": "CPUUtilization", "dimensions": {"ServiceName": "t", "ClusterName": "c"},
                 "stats": ["p95", "SampleCount"], "minutes": 90}
         code, lines = run(["metric-stats", json.dumps(args)], clients={"cloudwatch": cloudwatch})
         self.assertEqual(code, 0)
@@ -306,11 +306,11 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual([query["MetricStat"]["Stat"] for query in first["MetricDataQueries"]], ["p95", "SampleCount"])
         self.assertEqual(first["MetricDataQueries"][0]["MetricStat"]["Period"], 5400)
         self.assertEqual(first["MetricDataQueries"][0]["MetricStat"]["Metric"]["Dimensions"],
-                         [{"Name": "Operation", "Value": "GetItem"}, {"Name": "TableName", "Value": "t"}])
+                         [{"Name": "ClusterName", "Value": "c"}, {"Name": "ServiceName", "Value": "t"}])
         self.assertEqual((first["EndTime"] - first["StartTime"]).total_seconds(), 5400)
         self.assertEqual(cloudwatch.asked[1]["NextToken"], "n")
-        for bad in ({"namespace": "AWS/DynamoDB"}, {**args, "stats": ["p95", "Median"]}, {**args, "period": 90},
-                    {**args, "dimensions": {"TableName": 'a"b'}}, {**args, "stats": []}):
+        for bad in ({"namespace": "AWS/ECS"}, {**args, "stats": ["p95", "Median"]}, {**args, "period": 90},
+                    {**args, "dimensions": {"ServiceName": 'a"b'}}, {**args, "stats": []}):
             code, lines = run(["metric-stats", json.dumps(bad)], clients={"cloudwatch": CloudWatch([])})
             self.assertEqual(code, prod_check.REFUSED, bad)
             self.assertEqual(cloudwatch.asked[2:], [])
@@ -573,26 +573,6 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
             self.assertEqual(code, prod_check.REFUSED, args)
             self.assertEqual(ran, [], args)
 
-    def test_only_a_shadow_scenario_takes_the_shadow_read_path_and_only_the_regions_http_api(self):
-        # Root ADR-0651: the shadow read path's address reaches k6 for a shadow flow alone, and only an HTTP API endpoint
-        # of the account's Region, so no argument can point the run's requests elsewhere.
-        good = f"https://abcdefghij.execute-api.{prod_check.contract()['region']}.amazonaws.com"
-        for args in ({"scenario": "shadow_cold"}, {"scenario": "smoke", "shadow_url": good},
-                     {"scenario": "shadow_cold", "shadow_url": "https://example.invalid"},
-                     {"scenario": "shadow_cold", "shadow_url": good + "/x"},
-                     {"scenario": "shadow_cold", "shadow_url": good.replace("ap-northeast-2", "us-east-1")}):
-            fake, ran = self.k6()
-            code, _ = run(["load-test", json.dumps(args)], k6=fake)
-            self.assertEqual(code, prod_check.REFUSED, args)
-            self.assertEqual(ran, [], args)
-        fake, ran = self.k6()
-        code, lines = run(["load-test", json.dumps({"scenario": "shadow_cold", "shadow_url": good})], k6=fake)
-        self.assertEqual(code, 0, lines)
-        [command] = ran
-        self.assertIn(f"SHADOW_URL={good}", command)
-        self.assertEqual(command[-1], str(prod_check.LOAD_SCRIPT))
-
-
 @unittest.skipUnless(os.name == "posix", "a POSIX signal")
 class TheTasksSigtermReachesK6(unittest.TestCase):
     def test_a_sigterm_to_the_runner_is_passed_on_and_k6_s_own_exit_comes_back(self):
@@ -728,8 +708,8 @@ class TheReadsAreOneSet(unittest.TestCase):
         self.assertEqual(body("aws_iam_policy.reader", STACK)["name"], "${local.contract.reader.policy}")
         # Each log group by its exact name, and the identity service's is not one of them.
         self.assertNotIn("/perfectory-platform/identity", CONTRACT["reader"]["log_groups"])
-        # The platform's own groups: its services', and its Lambda functions' (/aws/lambda/<project>-..., root ADR-0651's reader).
-        self.assertTrue(all(group.count("/") == 1 or group.startswith(("/perfectory-platform/", "/aws/lambda/perfectory-platform-"))
+        # The platform's own groups: its services'.
+        self.assertTrue(all(group.count("/") == 1 or group.startswith("/perfectory-platform/")
                             for group in CONTRACT["reader"]["log_groups"]))
         attached = body("aws_iam_role_policy_attachment.check_reader", STACK)
         self.assertEqual((attached["role"], attached["policy_arn"]), ("${aws_iam_role.check.name}", "${aws_iam_policy.reader.arn}"))

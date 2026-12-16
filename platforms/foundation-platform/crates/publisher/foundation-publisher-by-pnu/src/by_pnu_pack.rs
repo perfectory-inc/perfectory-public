@@ -597,23 +597,6 @@ impl Pack {
             .with_context(|| format!("pack entry {} does not decode", entry.pnu))
     }
 
-    /// The gzip member of a document entry as the pack holds it, the bytes a reader answers with;
-    /// `None` for a tombstone (root ADR-0651's shadow writes these bytes, never re-encoded ones).
-    ///
-    /// # Errors
-    /// Refuses an entry that points past the body.
-    pub fn member(&self, entry: &IndexEntry) -> anyhow::Result<Option<&[u8]>> {
-        if entry.state == EntryState::Tombstone {
-            return Ok(None);
-        }
-        let start = usize::try_from(entry.offset)?;
-        let end = start + usize::try_from(entry.length)?;
-        self.body
-            .get(start..end)
-            .map(Some)
-            .with_context(|| format!("pack entry {} points past the body", entry.pnu))
-    }
-
     /// How many pages the entry's document is served as (root ADR-0325): 1 when it is whole.
     pub fn page_count(&self, entry: &IndexEntry) -> usize {
         self.header.pages.get(&entry.pnu).map_or(1, Vec::len)
