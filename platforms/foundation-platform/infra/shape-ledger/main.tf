@@ -107,24 +107,27 @@ resource "cloudflare_r2_bucket" "ledger" {
 
 # Append-only (root ADR-0476 §2): a shape object and a head's history entry can be neither replaced
 # nor deleted, by anyone, ever. The heads shape-ledger/latest.json and parcel-editions/latest.json are
-# the keys outside the rules.
+# the keys outside the rules (root ADR-0490 §5 added the parcel-editions/ pair: the copies of the host
+# promotions ledger CI reads, and their heads' history). The rules are written in the order of their
+# id: the API returns them sorted by id and provider 5.28.1 compares the list in order, so any other
+# order re-applies the same rules on every apply and fails the daily drift plan
+# (cloudflare/terraform-provider-cloudflare#7476, fixed in 5.30.0).
 resource "cloudflare_r2_bucket_lock" "ledger" {
   account_id  = var.account_id
   bucket_name = cloudflare_r2_bucket.ledger.name
   rules = [
-    {
-      id        = "shape objects are kept forever"
-      prefix    = "shape-ledger/objects/"
-      enabled   = true
-      condition = { type = "Indefinite" }
-    },
     {
       id        = "head history is kept forever"
       prefix    = "shape-ledger/history/"
       enabled   = true
       condition = { type = "Indefinite" }
     },
-    # Root ADR-0490 §5: the copies of the host promotions ledger CI reads, and their heads' history.
+    {
+      id        = "promotions head history is kept forever"
+      prefix    = "parcel-editions/history/"
+      enabled   = true
+      condition = { type = "Indefinite" }
+    },
     {
       id        = "promotions ledgers are kept forever"
       prefix    = "parcel-editions/objects/"
@@ -132,8 +135,8 @@ resource "cloudflare_r2_bucket_lock" "ledger" {
       condition = { type = "Indefinite" }
     },
     {
-      id        = "promotions head history is kept forever"
-      prefix    = "parcel-editions/history/"
+      id        = "shape objects are kept forever"
+      prefix    = "shape-ledger/objects/"
       enabled   = true
       condition = { type = "Indefinite" }
     },
