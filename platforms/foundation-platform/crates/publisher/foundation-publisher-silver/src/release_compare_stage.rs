@@ -858,8 +858,9 @@ pub fn copy_release(
     Ok(u64::try_from(rows)?)
 }
 
-/// The rows of JSON Lines files (gzip when named `.gz`) as `contract`'s table holds them: its
-/// columns, each read as text and cast to the table's type (`typed`), a missing key a null.
+/// The rows of JSON Lines files (gzip when named `.gz`) as `contract`'s table holds them.
+///
+/// Its columns, each read as text and cast to the table's type (`typed`), a missing key a null.
 ///
 /// The one reader of the rows an export writes as JSON: a release's JSON Lines handoffs are copied
 /// with it, and an export's Parquet is its JSON Lines written by it (`json_lines_parquet`), so the

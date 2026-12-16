@@ -35,7 +35,10 @@ fn line(number: u32) -> String {
     .to_string()
 }
 
-fn rows(path: &std::path::Path) -> anyhow::Result<Vec<(String, i32, String, Option<String>)>> {
+/// A row as the tests read it back: key, number, instant, optional text.
+type Row = (String, i32, String, Option<String>);
+
+fn rows(path: &std::path::Path) -> anyhow::Result<Vec<Row>> {
     let connection = Connection::open_in_memory()?;
     let mut statement = connection.prepare(&format!(
         "SELECT floor_row_id, floor_number, CAST(epoch(ingested_at_utc) AS BIGINT)::VARCHAR, row_state \

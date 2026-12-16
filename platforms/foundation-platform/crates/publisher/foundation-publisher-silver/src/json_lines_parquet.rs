@@ -1,5 +1,7 @@
-//! An export's rows written as Parquet by `DuckDB` (root ADR-0559 §1): the export hands over the
-//! JSON Lines its `jsonl` handoff holds, and one `COPY` per file makes each file's Parquet.
+//! An export's rows written as Parquet by `DuckDB` (root ADR-0559 §1).
+//!
+//! The export hands over the JSON Lines its `jsonl` handoff holds, and one `COPY` per file makes
+//! each file's Parquet.
 //!
 //! A file's lines are staged in a scratch directory beside the output, then read with the table's
 //! own JSON Lines reader (`release_compare_stage::json_lines_relation`): the file has the table
@@ -53,8 +55,9 @@ pub struct JsonLinesParquet {
 }
 
 impl JsonLinesParquet {
-    /// A writer of one Parquet file at `path`, or with `chunk_rows` of the directory `path`
-    /// emptied first and filled with files of that many rows.
+    /// A writer of one Parquet file at `path`, or of files of `chunk_rows` rows each.
+    ///
+    /// With `chunk_rows`, `path` is a directory, emptied first.
     ///
     /// # Errors
     /// `chunk_rows` is zero, `path` is a file where a directory is asked for, or a directory
@@ -153,7 +156,7 @@ impl JsonLinesParquet {
         let Staged { writer, path, .. } = staged;
         writer
             .into_inner()
-            .map_err(|error| error.into_error())
+            .map_err(std::io::IntoInnerError::into_error)
             .with_context(|| format!("failed to write {}", path.display()))?;
         self.files += 1;
         let target = match &self.output {
