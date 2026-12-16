@@ -74,7 +74,8 @@ from dagster import (AssetCheckKey, AssetCheckResult, AssetSelection, AssetCheck
                      Backoff, BackfillPolicy, DagsterExecutionInterruptedError, DagsterRunStatus, DataVersion,
                      DefaultSensorStatus, Definitions, DynamicPartitionsDefinition, Failure, FreshnessPolicy, Jitter,
                      MaterializeResult, PipesTempFileContextInjector, PipesTempFileMessageReader, RetryPolicy, RunRequest,
-                     RunsFilter, SkipReason, define_asset_job, multi_asset, multi_asset_check, open_pipes_session, sensor)
+                     RunsFilter, SkipReason, TableColumn, TableColumnConstraints, TableSchema,
+                     define_asset_job, multi_asset, multi_asset_check, open_pipes_session, sensor)
 # The tag a materialization carries its data version in; every materialization has one (dagster 1.13.27 exports the
 # name from no public module).
 from dagster._core.definitions.data_version import (DATA_VERSION_TAG, extract_data_provenance_from_entry,
@@ -389,6 +390,33 @@ def reported_summary(invocation):
 def table_key(table):
     namespace, name = table.split(".", 1)
     return AssetKey(["iceberg", namespace, name])
+
+
+def table_contract(key):
+    """The data contract of the Lakekeeper table asset `key` (contract_rules.contracts), or None."""
+    if key.path[0] != "iceberg":
+        return None
+    return contract_rules.contracts(collect_lane.CONTRACTS).get(".".join(key.path[1:]))
+
+
+def table_metadata(key):
+    """Dagster's own table metadata of a table asset, from its data contract: the catalog's table name and the columns
+    (its documented keys dagster/table_name and dagster/column_schema; dagster 1.13.27 exports no TableMetadataSet), so
+    the catalog shows and compares the schema the contract declares, with no list of ours."""
+    contract = table_contract(key)
+    if contract is None:
+        return {}
+    return {"dagster/table_name": f"lakehouse.{'.'.join(key.path[1:])}", "dagster/column_schema": TableSchema(columns=[
+        TableColumn(name, type=kind, description=text or None,
+                    constraints=TableColumnConstraints(nullable=not required, unique=unique))
+        for name, kind, text, required, unique in contract_rules.columns(contract)])}
+
+
+def table_owners(key):
+    """The table asset's owner, the team its data contract names (ODCS team.name), as Dagster's `team:` owner."""
+    contract = table_contract(key)
+    team = contract and contract_rules.team(contract)
+    return [f"team:{team}"] if team else None
 
 
 
@@ -711,7 +739,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                                                        each if load and each != key else None),
                                   code_version=collect_lane.asset_code_version(lane, each, cuts.get(each)),
                                   freshness_policy=freshness_policy(lane, job_entry),
-                                  metadata={"handover": lane["handover"], "command": lane["command"]})
+                                  owners=table_owners(each),
+                                  metadata={"handover": lane["handover"], "command": lane["command"],
+                                            **table_metadata(each)})
                         for each in keys],
                  check_specs=[AssetCheckSpec(READY, asset=key, description=(
                                   "The lane had what it needs: the vendor's token, its source keys, its catalog "
