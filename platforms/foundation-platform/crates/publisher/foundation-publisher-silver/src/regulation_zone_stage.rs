@@ -156,7 +156,7 @@ fn count(connection: &Connection, sql: &str) -> anyhow::Result<u64> {
     Ok(u64::try_from(value)?)
 }
 
-/// Reads the zones' current rows at `source` once and leaves [`ZONES`]`<suffix>`, and on the new
+/// Reads the zones' current rows at `source` once and leaves [`ZONES`] (suffixed by `suffix`), and on the new
 /// side (`suffix` empty) [`PIECES`]; returns the read time.
 fn read_zones(connection: &Connection, source: &Source<'_>, suffix: &str) -> anyhow::Result<u64> {
     let zones = contract(ZONE_SOURCE)?;
@@ -235,7 +235,7 @@ pub fn build(
     } else {
         "pnu IN (SELECT pnu FROM targets)"
     };
-    let scale = (EARTH_RADIUS_M * std::f64::consts::PI / 180.0).powi(2);
+    let scale = EARTH_RADIUS_M.to_radians().powi(2);
     let sql = fill(
         BUILD_SQL,
         &[

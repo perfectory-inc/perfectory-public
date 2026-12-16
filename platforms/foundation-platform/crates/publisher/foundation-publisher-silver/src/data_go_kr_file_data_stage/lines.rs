@@ -105,8 +105,9 @@ fn unquoted(text: &str) -> anyhow::Result<&str> {
     Ok(text)
 }
 
-/// Reads the object `planned` into [`LINES`] and runs the entry's SQL over it, which makes every
-/// relation of [`FileEntry::relations`]; the object's `source_snapshot_id`, its ledger row's
+/// Reads the object `planned` into [`LINES`] and runs the entry's SQL over it.
+///
+/// The SQL makes every relation of [`FileEntry::relations`]; the object's `source_snapshot_id`, its ledger row's
 /// `collected_at` (root ADR-0626 rule 5).
 ///
 /// # Errors
@@ -152,8 +153,9 @@ pub struct RelationRows {
     pub appended: u64,
 }
 
-/// [`changed_relation`]: the rows of `relation` whose key is new or whose content (every column but
-/// the load's) differs from the key's current row in `compared_with`, the pass's rows of the table
+/// [`changed_relation`]: the rows of `relation` whose key is new or whose content differs.
+///
+/// Content is every column but the load's; it differs from the key's current row in `compared_with`, the pass's rows of the table
 /// (the head and what the objects before added, `silver_load_pass::PassRows::current`). An object
 /// holds only what it read, so a key it lacks is not removed (root ADR-0311).
 ///

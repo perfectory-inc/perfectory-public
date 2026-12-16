@@ -367,8 +367,9 @@ pub const LAKEHOUSE_CATALOG: &str = "lakehouse";
 /// every reader of a table depends on (root ADR-0559 §4); the publisher commits (root ADR-0560 §2).
 pub const LAKEHOUSE_ACCESS: &str = "READ_ONLY";
 
-/// How the one stage that keeps current tables attaches the catalog: read-write (root ADR-0656,
-/// the exception to ADR-0559 §4 and ADR-0560 §2). A current table (`<table>__current`) is a read
+/// How the one stage that keeps current tables attaches the catalog: read-write.
+///
+/// Root ADR-0656, the exception to ADR-0559 §4 and ADR-0560 §2. A current table (`<table>__current`) is a read
 /// model no reader takes summary properties from, and its `DELETE` of the rows a commit replaced is
 /// what iceberg-rust cannot write (its transactions append, 0.11.0): `DuckDB`'s `DELETE` and
 /// `INSERT` write it, and the publisher still commits every versioned table.
@@ -600,8 +601,9 @@ fn fresh_credentials(command: &str) -> anyhow::Result<(String, String, Option<St
 mod line_parts;
 pub use line_parts::text_bytes;
 
-/// `table` of the lakehouse catalog as it was at `snapshot`: a relation a query may alias, join and
-/// filter like any other. The pin says what keeps that snapshot (root ADR-0338): the readers of a
+/// `table` of the lakehouse catalog as it was at `snapshot`.
+///
+/// A relation a query may alias, join and filter like any other. The pin says what keeps that snapshot (root ADR-0338): the readers of a
 /// snapshot by id are the callers of this function and of [`table_at_in`], [`rows_at`].
 ///
 /// The one place that writes a time travel read. `DuckDB` takes no alias after
@@ -961,6 +963,7 @@ impl DuckDbParquetStage {
         Self::open_lakehouse(parent, read, CURRENT_TABLE_ACCESS)
     }
 
+    #[allow(clippy::too_many_lines)] // One attach, in the order DuckDB needs its settings.
     fn open_lakehouse(parent: &Path, read: &LakehouseRead, access: &str) -> anyhow::Result<Self> {
         std::fs::create_dir_all(parent)?;
         let directory = tempfile::Builder::new()

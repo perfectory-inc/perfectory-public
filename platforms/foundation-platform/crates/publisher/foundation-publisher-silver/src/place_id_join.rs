@@ -89,8 +89,9 @@ pub fn fill_place_units(connection: &Connection, place_ids: &str) -> anyhow::Res
     Ok(())
 }
 
-/// A bridge holding one parcel line no test row holds, for a test whose stage carries place ids:
-/// the place-id spool refuses a bridge without a parcel line ([`ensure_bridge_held`]), and every
+/// A bridge holding one parcel line no test row holds.
+///
+/// For a test whose stage carries place ids: the place-id spool refuses a bridge without a parcel line ([`ensure_bridge_held`]), and every
 /// row the test builds stays unplaced.
 #[cfg(test)]
 pub const TEST_BRIDGE: &str = "\

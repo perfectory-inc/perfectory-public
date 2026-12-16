@@ -69,6 +69,7 @@ fn compute_batch(name: &str) -> anyhow::Result<String> {
 
 /// [`CurrentRows::compute`]: the batch over its inputs read at `pins` and `today`, then its result
 /// replaces the table's rows.
+#[allow(clippy::literal_string_with_formatting_args)] // `{today}` and `{<input>}` are the batch's own placeholders (root ADR-0656).
 fn compute(
     computed: &ComputedCurrentTable,
     pins: &[(String, i64)],
@@ -129,12 +130,11 @@ fn follow(
     let connection = stage.connection();
     let columns: Vec<&str> = parent.columns.iter().map(|column| column.name).collect();
     let target = format!("{LAKEHOUSE_CATALOG}.{}", current.table_name);
-    match appended {
-        Some(files) => {
-            let files = parquet_list(files)?;
-            let keys = latest.key.join(", ");
-            let projection = columns.join(", ");
-            connection.execute_batch(&format!(
+    let followed = if let Some(files) = appended {
+        let files = parquet_list(files)?;
+        let keys = latest.key.join(", ");
+        let projection = columns.join(", ");
+        connection.execute_batch(&format!(
                 "CREATE TEMP TABLE foundation_touched AS SELECT DISTINCT {keys} FROM read_parquet({files}); \
                  CREATE TEMP TABLE foundation_next AS {};",
                 latest.current_rows_sql(
@@ -146,20 +146,21 @@ fn follow(
                     "TRUE"
                 )
             ))?;
-            replace(
-                connection,
-                &target,
-                &format!("WHERE ({keys}) IN (SELECT {keys} FROM foundation_touched)"),
-                &columns,
-            )
-        }
-        None => {
-            let history = table_at(parent.table_name.as_str(), lakehouse_infrastructure::SnapshotPin::head(head))?;
-            build_all(connection, latest, &history, &columns, stage_dir(&stage)?)?;
-            replace(connection, &target, "", &columns)
-        }
-    }
-    .with_context(|| format!("{target} did not follow {} at {head}", parent.table_name))
+        replace(
+            connection,
+            &target,
+            &format!("WHERE ({keys}) IN (SELECT {keys} FROM foundation_touched)"),
+            &columns,
+        )
+    } else {
+        let history = table_at(
+            parent.table_name.as_str(),
+            lakehouse_infrastructure::SnapshotPin::head(head),
+        )?;
+        build_all(connection, latest, &history, &columns, stage.directory())?;
+        replace(connection, &target, "", &columns)
+    };
+    followed.with_context(|| format!("{target} did not follow {} at {head}", parent.table_name))
 }
 
 /// Replaces the rows of `target` that `filter` keeps with `foundation_next`'s, in one transaction,
@@ -195,9 +196,12 @@ fn replace(
     };
     let expected = read("foundation_next")?;
     let found = read(&format!("{target} {filter}"))?;
-    println!(
+    tracing::info!(
         "current-table-follow table={target} rows={} digest={} found_rows={} found_digest={}",
-        expected.0, expected.1, found.0, found.1
+        expected.0,
+        expected.1,
+        found.0,
+        found.1
     );
     ensure!(
         found == expected,
@@ -218,7 +222,7 @@ fn build_all(
     latest: LakehouseCurrentRowLatest,
     history: &str,
     columns: &[&str],
-    dir: PathBuf,
+    dir: &Path,
 ) -> anyhow::Result<()> {
     let first = latest.key.first().context("the rule names no key")?;
     let projection = columns.join(", ");
@@ -278,11 +282,6 @@ fn build_all(
         std::fs::remove_dir_all(&split)?;
     }
     Ok(())
-}
-
-/// The stage's own directory, where a first build's splits go.
-fn stage_dir(stage: &DuckDbParquetStage) -> anyhow::Result<PathBuf> {
-    Ok(stage.directory().to_path_buf())
 }
 
 /// `files` as a `DuckDB` list of paths.

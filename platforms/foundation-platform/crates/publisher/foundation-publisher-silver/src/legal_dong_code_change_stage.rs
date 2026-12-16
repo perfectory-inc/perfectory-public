@@ -28,6 +28,7 @@ pub const CODE_CURRENT_SQL: &str = include_str!("legal_dong_code_change_stage/co
 ///
 /// # Errors
 /// `today` is not a `YYYYMMDD` day.
+#[allow(clippy::literal_string_with_formatting_args)] // `{pairs}` and `{today}` are the SQL's placeholders.
 pub fn code_current_sql(pairs: &str, today: &str) -> anyhow::Result<String> {
     anyhow::ensure!(
         today.len() == 8 && today.bytes().all(|byte| byte.is_ascii_digit()),
@@ -51,8 +52,9 @@ pub const CODE_CURRENT_COMPUTE: &str = "legal_dong_code_current";
 /// The table [`code_current_compute`] leaves: the contract's `result`.
 pub const CODE_CURRENT_RESULT: &str = "code_current";
 
-/// The compute of `silver.legal_dong_code_current` for the current-rows Component: the pairs in force of
-/// the change table read at the run's pin (the Component fills `{silver.legal_dong_code_change}`),
+/// The compute of `silver.legal_dong_code_current` for the current-rows Component.
+///
+/// The pairs in force of the change table read at the run's pin (the Component fills `{silver.legal_dong_code_change}`),
 /// resolved as of `{today}` (the run's KST day, which the Component fills), leaving
 /// [`CODE_CURRENT_RESULT`] as the candidate rows.
 #[must_use]

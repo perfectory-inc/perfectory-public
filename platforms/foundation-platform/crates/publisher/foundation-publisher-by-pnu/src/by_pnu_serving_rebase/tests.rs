@@ -113,7 +113,6 @@ fn content_perturbations() -> BTreeMap<&'static str, JsonValue> {
             "legal_dong_json",
             json!("{\"name\":\"synthetic-dong\",\"lowest_name\":null}"),
         ),
-        ("place_id", json!("synthetic-place-1")),
     ])
 }
 
@@ -128,6 +127,9 @@ fn every_content_column_of_the_gold_contract_changes_the_content_digest() -> any
         // The resolver fills these after the build and folds them into the digest itself
         // (`place_id_join::fill_place_units`): not the re-base's content.
         .filter(|name| !lakehouse_domain::PLACE_RESOLVER_COLUMNS.contains(name))
+        // The served panel document does not carry place_id yet (root ADR-0646 PR 6, W129, open):
+        // until it does, a place_id change is not the re-base's to see.
+        .filter(|name| *name != "place_id")
         .collect::<Vec<_>>();
     for column in &contract_content {
         assert!(

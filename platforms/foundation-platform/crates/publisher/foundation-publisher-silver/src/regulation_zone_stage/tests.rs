@@ -45,7 +45,10 @@ fn load(connection: &Connection) -> anyhow::Result<()> {
     )?;
     for i in 0..3 {
         for j in 0..3 {
-            let (west, south) = (127.1 + f64::from(i) * 0.001, 37.0 + f64::from(j) * 0.001);
+            let (west, south) = (
+                f64::from(i).mul_add(0.001, 127.1),
+                f64::from(j).mul_add(0.001, 37.0),
+            );
             connection.execute(
                 "INSERT INTO silver_parcel_boundary \
                  VALUES (?, ST_AsWKB(ST_GeomFromText(?)), ?, NULL)",
