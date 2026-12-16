@@ -53,7 +53,7 @@ last_reviewed: 2026-11-29
 ## 비상 적용 (노트북)
 
 CI 가 멈췄을 때, CI 가 바꾸지 못하는 것(0층 `aws-ci-root`, 상태 버킷의 설정, 역할의 신뢰)을 바꿀 때, 남은 잠금을 풀 때만 한다.
-적용은 CI 와 같은 스크립트 하나로 한다: `scripts/deploy/aws-stack.py <plan|apply> <스택>`. 스택은 계약 `ci.stacks` 의 이름이다(`platform`, `lakekeeper-dev`,
+적용은 CI 와 같은 스크립트 하나로 한다: `scripts/deploy/aws-stack.py <plan|apply> <스택>`. 스택은 계약 `ci.stacks` 의 이름이다(`platform`,
 `lakekeeper-prod`, `ci`)와 0층 `ci-root` 다. 그 스크립트가 순서대로:
 
 1. 자격의 계정이 계약의 `account.id` 인지 본다(공급자의 `allowed_account_ids` 가 같은 것을 다시 막는다).

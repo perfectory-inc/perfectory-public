@@ -6,9 +6,7 @@ masked in GitHub Actions before anything else prints; a variable already given i
 OpenTofu; a variable nothing produces stops the run; the stack only SSO applies is refused in CI; the
 newest release is the newest first-parent commit whose AWS image record exists; a pull request keeps one
 comment, edited in place; the merge queue validates without credentials; a fork's pull request is refused; and
-the alarm names the stack, the commit and the run, nothing else. A retired stack (root ADR-0633) runs its drop task,
-takes what it keeps out of its state, then plans and applies its destroy, and once its state is empty does nothing;
-a stack with snapshot_before_apply snapshots its own database instance before a plan that changes it or runs work on
+the alarm names the stack, the commit and the run, nothing else. A stack with snapshot_before_apply snapshots its own database instance before a plan that changes it or runs work on
 it is applied, and holds the snapshots this step made, and only those, to the newest few, deleting first.
 """
 
@@ -310,7 +308,7 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
 
     def test_a_stack_that_runs_release_images_needs_a_commit(self) -> None:
         with self.assertRaises(SystemExit) as raised:
-            self.module.variables(self.contract, self.contract["ci"]["stacks"]["lakekeeper-dev"], None, None, pathlib.Path("."))
+            self.module.variables(self.contract, self.contract["ci"]["stacks"]["lakekeeper-prod"], None, None, pathlib.Path("."))
         self.assertIn("--commit", str(raised.exception))
 
     def test_every_variable_the_contract_lists_has_a_producer(self) -> None:
@@ -739,10 +737,10 @@ class ThePullRequestAndTheAlarm(unittest.TestCase):
         self.assertEqual(message["content"]["description"], "`platform` at `aaaaaaaaaaaa` did not finish in CI. https://github.com/o/r/actions/runs/1")
 
 
-class ARetiredStackAndTheSnapshot(unittest.TestCase):
-    """Root ADR-0633: the dev rig's retirement through the apply path, and the snapshot before a prod apply."""
+class TheSnapshotBeforeAnApply(unittest.TestCase):
+    """Root ADR-0633: the snapshot before a Lakekeeper prod apply."""
 
-    def run_apply(self, module, stack, state, changes=()):
+    def run_apply(self, module, stack, changes=()):
         calls = []
 
         def tofu(_, __, *args, inputs, stdout=None):
@@ -758,24 +756,11 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
             "output_changes": {}}))
         with mock.patch.object(module, "account_is_the_contract_s"), mock.patch.object(module, "variables", return_value={}), \
                 mock.patch.object(module, "tofu", side_effect=tofu), mock.patch.object(module, "tofu_plan", side_effect=tofu_plan), \
-                mock.patch.object(module, "in_state", return_value=state), \
-                mock.patch.object(module, "drop", side_effect=lambda *a: calls.append(("drop",))), \
                 mock.patch.object(module, "snapshot", side_effect=lambda *a: calls.append(("snapshot", *a[3:]))), \
                 mock.patch.object(module, "apply", side_effect=lambda *a: calls.append(("apply",)) or 0), \
                 mock.patch.object(module.subprocess, "run", side_effect=lambda command, **_: calls.append(("run", *command)) or shown),                 mock.patch.object(module, "tofu_binary", return_value="tofu"), redirect_stdout(io.StringIO()):
             self.assertEqual(module.main(["apply", stack, "--commit", "1" * 40]), 0)
         return calls
-
-    def test_a_retired_stack_drops_keeps_then_destroys_the_rest(self) -> None:
-        module = load()
-        retired = module.contract()["ci"]["stacks"]["lakekeeper-dev"]["retired"]
-        calls = self.run_apply(module, "lakekeeper-dev", [*retired["keep"], "aws_ecs_cluster.lakekeeper"])
-        steps = [call[0] if call[0] != "tofu" else call[1] for call in calls]
-        self.assertEqual(steps, ["init", "drop", "state", "plan", "run", "apply"])
-        self.assertEqual(calls[2][2], "rm")
-        self.assertTrue(calls[2][3].startswith("-var-file="), calls[2])
-        self.assertEqual(calls[2][4:], ("-no-color", *retired["keep"]))
-        self.assertIn("-destroy", calls[3])
 
     def test_every_tofu_command_is_built_with_the_stack_s_variables(self) -> None:
         # One class, three incidents: `state list` (2026-12-02 05:00Z, a Lakekeeper backend key), `show` (#1948) and
@@ -800,9 +785,9 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
             inputs = next((keyword.value for keyword in node.keywords if keyword.arg == "inputs"), None)
             self.assertIsNotNone(inputs, f"line {node.lineno}: {ast.unparse(node)} names no variables")
             built.setdefault(command.value, set()).add(ast.unparse(inputs))
-        self.assertEqual(built, {"init": {"inputs", "None"}, "state rm": {"inputs"}, "plan": {"inputs"},
+        self.assertEqual(built, {"init": {"inputs", "None"}, "plan": {"inputs"},
                                  "force-unlock": {"inputs"}, "show": {"inputs"}, "apply": {"inputs"},
-                                 "state list": {"inputs"}, "output": {"inputs"}, "validate": {"None"},
+                                 "output": {"inputs"}, "validate": {"None"},
                                  "test": {"None"}})
         binary = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Call)
                   and isinstance(node.func, ast.Name) and node.func.id == "tofu_binary"]
@@ -811,21 +796,15 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
                         f"tofu_binary() outside tofu_args at lines {binary}")
         module = load()
         with mock.patch.object(module, "tofu_binary", return_value="tofu"):
-            for command in ("show", "apply", "state list", "output", "force-unlock", "plan", "init"):
+            for command in ("show", "apply", "output", "force-unlock", "plan", "init"):
                 self.assertIn("-var-file=v.json", module.tofu_args(command, "x", inputs=pathlib.Path("v.json")))
                 with self.assertRaises(ValueError):
                     module.tofu_args(command, "x", inputs=None)
             self.assertEqual(module.tofu_args("init", "-backend=false", inputs=None), ["tofu", "init", "-backend=false"])
 
-    def test_a_retired_stack_whose_state_is_empty_does_nothing(self) -> None:
-        module = load()
-        calls = self.run_apply(module, "lakekeeper-dev", [])
-        self.assertEqual([call[1] for call in calls if call[0] == "tofu"], ["init"])
-        self.assertNotIn(("drop",), calls)
-
     def test_prod_is_snapshotted_before_a_plan_that_is_not_empty_is_applied(self) -> None:
         module = load()
-        calls = self.run_apply(module, "lakekeeper-prod", ["aws_db_instance.catalog[0]"])
+        calls = self.run_apply(module, "lakekeeper-prod")
         self.assertEqual([call[0] for call in calls if call[0] in ("snapshot", "apply")], ["snapshot", "apply"])
         self.assertNotIn("-destroy", next(call for call in calls if call[:2] == ("tofu", "plan")))
 
@@ -842,9 +821,9 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
                      {"address": "aws_db_instance.catalog[0]", "actions": ["update"]}]
         self.assertEqual(module.database_work(stack, migration), ["aws_db_instance.catalog[0]", "terraform_data.catalog_migrate"])
         # And the apply hands the snapshot step exactly that.
-        calls = self.run_apply(module, "lakekeeper-prod", ["aws_db_instance.catalog[0]"], [change["address"] for change in release])
+        calls = self.run_apply(module, "lakekeeper-prod", [change["address"] for change in release])
         self.assertIn(("snapshot", []), calls)
-        calls = self.run_apply(module, "lakekeeper-prod", ["aws_db_instance.catalog[0]"], ["terraform_data.reconcile[0]", "terraform_data.catalog_migrate"])
+        calls = self.run_apply(module, "lakekeeper-prod", ["terraform_data.reconcile[0]", "terraform_data.catalog_migrate"])
         self.assertIn(("snapshot", ["terraform_data.catalog_migrate"]), calls)
 
     def test_the_database_work_is_what_the_database_admits(self) -> None:
@@ -915,45 +894,6 @@ class ARetiredStackAndTheSnapshot(unittest.TestCase):
             module.snapshot(module.contract(), stack, "a" * 40, [])
         self.assertNotIn(("rds", "create-db-snapshot"), calls, "no work on the database, no snapshot")
         self.assertEqual(sum(call == ("rds", "delete-db-snapshot") for call in calls), 100 - keep)
-
-    def test_the_drop_sql_rides_in_the_environment_never_on_a_command_line(self) -> None:
-        overrides = json.loads(load().drop_overrides("bootstrap", "DROP DATABASE x;"))["containerOverrides"][0]
-        self.assertEqual(overrides["name"], "bootstrap")
-        self.assertNotIn("DATABASE", " ".join(overrides["command"]))
-        self.assertEqual(overrides["environment"], [{"name": "DROP_SQL", "value": "DROP DATABASE x;"}])
-
-    def test_the_drop_task_and_the_kept_resources_are_the_stack_s_own(self) -> None:
-        module = load()
-        stack = module.contract()["ci"]["stacks"]["lakekeeper-dev"]
-        lakekeeper = (module.PLATFORM / stack["dir"])
-        text = "\n".join(path.read_text(encoding="utf-8") for path in lakekeeper.glob("*.tf"))
-        for address in stack["retired"]["keep"]:
-            kind, name = address.split(".")
-            self.assertIn(f'resource "{kind}" "{name}"', text, address)
-        task = stack["retired"]["drop_task"]
-        self.assertIn(f'family                   = "${{local.name}}-{task["definition"]}"', text)
-        self.assertIn(f'name       = "{task["container"]}"', text)
-        self.assertIn(f'name        = "${{local.name}}-{task["security_group"]}"', text)
-        self.assertTrue((module.PLATFORM / task["sql"]).is_file())
-        # The databases it drops are the ones the bootstrap made, by the same environment names.
-        drop = (module.PLATFORM / task["sql"]).read_text(encoding="utf-8")
-        for name in ("CATALOG_USER", "CATALOG_DB", "AUTHZ_USER", "AUTHZ_DB"):
-            self.assertIn("\\getenv", drop)
-            self.assertIn(name, drop)
-
-    def test_each_database_is_dropped_as_its_owner_not_as_the_master(self) -> None:
-        # RDS's master is no superuser: only an owner drops a database (2026-12-02: "must be owner of database
-        # lakekeeper_dev", exit 3). The bootstrap lets the master SET each role; the drop does, one statement a column
-        # (DROP DATABASE refuses a transaction). Proven on PostgreSQL 17 with a CREATEROLE master, sessions open.
-        module = load()
-        task = module.contract()["ci"]["stacks"]["lakekeeper-dev"]["retired"]["drop_task"]
-        drop = (module.PLATFORM / task["sql"]).read_text(encoding="utf-8")
-        bootstrap = (module.PLATFORM / "infra" / "aws-lakekeeper" / "database-bootstrap.sql").read_text(encoding="utf-8")
-        self.assertIn("SET TRUE", bootstrap)
-        self.assertIn("format('SET ROLE %I', owner.rolname), format('DROP DATABASE %I WITH (FORCE)', database.datname), "
-                      "'RESET ROLE'", drop)
-        self.assertIn("\\gexec", drop)
-        self.assertNotIn('DROP DATABASE IF EXISTS :"', drop)
 
     def test_only_a_stack_with_its_own_database_instance_is_snapshotted(self) -> None:
         module = load()

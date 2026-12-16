@@ -29,9 +29,8 @@ keeps still holds while it runs (still_held), which no plan can order and the AP
 `--require-no-changes`: exit 3 when the plan is not empty (CI's check of the stack only SSO applies).
 `--github-output`: write `changes=true|false` and `changed=<JSON list of the addresses that change>` to GITHUB_OUTPUT
 (the Lakekeeper canary runs only before a prod apply that changes terraform_data.canary_inputs, root ADR-0633).
-A stack the contract names `retired` (root ADR-0633): its apply runs the stack's drop task when it has one, takes the
-resources it `keep`s out of its state (another stack adopts them), plans the destroy of the rest and applies it; once
-its state is empty there is nothing to do. Its plan is the destroy's plan.
+A stack is retired with OpenTofu's own blocks: `removed` (lifecycle destroy = false for what another stack adopts) and
+deleting the resources it destroys, applied like any change; a stack whose state is empty leaves the contract.
 A stack with `snapshot_before_apply` (Lakekeeper prod): a plan that changes the environment's own database instance or
 runs work on it (`database_work`) is applied only after a manual RDS snapshot of that instance has become available, so
 a bad migration rolls back from it; before anything else the snapshots this step made are held to the newest `keep`,
@@ -96,9 +95,6 @@ PLATFORM = ROOT / "platforms" / "foundation-platform"
 CONTRACT = PLATFORM / "config" / "aws-platform.contract.json"
 RELEASE_IMAGES = ROOT / "scripts" / "deploy" / "aws-release-images.py"
 SEARCH_DEPTH = 100
-# The one-off task runner the stacks share (infra/aws/pre-deploy.sh), and the SQL a retired Lakekeeper stack's drop
-# task runs on the database instance it shared (root ADR-0633).
-ONE_OFF = PLATFORM / "infra" / "aws" / "pre-deploy.sh"
 # A manual snapshot this script made before an apply: <instance>-pre-apply-<commit 12>-<UTC yyyymmddhhmm>.
 SNAPSHOT_MARK = "-pre-apply-"
 # An edge stack's credentials (root ADR-0637): the environment secrets of GitHub environment cloudflare-prod.
@@ -623,18 +619,7 @@ def run(arguments: argparse.Namespace) -> int:
                         handle.write("changes=false\nchanged=[]\n")
                 return 0
         lock = [] if not arguments.no_lock else ["-lock=false"]
-        retired = stack.get("retired")
-        if retired and arguments.command == "apply":
-            if not in_state(stack_dir, env, inputs):
-                print(f"aws-stack: {arguments.stack} is retired and its state is empty: nothing to apply", flush=True)
-                return 0
-            if retired.get("drop_task"):
-                drop(c, stack, stack_dir, env, retired["drop_task"], inputs)
-            kept = [address for address in retired.get("keep", []) if address in in_state(stack_dir, env, inputs)]
-            if kept and tofu(stack_dir, env, "state rm", "-no-color", *kept, inputs=inputs) != 0:
-                raise fail(f"could not take {', '.join(kept)} out of {arguments.stack}'s state")
-        destroy = ["-destroy"] if retired else []
-        plan_command = tofu_args("plan", "-no-color", "-input=false", "-detailed-exitcode", *destroy, *lock,
+        plan_command = tofu_args("plan", "-no-color", "-input=false", "-detailed-exitcode", *lock,
                                  f"-out={plan_file}", inputs=inputs)
         planned, errors = tofu_plan(stack_dir, env, work, plan_command)
         held = stale_lock(errors) if planned not in (0, 2) and stack.get("edge") else None
@@ -775,53 +760,11 @@ def apply(stack_dir: pathlib.Path, env: dict, plan_file: pathlib.Path, work: pat
     return 0
 
 
-# --- a retired stack and the snapshot before an apply (root ADR-0633) -------------------------------------
-
-
-def in_state(stack_dir: pathlib.Path, env: dict, inputs: pathlib.Path) -> list[str]:
-    """The resource addresses of the stack's state (empty once it is destroyed). Every command that reads the state
-    takes the variables: a Lakekeeper stack's backend key is its environment's (`local.env.state_key`, evaluated early
-    from `var.environment`), so without them OpenTofu cannot find the state (2026-12-02 05:00Z: the dev rig's first
-    retirement failed at `tofu state list`)."""
-    listed = subprocess.run(tofu_args("state list", inputs=inputs), cwd=stack_dir, env=env,
-                            capture_output=True, text=True, encoding="utf-8", check=False)
-    if listed.returncode != 0:
-        raise fail(f"tofu state list failed: {redact(listed.stderr).strip()}")
-    return listed.stdout.split()
+# --- the snapshot before an apply (root ADR-0633) -------------------------------------------------------
 
 
 def lakekeeper_environment(stack: dict) -> dict:
     return json.loads((PLATFORM / "config" / f"lakekeeper-{stack['environment']}.contract.json").read_text(encoding="utf-8"))
-
-
-def drop_overrides(container: str, sql: str) -> str:
-    """ECS RunTask overrides: the bootstrap container runs `sql` (from its environment, never a command line) instead
-    of its bootstrap; the logins, database names and the master password are the definition's own."""
-    return json.dumps({"containerOverrides": [{
-        "name": container,
-        "command": ["printf '%s' \"$DROP_SQL\" | psql --no-psqlrc --file -"],
-        "environment": [{"name": "DROP_SQL", "value": sql}],
-    }]})
-
-
-def drop(c: dict, stack: dict, stack_dir: pathlib.Path, env: dict, task: dict, inputs: pathlib.Path) -> None:
-    """Run the retired stack's drop task: its bootstrap task definition with the drop SQL (the databases and logins it
-    made on an instance it shared, which no destroy of its own resources removes). Idempotent."""
-    name = lakekeeper_environment(stack)["name"]
-    subnets = subprocess.run(tofu_args("output", "-raw", "subnets", inputs=inputs), cwd=stack_dir, env=env,
-                             capture_output=True, text=True, encoding="utf-8", check=False).stdout.strip()
-    group = aws("ec2", "describe-security-groups", "--region", c["region"], "--filters",
-                f"Name=group-name,Values={name}-{task['security_group']}", "--query", "SecurityGroups[0].GroupId",
-                "--output", "text").strip()
-    if not subnets or group in ("", "None"):
-        raise fail(f"the drop task of {name} has no subnets or no security group {name}-{task['security_group']}")
-    sql = (PLATFORM / task["sql"]).read_text(encoding="utf-8")
-    result = subprocess.run(["bash", str(ONE_OFF)], env=dict(env, REGION=c["region"], CLUSTER=name, SUBNETS=subnets,
-                            SECURITY_GROUP=group, TASK_DEFINITION=f"{name}-{task['definition']}",
-                            WAIT_MINUTES=str(c["database"]["one_off_wait_minutes"]),
-                            OVERRIDES=drop_overrides(task["container"], sql)), check=False)
-    if result.returncode != 0:
-        raise fail(f"the drop task of {name} failed")
 
 
 def snapshot_name(instance: str, commit: str, now: datetime.datetime) -> str:

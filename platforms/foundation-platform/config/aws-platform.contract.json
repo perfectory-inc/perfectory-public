@@ -126,7 +126,7 @@
       "secret": "perfectory-lakekeeper-dev/r2-warehouse-credential",
       "secret_arn": "arn:aws:secretsmanager:ap-northeast-2:091109217099:secret:perfectory-lakekeeper-dev/r2-warehouse-credential-i052zg",
       "secret_recovery_days": 7,
-      "reason": "Root ADR-0633 (owner 2026-12-02; coordinator: G2 option b). The Lakekeeper canary (aws-apply.yml lakekeeper-canary, scripts/ci/lakekeeper-canary.py) needs an R2 account token, because Lakekeeper vends R2 credentials only from one (upstream storage-s3 'Cloudflare R2'); it uses the one the owner put for the dev rig, in the dev rig's slot, which infra/aws-ci adopts when the rig's state lets it go (ci.stacks.lakekeeper-dev.retired.keep). This role, trusted by main's environment only, reads that slot and nothing else, and the slot's policy lets no one else read it: the apply role may not read a secret value (infra/aws-ci apply.tf NoWorkloadData). session_minutes covers reading it at the job's start. secret_arn is the slot's (Secrets Manager adds the suffix), for the import; recovery_days 7 because it is no longer a rig to be made again under the same name."
+      "reason": "Root ADR-0633 (owner 2026-12-02; coordinator: G2 option b). The Lakekeeper canary (aws-apply.yml lakekeeper-canary, scripts/ci/lakekeeper-canary.py) needs an R2 account token, because Lakekeeper vends R2 credentials only from one (upstream storage-s3 'Cloudflare R2'); it uses the one the owner put for the dev rig, in the dev rig's slot, which infra/aws-ci adopted from the rig's state before its destroy (2026-12-02). This role, trusted by main's environment only, reads that slot and nothing else, and the slot's policy lets no one else read it: the apply role may not read a secret value (infra/aws-ci apply.tf NoWorkloadData). session_minutes covers reading it at the job's start. secret_arn is the slot's (Secrets Manager adds the suffix), for the import; recovery_days 7 because it is no longer a rig to be made again under the same name."
     },
     "cloudflare": {
       "role": "perfectory-ci-cloudflare",
@@ -221,23 +221,6 @@
       "reason": "Root ADR-0648: a worker's read-only check of production runs in AWS as the check task, started by the private repository perfectory-ops (workflow_dispatch on main; its run summaries and artifacts are private, so they may carry row-level results), never by a laptop's SSO session. The repository is in the organization of tools/github/repository-identity.json (its OIDC subject is immutable, as this one's). GitHub Free gives a private repository neither an environment nor a branch rule, so the role trusts main's ref subject, which GitHub's token carries only for a run of main, and what the role can ever do is held by the fixed layer (infra/aws-ci-root check.tf, check_guard): start the launcher, the Step Functions state machine of that name (infra/aws), and read its runs and the check's log group; infra/aws-ci grants it that. The role never calls RunTask, whose caller may override a container's command, environment and roles with no IAM condition on it: the launcher fixes the task definition (task.family, its entry point the check runner), the private subnets, the check's security group and the capacity, admits only a declared check, and puts nothing into the task but that check's name and its arguments. What a check reads is bounded by the check task's own role (task.role), which carries the platform's one read-only reader policy."
     },
     "stacks": {
-      "lakekeeper-dev": {
-        "dir": "infra/aws-lakekeeper",
-        "environment": "dev",
-        "applied_by": "ci",
-        "variables": ["environment", "code_location_image"],
-        "retired": {
-          "keep": ["aws_secretsmanager_secret.r2_warehouse_credential", "aws_secretsmanager_secret_policy.r2_warehouse_credential"],
-          "drop_task": {
-            "definition": "database-bootstrap",
-            "container": "bootstrap",
-            "security_group": "database-bootstrap",
-            "sql": "infra/aws-lakekeeper/database-drop.sql"
-          },
-          "purge_warehouse": true,
-          "reason": "Owner 2026-12-02 (root ADR-0633): the always-on dev rig goes; its upgrade canary runs as a GitHub Actions job before Lakekeeper prod changes (ci.canary). Its apply (scripts/deploy/aws-stack.py) runs the drop task (its bootstrap definition with drop_task.sql: the two databases and logins it made on the platform's shared RDS instance, which no destroy of its own resources removes), takes keep out of its state (the R2 credential slot, which infra/aws-ci adopts for the canary, value and all), then plans and applies the destroy of the rest; once its state is empty there is nothing to do. purge_warehouse: the rig's warehouse files (its dev bucket's key prefix, config/lakekeeper-dev.contract.json warehouse) go too, removed by aws-apply's lakekeeper-dev-files job with the one R2 credential, the canary role's (scripts/ci/lakekeeper-canary.py purge-retired), idempotent: once the prefix is empty there is nothing to remove. A later PR removes this entry, its job and config/lakekeeper-dev.contract.json. On 2026-11-27..12-02 the rig held about 23 of the shared instance's 26 idle connections and its memory (root ADR-0630 Context)."
-        }
-      },
       "lakekeeper-prod": {
         "dir": "infra/aws-lakekeeper",
         "environment": "prod",
@@ -268,7 +251,7 @@
         "variables": ["source_commit"]
       }
     },
-    "stacks_reason": "variables: what the apply gives the stack, each one produced by scripts/deploy/aws-stack.py (read back from AWS, or taken from the release's verified images): every variable the stack declares without a default, and code_location_image, which is null only for a Lakekeeper that runs no release code (a test holds the list to the stack). after: the stack reads by name what the named one makes (the platform's network and alarm topic), and lakekeeper prod moves only after dev took the same commit (dev is the canary, root ADR-0624)."
+    "stacks_reason": "variables: what the apply gives the stack, each one produced by scripts/deploy/aws-stack.py (read back from AWS, or taken from the release's verified images): every variable the stack declares without a default, and code_location_image, which is null only for a Lakekeeper that runs no release code (a test holds the list to the stack). after: the stack reads by name what the named one makes (the platform's network and alarm topic), and lakekeeper prod moves only after the canary job (root ADR-0633)."
   },
   "at_launch": {
     "identity.service.scaling.min_tasks": 2,
