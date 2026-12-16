@@ -191,7 +191,8 @@ static TOKENS: std::sync::LazyLock<
 /// step and every shard as a process of its own, and each asked Cognito for a token: 20 to 35 a run.
 /// Of the 190 tokens of 2026-12-10 12-13Z, 164 were publisher processes' and 26 `DuckDB` stages'
 /// (`CloudTrail` `Token_POST` by user agent, W136).
-pub const HANDED_TOKENS_ENV: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_HANDED_TOKENS";
+pub const HANDED_TOKENS_ENV: &str =
+    foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_HANDED_TOKENS;
 
 /// The tokens `value` hands down ([`HANDED_TOKENS_ENV`]): none from no value, or from one that is
 /// not such an object, and the process exchanges its own.

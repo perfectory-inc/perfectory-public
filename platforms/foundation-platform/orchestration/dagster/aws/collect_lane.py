@@ -77,6 +77,7 @@ from redact import redact  # noqa: E402
 
 # Each lane's Rust version (root ADR-0653), beside this file.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import catalog_tokens  # noqa: E402
 import code_versions  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[3]
@@ -968,6 +969,19 @@ def catalog_client(parameters, job_id, declaration=None, catalog=None):
     }
 
 
+# The run's one token of each catalog client, handed to every command the run starts (catalog_tokens.py).
+RUN_TOKENS = catalog_tokens.RunTokens()
+
+
+def run_catalog_client(parameters, job_id):
+    """catalog_client of lane `job_id` with the run's token of it (catalog_tokens.RunTokens), in the variable the
+    publisher starts its token store from: what every command a run starts takes, so none asks Cognito for its own."""
+    client = catalog_client(parameters, job_id)
+    handed = RUN_TOKENS.handed(*(client.get(env_name(f"LAKEHOUSE_CATALOG_CLIENT_{field}"), "")
+                                 for field in ("TOKEN_URI", "ID", "SECRET", "SCOPE")))
+    return {**client, **({env_name("LAKEHOUSE_CATALOG_HANDED_TOKENS"): handed} if handed else {})}
+
+
 def database_url(client, platform, role="runtime"):
     """The foundation database as one of its roles (`runtime`, or `publisher`: the runtime role's rights and the
     publication revisions' INSERT, root ADR-0618 2026-12-09 addendum 2), over TLS."""
@@ -1245,7 +1259,7 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
     platform = contract()
     lane = platform["collect"]["lanes"][job_id]
     credentials = vended(lambda_client, vendor_function(platform), job_id, run_id)
-    keys = {**source_keys(secrets_client, platform, lane), **catalog_client(parameters_client, job_id)}
+    keys = {**source_keys(secrets_client, platform, lane), **run_catalog_client(parameters_client, job_id)}
     url = database_url(secrets_client, platform, lane.get("database", "runtime"))
     store, bucket, prefix = store_factory(credentials), credentials["bucket"], state_prefix(platform, job_id)
     keeps_state = lane.get("state") not in NO_STATE_OBJECT
@@ -1324,7 +1338,7 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
     paths = [CONTRACTS / f"{table}.odcs.yaml" for table in tables]
     ids = [module.contract_of(path)[0]["id"] for path in paths]
     first_checked = {contract_id: 0 for contract_id in ids}
-    client = catalog_client(parameters_client, job_id)
+    client = run_catalog_client(parameters_client, job_id)
     program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
     argv = [*program, "lakehouse-query"] if isinstance(program, (list, tuple)) else [program, "lakehouse-query"]
     found = []
@@ -1364,7 +1378,7 @@ def publish_rebuilds(job_id, parameters_client, program=None, run=subprocess.run
         return []
     program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
     argv = [*program, PUBLISH_REBUILDS] if isinstance(program, (list, tuple)) else [program, PUBLISH_REBUILDS]
-    env = unblank({**os.environ, **catalog_client(parameters_client, job_id), ALLOWED_TABLES_ENV: tables_setting(job_id),
+    env = unblank({**os.environ, **run_catalog_client(parameters_client, job_id), ALLOWED_TABLES_ENV: tables_setting(job_id),
                    REBUILD_BRANCHES_ENV: rebuild_setting(job_id)})
     done = run(argv, capture_output=True, text=True, check=False, timeout=900, env=env)
     if done.returncode != 0:
