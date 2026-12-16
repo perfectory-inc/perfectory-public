@@ -22,8 +22,9 @@ pub const CURRENT_TABLES: &[LakehouseTableContract] = &[current_of(
     TableName::new("silver.land_use_plan__current"),
 )];
 
-/// A current table computed from other tables (root ADR-0656, the interface agreed with SSOT item
-/// 1): a `DuckDB` batch the publisher holds by name, which reads each input at the head it is
+/// A current table computed from other tables.
+///
+/// Root ADR-0656, the interface agreed with SSOT item 1: a `DuckDB` batch the publisher holds by name, which reads each input at the head it is
 /// pinned to (`{<input>}`) and the run's day (`{today}`, KST `YYYYMMDD`), and leaves its rows in
 /// `result`. The commit of an input and the run of the lane that writes it replace its rows when an
 /// input head or the day moved.

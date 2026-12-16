@@ -182,7 +182,7 @@ fn rounds() -> Vec<String> {
 
 #[test]
 fn a_document_serves_the_open_rounds_soonest_first_with_their_blocks_once() -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     setup(&connection, &rounds())?;
     read_for_test(&PUBLIC_AUCTION, &connection, EDITION, "")?;
     build(&connection)?;
@@ -274,7 +274,7 @@ fn a_document_serves_the_open_rounds_soonest_first_with_their_blocks_once() -> a
 #[test]
 fn a_list_without_entries_is_empty_and_an_announcement_round_has_one_detail() -> anyhow::Result<()>
 {
-    let connection = Connection::open_in_memory()?;
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     setup(&connection, &rounds())?;
     // The list names revision M7. An earlier revision's detail landed in a later snapshot.
     connection.execute_batch(&format!(
@@ -310,7 +310,7 @@ fn a_list_without_entries_is_empty_and_an_announcement_round_has_one_detail() ->
 
     // No revision named: the detail that landed last. No detail at all: nothing was left out, and
     // its list is empty.
-    let unnamed = Connection::open_in_memory()?;
+    let unnamed = crate::duckdb_parquet_stage::open_engine(None, None)?;
     setup(&unnamed, &rounds())?;
     insert(
         &unnamed,
@@ -323,7 +323,7 @@ fn a_list_without_entries_is_empty_and_an_announcement_round_has_one_detail() ->
     let announcement = documents(&unnamed)?[0].1["announcements"][0].clone();
     assert_eq!(announcement["rltn_pbanc_mng_no"], "M7");
     assert_eq!(announcement["atch_file_list"], Value::Array(Vec::new()));
-    let bare = Connection::open_in_memory()?;
+    let bare = crate::duckdb_parquet_stage::open_engine(None, None)?;
     setup(&bare, &rounds())?;
     bare.execute_batch(&format!(
         "DELETE FROM {};",
@@ -397,7 +397,7 @@ fn schema_paths(schema: &Value, at: &str, paths: &mut BTreeSet<String>) {
 
 #[test]
 fn a_document_holds_only_the_registry_s_fields() -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     setup(&connection, &rounds())?;
     read_for_test(&PUBLIC_AUCTION, &connection, EDITION, "")?;
     build(&connection)?;
@@ -438,7 +438,7 @@ fn the_registry_revision_read_is_the_subject_s_current_one() -> anyhow::Result<(
 
 #[test]
 fn rounds_past_the_document_ceiling_are_left_out_latest_closing_first() -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     let pnu = format!("'{PNU}'");
     let big = "가".repeat(100_000);
     let many: Vec<String> = (1..=4)

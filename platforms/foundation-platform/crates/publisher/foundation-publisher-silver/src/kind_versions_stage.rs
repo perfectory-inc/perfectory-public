@@ -699,11 +699,12 @@ fn spool_in_any_order(
     read_millis.extend(stage.spool_more(connection, source, edition, suffix, &dir_text)?);
     // The place ids of the PNUs the kind's rows hold, once (`place_id_join`): the others have no
     // document to carry one.
-    // A spool no row was written to has no directory, and none of its PNUs to ask about.
+    // A spool no row was written to holds no file (`COPY … PARTITION_BY` of no rows may still leave
+    // its directory), and none of its PNUs to ask about.
     let held = stage
         .pnu_spools()
         .iter()
-        .filter(|name| dir.join(format!("{name}{suffix}")).is_dir())
+        .filter(|name| holds_parquet(&dir.join(format!("{name}{suffix}"))))
         .map(|name| {
             format!("SELECT pnu FROM read_parquet('{dir_text}/{name}{suffix}/*/*.parquet')")
         })
@@ -1083,6 +1084,21 @@ impl CurrentRule {
             format!("SELECT count(*), count(DISTINCT ({all})) FROM read_parquet({glob})")
         }
     }
+}
+
+/// Whether a spool directory holds a Parquet file in one of its partitions.
+fn holds_parquet(spool: &Path) -> bool {
+    std::fs::read_dir(spool)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|part| {
+            std::fs::read_dir(part.path())
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|file| file.path().extension().is_some_and(|ext| ext == "parquet"))
+        })
 }
 
 fn spool_row_set(

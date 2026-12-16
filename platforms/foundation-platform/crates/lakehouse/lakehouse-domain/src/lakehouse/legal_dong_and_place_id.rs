@@ -289,8 +289,9 @@ pub(super) const SILVER_LEGAL_DONG_CODE_CURRENT_COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
-/// Each code the code change table moves, resolved to the code in force today (SSOT item 1): the
-/// one resolution every stage reads. A current table computed from the change table at its head and
+/// Each code the code change table moves, resolved to the code in force today.
+///
+/// SSOT item 1: the one resolution every stage reads. A current table computed from the change table at its head and
 /// the run's day (root ADR-0656, `CURRENT_TABLES`' computed kind): the commit of the change table and
 /// the pairing lane's run replace its rows.
 pub const SILVER_LEGAL_DONG_CODE_CURRENT: LakehouseTableContract = LakehouseTableContract {

@@ -8,7 +8,7 @@ use std::ops::Deref;
 ///
 /// Only this crate makes one: each table contract names its table once, and every other crate takes the name from
 /// the contract (its `table_name`), so a name typed by hand elsewhere does not compile and a renamed or split table
-/// fails at build, not at run time as an AllowedTables refusal (root SSOT program item 6, W147, 2026-12-16). A name
+/// fails at build, not at run time as an `AllowedTables` refusal (root SSOT program item 6, W147, 2026-12-16). A name
 /// read from data (an environment value, a config file) becomes one only through [`TableName::known`], which answers
 /// the contract's name or nothing.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, PartialOrd, Ord)]
@@ -42,8 +42,10 @@ impl TableName {
     }
 }
 
-/// The dev rig's smoke table (T8): the catalog writes check's own synthetic table, no contract's, the one place
-/// root ADR-0626 rule 7 lets it live (foundation-outbox-publisher lakehouse_catalog_writes_check).
+/// The dev rig's smoke table (T8).
+///
+/// The catalog writes check's own synthetic table, no contract's, the one place root ADR-0626 rule 7
+/// lets it live (`foundation-outbox-publisher` `lakehouse_catalog_writes_check`).
 pub const CATALOG_WRITES_CHECK_SMOKE: TableName =
     TableName::new("silver.catalog_writes_check_smoke");
 

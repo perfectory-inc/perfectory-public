@@ -113,6 +113,9 @@ fn content_perturbations() -> BTreeMap<&'static str, JsonValue> {
             "legal_dong_json",
             json!("{\"name\":\"synthetic-dong\",\"lowest_name\":null}"),
         ),
+        ("place_id", json!("synthetic-place-1")),
+        ("place_unit", json!("9999900001")),
+        ("place_code_until", json!("2099-01-01")),
     ])
 }
 

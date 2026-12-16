@@ -145,8 +145,14 @@ fn document_sql() -> String {
         .map(|section| section.ctes)
         .collect::<Vec<_>>()
         .join(", ");
+    // The resolver's columns are not the statement's: `fill_place_units` fills them after the build.
+    let columns = content_columns()
+        .into_iter()
+        .chain(["row_digest", "source_snapshot_id", "published_at_utc"])
+        .collect::<Vec<_>>()
+        .join(", ");
     format!(
-        "INSERT INTO built WITH {}",
+        "INSERT INTO built ({columns}) WITH {}",
         PROFILE_SQL.replace("@sections@", &sections)
     )
 }

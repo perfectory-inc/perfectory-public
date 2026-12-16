@@ -80,7 +80,9 @@ fn compute(
     );
     let mut batch = compute_batch(computed.compute)?.replace("{today}", today);
     for (input, pin) in pins {
-        batch = batch.replace(&format!("{{{input}}}"), &table_at(input, *pin)?);
+        // Each pin is the input's head this run resolved a moment before (root ADR-0656).
+        let pin = lakehouse_infrastructure::SnapshotPin::head(*pin);
+        batch = batch.replace(&format!("{{{input}}}"), &table_at(input, pin)?);
     }
     for input in computed.inputs {
         ensure!(

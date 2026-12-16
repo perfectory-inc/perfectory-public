@@ -91,27 +91,30 @@ fn dedupe_vworld_cadastral_features_rejects_invalid_pnu() -> TestResult {
         .ok_or("invalid PNU must be rejected")?;
 
     assert!(
-        error.to_string().contains("pnu must be exactly 19 digits"),
+        error.to_string().contains("pnu must be a canonical PNU"),
         "unexpected error: {error}"
     );
     Ok(())
 }
 
 #[test]
-fn dedupe_vworld_cadastral_features_preserves_19_digit_provider_pnu_before_canonicalization(
+fn dedupe_vworld_cadastral_features_refuses_a_provider_ledger_digit_outside_the_contract(
 ) -> TestResult {
-    let provider_pnu = "9999900801005800001";
+    // 대장구분 0 is a provider's dialect, which only the place-identity resolver reads (pnu.contract.json).
     let payload = payload_with_features(&[cadastral_feature(
-        provider_pnu,
+        "9999900801005800001",
         "580-1",
         127.123_470_234_300,
     )]);
 
-    let report = dedupe_vworld_cadastral_features_by_pnu(&[payload])?;
+    let error = dedupe_vworld_cadastral_features_by_pnu(&[payload])
+        .err()
+        .ok_or("a provider dialect PNU must be rejected")?;
 
-    assert_eq!(report.invalid_pnu_feature_count, 0);
-    assert_eq!(report.records.len(), 1);
-    assert_eq!(report.records[0].pnu, provider_pnu);
+    assert!(
+        error.to_string().contains("pnu must be a canonical PNU"),
+        "unexpected error: {error}"
+    );
     Ok(())
 }
 
