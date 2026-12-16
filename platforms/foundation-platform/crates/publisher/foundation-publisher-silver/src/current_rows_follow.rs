@@ -98,7 +98,9 @@ fn follow(
     .with_context(|| format!("{target} did not follow {} at {head}", parent.table_name))
 }
 
-/// Replaces the rows of `target` that `filter` keeps with `foundation_next`'s, in one transaction.
+/// Replaces the rows of `target` that `filter` keeps with `foundation_next`'s, in one transaction,
+/// then reads them back: their count and content digest must be the rule's answer's (the shadow's
+/// comparison, root ADR-0656), and the run's log line says both.
 fn replace(
     connection: &Connection,
     target: &str,
@@ -112,6 +114,35 @@ fn replace(
          INSERT INTO {target} ({projection}) SELECT {projection} FROM foundation_next; \
          COMMIT;"
     ))?;
+    let digest = format!(
+        "SELECT count(*), CAST(coalesce(sum(CAST(hash({}) AS HUGEINT)), 0) AS VARCHAR)",
+        columns
+            .iter()
+            .map(|column| format!("CAST({column} AS VARCHAR)"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let read = |relation: &str| -> anyhow::Result<(i64, String)> {
+        Ok(
+            connection.query_row(&format!("{digest} FROM {relation}"), [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?,
+        )
+    };
+    let expected = read("foundation_next")?;
+    let found = read(&format!("{target} {filter}"))?;
+    println!(
+        "current-table-follow table={target} rows={} digest={} found_rows={} found_digest={}",
+        expected.0, expected.1, found.0, found.1
+    );
+    ensure!(
+        found == expected,
+        "{target} holds {} rows (digest {}) where the rule chose {} (digest {})",
+        found.0,
+        found.1,
+        expected.0,
+        expected.1
+    );
     Ok(())
 }
 
