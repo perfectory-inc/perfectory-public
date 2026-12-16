@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # The scheduled panel Gold rebuild (root ADR-0139, ADR-0122).
 #
-#   gold-panel-rebuild.sh <a table's unit>|all|kinds [--dry-run] [--unconditional <reason>]
+#   gold-panel-rebuild.sh <a table's unit>|all [--dry-run] [--unconditional <reason>]
 #   gold-panel-rebuild.sh cleanup        (the unit's ExecStopPost)
 #
 # A table's unit (parcel, building, unit-price, ...) is its `unit` in
 # infra/lakehouse/contracts/gold-panel-rebuild.contract.json. `all` (the registered job) rebuilds
 # the panel tables of that contract that job makes, in its order (gold.parcel_panel,
 # gold.building_panel); gold.unit_price (root ADR-0190) is its own job's (`unit-price`, root
-# ADR-0333: one job per asset). `kinds` (the registered kind job, foundation-gold-kind-
-# rebuild) rebuilds the Gold table of every by-PNU data kind line instead (root ADR-0193 §9): each
-# kind is pinned to its host panel's inputs, so it runs after the panel job committed. One Spark run at a time: each takes the whole compose
+# ADR-0333: one job per asset). A section of the host panel has no Spark build: its Gold is a
+# versions table built on AWS (land_section_stage, root ADR-0193 addendum 2026-12-16). One Spark run
+# at a time: each takes the whole compose
 # `spark` cap (root ADR-0138). A failed table does not stop the others; `all` fails if any did.
 # One run of a table:
 #
@@ -71,10 +71,8 @@ while (($#)); do
   esac
 done
 # The tables' units in the contract's order, from the contract this script ships with (`all`), and
-# the table of every by-PNU data kind (`kinds`; root ADR-0193, gold_rebuild.load_contract): a table
-# the contract gains, or a kind line the R2 connection contract gains, is rebuilt without an edit here.
-# A kind with its own producer (root ADR-0287) reads Silver the panels do not, on its own cadence: it
-# is run by its unit from its own job, never inside `kinds`.
+# the table of every by-PNU data kind with its own producer (root ADR-0287, gold_rebuild.load_contract),
+# run by its unit from its own job: a table the contract gains is rebuilt without an edit here.
 # Each line also names the job that makes the table: the job whose pipeline-graph edges end at its
 # node (job_specs.writer_of; `-` when the job list or the graph cannot be read). `all` rebuilds the
 # panels gold_panel_rebuild makes; a panel with a job of its own (gold.unit_price, root ADR-0333: one
@@ -95,11 +93,11 @@ try:
     writers = {name: job_specs.writer_of(nodes.get(name), jobs, graph) or "-" for name in tables}
 except Exception:  # noqa: BLE001 -- a release without them keeps the contract's own split
     writers = {}
-print("\n".join(("panel " if "lane" not in table else "kind " if "pins_from" in table else "own ") + table["unit"]
+print("\n".join(("panel " if "lane" not in table else "own ") + table["unit"]
                 + " " + writers.get(name, "-") for name, table in tables.items()))
 PY
 )
-PANEL_UNITS=() KIND_UNITS=() OWN_UNITS=() ALL_UNITS=()
+PANEL_UNITS=() OWN_UNITS=() ALL_UNITS=()
 declare -A BUILDER=()
 for table in ${TABLES[@]+"${TABLES[@]}"}; do
   read -r kind unit builder <<<"${table}"
@@ -107,13 +105,12 @@ for table in ${TABLES[@]+"${TABLES[@]}"}; do
   case "${kind}" in
     panel) PANEL_UNITS+=("${unit}")
            [[ "${builder}" != gold_panel_rebuild && "${builder}" != - ]] || ALL_UNITS+=("${unit}") ;;
-    kind) KIND_UNITS+=("${unit}") ;;
     own) OWN_UNITS+=("${unit}") ;;
   esac
 done
-UNITS=(${PANEL_UNITS[@]+"${PANEL_UNITS[@]}"} ${KIND_UNITS[@]+"${KIND_UNITS[@]}"} ${OWN_UNITS[@]+"${OWN_UNITS[@]}"})
-if [[ "${UNIT}" != all && "${UNIT}" != kinds && ( -z "${UNIT}" || " ${UNITS[*]-} " != *" ${UNIT} "* ) ]]; then
-  echo "gold-panel-rebuild: expected one of ${UNITS[*]-}, all, kinds or cleanup, got '${UNIT}'" >&2
+UNITS=(${PANEL_UNITS[@]+"${PANEL_UNITS[@]}"} ${OWN_UNITS[@]+"${OWN_UNITS[@]}"})
+if [[ "${UNIT}" != all && ( -z "${UNIT}" || " ${UNITS[*]-} " != *" ${UNIT} "* ) ]]; then
+  echo "gold-panel-rebuild: expected one of ${UNITS[*]-}, all or cleanup, got '${UNIT}'" >&2
   exit 64
 fi
 # A run outside systemd (a supervised manual run) names its own project; ExecStopPost is not there
@@ -140,9 +137,9 @@ if [[ -z "${GOLD_PANEL_REBUILD_LOCK_HELD:-}" ]]; then
   fi
   export GOLD_PANEL_REBUILD_LOCK_HELD=1
 fi
-if [[ "${UNIT}" == all || "${UNIT}" == kinds ]]; then
+if [[ "${UNIT}" == all ]]; then
   status=0
-  if [[ "${UNIT}" == all ]]; then RUN_UNITS=(${ALL_UNITS[@]+"${ALL_UNITS[@]}"}); else RUN_UNITS=(${KIND_UNITS[@]+"${KIND_UNITS[@]}"}); fi
+  RUN_UNITS=(${ALL_UNITS[@]+"${ALL_UNITS[@]}"})
   # Each table that commits a snapshot names itself here; the job's last line says whether any did,
   # which is what starts the by-PNU bake (root ADR-0171).
   GOLD_PANEL_REBUILD_COMMITTED="$(mktemp)"
@@ -159,8 +156,8 @@ if [[ "${UNIT}" == all || "${UNIT}" == kinds ]]; then
   rm -f "${GOLD_PANEL_REBUILD_COMMITTED}"
   exit "${status}"
 fi
-# A table run on its own (a job's whole program, gold_public_auction_rebuild; not a table of `all`
-# or `kinds`, which decide the run's outcome above) ends with the outcome line itself, whichever
+# A table run on its own (a job's whole program, gold_public_auction_rebuild; not a table of `all`,
+# which decides the run's outcome above) ends with the outcome line itself, whichever
 # way it exits (2026-10-28: every public auction run committed and was still `failed no outcome
 # reported`, so the bake was never started by it).
 if [[ -z "${GOLD_PANEL_REBUILD_COMMITTED:-}" ]]; then
@@ -224,10 +221,8 @@ spark() {
 # 1. Plan. An enabled job may not plan from a Gold's publish time (see --unconditional above); a
 # missing or unreadable job list counts as enabled.
 plan_options=()
-# The job that rebuilds this table: the one whose graph edges end at it, or else the panel job, or
-# the kind job for a data kind (root ADR-0193).
+# The job that rebuilds this table: the one whose graph edges end at it, or else the panel job.
 job_id=gold_panel_rebuild
-[[ " ${KIND_UNITS[*]-} " != *" ${UNIT} "* ]] || job_id=gold_kind_rebuild
 [[ "${BUILDER[${UNIT}]:--}" == - ]] || job_id="${BUILDER[${UNIT}]}"
 if python3 -I - "${JOBS}" "${job_id}" <<'PY'
 import json, sys

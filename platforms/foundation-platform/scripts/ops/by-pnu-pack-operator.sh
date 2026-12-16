@@ -296,8 +296,6 @@ fi
 UUID='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 # Units that move the panel Gold, and the bakes that read it (root ADR-0166).
 GOLD_SCHEDULED=foundation-gold-panel-rebuild.service
-# The data kinds' rebuild (root ADR-0193): it moves the kind Golds a kind lane bakes.
-GOLD_KINDS=foundation-gold-kind-rebuild.service
 # The unit price Gold's own rebuild (root ADR-0333): the same script and lock, its own job.
 GOLD_UNIT_PRICE=foundation-gold-unit-price-rebuild.service
 GOLD_UNIT=foundation-gold-panel-rebuild-unconditional
@@ -522,7 +520,7 @@ fi
 
 if [[ "${ACTION}" == gold-rebuild ]]; then
   (($# == 0)) || refuse "gold-rebuild takes nothing after it: it rebuilds the panel Gold tables, and its reason is fixed"
-  refuse_while_active "${GOLD_UNIT}" "${GOLD_SCHEDULED}" "${GOLD_KINDS}" "${GOLD_UNIT_PRICE}"
+  refuse_while_active "${GOLD_UNIT}" "${GOLD_SCHEDULED}" "${GOLD_UNIT_PRICE}"
   refuse_while_baking
   # The scheduled unit is the one definition of how a rebuild runs: account, environment files,
   # time bound, the Spark cleanup after every exit, sandbox and state directory. This starts a
@@ -664,7 +662,7 @@ case "${ACTION}" in
       printf '%s: %s\n' "${unit}" "$(systemctl is-active "${unit}" 2>/dev/null || true)"
       [[ ! -f "${WORK}/logs/${action}.log" ]] || tail -3 "${WORK}/logs/${action}.log" | cut -c1-300
     done
-    for unit in "${GOLD_UNIT}" "${GOLD_SCHEDULED}" "${GOLD_KINDS}" "${GOLD_UNIT_PRICE}" "${LANE_BAKES[@]}"; do
+    for unit in "${GOLD_UNIT}" "${GOLD_SCHEDULED}" "${GOLD_UNIT_PRICE}" "${LANE_BAKES[@]}"; do
       printf '%s: %s\n' "${unit}" "$(systemctl is-active "${unit}" 2>/dev/null || true)"
     done
     [[ ! -f "${GOLD_LOG}" ]] || tail -3 "${GOLD_LOG}" | cut -c1-300
@@ -710,7 +708,7 @@ case "${ACTION}" in
   bake)
     # A Gold that moves under the bake stops it; the lane lock (the bake takes it) keeps it apart
     # from the scheduled bake.
-    refuse_while_active "${GOLD_UNIT}" "${GOLD_SCHEDULED}" "${GOLD_KINDS}" "${GOLD_UNIT_PRICE}"
+    refuse_while_active "${GOLD_UNIT}" "${GOLD_SCHEDULED}" "${GOLD_UNIT_PRICE}"
     read -ra props <<<"$(cd "${RELEASE}" && python3 scripts/deploy/runtime_secrets.py properties section-pack-bake)"
     # Each worker exports one shard; the scheduled bake's MemoryMax is the measured bound of one
     # shard's export (its unit file says how it was measured), so the bake gets one per worker.

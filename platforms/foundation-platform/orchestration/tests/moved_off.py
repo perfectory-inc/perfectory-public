@@ -27,7 +27,6 @@ SWITCHED_ON = {
     "gold_panel_rebuild": "2026-10-07T19:55:24Z",
     "gold_unit_price_rebuild": "2026-10-29T12:00:00Z",
     "gold_public_auction_rebuild": "2026-10-20T16:12:59Z",
-    "gold_kind_rebuild": "2026-10-12T22:17:38Z",
     "lakehouse_maintenance": "2026-10-14T19:37:57Z",
     "by_pnu_serving_bake": "2026-10-07T19:55:24Z",
     "by_pnu_public_auction_bake": "2026-10-28T00:00:00Z",

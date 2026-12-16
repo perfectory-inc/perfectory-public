@@ -889,8 +889,7 @@ class Section:
     """One section of the panel: the Silver inputs it reads besides the parcels, and its build.
 
     `build(frames, spark, args, counters)` returns `pnu` and the section's content columns, one
-    row per PNU that has the section. The panel joins every section onto the served parcels; a
-    by-PNU data kind (root ADR-0193, `by_pnu_kind_silver_to_gold.py`) is one section on its own.
+    row per PNU that has the section. The panel joins every section onto the served parcels.
     """
 
     name: str

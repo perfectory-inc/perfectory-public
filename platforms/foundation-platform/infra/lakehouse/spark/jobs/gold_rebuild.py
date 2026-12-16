@@ -96,15 +96,17 @@ def kind_tables(template: dict[str, Any], kinds: dict[str, Any],
                 panels: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """One table entry per by-PNU data kind (root ADR-0193), from the contract's `kind_tables`.
 
-    A section of the host panel reads a subset of the panel's inputs, pinned to the panel's current
-    snapshots and checked against it. A kind with its own producer (root ADR-0287) reads its own
-    inputs at their own heads, so it carries no pin and no parity check.
+    A kind with its own producer (root ADR-0287) reads its own inputs at their own heads, so it carries
+    no pin and no parity check. A section of the host panel (a line without a producer) has no table
+    here: its Gold is a versions table built on AWS by the section's one copy (land_section_stage,
+    root ADR-0193 addendum 2026-12-16), and the Spark kind build is gone.
     """
     tables = {}
     for lane, kind in kinds.items():
-        pin = template["pins_from_host_panel"]
+        if kind.follows_host_panel:
+            continue
         entry = {
-            "unit": lane, "lane": lane, "producer": kind.producer or template["producer"],
+            "unit": lane, "lane": lane, "producer": kind.producer,
             "producer_arguments": ["--lane", lane],
             **{k: template[k] for k in ("spark",) if k in template},
             # The lineage is optional to every parcel kind: the host's leave to go without it.
@@ -121,13 +123,6 @@ def kind_tables(template: dict[str, Any], kinds: dict[str, Any],
             entry["incremental"] = override["incremental"]
         elif "incremental" in template:
             entry["incremental"] = template["incremental"]
-        if kind.follows_host_panel:
-            # Its host panel's: a kind reads a subset of the panel's inputs at the panel's pins.
-            entry.update({
-                "unmeasured_inputs": panels.get(kind.host_panel, {}).get("unmeasured_inputs", {}),
-                "pins_from": {"gold_table": kind.host_panel, "inputs": "all",
-                              "parity_argument": pin["parity_argument"], "reason": pin["reason"]},
-            })
         tables[kind.gold_table] = entry
     return tables
 

@@ -66,10 +66,8 @@ class Reconciler(unittest.TestCase):
         cls.lanes = {asset.lane: asset for asset in found if asset.job == "by_pnu_serving_bake"}
         # The panel Gold rebuild makes two panels, each its own asset (root ADR-0333 §7, stage 2).
         cls.panels = {asset.gold: asset for asset in found if asset.job == "gold_panel_rebuild"}
-        # The kind Gold rebuild makes every data kind's table, each its own asset pinned to its host panel.
-        cls.kinds = {asset.gold: asset for asset in found if asset.job == "gold_kind_rebuild"}
         cls.assets = {asset.job: asset for asset in found
-                      if asset.job not in ("by_pnu_serving_bake", "gold_panel_rebuild", "gold_kind_rebuild")}
+                      if asset.job not in ("by_pnu_serving_bake", "gold_panel_rebuild")}
         cls.jobs = jobs
 
     def setUp(self):
@@ -229,12 +227,12 @@ class Reconciler(unittest.TestCase):
         self.assertEqual(owed(), [])
 
     def test_the_assets_are_those_the_reconciler_names_each_one_asset(self):
-        # Every job the reconciler names is one asset but the three that make several (the panel bake's lanes, the
-        # panel and kind Golds), read from the list: the Basin move takes the Gold builds to AWS lanes, which Dagster
+        # Every job the reconciler names is one asset but the two that make several (the panel bake's lanes, the
+        # panel Golds), read from the list: the Basin move takes the Gold builds to AWS lanes, which Dagster
         # starts by their inputs, one batch at a time (W129).
         (reconciler,) = [job for job in self.jobs["jobs"] if job.get("reconciles")]
         self.assertEqual(set(self.assets), set(reconciler["reconciles"]) - {
-            "by_pnu_serving_bake", "gold_panel_rebuild", "gold_kind_rebuild"})
+            "by_pnu_serving_bake", "gold_panel_rebuild"})
         # The parcel-nearby Gold (root ADR-0567) runs on AWS since B5 of the Basin move (W129): Dagster starts it.
         self.assertNotIn("gold_parcel_nearby_rebuild", self.assets)
         # Every lane the panel bake serves is an asset of its own, fed from its one Gold table; inside
@@ -243,10 +241,10 @@ class Reconciler(unittest.TestCase):
                          {lane: (table, None, f"perfectory://{lane}-by-pnu-section-packs") for lane, table in {
                              "parcel": "gold.parcel_panel", "building": "gold.building_panel",
                              "parcel-zoning": "gold.parcel_zoning", "parcel-price": "gold.parcel_price",
-                             "parcel-characteristics": "gold.parcel_characteristics",
+                             "parcel-characteristics": "gold.parcel_characteristic",
                              "parcel-forest-ledger": "gold.parcel_forest_ledger",
                              "parcel-transfer-history": "gold.parcel_transfer_history",
-                             "parcel-land-rights": "gold.parcel_land_rights"}.items()})
+                             "parcel-land-rights": "gold.parcel_land_right"}.items()})
         price = self.assets["gold_unit_price_rebuild"]
         self.assertEqual(price.uri, "iceberg://gold.unit_price")
         self.assertEqual(price.inputs, ("silver.building_register_title", "silver.building_register_unit",
@@ -268,7 +266,7 @@ class Reconciler(unittest.TestCase):
         self.assertEqual(asset_reconcile.assets(collection, graph, contract), [])
         everywhere = job_specs.on_host(dict(self.jobs, host_scope="all"), graph)
         self.assertEqual({asset.job for asset in asset_reconcile.assets(everywhere, graph, contract)},
-                         {"by_pnu_serving_bake", "gold_panel_rebuild", "gold_kind_rebuild", *self.assets})
+                         {"by_pnu_serving_bake", "gold_panel_rebuild", *self.assets})
 
     def test_event_3912_replayed_the_bake_is_owed_and_unscheduled_from_the_commit(self):
         owed, metrics, state, errors = self.tick()
@@ -586,32 +584,6 @@ class Reconciler(unittest.TestCase):
         owed, metrics, _, _ = self.tick(100, panel=True)
         self.assertEqual(self.behind(metrics, "building"), 0)
         self.assertEqual(self.panel_owed(owed), [], "no row to bake")
-
-    def test_2026_11_08_a_kind_is_owed_when_its_host_panel_moved_its_pins(self):
-        # 08:45Z gold.parcel_panel committed a new land transfer history pin; the kind rebuild's daily
-        # start ended `waiting` on the spark pool and nothing started it again (it was not reconciled).
-        kind = self.kinds["gold.parcel_transfer_history"]
-        self.assertEqual((kind.inputs, kind.pins_from["gold_table"], kind.service),
-                         ((), "gold.parcel_panel", "foundation-gold-kind-rebuild.service"))
-        self.catalog["silver.land_transfer_history"] = table(snap("81", None, 0), snap("82", "81", 10))
-        self.catalog["gold.parcel_panel"] = table(snap("91", None, 0, operation="overwrite",
-                                                       pins={"silver.land_transfer_history": "81",
-                                                             "silver.land_use_plan": "61"}))
-        self.catalog["gold.parcel_transfer_history"] = table(snap("95", None, 0, operation="overwrite",
-                                                                  pins={"silver.land_transfer_history": "81"}))
-        tick = lambda state=None: asset_reconcile.tick(T0 + 6000, [kind], self.catalog.__getitem__, self.reads.get,
-                                                       lambda service: False, lambda job: "", state or {})
-        owed, _, _, errors = tick()
-        self.assertEqual((owed, errors), ([], []), "its host has not moved: caught up")
-        self.catalog["gold.parcel_panel"] = table(*self.catalog["gold.parcel_panel"]["snapshots"],
-                                                  snap("92", "91", 60, operation="overwrite",
-                                                       pins={"silver.land_transfer_history": "82",
-                                                             "silver.land_use_plan": "61"}))
-        owed, metrics, _, _ = tick()
-        self.assertEqual(len(owed), 1)
-        self.assertRegex(owed[0], r"^foundation-asset-owed gold_kind_rebuild ")
-        self.assertIn('foundation_asset_owed{asset="iceberg://gold.parcel_transfer_history",job_id="gold_kind_rebuild"} 1',
-                      metrics)
 
     def test_the_lane_reads_count_the_failures_in_a_row(self):
         import tempfile

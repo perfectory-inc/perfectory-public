@@ -6674,7 +6674,8 @@
         "kind": "replaced",
         "key": [
           "pnu"
-        ]
+        ],
+        "twin": "gold.parcel_characteristic"
       },
       "columns": [
         {
@@ -6726,18 +6727,107 @@
         "unit": "derived"
       }
     },
+    "gold.parcel_characteristic": {
+      "table_name": "gold.parcel_characteristic",
+      "physical_format": "Parquet",
+      "serving_role": "Projection",
+      "current_row_predicate": null,
+      "current_row_latest": {
+        "key": [
+          "pnu"
+        ],
+        "newest_first": [
+          "version_seq"
+        ],
+        "removal_column": "row_state",
+        "keep_ties": false
+      },
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "row_versions": {
+        "kind": "latest_per_key",
+        "replaces": "gold.parcel_characteristics"
+      },
+      "columns": [
+        {
+          "name": "pnu",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "characteristics_json",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "attached_via",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "row_digest",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "source_snapshot_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "published_at_utc",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "version_seq",
+          "logical_type": "long",
+          "required": true
+        },
+        {
+          "name": "row_state",
+          "logical_type": "string",
+          "required": false
+        }
+      ],
+      "partition_spec": [
+        "truncate(2, pnu)"
+      ],
+      "sort_order": [
+        "pnu"
+      ],
+      "write_distribution": "range",
+      "quality_gates": [
+        "append_only",
+        "(pnu, version_seq) unique",
+        "of the current rows: one row per pnu",
+        "of the current rows: pnu matches the cadastral grammar",
+        "of the current rows: every row has its section",
+        "of the current rows: row_digest contains content only",
+        "of the current rows: published_at_utc is present"
+      ],
+      "load": {
+        "unit": "derived"
+      }
+    },
     "gold.parcel_forest_ledger": {
       "table_name": "gold.parcel_forest_ledger",
       "physical_format": "Parquet",
       "serving_role": "Projection",
       "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "replaced",
+      "current_row_latest": {
         "key": [
           "pnu"
-        ]
+        ],
+        "newest_first": [
+          "version_seq"
+        ],
+        "removal_column": "row_state",
+        "keep_ties": false
+      },
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "row_versions": {
+        "kind": "latest_per_key",
+        "replaces": "gold.parcel_forest_ledger"
       },
       "columns": [
         {
@@ -6769,21 +6859,33 @@
           "name": "published_at_utc",
           "logical_type": "string",
           "required": true
+        },
+        {
+          "name": "version_seq",
+          "logical_type": "long",
+          "required": true
+        },
+        {
+          "name": "row_state",
+          "logical_type": "string",
+          "required": false
         }
       ],
       "partition_spec": [
-        "source_snapshot_id"
+        "truncate(2, pnu)"
       ],
       "sort_order": [
         "pnu"
       ],
       "write_distribution": "range",
       "quality_gates": [
-        "one row per pnu",
-        "pnu matches the cadastral grammar",
-        "every row has its section",
-        "row_digest contains content only",
-        "published_at_utc is present"
+        "append_only",
+        "(pnu, version_seq) unique",
+        "of the current rows: one row per pnu",
+        "of the current rows: pnu matches the cadastral grammar",
+        "of the current rows: every row has its section",
+        "of the current rows: row_digest contains content only",
+        "of the current rows: published_at_utc is present"
       ],
       "load": {
         "unit": "derived"
@@ -6800,7 +6902,8 @@
         "kind": "replaced",
         "key": [
           "pnu"
-        ]
+        ],
+        "twin": "gold.parcel_land_right"
       },
       "columns": [
         {
@@ -6857,18 +6960,112 @@
         "unit": "derived"
       }
     },
+    "gold.parcel_land_right": {
+      "table_name": "gold.parcel_land_right",
+      "physical_format": "Parquet",
+      "serving_role": "Projection",
+      "current_row_predicate": null,
+      "current_row_latest": {
+        "key": [
+          "pnu"
+        ],
+        "newest_first": [
+          "version_seq"
+        ],
+        "removal_column": "row_state",
+        "keep_ties": false
+      },
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "row_versions": {
+        "kind": "latest_per_key",
+        "replaces": "gold.parcel_land_rights"
+      },
+      "columns": [
+        {
+          "name": "pnu",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "land_rights_json",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "land_right_total",
+          "logical_type": "long",
+          "required": false
+        },
+        {
+          "name": "attached_via",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "row_digest",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "source_snapshot_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "published_at_utc",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "version_seq",
+          "logical_type": "long",
+          "required": true
+        },
+        {
+          "name": "row_state",
+          "logical_type": "string",
+          "required": false
+        }
+      ],
+      "partition_spec": [
+        "truncate(2, pnu)"
+      ],
+      "sort_order": [
+        "pnu"
+      ],
+      "write_distribution": "range",
+      "quality_gates": [
+        "append_only",
+        "(pnu, version_seq) unique",
+        "of the current rows: one row per pnu",
+        "of the current rows: pnu matches the cadastral grammar",
+        "of the current rows: every row has its section",
+        "of the current rows: row_digest contains content only",
+        "of the current rows: published_at_utc is present"
+      ],
+      "load": {
+        "unit": "derived"
+      }
+    },
     "gold.parcel_price": {
       "table_name": "gold.parcel_price",
       "physical_format": "Parquet",
       "serving_role": "Projection",
       "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "replaced",
+      "current_row_latest": {
         "key": [
           "pnu"
-        ]
+        ],
+        "newest_first": [
+          "version_seq"
+        ],
+        "removal_column": "row_state",
+        "keep_ties": false
+      },
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "row_versions": {
+        "kind": "latest_per_key",
+        "replaces": "gold.parcel_price"
       },
       "columns": [
         {
@@ -6900,21 +7097,33 @@
           "name": "published_at_utc",
           "logical_type": "string",
           "required": true
+        },
+        {
+          "name": "version_seq",
+          "logical_type": "long",
+          "required": true
+        },
+        {
+          "name": "row_state",
+          "logical_type": "string",
+          "required": false
         }
       ],
       "partition_spec": [
-        "source_snapshot_id"
+        "truncate(2, pnu)"
       ],
       "sort_order": [
         "pnu"
       ],
       "write_distribution": "range",
       "quality_gates": [
-        "one row per pnu",
-        "pnu matches the cadastral grammar",
-        "every row has its section",
-        "row_digest contains content only",
-        "published_at_utc is present"
+        "append_only",
+        "(pnu, version_seq) unique",
+        "of the current rows: one row per pnu",
+        "of the current rows: pnu matches the cadastral grammar",
+        "of the current rows: every row has its section",
+        "of the current rows: row_digest contains content only",
+        "of the current rows: published_at_utc is present"
       ],
       "load": {
         "unit": "derived"
@@ -6925,13 +7134,20 @@
       "physical_format": "Parquet",
       "serving_role": "Projection",
       "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "replaced",
+      "current_row_latest": {
         "key": [
           "pnu"
-        ]
+        ],
+        "newest_first": [
+          "version_seq"
+        ],
+        "removal_column": "row_state",
+        "keep_ties": false
+      },
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "row_versions": {
+        "kind": "latest_per_key",
+        "replaces": "gold.parcel_transfer_history"
       },
       "columns": [
         {
@@ -6963,21 +7179,33 @@
           "name": "published_at_utc",
           "logical_type": "string",
           "required": true
+        },
+        {
+          "name": "version_seq",
+          "logical_type": "long",
+          "required": true
+        },
+        {
+          "name": "row_state",
+          "logical_type": "string",
+          "required": false
         }
       ],
       "partition_spec": [
-        "source_snapshot_id"
+        "truncate(2, pnu)"
       ],
       "sort_order": [
         "pnu"
       ],
       "write_distribution": "range",
       "quality_gates": [
-        "one row per pnu",
-        "pnu matches the cadastral grammar",
-        "every row has its section",
-        "row_digest contains content only",
-        "published_at_utc is present"
+        "append_only",
+        "(pnu, version_seq) unique",
+        "of the current rows: one row per pnu",
+        "of the current rows: pnu matches the cadastral grammar",
+        "of the current rows: every row has its section",
+        "of the current rows: row_digest contains content only",
+        "of the current rows: published_at_utc is present"
       ],
       "load": {
         "unit": "derived"
@@ -6988,13 +7216,20 @@
       "physical_format": "Parquet",
       "serving_role": "Projection",
       "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "replaced",
+      "current_row_latest": {
         "key": [
           "pnu"
-        ]
+        ],
+        "newest_first": [
+          "version_seq"
+        ],
+        "removal_column": "row_state",
+        "keep_ties": false
+      },
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "row_versions": {
+        "kind": "latest_per_key",
+        "replaces": "gold.parcel_zoning"
       },
       "columns": [
         {
@@ -7026,21 +7261,33 @@
           "name": "published_at_utc",
           "logical_type": "string",
           "required": true
+        },
+        {
+          "name": "version_seq",
+          "logical_type": "long",
+          "required": true
+        },
+        {
+          "name": "row_state",
+          "logical_type": "string",
+          "required": false
         }
       ],
       "partition_spec": [
-        "source_snapshot_id"
+        "truncate(2, pnu)"
       ],
       "sort_order": [
         "pnu"
       ],
       "write_distribution": "range",
       "quality_gates": [
-        "one row per pnu",
-        "pnu matches the cadastral grammar",
-        "every row has its section",
-        "row_digest contains content only",
-        "published_at_utc is present"
+        "append_only",
+        "(pnu, version_seq) unique",
+        "of the current rows: one row per pnu",
+        "of the current rows: pnu matches the cadastral grammar",
+        "of the current rows: every row has its section",
+        "of the current rows: row_digest contains content only",
+        "of the current rows: published_at_utc is present"
       ],
       "load": {
         "unit": "derived"
