@@ -960,3 +960,15 @@ Dagster 는 단계가 선언한 검사 가운데 그 run 이 고른 것마다 �
   - `test_dagster_aws_freshness`: 모든 수집기는 계약 일수나 beat 로 잡히고, 적재에는 신선도 정책이 없다.
 - 고침 (2026-12-10, W134, root ADR-0647 덧붙임 2026-12-11): `served_current` 는 레인 자산마다가 아니라 by-PNU 굽기 레인
   (`run-by-pnu-bake`)에만 선언한다. 다른 레인의 run 은 이 검사를 판정할 수 없어서 매 run 판정 안 됨으로만 남았다.
+
+## 2026-12-16 덧붙임 (W121g, 코디네이터 msg_f2bdc42c1929): 표를 바꾸지 않은 run 의 계약 검사는 건너뜀
+
+W144 가 보았다: 표를 바꾸지 않은 커밋 run 에서 `contract_*` 다섯 검사가 "no table changed" 로 실패(WARN)로 기록됐다. 돌지 않은 검사가
+WARN 이면 WARN 이 아무 뜻도 없다. 위 2026-12-10(W134) 덧붙임의 계약 op 줄을 되돌린다.
+
+- 계약 op(`<job>_contract`)는 표를 바꾸지 않은 run 에서 결과를 내지 않는다. 그 op 는 typed event stream 이 아니어서 Dagster 는 빠진 검사를
+  INFO 로만 남기고(1.13.27 `compute.py`) 실패시키지 않으며, 끝난 run 의 계획된 검사를 건너뜀(`AssetCheckExecutionResolvedStatus.SKIPPED`)으로
+  읽는다. Dagster 의 기본 기능이고 새 장치는 없다.
+- 직전 평가 읽기(`latest_evaluations`)는 끝난 평가만 읽으므로 건너뛴 run 은 직전 판정을 지우지 않는다.
+- 레인 op(Pipes 로 명령을 띄우는 자산 op)는 typed event stream 이라 고른 검사마다 결과가 있어야 한다. 그래서 거기서는 W134 의 판정 안 됨이
+  그대로다(관문의 첫 판 등).

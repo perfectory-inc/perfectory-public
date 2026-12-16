@@ -208,14 +208,11 @@ class EveryCheckAnOpIsAskedForHasAResult(unittest.TestCase):
                 event.asset_check_evaluation_data
                 for event in result.all_events if event.event_type_value == "ASSET_CHECK_EVALUATION"}
 
-    def test_a_contract_run_that_changed_no_table_gives_each_check_not_judged(self):
+    def test_a_contract_run_that_changed_no_table_skips_its_checks(self):
+        # Coordinator 2026-12-16 (W144): a check that did not run because nothing changed gives no evaluation, so Dagster
+        # records it skipped and the step still succeeds; a WARN is always a finding.
         module, _, check = self.contract()
-        found = self.evaluations(module, check)
-        self.assertEqual(set(found), {(key.asset_key, key.name) for key in check.check_keys})
-        for evaluation in found.values():
-            self.assertFalse(evaluation.passed)
-            self.assertEqual(evaluation.severity, dagster.AssetCheckSeverity.WARN)
-            self.assertIn(module.alerts.NOT_JUDGED, evaluation.metadata)
+        self.assertEqual(self.evaluations(module, check), {})
 
     def test_a_contract_run_that_changed_its_tables_judges_every_check_and_a_verdict_stands(self):
         module, collect_lane, check = self.contract()

@@ -866,7 +866,7 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         self.assertEqual(module.input_rows(instance, ["silver.input_example", "silver.never_loaded"]),
                          {"silver.input_example": {"all": 3000}})
 
-    def test_a_load_that_wrote_nothing_gives_them_not_judged(self):
+    def test_a_load_that_wrote_nothing_skips_them(self):
         def never(table):
             raise AssertionError("no table changed, so nothing is judged")
 
@@ -874,7 +874,8 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         judged = self.run_load("changed", lambda table: (True, "ERROR", {}), instance)
         result = self.run_load("unchanged", never, instance)
         self.assertTrue(result.success)
-        self.assertEqual(self.evaluations(result), {check: False for check in self.evaluations(judged)})
+        self.assertTrue(self.evaluations(judged))
+        self.assertEqual(self.evaluations(result), {})
 
 
 # A fake files command under Dagster Pipes: the step names no check (no extras), and it reports one materialization
