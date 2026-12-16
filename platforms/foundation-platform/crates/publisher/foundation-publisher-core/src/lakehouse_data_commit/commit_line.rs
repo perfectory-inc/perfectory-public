@@ -10,8 +10,7 @@ use lakehouse_infrastructure::iceberg_rest_catalog::CURRENT_RECORDS_KEY;
 const CURRENT_RECORDS: &str = "current_records";
 
 /// Prints `lakehouse-commit <table>: snapshot <id> added_records=<n> current_records=<n>`, and
-/// records the table's rows for its Dagster materialization (`pipes::record`): the tables that read
-/// it compare their rows per 시도 with them, from the Dagster instance (`table_health.py`, W121g).
+/// records the table's rows for its Dagster materialization (`pipes::record`, W121g).
 pub(super) fn report(table_name: &str, snapshot: &Snapshot, added_records: u64) {
     let rows = current_records(&snapshot.summary().additional_properties);
     if let Some(rows) = rows {

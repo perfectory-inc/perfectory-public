@@ -225,7 +225,7 @@ ADR-0145)에 짝이 없는 코드 아래의 행을 센다. 하나라도 있으�
 - `table_key_unique` 는 WARN 으로 시작한다. 첫 평가들로 오늘의 동률을 본 뒤 ERROR 로 올린다(관문 목록의 `severity` 한 줄).
 - `table_rows_by_sido` 의 2%·100행은 측정 없이 정했다. 첫 몇 주의 평가로 다시 읽는다(이유는 관문 목록에 있다).
 
-## 덧붙임 2026-12-16: 시도별 행 수를 입력과도 견준다 — 입력의 행 수는 Dagster 인스턴스에서 (W121g, 코디네이터 msg_82323774ebb0)
+## 덧붙임 2026-12-16: 시도별 행 수를 입력과도 견준다 — 입력의 행 수는 Dagster 인스턴스에서 (W121g, 코디네이터 msg_82323774ebb0) — 아래 덧붙임 (3) 이 지웠다
 
 **결정.**
 - 공용 데이터 커밋(`lakehouse_data_commit`, #2441 의 `lakehouse-commit` 줄)이 커밋한 표의 `current_records`·`snapshot_id` 를 `pipes::record` 로 남긴다. run 의 결과(`pipes::outcome`)가 그 표의 Dagster 실체화 metadata 에 싣는다. 한 run 이 같은 표에 두 번 커밋하면 마지막 커밋의 값이다.
@@ -248,3 +248,9 @@ ADR-0145)에 짝이 없는 코드 아래의 행을 센다. 하나라도 있으�
 - 직전 평가보다 공유 키가 늘었으면(깨끗했던 표는 0 에서) ERROR: 막는다.
 - 이미 있던 공유 키(첫 평가에서부터, 또는 그 뒤로 늘지 않음)는 WARN: 보이되 읽는 쪽을 멈추지 않는다.
 - 표 목록을 두지 않는다. "첫 판정이 깨끗한 곳에서 ERROR" 를 판정 자체로 한다.
+
+## 덧붙임 2026-12-16 (3): 입력 비교(`input_ratio_drop` 2%)를 지운다 (W121g, 코디네이터 msg_a9472d35b2dc·msg_97e3e607534d)
+
+**이유.** 사장 규칙: 손으로 정한 숫자도, 예외도 없다. 게다가 레인 선언의 "읽는 표"는 대부분 `legal_dong_code`·`legal_dong_code_change`·`sigungu_crosswalk` 같은 참조표라(Silver 레인 33개 전부), 그 행 수와의 비율은 적재가 입력을 따랐는지 말해 주지 않았다.
+
+**결정.** `input_of`·`ratios`·`input_verdict`, 관문의 `input_ratio_drop`, Dagster 인스턴스에서 입력 행 수를 읽던 `definitions.input_rows` 를 지운다. `contract_rows_by_sido` 는 직전 평가와의 시도별 견줌만 한다. 그 자리는 정확한 회계가 채운다: 공용 커밋(`DataAppend`)이 시도별 입력 행과 사유별로 버린 행을 반드시 받고, 실체화 metadata 에 남기며, 입력 − 버림 ≠ 출력이면 검사가 실패한다(문턱 없음, 집계 레인은 키로). 모든 길을 채운 뒤 한 번에 병합한다. `current_records`(`pipes::record`)는 남긴다.
