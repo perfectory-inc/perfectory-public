@@ -146,6 +146,9 @@ groups = {group["name"]: group["path"] for group in load("config/runtime-secrets
 listing = load("orchestration/jobs.v1.json")
 jobs = listing["jobs"]
 lanes = r2.get("by_pnu_lanes", {})
+# The tables in the Lakekeeper catalog, which AWS lanes build and the host has no route to (root ADR-0635;
+# the land sections' versions tables, root ADR-0193 addendum 2026-12-16): the host cuts none of their lanes over.
+built_on_aws = set(load("config/lakekeeper-declaration.v1.json")["tables"])
 
 def block(lane):
     """The lane's gateway block and capabilities path: its own entry, or (root ADR-0193 §4) its
@@ -185,6 +188,10 @@ for lane in chosen:
     versions_job = by_service.get(f"foundation-gold-versions@{lane}.service")
     if table is None and versions_job is not None and platform_contracts.replaced_of(entry["gold_table"]) is not None:
         table = {"unit": versions_job["systemd_service"]}
+    if table is None and entry["gold_table"] in built_on_aws:
+        if listed:
+            continue
+        sys.exit(f"{lane}: its Gold {entry['gold_table']} is built on AWS; the host does not cut its lane over")
     if table is None:
         sys.exit(f"{lane}: its Gold {entry['gold_table']} is not a table of gold-panel-rebuild.contract.json"
                  " nor one a foundation-gold-versions unit builds")

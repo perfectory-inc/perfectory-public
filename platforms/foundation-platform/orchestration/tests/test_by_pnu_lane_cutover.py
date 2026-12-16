@@ -30,6 +30,16 @@ JOBS = moved_off.switched_on_again(
     json.loads((PLATFORM / "orchestration/jobs.v1.json").read_text(encoding="utf-8")))["jobs"]
 
 
+
+def host_cut_lanes():
+    """The lanes the host cuts over: not one whose Gold is in the Lakekeeper catalog with no host build of it, which
+    an AWS lane builds (root ADR-0193 addendum 2026-12-16)."""
+    lakekeeper = set(json.loads((PLATFORM / "config/lakekeeper-declaration.v1.json").read_text(encoding="utf-8"))["tables"])
+    services = {job["systemd_service"] for job in JOBS}
+    return [lane for lane in CONTRACT["by_pnu_lanes"] if by_pnu_kinds.lane_fields(lane)["gold_table"] not in lakekeeper
+            or f"foundation-gold-versions@{lane}.service" in services]
+
+
 def at(hour, minute=0):
     return str(int(datetime.datetime(2026, 10, 13, hour, minute, tzinfo=datetime.timezone.utc).timestamp()))
 
@@ -357,17 +367,19 @@ class LaneCutover(OperatorHarness):
                 return f"foundation-gold-versions@{lane}.service"
             return f"foundation-gold-lane-rebuild@{table['unit']}.service"
 
-        held = {lane for lane in CONTRACT["by_pnu_lanes"] if own_gold(lane) in off}
+        host = host_cut_lanes()
+        held = {lane for lane in CONTRACT["by_pnu_lanes"] if own_gold(lane) in off or lane not in host}
+        self.assertIn("parcel-zoning", held)
         self.assertIn("parcel-regulation-zones", held)
         # parcel-nearby's Gold build moved to AWS with its bake (root ADR-0635 2026-12-10 addendum): its host job is off.
         self.assertIn("parcel-nearby", held)
         result, _ = self.runner("lanes", "--pending")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.split(), [lane for lane in CONTRACT["by_pnu_lanes"] if lane not in held])
-        self.mark_cut_over(LANE, "parcel-zoning")
+        self.mark_cut_over(LANE)
         result, calls = self.runner("lanes", "--pending")
         self.assertEqual(result.stdout.split(), [lane for lane in CONTRACT["by_pnu_lanes"]
-                                                 if lane not in (LANE, "parcel-zoning") and lane not in held])
+                                                 if lane != LANE and lane not in held])
         self.assertFalse([call for call in calls if call["tool"] in ("systemd-run", "curl")])
 
     def test_the_pending_lanes_say_whether_their_gold_step_takes_the_rebuild_lock(self):
@@ -590,14 +602,15 @@ class LaneCutover(OperatorHarness):
         # `lanes` is every lane of the contract, a cut-over one left out.
         result, _ = self.run_operator("lanes", "cutover", "1", "--dry-run", FOUNDATION_CUTOVER_NOW=NIGHT)
         self.assertEqual(result.returncode, 0, result.stderr)
-        for lane in CONTRACT["by_pnu_lanes"]:
+        for lane in host_cut_lanes():
             self.assertIn(f"dry run {lane} gold:", result.stderr)
+        self.assertNotIn("dry run parcel-zoning gold:", result.stderr)
         self.mark_cut_over(LANE)
         result, _ = self.run_operator("lanes", "cutover", "1", "--dry-run", FOUNDATION_CUTOVER_NOW=NIGHT)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn(f"dry run {LANE} gold:", result.stderr)
         # The kinds share one monitor file: one kind's line there leaves the others to cut over.
-        kinds = list(by_pnu_kinds.kinds())
+        kinds = [lane for lane in by_pnu_kinds.kinds() if lane in host_cut_lanes()]
         self.mark_cut_over(kinds[0])
         result, _ = self.run_operator("lanes", "cutover", "1", "--dry-run", FOUNDATION_CUTOVER_NOW=NIGHT)
         self.assertEqual(result.returncode, 0, result.stderr)

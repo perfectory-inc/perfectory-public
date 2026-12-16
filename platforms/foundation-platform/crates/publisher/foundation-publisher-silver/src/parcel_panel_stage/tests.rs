@@ -9,8 +9,8 @@ use serde_json::{json, Value};
 use super::*;
 use crate::kind_versions_stage::{ensure_no_commit_tables, read_for_test, KindVersionsStage};
 
-pub(crate) const EDITION: &str = "synthetic__parcel-209906";
-pub(crate) const P1: &str = "9999910100100010000";
+pub const EDITION: &str = "synthetic__parcel-209906";
+pub const P1: &str = "9999910100100010000";
 const P2: &str = "9999910100100020000";
 /// The served parcel the code change table renumbers `9999910200…` into.
 const P3: &str = "9999910300100010000";
@@ -19,7 +19,7 @@ const P4: &str = "9999910100100040000";
 const UNSERVED: &str = "9999910100100030000";
 
 /// Every input of the panel, as local tables (`Source::Local`), with `extra` statements after.
-pub(crate) fn load(connection: &Connection, extra: &str) -> anyhow::Result<()> {
+pub fn load(connection: &Connection, extra: &str) -> anyhow::Result<()> {
     connection.execute_batch(&format!(
         r"
 CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, source_snapshot_id VARCHAR,
@@ -109,7 +109,7 @@ CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place
 }
 
 /// The built rows as (pnu, every content column parsed when it is a document).
-pub(crate) fn built(connection: &Connection) -> anyhow::Result<BTreeMap<String, Value>> {
+pub fn built(connection: &Connection) -> anyhow::Result<BTreeMap<String, Value>> {
     let rows: Vec<(String, String)> = connection
         .prepare("SELECT pnu, to_json(b)::VARCHAR FROM built b ORDER BY pnu")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -129,7 +129,7 @@ pub(crate) fn built(connection: &Connection) -> anyhow::Result<BTreeMap<String, 
         .collect()
 }
 
-pub(crate) fn build_all(connection: &Connection) -> anyhow::Result<BTreeMap<String, Value>> {
+pub fn build_all(connection: &Connection) -> anyhow::Result<BTreeMap<String, Value>> {
     let read = read_for_test(&PANEL, connection, EDITION, "")?;
     assert_eq!(read.served_parcels, 4);
     PANEL.build(
