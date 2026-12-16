@@ -34,6 +34,7 @@ use lakehouse_domain::{LakehouseRowVersions, GOLD_PARCEL_PANEL};
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE, PARCEL_SOURCE,
+    PLACE_IDS,
 };
 use crate::land_section_stage::{
     drop_views, fills, land_section_row_sets, prepare_zone_anchors, validate,
@@ -108,8 +109,9 @@ documents AS ( \
     coalesce(rights_doc.land_rights_json, '[]') AS land_rights_json, \
     CAST(coalesce(rights_doc.land_right_total, 0) AS BIGINT) AS land_right_total, \
     CAST(NULL AS VARCHAR) AS lineage_json, CAST(NULL AS VARCHAR) AS attached_via_json, \
-    names.legal_dong_json \
+    names.legal_dong_json, places.place_id \
   FROM served_doc s \
+  LEFT JOIN @place_ids@ places ON places.pnu = s.pnu \
   LEFT JOIN zonings_doc USING (pnu) LEFT JOIN price_doc USING (pnu) \
   LEFT JOIN characteristics_doc USING (pnu) LEFT JOIN forest_doc USING (pnu) \
   LEFT JOIN transfer_doc USING (pnu) LEFT JOIN rights_doc USING (pnu) \
@@ -217,6 +219,10 @@ impl KindVersionsStage for ParcelPanel {
         land_section_row_sets()
     }
 
+    fn carries_place_id(&self) -> bool {
+        true
+    }
+
     fn prepare(
         &self,
         connection: &Connection,
@@ -315,6 +321,7 @@ impl KindVersionsStage for ParcelPanel {
         values.extend([
             ("columns", columns.as_str()),
             ("digest", digest.as_str()),
+            ("place_ids", PLACE_IDS),
             ("source_snapshot_id", source_snapshot_id),
             ("published_at_utc", published_at_utc),
         ]);

@@ -20,6 +20,7 @@ const OLDER: &str = "price:1|exclusive:2|vintage:209909";
 fn load(connection: &Connection, prices: &str) -> anyhow::Result<()> {
     connection.execute_batch(&format!(
         r"
+CREATE OR REPLACE TABLE place_ids (pnu VARCHAR, place_id VARCHAR);
 CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB,
   source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP);
 INSERT INTO silver_parcel_boundary VALUES
@@ -263,7 +264,8 @@ fn every_content_column_moves_the_row_digest() -> anyhow::Result<()> {
                CAST({units} AS BIGINT) AS price_won, '{pnu}' AS pnu, '{building}' AS building_id, \
                'unit' AS unit_id; \
              CREATE OR REPLACE TABLE built (pnu VARCHAR, building_id VARCHAR, units_json VARCHAR, \
-               row_digest VARCHAR, source_snapshot_id VARCHAR, published_at_utc VARCHAR);"
+               place_id VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
+               published_at_utc VARCHAR);"
         ))?;
         build(&connection, "999990000000000001", "2099-03-01T00:00:00Z")?;
         Ok(connection.query_row("SELECT row_digest FROM built", [], |row| row.get(0))?)

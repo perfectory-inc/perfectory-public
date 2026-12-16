@@ -41,7 +41,7 @@ use crate::building_unit_placement::{
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, spool_by_sido, KindVersionsStage, NationalCheck, RowSet,
-    CODE_CHANGE_SOURCE, PARCEL_SOURCE,
+    CODE_CHANGE_SOURCE, PARCEL_SOURCE, PLACE_IDS,
 };
 use crate::parcel_nearby_stage::Source;
 use crate::unit_price_stage::{
@@ -237,7 +237,8 @@ const EMPTY_TABLES: [(&str, &str); 5] = [
 
 /// `built`: the content columns of `gold.building_panel` and its digest.
 const BUILT_TABLE: &str = "CREATE OR REPLACE TABLE built (pnu VARCHAR, buildings_json VARCHAR, \
-    unlinked_units_json VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, published_at_utc VARCHAR);";
+    unlinked_units_json VARCHAR, place_id VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
+    published_at_utc VARCHAR);";
 
 /// One unit as the Spark job nests it, its fields in its order.
 const UNIT_OBJECT: &str = "{'dong_name': dong_name, 'ho_name': ho_name, 'id': id, 'parcel_id': parcel_id, \
@@ -285,11 +286,12 @@ buildings AS ( \
 keys AS (SELECT pnu FROM profile_buildings UNION SELECT pnu FROM profile_unit_pnus), \
 docs AS ( \
   SELECT k.pnu, coalesce(b.buildings, '[]'::JSON)::VARCHAR AS buildings_json, \
-    coalesce(n.unlinked_units, '[]'::JSON)::VARCHAR AS unlinked_units_json \
-  FROM keys k LEFT JOIN buildings b USING (pnu) LEFT JOIN unlinked n USING (pnu)) \
-SELECT pnu, buildings_json, unlinked_units_json, \
+    coalesce(n.unlinked_units, '[]'::JSON)::VARCHAR AS unlinked_units_json, places.place_id \
+  FROM keys k LEFT JOIN buildings b USING (pnu) LEFT JOIN unlinked n USING (pnu) \
+  LEFT JOIN @place_ids@ places ON places.pnu = k.pnu) \
+SELECT pnu, buildings_json, unlinked_units_json, place_id, \
   sha256(to_json({'pnu': pnu, 'buildings_json': buildings_json, \
-    'unlinked_units_json': unlinked_units_json})::VARCHAR) AS row_digest, \
+    'unlinked_units_json': unlinked_units_json, 'place_id': place_id})::VARCHAR) AS row_digest, \
   '@source_snapshot_id@' AS source_snapshot_id, '@published_at_utc@' AS published_at_utc \
 FROM docs";
 
@@ -685,6 +687,7 @@ pub fn build(
         DOCUMENT_SQL,
         &[
             ("unit", UNIT_OBJECT),
+            ("place_ids", PLACE_IDS),
             ("source_snapshot_id", source_snapshot_id),
             ("published_at_utc", published_at_utc),
         ],
@@ -792,6 +795,10 @@ impl KindVersionsStage for BuildingProfile {
                 "a unit no evidenced link places is served under its own PNU, unlinked",
             ),
         ]
+    }
+
+    fn carries_place_id(&self) -> bool {
+        true
     }
 
     fn create_built(&self, connection: &Connection) -> anyhow::Result<()> {

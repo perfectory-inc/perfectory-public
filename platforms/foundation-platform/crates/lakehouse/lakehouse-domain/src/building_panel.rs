@@ -20,6 +20,14 @@ const COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: true,
     },
+    // The building's parcel's place, decided once at the build by the one resolver
+    // (`place_id_join`, root ADR-0646 step 2): the by-PNU bake keys its packs by it (ADR-0646 PR 6).
+    // Null for a PNU the bridge does not place.
+    LakehouseColumn {
+        name: "place_id",
+        logical_type: "string",
+        required: false,
+    },
     LakehouseColumn {
         name: "row_digest",
         logical_type: "string",

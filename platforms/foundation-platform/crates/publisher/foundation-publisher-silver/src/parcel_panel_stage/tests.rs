@@ -22,6 +22,7 @@ const UNSERVED: &str = "9999910100100030000";
 pub fn load(connection: &Connection, extra: &str) -> anyhow::Result<()> {
     connection.execute_batch(&format!(
         r"
+CREATE OR REPLACE TABLE place_ids (pnu VARCHAR, place_id VARCHAR);
 CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, source_snapshot_id VARCHAR,
   valid_to_utc TIMESTAMP);
 INSERT INTO silver_parcel_boundary VALUES ('{P1}', NULL, '{EDITION}', NULL), ('{P2}', NULL, '{EDITION}', NULL),

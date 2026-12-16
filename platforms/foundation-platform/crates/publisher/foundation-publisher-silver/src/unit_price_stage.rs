@@ -41,7 +41,7 @@ use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::kind_versions_stage::{
     current_rows_query, elapsed, fill, is_plain, renumbering_join, served_pnu, spool_by_sido,
     BatchInput, KindVersionsStage, NationalCheck, ResultCheck, RowSet, CODE_CHANGE_SOURCE,
-    PARCEL_SOURCE,
+    PARCEL_SOURCE, PLACE_IDS,
 };
 use crate::parcel_nearby_stage::Source;
 
@@ -85,7 +85,8 @@ FROM (SELECT * REPLACE (trim(pnu, ' ') AS pnu) FROM (@rows@)) t @join@;";
 
 /// `built`: the content columns of `gold.unit_price` and its digest.
 const BUILT_TABLE: &str = "CREATE OR REPLACE TABLE built (pnu VARCHAR, building_id VARCHAR, \
-    units_json VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, published_at_utc VARCHAR);";
+    units_json VARCHAR, place_id VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
+    published_at_utc VARCHAR);";
 
 /// The titles as the placement reads them: key, PNU and catalog id.
 const TITLES_SQL: &str = "\
@@ -126,10 +127,11 @@ rows AS ( \
   SELECT pnu, building_id, to_json(list({'id': unit_id, 'official_price_history': history} \
     ORDER BY unit_id))::VARCHAR AS units_json \
   FROM histories GROUP BY pnu, building_id) \
-SELECT pnu, building_id, units_json, \
-  sha256(to_json({'pnu': pnu, 'building_id': building_id, 'units_json': units_json})::VARCHAR) AS row_digest, \
+SELECT r.pnu, r.building_id, r.units_json, places.place_id, \
+  sha256(to_json({'pnu': r.pnu, 'building_id': r.building_id, 'units_json': r.units_json, \
+    'place_id': places.place_id})::VARCHAR) AS row_digest, \
   '@source_snapshot_id@' AS source_snapshot_id, '@published_at_utc@' AS published_at_utc \
-FROM rows";
+FROM rows r LEFT JOIN @place_ids@ places ON places.pnu = r.pnu";
 
 /// A built row that names no building or holds no priced unit.
 const UNPRICED_ROW: &str = "building_id IS NULL OR units_json = '[]'";
@@ -345,6 +347,7 @@ pub fn build(
     connection.execute_batch(&fill(
         DOCUMENT_SQL,
         &[
+            ("place_ids", PLACE_IDS),
             ("source_snapshot_id", source_snapshot_id),
             ("published_at_utc", published_at_utc),
         ],
@@ -552,6 +555,10 @@ impl KindVersionsStage for UnitPrice {
             property: PRICE_BATCH_PROPERTY,
             choose: newest_composition,
         })
+    }
+
+    fn carries_place_id(&self) -> bool {
+        true
     }
 
     fn create_built(&self, connection: &Connection) -> anyhow::Result<()> {
