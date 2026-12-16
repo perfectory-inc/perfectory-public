@@ -65,7 +65,13 @@ fn staged_items(
     };
     let mut source = RtMolitSource::compiled()?;
     source.max_rejected_share = max_rejected_share;
-    let staged = stage_export(&stage, contract(TABLE)?, &object, 0, (&source, INGESTED))?;
+    let staged = stage_export(
+        &stage,
+        contract(TABLE.as_str())?,
+        &object,
+        0,
+        (&source, INGESTED),
+    )?;
     Ok((directory, stage, staged, object))
 }
 
@@ -155,7 +161,7 @@ fn a_lot_is_placed_on_a_served_parcel_and_the_month_is_compared_with_itself() ->
         .map(|jibun| item(jibun, "합성면 가상리"))
         .collect();
     let (_directory, stage, _, object) = staged_items(&items, 1.0)?;
-    let table = contract(TABLE)?;
+    let table = contract(TABLE.as_str())?;
     // The served edition holds two of the lots the object names.
     stage.connection().execute_batch(&format!(
         "CREATE TABLE served (pnu VARCHAR, source_snapshot_id VARCHAR, valid_to_utc TIMESTAMPTZ); \
@@ -166,7 +172,7 @@ fn a_lot_is_placed_on_a_served_parcel_and_the_month_is_compared_with_itself() ->
         &stage,
         "served",
         "edition-a",
-        contract(crate::place_identity_stage::PARCEL_TABLE)?,
+        contract(crate::place_identity_stage::PARCEL_TABLE.as_str())?,
         1,
     )?;
     // Four distinct lots have a source PNU; no code changed, so each is asked under itself.
@@ -250,7 +256,7 @@ fn an_object_with_too_many_rejected_lines_stages_no_row_and_a_marker() -> anyhow
         staged.quarantined
     );
     assert!(staged.rejected_reasons.contains("export_quarantined"));
-    let rejected = contract(REJECTED_TABLE)?;
+    let rejected = contract(REJECTED_TABLE.as_str())?;
     let checks = silver_changes::result_checks(&stage, rejected, "rt_rejected_0")?;
     assert_eq!(
         (checks.rows, checks.duplicate_keys, checks.missing_required),

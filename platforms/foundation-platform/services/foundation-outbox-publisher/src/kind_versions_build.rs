@@ -225,11 +225,11 @@ async fn run_by_sido(
     stage: &'static (dyn KindVersionsStage + Sync),
     per_sido_commits: bool,
 ) -> anyhow::Result<()> {
-    let table = kind.table;
+    let table = foundation_publisher_core::lakehouse_catalog::contract_table(kind.table)?;
     let started = Instant::now();
     let summary_path = settings::required(SUMMARY_ENV)?;
     let published_at_utc = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
-    let versions_contract = contract(table)?;
+    let versions_contract = contract(table.as_str())?;
     let content_columns = content_columns(versions_contract);
     // The kind line's `place_identity` gave the table its place id; the stage must carry it.
     ensure!(
@@ -415,7 +415,9 @@ async fn run_by_sido(
     let ingest_log = match &batch_input {
         Some(batch) => Some(
             catalog
-                .load_ingest_commit_log(batch.input)
+                .load_ingest_commit_log(
+                    foundation_publisher_core::lakehouse_catalog::contract_table(batch.input)?,
+                )
                 .await?
                 .with_context(|| format!("{} does not exist", batch.input))?,
         ),
@@ -426,7 +428,7 @@ async fn run_by_sido(
     // table while this one shadows it, this one once the lane took it over.
     let document_rules = match DocumentRules::load(kind.replaced).await? {
         Ok(rules) => Ok(rules),
-        Err(_) => DocumentRules::load(table).await?,
+        Err(_) => DocumentRules::load(table.as_str()).await?,
     };
     let read = if rehearsal.is_some() {
         LakehouseRead::with_catalog(&catalog_config)?
@@ -530,14 +532,14 @@ async fn run_by_sido(
     // A 시도 the head holds and the served edition no longer does (a merged 시도) is diffed too: its
     // keys get removal markers.
     if let Some(head) = head {
-        sidos.extend(head_sidos(connection, table, head)?);
+        sidos.extend(head_sidos(connection, table.as_str(), head)?);
     }
     if per_sido_commits {
         states.owed.clone_from(&sidos);
     }
     // Every row's `source_snapshot_id`: the served parcels' pin, or a batch read's, whose rows they
     // are.
-    let stamp_input = batch_input.map_or(PARCEL_SOURCE, |batch| batch.input);
+    let stamp_input = batch_input.map_or(PARCEL_SOURCE.as_str(), |batch| batch.input);
     let source_snapshot = pins
         .get(stamp_input)
         .with_context(|| format!("{stamp_input} is not pinned"))?
@@ -726,19 +728,20 @@ async fn run_by_sido(
             let mut refused = run_result_checks(
                 &stage.result_checks(),
                 connection,
-                (table, sido),
+                (table.as_str(), sido),
                 &sido_diff,
                 &declared,
                 &mut checks,
             )?;
             if let Ok(rules) = &document_rules {
-                let found = rules.changed_documents_hold_their_schema(connection, table)?;
+                let found =
+                    rules.changed_documents_hold_their_schema(connection, table.as_str())?;
                 let result = json!({
                     "table": table, "sido": sido, "check": DOCUMENTS_CHECK,
                     "breaches": found.refused, "rendered": found.rendered,
                     "samples": found.samples, "blocking": true, "passed": found.refused == 0,
                 });
-                report(table, &declared, &result)?;
+                report(table.as_str(), &declared, &result)?;
                 checks.push(result);
                 if found.refused != 0 {
                     refused.push(DOCUMENTS_CHECK);
@@ -751,7 +754,7 @@ async fn run_by_sido(
                     refused.join(", ")
                 );
                 ensure!(per_sido_commits && rehearsal.is_none(), "{why}");
-                held.push(hold(table, sido, why));
+                held.push(hold(table.as_str(), sido, why));
                 continue;
             }
             let at = Instant::now();
@@ -825,14 +828,14 @@ async fn run_by_sido(
             rows_after,
         ) {
             if let Verdict::Refused(why) = judge(
-                table,
+                table.as_str(),
                 Some(sido.as_str()),
                 (rows_before, rows_after, sido_diff.keys()),
                 max_loss,
                 sido_renumbered.as_ref(),
                 || Ok(explained.clone()),
             )? {
-                held.push(hold(table, sido, why));
+                held.push(hold(table.as_str(), sido, why));
                 continue;
             }
         }
@@ -931,7 +934,7 @@ async fn run_by_sido(
     run_national_checks(
         &national,
         duck.connection(),
-        (table, kind.replaced),
+        (table.as_str(), kind.replaced),
         &declared,
         &mut checks,
     )?;
@@ -1049,7 +1052,7 @@ async fn run_by_sido(
     // too: several in a row while the bake is behind must not sum past its bound unexplained
     // (root ADR-0596).
     let recorded_explanation = whole_table_bounds(
-        table,
+        table.as_str(),
         base.as_ref(),
         (current_records, diff.keys()),
         max_loss,
@@ -1177,7 +1180,9 @@ async fn host_pins(
         // build, as for an input with no snapshot.
         let not_ready = || anyhow::Error::new(versions::InputNotReady(host_versions.to_owned()));
         let history = catalog
-            .load_main_snapshot_history(host_versions)
+            .load_main_snapshot_history(
+                foundation_publisher_core::lakehouse_catalog::contract_table(host_versions)?,
+            )
             .await?
             .ok_or_else(not_ready)?;
         let base = versions::base(&history)?.ok_or_else(not_ready)?;

@@ -30,7 +30,8 @@ use crate::place_id_join::BRIDGE_SOURCE;
 use crate::record_kind_stage::text;
 
 /// The registered-factory Silver.
-pub const FACTORY_SOURCE: &str = "silver.registered_factory";
+pub const FACTORY_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_REGISTERED_FACTORY.table_name;
 /// The record's fields, in the document's order (`RECORD_FIELDS`).
 pub const RECORD_FIELDS: [&str; 3] = ["company_name", "complex_name", "products"];
 /// Factories a document holds at most.
@@ -104,10 +105,10 @@ impl KindVersionsStage for FactoryKind {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![
-            PARCEL_SOURCE,
-            FACTORY_SOURCE,
-            CODE_CHANGE_SOURCE,
-            BRIDGE_SOURCE,
+            PARCEL_SOURCE.as_str(),
+            FACTORY_SOURCE.as_str(),
+            CODE_CHANGE_SOURCE.as_str(),
+            BRIDGE_SOURCE.as_str(),
         ]
     }
 
@@ -116,7 +117,7 @@ impl KindVersionsStage for FactoryKind {
         // factory listed twice (its own 순번) is one factory.
         vec![RowSet {
             name: "rows",
-            source: FACTORY_SOURCE,
+            source: FACTORY_SOURCE.as_str(),
             pnu: "pnu",
             reads: RECORD_FIELDS.to_vec(),
             columns: RECORD_FIELDS

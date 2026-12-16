@@ -62,9 +62,9 @@ use crate::media_store::MediaStore;
 use crate::public_data_control_support::write_json_file;
 use foundation_shared_kernel::settings;
 
-/// `infra/lakehouse/contracts/courtauction-go-kr.contract.json`, as compiled in.
-pub(crate) const CONTRACT_JSON: &str =
-    include_str!("../../../infra/lakehouse/contracts/courtauction-go-kr.contract.json");
+// The contract lives with the load, outside this module's unix-only browser gate, so a non-unix check of the
+// crate still resolves every path and reaches type checking.
+pub(crate) use crate::courtauction_silver_load::CONTRACT_JSON;
 const PROVIDER: &str = "courtauction.go.kr";
 const PREFIX: &str = "FOUNDATION_PLATFORM_COURT_AUCTION";
 const MANIFEST_SCHEMA: &str = "foundation-platform.courtauction_go_kr_collect.v2";
@@ -893,7 +893,7 @@ pub(crate) async fn head_rows(
     let Some(head) = settings
         .rest_catalog()
         .await?
-        .load_current_snapshot_manifest_list(named)
+        .load_current_snapshot_manifest_list(contract.table_name)
         .await
         .with_context(|| format!("failed to resolve {named}"))?
     else {
@@ -930,7 +930,9 @@ async fn waiting_on_lakekeeper(contract: &SourceContract) -> anyhow::Result<Opti
         &reports.reads_from,
     ] {
         let head = catalog
-            .load_current_snapshot_manifest_list(table)
+            .load_current_snapshot_manifest_list(
+                foundation_publisher_core::lakehouse_catalog::contract_table(table)?,
+            )
             .await
             .with_context(|| format!("failed to resolve {table}"))?;
         if head.is_none() {

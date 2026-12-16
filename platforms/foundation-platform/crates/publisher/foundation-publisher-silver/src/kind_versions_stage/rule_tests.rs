@@ -57,6 +57,6 @@ fn a_key_read_twice_is_refused_and_a_pinned_edition_table_is_not_a_row_set() -> 
     assert_eq!(found_and_allowed(&rule, "('k1'), ('k1')")?, (2, 1));
     assert_eq!(found_and_allowed(&rule, "('k1'), ('k2')")?, (2, 2));
     // The parcels are read by the edition the caller names, never as a row set's newest.
-    assert!(CurrentRule::of(contract(PARCEL_SOURCE)?).is_err());
+    assert!(CurrentRule::of(contract(PARCEL_SOURCE.as_str())?).is_err());
     Ok(())
 }

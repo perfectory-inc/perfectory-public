@@ -27,15 +27,18 @@ use crate::{
 };
 
 /// The tables a pair's inputs are pinned on, as the pins name them.
-pub const BOUNDARIES_TABLE: &str = "silver.parcel_boundary";
+pub const BOUNDARIES_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_PARCEL_BOUNDARIES.table_name;
 /// The code change table.
-pub const CODE_CHANGE_TABLE: &str = "silver.legal_dong_code_change";
+pub const CODE_CHANGE_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
 /// The relation lines of the land movement history (root ADR-0645 §2).
 pub const RELATION_TABLE: &str = lakehouse_domain::SILVER_LAND_TRANSFER_RELATION
     .table_name
     .as_str();
 /// The provider's official old -> new PNU records (`VWorld` 30527).
-pub const NUMBER_CHANGE_TABLE: &str = "silver.parcel_number_change_history";
+pub const NUMBER_CHANGE_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_PARCEL_NUMBER_CHANGE_HISTORY.table_name;
 
 /// One edition of the source contract, as the lineage reads it.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -170,7 +173,7 @@ pub fn sido_of_edition(
             "SELECT DISTINCT substr(pnu, 1, 2) FROM {} \
              WHERE source_snapshot_id = '{snapshot_id}' AND pnu IS NOT NULL",
             crate::duckdb_parquet_stage::table_at(
-                BOUNDARIES_TABLE,
+                BOUNDARIES_TABLE.as_str(),
                 lakehouse_infrastructure::SnapshotPin::head(pins.boundaries)
             )?
         ))?
@@ -195,7 +198,7 @@ pub fn superseded_since(
         "SELECT max(recorded_at_utc) FROM {} \
          WHERE kind = 'supersession' AND {}",
         crate::duckdb_parquet_stage::table_at(
-            CODE_CHANGE_TABLE,
+            CODE_CHANGE_TABLE.as_str(),
             lakehouse_infrastructure::SnapshotPin::head(pins.code_changes)
         )?,
         in_sido("old_code", from_sido)?
@@ -231,7 +234,7 @@ pub fn number_changes_since(
          WHERE NOT is_dong_level AND coalesce(quarantine_reason, '') = '' \
          {since}AND changed_on < DATE '{}' AND {}",
         crate::duckdb_parquet_stage::table_at(
-            NUMBER_CHANGE_TABLE,
+            NUMBER_CHANGE_TABLE.as_str(),
             lakehouse_infrastructure::SnapshotPin::head(pins.number_changes)
         )?,
         group.to_date,
@@ -313,11 +316,11 @@ pub fn methods_reaching(
         )?,
     )?;
     let code_changes = crate::duckdb_parquet_stage::table_at(
-        CODE_CHANGE_TABLE,
+        CODE_CHANGE_TABLE.as_str(),
         lakehouse_infrastructure::SnapshotPin::head(pins.code_changes),
     )?;
     let number_changes = crate::duckdb_parquet_stage::table_at(
-        NUMBER_CHANGE_TABLE,
+        NUMBER_CHANGE_TABLE.as_str(),
         lakehouse_infrastructure::SnapshotPin::head(pins.number_changes),
     )?;
     methods_reaching_in(

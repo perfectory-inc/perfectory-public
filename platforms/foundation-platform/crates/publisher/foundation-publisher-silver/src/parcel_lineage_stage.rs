@@ -32,10 +32,12 @@ use crate::duckdb_parquet_stage::DuckDbParquetStage;
 pub const CODE_VERSION: &str = "1";
 
 /// The table the derivation appends to.
-pub const LINEAGE_TABLE: &str = "silver.parcel_lineage";
+pub const LINEAGE_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_PARCEL_LINEAGE.table_name;
 /// The marker each derivation leaves per bundle: which run its readers read (root ADR-0645,
 /// 2026-12-09 addendum).
-pub const LINEAGE_RUN_TABLE: &str = "silver.parcel_lineage_run";
+pub const LINEAGE_RUN_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_PARCEL_LINEAGE_RUN.table_name;
 /// The rules a row was derived under; a group is derived once per pair, group and rules version.
 ///
 /// v2 (2026-11-25): the `VWorld` 30527 records are official links (root ADR-0113 §4).

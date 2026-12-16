@@ -49,15 +49,20 @@ const NEAREST_SQL: &str = include_str!("parcel_nearby_stage/nearest.sql");
 const DOCUMENT_SQL: &str = include_str!("parcel_nearby_stage/document.sql");
 
 /// The served parcels.
-pub const PARCEL_SOURCE: &str = "silver.parcel_boundary";
+pub const PARCEL_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_PARCEL_BOUNDARIES.table_name;
 /// The 상가(상권) stores.
-pub const STORE_SOURCE: &str = "silver.commercial_district";
+pub const STORE_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_COMMERCIAL_DISTRICT.table_name;
 /// The 대학, placed at the centroid of the parcel their address resolved to.
-pub const UNIVERSITY_SOURCE: &str = "silver.university";
+pub const UNIVERSITY_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_UNIVERSITY.table_name;
 /// The 고속도로 출입시설, placed by the 법정동 code their names resolved to.
-pub const HIGHWAY_SOURCE: &str = "silver.highway_access_point";
+pub const HIGHWAY_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_HIGHWAY_ACCESS_POINT.table_name;
 /// The code change table: a code under a reorganization is read under the served code.
-pub const CODE_CHANGE_SOURCE: &str = "silver.legal_dong_code_change";
+pub const CODE_CHANGE_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
 /// Each parcel's stable place id (root ADR-0483).
 pub use crate::place_id_join::BRIDGE_SOURCE;
 
@@ -184,14 +189,14 @@ INSERT INTO nearby_changed_points \
 /// Every input of the build, in the order the summary names them.
 #[must_use]
 pub fn inputs() -> Vec<&'static str> {
-    let mut tables = vec![PARCEL_SOURCE];
+    let mut tables = vec![PARCEL_SOURCE.as_str()];
     tables.extend(POINT_FILES.iter().map(|file| file.table));
     tables.extend([
-        UNIVERSITY_SOURCE,
-        STORE_SOURCE,
-        HIGHWAY_SOURCE,
-        CODE_CHANGE_SOURCE,
-        BRIDGE_SOURCE,
+        UNIVERSITY_SOURCE.as_str(),
+        STORE_SOURCE.as_str(),
+        HIGHWAY_SOURCE.as_str(),
+        CODE_CHANGE_SOURCE.as_str(),
+        BRIDGE_SOURCE.as_str(),
     ]);
     tables
 }
@@ -203,7 +208,11 @@ pub fn inputs() -> Vec<&'static str> {
 #[must_use]
 pub fn whole_table_inputs() -> Vec<&'static str> {
     let mut tables: Vec<&'static str> = POINT_FILES.iter().map(|file| file.table).collect();
-    tables.extend([UNIVERSITY_SOURCE, HIGHWAY_SOURCE, CODE_CHANGE_SOURCE]);
+    tables.extend([
+        UNIVERSITY_SOURCE.as_str(),
+        HIGHWAY_SOURCE.as_str(),
+        CODE_CHANGE_SOURCE.as_str(),
+    ]);
     tables
 }
 
@@ -542,11 +551,11 @@ fn read_facilities(
     current_rows(
         connection,
         source,
-        UNIVERSITY_SOURCE,
+        UNIVERSITY_SOURCE.as_str(),
         &columns,
         "current_university",
     )?;
-    read_millis.insert(UNIVERSITY_SOURCE.to_owned(), elapsed(at));
+    read_millis.insert(UNIVERSITY_SOURCE.to_string(), elapsed(at));
 
     let mut highway_columns = vec!["legal_dong_code".to_owned()];
     for (name, header) in HIGHWAY_FIELDS {
@@ -560,11 +569,11 @@ fn read_facilities(
     let rows = current_rows(
         connection,
         source,
-        HIGHWAY_SOURCE,
+        HIGHWAY_SOURCE.as_str(),
         &highway_columns,
         "current_highway",
     )?;
-    read_millis.insert(HIGHWAY_SOURCE.to_owned(), elapsed(at));
+    read_millis.insert(HIGHWAY_SOURCE.to_string(), elapsed(at));
     let record = HIGHWAY_FIELDS
         .iter()
         .map(|(name, _)| format!("'{name}': {name}"))
@@ -632,7 +641,7 @@ fn read_stores(connection: &Connection, source: &Source<'_>, suffix: &str) -> an
     let rows = current_rows(
         connection,
         source,
-        STORE_SOURCE,
+        STORE_SOURCE.as_str(),
         &store_columns,
         &format!("current_stores{suffix}"),
     )?;
@@ -941,7 +950,7 @@ impl KindVersionsStage for ParcelNearby {
             read_millis.extend(read_facilities(connection, source)?);
         }
         read_millis.insert(
-            STORE_SOURCE.to_owned(),
+            STORE_SOURCE.to_string(),
             read_stores(connection, source, suffix)?,
         );
         if !suffix.is_empty() {
@@ -964,7 +973,7 @@ impl KindVersionsStage for ParcelNearby {
             is_plain(edition),
             "the edition {edition:?} is not a plain snapshot id"
         );
-        let predicate = contract(PARCEL_SOURCE)?
+        let predicate = contract(PARCEL_SOURCE.as_str())?
             .current_row_predicate
             .context("silver.parcel_boundary names its current rows by a predicate")?;
         let at = Instant::now();
@@ -974,7 +983,7 @@ impl KindVersionsStage for ParcelNearby {
             &fill(
                 PARCEL_POINTS_SQL,
                 &[
-                    ("parcels", &source.of(PARCEL_SOURCE)?),
+                    ("parcels", &source.of(PARCEL_SOURCE.as_str())?),
                     ("edition", edition),
                     ("predicate", predicate),
                 ],
@@ -1002,7 +1011,7 @@ impl KindVersionsStage for ParcelNearby {
         if suffix.is_empty() {
             place_universities(connection, dir_text)?;
         }
-        Ok(BTreeMap::from([(PARCEL_SOURCE.to_owned(), read)]))
+        Ok(BTreeMap::from([(PARCEL_SOURCE.to_string(), read)]))
     }
 
     fn load_more(
@@ -1039,7 +1048,7 @@ impl KindVersionsStage for ParcelNearby {
 
     fn change_explanation(&self) -> Option<ChangeExplanation> {
         Some(ChangeExplanation {
-            moved: vec![STORE_SOURCE],
+            moved: vec![STORE_SOURCE.as_str()],
             setup_sql: STORE_ONLY_SETUP_SQL.to_owned(),
             gather_sql: fill(STORE_ONLY_GATHER_SQL, &[("field", STORE_COUNT_FIELD)]),
             explain: store_only,

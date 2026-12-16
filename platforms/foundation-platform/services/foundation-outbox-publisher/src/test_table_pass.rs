@@ -34,7 +34,7 @@ struct Answers {
 impl TableMetadataSource for Answers {
     async fn load_table(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<serde_json::Value>, LakehouseError> {
         let upstream = LakehouseError::Upstream;
         let ident = table_ident(table_name).map_err(|error| upstream(error.to_string()))?;
@@ -137,7 +137,10 @@ impl LocalTables {
     }
 
     /// `table`'s commits on `main`, newest first.
-    pub(crate) async fn commits(&self, table: &str) -> anyhow::Result<Vec<IcebergSnapshotSummary>> {
+    pub(crate) async fn commits(
+        &self,
+        table: lakehouse_domain::TableName,
+    ) -> anyhow::Result<Vec<IcebergSnapshotSummary>> {
         self.rest()?
             .load_main_snapshot_history(table)
             .await?

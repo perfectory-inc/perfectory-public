@@ -152,7 +152,9 @@ pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
     let mut answers = Answers::open(&file)?;
     for asked in tables {
         let snapshot = catalog
-            .load_current_snapshot_manifest_list(&asked.table)
+            .load_current_snapshot_manifest_list(
+                foundation_publisher_core::lakehouse_catalog::contract_table(&asked.table)?,
+            )
             .await
             .with_context(|| format!("failed to read the current snapshot of {}", asked.table))?;
         let answer = match snapshot {

@@ -82,12 +82,18 @@ fn plan(prices: &BTreeSet<String>, units: &BTreeSet<String>, held: &BTreeSet<Str
 
 /// The snapshot `table` is read at (`IcebergRestCatalog::load_input_pin`: a compaction moves
 /// none), or `None` while it holds no snapshot.
-async fn head(catalog: &IcebergRestCatalog, table: &str) -> anyhow::Result<Option<i64>> {
+async fn head(
+    catalog: &IcebergRestCatalog,
+    table: lakehouse_domain::TableName,
+) -> anyhow::Result<Option<i64>> {
     Ok(catalog.load_input_pin(table).await?.flatten())
 }
 
 /// The editions `table`'s commits record (none while it does not exist).
-async fn editions(catalog: &IcebergRestCatalog, table: &str) -> anyhow::Result<BTreeSet<String>> {
+async fn editions(
+    catalog: &IcebergRestCatalog,
+    table: lakehouse_domain::TableName,
+) -> anyhow::Result<BTreeSet<String>> {
     Ok(catalog
         .load_recorded_editions(table)
         .await?
@@ -218,7 +224,7 @@ async fn build(one: bool) -> anyhow::Result<()> {
         } else {
             EXCLUSIVE_TABLE
         };
-        return waiting(missing);
+        return waiting(missing.as_str());
     };
     let plan = plan(
         &editions(&catalog, PRICE_TABLE).await?,
@@ -226,7 +232,7 @@ async fn build(one: bool) -> anyhow::Result<()> {
         &editions(&catalog, TABLE).await?,
     );
     if plan.compose.is_empty() && plan.waiting.is_some() {
-        return waiting(EXCLUSIVE_TABLE);
+        return waiting(EXCLUSIVE_TABLE.as_str());
     }
     let owed = plan.compose.len();
     let compose = if one {

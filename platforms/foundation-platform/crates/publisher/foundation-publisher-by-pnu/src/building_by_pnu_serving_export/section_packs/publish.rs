@@ -248,7 +248,7 @@ fn pack_only_envelope(config: &PublishConfig) -> anyhow::Result<ServedManifest> 
         base_generation: 1,
         base_object_count: 0,
         document_schema_version: manifest_publish::document_schema_version(config.lane).to_owned(),
-        gold_table: gold_table(config.lane).to_owned(),
+        gold_table: gold_table(config.lane).to_string(),
         gold_iceberg_snapshot_id: snapshot.clone(),
         reflected_gold_iceberg_snapshot_id: snapshot,
         pnu_prefix_length: crate::by_pnu_gateway_contract::by_pnu_serving_patch_policy()?
@@ -513,7 +513,7 @@ async fn base(
                 document_schema_version: manifest_publish::document_schema_version(config.lane)
                     .to_owned(),
                 document_schema_revision: manifest_publish::document_schema_revision(config.lane),
-                gold_table: gold_table(config.lane).to_owned(),
+                gold_table: gold_table(config.lane).to_string(),
                 reflected_gold_iceberg_snapshot_id: snapshot.to_owned(),
                 reflected_gold_snapshot_tag: None,
                 document_count: expected,
@@ -569,7 +569,7 @@ async fn base(
                     manifest_publish::document_schema_revision(config.lane);
                 // A whole generation is of the lane's table: after a takeover's switch the packs
                 // name the versions table, so the next bake patches it (root ADR-0564 §6).
-                gold_table(config.lane).clone_into(&mut next.gold_table);
+                next.gold_table = gold_table(config.lane).to_string();
                 // And of this release's pack format and sections: the switch from another format
                 // replaces every pack (root ADR-0646 §6.3 PR 6), and a section the contract added
                 // (the parcel lane's `places`) joins in contract order.

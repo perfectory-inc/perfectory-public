@@ -104,7 +104,7 @@ impl Run {
     fn place(&self) -> anyhow::Result<PlaceInputs<'_>> {
         Ok(PlaceInputs {
             pins: self.pins()?,
-            title_contract: contract(TITLE_TABLE)?,
+            title_contract: contract(TITLE_TABLE.as_str())?,
         })
     }
 
@@ -243,7 +243,13 @@ impl Run {
         let started = Instant::now();
         let table = file.table();
         // A table no edition was ever loaded into has no links to follow.
-        let Some(recorded) = self.catalog.load_ingested_batch_objects(&table).await? else {
+        let Some(recorded) = self
+            .catalog
+            .load_ingested_batch_objects(
+                foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
+            )
+            .await?
+        else {
             return Ok(None);
         };
         let after = self.pins()?.code_changes;

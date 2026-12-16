@@ -698,13 +698,13 @@ pub(in crate::remote_lakehouse_job) async fn sido_heads(
     lakehouse_infrastructure::IcebergSnapshotManifestList,
     Option<lakehouse_infrastructure::IcebergSnapshotManifestList>,
 )> {
-    let table = REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name.as_str();
+    let table = REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
     let codes = catalog
         .load_current_snapshot_manifest_list(table)
         .await
         .with_context(|| format!("cannot resolve the {table} snapshot"))?
         .with_context(|| format!("{table} has no snapshot, so no 시도 lane knows its regions"))?;
-    let table = REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name.as_str();
+    let table = REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
     let pairs = catalog
         .load_current_snapshot_manifest_list(table)
         .await

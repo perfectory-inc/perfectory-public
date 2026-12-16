@@ -27,7 +27,7 @@ use crate::whole_table_stage::{WholeBuilt, WholeTableStage};
 pub const CODE_VERSION: &str = "1";
 
 /// The table the build appends to.
-pub const TABLE: &str = "gold.search_name";
+pub const TABLE: lakehouse_domain::TableName = lakehouse_domain::GOLD_SEARCH_NAME.table_name;
 /// The industrial complexes, their codes carried to the current ones.
 pub const COMPLEXES: &str = "gold.industrial_complex_profile";
 /// The served complex boundaries.
@@ -35,7 +35,8 @@ pub const COMPLEX_SHAPES: &str = "gold.industrial_complex_boundary";
 /// The served 시도·시군구·읍면동 boundaries.
 pub const REGION_SHAPES: &str = "gold.administrative_boundary";
 /// The 법정동 code list, one edition per release; its newest edition names every code.
-pub const DONG_NAMES: &str = "silver.legal_dong_code";
+pub const DONG_NAMES: lakehouse_domain::TableName =
+    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
 /// The factories of each parcel, with its place id (root ADR-0646).
 pub const FACTORIES: &str = "gold.parcel_factory";
 /// What a build reads, each at its pin.
@@ -43,7 +44,7 @@ pub const INPUTS: [&str; 5] = [
     COMPLEXES,
     COMPLEX_SHAPES,
     REGION_SHAPES,
-    DONG_NAMES,
+    DONG_NAMES.as_str(),
     FACTORIES,
 ];
 const BUILD_SQL: &str = include_str!("search_name_stage/build.sql");
@@ -71,7 +72,7 @@ const READS: [(&str, &str, &[&str]); 5] = [
         ],
     ),
     (
-        DONG_NAMES,
+        DONG_NAMES.as_str(),
         "search_dongs",
         &["region_cd", "full_name", "status", "lowest_name"],
     ),

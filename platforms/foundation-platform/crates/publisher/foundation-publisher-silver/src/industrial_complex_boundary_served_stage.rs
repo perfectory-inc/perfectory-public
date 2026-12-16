@@ -24,15 +24,18 @@ use crate::whole_table_stage::{WholeBuilt, WholeTableStage};
 /// The unit the tiles serve the complex boundaries as, and its edits' unit.
 pub const UNIT: &str = "complex";
 /// The complex boundaries, one edition per provider file.
-pub const SILVER: &str = "silver.industrial_complex_boundary";
+pub const SILVER: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES.table_name;
 /// The complexes, whose current rows give each boundary its official code.
-pub const COMPLEXES: &str = "silver.industrial_complex";
+pub const COMPLEXES: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_INDUSTRIAL_COMPLEXES.table_name;
 /// The table this versions table replaces (root ADR-0626 rule 7: its twin).
-pub const REPLACED: &str = "gold.industrial_complex_boundary_served";
+pub const REPLACED: lakehouse_domain::TableName =
+    lakehouse_domain::GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED.table_name;
 /// The boundaries' one CRS (the Silver and served contracts declare it).
 pub const GEOMETRY_SRID: i32 = 5186;
 /// What a build reads, each at its pin.
-pub const INPUTS: [&str; 3] = [SILVER, COMPLEXES, LEDGER_TABLE];
+pub const INPUTS: [&str; 3] = [SILVER.as_str(), COMPLEXES.as_str(), LEDGER_TABLE.as_str()];
 /// The tile properties besides the id; an upsert carries each.
 pub const TILE_PROPERTIES: [&str; 1] = ["official_complex_code"];
 /// The authority's own boundary; the others are derived and not served.
@@ -67,20 +70,20 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
             .copied()
             .with_context(|| format!("{table} is not pinned: the build reads it"))
     };
-    let silver = contract(SILVER)?;
+    let silver = contract(SILVER.as_str())?;
     let read = with_contract_columns(
         connection,
         silver,
         &table_at(
-            SILVER,
-            lakehouse_infrastructure::SnapshotPin::head(pin(SILVER)?),
+            SILVER.as_str(),
+            lakehouse_infrastructure::SnapshotPin::head(pin(SILVER.as_str())?),
         )?,
     )?;
     // The contract's one rendering of its newest edition: the newest provider file.
     let current = silver
         .newest_edition_sql(&read, SILVER_COLUMNS, "TRUE")
         .with_context(|| format!("{SILVER} appends no editions read newest first"))?;
-    let complexes = contract(COMPLEXES)?;
+    let complexes = contract(COMPLEXES.as_str())?;
     // The contract's current rows, its predicate applied before the newest row is chosen.
     let codes = complexes
         .current_rows_sql_template()
@@ -89,8 +92,8 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
         .replace(
             CURRENT_ROWS_SOURCE,
             &table_at(
-                COMPLEXES,
-                lakehouse_infrastructure::SnapshotPin::head(pin(COMPLEXES)?),
+                COMPLEXES.as_str(),
+                lakehouse_infrastructure::SnapshotPin::head(pin(COMPLEXES.as_str())?),
             )?,
         )
         .replace(CURRENT_ROWS_FILTER, "TRUE");
@@ -128,7 +131,7 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
         "{other_crs} rows of {SILVER} are not EPSG:{GEOMETRY_SRID}"
     );
     // Born empty, the ledger is unpinned while it holds no snapshot (`planned_inputs`).
-    map_edit_fold_stage::load_ledger(connection, UNIT, pins.get(LEDGER_TABLE).copied())
+    map_edit_fold_stage::load_ledger(connection, UNIT, pins.get(LEDGER_TABLE.as_str()).copied())
 }
 
 /// Builds `built` from what [`load`] left and returns its rows.
@@ -207,7 +210,7 @@ impl WholeTableStage for ServedComplexBoundaries {
     ) -> anyhow::Result<WholeBuilt> {
         load(connection, pins)?;
         let silver = pins
-            .get(SILVER)
+            .get(SILVER.as_str())
             .copied()
             .with_context(|| format!("{SILVER} is not pinned"))?;
         Ok(WholeBuilt {

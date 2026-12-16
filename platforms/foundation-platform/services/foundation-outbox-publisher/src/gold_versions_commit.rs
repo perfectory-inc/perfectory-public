@@ -162,7 +162,7 @@ pub(crate) fn base(history: &[IcebergSnapshotSummary]) -> anyhow::Result<Option<
 /// The run's identity: the table, its inputs, the code and the edition. A rerun of the same build
 /// names the same batch, so the append's re-run guard refuses a second copy.
 pub(crate) fn run_id(
-    table: &str,
+    table: lakehouse_domain::TableName,
     pins: &BTreeMap<String, i64>,
     code_version: &str,
     served_edition: &str,
@@ -409,7 +409,7 @@ pub(crate) fn renumbered(
 
 /// How a run's rows reach the table.
 pub(crate) struct Commit<'a> {
-    pub table: &'a str,
+    pub table: lakehouse_domain::TableName,
     pub versions: &'a LakehouseTableContract,
     /// The replaced table's columns: what `built` holds, in the table's order.
     pub content_columns: Vec<&'static str>,
@@ -464,7 +464,7 @@ pub(crate) fn diff(
                     connection,
                     commit.versions,
                     &foundation_publisher_silver::duckdb_parquet_stage::table_at(
-                        commit.table,
+                        commit.table.as_str(),
                         lakehouse_infrastructure::SnapshotPin::head(head),
                     )?,
                 )?,
@@ -707,7 +707,7 @@ fn assert_coverage(connection: &Connection, commit: &Commit<'_>) -> anyhow::Resu
     if sections.is_empty()
         || commit.head.is_none()
         || commit.key()?.first() != Some(&"pnu")
-        || !acceptance_gates::judges(COVERAGE_GATE, commit.table)?
+        || !acceptance_gates::judges(COVERAGE_GATE, commit.table.as_str())?
     {
         return Ok(());
     }
@@ -717,7 +717,7 @@ fn assert_coverage(connection: &Connection, commit: &Commit<'_>) -> anyhow::Resu
     let found = coverage_breaches(&served, &built, &region_pairs(connection)?, bound);
     pipes::gate_verdict(
         COVERAGE_GATE,
-        commit.table,
+        commit.table.as_str(),
         found.is_empty(),
         [
             ("sections".to_owned(), json!(sections)),
@@ -1111,7 +1111,11 @@ pub(crate) async fn append(
 }
 
 /// The snapshot of `main`'s lineage that records batch `run`.
-async fn head_holding(catalog: &IcebergRestCatalog, table: &str, run: &str) -> anyhow::Result<i64> {
+async fn head_holding(
+    catalog: &IcebergRestCatalog,
+    table: lakehouse_domain::TableName,
+    run: &str,
+) -> anyhow::Result<i64> {
     catalog
         .load_main_snapshot_history(table)
         .await?
@@ -1131,7 +1135,7 @@ async fn head_holding(catalog: &IcebergRestCatalog, table: &str, run: &str) -> a
 /// one is removed while it still names its snapshot, then the new one made.
 async fn move_tag(
     catalog: &IcebergRestCatalog,
-    table: &str,
+    table: lakehouse_domain::TableName,
     tag: &str,
     snapshot: i64,
 ) -> anyhow::Result<()> {
@@ -1161,7 +1165,7 @@ async fn move_tag(
 /// before it expires the input (root ADR-0624 P4, revision 2026-12-05; W129).
 pub(crate) async fn pin(
     catalog: &IcebergRestCatalog,
-    table: &str,
+    table: lakehouse_domain::TableName,
     build: i64,
     pins: &BTreeMap<String, i64>,
 ) -> anyhow::Result<Value> {
@@ -1173,7 +1177,13 @@ pub(crate) async fn pin(
         );
     }
     for (input, snapshot) in pins {
-        move_tag(catalog, input, &input_tag, *snapshot).await?;
+        move_tag(
+            catalog,
+            foundation_publisher_core::lakehouse_catalog::contract_table(input)?,
+            &input_tag,
+            *snapshot,
+        )
+        .await?;
     }
     Ok(json!({"build": build, "input_tag": input_tag, "inputs": pins.len()}))
 }
@@ -1260,11 +1270,13 @@ pub(crate) async fn shadow_of(
     }
     let replaced = replaced_of(versions)?;
     let refs = catalog
-        .load_snapshot_refs(replaced)
+        .load_snapshot_refs(foundation_publisher_core::lakehouse_catalog::contract_table(replaced)?)
         .await?
         .with_context(|| format!("{replaced} does not exist"))?;
     let history = catalog
-        .load_main_snapshot_history(replaced)
+        .load_main_snapshot_history(
+            foundation_publisher_core::lakehouse_catalog::contract_table(replaced)?,
+        )
         .await?
         .with_context(|| format!("{replaced} does not exist"))?;
     shadow(versions, served, refs.refs.get(BUILD_TAG), &history)
@@ -1317,7 +1329,11 @@ pub(crate) async fn planned_inputs(
         .filter(|input| !pins.contains_key(*input))
         .collect();
     for input in unpinned {
-        let history = catalog.load_main_snapshot_history(input).await?;
+        let history = catalog
+            .load_main_snapshot_history(
+                foundation_publisher_core::lakehouse_catalog::contract_table(input)?,
+            )
+            .await?;
         // Pinned where its rows last changed: a compaction moves no pin (data_head).
         match history
             .as_deref()
@@ -1387,7 +1403,9 @@ pub(crate) async fn lost_pins(
     let mut held = BTreeMap::new();
     for input in moved.iter().filter(|input| base.pins.contains_key(*input)) {
         let refs = catalog
-            .load_snapshot_refs(input)
+            .load_snapshot_refs(
+                foundation_publisher_core::lakehouse_catalog::contract_table(input)?,
+            )
             .await?
             .with_context(|| format!("{input} does not exist"))?;
         held.insert(input.clone(), refs.snapshot_ids.into_iter().collect());

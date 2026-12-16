@@ -250,7 +250,7 @@ impl Run {
                     contract(table)?,
                     PlaceInputs {
                         pins: &self.pins,
-                        title_contract: contract(TITLE_TABLE)?,
+                        title_contract: contract(TITLE_TABLE.as_str())?,
                     },
                 )?;
                 line.insert("complete".to_owned(), json!(complete));
@@ -318,7 +318,13 @@ impl Run {
     ) -> anyhow::Result<Option<Value>> {
         let started = Instant::now();
         let (table, keep) = role.tables()[0];
-        let Some(recorded) = self.catalog.load_ingested_batch_objects(table).await? else {
+        let Some(recorded) = self
+            .catalog
+            .load_ingested_batch_objects(
+                foundation_publisher_core::lakehouse_catalog::contract_table(table)?,
+            )
+            .await?
+        else {
             return Ok(None);
         };
         let after = self.pins.code_changes;
@@ -342,7 +348,7 @@ impl Run {
                 pass.current(),
                 PlaceInputs {
                     pins: &self.pins,
-                    title_contract: contract(TITLE_TABLE)?,
+                    title_contract: contract(TITLE_TABLE.as_str())?,
                 },
                 before,
                 &record,
@@ -422,10 +428,14 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         .await
 }
 
+/// `infra/lakehouse/contracts/courtauction-go-kr.contract.json`, as compiled in: the collector's and the load's.
+pub(crate) const CONTRACT_JSON: &str =
+    include_str!("../../../infra/lakehouse/contracts/courtauction-go-kr.contract.json");
+
 /// `PLANS` with the contract's sources and `silver_load` window and bound.
 fn plan_sources(source: &CourtAuctionSource) -> anyhow::Result<Vec<PlanSource>> {
     let (window_days, max_objects) = crate::silver_load_lane::silver_load_settings(
-        crate::courtauction_go_kr_collect::CONTRACT_JSON,
+        CONTRACT_JSON,
         "courtauction-go-kr.contract.json",
     )?;
     PLANS

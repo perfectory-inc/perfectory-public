@@ -40,25 +40,34 @@ use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
 
 /// The rounds (the item list).
-pub const ITEM_SOURCE: &str = "silver.onbid_real_estate_item";
+pub const ITEM_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_ONBID_REAL_ESTATE_ITEM.table_name;
 /// The media index.
-pub const PHOTO_SOURCE: &str = "silver.onbid_real_estate_item_photo";
+pub const PHOTO_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO.table_name;
 /// An item's detail.
-pub const DETAIL_SOURCE: &str = "silver.onbid_real_estate_item_detail";
+pub const DETAIL_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL.table_name;
 /// An item's bid information.
-pub const BID_INFO_SOURCE: &str = "silver.onbid_item_bid_info";
+pub const BID_INFO_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_ONBID_ITEM_BID_INFO.table_name;
 /// An item's earlier rounds' results.
-pub const RESULT_SOURCE: &str = "silver.onbid_item_bid_result";
+pub const RESULT_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_ONBID_ITEM_BID_RESULT.table_name;
 /// The announcement rounds.
-pub const ANNOUNCEMENT_SOURCE: &str = "silver.onbid_announcement";
+pub const ANNOUNCEMENT_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_ONBID_ANNOUNCEMENT.table_name;
 /// Their opening state.
-pub const ANNOUNCEMENT_RESULT_SOURCE: &str = "silver.onbid_announcement_bid_result";
+pub const ANNOUNCEMENT_RESULT_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_ONBID_ANNOUNCEMENT_BID_RESULT.table_name;
 /// Their detail.
-pub const ANNOUNCEMENT_DETAIL_SOURCE: &str = "silver.onbid_announcement_detail";
+pub const ANNOUNCEMENT_DETAIL_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_ONBID_ANNOUNCEMENT_DETAIL.table_name;
 /// The parcel lineage a round on a retired PNU is carried by.
-pub const LINEAGE_SOURCE: &str = crate::parcel_lineage_stage::LINEAGE_TABLE;
+pub const LINEAGE_SOURCE: lakehouse_domain::TableName = crate::parcel_lineage_stage::LINEAGE_TABLE;
 /// The lineage's run markers, read with it (`current_lineage`).
-pub const LINEAGE_RUN_SOURCE: &str = crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
+pub const LINEAGE_RUN_SOURCE: lakehouse_domain::TableName =
+    crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
 /// What the rules are; part of the build's code version.
 pub const RULES_VERSION: &str = "parcel-public-auction-duckdb-v1";
 /// The registry's current revision of the document (`schema_registry` holds it current).
@@ -373,11 +382,11 @@ fn entry() -> anyhow::Result<String> {
                         .trim_start_matches("usg_")
                         .trim_end_matches("_ctgr_name");
                     let inline = format!("cltr_usg_{level}_ctgr_nm");
-                    column_type(ITEM_SOURCE, &inline)?
+                    column_type(ITEM_SOURCE.as_str(), &inline)?
                         .map_or_else(|| "NULL".to_owned(), |_| format!("s.{inline}"))
                 }
                 column => {
-                    let kind = column_type(ITEM_SOURCE, column)?.with_context(|| {
+                    let kind = column_type(ITEM_SOURCE.as_str(), column)?.with_context(|| {
                         format!("the round field {column} is no column of {ITEM_SOURCE}")
                     })?;
                     value("s", column, kind)
@@ -393,19 +402,19 @@ fn entry() -> anyhow::Result<String> {
 fn item_blocks() -> anyhow::Result<String> {
     let item = shape(&["public_auction", "items", "[]"])?;
     let detail = object(
-        DETAIL_SOURCE,
+        DETAIL_SOURCE.as_str(),
         "d",
         &item["properties"]["detail"]["properties"],
     )?;
     let bid_info = object(
-        BID_INFO_SOURCE,
+        BID_INFO_SOURCE.as_str(),
         "b",
         &item["properties"]["bid_info"]["properties"],
     )?;
     let history_fields = element_keys(&item["properties"]["history"])?
         .iter()
         .map(|name| {
-            let kind = column_type(RESULT_SOURCE, name)?.with_context(|| {
+            let kind = column_type(RESULT_SOURCE.as_str(), name)?.with_context(|| {
                 format!("the history field {name} is no column of {RESULT_SOURCE}")
             })?;
             Ok(format!("'{name}': {}", value("r", name, kind)))
@@ -617,19 +626,19 @@ impl KindVersionsStage for PublicAuctionKind {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![
-            PARCEL_SOURCE,
-            ITEM_SOURCE,
-            CODE_CHANGE_SOURCE,
-            DETAIL_SOURCE,
-            BID_INFO_SOURCE,
-            RESULT_SOURCE,
-            ANNOUNCEMENT_SOURCE,
-            ANNOUNCEMENT_RESULT_SOURCE,
-            ANNOUNCEMENT_DETAIL_SOURCE,
-            PHOTO_SOURCE,
-            LINEAGE_SOURCE,
-            LINEAGE_RUN_SOURCE,
-            BRIDGE_SOURCE,
+            PARCEL_SOURCE.as_str(),
+            ITEM_SOURCE.as_str(),
+            CODE_CHANGE_SOURCE.as_str(),
+            DETAIL_SOURCE.as_str(),
+            BID_INFO_SOURCE.as_str(),
+            RESULT_SOURCE.as_str(),
+            ANNOUNCEMENT_SOURCE.as_str(),
+            ANNOUNCEMENT_RESULT_SOURCE.as_str(),
+            ANNOUNCEMENT_DETAIL_SOURCE.as_str(),
+            PHOTO_SOURCE.as_str(),
+            LINEAGE_SOURCE.as_str(),
+            LINEAGE_RUN_SOURCE.as_str(),
+            BRIDGE_SOURCE.as_str(),
         ]
     }
 
@@ -673,8 +682,8 @@ impl KindVersionsStage for PublicAuctionKind {
             (ANNOUNCEMENT_DETAIL_SOURCE, "announcement_detail_rows"),
         ] {
             read_millis.insert(
-                table.to_owned(),
-                load_current(connection, source, table, into)?,
+                table.to_string(),
+                load_current(connection, source, table.as_str(), into)?,
             );
         }
         // The rounds open as of the build's instant (a round without a close time is never served).
@@ -692,11 +701,11 @@ impl KindVersionsStage for PublicAuctionKind {
                WHERE source_pnu IS NOT NULL AND source_pnu NOT IN ( \
                  SELECT pnu FROM read_parquet('{dir_text}/served{suffix}/*/*.parquet'));",
             lineage = crate::parcel_lineage_stage::current_lineage(
-                &source.of(LINEAGE_SOURCE)?,
-                Some(&source.of(LINEAGE_RUN_SOURCE)?)
+                &source.of(LINEAGE_SOURCE.as_str())?,
+                Some(&source.of(LINEAGE_RUN_SOURCE.as_str())?)
             )
         ))?;
-        read_millis.insert(LINEAGE_SOURCE.to_owned(), elapsed(at));
+        read_millis.insert(LINEAGE_SOURCE.to_string(), elapsed(at));
         crate::lineage_carry_stage::carry_tables(connection)?;
         placement::place(
             connection,

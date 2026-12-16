@@ -30,11 +30,14 @@ use duckdb::Connection;
 use crate::parcel_nearby_stage::Source;
 
 /// The parcel id registry.
-pub const REGISTRY_SOURCE: &str = "silver.parcel_registry";
+pub const REGISTRY_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_PARCEL_REGISTRY.table_name;
 /// The administrative boundaries, one edition per snapshot.
-pub const ADMIN_SOURCE: &str = "silver.administrative_boundary";
+pub const ADMIN_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_ADMINISTRATIVE_BOUNDARIES.table_name;
 /// The code change record the crosswalk is read from.
-pub const CODE_CHANGE_SOURCE: &str = "silver.legal_dong_code_change";
+pub const CODE_CHANGE_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
 /// The unit of the parcel ids.
 pub const PARCEL_UNIT: &str = "parcel";
 /// The unit of the 읍면동 ids.
@@ -162,7 +165,7 @@ pub fn load_remap(connection: &Connection, source: &Source<'_>) -> anyhow::Resul
          SELECT kind, old_code, new_code, level, effective_date, source FROM {}; \
          CREATE OR REPLACE TEMP TABLE place_dong_names \
            (region_cd VARCHAR, full_name VARCHAR, status VARCHAR);",
-        source.of(CODE_CHANGE_SOURCE)?
+        source.of(CODE_CHANGE_SOURCE.as_str())?
     ))?;
     crate::place_identity_stage::reference_from_loaded(connection)?;
     Ok(connection.execute_batch(CARRY_DAYS_SQL)?)
@@ -204,7 +207,7 @@ pub fn load_parcel_rows(
         .map(|id| format!("'{id}'"))
         .collect::<Vec<_>>()
         .join(", ");
-    let registry = source.of(REGISTRY_SOURCE)?;
+    let registry = source.of(REGISTRY_SOURCE.as_str())?;
     let rules =
         crate::parcel_registry_stage::read_rules_version(connection, &registry, served_snapshots)?;
     connection.execute_batch(&fill(
@@ -267,7 +270,7 @@ pub fn load_admin_snapshots(
     connection: &Connection,
     source: &Source<'_>,
 ) -> anyhow::Result<Vec<AdminSnapshot>> {
-    let table = source.of(ADMIN_SOURCE)?;
+    let table = source.of(ADMIN_SOURCE.as_str())?;
     let rows = connection
         .prepare(&format!(
             "WITH units AS (SELECT source_snapshot_id AS label, administrative_unit_id AS id, \

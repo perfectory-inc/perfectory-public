@@ -27,7 +27,7 @@ use crate::duckdb_parquet_stage::DuckDbParquetStage;
 pub const CODE_VERSION: &str = "1";
 
 /// The table the fold appends to.
-pub const LINEAGE_TABLE: &str = crate::parcel_lineage_stage::LINEAGE_TABLE;
+pub const LINEAGE_TABLE: lakehouse_domain::TableName = crate::parcel_lineage_stage::LINEAGE_TABLE;
 
 const REFUSALS_SQL: &str = include_str!("lineage_steward_fold_stage/refusals.sql");
 const ROWS_SQL: &str = include_str!("lineage_steward_fold_stage/rows.sql");

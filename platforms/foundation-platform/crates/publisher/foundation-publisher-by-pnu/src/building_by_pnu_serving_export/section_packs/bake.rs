@@ -409,7 +409,7 @@ pub struct PackEntry {
 /// # Errors
 /// Returns an error when the catalog or a manifest cannot be read.
 pub async fn plan_shards(lane: ByPnuLane) -> anyhow::Result<()> {
-    let table = sections::gold_table(lane).table_name.as_str();
+    let table = sections::gold_table(lane).table_name;
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
         .await
         .context("failed to configure the Iceberg catalog")?;
@@ -448,7 +448,7 @@ pub async fn plan_shards(lane: ByPnuLane) -> anyhow::Result<()> {
     )
     .with_context(|| format!("failed to write the shard plan {path}"))?;
     tracing::info!(
-        table,
+        table = table.as_str(),
         shards = shards.len(),
         records,
         lane = lane.unit(),
@@ -464,7 +464,7 @@ pub async fn plan_shards(lane: ByPnuLane) -> anyhow::Result<()> {
 pub async fn run(lane: ByPnuLane, basin: Arc<dyn BasinReader>) -> anyhow::Result<()> {
     sections::check_contract_sections(lane)?;
     let mut config = BakeConfig::from_env(lane)?;
-    let table = sections::gold_table(lane).table_name.as_str();
+    let table = sections::gold_table(lane).table_name;
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
         .await
         .context("failed to configure the Iceberg catalog")?;
@@ -490,7 +490,7 @@ pub async fn run(lane: ByPnuLane, basin: Arc<dyn BasinReader>) -> anyhow::Result
     // Packs baked from another table: this is a takeover's switch (root ADR-0564 §6).
     let mut takeover = Takeover::needed(
         lane,
-        table,
+        table.as_str(),
         served_state_if_any(lane, &store).await?,
         config.patch.is_some(),
         &store,

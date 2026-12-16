@@ -33,7 +33,7 @@ impl IcebergRestCatalog {
     /// branch's lineage, or the catalog refuses the commit.
     pub async fn publish_branch(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
         branch: &str,
     ) -> Result<i64, LakehouseError> {
         let payload = self.load_table_response(table_name).await?.ok_or_else(|| {
@@ -98,7 +98,7 @@ impl IcebergRestCatalog {
     /// Returns `LakehouseError` when the name is a tag or the catalog refuses the commit.
     pub async fn remove_stale_branch(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
         branch: &str,
     ) -> Result<bool, LakehouseError> {
         let Some(payload) = self.load_table_response(table_name).await? else {
@@ -145,7 +145,7 @@ impl IcebergRestCatalog {
     /// another snapshot or by a branch, or the catalog refuses the commit.
     pub async fn create_tag(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
         tag_name: &str,
         snapshot_id: i64,
     ) -> Result<(), LakehouseError> {
@@ -162,7 +162,7 @@ impl IcebergRestCatalog {
     /// As [`Self::create_tag`].
     pub async fn create_branch(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
         branch: &str,
         snapshot_id: i64,
     ) -> Result<(), LakehouseError> {
@@ -174,7 +174,7 @@ impl IcebergRestCatalog {
     /// that name exists; the same one already there is a re-run, another is refused, never moved.
     async fn create_ref(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
         name: &str,
         kind: &str,
         snapshot_id: i64,
@@ -242,11 +242,11 @@ impl IcebergRestCatalog {
     /// commit (a conflict when the current schema moved meanwhile).
     pub async fn set_current_schema(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
         current_schema_id: i32,
         schema: serde_json::Value,
     ) -> Result<(), LakehouseError> {
-        self.allowed.check(table_name)?;
+        self.allowed.check(table_name.as_str())?;
         self.commit_table(
             table_name,
             serde_json::json!({
@@ -272,7 +272,7 @@ impl IcebergRestCatalog {
     /// catalog refuses the commit.
     pub async fn remove_tag(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
         tag_name: &str,
         snapshot_id: i64,
     ) -> Result<(), LakehouseError> {
@@ -301,7 +301,7 @@ impl IcebergRestCatalog {
 
     pub(super) async fn require_refs(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<IcebergSnapshotRefs, LakehouseError> {
         self.load_snapshot_refs(table_name).await?.ok_or_else(|| {
             LakehouseError::Upstream(format!("lakehouse table not found: {table_name}"))
@@ -312,7 +312,7 @@ impl IcebergRestCatalog {
     /// detectable by reading the table again, which the callers do.
     pub(super) async fn commit_table(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
         body: serde_json::Value,
     ) -> Result<(), LakehouseError> {
         let catalog_prefix = self.catalog_prefix().await?;

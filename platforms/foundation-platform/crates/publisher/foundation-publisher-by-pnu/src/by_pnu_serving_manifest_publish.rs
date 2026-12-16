@@ -98,8 +98,8 @@ pub fn readable_document_schema_versions(lane: ByPnuLane) -> Vec<&'static str> {
 }
 
 /// The lane's Gold table ([`ByPnuLane::gold`]).
-pub fn gold_table(lane: ByPnuLane) -> &'static str {
-    lane.gold().table_name.as_str()
+pub fn gold_table(lane: ByPnuLane) -> lakehouse_domain::TableName {
+    lane.gold().table_name
 }
 
 /// Runs the lane's manifest publication.
@@ -551,7 +551,7 @@ fn new_base(
         base_generation: generation,
         base_object_count: object_count,
         document_schema_version: document_schema_version(lane).to_owned(),
-        gold_table: gold_table(lane).to_owned(),
+        gold_table: gold_table(lane).to_string(),
         gold_iceberg_snapshot_id: snapshot.to_owned(),
         reflected_gold_iceberg_snapshot_id: snapshot.to_owned(),
         pnu_prefix_length: policy.pnu_prefix_length,

@@ -28,7 +28,7 @@ impl GetLakehousePromotionCandidate {
     /// audit row no longer matches the static Foundation Platform contract.
     pub async fn execute(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<LakehouseBatchRunRecord>, LakehouseError> {
         let contract = find_lakehouse_contract(table_name)?;
         let candidate = self.repository.latest_promotion_candidate(contract).await?;
@@ -42,9 +42,9 @@ impl GetLakehousePromotionCandidate {
 }
 
 fn find_lakehouse_contract(
-    table_name: &str,
+    table_name: lakehouse_domain::TableName,
 ) -> Result<&'static LakehouseTableContract, LakehouseError> {
-    industrial_complex_lakehouse_contract_by_table_name(table_name).ok_or_else(|| {
+    industrial_complex_lakehouse_contract_by_table_name(table_name.as_str()).ok_or_else(|| {
         LakehouseError::InvalidLakehouseBatchRun(format!(
             "unknown lakehouse table contract: {table_name}"
         ))

@@ -26,7 +26,8 @@ use crate::duckdb_parquet_stage::{create_contract_table, DuckDbParquetStage};
 pub use crate::legal_dong_code_change_stage::PairInForce;
 
 /// The table the lane appends to.
-pub const TABLE: &str = "silver.administrative_boundary";
+pub const TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_ADMINISTRATIVE_BOUNDARIES.table_name;
 /// The Bronze source of the boundary ZIPs.
 pub const SOURCE_SLUG: &str = "vworldkr__boundary_emd";
 /// A round's `source_snapshot_id` is this and its `YYYYMM`.

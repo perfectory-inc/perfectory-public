@@ -28,7 +28,8 @@ use crate::kind_versions_stage::{
 use crate::place_id_join::BRIDGE_SOURCE;
 
 /// The owner Silver.
-pub const OWNERSHIP_SOURCE: &str = "silver.land_ownership";
+pub const OWNERSHIP_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_LAND_OWNERSHIP.table_name;
 /// A parcel's listed owners: past this the document keeps the first ones (measured 2026-10-30 on
 /// 세종: at most 815 owner rows on one parcel's own land).
 pub const OWNER_PAGE_BOUND: u32 = 100;
@@ -159,10 +160,10 @@ impl KindVersionsStage for OwnershipKind {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![
-            PARCEL_SOURCE,
-            OWNERSHIP_SOURCE,
-            CODE_CHANGE_SOURCE,
-            BRIDGE_SOURCE,
+            PARCEL_SOURCE.as_str(),
+            OWNERSHIP_SOURCE.as_str(),
+            CODE_CHANGE_SOURCE.as_str(),
+            BRIDGE_SOURCE.as_str(),
         ]
     }
 
@@ -170,7 +171,7 @@ impl KindVersionsStage for OwnershipKind {
         // Every owner row counts (`owner_total`), so the rows are not made distinct.
         vec![RowSet {
             name: "ownership_rows",
-            source: OWNERSHIP_SOURCE,
+            source: OWNERSHIP_SOURCE.as_str(),
             pnu: "pnu",
             reads: kept(),
             columns: kept()

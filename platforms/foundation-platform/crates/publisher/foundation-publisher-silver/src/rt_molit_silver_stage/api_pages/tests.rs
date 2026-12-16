@@ -78,7 +78,7 @@ fn stage_pages_bounded(
     };
     let mut source = RtMolitSource::compiled()?;
     source.max_rejected_share = max_rejected_share;
-    let contract = industrial_complex_lakehouse_contract_by_table_name(TABLE)
+    let contract = industrial_complex_lakehouse_contract_by_table_name(TABLE.as_str())
         .context("the table's contract")?;
     let staged = stage_export(&stage, contract, &object, 0, (&source, INGESTED))?;
     Ok((directory, stage, staged))

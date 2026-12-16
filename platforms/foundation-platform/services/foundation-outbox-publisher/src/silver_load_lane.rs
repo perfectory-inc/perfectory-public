@@ -39,7 +39,10 @@ pub(crate) fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableCon
 }
 
 /// The snapshot `main` of `table` is at now; `None` for a table with none.
-pub(crate) async fn head(catalog: &IcebergRestCatalog, table: &str) -> anyhow::Result<Option<i64>> {
+pub(crate) async fn head(
+    catalog: &IcebergRestCatalog,
+    table: lakehouse_domain::TableName,
+) -> anyhow::Result<Option<i64>> {
     Ok(catalog
         .load_main_snapshot_history(table)
         .await?
@@ -135,7 +138,7 @@ impl TablePass {
         contract: &'static LakehouseTableContract,
         copied: Option<bool>,
     ) -> anyhow::Result<Self> {
-        let table = contract.table_name.as_str();
+        let table = contract.table_name;
         let head = head(catalog, table).await?;
         let recorded = catalog
             .load_ingested_batch_objects(table)
@@ -143,7 +146,12 @@ impl TablePass {
             .with_context(|| format!("{table} does not exist"))?;
         // The head, read once: the pass compares on it and the commit's row account counts it.
         let head_rows = head
-            .map(|snapshot| table_at(table, lakehouse_infrastructure::SnapshotPin::head(snapshot)))
+            .map(|snapshot| {
+                table_at(
+                    table.as_str(),
+                    lakehouse_infrastructure::SnapshotPin::head(snapshot),
+                )
+            })
             .transpose()?;
         let pinned = head_rows.clone().zip(copied);
         let guard = locked(stage)?;
@@ -231,17 +239,18 @@ impl TablePass {
                 rows: 0,
             });
         }
-        let table = self.contract.table_name.as_str();
+        let table = self.contract.table_name;
         let shape = committer.table_shape(table).await?;
         let files = self.rows.write(
             &*locked(stage)?,
             &shape,
-            &pass_file_name(table, &self.objects),
+            &pass_file_name(table.as_str(), &self.objects),
         )?;
         if let Some(store) = delta {
             let keys = locked(stage)?.distinct_media_keys(self.rows.rows())?;
             if !keys.is_empty() {
-                crate::media_index_delta::write_delta(store, table, &self.objects, &keys).await?;
+                crate::media_index_delta::write_delta(store, table.as_str(), &self.objects, &keys)
+                    .await?;
             }
         }
         // What the pass's rows become: each one read, those another row of its key beat, the head's

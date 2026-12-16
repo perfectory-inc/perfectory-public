@@ -41,11 +41,14 @@ use foundation_shared_kernel::settings;
 /// The lane's work directory on AWS (collect_lane.py gives `<env_prefix>_OUTPUT_DIR`); the stage lives there.
 const WORK_ENV: &str = "FOUNDATION_PLATFORM_ADMIN_BOUNDARY_RELEASE_OUTPUT_DIR";
 /// The official code list: its newest snapshot names the 시도, the codes in force and the 시군구 names.
-const CODE_TABLE: &str = "silver.legal_dong_code";
+const CODE_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
 /// The one record of region code changes (root ADR-0145).
-const CHANGE_TABLE: &str = "silver.legal_dong_code_change";
+const CHANGE_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
 /// The parcels that weigh a merger: the lots each old code held in the served edition.
-const PARCEL_TABLE: &str = "silver.parcel_boundary";
+const PARCEL_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_PARCEL_BOUNDARIES.table_name;
 
 fn literal(text: &str) -> anyhow::Result<&str> {
     ensure!(!text.contains('\''), "{text:?} holds a quote");
@@ -230,7 +233,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         return Ok(());
     };
     let table = table_at(
-        TABLE,
+        TABLE.as_str(),
         lakehouse_infrastructure::SnapshotPin::head(table_head),
     )?;
     if held(&*locked(&stage)?, &table, &snapshot)? {
@@ -241,15 +244,15 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         return Ok(());
     }
     let code_table = table_at(
-        CODE_TABLE,
+        CODE_TABLE.as_str(),
         lakehouse_infrastructure::SnapshotPin::head(pinned(&catalog, CODE_TABLE).await?),
     )?;
     let change_table = table_at(
-        CHANGE_TABLE,
+        CHANGE_TABLE.as_str(),
         lakehouse_infrastructure::SnapshotPin::head(pinned(&catalog, CHANGE_TABLE).await?),
     )?;
     let parcel_table = table_at(
-        PARCEL_TABLE,
+        PARCEL_TABLE.as_str(),
         lakehouse_infrastructure::SnapshotPin::head(pinned(&catalog, PARCEL_TABLE).await?),
     )?;
     let codes = code_list(&*locked(&stage)?, &code_table)?;
@@ -291,7 +294,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let codes_of_round = rows.keys().cloned().collect();
     let (ids, counts) = resolve_unit_ids(&codes_of_round, &predecessors, &previous, &corrected)?;
 
-    let table_contract = contract(TABLE)?;
+    let table_contract = contract(TABLE.as_str())?;
     let committer = LakehouseDataCommitter::from_env().await?;
     let mut pass = TablePass::open(&catalog, &stage, table_contract, false).await?;
     let keys = round.files.values().cloned().collect::<Vec<_>>();

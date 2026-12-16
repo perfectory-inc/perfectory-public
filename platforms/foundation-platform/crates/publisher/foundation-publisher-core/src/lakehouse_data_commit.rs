@@ -125,7 +125,7 @@ pub struct StagedFile {
 /// One append: every file of it becomes visible in one snapshot, or none does.
 pub struct DataAppend<'a> {
     /// `namespace.table` in the catalog (a `_smoke` copy is another table of the same contract).
-    pub table_name: &'a str,
+    pub table_name: lakehouse_domain::TableName,
     /// The contract the table was created from.
     pub contract: &'a LakehouseTableContract,
     /// The staged files. An append of no file is refused: a batch with no row records itself
@@ -371,7 +371,10 @@ impl LakehouseDataCommitter {
     ///
     /// # Errors
     /// Returns the catalog's or the store's refusal.
-    pub async fn rebuild_start(&self, table_name: &str) -> anyhow::Result<Option<RebuildStart>> {
+    pub async fn rebuild_start(
+        &self,
+        table_name: lakehouse_domain::TableName,
+    ) -> anyhow::Result<Option<RebuildStart>> {
         let table = self.load(table_name).await?;
         let metadata = table.metadata();
         let Some(parent_snapshot_id) = metadata.current_snapshot_id() else {
@@ -428,7 +431,7 @@ impl LakehouseDataCommitter {
         &self,
         contract: &LakehouseTableContract,
     ) -> anyhow::Result<bool> {
-        self.create_table_if_absent_named(contract, contract.table_name.as_str())
+        self.create_table_if_absent_named(contract, contract.table_name)
             .await
     }
 
@@ -440,9 +443,9 @@ impl LakehouseDataCommitter {
     pub async fn create_table_if_absent_named(
         &self,
         contract: &LakehouseTableContract,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> anyhow::Result<bool> {
-        let ident = table_ident(table_name)?;
+        let ident = crate::lakehouse_catalog::table_ident(table_name)?;
         if self.catalog.table_exists(&ident).await? {
             return Ok(false);
         }
@@ -475,7 +478,7 @@ impl LakehouseDataCommitter {
             Ok(_) => Ok(true),
             // Another run created it between the check and the create.
             Err(error) if self.catalog.table_exists(&ident).await.unwrap_or(false) => {
-                tracing::info!(table = table_name, %error, "the table was created by another run");
+                tracing::info!(table = table_name.as_str(), %error, "the table was created by another run");
                 Ok(false)
             }
             Err(error) => {
@@ -488,7 +491,10 @@ impl LakehouseDataCommitter {
     ///
     /// # Errors
     /// Returns an error when the table cannot be loaded or holds a column that is not a plain value.
-    pub async fn table_shape(&self, table_name: &str) -> anyhow::Result<TableShape> {
+    pub async fn table_shape(
+        &self,
+        table_name: lakehouse_domain::TableName,
+    ) -> anyhow::Result<TableShape> {
         let table = self.load(table_name).await?;
         let mut fields = Vec::new();
         for field in table.metadata().current_schema().as_struct().fields() {
@@ -594,7 +600,7 @@ impl LakehouseDataCommitter {
     /// at the commit left in the table's location. `main` may name them when an earlier attempt's
     /// commit landed and its response was lost; those stay. Nothing here fails the caller: an
     /// object that cannot be deleted is one more orphan, as before.
-    async fn delete_unnamed(&self, table_name: &str, uploaded: &[String]) {
+    async fn delete_unnamed(&self, table_name: lakehouse_domain::TableName, uploaded: &[String]) {
         let Ok(table) = self.load(table_name).await else {
             return;
         };
@@ -647,7 +653,7 @@ impl LakehouseDataCommitter {
             if found != expected {
                 // Before anything is uploaded.
                 return Err(HeadMoved {
-                    table_name: table_name.to_owned(),
+                    table_name: table_name.to_string(),
                     expected,
                     found,
                 }
@@ -743,7 +749,7 @@ impl LakehouseDataCommitter {
                 if let (Err(_), Some(found)) = (&committed, moved_to) {
                     self.delete_unnamed(table_name, &locations).await;
                     return Err(HeadMoved {
-                        table_name: table_name.to_owned(),
+                        table_name: table_name.to_string(),
                         expected,
                         found,
                     }
@@ -757,8 +763,8 @@ impl LakehouseDataCommitter {
             .metadata()
             .current_snapshot()
             .with_context(|| format!("{table_name} has no current snapshot after the append"))?;
-        commit_line::report(table_name, snapshot, added_records);
-        row_account::record(table_name, account, parent_snapshot_id.is_none())?;
+        commit_line::report(table_name.as_str(), snapshot, added_records);
+        row_account::record(table_name.as_str(), account, parent_snapshot_id.is_none())?;
         self.follow_append(
             request.contract,
             snapshot.snapshot_id(),
@@ -768,7 +774,7 @@ impl LakehouseDataCommitter {
         .await;
         Ok(AppendOutcome::Appended {
             snapshot: IcebergSnapshotManifestList {
-                table_name: table_name.to_owned(),
+                table_name: table_name.to_string(),
                 snapshot_id: snapshot.snapshot_id(),
                 snapshot_timestamp_ms: snapshot.timestamp_ms(),
                 manifest_list_location: snapshot.manifest_list().to_owned(),
@@ -783,8 +789,8 @@ impl LakehouseDataCommitter {
         })
     }
 
-    async fn load(&self, table_name: &str) -> anyhow::Result<Table> {
-        let ident = table_ident(table_name)?;
+    async fn load(&self, table_name: lakehouse_domain::TableName) -> anyhow::Result<Table> {
+        let ident = crate::lakehouse_catalog::table_ident(table_name)?;
         self.catalog
             .load_table(&ident)
             .await

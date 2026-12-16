@@ -314,7 +314,7 @@ pub(crate) const COURT_AUCTION_BUILD: KindBuild = KindBuild {
 pub(crate) const COMPLEX_CATALOG_BUILD: KindBuild = KindBuild {
     table: "gold.industrial_complex_profile",
     lane: Serves::Table("gold.industrial_complex_profile"),
-    replaced: complex_catalog_stage::REPLACED,
+    replaced: complex_catalog_stage::REPLACED.as_str(),
     job: "build-complex-catalog-versions",
     partitioning: Partitioning::Whole {
         stage: &complex_catalog_stage::CATALOG,
@@ -328,7 +328,7 @@ pub(crate) const COMPLEX_CATALOG_BUILD: KindBuild = KindBuild {
 pub(crate) const ADMINISTRATIVE_BOUNDARY_BUILD: KindBuild = KindBuild {
     table: "gold.administrative_boundary",
     lane: Serves::Table("gold.administrative_boundary"),
-    replaced: administrative_boundary_served_stage::REPLACED,
+    replaced: administrative_boundary_served_stage::REPLACED.as_str(),
     job: "build-administrative-boundary-versions",
     partitioning: Partitioning::Whole {
         stage: &administrative_boundary_served_stage::SERVED_ADMINISTRATIVE_BOUNDARIES,
@@ -341,7 +341,7 @@ pub(crate) const ADMINISTRATIVE_BOUNDARY_BUILD: KindBuild = KindBuild {
 pub(crate) const COMPLEX_BOUNDARY_BUILD: KindBuild = KindBuild {
     table: "gold.industrial_complex_boundary",
     lane: Serves::Table("gold.industrial_complex_boundary"),
-    replaced: industrial_complex_boundary_served_stage::REPLACED,
+    replaced: industrial_complex_boundary_served_stage::REPLACED.as_str(),
     job: "build-industrial-complex-boundary-versions",
     partitioning: Partitioning::Whole {
         stage: &industrial_complex_boundary_served_stage::SERVED_COMPLEX_BOUNDARIES,
@@ -352,9 +352,9 @@ pub(crate) const COMPLEX_BOUNDARY_BUILD: KindBuild = KindBuild {
 /// The names text search serves (root ADR-0657 §1): one partition, keyed by the name. The search
 /// index's sync reads its appended rows; nothing is replaced, so no takeover compares it.
 pub(crate) const SEARCH_NAME_BUILD: KindBuild = KindBuild {
-    table: search_name_stage::TABLE,
-    lane: Serves::Table(search_name_stage::TABLE),
-    replaced: search_name_stage::TABLE,
+    table: search_name_stage::TABLE.as_str(),
+    lane: Serves::Table(search_name_stage::TABLE.as_str()),
+    replaced: search_name_stage::TABLE.as_str(),
     job: "build-search-name-versions",
     partitioning: Partitioning::Whole {
         stage: &search_name_stage::SEARCH_NAMES,

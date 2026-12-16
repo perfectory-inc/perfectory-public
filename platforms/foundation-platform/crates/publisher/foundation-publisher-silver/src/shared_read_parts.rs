@@ -34,9 +34,12 @@ impl Recording {
 
 #[async_trait]
 impl TableMetadataSource for Recording {
-    async fn load_table(&self, table_name: &str) -> Result<Option<Value>, LakehouseError> {
+    async fn load_table(
+        &self,
+        table_name: lakehouse_domain::TableName,
+    ) -> Result<Option<Value>, LakehouseError> {
         if let Ok(mut names) = self.0.lock() {
-            names.push(table_name.to_owned());
+            names.push(table_name.to_string());
         }
         Ok(Some(serde_json::json!({
             "metadata-location": "s3://fixture/metadata/00001.json",

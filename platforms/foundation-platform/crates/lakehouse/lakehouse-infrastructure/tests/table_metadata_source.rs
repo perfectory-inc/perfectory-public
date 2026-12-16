@@ -20,7 +20,7 @@ struct Answers;
 impl TableMetadataSource for Answers {
     async fn load_table(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<serde_json::Value>, LakehouseError> {
         Ok((table_name == "silver.fixture_reads").then(|| {
             serde_json::json!({
@@ -64,7 +64,7 @@ fn unreachable_catalog() -> LakehouseCatalogConfig {
 async fn the_source_answers_the_reads_and_no_http_call_is_made() -> Result<(), Box<dyn Error>> {
     let catalog = IcebergRestCatalog::with_table_source(unreachable_catalog(), Arc::new(Answers))?;
     let ingested = catalog
-        .load_ingested_batch_objects("silver.fixture_reads")
+        .load_ingested_batch_objects(lakehouse_domain::TableName::fixture("silver.fixture_reads"))
         .await?
         .ok_or_else(|| std::io::Error::other("table should exist"))?;
     assert_eq!(
@@ -72,7 +72,9 @@ async fn the_source_answers_the_reads_and_no_http_call_is_made() -> Result<(), B
         ["fixture-object-a", "fixture-object-b"]
     );
     let current = catalog
-        .load_current_snapshot_manifest_list("silver.fixture_reads")
+        .load_current_snapshot_manifest_list(lakehouse_domain::TableName::fixture(
+            "silver.fixture_reads",
+        ))
         .await?
         .ok_or_else(|| std::io::Error::other("snapshot should exist"))?;
     assert_eq!(current.snapshot_id, OTHER);
@@ -83,7 +85,7 @@ async fn the_source_answers_the_reads_and_no_http_call_is_made() -> Result<(), B
 async fn a_table_the_source_does_not_hold_is_none() -> Result<(), Box<dyn Error>> {
     let catalog = IcebergRestCatalog::with_table_source(unreachable_catalog(), Arc::new(Answers))?;
     assert!(catalog
-        .load_ingested_batch_objects("silver.absent")
+        .load_ingested_batch_objects(lakehouse_domain::TableName::fixture("silver.absent"))
         .await?
         .is_none());
     Ok(())

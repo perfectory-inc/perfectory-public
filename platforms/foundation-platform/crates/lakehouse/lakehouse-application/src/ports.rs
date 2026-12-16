@@ -147,7 +147,7 @@ pub trait LakehouseCatalog: Send + Sync {
     /// Returns `LakehouseError` when catalog access fails.
     async fn get_current_snapshot(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<LakehouseTableSnapshot>, LakehouseError>;
 
     /// Loads the table UUID and complete retained snapshot identity set.
@@ -157,7 +157,7 @@ pub trait LakehouseCatalog: Send + Sync {
     /// missing.
     async fn get_table_metadata(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<LakehouseTableMetadata>, LakehouseError>;
 }
 

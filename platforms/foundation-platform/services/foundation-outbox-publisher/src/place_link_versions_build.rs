@@ -43,7 +43,7 @@ use crate::gold_versions_commit::{
 use crate::gold_versions_support::{contract, write_summary};
 use foundation_shared_kernel::settings;
 
-const LINK: &str = "gold.place_link";
+const LINK: lakehouse_domain::TableName = lakehouse_domain::GOLD_PLACE_LINK.table_name;
 const JOB: &str = "build-place-link-versions";
 const SUMMARY_ENV: &str = foundation_shared_kernel::settings::names::GOLD_VERSIONS_SUMMARY;
 /// One 시도 (two digits) to place, else the nation.
@@ -175,7 +175,7 @@ struct Table {
 impl Table {
     fn commit(&self, published_at_utc: &str) -> Commit<'_> {
         Commit {
-            table: self.versions.table_name.as_str(),
+            table: self.versions.table_name,
             versions: self.versions,
             content_columns: self.content_columns.clone(),
             head: self.head,
@@ -309,10 +309,16 @@ async fn build() -> anyhow::Result<()> {
     let committer = LakehouseDataCommitter::from_env().await?;
 
     // Plan: the shared inputs and the placed sources' tables at their heads.
-    let mut inputs = vec![BRIDGE_SOURCE, REGISTRY_SOURCE];
+    let mut inputs = vec![BRIDGE_SOURCE.as_str(), REGISTRY_SOURCE.as_str()];
     inputs.extend(sources.iter().map(|source| source.table.as_str()));
-    let versions::Planned { pins, .. } =
-        versions::planned_inputs(&catalog, LINK, LINK, &inputs, String::new()).await?;
+    let versions::Planned { pins, .. } = versions::planned_inputs(
+        &catalog,
+        LINK.as_str(),
+        LINK.as_str(),
+        &inputs,
+        String::new(),
+    )
+    .await?;
     let code = crate::gold_versions_commit::code_version()?;
     let methods = stage::place_methods()?;
     let label = format!("{}:{}", sido.as_deref().unwrap_or("all"), names.join(","));
@@ -322,12 +328,15 @@ async fn build() -> anyhow::Result<()> {
     let mut runs = Vec::new();
     let mut table_names = vec![LINK];
     for source in &sources {
-        if !table_names.contains(&source.panel.as_str()) {
-            table_names.push(&source.panel);
+        if !table_names
+            .contains(&foundation_publisher_core::lakehouse_catalog::contract_table(&source.panel)?)
+        {
+            table_names
+                .push(foundation_publisher_core::lakehouse_catalog::contract_table(&source.panel)?);
         }
     }
     for name in table_names {
-        let versions_contract = contract(name)?;
+        let versions_contract = contract(name.as_str())?;
         let (built_sql, range) = if name == LINK {
             (
                 LINK_BUILT_SQL.to_owned(),

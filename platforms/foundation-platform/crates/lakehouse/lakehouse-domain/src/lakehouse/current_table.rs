@@ -33,7 +33,7 @@ pub struct ComputedCurrentTable {
     /// The table.
     pub contract: &'static LakehouseTableContract,
     /// The tables it reads.
-    pub inputs: &'static [&'static str],
+    pub inputs: &'static [crate::TableName],
     /// The batch's name.
     pub compute: &'static str,
     /// The table the batch leaves.
@@ -43,7 +43,7 @@ pub struct ComputedCurrentTable {
 /// The computed current tables.
 pub const COMPUTED_CURRENT_TABLES: &[ComputedCurrentTable] = &[ComputedCurrentTable {
     contract: &SILVER_LEGAL_DONG_CODE_CURRENT,
-    inputs: &["silver.legal_dong_code_change"],
+    inputs: &[crate::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name],
     compute: "legal_dong_code_current",
     result: "code_current",
 }];
@@ -59,7 +59,7 @@ const fn current_of(parent: &LakehouseTableContract, name: TableName) -> Lakehou
 impl LakehouseTableContract {
     /// The computed current tables that read this table.
     pub fn computed_current_tables(&self) -> impl Iterator<Item = &'static ComputedCurrentTable> {
-        let name = self.table_name.as_str();
+        let name = self.table_name;
         COMPUTED_CURRENT_TABLES
             .iter()
             .filter(move |computed| computed.inputs.contains(&name))

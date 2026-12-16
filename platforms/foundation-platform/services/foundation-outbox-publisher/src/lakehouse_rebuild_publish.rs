@@ -21,7 +21,13 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .rest_catalog()
         .await?;
     for (table, branch) in rebuilds.iter() {
-        let line = match catalog.publish_rebuild(table, branch).await? {
+        let line = match catalog
+            .publish_rebuild(
+                foundation_publisher_core::lakehouse_catalog::contract_table(table)?,
+                branch,
+            )
+            .await?
+        {
             Some(published) => json!({ "published": published }),
             None => json!({ "table": table, "branch": branch, "published": null }),
         };

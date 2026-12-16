@@ -556,7 +556,7 @@ struct CompletenessBlock {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::remote_lakehouse_job) struct LaneContract {
     pub lane: Lane,
-    pub table: String,
+    pub table: lakehouse_domain::TableName,
     /// Role name to Bronze source slug; every role must have an object for a release to count.
     /// Empty for a land lane, whose release is `land`'s.
     pub roles: BTreeMap<String, String>,
@@ -620,6 +620,12 @@ impl LaneContract {
             lane.id(),
             lane.table()
         );
+        let table = lakehouse_domain::TableName::known(&block.table).with_context(|| {
+            format!(
+                "silver_refresh.table {} names no contract table",
+                block.table
+            )
+        })?;
         if let ExportKind::Land { .. } = kind {
             let export = crate::land_use_silver_export::export_command(&block.export)
                 .context("a land lane runs a land export")?;
@@ -707,7 +713,7 @@ impl LaneContract {
             ) = checked_compare_block(&block.table, block.compare)?;
             return Ok(Self {
                 lane,
-                table: block.table,
+                table,
                 roles: BTreeMap::new(),
                 export: block.export,
                 kind,
@@ -774,7 +780,7 @@ impl LaneContract {
         };
         Ok(Self {
             lane,
-            table: block.table,
+            table,
             roles: block_roles,
             export: block.export,
             kind,

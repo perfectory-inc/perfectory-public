@@ -71,7 +71,9 @@ async fn loads_current_snapshot_through_catalog_config_prefix() -> Result<(), Bo
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let snapshot = catalog
-        .get_current_snapshot("silver.industrial_complexes")
+        .get_current_snapshot(lakehouse_domain::TableName::fixture(
+            "silver.industrial_complexes",
+        ))
         .await?
         .ok_or_else(|| std::io::Error::other("table should exist"))?;
 
@@ -113,7 +115,7 @@ async fn loads_table_uuid_and_complete_snapshot_identity_set() -> Result<(), Box
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let metadata = catalog
-        .get_table_metadata("silver.parcel_boundary")
+        .get_table_metadata(lakehouse_domain::SILVER_PARCEL_BOUNDARIES.table_name)
         .await?
         .ok_or_else(|| std::io::Error::other("table should exist"))?;
 
@@ -155,7 +157,7 @@ async fn current_manifest_list_carries_the_snapshot_update_timestamp() -> Result
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let snapshot = catalog
-        .load_current_snapshot_manifest_list("silver.parcel_boundary")
+        .load_current_snapshot_manifest_list(lakehouse_domain::SILVER_PARCEL_BOUNDARIES.table_name)
         .await?
         .ok_or_else(|| std::io::Error::other("current snapshot should exist"))?;
 
@@ -188,7 +190,9 @@ async fn accepts_catalog_uri_that_already_ends_with_v1() -> Result<(), Box<dyn E
 
     let catalog = IcebergRestCatalog::new(config_with_uri(format!("{}/v1", server.uri())))?;
     let snapshot = catalog
-        .get_current_snapshot("silver.industrial_complexes")
+        .get_current_snapshot(lakehouse_domain::TableName::fixture(
+            "silver.industrial_complexes",
+        ))
         .await?;
 
     assert!(snapshot.is_some());
@@ -212,7 +216,7 @@ async fn missing_table_returns_none_instead_of_infrastructure_error() -> Result<
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let snapshot = catalog
-        .get_current_snapshot(SILVER_INDUSTRIAL_COMPLEXES.table_name.as_str())
+        .get_current_snapshot(SILVER_INDUSTRIAL_COMPLEXES.table_name)
         .await?;
 
     assert!(snapshot.is_none());
@@ -249,7 +253,9 @@ async fn load_table_retries_transient_failures_until_success() -> Result<(), Box
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let snapshot = catalog
-        .get_current_snapshot("silver.industrial_complexes")
+        .get_current_snapshot(lakehouse_domain::TableName::fixture(
+            "silver.industrial_complexes",
+        ))
         .await?
         .ok_or_else(|| std::io::Error::other("table should exist after retry"))?;
 
@@ -277,7 +283,9 @@ async fn load_table_does_not_retry_malformed_json_payloads() -> Result<(), Box<d
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let error = catalog
-        .get_current_snapshot("silver.industrial_complexes")
+        .get_current_snapshot(lakehouse_domain::TableName::fixture(
+            "silver.industrial_complexes",
+        ))
         .await
         .err()
         .ok_or_else(|| std::io::Error::other("expected JSON decode failure"))?;
@@ -305,7 +313,9 @@ async fn load_table_fails_fast_on_non_retryable_status() -> Result<(), Box<dyn E
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let error = catalog
-        .get_current_snapshot("silver.industrial_complexes")
+        .get_current_snapshot(lakehouse_domain::TableName::fixture(
+            "silver.industrial_complexes",
+        ))
         .await
         .err()
         .ok_or_else(|| std::io::Error::other("expected non-retryable load table failure"))?;
@@ -405,7 +415,7 @@ async fn ingested_batch_objects_are_the_identities_main_records() -> Result<(), 
         .await;
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let ingested = catalog
-        .load_ingested_batch_objects("gold.parcel_panel")
+        .load_ingested_batch_objects(lakehouse_domain::GOLD_PARCEL_PANEL.table_name)
         .await?
         .ok_or_else(|| std::io::Error::other("table should exist"))?;
     assert_eq!(
@@ -444,7 +454,7 @@ async fn an_expired_ingest_record_is_read_from_the_durable_property() -> Result<
         .await;
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let ingested = catalog
-        .load_ingested_batch_objects("gold.parcel_panel")
+        .load_ingested_batch_objects(lakehouse_domain::GOLD_PARCEL_PANEL.table_name)
         .await?
         .ok_or_else(|| std::io::Error::other("table should exist"))?;
     assert_eq!(
@@ -492,7 +502,7 @@ async fn the_ingest_commit_log_names_each_load_s_snapshot_and_every_held_instant
         .await;
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let log = catalog
-        .load_ingest_commit_log("gold.parcel_panel")
+        .load_ingest_commit_log(lakehouse_domain::GOLD_PARCEL_PANEL.table_name)
         .await?
         .ok_or_else(|| std::io::Error::other("table should exist"))?;
     assert_eq!(log.head, Some(OTHER));
@@ -563,13 +573,19 @@ async fn a_branch_is_published_as_main_in_one_commit_only_as_a_fast_forward(
     let catalog = IcebergRestCatalog::new(config(&server))?;
     assert_eq!(
         catalog
-            .publish_branch("gold.parcel_panel", "refresh_fixture")
+            .publish_branch(
+                lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
+                "refresh_fixture"
+            )
             .await?,
         STAGED
     );
     assert!(
         catalog
-            .publish_branch("gold.parcel_panel", "no_such_branch")
+            .publish_branch(
+                lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
+                "no_such_branch"
+            )
             .await
             .is_err(),
         "a missing branch was published"
@@ -577,7 +593,10 @@ async fn a_branch_is_published_as_main_in_one_commit_only_as_a_fast_forward(
     // The branch is current: a resumed load keeps it.
     assert!(
         !catalog
-            .remove_stale_branch("gold.parcel_panel", "refresh_fixture")
+            .remove_stale_branch(
+                lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
+                "refresh_fixture"
+            )
             .await?
     );
     Ok(())
@@ -630,7 +649,10 @@ async fn publishing_a_branch_records_its_new_editions_as_table_properties_in_the
     let catalog = IcebergRestCatalog::new(config(&server))?;
     assert_eq!(
         catalog
-            .publish_branch("gold.parcel_panel", "changes_fixture")
+            .publish_branch(
+                lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
+                "changes_fixture"
+            )
             .await?,
         STAGED
     );
@@ -658,14 +680,20 @@ async fn a_branch_main_moved_away_from_is_never_published_and_is_removed_as_stal
         .await;
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let refused = catalog
-        .publish_branch("gold.parcel_panel", "refresh_fixture")
+        .publish_branch(
+            lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
+            "refresh_fixture",
+        )
         .await
         .err()
         .ok_or_else(|| std::io::Error::other("a branch off main's lineage was published"))?;
     assert!(refused.to_string().contains("main moved"), "{refused}");
     assert!(
         catalog
-            .remove_stale_branch("gold.parcel_panel", "refresh_fixture")
+            .remove_stale_branch(
+                lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
+                "refresh_fixture"
+            )
             .await?
     );
     Ok(())
@@ -711,14 +739,17 @@ async fn a_compaction_that_keeps_its_delete_files_does_not_lose_rows() -> Result
     for snapshot in [12, 13, 14] {
         assert_eq!(
             catalog
-                .load_snapshot_record_count("gold.parcel_panel", snapshot)
+                .load_snapshot_record_count(
+                    lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
+                    snapshot
+                )
                 .await?,
             Some(39_861_511),
             "snapshot {snapshot}"
         );
     }
     let refused = catalog
-        .load_snapshot_record_count("gold.parcel_panel", 15)
+        .load_snapshot_record_count(lakehouse_domain::GOLD_PARCEL_PANEL.table_name, 15)
         .await;
     assert!(
         refused
@@ -759,7 +790,10 @@ async fn a_versions_table_s_record_count_is_its_current_rows() -> Result<(), Box
     for (snapshot, rows) in [(21, 100), (22, 99), (23, 99)] {
         assert_eq!(
             catalog
-                .load_snapshot_record_count("gold.parcel_panel", snapshot)
+                .load_snapshot_record_count(
+                    lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
+                    snapshot
+                )
                 .await?,
             Some(rows),
             "snapshot {snapshot}"
@@ -796,34 +830,37 @@ async fn a_snapshot_record_count_is_its_summary_total_records() -> Result<(), Bo
     let catalog = IcebergRestCatalog::new(config(&server))?;
     assert_eq!(
         catalog
-            .load_snapshot_record_count("gold.parcel_panel", TAGGED)
+            .load_snapshot_record_count(lakehouse_domain::GOLD_PARCEL_PANEL.table_name, TAGGED)
             .await?,
         Some(5_945_767)
     );
     assert_eq!(
         catalog
-            .load_snapshot_record_count("gold.parcel_panel", MERGED)
+            .load_snapshot_record_count(lakehouse_domain::GOLD_PARCEL_PANEL.table_name, MERGED)
             .await?,
         Some(39_861_511),
         "a merge-on-read snapshot's replaced rows were counted"
     );
     assert!(
         catalog
-            .load_snapshot_record_count("gold.parcel_panel", EQUALITY)
+            .load_snapshot_record_count(lakehouse_domain::GOLD_PARCEL_PANEL.table_name, EQUALITY)
             .await
             .is_err(),
         "equality deletes were read as a row count"
     );
     assert!(
         catalog
-            .load_snapshot_record_count("gold.parcel_panel", OTHER)
+            .load_snapshot_record_count(lakehouse_domain::GOLD_PARCEL_PANEL.table_name, OTHER)
             .await
             .is_err(),
         "a summary without total-records was read as a count"
     );
     assert!(
         catalog
-            .load_snapshot_record_count("gold.parcel_panel", 999_990_000_000_000_009)
+            .load_snapshot_record_count(
+                lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
+                999_990_000_000_000_009
+            )
             .await
             .is_err(),
         "an expired snapshot was read as a count"
@@ -858,7 +895,7 @@ async fn a_pinned_snapshot_is_read_after_main_moved_and_an_expired_one_is_named(
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let pinned = catalog
         .load_snapshot_manifest_list(
-            "gold.parcel_panel",
+            lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
             lakehouse_infrastructure::SnapshotPin::head(TAGGED),
         )
         .await?
@@ -870,7 +907,7 @@ async fn a_pinned_snapshot_is_read_after_main_moved_and_an_expired_one_is_named(
     );
     let expired = catalog
         .load_snapshot_manifest_list(
-            "gold.parcel_panel",
+            lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
             lakehouse_infrastructure::SnapshotPin::head(999_990_000_000_000_009),
         )
         .await
@@ -914,10 +951,14 @@ async fn a_tag_is_committed_only_where_no_reference_of_its_name_exists(
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     catalog
-        .create_tag("gold.parcel_panel", "served-parcel-by-pnu-1", TAGGED)
+        .create_tag(
+            lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
+            "served-parcel-by-pnu-1",
+            TAGGED,
+        )
         .await?;
     let refs = catalog
-        .load_snapshot_refs("gold.parcel_panel")
+        .load_snapshot_refs(lakehouse_domain::GOLD_PARCEL_PANEL.table_name)
         .await?
         .ok_or_else(|| std::io::Error::other("table should exist"))?;
     assert_eq!(refs.snapshot_ids, vec![TAGGED, OTHER]);
@@ -947,7 +988,11 @@ async fn a_tag_is_never_moved_nor_set_on_an_expired_snapshot() -> Result<(), Box
     let catalog = IcebergRestCatalog::new(config(&server))?;
     // The same tag on the same snapshot is a re-run, not a second commit.
     catalog
-        .create_tag("gold.parcel_panel", "served-parcel-by-pnu-1", TAGGED)
+        .create_tag(
+            lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
+            "served-parcel-by-pnu-1",
+            TAGGED,
+        )
         .await?;
     for (name, snapshot, refusal) in [
         ("served-parcel-by-pnu-1", OTHER, "never moved"),
@@ -959,7 +1004,11 @@ async fn a_tag_is_never_moved_nor_set_on_an_expired_snapshot() -> Result<(), Box
         ),
     ] {
         let error = catalog
-            .create_tag("gold.parcel_panel", name, snapshot)
+            .create_tag(
+                lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
+                name,
+                snapshot,
+            )
             .await
             .err()
             .ok_or_else(|| std::io::Error::other(format!("{name} on {snapshot} was tagged")))?;
@@ -996,16 +1045,28 @@ async fn a_tag_is_removed_only_while_it_names_the_expected_snapshot() -> Result<
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     catalog
-        .remove_tag("gold.parcel_panel", "served-parcel-by-pnu-1", TAGGED)
+        .remove_tag(
+            lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
+            "served-parcel-by-pnu-1",
+            TAGGED,
+        )
         .await?;
     // Absent is already removed; a branch and another snapshot's tag are never removed.
     catalog
-        .remove_tag("gold.parcel_panel", "served-parcel-by-pnu-9", TAGGED)
+        .remove_tag(
+            lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
+            "served-parcel-by-pnu-9",
+            TAGGED,
+        )
         .await?;
     for (name, snapshot) in [("main", OTHER), ("served-parcel-by-pnu-1", OTHER)] {
         assert!(
             catalog
-                .remove_tag("gold.parcel_panel", name, snapshot)
+                .remove_tag(
+                    lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
+                    name,
+                    snapshot
+                )
                 .await
                 .is_err(),
             "{name} on {snapshot} was removed"
@@ -1032,7 +1093,11 @@ async fn a_conflicting_tag_commit_is_an_error() -> Result<(), Box<dyn Error>> {
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let error = catalog
-        .create_tag("gold.parcel_panel", "served-parcel-by-pnu-1", TAGGED)
+        .create_tag(
+            lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
+            "served-parcel-by-pnu-1",
+            TAGGED,
+        )
         .await
         .err()
         .ok_or_else(|| std::io::Error::other("a refused commit was reported as a tag"))?;
@@ -1060,7 +1125,11 @@ async fn a_read_only_token_is_refused_naming_catalog_write() -> Result<(), Box<d
 
         let catalog = IcebergRestCatalog::new(config(&server))?;
         let error = catalog
-            .create_tag("gold.parcel_panel", "served-parcel-by-pnu-1", TAGGED)
+            .create_tag(
+                lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
+                "served-parcel-by-pnu-1",
+                TAGGED,
+            )
             .await
             .err()
             .ok_or_else(|| std::io::Error::other("a refused commit was reported as a tag"))?;
@@ -1099,14 +1168,17 @@ async fn a_resumed_load_reads_what_its_branch_records_or_mains_before_it_exists(
         .await;
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let staged = catalog
-        .load_staged_batch_objects("gold.parcel_panel", "load_fixture")
+        .load_staged_batch_objects(
+            lakehouse_domain::GOLD_PARCEL_PANEL.table_name,
+            "load_fixture",
+        )
         .await?;
     assert_eq!(
         staged.into_iter().collect::<Vec<_>>(),
         ["part-0001", "part-0002"]
     );
     let not_made = catalog
-        .load_staged_batch_objects("gold.parcel_panel", "load_other")
+        .load_staged_batch_objects(lakehouse_domain::GOLD_PARCEL_PANEL.table_name, "load_other")
         .await?;
     assert_eq!(not_made.into_iter().collect::<Vec<_>>(), ["part-0001"]);
     Ok(())
@@ -1147,7 +1219,7 @@ async fn reads_the_columns_of_the_current_schema_not_of_an_older_one() -> Result
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let columns = catalog
-        .load_current_columns("gold.synthetic_panel")
+        .load_current_columns(lakehouse_domain::TableName::fixture("gold.synthetic_panel"))
         .await?
         .ok_or_else(|| std::io::Error::other("table should exist"))?;
     let shown: Vec<(&str, &str, Option<&str>)> = columns
@@ -1168,7 +1240,12 @@ async fn reads_the_columns_of_the_current_schema_not_of_an_older_one() -> Result
             ("parts", "list", None),
         ]
     );
-    assert_eq!(catalog.load_current_columns("gold.never_made").await?, None);
+    assert_eq!(
+        catalog
+            .load_current_columns(lakehouse_domain::TableName::fixture("gold.never_made"))
+            .await?,
+        None
+    );
     Ok(())
 }
 
@@ -1202,7 +1279,7 @@ async fn reads_mains_snapshot_history_newest_first_without_other_branches(
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let history = catalog
-        .load_main_snapshot_history("gold.synthetic_panel")
+        .load_main_snapshot_history(lakehouse_domain::TableName::fixture("gold.synthetic_panel"))
         .await?
         .ok_or_else(|| std::io::Error::other("table should exist"))?;
 
@@ -1257,7 +1334,9 @@ async fn a_table_never_written_has_an_empty_history() -> Result<(), Box<dyn Erro
 
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let history = catalog
-        .load_main_snapshot_history("silver.synthetic_empty")
+        .load_main_snapshot_history(lakehouse_domain::TableName::fixture(
+            "silver.synthetic_empty",
+        ))
         .await?;
     assert_eq!(history, Some(Vec::new()));
     Ok(())

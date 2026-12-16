@@ -40,10 +40,10 @@ impl LakehouseCatalog for RecordingLakehouseCatalog {
 
     async fn get_current_snapshot(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<LakehouseTableSnapshot>, LakehouseError> {
         Ok(Some(LakehouseTableSnapshot {
-            table_name: table_name.to_owned(),
+            table_name: table_name.to_string(),
             snapshot_id: "123456789".to_owned(),
             metadata_location: "r2://foundation-platform-lakehouse/metadata/metadata.json"
                 .to_owned(),
@@ -52,10 +52,10 @@ impl LakehouseCatalog for RecordingLakehouseCatalog {
 
     async fn get_table_metadata(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<LakehouseTableMetadata>, LakehouseError> {
         Ok(Some(LakehouseTableMetadata {
-            table_name: table_name.to_owned(),
+            table_name: table_name.to_string(),
             table_uuid: Uuid::parse_str("2f7bf2d1-3e08-4d1a-936e-556d8ebfd055")
                 .map_err(|error| LakehouseError::Persistence(error.to_string()))?,
             current_snapshot_id: Some(123_456_789),
@@ -145,7 +145,7 @@ async fn port_names_iceberg_snapshot_without_cloudflare_specific_fields(
     let catalog = RecordingLakehouseCatalog;
 
     let snapshot = catalog
-        .get_current_snapshot(SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES.table_name.as_str())
+        .get_current_snapshot(SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES.table_name)
         .await?
         .ok_or_else(|| {
             LakehouseError::Persistence("test catalog returned no snapshot".to_owned())

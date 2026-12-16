@@ -45,7 +45,10 @@ impl LakehouseReader {
 
     /// `main`'s head of `table` (`<namespace>.<name>`), from the catalog's own history: `Ok(None)`
     /// when the catalog has no such table, `Ok(Some(None))` when it has no snapshot yet.
-    pub(crate) async fn main_snapshot(&self, table: &str) -> anyhow::Result<Option<Option<i64>>> {
+    pub(crate) async fn main_snapshot(
+        &self,
+        table: lakehouse_domain::TableName,
+    ) -> anyhow::Result<Option<Option<i64>>> {
         let history = self
             .catalog
             .load_main_snapshot_history(table)

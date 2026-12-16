@@ -50,9 +50,11 @@ use crate::unit_price_stage::{
 };
 
 /// The floors of a title: every floor of a register's newest version (its contract keeps the ties).
-pub const FLOOR_SOURCE: &str = "silver.building_register_floor";
+pub const FLOOR_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_BUILDING_REGISTER_FLOORS.table_name;
 /// The areas of a unit or a title.
-pub const AREA_SOURCE: &str = "silver.building_register_unit_area";
+pub const AREA_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_BUILDING_REGISTER_UNIT_AREAS.table_name;
 
 /// The spools (and a 시도's tables) the build reads, each with the PNU of the document its row is in.
 const BUILDINGS: &str = "profile_buildings";
@@ -425,23 +427,28 @@ fn read_details(
     let at = Instant::now();
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE profile_floor_rows AS {};",
-        current(connection, source, FLOOR_SOURCE, &FLOOR_COLUMNS)?
+        current(connection, source, FLOOR_SOURCE.as_str(), &FLOOR_COLUMNS)?
     ))?;
-    read_millis.insert(FLOOR_SOURCE.to_owned(), elapsed(at));
+    read_millis.insert(FLOOR_SOURCE.to_string(), elapsed(at));
     refuse_keys(
         connection,
         "profile_floor_rows",
         "floor_row_id",
-        FLOOR_SOURCE,
+        FLOOR_SOURCE.as_str(),
     )?;
 
     let at = Instant::now();
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE profile_area_rows AS {};",
-        current(connection, source, AREA_SOURCE, &AREA_COLUMNS)?
+        current(connection, source, AREA_SOURCE.as_str(), &AREA_COLUMNS)?
     ))?;
-    read_millis.insert(AREA_SOURCE.to_owned(), elapsed(at));
-    refuse_keys(connection, "profile_area_rows", "area_row_id", AREA_SOURCE)?;
+    read_millis.insert(AREA_SOURCE.to_string(), elapsed(at));
+    refuse_keys(
+        connection,
+        "profile_area_rows",
+        "area_row_id",
+        AREA_SOURCE.as_str(),
+    )?;
     let bad_areas = count(
         connection,
         "SELECT count(*) FROM profile_area_rows WHERE isnan(CAST(area_m2 AS DOUBLE)) \
@@ -478,7 +485,7 @@ fn read_prices(
             &["mgm_bldrgst_pk", "base_date", "price_won"]
         )?
     ))?;
-    read_millis.insert(PRICE_SOURCE.to_owned(), elapsed(at));
+    read_millis.insert(PRICE_SOURCE.to_string(), elapsed(at));
     refuse_prices(connection, "profile_price_rows")
 }
 
@@ -572,11 +579,11 @@ pub fn spool(
     let (titles_without_pnu, titles_read) = register(
         connection,
         source,
-        TITLE_SOURCE,
+        TITLE_SOURCE.as_str(),
         &TITLE_COLUMNS,
         "profile_title_rows",
     )?;
-    read_millis.insert(TITLE_SOURCE.to_owned(), elapsed(at));
+    read_millis.insert(TITLE_SOURCE.to_string(), elapsed(at));
     let (bad_area, bad_count): (i64, i64) =
         connection.query_row(TITLE_REFUSALS_SQL, [], |row| Ok((row.get(0)?, row.get(1)?)))?;
     ensure!(
@@ -605,11 +612,11 @@ pub fn spool(
     let (units_without_pnu, units_read) = register(
         connection,
         source,
-        UNIT_SOURCE,
+        UNIT_SOURCE.as_str(),
         &unit_columns,
         "profile_unit_rows",
     )?;
-    read_millis.insert(UNIT_SOURCE.to_owned(), elapsed(at));
+    read_millis.insert(UNIT_SOURCE.to_string(), elapsed(at));
     park(connection, dir_text, &["profile_unit_rows"])?;
     building_unit_placement::place(
         connection,
@@ -722,14 +729,14 @@ impl KindVersionsStage for BuildingProfile {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![
-            PARCEL_SOURCE,
-            TITLE_SOURCE,
-            FLOOR_SOURCE,
-            UNIT_SOURCE,
-            AREA_SOURCE,
-            PRICE_SOURCE,
-            CODE_CHANGE_SOURCE,
-            BRIDGE_SOURCE,
+            PARCEL_SOURCE.as_str(),
+            TITLE_SOURCE.as_str(),
+            FLOOR_SOURCE.as_str(),
+            UNIT_SOURCE.as_str(),
+            AREA_SOURCE.as_str(),
+            PRICE_SOURCE.as_str(),
+            CODE_CHANGE_SOURCE.as_str(),
+            BRIDGE_SOURCE.as_str(),
         ]
     }
 

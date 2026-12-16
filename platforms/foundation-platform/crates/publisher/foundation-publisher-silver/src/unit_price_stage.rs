@@ -54,12 +54,15 @@ use crate::place_id_join::BRIDGE_SOURCE;
 pub const CODE_VERSION: &str = "1";
 
 /// The register titles a building is.
-pub const TITLE_SOURCE: &str = "silver.building_register_title";
+pub const TITLE_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_BUILDING_REGISTER_TITLES.table_name;
 /// The register units.
-pub const UNIT_SOURCE: &str = "silver.building_register_unit";
+pub const UNIT_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_BUILDING_REGISTER_UNITS.table_name;
 /// The units' reference-date prices: a version per (unit, reference date), the newest vintage's
 /// current (`unit_official_price_versions_build`).
-pub const PRICE_SOURCE: &str = "silver.unit_official_price";
+pub const PRICE_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_UNIT_OFFICIAL_PRICE.table_name;
 /// The commit property that names the newest vintage's composition a commit read (root ADR-0564 §9
 /// 차례 4): a new vintage explains a change of any size.
 pub const PRICE_BATCH_PROPERTY: &str = "foundation.unit-price-batch";
@@ -239,11 +242,11 @@ pub fn read_registers(connection: &Connection, source: &Source<'_>) -> anyhow::R
     let (titles_without_pnu, titles_read) = register(
         connection,
         source,
-        TITLE_SOURCE,
+        TITLE_SOURCE.as_str(),
         &["mgm_bldrgst_pk", "pnu"],
         "title_rows",
     )?;
-    read_millis.insert(TITLE_SOURCE.to_owned(), elapsed(at));
+    read_millis.insert(TITLE_SOURCE.to_string(), elapsed(at));
     connection.execute_batch(&fill(
         TITLES_SQL,
         &[
@@ -255,9 +258,14 @@ pub fn read_registers(connection: &Connection, source: &Source<'_>) -> anyhow::R
     let mut unit_columns = vec!["mgm_bldrgst_pk", "pnu", "building_mgm_bldrgst_pk"];
     unit_columns.extend(policy.columns.iter().map(String::as_str));
     let at = Instant::now();
-    let (units_without_pnu, units_read) =
-        register(connection, source, UNIT_SOURCE, &unit_columns, "unit_rows")?;
-    read_millis.insert(UNIT_SOURCE.to_owned(), elapsed(at));
+    let (units_without_pnu, units_read) = register(
+        connection,
+        source,
+        UNIT_SOURCE.as_str(),
+        &unit_columns,
+        "unit_rows",
+    )?;
+    read_millis.insert(UNIT_SOURCE.to_string(), elapsed(at));
     building_unit_placement::place(connection, "unit_rows", "titles", "placed")?;
     let placed_units = count(connection, "SELECT count(*) FROM placed")?;
     Ok(Registers {
@@ -291,7 +299,7 @@ pub(crate) fn current_prices(
     let latest = contract
         .current_row_latest()
         .with_context(|| format!("{PRICE_SOURCE} keeps no versions per key"))?;
-    let read = with_contract_columns(connection, contract, &source.of(PRICE_SOURCE)?)?;
+    let read = with_contract_columns(connection, contract, &source.of(PRICE_SOURCE.as_str())?)?;
     Ok(latest.current_rows_sql(&read, columns, "TRUE"))
 }
 
@@ -371,12 +379,12 @@ impl KindVersionsStage for UnitPrice {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![
-            PARCEL_SOURCE,
-            TITLE_SOURCE,
-            UNIT_SOURCE,
-            PRICE_SOURCE,
-            CODE_CHANGE_SOURCE,
-            BRIDGE_SOURCE,
+            PARCEL_SOURCE.as_str(),
+            TITLE_SOURCE.as_str(),
+            UNIT_SOURCE.as_str(),
+            PRICE_SOURCE.as_str(),
+            CODE_CHANGE_SOURCE.as_str(),
+            BRIDGE_SOURCE.as_str(),
         ]
     }
 
@@ -438,7 +446,7 @@ impl KindVersionsStage for UnitPrice {
             dir_text,
             PRICES,
         )?;
-        let read_millis = BTreeMap::from([(PRICE_SOURCE.to_owned(), elapsed(at))]);
+        let read_millis = BTreeMap::from([(PRICE_SOURCE.to_string(), elapsed(at))]);
         let (unplaced, units) = if Path::new(dir_text).join(PRICES).is_dir() {
             let every = format!(
                 "read_parquet('{dir_text}/{PRICES}/*/*.parquet', hive_partitioning = false)"
@@ -553,7 +561,7 @@ impl KindVersionsStage for UnitPrice {
 
     fn batch_input(&self) -> Option<BatchInput> {
         Some(BatchInput {
-            input: PRICE_SOURCE,
+            input: PRICE_SOURCE.as_str(),
             property: PRICE_BATCH_PROPERTY,
             choose: newest_composition,
         })

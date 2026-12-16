@@ -35,6 +35,27 @@ impl TableName {
             .map(|contract| contract.table_name)
     }
 
+    /// A smoke copy's name (root ADR-0626 rule 7): `namespace.table_smoke`, the one kind of table no contract
+    /// declares, created and written only by the dev rig's checks. Anything else is refused.
+    #[must_use]
+    pub fn smoke(name: &str) -> Option<Self> {
+        let (namespace, table) = name.split_once('.')?;
+        let valid = |part: &str| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+        };
+        (valid(namespace) && valid(table) && table.ends_with("_smoke"))
+            .then(|| Self(Box::leak(name.to_owned().into_boxed_str())))
+    }
+
+    /// A name as the catalog spells it: a contract's table ([`Self::known`]) or a smoke copy ([`Self::smoke`]).
+    #[must_use]
+    pub fn declared(name: &str) -> Option<Self> {
+        Self::known(name).or_else(|| Self::smoke(name))
+    }
+
     /// The fully qualified name.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -48,6 +69,12 @@ impl TableName {
 /// lets it live (`foundation-outbox-publisher` `lakehouse_catalog_writes_check`).
 pub const CATALOG_WRITES_CHECK_SMOKE: TableName =
     TableName::new("silver.catalog_writes_check_smoke");
+
+impl From<TableName> for String {
+    fn from(name: TableName) -> Self {
+        name.0.to_owned()
+    }
+}
 
 impl Deref for TableName {
     type Target = str;

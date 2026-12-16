@@ -247,7 +247,7 @@ impl Lineage {
         let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
         Ok(Self {
             contract,
-            shape: committer.table_shape(contract.table_name.as_str()).await?,
+            shape: committer.table_shape(contract.table_name).await?,
             committer,
             catalog,
             root,
@@ -268,7 +268,7 @@ impl Lineage {
         self.committer
             .append(DataAppend {
                 account: &RowAccount::changing(Unit::Rows, None),
-                table_name: self.contract.table_name.as_str(),
+                table_name: self.contract.table_name,
                 contract: self.contract,
                 files,
                 batch: &[batch.to_owned()],
@@ -499,7 +499,7 @@ async fn a_file_that_is_not_the_tables_is_refused_before_anything_is_written() -
         .committer
         .append(DataAppend {
             account: &RowAccount::changing(Unit::Rows, None),
-            table_name: lineage.contract.table_name.as_str(),
+            table_name: lineage.contract.table_name,
             contract: lineage.contract,
             files: std::slice::from_ref(&staged),
             batch: &["run-v".to_owned(), "run-w".to_owned()],
@@ -530,7 +530,7 @@ async fn a_partitioned_file_is_one_partition_or_refused() -> anyhow::Result<()> 
     let catalog = catalog_with(&root.path().join("warehouse"), contract).await?;
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
     let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
-    let shape = committer.table_shape(contract.table_name.as_str()).await?;
+    let shape = committer.table_shape(contract.table_name).await?;
     let rows = |partition: &str, start: u32, count: u32| {
         let columns = contract
             .columns
@@ -554,7 +554,7 @@ async fn a_partitioned_file_is_one_partition_or_refused() -> anyhow::Result<()> 
             committer
                 .append(DataAppend {
                     account: &RowAccount::changing(Unit::Rows, None),
-                    table_name: contract.table_name.as_str(),
+                    table_name: contract.table_name,
                     contract,
                     files: &files,
                     batch: &[batch.to_owned()],
@@ -605,7 +605,7 @@ async fn a_list_of_text_column_is_staged_and_appended() -> anyhow::Result<()> {
     let catalog = catalog_with(&root.path().join("warehouse"), contract).await?;
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
     let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
-    let shape = committer.table_shape(contract.table_name.as_str()).await?;
+    let shape = committer.table_shape(contract.table_name).await?;
     let lists = shape
         .fields
         .iter()
@@ -637,7 +637,7 @@ async fn a_list_of_text_column_is_staged_and_appended() -> anyhow::Result<()> {
     let outcome = committer
         .append(DataAppend {
             account: &RowAccount::changing(Unit::Rows, None),
-            table_name: contract.table_name.as_str(),
+            table_name: contract.table_name,
             contract,
             files: &[file],
             batch: &["release".to_owned()],
@@ -666,7 +666,7 @@ async fn rows_of_a_hash_partitioned_table_are_staged_one_bucket_a_file() -> anyh
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
     // iceberg_bucket is the iceberg extension's, loaded as the lakehouse stage loads it.
     let stage = open_with_iceberg(&root.path().join("stage"))?;
-    let shape = committer.table_shape(contract.table_name.as_str()).await?;
+    let shape = committer.table_shape(contract.table_name).await?;
     let columns = contract
         .columns
         .iter()
@@ -690,7 +690,7 @@ async fn rows_of_a_hash_partitioned_table_are_staged_one_bucket_a_file() -> anyh
             committer
                 .append(DataAppend {
                     account: &RowAccount::changing(Unit::Rows, None),
-                    table_name: contract.table_name.as_str(),
+                    table_name: contract.table_name,
                     contract,
                     files: &files,
                     batch: &[batch.to_owned()],
@@ -858,7 +858,7 @@ async fn a_court_auction_object_is_the_first_append_into_each_empty_table() -> a
             "{}",
             table.table_name
         );
-        let shape = committer.table_shape(table.table_name.as_str()).await?;
+        let shape = committer.table_shape(table.table_name).await?;
         let name = format!("{}-first", short_name(table)?);
         let file = stage.write(&shape, &synthetic_row(table)?, &name)?;
         let object = "bronze/source=synthetic/ca-20990102t030405z.gz";
@@ -978,13 +978,10 @@ async fn a_load_makes_the_table_no_load_has_made_yet() -> anyhow::Result<()> {
         .create_namespace(&NamespaceIdent::new("silver".to_owned()), HashMap::new())
         .await?;
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
-    assert!(committer
-        .table_shape(table.table_name.as_str())
-        .await
-        .is_err());
+    assert!(committer.table_shape(table.table_name).await.is_err());
     assert!(committer.create_table_if_absent(table).await?);
     assert!(!committer.create_table_if_absent(table).await?);
-    let shape = committer.table_shape(table.table_name.as_str()).await?;
+    let shape = committer.table_shape(table.table_name).await?;
     let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
     let file = stage.write(&shape, &synthetic_row(table)?, "elevator-first")?;
     let object = "bronze/source=synthetic/file-20990102t030405z.zip";
@@ -1108,7 +1105,7 @@ fn release_append<'a>(
 ) -> DataAppend<'a> {
     DataAppend {
         account: Box::leak(Box::new(RowAccount::changing(Unit::Rows, None))),
-        table_name: table.table_name.as_str(),
+        table_name: table.table_name,
         contract: table,
         files: std::slice::from_ref(file),
         batch: std::slice::from_ref(object),
@@ -1198,7 +1195,7 @@ async fn a_notice_object_is_the_first_append_into_each_empty_table_and_one_with_
             .1;
         let catalog = catalog_with(&root.path().join(short), table).await?;
         let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
-        let shape = committer.table_shape(table.table_name.as_str()).await?;
+        let shape = committer.table_shape(table.table_name).await?;
         let file = stage.write(&shape, rows, &format!("{short}-first"))?;
         let first = "bronze/source=synthetic/detail-20990102t030405z-000.gz".to_owned();
         let (snapshot, parent, added) = appended(
@@ -1206,7 +1203,7 @@ async fn a_notice_object_is_the_first_append_into_each_empty_table_and_one_with_
                 .append_at_head(
                     DataAppend {
                         account: &RowAccount::changing(Unit::Rows, None),
-                        table_name: table.table_name.as_str(),
+                        table_name: table.table_name,
                         contract: table,
                         files: std::slice::from_ref(&file),
                         batch: std::slice::from_ref(&first),
@@ -1231,7 +1228,7 @@ async fn a_notice_object_is_the_first_append_into_each_empty_table_and_one_with_
                 .append_at_head(
                     DataAppend {
                         account: &RowAccount::changing(Unit::Rows, None),
-                        table_name: table.table_name.as_str(),
+                        table_name: table.table_name,
                         contract: table,
                         files: &[],
                         batch: std::slice::from_ref(&second),
@@ -1265,7 +1262,7 @@ async fn a_notice_object_is_the_first_append_into_each_empty_table_and_one_with_
             .append_at_head(
                 DataAppend {
                     account: &RowAccount::changing(Unit::Rows, None),
-                    table_name: table.table_name.as_str(),
+                    table_name: table.table_name,
                     contract: table,
                     files: &[],
                     batch: std::slice::from_ref(&second),
@@ -1313,7 +1310,7 @@ async fn an_industrial_complex_export_is_the_first_append_into_the_empty_table(
     let table = contract("silver.industrial_complex")?;
     let catalog = catalog_with(&root.path().join("industrial_complexes"), table).await?;
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
-    let shape = committer.table_shape(table.table_name.as_str()).await?;
+    let shape = committer.table_shape(table.table_name).await?;
     let export = root.path().join("export.jsonl");
     std::fs::write(
         &export,
@@ -1336,7 +1333,7 @@ async fn an_industrial_complex_export_is_the_first_append_into_the_empty_table(
             .append_at_head_keeping_record(
                 DataAppend {
                     account: &RowAccount::changing(Unit::Rows, None),
-                    table_name: table.table_name.as_str(),
+                    table_name: table.table_name,
                     contract: table,
                     files: &files,
                     batch: &inputs,

@@ -158,7 +158,7 @@ impl Fixture {
             .await?;
         }
         for pnu in deletes {
-            let (body, _) = tombstone_body(pnu, gold_table(self.lane), snapshot)?;
+            let (body, _) = tombstone_body(pnu, gold_table(self.lane).as_str(), snapshot)?;
             self.put(&by_pnu::patch_object_key(self.lane, 3, patch, pnu)?, &body)
                 .await?;
         }
@@ -552,7 +552,7 @@ fn write_manifest_of(fx: &Fixture, document_schema: &str) -> anyhow::Result<()> 
         base_generation: 3,
         base_object_count: 1,
         document_schema_version: document_schema.to_owned(),
-        gold_table: gold_table(fx.lane).to_owned(),
+        gold_table: gold_table(fx.lane).to_string(),
         gold_iceberg_snapshot_id: BASE_SNAPSHOT.to_owned(),
         reflected_gold_iceberg_snapshot_id: BASE_SNAPSHOT.to_owned(),
         pnu_prefix_length: by_pnu_serving_patch_policy()?.pnu_prefix_length,
@@ -1078,7 +1078,7 @@ impl Fixture {
             serde_json::from_slice(&std::fs::read(path)?)?;
         let prefix = crate::by_pnu_serving_pins::tag_prefix(self.lane);
         let mut snapshots = tags
-            .get(gold_table(self.lane))
+            .get(gold_table(self.lane).as_str())
             .into_iter()
             .flatten()
             .filter(|(name, _)| name.starts_with(&prefix))
@@ -1203,7 +1203,9 @@ async fn a_release_keeps_the_pin_of_a_publish_still_running() -> anyhow::Result<
                 snapshot,
                 uuid::Uuid::now_v7(),
             ) {
-                all.entry(table.clone()).or_default().insert(name, snapshot);
+                all.entry(table.clone().to_string())
+                    .or_default()
+                    .insert(name, snapshot);
             }
             if let Ok(body) = serde_json::to_vec(&all) {
                 let _ = std::fs::write(&tags, body);

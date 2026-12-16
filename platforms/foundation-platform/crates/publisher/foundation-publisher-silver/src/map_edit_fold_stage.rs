@@ -19,9 +19,11 @@ use crate::duckdb_parquet_stage::table_at;
 pub const CODE_VERSION: &str = "1";
 
 /// The append-only ledger of staff polygon edits.
-pub const LEDGER_TABLE: &str = "silver.map_edit_ledger";
+pub const LEDGER_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_MAP_EDIT_LEDGER.table_name;
 /// The edits a build left out, appended when an edit's outcome changes (root ADR-0621 §5).
-pub const STALE_TABLE: &str = "gold.map_edit_stale";
+pub const STALE_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::lakehouse::GOLD_MAP_EDIT_STALE.table_name;
 /// The judgment ([`judge`]).
 pub const JUDGE_SQL: &str = include_str!("map_edit_fold_stage/judge.sql");
 /// Why a standing edit is not applied (root ADR-0621 §4); an applied edit has no reason.
@@ -63,7 +65,7 @@ pub fn load_ledger(connection: &Connection, unit: &str, pin: Option<i64>) -> any
             .with_context(|| format!("DuckDB failed to stage an empty {LEDGER_TABLE} for {unit}"));
     };
     let ledger = table_at(
-        LEDGER_TABLE,
+        LEDGER_TABLE.as_str(),
         lakehouse_infrastructure::SnapshotPin::head(pin),
     )?;
     connection

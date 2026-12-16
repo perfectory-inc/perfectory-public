@@ -332,7 +332,7 @@ fn a_tie_the_contract_forbids_is_refused() -> anyhow::Result<()> {
         "",
         dir.path(),
     );
-    let keeps_ties = contract(STORE_SOURCE)?
+    let keeps_ties = contract(STORE_SOURCE.as_str())?
         .current_row_latest()
         .is_some_and(|latest| latest.keep_ties);
     assert_eq!(refused.is_err(), !keeps_ties, "{refused:?}");
@@ -345,8 +345,8 @@ fn the_inputs_are_the_builds() {
     assert!(whole_table_inputs()
         .iter()
         .all(|table| inputs().contains(table)));
-    assert!(!whole_table_inputs().contains(&PARCEL_SOURCE));
-    assert!(!whole_table_inputs().contains(&STORE_SOURCE));
+    assert!(!whole_table_inputs().contains(&PARCEL_SOURCE.as_str()));
+    assert!(!whole_table_inputs().contains(&STORE_SOURCE.as_str()));
     assert!(is_sido("11") && !is_sido("1") && !is_sido("1a"));
 }
 
@@ -439,14 +439,14 @@ fn the_headers_are_the_file_contract_s() -> anyhow::Result<()> {
             assert!(held.contains(name), "{}: {name}", file.table);
         }
     }
-    let university = header(UNIVERSITY_SOURCE)?;
+    let university = header(UNIVERSITY_SOURCE.as_str())?;
     assert!(UNIVERSITY
         .1
         .iter()
         .all(|(_, name)| university.contains(*name)));
-    let stores = header(STORE_SOURCE)?;
+    let stores = header(STORE_SOURCE.as_str())?;
     assert!(stores.contains(STORE_COORDINATES.0) && stores.contains(STORE_COORDINATES.1));
-    let highway = header(HIGHWAY_SOURCE)?;
+    let highway = header(HIGHWAY_SOURCE.as_str())?;
     assert!(HIGHWAY_FIELDS
         .iter()
         .all(|(_, name)| highway.contains(*name)));
@@ -515,7 +515,7 @@ fn a_moved_store_reaches_the_parcels_near_it_and_no_other() -> anyhow::Result<()
         &NEARBY,
         &connection,
         EDITION,
-        &[STORE_SOURCE],
+        &[STORE_SOURCE.as_str()],
         &|| {
             connection
                 .execute_batch("DELETE FROM silver_commercial_district WHERE row_key = 'c5';")?;

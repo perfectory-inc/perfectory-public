@@ -48,7 +48,7 @@ fn the_snapshot_and_the_recorded_changes_are_written_as_the_rules_read_them() ->
     assert_eq!(snapshot[0]["abolished_date"], Value::Null);
     assert_eq!(snapshot[0].as_object().map(serde_json::Map::len), Some(6));
 
-    let changes = contract(CHANGE_TABLE)?;
+    let changes = contract(CHANGE_TABLE.as_str())?;
     assert_eq!(
         export_changes(
             &stage,
@@ -169,7 +169,7 @@ fn each_parcel_request_is_answered_and_an_edition_not_loaded_is_named() -> anyho
 fn the_rows_to_append_are_staged_by_their_load_unit_in_order() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
-    let changes = contract(CHANGE_TABLE)?;
+    let changes = contract(CHANGE_TABLE.as_str())?;
     let line = |seq: u32, unit: &str, what: &str, old: &str| {
         json!({"change_key": format!("pair|x|{old}|9999910100"), "kind": "pair", "old_code": old, "new_code": "9999910100",
                "level": "dong", "effective_date": "20990101", "source": "rule", "rule_verdict": null, "detail": null,
@@ -259,7 +259,7 @@ fn a_projection_is_one_build_whose_id_is_its_content() -> anyhow::Result<()> {
             "sigungu": [{"old_code": "99999", "new_code": "98999", "effective_date": "", "source": "rule"}],
         })
     };
-    let contract = contract(CROSSWALK_TABLE)?;
+    let contract = contract(CROSSWALK_TABLE.as_str())?;
     let build = stage_crosswalk(&stage, contract, &projection("2099-01-02T00:00:00+00:00"))?;
     assert_eq!(build.rows, 3);
     // When it was built is not what it holds: the same view is the same build.

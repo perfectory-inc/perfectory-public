@@ -35,11 +35,11 @@ pub(super) async fn run(
     kind: &KindBuild,
     stage: &'static (dyn WholeTableStage + Sync),
 ) -> anyhow::Result<()> {
-    let table = kind.table;
+    let table = foundation_publisher_core::lakehouse_catalog::contract_table(kind.table)?;
     let started = Instant::now();
     let summary_path = settings::required(super::SUMMARY_ENV)?;
     let published_at_utc = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
-    let versions_contract = contract(table)?;
+    let versions_contract = contract(table.as_str())?;
     let content_columns = content_columns(versions_contract);
     let Plan {
         rehearsal,
@@ -118,7 +118,7 @@ pub(super) async fn run(
     let refused = run_result_checks(
         &stage.result_checks(),
         connection,
-        (table, WHOLE),
+        (table.as_str(), WHOLE),
         &diff,
         &declared,
         &mut checks,
@@ -140,7 +140,7 @@ pub(super) async fn run(
     };
     let (fingerprint, current_records) = versions::after_digests(&commit, &diff, digests)?;
     let recorded_explanation = whole_table_bounds(
-        table,
+        table.as_str(),
         base.as_ref(),
         (current_records, diff.keys()),
         max_loss,

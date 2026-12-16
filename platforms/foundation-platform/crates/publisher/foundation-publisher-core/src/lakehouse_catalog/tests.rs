@@ -154,11 +154,11 @@ fn a_static_key_on_the_current_catalog_is_its_business() -> anyhow::Result<()> {
 
 #[test]
 fn table_names_become_iceberg_identifiers() -> anyhow::Result<()> {
-    let ident = table_ident("silver.fixture_reads")?;
+    let ident = table_ident(lakehouse_domain::TableName::fixture("silver.fixture_reads"))?;
     assert_eq!(ident.name(), "fixture_reads");
     assert_eq!(ident.namespace().to_url_string(), "silver");
-    assert!(table_ident("fixture_reads").is_err());
-    assert!(table_ident("silver.").is_err());
+    assert!(table_ident(lakehouse_domain::TableName::fixture("fixture_reads")).is_err());
+    assert!(table_ident(lakehouse_domain::TableName::fixture("silver.")).is_err());
     Ok(())
 }
 
@@ -208,7 +208,7 @@ struct Loaded(serde_json::Value);
 impl TableMetadataSource for Loaded {
     async fn load_table(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<serde_json::Value>, LakehouseError> {
         Ok((table_name == "silver.fixture_reads").then(|| self.0.clone()))
     }
@@ -228,12 +228,14 @@ async fn iceberg_rust_metadata_reads_as_the_rest_answer() -> anyhow::Result<()> 
     )?;
     let catalog = IcebergRestCatalog::with_table_source(lakekeeper(), Arc::new(Loaded(answer)))?;
     let ingested = catalog
-        .load_ingested_batch_objects("silver.fixture_reads")
+        .load_ingested_batch_objects(lakehouse_domain::TableName::fixture("silver.fixture_reads"))
         .await?
         .ok_or_else(|| anyhow::anyhow!("the table should exist"))?;
     assert_eq!(ingested.into_iter().collect::<Vec<_>>(), ["fixture-object"]);
     let current = catalog
-        .load_current_snapshot_manifest_list("silver.fixture_reads")
+        .load_current_snapshot_manifest_list(lakehouse_domain::TableName::fixture(
+            "silver.fixture_reads",
+        ))
         .await?
         .ok_or_else(|| anyhow::anyhow!("the snapshot should exist"))?;
     assert_eq!(current.snapshot_id, 7);
@@ -304,7 +306,11 @@ async fn a_lakekeeper_client_carries_its_token_on_a_tag_commit() -> anyhow::Resu
     settings
         .rest_catalog()
         .await?
-        .create_tag("silver.fixture_reads", "fixture-pin", 7)
+        .create_tag(
+            lakehouse_domain::TableName::fixture("silver.fixture_reads"),
+            "fixture-pin",
+            7,
+        )
         .await?;
     Ok(())
 }

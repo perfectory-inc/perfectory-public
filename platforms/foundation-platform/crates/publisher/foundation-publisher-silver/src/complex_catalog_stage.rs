@@ -20,11 +20,16 @@ use crate::place_identity_stage::{reference_from_loaded, CODE_CHANGE_TABLE, DONG
 use crate::whole_table_stage::{WholeBuilt, WholeTableStage};
 
 /// The table the catalog is built from.
-pub const SILVER: &str = "silver.industrial_complex";
+pub const SILVER: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_INDUSTRIAL_COMPLEXES.table_name;
 /// The table the catalog replaces while its readers move (root ADR-0564 §6).
-pub const REPLACED: &str = "gold.complex_catalog";
+pub const REPLACED: lakehouse_domain::TableName = lakehouse_domain::GOLD_COMPLEX_CATALOG.table_name;
 /// What a build reads, each at its pin.
-pub const INPUTS: [&str; 3] = [SILVER, CODE_CHANGE_TABLE, DONG_NAME_TABLE];
+pub const INPUTS: [&str; 3] = [
+    SILVER.as_str(),
+    CODE_CHANGE_TABLE.as_str(),
+    DONG_NAME_TABLE.as_str(),
+];
 const BUILD_SQL: &str = include_str!("complex_catalog_stage/build.sql");
 /// The Silver columns the build reads.
 const SILVER_COLUMNS: &[&str] = &[
@@ -95,7 +100,7 @@ fn pinned(table: &str, snapshot: i64) -> anyhow::Result<String> {
 /// # Errors
 /// Returns an error when an input cannot be read.
 pub fn load(connection: &Connection, pins: &ComplexPins) -> anyhow::Result<()> {
-    let silver = contract(SILVER)?;
+    let silver = contract(SILVER.as_str())?;
     // The contract's one rendering of its current rows (root ADR-0564 §4): the newest per key, then
     // its predicate.
     let current = silver
@@ -104,12 +109,12 @@ pub fn load(connection: &Connection, pins: &ComplexPins) -> anyhow::Result<()> {
         .replace(CURRENT_ROWS_COLUMNS, &SILVER_COLUMNS.join(", "))
         .replace(
             CURRENT_ROWS_SOURCE,
-            &with_contract_columns(connection, silver, &pinned(SILVER, pins.silver)?)?,
+            &with_contract_columns(connection, silver, &pinned(SILVER.as_str(), pins.silver)?)?,
         )
         .replace(CURRENT_ROWS_FILTER, "TRUE");
     let (changes, names) = (
-        pinned(CODE_CHANGE_TABLE, pins.code_changes)?,
-        pinned(DONG_NAME_TABLE, pins.dong_names)?,
+        pinned(CODE_CHANGE_TABLE.as_str(), pins.code_changes)?,
+        pinned(DONG_NAME_TABLE.as_str(), pins.dong_names)?,
     );
     connection
         .execute_batch(&format!(
@@ -151,7 +156,7 @@ pub fn build(
         )
         .context("DuckDB failed to build the industrial-complex catalog")?;
     // The Spark job's gates (`assert_quality_metrics`), read off the replaced table's contract.
-    let replaced = contract(REPLACED)?;
+    let replaced = contract(REPLACED.as_str())?;
     let mut gates: Vec<(String, String)> = Vec::new();
     for column in replaced.columns {
         if column.required {
@@ -221,9 +226,9 @@ impl WholeTableStage for CatalogStage {
                 .with_context(|| format!("{table} is not pinned: the build reads it"))
         };
         let pins = ComplexPins {
-            silver: pin(SILVER)?,
-            code_changes: pin(CODE_CHANGE_TABLE)?,
-            dong_names: pin(DONG_NAME_TABLE)?,
+            silver: pin(SILVER.as_str())?,
+            code_changes: pin(CODE_CHANGE_TABLE.as_str())?,
+            dong_names: pin(DONG_NAME_TABLE.as_str())?,
         };
         load(connection, &pins)?;
         Ok(WholeBuilt {

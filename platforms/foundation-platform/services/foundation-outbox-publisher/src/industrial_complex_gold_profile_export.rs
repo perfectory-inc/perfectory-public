@@ -69,14 +69,16 @@ pub async fn run() -> anyhow::Result<()> {
         .await
         .context("failed to configure the Iceberg catalog")?;
     let snapshot = catalog
-        .load_current_snapshot_manifest_list(CATALOG_VERSIONS)
+        .load_current_snapshot_manifest_list(
+            foundation_publisher_core::lakehouse_catalog::contract_table(CATALOG_VERSIONS)?,
+        )
         .await
         .context("failed to resolve the Gold catalog snapshot")?
         .with_context(|| format!("{CATALOG_VERSIONS} has no current Iceberg snapshot to export"))?;
 
     // Absent until the fact job's first fold: then no profile carries document facts.
     let facts_snapshot = catalog
-        .load_current_snapshot_manifest_list(GOLD_COMPLEX_DOCUMENT_FACTS.table_name.as_str())
+        .load_current_snapshot_manifest_list(GOLD_COMPLEX_DOCUMENT_FACTS.table_name)
         .await
         .context("failed to resolve the complex document facts snapshot")?;
 

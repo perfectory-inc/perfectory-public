@@ -182,8 +182,9 @@ fn the_snapshot_is_staged_as_the_tables_columns_with_empty_fields_null() -> anyh
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
     let rows = FullTableContract::compiled()?.parse(&fixture("full_table.html")?)?;
-    let contract = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(TABLE)
-        .context("the snapshot table has a contract")?;
+    let contract =
+        lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(TABLE.as_str())
+            .context("the snapshot table has a contract")?;
     let at = chrono::DateTime::from_timestamp(4_070_000_000, 0).context("an instant")?;
     let by_status = stage_snapshot(
         &stage,
@@ -299,8 +300,9 @@ fn a_second_copy_of_a_day_s_table_is_held_already() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
     let mut rows = FullTableContract::compiled()?.parse(&fixture("full_table.html")?)?;
-    let contract = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(TABLE)
-        .context("the snapshot table has a contract")?;
+    let contract =
+        lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(TABLE.as_str())
+            .context("the snapshot table has a contract")?;
     let day = |day| NaiveDate::from_ymd_opt(2099, 1, day).context("a day");
     let at = |seconds| chrono::DateTime::from_timestamp(seconds, 0).context("an instant");
     let record =

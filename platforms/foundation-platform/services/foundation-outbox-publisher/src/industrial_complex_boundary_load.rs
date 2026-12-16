@@ -73,7 +73,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         &LakehouseRead::from_env()?,
     )?);
     let complexes = table_at(
-        COMPLEXES,
+        COMPLEXES.as_str(),
         lakehouse_infrastructure::SnapshotPin::head(pinned(&catalog, COMPLEXES).await?),
     )?;
     // The collected ZIPs are only read: the read-only pair (root ADR-0152). A few MB each.
@@ -82,7 +82,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             .context("failed to configure the lakehouse reader for the boundary files")?,
     );
     let committer = LakehouseDataCommitter::from_env().await?;
-    let mut pass = TablePass::open(&catalog, &stage, contract(TABLE)?, false).await?;
+    let mut pass = TablePass::open(&catalog, &stage, contract(TABLE.as_str())?, false).await?;
     let mut editions = Vec::new();
     let mut total = Staged::default();
     for object in todo {

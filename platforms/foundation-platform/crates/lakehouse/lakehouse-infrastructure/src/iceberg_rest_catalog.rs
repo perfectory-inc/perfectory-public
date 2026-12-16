@@ -296,9 +296,9 @@ impl IcebergRestCatalog {
     fn load_table_url(
         &self,
         catalog_prefix: &str,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<reqwest::Url, LakehouseError> {
-        let (namespace, table) = parse_table_name(table_name)?;
+        let (namespace, table) = parse_table_name(table_name.as_str())?;
         let namespace_segment = namespace.join("\u{001f}");
         let mut url = self.base_v1_url()?;
 
@@ -406,7 +406,7 @@ impl IcebergRestCatalog {
 
     async fn load_table(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<LakehouseTableSnapshot>, LakehouseError> {
         let payload = self.load_table_response(table_name).await?;
         payload
@@ -417,7 +417,7 @@ impl IcebergRestCatalog {
                     )
                 })?;
                 Ok(LakehouseTableSnapshot {
-                    table_name: table_name.to_owned(),
+                    table_name: table_name.to_string(),
                     snapshot_id,
                     metadata_location: payload.metadata_location,
                 })
@@ -427,7 +427,7 @@ impl IcebergRestCatalog {
 
     async fn load_table_metadata(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<LakehouseTableMetadata>, LakehouseError> {
         let payload = self.load_table_response(table_name).await?;
         payload
@@ -438,7 +438,7 @@ impl IcebergRestCatalog {
                     )
                 })?;
                 Ok(LakehouseTableMetadata {
-                    table_name: table_name.to_owned(),
+                    table_name: table_name.to_string(),
                     table_uuid,
                     current_snapshot_id: payload.current_snapshot_id_i64(),
                     snapshot_ids: payload
@@ -463,7 +463,7 @@ impl IcebergRestCatalog {
     /// is present but the catalog omitted its manifest list.
     pub async fn load_current_snapshot_manifest_list(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<IcebergSnapshotManifestList>, LakehouseError> {
         let Some(payload) = self.load_table_response(table_name).await? else {
             return Ok(None);
@@ -486,7 +486,7 @@ impl IcebergRestCatalog {
     /// holds the snapshot (expired) or omits its manifest list.
     pub async fn load_snapshot_manifest_list(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
         snapshot: crate::SnapshotPin,
     ) -> Result<Option<IcebergSnapshotManifestList>, LakehouseError> {
         let Some(payload) = self.load_table_response(table_name).await? else {
@@ -517,7 +517,7 @@ impl IcebergRestCatalog {
     /// the snapshot (expired), its summary records no row count, or it carries equality deletes.
     pub async fn load_snapshot_record_count(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
         snapshot_id: i64,
     ) -> Result<Option<u64>, LakehouseError> {
         let Some(payload) = self.load_table_response(table_name).await? else {
@@ -528,7 +528,7 @@ impl IcebergRestCatalog {
 
     /// [`Self::load_snapshot_record_count`] of `snapshot_id` in loaded `metadata`.
     fn record_count_at(
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
         metadata: &IcebergTableMetadata,
         snapshot_id: i64,
     ) -> Result<u64, LakehouseError> {
@@ -603,7 +603,7 @@ impl IcebergRestCatalog {
     /// Returns `LakehouseError` when the catalog cannot be reached.
     pub async fn load_main_snapshot_history(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<Vec<IcebergSnapshotSummary>>, LakehouseError> {
         Ok(self.load_table_response(table_name).await?.map(|payload| {
             let metadata = &payload.metadata;
@@ -637,7 +637,7 @@ impl IcebergRestCatalog {
     /// Returns `LakehouseError` when the catalog cannot be reached.
     pub async fn load_input_pin(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<Option<i64>>, LakehouseError> {
         Ok(self
             .load_main_snapshot_history(table_name)
@@ -656,7 +656,7 @@ impl IcebergRestCatalog {
     /// table UUID.
     pub async fn load_snapshot_registry(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<IcebergSnapshotRegistry>, LakehouseError> {
         self.load_table_response(table_name)
             .await?
@@ -706,13 +706,13 @@ impl IcebergRestCatalog {
     /// Returns `LakehouseError` when the catalog cannot be reached.
     pub async fn load_snapshot_refs(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<IcebergSnapshotRefs>, LakehouseError> {
         Ok(self
             .load_table_response(table_name)
             .await?
             .map(|payload| IcebergSnapshotRefs {
-                table_name: table_name.to_owned(),
+                table_name: table_name.to_string(),
                 snapshot_ids: payload
                     .metadata
                     .snapshots
@@ -753,7 +753,7 @@ impl IcebergRestCatalog {
     /// Returns `LakehouseError` when the catalog cannot be reached.
     pub async fn load_ingested_batch_objects(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<std::collections::BTreeSet<String>>, LakehouseError> {
         Ok(self.load_table_response(table_name).await?.map(|payload| {
             let metadata = &payload.metadata;
@@ -777,7 +777,7 @@ impl IcebergRestCatalog {
     /// not name a snapshot.
     pub async fn load_ingest_commit_log(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<IngestCommitLog>, LakehouseError> {
         let Some(payload) = self.load_table_response(table_name).await? else {
             return Ok(None);
@@ -857,7 +857,7 @@ impl IcebergRestCatalog {
     /// Returns `LakehouseError` when the catalog cannot be reached.
     pub async fn load_recorded_editions(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<std::collections::BTreeSet<String>>, LakehouseError> {
         Ok(self.load_table_response(table_name).await?.map(|payload| {
             let metadata = &payload.metadata;
@@ -883,7 +883,7 @@ impl IcebergRestCatalog {
     /// Returns `LakehouseError` when the catalog cannot be reached.
     pub async fn load_staged_batch_objects(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
         branch: &str,
     ) -> Result<std::collections::BTreeSet<String>, LakehouseError> {
         Ok(self
@@ -904,10 +904,12 @@ impl IcebergRestCatalog {
     /// whose rebuild branch is its `main` (`rebuild.rs`).
     async fn load_table_response(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<LoadTableResponse>, LakehouseError> {
         let mut loaded = self.load_table_as_stored(table_name).await?;
-        if let (Some(payload), Some(branch)) = (&mut loaded, self.rebuilds.branch_of(table_name)) {
+        if let (Some(payload), Some(branch)) =
+            (&mut loaded, self.rebuilds.branch_of(table_name.as_str()))
+        {
             rebuild::view_branch(&mut payload.metadata, branch);
         }
         Ok(loaded)
@@ -916,9 +918,9 @@ impl IcebergRestCatalog {
     /// The table as the catalog holds it.
     async fn load_table_as_stored(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<LoadTableResponse>, LakehouseError> {
-        self.allowed.check(table_name)?;
+        self.allowed.check(table_name.as_str())?;
         if let Some(source) = &self.source {
             return table_source::load_from(source.as_ref(), table_name).await;
         }
@@ -986,26 +988,24 @@ impl LakehouseCatalog for IcebergRestCatalog {
         &self,
         contract: &'static LakehouseTableContract,
     ) -> Result<LakehouseTableSnapshot, LakehouseError> {
-        self.load_table(contract.table_name.as_str())
-            .await?
-            .ok_or_else(|| {
-                LakehouseError::Upstream(format!(
-                    "lakehouse table not found: {}",
-                    contract.table_name
-                ))
-            })
+        self.load_table(contract.table_name).await?.ok_or_else(|| {
+            LakehouseError::Upstream(format!(
+                "lakehouse table not found: {}",
+                contract.table_name
+            ))
+        })
     }
 
     async fn get_current_snapshot(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<LakehouseTableSnapshot>, LakehouseError> {
         self.load_table(table_name).await
     }
 
     async fn get_table_metadata(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<LakehouseTableMetadata>, LakehouseError> {
         self.load_table_metadata(table_name).await
     }
@@ -1154,7 +1154,7 @@ fn unrecorded_editions(metadata: &IcebergTableMetadata, head: i64) -> BTreeMap<S
 /// The manifest list of `snapshot_id` in a loaded table. `pinned`: the caller named the snapshot,
 /// so its absence means it expired (the words `by-pnu-serving-bake.sh` reads, root ADR-0310).
 fn manifest_list_of(
-    table_name: &str,
+    table_name: lakehouse_domain::TableName,
     payload: LoadTableResponse,
     snapshot_id: i64,
     pinned: bool,
@@ -1189,7 +1189,7 @@ fn manifest_list_of(
         ))
     })?;
     Ok(IcebergSnapshotManifestList {
-        table_name: table_name.to_owned(),
+        table_name: table_name.to_string(),
         snapshot_id,
         snapshot_timestamp_ms,
         manifest_list_location,

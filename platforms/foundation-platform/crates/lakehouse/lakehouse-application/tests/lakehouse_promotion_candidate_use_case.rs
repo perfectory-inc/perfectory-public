@@ -208,7 +208,7 @@ async fn returns_latest_candidate_after_revalidating_stored_summary(
     let use_case = GetLakehousePromotionCandidate::new(repository.clone());
 
     let record = use_case
-        .execute(SILVER_INDUSTRIAL_COMPLEXES.table_name.as_str())
+        .execute(SILVER_INDUSTRIAL_COMPLEXES.table_name)
         .await?
         .ok_or_else(|| LakehouseError::Persistence("promotion candidate missing".to_owned()))?;
 
@@ -230,7 +230,9 @@ async fn rejects_unknown_contract_without_querying_repository() -> Result<(), La
     let repository = Arc::new(RecordingRepository::default());
     let use_case = GetLakehousePromotionCandidate::new(repository.clone());
 
-    let result = use_case.execute("silver.unknown_table").await;
+    let result = use_case
+        .execute(lakehouse_domain::TableName::fixture("silver.unknown_table"))
+        .await;
 
     assert!(matches!(
         result,
@@ -255,7 +257,7 @@ async fn rejects_repository_candidate_when_stored_summary_no_longer_matches_cont
     let use_case = GetLakehousePromotionCandidate::new(repository);
 
     let result = use_case
-        .execute(SILVER_INDUSTRIAL_COMPLEXES.table_name.as_str())
+        .execute(SILVER_INDUSTRIAL_COMPLEXES.table_name)
         .await;
 
     assert!(matches!(

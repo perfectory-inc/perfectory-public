@@ -169,7 +169,7 @@ fn live_lakehouse_smoke_requires_exact_opt_in() {
 fn default_lakehouse_smoke_table_targets_silver_industrial_complexes(
 ) -> Result<(), LakehouseCatalogConfigError> {
     assert_eq!(DEFAULT_LAKEHOUSE_SMOKE_TABLE, "silver.industrial_complex");
-    validate_lakehouse_smoke_table_name(DEFAULT_LAKEHOUSE_SMOKE_TABLE)?;
+    validate_lakehouse_smoke_table_name(DEFAULT_LAKEHOUSE_SMOKE_TABLE.as_str())?;
     Ok(())
 }
 

@@ -94,7 +94,7 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
     );
     let gold_table = by_pnu_serving_manifest_publish::gold_table(lane);
     ensure!(
-        lakehouse_domain::replaced_of(gold_table).is_some(),
+        lakehouse_domain::replaced_of(gold_table.as_str()).is_some(),
         "{name} bakes {gold_table}, not a table of appended row versions: no change set reads it"
     );
     let bake = Lane {
@@ -602,8 +602,8 @@ impl Lane {
             }
             LaneState::Serves(served) => *served,
         };
-        let table = followed.gold().table_name.as_str();
-        if served.served_gold_table.as_deref() != Some(table) {
+        let table = followed.gold().table_name;
+        if served.served_gold_table.as_deref() != Some(table.as_str()) {
             return Ok(Some(format!(
                 "the {} lane it follows serves {}, not {table}",
                 followed.name(),
@@ -616,10 +616,10 @@ impl Lane {
                 followed.name()
             )));
         };
-        let own_table = self.lane.gold().table_name.as_str();
+        let own_table = self.lane.gold().table_name;
         let differ = block_on(async {
             let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
-            let history = |table: &'static str| {
+            let history = |table: lakehouse_domain::TableName| {
                 let catalog = &catalog;
                 async move {
                     catalog

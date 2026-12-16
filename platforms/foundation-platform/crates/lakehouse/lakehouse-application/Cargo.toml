@@ -26,5 +26,6 @@ uuid = { workspace = true }
 foundation-workspace-hack.workspace = true
 
 [dev-dependencies]
+lakehouse-domain = { workspace = true, features = ["fixtures"] }
 anyhow = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

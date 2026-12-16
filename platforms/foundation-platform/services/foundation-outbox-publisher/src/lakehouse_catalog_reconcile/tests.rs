@@ -7,7 +7,7 @@ use lakehouse_domain::industrial_complex_lakehouse_contracts;
 use super::*;
 
 /// A real contracted table, so the declaration's table names resolve against the one registry.
-const TABLE: &str = "gold.building_panel";
+const TABLE: lakehouse_domain::TableName = lakehouse_domain::GOLD_BUILDING_PANEL.table_name;
 const LANE: &str = "oidc~lane";
 const OPERATOR: &str = "oidc~operator";
 
@@ -31,7 +31,7 @@ fn declaration(tables: &[&str], lanes: Value) -> anyhow::Result<Declaration> {
 
 #[test]
 fn a_declared_table_resolves_to_its_contract() -> anyhow::Result<()> {
-    let declared = declaration(&[TABLE], json!({LANE: {"write": [TABLE]}}))?;
+    let declared = declaration(&[TABLE.as_str()], json!({LANE: {"write": [TABLE]}}))?;
     let contracts = validate(&declared)?;
     assert_eq!(contracts.len(), 1);
     assert_eq!(contracts[0].table_name, TABLE);
@@ -77,10 +77,10 @@ fn the_generated_declaration_passes_the_reconcilers_checks() -> anyhow::Result<(
 /// a protected namespace the warehouse does not declare is refused before anything is made.
 #[test]
 fn only_the_tables_of_a_protected_namespace_are_protected() -> anyhow::Result<()> {
-    let mut declared = declaration(&[TABLE], json!({}))?;
-    assert!(!declared.protects(TABLE));
+    let mut declared = declaration(&[TABLE.as_str()], json!({}))?;
+    assert!(!declared.protects(TABLE.as_str()));
     declared.protected_namespaces = vec!["gold".to_owned()];
-    assert!(declared.protects(TABLE));
+    assert!(declared.protects(TABLE.as_str()));
     assert!(!declared.protects("silver.building_panel"));
     assert!(!declared.protects("golden.x"));
     validate(&declared)?;
@@ -94,24 +94,28 @@ fn a_declaration_outside_the_contracts_or_its_namespaces_is_refused() -> anyhow:
     assert!(validate(&declaration(&["gold.no_such_table_99999"], json!({}))?).is_err());
     assert!(validate(&declaration(&["bronze.building_panel"], json!({}))?).is_err());
     assert!(validate(&declaration(
-        &[TABLE],
+        &[TABLE.as_str()],
         json!({LANE: {"write": ["gold.other"]}})
     )?)
     .is_err());
-    assert!(validate(&declaration(&[TABLE], json!({LANE: {"modify": [TABLE]}}))?).is_err());
+    assert!(validate(&declaration(
+        &[TABLE.as_str()],
+        json!({LANE: {"modify": [TABLE]}})
+    )?)
+    .is_err());
     Ok(())
 }
 
 #[test]
 fn missing_grants_are_made_and_undeclared_ones_are_drift_but_the_operators_are_neither(
 ) -> anyhow::Result<()> {
-    let declared = declaration(&[TABLE], json!({LANE: {"select": [TABLE]}}))?;
+    let declared = declaration(&[TABLE.as_str()], json!({LANE: {"select": [TABLE]}}))?;
     let live: BTreeSet<Grant> = [
         ("ownership".to_owned(), OPERATOR.to_owned()),
         ("write".to_owned(), "oidc~other".to_owned()),
     ]
     .into();
-    let (missing, revoke, extra) = grant_changes(&live, &declared, TABLE);
+    let (missing, revoke, extra) = grant_changes(&live, &declared, TABLE.as_str());
     assert_eq!(missing, vec![("select".to_owned(), LANE.to_owned())]);
     assert!(revoke.is_empty());
     assert_eq!(extra, vec![("write".to_owned(), "oidc~other".to_owned())]);
@@ -124,13 +128,13 @@ fn missing_grants_are_made_and_undeclared_ones_are_drift_but_the_operators_are_n
 /// its declaration dropped is taken back; it is no drift.
 #[test]
 fn a_grant_a_declared_lane_no_longer_declares_is_taken_back() -> anyhow::Result<()> {
-    let declared = declaration(&[TABLE], json!({LANE: {"write": [TABLE]}}))?;
+    let declared = declaration(&[TABLE.as_str()], json!({LANE: {"write": [TABLE]}}))?;
     let live: BTreeSet<Grant> = [
         ("select".to_owned(), LANE.to_owned()),
         ("write".to_owned(), LANE.to_owned()),
     ]
     .into();
-    let (missing, revoke, extra) = grant_changes(&live, &declared, TABLE);
+    let (missing, revoke, extra) = grant_changes(&live, &declared, TABLE.as_str());
     assert!(missing.is_empty());
     assert_eq!(revoke, vec![("select".to_owned(), LANE.to_owned())]);
     assert!(extra.is_empty());
@@ -141,16 +145,19 @@ fn a_grant_a_declared_lane_no_longer_declares_is_taken_back() -> anyhow::Result<
 /// refused 403 on the tag that pins the Gold they serve), so a live write is no drift.
 #[test]
 fn a_pin_is_a_lakekeeper_write() -> anyhow::Result<()> {
-    let declared = declaration(&[TABLE], json!({LANE: {"select": [TABLE], "pin": [TABLE]}}))?;
+    let declared = declaration(
+        &[TABLE.as_str()],
+        json!({LANE: {"select": [TABLE], "pin": [TABLE]}}),
+    )?;
     assert!(validate(&declared).is_ok());
-    let grants = declared_grants(&declared, TABLE);
+    let grants = declared_grants(&declared, TABLE.as_str());
     let expected: BTreeSet<Grant> = [
         ("select".to_owned(), LANE.to_owned()),
         ("write".to_owned(), LANE.to_owned()),
     ]
     .into();
     assert_eq!(grants, expected);
-    let (missing, revoke, extra) = grant_changes(&expected, &declared, TABLE);
+    let (missing, revoke, extra) = grant_changes(&expected, &declared, TABLE.as_str());
     assert!(missing.is_empty() && revoke.is_empty() && extra.is_empty());
     Ok(())
 }
@@ -298,10 +305,10 @@ fn the_reconciler_makes_a_required_column_optional_under_its_field_id() -> anyho
 /// A rebuild names a declared table.
 #[test]
 fn a_rebuild_of_a_table_the_declaration_does_not_hold_is_refused() -> anyhow::Result<()> {
-    let mut declared = declaration(&[TABLE], json!({LANE: {"write": [TABLE]}}))?;
+    let mut declared = declaration(&[TABLE.as_str()], json!({LANE: {"write": [TABLE]}}))?;
     declared
         .rebuild
-        .insert(TABLE.to_owned(), "2099-01-01".to_owned());
+        .insert(TABLE.to_string(), "2099-01-01".to_owned());
     validate(&declared)?;
     declared
         .rebuild
@@ -417,7 +424,10 @@ fn the_newest_dropped_table_of_each_name_is_the_one_brought_back() -> anyhow::Re
          "typ": "view", "deleted-at": "2099-01-03T00:00:00Z"}
     ]))?;
     let newest = newest_deleted(listed);
-    assert_eq!(newest.keys().collect::<Vec<_>>(), vec![TABLE]);
-    assert_eq!(newest[TABLE].id, "00000000-0000-0000-0000-000000000002");
+    assert_eq!(newest.keys().collect::<Vec<_>>(), vec![TABLE.as_str()]);
+    assert_eq!(
+        newest[TABLE.as_str()].id,
+        "00000000-0000-0000-0000-000000000002"
+    );
     Ok(())
 }

@@ -126,7 +126,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         &base,
         &accepted_editions(&storage, &accepted_prefix(&base)?).await?,
     )?;
-    let table_contract = contract(TABLE)?;
+    let table_contract = contract(TABLE.as_str())?;
     let committer = LakehouseDataCommitter::from_env().await?;
     // A table is born on its first commit (root ADR-0564 §1): on the Lakekeeper catalog the
     // reconciler made it, elsewhere an absent table is the load's to make.
@@ -141,7 +141,12 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     )?);
     let pinned = head(&catalog, TABLE)
         .await?
-        .map(|snapshot| table_at(TABLE, lakehouse_infrastructure::SnapshotPin::head(snapshot)))
+        .map(|snapshot| {
+            table_at(
+                TABLE.as_str(),
+                lakehouse_infrastructure::SnapshotPin::head(snapshot),
+            )
+        })
         .transpose()?;
     let mut held = BTreeMap::new();
     for edition in names(&source)? {
@@ -223,7 +228,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         }));
     }
     drop(stage);
-    for line in checks.pipes_lines(TABLE) {
+    for line in checks.pipes_lines(TABLE.as_str()) {
         println!("{line}");
     }
     let changed = !passes.is_empty();

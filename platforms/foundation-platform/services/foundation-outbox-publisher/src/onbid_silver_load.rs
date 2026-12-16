@@ -285,7 +285,8 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
         place_identity_stage::offers(stage)?;
         let offers_seconds = seconds(step);
         let step = Instant::now();
-        let read = place_identity_stage::read_served(stage, &pins, contract(TITLE_TABLE)?)?;
+        let read =
+            place_identity_stage::read_served(stage, &pins, contract(TITLE_TABLE.as_str())?)?;
         summary["place_seconds"] = json!({
             "reference": reference_seconds, "item_objects": item_objects_seconds,
             "offers": offers_seconds, "served_parcels_and_titles": seconds(step),

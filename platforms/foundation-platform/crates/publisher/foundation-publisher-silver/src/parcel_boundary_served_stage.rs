@@ -59,7 +59,7 @@ pub const ROW_DIGEST_SQL: &str = "sha256(pnu || chr(31) || geometry_checksum_sha
      CAST(geometry_srid AS VARCHAR) || chr(31) || origin || chr(31))";
 
 /// The cadastral editions the boundaries are served from.
-pub const PARCEL_SOURCE: &str = crate::kind_versions_stage::PARCEL_SOURCE;
+pub const PARCEL_SOURCE: &str = crate::kind_versions_stage::PARCEL_SOURCE.as_str();
 /// A 시도's open rows of the edition, read by its ranges (never spooled: 39,861,511 geometries).
 const EDITION_ROWS: &str = "edition_rows";
 
@@ -102,7 +102,7 @@ impl KindVersionsStage for ServedBoundaries {
     }
 
     fn inputs(&self) -> Vec<&'static str> {
-        vec![PARCEL_SOURCE, CODE_CHANGE_SOURCE]
+        vec![PARCEL_SOURCE, CODE_CHANGE_SOURCE.as_str()]
     }
 
     // The edition is read by its ranges, not compared: any move of it builds every PNU. A moved

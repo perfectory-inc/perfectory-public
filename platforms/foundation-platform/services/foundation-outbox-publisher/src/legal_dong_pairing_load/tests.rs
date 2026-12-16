@@ -49,7 +49,7 @@ fn synthetic(contract: &LakehouseTableContract, unit: &str) -> anyhow::Result<St
 fn staged(units: &[AppendUnit]) -> anyhow::Result<(tempfile::TempDir, Mutex<DuckDbParquetStage>)> {
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(&directory.path().join("stage"))?;
-    let changes = contract(CHANGE_TABLE)?;
+    let changes = contract(CHANGE_TABLE.as_str())?;
     create_contract_table(stage.connection(), changes, "pair_append")?;
     stage
         .connection()
@@ -70,7 +70,7 @@ fn staged(units: &[AppendUnit]) -> anyhow::Result<(tempfile::TempDir, Mutex<Duck
 #[tokio::test(flavor = "multi_thread")]
 async fn the_units_of_a_run_are_one_commit_that_records_each() -> anyhow::Result<()> {
     let warehouse = tempfile::tempdir()?;
-    let tables = LocalTables::with(warehouse.path(), contract(CHANGE_TABLE)?).await?;
+    let tables = LocalTables::with(warehouse.path(), contract(CHANGE_TABLE.as_str())?).await?;
     let units = [unit(STEWARD, true, 1), unit(RUN, false, 2)];
     let (_directory, stage) = staged(&units)?;
 
@@ -92,7 +92,7 @@ async fn the_units_of_a_run_are_one_commit_that_records_each() -> anyhow::Result
 #[tokio::test(flavor = "multi_thread")]
 async fn a_unit_an_earlier_run_committed_refuses_the_run_after_expiry_too() -> anyhow::Result<()> {
     let warehouse = tempfile::tempdir()?;
-    let tables = LocalTables::with(warehouse.path(), contract(CHANGE_TABLE)?).await?;
+    let tables = LocalTables::with(warehouse.path(), contract(CHANGE_TABLE.as_str())?).await?;
     let first = [unit(RUN, false, 1)];
     let (_first_directory, first_stage) = staged(&first)?;
     append_units(&tables.rest()?, &tables.committer(), &first_stage, &first).await?;
@@ -126,7 +126,7 @@ async fn a_unit_an_earlier_run_committed_refuses_the_run_after_expiry_too() -> a
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_with_no_unit_commits_nothing() -> anyhow::Result<()> {
     let warehouse = tempfile::tempdir()?;
-    let tables = LocalTables::with(warehouse.path(), contract(CHANGE_TABLE)?).await?;
+    let tables = LocalTables::with(warehouse.path(), contract(CHANGE_TABLE.as_str())?).await?;
     let (_directory, stage) = staged(&[])?;
 
     let appended = append_units(&tables.rest()?, &tables.committer(), &stage, &[]).await?;

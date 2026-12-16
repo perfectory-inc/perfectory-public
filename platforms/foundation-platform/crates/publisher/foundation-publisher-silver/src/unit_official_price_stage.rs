@@ -19,15 +19,18 @@ use lakehouse_domain::{
 use crate::duckdb_parquet_stage::{table_at, with_contract_columns};
 
 /// The table each vintage's composition is compared into (root ADR-0317 2026-12-10 addendum).
-pub const TABLE: &str = "silver.unit_official_price";
+pub const TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_UNIT_OFFICIAL_PRICE.table_name;
 /// What a composed unit price is besides its key `(mgm_bldrgst_pk, base_date)`: where it is served
 /// and its value (root ADR-0317 §4). The compare reads these; the load's columns are not content.
 pub const CONTENT: [&str; 5] = ["pnu", "dong_name", "ho_name", "price_won", "sido"];
 /// The prices, appended as each vintage's changed (management key, reference date) keys (root
 /// ADR-0317 §5.3, ADR-0311 2026-12-10).
-pub const PRICE_TABLE: &str = "silver.building_register_apartment_price";
+pub const PRICE_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_BUILDING_REGISTER_APARTMENT_PRICE.table_name;
 /// The exclusive units, appended as each vintage's changed units (root ADR-0318).
-pub const EXCLUSIVE_TABLE: &str = "silver.building_register_exclusive_unit";
+pub const EXCLUSIVE_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT.table_name;
 const COMPOSE_SQL: &str = include_str!("unit_official_price_stage/compose.sql");
 /// The exclusive units' columns the dictionary is made of.
 const DICTIONARY_COLUMNS: &[&str] = &["mgmt_key", "pnu", "dong_name", "ho_name"];
@@ -124,15 +127,15 @@ pub fn load(connection: &Connection, pins: &BatchPins) -> anyhow::Result<()> {
         )
     };
     let units = as_of_sql(
-        EXCLUSIVE_TABLE,
+        EXCLUSIVE_TABLE.as_str(),
         DICTIONARY_COLUMNS,
-        &pinned(EXCLUSIVE_TABLE, pins.exclusive)?,
+        &pinned(EXCLUSIVE_TABLE.as_str(), pins.exclusive)?,
         &pins.vintage,
     )?;
     let prices = as_of_sql(
-        PRICE_TABLE,
+        PRICE_TABLE.as_str(),
         PRICE_COLUMNS,
-        &pinned(PRICE_TABLE, pins.price)?,
+        &pinned(PRICE_TABLE.as_str(), pins.price)?,
         &pins.vintage,
     )?;
     connection

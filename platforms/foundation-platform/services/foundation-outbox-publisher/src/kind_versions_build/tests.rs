@@ -76,13 +76,13 @@ fn every_lane_s_stage_carries_the_place_id_its_table_has() -> anyhow::Result<()>
 /// in which exactly its inputs moved and neither the code nor the served edition did.
 #[test]
 fn an_explanation_is_judged_only_where_it_alone_can_explain() {
-    let stores = foundation_publisher_silver::parcel_nearby_stage::STORE_SOURCE.to_owned();
+    let stores = foundation_publisher_silver::parcel_nearby_stage::STORE_SOURCE.to_string();
     let declared = || NEARBY.change_explanation();
     assert!(explaining(declared(), &BTreeSet::from([stores.clone()]), true).is_some());
     assert!(
         explaining(
             declared(),
-            &BTreeSet::from([stores.clone(), PARCEL_SOURCE.to_owned()]),
+            &BTreeSet::from([stores.clone(), PARCEL_SOURCE.to_string()]),
             true
         )
         .is_none(),

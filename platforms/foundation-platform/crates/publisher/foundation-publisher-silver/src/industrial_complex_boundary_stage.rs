@@ -19,9 +19,11 @@ use lakehouse_domain::{
 use crate::duckdb_parquet_stage::{create_contract_table, sql_path};
 
 /// The table this stage's rows go to.
-pub const TABLE: &str = "silver.industrial_complex_boundary";
+pub const TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES.table_name;
 /// The complexes whose current rows give each boundary its id and 시도.
-pub const COMPLEXES: &str = "silver.industrial_complex";
+pub const COMPLEXES: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_INDUSTRIAL_COMPLEXES.table_name;
 /// The Bronze source of the boundary files.
 pub const SOURCE_SLUG: &str = "vworldkr__industrial_complex_boundary";
 /// The stage table holding one file's rows in the table's columns.
@@ -61,7 +63,7 @@ pub fn stage_edition(
     complexes: &str,
 ) -> anyhow::Result<Staged> {
     let path = sql_path(handoff)?;
-    let current = contract(COMPLEXES)?
+    let current = contract(COMPLEXES.as_str())?
         .current_rows_sql_template()
         .with_context(|| format!("{COMPLEXES} keeps no latest row per key"))?
         .replace(
@@ -117,7 +119,7 @@ pub fn stage_edition(
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    create_contract_table(connection, contract(TABLE)?, EDITION_ROWS)?;
+    create_contract_table(connection, contract(TABLE.as_str())?, EDITION_ROWS)?;
     let rows = connection
         .execute(
             &format!(

@@ -29,7 +29,7 @@ pub trait TableMetadataSource: std::fmt::Debug + Send + Sync {
     /// Returns `LakehouseError` when the catalog cannot be reached or refuses the call.
     async fn load_table(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<serde_json::Value>, LakehouseError>;
 
     /// The `Authorization` header the catalog's own session attaches.
@@ -106,7 +106,7 @@ impl IcebergRestCatalog {
 /// `table_name`'s load-table answer from `source`, read as this client reads its own.
 pub(super) async fn load_from(
     source: &dyn TableMetadataSource,
-    table_name: &str,
+    table_name: lakehouse_domain::TableName,
 ) -> Result<Option<LoadTableResponse>, LakehouseError> {
     source
         .load_table(table_name)

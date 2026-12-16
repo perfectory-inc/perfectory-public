@@ -33,13 +33,17 @@ const OFFERS_SQL: &str = include_str!("place_identity_stage/offers.sql");
 const PLACE_SQL: &str = include_str!("place_identity_stage/place.sql");
 
 /// The legal-dong code change record.
-pub const CODE_CHANGE_TABLE: &str = "silver.legal_dong_code_change";
+pub const CODE_CHANGE_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
 /// The 법정동 code list, one snapshot per release.
-pub const DONG_NAME_TABLE: &str = "silver.legal_dong_code";
+pub const DONG_NAME_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
 /// The parcels, every edition.
-pub const PARCEL_TABLE: &str = "silver.parcel_boundary";
+pub const PARCEL_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_PARCEL_BOUNDARIES.table_name;
 /// The building register's titles (road addresses).
-pub const TITLE_TABLE: &str = "silver.building_register_title";
+pub const TITLE_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_BUILDING_REGISTER_TITLES.table_name;
 
 /// The snapshots a run reads its place-identity inputs at (each its head when the run starts), and
 /// the parcel edition the map serves.
@@ -84,7 +88,7 @@ impl PlacePins {
 /// A table that is missing or outside the run's list, or a catalog that cannot be asked.
 pub async fn head(
     catalog: &lakehouse_infrastructure::IcebergRestCatalog,
-    table: &str,
+    table: lakehouse_domain::TableName,
 ) -> anyhow::Result<Option<i64>> {
     Ok(catalog
         .load_main_snapshot_history(table)
@@ -103,7 +107,7 @@ pub async fn head(
 /// A table that is missing or outside the run's list, or a catalog that cannot be asked.
 pub async fn input_pin(
     catalog: &lakehouse_infrastructure::IcebergRestCatalog,
-    table: &str,
+    table: lakehouse_domain::TableName,
 ) -> anyhow::Result<Option<i64>> {
     catalog
         .load_input_pin(table)
@@ -117,7 +121,7 @@ pub async fn input_pin(
 /// As [`input_pin`], and a table with no snapshot.
 pub async fn pinned(
     catalog: &lakehouse_infrastructure::IcebergRestCatalog,
-    table: &str,
+    table: lakehouse_domain::TableName,
 ) -> anyhow::Result<i64> {
     input_pin(catalog, table)
         .await?
@@ -137,8 +141,8 @@ fn source(table: &str, snapshot: i64) -> anyhow::Result<String> {
 /// # Errors
 /// Returns a `DuckDB` failure.
 pub fn load_reference(stage: &DuckDbParquetStage, pins: &PlacePins) -> anyhow::Result<()> {
-    let changes = source(CODE_CHANGE_TABLE, pins.code_changes)?;
-    let names = source(DONG_NAME_TABLE, pins.dong_names)?;
+    let changes = source(CODE_CHANGE_TABLE.as_str(), pins.code_changes)?;
+    let names = source(DONG_NAME_TABLE.as_str(), pins.dong_names)?;
     stage
         .connection()
         .execute_batch(&format!(
@@ -223,8 +227,8 @@ pub fn read_served(
 ) -> anyhow::Result<ParcelsRead> {
     read_served_from(
         stage,
-        &source(PARCEL_TABLE, pins.parcels)?,
-        &source(TITLE_TABLE, pins.titles)?,
+        &source(PARCEL_TABLE.as_str(), pins.parcels)?,
+        &source(TITLE_TABLE.as_str(), pins.titles)?,
         &pins.served_snapshot_id,
         title_contract,
     )

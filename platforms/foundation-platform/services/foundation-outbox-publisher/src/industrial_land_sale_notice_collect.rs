@@ -547,7 +547,9 @@ async fn last_reads_through_duckdb(
         .rest_catalog()
         .await?;
     let Some(head) = catalog
-        .load_current_snapshot_manifest_list(&contract.read_from)
+        .load_current_snapshot_manifest_list(
+            foundation_publisher_core::lakehouse_catalog::contract_table(&contract.read_from)?,
+        )
         .await
         .with_context(|| format!("failed to resolve {}", contract.read_from))?
     else {

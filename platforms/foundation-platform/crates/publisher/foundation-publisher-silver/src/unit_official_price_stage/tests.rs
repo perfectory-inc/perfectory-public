@@ -31,7 +31,7 @@ INSERT INTO price_source VALUES {prices};"
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE exclusive_source AS {}",
         as_of_sql(
-            EXCLUSIVE_TABLE,
+            EXCLUSIVE_TABLE.as_str(),
             DICTIONARY_COLUMNS,
             "units",
             &pins().vintage
@@ -195,7 +195,7 @@ INSERT INTO prices VALUES
     let at = |vintage: &str| -> anyhow::Result<Vec<(String, String)>> {
         let mut statement = connection.prepare(&format!(
             "SELECT mgmt_key, price_won FROM ({}) ORDER BY ALL",
-            as_of_sql(PRICE_TABLE, PRICE_COLUMNS, "prices", vintage)?
+            as_of_sql(PRICE_TABLE.as_str(), PRICE_COLUMNS, "prices", vintage)?
         ))?;
         let rows = statement
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?

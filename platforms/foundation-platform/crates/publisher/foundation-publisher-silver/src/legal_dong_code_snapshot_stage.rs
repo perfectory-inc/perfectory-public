@@ -26,7 +26,8 @@ use crate::{
 };
 
 /// The table this load appends to.
-pub const TABLE: &str = "silver.legal_dong_code";
+pub const TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
 /// The `status` of a code in force, as the snapshot table writes it (`code_go_kr_legal_dong.EXISTS`).
 pub const EXISTS: &str = "존재";
 /// The Bronze source of the collector's full-table objects.
@@ -495,7 +496,7 @@ impl FullTableContract {
         let kept = shrunk.is_none_or(|shrunk| self.shrink.admits(shrunk));
         pipes::gate_verdict(
             SIZE_GATE,
-            TABLE,
+            TABLE.as_str(),
             floored && kept,
             [
                 ("rows".to_owned(), json!(rows)),

@@ -220,7 +220,7 @@ pub async fn read_state(
     Ok(LaneState {
         schema_version: STATE_SCHEMA_VERSION,
         unit: lane.unit(),
-        gold_table: gold_table(lane),
+        gold_table: gold_table(lane).as_str(),
         gold_iceberg_snapshot_id,
         document_schema_version: document_schema_version(lane),
         document_schema_revision: document_schema_revision(lane),
@@ -322,7 +322,7 @@ fn ascending(set: BTreeSet<u64>) -> Vec<u64> {
 /// served parcel edition (root ADR-0615 decision 2-7, `partition_states::settled_head`), so a run
 /// that committed some 시도 of a new code or edition is not served half way; the current snapshot
 /// of a table committed whole.
-async fn current_snapshot(table: &str) -> anyhow::Result<Option<String>> {
+async fn current_snapshot(table: lakehouse_domain::TableName) -> anyhow::Result<Option<String>> {
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
         .await
         .context("failed to configure the Iceberg catalog")?;

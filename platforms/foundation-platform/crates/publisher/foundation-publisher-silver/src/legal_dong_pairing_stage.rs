@@ -30,17 +30,22 @@ use crate::{
 };
 
 /// The full-table snapshots the pairing reads one of.
-pub const SNAPSHOT_TABLE: &str = "silver.legal_dong_code";
+pub const SNAPSHOT_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
 /// The one record of code changes: read, and the only table the pairing appends to.
-pub const CHANGE_TABLE: &str = "silver.legal_dong_code_change";
+pub const CHANGE_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
 /// The official parcel-number history whose links are the official step.
-pub const HISTORY_TABLE: &str = "silver.parcel_number_change_history";
+pub const HISTORY_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_PARCEL_NUMBER_CHANGE_HISTORY.table_name;
 /// The parcel editions whose 지번 sets bracket a change.
-pub const PARCEL_TABLE: &str = "silver.parcel_boundary";
+pub const PARCEL_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_PARCEL_BOUNDARIES.table_name;
 /// The 시군구 crosswalk (root ADR-0635).
 ///
 /// One build of the change table's 시군구 view per distinct projection.
-pub const CROSSWALK_TABLE: &str = "silver.sigungu_crosswalk";
+pub const CROSSWALK_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_SIGUNGU_CROSSWALK.table_name;
 
 /// `snapshot.json`: the rows of one full-table snapshot.
 pub const SNAPSHOT_FILE: &str = "snapshot.json";

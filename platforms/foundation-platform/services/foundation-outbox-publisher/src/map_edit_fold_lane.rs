@@ -65,14 +65,14 @@ fn unit(name: &str) -> anyhow::Result<Unit> {
             name: administrative_boundary_served_stage::UNIT,
             srid: administrative_boundary_served_stage::GEOMETRY_SRID,
             served: &ADMINISTRATIVE_BOUNDARY_BUILD,
-            silver: administrative_boundary_served_stage::SILVER,
+            silver: administrative_boundary_served_stage::SILVER.as_str(),
             load: administrative_boundary_served_stage::load,
         },
         industrial_complex_boundary_served_stage::UNIT => Unit {
             name: industrial_complex_boundary_served_stage::UNIT,
             srid: industrial_complex_boundary_served_stage::GEOMETRY_SRID,
             served: &COMPLEX_BOUNDARY_BUILD,
-            silver: industrial_complex_boundary_served_stage::SILVER,
+            silver: industrial_complex_boundary_served_stage::SILVER.as_str(),
             load: industrial_complex_boundary_served_stage::load,
         },
         // Parcels fold in their own tile lane's prefixes (root ADR-0133).
@@ -124,7 +124,7 @@ fn ledgered(
         connection.prepare(&format!(
         "SELECT CAST(change_seq AS BIGINT), feature_id, op, nullif(geometry_checksum_sha256, ''), \
                 properties_json, editor, edited_at FROM {} WHERE unit = ?",
-        table_at(LEDGER_TABLE, lakehouse_infrastructure::SnapshotPin::head(snapshot))?
+        table_at(LEDGER_TABLE.as_str(), lakehouse_infrastructure::SnapshotPin::head(snapshot))?
     ))?;
     let rows = statement.query_map(params![unit], |row| {
         Ok((
@@ -281,7 +281,7 @@ fn stage_outcome_changes(
             "SELECT change_seq, outcome FROM (SELECT CAST(change_seq AS BIGINT) AS change_seq, outcome, \
                row_number() OVER (PARTITION BY change_seq ORDER BY judged_at_utc DESC, export_batch_id DESC) \
                AS newest FROM {} WHERE unit = '{unit}') WHERE newest = 1",
-            table_at(STALE_TABLE, lakehouse_infrastructure::SnapshotPin::head(snapshot))?
+            table_at(STALE_TABLE.as_str(), lakehouse_infrastructure::SnapshotPin::head(snapshot))?
         ),
         None => "SELECT CAST(NULL AS BIGINT) AS change_seq, CAST(NULL AS VARCHAR) AS outcome WHERE FALSE"
             .to_owned(),
@@ -310,7 +310,7 @@ fn stage_outcome_changes(
 async fn target(
     catalog: &IcebergRestCatalog,
     committer: &LakehouseDataCommitter,
-    table: &str,
+    table: lakehouse_domain::TableName,
 ) -> anyhow::Result<(TableShape, BTreeSet<String>)> {
     let recorded = catalog
         .load_ingested_batch_objects(table)
@@ -323,14 +323,14 @@ async fn target(
 /// `DuckDB` session is held across it: the session is not `Sync`.
 async fn commit(
     committer: &LakehouseDataCommitter,
-    table: &'static str,
+    table: lakehouse_domain::TableName,
     file: StagedFile,
     (batch, recorded, expected): (&str, &BTreeSet<String>, Option<i64>),
 ) -> anyhow::Result<()> {
     // An events table keeps every row: each row of the file is read and kept, none replaced.
     let account = staged_account(
         &Connection::open_in_memory()?,
-        contract(table)?,
+        contract(table.as_str())?,
         std::slice::from_ref(&file),
         None,
     )?;
@@ -338,7 +338,7 @@ async fn commit(
         .append_at_head_keeping_record(
             DataAppend {
                 table_name: table,
-                contract: contract(table)?,
+                contract: contract(table.as_str())?,
                 files: &[file],
                 batch: &[batch.to_owned()],
                 already_ingested: recorded,
@@ -430,7 +430,7 @@ async fn fold(
     std::fs::create_dir_all(work)
         .with_context(|| format!("failed to create {}", work.display()))?;
     let stage = DuckDbParquetStage::open_reading_lakehouse(work, read)?;
-    let served = unit.served.table;
+    let served = foundation_publisher_core::lakehouse_catalog::contract_table(unit.served.table)?;
     let history = catalog
         .load_main_snapshot_history(served)
         .await?
@@ -461,7 +461,7 @@ async fn fold(
                 let file = stage.write(
                     &shape,
                     "SELECT * FROM outcome_changes ORDER BY change_seq",
-                    &file_name(STALE_TABLE, &batch),
+                    &file_name(STALE_TABLE.as_str(), &batch),
                 )?;
                 commit(
                     committer,
@@ -493,7 +493,7 @@ async fn fold(
         let file = stage.write(
             &shape,
             "SELECT * FROM ledger_append ORDER BY change_seq",
-            &file_name(LEDGER_TABLE, &batch),
+            &file_name(LEDGER_TABLE.as_str(), &batch),
         )?;
         commit(
             committer,

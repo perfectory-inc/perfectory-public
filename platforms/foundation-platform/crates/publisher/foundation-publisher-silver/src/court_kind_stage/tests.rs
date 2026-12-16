@@ -79,16 +79,21 @@ fn setup(connection: &Connection) -> anyhow::Result<()> {
          CREATE OR REPLACE TABLE as_of AS \
            SELECT epoch_us(TIMESTAMPTZ '2099-01-10 00:00:00+00') AS instant_us;"
     ))?;
-    for table in [ITEM_SOURCE, SALE_RESULT_SOURCE, PHOTO_SOURCE, CODE_SOURCE]
-        .into_iter()
-        .chain(DOCUMENTS.iter().map(|(table, _)| *table))
+    for table in [
+        ITEM_SOURCE.as_str(),
+        SALE_RESULT_SOURCE.as_str(),
+        PHOTO_SOURCE.as_str(),
+        CODE_SOURCE.as_str(),
+    ]
+    .into_iter()
+    .chain(DOCUMENTS.iter().map(|(table, _)| *table))
     {
         create(connection, table)?;
     }
     let pnu = format!("'{PNU}'");
     insert(
         connection,
-        ITEM_SOURCE,
+        ITEM_SOURCE.as_str(),
         ITEM_COLUMNS,
         &[
             // In progress, sold on the 20th.
@@ -103,7 +108,7 @@ fn setup(connection: &Connection) -> anyhow::Result<()> {
     )?;
     insert(
         connection,
-        SALE_RESULT_SOURCE,
+        SALE_RESULT_SOURCE.as_str(),
         "court_office_code, case_no, property_seq, item_seq, pnu, sale_date, sale_amount_krw, \
          source_snapshot_id, source_record_id, source_line_number",
         &[
@@ -113,14 +118,14 @@ fn setup(connection: &Connection) -> anyhow::Result<()> {
     )?;
     insert(
         connection,
-        PHOTO_SOURCE,
+        PHOTO_SOURCE.as_str(),
         "court_office_code, case_no, sha256, photo_kind_code, sequence, media_format, size_bytes, \
          source_snapshot_id, source_record_id, source_line_number",
         &["('B999999', '20990130000001', 'aa', '000241', 1, 'jpeg', 10, '20990101T000000Z', 'r', 1)"],
     )?;
     insert(
         connection,
-        CODE_SOURCE,
+        CODE_SOURCE.as_str(),
         "system_code, owner_code, group_code, code, name, source_snapshot_id, source_record_id, \
          source_line_number",
         &["('PGJ', 'PGJ', 'AUCTN_GDS_USG_CD', '01', '토지', '20990101T000000Z', 'r', 1)"],

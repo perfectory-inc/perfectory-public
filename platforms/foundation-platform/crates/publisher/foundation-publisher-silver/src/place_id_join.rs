@@ -24,7 +24,8 @@ use crate::parcel_nearby_stage::Source;
 pub const CODE_VERSION: &str = "3";
 
 /// The place-id release.
-pub const BRIDGE_SOURCE: &str = "gold.place_id_bridge";
+pub const BRIDGE_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::GOLD_PLACE_ID_BRIDGE.table_name;
 
 /// `pnu, place_id, place_unit, place_code_until` of each parcel code of the bridge at `source` among the codes `within`.
 ///
@@ -57,7 +58,7 @@ pub fn place_ids_sql(source: &Source<'_>, within: &str) -> anyhow::Result<String
            FROM lines WHERE place_id IN (SELECT place_id FROM own) GROUP BY place_id) \
          SELECT own.pnu, own.place_id, births.place_unit, own.place_code_until \
          FROM own LEFT JOIN births USING (place_id)",
-        bridge = source.of(BRIDGE_SOURCE)?
+        bridge = source.of(BRIDGE_SOURCE.as_str())?
     ))
 }
 
@@ -145,7 +146,7 @@ pub fn official_pnus_sql(
     let latest = contract
         .current_row_latest()
         .with_context(|| format!("{BRIDGE_SOURCE} keeps no versions per key"))?;
-    let read = with_contract_columns(connection, contract, &source.of(BRIDGE_SOURCE)?)?;
+    let read = with_contract_columns(connection, contract, &source.of(BRIDGE_SOURCE.as_str())?)?;
     let lines =
         latest.current_rows_sql(&read, &["code", "place_id", "valid_to"], "unit = 'parcel'");
     Ok(OFFICIAL_PNUS_SQL
@@ -162,7 +163,7 @@ pub fn ensure_bridge_held(connection: &Connection, source: &Source<'_>) -> anyho
     let held: i64 = connection.query_row(
         &format!(
             "SELECT count(*) FROM (SELECT 1 FROM {} WHERE unit = 'parcel' LIMIT 1)",
-            source.of(BRIDGE_SOURCE)?
+            source.of(BRIDGE_SOURCE.as_str())?
         ),
         [],
         |row| row.get(0),

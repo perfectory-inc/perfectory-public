@@ -105,9 +105,7 @@ async fn open(stage_dir: &Path) -> anyhow::Result<Opened> {
         lineage: input_pin(&catalog, LINEAGE_TABLE).await?,
         ledger: input_pin(
             &catalog,
-            lakehouse_domain::SILVER_LAND_FOREST_LEDGER
-                .table_name
-                .as_str(),
+            lakehouse_domain::SILVER_LAND_FOREST_LEDGER.table_name,
         )
         .await?,
         lineage_run: input_pin(&catalog, LINEAGE_RUN_TABLE).await?,
@@ -126,7 +124,7 @@ pub(crate) async fn probe() -> anyhow::Result<()> {
     let snapshot = to_snapshot()?;
     let through = snapshot_ids_through(PARCEL_SOURCE, &snapshot)?;
     let opened = open(&PathBuf::from(required("STAGE_DIR")?)).await?;
-    let table_contract = contract(TABLE)?;
+    let table_contract = contract(TABLE.as_str())?;
     let stage = &*locked(&opened.stage)?;
     match question.as_str() {
         "missing" => {
@@ -206,7 +204,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
             foundation_publisher_core::pipes::outcome("waiting", None);
             return Ok(());
         }
-        let table_contract = contract(TABLE)?;
+        let table_contract = contract(TABLE.as_str())?;
         let stage = &*locked(&opened.stage)?;
         let waiting = advance_regions(stage, table_contract, opened.pins, &snapshot, &through)?;
         // An advance reads the land and forest ledger for the parcels the edition lacks (root
@@ -274,7 +272,7 @@ async fn step(
     let started = Instant::now();
     let through = snapshot_ids_through(PARCEL_SOURCE, &request.to_snapshot)?;
     let opened = open(stage_dir).await?;
-    let table_contract = contract(TABLE)?;
+    let table_contract = contract(TABLE.as_str())?;
     // A table is born on its first commit (root ADR-0564 §1), as the Spark job made it.
     opened
         .committer

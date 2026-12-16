@@ -96,7 +96,7 @@ const WHOLE_PREFIX: &str = "all";
 fn served_table() -> anyhow::Result<&'static str> {
     let unit = setting("UNIT")?;
     if unit == zoning_handoff_export::UNIT {
-        return Ok(zoning_handoff_export::TABLE);
+        return Ok(zoning_handoff_export::TABLE.as_str());
     }
     Ok(polygon_unit(&unit).map_or(BOUNDARY_SERVED_BUILD.table, |unit| unit.build.table))
 }
@@ -118,7 +118,7 @@ fn remove(work: &PathBuf) {
 /// parcels, the whole table's content fingerprint for a polygon unit (its one prefix), each layer's
 /// current rows' count and digest sum for the zones.
 async fn head() -> anyhow::Result<Head> {
-    let table = served_table()?;
+    let table = foundation_publisher_core::lakehouse_catalog::contract_table(served_table()?)?;
     let history = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
         .await?
         .load_main_snapshot_history(table)

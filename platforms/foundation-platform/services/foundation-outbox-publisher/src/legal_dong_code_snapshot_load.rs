@@ -78,7 +78,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let lane = LanePlan {
         name: "legal-dong-code-snapshot-silver",
         sources: vec![PlanSource {
-            table: TABLE.to_owned(),
+            table: TABLE.to_string(),
             slugs: vec![CODE_GO_KR_TABLE_SOURCE.to_owned()],
             window_days,
             max_objects,
@@ -146,7 +146,7 @@ async fn load_table(input: &Path, day: &str, source_record_id: &str) -> anyhow::
     drop(text);
     let row_count = u64::try_from(rows.len())?;
 
-    let table_contract = contract(TABLE)?;
+    let table_contract = contract(TABLE.as_str())?;
     let committer = LakehouseDataCommitter::from_env().await?;
     // The catalog the environment names: the current one, or Lakekeeper with the lane's client.
     let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?

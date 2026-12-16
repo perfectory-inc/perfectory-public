@@ -37,7 +37,8 @@ const LEGAL_DONG_ON_BASIN: (&str, &str) = (
 /// and no reader reads its files with this contract, since the new table is composed from the price
 /// table, not copied. Removed when Basin goes (root ADR-0626 N-last).
 /// names-are-declared-once: the Lakekeeper table whose name the ledger records for another shape.
-const RESHAPED_ON_LAKEKEEPER: &str = "silver.unit_official_price";
+const RESHAPED_ON_LAKEKEEPER: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_UNIT_OFFICIAL_PRICE.table_name;
 
 /// The column types this scan decodes (`iceberg_scan::decode_value`). A table with a column of any
 /// other type is not one the scan reads.

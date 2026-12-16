@@ -35,10 +35,13 @@ const SPARK_ATTACHMENTS: &str =
 const SALE: &str = include_str!("../fixtures/industrial_land_sale_notice.jsonl");
 
 const NOTICE_JOB: &str = "industrial_complex_notice";
-const NOTICE_DETAIL: &str = "silver.industrial_complex_notice_detail";
-const NOTICE_ATTACHMENT: &str = "silver.industrial_complex_notice_attachment";
+const NOTICE_DETAIL: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL.table_name;
+const NOTICE_ATTACHMENT: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT.table_name;
 const SALE_JOB: &str = "industrial_land_sale_notice";
-const SALE_ATTACHMENT: &str = "silver.industrial_land_sale_notice_attachment";
+const SALE_ATTACHMENT: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_INDUSTRIAL_LAND_SALE_NOTICE_ATTACHMENT.table_name;
 const SALE_KEY: &str = "bronze/source=industrylandorkr__industrial_land_sale_notice_detail/industrial-land-sale-notice-detail-000--sha256-0000000000000000000000000000000000000000000000000000000000000000.gz";
 
 fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
@@ -173,8 +176,8 @@ fn the_notice_entry_stages_the_rows_the_spark_job_built() -> anyhow::Result<()> 
     let (directory, stage) = stage()?;
     let file = entry(NOTICE_JOB)?;
     let (object, ingested_at) = notice(directory.path())?;
-    let reads = PassRows::open(&stage, contract(NOTICE_DETAIL)?, None)?;
-    let attachments = PassRows::open(&stage, contract(NOTICE_ATTACHMENT)?, None)?;
+    let reads = PassRows::open(&stage, contract(NOTICE_DETAIL.as_str())?, None)?;
+    let attachments = PassRows::open(&stage, contract(NOTICE_ATTACHMENT.as_str())?, None)?;
     assert_eq!(
         stage_lines(&stage, &file, &object, ingested_at)?,
         "20990102T030405Z"
@@ -186,7 +189,7 @@ fn the_notice_entry_stages_the_rows_the_spark_job_built() -> anyhow::Result<()> 
         changed(
             &stage,
             "notice_reads",
-            contract(NOTICE_DETAIL)?,
+            contract(NOTICE_DETAIL.as_str())?,
             reads.current()
         )?,
         RelationRows {
@@ -198,7 +201,7 @@ fn the_notice_entry_stages_the_rows_the_spark_job_built() -> anyhow::Result<()> 
         changed(
             &stage,
             "notice_attachments",
-            contract(NOTICE_ATTACHMENT)?,
+            contract(NOTICE_ATTACHMENT.as_str())?,
             attachments.current()
         )?,
         RelationRows {
@@ -208,11 +211,15 @@ fn the_notice_entry_stages_the_rows_the_spark_job_built() -> anyhow::Result<()> 
     );
     reads.add(&stage, &changed_relation("notice_reads"))?;
     attachments.add(&stage, &changed_relation("notice_attachments"))?;
-    let written = only(reads.write(&stage, &shape(NOTICE_DETAIL)?, "reads")?)?;
-    assert_eq!(file_lines(&stage, NOTICE_DETAIL, &written)?, spark_reads);
-    let written = only(attachments.write(&stage, &shape(NOTICE_ATTACHMENT)?, "attachments")?)?;
+    let written = only(reads.write(&stage, &shape(NOTICE_DETAIL.as_str())?, "reads")?)?;
     assert_eq!(
-        file_lines(&stage, NOTICE_ATTACHMENT, &written)?,
+        file_lines(&stage, NOTICE_DETAIL.as_str(), &written)?,
+        spark_reads
+    );
+    let written =
+        only(attachments.write(&stage, &shape(NOTICE_ATTACHMENT.as_str())?, "attachments")?)?;
+    assert_eq!(
+        file_lines(&stage, NOTICE_ATTACHMENT.as_str(), &written)?,
         spark_attachments
     );
     Ok(())
@@ -229,12 +236,12 @@ fn an_object_after_another_in_one_pass_is_compared_with_its_rows() -> anyhow::Re
         object_key: format!("{}-later", first.object_key),
         ..first.clone()
     };
-    let pass = PassRows::open(&stage, contract(NOTICE_ATTACHMENT)?, None)?;
+    let pass = PassRows::open(&stage, contract(NOTICE_ATTACHMENT.as_str())?, None)?;
     stage_lines(&stage, &file, &first, ingested_at)?;
     let found = changed(
         &stage,
         "notice_attachments",
-        contract(NOTICE_ATTACHMENT)?,
+        contract(NOTICE_ATTACHMENT.as_str())?,
         pass.current(),
     )?;
     assert!(found.appended > 0);
@@ -247,7 +254,7 @@ fn an_object_after_another_in_one_pass_is_compared_with_its_rows() -> anyhow::Re
         changed(
             &stage,
             "notice_attachments",
-            contract(NOTICE_ATTACHMENT)?,
+            contract(NOTICE_ATTACHMENT.as_str())?,
             pass.current()
         )?
         .appended,
@@ -267,7 +274,7 @@ fn every_sale_source_s_line_stages_its_read_and_its_stored_files() -> anyhow::Re
         SALE,
         "2099-01-02T03:04:05Z",
     )?;
-    let pass = PassRows::open(&stage, contract(SALE_ATTACHMENT)?, None)?;
+    let pass = PassRows::open(&stage, contract(SALE_ATTACHMENT.as_str())?, None)?;
     stage_lines(
         &stage,
         &file,
@@ -278,7 +285,7 @@ fn every_sale_source_s_line_stages_its_read_and_its_stored_files() -> anyhow::Re
         changed(
             &stage,
             "sale_attachments",
-            contract(SALE_ATTACHMENT)?,
+            contract(SALE_ATTACHMENT.as_str())?,
             pass.current()
         )?,
         RelationRows {

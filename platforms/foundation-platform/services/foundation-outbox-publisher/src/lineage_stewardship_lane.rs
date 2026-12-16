@@ -95,7 +95,7 @@ async fn pairing(work: &Path) -> anyhow::Result<()> {
     };
     let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
     let Some(snapshot_head) = main_head(&catalog, SNAPSHOT_TABLE).await? else {
-        pipes::not_ready(SNAPSHOT_TABLE);
+        pipes::not_ready(SNAPSHOT_TABLE.as_str());
         pipes::outcome("waiting", None);
         return Ok(());
     };
@@ -103,7 +103,7 @@ async fn pairing(work: &Path) -> anyhow::Result<()> {
         let directory = made(work.join("snapshot"))?;
         let stage =
             DuckDbParquetStage::open_reading_lakehouse(&directory, &LakehouseRead::from_env()?)?;
-        let snapshots = at_head(&stage, contract(SNAPSHOT_TABLE)?, snapshot_head)?;
+        let snapshots = at_head(&stage, contract(SNAPSHOT_TABLE.as_str())?, snapshot_head)?;
         newest_snapshot(&stage, &snapshots)?
             .with_context(|| format!("{SNAPSHOT_TABLE} holds no table at {snapshot_head}"))?
     };
@@ -163,7 +163,7 @@ async fn pairing(work: &Path) -> anyhow::Result<()> {
     let mut plan = snapshot.clone();
     plan.extend(["--jibun-evidence", "editions"].map(OsString::from));
     if official {
-        plan.extend(["--official-history-table", HISTORY_TABLE].map(OsString::from));
+        plan.extend(["--official-history-table", HISTORY_TABLE.as_str()].map(OsString::from));
     }
     plan.extend([
         "--steward-decision-export".into(),
@@ -264,7 +264,7 @@ async fn pairing(work: &Path) -> anyhow::Result<()> {
 /// reason code, the lines read and not read. Before the history holds a snapshot, what it waits for.
 async fn relations(work: &Path) -> anyhow::Result<Value> {
     let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
-    let table = contract(relation::RELATION_TABLE)?;
+    let table = contract(relation::RELATION_TABLE.as_str())?;
     let committer = LakehouseDataCommitter::from_env().await?;
     // A table is born on its first commit (root ADR-0564 §1); on Lakekeeper the reconciler made it.
     committer.create_table_if_absent(table).await?;
@@ -289,7 +289,7 @@ async fn relations(work: &Path) -> anyhow::Result<Value> {
     let build = relation::stage_relations(
         &*locked(&stage)?,
         &table_at(
-            relation::HISTORY_TABLE,
+            relation::HISTORY_TABLE.as_str(),
             lakehouse_infrastructure::SnapshotPin::head(history),
         )?,
         pass.current(),
@@ -476,7 +476,10 @@ fn child(mut command: Command, what: &str) -> anyhow::Result<()> {
 
 /// The snapshot input `table` is read at (`IcebergRestCatalog::load_input_pin`: a compaction moves
 /// none); `None` for a table that is absent or holds none.
-async fn main_head(catalog: &IcebergRestCatalog, table: &str) -> anyhow::Result<Option<i64>> {
+async fn main_head(
+    catalog: &IcebergRestCatalog,
+    table: lakehouse_domain::TableName,
+) -> anyhow::Result<Option<i64>> {
     Ok(catalog.load_input_pin(table).await?.flatten())
 }
 
@@ -487,7 +490,7 @@ async fn write_crosswalk(
     out: &Path,
     projection: &Value,
 ) -> anyhow::Result<Value> {
-    let table = contract(CROSSWALK_TABLE)?;
+    let table = contract(CROSSWALK_TABLE.as_str())?;
     let committer = LakehouseDataCommitter::from_env().await?;
     // A table is born on its first commit (root ADR-0564 §1); on Lakekeeper the reconciler made it.
     committer.create_table_if_absent(table).await?;

@@ -27,7 +27,7 @@ impl IcebergRestCatalog {
     /// Returns `LakehouseError` when the catalog cannot be reached.
     pub async fn load_current_columns(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<Vec<IcebergColumn>>, LakehouseError> {
         Ok(self
             .load_table_response(table_name)

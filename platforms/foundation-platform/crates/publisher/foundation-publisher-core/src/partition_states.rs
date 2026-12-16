@@ -207,7 +207,7 @@ pub fn settled_snapshot(history: &[IcebergSnapshotSummary]) -> anyhow::Result<Op
 /// the rest, rather than pin a head of two code versions or editions.
 pub async fn settled_head(
     catalog: &IcebergRestCatalog,
-    table: &str,
+    table: lakehouse_domain::TableName,
 ) -> anyhow::Result<Option<i64>> {
     let history = catalog
         .load_main_snapshot_history(table)

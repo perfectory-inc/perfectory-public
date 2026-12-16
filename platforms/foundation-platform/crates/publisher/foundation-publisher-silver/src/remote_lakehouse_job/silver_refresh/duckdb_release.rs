@@ -115,7 +115,7 @@ pub struct Release<'a> {
 /// ([`Self::of_lane`]), and a job that composes its release says it the same way.
 pub struct CompareTarget<'a> {
     /// The table.
-    pub table: &'a str,
+    pub table: lakehouse_domain::TableName,
     /// The content columns the compare reads beside the key.
     pub content: &'a [String],
     /// The key prefix a compare bucket is cut by.
@@ -137,7 +137,7 @@ impl<'a> CompareTarget<'a> {
         contract: &'a LaneContract,
     ) -> anyhow::Result<Self> {
         Ok(Self {
-            table: &contract.table,
+            table: contract.table,
             content: &contract.compare_content,
             bucket_prefix_length: contract.compare_bucket_prefix_length,
             release_buckets_only: contract.compare_release_buckets_only,
@@ -391,7 +391,7 @@ pub async fn append_release(
     release: &Release<'_>,
 ) -> anyhow::Result<ReleaseAppend> {
     let table = target.table;
-    let (table_contract, rule) = fits(table, target.content)?;
+    let (table_contract, rule) = fits(table.as_str(), target.content)?;
     let committer = LakehouseDataCommitter::from_env().await?;
     // A table is born on its first commit (root ADR-0564 §1).
     committer.create_table_if_absent(table_contract).await?;
@@ -405,7 +405,7 @@ pub async fn append_release(
         .filter(|object| ingested.contains(*object))
         .collect();
     let mut report = ReleaseAppend {
-        table: table.to_owned(),
+        table: table.to_string(),
         source_snapshot_id: release.identity.to_owned(),
         engine: "duckdb",
         outcome: "already_appended",
@@ -480,7 +480,7 @@ pub async fn append_release(
             stage.connection(),
             table_contract,
             &crate::duckdb_parquet_stage::table_at(
-                table,
+                table.as_str(),
                 lakehouse_infrastructure::SnapshotPin::head(head),
             )?,
         )?,
@@ -592,7 +592,7 @@ pub async fn append_release(
         let staged = stage.write_split(
             &shape,
             "SELECT * FROM rc_changes",
-            &staged_name(table, release.identity, index),
+            &staged_name(table.as_str(), release.identity, index),
             STAGED_FILE_BYTES,
         )?;
         files.extend(staged);
@@ -603,7 +603,7 @@ pub async fn append_release(
             "rc_all",
             rule.key[0],
             buckets,
-            &staged_name(table, release.identity, 0),
+            &staged_name(table.as_str(), release.identity, 0),
             STAGED_FILE_BYTES,
         )?;
     }

@@ -217,7 +217,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let key = document_key(&table, latest.key)?;
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
     let history = catalog
-        .load_main_snapshot_history(&table)
+        .load_main_snapshot_history(
+            foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
+        )
         .await?
         .with_context(|| format!("{table} does not exist"))?;
     let input = json!({

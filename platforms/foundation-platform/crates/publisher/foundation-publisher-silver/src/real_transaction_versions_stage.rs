@@ -293,22 +293,25 @@ impl KindVersionsStage for RealTransactionKind {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![
-            placement::RT_SOURCE,
-            placement::PARCEL_SOURCE,
-            placement::LAND_SOURCE,
-            placement::TITLE_SOURCE,
-            placement::OWNERSHIP_SOURCE,
-            placement::LINEAGE_SOURCE,
-            placement::LINEAGE_RUN_SOURCE,
-            placement::CODE_CHANGE_SOURCE,
-            placement::LEGAL_DONG_SOURCE,
-            BRIDGE_SOURCE,
+            placement::RT_SOURCE.as_str(),
+            placement::PARCEL_SOURCE.as_str(),
+            placement::LAND_SOURCE.as_str(),
+            placement::TITLE_SOURCE.as_str(),
+            placement::OWNERSHIP_SOURCE.as_str(),
+            placement::LINEAGE_SOURCE.as_str(),
+            placement::LINEAGE_RUN_SOURCE.as_str(),
+            placement::CODE_CHANGE_SOURCE.as_str(),
+            placement::LEGAL_DONG_SOURCE.as_str(),
+            BRIDGE_SOURCE.as_str(),
         ]
     }
 
     /// The code change table and the code snapshot: a new pair or name may move any deal.
     fn whole_table_inputs(&self) -> Vec<&'static str> {
-        vec![placement::CODE_CHANGE_SOURCE, placement::LEGAL_DONG_SOURCE]
+        vec![
+            placement::CODE_CHANGE_SOURCE.as_str(),
+            placement::LEGAL_DONG_SOURCE.as_str(),
+        ]
     }
 
     /// The build month: a new month moves every deal's age.
@@ -345,17 +348,17 @@ impl KindVersionsStage for RealTransactionKind {
              CREATE OR REPLACE TABLE {CODE_NAMES} AS \
                SELECT region_cd, full_name, status FROM {names} \
                WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names});",
-            changes = source.of(placement::CODE_CHANGE_SOURCE)?,
-            names = source.of(placement::LEGAL_DONG_SOURCE)?,
+            changes = source.of(placement::CODE_CHANGE_SOURCE.as_str())?,
+            names = source.of(placement::LEGAL_DONG_SOURCE.as_str())?,
         ))?;
         Self::reference(connection)?;
-        read_millis.insert(placement::LEGAL_DONG_SOURCE.to_owned(), elapsed(at));
+        read_millis.insert(placement::LEGAL_DONG_SOURCE.to_string(), elapsed(at));
 
         // The deals, once: their months, and each under the 시군구 its address names.
         let at = Instant::now();
         placement::deal_rows_into(connection, source, DEALS_READ)?;
         Self::months(connection, suffix)?;
-        read_millis.insert(placement::RT_SOURCE.to_owned(), elapsed(at));
+        read_millis.insert(placement::RT_SOURCE.to_string(), elapsed(at));
 
         // The lineage, once: its links, then its rows.
         let at = Instant::now();
@@ -363,8 +366,8 @@ impl KindVersionsStage for RealTransactionKind {
             "CREATE OR REPLACE TABLE {LINEAGE_READ} AS \
              SELECT predecessor_pnu, successor_pnu, relation, grade, evidence_kind, evidence_ref FROM {};",
             crate::parcel_lineage_stage::current_lineage(
-                &source.of(placement::LINEAGE_SOURCE)?,
-                Some(&source.of(placement::LINEAGE_RUN_SOURCE)?)
+                &source.of(placement::LINEAGE_SOURCE.as_str())?,
+                Some(&source.of(placement::LINEAGE_RUN_SOURCE.as_str())?)
             )
         ))?;
         self.links(connection)?;
@@ -380,7 +383,7 @@ impl KindVersionsStage for RealTransactionKind {
             )?,
         );
         connection.execute_batch(&format!("DROP TABLE {LINEAGE_READ};"))?;
-        read_millis.insert(placement::LINEAGE_SOURCE.to_owned(), elapsed(at));
+        read_millis.insert(placement::LINEAGE_SOURCE.to_string(), elapsed(at));
 
         // A deal whose address names no 법정동 has no 시군구: it is placed nowhere.
         unkeyed.insert(
@@ -414,13 +417,13 @@ impl KindVersionsStage for RealTransactionKind {
         ] {
             let at = Instant::now();
             // The edition names the parcels only; a register is read by its own current rows.
-            placement::pnu_rows_into(connection, source, input, table, "registers")?;
+            placement::pnu_rows_into(connection, source, input.as_str(), table, "registers")?;
             unkeyed.insert(
                 name,
                 spool_by_part(connection, &self.pnu_query(table), name, suffix, dir_text)?,
             );
             connection.execute_batch(&format!("DROP TABLE {table};"))?;
-            read_millis.insert(input.to_owned(), elapsed(at));
+            read_millis.insert(input.to_string(), elapsed(at));
         }
         let side = if suffix.is_empty() { "new" } else { "base" };
         tracing::info!(side, ?unkeyed, "rows without a 시군구 are not spooled");

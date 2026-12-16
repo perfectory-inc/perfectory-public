@@ -49,17 +49,17 @@ impl Inputs {
         ))?;
         let mut tables: Vec<(&str, Vec<&str>, &str)> = vec![
             (
-                PERMIT_SOURCE,
+                PERMIT_SOURCE.as_str(),
                 [&["mgmt_key", "pnu"][..], &RECORD_FIELDS].concat(),
                 "vintage VARCHAR, ingested_at_utc TIMESTAMP",
             ),
             (
-                PARKING_SOURCE,
+                PARKING_SOURCE.as_str(),
                 [&["mgmt_key"][..], &PARKING_FIELDS].concat(),
                 "vintage VARCHAR, ingested_at_utc TIMESTAMP",
             ),
             (
-                TITLE_SOURCE,
+                TITLE_SOURCE.as_str(),
                 vec!["mgm_bldrgst_pk", "pnu"],
                 "valid_from_utc TIMESTAMP, ingested_at_utc TIMESTAMP",
             ),
@@ -225,28 +225,31 @@ fn a_parcel_s_permits_are_spark_s_bytes_newest_first_with_their_parking() -> any
     let connection = Connection::open_in_memory()?;
     let inputs = Inputs::default()
         .with(
-            PERMIT_SOURCE,
+            PERMIT_SOURCE.as_str(),
             permit("k1", Some(FACTORY), "공장", " 1000.5 ", "", "20990101"),
         )
         // The same current row twice (a tie the contract keeps): one permit.
         .with(
-            PERMIT_SOURCE,
+            PERMIT_SOURCE.as_str(),
             permit("k1", Some(FACTORY), "공장", " 1000.5 ", "", "20990101"),
         )
         .with(
-            PERMIT_SOURCE,
+            PERMIT_SOURCE.as_str(),
             permit("k2", Some(FACTORY), "창고/시설", "", "20990505", ""),
         )
         // An unserved parcel and an unplaced permit: no document.
         .with(
-            PERMIT_SOURCE,
+            PERMIT_SOURCE.as_str(),
             permit("k3", Some(UNSERVED), "공장", "1", "", "20990101"),
         )
         .with(
-            PERMIT_SOURCE,
+            PERMIT_SOURCE.as_str(),
             permit("k4", None, "공장", "1", "", "20990101"),
         )
-        .with(PARKING_SOURCE, parking("k1", Some(" 3 "), None, Some("0")))
+        .with(
+            PARKING_SOURCE.as_str(),
+            parking("k1", Some(" 3 "), None, Some("0")),
+        )
         .with(
             floors(),
             "('f1', '9999910100100010000', '지상', '1', '공장', NULL, '800', '신축', '202610', \
@@ -317,7 +320,7 @@ fn a_parcel_with_more_permits_than_the_bound_keeps_the_newest_and_counts_all() -
     let connection = Connection::open_in_memory()?;
     let inputs = (0..RECORD_BOUND + 4).fold(Inputs::default(), |inputs, n| {
         inputs.with(
-            PERMIT_SOURCE,
+            PERMIT_SOURCE.as_str(),
             permit(
                 &format!("k{n:03}"),
                 Some(FACTORY),
@@ -347,7 +350,7 @@ fn a_row_under_a_renumbered_code_lands_on_the_served_parcel() -> anyhow::Result<
     let connection = Connection::open_in_memory()?;
     let inputs = Inputs::default()
         .with(
-            PERMIT_SOURCE,
+            PERMIT_SOURCE.as_str(),
             permit(
                 "k1",
                 Some("9999910200100040000"),
@@ -372,30 +375,30 @@ fn a_row_under_a_renumbered_code_lands_on_the_served_parcel() -> anyhow::Result<
 fn inspections() -> Inputs {
     Inputs::default()
         .with(
-            INSPECTION_SOURCE,
+            INSPECTION_SOURCE.as_str(),
             inspection("a", "99999", "0001", "99999-123", "20990102"),
         )
         .with(
-            INSPECTION_SOURCE,
+            INSPECTION_SOURCE.as_str(),
             inspection("b", "99999", "0001", "99999-77", ""),
         )
         .with(
-            INSPECTION_SOURCE,
+            INSPECTION_SOURCE.as_str(),
             inspection("c", "88888", "0009", "88888-5", ""),
         )
         .with(
-            INSPECTION_SOURCE,
+            INSPECTION_SOURCE.as_str(),
             inspection("d", "88888", "0002", "88888-6", ""),
         )
         .with(
-            INSPECTION_SOURCE,
+            INSPECTION_SOURCE.as_str(),
             inspection("e", "99999", "0001", "99999-9", ""),
         )
-        .with(TITLE_SOURCE, title("00011123", FACTORY))
-        .with(TITLE_SOURCE, title("0001177", FACTORY))
-        .with(TITLE_SOURCE, title("0002177", WAREHOUSE))
-        .with(TITLE_SOURCE, title("000115", FACTORY))
-        .with(TITLE_SOURCE, title("000116", WAREHOUSE))
+        .with(TITLE_SOURCE.as_str(), title("00011123", FACTORY))
+        .with(TITLE_SOURCE.as_str(), title("0001177", FACTORY))
+        .with(TITLE_SOURCE.as_str(), title("0002177", WAREHOUSE))
+        .with(TITLE_SOURCE.as_str(), title("000115", FACTORY))
+        .with(TITLE_SOURCE.as_str(), title("000116", WAREHOUSE))
 }
 
 #[test]
@@ -423,20 +426,26 @@ fn a_partial_run_follows_a_changed_parking_row_and_a_moved_title() -> anyhow::Re
     let connection = Connection::open_in_memory()?;
     let base = inspections()
         .with(
-            PERMIT_SOURCE,
+            PERMIT_SOURCE.as_str(),
             permit("k1", Some(FACTORY), "공장", "1", "", "20990101"),
         )
-        .with(PARKING_SOURCE, parking("k1", Some("3"), None, None));
+        .with(
+            PARKING_SOURCE.as_str(),
+            parking("k1", Some("3"), None, None),
+        );
     base.load(&connection)?;
     read_for_test(&BUILDING_PERMITS, &connection, EDITION, "_old")?;
     // k1's parking changed; the 표제부 inspection d names moved to a parcel it no longer matches.
     let mut moved = inspections()
         .with(
-            PERMIT_SOURCE,
+            PERMIT_SOURCE.as_str(),
             permit("k1", Some(FACTORY), "공장", "1", "", "20990101"),
         )
-        .with(PARKING_SOURCE, parking("k1", Some("4"), None, None));
-    if let Some(titles) = moved.0.get_mut(TITLE_SOURCE) {
+        .with(
+            PARKING_SOURCE.as_str(),
+            parking("k1", Some("4"), None, None),
+        );
+    if let Some(titles) = moved.0.get_mut(TITLE_SOURCE.as_str()) {
         titles.retain(|row| !row.starts_with("('000116'"));
         titles.push(title("000116", MOVED));
     }
@@ -483,10 +492,13 @@ fn a_document_carries_exactly_the_registry_s_fields() -> anyhow::Result<()> {
     // all on the factory: every list holds a record.
     let mut inputs = inspections()
         .with(
-            PERMIT_SOURCE,
+            PERMIT_SOURCE.as_str(),
             permit("k1", Some(FACTORY), "공장", "1", "", "20990101"),
         )
-        .with(PARKING_SOURCE, parking("k1", Some("3"), None, None));
+        .with(
+            PARKING_SOURCE.as_str(),
+            parking("k1", Some("3"), None, None),
+        );
     for file in DETAILS
         .iter()
         .filter(|file| file.source != INSPECTION_SOURCE)

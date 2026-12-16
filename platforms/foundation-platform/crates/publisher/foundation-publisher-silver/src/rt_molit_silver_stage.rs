@@ -34,9 +34,10 @@ use crate::silver_changes;
 pub use api_pages::{ApiFieldMap, API_SOURCE_PREFIX};
 
 /// The table the load appends to.
-pub const TABLE: &str = "silver.real_transaction";
+pub const TABLE: lakehouse_domain::TableName = lakehouse_domain::SILVER_REAL_TRANSACTION.table_name;
 /// The lines an export carried that are not loaded, each with its Bronze reference (root ADR-0364).
-pub const REJECTED_TABLE: &str = "silver.real_transaction_rejected";
+pub const REJECTED_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_REAL_TRANSACTION_REJECTED.table_name;
 use crate::silver_load_plan::PLAN_SCHEMA;
 const SOURCE_CONTRACT: &str =
     include_str!("../../../../infra/lakehouse/contracts/rt-molit-real-transaction.contract.json");
@@ -189,7 +190,7 @@ pub fn planned_objects(
             plan_dir.display()
         );
         ensure!(
-            plan["table"].is_null() || plan["table"] == TABLE,
+            plan["table"].is_null() || plan["table"] == TABLE.as_str(),
             "{}: {} is not the table this load writes",
             plan_dir.display(),
             plan["table"]
@@ -288,7 +289,7 @@ pub fn link_bound_breached(
     let breached = share > bound;
     pipes::gate_verdict(
         LINK_GATE,
-        TABLE,
+        TABLE.as_str(),
         !breached,
         [
             ("export".to_owned(), json!(object_key)),
@@ -377,11 +378,11 @@ pub fn load_reference(stage: &DuckDbParquetStage, pins: &Pins) -> anyhow::Result
                SELECT region_cd, full_name, status FROM {names}
                WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names});",
             changes = table_at(
-                CODE_CHANGE_TABLE,
+                CODE_CHANGE_TABLE.as_str(),
                 lakehouse_infrastructure::SnapshotPin::head(pins.code_changes)
             )?,
             names = table_at(
-                DONG_NAME_TABLE,
+                DONG_NAME_TABLE.as_str(),
                 lakehouse_infrastructure::SnapshotPin::head(pins.dong_names)
             )?,
         ))
@@ -654,7 +655,7 @@ pub fn read_parcels(
     read_parcels_from(
         stage,
         &table_at(
-            PARCEL_TABLE,
+            PARCEL_TABLE.as_str(),
             lakehouse_infrastructure::SnapshotPin::head(pins.parcels),
         )?,
         &pins.served_snapshot_id,

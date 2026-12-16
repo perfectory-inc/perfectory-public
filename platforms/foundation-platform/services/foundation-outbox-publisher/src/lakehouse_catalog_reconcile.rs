@@ -465,7 +465,9 @@ async fn commit_schema(
     schema: Schema,
 ) -> anyhow::Result<()> {
     rest.set_current_schema(
-        &table.identifier().to_string(),
+        foundation_publisher_core::lakehouse_catalog::contract_table(
+            &table.identifier().to_string(),
+        )?,
         table.metadata().current_schema_id(),
         serde_json::to_value(schema)?,
     )
@@ -488,7 +490,7 @@ async fn rebuild(
     live: Table,
     id: &str,
 ) -> anyhow::Result<Table> {
-    let table = contract.table_name.as_str();
+    let table = contract.table_name;
     let Some(start) = committer.rebuild_start(table).await? else {
         let transaction = Transaction::new(&live);
         return transaction

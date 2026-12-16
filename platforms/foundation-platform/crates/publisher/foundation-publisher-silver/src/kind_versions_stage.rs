@@ -34,9 +34,10 @@ pub use crate::kind_versions_parts::{build_in_parts, BUILD_PART, PART_DIGITS};
 pub const CODE_VERSION: &str = "1";
 
 /// The parcels; the served edition's are every kind's universe.
-pub const PARCEL_SOURCE: &str = crate::parcel_nearby_stage::PARCEL_SOURCE;
+pub const PARCEL_SOURCE: lakehouse_domain::TableName = crate::parcel_nearby_stage::PARCEL_SOURCE;
 /// The code change table a renumbering is read from.
-pub const CODE_CHANGE_SOURCE: &str = crate::parcel_nearby_stage::CODE_CHANGE_SOURCE;
+pub const CODE_CHANGE_SOURCE: lakehouse_domain::TableName =
+    crate::parcel_nearby_stage::CODE_CHANGE_SOURCE;
 
 /// What one [`spool`] left behind: the served parcels, the 시도 they lie in, and each input's read
 /// time.
@@ -314,7 +315,7 @@ pub trait KindVersionsStage: Sync {
     fn inputs(&self) -> Vec<&'static str>;
     /// The inputs whose change may move any parcel's document.
     fn whole_table_inputs(&self) -> Vec<&'static str> {
-        vec![CODE_CHANGE_SOURCE]
+        vec![CODE_CHANGE_SOURCE.as_str()]
     }
     /// What besides the code moves every row of a time-dependent kind: its period.
     ///
@@ -624,7 +625,7 @@ fn spool_in_any_order(
 
     // The served parcels, once.
     let at = Instant::now();
-    let parcels = contract(PARCEL_SOURCE)?;
+    let parcels = contract(PARCEL_SOURCE.as_str())?;
     let predicate = parcels
         .current_row_predicate
         .context("silver.parcel_boundary names its current rows by a predicate")?;
@@ -636,14 +637,14 @@ fn spool_in_any_order(
                 &format!(
                     "SELECT DISTINCT pnu FROM {table} WHERE source_snapshot_id = '{edition}' \
                      AND ({predicate}) AND pnu IS NOT NULL",
-                    table = source.of(PARCEL_SOURCE)?
+                    table = source.of(PARCEL_SOURCE.as_str())?
                 ),
             ),
             ("dir", &dir_text),
             ("name", &format!("served{suffix}")),
         ],
     ))?;
-    read_millis.insert(PARCEL_SOURCE.to_owned(), elapsed(at));
+    read_millis.insert(PARCEL_SOURCE.to_string(), elapsed(at));
     let served_glob = format!("'{dir_text}/served{suffix}/*/*.parquet'");
     let served: i64 = connection.query_row(
         &format!("SELECT count(*) FROM read_parquet({served_glob})"),
@@ -664,9 +665,9 @@ fn spool_in_any_order(
         "CREATE OR REPLACE TEMP TABLE code_changes AS \
          SELECT kind, old_code, new_code, level, effective_date, source \
          FROM {changes} WHERE kind IN ('pair', 'supersession');",
-        changes = source.of(CODE_CHANGE_SOURCE)?
+        changes = source.of(CODE_CHANGE_SOURCE.as_str())?
     ))?;
-    read_millis.insert(CODE_CHANGE_SOURCE.to_owned(), elapsed(at));
+    read_millis.insert(CODE_CHANGE_SOURCE.to_string(), elapsed(at));
     connection.execute_batch(PAIR_ROWS_SQL)?;
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE served_codes AS \
@@ -724,7 +725,7 @@ fn spool_in_any_order(
                 ("name", &format!("{PLACE_IDS}{suffix}")),
             ],
         ))?;
-        read_millis.insert(BRIDGE_SOURCE.to_owned(), elapsed(at));
+        read_millis.insert(BRIDGE_SOURCE.to_string(), elapsed(at));
     }
     Ok(Spooled {
         served_parcels: u64::try_from(served)?,

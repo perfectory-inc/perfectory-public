@@ -33,19 +33,26 @@ use crate::{
 pub const CODE_VERSION: &str = "1";
 
 /// The attachment index the text job plans from.
-pub const ATTACHMENT_TABLE: &str = "silver.industrial_complex_notice_attachment";
+pub const ATTACHMENT_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT.table_name;
 /// One row per document a text run finished.
-pub const TEXT_OUTCOME: &str = "intelligence.document_text_outcome";
+pub const TEXT_OUTCOME: lakehouse_domain::TableName =
+    lakehouse_domain::INTELLIGENCE_DOCUMENT_TEXT_OUTCOME.table_name;
 /// The pages of a document a text run read.
-pub const TEXT_PAGE: &str = "intelligence.document_text_page";
+pub const TEXT_PAGE: lakehouse_domain::TableName =
+    lakehouse_domain::INTELLIGENCE_DOCUMENT_TEXT_PAGE.table_name;
 /// The facts a fact run read.
-pub const FACT: &str = "intelligence.document_fact";
+pub const FACT: lakehouse_domain::TableName =
+    lakehouse_domain::INTELLIGENCE_DOCUMENT_FACT.table_name;
 /// One row per document a fact run finished.
-pub const FACT_OUTCOME: &str = "intelligence.document_fact_outcome";
+pub const FACT_OUTCOME: lakehouse_domain::TableName =
+    lakehouse_domain::INTELLIGENCE_DOCUMENT_FACT_OUTCOME.table_name;
 /// The notices the attachments belong to.
-pub const DETAIL_TABLE: &str = "silver.industrial_complex_notice_detail";
+pub const DETAIL_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL.table_name;
 /// The facts a complex's panel may state, one row per complex and fold.
-pub const COMPLEX_FACTS: &str = "gold.complex_document_facts";
+pub const COMPLEX_FACTS: lakehouse_domain::TableName =
+    lakehouse_domain::GOLD_COMPLEX_DOCUMENT_FACTS.table_name;
 /// The kinds a complex's panel states (`intelligence_documents.PANEL_KINDS`).
 pub const PANEL_KINDS: [&str; 3] = ["land_use_area", "invited_industry", "sale_price"];
 

@@ -96,19 +96,19 @@ fn setup(connection: &Connection, rounds: &[String]) -> anyhow::Result<()> {
         ANNOUNCEMENT_RESULT_SOURCE,
         ANNOUNCEMENT_DETAIL_SOURCE,
     ] {
-        create(connection, table)?;
+        create(connection, table.as_str())?;
     }
-    insert(connection, ITEM_SOURCE, ROUND_COLUMNS, rounds)?;
+    insert(connection, ITEM_SOURCE.as_str(), ROUND_COLUMNS, rounds)?;
     insert(
         connection,
-        DETAIL_SOURCE,
+        DETAIL_SOURCE.as_str(),
         "cltr_mng_no, sqms_list_json, paps_inf_json, zadr_nm, source_snapshot_id",
         &["('C1', '[{\"clandCont\":\"대\",\"sqmsCont\":100}]', '{\"dlgtOrgNm\":\"기관\"}', '주소', '20990101')"
             .to_owned()],
     )?;
     insert(
         connection,
-        PHOTO_SOURCE,
+        PHOTO_SOURCE.as_str(),
         "cltr_mng_no, sha256, media_kind, sequence, media_format, size_bytes, source_snapshot_id, \
          source_line_number, ingested_at_utc",
         &[
@@ -122,19 +122,19 @@ fn setup(connection: &Connection, rounds: &[String]) -> anyhow::Result<()> {
     )?;
     insert(
         connection,
-        RESULT_SOURCE,
+        RESULT_SOURCE.as_str(),
         "cltr_mng_no, pbct_cdtn_no, opened_at, winning_bid_amount_krw, source_snapshot_id",
         &["('C1', 0, TIMESTAMPTZ '2098-06-01 00:00:00+00', 1000, '20990101')".to_owned()],
     )?;
     insert(
         connection,
-        ANNOUNCEMENT_SOURCE,
+        ANNOUNCEMENT_SOURCE.as_str(),
         "onbid_pbanc_no, pbct_no, onbid_pbanc_nm, source_snapshot_id",
         &["(7, 1, '공고', '20990101')".to_owned()],
     )?;
     insert(
         connection,
-        ANNOUNCEMENT_DETAIL_SOURCE,
+        ANNOUNCEMENT_DETAIL_SOURCE.as_str(),
         "onbid_pbanc_no, pbct_no, pbanc_mng_no, atch_file_list_json, anncm_al_cont, source_snapshot_id",
         &[format!(
             "(7, 1, 'M7', '[{{\"btbdAtchFileNm\":\"공고문.pdf\",\"sha256\":\"dd\"}}]', '{}', '20990101')",
@@ -283,7 +283,7 @@ fn a_list_without_entries_is_empty_and_an_announcement_round_has_one_detail() ->
     ))?;
     insert(
         &connection,
-        ANNOUNCEMENT_DETAIL_SOURCE,
+        ANNOUNCEMENT_DETAIL_SOURCE.as_str(),
         "onbid_pbanc_no, pbct_no, pbanc_mng_no, rltn_pbanc_mng_no, source_snapshot_id",
         &["(7, 1, 'M6', 'M5', '20990102')".to_owned()],
     )?;
@@ -314,7 +314,7 @@ fn a_list_without_entries_is_empty_and_an_announcement_round_has_one_detail() ->
     setup(&unnamed, &rounds())?;
     insert(
         &unnamed,
-        ANNOUNCEMENT_DETAIL_SOURCE,
+        ANNOUNCEMENT_DETAIL_SOURCE.as_str(),
         "onbid_pbanc_no, pbct_no, pbanc_mng_no, rltn_pbanc_mng_no, source_snapshot_id",
         &["(7, 1, 'M8', 'M7', '20990102')".to_owned()],
     )?;

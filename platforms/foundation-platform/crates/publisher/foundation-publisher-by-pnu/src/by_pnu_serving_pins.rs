@@ -104,7 +104,11 @@ impl SnapshotPins {
     ///
     /// # Errors
     /// Returns an error when the tags cannot be read.
-    pub async fn tags(&self, table: &str, prefix: &str) -> anyhow::Result<BTreeMap<String, i64>> {
+    pub async fn tags(
+        &self,
+        table: lakehouse_domain::TableName,
+        prefix: &str,
+    ) -> anyhow::Result<BTreeMap<String, i64>> {
         let all = match self {
             Self::Catalog(catalog) => catalog
                 .load_snapshot_refs(table)
@@ -115,7 +119,7 @@ impl SnapshotPins {
                 .filter(|(_, reference)| reference.kind == "tag")
                 .map(|(name, reference)| (name, reference.snapshot_id))
                 .collect(),
-            Self::LocalFile(path) => read_local(path)?.remove(table).unwrap_or_default(),
+            Self::LocalFile(path) => read_local(path)?.remove(table.as_str()).unwrap_or_default(),
         };
         Ok(all
             .into_iter()
@@ -127,12 +131,17 @@ impl SnapshotPins {
     ///
     /// # Errors
     /// Refuses a name another snapshot holds, or a snapshot the catalog no longer has.
-    pub async fn create(&self, table: &str, name: &str, snapshot: i64) -> anyhow::Result<()> {
+    pub async fn create(
+        &self,
+        table: lakehouse_domain::TableName,
+        name: &str,
+        snapshot: i64,
+    ) -> anyhow::Result<()> {
         match self {
             Self::Catalog(catalog) => Ok(catalog.create_tag(table, name, snapshot).await?),
             Self::LocalFile(path) => {
                 let mut all = read_local(path)?;
-                let tags = all.entry(table.to_owned()).or_default();
+                let tags = all.entry(table.to_string()).or_default();
                 if let Some(existing) = tags.get(name) {
                     ensure!(
                         *existing == snapshot,
@@ -151,12 +160,17 @@ impl SnapshotPins {
     ///
     /// # Errors
     /// Refuses a tag that names another snapshot.
-    pub async fn remove(&self, table: &str, name: &str, snapshot: i64) -> anyhow::Result<()> {
+    pub async fn remove(
+        &self,
+        table: lakehouse_domain::TableName,
+        name: &str,
+        snapshot: i64,
+    ) -> anyhow::Result<()> {
         match self {
             Self::Catalog(catalog) => Ok(catalog.remove_tag(table, name, snapshot).await?),
             Self::LocalFile(path) => {
                 let mut all = read_local(path)?;
-                let Some(tags) = all.get_mut(table) else {
+                let Some(tags) = all.get_mut(table.as_str()) else {
                     return Ok(());
                 };
                 match tags.get(name) {
@@ -182,7 +196,7 @@ impl SnapshotPins {
 pub async fn pin(
     pins: &SnapshotPins,
     lane: ByPnuLane,
-    table: &str,
+    table: lakehouse_domain::TableName,
     snapshot: &str,
     published_at_utc: &str,
 ) -> anyhow::Result<String> {
@@ -191,7 +205,7 @@ pub async fn pin(
     pins.create(table, &tag, snapshot).await.with_context(|| {
         format!("could not pin Gold snapshot {snapshot} of {table} as {tag}; the manifest stays")
     })?;
-    tracing::info!(table, tag = %tag, snapshot, "reflected Gold snapshot pinned");
+    tracing::info!(table = table.as_str(), tag = %tag, snapshot, "reflected Gold snapshot pinned");
     Ok(tag)
 }
 
@@ -202,12 +216,12 @@ pub async fn pin(
 pub async fn release_older(
     pins: &SnapshotPins,
     lane: ByPnuLane,
-    table: &str,
+    table: lakehouse_domain::TableName,
     live: &str,
 ) -> Vec<String> {
     let Some(live_order) = tag_order(lane, live) else {
         tracing::warn!(
-            table,
+            table = table.as_str(),
             live,
             "the live manifest's pin is not one this lane made; nothing is released"
         );
@@ -216,7 +230,7 @@ pub async fn release_older(
     let tags = match pins.tags(table, &tag_prefix(lane)).await {
         Ok(tags) => tags,
         Err(error) => {
-            tracing::warn!(table, error = %format!("{error:#}"), "older pins not read; they stay until the next publish");
+            tracing::warn!(table = table.as_str(), error = %format!("{error:#}"), "older pins not read; they stay until the next publish");
             return Vec::new();
         }
     };
@@ -228,7 +242,7 @@ pub async fn release_older(
         match pins.remove(table, &name, snapshot).await {
             Ok(()) => released.push(name),
             Err(error) => tracing::warn!(
-                table,
+                table = table.as_str(),
                 tag = %name,
                 error = %format!("{error:#}"),
                 "older pin not released; it stays until the next publish"
@@ -256,7 +270,7 @@ pub fn bake_tag_prefix(lane: ByPnuLane) -> String {
 pub async fn pin_bake(
     pins: &SnapshotPins,
     lane: ByPnuLane,
-    table: &str,
+    table: lakehouse_domain::TableName,
     snapshot: &str,
 ) -> anyhow::Result<String> {
     let snapshot = parse_snapshot(snapshot)?;
@@ -271,11 +285,15 @@ pub async fn pin_bake(
 /// the generation it pinned is then served, and its snapshot carries a `served-` pin, or it was left
 /// unserved and is never resumed. Returns the released tags; one that cannot be released stays
 /// until the next publish.
-pub async fn release_bake_pins(pins: &SnapshotPins, lane: ByPnuLane, table: &str) -> Vec<String> {
+pub async fn release_bake_pins(
+    pins: &SnapshotPins,
+    lane: ByPnuLane,
+    table: lakehouse_domain::TableName,
+) -> Vec<String> {
     let tags = match pins.tags(table, &bake_tag_prefix(lane)).await {
         Ok(tags) => tags,
         Err(error) => {
-            tracing::warn!(table, error = %format!("{error:#}"), "bake pins not read; they stay until the next publish");
+            tracing::warn!(table = table.as_str(), error = %format!("{error:#}"), "bake pins not read; they stay until the next publish");
             return Vec::new();
         }
     };
@@ -284,7 +302,7 @@ pub async fn release_bake_pins(pins: &SnapshotPins, lane: ByPnuLane, table: &str
         match pins.remove(table, &name, snapshot).await {
             Ok(()) => released.push(name),
             Err(error) => tracing::warn!(
-                table,
+                table = table.as_str(),
                 tag = %name,
                 error = %format!("{error:#}"),
                 "bake pin not released; it stays until the next publish"
@@ -304,7 +322,7 @@ pub async fn release_bake_pins(pins: &SnapshotPins, lane: ByPnuLane, table: &str
 /// snapshot.
 pub async fn load_baked_snapshot(
     catalog: &IcebergRestCatalog,
-    table: &str,
+    table: lakehouse_domain::TableName,
     pinned: Option<&str>,
 ) -> anyhow::Result<lakehouse_infrastructure::IcebergSnapshotManifestList> {
     let loaded = match pinned {
@@ -360,7 +378,7 @@ mod tests {
     use crate::by_pnu_gateway_contract::ByPnuLane;
     use uuid::Uuid;
 
-    const TABLE: &str = "gold.parcel_panel";
+    const TABLE: lakehouse_domain::TableName = lakehouse_domain::GOLD_PARCEL_PANEL.table_name;
     const SNAPSHOT: &str = "999990000000000001";
 
     fn pins(label: &str) -> (SnapshotPins, std::path::PathBuf) {

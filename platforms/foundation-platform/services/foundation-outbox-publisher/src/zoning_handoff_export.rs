@@ -32,7 +32,8 @@ use crate::{
 /// The tile unit.
 pub(crate) const UNIT: &str = "zoning";
 /// The table the tiles show (root ADR-0373: no Gold copy).
-pub(crate) const TABLE: &str = "silver.land_use_zone_area";
+pub(crate) const TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_LAND_USE_ZONE_AREA.table_name;
 const JOB: &str = "zoning_tile_bake";
 /// The bake's feature id property for the unit (`units_born_from_a_lakehouse_bake.zoning`).
 const FEATURE_ID_PROPERTY: &str = "zone_id";
@@ -77,11 +78,14 @@ fn digest_sql() -> String {
 }
 
 fn current_rows(snapshot: i64, columns: &[&str], filter: &str) -> anyhow::Result<String> {
-    Ok(contract(TABLE)?
+    Ok(contract(TABLE.as_str())?
         .current_row_latest()
         .with_context(|| format!("{TABLE} keeps no versions per key"))?
         .current_rows_sql(
-            &table_at(TABLE, lakehouse_infrastructure::SnapshotPin::head(snapshot))?,
+            &table_at(
+                TABLE.as_str(),
+                lakehouse_infrastructure::SnapshotPin::head(snapshot),
+            )?,
             columns,
             filter,
         ))

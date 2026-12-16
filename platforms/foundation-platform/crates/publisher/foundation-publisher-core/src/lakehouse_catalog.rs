@@ -283,11 +283,21 @@ impl std::fmt::Debug for IcebergRustTables {
     }
 }
 
+/// The declared table of `name` (a contract's, or a smoke copy's), for a name read at run time: a
+/// lane's JSON, a pin's key, a versions pair. Any other name is refused.
+///
+/// # Errors
+/// A name no contract declares.
+pub fn contract_table(name: &str) -> anyhow::Result<lakehouse_domain::TableName> {
+    lakehouse_domain::TableName::declared(name)
+        .with_context(|| format!("{name} names no contract table"))
+}
+
 /// `namespace.table` as iceberg-rust's identifier.
 ///
 /// # Errors
 /// Refuses a name without a namespace or with an empty part.
-pub fn table_ident(table_name: &str) -> anyhow::Result<TableIdent> {
+pub fn table_ident(table_name: lakehouse_domain::TableName) -> anyhow::Result<TableIdent> {
     let (namespace, table) = table_name
         .rsplit_once('.')
         .with_context(|| format!("{table_name} names no namespace"))?;
@@ -305,7 +315,7 @@ pub fn table_ident(table_name: &str) -> anyhow::Result<TableIdent> {
 impl TableMetadataSource for IcebergRustTables {
     async fn load_table(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
     ) -> Result<Option<serde_json::Value>, LakehouseError> {
         let ident =
             table_ident(table_name).map_err(|error| LakehouseError::Upstream(error.to_string()))?;

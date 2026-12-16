@@ -37,17 +37,22 @@ use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
 
 /// The items (the 물건 search).
-pub const ITEM_SOURCE: &str = "silver.court_auction_item";
+pub const ITEM_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_COURT_AUCTION_ITEM.table_name;
 /// The 매각결과 search.
-pub const SALE_RESULT_SOURCE: &str = "silver.court_auction_sale_result";
+pub const SALE_RESULT_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_COURT_AUCTION_SALE_RESULT.table_name;
 /// A case's photos.
-pub const PHOTO_SOURCE: &str = "silver.court_auction_item_photo";
+pub const PHOTO_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_COURT_AUCTION_ITEM_PHOTO.table_name;
 /// The site's 공통코드.
-pub const CODE_SOURCE: &str = "silver.court_auction_code";
+pub const CODE_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_COURT_AUCTION_CODE.table_name;
 /// The parcel lineage an item on a retired PNU is carried by.
-pub const LINEAGE_SOURCE: &str = crate::parcel_lineage_stage::LINEAGE_TABLE;
+pub const LINEAGE_SOURCE: lakehouse_domain::TableName = crate::parcel_lineage_stage::LINEAGE_TABLE;
 /// The lineage's run markers, read with it (`current_lineage`).
-pub const LINEAGE_RUN_SOURCE: &str = crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
+pub const LINEAGE_RUN_SOURCE: lakehouse_domain::TableName =
+    crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
 /// What the rules are; part of the build's code version.
 pub const RULES_VERSION: &str = "parcel-court-auction-duckdb-v1";
 /// The registry's current revision of the document.
@@ -109,10 +114,10 @@ fn rows_of(table: &str) -> anyhow::Result<&'static str> {
         .iter()
         .chain(
             [
-                (ITEM_SOURCE, "item_rows"),
-                (SALE_RESULT_SOURCE, "sale_rows"),
-                (PHOTO_SOURCE, "photo_rows"),
-                (CODE_SOURCE, "code_rows"),
+                (ITEM_SOURCE.as_str(), "item_rows"),
+                (SALE_RESULT_SOURCE.as_str(), "sale_rows"),
+                (PHOTO_SOURCE.as_str(), "photo_rows"),
+                (CODE_SOURCE.as_str(), "code_rows"),
             ]
             .iter(),
         )
@@ -567,7 +572,7 @@ fn case_photos() -> anyhow::Result<String> {
                 "kind_code" => "p.photo_kind_code".to_owned(),
                 "size_bytes" => "CAST(p.size_bytes AS BIGINT)".to_owned(),
                 column => {
-                    let kind = column_type(PHOTO_SOURCE, column)?.with_context(|| {
+                    let kind = column_type(PHOTO_SOURCE.as_str(), column)?.with_context(|| {
                         format!("the photo field {column} is no column of {PHOTO_SOURCE}")
                     })?;
                     value("p", column, kind)
@@ -643,15 +648,19 @@ impl KindVersionsStage for CourtAuctionKind {
 
     fn inputs(&self) -> Vec<&'static str> {
         let mut inputs = vec![
-            PARCEL_SOURCE,
-            ITEM_SOURCE,
-            SALE_RESULT_SOURCE,
-            CODE_CHANGE_SOURCE,
-            PHOTO_SOURCE,
-            CODE_SOURCE,
+            PARCEL_SOURCE.as_str(),
+            ITEM_SOURCE.as_str(),
+            SALE_RESULT_SOURCE.as_str(),
+            CODE_CHANGE_SOURCE.as_str(),
+            PHOTO_SOURCE.as_str(),
+            CODE_SOURCE.as_str(),
         ];
         inputs.extend(DOCUMENTS.iter().map(|(table, _)| *table));
-        inputs.extend([LINEAGE_SOURCE, LINEAGE_RUN_SOURCE, BRIDGE_SOURCE]);
+        inputs.extend([
+            LINEAGE_SOURCE.as_str(),
+            LINEAGE_RUN_SOURCE.as_str(),
+            BRIDGE_SOURCE.as_str(),
+        ]);
         inputs
     }
 
@@ -690,9 +699,14 @@ impl KindVersionsStage for CourtAuctionKind {
         dir_text: &str,
     ) -> anyhow::Result<BTreeMap<String, u64>> {
         let mut read_millis = BTreeMap::new();
-        for table in [ITEM_SOURCE, SALE_RESULT_SOURCE, PHOTO_SOURCE, CODE_SOURCE]
-            .into_iter()
-            .chain(DOCUMENTS.iter().map(|(table, _)| *table))
+        for table in [
+            ITEM_SOURCE.as_str(),
+            SALE_RESULT_SOURCE.as_str(),
+            PHOTO_SOURCE.as_str(),
+            CODE_SOURCE.as_str(),
+        ]
+        .into_iter()
+        .chain(DOCUMENTS.iter().map(|(table, _)| *table))
         {
             read_millis.insert(
                 table.to_owned(),
@@ -723,11 +737,11 @@ impl KindVersionsStage for CourtAuctionKind {
                WHERE source_pnu IS NOT NULL AND source_pnu NOT IN ( \
                  SELECT pnu FROM read_parquet('{dir_text}/served{suffix}/*/*.parquet'));",
             lineage = crate::parcel_lineage_stage::current_lineage(
-                &source.of(LINEAGE_SOURCE)?,
-                Some(&source.of(LINEAGE_RUN_SOURCE)?)
+                &source.of(LINEAGE_SOURCE.as_str())?,
+                Some(&source.of(LINEAGE_RUN_SOURCE.as_str())?)
             )
         ))?;
-        read_millis.insert(LINEAGE_SOURCE.to_owned(), elapsed(at));
+        read_millis.insert(LINEAGE_SOURCE.to_string(), elapsed(at));
         crate::lineage_carry_stage::carry_tables(connection)?;
         placement::place(
             connection,
@@ -740,8 +754,8 @@ impl KindVersionsStage for CourtAuctionKind {
         connection.execute_batch(&blocks()?)?;
         connection.execute_batch(&round_detail()?)?;
         connection.execute_batch(&case_photos()?)?;
-        let round = entry("rounds", ITEM_SOURCE)?;
-        let sale = entry("sale_results", SALE_RESULT_SOURCE)?;
+        let round = entry("rounds", ITEM_SOURCE.as_str())?;
+        let sale = entry("sale_results", SALE_RESULT_SOURCE.as_str())?;
         let columns = "s.pnu, s._kind AS kind, s.sale_date, s.court_office_code, s.case_no, \
                        s.property_seq, s.item_seq, s.attached_via";
         connection.execute_batch(&fill(

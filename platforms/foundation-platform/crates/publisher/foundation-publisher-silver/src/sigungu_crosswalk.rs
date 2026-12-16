@@ -120,11 +120,12 @@ struct ParcelSourceObject {
 }
 
 /// The declared table the pairing lane writes each build of the crosswalk to (root ADR-0635).
-pub const CROSSWALK_TABLE: &str = SILVER_SIGUNGU_CROSSWALK.table_name.as_str();
+pub const CROSSWALK_TABLE: lakehouse_domain::TableName = SILVER_SIGUNGU_CROSSWALK.table_name;
 /// The code.go.kr full tables, the newest of which a current build was made from.
-pub const SNAPSHOT_TABLE: &str = crate::legal_dong_pairing_stage::SNAPSHOT_TABLE;
+pub const SNAPSHOT_TABLE: lakehouse_domain::TableName =
+    crate::legal_dong_pairing_stage::SNAPSHOT_TABLE;
 /// The Iceberg table the crosswalk is a view of, and whose snapshot a build names (root ADR-0145).
-pub const CHANGE_TABLE: &str = crate::legal_dong_pairing_stage::CHANGE_TABLE;
+pub const CHANGE_TABLE: lakehouse_domain::TableName = crate::legal_dong_pairing_stage::CHANGE_TABLE;
 const RUNBOOK: &str = "docs/runbooks/legal-dong-code-changes.md";
 use lakehouse_infrastructure::COMPACTION_OPERATION as COMPACTION;
 
@@ -277,7 +278,7 @@ impl CrosswalkPins {
     /// # Errors
     /// A catalog that cannot be asked, or a table outside the run's list.
     pub async fn pin(catalog: &IcebergRestCatalog) -> anyhow::Result<Self> {
-        let registry = |table: &'static str| async move {
+        let registry = |table: lakehouse_domain::TableName| async move {
             catalog
                 .load_snapshot_registry(table)
                 .await
@@ -310,7 +311,7 @@ impl CrosswalkPins {
             &scan_shaped_select(
                 &SILVER_SIGUNGU_CROSSWALK,
                 &table_at(
-                    CROSSWALK_TABLE,
+                    CROSSWALK_TABLE.as_str(),
                     lakehouse_infrastructure::SnapshotPin::head(head),
                 )?,
             )?,
@@ -323,7 +324,7 @@ impl CrosswalkPins {
             Some(head) => crate::legal_dong_pairing_stage::newest_snapshot(
                 stage,
                 &table_at(
-                    SNAPSHOT_TABLE,
+                    SNAPSHOT_TABLE.as_str(),
                     lakehouse_infrastructure::SnapshotPin::head(head),
                 )?,
             )?,
@@ -555,7 +556,7 @@ fn crosswalk_of(
     }
     let hub_feed = parse_hub_feed(HUB_FEED_JSON)?;
     let provenance = BTreeMap::from([
-        ("crosswalk_table".to_owned(), CROSSWALK_TABLE.to_owned()),
+        ("crosswalk_table".to_owned(), CROSSWALK_TABLE.to_string()),
         ("build_id".to_owned(), build.id),
         (
             "legal_dong_snapshot_date".to_owned(),

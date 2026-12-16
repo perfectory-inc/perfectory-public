@@ -47,7 +47,12 @@ const PLATFORM_ENV: &str = "FOUNDATION_PLATFORM_INTELLIGENCE_DOCUMENTS_PLATFORM_
 const FOLD_APPEND_FILE: &str = "fold-append.jsonl";
 /// The admitted gate as the fold writes it, written by `intelligence_documents.py gate`.
 const GATE_FILE: &str = "gate.json";
-const TABLES: [&str; 4] = [TEXT_OUTCOME, TEXT_PAGE, FACT, FACT_OUTCOME];
+const TABLES: [&str; 4] = [
+    TEXT_OUTCOME.as_str(),
+    TEXT_PAGE.as_str(),
+    FACT.as_str(),
+    FACT_OUTCOME.as_str(),
+];
 
 /// The store's prefix, read through the pointer the intelligence contract names into foundation's
 /// (`platforms/foundation-platform/<file>#/<path>`).
@@ -122,9 +127,9 @@ impl Lakehouse {
     }
 
     /// `table` at the snapshot its `main` is at now (no row for a table with no snapshot).
-    async fn at_head(&self, table: &str) -> anyhow::Result<String> {
+    async fn at_head(&self, table: lakehouse_domain::TableName) -> anyhow::Result<String> {
         let head = head(&self.catalog, table).await?;
-        relation(&*locked(&self.stage)?, contract(table)?, head)
+        relation(&*locked(&self.stage)?, contract(table.as_str())?, head)
     }
 
     /// Appends the run's file of each `(table, output, file)` in order; returns the summary's tables.
@@ -154,8 +159,11 @@ impl Lakehouse {
             )?;
             let mut appended = false;
             if rows > 0 {
-                let expected_head = head(&self.catalog, table).await?;
-                let shape = self.committer.table_shape(table).await?;
+                let expected_head = head(&self.catalog, table_contract.table_name).await?;
+                let shape = self
+                    .committer
+                    .table_shape(table_contract.table_name)
+                    .await?;
                 let staged = write(&*locked(&self.stage)?, &shape, table, "id_run_rows", run_id)?;
                 // What the run's rows become: each one read, and the head's current rows of their keys.
                 let account = {
@@ -174,7 +182,7 @@ impl Lakehouse {
                 appended = append(
                     &self.committer,
                     &self.catalog,
-                    table,
+                    table_contract.table_name,
                     staged.as_ref(),
                     run_id,
                     expected_head,
@@ -225,8 +233,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 let outcomes = lakehouse.at_head(TEXT_OUTCOME).await?;
                 let summary = plan_text(
                     &*locked(&lakehouse.stage)?,
-                    contract(ATTACHMENT_TABLE)?,
-                    contract(TEXT_OUTCOME)?,
+                    contract(ATTACHMENT_TABLE.as_str())?,
+                    contract(TEXT_OUTCOME.as_str())?,
                     &attachments,
                     &outcomes,
                     &extraction,
@@ -244,8 +252,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             let pages = lakehouse.at_head(TEXT_PAGE).await?;
             let summary = plan_facts(
                 &*locked(&lakehouse.stage)?,
-                contract(TEXT_OUTCOME)?,
-                contract(FACT_OUTCOME)?,
+                contract(TEXT_OUTCOME.as_str())?,
+                contract(FACT_OUTCOME.as_str())?,
                 &text_outcomes,
                 &fact_outcomes,
                 &pages,
@@ -263,18 +271,22 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             let out = directory.join("out");
             let outputs = if step == "append-text" {
                 [
-                    (TEXT_PAGE, "document_text_page", out.join("document_text_page.jsonl")),
                     (
-                        TEXT_OUTCOME,
+                        TEXT_PAGE.as_str(),
+                        "document_text_page",
+                        out.join("document_text_page.jsonl"),
+                    ),
+                    (
+                        TEXT_OUTCOME.as_str(),
                         "document_text_outcome",
                         out.join("document_text_outcome.jsonl"),
                     ),
                 ]
             } else {
                 [
-                    (FACT, "document_fact", out.join("document_fact.jsonl")),
+                    (FACT.as_str(), "document_fact", out.join("document_fact.jsonl")),
                     (
-                        FACT_OUTCOME,
+                        FACT_OUTCOME.as_str(),
                         "document_fact_outcome",
                         out.join("document_fact_outcome.jsonl"),
                     ),
@@ -286,7 +298,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             json!({"step": "append", "run_id": run_id, "tables": tables})
         }
         "fold-export" => {
-            let lakehouse = Lakehouse::open(&directory, &[COMPLEX_FACTS]).await?;
+            let lakehouse = Lakehouse::open(&directory, &[COMPLEX_FACTS.as_str()]).await?;
             let run_id = settings::required(RUN_ID_ENV)?;
             let all = settings::one_switch(ALL_ENV)?.unwrap_or(false);
             let gate_path = directory.join(GATE_FILE);
@@ -302,11 +314,11 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             let inputs = export_fold_inputs(
                 &*locked(&lakehouse.stage)?,
                 [
-                    contract(COMPLEX_FACTS)?,
-                    contract(ATTACHMENT_TABLE)?,
-                    contract(FACT)?,
-                    contract(DETAIL_TABLE)?,
-                    contract(TEXT_PAGE)?,
+                    contract(COMPLEX_FACTS.as_str())?,
+                    contract(ATTACHMENT_TABLE.as_str())?,
+                    contract(FACT.as_str())?,
+                    contract(DETAIL_TABLE.as_str())?,
+                    contract(TEXT_PAGE.as_str())?,
                 ],
                 [
                     &relations[0],
@@ -334,11 +346,11 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             })
         }
         "fold-append" => {
-            let lakehouse = Lakehouse::open(&directory, &[COMPLEX_FACTS]).await?;
+            let lakehouse = Lakehouse::open(&directory, &[COMPLEX_FACTS.as_str()]).await?;
             let run_id = settings::required(RUN_ID_ENV)?;
-            let outputs = [(COMPLEX_FACTS, "", directory.join(FOLD_APPEND_FILE))];
+            let outputs = [(COMPLEX_FACTS.as_str(), "", directory.join(FOLD_APPEND_FILE))];
             let tables = lakehouse.append_run(None, &outputs, &run_id).await?;
-            let folded = &tables[COMPLEX_FACTS];
+            let folded = &tables[COMPLEX_FACTS.as_str()];
             json!({
                 "step": "fold-complex-facts", "run_id": run_id,
                 "complexes": folded["rows"], "appended": folded["appended"],
@@ -362,7 +374,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 async fn append(
     committer: &LakehouseDataCommitter,
     catalog: &IcebergRestCatalog,
-    table: &str,
+    table: lakehouse_domain::TableName,
     file: Option<&StagedFile>,
     object_key: &str,
     expected_head: Option<i64>,
@@ -376,7 +388,7 @@ async fn append(
         .append_at_head(
             DataAppend {
                 table_name: table,
-                contract: contract(table)?,
+                contract: contract(table.as_str())?,
                 files: file.map_or(&[][..], std::slice::from_ref),
                 batch: &[object_key.to_owned()],
                 already_ingested: &already_ingested,

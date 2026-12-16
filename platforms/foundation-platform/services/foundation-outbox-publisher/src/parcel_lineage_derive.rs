@@ -73,7 +73,10 @@ impl Run<'_> {
 
 /// The snapshot input `table` is read at now (`IcebergRestCatalog::load_input_pin`: a compaction
 /// moves none).
-async fn current_snapshot(catalog: &IcebergRestCatalog, table: &str) -> anyhow::Result<i64> {
+async fn current_snapshot(
+    catalog: &IcebergRestCatalog,
+    table: lakehouse_domain::TableName,
+) -> anyhow::Result<i64> {
     catalog
         .load_input_pin(table)
         .await?
@@ -91,7 +94,7 @@ fn group_json(from_sido: &[String], to_sido: &[String]) -> serde_json::Map<Strin
 /// Appends `file` to `table` once, as batch `batch`: whether it was appended now.
 async fn append_once(
     run: &Run<'_>,
-    table: &str,
+    table: lakehouse_domain::TableName,
     contract: &LakehouseTableContract,
     file: &foundation_publisher_core::lakehouse_data_commit::StagedFile,
     batch: &str,
@@ -341,7 +344,11 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         let pins = LineagePins {
             boundaries: current_snapshot(&catalog, BOUNDARIES_TABLE).await?,
             code_changes: current_snapshot(&catalog, CODE_CHANGE_TABLE).await?,
-            relations: current_snapshot(&catalog, RELATION_TABLE).await?,
+            relations: current_snapshot(
+                &catalog,
+                foundation_publisher_core::lakehouse_catalog::contract_table(RELATION_TABLE)?,
+            )
+            .await?,
             number_changes: current_snapshot(&catalog, NUMBER_CHANGE_TABLE).await?,
         };
         pairs.push(run_pair(&run, &from, &to, pins, index == 0, deadline).await?);

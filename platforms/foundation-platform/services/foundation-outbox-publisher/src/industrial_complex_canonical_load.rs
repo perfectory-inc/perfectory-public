@@ -71,7 +71,9 @@ pub async fn run() -> anyhow::Result<()> {
         .await
         .context("failed to open the lakehouse catalog")?;
     let Some(snapshot) = catalog
-        .load_current_snapshot_manifest_list(CATALOG_VERSIONS)
+        .load_current_snapshot_manifest_list(
+            foundation_publisher_core::lakehouse_catalog::contract_table(CATALOG_VERSIONS)?,
+        )
         .await
         .context("failed to resolve the Gold catalog snapshot")?
     else {

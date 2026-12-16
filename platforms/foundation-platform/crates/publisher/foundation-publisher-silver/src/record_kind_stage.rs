@@ -148,10 +148,10 @@ impl KindVersionsStage for RecordKind {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![
-            PARCEL_SOURCE,
+            PARCEL_SOURCE.as_str(),
             self.source,
-            CODE_CHANGE_SOURCE,
-            BRIDGE_SOURCE,
+            CODE_CHANGE_SOURCE.as_str(),
+            BRIDGE_SOURCE.as_str(),
         ]
     }
 

@@ -571,7 +571,15 @@ async fn read_tables(
         .iter()
         .map(|table| {
             let catalog = &catalog;
-            async move { (*table, catalog.load_main_snapshot_history(table).await) }
+            async move {
+                let read = match lakehouse_domain::TableName::known(table) {
+                    Some(name) => catalog.load_main_snapshot_history(name).await,
+                    None => Err(lakehouse_domain::LakehouseError::Upstream(format!(
+                        "{table} names no contract table"
+                    ))),
+                };
+                (*table, read)
+            }
         })
         .collect();
     let reads: Vec<_> = futures_util::stream::iter(pending)

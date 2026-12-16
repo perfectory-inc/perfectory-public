@@ -81,12 +81,14 @@ impl Run {
         // Root ADR-0364: the lines not loaded land first, in their own table (its pass commits first).
         if staged.rejected > 0 {
             let rows = format!("rt_rejected_{index}");
-            let result = result_checks(&*locked(stage)?, contract(REJECTED_TABLE)?, &rows)?;
+            let result =
+                result_checks(&*locked(stage)?, contract(REJECTED_TABLE.as_str())?, &rows)?;
             let taken = rejected.add(stage, units, Some(&rows))?;
-            checks
-                .entry(REJECTED_TABLE)
-                .or_default()
-                .staged(&object.object_key, result, taken);
+            checks.entry(REJECTED_TABLE.as_str()).or_default().staged(
+                &object.object_key,
+                result,
+                taken,
+            );
         }
         let mut line = serde_json::Map::new();
         for (name, value) in [
@@ -107,12 +109,12 @@ impl Run {
         ] {
             line.insert(name.to_owned(), value);
         }
-        let table = contract(TABLE)?;
+        let table = contract(TABLE.as_str())?;
         if staged.quarantined.is_some() {
             // Recorded with no row and no comparison: an empty export compared with the month would
             // remove every row the month holds. No later run stops on it again.
             let taken = pass.add(stage, units, None)?;
-            checks.entry(TABLE).or_default().staged(
+            checks.entry(TABLE.as_str()).or_default().staged(
                 &object.object_key,
                 ResultChecks::default(),
                 taken,
@@ -136,7 +138,7 @@ impl Run {
         };
         let taken = pass.add(stage, units, Some("rt_changes"))?;
         checks
-            .entry(TABLE)
+            .entry(TABLE.as_str())
             .or_default()
             .staged(&object.object_key, result, taken);
         let breached = link_bound_breached(
@@ -193,7 +195,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let lane = LanePlan {
         name: "rt-molit-real-transaction-silver",
         sources: vec![PlanSource {
-            table: TABLE.to_owned(),
+            table: TABLE.to_string(),
             slugs,
             window_days,
             max_objects,
@@ -226,7 +228,9 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
     )?);
     // A table is born on its first commit (root ADR-0564 §1), as the Spark job made it.
     for table in [TABLE, REJECTED_TABLE] {
-        committer.create_table_if_absent(contract(table)?).await?;
+        committer
+            .create_table_if_absent(contract(table.as_str())?)
+            .await?;
     }
     // One instant for the run, as the Spark job took one.
     let run = Run {
@@ -251,20 +255,30 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
         for (index, object) in objects.iter().enumerate() {
             staged.push(stage_export(
                 stage,
-                contract(TABLE)?,
+                contract(TABLE.as_str())?,
                 object,
                 index,
                 (&run.source, run.ingested_at_epoch_seconds),
             )?);
         }
-        let read = read_parcels(stage, &pins, contract(PARCEL_TABLE)?, objects.len())?;
+        let read = read_parcels(
+            stage,
+            &pins,
+            contract(PARCEL_TABLE.as_str())?,
+            objects.len(),
+        )?;
         parcels_read = json!({"asked": read.asked, "held": read.held});
     }
     // One commit per table a pass, on the head each opened on (root ADR-0635, the TablePass lanes' shape): a
     // commit per object made every later read plan over one more manifest (W121g, 2026-12-04).
-    let mut pass = TablePass::open(&run.catalog, &stage, contract(TABLE)?, false).await?;
-    let mut rejected_pass =
-        TablePass::open(&run.catalog, &stage, contract(REJECTED_TABLE)?, false).await?;
+    let mut pass = TablePass::open(&run.catalog, &stage, contract(TABLE.as_str())?, false).await?;
+    let mut rejected_pass = TablePass::open(
+        &run.catalog,
+        &stage,
+        contract(REJECTED_TABLE.as_str())?,
+        false,
+    )
+    .await?;
     let mut loaded = Vec::with_capacity(objects.len());
     let mut checks = BTreeMap::new();
     let mut below_bound = Vec::new();
@@ -291,7 +305,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
         let committed = table_pass.commit(&run.committer, &stage, None).await?;
         // Checks only for a table a unit of the pass wrote, as before: none for the rejected lines' table of a
         // pass with none.
-        if let Some(table_checks) = checks.get_mut(table) {
+        if let Some(table_checks) = checks.get_mut(table.as_str()) {
             table_checks.committed(committed.rows);
         }
     }

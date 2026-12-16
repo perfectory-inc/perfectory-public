@@ -19,7 +19,8 @@ const READER_TOKEN_ENV: &str =
     foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_READER_TOKEN;
 
 /// Default read-only Iceberg table used by live lakehouse smoke tests.
-pub const DEFAULT_LAKEHOUSE_SMOKE_TABLE: &str = "silver.industrial_complex";
+pub const DEFAULT_LAKEHOUSE_SMOKE_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_INDUSTRIAL_COMPLEXES.table_name;
 
 /// Supported lakehouse catalog providers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

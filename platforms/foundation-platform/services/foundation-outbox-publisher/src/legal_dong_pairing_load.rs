@@ -82,13 +82,13 @@ pub(crate) async fn export() -> anyhow::Result<()> {
                 None
             };
             let stage = stage_in(&directory)?;
-            let snapshots = at_head(&stage, contract(SNAPSHOT_TABLE)?, snapshot_head)?;
+            let snapshots = at_head(&stage, contract(SNAPSHOT_TABLE.as_str())?, snapshot_head)?;
             let rows = export_snapshot(&stage, &snapshots, snapshot_date, &record, &directory)?;
             ensure!(
                 rows > 0,
                 "{SNAPSHOT_TABLE} holds no rows of {record} on {day}"
             );
-            let changes = contract(CHANGE_TABLE)?;
+            let changes = contract(CHANGE_TABLE.as_str())?;
             let recorded = change_head
                 .map(|head| at_head(&stage, changes, head))
                 .transpose()?;
@@ -101,7 +101,7 @@ pub(crate) async fn export() -> anyhow::Result<()> {
             )?;
             let links = history_head
                 .map(|head| {
-                    let source = at_head(&stage, contract(HISTORY_TABLE)?, head)?;
+                    let source = at_head(&stage, contract(HISTORY_TABLE.as_str())?, head)?;
                     export_official_links(&stage, &source, &directory)
                 })
                 .transpose()?;
@@ -110,7 +110,7 @@ pub(crate) async fn export() -> anyhow::Result<()> {
         "parcels" => {
             let parcel_head = pinned(&catalog, PARCEL_TABLE).await?;
             let stage = stage_in(&directory)?;
-            let parcels = at_head(&stage, contract(PARCEL_TABLE)?, parcel_head)?;
+            let parcels = at_head(&stage, contract(PARCEL_TABLE.as_str())?, parcel_head)?;
             let answers = export_parcels(&stage, &parcels, &directory)?;
             json!({
                 "requests": answers.len(),
@@ -141,7 +141,7 @@ async fn append_units(
     stage: &Mutex<DuckDbParquetStage>,
     units: &[AppendUnit],
 ) -> anyhow::Result<(bool, bool)> {
-    let changes = contract(CHANGE_TABLE)?;
+    let changes = contract(CHANGE_TABLE.as_str())?;
     let mut pass = TablePass::open(catalog, stage, changes, false).await?;
     let (mut steward_rows_appended, mut changes_appended) = (false, false);
     for unit in units {
@@ -170,7 +170,7 @@ async fn append_units(
 pub(crate) async fn append_changes() -> anyhow::Result<()> {
     let started = std::time::Instant::now();
     let directory = PathBuf::from(required_env_value(DIR_ENV)?);
-    let changes = contract(CHANGE_TABLE)?;
+    let changes = contract(CHANGE_TABLE.as_str())?;
     let committer = LakehouseDataCommitter::from_env().await?;
     let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
         .rest_catalog()

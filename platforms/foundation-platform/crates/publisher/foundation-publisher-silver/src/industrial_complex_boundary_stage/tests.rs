@@ -45,7 +45,7 @@ fn staged(lines: &[String]) -> anyhow::Result<(Connection, anyhow::Result<Staged
     let connection = Connection::open_in_memory()?;
     contract_table(
         &connection,
-        contract(COMPLEXES)?,
+        contract(COMPLEXES.as_str())?,
         "complexes",
         "SELECT * FROM (VALUES ('c1', 'K-1', '11'), ('c2', 'K-2', NULL)) \
            AS t(complex_id, official_complex_code, sido_code)",

@@ -306,7 +306,7 @@ fn editions<'a>(
 /// commit since but compactions (`replace`, which change no row); the branch holds rows; and it
 /// holds every edition `main` holds (a rebuild loads a table's history again, it loses none of it).
 fn publication(
-    table: &str,
+    table: lakehouse_domain::TableName,
     metadata: &IcebergTableMetadata,
     branch: &str,
 ) -> Result<Option<Publication>, LakehouseError> {
@@ -367,7 +367,7 @@ fn publication(
             "updates": updates
         }),
         published: RebuildPublished {
-            table: table.to_owned(),
+            table: table.to_string(),
             branch: branch.to_owned(),
             head,
             replaced: main,
@@ -485,7 +485,7 @@ impl IcebergRestCatalog {
     /// Returns `LakehouseError` when `main` moved, the branch exists, or the catalog refuses.
     pub async fn start_rebuild(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
         id: &str,
         start: &RebuildStart,
     ) -> Result<(), LakehouseError> {
@@ -515,7 +515,7 @@ impl IcebergRestCatalog {
     /// the catalog refuses the commit.
     pub async fn publish_rebuild(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
         branch: &str,
     ) -> Result<Option<RebuildPublished>, LakehouseError> {
         let payload = self
@@ -551,15 +551,18 @@ impl IcebergRestCatalog {
     /// Returns `LakehouseError` when this run writes no rebuild of the table or the catalog refuses.
     pub async fn commit_to_rebuild_branch(
         &self,
-        table_name: &str,
+        table_name: lakehouse_domain::TableName,
         requirements: Vec<Value>,
         updates: Vec<Value>,
     ) -> Result<(), LakehouseError> {
-        let branch = self.rebuilds.branch_of(table_name).ok_or_else(|| {
-            LakehouseError::InvalidContract(format!(
-                "{table_name} is no rebuild this run writes ({REBUILD_BRANCHES_ENV})"
-            ))
-        })?;
+        let branch = self
+            .rebuilds
+            .branch_of(table_name.as_str())
+            .ok_or_else(|| {
+                LakehouseError::InvalidContract(format!(
+                    "{table_name} is no rebuild this run writes ({REBUILD_BRANCHES_ENV})"
+                ))
+            })?;
         let (requirements, updates) = onto_branch(requirements, updates, branch);
         self.commit_table(
             table_name,

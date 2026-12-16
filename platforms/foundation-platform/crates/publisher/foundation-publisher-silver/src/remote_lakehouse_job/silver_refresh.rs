@@ -254,7 +254,7 @@ async fn run_lane(
     for release in &releases {
         // Read again after each load: the release just committed is the newest the table holds.
         let ingested = catalog
-            .load_ingested_batch_objects(&contract.table)
+            .load_ingested_batch_objects(contract.table)
             .await?
             .unwrap_or_default();
         // Older than the newest the table holds: never loaded, and nothing of it is read (a part lane's manifest);
@@ -406,7 +406,7 @@ async fn refresh_land(
     match step {
         LandStep::Editions => {
             let ingested = catalog
-                .load_ingested_batch_objects(&contract.table)
+                .load_ingested_batch_objects(contract.table)
                 .await?
                 .unwrap_or_default();
             let editions: Vec<&str> = releases
@@ -533,7 +533,7 @@ async fn commit_land(
     for release in releases {
         // Read again after each load: the release just committed is the newest the table holds.
         let ingested = catalog
-            .load_ingested_batch_objects(&contract.table)
+            .load_ingested_batch_objects(contract.table)
             .await?
             .unwrap_or_default();
         let decision = land::decide(release, candidates, &ingested);
@@ -830,7 +830,7 @@ async fn refresh_each_object(
     let releases = release::select_each(&contract.roles, ledger)?;
     let catalog = lakehouse_catalog().await?;
     let ingested = catalog
-        .load_ingested_batch_objects(&contract.table)
+        .load_ingested_batch_objects(contract.table)
         .await?
         .unwrap_or_default();
     let mut last = None;
@@ -1048,20 +1048,17 @@ async fn append_on_duckdb(
         execute::load_branch(release.identity),
         execute::changes_branch(release.identity),
     ] {
-        if catalog
-            .remove_stale_branch(&contract.table, &branch)
-            .await?
-        {
+        if catalog.remove_stale_branch(contract.table, &branch).await? {
             println!("silver-refresh {}: dropped branch {branch}", contract.table);
         }
     }
-    confirm_recorded(catalog, &contract.table, release.objects).await?;
+    confirm_recorded(catalog, contract.table, release.objects).await?;
     Ok(appended.release_rows)
 }
 
 async fn confirm_recorded(
     catalog: &IcebergRestCatalog,
-    table: &str,
+    table: lakehouse_domain::TableName,
     identities: &[String],
 ) -> anyhow::Result<()> {
     let recorded = catalog

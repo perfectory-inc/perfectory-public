@@ -21,15 +21,22 @@ use crate::whole_table_stage::{WholeBuilt, WholeTableStage};
 /// The unit the tiles serve the administrative boundaries as, and its edits' unit.
 pub const UNIT: &str = "admin";
 /// The 읍면동 boundaries.
-pub const SILVER: &str = "silver.administrative_boundary";
+pub const SILVER: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_ADMINISTRATIVE_BOUNDARIES.table_name;
 /// The official code list the matching gate checks against.
-pub const CODE_LIST_TABLE: &str = "silver.legal_dong_code";
+pub const CODE_LIST_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
 /// The table this versions table replaces (root ADR-0626 rule 7: its twin).
-pub const REPLACED: &str = "gold.administrative_boundary_served";
+pub const REPLACED: lakehouse_domain::TableName =
+    lakehouse_domain::GOLD_ADMINISTRATIVE_BOUNDARY_SERVED.table_name;
 /// The boundaries' one CRS (the Silver and served contracts declare it).
 pub const GEOMETRY_SRID: i32 = 4326;
 /// What a build reads, each at its pin.
-pub const INPUTS: [&str; 3] = [SILVER, LEDGER_TABLE, CODE_LIST_TABLE];
+pub const INPUTS: [&str; 3] = [
+    SILVER.as_str(),
+    LEDGER_TABLE.as_str(),
+    CODE_LIST_TABLE.as_str(),
+];
 /// A code the official list holds in force (`map_matching_gate.EXISTS`).
 const EXISTS: &str = "존재";
 /// The tile properties besides the id; an upsert carries each.
@@ -64,22 +71,22 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
             .copied()
             .with_context(|| format!("{table} is not pinned: the build reads it"))
     };
-    let silver = contract(SILVER)?;
+    let silver = contract(SILVER.as_str())?;
     // The contract's one rendering of its newest edition: the newest round.
     let read = with_contract_columns(
         connection,
         silver,
         &table_at(
-            SILVER,
-            lakehouse_infrastructure::SnapshotPin::head(pin(SILVER)?),
+            SILVER.as_str(),
+            lakehouse_infrastructure::SnapshotPin::head(pin(SILVER.as_str())?),
         )?,
     )?;
     let current = silver
         .newest_edition_sql(&read, SILVER_COLUMNS, "TRUE")
         .with_context(|| format!("{SILVER} appends no editions read newest first"))?;
     let codes = table_at(
-        CODE_LIST_TABLE,
-        lakehouse_infrastructure::SnapshotPin::head(pin(CODE_LIST_TABLE)?),
+        CODE_LIST_TABLE.as_str(),
+        lakehouse_infrastructure::SnapshotPin::head(pin(CODE_LIST_TABLE.as_str())?),
     )?;
     connection
         .execute_batch(&format!(
@@ -104,7 +111,7 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
         "{other_crs} rows of {SILVER} are not EPSG:{GEOMETRY_SRID}"
     );
     // Born empty, the ledger is unpinned while it holds no snapshot (`planned_inputs`).
-    map_edit_fold_stage::load_ledger(connection, UNIT, pins.get(LEDGER_TABLE).copied())
+    map_edit_fold_stage::load_ledger(connection, UNIT, pins.get(LEDGER_TABLE.as_str()).copied())
 }
 
 /// Builds `built` from what [`load`] left and returns its rows.
@@ -217,7 +224,7 @@ impl WholeTableStage for ServedAdministrativeBoundaries {
     ) -> anyhow::Result<WholeBuilt> {
         load(connection, pins)?;
         let silver = pins
-            .get(SILVER)
+            .get(SILVER.as_str())
             .copied()
             .with_context(|| format!("{SILVER} is not pinned"))?;
         Ok(WholeBuilt {

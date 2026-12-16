@@ -33,7 +33,8 @@ use crate::kind_versions_stage::{
 use crate::place_id_join::BRIDGE_SOURCE;
 
 /// The 부속지번 Silver.
-pub const SUB_PARCEL_SOURCE: &str = "silver.building_register_sub_parcel";
+pub const SUB_PARCEL_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_BUILDING_REGISTER_SUB_PARCEL.table_name;
 /// Entries a direction holds at most (measured 2026-10: one register carries up to 774 rows; the
 /// panel lists the first of each direction).
 pub const ENTRY_BOUND: u32 = 100;
@@ -122,10 +123,10 @@ impl KindVersionsStage for SubParcelKind {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![
-            PARCEL_SOURCE,
-            SUB_PARCEL_SOURCE,
-            CODE_CHANGE_SOURCE,
-            BRIDGE_SOURCE,
+            PARCEL_SOURCE.as_str(),
+            SUB_PARCEL_SOURCE.as_str(),
+            CODE_CHANGE_SOURCE.as_str(),
+            BRIDGE_SOURCE.as_str(),
         ]
     }
 
@@ -138,7 +139,7 @@ impl KindVersionsStage for SubParcelKind {
                 reads.extend(parts);
                 RowSet {
                     name,
-                    source: SUB_PARCEL_SOURCE,
+                    source: SUB_PARCEL_SOURCE.as_str(),
                     pnu: here,
                     reads,
                     columns: vec![

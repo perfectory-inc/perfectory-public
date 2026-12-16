@@ -146,7 +146,7 @@ async fn pin(
     contract: &'static LakehouseTableContract,
 ) -> anyhow::Result<Option<Pinned>> {
     let snapshot_id = reader
-        .main_snapshot(contract.table_name.as_str())
+        .main_snapshot(contract.table_name)
         .await?
         .with_context(|| format!("{} does not exist", contract.table_name))?;
     Ok(snapshot_id.map(|snapshot_id| Pinned {

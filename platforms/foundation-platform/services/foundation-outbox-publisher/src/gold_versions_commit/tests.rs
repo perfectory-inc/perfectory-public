@@ -49,9 +49,30 @@ fn the_base_is_the_newest_commit_that_records_the_sequence_past_compactions() ->
 #[test]
 fn a_run_is_named_by_its_inputs_code_and_edition() -> anyhow::Result<()> {
     let pins = BTreeMap::from([("silver.a".to_owned(), 11_i64), ("silver.b".to_owned(), 12)]);
-    let one = run_id("gold.t_versions", &pins, "c", "e");
-    assert_eq!(one, run_id("gold.t_versions", &pins, "c", "e"));
-    assert_ne!(one, run_id("gold.t_versions", &pins, "d", "e"));
+    let one = run_id(
+        lakehouse_domain::TableName::fixture("gold.t_versions"),
+        &pins,
+        "c",
+        "e",
+    );
+    assert_eq!(
+        one,
+        run_id(
+            lakehouse_domain::TableName::fixture("gold.t_versions"),
+            &pins,
+            "c",
+            "e"
+        )
+    );
+    assert_ne!(
+        one,
+        run_id(
+            lakehouse_domain::TableName::fixture("gold.t_versions"),
+            &pins,
+            "d",
+            "e"
+        )
+    );
     assert!(one.starts_with("gold-t_versions-") && !one.contains(','));
     assert_eq!(
         pins_property(&pins)?,
@@ -115,7 +136,7 @@ fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow:
         row("9999910100100040000", 4),
     ))?;
     let mut commit = Commit {
-        table: "gold.parcel_real_transaction",
+        table: lakehouse_domain::TableName::fixture("gold.parcel_real_transaction"),
         versions,
         content_columns: content.clone(),
         head: None,
@@ -257,7 +278,7 @@ fn a_table_outside_the_lanes_appends_by_its_digest_and_its_whole_key() -> anyhow
         ),
     ))?;
     let commit = Commit {
-        table: "gold.lineage_review_queue",
+        table: lakehouse_domain::GOLD_LINEAGE_REVIEW_QUEUE.table_name,
         versions,
         content_columns: content,
         head: Some(1),
@@ -493,7 +514,7 @@ fn a_build_diffed_range_by_range_appends_and_counts_what_one_diff_does() -> anyh
         format!("({values})")
     };
     let commit = Commit {
-        table: "gold.parcel_real_transaction",
+        table: lakehouse_domain::TableName::fixture("gold.parcel_real_transaction"),
         versions,
         content_columns: content.clone(),
         head: Some(1),
@@ -717,7 +738,7 @@ fn a_renumbered_key_whose_document_differs_only_in_its_reissued_fields_is_counte
     // The tables take the contract's columns, so a column it gains needs no change here.
     let columns = table_columns(versions, &content);
     let commit = Commit {
-        table: "gold.parcel_ownership",
+        table: lakehouse_domain::TableName::fixture("gold.parcel_ownership"),
         versions,
         content_columns: content,
         head: None,

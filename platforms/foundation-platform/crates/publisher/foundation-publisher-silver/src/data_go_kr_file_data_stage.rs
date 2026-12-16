@@ -1350,7 +1350,7 @@ pub fn changed_prefixes(
 ) -> anyhow::Result<Option<u64>> {
     let read = |name: &str, snapshot: i64| -> anyhow::Result<()> {
         let pinned = crate::duckdb_parquet_stage::table_at(
-            CODE_CHANGE_TABLE,
+            CODE_CHANGE_TABLE.as_str(),
             lakehouse_infrastructure::SnapshotPin::unkept(
                 snapshot,
                 "a link snapshot that has expired is a full re-link, never a skipped one",

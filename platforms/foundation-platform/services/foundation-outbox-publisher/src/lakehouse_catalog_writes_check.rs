@@ -197,7 +197,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let mut checks = Checks::default();
     let run_id = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let staging = tempfile::tempdir()?;
-    let table = settings.table.as_str();
+    let table = foundation_publisher_core::lakehouse_catalog::contract_table(&settings.table)?;
 
     let committer = match lakehouse_rest_catalog::open(settings.vended()).await {
         Ok(catalog) => LakehouseDataCommitter::new(catalog),
@@ -210,7 +210,12 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             bail!("the catalog did not open");
         }
     };
-    let created = committer.create_table_if_absent_named(&SMOKE, table).await;
+    let created = committer
+        .create_table_if_absent_named(
+            &SMOKE,
+            foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
+        )
+        .await;
     checks.record(
         "create the table (or find it)",
         created.is_ok(),
@@ -220,7 +225,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let first = append(
         &committer,
         staging.path(),
-        table,
+        foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
         &format!("t8-{run_id}-1"),
         0,
     )
@@ -250,20 +255,36 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     .rest_catalog()
     .await?;
 
-    let tagged = rest.create_tag(table, TAG, first).await;
+    let tagged = rest
+        .create_tag(
+            foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
+            TAG,
+            first,
+        )
+        .await;
     checks.record(
         "create_tag",
         tagged.is_ok(),
         json!(tagged.as_ref().map_err(ToString::to_string)),
     );
-    let refs = refs_of(&rest, table).await?;
+    let refs = refs_of(
+        &rest,
+        foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
+    )
+    .await?;
     checks.record(
         "the tag names the first snapshot",
         refs.get(TAG) == Some(&(first, "tag".to_owned())),
         json!(refs),
     );
 
-    let made = rest.create_branch(table, STALE_BRANCH, first).await;
+    let made = rest
+        .create_branch(
+            foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
+            STALE_BRANCH,
+            first,
+        )
+        .await;
     checks.record(
         "create_branch",
         made.is_ok(),
@@ -272,7 +293,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let second = append(
         &committer,
         staging.path(),
-        table,
+        foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
         &format!("t8-{run_id}-2"),
         ROWS,
     )
@@ -281,32 +302,58 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     else {
         bail!("failed checks: {:?}", checks.failed);
     };
-    let removed = rest.remove_stale_branch(table, STALE_BRANCH).await;
+    let removed = rest
+        .remove_stale_branch(
+            foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
+            STALE_BRANCH,
+        )
+        .await;
     checks.record(
         "remove_stale_branch removes a branch main has left",
         matches!(removed, Ok(true)),
         json!(removed.as_ref().map_err(ToString::to_string)),
     );
 
-    let made = rest.create_branch(table, LOAD_BRANCH, second).await;
+    let made = rest
+        .create_branch(
+            foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
+            LOAD_BRANCH,
+            second,
+        )
+        .await;
     checks.record(
         "create_branch: a load branch",
         made.is_ok(),
         json!(made.as_ref().map_err(ToString::to_string)),
     );
-    let published = rest.publish_branch(table, LOAD_BRANCH).await;
+    let published = rest
+        .publish_branch(
+            foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
+            LOAD_BRANCH,
+        )
+        .await;
     checks.record(
         "publish_branch",
         matches!(published, Ok(head) if head == second),
         json!(published.as_ref().map_err(ToString::to_string)),
     );
-    let untagged = rest.remove_tag(table, TAG, first).await;
+    let untagged = rest
+        .remove_tag(
+            foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
+            TAG,
+            first,
+        )
+        .await;
     checks.record(
         "remove_tag",
         untagged.is_ok(),
         json!(untagged.as_ref().map_err(ToString::to_string)),
     );
-    let refs = refs_of(&rest, table).await?;
+    let refs = refs_of(
+        &rest,
+        foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
+    )
+    .await?;
     checks.record(
         "main is the second snapshot and only main is left",
         refs.len() == 1 && refs.get("main") == Some(&(second, "branch".to_owned())),
@@ -320,7 +367,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         Ok(catalog) => append(
             &LakehouseDataCommitter::new(catalog),
             staging.path(),
-            table,
+            foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
             &format!("t8-{run_id}-3"),
             2 * ROWS,
         )
@@ -384,7 +431,7 @@ fn checks_snapshot(
 async fn append(
     committer: &LakehouseDataCommitter,
     staging: &Path,
-    table: &str,
+    table: lakehouse_domain::TableName,
     batch: &str,
     start: i64,
 ) -> anyhow::Result<AppendOutcome> {
@@ -434,7 +481,7 @@ async fn append(
 /// The table's refs: name to (snapshot, kind).
 async fn refs_of(
     rest: &IcebergRestCatalog,
-    table: &str,
+    table: lakehouse_domain::TableName,
 ) -> anyhow::Result<BTreeMap<String, (i64, String)>> {
     let refs = rest
         .load_snapshot_refs(table)

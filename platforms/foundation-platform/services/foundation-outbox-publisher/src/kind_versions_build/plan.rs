@@ -87,12 +87,12 @@ pub(super) struct Plan {
 /// Returns the catalog's or the committer's failure, a versions table that does not exist after its
 /// creation, and a lane the contract does not name.
 pub(super) async fn plan(
-    table: &'static str,
+    table: lakehouse_domain::TableName,
     lane: Serves,
     inputs: &[&'static str],
     served_edition: String,
 ) -> anyhow::Result<Plan> {
-    let versions_contract = contract(table)?;
+    let versions_contract = contract(table.as_str())?;
     // A rehearsal reads with the reader's catalog token and writes nothing (root ADR-0618 §9).
     let rehearsal = Rehearsal::from_env()?;
     // The catalog as the run's environment names it: on AWS the lane's Lakekeeper client, whose
@@ -127,7 +127,9 @@ pub(super) async fn plan(
             ByPnuLane::named(name)?
                 .with_context(|| format!("the contract names no {name} lane"))?,
         ),
-        Serves::Table(served) => served,
+        Serves::Table(served) => {
+            foundation_publisher_core::lakehouse_catalog::contract_table(served)?
+        }
     };
     // A rehearsal builds its candidate from the inputs' heads, never as a shadow.
     let versions::Planned {
@@ -136,11 +138,11 @@ pub(super) async fn plan(
         shadow,
     } = versions::planned_inputs(
         &catalog,
-        table,
+        table.as_str(),
         if rehearsal.is_some() {
-            table
+            table.as_str()
         } else {
-            served_table
+            served_table.as_str()
         },
         inputs,
         served_edition,

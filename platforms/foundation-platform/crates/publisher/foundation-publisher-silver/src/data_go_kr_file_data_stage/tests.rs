@@ -284,7 +284,7 @@ fn names_link_to_the_legal_dong_they_name_or_say_why_not() -> anyhow::Result<()>
              (4, '{"도":"합성도","시군구":"다른시","읍면동":""}')) t(_row, provider_fields_json)"#,
     )?;
     let title = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(
-        crate::place_identity_stage::TITLE_TABLE,
+        crate::place_identity_stage::TITLE_TABLE.as_str(),
     )
     .context("the titles have a contract")?;
     link(
@@ -722,7 +722,7 @@ fn the_official_pnu_change_record_reads_folds_and_quarantines_as_its_reader_did(
         "file_keyed",
         PlaceInputs {
             pins: &place_pins,
-            title_contract: table(crate::place_identity_stage::TITLE_TABLE)?,
+            title_contract: table(crate::place_identity_stage::TITLE_TABLE.as_str())?,
         },
     )?;
     let at = chrono::Utc

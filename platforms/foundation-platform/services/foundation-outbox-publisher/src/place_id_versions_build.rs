@@ -61,8 +61,8 @@ use crate::{
 };
 use foundation_shared_kernel::settings;
 
-const REGISTRY: &str = "gold.place_id_registry";
-const BRIDGE: &str = "gold.place_id_bridge";
+const REGISTRY: lakehouse_domain::TableName = lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name;
+const BRIDGE: lakehouse_domain::TableName = lakehouse_domain::GOLD_PLACE_ID_BRIDGE.table_name;
 const JOB: &str = "build-place-id-versions";
 const SUMMARY_ENV: &str = foundation_shared_kernel::settings::names::GOLD_VERSIONS_SUMMARY;
 // The summary's `table` is the registry (the takeover check reads one table a run,
@@ -112,7 +112,7 @@ struct Table {
 impl Table {
     fn commit(&self, published_at_utc: &str) -> Commit<'_> {
         Commit {
-            table: self.versions.table_name.as_str(),
+            table: self.versions.table_name,
             versions: self.versions,
             content_columns: self.content_columns.clone(),
             head: self.head,
@@ -145,13 +145,13 @@ fn units_to_rebuild(
     }
     let moved = versions::moved(base, pins);
     let mut units = BTreeSet::new();
-    if moved.contains(CODE_CHANGE_SOURCE) {
+    if moved.contains(CODE_CHANGE_SOURCE.as_str()) {
         return every;
     }
-    if moved.contains(REGISTRY_SOURCE) || base.served_edition.as_deref() != Some(served) {
+    if moved.contains(REGISTRY_SOURCE.as_str()) || base.served_edition.as_deref() != Some(served) {
         units.insert(PARCEL_UNIT);
     }
-    if moved.contains(ADMIN_SOURCE) {
+    if moved.contains(ADMIN_SOURCE.as_str()) {
         units.insert(ADMIN_UNIT);
     }
     units
@@ -192,9 +192,13 @@ async fn build() -> anyhow::Result<()> {
     let served = served_snapshot_id()?;
     let versions::Planned { pins, .. } = versions::planned_inputs(
         &catalog,
-        REGISTRY,
-        REGISTRY,
-        &[REGISTRY_SOURCE, ADMIN_SOURCE, CODE_CHANGE_SOURCE],
+        REGISTRY.as_str(),
+        REGISTRY.as_str(),
+        &[
+            REGISTRY_SOURCE.as_str(),
+            ADMIN_SOURCE.as_str(),
+            CODE_CHANGE_SOURCE.as_str(),
+        ],
         served.clone(),
     )
     .await?;
@@ -204,7 +208,7 @@ async fn build() -> anyhow::Result<()> {
     let mut units = BTreeSet::new();
     let mut shapes = Vec::new();
     for (name, built_sql) in [(REGISTRY, REGISTRY_BUILT_SQL), (BRIDGE, BRIDGE_BUILT_SQL)] {
-        let versions_contract = contract(name)?;
+        let versions_contract = contract(name.as_str())?;
         if committer.create_table_if_absent(versions_contract).await? {
             created.push(name);
         }
@@ -269,7 +273,7 @@ async fn build() -> anyhow::Result<()> {
     let (remap, ambiguous) = release::remap_of(connection)?;
     let runs: Vec<String> = tables
         .iter()
-        .map(|table| versions::run_id(table.versions.table_name.as_str(), &pins, &code, &served))
+        .map(|table| versions::run_id(table.versions.table_name, &pins, &code, &served))
         .collect();
     let mut steps: Vec<(String, String)> = Vec::new();
     let spool = tempfile::tempdir_in(work).context("no spool directory for the registry")?;

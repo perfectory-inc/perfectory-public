@@ -70,7 +70,7 @@ use foundation_shared_kernel::settings;
 /// The versions table, under the name of the queue table the Spark jobs wrote, whose columns are the
 /// queue's (the versions table adds its own): root ADR-0626 rule 7, since the queue moved to
 /// Lakekeeper with the lineage lane (W121g).
-const TABLE: &str = "gold.lineage_review_queue";
+const TABLE: lakehouse_domain::TableName = lakehouse_domain::GOLD_LINEAGE_REVIEW_QUEUE.table_name;
 const JOB: &str = "build-lineage-review-queue-versions";
 const SUMMARY_ENV: &str = foundation_shared_kernel::settings::names::GOLD_VERSIONS_SUMMARY;
 /// Where the handoff files go, one per unit; unset, none is written.
@@ -117,7 +117,10 @@ async fn input_heads(
         if input != LINEAGE_SOURCE && named.check(input).is_err() {
             continue;
         }
-        let head = catalog.load_input_pin(input).await?.flatten();
+        let head = catalog
+            .load_input_pin(foundation_publisher_core::lakehouse_catalog::contract_table(input)?)
+            .await?
+            .flatten();
         match head {
             Some(head) => {
                 heads.insert(input.to_owned(), head);
@@ -252,7 +255,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let started = Instant::now();
     let summary_path = settings::required(SUMMARY_ENV)?;
     let published_at_utc = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
-    let versions_contract = contract(TABLE)?;
+    let versions_contract = contract(TABLE.as_str())?;
     // The replaced table's columns, then the `row_digest` the versions table adds.
     let content_columns: Vec<&'static str> = versions_contract
         .columns
@@ -349,7 +352,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let mut ranges = Vec::new();
     let mut parcel_counts = BTreeMap::new();
     let mut open_by_sido: BTreeMap<String, u64> = BTreeMap::new();
-    if rebuilt.contains(&LINEAGE_SOURCE) {
+    if rebuilt.contains(&LINEAGE_SOURCE.as_str()) {
         let rows = load_review_lineage(connection, &source)?;
         let (items, counts) = parcel_items(&rows)?;
         for item in &items {
@@ -521,7 +524,7 @@ fn current_rows(
                 connection,
                 versions_contract,
                 &foundation_publisher_silver::duckdb_parquet_stage::table_at(
-                    TABLE,
+                    TABLE.as_str(),
                     lakehouse_infrastructure::SnapshotPin::head(head),
                 )?,
             )?,

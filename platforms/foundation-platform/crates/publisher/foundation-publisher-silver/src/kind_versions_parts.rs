@@ -184,7 +184,7 @@ mod part_table_tests {
         }
 
         fn inputs(&self) -> Vec<&'static str> {
-            vec![PARCEL_SOURCE]
+            vec![PARCEL_SOURCE.as_str()]
         }
 
         fn row_sets(&self) -> Vec<RowSet> {

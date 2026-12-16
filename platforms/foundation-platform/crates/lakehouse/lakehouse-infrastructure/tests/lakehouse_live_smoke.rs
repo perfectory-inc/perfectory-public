@@ -28,12 +28,14 @@ async fn lakehouse_live_smoke_reads_current_snapshot_for_configured_table() -> T
          `cargo xtask integration foundation lakehouse` provisions it"
     );
 
-    let table_name =
-        std::env::var(SMOKE_TABLE_ENV).unwrap_or_else(|_| DEFAULT_LAKEHOUSE_SMOKE_TABLE.to_owned());
+    let table_name = std::env::var(SMOKE_TABLE_ENV)
+        .unwrap_or_else(|_| DEFAULT_LAKEHOUSE_SMOKE_TABLE.to_string());
     validate_lakehouse_smoke_table_name(&table_name)?;
 
     let catalog = IcebergRestCatalog::new(LakehouseCatalogConfig::from_env()?)?;
-    let snapshot = catalog.get_current_snapshot(&table_name).await?;
+    let table = lakehouse_domain::TableName::known(&table_name)
+        .ok_or_else(|| format!("{table_name} names no contract table"))?;
+    let snapshot = catalog.get_current_snapshot(table).await?;
 
     // `load_table` maps a catalog 404 to `Ok(None)` and a table whose metadata carries no current
     // snapshot to `Ok(None)` as well, so this absence has two very different causes and the message

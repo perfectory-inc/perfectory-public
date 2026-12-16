@@ -280,7 +280,9 @@ async fn settled_through_duckdb(detail: &NoticeDetail) -> anyhow::Result<Option<
         .rest_catalog()
         .await?;
     let Some(head) = catalog
-        .load_current_snapshot_manifest_list(&detail.read_from)
+        .load_current_snapshot_manifest_list(
+            foundation_publisher_core::lakehouse_catalog::contract_table(&detail.read_from)?,
+        )
         .await
         .with_context(|| format!("failed to resolve {}", detail.read_from))?
     else {

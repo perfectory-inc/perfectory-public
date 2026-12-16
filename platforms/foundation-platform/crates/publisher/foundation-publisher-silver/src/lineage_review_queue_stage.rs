@@ -34,7 +34,7 @@ use crate::parcel_nearby_stage::Source;
 pub const CODE_VERSION: &str = "1";
 
 /// The parcel lineage the parcel unit reads.
-pub const LINEAGE_SOURCE: &str = crate::parcel_lineage_stage::LINEAGE_TABLE;
+pub const LINEAGE_SOURCE: lakehouse_domain::TableName = crate::parcel_lineage_stage::LINEAGE_TABLE;
 /// The unit of a parcel's lineage question.
 pub const PARCEL_UNIT: &str = "parcel";
 /// The unit of a source row no resolver could place.
@@ -168,7 +168,7 @@ pub fn load_review_lineage(
     connection: &Connection,
     source: &Source<'_>,
 ) -> anyhow::Result<Vec<LineageRow>> {
-    let table = source.of(LINEAGE_SOURCE)?;
+    let table = source.of(LINEAGE_SOURCE.as_str())?;
     let grades = REVIEW_GRADES
         .iter()
         .map(|grade| format!("'{grade}'"))
@@ -377,7 +377,7 @@ pub fn place_reference_items(
 /// What the queue reads: the lineage (the parcel unit), then each place reference source.
 #[must_use]
 pub fn inputs() -> Vec<&'static str> {
-    std::iter::once(LINEAGE_SOURCE)
+    std::iter::once(LINEAGE_SOURCE.as_str())
         .chain(place_reference_sources())
         .collect()
 }

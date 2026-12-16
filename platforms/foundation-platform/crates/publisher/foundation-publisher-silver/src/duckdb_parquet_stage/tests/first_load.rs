@@ -46,7 +46,7 @@ pub(super) async fn first_append(
             .append_at_head(
                 DataAppend {
                     account: &RowAccount::changing(Unit::Rows, None),
-                    table_name: table.table_name.as_str(),
+                    table_name: table.table_name,
                     contract: table,
                     files: std::slice::from_ref(&file),
                     batch: std::slice::from_ref(&object),
@@ -91,7 +91,7 @@ pub(super) async fn empty_table(
 ) -> anyhow::Result<(Arc<dyn Catalog>, TableShape)> {
     let catalog = catalog_with(&root.join(short_name(table)?), table).await?;
     let shape = LakehouseDataCommitter::new(Arc::clone(&catalog))
-        .table_shape(table.table_name.as_str())
+        .table_shape(table.table_name)
         .await?;
     Ok((catalog, shape))
 }

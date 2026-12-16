@@ -32,7 +32,8 @@ use crate::parcel_nearby_stage::{current_rows, Source};
 pub use crate::place_id_join::BRIDGE_SOURCE;
 
 /// The place-id registry: where a redirected id leads.
-pub const REGISTRY_SOURCE: &str = "gold.place_id_registry";
+pub const REGISTRY_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name;
 /// The method of a PNU the bridge holds a period of.
 pub const SOURCE_PNU_METHOD: &str = "source_pnu";
 /// The method of a bridge line a code pair carried (the official code change table's): the line
@@ -469,7 +470,7 @@ pub fn load_shared(
     let bridge = current_rows(
         connection,
         source,
-        BRIDGE_SOURCE,
+        BRIDGE_SOURCE.as_str(),
         &[
             "unit",
             "place_id",
@@ -499,7 +500,7 @@ pub fn load_shared(
     let registry = current_rows(
         connection,
         source,
-        REGISTRY_SOURCE,
+        REGISTRY_SOURCE.as_str(),
         &["unit", "place_id", "status", "redirect_to"],
         "registry_current",
     )?;

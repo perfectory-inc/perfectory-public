@@ -44,11 +44,7 @@ struct LiveLakehouseTableInspector {
 #[async_trait]
 impl LakehouseTableInspector for LiveLakehouseTableInspector {
     async fn inspect(&self, contract: &LakehouseTableContract) -> TableInspection {
-        let metadata = match self
-            .catalog
-            .get_table_metadata(contract.table_name.as_str())
-            .await
-        {
+        let metadata = match self.catalog.get_table_metadata(contract.table_name).await {
             Ok(Some(metadata)) => metadata,
             Ok(None) => return TableInspection::Absent,
             Err(_) => {
@@ -72,7 +68,7 @@ impl LakehouseTableInspector for LiveLakehouseTableInspector {
         // (root ADR-0622 open question 1, closed 2026-12-16).
         let head = match self
             .catalog
-            .load_main_snapshot_history(contract.table_name.as_str())
+            .load_main_snapshot_history(contract.table_name)
             .await
         {
             Ok(Some(history)) => history.into_iter().next(),

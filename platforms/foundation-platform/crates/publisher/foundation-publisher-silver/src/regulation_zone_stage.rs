@@ -53,7 +53,8 @@ use crate::parcel_nearby_stage::Source;
 pub const CODE_VERSION: &str = "1";
 
 /// The zone polygons.
-pub const ZONE_SOURCE: &str = "silver.land_use_zone_area";
+pub const ZONE_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_LAND_USE_ZONE_AREA.table_name;
 /// The document column.
 pub const SECTION_COLUMN: &str = "regulation_zones_json";
 /// Which overlaps count: at least this share of the parcel ...
@@ -159,11 +160,11 @@ fn count(connection: &Connection, sql: &str) -> anyhow::Result<u64> {
 /// Reads the zones' current rows at `source` once and leaves [`ZONES`] (suffixed by `suffix`), and on the new
 /// side (`suffix` empty) [`PIECES`]; returns the read time.
 fn read_zones(connection: &Connection, source: &Source<'_>, suffix: &str) -> anyhow::Result<u64> {
-    let zones = contract(ZONE_SOURCE)?;
+    let zones = contract(ZONE_SOURCE.as_str())?;
     let latest = zones
         .current_row_latest()
         .with_context(|| format!("{ZONE_SOURCE} keeps no versions per key"))?;
-    let read = with_contract_columns(connection, zones, &source.of(ZONE_SOURCE)?)?;
+    let read = with_contract_columns(connection, zones, &source.of(ZONE_SOURCE.as_str())?)?;
     let mut columns = vec![
         "layer_code",
         "zone_feature_id",
@@ -272,7 +273,11 @@ impl KindVersionsStage for RegulationZones {
     }
 
     fn inputs(&self) -> Vec<&'static str> {
-        vec![PARCEL_SOURCE, ZONE_SOURCE, CODE_CHANGE_SOURCE]
+        vec![
+            PARCEL_SOURCE.as_str(),
+            ZONE_SOURCE.as_str(),
+            CODE_CHANGE_SOURCE.as_str(),
+        ]
     }
 
     // No input moves every document: the PNU and the polygon come from one served row, so a code
@@ -299,7 +304,7 @@ impl KindVersionsStage for RegulationZones {
             is_plain(edition),
             "the edition {edition:?} is not a plain snapshot id"
         );
-        let predicate = contract(PARCEL_SOURCE)?
+        let predicate = contract(PARCEL_SOURCE.as_str())?
             .current_row_predicate
             .context("silver.parcel_boundary names its current rows by a predicate")?;
         let at = Instant::now();
@@ -309,7 +314,7 @@ impl KindVersionsStage for RegulationZones {
             &fill(
                 PARCELS_SQL,
                 &[
-                    ("parcels", &source.of(PARCEL_SOURCE)?),
+                    ("parcels", &source.of(PARCEL_SOURCE.as_str())?),
                     ("edition", edition),
                     ("predicate", predicate),
                 ],
@@ -320,8 +325,8 @@ impl KindVersionsStage for RegulationZones {
         let parcels_read = elapsed(at);
         let zones_read = read_zones(connection, source, suffix)?;
         Ok(BTreeMap::from([
-            (PARCEL_SOURCE.to_owned(), parcels_read),
-            (ZONE_SOURCE.to_owned(), zones_read),
+            (PARCEL_SOURCE.to_string(), parcels_read),
+            (ZONE_SOURCE.to_string(), zones_read),
         ]))
     }
 

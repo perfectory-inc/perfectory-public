@@ -24,18 +24,18 @@ fn base(pins: &[(&str, i64)], code: &str, served: Option<&str>) -> Base {
 
 fn pins(registry: i64, admin: i64, changes: i64) -> BTreeMap<String, i64> {
     BTreeMap::from([
-        (REGISTRY_SOURCE.to_owned(), registry),
-        (ADMIN_SOURCE.to_owned(), admin),
-        (CODE_CHANGE_SOURCE.to_owned(), changes),
+        (REGISTRY_SOURCE.to_string(), registry),
+        (ADMIN_SOURCE.to_string(), admin),
+        (CODE_CHANGE_SOURCE.to_string(), changes),
     ])
 }
 
 fn at(registry: i64, admin: i64, changes: i64) -> Base {
     base(
         &[
-            (REGISTRY_SOURCE, registry),
-            (ADMIN_SOURCE, admin),
-            (CODE_CHANGE_SOURCE, changes),
+            (REGISTRY_SOURCE.as_str(), registry),
+            (ADMIN_SOURCE.as_str(), admin),
+            (CODE_CHANGE_SOURCE.as_str(), changes),
         ],
         "code",
         Some(SERVED),

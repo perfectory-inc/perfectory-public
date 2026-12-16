@@ -33,13 +33,15 @@ use crate::{
 };
 
 /// The table this step appends to.
-pub const TABLE: &str = "silver.parcel_registry";
+pub const TABLE: lakehouse_domain::TableName = lakehouse_domain::SILVER_PARCEL_REGISTRY.table_name;
 /// The cadastral parcels, an edition per `source_snapshot_id`.
-pub const BOUNDARY_TABLE: &str = "silver.parcel_boundary";
+pub const BOUNDARY_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_PARCEL_BOUNDARIES.table_name;
 /// The lineage between two editions.
-pub const LINEAGE_TABLE: &str = crate::parcel_lineage_stage::LINEAGE_TABLE;
+pub const LINEAGE_TABLE: lakehouse_domain::TableName = crate::parcel_lineage_stage::LINEAGE_TABLE;
 /// The lineage's run markers, read with it (`current_lineage`).
-pub const LINEAGE_RUN_TABLE: &str = crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
+pub const LINEAGE_RUN_TABLE: lakehouse_domain::TableName =
+    crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
 /// The rules of the chain of ids this stage reads and writes (`id_rules_version`).
 ///
 /// Root ADR-0113 2026-12-09 addendum: `v2` carries an id over the current lineage
@@ -240,7 +242,7 @@ fn boundaries(pin: i64, snapshot: &str) -> anyhow::Result<String> {
     Ok(format!(
         "(SELECT pnu FROM {} WHERE source_snapshot_id = {})",
         crate::duckdb_parquet_stage::table_at(
-            BOUNDARY_TABLE,
+            BOUNDARY_TABLE.as_str(),
             lakehouse_infrastructure::SnapshotPin::head(pin)
         )?,
         literal(snapshot)
@@ -282,14 +284,14 @@ fn current_lineage_at(lineage: i64, pins: Pins) -> anyhow::Result<String> {
         .lineage_run
         .map(|pin| {
             crate::duckdb_parquet_stage::table_at(
-                LINEAGE_RUN_TABLE,
+                LINEAGE_RUN_TABLE.as_str(),
                 lakehouse_infrastructure::SnapshotPin::head(pin),
             )
         })
         .transpose()?;
     Ok(crate::parcel_lineage_stage::current_lineage(
         &crate::duckdb_parquet_stage::table_at(
-            LINEAGE_TABLE,
+            LINEAGE_TABLE.as_str(),
             lakehouse_infrastructure::SnapshotPin::head(lineage),
         )?,
         runs.as_deref(),

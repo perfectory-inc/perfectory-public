@@ -139,7 +139,7 @@ fn titles_pinned_before_a_column_the_contract_gained_are_read_with_it_null() -> 
            t(mgm_bldrgst_pk, pnu, road_address_raw, valid_from_utc, ingested_at_utc);",
     )?;
     let contract =
-        lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(TITLE_TABLE)
+        lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(TITLE_TABLE.as_str())
             .context("the titles have a contract")?;
     let rule = contract
         .current_rows_sql_template()

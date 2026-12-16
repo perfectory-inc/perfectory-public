@@ -30,9 +30,9 @@ const HISTORY_COLUMNS: [&str; 5] = [
 ];
 
 /// The table the lines are built into.
-pub const RELATION_TABLE: &str = SILVER_LAND_TRANSFER_RELATION.table_name.as_str();
+pub const RELATION_TABLE: lakehouse_domain::TableName = SILVER_LAND_TRANSFER_RELATION.table_name;
 /// The table they are read from.
-pub const HISTORY_TABLE: &str = SILVER_LAND_TRANSFER_HISTORY.table_name.as_str();
+pub const HISTORY_TABLE: lakehouse_domain::TableName = SILVER_LAND_TRANSFER_HISTORY.table_name;
 /// The temp table a build leaves: the rows to append.
 pub const APPENDED: &str = "land_transfer_relation_appended";
 

@@ -104,7 +104,12 @@ pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
         // caller judges it, and the run goes on to the next.
         match asked.snapshot_id {
             Some(snapshot) => answer.snapshot_id = Some(snapshot),
-            None => match reader.main_snapshot(&asked.table).await {
+            None => match reader
+                .main_snapshot(
+                    foundation_publisher_core::lakehouse_catalog::contract_table(&asked.table)?,
+                )
+                .await
+            {
                 Ok(None) => answer.absent = true,
                 Ok(Some(snapshot)) => answer.snapshot_id = snapshot,
                 Err(error) => answer.error = Some(format!("{error:#}")),

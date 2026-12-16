@@ -186,7 +186,7 @@ fn a_parcel_lists_the_zones_it_overlaps_by_area() -> anyhow::Result<()> {
     assert_eq!(spooled.served_parcels, 9);
     for input in [PARCEL_SOURCE, ZONE_SOURCE] {
         assert!(
-            spooled.read_millis.contains_key(input),
+            spooled.read_millis.contains_key(input.as_str()),
             "{input} is not timed"
         );
     }
@@ -251,7 +251,7 @@ fn a_partial_run_rebuilds_the_parcels_a_changed_zone_meets() -> anyhow::Result<(
         &REGULATION_ZONES,
         &connection,
         EDITION,
-        &[ZONE_SOURCE],
+        &[ZONE_SOURCE.as_str()],
         &rename("old"),
         &rename("N"),
     )?;

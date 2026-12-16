@@ -278,7 +278,7 @@ pub(crate) fn sql_path(path: &Path) -> anyhow::Result<String> {
 /// The commit of `table` whose input pins are the shadow's: the build the verdict compares.
 async fn shadow_commit(
     catalog: &IcebergRestCatalog,
-    table: &str,
+    table: lakehouse_domain::TableName,
     shadow: &Shadow,
 ) -> anyhow::Result<i64> {
     let history = catalog
@@ -318,7 +318,12 @@ pub(crate) async fn export() -> anyhow::Result<()> {
     let shadow = shadow_of(&catalog, &table, replaced_name)
         .await?
         .with_context(|| format!("{table} is not a shadow of {replaced_name}"))?;
-    let candidate = shadow_commit(&catalog, &table, &shadow).await?;
+    let candidate = shadow_commit(
+        &catalog,
+        foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
+        &shadow,
+    )
+    .await?;
 
     let columns = compared_columns(replaced, versions);
     ensure!(
@@ -541,7 +546,12 @@ pub(crate) async fn switch() -> anyhow::Result<()> {
     let shadow = shadow_of(&catalog, &table, replaced_name)
         .await?
         .with_context(|| format!("{table} is not a shadow of {replaced_name}"))?;
-    let shadow_build = shadow_commit(&catalog, &table, &shadow).await?;
+    let shadow_build = shadow_commit(
+        &catalog,
+        foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
+        &shadow,
+    )
+    .await?;
     println!(
         "{}",
         json!({

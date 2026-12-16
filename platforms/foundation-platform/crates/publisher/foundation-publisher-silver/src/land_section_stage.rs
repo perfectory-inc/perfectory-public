@@ -49,19 +49,26 @@ use crate::place_id_join::BRIDGE_SOURCE;
 pub const CODE_VERSION: &str = "1";
 
 /// 용도지역·지구 verdicts per parcel.
-pub const ZONING_SOURCE: &str = "silver.land_use_plan";
+pub const ZONING_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_LAND_USE_PLAN.table_name;
 /// The zone code list whose parent edges resolve an anchor.
-pub const ZONE_CODE_SOURCE: &str = "silver.land_use_zone_code";
+pub const ZONE_CODE_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_LAND_USE_ZONE_CODES.table_name;
 /// 개별공시지가.
-pub const PRICE_SOURCE: &str = "silver.land_individual_price";
+pub const PRICE_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_LAND_INDIVIDUAL_PRICE.table_name;
 /// 토지특성.
-pub const CHARACTERISTIC_SOURCE: &str = "silver.land_characteristic";
+pub const CHARACTERISTIC_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_LAND_CHARACTERISTIC.table_name;
 /// 임야대장.
-pub const FOREST_SOURCE: &str = "silver.land_forest_ledger";
+pub const FOREST_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_LAND_FOREST_LEDGER.table_name;
 /// 토지이동이력.
-pub const TRANSFER_SOURCE: &str = "silver.land_transfer_history";
+pub const TRANSFER_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_LAND_TRANSFER_HISTORY.table_name;
 /// 토지 대지권 등록.
-pub const LAND_RIGHT_SOURCE: &str = "silver.land_right_registration";
+pub const LAND_RIGHT_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_LAND_RIGHT_REGISTRATION.table_name;
 
 /// The resolved endpoints of a zone code's parent walk (`parcel_zoning_catalog_projection_load.rs`
 /// `anchor_for`).
@@ -196,7 +203,7 @@ characteristics_doc AS ( \
     )),
     refusal: Some(Refusal {
         sql: "SELECT count(*) - count(DISTINCT pnu) FROM valid_characteristics",
-        source: CHARACTERISTIC_SOURCE,
+        source: CHARACTERISTIC_SOURCE.as_str(),
         why: DUPLICATE_ROWS,
     }),
     reads_anchors: false,
@@ -224,7 +231,7 @@ forest_doc AS ( \
     )),
     refusal: Some(Refusal {
         sql: "SELECT count(*) - count(DISTINCT pnu) FROM valid_forests",
-        source: FOREST_SOURCE,
+        source: FOREST_SOURCE.as_str(),
         why: DUPLICATE_ROWS,
     }),
     reads_anchors: false,
@@ -256,7 +263,7 @@ transfer_doc AS ( \
     refusal: Some(Refusal {
         sql: "SELECT count(*) FROM transfers WHERE @targets@ \
               AND (parcel_history_seq IS NULL OR trim(parcel_history_seq, ' ') = '')",
-        source: TRANSFER_SOURCE,
+        source: TRANSFER_SOURCE.as_str(),
         why: "rows without parcel_history_seq; the loader refuses these (ADR-0090 three-part \
               identity) and so does the build",
     }),
@@ -327,20 +334,20 @@ pub fn land_section_row_sets() -> Vec<RowSet> {
     vec![
         row_set(
             "zonings",
-            ZONING_SOURCE,
+            ZONING_SOURCE.as_str(),
             &["inclusion_code", "zone_code", "zone_name"],
             true,
         ),
         row_set(
             "prices",
-            PRICE_SOURCE,
+            PRICE_SOURCE.as_str(),
             &["base_year", "base_month", "price_per_m2", "announced_date"],
             true,
         ),
         // Not distinct: two equal rows of a parcel are two rows, and the build refuses them.
         row_set(
             "characteristics",
-            CHARACTERISTIC_SOURCE,
+            CHARACTERISTIC_SOURCE.as_str(),
             &[
                 "land_category",
                 "area_m2",
@@ -353,7 +360,7 @@ pub fn land_section_row_sets() -> Vec<RowSet> {
         ),
         row_set(
             "forests",
-            FOREST_SOURCE,
+            FOREST_SOURCE.as_str(),
             &[
                 "land_category",
                 "area_m2",
@@ -365,7 +372,7 @@ pub fn land_section_row_sets() -> Vec<RowSet> {
         ),
         row_set(
             "transfers",
-            TRANSFER_SOURCE,
+            TRANSFER_SOURCE.as_str(),
             &[
                 "transfer_history_seq",
                 "parcel_history_seq",
@@ -381,7 +388,7 @@ pub fn land_section_row_sets() -> Vec<RowSet> {
         ),
         row_set(
             "land_rights",
-            LAND_RIGHT_SOURCE,
+            LAND_RIGHT_SOURCE.as_str(),
             &[
                 "right_serial_no",
                 "building_name",
@@ -494,7 +501,7 @@ pub fn prepare_zone_anchors(
         current_rows_query(
             connection,
             source,
-            ZONE_CODE_SOURCE,
+            ZONE_CODE_SOURCE.as_str(),
             &["ucode", "parent_ucode"],
             "TRUE"
         )?
@@ -576,13 +583,13 @@ impl KindVersionsStage for LandSection {
     }
 
     fn inputs(&self) -> Vec<&'static str> {
-        let mut inputs = vec![PARCEL_SOURCE];
+        let mut inputs = vec![PARCEL_SOURCE.as_str()];
         inputs.extend(self.own_row_set().map(|set| set.source));
         if self.reads_anchors {
-            inputs.push(ZONE_CODE_SOURCE);
+            inputs.push(ZONE_CODE_SOURCE.as_str());
         }
-        inputs.push(CODE_CHANGE_SOURCE);
-        inputs.push(BRIDGE_SOURCE);
+        inputs.push(CODE_CHANGE_SOURCE.as_str());
+        inputs.push(BRIDGE_SOURCE.as_str());
         inputs
     }
 
@@ -613,7 +620,7 @@ impl KindVersionsStage for LandSection {
         let mut read_millis = BTreeMap::new();
         if self.reads_anchors {
             read_millis.insert(
-                ZONE_CODE_SOURCE.to_owned(),
+                ZONE_CODE_SOURCE.to_string(),
                 prepare_zone_anchors(connection, source, suffix)?,
             );
         }

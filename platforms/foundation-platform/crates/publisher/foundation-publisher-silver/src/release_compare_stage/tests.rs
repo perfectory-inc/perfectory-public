@@ -13,10 +13,11 @@ use super::{
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
-const TABLE: &str = "silver.land_use_plan";
+const TABLE: lakehouse_domain::TableName = lakehouse_domain::SILVER_LAND_USE_PLAN.table_name;
 
 fn contract() -> anyhow::Result<&'static LakehouseTableContract> {
-    industrial_complex_lakehouse_contract_by_table_name(TABLE).context("the land use plan table")
+    industrial_complex_lakehouse_contract_by_table_name(TABLE.as_str())
+        .context("the land use plan table")
 }
 
 fn content() -> Vec<String> {
@@ -347,12 +348,14 @@ fn a_release_is_copied_from_its_handoffs_and_checked_before_it_is_compared() -> 
 
 // ---- the register tables: an instant edition, a Parquet handoff, the PNU null-share gate --------
 
-const TITLES: &str = "silver.building_register_title";
+const TITLES: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_BUILDING_REGISTER_TITLES.table_name;
 
 /// Rows of the titles table: `(key, dong name, edition seconds, load seconds, row state)`, every
 /// other column one fixed value of its type.
 fn titles(rows: &str) -> anyhow::Result<String> {
-    let contract = industrial_complex_lakehouse_contract_by_table_name(TITLES).context("titles")?;
+    let contract =
+        industrial_complex_lakehouse_contract_by_table_name(TITLES.as_str()).context("titles")?;
     let columns = contract
         .columns
         .iter()
@@ -380,7 +383,8 @@ fn a_table_ordered_by_an_instant_edition_gets_the_releases_instant_on_every_row(
 ) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
-    let contract = industrial_complex_lakehouse_contract_by_table_name(TITLES).context("titles")?;
+    let contract =
+        industrial_complex_lakehouse_contract_by_table_name(TITLES.as_str()).context("titles")?;
     let rule = CompareRule::of(contract, &["dong_name_raw".to_owned()])?;
     assert_eq!(rule.edition_column, Some("valid_from_utc"));
     // 2099-01-01 holds A and B; the 2099-02-01 release changes A and has no B.
@@ -440,7 +444,8 @@ fn a_table_ordered_by_an_instant_edition_gets_the_releases_instant_on_every_row(
 fn a_parquet_handoff_is_copied_with_the_tables_types() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
-    let contract = industrial_complex_lakehouse_contract_by_table_name(TITLES).context("titles")?;
+    let contract =
+        industrial_complex_lakehouse_contract_by_table_name(TITLES.as_str()).context("titles")?;
     let work = directory.path().join(
         std::fs::read_dir(directory.path())?
             .next()
@@ -481,7 +486,8 @@ fn a_parquet_handoff_is_copied_with_the_tables_types() -> anyhow::Result<()> {
 fn a_parquet_handoff_without_a_nullable_column_reads_it_as_null() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
-    let contract = industrial_complex_lakehouse_contract_by_table_name(TITLES).context("titles")?;
+    let contract =
+        industrial_complex_lakehouse_contract_by_table_name(TITLES.as_str()).context("titles")?;
     let work = directory.path().join(
         std::fs::read_dir(directory.path())?
             .next()
@@ -525,7 +531,8 @@ fn a_release_that_lost_ordinary_land_parcels_is_refused_before_it_is_staged() ->
 {
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
-    let contract = industrial_complex_lakehouse_contract_by_table_name(TITLES).context("titles")?;
+    let contract =
+        industrial_complex_lakehouse_contract_by_table_name(TITLES.as_str()).context("titles")?;
     // 10,000 rows; `kind` is the 11th character of the register parcel key (0 = ordinary land),
     // `nulls` of them without a PNU.
     let rows = |kind: char, nulls: u32| {
@@ -563,7 +570,7 @@ fn a_release_that_lost_ordinary_land_parcels_is_refused_before_it_is_staged() ->
 
 // ---- the geometry tolerance (the zone areas) ----------------------------------------------------
 
-const ZONES: &str = "silver.land_use_zone_area";
+const ZONES: lakehouse_domain::TableName = lakehouse_domain::SILVER_LAND_USE_ZONE_AREA.table_name;
 
 /// Hex of a little-endian WKB `MultiPolygon` of one square of about 100 m at a synthetic place,
 /// moved `metres` north.
@@ -595,7 +602,8 @@ fn zone_shape(metres: f64) -> String {
 
 /// Rows of the zone table: `(feature id, zone name, checksum, shape hex, edition, load seconds)`.
 fn zones(rows: &[(&str, &str, &str, String, &str, i64)]) -> anyhow::Result<String> {
-    let contract = industrial_complex_lakehouse_contract_by_table_name(ZONES).context("zones")?;
+    let contract =
+        industrial_complex_lakehouse_contract_by_table_name(ZONES.as_str()).context("zones")?;
     let columns = contract
         .columns
         .iter()
@@ -629,7 +637,8 @@ fn zones(rows: &[(&str, &str, &str, String, &str, i64)]) -> anyhow::Result<Strin
 fn a_geometry_moved_within_the_tolerance_is_not_a_change() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
-    let contract = industrial_complex_lakehouse_contract_by_table_name(ZONES).context("zones")?;
+    let contract =
+        industrial_complex_lakehouse_contract_by_table_name(ZONES.as_str()).context("zones")?;
     let rule = CompareRule::of(
         contract,
         &[

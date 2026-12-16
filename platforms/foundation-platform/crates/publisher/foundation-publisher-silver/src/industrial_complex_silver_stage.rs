@@ -32,7 +32,8 @@ use lakehouse_domain::{
 use crate::duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL};
 
 /// The table this stage writes.
-pub const TABLE: &str = "silver.industrial_complex";
+pub const TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_INDUSTRIAL_COMPLEXES.table_name;
 
 const LINES_SQL: &str = include_str!("industrial_complex_silver_stage/lines.sql");
 const ROWS_SQL: &str = include_str!("industrial_complex_silver_stage/rows.sql");

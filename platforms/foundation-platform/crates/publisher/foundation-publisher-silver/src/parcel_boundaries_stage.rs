@@ -23,7 +23,8 @@ use lakehouse_domain::LakehouseTableContract;
 use crate::duckdb_parquet_stage::{create_contract_table, DuckDbParquetStage};
 
 /// The table this load writes.
-pub const TABLE: &str = "silver.parcel_boundary";
+pub const TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_PARCEL_BOUNDARIES.table_name;
 /// The stage table that holds one object's rows, in the table's columns.
 pub const OBJECT_ROWS: &str = "pb_object";
 /// The SRID every row is written in: the contract's gate `geometry_srid = 4326`, the converter's.

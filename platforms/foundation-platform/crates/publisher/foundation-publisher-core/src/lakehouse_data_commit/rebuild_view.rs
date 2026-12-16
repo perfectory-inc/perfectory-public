@@ -109,6 +109,17 @@ fn table_name(table: &TableIdent) -> String {
     format!("{}.{}", table.namespace().join("."), table.name())
 }
 
+/// The table's name as a contract (or smoke copy) declares it; any other table is no rebuild's.
+fn declared(table: &TableIdent) -> iceberg::Result<lakehouse_domain::TableName> {
+    let name = table_name(table);
+    lakehouse_domain::TableName::declared(&name).ok_or_else(|| {
+        Error::new(
+            ErrorKind::DataInvalid,
+            format!("{name} is no contract's table nor a smoke copy"),
+        )
+    })
+}
+
 fn invalid(error: serde_json::Error) -> Error {
     Error::new(
         ErrorKind::DataInvalid,
@@ -214,7 +225,7 @@ impl Catalog for RebuildBranchView {
             .collect::<Result<Vec<_>, _>>()
             .map_err(invalid)?;
         self.rest
-            .commit_to_rebuild_branch(&table_name(&ident), requirements, updates)
+            .commit_to_rebuild_branch(declared(&ident)?, requirements, updates)
             .await
             .map_err(|error| {
                 let message = error.to_string();

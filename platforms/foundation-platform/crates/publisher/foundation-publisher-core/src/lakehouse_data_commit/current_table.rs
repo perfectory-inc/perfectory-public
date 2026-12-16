@@ -108,7 +108,7 @@ impl LakehouseDataCommitter {
             let head = match head {
                 Some(head) => Ok(Some(head)),
                 None => self
-                    .load(contract.table_name.as_str())
+                    .load(contract.table_name)
                     .await
                     .map(|table| table.metadata().current_snapshot_id()),
             };
@@ -147,19 +147,19 @@ impl LakehouseDataCommitter {
         let mut pins = Vec::with_capacity(computed.inputs.len());
         for input in computed.inputs {
             let head = self
-                .load(input)
+                .load(*input)
                 .await?
                 .metadata()
                 .current_snapshot_id()
                 .with_context(|| format!("{input} holds no snapshot to compute from"))?;
-            pins.push(((*input).to_owned(), head));
+            pins.push((input.to_string(), head));
         }
         // The run's day in Korea (UTC+9), as the batches compare dates.
         let today = (chrono::Utc::now() + chrono::Duration::hours(9))
             .format("%Y%m%d")
             .to_string();
         let mark = serde_json::json!({"inputs": pins, "today": today}).to_string();
-        let name = computed.contract.table_name.as_str();
+        let name = computed.contract.table_name;
         let table = self.load(name).await?;
         if table.metadata().properties().get(COMPUTED_FROM_PROPERTY) == Some(&mark) {
             return Ok(());
@@ -190,14 +190,14 @@ impl LakehouseDataCommitter {
         after: Option<i64>,
         appended: &[PathBuf],
     ) -> anyhow::Result<()> {
-        let name = current.table_name.as_str();
+        let name = current.table_name;
         let table = self.load(name).await?;
         let stands_at = table
             .metadata()
             .properties()
             .get(CURRENT_OF_PROPERTY)
             .and_then(|value| value.parse::<i64>().ok());
-        let history = self.load(parent.table_name.as_str()).await?;
+        let history = self.load(parent.table_name).await?;
         let rows_of = |at: Option<i64>| {
             at.zip(stands_at)
                 .is_some_and(|(from, to)| same_rows(history.metadata(), from, to))

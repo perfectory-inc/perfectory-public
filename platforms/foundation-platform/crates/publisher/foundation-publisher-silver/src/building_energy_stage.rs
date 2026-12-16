@@ -23,11 +23,16 @@ use crate::kind_versions_stage::{
 use crate::place_id_join::BRIDGE_SOURCE;
 
 /// The 전기 Silver.
-pub const ELECTRICITY_SOURCE: &str = "silver.building_energy_monthly_electricity";
+pub const ELECTRICITY_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_BUILDING_ENERGY_MONTHLY_ELECTRICITY.table_name;
 /// The 가스 Silver.
-pub const GAS_SOURCE: &str = "silver.building_energy_monthly_gas";
+pub const GAS_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_BUILDING_ENERGY_MONTHLY_GAS.table_name;
 /// Each energy's Silver and its name in the document.
-pub const ENERGIES: [(&str, &str); 2] = [(ELECTRICITY_SOURCE, "electricity"), (GAS_SOURCE, "gas")];
+pub const ENERGIES: [(&str, &str); 2] = [
+    (ELECTRICITY_SOURCE.as_str(), "electricity"),
+    (GAS_SOURCE.as_str(), "gas"),
+];
 /// A year of months: the panel's chart.
 pub const MONTH_BOUND: u32 = 12;
 /// data.go.kr 15135963 (건축HUB 건물에너지정보 서비스): 제공단위 `KWh` for 전기 사용량.
@@ -98,11 +103,11 @@ impl KindVersionsStage for EnergyKind {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![
-            PARCEL_SOURCE,
-            ELECTRICITY_SOURCE,
-            GAS_SOURCE,
-            CODE_CHANGE_SOURCE,
-            BRIDGE_SOURCE,
+            PARCEL_SOURCE.as_str(),
+            ELECTRICITY_SOURCE.as_str(),
+            GAS_SOURCE.as_str(),
+            CODE_CHANGE_SOURCE.as_str(),
+            BRIDGE_SOURCE.as_str(),
         ]
     }
 

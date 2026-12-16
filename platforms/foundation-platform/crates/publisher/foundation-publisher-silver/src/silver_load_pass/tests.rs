@@ -7,7 +7,8 @@ use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableCon
 use super::PassRows;
 use crate::duckdb_parquet_stage::{contract_table, sql_path, DuckDbParquetStage};
 
-const TABLE: &str = "silver.industrial_complex_notice_attachment";
+const TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT.table_name;
 
 fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
     industrial_complex_lakehouse_contracts()
@@ -76,7 +77,7 @@ fn an_object_is_compared_with_the_head_and_the_rows_the_objects_before_it_added(
 ) -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(root.path())?;
-    let contract = contract(TABLE)?;
+    let contract = contract(TABLE.as_str())?;
     contract_table(
         stage.connection(),
         contract,
@@ -114,7 +115,7 @@ fn an_object_is_compared_with_the_head_and_the_rows_the_objects_before_it_added(
 fn the_pass_rows_are_one_file_in_sort_order_and_no_rows_are_no_file() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(root.path())?;
-    let contract = contract(TABLE)?;
+    let contract = contract(TABLE.as_str())?;
     let pass = PassRows::open(&stage, contract, None)?;
     assert!(pass.write(&stage, &shape(contract)?, "empty")?.is_empty());
 

@@ -48,7 +48,7 @@ fn hash(digit: char) -> String {
 
 /// Rows of the attachment index: `(notice, hash digit, format, bytes)`.
 fn attachments(rows: &[(i64, char, &str, i64)]) -> anyhow::Result<String> {
-    let columns = contract(ATTACHMENT_TABLE)?
+    let columns = contract(ATTACHMENT_TABLE.as_str())?
         .columns
         .iter()
         .map(|column| match (column.name, column.logical_type) {
@@ -81,7 +81,7 @@ fn text_outcomes(
     version: &str,
     rows: &[(char, &str, Option<&str>, &str)],
 ) -> anyhow::Result<String> {
-    let columns = contract(TEXT_OUTCOME)?
+    let columns = contract(TEXT_OUTCOME.as_str())?
         .columns
         .iter()
         .map(|column| match (column.name, column.logical_type) {
@@ -163,8 +163,8 @@ fn the_text_plan_is_the_documents_with_no_outcome_and_the_memory_kills_with_atte
     }
     let summary = plan_text(
         &stage,
-        contract(ATTACHMENT_TABLE)?,
-        contract(TEXT_OUTCOME)?,
+        contract(ATTACHMENT_TABLE.as_str())?,
+        contract(TEXT_OUTCOME.as_str())?,
         &index,
         &text_outcomes(version, &outcomes)?,
         &extraction,
@@ -234,7 +234,7 @@ fn facts_are_owed_where_the_text_is_of_a_later_run_than_the_facts() -> anyhow::R
             ('c', "ocr", None, "r3"),
         ],
     )?;
-    let fact_columns = contract(FACT_OUTCOME)?
+    let fact_columns = contract(FACT_OUTCOME.as_str())?
         .columns
         .iter()
         .map(|column| match (column.name, column.logical_type) {
@@ -253,7 +253,7 @@ fn facts_are_owed_where_the_text_is_of_a_later_run_than_the_facts() -> anyhow::R
         hash('b'),
         hash('c')
     );
-    let page_columns = contract(TEXT_PAGE)?
+    let page_columns = contract(TEXT_PAGE.as_str())?
         .columns
         .iter()
         .map(|column| match (column.name, column.logical_type) {
@@ -276,8 +276,8 @@ fn facts_are_owed_where_the_text_is_of_a_later_run_than_the_facts() -> anyhow::R
     );
     let summary = plan_facts(
         &stage,
-        contract(TEXT_OUTCOME)?,
-        contract(FACT_OUTCOME)?,
+        contract(TEXT_OUTCOME.as_str())?,
+        contract(FACT_OUTCOME.as_str())?,
         &text,
         &facts,
         &pages,
@@ -318,7 +318,7 @@ fn facts_are_owed_where_the_text_is_of_a_later_run_than_the_facts() -> anyhow::R
 fn a_runs_rows_are_the_contracts_columns_stamped_with_the_run_or_refused() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let (stage, work) = stage_and_work(root.path())?;
-    let table = contract(TEXT_OUTCOME)?;
+    let table = contract(TEXT_OUTCOME.as_str())?;
     let mut columns: Vec<String> = extraction()?["outputs"]["document_text_outcome"]["columns"]
         .as_array()
         .context("the output's columns")?
@@ -378,7 +378,7 @@ fn every_output_table_is_the_intelligence_columns_then_the_run() -> anyhow::Resu
             .filter_map(Value::as_str)
             .collect();
         columns.push("run_id");
-        let held = contract(table)?;
+        let held = contract(table.as_str())?;
         assert_eq!(
             held.columns
                 .iter()
@@ -397,7 +397,7 @@ fn every_output_table_is_the_intelligence_columns_then_the_run() -> anyhow::Resu
     }
     // The fold's table ends with the run the publisher stamps.
     assert_eq!(
-        contract(COMPLEX_FACTS)?
+        contract(COMPLEX_FACTS.as_str())?
             .columns
             .last()
             .map(|column| column.name),
@@ -449,7 +449,7 @@ fn a_fold_makes_up_the_complexes_an_earlier_run_left_behind() -> anyhow::Result<
         .context("the fact version")?;
     let (a, b, c, d) = (hash('a'), hash('b'), hash('c'), hash('d'));
     let attachments = rows_of(
-        ATTACHMENT_TABLE,
+        ATTACHMENT_TABLE.as_str(),
         &["notice_sequence", "sha256", "official_complex_code"],
         &format!(
             "(CAST(99001 AS BIGINT), '{a}', '999991'), (99002, '{b}', '999992'), \
@@ -459,7 +459,7 @@ fn a_fold_makes_up_the_complexes_an_earlier_run_left_behind() -> anyhow::Result<
     // 999991: facts of r2, folded by r1 (the fold of r2 was skipped). 999992: facts, never folded.
     // 999993: folded after its facts. 999994: folded by the run of its facts.
     let facts = rows_of(
-        FACT,
+        FACT.as_str(),
         &["sha256", "extractor_version", "fact_kind", "run_id"],
         &format!(
             "('{a}', '{version}', 'land_use_area', 'r2'), ('{b}', '{version}', 'land_use_area', 'r1'), \
@@ -467,7 +467,7 @@ fn a_fold_makes_up_the_complexes_an_earlier_run_left_behind() -> anyhow::Result<
         ),
     )?;
     let held = rows_of(
-        COMPLEX_FACTS,
+        COMPLEX_FACTS.as_str(),
         &[
             "official_complex_code",
             "fact_extractor_version",
@@ -479,17 +479,17 @@ fn a_fold_makes_up_the_complexes_an_earlier_run_left_behind() -> anyhow::Result<
              ('999994', '{version}', '[]', 'r5')"
         ),
     )?;
-    let details = relation(&stage, contract(DETAIL_TABLE)?, None)?;
-    let pages = relation(&stage, contract(TEXT_PAGE)?, None)?;
+    let details = relation(&stage, contract(DETAIL_TABLE.as_str())?, None)?;
+    let pages = relation(&stage, contract(TEXT_PAGE.as_str())?, None)?;
     // Run r9 read nothing: its own scope is empty.
     let inputs = export_fold_inputs(
         &stage,
         [
-            contract(COMPLEX_FACTS)?,
-            contract(ATTACHMENT_TABLE)?,
-            contract(FACT)?,
-            contract(DETAIL_TABLE)?,
-            contract(TEXT_PAGE)?,
+            contract(COMPLEX_FACTS.as_str())?,
+            contract(ATTACHMENT_TABLE.as_str())?,
+            contract(FACT.as_str())?,
+            contract(DETAIL_TABLE.as_str())?,
+            contract(TEXT_PAGE.as_str())?,
         ],
         [&held, &attachments, &facts, &details, &pages],
         &extraction,
@@ -520,11 +520,11 @@ fn a_fold_makes_up_the_complexes_an_earlier_run_left_behind() -> anyhow::Result<
     let inputs = export_fold_inputs(
         &stage,
         [
-            contract(COMPLEX_FACTS)?,
-            contract(ATTACHMENT_TABLE)?,
-            contract(FACT)?,
-            contract(DETAIL_TABLE)?,
-            contract(TEXT_PAGE)?,
+            contract(COMPLEX_FACTS.as_str())?,
+            contract(ATTACHMENT_TABLE.as_str())?,
+            contract(FACT.as_str())?,
+            contract(DETAIL_TABLE.as_str())?,
+            contract(TEXT_PAGE.as_str())?,
         ],
         [&held, &attachments, &facts, &details, &pages],
         &extraction,
@@ -543,7 +543,7 @@ fn a_fold_makes_up_the_complexes_an_earlier_run_left_behind() -> anyhow::Result<
 fn a_runs_facts_are_loaded_though_one_column_is_a_word_sql_keeps() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let (stage, work) = stage_and_work(root.path())?;
-    let table = contract(FACT)?;
+    let table = contract(FACT.as_str())?;
     assert!(table.columns.iter().any(|column| column.name == "check"));
     let mut columns: Vec<String> = extraction()?["outputs"]["document_fact"]["columns"]
         .as_array()

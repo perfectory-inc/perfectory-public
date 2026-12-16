@@ -194,7 +194,12 @@ fn a_rebuild_starts_on_mains_head_with_an_empty_marked_snapshot() {
 #[test]
 fn an_audited_branch_is_published_as_main_in_one_commit() -> Outcome {
     let metadata = table(None)?;
-    let publication = publication("silver.t", &metadata, "rebuild-r1")?.ok_or("a branch")?;
+    let publication = publication(
+        lakehouse_domain::TableName::fixture("silver.t"),
+        &metadata,
+        "rebuild-r1",
+    )?
+    .ok_or("a branch")?;
     assert_eq!(publication.published.head, LOADED);
     assert_eq!(publication.published.replaced, Some(OLD));
     assert_eq!(publication.published.records, 7);
@@ -250,9 +255,13 @@ fn a_branch_that_lost_an_edition_main_holds_is_not_published() -> Outcome {
             old.summary
                 .insert("foundation.edition".to_owned(), json!("202609"));
         });
-    let refused = publication("silver.t", &metadata, "rebuild-r1")
-        .err()
-        .ok_or("an edition lost")?;
+    let refused = publication(
+        lakehouse_domain::TableName::fixture("silver.t"),
+        &metadata,
+        "rebuild-r1",
+    )
+    .err()
+    .ok_or("an edition lost")?;
     assert!(refused.to_string().contains("202609"), "{refused}");
     Ok(())
 }
@@ -264,15 +273,24 @@ fn main_may_have_been_compacted_but_not_appended_to_since_the_start() -> Outcome
         Some(OLD),
         json!({"operation": "replace", "total-records": "5"}),
     )))?;
-    assert!(publication("silver.t", &compacted, "rebuild-r1")?.is_some());
+    assert!(publication(
+        lakehouse_domain::TableName::fixture("silver.t"),
+        &compacted,
+        "rebuild-r1"
+    )?
+    .is_some());
     let appended = table(Some(snapshot(
         COMPACTED,
         Some(OLD),
         json!({"operation": "append", "total-records": "6"}),
     )))?;
-    let refused = publication("silver.t", &appended, "rebuild-r1")
-        .err()
-        .ok_or("main took rows")?;
+    let refused = publication(
+        lakehouse_domain::TableName::fixture("silver.t"),
+        &appended,
+        "rebuild-r1",
+    )
+    .err()
+    .ok_or("main took rows")?;
     assert!(
         refused.to_string().contains("after the rebuild started"),
         "{refused}"
@@ -292,10 +310,19 @@ fn an_empty_branch_is_never_published_and_a_missing_one_is_nothing_to_do() -> Ou
             .summary
             .insert("total-records".to_owned(), json!("0"));
     }
-    let refused = publication("silver.t", &metadata, "rebuild-r1")
-        .err()
-        .ok_or("no row")?;
+    let refused = publication(
+        lakehouse_domain::TableName::fixture("silver.t"),
+        &metadata,
+        "rebuild-r1",
+    )
+    .err()
+    .ok_or("no row")?;
     assert!(refused.to_string().contains("holds no row"), "{refused}");
-    assert!(publication("silver.t", &table(None)?, "rebuild-gone")?.is_none());
+    assert!(publication(
+        lakehouse_domain::TableName::fixture("silver.t"),
+        &table(None)?,
+        "rebuild-gone"
+    )?
+    .is_none());
     Ok(())
 }

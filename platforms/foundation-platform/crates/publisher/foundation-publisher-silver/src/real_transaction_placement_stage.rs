@@ -27,29 +27,37 @@ use crate::parcel_nearby_stage::Source;
 pub const CODE_VERSION: &str = "1";
 
 /// The 실거래 Silver.
-pub const RT_SOURCE: &str = "silver.real_transaction";
+pub const RT_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_REAL_TRANSACTION.table_name;
 /// The parcels; the served edition's are the ones a deal is placed on.
-pub const PARCEL_SOURCE: &str = "silver.parcel_boundary";
+pub const PARCEL_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_PARCEL_BOUNDARIES.table_name;
 /// The code change table the crosswalk is read from.
-pub const CODE_CHANGE_SOURCE: &str = "silver.legal_dong_code_change";
+pub const CODE_CHANGE_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
 /// The code snapshots an address is looked up in.
-pub const LEGAL_DONG_SOURCE: &str = "silver.legal_dong_code";
+pub const LEGAL_DONG_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
 /// The land register (지목, 면적, 용도지역).
-pub const LAND_SOURCE: &str = "silver.land_characteristic";
+pub const LAND_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_LAND_CHARACTERISTIC.table_name;
 /// The building register titles.
-pub const TITLE_SOURCE: &str = "silver.building_register_title";
+pub const TITLE_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_BUILDING_REGISTER_TITLES.table_name;
 /// The land owners.
-pub const OWNERSHIP_SOURCE: &str = "silver.land_ownership";
+pub const OWNERSHIP_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_LAND_OWNERSHIP.table_name;
 /// The parcel lineage.
-pub const LINEAGE_SOURCE: &str = crate::parcel_lineage_stage::LINEAGE_TABLE;
+pub const LINEAGE_SOURCE: lakehouse_domain::TableName = crate::parcel_lineage_stage::LINEAGE_TABLE;
 /// The lineage's run markers, read with it (`current_lineage`).
-pub const LINEAGE_RUN_SOURCE: &str = crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
+pub const LINEAGE_RUN_SOURCE: lakehouse_domain::TableName =
+    crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
 /// The PNU-keyed inputs and the tables `place` reads them as.
 pub const PNU_INPUTS: [(&str, &str); 4] = [
-    (PARCEL_SOURCE, "parcels"),
-    (LAND_SOURCE, "land"),
-    (TITLE_SOURCE, "titles"),
-    (OWNERSHIP_SOURCE, "ownership"),
+    (PARCEL_SOURCE.as_str(), "parcels"),
+    (LAND_SOURCE.as_str(), "land"),
+    (TITLE_SOURCE.as_str(), "titles"),
+    (OWNERSHIP_SOURCE.as_str(), "ownership"),
 ];
 /// The key a 법정동 name is looked up by, the one rule for both sides.
 ///
@@ -884,8 +892,8 @@ pub fn reference_tables(
          CREATE OR REPLACE TABLE code_names AS
            SELECT region_cd, full_name, status FROM {names}
            WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names});",
-        changes = source.of(CODE_CHANGE_SOURCE)?,
-        names = source.of(LEGAL_DONG_SOURCE)?,
+        changes = source.of(CODE_CHANGE_SOURCE.as_str())?,
+        names = source.of(LEGAL_DONG_SOURCE.as_str())?,
     ))?;
     Ok(())
 }
@@ -899,7 +907,13 @@ pub fn deal_rows_into(
     source: &Source<'_>,
     target: &str,
 ) -> anyhow::Result<()> {
-    current_rows_into(connection, source, RT_SOURCE, &DEAL_COLUMNS, target)
+    current_rows_into(
+        connection,
+        source,
+        RT_SOURCE.as_str(),
+        &DEAL_COLUMNS,
+        target,
+    )
 }
 
 /// Leaves `table` (one of [`PNU_INPUTS`]) as `place` reads it, from `input` at the pin of `source`:
@@ -926,30 +940,30 @@ pub fn pnu_rows_into(
         PNU_INPUTS.contains(&(input, table)),
         "{input} as {table} is not an input place reads by PNU"
     );
-    match input {
-        PARCEL_SOURCE => {
-            let predicate = contract_of(PARCEL_SOURCE)?
+    match lakehouse_domain::TableName::known(input) {
+        Some(PARCEL_SOURCE) => {
+            let predicate = contract_of(PARCEL_SOURCE.as_str())?
                 .current_row_predicate
                 .context("silver.parcel_boundary names its current rows by a predicate")?;
             connection.execute_batch(&format!(
                 "CREATE OR REPLACE TABLE {table} AS
                    SELECT DISTINCT pnu FROM {parcels}
                    WHERE source_snapshot_id = '{edition}' AND ({predicate}) AND pnu IS NOT NULL;",
-                parcels = source.of(PARCEL_SOURCE)?,
+                parcels = source.of(PARCEL_SOURCE.as_str())?,
             ))?;
         }
-        LAND_SOURCE => current_rows_into(
+        Some(LAND_SOURCE) => current_rows_into(
             connection,
             source,
-            LAND_SOURCE,
+            LAND_SOURCE.as_str(),
             &["pnu", "land_category", "area_m2", "zone_name_1"],
             table,
         )?,
-        TITLE_SOURCE => {
+        Some(TITLE_SOURCE) => {
             current_rows_into(
                 connection,
                 source,
-                TITLE_SOURCE,
+                TITLE_SOURCE.as_str(),
                 &[
                     "pnu",
                     "approval_year",
@@ -966,7 +980,7 @@ pub fn pnu_rows_into(
         _ => current_rows_into(
             connection,
             source,
-            OWNERSHIP_SOURCE,
+            OWNERSHIP_SOURCE.as_str(),
             &["pnu", "ownership_changed_on", "ownership_change_reason"],
             table,
         )?,

@@ -107,8 +107,11 @@ pub(super) async fn entity(
     let Some(entity) = entity_of(node) else {
         return Err(ApiError::NotFound("no such data catalog entity".to_owned()));
     };
-    let fields = match text(&node["table_name"]) {
-        Some(table) => columns_of(&table).await?,
+    let fields = match text(&node["table_name"])
+        .as_deref()
+        .and_then(lakehouse_domain::TableName::known)
+    {
+        Some(table) => columns_of(table).await?,
         None => Vec::new(),
     };
     let (upstream, downstream) = neighbours(graph, &query.urn);
@@ -217,14 +220,14 @@ fn neighbours(graph: &JsonValue, id: &str) -> (Vec<DataCatalogEntity>, Vec<DataC
 }
 
 /// The columns of `table`'s current schema; none for a table the lakehouse does not have yet.
-async fn columns_of(table: &str) -> Result<Vec<DataCatalogField>, ApiError> {
+async fn columns_of(table: lakehouse_domain::TableName) -> Result<Vec<DataCatalogField>, ApiError> {
     // Table metadata only, so the read-only token (root ADR-0247), as the operations map reads it.
     let catalog = super::metadata_catalog().map_err(|error| {
         tracing::warn!(%error, "lakehouse catalog client could not be built");
         ApiError::Unavailable("the lakehouse catalog is not configured".to_owned())
     })?;
     let columns = catalog.load_current_columns(table).await.map_err(|error| {
-        tracing::warn!(%error, table, "lakehouse catalog unreachable");
+        tracing::warn!(%error, table = table.as_str(), "lakehouse catalog unreachable");
         ApiError::Unavailable("the lakehouse catalog is not reachable".to_owned())
     })?;
     Ok(columns

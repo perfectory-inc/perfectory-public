@@ -49,13 +49,17 @@ use crate::place_id_join::BRIDGE_SOURCE;
 use crate::record_kind_stage::text;
 
 /// The 건축인허가 기본개요 Silver.
-pub const PERMIT_SOURCE: &str = "silver.building_permit_basis_outline";
+pub const PERMIT_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_BUILDING_PERMIT_BASIS_OUTLINE.table_name;
 /// The 건축인허가 주차장 Silver, joined by 관리허가대장PK (root ADR-0452).
-pub const PARKING_SOURCE: &str = "silver.building_permit_parking";
+pub const PARKING_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_BUILDING_PERMIT_PARKING.table_name;
 /// The 건축물 정기점검이력 Silver, whose rows carry no PNU.
-pub const INSPECTION_SOURCE: &str = "silver.building_maintenance_regular_inspection_history";
+pub const INSPECTION_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_BUILDING_MAINTENANCE_REGULAR_INSPECTION_HISTORY.table_name;
 /// The 표제부 an inspection reaches its parcel through.
-pub const TITLE_SOURCE: &str = "silver.building_register_title";
+pub const TITLE_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_BUILDING_REGISTER_TITLES.table_name;
 /// Records a list holds at most (measured 2026-11-09, vintage 202610: 6,527,521 permits on
 /// 3,742,220 PNUs, at most 11,076 on one, 99% at most 8, 99.9% at most 22).
 pub const RECORD_BOUND: u32 = 50;
@@ -231,7 +235,7 @@ pub const DETAILS: [Detail; 9] = [
         newest: Some("approval_date"),
     },
     Detail {
-        source: INSPECTION_SOURCE,
+        source: INSPECTION_SOURCE.as_str(),
         key: "regular_inspections",
         set: "detail_regular_inspections",
         fields: &[
@@ -354,9 +358,17 @@ impl KindVersionsStage for PermitKind {
     }
 
     fn inputs(&self) -> Vec<&'static str> {
-        let mut inputs = vec![PARCEL_SOURCE, PERMIT_SOURCE, PARKING_SOURCE];
+        let mut inputs = vec![
+            PARCEL_SOURCE.as_str(),
+            PERMIT_SOURCE.as_str(),
+            PARKING_SOURCE.as_str(),
+        ];
         inputs.extend(DETAILS.iter().map(|detail| detail.source));
-        inputs.extend([TITLE_SOURCE, CODE_CHANGE_SOURCE, BRIDGE_SOURCE]);
+        inputs.extend([
+            TITLE_SOURCE.as_str(),
+            CODE_CHANGE_SOURCE.as_str(),
+            BRIDGE_SOURCE.as_str(),
+        ]);
         inputs
     }
 
@@ -371,7 +383,7 @@ impl KindVersionsStage for PermitKind {
         );
         let mut sets = vec![RowSet {
             name: "permits",
-            source: PERMIT_SOURCE,
+            source: PERMIT_SOURCE.as_str(),
             pnu: "pnu",
             reads: permit_reads,
             columns: permit_columns,
@@ -428,7 +440,7 @@ impl KindVersionsStage for PermitKind {
                     &current_rows_query(
                         connection,
                         source,
-                        PARKING_SOURCE,
+                        PARKING_SOURCE.as_str(),
                         &parking_columns,
                         "TRUE",
                     )?,
@@ -450,7 +462,7 @@ impl KindVersionsStage for PermitKind {
             current_rows_query(
                 connection,
                 source,
-                INSPECTION_SOURCE,
+                INSPECTION_SOURCE.as_str(),
                 &inspection_columns,
                 "TRUE"
             )?
@@ -465,12 +477,12 @@ impl KindVersionsStage for PermitKind {
             "{INSPECTION_SOURCE} holds {rows} current rows, more than the {MAX_INSPECTION_ROWS} its \
              national link table may hold: read it as a row set"
         );
-        read_millis.insert(INSPECTION_SOURCE.to_owned(), elapsed(at));
+        read_millis.insert(INSPECTION_SOURCE.to_string(), elapsed(at));
         let at = Instant::now();
         let titles = current_rows_query(
             connection,
             source,
-            TITLE_SOURCE,
+            TITLE_SOURCE.as_str(),
             &["mgm_bldrgst_pk", "pnu"],
             &fill(TITLE_FILTER, &[("suffix", suffix)]),
         )?;
@@ -480,7 +492,7 @@ impl KindVersionsStage for PermitKind {
             &[("suffix", suffix), ("titles", &titles), ("fields", &fields)],
         ))?;
         connection.execute_batch(&format!("DROP TABLE inspection_rows{suffix};"))?;
-        read_millis.insert(TITLE_SOURCE.to_owned(), elapsed(at));
+        read_millis.insert(TITLE_SOURCE.to_string(), elapsed(at));
         Ok(read_millis)
     }
 

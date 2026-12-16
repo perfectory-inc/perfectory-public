@@ -46,7 +46,8 @@ use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::{official_pnus_sql, BRIDGE_SOURCE};
 
 /// The 법정동 code list whose newest snapshot names a PNU's 동·리.
-pub const LEGAL_DONG_SOURCE: &str = "silver.legal_dong_code";
+pub const LEGAL_DONG_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
 
 /// The 법정동 codes a prepared table may hold: about 20,000 exist at a time.
 // acceptance-gates: what a prepared table may hold in memory, not a bound on data.
@@ -191,17 +192,17 @@ impl KindVersionsStage for ParcelPanel {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![
-            PARCEL_SOURCE,
-            ZONING_SOURCE,
-            ZONE_CODE_SOURCE,
-            PRICE_SOURCE,
-            CHARACTERISTIC_SOURCE,
-            FOREST_SOURCE,
-            TRANSFER_SOURCE,
-            LAND_RIGHT_SOURCE,
-            CODE_CHANGE_SOURCE,
-            LEGAL_DONG_SOURCE,
-            BRIDGE_SOURCE,
+            PARCEL_SOURCE.as_str(),
+            ZONING_SOURCE.as_str(),
+            ZONE_CODE_SOURCE.as_str(),
+            PRICE_SOURCE.as_str(),
+            CHARACTERISTIC_SOURCE.as_str(),
+            FOREST_SOURCE.as_str(),
+            TRANSFER_SOURCE.as_str(),
+            LAND_RIGHT_SOURCE.as_str(),
+            CODE_CHANGE_SOURCE.as_str(),
+            LEGAL_DONG_SOURCE.as_str(),
+            BRIDGE_SOURCE.as_str(),
         ]
     }
 
@@ -242,7 +243,7 @@ impl KindVersionsStage for ParcelPanel {
 
         // The zone codes' anchors, walked here: the list is a few thousand codes.
         read_millis.insert(
-            ZONE_CODE_SOURCE.to_owned(),
+            ZONE_CODE_SOURCE.to_string(),
             prepare_zone_anchors(connection, source, suffix)?,
         );
 
@@ -253,7 +254,11 @@ impl KindVersionsStage for ParcelPanel {
             .find(|contract| contract.table_name == LEGAL_DONG_SOURCE)
             .with_context(|| format!("no lakehouse contract for {LEGAL_DONG_SOURCE}"))?;
         // A snapshot that predates the lowest name reads it as NULL.
-        let names = with_contract_columns(connection, contract, &source.of(LEGAL_DONG_SOURCE)?)?;
+        let names = with_contract_columns(
+            connection,
+            contract,
+            &source.of(LEGAL_DONG_SOURCE.as_str())?,
+        )?;
         connection.execute_batch(&fill(
             LEGAL_DONG_SQL,
             &[("suffix", suffix), ("names", &names), ("exists", EXISTS)],
@@ -268,7 +273,7 @@ impl KindVersionsStage for ParcelPanel {
             "{LEGAL_DONG_SOURCE}'s newest snapshot names {held} codes, more than the \
              {LEGAL_DONG_BOUND} a prepared table may hold"
         );
-        read_millis.insert(LEGAL_DONG_SOURCE.to_owned(), elapsed(at));
+        read_millis.insert(LEGAL_DONG_SOURCE.to_string(), elapsed(at));
 
         // The latest official PNU of each PNU whose place stands under another code now.
         let at = Instant::now();
@@ -279,7 +284,7 @@ impl KindVersionsStage for ParcelPanel {
                 ("official", &official_pnus_sql(connection, source, "TRUE")?),
             ],
         ))?;
-        read_millis.insert(BRIDGE_SOURCE.to_owned(), elapsed(at));
+        read_millis.insert(BRIDGE_SOURCE.to_string(), elapsed(at));
         Ok(read_millis)
     }
 

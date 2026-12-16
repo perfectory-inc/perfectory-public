@@ -150,7 +150,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     }
     for table in tables {
         let snapshot = catalog
-            .load_current_snapshot_manifest_list(&table)
+            .load_current_snapshot_manifest_list(
+                foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
+            )
             .await
             .with_context(|| format!("failed to read the current snapshot of {table}"))?;
         let answer = match snapshot {

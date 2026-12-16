@@ -329,12 +329,16 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
         .rest_catalog()
         .await?;
     let recorded = catalog
-        .load_ingested_batch_objects(table)
+        .load_ingested_batch_objects(
+            foundation_publisher_core::lakehouse_catalog::contract_table(table)?,
+        )
         .await?
         .unwrap_or_default();
     let (born_at, complete) = kept_lineage(
         &catalog
-            .load_ingest_commit_log(table)
+            .load_ingest_commit_log(
+                foundation_publisher_core::lakehouse_catalog::contract_table(table)?,
+            )
             .await?
             .unwrap_or_default(),
     );
