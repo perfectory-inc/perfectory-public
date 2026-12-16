@@ -601,7 +601,8 @@ mod line_parts;
 pub use line_parts::text_bytes;
 
 /// `table` of the lakehouse catalog as it was at `snapshot`: a relation a query may alias, join and
-/// filter like any other.
+/// filter like any other. The pin says what keeps that snapshot (root ADR-0338): the readers of a
+/// snapshot by id are the callers of this function and of [`table_at_in`], [`rows_at`].
 ///
 /// The one place that writes a time travel read. `DuckDB` takes no alias after
 /// `AT (VERSION => n)`, so the bare form read `... AT (VERSION => n) r` as a
@@ -614,7 +615,10 @@ pub use line_parts::text_bytes;
 /// Refuses a `table` outside the run's list of tables (`lakehouse_infrastructure::AllowedTables`,
 /// root ADR-0624 A1): `DuckDB` reads the attached catalog without the publisher's table load, so the
 /// list is checked here too.
-pub fn table_at(table: &str, snapshot: i64) -> anyhow::Result<String> {
+pub fn table_at(
+    table: &str,
+    snapshot: lakehouse_infrastructure::SnapshotPin,
+) -> anyhow::Result<String> {
     table_at_in(LAKEHOUSE_CATALOG, table, snapshot)
 }
 
@@ -630,7 +634,7 @@ pub fn table_at(table: &str, snapshot: i64) -> anyhow::Result<String> {
 /// The stage cannot open, the table is outside the run's list, or `DuckDB` fails the read.
 pub fn rows_at(
     contract: &LakehouseTableContract,
-    snapshot: i64,
+    snapshot: lakehouse_infrastructure::SnapshotPin,
 ) -> anyhow::Result<Vec<serde_json::Map<String, serde_json::Value>>> {
     let stage = DuckDbParquetStage::open_reading_lakehouse(
         &std::env::temp_dir(),
@@ -689,10 +693,15 @@ pub fn scan_shaped_select(
 ///
 /// # Errors
 /// As [`table_at`].
-pub fn table_at_in(catalog: &str, table: &str, snapshot: i64) -> anyhow::Result<String> {
+pub fn table_at_in(
+    catalog: &str,
+    table: &str,
+    snapshot: lakehouse_infrastructure::SnapshotPin,
+) -> anyhow::Result<String> {
     Ok(format!(
-        "(SELECT * FROM {} AT (VERSION => {snapshot}))",
-        table_in(catalog, table)?
+        "(SELECT * FROM {} AT (VERSION => {}))",
+        table_in(catalog, table)?,
+        snapshot.id()
     ))
 }
 

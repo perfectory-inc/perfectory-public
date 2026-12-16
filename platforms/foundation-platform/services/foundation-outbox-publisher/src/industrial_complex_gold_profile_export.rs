@@ -247,7 +247,7 @@ async fn export(
 
     let scanned = rows_at(
         complex_catalog_current::versions_contract()?,
-        snapshot.snapshot_id,
+        lakehouse_infrastructure::SnapshotPin::head(snapshot.snapshot_id),
     )?;
     let scanned_row_count = u64::try_from(scanned.len()).context("scanned row count overflow")?;
     let rows = complex_catalog_current::current_rows(&scanned)?;

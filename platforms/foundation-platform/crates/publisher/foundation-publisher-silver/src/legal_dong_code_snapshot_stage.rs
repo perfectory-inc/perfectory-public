@@ -644,7 +644,10 @@ pub fn previous_code_go_kr_row_count(
     let Some(head) = head else {
         return Ok(None);
     };
-    let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name.as_str(), head)?;
+    let pinned = crate::duckdb_parquet_stage::table_at(
+        contract.table_name.as_str(),
+        lakehouse_infrastructure::SnapshotPin::head(head),
+    )?;
     let source = with_contract_columns(stage.connection(), contract, &pinned)?;
     previous_row_count_in(stage, &source, snapshot_date)
 }
@@ -693,7 +696,10 @@ pub fn same_day_table_held(
     let Some(head) = head else {
         return Ok(false);
     };
-    let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name.as_str(), head)?;
+    let pinned = crate::duckdb_parquet_stage::table_at(
+        contract.table_name.as_str(),
+        lakehouse_infrastructure::SnapshotPin::head(head),
+    )?;
     let source = with_contract_columns(stage.connection(), contract, &pinned)?;
     same_day_table_in(stage, contract, &source, snapshot_date)
 }

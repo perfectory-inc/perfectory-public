@@ -34,7 +34,10 @@ pub(super) struct DocumentFacts {
 pub(super) fn current(
     snapshot: &IcebergSnapshotManifestList,
 ) -> anyhow::Result<HashMap<String, DocumentFacts>> {
-    let rows = rows_at(&GOLD_COMPLEX_DOCUMENT_FACTS, snapshot.snapshot_id)?;
+    let rows = rows_at(
+        &GOLD_COMPLEX_DOCUMENT_FACTS,
+        lakehouse_infrastructure::SnapshotPin::head(snapshot.snapshot_id),
+    )?;
     newest_per_complex(
         &rows,
         snapshot.table_name.as_str(),

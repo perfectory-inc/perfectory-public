@@ -106,7 +106,11 @@ pub(crate) fn export(
     let rows = contract(table)?
         .current_row_latest()
         .with_context(|| format!("{table} keeps no versions per key"))?
-        .current_rows_sql(&table_at(table, snapshot)?, &columns, "TRUE");
+        .current_rows_sql(
+            &table_at(table, lakehouse_infrastructure::SnapshotPin::head(snapshot))?,
+            &columns,
+            "TRUE",
+        );
     let (count, editions, through, silver): (i64, i64, Option<i64>, Option<String>) = connection
         .query_row(
             &format!(

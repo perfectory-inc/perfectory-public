@@ -857,7 +857,10 @@ async fn a_pinned_snapshot_is_read_after_main_moved_and_an_expired_one_is_named(
         .await;
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let pinned = catalog
-        .load_snapshot_manifest_list("gold.parcel_panel", TAGGED)
+        .load_snapshot_manifest_list(
+            "gold.parcel_panel",
+            lakehouse_infrastructure::SnapshotPin::head(TAGGED),
+        )
         .await?
         .ok_or("the table was not found")?;
     assert_eq!(pinned.snapshot_id, TAGGED);
@@ -866,7 +869,10 @@ async fn a_pinned_snapshot_is_read_after_main_moved_and_an_expired_one_is_named(
         "r2://lakehouse/gold/parcel_panel/metadata/snap-pinned.avro"
     );
     let expired = catalog
-        .load_snapshot_manifest_list("gold.parcel_panel", 999_990_000_000_000_009)
+        .load_snapshot_manifest_list(
+            "gold.parcel_panel",
+            lakehouse_infrastructure::SnapshotPin::head(999_990_000_000_000_009),
+        )
         .await
         .err()
         .ok_or("an expired pin was read")?;

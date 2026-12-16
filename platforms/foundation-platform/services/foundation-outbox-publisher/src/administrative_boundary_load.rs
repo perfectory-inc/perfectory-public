@@ -229,7 +229,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         foundation_publisher_core::pipes::outcome("waiting", None);
         return Ok(());
     };
-    let table = table_at(TABLE, table_head)?;
+    let table = table_at(
+        TABLE,
+        lakehouse_infrastructure::SnapshotPin::head(table_head),
+    )?;
     if held(&*locked(&stage)?, &table, &snapshot)? {
         finish(
             "unchanged",
@@ -237,9 +240,18 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         );
         return Ok(());
     }
-    let code_table = table_at(CODE_TABLE, pinned(&catalog, CODE_TABLE).await?)?;
-    let change_table = table_at(CHANGE_TABLE, pinned(&catalog, CHANGE_TABLE).await?)?;
-    let parcel_table = table_at(PARCEL_TABLE, pinned(&catalog, PARCEL_TABLE).await?)?;
+    let code_table = table_at(
+        CODE_TABLE,
+        lakehouse_infrastructure::SnapshotPin::head(pinned(&catalog, CODE_TABLE).await?),
+    )?;
+    let change_table = table_at(
+        CHANGE_TABLE,
+        lakehouse_infrastructure::SnapshotPin::head(pinned(&catalog, CHANGE_TABLE).await?),
+    )?;
+    let parcel_table = table_at(
+        PARCEL_TABLE,
+        lakehouse_infrastructure::SnapshotPin::head(pinned(&catalog, PARCEL_TABLE).await?),
+    )?;
     let codes = code_list(&*locked(&stage)?, &code_table)?;
     let mut features = BTreeMap::new();
     for (sido, key) in &round.files {

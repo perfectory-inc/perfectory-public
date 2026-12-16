@@ -21,8 +21,8 @@ next run.
 
 Expiry keeps 30 days and whatever a tag names (root ADR-0338). A reader that needs an older
 snapshot pins it with a tag of its own, made where the data it depends on is committed and released
-by its own rule; the contract's `snapshot_expiry.reader_pins` names each tag and every code site
-that reads a snapshot by id. Before it expires anything the job copies every ingest record past the
+by its own rule; the contract's `snapshot_expiry.reader_pins` names each tag (the readers declare
+what keeps a snapshot they read by id in the code, lakehouse_infrastructure::SnapshotPin). Before it expires anything the job copies every ingest record past the
 window into a table property (root ADR-0332), so no loader depends on an old snapshot's summary.
 
 No PySpark import at module scope: the lane that runs `infra/lakehouse/spark/tests` has none,
@@ -133,10 +133,6 @@ def validate_maintenance_contract(contract: dict[str, Any]) -> None:
                              f"name the tables that may not expire without it (required_on)")
         if pin.get("walks_main_back_to_it") and pin.get("prefix"):
             raise ValueError(f"snapshot_expiry.reader_pins.tags.{name}: an ancestry pin is one tag, not a prefix")
-    for reader in expiry["reader_pins"]["readers"]:
-        if reader["kept_by"] not in (*tags, "head", None) or not str(reader.get("reason", "")).strip():
-            raise ValueError(f"snapshot_expiry.reader_pins.readers: {reader!r} must be kept by a reader pin, "
-                             "be the head, or say why nothing keeps it")
 
     monthly = expiry["month_end_tag"]
     if "%Y" not in monthly["name_format"] or "%m" not in monthly["name_format"]:

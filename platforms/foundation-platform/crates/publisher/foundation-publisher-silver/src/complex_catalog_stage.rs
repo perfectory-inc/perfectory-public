@@ -78,7 +78,13 @@ fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
 }
 
 fn pinned(table: &str, snapshot: i64) -> anyhow::Result<String> {
-    table_at(table, snapshot)
+    table_at(
+        table,
+        lakehouse_infrastructure::SnapshotPin::tagged(
+            snapshot,
+            lakehouse_infrastructure::reader_tag!("foundation-gold-input-"),
+        ),
+    )
 }
 
 /// Reads the inputs at `pins` into the tables [`build`] reads.

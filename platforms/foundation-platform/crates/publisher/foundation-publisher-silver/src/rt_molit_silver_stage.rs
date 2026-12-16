@@ -376,8 +376,14 @@ pub fn load_reference(stage: &DuckDbParquetStage, pins: &Pins) -> anyhow::Result
              CREATE OR REPLACE TABLE code_names AS
                SELECT region_cd, full_name, status FROM {names}
                WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names});",
-            changes = table_at(CODE_CHANGE_TABLE, pins.code_changes)?,
-            names = table_at(DONG_NAME_TABLE, pins.dong_names)?,
+            changes = table_at(
+                CODE_CHANGE_TABLE,
+                lakehouse_infrastructure::SnapshotPin::head(pins.code_changes)
+            )?,
+            names = table_at(
+                DONG_NAME_TABLE,
+                lakehouse_infrastructure::SnapshotPin::head(pins.dong_names)
+            )?,
         ))
         .context("DuckDB failed to read the 법정동 code tables")?;
     reference_from_loaded(stage)
@@ -647,7 +653,10 @@ pub fn read_parcels(
 ) -> anyhow::Result<ParcelsRead> {
     read_parcels_from(
         stage,
-        &table_at(PARCEL_TABLE, pins.parcels)?,
+        &table_at(
+            PARCEL_TABLE,
+            lakehouse_infrastructure::SnapshotPin::head(pins.parcels),
+        )?,
         &pins.served_snapshot_id,
         parcel_contract,
         objects,

@@ -288,7 +288,10 @@ async fn relations(work: &Path) -> anyhow::Result<Value> {
     let mut pass = TablePass::open(&catalog, &stage, table, true).await?;
     let build = relation::stage_relations(
         &*locked(&stage)?,
-        &table_at(relation::HISTORY_TABLE, history)?,
+        &table_at(
+            relation::HISTORY_TABLE,
+            lakehouse_infrastructure::SnapshotPin::head(history),
+        )?,
         pass.current(),
         history,
         &code,

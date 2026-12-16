@@ -166,7 +166,10 @@ fn registry_source(
             .join(", ");
         return Ok(format!("(SELECT {typed} WHERE false)"));
     };
-    let pinned = crate::duckdb_parquet_stage::table_at(contract.table_name.as_str(), head)?;
+    let pinned = crate::duckdb_parquet_stage::table_at(
+        contract.table_name.as_str(),
+        lakehouse_infrastructure::SnapshotPin::head(head),
+    )?;
     Ok(format!(
         "(SELECT * FROM {} WHERE id_rules_version = {})",
         with_contract_columns(stage.connection(), contract, &pinned)?,
@@ -236,7 +239,10 @@ fn boundaries(pin: i64, snapshot: &str) -> anyhow::Result<String> {
     ensure!(is_snapshot_id(snapshot), "{snapshot:?} is no snapshot id");
     Ok(format!(
         "(SELECT pnu FROM {} WHERE source_snapshot_id = {})",
-        crate::duckdb_parquet_stage::table_at(BOUNDARY_TABLE, pin)?,
+        crate::duckdb_parquet_stage::table_at(
+            BOUNDARY_TABLE,
+            lakehouse_infrastructure::SnapshotPin::head(pin)
+        )?,
         literal(snapshot)
     ))
 }
@@ -274,10 +280,18 @@ pub struct Pins {
 fn current_lineage_at(lineage: i64, pins: Pins) -> anyhow::Result<String> {
     let runs = pins
         .lineage_run
-        .map(|pin| crate::duckdb_parquet_stage::table_at(LINEAGE_RUN_TABLE, pin))
+        .map(|pin| {
+            crate::duckdb_parquet_stage::table_at(
+                LINEAGE_RUN_TABLE,
+                lakehouse_infrastructure::SnapshotPin::head(pin),
+            )
+        })
         .transpose()?;
     Ok(crate::parcel_lineage_stage::current_lineage(
-        &crate::duckdb_parquet_stage::table_at(LINEAGE_TABLE, lineage)?,
+        &crate::duckdb_parquet_stage::table_at(
+            LINEAGE_TABLE,
+            lakehouse_infrastructure::SnapshotPin::head(lineage),
+        )?,
         runs.as_deref(),
     ))
 }
@@ -971,7 +985,10 @@ pub fn ledger_unready(
         .query_row(
             &format!(
                 "SELECT max(data_reference_date) FROM {} WHERE {}",
-                crate::duckdb_parquet_stage::table_at(table, pin)?,
+                crate::duckdb_parquet_stage::table_at(
+                    table,
+                    lakehouse_infrastructure::SnapshotPin::head(pin)
+                )?,
                 crate::parcel_lineage_stage::in_sido("pnu", to_sido)?
             ),
             [],
@@ -1004,7 +1021,10 @@ fn on_ledger(stage: &DuckDbParquetStage, pins: Pins, request: &StepRequest) -> a
     let source = with_contract_columns(
         connection,
         &SILVER_LAND_FOREST_LEDGER,
-        &crate::duckdb_parquet_stage::table_at(SILVER_LAND_FOREST_LEDGER.table_name.as_str(), pin)?,
+        &crate::duckdb_parquet_stage::table_at(
+            SILVER_LAND_FOREST_LEDGER.table_name.as_str(),
+            lakehouse_infrastructure::SnapshotPin::head(pin),
+        )?,
     )?;
     let current = SILVER_LAND_FOREST_LEDGER
         .current_rows_sql_template()

@@ -474,8 +474,9 @@ impl IcebergRestCatalog {
         manifest_list_of(table_name, payload, snapshot_id, false).map(Some)
     }
 
-    /// Resolves the manifest list of `snapshot_id`, wherever `main` stands now: a bake pinned to
-    /// the snapshot it started from reads that snapshot to the end (root ADR-0310).
+    /// Resolves the manifest list of `snapshot`, wherever `main` stands now: a bake pinned to
+    /// the snapshot it started from reads that snapshot to the end (root ADR-0310). The pin says
+    /// what keeps it (root ADR-0338).
     ///
     /// Returns `Ok(None)` when the table does not exist.
     ///
@@ -486,12 +487,12 @@ impl IcebergRestCatalog {
     pub async fn load_snapshot_manifest_list(
         &self,
         table_name: &str,
-        snapshot_id: i64,
+        snapshot: crate::SnapshotPin,
     ) -> Result<Option<IcebergSnapshotManifestList>, LakehouseError> {
         let Some(payload) = self.load_table_response(table_name).await? else {
             return Ok(None);
         };
-        manifest_list_of(table_name, payload, snapshot_id, true).map(Some)
+        manifest_list_of(table_name, payload, snapshot.id(), true).map(Some)
     }
 
     /// The number of live rows of `snapshot_id`, as the table metadata records it: the snapshot

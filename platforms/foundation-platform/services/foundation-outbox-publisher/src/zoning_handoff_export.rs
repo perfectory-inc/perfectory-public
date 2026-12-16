@@ -80,7 +80,11 @@ fn current_rows(snapshot: i64, columns: &[&str], filter: &str) -> anyhow::Result
     Ok(contract(TABLE)?
         .current_row_latest()
         .with_context(|| format!("{TABLE} keeps no versions per key"))?
-        .current_rows_sql(&table_at(TABLE, snapshot)?, columns, filter))
+        .current_rows_sql(
+            &table_at(TABLE, lakehouse_infrastructure::SnapshotPin::head(snapshot))?,
+            columns,
+            filter,
+        ))
 }
 
 fn stage(work: &Path) -> anyhow::Result<DuckDbParquetStage> {

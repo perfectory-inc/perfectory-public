@@ -202,7 +202,10 @@ fn held_decisions(work: &Path, head: Option<i64>) -> anyhow::Result<BTreeSet<Str
         .prepare(&format!(
             "SELECT DISTINCT json_extract_string(evidence_ref, '$.decision_id') FROM {} \
              WHERE evidence_kind = 'steward' AND evidence_ref IS NOT NULL",
-            table_at(LINEAGE_TABLE, head)?
+            table_at(
+                LINEAGE_TABLE,
+                lakehouse_infrastructure::SnapshotPin::head(head)
+            )?
         ))?
         .query_map([], |row| row.get::<_, Option<String>>(0))?
         .collect::<Result<Vec<_>, _>>()?;

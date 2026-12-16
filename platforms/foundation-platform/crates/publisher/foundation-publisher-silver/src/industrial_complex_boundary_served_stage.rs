@@ -68,7 +68,14 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
             .with_context(|| format!("{table} is not pinned: the build reads it"))
     };
     let silver = contract(SILVER)?;
-    let read = with_contract_columns(connection, silver, &table_at(SILVER, pin(SILVER)?)?)?;
+    let read = with_contract_columns(
+        connection,
+        silver,
+        &table_at(
+            SILVER,
+            lakehouse_infrastructure::SnapshotPin::head(pin(SILVER)?),
+        )?,
+    )?;
     // The contract's one rendering of its newest edition: the newest provider file.
     let current = silver
         .newest_edition_sql(&read, SILVER_COLUMNS, "TRUE")
@@ -79,7 +86,13 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
         .current_rows_sql_template()
         .with_context(|| format!("{COMPLEXES} keeps no latest row per key"))?
         .replace(CURRENT_ROWS_COLUMNS, "complex_id, official_complex_code")
-        .replace(CURRENT_ROWS_SOURCE, &table_at(COMPLEXES, pin(COMPLEXES)?)?)
+        .replace(
+            CURRENT_ROWS_SOURCE,
+            &table_at(
+                COMPLEXES,
+                lakehouse_infrastructure::SnapshotPin::head(pin(COMPLEXES)?),
+            )?,
+        )
         .replace(CURRENT_ROWS_FILTER, "TRUE");
     connection
         .execute_batch(&format!(

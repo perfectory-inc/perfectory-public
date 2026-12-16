@@ -152,7 +152,7 @@ fn follow(
             )
         }
         None => {
-            let history = table_at(parent.table_name.as_str(), head)?;
+            let history = table_at(parent.table_name.as_str(), lakehouse_infrastructure::SnapshotPin::head(head))?;
             build_all(connection, latest, &history, &columns, stage_dir(&stage)?)?;
             replace(connection, &target, "", &columns)
         }

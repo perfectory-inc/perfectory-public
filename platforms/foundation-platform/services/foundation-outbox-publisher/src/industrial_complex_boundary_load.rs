@@ -72,7 +72,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         &work,
         &LakehouseRead::from_env()?,
     )?);
-    let complexes = table_at(COMPLEXES, pinned(&catalog, COMPLEXES).await?)?;
+    let complexes = table_at(
+        COMPLEXES,
+        lakehouse_infrastructure::SnapshotPin::head(pinned(&catalog, COMPLEXES).await?),
+    )?;
     // The collected ZIPs are only read: the read-only pair (root ADR-0152). A few MB each.
     let storage = R2ObjectStorage::from_config(
         R2ObjectStorageConfig::lakehouse_reader_from_env()

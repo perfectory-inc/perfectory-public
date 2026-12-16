@@ -25,6 +25,8 @@ COPY config/environment-variable-naming.contract.json /workspace/config/environm
 COPY infra/lakehouse/contracts/hub-lane-family-*.v1.json /workspace/infra/lakehouse/contracts/
 # What a PNU is: foundation-shared-kernel compiles it in (SSOT item 3).
 COPY infra/lakehouse/contracts/pnu.contract.json /workspace/infra/lakehouse/contracts/pnu.contract.json
+# lakehouse-infrastructure snapshot_pin.rs compiles in the reader tags (SSOT program item 11).
+COPY infra/lakehouse/contracts/lakehouse-maintenance.contract.json /workspace/infra/lakehouse/contracts/lakehouse-maintenance.contract.json
 RUN --mount=type=secret,id=sccache --mount=type=bind,from=sccache,target=/opt/sccache \
     if [ -s /run/secrets/sccache ]; then . /run/secrets/sccache; "$RUSTC_WRAPPER" --start-server || unset RUSTC_WRAPPER; fi \
     && cargo build --locked --release -p foundation-api --bin foundation-api --bin foundation-migrate \

@@ -465,7 +465,7 @@ pub(crate) fn diff(
                     commit.versions,
                     &foundation_publisher_silver::duckdb_parquet_stage::table_at(
                         commit.table,
-                        head,
+                        lakehouse_infrastructure::SnapshotPin::head(head),
                     )?,
                 )?,
                 &commit.content_columns,

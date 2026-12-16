@@ -65,7 +65,7 @@ def sound_contract() -> dict:
         "snapshot_expiry": {"retain_days": 7, "retain_last": 1,
                             "month_end_tag": {"name_format": "monthly-%Y-%m", "keep_months": 12},
                             "year_end_tag": {"name_format": "yearly-%Y"},
-                            "reader_pins": {"tags": {}, "readers": []}},
+                            "reader_pins": {"tags": {}}},
         "orphan_cleanup": {"safety_days": 3},
         "scheduled": {"deadline_minutes": 140, "skip": ["orphan_cleanup"],
                       "spark": {"master": "local[8,8]", "driver_memory": "16g"}},
@@ -371,15 +371,6 @@ class ReaderPinTest(unittest.TestCase):
             validate_maintenance_contract(contract)
         contract["snapshot_expiry"]["reader_pins"]["tags"] = {
             "x": {"made_by": "a", "released_by": "b", "reader": "c", "walks_main_back_to_it": True}}
-        with self.assertRaises(ValueError):
-            validate_maintenance_contract(contract)
-
-    def test_a_reader_is_kept_by_a_declared_pin_or_says_why_not(self) -> None:
-        contract = sound_contract()
-        contract["snapshot_expiry"]["reader_pins"]["readers"] = [{"path": "p", "reads": 1, "kept_by": "nope", "reason": "r"}]
-        with self.assertRaises(ValueError):
-            validate_maintenance_contract(contract)
-        contract["snapshot_expiry"]["reader_pins"]["readers"] = [{"path": "p", "reads": 1, "kept_by": None, "reason": ""}]
         with self.assertRaises(ValueError):
             validate_maintenance_contract(contract)
 

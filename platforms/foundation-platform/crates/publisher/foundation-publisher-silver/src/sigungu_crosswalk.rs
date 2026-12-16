@@ -307,7 +307,13 @@ impl CrosswalkPins {
         })?;
         let mut rows: Vec<Map<String, Value>> = Vec::new();
         stage.each_json_row(
-            &scan_shaped_select(&SILVER_SIGUNGU_CROSSWALK, &table_at(CROSSWALK_TABLE, head)?)?,
+            &scan_shaped_select(
+                &SILVER_SIGUNGU_CROSSWALK,
+                &table_at(
+                    CROSSWALK_TABLE,
+                    lakehouse_infrastructure::SnapshotPin::head(head),
+                )?,
+            )?,
             |row| {
                 rows.push(serde_json::from_str(&row)?);
                 Ok(())
@@ -316,7 +322,10 @@ impl CrosswalkPins {
         let newest = match self.snapshot {
             Some(head) => crate::legal_dong_pairing_stage::newest_snapshot(
                 stage,
-                &table_at(SNAPSHOT_TABLE, head)?,
+                &table_at(
+                    SNAPSHOT_TABLE,
+                    lakehouse_infrastructure::SnapshotPin::head(head),
+                )?,
             )?,
             None => None,
         };

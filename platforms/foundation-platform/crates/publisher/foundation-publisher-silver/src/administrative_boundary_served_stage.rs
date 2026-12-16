@@ -66,11 +66,21 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
     };
     let silver = contract(SILVER)?;
     // The contract's one rendering of its newest edition: the newest round.
-    let read = with_contract_columns(connection, silver, &table_at(SILVER, pin(SILVER)?)?)?;
+    let read = with_contract_columns(
+        connection,
+        silver,
+        &table_at(
+            SILVER,
+            lakehouse_infrastructure::SnapshotPin::head(pin(SILVER)?),
+        )?,
+    )?;
     let current = silver
         .newest_edition_sql(&read, SILVER_COLUMNS, "TRUE")
         .with_context(|| format!("{SILVER} appends no editions read newest first"))?;
-    let codes = table_at(CODE_LIST_TABLE, pin(CODE_LIST_TABLE)?)?;
+    let codes = table_at(
+        CODE_LIST_TABLE,
+        lakehouse_infrastructure::SnapshotPin::head(pin(CODE_LIST_TABLE)?),
+    )?;
     connection
         .execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE admin_source AS \

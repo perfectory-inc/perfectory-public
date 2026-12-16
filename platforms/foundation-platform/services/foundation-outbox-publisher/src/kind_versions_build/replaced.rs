@@ -74,7 +74,13 @@ fn replaced_value(
         "{replaced} is not a plain table name"
     );
     let duck = DuckDbParquetStage::open_reading_lakehouse(work, &LakehouseRead::from_env()?)?;
-    let rows = foundation_publisher_silver::duckdb_parquet_stage::table_at(replaced, build)?;
+    let rows = foundation_publisher_silver::duckdb_parquet_stage::table_at(
+        replaced,
+        lakehouse_infrastructure::SnapshotPin::tagged(
+            build,
+            lakehouse_infrastructure::reader_tag!("foundation-gold-build"),
+        ),
+    )?;
     Ok(duck
         .connection()
         .query_row(&select.replace("@rows@", &rows), [], |row| row.get(0))?)

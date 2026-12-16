@@ -169,7 +169,10 @@ pub fn sido_of_edition(
         .prepare(&format!(
             "SELECT DISTINCT substr(pnu, 1, 2) FROM {} \
              WHERE source_snapshot_id = '{snapshot_id}' AND pnu IS NOT NULL",
-            crate::duckdb_parquet_stage::table_at(BOUNDARIES_TABLE, pins.boundaries)?
+            crate::duckdb_parquet_stage::table_at(
+                BOUNDARIES_TABLE,
+                lakehouse_infrastructure::SnapshotPin::head(pins.boundaries)
+            )?
         ))?
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<BTreeSet<_>, _>>()
@@ -191,7 +194,10 @@ pub fn superseded_since(
     let sql = format!(
         "SELECT max(recorded_at_utc) FROM {} \
          WHERE kind = 'supersession' AND {}",
-        crate::duckdb_parquet_stage::table_at(CODE_CHANGE_TABLE, pins.code_changes)?,
+        crate::duckdb_parquet_stage::table_at(
+            CODE_CHANGE_TABLE,
+            lakehouse_infrastructure::SnapshotPin::head(pins.code_changes)
+        )?,
         in_sido("old_code", from_sido)?
     );
     newest(stage, &sql, "recorded_at_utc")
@@ -224,7 +230,10 @@ pub fn number_changes_since(
         "SELECT max(ingested_at_utc) FROM {} \
          WHERE NOT is_dong_level AND coalesce(quarantine_reason, '') = '' \
          {since}AND changed_on < DATE '{}' AND {}",
-        crate::duckdb_parquet_stage::table_at(NUMBER_CHANGE_TABLE, pins.number_changes)?,
+        crate::duckdb_parquet_stage::table_at(
+            NUMBER_CHANGE_TABLE,
+            lakehouse_infrastructure::SnapshotPin::head(pins.number_changes)
+        )?,
         group.to_date,
         in_sido("old_pnu", &group.from_sido)?
     );
@@ -257,7 +266,7 @@ pub fn relations_since(
     };
     let sql = format!(
         "SELECT max(ingested_at_utc) FROM {} WHERE moved_at IS NOT NULL {since}AND moved_at < '{}' AND {}",
-        crate::duckdb_parquet_stage::table_at(RELATION_TABLE, pins.relations)?,
+        crate::duckdb_parquet_stage::table_at(RELATION_TABLE, lakehouse_infrastructure::SnapshotPin::head(pins.relations))?,
         group.to_date,
         in_sido("pnu", &all_sido)?
     );
@@ -298,11 +307,19 @@ pub fn methods_reaching(
     let relations = crate::duckdb_parquet_stage::with_contract_columns(
         connection,
         &lakehouse_domain::SILVER_LAND_TRANSFER_RELATION,
-        &crate::duckdb_parquet_stage::table_at(RELATION_TABLE, pins.relations)?,
+        &crate::duckdb_parquet_stage::table_at(
+            RELATION_TABLE,
+            lakehouse_infrastructure::SnapshotPin::head(pins.relations),
+        )?,
     )?;
-    let code_changes = crate::duckdb_parquet_stage::table_at(CODE_CHANGE_TABLE, pins.code_changes)?;
-    let number_changes =
-        crate::duckdb_parquet_stage::table_at(NUMBER_CHANGE_TABLE, pins.number_changes)?;
+    let code_changes = crate::duckdb_parquet_stage::table_at(
+        CODE_CHANGE_TABLE,
+        lakehouse_infrastructure::SnapshotPin::head(pins.code_changes),
+    )?;
+    let number_changes = crate::duckdb_parquet_stage::table_at(
+        NUMBER_CHANGE_TABLE,
+        lakehouse_infrastructure::SnapshotPin::head(pins.number_changes),
+    )?;
     methods_reaching_in(
         connection,
         MethodSources {
