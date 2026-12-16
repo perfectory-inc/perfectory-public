@@ -65,8 +65,7 @@ use crate::{
     gold_versions_commit::{
         self as versions, Commit, Diff, Digests, AS_OF_PROPERTY, CODE_VERSION_PROPERTY,
         CURRENT_RECORDS_PROPERTY, FINGERPRINT_PROPERTY, KEYS_CHANGED_PROPERTY,
-        RECORDED_EXPLANATION_PROPERTY, SERVED_EDITION_PROPERTY, SOURCE_SNAPSHOTS_PROPERTY,
-        VERSION_SEQ_PROPERTY,
+        SERVED_EDITION_PROPERTY, SOURCE_SNAPSHOTS_PROPERTY, VERSION_SEQ_PROPERTY,
     },
     gold_versions_support::{
         contract, judge, max_row_loss_fraction_of, served_edition, write_summary, Verdict,
@@ -872,9 +871,6 @@ async fn run_by_sido(
             versions::PARTITION_STATE_PROPERTY.to_owned(),
             states.property()?,
         );
-        if let Some(why) = &explained {
-            properties.insert(RECORDED_EXPLANATION_PROPERTY.to_owned(), why.clone());
-        }
         let batch = format!("{run}-{sido}-{wanted}");
         let at = Instant::now();
         let read_head = std::mem::replace(&mut commit.head, append_head);
@@ -1072,9 +1068,6 @@ async fn run_by_sido(
         versions::BUILD_SCOPE_PROPERTY.to_owned(),
         versions::build_scope(every_pnu).to_owned(),
     );
-    if let Some(why) = &recorded_explanation {
-        properties.insert(RECORDED_EXPLANATION_PROPERTY.to_owned(), why.clone());
-    }
     if let Some(as_of) = &as_of {
         properties.insert(AS_OF_PROPERTY.to_owned(), as_of.clone());
     }

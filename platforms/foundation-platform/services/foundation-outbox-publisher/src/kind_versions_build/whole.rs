@@ -21,7 +21,7 @@ use super::{
     content_columns, plan, whole_table_bounds, KindBuild, Plan,
 };
 use crate::{
-    gold_versions_commit::{self as versions, Commit, RECORDED_EXPLANATION_PROPERTY},
+    gold_versions_commit::{self as versions, Commit},
     gold_versions_support::{contract, max_row_loss_fraction_of, write_summary},
 };
 use foundation_shared_kernel::settings;
@@ -159,16 +159,13 @@ pub(super) async fn run(
         code_version: code.clone(),
         served_edition: String::new(),
     };
-    let mut properties = super::commit_properties(
+    let properties = super::commit_properties(
         &commit,
         (fingerprint, current_records),
         &built_from,
         diff.keys(),
         None,
     )?;
-    if let Some(why) = &recorded_explanation {
-        properties.insert(RECORDED_EXPLANATION_PROPERTY.to_owned(), why.clone());
-    }
     let snapshot =
         versions::append(&committer, &catalog, &commit, &files, &run, properties).await?;
     drop(duck);

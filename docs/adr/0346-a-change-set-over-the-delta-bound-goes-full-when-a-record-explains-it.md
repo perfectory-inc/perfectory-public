@@ -91,3 +91,18 @@ ADR-0099 §5 가 말한 "지문 정의 표류"(계보가 지문에 들어감)다
 개정 메모(2026-11-20): 받아들이는 기록에 `recorded_explanation` 이 더해졌다. 행 판 표의 커밋이 생산자가 확인한 이유를
 `foundation.recorded-explanation` 에 적은 것이다. 지금은 주변 Gold 의 상가만 커밋뿐이다
 ([ADR-0596](./0596-the-nearby-gold-records-a-store-only-commit-and-the-bake-bakes-it-full-until-nearby-moves-to-the-platform-gis.md)).
+
+## Addendum 2026-12-16: one rule in place of the list (SSOT item 22, W129)
+
+The hand-kept list `over_max_delta_fraction.explained_by` is deleted. A Gold's rows follow from three things every
+commit of a table of appended row versions records or the bake states: the code version, the bake's document schema
+revision and the input snapshots (`foundation.source-iceberg-snapshots`). A change set over the bound goes full exactly
+when one of the three moved between the two commits; `export-gold-versions-change-set` names which. All three the
+same and the rows changed is drift, refused (ADR-0099 §5).
+
+- Why: `gold.parcel_public_auction` was refused five times on 2026-12-16 (1,659 of 3,569 keys) after all nine onbid
+  Silver inputs moved, because "the inputs moved" was not on the list.
+- Deleted with it: `foundation.recorded-explanation` (ADR-0596) and its "the rest fits the bound" arithmetic. Its
+  producer wrote it only when exactly the inputs it names had moved (`kind_versions_build::checks::explaining`), so
+  the input rule covers every such commit. The versions build keeps its own explanation for its own bounds.
+- The host Spark delta job (`by_pnu_panel_delta.py`) no longer reads the contract; it leaves with the host.
