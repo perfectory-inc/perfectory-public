@@ -148,12 +148,17 @@ fn validate(directory: &Path, parcel_head: i64) -> anyhow::Result<serde_json::Va
     std::fs::write(&written, format!("{summary}\n"))
         .with_context(|| format!("cannot write {}", written.display()))?;
     let python = directory.join(PYTHON_VALIDATE_FILE);
-    let differences = if python.exists() {
-        Some(summary_differences(&read(&python)?, &summary))
+    let python = if python.exists() {
+        Some(read(&python)?)
     } else {
         None
     };
+    let differences = python
+        .as_ref()
+        .map(|python| summary_differences(python, &summary));
     let shadow = json!({"sido": sido, "differences": differences,
+                        "python_pairs": python.as_ref().map(|python| python["pairs"].clone()),
+                        "rust_pairs": summary["pairs"],
                         "would_append": summary["would_append"].as_array().map_or(0, Vec::len)});
     let path = directory.join(SHADOW_FILE);
     std::fs::write(&path, format!("{shadow}\n"))

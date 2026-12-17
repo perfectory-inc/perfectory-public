@@ -127,17 +127,17 @@ pub fn validate_run(
 /// The summary keys only one engine writes, or that differ by the run (its id, the time).
 const UNCOMPARED: [&str; 5] = ["job", "status", "reads", "run_id", "rules_version"];
 
-/// Where two validating runs' summaries differ: one line per key, `would_append` compared as a set
-/// of rows (each engine orders its own). Empty when they agree.
+/// Where two validating runs' summaries differ: one line per key. Empty when they agree.
+///
+/// `would_append` is compared as a set of rows (each engine orders its own), and its line names
+/// only the rows one engine alone would append.
 #[must_use]
 pub fn summary_differences(python: &Value, rust: &Value) -> Vec<String> {
-    let rows = |summary: &Value| {
-        let mut rows = summary["would_append"]
+    let rows = |summary: &Value| -> BTreeSet<String> {
+        summary["would_append"]
             .as_array()
-            .map(|rows| rows.iter().map(Value::to_string).collect::<Vec<_>>())
-            .unwrap_or_default();
-        rows.sort();
-        rows
+            .map(|rows| rows.iter().map(Value::to_string).collect())
+            .unwrap_or_default()
     };
     let keys: BTreeSet<&String> = [python, rust]
         .iter()
@@ -147,11 +147,23 @@ pub fn summary_differences(python: &Value, rust: &Value) -> Vec<String> {
         .collect();
     keys.into_iter()
         .filter_map(|key| {
-            let (left, right) = if key == "would_append" {
-                (json!(rows(python)), json!(rows(rust)))
-            } else {
-                (python[key].clone(), rust[key].clone())
-            };
+            if key == "would_append" {
+                let (left, right) = (rows(python), rows(rust));
+                let only = |one: &BTreeSet<String>, other: &BTreeSet<String>| {
+                    one.difference(other)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                return (left != right).then(|| {
+                    format!(
+                        "{key}: python only [{}] rust only [{}]",
+                        only(&left, &right),
+                        only(&right, &left)
+                    )
+                });
+            }
+            let (left, right) = (&python[key], &rust[key]);
             (left != right).then(|| format!("{key}: python {left} rust {right}"))
         })
         .collect()

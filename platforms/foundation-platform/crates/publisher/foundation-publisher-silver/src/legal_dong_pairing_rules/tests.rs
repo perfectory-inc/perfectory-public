@@ -726,4 +726,13 @@ fn two_summaries_differ_only_where_their_judgments_do() {
         super::summary_differences(&python, &rust),
         ["awaiting: python null rust 1", "pairs: python 2 rust 3"]
     );
+    // A row one engine alone would append is named, not both lists.
+    rust["pairs"] = 2.into();
+    rust.as_object_mut()
+        .map(|summary| summary.remove("awaiting"));
+    rust["would_append"] = serde_json::json!([{"old_code": "1"}, {"old_code": "3"}]);
+    assert_eq!(
+        super::summary_differences(&python, &rust),
+        [r#"would_append: python only [{"old_code":"2"}] rust only [{"old_code":"3"}]"#]
+    );
 }

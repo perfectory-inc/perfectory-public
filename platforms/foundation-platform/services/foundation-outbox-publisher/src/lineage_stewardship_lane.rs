@@ -36,14 +36,15 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use foundation_publisher_core::{
-    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter, pipes,
+    acceptance_gates, lakehouse_catalog::CatalogSettings,
+    lakehouse_data_commit::LakehouseDataCommitter, pipes,
 };
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
     land_transfer_relation_stage as relation,
     legal_dong_pairing_stage::{
-        at_head, newest_snapshot, stage_crosswalk, APPENDED_FILE, CROSSWALK_TABLE, HISTORY_TABLE,
-        PYTHON_VALIDATE_FILE, SHADOW_FILE, SNAPSHOT_TABLE,
+        at_head, newest_snapshot, stage_crosswalk, APPENDED_FILE, CHANGE_TABLE, CROSSWALK_TABLE,
+        HISTORY_TABLE, PYTHON_VALIDATE_FILE, SHADOW_FILE, SNAPSHOT_TABLE,
     },
 };
 use lakehouse_infrastructure::IcebergRestCatalog;
@@ -61,9 +62,13 @@ const SOURCE_CONTRACT_ENV: &str = "VWORLD_PARCEL_SOURCE_CONTRACT";
 const PAIRING_DIR: &str = foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_DIR;
 const PAIRING_PHASE: &str = foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_PHASE;
 const PAIRING_SIDO: &str = foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_SIDO;
-/// A shadow run's outcome: no word that reads to the end (pipes::PASSING_OUTCOMES), so it
-/// materializes nothing and its tables keep what they last settled.
-const SHADOW_OUTCOME: &str = "shadow";
+/// A shadow run's outcome: it wrote nothing, so its tables keep their data versions; the done check
+/// passes and the comparison is the shadow gate's check, not a failed run.
+const SHADOW_OUTCOME: &str = "skipped";
+/// The check of a shadow run's comparison (WARN: a shadow writes nothing to hold back).
+const SHADOW_GATE: &str = "legal_dong_pairing_shadow_agrees";
+/// The differing keys a shadow's check shows of them all.
+const SHADOW_SAMPLES: usize = 5;
 const FOLD_OUTPUT: &str = foundation_shared_kernel::settings::names::LINEAGE_STEWARD_FOLD_OUTPUT;
 const FOLD_SUMMARY: &str = foundation_shared_kernel::settings::names::LINEAGE_STEWARD_FOLD_SUMMARY;
 const REVIEW_INPUT: &str = foundation_shared_kernel::settings::names::LINEAGE_REVIEW_HANDOFF_INPUT;
@@ -279,8 +284,9 @@ async fn pairing(work: &Path) -> anyhow::Result<()> {
 }
 
 /// A shadow run's second half (SSOT 25): the Rust rules judge the same work folder the Python rules
-/// just judged (`validate`, one 시도's parcels), and the run reports where the two differ. Nothing is
-/// written and no asset is materialized: a run that writes nothing settles nothing.
+/// just judged (`validate`, one 시도's parcels), and the run reports where the two differ as the shadow
+/// gate's check. Nothing is written: the run's tables keep their data versions, and its 시도 tag
+/// settles nothing.
 fn shadow(
     pair: &Path,
     sido: &str,
@@ -310,7 +316,28 @@ fn shadow(
             (SOURCE_CONTRACT_ENV, contract.into()),
         ],
     )?;
-    let summary = json!({"shadow": read_json(&pair.join(SHADOW_FILE))?});
+    let shadow = read_json(&pair.join(SHADOW_FILE))?;
+    let differences = shadow["differences"]
+        .as_array()
+        .context("the shadow has no Python summary to compare")?;
+    let bound = acceptance_gates::threshold(SHADOW_GATE, "differences")?;
+    pipes::gate_verdict(
+        SHADOW_GATE,
+        CHANGE_TABLE.as_str(),
+        bound.admits(differences.len() as f64),
+        [
+            ("sido".to_owned(), json!(sido)),
+            ("python pairs".to_owned(), shadow["python_pairs"].clone()),
+            ("rust pairs".to_owned(), shadow["rust_pairs"].clone()),
+            ("differences".to_owned(), json!(differences.len())),
+            ("bound".to_owned(), json!(bound.to_string())),
+            (
+                "sample".to_owned(),
+                json!(differences.iter().take(SHADOW_SAMPLES).collect::<Vec<_>>()),
+            ),
+        ],
+    )?;
+    let summary = json!({"shadow": shadow});
     println!("lineage-stewardship-summary-json {summary}");
     pipes::outcome(SHADOW_OUTCOME, Some(&summary));
     Ok(())
