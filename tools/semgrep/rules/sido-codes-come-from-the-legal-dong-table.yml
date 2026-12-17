@@ -1,0 +1,38 @@
+# No tracked source writes a 시도 code table by hand (root ADR-0403, ADR-0103 §2).
+#
+# Prevents: on 2026-07-01 광주(29) and 전남(46) merged into 12. The 시도 prefixes the address-to-PNU
+# step read were a hand-written list in a source contract, so for four months every 지번 address there
+# named an abolished code: 4,771 of 4,774 court-auction items and every registered-factory 지번 address
+# in 광주·전남 stayed without a parcel (measured 2026-11-04). A 시도 code comes from the 법정동 code
+# table and its recorded pairs (`address_pnu.sido_prefixes`), which follow every change.
+#
+# The shapes, not a list of codes (the rule must not become the table it forbids): eight or more
+# two-digit codes in a row, each paired with a Hangul literal (`"11": "서울"`, `"서울": "11"`,
+# `("11", "서울")`), or a list named for 시도 of eight or more two-digit literals. Until 2026-12-17 this
+# was scripts/guard/sido-codes-come-from-the-legal-dong-table.py (it counted distinct codes per file).
+rules:
+  - id: sido-codes-come-from-the-legal-dong-table
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      A hand-written 시도 code table goes stale when 시도 merge (광주·전남 → 12, 2026-07-01). Read 시도
+      codes from the 법정동 code table (address_pnu.sido_prefixes, root ADR-0403).
+    paths:
+      include:
+        - "*.py"
+        - "*.rs"
+        - "*.ts"
+        - "*.tsx"
+        - "*.js"
+        - "*.jsx"
+        - "*.mjs"
+        - "*.json"
+        - "*.sql"
+        - "*.sh"
+        - "*.toml"
+        - "*.yaml"
+        - "*.yml"
+    pattern-either:
+      - pattern-regex: '(?:["''][0-9]{2}["'']\s*(?::|=>|,)\s*["''][가-힣]{2,12}["''][\s,()\[\]{}]*){8,}'
+      - pattern-regex: '(?:["''][가-힣]{2,12}["'']\s*(?::|=>)\s*["''][0-9]{2}["''][\s,()\[\]{}]*){8,}'
+      - pattern-regex: '(?i)\w*sido\w*[^\[\n]{0,80}[\[(](?:\s*["''][0-9]{2}["'']\s*,?){8,}'
