@@ -332,6 +332,32 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertTrue(prod_check.RUNS_QUERY.startswith("query "))
         self.assertNotRegex(prod_check.RUNS_QUERY.lower(), r"mutation|subscription")
 
+    def test_asset_checks_reads_one_check_s_evaluations_with_their_metadata(self):
+        sent = []
+        table = sorted(prod_check.collect_lane.lakekeeper_declaration()["tables"])[0]
+
+        def urlopen(request, timeout):
+            sent.append(request)
+            return Answer(json.dumps({"data": {"assetCheckExecutions": [{
+                "runId": "r1", "status": "FAILED", "timestamp": 5.0, "evaluation": {"success": False, "metadataEntries": [
+                    {"label": "duplicated_keys", "intValue": 2}, {"label": "sample", "text": '["k1","k2"]'}]}}]}}).encode())
+
+        code, lines = run(["asset-checks", json.dumps({"table": table, "check": "contract_key_unique"})],
+                          clients={"ecs": Ecs()}, urlopen=urlopen)
+        self.assertEqual(code, 0)
+        [request] = sent
+        payload = json.loads(request.data)
+        self.assertEqual(payload["query"], prod_check.CHECKS_QUERY)
+        self.assertEqual(payload["variables"], {"key": {"path": ["iceberg", *table.split(".", 1)]},
+                                                "check": "contract_key_unique", "limit": 5})
+        self.assertEqual(lines[0], {"run": "r1", "status": "FAILED", "at": 5.0, "passed": False,
+                                    "metadata": {"duplicated_keys": 2, "sample": '["k1","k2"]'}})
+        self.assertTrue(prod_check.CHECKS_QUERY.startswith("query "))
+        self.assertNotRegex(prod_check.CHECKS_QUERY.lower(), r"mutation|subscription")
+        code, _ = run(["asset-checks", json.dumps({"table": "silver.not_declared", "check": "c"})],
+                      clients={"ecs": Ecs()}, urlopen=urlopen)
+        self.assertEqual(code, 2)
+
     def launch(self, args, going=(), holders=1, answer=None, today=(), tagged=True):
         sent = []
 

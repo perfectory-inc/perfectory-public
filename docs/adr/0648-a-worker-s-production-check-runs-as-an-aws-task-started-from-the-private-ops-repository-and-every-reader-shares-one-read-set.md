@@ -123,3 +123,4 @@ R2 Bronze 표본은 로그인이 아니라 `.env.local` 의 만료 없는 R2 읽
 > - `whole`: 전국 한 번이 작은 레인이다. 비용 상한 `max_cost_usd` 와 승인(`approved`: 누가·언제·왜)이 계약에 있어야 실린다. 시도는 받지 않는다.
 > - 남용 막이: whole 레인은 이 길로 하루 한 번까지다(실행 꼬리표 `perfectory-platform/launched-by=launch-run` 으로 센다). 재시도는 없다(`dagster/max_retries=0`). 승인된 비용을 그 크기의 온디맨드 시간 값으로 나눈 시간이 지나면 Dagster 실행 감시가 실패시킨다(`dagster/max_runtime`). 그래서 승인 금액이 실제 상한이다. run worker 의 작은 작업은 셈에 넣지 않는다.
 > - 첫 셋(코디네이터 승인): legal_dong_code_current 첫 채움(0.01 USD), silver_refresh_real_estate_broker_member 1회(약 0.04, 상한 0.08), gongzzang_listing_import 사진(0.05).
+> 덧붙임 2026-12-18 (SSOT 2): `asset-checks` — 선언된 표 하나의 Dagster 자산 검사 하나의 최근 평가(실행·상태·시각·판정·메타데이터, 예: `contract_key_unique` 의 중복 키 표본)를 읽는다(`table`, `check`, `limit` 1-20). 질의 하나뿐이고 아무것도 바꾸지 않는다.
