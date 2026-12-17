@@ -20,3 +20,8 @@ REVOKE INSERT ON TABLE catalog.operator_action FROM foundation_api;
 GRANT INSERT ON TABLE catalog.operator_action TO foundation_staff;
 GRANT USAGE ON SCHEMA catalog TO foundation_operator_requests;
 GRANT SELECT ON TABLE catalog.operator_action TO foundation_operator_requests;
+
+-- The listing service (root ADR-0658 §9, slice 6) connects as its own role: it reads a published listing from the
+-- store and nothing else of the database. The write slice adds the version's INSERT and its outbox event's.
+GRANT USAGE ON SCHEMA listing TO foundation_listing;
+GRANT SELECT ON TABLE listing.listing_version, listing.listing_current TO foundation_listing;

@@ -104,3 +104,14 @@ fn the_contract_takes_a_listing_and_refuses_a_person_a_bad_id_or_a_lease_without
     assert!(!contract.violations(&lease_without_rent).is_empty());
     Ok(())
 }
+
+/// The history table the contract names, which the service's catalog grant follows, is the one the list
+/// reads (`lakehouse_domain::SILVER_LISTING_VERSION`).
+#[test]
+fn the_contracts_history_is_the_table_the_list_reads() -> Result<(), Box<dyn Error>> {
+    assert_eq!(
+        schema()?["x-listing"]["history"],
+        lakehouse_domain::SILVER_LISTING_VERSION.table_name.as_str()
+    );
+    Ok(())
+}

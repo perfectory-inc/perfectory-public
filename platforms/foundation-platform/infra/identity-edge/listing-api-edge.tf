@@ -1,0 +1,74 @@
+# The domain-2 listing API's edge (root ADR-0658 §9; contract listing_api): its tunnel, the tunnel's routes to
+# foundation-listing-api on the task's loopback, the token in the task's secret, and its hostname behind Access, as the
+# data API's (data-api-edge.tf). The listing task (infra/aws listing-api.tf) runs the connector.
+#
+# Until the API edge Worker with the key system (root ADR-0655 decision 6) stands in front of it, only staff reach the
+# hostname: the console's Access policy, so nothing public is served before the key check exists.
+
+locals {
+  listing_api        = local.platform.listing_api
+  listing_api_origin = "http://127.0.0.1:${local.listing_api.service.api_port}"
+  # The routes are the OpenAPI document's (one definition, generated from the service, root ADR-0658 §2): each path's
+  # first segment after /v1/. Every other path is 404.
+  listing_api_routes = distinct([for path in keys(jsondecode(file("${path.module}/../../docs/openapi/listing.v1.json")).paths) : regex("^/v1/([a-z]+)", path)[0]])
+  listing_api_path   = "^/v1/(${join("|", local.listing_api_routes)})([/:].*)?$"
+}
+
+resource "cloudflare_zero_trust_tunnel_cloudflared" "listing_api" {
+  account_id = var.account_id
+  name       = local.listing_api.tunnel
+  config_src = "cloudflare"
+}
+
+resource "cloudflare_zero_trust_tunnel_cloudflared_config" "listing_api" {
+  account_id = var.account_id
+  tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.listing_api.id
+  config = {
+    ingress = [
+      { hostname = local.listing_api.hostname, path = local.listing_api_path, service = local.listing_api_origin },
+      { service = "http_status:404" },
+    ]
+  }
+}
+
+resource "cloudflare_zero_trust_access_application" "listing_api" {
+  account_id                = var.account_id
+  name                      = local.listing_api.tunnel
+  type                      = "self_hosted"
+  domain                    = local.listing_api.hostname
+  destinations              = [{ type = "public", uri = local.listing_api.hostname }]
+  session_duration          = "24h"
+  allowed_idps              = [cloudflare_zero_trust_access_identity_provider.console_zitadel.id]
+  auto_redirect_to_identity = true
+  app_launcher_visible      = false
+  policies                  = [{ id = cloudflare_zero_trust_access_policy.console.id, precedence = 1 }]
+}
+
+# Only once Access guards the hostname does the name resolve to the tunnel.
+resource "cloudflare_dns_record" "listing_api" {
+  zone_id    = data.cloudflare_zone.issuer.zone_id
+  name       = local.listing_api.hostname
+  type       = "CNAME"
+  content    = "${cloudflare_zero_trust_tunnel_cloudflared.listing_api.id}.cfargotunnel.com"
+  proxied    = true
+  ttl        = 1
+  comment    = "Listing API tunnel (root ADR-0658 §9)"
+  depends_on = [cloudflare_zero_trust_access_application.listing_api]
+}
+
+data "cloudflare_zero_trust_tunnel_cloudflared_token" "listing_api" {
+  account_id = var.account_id
+  tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.listing_api.id
+}
+
+# This stack owns the secret and its value, write-only, as the data API tunnel's.
+resource "aws_secretsmanager_secret" "listing_api_tunnel" {
+  name        = local.listing_api.tunnel_secret
+  description = "The listing API task's Cloudflare tunnel token (${local.listing_api.hostname}); written by infra/identity-edge only."
+}
+
+resource "aws_secretsmanager_secret_version" "listing_api_tunnel" {
+  secret_id                = aws_secretsmanager_secret.listing_api_tunnel.id
+  secret_string_wo         = data.cloudflare_zero_trust_tunnel_cloudflared_token.listing_api.token
+  secret_string_wo_version = 1
+}

@@ -106,9 +106,10 @@ class IdentityOnAws(unittest.TestCase):
         tunnel = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_egress_rule.")
                   and "7844" in json.dumps(value)]
         # W130c: the staff task's, too, once it joins the console tunnel at the cutover (test_aws_staff_plane).
-        # The data API task's, which runs its own tunnel (data-api.tf, root ADR-0657 §3).
+        # The data API task's and the listing API task's, each of which runs its own tunnel (data-api.tf, root
+        # ADR-0657 §3; listing-api.tf, root ADR-0658 §9).
         self.assertEqual(tunnel, ["aws_vpc_security_group_egress_rule.data_api_tunnel", "aws_vpc_security_group_egress_rule.identity_tunnel",
-                                  "aws_vpc_security_group_egress_rule.staff_tunnel"])
+                                  "aws_vpc_security_group_egress_rule.listing_api_tunnel", "aws_vpc_security_group_egress_rule.staff_tunnel"])
 
     def test_the_service_never_carries_the_first_password_or_the_admin_token(self) -> None:
         self.assertNotIn("aws_ecs_task_definition.identity", reaching("aws_secretsmanager_secret.identity_owner"))

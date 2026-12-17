@@ -1424,7 +1424,7 @@ class TheEdgeRoles(unittest.TestCase):
         secret = statements["KeepTheTunnelSecrets"]
         self.assertEqual(secret["resources"],
                          [f"arn:aws:secretsmanager:${{local.region}}:${{local.account}}:secret:${{local.contract.{plane}.tunnel_secret}}-*"
-                          for plane in ("identity", "staff", "data_api")])
+                          for plane in ("identity", "staff", "data_api", "listing_api")])
         self.assertNotIn("secretsmanager:GetSecretValue", secret["actions"])
         self.assertTrue(all(action.startswith("secretsmanager:") and "*" not in action for action in secret["actions"]))
         # W135: the source slots the Workers deploy mints, made and put, never read back (the ceiling's NoWorkloadData).

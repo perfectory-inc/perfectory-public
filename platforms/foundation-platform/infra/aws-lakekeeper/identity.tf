@@ -43,7 +43,7 @@ locals {
   # declaration names with no role here fails the plan, so no principal is made that nothing can use.
   services = try(local.declared.services, {})
   service_execution_roles = {
-    (local.platform.data_api.catalog_principal) = local.platform.data_api.task.execution_role
+    for service in [local.platform.data_api, local.platform.listing_api] : service.catalog_principal => service.task.execution_role
   }
   service_principals = { for name in keys(local.services) : name => {
     declared             = true
