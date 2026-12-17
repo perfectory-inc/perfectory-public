@@ -36,6 +36,15 @@ test_external_copy_from_is_refused if refused([from(pinned), copy_from("ghcr.io/
 
 test_external_mount_from_is_refused if refused([from(pinned), run_mount("alpine:3")])
 
+test_copy_from_after_another_flag_is_refused if {
+	refused([from(pinned), {"Cmd": "copy", "Flags": ["--link", "--from=ghcr.io/example/tool:1"], "Value": ["/a", "/b"]}])
+}
+
+test_second_run_mount_from_is_refused if {
+	mounts := ["--mount=type=cache,target=/cache", "--mount=type=bind,from=alpine:3,target=/tool"]
+	refused([from(pinned), {"Cmd": "run", "Flags": mounts, "Value": ["true"]}])
+}
+
 test_pinned_external_copy_from_is_accepted if accepted([from(pinned), copy_from(pinned)])
 
 test_mutable_syntax_frontend_is_refused if {

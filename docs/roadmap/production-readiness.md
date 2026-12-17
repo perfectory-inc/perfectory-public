@@ -149,6 +149,7 @@ last_reviewed: 2026-11-07
 | 저장소 비공개 전환 | 개발 먼저, 비공개면 CI 비용 발생(10-03) | 사장이 다시 꺼낼 때 — 새 ADR 로 | 결정 기록 없음 |
 | 열쇠 오프사이트 보관(Zitadel masterkey·백업 키) | 사장 "나중에"(10-12) | 실사용자 오픈 전, 직원 추가, 서버 이전 | 결정 기록 없음 |
 | 크기 상한 건물 묶음(256 KiB 넘는 동 분할) | Workers Paid 라 실트래픽 근거를 기다림(10-06) | 큰 동에서 p95/p99 문제가 보일 때 | 결정 기록 없음 |
+| 비밀 스캔 Gitleaks → Betterleaks 교체(교체는 확정) | Gitleaks 는 기능 완료·보안 패치만, 작성자가 Betterleaks(MIT)로 옮김. 그러나 v2 는 설정·플래그가 호환되지 않고 v2.0.0 이 2026-12-15 에 나옴(코디네이터 12-18) | v2.0.x 에 1주 넘게 새 패치가 없을 때, 늦어도 2027-01 첫 주. 한 번에: allowlist 7개 → prefilter/filter, .gitleaksignore 지문 5개를 비밀 SHA-256 으로 재계산, staged 는 `git diff --cached` 를 `stdin --git-diff` 로, `-v`(검증 = 제공자로 전송) 금지, `--config`·`--ignore-file` 명시, JSON 리포트 소비자 확인, technology-versions 핀, lefthook·CI 둘 다, 공짱 문서 언급은 스레드 4 에 | upstream docs/v2_migration.md |
 
 ### 8. 하이엔드 정리 (사장 지시 2026-11-04)
 

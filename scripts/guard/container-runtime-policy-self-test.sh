@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Synthetic negative fixtures prove that mutable container images and
-# externally published development ports cannot bypass the repository policy.
+# What the Compose and Dockerfile policies judge is their Rego unit tests (tools/conftest/compose/*_test.rego),
+# run first. This file keeps what Rego cannot see: the engine's normalization (anchors, quoting, includes, env
+# files), which files are read as Compose or Dockerfile, the `# syntax=` frontend the checker reads, the contract
+# image projection, and the shell's docker build/run/pull lines with what CI reaches.
 set -euo pipefail
 # Fixtures below are disposable repositories. A hook runs with GIT_DIR pointing
 # at the real checkout, which would redirect their commits into it; sourcing the
@@ -167,15 +169,6 @@ sed -i 's#scripts/tiles/run.sh#scripts/tiles/not-an-owner.sh#' \
   "$false_owner/scripts/tiles/compose.yaml"
 expect_rejected contract-compose-image-with-false-owner "$false_owner"
 
-mutable_compose="$test_root/mutable-compose"
-make_repo "$mutable_compose"
-cat >"$mutable_compose/compose.yml" <<'YAML'
-services:
-  database:
-    image: example/database:latest
-YAML
-expect_rejected mutable-compose-image "$mutable_compose"
-
 mutable_dockerfile="$test_root/mutable-dockerfile"
 make_repo "$mutable_dockerfile"
 printf '%s\n' 'FROM example/runtime:latest' >"$mutable_dockerfile/Dockerfile"
@@ -222,38 +215,6 @@ expect_rejected ci-workflow-run-implicit-pull "$ci_fetch"
 workflow 'echo the script is no longer reached'
 proof "docker run --rm $pinned true"
 expect_accepted unreached-run-keeps-implicit-pull "$ci_fetch"
-
-wildcard_port="$test_root/wildcard-port"
-make_repo "$wildcard_port"
-cat >"$wildcard_port/docker-compose.yml" <<'YAML'
-services:
-  application:
-    image: synthetic-application:local
-    ports:
-      - "18080:8080"
-YAML
-expect_rejected wildcard-compose-port "$wildcard_port"
-
-unsafe_default="$test_root/unsafe-default"
-make_repo "$unsafe_default"
-cat >"$unsafe_default/example.compose.yaml" <<'YAML'
-services:
-  application:
-    image: synthetic-application:local
-    ports: ["${SYNTHETIC_BIND_ADDR:-0.0.0.0}:18080:8080"]
-YAML
-expect_rejected non-loopback-compose-default "$unsafe_default"
-
-literal_secret="$test_root/literal-secret"
-make_repo "$literal_secret"
-cat >"$literal_secret/compose.yml" <<'YAML'
-services:
-  application:
-    image: synthetic-application:local
-    environment:
-      APPLICATION_PASSWORD: known-development-password
-YAML
-expect_rejected literal-compose-secret "$literal_secret"
 
 quoted_keys="$test_root/quoted-keys"
 make_repo "$quoted_keys"
@@ -322,28 +283,6 @@ services: {application: {image: example/application:latest}}
 YAML
 expect_rejected compose-flow-mapping "$flow_mapping"
 
-remote_include="$test_root/remote-include"
-make_repo "$remote_include"
-cat >"$remote_include/compose.yml" <<'YAML'
-include:
-  - https://github.com/example/stack.git#main:compose.yml
-services:
-  application:
-    image: synthetic-application:local
-YAML
-expect_rejected remote-compose-include "$remote_include"
-
-list_secret="$test_root/list-secret"
-make_repo "$list_secret"
-cat >"$list_secret/compose.yml" <<'YAML'
-services:
-  application:
-    image: synthetic-application:local
-    environment:
-      - POSTGRES_PASSWORD=postgres
-YAML
-expect_rejected literal-compose-secret-in-list-form "$list_secret"
-
 # Env files are never read (`--no-env-resolution`): a local secret file cannot fail the guard,
 # and cannot reach the normalized model either.
 env_file="$test_root/env-file"
@@ -360,27 +299,6 @@ printf 'POSTGRES_PASSWORD=synthetic
 ' >"$env_file/application.env"
 expect_accepted compose-env-file-is-not-read "$env_file"
 
-host_network="$test_root/host-network"
-make_repo "$host_network"
-cat >"$host_network/compose.yml" <<'YAML'
-services:
-  application:
-    image: synthetic-application:local
-    network_mode: host
-YAML
-expect_rejected compose-host-network "$host_network"
-
-remote_build="$test_root/remote-build"
-make_repo "$remote_build"
-cat >"$remote_build/compose.yml" <<'YAML'
-services:
-  application:
-    image: synthetic-application:local
-    build:
-      context: https://example.invalid/source.git
-YAML
-expect_rejected remote-compose-build-context "$remote_build"
-
 compose_include="$test_root/compose-include"
 make_repo "$compose_include"
 cat >"$compose_include/compose.yml" <<'YAML'
@@ -393,24 +311,6 @@ YAML
 printf '%s\n' 'services:' '  hidden:' '    image: example/hidden:latest' >"$compose_include/hidden-services.yml"
 expect_rejected compose-include-bypass "$compose_include"
 
-dynamic_namespace="$test_root/dynamic-namespace"
-make_repo "$dynamic_namespace"
-cat >"$dynamic_namespace/compose.yml" <<'YAML'
-services:
-  application:
-    image: synthetic-application:local
-    network_mode: ${SYNTHETIC_NETWORK_MODE:-bridge}
-YAML
-expect_rejected dynamic-compose-network-mode "$dynamic_namespace"
-
-copy_from="$test_root/copy-from"
-make_repo "$copy_from"
-cat >"$copy_from/Dockerfile" <<'DOCKERFILE'
-FROM example/runtime:1.2.3@sha256:5555555555555555555555555555555555555555555555555555555555555555
-COPY --from=example/tool:latest /tool /tool
-DOCKERFILE
-expect_rejected mutable-dockerfile-copy-from "$copy_from"
-
 syntax_frontend="$test_root/syntax-frontend"
 make_repo "$syntax_frontend"
 cat >"$syntax_frontend/Dockerfile" <<'DOCKERFILE'
@@ -418,22 +318,6 @@ cat >"$syntax_frontend/Dockerfile" <<'DOCKERFILE'
 FROM example/runtime:1.2.3@sha256:5555555555555555555555555555555555555555555555555555555555555555
 DOCKERFILE
 expect_rejected mutable-dockerfile-syntax-frontend "$syntax_frontend"
-
-copy_from_later_flag="$test_root/copy-from-later-flag"
-make_repo "$copy_from_later_flag"
-cat >"$copy_from_later_flag/Dockerfile" <<'DOCKERFILE'
-FROM example/runtime:1.2.3@sha256:5555555555555555555555555555555555555555555555555555555555555555
-COPY --link --from=example/tool:latest /tool /tool
-DOCKERFILE
-expect_rejected mutable-copy-from-after-another-flag "$copy_from_later_flag"
-
-run_mount="$test_root/run-mount"
-make_repo "$run_mount"
-cat >"$run_mount/Dockerfile" <<'DOCKERFILE'
-FROM example/runtime:1.2.3@sha256:5555555555555555555555555555555555555555555555555555555555555555
-RUN --mount=type=cache,target=/cache --mount=type=bind,from=example/tool:latest,target=/tool true
-DOCKERFILE
-expect_rejected mutable-second-run-mount-from "$run_mount"
 
 arbitrary_compose_name="$test_root/arbitrary-compose-name"
 make_repo "$arbitrary_compose_name"
@@ -448,27 +332,6 @@ remote_docker_build="$test_root/remote-docker-build"
 make_repo "$remote_docker_build"
 printf '%s\n' '#!/usr/bin/env bash' 'docker build https://example.invalid/source.git' >"$remote_docker_build/build.sh"
 expect_rejected remote-docker-build-context "$remote_docker_build"
-
-privileged_service="$test_root/privileged-service"
-make_repo "$privileged_service"
-cat >"$privileged_service/compose.yml" <<'YAML'
-services:
-  application:
-    image: synthetic-application:local
-    privileged: true
-YAML
-expect_rejected privileged-compose-service "$privileged_service"
-
-docker_socket="$test_root/docker-socket"
-make_repo "$docker_socket"
-cat >"$docker_socket/compose.yml" <<'YAML'
-services:
-  application:
-    image: synthetic-application:local
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-YAML
-expect_rejected compose-docker-socket-mount "$docker_socket"
 
 image_pull_alias="$test_root/image-pull-alias"
 make_repo "$image_pull_alias"
