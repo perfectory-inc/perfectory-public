@@ -904,9 +904,7 @@
       {
         "name": "env-names-are-declared",
         "paths": [
-          "platforms/foundation-platform/**/*.rs",
-          "platforms/foundation-platform/**/*.py",
-          "platforms/foundation-platform/config/environment-variable-naming.contract.json",
+          "platforms/foundation-platform/**",
           "scripts/guard/env-names-are-declared*"
         ]
       },
