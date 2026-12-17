@@ -3422,7 +3422,9 @@
     "catalog_principal": "listing-api",
     "reads": {
       "config/listing.contract.json": [
-        "x-listing.history"
+        "x-listing.history",
+        "x-listing.place_registry",
+        "x-listing.place_boundaries"
       ]
     },
     "tunnel": "perfectory-listing-api",

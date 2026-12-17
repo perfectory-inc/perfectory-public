@@ -51,7 +51,7 @@ macro_rules! shaped {
     };
 }
 
-pub use copy::{ListingCopy, Page};
+pub use copy::{Listed, ListingCopy, Page};
 
 /// What the public sees of the listings in `versions` (root ADR-0658 §4).
 ///
@@ -232,6 +232,49 @@ pub struct ListParams {
     /// The filter's language: `cql2-json`, the only one.
     #[serde(rename = "filter-lang")]
     pub filter_lang: Option<String>,
+    /// Only the listings whose point is in this box: `west,south,east,north` (EPSG:4326).
+    pub bbox: Option<String>,
+    /// The answer's form: `json` (the default, a `ListingPage`) or `geojson` (a feature collection
+    /// for the map).
+    pub f: Option<String>,
+}
+
+/// `west,south,east,north`, west not east of east and south not north of north.
+fn bbox(text: &str) -> Result<[f64; 4], &'static str> {
+    const WHAT: &str = "bbox is west,south,east,north in degrees";
+    let values = text
+        .split(',')
+        .map(|value| value.trim().parse::<f64>().map_err(|_| WHAT))
+        .collect::<Result<Vec<_>, _>>()?;
+    match values.as_slice() {
+        [west, south, east, north] if west <= east && south <= north => {
+            Ok([*west, *south, *east, *north])
+        }
+        _ => Err(WHAT),
+    }
+}
+
+/// A page as a GeoJSON feature collection: each listing a feature at its point (none when it has
+/// none), its document the feature's properties.
+fn feature_collection(listings: &[Arc<Listed>], number_matched: u64, next: &Value) -> Value {
+    let features: Vec<Value> = listings
+        .iter()
+        .map(|listed| {
+            json!({
+                "type": "Feature",
+                "id": listed.document["listing_id"],
+                "geometry": listed.point.map(|point| json!({ "type": "Point", "coordinates": point })),
+                "properties": listed.document,
+            })
+        })
+        .collect();
+    json!({
+        "type": "FeatureCollection",
+        "features": features,
+        "numberMatched": number_matched,
+        "numberReturned": listings.len(),
+        "next": next,
+    })
 }
 
 /// `GET /v1/listings`: the published listings, newest id first, in pages (root ADR-0658 §1, slice 5).
@@ -250,6 +293,15 @@ async fn listings(State(state): State<AppState>, Query(params): Query<ListParams
         Ok(filter) => filter,
         Err(why) => return (StatusCode::BAD_REQUEST, why).into_response(),
     };
+    let bbox = match params.bbox.as_deref().map(bbox).transpose() {
+        Ok(bbox) => bbox,
+        Err(why) => return (StatusCode::BAD_REQUEST, why).into_response(),
+    };
+    let geojson = match params.f.as_deref() {
+        None | Some("json") => false,
+        Some("geojson") => true,
+        Some(_) => return (StatusCode::BAD_REQUEST, "f is json or geojson").into_response(),
+    };
     let Some(copy) = state.copy else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
@@ -258,6 +310,7 @@ async fn listings(State(state): State<AppState>, Query(params): Query<ListParams
             params.after.map(|id| id.to_string()).as_deref(),
             limit,
             filter.as_ref(),
+            bbox,
         )
         .await
     {
@@ -265,10 +318,19 @@ async fn listings(State(state): State<AppState>, Query(params): Query<ListParams
             listings,
             number_matched,
         }) => {
-            let next = (listings.len() == limit as usize)
-                .then(|| listings.last().map(|last| last["listing_id"].clone()))
-                .flatten();
-            Json(json!({ "listings": listings, "number_matched": number_matched, "next": next }))
+            let next = listings
+                .last()
+                .filter(|_| listings.len() == limit as usize)
+                .map_or(Value::Null, |last| last.document["listing_id"].clone());
+            if geojson {
+                return (
+                    [(axum::http::header::CONTENT_TYPE, "application/geo+json")],
+                    Json(feature_collection(&listings, number_matched, &next)),
+                )
+                    .into_response();
+            }
+            let documents: Vec<&Value> = listings.iter().map(|listed| &listed.document).collect();
+            Json(json!({ "listings": documents, "number_matched": number_matched, "next": next }))
                 .into_response()
         }
         Err(error) => {
@@ -321,6 +383,10 @@ pub fn openapi_document() -> anyhow::Result<Value> {
     listing.remove("$id");
     schemas.insert("Listing".to_owned(), Value::Object(listing));
     schemas.insert(
+        "ListingFeatureCollection".to_owned(),
+        json!({"type": "object", "description": "지도용: 매물마다 대표 장소 필지의 중심점에 놓인 지물 하나.", "required": ["type", "features", "numberMatched", "numberReturned", "next"], "properties": {"type": {"const": "FeatureCollection"}, "features": {"type": "array", "items": {"type": "object", "required": ["type", "id", "geometry", "properties"], "properties": {"type": {"const": "Feature"}, "id": {"type": "string", "format": "uuid"}, "geometry": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["type", "coordinates"], "properties": {"type": {"const": "Point"}, "coordinates": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "[경도, 위도] (EPSG:4326)."}}}], "description": "장소가 아직 해석되지 않았거나 필지 경계가 없으면 null."}, "properties": {"$ref": "#/components/schemas/Listing"}}}}, "numberMatched": {"type": "integer", "description": "필터와 상자가 남긴 게시된 매물의 수."}, "numberReturned": {"type": "integer"}, "next": {"type": ["string", "null"], "format": "uuid", "description": "다음 쪽의 after. 마지막 쪽이면 null."}}}),
+    );
+    schemas.insert(
         "ListingPage".to_owned(),
         json!({
             "type": "object",
@@ -366,14 +432,19 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                             "name": "filter-lang",
                             "in": "query",
                             "schema": { "type": "string", "enum": [filter::FILTER_LANG], "default": filter::FILTER_LANG }
-                        }
+                        },
+                        {"name": "bbox", "in": "query", "description": "위치가 이 상자 안인 매물만: 서,남,동,북 (경위도, EPSG:4326).", "schema": {"type": "string"}},
+                        {"name": "f", "in": "query", "description": "답의 모양: json(ListingPage) 또는 geojson(ListingFeatureCollection, 지도용).", "schema": {"type": "string", "enum": ["json", "geojson"], "default": "json"}}
                     ],
                     "responses": {
                         "200": {
                             "description": "한 쪽.",
-                            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ListingPage" } } }
+                            "content": {
+                                "application/json": { "schema": { "$ref": "#/components/schemas/ListingPage" } },
+                                "application/geo+json": { "schema": { "$ref": "#/components/schemas/ListingFeatureCollection" } }
+                            }
                         },
-                        "400": { "description": "limit 이 1~100 밖이거나, 필터를 읽을 수 없거나 queryables 밖의 속성을 말한다." },
+                        "400": { "description": "limit 이 1~100 밖이거나, 필터를 읽을 수 없거나 queryables 밖의 속성을 말하거나, bbox·f 가 틀렸다." },
                         "503": { "description": "레이크하우스 사본을 읽지 못했다." }
                     }
                 }
@@ -483,4 +554,48 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
     )
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use serde_json::{json, Value};
+
+    use super::{bbox, feature_collection, Listed};
+
+    #[test]
+    fn a_box_is_four_numbers_west_to_east_south_to_north() {
+        assert_eq!(
+            bbox("126.9,37.4,127.1,37.6"),
+            Ok([126.9, 37.4, 127.1, 37.6])
+        );
+        assert!(bbox("127.1,37.4,126.9,37.6").is_err());
+        assert!(bbox("126.9,37.4,127.1").is_err());
+        assert!(bbox("a,b,c,d").is_err());
+    }
+
+    #[test]
+    fn a_page_for_the_map_is_a_feature_per_listing_at_its_point() {
+        let listings = [
+            Arc::new(Listed {
+                document: json!({"listing_id": "a"}),
+                point: Some([127.0, 37.5]),
+            }),
+            Arc::new(Listed {
+                document: json!({"listing_id": "b"}),
+                point: None,
+            }),
+        ];
+        let collection = feature_collection(&listings, 7, &Value::Null);
+        assert_eq!(collection["numberMatched"], 7);
+        assert_eq!(collection["numberReturned"], 2);
+        assert_eq!(collection["features"][0]["id"], "a");
+        assert_eq!(
+            collection["features"][0]["geometry"],
+            json!({"type": "Point", "coordinates": [127.0, 37.5]})
+        );
+        assert_eq!(collection["features"][1]["geometry"], Value::Null);
+        assert_eq!(collection["features"][1]["properties"]["listing_id"], "b");
+    }
 }

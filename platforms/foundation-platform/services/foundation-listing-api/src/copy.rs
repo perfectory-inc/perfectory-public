@@ -2,37 +2,65 @@
 //!
 //! The public rows of `silver.listing_version` ([`crate::shown`] over the table at its head), read
 //! through a `DuckDB` stage the service opens with its own catalog principal and held as documents,
-//! newest id first, for the filter to judge. A list asks the catalog for the
-//! table's head at most once every [`CHECKED_FOR`] and builds the copy again when it moved, so a
-//! version the load lane appended is listed within that much of its commit.
+//! newest id first, for the filter to judge, each with its place's point: its `place_id`'s current
+//! code in the place registry and the centre of that parcel's boundary (the contract's
+//! `x-listing.place_registry` and `place_boundaries`, at their heads). A list asks the catalog for
+//! the three heads at most once every [`CHECKED_FOR`] and builds the copy again when one moved, so
+//! a version the load lane appended is listed within that much of its commit.
 
 use std::{
+    collections::{BTreeMap, BTreeSet},
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use anyhow::Context;
-use foundation_publisher_core::lakehouse_catalog::catalog_from_env;
+use foundation_publisher_core::lakehouse_catalog::{catalog_from_env, contract_table};
 use foundation_publisher_silver::{
+    duckdb::Connection,
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
     place_identity_stage::head,
 };
-use lakehouse_domain::SILVER_LISTING_VERSION;
+use lakehouse_domain::{TableName, SILVER_LISTING_VERSION};
 use lakehouse_infrastructure::{IcebergRestCatalog, SnapshotPin};
 use serde_json::Value;
+
+use crate::filter::Filter;
 
 /// How long a head the catalog answered is trusted: a list sees the lane's commit within this.
 const CHECKED_FOR: Duration = Duration::from_secs(30);
 
-use crate::filter::Filter;
+/// A public listing and where it is.
+pub struct Listed {
+    /// Its version's whole document.
+    pub document: Value,
+    /// Its place's point, `[longitude, latitude]` (EPSG:4326): `None` while its place is unresolved
+    /// or its parcel has no boundary.
+    pub point: Option<[f64; 2]>,
+}
 
 /// One page of the public listings, newest id first.
 pub struct Page {
-    /// The listings, each its version's whole document.
-    pub listings: Vec<Value>,
-    /// How many public listings the filter keeps.
+    /// The listings.
+    pub listings: Vec<Arc<Listed>>,
+    /// How many public listings the filter and the box keep.
     pub number_matched: u64,
+}
+
+/// The tables a listing's point is read from.
+#[derive(Clone, Copy)]
+struct Places {
+    registry: TableName,
+    boundaries: TableName,
+}
+
+/// The heads a copy was built at.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Heads {
+    listings: Option<i64>,
+    registry: Option<i64>,
+    boundaries: Option<i64>,
 }
 
 /// The copy, and what it was built from.
@@ -40,23 +68,36 @@ pub struct ListingCopy {
     catalog: IcebergRestCatalog,
     read: Arc<LakehouseRead>,
     work: PathBuf,
+    places: Places,
     held: tokio::sync::Mutex<Held>,
 }
 
 #[derive(Default)]
 struct Held {
-    snapshot: Option<i64>,
+    heads: Option<Heads>,
     checked: Option<Instant>,
-    listings: Arc<[Value]>,
+    listings: Arc<[Arc<Listed>]>,
 }
 
 impl ListingCopy {
     /// The copy from the environment: the catalog principal's client and a working directory.
     ///
     /// # Errors
-    /// A catalog setting is missing or the catalog refuses the client.
+    /// A catalog setting is missing, the catalog refuses the client, or the contract names no place
+    /// tables.
     pub async fn from_env(work: PathBuf) -> anyhow::Result<Self> {
+        let contract = crate::schema()?;
+        let table = |field: &str| {
+            contract["x-listing"][field]
+                .as_str()
+                .with_context(|| format!("config/listing.contract.json has no x-listing.{field}"))
+                .and_then(contract_table)
+        };
         Ok(Self {
+            places: Places {
+                registry: table("place_registry")?,
+                boundaries: table("place_boundaries")?,
+            },
             catalog: catalog_from_env().await?,
             read: Arc::new(LakehouseRead::from_env()?),
             work,
@@ -64,29 +105,34 @@ impl ListingCopy {
         })
     }
 
-    /// The public listings `filter` keeps after `after` (an id), at most `limit` of them.
+    /// The public listings `filter` keeps whose point is in `bbox` (west, south, east, north), after
+    /// `after` (an id), at most `limit` of them.
     ///
     /// # Errors
-    /// The catalog or the table cannot be read.
+    /// The catalog or a table cannot be read.
     pub async fn page(
         &self,
         after: Option<&str>,
         limit: u32,
         filter: Option<&Filter>,
+        bbox: Option<[f64; 4]>,
     ) -> anyhow::Result<Page> {
         let listings = self.fresh().await?;
         // shortcut: the filter judges every public listing in memory, until there are too many for
         // that (then the same filter is served as SQL and tiles; root ADR-0658 slice 5).
-        let kept: Vec<&Value> = listings
+        let kept: Vec<&Arc<Listed>> = listings
             .iter()
-            .filter(|listing| filter.is_none_or(|filter| filter.keeps(listing)))
+            .filter(|listed| filter.is_none_or(|filter| filter.keeps(&listed.document)))
+            .filter(|listed| {
+                bbox.is_none_or(|bbox| listed.point.is_some_and(|at| within(at, bbox)))
+            })
             .collect();
         Ok(Page {
             number_matched: kept.len() as u64,
             listings: kept
                 .into_iter()
-                .filter(|listing| {
-                    after.is_none_or(|after| listing["listing_id"].as_str() < Some(after))
+                .filter(|listed| {
+                    after.is_none_or(|after| listed.document["listing_id"].as_str() < Some(after))
                 })
                 .take(limit as usize)
                 .cloned()
@@ -94,54 +140,134 @@ impl ListingCopy {
         })
     }
 
-    /// The listings at the table's head, read again when the head moved; none while the table has no
+    /// The listings at the heads, read again when one moved; none while the listing table has no
     /// snapshot.
-    async fn fresh(&self) -> anyhow::Result<Arc<[Value]>> {
+    async fn fresh(&self) -> anyhow::Result<Arc<[Arc<Listed>]>> {
         let mut held = self.held.lock().await;
         if held.checked.is_some_and(|at| at.elapsed() < CHECKED_FOR) {
             return Ok(Arc::clone(&held.listings));
         }
-        let table = SILVER_LISTING_VERSION.table_name;
-        let snapshot = head(&self.catalog, table).await?;
-        if snapshot != held.snapshot {
-            held.listings = match snapshot {
-                None => Arc::default(),
-                Some(id) => {
-                    let (read, work) = (Arc::clone(&self.read), self.work.clone());
-                    tokio::task::spawn_blocking(move || build(&read, &work, id)).await??
-                }
+        let heads = Heads {
+            listings: head(&self.catalog, SILVER_LISTING_VERSION.table_name).await?,
+            registry: head(&self.catalog, self.places.registry).await?,
+            boundaries: head(&self.catalog, self.places.boundaries).await?,
+        };
+        if held.heads != Some(heads) {
+            held.listings = if heads.listings.is_some() {
+                let (read, work, places) = (Arc::clone(&self.read), self.work.clone(), self.places);
+                tokio::task::spawn_blocking(move || build(&read, &work, heads, places)).await??
+            } else {
+                Arc::default()
             };
-            held.snapshot = snapshot;
+            held.heads = Some(heads);
         }
         held.checked = Some(Instant::now());
         Ok(Arc::clone(&held.listings))
     }
 }
 
-/// The public listings of the table at `snapshot`, newest id first.
+/// Whether `[x, y]` is in `[west, south, east, north]`, edges included.
+fn within([x, y]: [f64; 2], [west, south, east, north]: [f64; 4]) -> bool {
+    (west..=east).contains(&x) && (south..=north).contains(&y)
+}
+
+/// The public listings at `heads`, newest id first, each with its point.
 fn build(
     read: &LakehouseRead,
     work: &std::path::Path,
-    snapshot: i64,
-) -> anyhow::Result<Arc<[Value]>> {
+    heads: Heads,
+    places: Places,
+) -> anyhow::Result<Arc<[Arc<Listed>]>> {
     let stage = DuckDbParquetStage::open_reading_lakehouse(work, read)?;
+    let connection = stage.connection();
+    let Some(listings) = heads.listings else {
+        return Ok(Arc::default());
+    };
     let versions = table_at(
         SILVER_LISTING_VERSION.table_name.as_str(),
-        SnapshotPin::head(snapshot),
+        SnapshotPin::head(listings),
     )?;
-    let connection = stage.connection();
     let mut statement = connection
         .prepare(&format!(
-            "SELECT listing_json FROM ({}) ORDER BY CAST(listing_id AS VARCHAR) DESC",
+            "SELECT listing_json, CAST(place_id AS VARCHAR) FROM ({}) \
+             ORDER BY CAST(listing_id AS VARCHAR) DESC",
             crate::shown(&versions, "")
         ))
         .context("the listing copy did not build")?;
-    let rows: Vec<String> = statement
-        .query_map([], |row| row.get(0))?
+    let rows: Vec<(String, Option<String>)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    rows.iter()
-        .map(|json| serde_json::from_str(json).context("a listing_json is not JSON"))
+    let located = match (heads.registry, heads.boundaries) {
+        (Some(registry), Some(boundaries)) => points(
+            connection,
+            (places.registry, registry),
+            (places.boundaries, boundaries),
+            rows.iter().filter_map(|(_, place)| place.as_deref()),
+        )?,
+        _ => {
+            tracing::warn!("the place registry or the parcel boundaries have no snapshot: no listing has a point");
+            BTreeMap::new()
+        }
+    };
+    rows.into_iter()
+        .map(|(json, place)| {
+            Ok(Arc::new(Listed {
+                document: serde_json::from_str(&json).context("a listing_json is not JSON")?,
+                point: place.and_then(|place| located.get(&place).copied()),
+            }))
+        })
         .collect()
+}
+
+/// The point of each of `places` whose current code is a parcel with a boundary: the centre of the
+/// boundary at the `boundaries` head, through the registry at its head.
+fn points<'a>(
+    connection: &Connection,
+    (registry, registry_head): (TableName, i64),
+    (boundaries, boundaries_head): (TableName, i64),
+    places: impl Iterator<Item = &'a str>,
+) -> anyhow::Result<BTreeMap<String, [f64; 2]>> {
+    connection.execute_batch("CREATE OR REPLACE TEMP TABLE wanted (place_id VARCHAR)")?;
+    let mut insert = connection.prepare("INSERT INTO wanted VALUES (?)")?;
+    for place in places.collect::<BTreeSet<_>>() {
+        insert.execute([place])?;
+    }
+    let registry = table_at(registry.as_str(), SnapshotPin::head(registry_head))?;
+    let mut statement = connection.prepare(&format!(
+        "SELECT DISTINCT r.place_id, r.current_code FROM {registry} r JOIN wanted w USING (place_id) \
+         WHERE r.unit = 'parcel' AND r.status = 'current' AND r.current_code IS NOT NULL"
+    ))?;
+    let codes: Vec<(String, String)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    // Constants, so the scan reads only the row groups (sorted by pnu) that hold them; a PNU is 19
+    // digits, and nothing else goes into the statement.
+    let pnus: BTreeSet<&str> = codes
+        .iter()
+        .map(|(_, code)| code.as_str())
+        .filter(|code| code.len() == 19 && code.bytes().all(|byte| byte.is_ascii_digit()))
+        .collect();
+    if pnus.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let listed = pnus
+        .iter()
+        .map(|pnu| format!("'{pnu}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let boundaries = table_at(boundaries.as_str(), SnapshotPin::head(boundaries_head))?;
+    let mut statement = connection.prepare(&format!(
+        "SELECT pnu, ST_X(centre), ST_Y(centre) FROM (SELECT pnu, \
+         ST_Centroid(ST_GeomFromWKB(geometry_wkb)) AS centre FROM {boundaries} \
+         WHERE pnu IN ({listed}))"
+    ))?;
+    let centres: BTreeMap<String, [f64; 2]> = statement
+        .query_map([], |row| Ok((row.get(0)?, [row.get(1)?, row.get(2)?])))?
+        .collect::<Result<_, _>>()?;
+    Ok(codes
+        .into_iter()
+        .filter_map(|(place, code)| centres.get(&code).map(|centre| (place, *centre)))
+        .collect())
 }
 
 #[cfg(test)]

@@ -304,6 +304,33 @@ export interface components {
              */
             next: string | null;
         };
+        /** @description 지도용: 매물마다 대표 장소 필지의 중심점에 놓인 지물 하나. */
+        ListingFeatureCollection: {
+            /** @constant */
+            type: "FeatureCollection";
+            features: {
+                /** @constant */
+                type: "Feature";
+                /** Format: uuid */
+                id: string;
+                /** @description 장소가 아직 해석되지 않았거나 필지 경계가 없으면 null. */
+                geometry: null | {
+                    /** @constant */
+                    type: "Point";
+                    /** @description [경도, 위도] (EPSG:4326). */
+                    coordinates: number[];
+                };
+                properties: components["schemas"]["Listing"];
+            }[];
+            /** @description 필터와 상자가 남긴 게시된 매물의 수. */
+            numberMatched: number;
+            numberReturned: number;
+            /**
+             * Format: uuid
+             * @description 다음 쪽의 after. 마지막 쪽이면 null.
+             */
+            next: string | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -322,6 +349,10 @@ export interface operations {
                 /** @description CQL2-JSON 필터: and·or·not, = <> < <= > >=, in, isNull. 속성은 /v1/listings/queryables 의 것만. */
                 filter?: string;
                 "filter-lang"?: "cql2-json";
+                /** @description 위치가 이 상자 안인 매물만: 서,남,동,북 (경위도, EPSG:4326). */
+                bbox?: string;
+                /** @description 답의 모양: json(ListingPage) 또는 geojson(ListingFeatureCollection, 지도용). */
+                f?: "json" | "geojson";
             };
             header?: never;
             path?: never;
@@ -336,9 +367,10 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListingPage"];
+                    "application/geo+json": components["schemas"]["ListingFeatureCollection"];
                 };
             };
-            /** @description limit 이 1~100 밖이거나, 필터를 읽을 수 없거나 queryables 밖의 속성을 말한다. */
+            /** @description limit 이 1~100 밖이거나, 필터를 읽을 수 없거나 queryables 밖의 속성을 말하거나, bbox·f 가 틀렸다. */
             400: {
                 headers: {
                     [name: string]: unknown;

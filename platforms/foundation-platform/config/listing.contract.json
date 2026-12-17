@@ -4,7 +4,10 @@
   "$id": "https://api.perfectory.io/schemas/listing.v1.json",
   "x-listing": {
     "history": "silver.listing_version",
-    "history_reason": "The lakehouse table of every version the store appended (root ADR-0658 §1): the listing API's list reads its copy, and the service's catalog principal is granted select on the table named here (config/aws-platform.contract.json listing_api.reads)."
+    "history_reason": "The lakehouse table of every version the store appended (root ADR-0658 §1): the listing API's list reads its copy, and the service's catalog principal is granted select on the table named here (config/aws-platform.contract.json listing_api.reads).",
+    "place_registry": "gold.place_id_registry",
+    "place_boundaries": "gold.parcel_boundary_served",
+    "places_reason": "Where a listing is (root ADR-0658 slice 5): its place_id's current code in the place registry, and the centre of that parcel's boundary. The list's copy reads both at their heads to answer bbox and f=geojson; the service's catalog principal is granted select on them (listing_api.reads)."
   },
   "title": "Listing",
   "description": "매물 하나의 게시된 판.",
