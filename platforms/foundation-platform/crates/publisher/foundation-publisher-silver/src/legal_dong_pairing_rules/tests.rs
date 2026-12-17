@@ -663,3 +663,52 @@ fn the_runs_other_inputs_are_read_as_the_python_rules_read_them() -> anyhow::Res
     );
     Ok(())
 }
+
+#[test]
+fn a_validating_run_reports_what_it_would_append_and_writes_nothing() -> anyhow::Result<()> {
+    let rows = two_changes();
+    let editions = ["209902", "209906", "209910"];
+    let mut parcel_source = edition_contract(&editions);
+    parcel_source["served_edition"] = "209902".into();
+    parcel_source["editions"]["209902"]["objects"] = serde_json::json!([]);
+    let jibun = super::edition_evidence(&rows, &parcel_source, |n, c, l| {
+        Ok(table_holding(&editions, n, c, l))
+    })?;
+    let now =
+        chrono::DateTime::parse_from_rfc3339("2099-12-01T00:00:00Z")?.with_timezone(&chrono::Utc);
+    let inputs = super::ValidateInputs {
+        rows: &rows,
+        recorded: &[],
+        parcel_source: &parcel_source,
+        decisions: &[],
+        official_links: None,
+        table_source_record_id: "synthetic/record",
+        now,
+    };
+    let summary = super::validate_run(&duckdb::Connection::open_in_memory()?, &inputs, &jibun)?;
+    assert_eq!(
+        summary["run_id"],
+        "code-go-kr-pairing:synthetic/record:20991201T000000Z"
+    );
+    let appended: BTreeSet<(String, String)> = summary["would_append"]
+        .as_array()
+        .context("would_append")?
+        .iter()
+        .map(|row| {
+            (
+                row["old_code"].as_str().unwrap_or_default().to_owned(),
+                row["new_code"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    assert!(
+        appended.contains(&("9711010100".to_owned(), "9711010300".to_owned())),
+        "{appended:?}"
+    );
+    assert!(
+        appended.contains(&("9811010100".to_owned(), "9811010300".to_owned())),
+        "{appended:?}"
+    );
+    assert_eq!(summary["table_rows"], 8);
+    Ok(())
+}

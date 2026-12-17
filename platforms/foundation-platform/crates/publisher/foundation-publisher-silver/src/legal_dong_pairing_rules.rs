@@ -16,6 +16,7 @@ mod inputs;
 mod pair_changes;
 mod plan;
 mod steward;
+mod validate;
 pub use evidence::{edition_evidence, evidence_codes, land_sets, Parcel};
 pub use inputs::{
     db_decisions, official_links, pairing_run_id, snapshot_rows, DECISION_EXPORT_SCHEMA,
@@ -30,6 +31,7 @@ pub use steward::{
     fold_steward_decisions, projection_document, review_handoff, steward_rows, ProjectionDocument,
     StewardDecision,
 };
+pub use validate::{validate_run, ValidateInputs};
 
 /// A merged 시도 the crosswalk carries back: every 시군구 under `new_code` maps onto `old_codes`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
