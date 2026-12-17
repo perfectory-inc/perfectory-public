@@ -18,7 +18,7 @@ ADR-0478(로컬 모델 런타임)의 운영 절차다. 값(추출기 판·쪽 �
 |---|---|---|---|---|
 | `intelligence_document_text` | `foundation-intelligence-document-text.service` | `documents` 1칸 | `silver.industrial_complex_notice_attachment`, 공용 저장소의 바이트 | `intelligence.document_text_page` → `intelligence.document_text_outcome` |
 | `intelligence_document_fact` | `foundation-intelligence-document-fact.service` | `documents` 1칸 + 모델 유닛의 메모리 claim, 텍스트가 쪽을 쌓으면·매시 | 위 두 표, OCR 쪽이 있는 PDF 의 바이트 | `intelligence.document_fact` → `intelligence.document_fact_outcome` → `gold.complex_document_facts` |
-| `industrial_complex_edge_export` | `foundation-industrial-complex-edge-export.service` | 풀 없음(Spark 안 씀), Gold 나 문서 사실이 바뀌면·매일 | `gold.complex_catalog`, `gold.complex_document_facts`, 엣지 목록 | 바뀐 단지의 프로필, 목록의 새 세대 |
+| `industrial_complex_edge_export` | AWS 레인 `industrial_complex_edge_export`(Dagster) | 풀 없음, Gold 나 문서 사실이 바뀌면·매일 | `gold.complex_catalog`, `gold.complex_document_facts`, 엣지 목록 | 바뀐 단지의 프로필, 목록의 새 세대 |
 
 문서 작업 둘의 한 run 은 순서가 같다: 퍼블리셔의 `intelligence-documents` 로 계획(`plan-*`, 퍼블리셔 안의 DuckDB 가 표를
 읽는다) → 읽기 키로 바이트 받기 → intelligence 이미지(`intelligence-document-text:local`)가 로컬 파일만 읽고 씀 → 퍼블리셔로
