@@ -118,6 +118,7 @@ AI 에이전트 공용 라우터(루트). 영역 안에서 작업할 때는 **�
 
 - `scripts/guard/monorepo-guard.sh` 가 위 규칙을 기계 검사한다(CI + pre-push).
 - **검증 SSOT**: `cargo xtask verify <area>` 하나를 로컬 하네스와 CI가 똑같이 부른다([ADR-0004](./docs/adr/0004-verification-ssot.md)). 워크플로우에 raw `cargo clippy/fmt` 금지.
+- **push 전 한 명령**: `python scripts/ci/verify_change.py` 가 origin/main 에서 갈라진 뒤 바꾼 것만 본다. 생성기 전부를 다시 돌려 바뀐 파일을 알려 주고(그 자리에서 고쳐 쓰니 커밋), 바뀐 파일을 lint 하고, 바뀐 크레이트를 하나씩 clippy(빈 RAM 4GB 이상)하고, 바뀐 파일 이름의 시험을 돌린다. 생성기 목록은 이 파일 하나이고, CI docs 잡과 pre-push 훅이 `verify_change.py generated` 로 같은 목록을 부른다. 바뀐 것이 닿는 시험 전부와 의존 크레이트는 w/ 브랜치 push 의 CI 가 본다.
 - **CI 시간 예산**: PR 벽시계 상한은 [`tools/ci/ci-time-budget.contract.json`](./tools/ci/ci-time-budget.contract.json) 하나뿐이다. 주간 `ci-time-budget` 워크플로가 직전 주 p50과 비교한다([ADR-0203](./docs/adr/0203-pull-request-ci-has-one-wall-clock-budget.md)). CI를 느리게 하는 변경은 이 숫자 안에서 설명한다.
 - **줄 수 상한·문서 부채는 줄기만 한다**: 소스·문서 파일은 1500줄 이하다(`scripts/guard/file-line-limit.sh`, 예외와 이유는 [`tools/ci/file-line-limit.exceptions.json`](./tools/ci/file-line-limit.exceptions.json)). 문서의 죽은 경로, README 에 없는 런북, 코드가 기대는 Proposed ADR, 기록 안 된 대체는 [`scripts/catalog/documentation-debt.baseline.json`](./scripts/catalog/documentation-debt.baseline.json)에 있는 것만 허용하고, 그 목록은 줄기만 한다(`audit-documentation.py --check`). 새 항목을 목록에 더하지 말고 문서를 고친다.
 - **번호는 열린 PR까지 본다**: ADR 번호와 마이그레이션 버전은 main만이 아니라 다른 열린 PR이 이미 잡은 것도 피한다. PR CI의 `numbering_collisions.py`(`required/repository`)가 main이나 더 먼저 연 PR이 가진 번호를 거부하고 다음 빈 번호를 알려 준다. 나중에 연 쪽이 번호를 바꾼다.
