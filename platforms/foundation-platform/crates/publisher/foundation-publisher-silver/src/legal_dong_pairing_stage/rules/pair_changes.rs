@@ -120,7 +120,7 @@ pub struct Pair {
     /// The code after.
     pub new_code: String,
     /// The old code's level.
-    pub level: &'static str,
+    pub level: String,
     /// The new code's 생성일.
     pub effective_date: String,
     /// Its evidence.
@@ -132,7 +132,7 @@ pub struct Pair {
 }
 
 /// Decisive official evidence of a change, held against a pair that names another code.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Against {
     /// The codes the evidence moves the old code into.
     pub official_targets: Vec<String>,
@@ -143,7 +143,7 @@ pub struct Against {
 }
 
 /// A pair set against official evidence: a withdrawn recorded pair, or this run's inference.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Contradicted {
     /// The code before.
     pub old_code: String,
@@ -160,7 +160,7 @@ pub struct Contradicted {
 }
 
 /// A steward's pair official evidence contradicts: it stands, and a person looks again.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct StewardContradiction {
     /// The steward's new code.
     pub steward_pair: String,
@@ -172,34 +172,34 @@ pub struct StewardContradiction {
 }
 
 /// Decisive official evidence dated outside a code's change window, naming a code its pair does not.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct OffWindowMove {
     /// The code it moves the old code into.
     pub new: String,
     /// Its 토지이동일자.
     pub changed_on: String,
     /// `dong_level` or `parcel_level`.
-    pub kind: &'static str,
+    pub kind: String,
     /// The share of the old code's parcels it moves, to four places; `None` for a 동-level row.
     pub share: Option<f64>,
 }
 
 /// An item of the steward list.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum ReviewItem {
     /// A code no step settled (`kind` `pair`).
     Pair {
         /// Always `pair`.
-        kind: &'static str,
+        kind: String,
         /// The code.
         old_code: String,
         /// Its level.
-        level: &'static str,
+        level: String,
         /// `awaiting_data`, `split` or `steward`.
-        status: &'static str,
+        status: String,
         /// `ambiguous_name_match` or `no_candidate`.
-        reason: &'static str,
+        reason: String,
         /// The name rule's candidates and the 지번 step's best.
         candidates: Vec<String>,
         /// What the 지번 step and the official history saw.
@@ -216,13 +216,13 @@ pub enum ReviewItem {
     /// Decisive official evidence dated outside the change window disagrees with the pair.
     OfficialOffWindow {
         /// Always `official_off_window`.
-        kind: &'static str,
+        kind: String,
         /// The code.
         old_code: String,
         /// Its level.
-        level: &'static str,
+        level: String,
         /// Always `official_disagrees_off_window`.
-        status: &'static str,
+        status: String,
         /// The codes its pairs name.
         paired_with: Vec<String>,
         /// The evidence.
@@ -235,13 +235,13 @@ pub enum ReviewItem {
     /// Official evidence contradicts a steward's pair.
     OfficialContradictsSteward {
         /// Always `official_contradicts_steward`.
-        kind: &'static str,
+        kind: String,
         /// The code.
         old_code: String,
         /// Its level.
-        level: &'static str,
+        level: String,
         /// Always `official_contradicts_steward`.
-        status: &'static str,
+        status: String,
         /// The steward's new code.
         steward_pair: String,
         /// The steward's source.
@@ -566,7 +566,7 @@ impl<'a> Pairing<'a> {
         self.result.pairs.push(Pair {
             old_code: old.to_owned(),
             new_code: new.to_owned(),
-            level: code_level(old),
+            level: code_level(old).to_owned(),
             effective_date: self
                 .row(new)
                 .map(|row| row.created_date.clone())
@@ -908,7 +908,7 @@ impl<'a> Pairing<'a> {
                     .map(|(new, share)| OffWindowMove {
                         new,
                         changed_on: day.to_owned(),
-                        kind: how,
+                        kind: how.to_owned(),
                         share: share.map(round4),
                     }),
             );
@@ -1340,15 +1340,16 @@ impl<'a> Pairing<'a> {
             listed.insert(best);
         }
         ReviewItem::Pair {
-            kind: "pair",
+            kind: "pair".to_owned(),
             old_code: old.to_owned(),
-            level: code_level(old),
-            status,
+            level: code_level(old).to_owned(),
+            status: status.to_owned(),
             reason: if candidates.is_empty() {
                 "no_candidate"
             } else {
                 "ambiguous_name_match"
-            },
+            }
+            .to_owned(),
             candidates: listed.into_iter().collect(),
             jibun: seen,
             split_into,
@@ -1386,10 +1387,10 @@ impl<'a> Pairing<'a> {
             }
             let row = self.row(old);
             self.result.review.push(ReviewItem::OfficialOffWindow {
-                kind: "official_off_window",
+                kind: "official_off_window".to_owned(),
                 old_code: old.clone(),
-                level: code_level(old),
-                status: "official_disagrees_off_window",
+                level: code_level(old).to_owned(),
+                status: "official_disagrees_off_window".to_owned(),
                 paired_with: self
                     .successors
                     .get(old)
@@ -1413,10 +1414,10 @@ impl<'a> Pairing<'a> {
             self.result
                 .review
                 .push(ReviewItem::OfficialContradictsSteward {
-                    kind: "official_contradicts_steward",
+                    kind: "official_contradicts_steward".to_owned(),
                     old_code: old.clone(),
-                    level: code_level(old),
-                    status: "official_contradicts_steward",
+                    level: code_level(old).to_owned(),
+                    status: "official_contradicts_steward".to_owned(),
                     steward_pair: contradiction.steward_pair.clone(),
                     steward_source: contradiction.steward_source.clone(),
                     official: contradiction.against.clone(),

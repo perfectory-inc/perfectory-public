@@ -7,21 +7,26 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::legal_dong_code_change_stage::PairInForce;
 
 mod pair_changes;
 mod plan;
+mod steward;
 pub use pair_changes::{
     code_level, pair_changes, Against, Contradicted, DecidedPair, Evidence, JibunEvidence, Land,
     OffWindowMove, OfficialLink, Pair, PairingInputs, PairingResult, ReviewItem,
     StewardContradiction, TableRow,
 };
 pub use plan::{plan_derivation, Plan, PlanCounts, PlanInputs, PlanReview, SupersededPair};
+pub use steward::{
+    fold_steward_decisions, projection_document, review_handoff, steward_rows, ProjectionDocument,
+    StewardDecision,
+};
 
 /// A merged 시도 the crosswalk carries back: every 시군구 under `new_code` maps onto `old_codes`.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct GovernedSido {
     /// The merged 시도 (2 digits).
     pub new_code: String,
@@ -32,7 +37,7 @@ pub struct GovernedSido {
 }
 
 /// One 시군구 of a governed 시도: the code the cadastral parcel set still carries, and the current one.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CrosswalkEntry {
     /// The 시군구 the cadastral parcel set carries (5 digits).
     pub old_code: String,
@@ -45,7 +50,7 @@ pub struct CrosswalkEntry {
 }
 
 /// The 시군구 crosswalk the hub exports read (root ADR-0143 §5).
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Crosswalk {
     /// The governed 시도.
     pub sido: Vec<GovernedSido>,
@@ -54,14 +59,14 @@ pub struct Crosswalk {
 }
 
 /// A current 시군구 that is not one crosswalk entry: carried from two old codes, or split into two.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CrosswalkReview {
     /// Always `crosswalk`.
-    pub kind: &'static str,
+    pub kind: String,
     /// The current 시군구.
     pub new_code: String,
     /// Always `not_one_to_one`.
-    pub reason: &'static str,
+    pub reason: String,
     /// The old 시군구 carried onto it.
     pub old_codes: Vec<String>,
     /// The current codes its one old code splits into; empty when it has several.
@@ -134,9 +139,9 @@ pub fn sigungu_crosswalk(
                 });
             }
             _ => review.push(CrosswalkReview {
-                kind: "crosswalk",
+                kind: "crosswalk".to_owned(),
                 new_code: (*current).to_owned(),
-                reason: "not_one_to_one",
+                reason: "not_one_to_one".to_owned(),
                 old_codes: olds.iter().map(|code| (*code).to_owned()).collect(),
                 split_into: split
                     .map(|currents| currents.iter().map(|code| (*code).to_owned()).collect())
