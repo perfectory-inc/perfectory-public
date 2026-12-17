@@ -792,12 +792,6 @@
         ]
       },
       {
-        "name": "tiles-slice-proof-env-self-test",
-        "paths": [
-          "scripts/tiles/**"
-        ]
-      },
-      {
         "name": "foundation-ci-scope-self-test",
         "paths": [
           "scripts/ci/**",
@@ -1186,18 +1180,6 @@
         "name": "assert-runtime-environment-self-test",
         "paths": [
           "platforms/foundation-platform/scripts/deploy/**"
-        ]
-      },
-      {
-        "name": "bootstrap-creates-what-it-grants-on-self-test",
-        "paths": [
-          "platforms/foundation-platform/infra/compose/**"
-        ]
-      },
-      {
-        "name": "bootstrap-creates-what-it-grants-on",
-        "paths": [
-          "platforms/foundation-platform/infra/compose/**"
         ]
       },
       {
