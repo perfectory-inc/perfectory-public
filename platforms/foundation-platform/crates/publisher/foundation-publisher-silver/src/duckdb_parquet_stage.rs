@@ -981,7 +981,9 @@ impl DuckDbParquetStage {
                 "a lakehouse read setting is empty or holds a quote"
             );
         }
-        // DuckDB's message for a failed statement repeats the statement: drop it.
+        // DuckDB's message for a failed statement repeats the statement: a secret's is dropped, since it
+        // holds the credential; an attach's is kept, since it holds none and is the only word of why
+        // (2026-12-17: a lane's first attach failed and said nothing more).
         match &read.access {
             LakehouseReadAccess::Keys {
                 catalog_token,
@@ -1016,8 +1018,8 @@ impl DuckDbParquetStage {
                         &read.catalog_uri,
                         access,
                     ))
-                    .map_err(|_| {
-                        anyhow::anyhow!("DuckDB could not attach the lakehouse catalog")
+                    .map_err(|error| {
+                        anyhow::anyhow!("DuckDB could not attach the lakehouse catalog: {error}")
                     })?;
             }
             LakehouseReadAccess::Client { client, objects } => {
@@ -1058,8 +1060,8 @@ impl DuckDbParquetStage {
                         &read.catalog_uri,
                         access,
                     ))
-                    .map_err(|_| {
-                        anyhow::anyhow!("DuckDB could not attach the lakehouse catalog")
+                    .map_err(|error| {
+                        anyhow::anyhow!("DuckDB could not attach the lakehouse catalog: {error}")
                     })?;
                 if let Some(objects) = objects {
                     connection
