@@ -19,6 +19,7 @@
 //! names each Bronze object (`source_record_id`), so a run that stopped part way resumes at the
 //! first batch it does not hold, and a run of a loaded release writes nothing.
 use crate::legal_dong_code_change_stage::PairInForce;
+use crate::legal_dong_code_snapshot_stage::{ABOLISHED, EXISTS};
 use crate::row_account_count::unkept_of_summary;
 use foundation_outbox::object_storage::WorkStoreSettings;
 use foundation_publisher_core::lakehouse_data_commit::Unkept;
@@ -537,9 +538,11 @@ impl SidoCalendar {
             );
             let (from, until) = (day(row, "created_date")?, day(row, "abolished_date")?);
             match (text(row, "status").as_str(), &until) {
-                ("폐지", None) => {}
-                ("존재" | "폐지", _) => codes.push((code, from, until)),
-                (other, _) => bail!("{region} has the status {other:?}, not 존재 or 폐지"),
+                (ABOLISHED, None) => {}
+                (EXISTS | ABOLISHED, _) => codes.push((code, from, until)),
+                (other, _) => {
+                    bail!("{region} has the status {other:?}, not {EXISTS} or {ABOLISHED}")
+                }
             }
         }
         let calendar = Self {

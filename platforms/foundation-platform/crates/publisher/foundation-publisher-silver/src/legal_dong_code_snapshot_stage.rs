@@ -30,6 +30,16 @@ pub const TABLE: lakehouse_domain::TableName =
     lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
 /// The `status` of a code in force, as the snapshot table writes it (`code_go_kr_legal_dong.EXISTS`).
 pub const EXISTS: &str = "존재";
+/// The `status` of an abolished code (`code_go_kr_legal_dong`'s other status).
+pub const ABOLISHED: &str = "폐지";
+/// The placeholder a SQL text writes for [`EXISTS`]; [`with_status_words`] fills it.
+pub const EXISTS_PLACEHOLDER: &str = "@exists@";
+
+/// `sql` with [`EXISTS_PLACEHOLDER`] as [`EXISTS`] (SSOT 30: the SQL names the word through here).
+#[must_use]
+pub fn with_status_words(sql: &str) -> String {
+    sql.replace(EXISTS_PLACEHOLDER, EXISTS)
+}
 /// The Bronze source of the collector's full-table objects.
 pub const CODE_GO_KR_TABLE_SOURCE: &str = "codegokr__legal_dong_code";
 /// The Bronze prefix of the collector's full-table objects. The shrink bound compares a

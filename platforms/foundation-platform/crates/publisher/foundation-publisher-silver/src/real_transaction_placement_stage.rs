@@ -570,7 +570,7 @@ fn dong_index<'a>(
         if !ten_digits || code.get(5..) == Some("00000") {
             continue;
         }
-        let rank = u8::from(status != "존재");
+        let rank = u8::from(status != crate::legal_dong_code_snapshot_stage::EXISTS);
         by_rank
             .entry(name.to_owned())
             .or_default()

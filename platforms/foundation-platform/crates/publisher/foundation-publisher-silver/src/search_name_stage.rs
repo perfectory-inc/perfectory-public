@@ -17,6 +17,7 @@ use lakehouse_domain::{
 };
 
 use crate::duckdb_parquet_stage::{table_at, with_contract_columns};
+use crate::legal_dong_code_snapshot_stage::with_status_words;
 use crate::whole_table_stage::{WholeBuilt, WholeTableStage};
 
 /// The version of the rows this module shapes (root ADR-0653).
@@ -158,7 +159,7 @@ pub fn build(
     );
     connection
         .execute_batch(
-            &BUILD_SQL
+            &with_status_words(BUILD_SQL)
                 .replace("@source_snapshot_id@", source_snapshot_id)
                 .replace("@published_at_utc@", published_at_utc),
         )

@@ -16,6 +16,7 @@ use lakehouse_domain::{
 };
 
 use crate::duckdb_parquet_stage::{table_at, with_contract_columns};
+use crate::legal_dong_code_snapshot_stage::with_status_words;
 use crate::place_identity_stage::{
     reference_from_current, CODE_CHANGE_TABLE, CODE_CURRENT_TABLE, DONG_NAME_TABLE,
 };
@@ -157,7 +158,7 @@ pub fn build(
     reference_from_current(connection, "complex_code_current")?;
     connection
         .execute_batch(
-            &BUILD_SQL
+            &with_status_words(BUILD_SQL)
                 .replace("@iceberg_snapshot_id@", &iceberg_snapshot_id.to_string())
                 .replace("@published_at_utc@", published_at_utc),
         )

@@ -18,6 +18,7 @@ use anyhow::Context;
 use lakehouse_domain::LakehouseTableContract;
 
 use crate::duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage};
+use crate::legal_dong_code_snapshot_stage::with_status_words;
 
 /// The version of the rows this module shapes (root ADR-0653).
 ///
@@ -176,9 +177,10 @@ pub(crate) fn reference_sql() -> anyhow::Result<String> {
         code_current_sql, pair_rows_sql, EVERY_RECORDED_DAY,
     };
     Ok(format!(
-        "{}\n{}\n{REFERENCE_SQL}",
+        "{}\n{}\n{}",
         pair_rows_sql("place_code_changes", "place_pair_rows"),
-        code_current_sql("place_pair_rows", EVERY_RECORDED_DAY)?
+        code_current_sql("place_pair_rows", EVERY_RECORDED_DAY)?,
+        with_status_words(REFERENCE_SQL)
     ))
 }
 
@@ -203,9 +205,10 @@ pub fn reference_from_current(
         .join(", ");
     connection
         .execute_batch(&format!(
-            "{}\n{}\nCREATE OR REPLACE TEMP TABLE code_current AS SELECT {columns} FROM {current};\n{REFERENCE_SQL}",
+            "{}\n{}\nCREATE OR REPLACE TEMP TABLE code_current AS SELECT {columns} FROM {current};\n{}",
             crate::duckdb_parquet_stage::PYTHON_VALUES_SQL,
             crate::legal_dong_code_change_stage::pair_rows_sql("place_code_changes", "place_pair_rows"),
+            with_status_words(REFERENCE_SQL),
         ))
         .context("DuckDB failed to build the place-identity reference tables")
 }
