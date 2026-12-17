@@ -5,3 +5,6 @@
 569ec1513fa68116021f35a064ceba429a01628e:platforms/identity-platform/crates/service-identity/service-identity-infrastructure/src/zitadel_service_token_verifier.rs:private-key-body-without-header:208
 569ec1513fa68116021f35a064ceba429a01628e:platforms/identity-platform/crates/staff-identity/staff-identity-infrastructure/src/zitadel.rs:private-key-body-without-header:232
 569ec1513fa68116021f35a064ceba429a01628e:platforms/identity-platform/services/identity-api/tests/http_contract.rs:private-key-body-without-header:50
+# Trino's R2 catalog template, deleted with the host's lakehouse compose (6f28cb11eb): a `<FOUNDATION_PLATFORM_...>`
+# placeholder the generic-api-key rule reads as a key. Its rule-scoped allowlist left with the file; history keeps it.
+569ec1513fa68116021f35a064ceba429a01628e:platforms/foundation-platform/infra/lakehouse/trino/templates/r2-iceberg.properties.template:generic-api-key:7
