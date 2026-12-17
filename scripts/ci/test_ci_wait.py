@@ -25,7 +25,7 @@ def answer(stdout: str = "", code: int = 0, stderr: str = "") -> subprocess.Comp
 class Fake:
     """Answers each command by its first words; records what ran."""
 
-    def __init__(self, runs: str, branch: str = "w/t5-harness", push_error: str = "") -> None:
+    def __init__(self, runs: str | list[str], branch: str = "w/t5-harness", push_error: str = "") -> None:
         self.runs, self.branch, self.push_error, self.ran = runs, branch, push_error, []
 
     def __call__(self, args, **_kwargs):
@@ -35,7 +35,8 @@ class Fake:
         if args[:2] == ["git", "rev-parse"]:
             return answer(SHA + "\n")
         if args[:3] == ["gh", "run", "list"]:
-            return answer(self.runs) if self.runs != "limit" else answer(code=1, stderr="HTTP 403: API rate limit exceeded")
+            runs = self.runs if isinstance(self.runs, str) else self.runs.pop(0) if len(self.runs) > 1 else self.runs[0]
+            return answer(runs) if runs != "limit" else answer(code=1, stderr="HTTP 403: API rate limit exceeded")
         if args[:3] == ["git", "push", "origin"] and self.push_error:
             return answer(code=1, stderr=self.push_error)
         return answer()
@@ -49,7 +50,8 @@ def main(fake: Fake, *argv: str) -> int:
 
 def listed(*conclusions: str) -> str:
     return "[" + ",".join(
-        f'{{"databaseId": {i}, "headSha": "{SHA}", "name": "w{i}", "status": "completed", "conclusion": "{c}"}}'
+        f'{{"databaseId": {i}, "headSha": "{SHA}", "name": "w{i}", "status": "{"queued" if c == "queued" else "completed"}", '
+        f'"conclusion": "{"" if c == "queued" else c}"}}'
         for i, c in enumerate(conclusions)) + "]"
 
 
@@ -58,6 +60,11 @@ class CiWaitTest(unittest.TestCase):
         fake = Fake(listed("success", "skipped"))
         self.assertEqual(main(fake, "--land"), 0)
         self.assertIn("git push origin HEAD:main", fake.ran)
+
+    def test_a_run_that_starts_later_is_waited_for(self) -> None:
+        fake = Fake([listed("queued"), listed("success", "queued"), listed("success", "success")])
+        self.assertEqual(main(fake, "--land"), 0)
+        self.assertEqual([r for r in fake.ran if r.startswith("gh run watch")], ["gh run watch 0", "gh run watch 1"])
 
     def test_a_failed_run_stops_before_main(self) -> None:
         fake = Fake(listed("success", "failure"))

@@ -60,12 +60,15 @@ def verdict(runs: list[dict]) -> list[str]:
 
 
 def wait(branch: str, sha: str) -> list[dict]:
-    runs = runs_of(branch, sha)
-    for r in runs:
-        if r.get("status") != "completed":
-            # The exit status says only whether this run failed; the list below is read again either way.
+    # A workflow can start after the first list (sqlx-prepare, 2026-12-18), so read again until none is pending.
+    while True:
+        runs = runs_of(branch, sha)
+        pending = [r for r in runs if r.get("status") != "completed"]
+        if not pending:
+            return runs
+        for r in pending:
+            # The exit status says only whether this run failed; the list is read again either way.
             run("gh", "run", "watch", str(r["databaseId"]), "-i", str(INTERVAL_SECONDS), check=False)
-    return runs_of(branch, sha)
 
 
 def land() -> str:
