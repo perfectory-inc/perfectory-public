@@ -10,17 +10,12 @@ set -euo pipefail
 
 repository=""
 repository_mode=""
-trusted_commit_identity=0
 trusted_index_file=""
 anonymous=0
 while :; do
   case "${1:-}" in
     --anonymous)
       anonymous=1
-      shift
-      ;;
-    --trusted-commit-identity)
-      trusted_commit_identity=1
       shift
       ;;
     --trusted-index-file)
@@ -115,25 +110,6 @@ if [ "$repository_mode" = no-repository ]; then
     esac
   }
   trap cleanup EXIT
-fi
-if [ "$trusted_commit_identity" -eq 1 ]; then
-  for identity_name in \
-    GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_AUTHOR_DATE \
-    GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL GIT_COMMITTER_DATE; do
-    identity_value="${!identity_name:-}"
-    case "$identity_value" in
-      ""|*$'\r'*|*$'\n'*)
-        echo "FAIL safe-git-transport: trusted commit identity is incomplete or multiline" >&2
-        exit 2
-        ;;
-    esac
-    clean_environment+=("$identity_name=${!identity_name}")
-  done
-  if ! grep -Eq '^@[0-9]+ \+0000$' < <(printf '%s\n' "$GIT_AUTHOR_DATE" "$GIT_COMMITTER_DATE") \
-    || [ "$GIT_AUTHOR_DATE" != "$GIT_COMMITTER_DATE" ]; then
-    echo "FAIL safe-git-transport: trusted commit dates must be one exact UTC epoch" >&2
-    exit 2
-  fi
 fi
 # An empty credential.helper resets the list; anonymous mode adds nothing after it.
 credential_helpers=(-c credential.helper=)

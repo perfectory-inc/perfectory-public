@@ -150,18 +150,6 @@ if "$transport" --trusted-index-file $'bad\nindex' --repository "$context" \
   exit 1
 fi
 
-if GIT_AUTHOR_NAME=$'Synthetic\nInjected' \
-  GIT_AUTHOR_EMAIL=synthetic@example.invalid \
-  GIT_AUTHOR_DATE='@1 +0000' \
-  GIT_COMMITTER_NAME=Synthetic \
-  GIT_COMMITTER_EMAIL=synthetic@example.invalid \
-  GIT_COMMITTER_DATE='@1 +0000' \
-  "$transport" --trusted-commit-identity --repository "$context" \
-    rev-parse --git-dir >/dev/null 2>&1; then
-  echo "FAIL safe-git-transport-self-test: accepted multiline commit identity" >&2
-  exit 1
-fi
-
 # Anonymous mode (release admission, ADR-0136) must not consult any credential
 # helper. A fake `gh` records every call; the default mode proves it is reachable.
 helper_bin="$test_root/helper-bin"
