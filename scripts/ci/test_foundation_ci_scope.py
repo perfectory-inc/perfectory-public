@@ -519,8 +519,7 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
     def test_the_release_dry_run_holds_no_write_and_publishes_nothing(self) -> None:
         # Root ADR-0345: the pull request's build reads main's cache and writes nothing anywhere.
         section = self._job_section(scope.RELEASE_JOB)
-        self.assertIn("scripts/deploy/foundation-release-build.py", section)
-        self.assertIn("--cache-read-only", section)
+        self.assertIn("scripts/deploy/aws-images-build.py --raon --check-only", section)
         work = "\n".join(line for line in section.splitlines() if "name:" not in line)
         for forbidden in ("permissions:", "attest", "release-push", "docker login", "upload-artifact", "secrets."):
             with self.subTest(forbidden=forbidden):

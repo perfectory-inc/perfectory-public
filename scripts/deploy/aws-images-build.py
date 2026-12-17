@@ -527,13 +527,6 @@ def raon(arguments) -> int:
     its job attests when it pushed."""
     if platform.machine().lower() not in ("x86_64", "amd64"):
         raise SystemExit("FAIL aws-images: build the RAON image on the x86 runner; it is never emulated")
-    # The amd64 publisher it carries: a release build's (--release-layout), or else built here, beside the arm64
-    # images, so the record never waits for the data host's release build (W136, 2026-12-16: that job's 31 min, then
-    # this one's, were the release's critical path while every AWS image was done at 31 min).
-    publisher = None
-    if arguments.release_layout:
-        manifest = json.loads((arguments.release_layout / "manifest.json").read_text(encoding="utf-8"))
-        publisher = f"oci-layout://{arguments.release_layout}@{manifest['images']['publisher']['oci_manifest']}"
     out = arguments.out
     if out.exists() and any(out.iterdir()):
         raise SystemExit(f"{out} is not empty")
@@ -546,9 +539,10 @@ def raon(arguments) -> int:
     repository = arguments.repository
     cache_read_only = arguments.check_only or arguments.cache_read_only
     publisher_build = next(entry for entry in build.image_builds(release) if entry[0] == "publisher")
+    publisher = None
     with tempfile.TemporaryDirectory(prefix="aws-raon-") as temporary:
         work = Path(temporary)
-        if publisher is None and not arguments.check_only:
+        if not arguments.check_only:
             # Nothing it is built from changed since the newest release: that release's image, which aws-record
             # records under this commit (no amd64 publisher is needed then: the publisher was taken too).
             reused = reusable(arguments.base, {"raon": raon_inputs(publisher_build),
@@ -562,7 +556,7 @@ def raon(arguments) -> int:
                 publisher = f"docker-image://{repository}@{reused['publisher']['linux/amd64']}"
         built_publisher = None
         if publisher is None:
-            # The data host's release build's name, so both read and write one amd64 cache (buildcache-publisher).
+            # The release build's image name, so its amd64 cache is buildcache-publisher.
             _, dockerfile, context, args = publisher_build
             built_publisher, publisher_measured = build.build_image(
                 release, "publisher", dockerfile, context, args, work, blobs, repository, cache_read_only,
@@ -702,9 +696,6 @@ def main() -> int:
                         "whose inputs nothing touched since the newest release on its line are that release's")
     parser.add_argument("--raon", action="store_true",
                         help="build the RAON archives' linux/amd64 task image on the x86 runner (the module's note)")
-    parser.add_argument("--release-layout", type=Path,
-                        help="with --raon: the release build's output (an OCI layout), whose publisher it carries; "
-                        "without it the amd64 publisher is built here")
     arguments = parser.parse_args()
     if arguments.repository != images_contract()["repository"]:
         raise SystemExit(f"FAIL aws-images: {arguments.repository} is not the contract's images.repository")

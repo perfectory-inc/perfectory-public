@@ -992,9 +992,10 @@ jobs:
           path: ~/.cache/perfectory/spark-packages/cache
           key: spark-packages-v1-${{ runner.os }}-${{ hashFiles('platforms/foundation-platform/infra/lakehouse/contracts/lakehouse-engine.contract.json') }}
 
-  # Root ADR-0345: the release build of .github/workflows/foundation-release-build.yml, built here as
-  # a dry run: every image from the same script, read from main's build cache, and nothing attested,
-  # pushed or uploaded (this job holds no write permission). It runs on a
+  # Root ADR-0345: the release build's x86 image (.github/workflows/foundation-release-build.yml aws-raon), built
+  # here as a dry run: the amd64 publisher and the RAON task image on it from the same script, read from main's
+  # build cache, and nothing attested, pushed or uploaded (this job holds no write permission). The data host's
+  # release it also built went with the host (root ADR-0659, 2026-12-17). It runs on a
   # run started by hand when merging would give main a release build (foundation_ci_scope.py
   # RELEASE_JOB). 2026-10-29: #939 compiled in a file the publisher image did not copy; every pull
   # request passed, every release build on main failed, and the host deployed nothing for 11 hours.
@@ -1003,7 +1004,7 @@ jobs:
   release-image:
     needs: [scope]
     if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'release-image') }}
-    name: Release build dry run (no attestation, no push)
+    name: RAON image dry run (no attestation, no push)
     runs-on: ubuntu-24.04
     # The release builds on main, 2026-10-18 to 10-29: p50 15 min, p99 60 min, longest 62 (140 runs).
     timeout-minutes: 90
@@ -1027,19 +1028,14 @@ jobs:
           path: ~/.cache/perfectory/pinned
           key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
           restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
-      - name: Build the release, attest and publish nothing
+      # The RAON archives' task image (linux/amd64, root ADR-0170 2026-12-03 W123h note) on an amd64 publisher it builds,
+      # as the release workflow's aws-raon job builds them: from main's build cache, read-only, checked with no network.
+      - name: Build and check the RAON task image, push nothing
         working-directory: ${{ github.workspace }}
         env:
           # gh: the build cache is imported only at a digest main signed (NV-8).
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/deploy/foundation-release-build.py --out "$RUNNER_TEMP/release" --cache-ref "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release" --cache-read-only
-      # The RAON archives' task image (linux/amd64, root ADR-0170 2026-12-03 W123h note) on this dry run's own publisher,
-      # as the release workflow's aws-raon job builds it: from main's build cache, read-only, checked with no network.
-      - name: Build and check the RAON task image, push nothing
-        working-directory: ${{ github.workspace }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/deploy/aws-images-build.py --raon --check-only --release-layout "$RUNNER_TEMP/release" --out "$RUNNER_TEMP/raon" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release"
+        run: python3 scripts/deploy/aws-images-build.py --raon --check-only --out "$RUNNER_TEMP/raon" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release"
 
   # The AWS images as a check run (scripts/ci/foundation_ci_scope.py AWS_IMAGES_JOB): on a pull request that reaches
   # what they are built from, the arm64 builds from main's BuildKit cache, read-only, and the same image checks with

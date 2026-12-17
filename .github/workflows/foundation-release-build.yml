@@ -1,8 +1,8 @@
 name: foundation-release-build
-# Each commit on main is built once into the release's images, listed in one manifest and signed
-# with a Sigstore keyless SLSA provenance attestation over the manifest and every blob it names
-# (root ADR-0276 §2, §3, §9), beside the AWS images of the same commit and their record, which is
-# what an apply reads (aws-apply.yml). It gates no pull request: a pull request does not build a release.
+# Each commit on main is built once into the AWS images of that commit and their record, signed with a Sigstore
+# keyless SLSA provenance attestation (root ADR-0276 §3, §9, ADR-0620); the record is what an apply reads
+# (aws-apply.yml). The data host's release (job build) went with the host (root ADR-0659, 2026-12-17): nothing read
+# it, and it was 13-31 min of every run. It gates no pull request: a pull request does not build a release.
 # workflow_dispatch rebuilds the same ref.
 on:
   push:
@@ -67,116 +67,12 @@ jobs:
           CHANGE_SCOPE_HEAD: ${{ github.event.after || github.sha }}
         run: python3 scripts/ci/change_scope.py select --workflow foundation-release-build.yml
 
-  build:
-    needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' }}
-    name: Build and attest the release
-    runs-on: ubuntu-24.04
-    timeout-minutes: 150
-    # The environment whose secrets write CI's compiler cache (root ADR-0294 path B): only main may enter it, so a
-    # build of another ref is refused here; no release of another ref is ever applied (--source-ref refs/heads/main).
-    environment: ci-cache-write
-    # The job that signs and publishes the release (root ADR-0276 §3, §5): the OIDC token Sigstore's
-    # certificate is issued for, the attestation it records, and its own GITHUB_TOKEN's write to this
-    # repository's package in GitHub's container registry. No stored secret; only aws-images and
-    # aws-record below, which sign the AWS images of the same commit, hold the same (root ADR-0620).
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-      packages: write
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin, ADR 0028)
-        with:
-          persist-credentials: false
-      - name: Generate the declared artifacts (root ADR-0418)
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      # The publisher's build peaked at 16.7 GiB anonymous memory on the server (ADR-0137); the
-      # runner has 16 GB. Room for the build: the preinstalled toolchains it never uses, and swap.
-      - name: Room for the build
-        run: bash scripts/ci/release-build-runner-room.sh
-      # BuildKit's cache lives beside the release in its public package, as buildcache-<image> tags
-      # (root ADR-0276 §14): cargo-chef's dependency layer is 25 of the publisher's 31 minutes, and
-      # it changes only with Cargo.lock. Only this job may write the package.
-      - name: Sign in to GitHub's container registry for the build cache
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/ghcr-login.sh docker
-      # The pinned sccache the build hands into BuildKit (the release build's sccache_context) is a
-      # pinned download (root ADR-0197): taken from the cache main filled, not from the network.
-      - name: Restore pinned release binaries
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/perfectory/pinned
-          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
-          restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
-      # NV-8: only main writes the build cache, and a build imports only a cache digest main attested
-      # (foundation-release-build.py signed_cache; gh attestation verify reads the attestations).
-      - name: Build the release artifacts
-        env:
-          GH_TOKEN: ${{ github.token }}
-          # CI's compiler cache (root ADR-0294 path B): this environment's key pair writes it; main alone enters it.
-          SCCACHE_R2_ENDPOINT: ${{ secrets.SCCACHE_R2_ENDPOINT }}
-          CI_SCCACHE_ACCESS_KEY_ID: ${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}
-          CI_SCCACHE_SECRET_ACCESS_KEY: ${{ secrets.CI_SCCACHE_SECRET_ACCESS_KEY }}
-        run: |
-          read_only=()
-          [ "$GITHUB_REF" = refs/heads/main ] || read_only=(--cache-read-only)
-          python3 scripts/deploy/foundation-release-build.py --out "$RUNNER_TEMP/release" --cache-ref "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release" "${read_only[@]}"
-      - name: Whether the build pushed its cache
-        id: buildcache
-        run: if [ -s "$RUNNER_TEMP/release/buildcache.sha256" ]; then echo pushed=true >>"$GITHUB_OUTPUT"; fi
-      - name: Attest the build cache it pushed (NV-8)
-        if: ${{ steps.buildcache.outputs.pushed == 'true' }}
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
-        with:
-          subject-checksums: ${{ runner.temp }}/release/buildcache.sha256
-      - name: Attest the manifest and every blob
-        id: attest
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin, ADR 0028)
-        with:
-          subject-checksums: ${{ runner.temp }}/release/subjects.sha256
-      - name: Keep the bundle beside the manifest
-        env:
-          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
-        run: cp "$BUNDLE" "$RUNNER_TEMP/release/manifest.sigstore.json"
-      # What the release holds (root ADR-0300 P3, W126f): syft's CycloneDX of the tree it was built from, the same
-      # SBOM foundation-ci makes (tools/syft.env), attested to the same manifest and blobs, so
-      # `gh attestation verify --predicate-type https://cyclonedx.org/bom` answers for any of them.
-      - name: Make the release's SBOM
-        run: |
-          set -euo pipefail
-          python3 "$GITHUB_WORKSPACE/scripts/ci/fetch_pinned.py" tool syft --output "$RUNNER_TEMP/syft.tar.gz"
-          tar xzf "$RUNNER_TEMP/syft.tar.gz" -C "$RUNNER_TEMP" syft
-          "$RUNNER_TEMP/syft" "dir:platforms/foundation-platform" --exclude='./target/**' --source-name=foundation-platform --source-version="$GITHUB_SHA" \
-            --output=cyclonedx-json="$RUNNER_TEMP/release-sbom.cdx.json"
-      - name: Attest the SBOM to the manifest and every blob
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2 (SHA pin, ADR 0028)
-        with:
-          subject-checksums: ${{ runner.temp }}/release/subjects.sha256
-          sbom-path: ${{ runner.temp }}/release-sbom.cdx.json
-      - name: Publish to GitHub's container registry
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/release-push.sh "$RUNNER_TEMP/release" "$GITHUB_REPOSITORY_OWNER"
-      - name: Report what was built
-        run: python3 scripts/ci/release-build-summary.py "$RUNNER_TEMP/release" >>"$GITHUB_STEP_SUMMARY"
-      - name: Upload the release
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin, ADR 0028)
-        with:
-          name: foundation-release
-          path: ${{ runner.temp }}/release/
-          if-no-files-found: error
-          retention-days: 7
-
   # The RAON archives' task image of the same commit (root ADR-0170, 2026-12-03 W123h note): the one AWS image off
   # Graviton, because the vendor's RAON K agent ships for amd64 alone (config/aws-platform.contract.json
   # collect.lanes.vworld_dataset_sweep.files.task). Built natively on GitHub's x86 runner on an amd64 publisher it builds
   # itself (the one aws-record joins with the arm64 one), checked with no network, pushed by digest and signed here;
   # aws-record records it. When nothing it is built from changed since the newest whole release (--base), that release's
-  # image is recorded again and nothing is built. It does not wait for the data host's release (W136, 2026-12-16: that
-  # job's 31 min, then this one's, were the AWS record's critical path while the arm64 images were done at 31 min).
+  # image is recorded again and nothing is built.
   aws-raon:
     needs: [scope]
     if: ${{ needs.scope.outputs.affected == 'true' }}
@@ -253,12 +149,10 @@ jobs:
           subject-checksums: ${{ runner.temp }}/raon/subjects.sha256
 
   # The AWS images of the same commit (root ADR-0619 §7, ADR-0620): AWS runs on Graviton, so the
-  # publisher is built natively on GitHub's arm64 runner and joined with the release's amd64 one into
+  # publisher is built natively on GitHub's arm64 runner and joined with aws-raon's amd64 one into
   # one index, and the code location only AWS runs is built for arm64. It signs only the build cache
   # it pushed; aws-record signs the images: the same workflow, so the same certificate identity the
-  # release is verified by. It runs beside the release job, not after it: 2026-12-03 it waited for it
-  # (needs: build), started ~50 minutes late and put a merge on AWS 2-4 hours after it landed; only
-  # the join with the release's amd64 publisher waits, in aws-record.
+  # release is verified by. Only the join with aws-raon's amd64 publisher waits, in aws-record.
   aws-images:
     needs: [scope]
     if: ${{ needs.scope.outputs.affected == 'true' }}
@@ -339,7 +233,7 @@ jobs:
 
   # The AWS images' record (root ADR-0616 §2-4, ADR-0620), once both builds are done: aws-raon's amd64 publisher
   # joined with the arm64 one aws-images built into <commit>-aws-publisher, the record of every image, and one
-  # attestation over the images this commit signs and the record. The third and last signing job, so the record is
+  # attestation over the images this commit signs and the record. The last signing job, so the record is
   # still the last thing a release build publishes (job scope reads it as "this release is whole").
   aws-record:
     needs: [scope, aws-images, aws-raon]

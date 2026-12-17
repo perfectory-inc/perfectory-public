@@ -288,3 +288,7 @@ ghcr.io/<정본 조직>/foundation-release            (공개 패키지 하나, 
   변경 범위(ADR-0309)는 직전 push 가 아니라 릴리스가 온전히 발행된(빌드가 마지막에 올리는 AWS 이미지 기록까지) 가장 새 커밋과 비교한다: 건너뛰었거나 실패한 빌드의 변경도 다음 빌드가
   센다. 레지스트리를 읽지 못하면 기준이 비어 빌드한다.
 - 2026-10-30: §9 의 "PR 은 릴리스를 짓지 않는다"는 [ADR-0345](./0345-the-release-image-is-built-before-merge-and-a-host-behind-main-alerts-with-its-reason.md)가 바꿨다. 같은 스크립트로 PR·머지 큐에서 건조 실행(서명·push 없음, 캐시 읽기만)한다. 2026-10-29 릴리스 빌드가 11시간 실패한 사고에서.
+- 2026-12-17 (스레드 1, 코디네이터 전달): 데이터 호스트용 릴리스(잡 `build`: 매니페스트·blob 서명·SBOM·GHCR 발행)를 릴리스
+  빌드에서 뺐다. 호스트는 퇴역했고([ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)),
+  그 산출물을 읽는 곳이 없었으며, 매 run 에서 13~31 분을 썼다. 남은 릴리스는 AWS 이미지와 그 기록(aws-images·aws-raon·aws-record)이고,
+  PR 쪽 건조 실행(ADR-0345)은 RAON 이미지(amd64 publisher 포함)만 짓는다.

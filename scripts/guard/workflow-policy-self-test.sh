@@ -531,9 +531,9 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  aws-images:
     name: Build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
       id-token: write
@@ -567,25 +567,25 @@ release_signer_fixture release-signer-contents
 sed -i 's/^      contents: read$/      contents: write/' "$test_root/release-signer-contents/foundation-release-build.yml"
 expect_rejected contents-write-in-release-build "$test_root/release-signer-contents"
 release_signer_fixture release-signer-two-jobs
-sed -n '/^  build:$/,$p' "$test_root/release-signer-two-jobs/foundation-release-build.yml" \
-  | sed 's/^  build:$/  second:/; s/^    name: Build$/    name: Second/' >>"$test_root/release-signer-two-jobs/foundation-release-build.yml"
+sed -n '/^  aws-images:$/,$p' "$test_root/release-signer-two-jobs/foundation-release-build.yml" \
+  | sed 's/^  aws-images:$/  second:/; s/^    name: Build$/    name: Second/' >>"$test_root/release-signer-two-jobs/foundation-release-build.yml"
 expect_rejected two-signing-jobs "$test_root/release-signer-two-jobs"
-# Root ADR-0620: the AWS images job is the one other job that may sign, on GitHub's arm64 runner.
+# W123h: the RAON image job signs beside the AWS images job, on GitHub's x86 runner.
 release_signer_fixture release-signer-aws-images
 aws_images_workflow="$test_root/release-signer-aws-images/foundation-release-build.yml"
-sed -n '/^  build:$/,$p' "$aws_images_workflow" \
-  | sed 's/^  build:$/  aws-images:/; s/^    name: Build$/    name: AWS images/; s/^    runs-on: ubuntu-24.04$/    runs-on: ubuntu-24.04-arm/' \
+sed -n '/^  aws-images:$/,$p' "$aws_images_workflow" \
+  | sed 's/^  aws-images:$/  aws-raon:/; s/^    name: Build$/    name: AWS RAON/; s/^    runs-on: ubuntu-24.04-arm$/    runs-on: ubuntu-24.04/' \
     >"$aws_images_workflow.job"
 cat "$aws_images_workflow.job" >>"$aws_images_workflow"
 rm "$aws_images_workflow.job"
 if ! "$checker" "$test_root/release-signer-aws-images" "$test_root/ruleset.json" "$test_root/actions.json" \
   --semantic-self-test >/dev/null 2>&1; then
-  echo "FAIL workflow-policy-self-test: rejected the AWS images job as the release's second signer" >&2
+  echo "FAIL workflow-policy-self-test: rejected the RAON image job as the release's second signer" >&2
   exit 1
 fi
 # W126d: the AWS image record is signed by aws-record, after both builds; the release's third and last signer.
-sed -n '/^  build:$/,$p' "$test_root/release-signer/foundation-release-build.yml" \
-  | sed 's/^  build:$/  aws-record:/; s/^    name: Build$/    name: AWS record/' >>"$aws_images_workflow"
+sed -n '/^  aws-images:$/,$p' "$test_root/release-signer/foundation-release-build.yml" \
+  | sed 's/^  aws-images:$/  aws-record:/; s/^    name: Build$/    name: AWS record/' >>"$aws_images_workflow"
 if ! "$checker" "$test_root/release-signer-aws-images" "$test_root/ruleset.json" "$test_root/actions.json" \
   --semantic-self-test >/dev/null 2>&1; then
   echo "FAIL workflow-policy-self-test: rejected the AWS record job as the release's third signer" >&2
