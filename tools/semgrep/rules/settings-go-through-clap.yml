@@ -31,6 +31,8 @@ rules:
         - /consoles/**/*.rs
         - /tools/semgrep/rules/settings-go-through-clap.rs
       exclude:
+        # A build script's inputs are the variables Cargo sets for it (OUT_DIR); it has no command line.
+        - "**/build.rs"
         - "**/tests.rs"
         - "**/tests/**"
         - "**/*_tests.rs"

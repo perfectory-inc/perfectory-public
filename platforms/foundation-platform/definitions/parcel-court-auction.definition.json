@@ -480,14 +480,6 @@
       "gold_table": "gold.parcel_court_auction"
     }
   },
-  "host_memory": {
-    "gold_court_auction_rebuild": [
-      {
-        "project": "foundation-platform-compute",
-        "service": "spark"
-      }
-    ]
-  },
   "published_schemas": [
     {
       "subject": "foundation-platform.parcel_court_auction_by_pnu",

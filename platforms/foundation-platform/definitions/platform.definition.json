@@ -1082,7 +1082,6 @@
             "foundation-by-pnu-lane-bake@.service": "journal `memory peak` 2026-10-18..11-08, 6 runs, highest 397M (foundation-by-pnu-lane-bake@parcel-public-auction, 2026-11-08) under the 5G cap; a lane bake claims its own instance in the duckdb pool since root ADR-0605, its spark-small step (2,560m) its memory_claim.beside.",
             "foundation-by-pnu-serving-bake.service": "journal `memory peak` 2026-10-18..11-08, 25 runs, highest 13,517M (2026-10-29) under the 14G cap; it claims its own unit in the duckdb pool since root ADR-0605, its spark-small step (2,560m) its memory_claim.beside.",
             "intelligence-model-runtime-ollama.service": "21.4 GB of RAM and 5.7 GB of VRAM with Qwen3.6-35B-A3B Q4 loaded and answering (2026-11-11, 16 ILIS notices, root ADR-0478; page cache of the mapped weights included). In production the model has not been asked yet: the one fact run (2026-11-12 20:49Z, one document) closed every table by rule and the runtime used 3.5 s of CPU.",
-            "foundation-industrial-complex-silver-load.service": "no run yet (new 2026-11-22): its unit's 1G cap; the 1,442 rows of one export and a 98 MB archive read whole",
             "foundation-building-register-floor.service": "the FLOOR load's dry run on the 2026-11-20 edition, 2026-11-22: cgroup memory.peak 3,167 MiB with page cache, anon 838 MB; its unit's 5G cap. The claim is the cycle's whole footprint: its steps run one after another, and the export's control container (4G cap, lakehouse-engine.contract.json execution_profile) runs while the unit only waits on it, so the claim covers it as well",
             "foundation-gold-versions@.service": "its own: run 20261119T152616Z of foundation-gold-versions@parcel-nearby (every served parcel, 39,861,511 rows in 1500 s), systemd's memory peak 7.2G under the 8G cap (systemd_units). A lane's build claims its own instance in the duckdb pool (root ADR-0605) (gold_parcel_factories_versions_build, 2026-11-23): the peak follows the cap, as the publisher gives DuckDB a share of what the unit has left."
           }
@@ -1270,8 +1269,7 @@
           "why": "A staff console's own compose file only builds its image, in CI, into the signed release (root ADR-0434); no console runs on the host since W130e (the AWS staff task runs it)."
         },
         {
-          "area": "intelligence",
-          "path": "compose.document-jobs.yml",
+          "path_prefix": "platforms/compose.document-jobs.yml",
           "why": "A job image's own compose file only builds it, in CI, into the signed release (root ADR-0477 §6); the host's job script runs it under the cap its contract states, counted in the job's host_memory."
         },
         {

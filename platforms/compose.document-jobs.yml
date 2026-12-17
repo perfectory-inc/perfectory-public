@@ -1,15 +1,16 @@
 # The one build of the document jobs' image (root ADR-0477 §6). The release build (scripts/deploy/
 # foundation-release-build.py) reads it and puts the image in the signed release; the data host never
 # builds it, and its job scripts (platforms/foundation-platform/scripts/ops/intelligence-document-*.sh)
-# run it under the caps config/document-extraction.contract.json states. It sits at the platform root
-# because the build context is the platforms directory: the image takes its own config/ and jobs/ and the
-# foundation platform's land-category table (jobs/document_text/Dockerfile.dockerignore names exactly
-# those files). Nothing starts it from here.
+# run it under the caps intelligence-platform/config/document-extraction.contract.json states. It sits in
+# platforms/, beside the two platforms it reads, because a build context is the Compose file's own
+# directory (tools/conftest/compose/runtime.rego): the image takes intelligence's config/ and jobs/ and the
+# foundation platform's land-category table (intelligence-platform/jobs/document_text/Dockerfile.dockerignore
+# names exactly those files). Nothing starts it from here.
 services:
   document-text:
     image: intelligence-document-text:local
     build:
-      context: ..
+      context: .
       dockerfile: intelligence-platform/jobs/document_text/Dockerfile
     profiles: ["build-only"]
     network_mode: none

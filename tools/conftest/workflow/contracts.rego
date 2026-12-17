@@ -50,7 +50,8 @@ foundation_gate_if := "${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}"
 
 main_only_if := "${{ github.ref == 'refs/heads/main' }}"
 
-cache_writer_if := "github.event_name == 'push' || github.event_name == 'schedule'"
+# Only main writes the shared caches (a w/ branch's pre-check reads them; 2e03fc2b3, the CI middle option).
+cache_writer_if := "github.ref == 'refs/heads/main'"
 
 # Conditional steps are reviewed diagnostic, cleanup or cache steps; a gate step cannot be changed
 # to `if: false` and still report green. Each pair is a step name and its exact condition.
@@ -94,13 +95,15 @@ conditional_steps := {
 	["Plan and apply when prod's plan changes", "${{ needs.lakekeeper-canary.outputs.prod_changes == 'true' }}"],
 	# NV-8: the build-cache manifests a main release build pushed are attested; a build that pushed none has nothing to sign.
 	["Attest the build cache it pushed (NV-8)", "${{ steps.buildcache.outputs.pushed == 'true' }}"],
+	# aws-raon signs the RAON image and the amd64 publisher only when it built them (86f3f4d69).
+	["Attest the RAON task image and the amd64 publisher it built", "${{ steps.raon.outputs.built == 'true' }}"],
 }
 
 # scripts/ci/apt-install.sh asks for a save only when it downloaded a set the restored cache lacked.
-apt_cache_save_if := sprintf("${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && (%s) }}", [cache_writer_if])
+apt_cache_save_if := sprintf("${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && %s }}", [cache_writer_if])
 
 # scripts/ci/spark-packages.sh asks for a save only when it resolved from the network.
-spark_packages_save_if := sprintf("${{ always() && env.PERFECTORY_SPARK_PACKAGES_SAVE != '' && (%s) }}", [cache_writer_if])
+spark_packages_save_if := sprintf("${{ always() && env.PERFECTORY_SPARK_PACKAGES_SAVE != '' && %s }}", [cache_writer_if])
 
 # --- the parsed workflows -----------------------------------------------------------------------
 

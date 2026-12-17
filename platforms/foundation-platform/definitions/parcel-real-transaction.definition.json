@@ -325,14 +325,6 @@
       "first_publish_waits_for_history_reason": "root ADR-0479, superseding ADR-0371 §5: the lane's first cutover (by-pnu-pack-operator.sh <lane> cutover) is refused until silver.real_transaction's commits record the recent history (recent_history_months of rt-molit-real-transaction.contract.json, 36 whole months to the last whole month) of the datasets the document computes windows from: 공장창고 (the comparables, 36 months, and the region statistics) and 토지 (the region statistics, 12 months), the windows of real_transaction_gold_stage.rs; a window short of months would show wrong counts and medians with nothing to say so (scripts/ops/serving_history_readiness.py). The older history of every dataset is not waited for: the document says from when each dataset not held whole is held (real_transaction.coverage) and the panel shows 'YYYY-MM 이후'. Measured 2026-11-11: both whole (251 months each)"
     }
   },
-  "host_memory": {
-    "gold_parcel_real_transaction_rebuild": [
-      {
-        "project": "foundation-platform-compute",
-        "service": "spark"
-      }
-    ]
-  },
   "published_schemas": [
     {
       "subject": "foundation-platform.parcel_real_transaction_by_pnu",

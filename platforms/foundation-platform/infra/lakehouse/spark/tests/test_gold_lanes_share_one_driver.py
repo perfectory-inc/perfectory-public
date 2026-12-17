@@ -40,6 +40,10 @@ SHARED = {
 
 # What still does it on its own, and why. Each line goes when its lane moves onto the shared driver.
 DECLARED = {
+    "crates/publisher/foundation-publisher-silver/src/current_rows_follow.rs":
+        "not a lane's spool: the one follower that keeps every versioned table's current table at its head "
+        "(root ADR-0656, SSOT item 2); its first build splits the parent's head by key part, as "
+        "kind_versions_stage::regional does, and it commits through the lane's own commit",
     "crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage.rs":
         "not a lane's spool: the one staged-file writer (copy_parts) writes a bucketed table's files, one "
         "set per Iceberg bucket, in one COPY for the commit; it splits no lane's read",

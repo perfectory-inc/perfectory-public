@@ -3,7 +3,7 @@
 # image's own contract, the lakehouse steps, the media fetch and the image run. Sourced after
 # admitted-writer-runtime.sh and job-journal.sh, with STATE_ROOT, journal and run_id set.
 
-# The image the release built from platforms/intelligence-platform/compose.document-jobs.yml and
+# The image the release built from platforms/compose.document-jobs.yml and
 # tagged as compose names it (root ADR-0276 §13). Its contract names it too (containers.document_text).
 INTELLIGENCE_DOCUMENT_IMAGE="intelligence-document-text:local"
 # The pinned reference tools/technology-versions.contract.json lists (the parcel-number-change

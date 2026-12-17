@@ -720,7 +720,7 @@ mod tests {
                lon DOUBLE, lat DOUBLE, version_seq BIGINT, row_state VARCHAR); \
              INSERT INTO search_versions VALUES \
                ('region:9999910100', 'region', '둘동', '가상도 둘동', '[]', 'ㄷㄷ', '99', '99999', \
-                '9999910100', NULL, NULL, 126.5, 37.5, 1, NULL), \
+                '9999910100', NULL, NULL, 127.1235, 36.1235, 1, NULL), \
                ('region:9999910200', 'region', '옛동', '가상도 옛동', '[]', 'ㅇㄷ', '99', '99999', \
                 '9999910200', NULL, NULL, NULL, NULL, 1, NULL), \
                ('region:9999910200', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, \
