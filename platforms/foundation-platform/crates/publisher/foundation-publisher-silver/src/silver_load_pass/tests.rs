@@ -213,3 +213,111 @@ fn an_identity_partitioned_table_gets_one_file_set_per_value() -> anyhow::Result
     assert_eq!(snapshots, [vec!["20990101"], vec!["20990102"]]);
     Ok(())
 }
+
+/// A catalog that serves `parent` at head 2 (a compaction over the append 1) and its current table's
+/// metadata as `current`.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the test serves its own catalog; a run opens its catalog from its settings"
+)]
+async fn served(
+    server: &wiremock::MockServer,
+    parent: &LakehouseTableContract,
+    current: serde_json::Value,
+) -> anyhow::Result<lakehouse_infrastructure::IcebergRestCatalog> {
+    use wiremock::{matchers, Mock, ResponseTemplate};
+    let table_path = |table: &str| {
+        let (namespace, name) = table.split_once('.').unwrap_or(("", table));
+        format!("/v1/test-prefix/namespaces/{namespace}/tables/{name}")
+    };
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/v1/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            serde_json::json!({"overrides": {"prefix": "test-prefix"}, "defaults": {}}),
+        ))
+        .mount(server)
+        .await;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path(table_path(parent.table_name.as_str())))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "metadata-location": "r2://test/parent/metadata/00002.json",
+            "metadata": {
+                "current-snapshot-id": 2,
+                "refs": {"main": {"snapshot-id": 2, "type": "branch"}},
+                "snapshots": [
+                    {"snapshot-id": 1, "summary": {"operation": "append", "total-records": "9"}},
+                    {"snapshot-id": 2, "parent-snapshot-id": 1, "summary": {"operation": "replace", "total-records": "9"}}
+                ]
+            }
+        })))
+        .mount(server)
+        .await;
+    let companion = parent
+        .current_table()
+        .context("a versioned table keeps a current table")?;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path(table_path(companion.table_name.as_str())))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "metadata-location": "r2://test/current/metadata/00001.json",
+            "metadata": current
+        })))
+        .mount(server)
+        .await;
+    Ok(lakehouse_infrastructure::IcebergRestCatalog::new(
+        lakehouse_infrastructure::LakehouseCatalogConfig {
+            provider: lakehouse_infrastructure::LakehouseCatalogProvider::R2DataCatalog,
+            catalog_uri: server.uri(),
+            warehouse: "foundation-platform".to_owned(),
+            catalog_token: Some("test-token".to_owned()),
+        },
+    )?)
+}
+
+/// Root ADR-0656 §7 (coordinator 2026-12-18): a writer reads its versioned table through its
+/// current table from its first run on and never ranks the history in its place. Standing at the
+/// head's rows it is read; not standing, the run is held, with no read of the history.
+#[tokio::test]
+async fn a_writer_reads_its_current_table_and_never_its_history() -> anyhow::Result<()> {
+    let parent = industrial_complex_lakehouse_contracts()
+        .iter()
+        .find(|contract| contract.current_table().is_some())
+        .context("a versioned table")?;
+    let companion = parent
+        .current_table()
+        .context("a versioned table keeps a current table")?
+        .table_name;
+
+    let server = wiremock::MockServer::start().await;
+    let standing = served(
+        &server,
+        parent,
+        serde_json::json!({
+            "current-snapshot-id": 77,
+            "snapshots": [{"snapshot-id": 77}],
+            "properties": {
+                (lakehouse_domain::CURRENT_OF_PROPERTY): "1",
+                (lakehouse_domain::CURRENT_SNAPSHOT_PROPERTY): "77"
+            }
+        }),
+    )
+    .await?;
+    let read = super::rows_at_head(&standing, parent, 2).await?;
+    assert!(
+        read.contains(companion.as_str()) && read.contains("VERSION => 77"),
+        "{read}"
+    );
+
+    let server = wiremock::MockServer::start().await;
+    let unbuilt = served(&server, parent, serde_json::json!({})).await?;
+    let held = super::rows_at_head(&unbuilt, parent, 2)
+        .await
+        .err()
+        .context("an unbuilt current table holds the run")?;
+    assert!(
+        held.downcast_ref::<foundation_publisher_core::lakehouse_data_commit::CurrentTableUnbuilt>(
+        )
+        .is_some(),
+        "{held:#}"
+    );
+    Ok(())
+}

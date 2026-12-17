@@ -82,7 +82,14 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             .context("failed to configure the lakehouse reader for the boundary files")?,
     );
     let committer = LakehouseDataCommitter::from_env().await?;
-    let mut pass = TablePass::open(&catalog, &stage, contract(TABLE.as_str())?, false).await?;
+    let mut pass = TablePass::open(
+        &catalog,
+        Some(&committer),
+        &stage,
+        contract(TABLE.as_str())?,
+        false,
+    )
+    .await?;
     let mut editions = Vec::new();
     let mut total = Staged::default();
     for object in todo {

@@ -260,7 +260,7 @@ async fn append_units(
     units: &[AppendUnit],
 ) -> anyhow::Result<(bool, bool)> {
     let changes = contract(CHANGE_TABLE.as_str())?;
-    let mut pass = TablePass::open(catalog, stage, changes, false).await?;
+    let mut pass = TablePass::open(catalog, Some(committer), stage, changes, false).await?;
     let (mut steward_rows_appended, mut changes_appended) = (false, false);
     for unit in units {
         stage_unit(&*locked(stage)?, changes, unit)?;

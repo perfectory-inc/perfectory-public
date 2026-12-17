@@ -123,7 +123,9 @@ impl Run {
             self.committer
                 .create_table_if_absent(table_contract)
                 .await?;
-            let pass = TablePass::open_read(&self.catalog, stage, table_contract).await?;
+            let pass =
+                TablePass::open_read(&self.catalog, Some(&self.committer), stage, table_contract)
+                    .await?;
             passes.insert(table.to_owned(), pass);
         }
         passes

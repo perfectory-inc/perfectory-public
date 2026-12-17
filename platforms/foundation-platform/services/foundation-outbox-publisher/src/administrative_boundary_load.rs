@@ -296,7 +296,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 
     let table_contract = contract(TABLE.as_str())?;
     let committer = LakehouseDataCommitter::from_env().await?;
-    let mut pass = TablePass::open(&catalog, &stage, table_contract, false).await?;
+    let mut pass =
+        TablePass::open(&catalog, Some(&committer), &stage, table_contract, false).await?;
     let keys = round.files.values().cloned().collect::<Vec<_>>();
     let ingested_at = chrono::Utc::now().timestamp();
     let staged = stage_round(

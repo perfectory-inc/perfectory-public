@@ -279,7 +279,14 @@ async fn step(
         .create_table_if_absent(table_contract)
         .await?;
     // The step is built on the registry at the head its commit is made on.
-    let mut pass = TablePass::open(&opened.catalog, &opened.stage, table_contract, false).await?;
+    let mut pass = TablePass::open(
+        &opened.catalog,
+        Some(&opened.committer),
+        &opened.stage,
+        table_contract,
+        false,
+    )
+    .await?;
     let pins = Pins {
         registry: pass.head(),
         ..opened.pins

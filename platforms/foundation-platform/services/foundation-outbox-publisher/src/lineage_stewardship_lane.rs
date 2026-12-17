@@ -369,7 +369,7 @@ async fn relations(work: &Path) -> anyhow::Result<Value> {
         &directory,
         &LakehouseRead::from_env()?,
     )?);
-    let mut pass = TablePass::open(&catalog, &stage, table, true).await?;
+    let mut pass = TablePass::open(&catalog, Some(&committer), &stage, table, true).await?;
     let build = relation::stage_relations(
         &*locked(&stage)?,
         &table_at(
@@ -584,7 +584,7 @@ async fn write_crosswalk(
         &LakehouseRead::from_env()?,
     )?);
     let build = stage_crosswalk(&*locked(&stage)?, table, projection)?;
-    let mut pass = TablePass::open(catalog, &stage, table, false).await?;
+    let mut pass = TablePass::open(catalog, Some(&committer), &stage, table, false).await?;
     pass.add(
         &stage,
         std::slice::from_ref(&build.build_id),

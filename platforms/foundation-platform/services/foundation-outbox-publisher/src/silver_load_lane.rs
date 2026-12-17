@@ -22,9 +22,9 @@ use foundation_publisher_core::lakehouse_data_commit::{
     AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount, Unit,
 };
 use foundation_publisher_silver::{
-    duckdb_parquet_stage::{table_at, DuckDbParquetStage},
+    duckdb_parquet_stage::DuckDbParquetStage,
     row_account_count::staged_account,
-    silver_load_pass::PassRows,
+    silver_load_pass::{rows_at_head, PassRows},
     silver_load_plan::{derivation, recorded_as, DERIVATION_SUMMARY},
 };
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
@@ -111,11 +111,19 @@ impl TablePass {
     /// The table does not exist or cannot be read, or the stage refuses its rows (`PassRows::open`).
     pub(crate) async fn open(
         catalog: &IcebergRestCatalog,
+        committer: Option<&LakehouseDataCommitter>,
         stage: &Mutex<DuckDbParquetStage>,
         contract: &'static LakehouseTableContract,
         compared: bool,
     ) -> anyhow::Result<Self> {
-        Self::opened(catalog, stage, contract, compared.then_some(true)).await
+        Self::opened(
+            catalog,
+            committer,
+            stage,
+            contract,
+            compared.then_some(true),
+        )
+        .await
     }
 
     /// [`Self::open`], compared, with the head read through rather than copied (`PassRows::open_read`): for a
@@ -125,34 +133,38 @@ impl TablePass {
     /// As [`Self::open`].
     pub(crate) async fn open_read(
         catalog: &IcebergRestCatalog,
+        committer: Option<&LakehouseDataCommitter>,
         stage: &Mutex<DuckDbParquetStage>,
         contract: &'static LakehouseTableContract,
     ) -> anyhow::Result<Self> {
-        Self::opened(catalog, stage, contract, Some(false)).await
+        Self::opened(catalog, committer, stage, contract, Some(false)).await
     }
 
     /// `copied`: `None` for a table the units are not compared with, else whether its head is copied.
+    /// `committer`: `None` for a run that writes nothing (a verdict run), which builds no current table.
     async fn opened(
         catalog: &IcebergRestCatalog,
+        committer: Option<&LakehouseDataCommitter>,
         stage: &Mutex<DuckDbParquetStage>,
         contract: &'static LakehouseTableContract,
         copied: Option<bool>,
     ) -> anyhow::Result<Self> {
         let table = contract.table_name;
+        if let (Some(committer), Some(_)) = (committer, contract.current_table()) {
+            // Built here when it never was and its history is small (root ADR-0656 §7): the pass then
+            // reads it from its first run on, and never the history.
+            committer.follow_current_of(contract).await?;
+        }
         let head = head(catalog, table).await?;
         let recorded = catalog
             .load_ingested_batch_objects(table)
             .await?
             .with_context(|| format!("{table} does not exist"))?;
         // The head, read once: the pass compares on it and the commit's row account counts it.
-        let head_rows = head
-            .map(|snapshot| {
-                table_at(
-                    table.as_str(),
-                    lakehouse_infrastructure::SnapshotPin::head(snapshot),
-                )
-            })
-            .transpose()?;
+        let head_rows = match head {
+            Some(snapshot) => Some(rows_at_head(catalog, contract, snapshot).await?),
+            None => None,
+        };
         let pinned = head_rows.clone().zip(copied);
         let guard = locked(stage)?;
         let rows = match &pinned {

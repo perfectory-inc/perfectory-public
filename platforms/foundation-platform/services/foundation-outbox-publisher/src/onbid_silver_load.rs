@@ -119,8 +119,16 @@ impl Run {
             std::collections::btree_map::Entry::Occupied(open) => open.into_mut(),
             std::collections::btree_map::Entry::Vacant(absent) => {
                 let compared = object.role == Role::ItemList || object.role.compared();
-                absent
-                    .insert(TablePass::open(&self.catalog, stage, table_contract, compared).await?)
+                absent.insert(
+                    TablePass::open(
+                        &self.catalog,
+                        Some(&self.committer),
+                        stage,
+                        table_contract,
+                        compared,
+                    )
+                    .await?,
+                )
             }
         };
         let (mut line, staged) = {

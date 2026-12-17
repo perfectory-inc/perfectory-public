@@ -651,9 +651,29 @@ fn main() -> anyhow::Result<()> {
         );
     }
     result
+        .map_err(exit_if_held)
         .map_err(exit_if_stopped)
         .map_err(exit_if_refused)
         .map_err(exit_if_provider_side)
+}
+
+/// Under Dagster a run that would read a versioned table whose current table is not built
+/// (`CurrentTableUnbuilt`, root ADR-0656 §7) reports the outcome `held` with why and exits 0: Dagster
+/// shows the hold (`collect_lane.HELD`) until the owner's approved run builds it. Nothing was read or
+/// committed. On the host (no session) the error goes on to the exits below.
+fn exit_if_held(error: anyhow::Error) -> anyhow::Error {
+    use foundation_publisher_core::{lakehouse_data_commit::CurrentTableUnbuilt, pipes};
+    if pipes::under_session() {
+        if let Some(unbuilt) = error.downcast_ref::<CurrentTableUnbuilt>() {
+            eprintln!("Error: {error:?}");
+            pipes::outcome(
+                "held",
+                Some(&serde_json::json!({"current_table_unbuilt": unbuilt.0})),
+            );
+            std::process::exit(0);
+        }
+    }
+    error
 }
 
 /// Under Dagster a run a rule ended (`provider_outcome::is_stop`) reports the outcome `stopped` and exits 0, so its

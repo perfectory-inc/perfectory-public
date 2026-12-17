@@ -511,8 +511,8 @@ def data_version(instance, key, wrote, run_id):
 # alone never starts a national run; it waits for a cost estimate and approval): its reason, a tag of the run a person
 # starts. Without it such a run is held (held); with collect_lane.SIDO_TAG it lets one 시도 run (no national table).
 APPROVED_TAG = collect_lane.APPROVED_TAG
-# The same approval lets a run build a current table never built (root ADR-0656 §8): its first build reads the parent's
-# whole history, a national run. The publisher's committer reads it (lakehouse_data_commit::FIRST_BUILD_ENV).
+# The same approval lets a run build a current table never built whose history is over the first-fill ceiling (root
+# ADR-0656 §7-8; a smaller one is built by its writer's next run). The committer reads it (FIRST_BUILD_ENV).
 FIRST_BUILD_ENV = collect_lane.env_name("CURRENT_TABLE_FIRST_BUILD")
 
 

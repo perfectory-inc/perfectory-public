@@ -272,9 +272,17 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
     }
     // One commit per table a pass, on the head each opened on (root ADR-0635, the TablePass lanes' shape): a
     // commit per object made every later read plan over one more manifest (W121g, 2026-12-04).
-    let mut pass = TablePass::open(&run.catalog, &stage, contract(TABLE.as_str())?, false).await?;
+    let mut pass = TablePass::open(
+        &run.catalog,
+        Some(&run.committer),
+        &stage,
+        contract(TABLE.as_str())?,
+        false,
+    )
+    .await?;
     let mut rejected_pass = TablePass::open(
         &run.catalog,
+        Some(&run.committer),
         &stage,
         contract(REJECTED_TABLE.as_str())?,
         false,
