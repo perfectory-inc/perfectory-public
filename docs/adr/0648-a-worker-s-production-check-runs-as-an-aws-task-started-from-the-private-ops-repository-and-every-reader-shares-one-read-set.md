@@ -121,5 +121,5 @@ R2 Bronze 표본은 로그인이 아니라 `.env.local` 의 만료 없는 R2 읽
 > 같은 날 뒤 덧붙임 (코디네이터 결정): 시도 단위가 아닌 작은 레인도 띄운다. `checks.launch.lanes` 가 레인마다 범위를 적는 한 곳이 된다.
 > - `sido`: 위와 같다.
 > - `whole`: 전국 한 번이 작은 레인이다. 비용 상한 `max_cost_usd` 와 승인(`approved`: 누가·언제·왜)이 계약에 있어야 실린다. 시도는 받지 않는다.
-> - 남용 막이: whole 레인은 이 길로 하루 한 번까지다(실행 꼬리표 `perfectory-platform/launched-by=launch-run` 으로 센다). 재시도는 없다(`dagster/max_retries=0`). 승인된 비용을 그 크기의 온디맨드 시간 값으로 나눈 시간이 지나면 Dagster 실행 감시가 실패시킨다(`dagster/max_runtime`). 그래서 승인 금액이 실제 상한이다. run worker 의 작은 작업은 셈에 넣지 않는다.
+> - 남용 막이: whole 레인은 이 길로 하루 한 번 성공까지다(실행 꼬리표 `perfectory-platform/launched-by=launch-run` 으로 센다; 2026-12-18 코디네이터: 실패·취소된 실행은 그 하루를 쓰지 않고 따로 하루 세 번까지 다시 띄운다 — 각 실행이 `dagster/max_runtime` 으로 승인 비용에 묶이니 실패의 비용은 많아야 승인액 세 배. 숫자는 계약 `checks.launch.whole_per_day` 한 곳). 재시도는 없다(`dagster/max_retries=0`). 승인된 비용을 그 크기의 온디맨드 시간 값으로 나눈 시간이 지나면 Dagster 실행 감시가 실패시킨다(`dagster/max_runtime`). 그래서 승인 금액이 실제 상한이다. run worker 의 작은 작업은 셈에 넣지 않는다.
 > - 첫 셋(코디네이터 승인): legal_dong_code_current 첫 채움(0.01 USD), silver_refresh_real_estate_broker_member 1회(약 0.04, 상한 0.08), gongzzang_listing_import 사진(0.05).

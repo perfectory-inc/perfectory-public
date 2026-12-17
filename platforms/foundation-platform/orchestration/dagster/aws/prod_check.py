@@ -29,7 +29,8 @@ artifact, where a worker reads them with gh.
   (checks.launch.lanes), with `lane`, `sido`, `reason` and `approved` (true adds collect_lane.APPROVED_TAG: a lane Dagster
   holds for its new code runs, and a current table never built gets its first build). A `sido` lane narrows to the 시도
   its run tag names (collect_lane.SIDO_TAG) and takes one, two digits; a `whole` lane is small, its run cost approved
-  (`max_cost_usd`, `approved`): it takes no 시도, runs at most once a day from here, never retries and is failed at the
+  (`max_cost_usd`, `approved`): it takes no 시도, succeeds at most once a day from here (a failed run is retried, up to
+  checks.launch.whole_per_day), never retries and is failed at the
   time its cost allows (`dagster/max_runtime`). Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY. A
   lane already queued or going is refused. It is the one check that changes anything, and its one mutation
   (LAUNCH_MUTATION) is a launch: no national run of a 시도 lane (owner 2026-12-17), no other write.
@@ -389,6 +390,7 @@ SIDO = re.compile(r"^[0-9]{2}$")
 OPERATOR_REASON_TAG = "perfectory-platform/operator-reason"
 LAUNCHED_BY = {"key": "perfectory-platform/launched-by", "value": "launch-run"}
 GOING = ["QUEUED", "NOT_STARTED", "STARTING", "STARTED"]
+FAILED_STATUSES = ("FAILURE", "CANCELED")
 DAY_SECONDS = 86400
 
 
@@ -424,9 +426,18 @@ def launch_run(args, context):
     if going:
         raise Refused(f"{job} already has run {going[0]['runId']} {going[0]['status']}")
     if entry["scope"] == "whole":
-        today = runs_of(context, {"pipelineName": job, "tags": [LAUNCHED_BY], "updatedAfter": context.now() - DAY_SECONDS}, 1, url)
-        if today:
-            raise Refused(f"{job} was launched here in the last day ({today[0]['runId']}): a whole lane once a day at most")
+        # Contract checks.launch.whole_per_day: the runs that succeeded spend the day; those that failed are retried, a few.
+        limit = context.contract["checks"]["launch"]["whole_per_day"]
+        today = runs_of(context, {"pipelineName": job, "tags": [LAUNCHED_BY], "updatedAfter": context.now() - DAY_SECONDS},
+                        limit["succeeded"] + limit["failed"] + 1, url)
+        succeeded = [run["runId"] for run in today if run["status"] == "SUCCESS"]
+        failed = [run["runId"] for run in today if run["status"] in FAILED_STATUSES]
+        if len(succeeded) >= limit["succeeded"]:
+            raise Refused(f"{job} succeeded here in the last day ({', '.join(succeeded)}): a whole lane "
+                          f"{limit['succeeded']} time(s) a day at most")
+        if len(failed) >= limit["failed"]:
+            raise Refused(f"{job} failed here {len(failed)} times in the last day ({', '.join(failed)}): at most "
+                          f"{limit['failed']} failed runs a day; ask the coordinator")
     data = graphql(context, JOBS_QUERY, {}, url)
     repositories = (data.get("repositoriesOrError") or {}).get("nodes")
     if repositories is None:

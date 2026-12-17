@@ -420,6 +420,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         going, today, _, launch = sent
         self.assertEqual(today["variables"]["filter"], {"pipelineName": "legal_dong_code_current_job",
                                                         "tags": [prod_check.LAUNCHED_BY], "updatedAfter": 1_000_000.0 - 86400})
+        self.assertEqual(today["variables"]["limit"], 5)
         tags = {tag["key"]: tag["value"] for tag in launch["variables"]["params"]["executionMetadata"]["tags"]}
         # 0.01 USD at the small size (0.25 vCPU, 1 GB) on-demand: about 45 minutes.
         self.assertEqual(tags["dagster/max_runtime"], "2686")
@@ -432,6 +433,22 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(code, prod_check.REFUSED)
         self.assertIn("r7", lines[-1]["refused"])
         self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
+
+    def test_a_failed_whole_run_is_retried_and_the_fourth_failure_is_refused(self):
+        # Coordinator 2026-12-18: the day counts the runs that succeeded; a failed one does not spend it.
+        def runs(*statuses):
+            return [{"runId": f"r{n}", "jobName": "legal_dong_code_current_job", "status": status, "startTime": 1.0,
+                     "endTime": 2.0, "tags": []} for n, status in enumerate(statuses)]
+
+        code, _, sent = self.launch({"lane": "legal_dong_code_current", "reason": "again"}, today=runs("FAILURE"))
+        self.assertEqual(code, 0)
+        self.assertIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
+        code, lines, sent = self.launch({"lane": "legal_dong_code_current", "reason": "again"},
+                                        today=runs("FAILURE", "CANCELED", "FAILURE"))
+        self.assertEqual(code, prod_check.REFUSED)
+        self.assertIn("failed here 3 times", lines[-1]["refused"])
+        self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
+        self.assertEqual(CHECKS["launch"]["whole_per_day"]["failed"], 3)
 
     def test_every_launchable_lane_is_a_lane_with_a_scope_and_a_whole_one_an_approved_cost(self):
         for lane, entry in CHECKS["launch"]["lanes"].items():
