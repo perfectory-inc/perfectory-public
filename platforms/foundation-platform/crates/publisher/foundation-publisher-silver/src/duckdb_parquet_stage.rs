@@ -906,7 +906,7 @@ impl DuckDbParquetStage {
 
     /// [`Self::open`] with `load` run before the stage gives up external access (`DuckDB` loads
     /// no extension after it): a test loads what [`Self::open_reading_lakehouse`] would.
-    fn open_with(
+    pub(crate) fn open_with(
         parent: &Path,
         load: impl FnOnce(&Connection) -> anyhow::Result<()>,
     ) -> anyhow::Result<Self> {

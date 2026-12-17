@@ -308,10 +308,12 @@ fn an_editions_parcels_are_read_with_their_land_and_a_point_is_skipped_and_count
     use foundation_publisher_core::acceptance_gates::{Bound, Operator};
 
     let directory = tempfile::tempdir()?;
-    let stage = DuckDbParquetStage::open(directory.path())?;
+    // Installed before the stage closes the file system, as the release loads it by path.
+    let stage = DuckDbParquetStage::open_with(directory.path(), |connection| {
+        Ok(connection.execute_batch("INSTALL spatial; LOAD spatial;")?)
+    })?;
     stage.connection().execute_batch(&format!(
-        "INSTALL spatial; LOAD spatial;
-         CREATE TABLE parcels AS SELECT * FROM (VALUES
+        "CREATE TABLE parcels AS SELECT * FROM (VALUES
            ('9999910100100010000', '1대', {a}, 'synthetic__parcel-209906'),
            ('9999910100100020000', '2전', ST_AsWKB(ST_Point(127, 37)), 'synthetic__parcel-209906'),
            ('9999910200100010000', '1답', {a}, 'synthetic__parcel-209906')
