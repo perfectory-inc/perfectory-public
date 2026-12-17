@@ -3337,7 +3337,7 @@
   },
   "reader": {
     "policy": "perfectory-platform-reader",
-    "log_groups": ["/perfectory-platform/dagster", "/perfectory-lakekeeper-prod"],
+    "log_groups": ["/perfectory-platform/dagster", "/perfectory-lakekeeper-prod", "/perfectory-platform/data-api"],
     "reason": "Root ADR-0648 decision 6 (coordinator 2026-12-10): what a read-only reader of the platform may read, defined once as one customer managed policy (infra/aws check.tf), which every reader's role attaches and none copies: the check task's role (ci.check.task.role) now, the Dawneer server's role later. Explicit allows only, never ReadOnlyAccess (no state, no secret value, no object): the events and Logs Insights queries of the platform's log groups named in log_groups, each by its exact name (Dagster's runs and services, the Lakekeeper catalog's; not the identity service's, whose lines may name a person), the ECS control plane's descriptions and lists, the CloudWatch alarms and metrics, and Cost Explorer's costs. Its catalog half is infra/aws-lakekeeper's readers: one Lakekeeper principal per reader, each with select on every declared table (reconciler.tf), its client read by that reader's role alone (parameters.tf); the check task's is checks.catalog_principal. An R2 read-only vend alias joins it with the checks that read rows."
   },
   "checks": {
