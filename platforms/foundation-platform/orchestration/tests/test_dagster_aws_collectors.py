@@ -405,6 +405,45 @@ class WhatARunReports(unittest.TestCase):
                          {each: record.asset_materialization.tags.get("dagster/code_version")
                           for each, record in written.items()})
 
+    def test_a_load_under_new_code_is_held_until_approved_and_a_one_sido_run_settles_nothing(self):
+        # Owner 2026-12-17: a code change alone never starts a national run. A load whose tables settled under another
+        # code version asks nothing (no Pipes session, nothing materialized, no alarm) until a person's run carries
+        # the approval; a run of one 시도 is no settled table.
+        module, collect_lane = load(hosted=set())
+        self.JOB = "industrial_land_sale_notice_silver"
+        asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
+                     and definition.node_def.name == self.JOB)
+        instance = dagster.DagsterInstance.ephemeral()
+        called = []
+
+        def changed(*args, **kwargs):
+            called.append(1)
+            return ran("changed")
+
+        def run(tags=None):
+            with mock.patch.object(collect_lane, "collect", changed), \
+                    mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "new-code"), \
+                    mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+                return dagster.materialize([asset], instance=instance, raise_on_error=False, tags=tags)
+
+        first, _ = self.run_lane(changed, instance)
+        self.assertEqual(len(called), 1)
+        held = run()
+        self.assertTrue(held.success)
+        self.assertEqual(len(called), 1, "the command did not run")
+        self.assertEqual(self.materialized(held), set())
+        self.assertEqual(self.checks(held), {"ready": True, "loaded": False, "within_time_limit": True,
+                                             "not_stopped": True})
+        self.assertEqual({module.alerts.settled(instance, each).run_id for each in asset.keys}, {first.run_id})
+        one = run({module.APPROVED_TAG: "one 시도 check", collect_lane.SIDO_TAG: "36"})
+        self.assertTrue(one.success)
+        self.assertEqual(len(called), 2)
+        self.assertEqual({module.alerts.settled(instance, each).run_id for each in asset.keys}, {first.run_id},
+                         "one 시도 settles nothing")
+        national = run({module.APPROVED_TAG: "cost estimate approved"})
+        self.assertTrue(national.success)
+        self.assertEqual({module.alerts.settled(instance, each).run_id for each in asset.keys}, {national.run_id})
+
     def test_a_load_not_ready_waits_without_failing(self):
         # W109g: 2026-12-01 21:24Z ILIS's new load found its catalog slot empty. Since W131 a Lakekeeper apply that
         # fails no longer holds the platform's back, so a load may meet a missing slot for hours: it waits (its ready

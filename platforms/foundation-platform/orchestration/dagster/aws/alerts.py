@@ -269,8 +269,8 @@ def asset_lane(instance, key):
 
 
 def settled(instance, key):
-    """The newest materialization record of `key` whose run did not wait (outcome collect_lane.WAITING), None without
-    one: what the asset last settled. A run that waits for an input materializes the asset at its unchanged data version
+    """The newest materialization record of `key` whose run did not wait (outcome collect_lane.WAITING) and covered the
+    whole table (not one 시도: collect_lane.SIDO_TAG), None without one: what the asset last settled. A run that waits for an input materializes the asset at its unchanged data version
     (definitions.collector; Dagster Pipes wants every selected asset of a step that opened a session), and Dagster then
     takes it as the asset's latest, with the code version and input versions of a run that read nothing (coordinator
     2026-12-10, W129). Whatever asks what a lane last did, not when it last ran, reads this one: the re-derive
@@ -279,8 +279,9 @@ def settled(instance, key):
     while True:
         page = instance.fetch_materializations(key, limit=SETTLED_PAGE, cursor=cursor)
         for record in page.records:
-            outcome = (record.asset_materialization.metadata or {}).get("outcome")
-            if outcome is None or outcome.value != collect_lane.WAITING:
+            metadata = record.asset_materialization.metadata or {}
+            outcome = metadata.get("outcome")
+            if (outcome is None or outcome.value != collect_lane.WAITING) and collect_lane.SIDO_TAG not in metadata:
                 return record
         if not page.has_more:
             return None
