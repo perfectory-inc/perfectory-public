@@ -53,7 +53,7 @@ fi
 # what a Linux public clone will receive. Inspect staged blob modes directly and
 # keep every repository script with a shebang executable in the Git tree: under
 # every scripts/ directory, the root's and each area's. Reading only the root's
-# let platforms/foundation-platform/scripts/ops/unit_limits.py ship as 100644
+# let a Python script under platforms/foundation-platform/scripts/ops ship as 100644
 # (#1443), and its unit's ExecStart failed 203/EXEC on the first production run.
 non_executable_shebang_scripts="$(
   while IFS= read -r -d '' index_entry; do
