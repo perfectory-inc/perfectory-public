@@ -47,7 +47,7 @@
     }
   },
   "ci": {
-    "$comment": "Root ADR-0627. Who applies the stacks of this account: GitHub Actions, through GitHub's OIDC provider, with no stored key. A pull request's workflow assumes the plan role (read-only; it reads the state without taking its lock). Main's environment assumes the apply role once the release build of a commit has finished, and applies every stack applied_by ci whose plan is not empty, with that commit's verified images, each stack after the one it names (the catalog stacks first, then platform: its after_reason). infra/aws-ci holds what the CI's roles may do, their policies, which the IAM pipeline role (ci.iam) applies; infra/aws-ci-root (ci.root, root ADR-0640) makes the provider, the roles themselves and their trust, the ceiling they carry, the permissions boundary every role of the ci stacks carries and the IAM pipeline role, and only the SSO profile applies it, so no workflow can widen what CI may grant itself past the ceiling or let anyone else assume a CI role. A token's subject is GitHub's immutable form, built from tools/github/repository-identity.json (the repository's OIDC subject setting use_immutable_subject, read 2026-11-29).",
+    "$comment": "Root ADR-0627. Who applies the stacks of this account: GitHub Actions, through GitHub's OIDC provider, with no stored key. A worker branch's push (ci.plan.branch_ref, root ADR-0661) assumes the plan role (read-only; it reads the state without taking its lock). Main's environment assumes the apply role once the release build of a commit has finished, and applies every stack applied_by ci whose plan is not empty, with that commit's verified images, each stack after the one it names (the catalog stacks first, then platform: its after_reason). infra/aws-ci holds what the CI's roles may do, their policies, which the IAM pipeline role (ci.iam) applies; infra/aws-ci-root (ci.root, root ADR-0640) makes the provider, the roles themselves and their trust, the ceiling they carry, the permissions boundary every role of the ci stacks carries and the IAM pipeline role, and only the SSO profile applies it, so no workflow can widen what CI may grant itself past the ceiling or let anyone else assume a CI role. A token's subject is GitHub's immutable form, built from tools/github/repository-identity.json (the repository's OIDC subject setting use_immutable_subject, read 2026-11-29).",
     "state_key": "aws-ci/terraform.tfstate",
     "oidc": {
       "issuer": "token.actions.githubusercontent.com",
@@ -58,8 +58,7 @@
     "environment": "aws-platform-prod",
     "plan": {
       "role": "perfectory-ci-plan",
-      "event": "pull_request",
-      "merge_queue_ref": "refs/heads/gh-readonly-queue/main/*",
+      "branch_ref": "refs/heads/w/*",
       "session_minutes": 60
     },
     "apply": {

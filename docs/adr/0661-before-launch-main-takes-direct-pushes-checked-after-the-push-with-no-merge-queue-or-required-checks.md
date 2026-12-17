@@ -43,3 +43,10 @@
 목록에 통째로 적힌 워크플로는 `push:` 가 main 뿐이고, `change_scope.py check` 가 목록과 워크플로를 맞춘다.
 그 전까지 main push 도 `w/` push 처럼 PR 로 읽혀서, 머지 큐가 없어진 뒤 게이트와 Postgres 통합 잡이 어느 push 에서도
 돌지 않았다. 이것을 같이 고쳤다.
+
+## 덧붙임 2026-12-18: AWS plan 은 작업 가지 push 에서
+
+PR 이 없으니 aws-plan 의 plan 역할(읽기 전용)은 이 저장소의 `refs/heads/w/*` push 를 믿는다(계약
+`ci.plan.branch_ref`, `infra/aws-ci-root/roles.tf`). PR·머지 큐 조건은 뺐다. 새 노출이 아니다. 작업 가지에 push 할
+수 있는 사람은 main 에도 push 할 수 있고, main 의 apply 역할(plan 역할의 상위)이 몇 분 뒤 그 변경을 돌린다.
+fork 는 이 저장소의 가지를 push 하지 못한다. 신뢰는 ADR-0640 에 따라 SSO apply 로만 바뀐다.

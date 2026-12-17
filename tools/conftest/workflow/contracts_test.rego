@@ -442,10 +442,10 @@ test_allowlisted_action_that_no_workflow_uses_is_refused if {
 	count(deny) > 0 with input as one(valid) with data.context as unused
 }
 
-# Root ADR-0627: the AWS plan takes the plan role's token and the pull request's comment, in its plan job, on a pull request.
-aws_plan := object.union(valid, {"jobs": object.union(valid.jobs, {"plan": {
+# Root ADR-0627, ADR-0661: the AWS plan takes the plan role's token in its plan job, on a worker branch's push.
+aws_plan := object.union(valid, {"true": object.union(valid["true"], {"push": {"branches": ["w/**"]}}), "jobs": object.union(valid.jobs, {"plan": {
 	"name": "Plan", "runs-on": "ubuntu-24.04",
-	"permissions": {"contents": "read", "id-token": "write", "pull-requests": "write"},
+	"permissions": {"contents": "read", "id-token": "write"},
 	"steps": [{"run": "echo"}],
 }, "required": object.union(valid.jobs.required, {"needs": ["build", "test", "plan"], "steps": [checkout, object.union(terminal_result_step, {"env": object.union(terminal_result_step.env, {"REQUIRED_RESULT_PLAN": "${{ needs.plan.result }}"})})]})})})
 
@@ -454,6 +454,7 @@ test_the_aws_plan_takes_a_token_only_in_its_plan_job if {
 	refused(named("other.yml", aws_plan))
 	refused(named("aws-plan.yml", json.patch(aws_plan, [{"op": "add", "path": "/jobs/build/permissions", "value": {"contents": "read", "id-token": "write"}}])))
 	refused(named("aws-plan.yml", json.patch(aws_plan, [{"op": "add", "path": "/jobs/plan/permissions/attestations", "value": "write"}])))
+	refused(named("aws-plan.yml", json.patch(aws_plan, [{"op": "add", "path": "/jobs/plan/permissions/pull-requests", "value": "write"}])))
 }
 
 aws_apply := {
@@ -479,7 +480,7 @@ test_the_aws_apply_runs_after_the_release_build_only_and_signs_nothing if {
 }
 
 test_the_aws_conditional_steps_are_admitted_only_with_their_exact_conditions if {
-	assume := {"name": "Assume the plan role", "if": "${{ github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}", "run": "echo"}
+	assume := {"name": "Assume the plan role", "if": "${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/w/') }}", "run": "echo"}
 	accepted(one(with_job("test", "steps", [assume])))
 	refused(one(with_job("test", "steps", [object.union(assume, {"if": "${{ github.event_name == 'pull_request' }}"})])))
 	alarm := {"name": "Tell the alarm channel the apply failed", "if": "${{ failure() }}", "run": "echo"}

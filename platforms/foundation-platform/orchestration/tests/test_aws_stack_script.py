@@ -651,26 +651,27 @@ class TheReleaseAnApplyRunApplies(unittest.TestCase):
         self.assertIn(".github/workflows/aws-apply.yml", scope["workflows"]["foundation-release-build.yml"]["paths"])
 
 
-class ThePullRequestAndTheAlarm(unittest.TestCase):
-    def test_outside_a_pull_request_and_the_merge_queue_every_stack_is_validated_without_credentials(self) -> None:
+class ThePresubmitAndTheAlarm(unittest.TestCase):
+    def test_outside_a_worker_branch_every_stack_is_validated_without_credentials(self) -> None:
         module = load()
-        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "schedule"}), \
-                mock.patch.object(module, "validate_every_stack", return_value=True) as validate, \
-                mock.patch.object(module, "plan_every_stack", side_effect=AssertionError("planned")), redirect_stdout(io.StringIO()):
-            self.assertEqual(module.main(["pull-request"]), 0)
-        validate.assert_called_once()
+        for event, ref in (("schedule", "refs/heads/main"), ("push", "refs/heads/main"), ("workflow_dispatch", "refs/heads/w/x")):
+            with self.subTest(event=event, ref=ref), mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": event, "GITHUB_REF": ref}), \
+                    mock.patch.object(module, "validate_every_stack", return_value=True) as validate, \
+                    mock.patch.object(module, "plan_every_stack", side_effect=AssertionError("planned")), redirect_stdout(io.StringIO()):
+                self.assertEqual(module.main(["presubmit"]), 0)
+                validate.assert_called_once()
 
-    def test_the_merge_queue_plans_the_change_on_the_main_it_merges_into_and_keeps_no_comment(self) -> None:
-        # W136, 2026-12-15: #2368 and #2381 each fit the CI apply role's policy in their own plan and broke main's apply
-        # together; the queue's plan is the one made on the main the change merges into.
+    def test_a_worker_branch_plans_every_stack_and_a_failed_plan_fails_the_push(self) -> None:
         module = load()
-        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "merge_group", "AWS_ACCESS_KEY_ID": "queue"}), \
+        summary = scratch(self) / "summary.md"
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/w/t2", "AWS_ACCESS_KEY_ID": "plan",
+                                          "GITHUB_STEP_SUMMARY": str(summary)}), \
                 mock.patch.object(module, "newest", return_value="a" * 40), \
                 mock.patch.object(module, "plan_every_stack", return_value=("plans", False)) as plan, \
-                mock.patch.object(module, "validate_every_stack", return_value=True), \
-                mock.patch.object(module, "keep_the_comment", side_effect=AssertionError("commented")), redirect_stdout(io.StringIO()):
-            self.assertEqual(module.main(["pull-request"]), 1, "a plan that fails in the queue keeps the change out of main")
+                mock.patch.object(module, "validate_every_stack", return_value=True), redirect_stdout(io.StringIO()):
+            self.assertEqual(module.main(["presubmit"]), 1, "a plan that fails keeps the change out of main")
         plan.assert_called_once()
+        self.assertIn("plans", summary.read_text(encoding="utf-8"))
 
     def test_the_roots_no_stack_names_are_validated_and_their_tests_run(self) -> None:
         module = load()
@@ -691,37 +692,12 @@ class ThePullRequestAndTheAlarm(unittest.TestCase):
         self.assertIn(("infra/identity-zitadel", "test"), calls)
         self.assertNotIn(("infra/aws", "validate"), calls)
 
-    def test_a_pull_request_without_the_plan_role_is_refused(self) -> None:
+    def test_a_worker_branch_without_the_plan_role_is_refused(self) -> None:
         module = load()
-        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "pull_request"}), self.assertRaises(SystemExit) as raised:
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/w/t2"}), self.assertRaises(SystemExit) as raised:
             os.environ.pop("AWS_ACCESS_KEY_ID", None)
-            module.main(["pull-request"])
-        self.assertIn("fork", str(raised.exception))
-
-    def test_the_comment_is_edited_in_place_when_there_is_one(self) -> None:
-        module = load()
-        calls = []
-
-        def gh(*args, payload=None):
-            calls.append((args, payload))
-            return "41\n" if args[0].endswith("/comments") and "--paginate" in args else ""
-
-        with mock.patch.object(module, "gh", side_effect=gh), \
-                mock.patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(self.event_file(7)), "GITHUB_REPOSITORY": "o/r"}):
-            module.keep_the_comment("#### `ci`: no changes")
-        self.assertIn(f'.user.login == "{module.BOT}"', calls[0][0][-1])
-        self.assertEqual(calls[1][0][:3], ("repos/o/r/issues/comments/41", "--method", "PATCH"))
-        self.assertTrue(calls[1][1]["body"].startswith(module.MARKER))
-        calls.clear()
-        with mock.patch.object(module, "gh", side_effect=lambda *a, payload=None: calls.append((a, payload)) or ""), \
-                mock.patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(self.event_file(7)), "GITHUB_REPOSITORY": "o/r"}):
-            module.keep_the_comment("x")
-        self.assertEqual(calls[1][0][:3], ("repos/o/r/issues/7/comments", "--method", "POST"))
-
-    def event_file(self, number: int) -> pathlib.Path:
-        path = scratch(self) / "event.json"
-        path.write_text(json.dumps({"pull_request": {"number": number}}), encoding="utf-8")
-        return path
+            module.main(["presubmit"])
+        self.assertIn("refs/heads/w/*", str(raised.exception))
 
     def test_the_alarm_names_the_stack_the_commit_and_the_run_only(self) -> None:
         module = load()
