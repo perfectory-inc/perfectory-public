@@ -34,11 +34,9 @@ jobs:
       - name: Start the summary
         run: mkdir -p target/supply-chain && touch target/supply-chain/cargo-advisories.md
       - name: Restore pinned release binaries
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/pinned-cache
         with:
-          path: ~/.cache/perfectory/pinned
-          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
-          restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
+          mode: restore
       # Keeps ~/.cargo/registry, the crates `cargo metadata` downloads for every workspace, between
       # daily runs; nothing is built, so one workspace keys it.
       - name: Set up Rust

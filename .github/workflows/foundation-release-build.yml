@@ -107,11 +107,9 @@ jobs:
       # The build script fetches its pins through the pinned fetcher, from this runner's architecture's
       # cache (the same x86 key the build job saves).
       - name: Restore pinned release binaries
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/pinned-cache
         with:
-          path: ~/.cache/perfectory/pinned
-          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
-          restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
+          mode: restore
       - name: Sign in to GitHub's container registry
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -187,11 +185,9 @@ jobs:
       # pinned cache's key names the architecture, because runner.os is Linux on both runners and the x86
       # cache holds no aarch64 file (root ADR-0559 §6). This job saves what it fetched on main, below.
       - name: Restore pinned release binaries
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/pinned-cache
         with:
-          path: ~/.cache/perfectory/pinned
-          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
-          restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
+          mode: restore
       - name: Sign in to GitHub's container registry
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -225,11 +221,9 @@ jobs:
       # Only the files this job fetched (the aarch64 extension files), not every aarch64 pin: the pinned
       # family's cache budget (tools/ci/actions-cache-budget.contract.json) has no room for a second full set.
       - name: Save pinned release binaries
-        if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/pinned-cache
         with:
-          path: ~/.cache/perfectory/pinned
-          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/pinned-artifacts.json', 'tools/*.env', 'platforms/foundation-platform/config/static-release-toolchain.contract.json', 'platforms/foundation-platform/infra/lakehouse/contracts/duckdb-extensions.contract.json') }}
+          mode: save
 
   # The AWS images' record (root ADR-0616 §2-4, ADR-0620), once both builds are done: aws-raon's amd64 publisher
   # joined with the arm64 one aws-images built into <commit>-aws-publisher, the record of every image, and one

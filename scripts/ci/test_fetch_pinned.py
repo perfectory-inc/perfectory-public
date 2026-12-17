@@ -7,6 +7,7 @@ import tempfile
 import threading
 import unittest
 import urllib.request
+from unittest import mock
 
 import fetch_pinned
 
@@ -147,6 +148,19 @@ class FetchPinnedTest(unittest.TestCase):
         stale.write_bytes(b"an older pin")
         self.assertEqual(fetch_pinned.prune(self.cache, {PAYLOAD_SHA}), 1)
         self.assertEqual(self.cached_files(), [current])
+
+    def test_a_ci_job_downloads_only_after_restoring_the_cache(self) -> None:
+        self.server.script = [200]
+        ci = {"GITHUB_ACTIONS": "true", fetch_pinned.CACHE_ENVIRONMENT_VARIABLE: str(self.cache)}
+        def fetch_default() -> pathlib.Path:
+            return fetch_pinned.fetch(URL, PAYLOAD_SHA, opener=self.server.opener, log=self.messages.append)
+        with mock.patch.dict("os.environ", ci), self.assertRaisesRegex(fetch_pinned.FetchError, "pinned-cache"):
+            fetch_pinned.os.environ.pop(fetch_pinned.RESTORED_ENVIRONMENT_VARIABLE, None)
+            fetch_default()
+        self.assertEqual(self.server.requests, 0)
+        with mock.patch.dict("os.environ", {**ci, fetch_pinned.RESTORED_ENVIRONMENT_VARIABLE: "1"}):
+            self.assertEqual(fetch_default().read_bytes(), PAYLOAD)
+        self.assertEqual(self.server.requests, 1)
 
     def test_only_https_pins_are_admitted(self) -> None:
         with self.assertRaisesRegex(fetch_pinned.FetchError, "HTTPS"):
@@ -305,13 +319,13 @@ class RegistryTest(unittest.TestCase):
         # contract the key does not hash keeps the old key when its pins change: the save is skipped
         # (the key exists) and every job downloads the new files itself, the 2026-10-12 failure again.
         registry = fetch_pinned.load_registry()
+        action = fetch_pinned.ROOT / ".github" / "actions" / "pinned-cache" / "action.yml"
         saves = [
-            (workflow.name, line)
-            for workflow in sorted((fetch_pinned.ROOT / ".github" / "workflows").glob("*.yml"))
-            for line in workflow.read_text(encoding="utf-8").splitlines()
+            (action.name, line)
+            for line in action.read_text(encoding="utf-8").splitlines()
             if "pinned-release-binaries-v1-" in line and "hashFiles(" in line
         ]
-        self.assertTrue(saves)
+        self.assertEqual(len(saves), 1)
         for name, line in saves:
             for hashed in ("tools/pinned-artifacts.json", "tools/*.env", *registry["contracts"]):
                 self.assertIn(f"'{hashed}'", line, f"{name} saves the pinned cache without hashing {hashed}")

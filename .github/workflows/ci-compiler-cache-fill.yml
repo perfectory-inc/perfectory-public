@@ -80,11 +80,9 @@ jobs:
         shell: bash
         run: python3 "$GITHUB_WORKSPACE/scripts/ci/production-shape-fetch.py"
       - name: Restore pinned release binaries
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/pinned-cache
         with:
-          path: ~/.cache/perfectory/pinned
-          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
-          restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
+          mode: restore
       # The Rust job's own packages: it saves them.
       - name: Restore apt package cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -146,11 +144,9 @@ jobs:
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Restore pinned release binaries
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/pinned-cache
         with:
-          path: ~/.cache/perfectory/pinned
-          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
-          restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
+          mode: restore
       - name: Set up sccache
         working-directory: ${{ runner.temp }}
         shell: bash

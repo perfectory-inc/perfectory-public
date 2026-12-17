@@ -128,11 +128,9 @@ jobs:
         shell: bash
         run: python3 "$GITHUB_WORKSPACE/scripts/ci/production-shape-fetch.py"
       - name: Restore pinned release binaries
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/pinned-cache
         with:
-          path: ~/.cache/perfectory/pinned
-          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
-          restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
+          mode: restore
       # scripts/ci/apt-install.sh keeps the .deb files it had to download here; a hit installs this
       # job's packages with no network (the 2026-11-11 Ubuntu mirror outage).
       - name: Restore apt package cache
@@ -155,7 +153,7 @@ jobs:
       # sccache shares the compiler cache on R2 (root ADR-0294). Its own step after rust-setup and the
       # rust-cache key read, so rust-setup stays a non-fetcher and sccache's env does not change the
       # cache key. Only jobs that run this step reach the pinned downloader; this job restores the
-      # pinned cache above, which check-pinned-downloads.py requires of a fetcher's job.
+      # pinned cache above, without which the fetcher refuses to download (root ADR-0197).
       - name: Set up sccache
         working-directory: ${{ github.workspace }}
         shell: bash
@@ -283,11 +281,9 @@ jobs:
         shell: bash
         run: python3 "$GITHUB_WORKSPACE/scripts/ci/parcel-promotions-check.py"
       - name: Restore pinned release binaries
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/pinned-cache
         with:
-          path: ~/.cache/perfectory/pinned
-          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
-          restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
+          mode: restore
       # scripts/ci/apt-install.sh keeps the .deb files it had to download here; a hit installs this
       # job's packages with no network (the 2026-11-11 Ubuntu mirror outage).
       - name: Restore apt package cache
@@ -405,11 +401,9 @@ jobs:
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Restore pinned release binaries
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/pinned-cache
         with:
-          path: ~/.cache/perfectory/pinned
-          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
-          restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
+          mode: restore
       # main fills and saves the Windows cache of pinned release binaries this job restores
       # (root ADR-0197; the Linux cache is filled by the repository guard). A key that already
       # exists is left alone (the save warns and succeeds), so this writes once per pin set.
@@ -419,11 +413,9 @@ jobs:
         shell: bash
         run: python scripts/ci/fetch_pinned.py prefetch --prune
       - name: Save pinned release binaries
-        if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/pinned-cache
         with:
-          path: ~/.cache/perfectory/pinned
-          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/pinned-artifacts.json', 'tools/*.env', 'platforms/foundation-platform/config/static-release-toolchain.contract.json', 'platforms/foundation-platform/infra/lakehouse/contracts/duckdb-extensions.contract.json') }}
+          mode: save
 
       - name: Select Windows static-release toolchain gate
         working-directory: ${{ github.workspace }}
@@ -489,11 +481,9 @@ jobs:
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Restore pinned release binaries
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/pinned-cache
         with:
-          path: ~/.cache/perfectory/pinned
-          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
-          restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
+          mode: restore
 
       - name: Set up Rust
         uses: ./.github/actions/rust-setup
@@ -837,11 +827,9 @@ jobs:
       # runs outside the checkout, so the host compiles it with the runner's own toolchain and installs
       # nothing; a failed probe leaves RUSTC_WRAPPER unset and the slice builds from scratch as before.
       - name: Restore pinned release binaries
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/pinned-cache
         with:
-          path: ~/.cache/perfectory/pinned
-          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
-          restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
+          mode: restore
       - name: Set up sccache
         working-directory: ${{ runner.temp }}
         shell: bash
@@ -922,11 +910,9 @@ jobs:
       # The pinned sccache the build hands into BuildKit (the release build's sccache_context) is a
       # pinned download (root ADR-0197): taken from the cache main filled, not from the network.
       - name: Restore pinned release binaries
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/pinned-cache
         with:
-          path: ~/.cache/perfectory/pinned
-          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
-          restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
+          mode: restore
       # The RAON archives' task image (linux/amd64, root ADR-0170 2026-12-03 W123h note) on an amd64 publisher it builds,
       # as the release workflow's aws-raon job builds them: from main's build cache, read-only, checked with no network.
       - name: Build and check the RAON task image, push nothing
@@ -965,11 +951,9 @@ jobs:
         run: bash scripts/ci/apt-install.sh skopeo
       # The linux-aarch64 DuckDB extension files, from the cache main's release build fills on this architecture.
       - name: Restore pinned release binaries
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/pinned-cache
         with:
-          path: ~/.cache/perfectory/pinned
-          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
-          restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
+          mode: restore
       # Only what the change reaches is built: the publisher and the runtime whose inputs it does not touch are main's
       # newest release's (aws-images-build.py --base).
       - name: Build and check the AWS images, push nothing

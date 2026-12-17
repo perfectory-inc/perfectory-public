@@ -278,7 +278,7 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
 
 class TheRecordJoinsWhatTheArm64BuildPushed(unittest.TestCase):
     """aws-images-record.py --join (aws-record): the release's amd64 publisher joined with the arm64 one, the record and
-    its subjects. It downloads nothing, so its job restores no pinned cache (check-pinned-downloads.py)."""
+    its subjects. It downloads nothing, so its job restores no pinned cache (.github/actions/pinned-cache)."""
 
     COMMIT = "a" * 40
 

@@ -44,11 +44,9 @@ jobs:
       # lychee's own release binary, digest-pinned in tools/lychee.env and fetched by the one pinned
       # downloader; it runs offline. No wrapper Action downloads an unverified release binary.
       - name: Restore pinned release binaries
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/pinned-cache
         with:
-          path: ~/.cache/perfectory/pinned
-          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
-          restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
+          mode: restore
       - name: Check internal links
         run: bash scripts/ci/lychee-docs.sh
       - name: Check every generated file

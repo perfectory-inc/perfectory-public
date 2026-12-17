@@ -7,9 +7,8 @@
 # single upstream hiccup failed the run (root ADR-0197). The registry and the contracts it names
 # are JSON outside these paths; docs explain the rule in prose.
 #
-# The other half of that guard — every job restores the pinned cache before it reaches the
-# fetcher — is a property of a workflow's job structure and stays in
-# scripts/guard/check-pinned-downloads.py.
+# The other half — every job restores the pinned cache before it reaches the fetcher — is the
+# fetcher's own refusal in a GitHub Actions job that did not take .github/actions/pinned-cache.
 rules:
   - id: release-assets-come-through-the-pinned-fetcher
     languages: [generic]

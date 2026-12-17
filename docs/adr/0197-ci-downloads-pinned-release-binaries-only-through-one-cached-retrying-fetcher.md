@@ -87,3 +87,20 @@ cargo-chef, RAON 에이전트 `.deb`)도 CI 잡이 아니므로 여기서 다루
 2026-11-06: 릴리스 자산 URL(`releases/download`)을 고정 내려받기 밖에서 쓰지 않는다는 검사는 `scripts/guard/check-pinned-downloads.py` 에서 Semgrep 규칙 `tools/semgrep/rules/pinned-downloads.yml`(고정 Opengrep 엔진, 가드 `scripts/guard/semgrep-rules.sh`)로 옮겼다. 내려받는 작업이 먼저 캐시를 복원하는지는 워크플로 작업 구조의 성질이라 그 파이썬 가드에 남는다. 결정은 그대로다.
 
 2026-11-26(W107): 캐시의 키는 아키텍처도 이름한다: `pinned-release-binaries-v1-<OS>-<아키텍처>-<핀 파일 해시>`(복원은 `…-<OS>-<아키텍처>-` 접두). 릴리스 워크플로의 arm 잡(`aws-images`, 루트 ADR-0620)이 `runner.os` 가 같은 `Linux` 라 x86 캐시를 받아 그 안에 없는 aarch64 파일을 run 마다 망에서 받았다. 그 잡은 제가 받은 파일만 main 에서 저장한다(모든 aarch64 핀을 채우지 않는다). 결정은 그대로다.
+
+## 덧붙임 — 2026-12-18, 복원은 로컬 복합 액션 하나, 순서는 내려받기 도구가 막는다(SSOT 26)
+
+기각했던 대안 "로컬 복합 액션으로 복원 단계를 한 번만 적는다" 를 받아들인다. 기각 이유였던 저장소 정책은 루트
+ADR-0155 의 2026-12-18 덧붙임으로 풀렸다(같은 저장소의 복합 액션만 받는다).
+
+- `.github/actions/pinned-cache/action.yml` 하나가 캐시의 경로와 키를 갖는다. `mode: restore` 는 복원하고
+  `PERFECTORY_PINNED_CACHE_RESTORED=1` 을 잡 환경에 남기며, `mode: save` 는 main 푸시에서만 핀 파일 해시 키로
+  저장한다. 잡 20개의 복원과 저장 3곳이 그 액션 한 단계다.
+- 복원이 내려받기보다 먼저인지는 `scripts/ci/fetch_pinned.py` 가 실행 때 막는다: GitHub Actions 잡에서 기본
+  캐시를 쓰는데 그 표시가 없으면 받지 않고 실패한다. 호스트 러너의 캐시는 비어 있으니 복원을 빠뜨린 잡은 첫
+  실행에서 실패한다(나중의 5xx 가 아니라).
+- 워크플로 정책(Rego)은 워크플로가 캐시 경로를 직접 쓰거나 `mode` 가 `restore`·`save` 밖이면 거부한다.
+- 스크립트 호출 그래프를 걷던 가드(`scripts/guard/check-pinned-downloads.py` 129줄, `pinned-downloads.sh`, 자체시험
+  79줄)는 지웠다. 정적 검사가 모든 잡을 미리 보던 것과 달리, 드물게 도는 갈래의 누락은 그 갈래가 돌 때 드러난다.
+
+결정(한 내려받기 도구·캐시·재시도·체크섬)은 그대로다.

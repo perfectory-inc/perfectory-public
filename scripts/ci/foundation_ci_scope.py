@@ -43,6 +43,7 @@ POSTSUBMIT = change_scope.postsubmit_jobs(change_scope.load_contract(), WORKFLOW
 RUN_ALL_RULE = {
     "exact": [
         ".cargo/config.toml",
+        ".github/actions/pinned-cache/action.yml",
         ".github/actions/rust-setup/action.yml",
         ".github/workflows/foundation-ci.yml",
         "platforms/foundation-platform/Cargo.toml",

@@ -21,6 +21,8 @@
 #   Actions a workflow may use (root ADR-0155 덧붙임 2026-12-18).
 # - the Rust setup: a job that runs cargo without ./.github/actions/rust-setup first, or installs or caches Rust
 #   another way (root ADR-0155).
+# - the pinned release binaries cache: a workflow naming the cache's path itself instead of
+#   ./.github/actions/pinned-cache, whose one key the fetcher's refusal relies on (root ADR-0197).
 #   No ruleset requires a check before launch (root ADR-0661), so no context is matched against one.
 #
 # `data.context`: `area_dirs` (tools/areas.contract.json) and `selected_actions` (the audited third-party Actions).
@@ -78,7 +80,6 @@ conditional_steps := {
 	["Save pnpm store", main_only_if],
 	["Save sqlx-cli", main_only_if],
 	["Fill pinned release binaries", cache_writer_if],
-	["Save pinned release binaries", cache_writer_if],
 	["Restore apt package cache", foundation_gate_if],
 	["Save apt package cache", apt_cache_save_if],
 	# Root ADR-0627: the plan role only on a pull request from a branch of this repository and in the merge queue (its
@@ -967,3 +968,26 @@ rust_outside_the_action(step) if installs_rust(step)
 rust_outside_the_action(step) if startswith(object.get(step, "uses", ""), "Swatinem/rust-cache@")
 
 rust_outside_the_action(step) if contains(object.get(step, "run", ""), "rust-setup.sh")
+
+# --- the pinned release binaries cache (root ADR-0197) ------------------------------------------------
+
+pinned_cache := "./.github/actions/pinned-cache"
+
+# The cache's path and key live only in the action; scripts/ci/fetch_pinned.py refuses to download in a job that did
+# not restore it, so that order needs no rule here.
+deny contains msg if {
+	some [path, document] in workflows
+	some id, job in jobs(document)
+	some step in steps(job)
+	contains(sprintf("%v", [object.get(step, "with", {})]), "perfectory/pinned")
+	msg := sprintf("%s: job %s: names the pinned release binaries cache outside %s", [path, id, pinned_cache])
+}
+
+deny contains msg if {
+	some [path, document] in workflows
+	some id, job in jobs(document)
+	some step in steps(job)
+	object.get(step, "uses", "") == pinned_cache
+	not object.get(object.get(step, "with", {}), "mode", "") in {"restore", "save"}
+	msg := sprintf("%s: job %s: %s restores or saves (mode: restore | save)", [path, id, pinned_cache])
+}

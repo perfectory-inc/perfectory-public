@@ -634,18 +634,6 @@
         ]
       },
       {
-        "name": "pinned-downloads-self-test",
-        "paths": [
-          "scripts/ci/**",
-          "tools/pinned-artifacts.json"
-        ]
-      },
-      {
-        "name": "pinned-downloads",
-        "always": "Any script in any area may start calling the pinned fetcher, which changes which workflow jobs must restore the pinned cache first.",
-        "budget_seconds": 10
-      },
-      {
         "name": "repository-identity-policy-self-test",
         "paths": [
           "scripts/github/**",

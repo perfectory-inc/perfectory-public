@@ -2,7 +2,7 @@
 # sccache: a shared Rust compiler cache on R2 (root ADR-0294), run as its own CI step AFTER
 # scripts/ci/rust-setup.sh. Keeping it out of rust-setup.sh is deliberate: rust-setup is the one
 # setup every Rust CI job goes through (root ADR-0155), and if it reached the pinned downloader every
-# such job would have to restore the pinned cache first (scripts/guard/check-pinned-downloads.py). So
+# such job would have to restore the pinned cache first (scripts/ci/fetch_pinned.py refuses otherwise). So
 # only the jobs that opt into caching run this step, and only they carry the restore. A change then
 # recompiles only the units whose inputs changed, not the whole target.
 #

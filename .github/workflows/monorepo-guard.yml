@@ -41,11 +41,9 @@ jobs:
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Restore pinned release binaries
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/pinned-cache
         with:
-          path: ~/.cache/perfectory/pinned
-          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
-          restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
+          mode: restore
       # main and the daily run fill and save the cache every job that downloads a pinned release
       # binary restores (root ADR-0197); pull requests and merge groups only read it, so a cold
       # runner meeting one 5xx from the release CDN no longer fails a pull request. The fetcher
@@ -56,11 +54,9 @@ jobs:
         shell: bash
         run: python3 scripts/ci/fetch_pinned.py prefetch --prune
       - name: Save pinned release binaries
-        if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/pinned-cache
         with:
-          path: ~/.cache/perfectory/pinned
-          key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/pinned-artifacts.json', 'tools/*.env', 'platforms/foundation-platform/config/static-release-toolchain.contract.json', 'platforms/foundation-platform/infra/lakehouse/contracts/duckdb-extensions.contract.json') }}
+          mode: save
       - name: Set up Rust
         uses: ./.github/actions/rust-setup
         with:

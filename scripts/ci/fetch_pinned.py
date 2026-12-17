@@ -12,7 +12,9 @@ toolchain step). Every download now goes through `fetch`:
 * a cold fill retries transient failures (connection errors, timeouts, truncated bodies, HTTP 408,
   425, 429 and 5xx) with a growing wait, and fails at once on anything that retrying cannot fix
   (404, 403, a checksum mismatch);
-* a checksum mismatch is never cached and never retried: it is the supply-chain gate.
+* a checksum mismatch is never cached and never retried: it is the supply-chain gate;
+* in a GitHub Actions job the default cache downloads only after .github/actions/pinned-cache
+  restored it, so a job that skipped the restore fails on its first miss, not on a later 5xx.
 
 Where an asset is published is tools/pinned-artifacts.json; the version and the SHA-256 stay in
 the env file (or the contract) the entry names, so a pin still has one home.
@@ -43,6 +45,8 @@ from typing import Any
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 REGISTRY = ROOT / "tools" / "pinned-artifacts.json"
 CACHE_ENVIRONMENT_VARIABLE = "PERFECTORY_PINNED_CACHE"
+# Set by .github/actions/pinned-cache once it restored the cache: a CI job downloads nothing before that.
+RESTORED_ENVIRONMENT_VARIABLE = "PERFECTORY_PINNED_CACHE_RESTORED"
 # Waits before the 2nd..5th attempt: about two and a half minutes in all, which outlasts the
 # release CDN blips seen so far (single 5xx answers) without hiding a real outage for long.
 DEFAULT_BACKOFF_SECONDS: tuple[float, ...] = (5, 15, 45, 90)
@@ -130,6 +134,11 @@ def fetch(
             return cached
         log(f"pinned-fetch: cached {name} does not match its pin; fetching it again")
         cached.unlink()
+    if cache_dir is None and os.environ.get("GITHUB_ACTIONS") == "true" and not os.environ.get(RESTORED_ENVIRONMENT_VARIABLE):
+        raise FetchError(
+            f"this GitHub Actions job would download {name} without restoring the pinned cache; take "
+            "./.github/actions/pinned-cache (mode: restore) before it reaches the fetcher (root ADR-0197)"
+        )
     entry.mkdir(parents=True, exist_ok=True)
 
     attempts = len(backoff) + 1

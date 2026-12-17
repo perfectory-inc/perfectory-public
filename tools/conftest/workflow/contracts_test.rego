@@ -483,6 +483,17 @@ test_rust_is_installed_and_cached_only_by_the_setup if {
 	accepted(rust_job([json.patch(rust_setup_step, [{"op": "replace", "path": "/with/save", "value": "never"}])]))
 }
 
+pinned_job(steps) := with_action("pinned-cache", composite([{"run": "echo", "shell": "bash"}]), with_job("test", "steps", steps))
+
+test_the_pinned_cache_is_named_only_by_its_action if {
+	accepted(pinned_job([{"uses": "./.github/actions/pinned-cache", "with": {"mode": "restore"}}]))
+	accepted(pinned_job([{"uses": "./.github/actions/pinned-cache", "with": {"mode": "save"}}]))
+	refused(pinned_job([{"uses": "./.github/actions/pinned-cache", "with": {"mode": "fill"}}]))
+	refused(pinned_job([{"uses": "./.github/actions/pinned-cache"}]))
+	accepted(one(with_job("test", "steps", [{"uses": "example/tool@1111111111111111111111111111111111111111", "with": {"path": "~/.cache/other"}}])))
+	refused(one(with_job("test", "steps", [{"uses": "example/tool@1111111111111111111111111111111111111111", "with": {"path": "~/.cache/perfectory/pinned"}}])))
+}
+
 test_unlisted_third_party_action_is_refused if {
 	refused(one(with_job("test", "steps", [{"uses": "other/tool@3333333333333333333333333333333333333333"}])))
 }
