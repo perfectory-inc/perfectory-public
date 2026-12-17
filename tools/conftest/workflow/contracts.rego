@@ -180,16 +180,21 @@ aws_oidc_jobs(path) := {"plan"} if {
 	# Root ADR-0627 덧붙임 2026-12-09 (W133): the nightly ReadOnlyAccess check reads that one policy, and its alert
 	# publishes, as perfectory-ci-alarm (environment ci-alarm, main only).
 	file_name(path) == "read-only-access.yml"
+} else := {"probe", "edge-alert"} if {
+	# W138 2026-12-18: the by-PNU edge probe reads the gate samples as perfectory-ci-cloudflare (environment
+	# cloudflare-prod, main only) and its alert publishes as perfectory-ci-alarm, in place of the retired host's
+	# hourly monitor.
+	file_name(path) == "edge-probe.yml"
 } else := set()
 
 aws_oidc_file(path) if count(aws_oidc_jobs(path)) > 0
 
-# W123n: a CI-health alert job (main-health.yml, dependency-advisories.yml, security-alerts.yml, read-only-access.yml) runs on its decide job's verdict, never on its
+# W123n: a CI-health alert job (main-health.yml, dependency-advisories.yml, security-alerts.yml, read-only-access.yml, edge-probe.yml) runs on its decide job's verdict, never on its
 # ancestors' success. Without a status function GitHub adds success(), false once any earlier job failed: the red
 # verdict the alarm is for, and run 47215116513's green-after-red, were skipped.
 deny contains msg if {
 	some [path, document] in workflows
-	file_name(path) in {"main-health.yml", "dependency-advisories.yml", "security-alerts.yml", "read-only-access.yml"}
+	file_name(path) in {"main-health.yml", "dependency-advisories.yml", "security-alerts.yml", "read-only-access.yml", "edge-probe.yml"}
 	some id, job in jobs(document)
 	id in aws_oidc_jobs(path)
 	object.get(job, "needs", null) != null
@@ -245,6 +250,10 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 	# Root ADR-0627 덧붙임 2026-12-09 (W133): the nightly ReadOnlyAccess check and its alert take the alarm role's
 	# token (aws_oidc_jobs), on their schedule or by hand.
 	file_name(path) == "read-only-access.yml"
+	schedule_only(document)
+} else := {"id-token"} if {
+	# W138: the edge probe and its alert take their roles' tokens (aws_oidc_jobs), on their schedule or by hand.
+	file_name(path) == "edge-probe.yml"
 	schedule_only(document)
 } else := {"id-token"} if {
 	file_name(path) == "aws-plan.yml"

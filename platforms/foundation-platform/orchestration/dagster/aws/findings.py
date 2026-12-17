@@ -25,8 +25,15 @@ starts it), baked no documents or withheld some. It publishes nothing either way
 lane's progress only when it held, so the run after it bakes the rest and publishes, and a failed one leaves the next
 run to bake that 시도 again. The bake reports `first_sido` in its findings, none from every other run.
 
-Only the bake's command reports served_current, heads_warm and first_sido_held (COMMAND), and only the versions command base_pins_held
-(VERSIONS_COMMAND), so only their lanes declare them: a check no run of a lane could judge would
+served_edition_current: WARN when the newest parcel edition the source contract and its accepted objects hold has waited
+unserved longer than the contract's readiness.max_served_lag_days, counted from the day the provider finished extracting
+it (root ADR-0490 §7). The host's readiness job raised it as FoundationParcelServedEditionBehind until the host retired
+(2026-12-17); the parcel edition collector (`collect-vworld-parcel-edition`, a daily beat) reports `edition_lag` in its
+findings now, so no run is added for it. Promotion stays a reviewed change of `served_edition`.
+
+Only the bake's command reports served_current, heads_warm and first_sido_held (COMMAND), only the versions command
+base_pins_held (VERSIONS_COMMAND) and only the edition collector served_edition_current (EDITION_COMMAND), so only their
+lanes declare them: a check no run of a lane could judge would
 stand there without a result (root ADR-0647, addendum 2026-12-11). A bake run that reports no Gold head (a waiting run)
 judges nothing: the check is not judged (definitions.in_selection), as the step gives every check it was asked for. A failure is the lane's incident
 (alerts.alarm_on_lane_incidents: one message per lane, one line when the check passes again), not the check alarm's.
@@ -42,13 +49,16 @@ SERVED_CURRENT = "served_current"
 BASE_PINS_HELD = "base_pins_held"
 HEADS_WARM = "heads_warm"
 FIRST_SIDO_HELD = "first_sido_held"
-CHECKS = (SERVED_CURRENT, BASE_PINS_HELD, HEADS_WARM, FIRST_SIDO_HELD)
+SERVED_EDITION_CURRENT = "served_edition_current"
+CHECKS = (SERVED_CURRENT, BASE_PINS_HELD, HEADS_WARM, FIRST_SIDO_HELD, SERVED_EDITION_CURRENT)
 # The summary's entry a command reports them in.
 SUMMARY_KEY = "findings"
 # The command that reports them: the by-PNU bake's (by_pnu_bake_lane.rs, foundation_publisher_core::pipes::Findings).
 COMMAND = "run-by-pnu-bake"
 # The command that reports base_pins_held: every versions build's lane command (gold_versions_lane.rs).
 VERSIONS_COMMAND = "run-gold-versions"
+# The command that reports served_edition_current: the parcel edition collector's (vworld_parcel_edition_collect.rs).
+EDITION_COMMAND = "collect-vworld-parcel-edition"
 
 
 def specs(key, command):
@@ -65,7 +75,10 @@ def specs(key, command):
             "next run bake the rest and publish (findings.py)."))] * (command == COMMAND) + [
         AssetCheckSpec(BASE_PINS_HELD, asset=key, description=(
             "The versions build's inputs still held the pins its base commit recorded (findings.py)."))] * (
-        command == VERSIONS_COMMAND)
+        command == VERSIONS_COMMAND) + [
+        AssetCheckSpec(SERVED_EDITION_CURRENT, asset=key, description=(
+            "The newest parcel edition has not waited unserved longer than the source contract allows "
+            "(findings.py)."))] * (command == EDITION_COMMAND)
 
 
 def results(key, summary):
@@ -94,6 +107,13 @@ def results(key, summary):
                                                   "shards": int(first.get("shards") or 0),
                                                   "documents": int(first.get("documents") or 0),
                                                   "withheld": int(first.get("withheld") or 0)}))
+    lag = found.get("edition_lag")
+    if isinstance(lag, dict):
+        results.append(AssetCheckResult(
+            check_name=SERVED_EDITION_CURRENT, asset_key=key, severity=AssetCheckSeverity.WARN,
+            passed=lag.get("newest") == lag.get("served") or int(lag["unserved_days"]) <= int(lag["max_unserved_days"]),
+            metadata={"served": str(lag.get("served")), "newest": str(lag.get("newest")),
+                      "unserved days": int(lag["unserved_days"]), "bound days": int(lag["max_unserved_days"])}))
     lost = found.get("lost_base_pins")
     if isinstance(lost, dict):
         results.append(AssetCheckResult(check_name=BASE_PINS_HELD, asset_key=key, passed=not lost,

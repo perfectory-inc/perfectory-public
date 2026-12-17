@@ -518,6 +518,24 @@ pub struct Findings {
     /// `first_sido_held` check judges it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first_sido: Option<FirstSido>,
+    /// The parcel edition collector's: the served edition against the newest one it knows (root ADR-0490 §7). The
+    /// `served_edition_current` check judges it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edition_lag: Option<EditionLag>,
+}
+
+/// The served parcel edition against the newest edition the contract and its accepted objects hold: how long the
+/// newest has waited unserved, and how long it may (the source contract's `readiness.max_served_lag_days`).
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
+pub struct EditionLag {
+    /// The edition the contract serves (`served_edition`).
+    pub served: String,
+    /// The newest edition the contract and its accepted objects hold.
+    pub newest: String,
+    /// Days since the provider finished extracting the newest edition, while another is served; 0 when it is served.
+    pub unserved_days: i64,
+    /// How many days it may wait (`readiness.max_served_lag_days`).
+    pub max_unserved_days: i64,
 }
 
 /// A takeover's first run, limited to one 시도 by the lane itself (W129, owner 2026-12-16): the run after it bakes

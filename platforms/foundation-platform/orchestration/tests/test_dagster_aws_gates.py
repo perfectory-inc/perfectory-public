@@ -267,6 +267,7 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
         findings = module.findings
         bake = command_source(findings.COMMAND).read_text(encoding="utf-8")
         versions = command_source(findings.VERSIONS_COMMAND).read_text(encoding="utf-8")
+        edition = command_source(findings.EDITION_COMMAND).read_text(encoding="utf-8")
         self.assertRegex(NATIONAL_CHECKS.read_text(encoding="utf-8"),
                          r"if let Some\(gate\) = check\.bound \{[^}]*gate_verdict\(\s*gate,")
         declared, unreported = set(), set()
@@ -295,10 +296,14 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                 elif spec.name == findings.BASE_PINS_HELD and lane["command"] == findings.VERSIONS_COMMAND \
                         and '"lost_base_pins"' in versions and "with_findings(" in versions:
                     continue
+                elif spec.name == findings.SERVED_EDITION_CURRENT and lane["command"] == findings.EDITION_COMMAND \
+                        and "edition_lag: Some(" in edition and "pipes::outcome(outcome.word(), Some(" in edition:
+                    continue
                 unreported.add((job_id, spec.name))
         self.assertIn("legal_dong_pairing_land_polygons", declared)
         self.assertIn(findings.SERVED_CURRENT, declared)
         self.assertIn(findings.BASE_PINS_HELD, declared)
+        self.assertIn(findings.SERVED_EDITION_CURRENT, declared)
         self.assertEqual(unreported, set())
 
     def test_the_pairing_s_gate_is_relayed_to_the_command_that_starts_its_rules(self):

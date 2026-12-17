@@ -105,6 +105,25 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
         [result] = findings.results(key, {findings.SUMMARY_KEY: {"lost_base_pins": {"silver.x": 796}}})
         self.assertEqual(result.metadata["lost base pins"].value, "silver.x@796")
 
+    def test_the_newest_parcel_edition_unserved_past_the_contract_s_bound_warns(self):
+        # Root ADR-0490 §7: the host's FoundationParcelServedEditionBehind, judged from the edition collector's findings.
+        findings, key, reported = self.findings, dagster.AssetKey(["collect", "vworld_parcel_edition"]), self.reported
+        self.assertEqual([spec.name for spec in findings.specs(key, findings.EDITION_COMMAND)],
+                         [findings.SERVED_EDITION_CURRENT])
+
+        @dagster.multi_asset(specs=[dagster.AssetSpec(key)], check_specs=findings.specs(key, findings.EDITION_COMMAND))
+        def collector():
+            yield dagster.MaterializeResult(asset_key=key)
+            yield from findings.results(key, reported.get("summary"))
+
+        lag = {"served": "209901", "newest": "209902", "unserved_days": 14, "max_unserved_days": 14}
+        self.assertEqual(self.judged({"edition_lag": lag}, collector), (True, "WARN"))
+        self.assertEqual(self.judged({"edition_lag": {**lag, "unserved_days": 15}}, collector), (False, "WARN"))
+        self.assertEqual(self.judged({"edition_lag": {**lag, "newest": "209901", "unserved_days": 0}}, collector),
+                         (True, "WARN"))
+        [result] = findings.results(key, {findings.SUMMARY_KEY: {"edition_lag": {**lag, "unserved_days": 58}}})
+        self.assertEqual((result.metadata["newest"].value, result.metadata["unserved days"].value), ("209902", 58))
+
 
 if __name__ == "__main__":
     unittest.main()
