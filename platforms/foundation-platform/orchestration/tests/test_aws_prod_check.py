@@ -332,17 +332,19 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertTrue(prod_check.RUNS_QUERY.startswith("query "))
         self.assertNotRegex(prod_check.RUNS_QUERY.lower(), r"mutation|subscription")
 
-    def launch(self, args, going=(), holders=1, answer=None):
+    def launch(self, args, going=(), holders=1, answer=None, today=()):
         sent = []
 
         def urlopen(request, timeout):
             payload = json.loads(request.data)
             sent.append(payload)
             if payload["query"] == prod_check.RUNS_QUERY:
-                return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": list(going)}}}).encode())
+                found = today if "tags" in payload["variables"]["filter"] else going
+                return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": list(found)}}}).encode())
             if payload["query"] == prod_check.JOBS_QUERY:
                 nodes = [{"name": "__repository__", "location": {"name": f"location-{n}"},
-                          "jobs": [{"name": "lineage_stewardship_job"}, {"name": "other_job"}]} for n in range(holders)]
+                          "jobs": [{"name": "lineage_stewardship_job"}, {"name": "legal_dong_code_current_job"},
+                                   {"name": "other_job"}]} for n in range(holders)]
                 return Answer(json.dumps({"data": {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": nodes}}}).encode())
             return Answer(json.dumps({"data": {"launchRun": answer or {"__typename": "LaunchRunSuccess", "run": {
                 "runId": "r9", "jobName": "lineage_stewardship_job", "status": "QUEUED"}}}}).encode())
@@ -361,6 +363,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             "selector": {"repositoryLocationName": "location-0", "repositoryName": "__repository__", "jobName": "lineage_stewardship_job"},
             "runConfigData": {},
             "executionMetadata": {"tags": [{"key": "perfectory-platform/approved-national", "value": "pairing shadow"},
+                                           {"key": "perfectory-platform/launched-by", "value": "launch-run"},
                                            {"key": "perfectory-platform/operator-reason", "value": "pairing shadow"},
                                            {"key": "perfectory-platform/sido", "value": "36"}]}}})
         self.assertEqual(lines[0]["run"], "r9")
@@ -385,7 +388,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                      {"lane": "lineage_stewardship", "sido": "36", "reason": " "},
                      {"lane": "lineage_stewardship", "sido": "36", "reason": "a\nb"},
                      {"lane": "lineage_stewardship", "sido": "36", "reason": "x", "approved": "yes"},
-                     {"lane": "lineage_stewardship", "sido": "36", "reason": "x", "tags": {}}):
+                     {"lane": "lineage_stewardship", "sido": "36", "reason": "x", "tags": {}},
+                     {"lane": "legal_dong_code_current", "sido": "36", "reason": "x"}):
             code, lines, sent = self.launch(args)
             self.assertEqual(code, prod_check.REFUSED, args)
             self.assertIn("refused", lines[-1], args)
@@ -403,12 +407,43 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(code, prod_check.FAILED)
         self.assertIn("PythonError boom", lines[-1]["unfinished"])
 
+    def test_launch_run_runs_an_approved_whole_lane_once_a_day_within_its_cost(self):
+        code, lines, sent = self.launch({"lane": "legal_dong_code_current", "reason": "first fill", "approved": True})
+        self.assertEqual(code, 0)
+        going, today, _, launch = sent
+        self.assertEqual(today["variables"]["filter"], {"pipelineName": "legal_dong_code_current_job",
+                                                        "tags": [prod_check.LAUNCHED_BY], "updatedAfter": 1_000_000.0 - 86400})
+        tags = {tag["key"]: tag["value"] for tag in launch["variables"]["params"]["executionMetadata"]["tags"]}
+        # 0.01 USD at the small size (0.25 vCPU, 1 GB) on-demand: about 45 minutes.
+        self.assertEqual(tags["dagster/max_runtime"], "2686")
+        self.assertEqual(tags["dagster/max_retries"], "0")
+        self.assertNotIn("perfectory-platform/sido", tags)
+        self.assertEqual(tags["perfectory-platform/approved-national"], "first fill")
+        code, lines, sent = self.launch({"lane": "legal_dong_code_current", "reason": "again"},
+                                        today=[{"runId": "r7", "jobName": "legal_dong_code_current_job", "status": "SUCCESS",
+                                                "startTime": 1.0, "endTime": 2.0, "tags": []}])
+        self.assertEqual(code, prod_check.REFUSED)
+        self.assertIn("r7", lines[-1]["refused"])
+        self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
+
+    def test_every_launchable_lane_is_a_lane_with_a_scope_and_a_whole_one_an_approved_cost(self):
+        for lane, entry in CHECKS["launch"]["lanes"].items():
+            self.assertIn(lane, CONTRACT["collect"]["lanes"], lane)
+            self.assertIn(entry["scope"], ("sido", "whole"), lane)
+            if entry["scope"] == "whole":
+                self.assertEqual(set(entry), {"scope", "max_cost_usd", "approved"}, lane)
+                self.assertGreater(entry["max_cost_usd"], 0, lane)
+                self.assertTrue(entry["approved"].strip(), lane)
+                self.assertGreater(prod_check.whole_run_seconds(lane, entry, CONTRACT), 60, lane)
+            else:
+                self.assertEqual(set(entry), {"scope"}, lane)
+
     def test_each_launchable_lane_s_command_narrows_to_the_sido_its_tag_names(self):
         sources = [path.read_text(encoding="utf-8") for path in
                    (PLATFORM / "services" / "foundation-outbox-publisher" / "src").rglob("*.rs")]
         lanes = CONTRACT["collect"]["lanes"]
         prefixes = CONTRACT["collect"]["command_env_prefixes"]
-        for lane in CHECKS["launch"]["lanes"]:
+        for lane in [lane for lane, entry in CHECKS["launch"]["lanes"].items() if entry["scope"] == "sido"]:
             prefix = prefixes[lanes[lane]["command"]]
             # The setting as one literal, or as the file's PREFIX const and `{PREFIX}_SIDO`.
             self.assertTrue(any(f'"{prefix}_SIDO"' in text or (f'PREFIX: &str = "{prefix}";' in text and '"{PREFIX}_SIDO"' in text)

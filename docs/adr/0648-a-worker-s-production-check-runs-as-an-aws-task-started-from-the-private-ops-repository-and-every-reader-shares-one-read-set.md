@@ -118,3 +118,8 @@ R2 Bronze 표본은 로그인이 아니라 `.env.local` 의 만료 없는 R2 읽
 > - 사유는 한 줄이며 실행 꼬리표(`perfectory-platform/operator-reason`)로 남는다. `approved: true` 이면 같은 사유로 승인 꼬리표(`collect_lane.APPROVED_TAG`)를 붙인다. 그러면 새 코드 판 때문에 멈춘 레인도 그 시도만 돈다. 시도 하나의 실행은 전국 표를 만들지 않는다(definitions.first_build_environment).
 > - 같은 잡의 실행이 이미 대기·진행 중이면 거절한다.
 > 한계는 결정 문단의 한계와 같다. perfectory-ops 의 main 에 쓸 수 있는 사람은 목록의 레인을 시도 하나로 띄울 수 있다. 그 실행의 승인은 사람(사장·코디네이터)이 하고, 기술로 막는 것은 위의 범위다. 1월에 전국 실행을 열 때 이 목록과 시도 검사를 다시 본다.
+> 같은 날 뒤 덧붙임 (코디네이터 결정): 시도 단위가 아닌 작은 레인도 띄운다. `checks.launch.lanes` 가 레인마다 범위를 적는 한 곳이 된다.
+> - `sido`: 위와 같다.
+> - `whole`: 전국 한 번이 작은 레인이다. 비용 상한 `max_cost_usd` 와 승인(`approved`: 누가·언제·왜)이 계약에 있어야 실린다. 시도는 받지 않는다.
+> - 남용 막이: whole 레인은 이 길로 하루 한 번까지다(실행 꼬리표 `perfectory-platform/launched-by=launch-run` 으로 센다). 재시도는 없다(`dagster/max_retries=0`). 승인된 비용을 그 크기의 온디맨드 시간 값으로 나눈 시간이 지나면 Dagster 실행 감시가 실패시킨다(`dagster/max_runtime`). 그래서 승인 금액이 실제 상한이다. run worker 의 작은 작업은 셈에 넣지 않는다.
+> - 첫 셋(코디네이터 승인): legal_dong_code_current 첫 채움(0.01 USD), silver_refresh_real_estate_broker_member 1회(약 0.04, 상한 0.08), gongzzang_listing_import 사진(0.05).

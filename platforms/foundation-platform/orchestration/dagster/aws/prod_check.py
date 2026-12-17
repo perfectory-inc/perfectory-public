@@ -25,12 +25,14 @@ artifact, where a worker reads them with gh.
   No arguments.
 - dagster-runs: the newest runs from the Dagster webserver's GraphQL (`limit` 1-100, `job`, `lane`, `statuses`,
   `hours` 1-720), with this file's one query text, which holds no mutation: it changes nothing.
-- launch-run (coordinator 2026-12-18): launches one Dagster run of a lane the contract lets a person start for one 시도
-  (checks.launch.lanes: each lane's command narrows to the 시도 its run tag names, collect_lane.SIDO_TAG), with `lane`,
-  `sido` (two digits), `reason` and `approved` (true lets a lane Dagster holds for its new code run that 시도,
-  collect_lane.APPROVED_TAG); the run carries the reason (OPERATOR_REASON_TAG). It refuses a lane outside the
-  list, a run without a 시도, and a lane that already has a run queued or going. It is the one check that changes
-  anything, and its one mutation (LAUNCH_MUTATION) is a launch: no national run (owner 2026-12-17), no other write.
+- launch-run (coordinator 2026-12-18): launches one Dagster run of a lane the contract lets a person start
+  (checks.launch.lanes), with `lane`, `sido`, `reason` and `approved` (true adds collect_lane.APPROVED_TAG: a lane Dagster
+  holds for its new code runs, and a current table never built gets its first build). A `sido` lane narrows to the 시도
+  its run tag names (collect_lane.SIDO_TAG) and takes one, two digits; a `whole` lane is small, its run cost approved
+  (`max_cost_usd`, `approved`): it takes no 시도, runs at most once a day from here, never retries and is failed at the
+  time its cost allows (`dagster/max_runtime`). Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY. A
+  lane already queued or going is refused. It is the one check that changes anything, and its one mutation
+  (LAUNCH_MUTATION) is a launch: no national run of a 시도 lane (owner 2026-12-17), no other write.
 - code-changed-lanes: the lanes Dagster holds stale for their own new code version, each with a national run's price
   estimated from its newest successful run (the owner's January list, 2026-12-17); no arguments.
 - logs-query: the newest lines of one of the reader's log groups (contract reader.log_groups, by exact name) that
@@ -379,17 +381,34 @@ LAUNCH_MUTATION = """mutation Launch($params: ExecutionParams!) {
   }
 }"""
 SIDO = re.compile(r"^[0-9]{2}$")
-# Why a person launched the run (launch-run's `reason`), on the run.
+# Why a person launched the run (launch-run's `reason`), on the run; and that launch-run launched it, which the day's
+# limit on a whole lane counts.
 OPERATOR_REASON_TAG = "perfectory-platform/operator-reason"
+LAUNCHED_BY = {"key": "perfectory-platform/launched-by", "value": "launch-run"}
 GOING = ["QUEUED", "NOT_STARTED", "STARTING", "STARTED"]
+DAY_SECONDS = 86400
+
+
+def whole_run_seconds(lane, entry, platform):
+    """How long a whole lane's run may run: its approved cost over its task's on-demand hourly price (contract
+    checks.code_changed, its size class), so Dagster's run monitoring (`dagster/max_runtime`) fails it before it costs
+    more. The run worker's own small task is not counted."""
+    price = platform["checks"]["code_changed"]
+    size = platform["collect"]["size_classes"][platform["collect"]["lanes"][lane]["size"]]
+    hourly = size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]
+    return int(entry["max_cost_usd"] / hourly * 3600)
 
 
 def launch_run(args, context):
+    lanes = context.contract["checks"]["launch"]["lanes"]
     lane = args.get("lane")
-    if lane not in context.contract["checks"]["launch"]["lanes"]:
-        raise Refused(f"lane is one of {context.contract['checks']['launch']['lanes']} (contract checks.launch.lanes)")
-    if not isinstance(args.get("sido"), str) or not SIDO.match(args["sido"]):
-        raise Refused("sido is one 시도's two digits: a run of the whole country is not launched here (owner 2026-12-17)")
+    if lane not in lanes:
+        raise Refused(f"lane is one of {sorted(lanes)} (contract checks.launch.lanes)")
+    entry = lanes[lane]
+    if entry["scope"] == "sido" and (not isinstance(args.get("sido"), str) or not SIDO.match(args["sido"])):
+        raise Refused("sido is one 시도's two digits: this lane's whole-country run is not launched here (owner 2026-12-17)")
+    if entry["scope"] == "whole" and "sido" in args:
+        raise Refused(f"{lane} runs whole (contract checks.launch.lanes): it takes no sido")
     reason = args.get("reason")
     if not isinstance(reason, str) or not LITERAL.match(reason) or not reason.strip():
         raise Refused("reason is why the run is launched, one line of 1-200 characters")
@@ -401,6 +420,10 @@ def launch_run(args, context):
     going = runs_of(context, {"pipelineName": job, "statuses": GOING}, 1, url)
     if going:
         raise Refused(f"{job} already has run {going[0]['runId']} {going[0]['status']}")
+    if entry["scope"] == "whole":
+        today = runs_of(context, {"pipelineName": job, "tags": [LAUNCHED_BY], "updatedAfter": context.now() - DAY_SECONDS}, 1, url)
+        if today:
+            raise Refused(f"{job} was launched here in the last day ({today[0]['runId']}): a whole lane once a day at most")
     data = graphql(context, JOBS_QUERY, {}, url)
     repositories = (data.get("repositoriesOrError") or {}).get("nodes")
     if repositories is None:
@@ -408,7 +431,13 @@ def launch_run(args, context):
     holding = [repo for repo in repositories if any(found["name"] == job for found in repo["jobs"])]
     if len(holding) != 1:
         raise Unfinished(f"{len(holding)} repositories hold {job}, not one")
-    tags = {collect_lane.SIDO_TAG: args["sido"], OPERATOR_REASON_TAG: reason.strip()}
+    tags = {OPERATOR_REASON_TAG: reason.strip(), LAUNCHED_BY["key"]: LAUNCHED_BY["value"]}
+    if entry["scope"] == "sido":
+        tags[collect_lane.SIDO_TAG] = args["sido"]
+    else:
+        # The approved cost is a ceiling on its run's time, and a retry would spend it again.
+        tags["dagster/max_runtime"] = str(whole_run_seconds(lane, entry, context.contract))
+        tags["dagster/max_retries"] = "0"
     if approved:
         tags[collect_lane.APPROVED_TAG] = reason.strip()
     params = {"selector": {"repositoryLocationName": holding[0]["location"]["name"], "repositoryName": holding[0]["name"],
