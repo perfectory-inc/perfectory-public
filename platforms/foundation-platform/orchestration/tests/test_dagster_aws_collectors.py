@@ -445,13 +445,9 @@ class WhatARunReports(unittest.TestCase):
         self.assertEqual({module.alerts.settled(instance, each).run_id for each in asset.keys}, {national.run_id})
 
     def test_only_an_approved_national_run_may_build_a_current_table_never_built(self):
-        # Root ADR-0656 §8 (owner 2026-12-17): a current table's first build reads its parent's whole history.
-        module, collect_lane = load(hosted=set())
-        self.assertEqual(module.first_build_environment({}), {})
-        self.assertEqual(module.first_build_environment({module.APPROVED_TAG: "  "}), {})
-        self.assertEqual(module.first_build_environment({module.APPROVED_TAG: "x", collect_lane.SIDO_TAG: "36"}), {})
-        self.assertEqual(module.first_build_environment({module.APPROVED_TAG: " cost estimate approved "}),
-                         {"FOUNDATION_PLATFORM_CURRENT_TABLE_FIRST_BUILD": "cost estimate approved"})
+        module, lane = load(hosted=set())  # root ADR-0656 §8: a first build reads the parent's whole history
+        runs = ({}, {module.APPROVED_TAG: "  "}, {module.APPROVED_TAG: "x", lane.SIDO_TAG: "36"}, {module.APPROVED_TAG: "ok "})
+        self.assertEqual([module.first_build_environment(tags) for tags in runs], [{}, {}, {}, {module.FIRST_BUILD_ENV: "ok"}])
 
     def test_a_load_not_ready_waits_without_failing(self):
         # W109g: 2026-12-01 21:24Z ILIS's new load found its catalog slot empty. Since W131 a Lakekeeper apply that

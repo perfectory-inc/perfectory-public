@@ -182,10 +182,10 @@ def held_at(root: Path, base: str) -> set[str]:
     held = {asset.get("table_name") or named.get(asset.get("id"))
             for definition in documents(DEFINITIONS, lambda name: name.endswith(".definition.json"))
             for asset in definition.get("assets", []) if asset.get("catalog") == "lakekeeper"} - {None}
-    # A versioned table's current table is held with it (root ADR-0656, declared_definitions.current_tables).
-    held |= {contracts[table]["current_table"] for table in held if (contracts.get(table) or {}).get("current_table")}
     families = documents(FAMILIES, lambda name: name.startswith("hub-lane-family-") and name.endswith(".v1.json"))
-    return held | {f"silver.{lane.replace('-', '_')}" for family in families for lane in family["lanes"]}
+    held |= {f"silver.{lane.replace('-', '_')}" for family in families for lane in family["lanes"]}
+    # A versioned table's current table is held with it, a family lane's too (root ADR-0656, declared_definitions.current_tables).
+    return held | {contracts[table]["current_table"] for table in held if (contracts.get(table) or {}).get("current_table")}
 
 
 def main(argv: list[str] | None = None) -> int:
