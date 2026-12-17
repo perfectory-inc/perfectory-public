@@ -105,7 +105,7 @@ resource "aws_security_group" "catalog" {
 # declaration grants a lane a table.
 data "aws_security_group" "platform_tasks" {
   vpc_id = data.aws_vpc.platform.id
-  name   = "perfectory-platform-tasks"
+  name   = "${local.project}-tasks"
   lifecycle {
     enabled = length(local.lane_principals) > 0
   }
@@ -215,8 +215,8 @@ resource "aws_ecs_task_definition" "catalog_migrate" {
   family                   = "${local.name}-catalog-migrate"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 256
-  memory                   = 512
+  cpu                      = local.platform.ecs.one_off_task_size.cpu
+  memory                   = local.platform.ecs.one_off_task_size.memory
   execution_role_arn       = aws_iam_role.catalog_execution.arn
   runtime_platform {
     cpu_architecture        = "ARM64"

@@ -975,11 +975,12 @@ class TheReadsAreOneSet(unittest.TestCase):
             for action in statement["actions"]:
                 self.assertTrue(action.split(":", 1)[1].startswith(reads), f"{sid}: {action}")
         self.assertEqual(body("aws_iam_policy.reader", STACK)["name"], "${local.contract.reader.policy}")
-        # Each log group by its exact name, and the identity service's is not one of them.
-        self.assertNotIn("/perfectory-platform/identity", CONTRACT["reader"]["log_groups"])
-        # The platform's own groups: its services'.
-        self.assertTrue(all(group.count("/") == 1 or group.startswith("/perfectory-platform/")
-                            for group in CONTRACT["reader"]["log_groups"]))
+        # Each log group by its exact name, one a stack makes from its contract (SSOT item 38: the list names, it never
+        # spells a new group), and the identity service's is not one of them.
+        lakekeeper = json.loads((PLATFORM / "config" / "lakekeeper-prod.contract.json").read_text(encoding="utf-8"))["name"]
+        declared = {CONTRACT["dagster"]["log_group"], CONTRACT["data_api"]["task"]["log_group"], f"/{lakekeeper}"}
+        self.assertLessEqual(set(CONTRACT["reader"]["log_groups"]), declared)
+        self.assertNotIn(CONTRACT["identity"]["service"]["log_group"], CONTRACT["reader"]["log_groups"])
         attached = body("aws_iam_role_policy_attachment.check_reader", STACK)
         self.assertEqual((attached["role"], attached["policy_arn"]), ("${aws_iam_role.check.name}", "${aws_iam_policy.reader.arn}"))
         made = aws_stack.stack(STACK)["resource"]

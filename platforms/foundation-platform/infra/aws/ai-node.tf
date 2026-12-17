@@ -72,7 +72,7 @@ resource "aws_cloudwatch_log_group" "ai_node" {
 # of this stack (dagster.tf local.alarm_arns). Silent: the agent's memory metric has had no sample for
 # silent_minutes, whatever stopped it (the node, its agent, its network, its credentials).
 resource "aws_cloudwatch_metric_alarm" "ai_node_silent" {
-  alarm_name          = "perfectory-platform-ai-node-silent"
+  alarm_name          = "${local.project}-ai-node-silent"
   alarm_description   = "The AI node (${local.ai_node.host}) has sent no metric for ${local.ai_node.alarms.silent_minutes} minutes (root ADR-0643)."
   namespace           = "CWAgent"
   metric_name         = "mem_used_percent"
@@ -92,7 +92,7 @@ resource "aws_cloudwatch_metric_alarm" "ai_node_silent" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "ai_node_root_disk" {
-  alarm_name          = "perfectory-platform-ai-node-root-disk"
+  alarm_name          = "${local.project}-ai-node-root-disk"
   alarm_description   = "The AI node's root file system is over ${local.ai_node.alarms.root_disk_percent} % full (root ADR-0643)."
   namespace           = "CWAgent"
   metric_name         = "disk_used_percent"

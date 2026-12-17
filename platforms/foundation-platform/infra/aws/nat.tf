@@ -57,7 +57,7 @@ locals {
 }
 
 resource "aws_cloudwatch_metric_alarm" "nat_saturated" {
-  alarm_name          = "perfectory-platform-nat-saturated"
+  alarm_name          = "${local.project}-nat-saturated"
   alarm_description   = "The NAT instance (${local.egress.nat.instance_type}) has sent over ${local.nat_saturated.percent} % of its baseline bandwidth for ${local.nat_saturated.window_minutes} minutes: loads' uploads to R2 slow and may fail; measure it and raise network.egress.nat.instance_type in the contract."
   namespace           = "AWS/EC2"
   metric_name         = "NetworkOut"

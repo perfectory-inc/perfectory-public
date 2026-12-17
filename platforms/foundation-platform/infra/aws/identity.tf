@@ -93,8 +93,8 @@ locals {
 }
 
 resource "aws_cloudwatch_log_group" "identity" {
-  name              = "/perfectory-platform/identity"
-  retention_in_days = 30
+  name              = local.identity_service.log_group
+  retention_in_days = local.contract.ecs.log_retention_days
 }
 
 # The master key encrypts Zitadel's secrets in its database; it can never change once the instance exists (Zitadel's
@@ -185,7 +185,7 @@ locals {
 resource "aws_iam_role" "identity_execution" {
   # The tasks by name only: a role reaches no secret but through its policy below.
   for_each             = toset(local.identity_runs ? ["setup", "migrate", "service", "config", "ledger", "owner_password"] : [])
-  name                 = "perfectory-platform-identity-${each.key}-execution"
+  name                 = "${local.project}-identity-${each.key}-execution"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
 }
@@ -213,7 +213,7 @@ resource "aws_iam_role_policy" "identity_execution" {
 }
 
 resource "aws_iam_role" "identity_setup" {
-  name                 = "perfectory-platform-identity-setup"
+  name                 = "${local.project}-identity-setup"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
 
@@ -241,7 +241,7 @@ resource "aws_iam_role_policy" "identity_setup" {
 }
 
 resource "aws_iam_role" "identity_service" {
-  name                 = "perfectory-platform-identity"
+  name                 = "${local.project}-identity"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
 
@@ -276,7 +276,7 @@ resource "aws_iam_role_policy" "identity_service" {
 # Zitadel's setup (see the top): init, setup, then the first tokens into their secret. Each step after the one before
 # exited 0; only the last is essential (ECS: SUCCESS cannot be the condition on an essential container).
 resource "aws_ecs_task_definition" "identity_setup" {
-  family                   = "perfectory-platform-identity-setup"
+  family                   = "${local.project}-identity-setup"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = local.identity_service.size.cpu
@@ -390,11 +390,11 @@ locals {
 }
 
 resource "aws_ecs_task_definition" "identity_migrate" {
-  family                   = "perfectory-platform-identity-migrate"
+  family                   = "${local.project}-identity-migrate"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 256
-  memory                   = 512
+  cpu                      = local.contract.ecs.one_off_task_size.cpu
+  memory                   = local.contract.ecs.one_off_task_size.memory
   execution_role_arn       = aws_iam_role.identity_execution["migrate"].arn
   runtime_platform {
     cpu_architecture        = "ARM64"
@@ -459,8 +459,6 @@ resource "terraform_data" "identity_migrate" {
 }
 
 locals {
-  # cloudflared's metrics listener in the identity task, which its health check asks.
-  identity_tunnel_metrics = "127.0.0.1:20241"
   identity_run_environment = {
     REGION         = local.contract.region
     CLUSTER        = aws_ecs_cluster.platform.name
@@ -494,7 +492,7 @@ resource "aws_ecs_task_definition" "identity" {
       environment      = local.zitadel_environment
       secrets          = local.zitadel_secrets
       linuxParameters  = { initProcessEnabled = true }
-      healthCheck      = { command = ["CMD", "/app/zitadel", "ready"], interval = 15, timeout = 5, retries = 4, startPeriod = 60 }
+      healthCheck      = merge(local.health_check, { command = ["CMD", "/app/zitadel", "ready"], startPeriod = 60 })
       logConfiguration = local.identity_logs
     },
     {
@@ -514,7 +512,7 @@ resource "aws_ecs_task_definition" "identity" {
       secrets          = [{ name = "ZITADEL_SERVICE_USER_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_tokens.arn}:login::" }]
       dependsOn        = [{ containerName = "zitadel", condition = "HEALTHY" }]
       linuxParameters  = { initProcessEnabled = true }
-      healthCheck      = { command = ["CMD", "/usr/local/bin/node", "/app/healthcheck.mjs", "${local.identity_service.login_path}/ready"], interval = 15, timeout = 5, retries = 4, startPeriod = 30 }
+      healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/node", "/app/healthcheck.mjs", "${local.identity_service.login_path}/ready"], startPeriod = 30 })
       logConfiguration = local.identity_logs
     },
     {
@@ -523,7 +521,7 @@ resource "aws_ecs_task_definition" "identity" {
       essential = true
       command   = ["tunnel", "--no-autoupdate", "run"]
       # Its metrics listener: the loopback, named (its default is 0.0.0.0:20241 on the task's interface).
-      environment = [{ name = "TUNNEL_METRICS", value = local.identity_tunnel_metrics }]
+      environment = [{ name = "TUNNEL_METRICS", value = local.tunnel_metrics }]
       secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.identity_tunnel.arn }]
       dependsOn   = [{ containerName = "login", condition = "HEALTHY" }]
       # Healthy only while the tunnel holds a connection to Cloudflare's edge: `cloudflared tunnel ready` asks the metrics
@@ -531,7 +529,7 @@ resource "aws_ecs_task_definition" "identity" {
       # cmd/cloudflared/tunnel/subcommands.go readyCommand). Without it the service was 1/1 with the tunnel unproven
       # (2026-12-08: the task ran for hours while cloudflared could not reach the edge), so the apply's steady state now
       # means the tunnel is up. The image is distroless: the binary by its path (the image's Dockerfile).
-      healthCheck      = { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.identity_tunnel_metrics, "ready"], interval = 15, timeout = 5, retries = 4, startPeriod = 30 }
+      healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
       logConfiguration = local.identity_logs
     },
   ])

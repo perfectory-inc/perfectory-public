@@ -13,6 +13,11 @@ locals {
   # Every role this stack makes carries the CI identity's boundary (infra/aws-ci, root ADR-0627 §4): the apply role
   # may make and change a role only with it on.
   workload_boundary = "arn:aws:iam::${local.contract.account.id}:policy${local.contract.ci.path}${local.contract.ci.boundary}"
+  # Every service container's health-check rhythm; each container adds its own command and startPeriod.
+  health_check = { interval = 15, timeout = 5, retries = 4 }
+  # cloudflared: the port its tunnels dial Cloudflare's edge on, and the loopback metrics listener its health check asks.
+  tunnel_edge_port = 7844
+  tunnel_metrics   = "127.0.0.1:20241"
 }
 
 terraform {
@@ -209,7 +214,7 @@ resource "aws_vpc" "platform" {
   enable_dns_support   = true
   enable_dns_hostnames = true
   tags = {
-    Name = "perfectory-platform"
+    Name = local.project
   }
   # A block other than the live one would replace the network; the plan stops here instead.
   lifecycle {
@@ -221,14 +226,14 @@ resource "aws_vpc" "platform" {
 resource "aws_default_security_group" "platform" {
   vpc_id = aws_vpc.platform.id
   tags = {
-    Name = "perfectory-platform-default-closed"
+    Name = "${local.project}-default-closed"
   }
 }
 
 resource "aws_internet_gateway" "platform" {
   vpc_id = aws_vpc.platform.id
   tags = {
-    Name = "perfectory-platform"
+    Name = local.project
   }
 }
 
@@ -243,7 +248,7 @@ resource "aws_subnet" "public" {
     prevent_destroy = true
   }
   tags = {
-    Name = "perfectory-platform-public-${each.key}"
+    Name = "${local.project}-public-${each.key}"
     tier = "public"
   }
 }
@@ -257,7 +262,7 @@ resource "aws_subnet" "private" {
     prevent_destroy = true
   }
   tags = {
-    Name = "perfectory-platform-private-${each.key}"
+    Name = "${local.project}-private-${each.key}"
     tier = "private"
   }
 }
@@ -269,7 +274,7 @@ resource "aws_route_table" "public" {
     gateway_id = aws_internet_gateway.platform.id
   }
   tags = {
-    Name = "perfectory-platform-public"
+    Name = "${local.project}-public"
   }
 }
 
@@ -283,7 +288,7 @@ resource "aws_route_table_association" "public" {
 resource "aws_route_table" "private" {
   vpc_id = aws_vpc.platform.id
   tags = {
-    Name = "perfectory-platform-private"
+    Name = "${local.project}-private"
   }
 }
 
