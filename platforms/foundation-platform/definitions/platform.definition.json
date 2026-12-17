@@ -814,67 +814,8 @@
           }
         ]
       },
-      "projects": [
-        {
-          "name": "foundation-platform-runtime",
-          "files": [
-            "platforms/foundation-platform/docker-compose.yml",
-            "platforms/foundation-platform/compose.recovery.yml"
-          ],
-          "profiles": [
-            "recovery"
-          ]
-        },
-        {
-          "name": "foundation-platform-compute",
-          "files": [
-            "platforms/foundation-platform/compose.lakehouse.yml"
-          ],
-          "profiles": [
-            "lakehouse-query",
-            "lakehouse-batch",
-            "lakehouse-control"
-          ]
-        },
-        {
-          "name": "identity-platform-runtime",
-          "files": [
-            "platforms/identity-platform/docker-compose.yml",
-            "platforms/identity-platform/compose.server.yml"
-          ],
-          "profiles": []
-        },
-        {
-          "name": "zitadel-platform",
-          "files": [
-            "platforms/identity-platform/infra/zitadel/docker-compose.yml"
-          ],
-          "profiles": []
-        }
-      ],
-      "one_shot_contracts": [
-        {
-          "contract": "platforms/foundation-platform/config/tile-bake-containers.contract.json",
-          "containers": [
-            "images"
-          ],
-          "why": "The lakehouse tile bake starts GDAL then tippecanoe itself, one at a time, under the caps this contract states (root ADR-0133 §3). They run after the served-Gold Spark job of the same timer finishes, so they count as one-shot jobs."
-        },
-        {
-          "contract": "tools/release-build.contract.json",
-          "containers": [
-            "builders"
-          ],
-          "why": "The release admission starts the publisher builder, then the tippecanoe builder, then the dependency resolver, one at a time, under the caps this contract states (root ADR-0137). It refuses to start while any registered job's unit is active, so it is the host's one-shot job while it runs."
-        },
-        {
-          "contract": "platforms/foundation-platform/config/worker-deploys.contract.json",
-          "containers": [
-            "containers"
-          ],
-          "why": "The Worker deploy runs one Wrangler container at a time, for one gateway at a time (root ADR-0175). The host's deploy waits while it runs, so it never overlaps the release build."
-        }
-      ],
+      "projects": [],
+      "one_shot_contracts": [],
       "scheduled_jobs": {
         "decision": "docs/adr/0605-scheduled-job-pools-are-cut-by-the-resource-they-guard-and-counted-by-dagsters-own-pools-and-a-jobs-wait-is-measured-not-computed.md",
         "jobs": "platforms/foundation-platform/orchestration/jobs.v1.json",
@@ -963,20 +904,7 @@
             "why": "The Spark containers the scheduled jobs run: a stopped load is rerun, so the OOM killer takes these first, as the batch systemd units."
           }
         },
-        "services": {
-          "foundation-platform-compute/spark": "batch",
-          "foundation-platform-compute/spark-small": "batch",
-          "foundation-platform-runtime/foundation-api": "critical",
-          "foundation-platform-runtime/postgres": "critical",
-          "foundation-platform-runtime/spark": "batch",
-          "foundation-platform-runtime/spark-small": "batch",
-          "identity-platform-runtime/identity-api": "critical",
-          "identity-platform-runtime/identity-db": "critical",
-          "identity-platform-runtime/identity-netns": "critical",
-          "identity-platform-runtime/zitadel-loopback": "critical",
-          "zitadel-platform/zitadel": "critical",
-          "zitadel-platform/zitadel-db": "critical"
-        }
+        "services": {}
       },
       "host_scripts": {
         "paths": [
@@ -990,6 +918,32 @@
             "scripts/tiles/compose.yaml"
           ],
           "why": "The tile slice proof stack runs on a developer machine or CI runner only. It still states caps: Docker Desktop's VM is the whole budget there."
+        },
+        {
+          "files": [
+            "platforms/foundation-platform/docker-compose.yml",
+            "platforms/foundation-platform/compose.recovery.yml"
+          ],
+          "why": "Ran on ai-server until the host's data plane was retired (root ADR-0659; thread 1 turned it off 2026-12-17). Kept only as a local or CI stack until it is deleted; it still states caps."
+        },
+        {
+          "files": [
+            "platforms/foundation-platform/compose.lakehouse.yml"
+          ],
+          "why": "Ran on ai-server until the host's data plane was retired (root ADR-0659; thread 1 turned it off 2026-12-17). Kept only as a local or CI stack until it is deleted; it still states caps."
+        },
+        {
+          "files": [
+            "platforms/identity-platform/docker-compose.yml",
+            "platforms/identity-platform/compose.server.yml"
+          ],
+          "why": "Ran on ai-server until the host's data plane was retired (root ADR-0659; thread 1 turned it off 2026-12-17). Kept only as a local or CI stack until it is deleted; it still states caps."
+        },
+        {
+          "files": [
+            "platforms/identity-platform/infra/zitadel/docker-compose.yml"
+          ],
+          "why": "Ran on ai-server until the host's data plane was retired (root ADR-0659; thread 1 turned it off 2026-12-17). Kept only as a local or CI stack until it is deleted; it still states caps."
         }
       ],
       "outside_scope": [
