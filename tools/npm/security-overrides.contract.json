@@ -223,6 +223,16 @@
     },
     {
       "kind": "security",
+      "package": "tar",
+      "version": "7.5.24",
+      "advisories": [
+        "GHSA-ph3c-p786-j4rp"
+      ],
+      "reason": "Non-finite PAX size accepted below 7.5.24. Only gongzzang resolves tar, through its Pulumi infrastructure (@pulumi/pulumi -> @npmcli/arborist -> pacote and @npmcli/run-script -> node-gyp). The other tar advisories are fixed only on the 8 line, a new promise and web-stream API that pacote 22.0.2, the newest release, does not take (it still declares ^7.4.3), so forcing 8 would break pacote; they close when pacote moves to tar 8.",
+      "date": "2026-12-17"
+    },
+    {
+      "kind": "security",
       "package": "undici",
       "version": "6.29.1",
       "advisories": [
