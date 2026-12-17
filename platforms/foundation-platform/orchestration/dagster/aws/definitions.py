@@ -1286,8 +1286,9 @@ def contract_definitions(job_id, lane, platform, declaration):
     none. The region rule is declared only once the 법정동 code tables it reads are on the catalog."""
     if not collect_lane.started_by_inputs(lane):
         return None
-    tables = declaration["lanes"].get(job_id, {}).get("write", [])
     rules = contract_rules.contract_rules(collect_lane.CONTRACTS)
+    # A table with a data contract: a current table (<table>__current, root ADR-0656) has none, its parent's is judged.
+    tables = [table for table in declaration["lanes"].get(job_id, {}).get("write", []) if table in rules]
     region = collect_lane.region_rule_here(declaration)
     pairs = [(table, check) for table in tables for check in rules.get(table, [])
              if region or check != contract_rules.REGION_CODES_PAIRED]
