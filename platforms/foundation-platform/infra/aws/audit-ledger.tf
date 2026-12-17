@@ -32,7 +32,7 @@ locals {
 }
 
 resource "aws_iam_role" "audit_ledger" {
-  name                 = "perfectory-platform-audit-ledger"
+  name                 = "${local.project}-audit-ledger"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
 }
@@ -44,11 +44,11 @@ resource "aws_iam_role_policy" "audit_ledger" {
 }
 
 resource "aws_ecs_task_definition" "audit_ledger" {
-  family                   = "perfectory-platform-audit-ledger"
+  family                   = "${local.project}-audit-ledger"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 256
-  memory                   = 1024
+  cpu                      = local.contract.ecs.ledger_task_size.cpu
+  memory                   = local.contract.ecs.ledger_task_size.memory
   task_role_arn            = aws_iam_role.audit_ledger.arn
   execution_role_arn       = aws_iam_role.one_off_execution["audit_ledger"].arn
   runtime_platform {

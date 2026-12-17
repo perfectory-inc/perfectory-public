@@ -34,7 +34,7 @@ locals {
 }
 
 resource "aws_iam_role" "identity_ledger" {
-  name                 = "perfectory-platform-identity-ledger"
+  name                 = "${local.project}-identity-ledger"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
 
@@ -64,11 +64,11 @@ resource "aws_iam_role_policy" "identity_ledger" {
 }
 
 resource "aws_ecs_task_definition" "identity_ledger" {
-  family                   = "perfectory-platform-identity-ledger"
+  family                   = "${local.project}-identity-ledger"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 256
-  memory                   = 1024
+  cpu                      = local.contract.ecs.ledger_task_size.cpu
+  memory                   = local.contract.ecs.ledger_task_size.memory
   task_role_arn            = aws_iam_role.identity_ledger.arn
   execution_role_arn       = aws_iam_role.identity_execution["ledger"].arn
   runtime_platform {

@@ -91,8 +91,8 @@ resource "aws_ecs_task_definition" "basin" {
   family                   = "${local.name}-probe-basin"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 256
-  memory                   = 512
+  cpu                      = local.platform.ecs.one_off_task_size.cpu
+  memory                   = local.platform.ecs.one_off_task_size.memory
   execution_role_arn       = aws_iam_role.reconciler_execution.arn
   task_role_arn            = aws_iam_role.basin.arn
   runtime_platform {

@@ -31,7 +31,7 @@ removed {
 }
 
 resource "aws_ecs_task_definition" "owner_password" {
-  family                   = "perfectory-platform-identity-owner-password"
+  family                   = "${local.project}-identity-owner-password"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = local.identity_service.size.cpu
@@ -51,7 +51,7 @@ resource "aws_ecs_task_definition" "owner_password" {
       environment      = local.zitadel_environment
       secrets          = local.zitadel_secrets
       linuxParameters  = { initProcessEnabled = true }
-      healthCheck      = { command = ["CMD", "/app/zitadel", "ready"], interval = 15, timeout = 5, retries = 4, startPeriod = 60 }
+      healthCheck      = merge(local.health_check, { command = ["CMD", "/app/zitadel", "ready"], startPeriod = 60 })
       logConfiguration = local.identity_logs
     },
     {
