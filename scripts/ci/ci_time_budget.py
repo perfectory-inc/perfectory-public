@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Measure pull request CI wall time per week against the one budget (root ADR-0203).
+"""Measure the change CI wall time per week against the one budget (root ADR-0203).
 
-A pull request attempt is every `pull_request` workflow run of one head SHA. Its wall time is
+An attempt is every run of one head SHA pushed to a `w/` branch (before launch a change is a
+`w/<thread>-<topic>` push, not a pull request) or of a `pull_request` run. Its wall time is
 max(updated_at) - min(run_started_at): what an author waits from push to the last verdict.
 
     measure  fetch completed runs for the last N full UTC weeks, write the trend JSON and a
@@ -71,13 +72,18 @@ def percentile(values: list[float], fraction: float) -> float:
     return ordered[max(0, math.ceil(fraction * len(ordered)) - 1)]
 
 
+def is_attempt(run: dict) -> bool:
+    event = run.get("event", "pull_request")
+    return event == "pull_request" or (event == "push" and run.get("head_branch", "").startswith("w/"))
+
+
 def group_attempts(runs: list[dict]) -> list[dict]:
     """One attempt per head SHA. A SHA with a cancelled run was superseded by a newer push, so its
-    wall time measures the cancellation, not the wait; it is left out. Only `pull_request` runs are
-    attempts (a run without `event` is one)."""
+    wall time measures the cancellation, not the wait; it is left out. `w/` branch pushes are
+    attempts as `pull_request` runs are (a run without `event` is one); main's own pushes are not."""
     by_sha: dict[str, list[dict]] = defaultdict(list)
     for run in runs:
-        if run.get("event", "pull_request") == "pull_request":
+        if is_attempt(run):
             by_sha[run["head_sha"]].append(run)
     attempts = []
     for sha, group in by_sha.items():
@@ -181,7 +187,7 @@ def queue_trend(samples: list[dict], weeks: list[datetime]) -> list[dict]:
 def verdict(week: dict, budget: float) -> tuple[int, list[str]]:
     """(exit code, ::warning:: lines) for one week: 0 within budget, 1 over, 2 nothing measured."""
     if not week["count"]:
-        return 2, [f"::error::{week['week_start']} 주에 측정된 PR 시도가 없다 — 판정 불가"]
+        return 2, [f"::error::{week['week_start']} 주에 측정된 변경 시도가 없다 — 판정 불가"]
     lines = []
     for attempt in week["attempts"]:
         if attempt["minutes"] > budget:
@@ -199,9 +205,9 @@ def markdown(trend: list[dict], budget: float, queue: list[dict] | None = None) 
         return "-" if value is None else f"{value:g}"
 
     lines = [
-        f"## PR CI 벽시계 추이 (예산 p50 ≤ {budget:g}분)",
+        f"## 변경 CI 벽시계 추이 (예산 p50 ≤ {budget:g}분)",
         "",
-        "| 주 시작(UTC 월) | PR 시도 | p50(분) | p90(분) | 최대(분) | 가장 느린 워크플로 (p50 분) |",
+        "| 주 시작(UTC 월) | 변경 시도 | p50(분) | p90(분) | 최대(분) | 가장 느린 워크플로 (p50 분) |",
         "| --- | ---: | ---: | ---: | ---: | --- |",
     ]
     for row in trend:

@@ -177,6 +177,11 @@ class RunnerWaitTest(unittest.TestCase):
         runs = [run("a", "X", 0, 5), dict(run("b", "X", 0, 50), event="merge_group")]
         self.assertEqual([a["head_sha"] for a in tb.group_attempts(runs)], ["a"])
 
+    def test_a_worker_branch_push_is_an_attempt_and_mains_push_is_not(self):
+        runs = [dict(run("a", "X", 0, 5), event="push", head_branch="w/t1-x"),
+                dict(run("b", "X", 0, 50), event="push", head_branch="main")]
+        self.assertEqual([a["head_sha"] for a in tb.group_attempts(runs)], ["a"])
+
     def test_measure_writes_the_runner_wait_table_and_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)

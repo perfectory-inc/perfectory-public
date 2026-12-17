@@ -54,3 +54,10 @@ PR 하나가 판정을 받기까지의 대기가 길어졌다. 2026-10-13 측정
 - 예산을 바꾸는 것은 계약 파일 한 줄이며, 테스트는 그 값을 읽어 경계 양쪽을 검사한다.
 
 2026-10-28: 구현 확인 — `tools/ci/ci-time-budget.contract.json`, `scripts/ci/ci_time_budget.py`, `.github/workflows/ci-time-budget.yml`
+
+## 2026-12-17 덧붙임: 출시 전에는 `w/` 가지 push 가 시도다 (스레드 1, 코디네이터 전달)
+
+출시 전에는 PR·머지 큐를 쓰지 않는다. 변경은 `w/<스레드>-<주제>` 가지 push 로 영향받은 CI 를 받고, rebase 뒤
+main 에 직접 들어간다. 그래서 `pull_request` 실행만 세던 측정은 매주 시도 0건으로 exit 2 였다. 측정 정의 2를
+넓힌다: 시도 = 같은 `head_sha` 의 `pull_request` 실행 **또는 `w/` 로 시작하는 가지의 `push` 실행** 전부.
+main 자신의 push 는 시도가 아니다. 예산 숫자(목표: 크레이트 하나 10분)와 판정 규칙은 그대로다.
