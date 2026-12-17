@@ -307,7 +307,7 @@ fn stage_outcome_changes(
 
 /// What an append to `table` needs before its file is staged: the table's shape and the batches `main`
 /// records (the re-run guard).
-async fn target(
+pub(crate) async fn target(
     catalog: &IcebergRestCatalog,
     committer: &LakehouseDataCommitter,
     table: lakehouse_domain::TableName,
@@ -321,7 +321,7 @@ async fn target(
 
 /// One append of the staged `file` to `table` as the batch `batch`, on the head `expected`. No
 /// `DuckDB` session is held across it: the session is not `Sync`.
-async fn commit(
+pub(crate) async fn commit(
     committer: &LakehouseDataCommitter,
     table: lakehouse_domain::TableName,
     file: StagedFile,

@@ -329,6 +329,7 @@ last_reviewed: 2026-11-07
 | 행정·내부 | 건축물대장 공동주택가격 판 버전 (`silver.building_register_apartment_price_versions`) | — | — | 없음 |
 | 행정·내부 | 승강기 설치 현황 (`silver.elevator_installation`) | — | — | 없음 |
 | 행정·내부 | 지식산업센터 (`silver.knowledge_industry_center`) | — | — | 없음 |
+| 행정·내부 | 매물 판 이력 (`silver.listing_version`) | — | — | 없음 |
 | 행정·내부 | 필지 ID 원장 (`silver.parcel_registry`) | — | — | 없음 |
 | 행정·내부 | 중개사무소 소속 인원 (`silver.real_estate_broker_member`) | — | — | 없음 |
 | 행정·내부 | 중개사무소 등록 (`silver.real_estate_broker_office`) | — | — | 없음 |

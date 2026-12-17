@@ -1633,6 +1633,20 @@
         "write_prefixes": [],
         "read_prefixes": []
       },
+      "listing_version_silver_load": {
+        "$comment": "Root ADR-0658 §1 (slice 2): the listing store's versions into silver.listing_version (listing_version_load.rs). The store writes each version with its outbox event listing.version.appended.v1, which carries the whole version; the load reads those events (the runtime role's SELECT on catalog) and appends the versions the table does not hold, once each, in one commit. small: 108 versions at the first run.",
+        "role": "listing-version-silver-load",
+        "command": "run-listing-version-load",
+        "env_prefix": "FOUNDATION_PLATFORM_LISTING_VERSION_LOAD",
+        "size": "small",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": []
+      },
       "gold_parcel_building_permits_versions_build": {
         "role": "gold-parcel-building-permits-versions",
         "command": "run-gold-versions",

@@ -6229,6 +6229,100 @@
         "column": "export_batch_id"
       }
     },
+    "silver.listing_version": {
+      "table_name": "silver.listing_version",
+      "physical_format": "Parquet",
+      "serving_role": "Canonical",
+      "current_row_predicate": null,
+      "current_row_latest": null,
+      "current_rows_sql": null,
+      "row_versions": {
+        "kind": "events",
+        "canonical_reader": null
+      },
+      "columns": [
+        {
+          "name": "listing_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "version",
+          "logical_type": "long",
+          "required": true
+        },
+        {
+          "name": "status",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "published_at",
+          "logical_type": "timestamp",
+          "required": false
+        },
+        {
+          "name": "updated_at",
+          "logical_type": "timestamp",
+          "required": true
+        },
+        {
+          "name": "primary_pnu",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "place_id",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "contract",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "recorded_at",
+          "logical_type": "timestamp",
+          "required": true
+        },
+        {
+          "name": "listing_json",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "event_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "export_batch_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "ingested_at_utc",
+          "logical_type": "timestamp",
+          "required": true
+        }
+      ],
+      "partition_spec": [],
+      "sort_order": [
+        "listing_id",
+        "version"
+      ],
+      "write_distribution": "hash",
+      "quality_gates": [
+        "(listing_id, version) unique",
+        "listing_json is the version's whole document under its contract",
+        "append_only"
+      ],
+      "load": {
+        "unit": "run",
+        "column": "export_batch_id"
+      }
+    },
     "gold.map_edit_stale": {
       "table_name": "gold.map_edit_stale",
       "physical_format": "Parquet",
