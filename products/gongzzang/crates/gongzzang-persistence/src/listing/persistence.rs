@@ -25,8 +25,6 @@ pub(super) async fn save(
     let before_state = crate::audit_state::read_listing_json(&mut tx, &listing.id).await?;
 
     upsert_listing(&mut tx, listing, &area_decimal).await?;
-    super::marker_projection::sync_listing_marker_projection_after_save(&mut tx, &listing.id)
-        .await?;
 
     let after_state_raw = crate::audit_state::read_listing_json(&mut tx, &listing.id).await?;
     let after_state = crate::audit_state::merge_metadata(after_state_raw, ctx.metadata.as_ref());

@@ -1,9 +1,7 @@
 //! Writes the deterministic Gongzzang API `OpenAPI` document.
 //!
 //! `packages/api-types` generates the web's TypeScript types from the committed
-//! `services/gongzzang-api/openapi.json`, so the listing value lists are spelled once, in Rust, and
-//! the listing filters once, in the listings section of `platforms/foundation-platform/config/filter-catalog.contract.json`
-//! (published as `components.schemas.ListingFilter`; root ADR-0655 E4, SSOT item 4).
+//! `services/gongzzang-api/openapi.json`, so the listing value lists are spelled once, in Rust.
 //! Regenerate from the area root with
 //! `cargo run -p gongzzang-api --bin export-gongzzang-openapi -- services/gongzzang-api/openapi.json`.
 
@@ -11,11 +9,6 @@ use std::path::PathBuf;
 
 use clap::Parser as _;
 
-use listing_domain::filter_catalog::LISTING_FILTER_CATALOG;
-use listing_domain::repository::{
-    CardSearchSort, LISTING_MARKER_TILE_EXACT_MIN_ZOOM, LISTING_MARKER_TILE_MAX_ZOOM,
-    LISTING_MARKER_TILE_MIN_ZOOM,
-};
 use shared_kernel::contact_visibility::ContactVisibility;
 use shared_kernel::description::Description;
 use shared_kernel::land_use_type::LandUseType;
@@ -33,17 +26,10 @@ use utoipa::OpenApi;
         TransactionType,
         ListingStatus,
         ContactVisibility,
-        CardSearchSort,
         LandUseType
     ))
 )]
 struct GongzzangApiDoc;
-
-/// The catalog's filter names in the order its document writes them.
-#[derive(serde::Deserialize)]
-struct CatalogOrder {
-    properties: indexmap::IndexMap<String, serde::de::IgnoredAny>,
-}
 
 /// `export-gongzzang-openapi <output>`.
 #[derive(clap::Parser)]
@@ -53,40 +39,13 @@ struct Cli {
     output: PathBuf,
 }
 
-/// The document: the derived components, the filter catalog as `ListingFilter`, and the listing
-/// marker tiles' zoom ranges (SSOT item 15: the web reads them here, the tile API enforces them).
-///
-/// The catalog goes out whole: its `x-filter.column` is also the marker tile's feature property,
-/// which the web's instant map filter reads. `x-order` adds the order the contract writes its
-/// filters in, which the document's sorted keys lose; the web draws its filter panel in it.
+/// The document: the derived components and the listing form's length and amount rules.
 fn document() -> Result<serde_json::Value, Box<dyn std::error::Error>> {
     let mut document = serde_json::to_value(GongzzangApiDoc::openapi())?;
-    let mut catalog: serde_json::Value = serde_json::from_str(LISTING_FILTER_CATALOG)?;
-    let order: CatalogOrder = serde_json::from_str(LISTING_FILTER_CATALOG)?;
-    catalog["x-order"] = serde_json::json!(order.properties.keys().collect::<Vec<_>>());
     let schemas = document
         .pointer_mut("/components/schemas")
         .and_then(serde_json::Value::as_object_mut)
         .ok_or("the derived document has no components.schemas")?;
-    schemas.insert("ListingFilter".to_owned(), catalog);
-    schemas.insert(
-        "ListingMarkerTileZoom".to_owned(),
-        serde_json::json!({
-            "type": "integer",
-            "description": "매물 표지 타일 API 가 받는 줌.",
-            "minimum": LISTING_MARKER_TILE_MIN_ZOOM,
-            "maximum": LISTING_MARKER_TILE_MAX_ZOOM,
-        }),
-    );
-    schemas.insert(
-        "ListingMarkerExactZoom".to_owned(),
-        serde_json::json!({
-            "type": "integer",
-            "description": "매물 표지 타일이 매물마다 표지 하나를 싣는 줌(그 아래는 묶음).",
-            "minimum": LISTING_MARKER_TILE_EXACT_MIN_ZOOM,
-            "maximum": LISTING_MARKER_TILE_MAX_ZOOM,
-        }),
-    );
     // SSOT 27: the form counts characters like the value objects do; `maxLength` is characters too.
     schemas.insert(
         "ListingTitle".to_owned(),
@@ -155,7 +114,7 @@ mod tests {
     #[test]
     fn every_schema_enum_is_the_as_str_list() -> Result<(), Box<dyn Error>> {
         let document = document()?;
-        let expected: [(&str, Vec<&str>); 6] = [
+        let expected: [(&str, Vec<&str>); 5] = [
             (
                 "ListingType",
                 ListingType::ALL.map(ListingType::as_str).to_vec(),
@@ -175,10 +134,6 @@ mod tests {
                     .to_vec(),
             ),
             (
-                "CardSearchSort",
-                CardSearchSort::ALL.map(CardSearchSort::as_str).to_vec(),
-            ),
-            (
                 "LandUseType",
                 LandUseType::all().iter().map(|v| v.as_str()).collect(),
             ),
@@ -186,24 +141,6 @@ mod tests {
         for (name, values) in expected {
             let schema = &document["components"]["schemas"][name]["enum"];
             assert_eq!(schema, &serde_json::json!(values), "{name}");
-        }
-        Ok(())
-    }
-
-    /// Every `$ref` in the published filter resolves to a component of the same document.
-    #[test]
-    fn every_filter_reference_resolves() -> Result<(), Box<dyn Error>> {
-        let document = document()?;
-        let filter = serde_json::to_string(&document["components"]["schemas"]["ListingFilter"])?;
-        for reference in filter.split("\"$ref\":\"").skip(1) {
-            let target = reference.split('"').next().ok_or("unterminated $ref")?;
-            let pointer = target
-                .strip_prefix('#')
-                .ok_or("a $ref outside the document")?;
-            assert!(
-                document.pointer(pointer).is_some(),
-                "{target} does not resolve"
-            );
         }
         Ok(())
     }

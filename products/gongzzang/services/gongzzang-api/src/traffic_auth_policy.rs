@@ -26,78 +26,6 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
     },
     BackendRoutePolicy {
         method: "GET",
-        path: "/map/v1/marker-tiles/listing/{z}/{x}/{y_pbf}",
-        rate: Some(BackendRateRule {
-            key_prefix: "public-map:listing-marker-tile",
-            key_strategy: BackendRateKeyStrategy::ClientIp,
-            limit: 600,
-            window_seconds: 60,
-            problem_type: "map/too-many-public-marker-requests",
-        }),
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
-        method: "GET",
-        path: "/map/v1/marker-counts/listing",
-        rate: Some(BackendRateRule {
-            key_prefix: "public-map:listing-marker-count",
-            key_strategy: BackendRateKeyStrategy::ClientIp,
-            limit: 120,
-            window_seconds: 60,
-            problem_type: "map/too-many-public-marker-requests",
-        }),
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
-        method: "POST",
-        path: "/map/v1/marker-filters/listing",
-        rate: Some(BackendRateRule {
-            key_prefix: "public-map:listing-marker-filter",
-            key_strategy: BackendRateKeyStrategy::ClientIp,
-            limit: 60,
-            window_seconds: 60,
-            problem_type: "map/too-many-public-marker-requests",
-        }),
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
-        method: "GET",
-        path: "/map/v1/marker-masks/listing/{z}/{x}/{y}",
-        rate: Some(BackendRateRule {
-            key_prefix: "public-map:listing-marker-mask",
-            key_strategy: BackendRateKeyStrategy::ClientIp,
-            limit: 120,
-            window_seconds: 60,
-            problem_type: "map/too-many-public-marker-requests",
-        }),
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
-        method: "GET",
-        path: "/map/v1/marker-tombstones/listing/{z}/{x}/{y}",
-        rate: Some(BackendRateRule {
-            key_prefix: "public-map:listing-marker-tombstone",
-            key_strategy: BackendRateKeyStrategy::ClientIp,
-            limit: 120,
-            window_seconds: 60,
-            problem_type: "map/too-many-public-marker-requests",
-        }),
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
-        method: "GET",
-        path: "/map/v1/marker-deltas/listing/{z}/{x}/{y_pbf}",
-        rate: Some(BackendRateRule {
-            key_prefix: "public-map:listing-marker-delta",
-            key_strategy: BackendRateKeyStrategy::ClientIp,
-            limit: 120,
-            window_seconds: 60,
-            problem_type: "map/too-many-public-marker-requests",
-        }),
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
-        method: "GET",
         path: "/users/me",
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
@@ -111,18 +39,6 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
     BackendRoutePolicy {
         method: "GET",
         path: "/users/{id}",
-        rate: Some(BackendRateRule {
-            key_prefix: "api-proxy:authenticated-read",
-            key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
-            window_seconds: 60,
-            problem_type: "proxy/too-many-requests",
-        }),
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
-        method: "GET",
-        path: "/listings",
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
@@ -375,12 +291,6 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
     BackendRoutePolicy {
         method: "POST",
         path: "/internal/foundation-platform/events",
-        rate: None,
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
-        method: "GET",
-        path: "/internal/metrics",
         rate: None,
         required_roles: &[],
     },

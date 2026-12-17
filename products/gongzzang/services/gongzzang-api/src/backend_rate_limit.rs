@@ -40,6 +40,10 @@ return {1, limit - count - 1}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackendRateKeyStrategy {
+    #[allow(
+        dead_code,
+        reason = "a public route's rule keys on the client address; the registry declares none now"
+    )]
     ClientIp,
     SessionSub,
 }

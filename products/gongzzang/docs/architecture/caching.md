@@ -30,7 +30,6 @@ last_reviewed: 2026-11-05
 - 프런트엔드·API 프록시의 요청 속도 제한: `apps/web/lib/ratelimit.ts`
 - Rust API 의 JTI 거부 목록: `crates/product-identity-infrastructure/src/jti_denylist.rs`
 - Rust API 백엔드 요청 속도 제한: `services/gongzzang-api/src/backend_rate_limit.rs`
-- 매물 표식 서빙 캐시·단일 비행: `services/gongzzang-api/src/listing_marker_serving`
 
 ## 3. 운영 Valkey 요구 사항
 

@@ -21,8 +21,6 @@ mod photo_upload;
 mod backend_authorization;
 mod backend_rate_limit;
 mod complex_reader;
-mod listing_marker_policy;
-mod listing_marker_serving;
 mod route_policy;
 mod settings;
 mod startup;
@@ -35,15 +33,7 @@ mod routes {
     pub mod complexes;
     pub mod foundation_events;
     pub mod health;
-    pub mod listing_marker_common;
-    pub mod listing_marker_counts;
-    pub mod listing_marker_deltas;
-    pub mod listing_marker_filters;
-    pub mod listing_marker_masks;
-    pub mod listing_marker_tiles;
-    pub mod listing_marker_tombstones;
     pub mod listings;
-    pub mod metrics;
     pub mod notifications;
     pub mod users;
 }

@@ -101,24 +101,10 @@ Important files:
 
 이벤트 수신자는 멱등적이고 서명으로 보호돼야 한다.
 
-## 5. 매물 마커 데이터 경로
+## 5. 매물 검색·지도 경로
 
-```text
-Foundation Platform PNU anchor projection
-  + Gongzzang listing semantics
-  -> listing marker projection/index
-  -> listing marker tile/count/mask/delta/tombstone API
-  -> map client vector source
-```
-
-Important files:
-
-- `crates/gongzzang-persistence/src/foundation_anchor.rs`
-- `crates/gongzzang-persistence/src/listing/marker_*`
-- `services/gongzzang-api/src/listing_marker_serving`
-- `services/gongzzang-api/src/routes/listing_marker_*`
-
-공개 마커 경로는 출시 요청 형식으로 `bbox`나 `bounds`를 사용하지 않는다.
+매물 검색·필터·지도 표시는 플랫폼 `/v1/listings`가 맡는다(루트 ADR-0658). 웹이 CQL2 필터로 직접
+읽고, Gongzzang API는 매물 쓰기·상세·사진·신고·후기만 맡는다.
 
 ## 6. 미디어·레이크하우스 경로
 

@@ -51,19 +51,17 @@ API의 에러 수집은 Sentry다 (`services/gongzzang-api/src/observability.rs`
 프론트엔드는 OpenTelemetry Node SDK를 서버 런타임에서 띄우고(`apps/web/instrumentation.ts`, 읽기 전용
 미리보기 빌드에서는 끔), panel 상호작용용 가벼운 helper를 갖는다(`apps/web/lib/panel/telemetry.ts`).
 
-## 4. Health와 metric
+## 4. Health
 
 Rust API health route:
 
 - `/healthz`
 - `/readyz`
 - `/readyz/db` (디버그용, `expose_db_debug_route` 로 켤 때만 — 운영은 뺄 수 있다)
-- `/internal/metrics`
 
 주요 파일:
 
 - `services/gongzzang-api/src/routes/health.rs`
-- `services/gongzzang-api/src/routes/metrics.rs`
 - `docs/architecture/traffic-auth-policy-registry.v1.json`
 
 Readiness는 DB를 검사하고, Valkey(`REDIS_URL`)가 설정된 경우에만 Valkey도 검사한다. liveness는

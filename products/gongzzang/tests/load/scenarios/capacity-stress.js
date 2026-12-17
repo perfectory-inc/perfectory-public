@@ -56,10 +56,5 @@ export default function () {
   const listingId = encodeURIComponent(__ENV.LOAD_LISTING_ID || defaultListingId);
   const headers = authenticatedHeaders();
 
-  if (Math.random() < 0.7) {
-    safeGet(`${baseUrl}/listings`, baseTags("listing", "list", "high"), headers);
-    return;
-  }
-
   safeGet(`${baseUrl}/listings/${listingId}`, baseTags("listing", "detail"), headers);
 }

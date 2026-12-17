@@ -6,74 +6,8 @@
   "scope_options": ["CLOUDFRONT", "REGIONAL"],
   "rate_based_rules": [
     {
-      "source_policy_id": "gongzzang.public_map.listing_marker_tile",
-      "priority": 1000,
-      "aggregate_key_type": "IP",
-      "limit_per_5m": 3000,
-      "match": {
-        "path_match": "STARTS_WITH",
-        "methods": ["GET"],
-        "path": "/api/proxy/map/v1/marker-tiles/listing"
-      }
-    },
-    {
-      "source_policy_id": "gongzzang.public_map.listing_marker_count",
-      "priority": 1010,
-      "aggregate_key_type": "IP",
-      "limit_per_5m": 600,
-      "match": {
-        "path_match": "EXACT",
-        "methods": ["GET"],
-        "path": "/api/proxy/map/v1/marker-counts/listing"
-      }
-    },
-    {
-      "source_policy_id": "gongzzang.public_map.listing_marker_filter",
-      "priority": 1020,
-      "aggregate_key_type": "IP",
-      "limit_per_5m": 300,
-      "match": {
-        "path_match": "EXACT",
-        "methods": ["POST"],
-        "path": "/api/proxy/map/v1/marker-filters/listing"
-      }
-    },
-    {
-      "source_policy_id": "gongzzang.public_map.listing_marker_mask",
-      "priority": 1030,
-      "aggregate_key_type": "IP",
-      "limit_per_5m": 600,
-      "match": {
-        "path_match": "STARTS_WITH",
-        "methods": ["GET"],
-        "path": "/api/proxy/map/v1/marker-masks/listing"
-      }
-    },
-    {
-      "source_policy_id": "gongzzang.public_map.listing_marker_tombstone",
-      "priority": 1040,
-      "aggregate_key_type": "IP",
-      "limit_per_5m": 600,
-      "match": {
-        "path_match": "STARTS_WITH",
-        "methods": ["GET"],
-        "path": "/api/proxy/map/v1/marker-tombstones/listing"
-      }
-    },
-    {
-      "source_policy_id": "gongzzang.public_map.listing_marker_delta",
-      "priority": 1050,
-      "aggregate_key_type": "IP",
-      "limit_per_5m": 600,
-      "match": {
-        "path_match": "STARTS_WITH",
-        "methods": ["GET"],
-        "path": "/api/proxy/map/v1/marker-deltas/listing"
-      }
-    },
-    {
       "source_policy_id": "gongzzang.auth.login",
-      "priority": 1060,
+      "priority": 1000,
       "aggregate_key_type": "IP",
       "limit_per_5m": 25,
       "match": {
@@ -85,7 +19,7 @@
     },
     {
       "source_policy_id": "gongzzang.auth.callback",
-      "priority": 1070,
+      "priority": 1010,
       "aggregate_key_type": "IP",
       "limit_per_5m": 50,
       "match": {
@@ -97,7 +31,7 @@
     },
     {
       "source_policy_id": "gongzzang.auth.logout",
-      "priority": 1080,
+      "priority": 1020,
       "aggregate_key_type": "IP",
       "limit_per_5m": 150,
       "match": {
@@ -108,45 +42,10 @@
       }
     }
   ],
-  "blocked_query_shape_rules": [
-    {
-      "source_policy_id": "gongzzang.public_map.listing_marker_tile",
-      "priority": 2000,
-      "action": "BLOCK",
-      "match": {
-        "path": "/api/proxy/map/v1/marker-tiles/listing",
-        "path_match": "STARTS_WITH",
-        "query_parameters": ["bbox", "bounds", "south", "west", "north", "east"]
-      }
-    },
-    {
-      "source_policy_id": "gongzzang.public_map.listing_marker_tombstone",
-      "priority": 2010,
-      "action": "BLOCK",
-      "match": {
-        "path": "/api/proxy/map/v1/marker-tombstones/listing",
-        "path_match": "STARTS_WITH",
-        "query_parameters": ["bbox", "bounds", "south", "west", "north", "east"]
-      }
-    },
-    {
-      "source_policy_id": "gongzzang.public_map.listing_marker_delta",
-      "priority": 2020,
-      "action": "BLOCK",
-      "match": {
-        "path": "/api/proxy/map/v1/marker-deltas/listing",
-        "path_match": "STARTS_WITH",
-        "query_parameters": ["bbox", "bounds", "south", "west", "north", "east"]
-      }
-    }
-  ],
+  "blocked_query_shape_rules": [],
   "identity_aware_application_rules": [
     {
       "source_policy_id": "gongzzang.auth.refresh",
-      "reason": "key_strategy_not_representable_in_wafv2"
-    },
-    {
-      "source_policy_id": "gongzzang.api_proxy.listings_collection_read",
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {

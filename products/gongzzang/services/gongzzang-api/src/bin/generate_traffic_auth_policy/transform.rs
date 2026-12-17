@@ -3,24 +3,6 @@
 //! These mirror the helper functions in the retired generator's shared and
 //! rust/edge helper modules so the generated output is byte-for-byte identical.
 
-/// Groups a non-negative integer into underscore-separated thousands.
-///
-/// Matches `Format-NumberLiteral` (e.g. `262144` -> `262_144`).
-pub fn format_number_literal(value: i64) -> String {
-    let mut digits = value.to_string();
-    if digits.len() <= 3 {
-        return digits;
-    }
-    let mut groups: Vec<String> = Vec::new();
-    while digits.len() > 3 {
-        let split = digits.len() - 3;
-        groups.insert(0, digits[split..].to_string());
-        digits = digits[..split].to_string();
-    }
-    groups.insert(0, digits);
-    groups.join("_")
-}
-
 /// Escapes a string for a TypeScript/Rust double-quoted literal.
 ///
 /// Matches `Convert-StringToTs` / `Convert-PathSourceToTs` (`\` then `"`).
@@ -345,32 +327,6 @@ mod tests {
         let max_limit = i64::MAX / 300;
         let error = rate_to_five_minute_limit(max_limit, 300, "kp").unwrap_err();
         assert_eq!(error, "rate limit overflow");
-    }
-
-    // ------------------------------------------------------------------
-    // format_number_literal — thousands grouping for emitted code.
-    // ------------------------------------------------------------------
-
-    #[test]
-    fn format_number_literal_short_values_unchanged() {
-        assert_eq!(format_number_literal(0), "0");
-        assert_eq!(format_number_literal(7), "7");
-        assert_eq!(format_number_literal(42), "42");
-        assert_eq!(format_number_literal(999), "999");
-    }
-
-    #[test]
-    fn format_number_literal_groups_thousands() {
-        assert_eq!(format_number_literal(1000), "1_000");
-        assert_eq!(format_number_literal(262_144), "262_144");
-        assert_eq!(format_number_literal(1_000_000), "1_000_000");
-        assert_eq!(format_number_literal(12_345_678), "12_345_678");
-    }
-
-    #[test]
-    fn format_number_literal_boundary_four_digits() {
-        assert_eq!(format_number_literal(1234), "1_234");
-        assert_eq!(format_number_literal(9999), "9_999");
     }
 
     // ------------------------------------------------------------------

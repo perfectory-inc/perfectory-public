@@ -72,15 +72,15 @@ describe("api proxy route", () => {
   });
 
   it("matches the policy on the path it forwards, so dot segments cannot reach another route", async () => {
-    // A public mask template takes three free segments; ".." in them used to match it and then
-    // resolve to a different backend path when the HTTP client normalized the URL.
+    // A template takes free segments; ".." in them used to match it and then resolve to a
+    // different backend path when the HTTP client normalized the URL.
     const response = await GET(
-      new NextRequest(
-        "http://localhost:3000/api/proxy/map/v1/marker-masks/listing/%2e%2e/%2e%2e/%2e%2e",
-      ),
+      new NextRequest("http://localhost:3000/api/proxy/listings/%2e%2e/photos/%2e%2e", {
+        headers: { cookie: "sid=sid_1" },
+      }),
       {
         params: Promise.resolve({
-          path: ["map", "v1", "marker-masks", "listing", "..", "..", ".."],
+          path: ["listings", "..", "photos", ".."],
         }),
       },
     );
@@ -89,37 +89,36 @@ describe("api proxy route", () => {
     expect(apiMock).not.toHaveBeenCalled();
   });
 
-  it("preserves Mapbox vector tile responses as binary", async () => {
-    const bytes = new Uint8Array([0x1a, 0x02, 0x78, 0x79]);
+  it("forwards the query string to the route it matched", async () => {
+    getSessionMock.mockResolvedValueOnce(session());
     apiMock.mockResolvedValueOnce(
-      new Response(bytes, {
+      new Response('{"items":[]}', {
         status: 200,
         headers: {
-          "content-type": "application/vnd.mapbox-vector-tile",
-          "x-request-id": "req_BINARYTILE00000000000000",
+          "content-type": "application/json",
+          "x-request-id": "req_QUERYFORWARD0000000000000",
         },
       }),
     );
 
     const response = await GET(
-      new NextRequest(
-        "http://localhost:3000/api/proxy/map/v1/marker-tiles/listing/14/8780/6345.pbf?filter_hash=all-active-v1",
-      ),
+      new NextRequest("http://localhost:3000/api/proxy/me/notifications?cursor=c_1", {
+        headers: { cookie: "sid=sid_1" },
+      }),
       {
         params: Promise.resolve({
-          path: ["map", "v1", "marker-tiles", "listing", "14", "8780", "6345.pbf"],
+          path: ["me", "notifications"],
         }),
       },
     );
 
     expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toBe("application/vnd.mapbox-vector-tile");
-    expect(response.headers.get("x-request-id")).toBe("req_BINARYTILE00000000000000");
-    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+    expect(response.headers.get("x-request-id")).toBe("req_QUERYFORWARD0000000000000");
+    expect(await response.json()).toEqual({ items: [] });
     expect(apiMock).toHaveBeenCalledWith(
-      "map/v1/marker-tiles/listing/14/8780/6345.pbf",
+      "me/notifications",
       expect.objectContaining({
-        searchParams: { filter_hash: "all-active-v1" },
+        searchParams: { cursor: "c_1" },
       }),
     );
   });

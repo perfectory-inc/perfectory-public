@@ -45,17 +45,7 @@ URL credential·path·query·fragment 거부는 private runner가 k6 시작 전�
 | 시나리오 | 목적 |
 | --- | --- |
 | `api-read-mix` | 혼합 API read 경로 검증 |
-| `map-marker-mix` | 매물 marker base·delta·tombstone·cache 경로 검증 |
 | `capacity-stress` | private non-production capacity 탐색 |
-
-`map-marker-mix` must exercise the runtime composition:
-
-```text
-visible markers = base tile + delta overlay - tombstone overlay - unauthorized records
-```
-
-삭제·private marker가 노출되거나, 성공한 tile에서 대상 marker가 빠지거나, private 승인 profile에서
-포화가 발생하면 출시 증거로 승격할 수 없다.
 
 ## 증거
 

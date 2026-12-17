@@ -39,12 +39,6 @@ pub struct PublicRoutePolicy {
     pub backend_route: String,
     pub methods: Vec<String>,
     pub rate_policy: PublicRatePolicy,
-    #[serde(default)]
-    pub cache_policy: Option<CachePolicy>,
-    #[serde(default)]
-    pub single_flight_policy: Option<SingleFlightPolicy>,
-    #[serde(default)]
-    pub response_budget: Option<ResponseBudget>,
     pub data_exposure_policy: DataExposurePolicy,
     #[serde(default)]
     pub forbidden_request_shapes: Option<Vec<String>>,
@@ -57,36 +51,6 @@ pub struct PublicRatePolicy {
     pub limit: i64,
     pub window_seconds: i64,
     pub problem_type: String,
-}
-
-/// Cache policy block (only `ttl_seconds` is consumed).
-#[derive(Debug, Deserialize)]
-pub struct CachePolicy {
-    #[serde(default)]
-    pub ttl_seconds: Option<i64>,
-}
-
-/// Single-flight policy block.
-#[derive(Debug, Deserialize)]
-pub struct SingleFlightPolicy {
-    #[serde(default)]
-    pub lock_seconds: Option<i64>,
-    #[serde(default)]
-    pub wait_attempts: Option<i64>,
-    #[serde(default)]
-    pub wait_milliseconds: Option<i64>,
-}
-
-/// Response budget block.
-#[derive(Debug, Deserialize)]
-#[allow(clippy::struct_field_names)]
-pub struct ResponseBudget {
-    #[serde(default)]
-    pub max_tile_bytes: Option<i64>,
-    #[serde(default)]
-    pub max_features: Option<i64>,
-    #[serde(default)]
-    pub max_mask_ids: Option<i64>,
 }
 
 /// Data exposure policy block (only `allowed_data_classes` is consumed).

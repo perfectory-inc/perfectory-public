@@ -18,7 +18,6 @@ use crate::backend_rate_limit::{
     self, enforce_backend_rate_limit, AllowAllBackendRateLimiter, BackendRateLimitState,
     RedisBackendRateLimiter,
 };
-use crate::listing_marker_serving::ListingMarkerServingGateway;
 use crate::route_policy::RoutePolicies;
 use crate::settings::Settings;
 use crate::startup::{
@@ -114,12 +113,8 @@ async fn async_main() -> Result<(), StartupError> {
 
     let health_state = routes::health::HealthState {
         pool: auth_event_state.pool.clone(),
-        redis_pool: redis_pool_shared.clone(),
+        redis_pool: redis_pool_shared,
     };
-    let listing_marker_serving = Arc::new(ListingMarkerServingGateway::new(
-        listings_state.listing_repo.clone(),
-        redis_pool_shared.clone(),
-    ));
 
     let public: Router<()> = routes::health::public_router(health_state, !is_production);
     let protected: Router<()> = Router::new()
@@ -139,85 +134,10 @@ async fn async_main() -> Result<(), StartupError> {
             auth_layer,
         ));
 
-    let listing_marker_tiles_router: Router<()> = Router::new()
-        .route(
-            "/map/v1/marker-tiles/listing/{z}/{x}/{y_pbf}",
-            get(routes::listing_marker_tiles::get_listing_marker_tile),
-        )
-        .with_state(routes::listing_marker_tiles::ListingMarkerTilesState {
-            serving: listing_marker_serving.clone(),
-        })
-        .layer(middleware::from_fn_with_state(
-            backend_rate_limit_state.clone(),
-            enforce_backend_rate_limit,
-        ));
-    let listing_marker_counts_router: Router<()> = Router::new()
-        .route(
-            "/map/v1/marker-counts/listing",
-            get(routes::listing_marker_counts::get_listing_marker_count),
-        )
-        .with_state(routes::listing_marker_counts::ListingMarkerCountsState {
-            serving: listing_marker_serving.clone(),
-        })
-        .layer(middleware::from_fn_with_state(
-            backend_rate_limit_state.clone(),
-            enforce_backend_rate_limit,
-        ));
-    let listing_marker_filters_router: Router<()> = Router::new()
-        .route(
-            "/map/v1/marker-filters/listing",
-            axum::routing::post(routes::listing_marker_filters::post_listing_marker_filter),
-        )
-        .with_state(routes::listing_marker_filters::ListingMarkerFiltersState {
-            serving: listing_marker_serving.clone(),
-        })
-        .layer(middleware::from_fn_with_state(
-            backend_rate_limit_state.clone(),
-            enforce_backend_rate_limit,
-        ));
-    let listing_marker_masks_router: Router<()> = Router::new()
-        .route(
-            "/map/v1/marker-masks/listing/{z}/{x}/{y}",
-            get(routes::listing_marker_masks::get_listing_marker_mask),
-        )
-        .with_state(routes::listing_marker_masks::ListingMarkerMasksState {
-            serving: listing_marker_serving.clone(),
-        })
-        .layer(middleware::from_fn_with_state(
-            backend_rate_limit_state.clone(),
-            enforce_backend_rate_limit,
-        ));
-    let listing_marker_tombstones_router: Router<()> = Router::new()
-        .route(
-            "/map/v1/marker-tombstones/listing/{z}/{x}/{y}",
-            get(routes::listing_marker_tombstones::get_listing_marker_tombstones),
-        )
-        .with_state(
-            routes::listing_marker_tombstones::ListingMarkerTombstonesState {
-                serving: listing_marker_serving.clone(),
-            },
-        )
-        .layer(middleware::from_fn_with_state(
-            backend_rate_limit_state.clone(),
-            enforce_backend_rate_limit,
-        ));
-    let listing_marker_deltas_router: Router<()> = Router::new()
-        .route(
-            "/map/v1/marker-deltas/listing/{z}/{x}/{y_pbf}",
-            get(routes::listing_marker_deltas::get_listing_marker_deltas),
-        )
-        .with_state(routes::listing_marker_deltas::ListingMarkerDeltasState {
-            serving: listing_marker_serving.clone(),
-        })
-        .layer(middleware::from_fn_with_state(
-            backend_rate_limit_state.clone(),
-            enforce_backend_rate_limit,
-        ));
-
     let listings_router: Router<()> = Router::new()
         .route(
             "/listings",
-            get(routes::listings::get_listings).post(routes::listings::create_listing),
+            axum::routing::post(routes::listings::create_listing),
         )
         .route(
             "/listings/{id}",
@@ -389,13 +309,6 @@ async fn async_main() -> Result<(), StartupError> {
         )
         .with_state(foundation_events_state);
 
-    let metrics_router: Router<()> = Router::new()
-        .route("/internal/metrics", get(routes::metrics::get_metrics))
-        .with_state(routes::metrics::MetricsState {
-            pool: auth_event_state.pool.clone(),
-            internal_auth_secret: auth_event_state.internal_auth_secret.clone(),
-        });
-
     let internal: Router<()> = Router::new()
         .route(
             "/internal/auth/event",
@@ -405,19 +318,12 @@ async fn async_main() -> Result<(), StartupError> {
 
     let app = public
         .merge(protected)
-        .merge(listing_marker_tiles_router)
-        .merge(listing_marker_counts_router)
-        .merge(listing_marker_filters_router)
-        .merge(listing_marker_masks_router)
-        .merge(listing_marker_tombstones_router)
-        .merge(listing_marker_deltas_router)
         .merge(listings_router)
         .merge(complexes_router)
         .merge(bookmarks_router)
         .merge(admin_router)
         .merge(notifications_router)
         .merge(foundation_events_router)
-        .merge(metrics_router)
         .merge(internal)
         .layer(client_ip_source.into_extension())
         .layer(TraceLayer::new_for_http())

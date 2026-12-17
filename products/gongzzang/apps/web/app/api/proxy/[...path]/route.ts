@@ -250,10 +250,7 @@ async function forward(req: NextRequest, params: { path: string[] }): Promise<Ne
 }
 
 function isBinaryProxyResponse(contentType: string): boolean {
-  const normalized = contentType.toLowerCase();
-  return (
-    normalized.startsWith("application/vnd.mapbox-vector-tile") || normalized.startsWith("image/")
-  );
+  return contentType.toLowerCase().startsWith("image/");
 }
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {

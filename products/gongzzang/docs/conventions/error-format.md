@@ -45,7 +45,7 @@ last_reviewed: 2026-11-05
 
 - kebab-case. 기능별로 묶을 때는 `/` 로 앞에 범위를 붙인다.
 - 공통 id: `validation`, `not-found`, `forbidden`, `version-conflict`, `internal-error`.
-- 범위 id 예: `listings/invalid-filter`, `map/listing-marker-tile-coordinate`, `not-ready/db`.
+- 범위 id 예: `complexes/invalid-filter`, `not-ready/db`.
 - 전체 목록의 정본은 코드다: `git grep -n 'problem(' -- services/gongzzang-api/src`.
 
 ## 5. 도메인 에러 매핑

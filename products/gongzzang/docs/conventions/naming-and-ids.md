@@ -22,7 +22,7 @@ last_reviewed: 2026-11-05
 | TS 폴더 | `kebab-case` | `industrial-complex/` |
 | DB 테이블 | `snake_case` 단수 | `listing`, `audit_log` |
 | DB 컬럼 | `snake_case` | `created_at`, `owner_id` |
-| API URL | `kebab-case` 복수 | `/listings`, `/map/v1/marker-tiles/listing/...` |
+| API URL | `kebab-case` 복수 | `/listings`, `/me/notifications` |
 | API 응답 필드 | 현재 Rust DTO 는 serde 기본 `snake_case` | `owner_id`, `price_krw` (`services/gongzzang-api/src/routes/listings/detail.rs`) |
 | 에러 코드 | `SCREAMING_SNAKE_CASE` | `LISTING_NOT_FOUND` |
 | 환경 변수 | `SCREAMING_SNAKE_CASE` | `VWORLD_API_KEY` |

@@ -27,7 +27,6 @@ import { sanitizeReturnTo } from "@/lib/url";
 // `/fonts` — Pretendard variable subset CSS + woff2 정적 자산 (모든 페이지에 필요).
 // production 빌드는 R2 직결이라 본 prefix 없음. dev 의 *X9 path 시각 검증* 용도.
 const PUBLIC_PATHS = [ROUTES.login, ROUTES.forbidden, AUTH_PATH_PREFIX, "/fonts"];
-const LISTING_MARKER_MASK_PREFIX = API.proxy.listingMarkerMasksPrefix;
 const DEV_ONLY_PUBLIC_PATHS = ["/dev-tiles", "/dev-x9-test", "/preview-floors"];
 
 type PublicMapRoutePolicy = {
@@ -102,23 +101,9 @@ function resolvePagePathSource(pathSource: string): string {
   }
 }
 
+// The registry declares no public map route now; a new one adds its path source here.
 function resolvePublicMapPath(pathSource: string): string {
-  switch (pathSource) {
-    case "API.proxy.listingMarkerTilesPrefix":
-      return API.proxy.listingMarkerTilesPrefix;
-    case "API.proxy.listingMarkerCounts":
-      return API.proxy.listingMarkerCounts;
-    case "API.proxy.listingMarkerFilters":
-      return API.proxy.listingMarkerFilters;
-    case "API.proxy.listingMarkerDeltasPrefix":
-      return API.proxy.listingMarkerDeltasPrefix;
-    case "LISTING_MARKER_MASK_PREFIX":
-      return LISTING_MARKER_MASK_PREFIX;
-    case "API.proxy.listingMarkerTombstonesPrefix":
-      return API.proxy.listingMarkerTombstonesPrefix;
-    default:
-      throw new Error(`Unknown public map route policy path source: ${pathSource}`);
-  }
+  throw new Error(`Unknown public map route policy path source: ${pathSource}`);
 }
 
 const AUTH_RATE_ROUTE_POLICIES: readonly AuthRateRoutePolicy[] =

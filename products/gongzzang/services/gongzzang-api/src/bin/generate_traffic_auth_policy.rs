@@ -1,7 +1,7 @@
 //! Generates the traffic/auth policy artifacts from the registry SSOT.
 //!
 //! Reads `docs/architecture/traffic-auth-policy-registry.v1.json` (hand-edited
-//! SSOT) and writes the six generated policy files. The two `.rs` outputs are
+//! SSOT) and writes the five generated policy files. The `.rs` output is
 //! emitted verbatim; the two `.ts` and two `.json` outputs are emitted and then
 //! formatted with the repo's Biome so the committed artifacts reproduce
 //! byte-for-byte.
@@ -32,14 +32,12 @@ use edge_model::{
     BlockedQueryShapeMatch, BlockedQueryShapeRule, EdgeProjection, IdentityAwareApplicationRule,
     PublicEdgeRule, RateProjection, ServiceEdgeRule, ServiceIdentityRule, GENERATED_MARKER,
 };
-use registry::{PublicRoutePolicy, Registry, RouteRateProfile, EXPECTED_SCHEMA_VERSION};
+use registry::{Registry, RouteRateProfile, EXPECTED_SCHEMA_VERSION};
 
 /// Header comment for `.ts` outputs (line-comment style).
 const TS_HEADER: &str = "// Generated from docs/architecture/traffic-auth-policy-registry.v1.json.\n// Run `cargo run -p gongzzang-api --bin generate-traffic-auth-policy` after editing the registry.\n";
 /// Header comment for `.rs` outputs (doc-comment style).
 const RS_TRAFFIC_HEADER: &str = "//! Generated traffic/auth serving policy from docs/architecture/traffic-auth-policy-registry.v1.json.\n//! Run `cargo run -p gongzzang-api --bin generate-traffic-auth-policy` after editing the registry.\n";
-/// Header comment for the listing marker `.rs` output.
-const RS_MARKER_HEADER: &str = "//! Generated listing marker serving policy from docs/architecture/traffic-auth-policy-registry.v1.json.\n//! Run `cargo run -p gongzzang-api --bin generate-traffic-auth-policy` after editing the registry.\n";
 
 fn main() -> ExitCode {
     let _ = tracing_subscriber::fmt::try_init();
@@ -59,16 +57,11 @@ fn run() -> Result<(), String> {
     let root = resolve_repo_root()?;
     let registry = load_registry(&root)?;
 
-    // Phase 4: Rust serving policies (verbatim, no Biome).
+    // Phase 4: Rust serving policy (verbatim, no Biome).
     let traffic_rs = render_traffic_auth_policy_rs(&registry)?;
     write_file(
         &root.join("services/gongzzang-api/src/traffic_auth_policy.rs"),
         &traffic_rs,
-    )?;
-    let marker_rs = render_listing_marker_policy_rs(&registry)?;
-    write_file(
-        &root.join("services/gongzzang-api/src/listing_marker_policy.rs"),
-        &marker_rs,
     )?;
 
     // Phase 2: web route policy TS.
@@ -129,7 +122,7 @@ fn load_registry(root: &Path) -> Result<Registry, String> {
 }
 
 // ----------------------------------------------------------------------------
-// Phase 4: Rust serving policies
+// Phase 4: Rust serving policy
 // ----------------------------------------------------------------------------
 
 /// One rate rule the generated table carries for a backend route.
@@ -262,76 +255,6 @@ fn render_traffic_auth_policy_rs(registry: &Registry) -> Result<String, String> 
             ));
         }
     }
-    Ok(join_lines(&lines))
-}
-
-fn render_listing_marker_policy_rs(registry: &Registry) -> Result<String, String> {
-    let tile = find_public_route(
-        &registry.public_route_policies,
-        "gongzzang.public_map.listing_marker_tile",
-    )?;
-    let mask = find_public_route(
-        &registry.public_route_policies,
-        "gongzzang.public_map.listing_marker_mask",
-    )?;
-
-    let tile_budget = tile
-        .response_budget
-        .as_ref()
-        .ok_or_else(|| "listing marker tile route missing response_budget".to_string())?;
-    let tile_cache = tile
-        .cache_policy
-        .as_ref()
-        .ok_or_else(|| "listing marker tile route missing cache_policy".to_string())?;
-    let tile_single_flight = tile
-        .single_flight_policy
-        .as_ref()
-        .ok_or_else(|| "listing marker tile route missing single_flight_policy".to_string())?;
-    let mask_budget = mask
-        .response_budget
-        .as_ref()
-        .ok_or_else(|| "listing marker mask route missing response_budget".to_string())?;
-
-    let max_tile_bytes = require_field(tile_budget.max_tile_bytes, "max_tile_bytes")?;
-    let max_features = require_field(tile_budget.max_features, "max_features")?;
-    let max_mask_ids = require_field(mask_budget.max_mask_ids, "max_mask_ids")?;
-    let ttl_seconds = require_field(tile_cache.ttl_seconds, "ttl_seconds")?;
-    let lock_seconds = require_field(tile_single_flight.lock_seconds, "lock_seconds")?;
-    let wait_attempts = require_field(tile_single_flight.wait_attempts, "wait_attempts")?;
-    let wait_milliseconds =
-        require_field(tile_single_flight.wait_milliseconds, "wait_milliseconds")?;
-
-    let mut lines: Vec<String> = Vec::new();
-    lines.push(RS_MARKER_HEADER.trim_end_matches('\n').to_string());
-    lines.push(String::new());
-    lines.push(format!(
-        "pub const MAX_LISTING_MARKER_TILE_BYTES: usize = {};",
-        transform::format_number_literal(max_tile_bytes)
-    ));
-    lines.push(format!(
-        "pub const MAX_LISTING_MARKER_TILE_FEATURES: i64 = {};",
-        transform::format_number_literal(max_features)
-    ));
-    lines.push(format!(
-        "pub const MAX_LISTING_MARKER_MASK_IDS: usize = {};",
-        transform::format_number_literal(max_mask_ids)
-    ));
-    lines.push(format!(
-        "pub const LISTING_MARKER_CACHE_TTL_SECONDS: u64 = {};",
-        transform::format_number_literal(ttl_seconds)
-    ));
-    lines.push(format!(
-        "pub const LISTING_MARKER_SINGLE_FLIGHT_LOCK_SECONDS: u64 = {};",
-        transform::format_number_literal(lock_seconds)
-    ));
-    lines.push(format!(
-        "pub const LISTING_MARKER_SINGLE_FLIGHT_WAIT_ATTEMPTS: usize = {};",
-        transform::format_number_literal(wait_attempts)
-    ));
-    lines.push(format!(
-        "pub const LISTING_MARKER_SINGLE_FLIGHT_WAIT_MS: u64 = {};",
-        transform::format_number_literal(wait_milliseconds)
-    ));
     Ok(join_lines(&lines))
 }
 
@@ -871,10 +794,6 @@ fn non_empty(value: &str) -> Option<String> {
     }
 }
 
-fn require_field(value: Option<i64>, name: &str) -> Result<i64, String> {
-    value.ok_or_else(|| format!("registry field missing: {name}"))
-}
-
 fn find_rate_profile<'a>(
     profiles: &'a [RouteRateProfile],
     id: &str,
@@ -883,16 +802,6 @@ fn find_rate_profile<'a>(
         .iter()
         .find(|profile| profile.id == id)
         .ok_or_else(|| format!("Missing API proxy rate profile id={id}"))
-}
-
-fn find_public_route<'a>(
-    routes: &'a [PublicRoutePolicy],
-    id: &str,
-) -> Result<&'a PublicRoutePolicy, String> {
-    routes
-        .iter()
-        .find(|route| route.id == id)
-        .ok_or_else(|| format!("Missing public route policy id={id}"))
 }
 
 fn push_ts_header(lines: &mut Vec<String>) {

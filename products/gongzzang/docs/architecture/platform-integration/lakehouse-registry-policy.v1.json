@@ -55,22 +55,6 @@
       "registry_required": true
     },
     {
-      "qualified_name": "gongzzang.gold.listing_marker_tiles",
-      "layer": "gold",
-      "asset_kind": "pbf_tile_set",
-      "namespace_id": "gongzzang_r2_production",
-      "allowed_object_prefixes": ["gold/listing-marker-tiles/"],
-      "registry_required": true
-    },
-    {
-      "qualified_name": "gongzzang.gold.listing_marker_serving_index",
-      "layer": "gold",
-      "asset_kind": "manifest",
-      "namespace_id": "gongzzang_r2_production",
-      "allowed_object_prefixes": ["gold/listing-marker-serving-index/"],
-      "registry_required": true
-    },
-    {
       "qualified_name": "gongzzang.gold.listing_photo_media",
       "layer": "gold",
       "asset_kind": "media_set",

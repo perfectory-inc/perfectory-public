@@ -49,8 +49,7 @@ SLO 수치(`slos`), 알림 정의(`alerts`), 필수 부하·장애 시험(`load_
 
 Anchor snapshot event는 `foundation_platform_event_inbox`에 영속 보관한다. importer는
 `FOUNDATION_PLATFORM_EVENT_ID`로 event를 `processing`으로 표시하고 불변 artifact를
-`parcel_marker_anchor`로 가져온 뒤 영향을 받은 `listing_marker_projection` row를 갱신하고 event를
-`processed` 또는 `failed`로 표시한다.
+`parcel_marker_anchor`로 가져온 뒤 event를 `processed` 또는 `failed`로 표시한다.
 
 event가 `processing`인 상태에서 importer process가 종료되면 같은 `FOUNDATION_PLATFORM_EVENT_ID`로
 재실행하거나, local artifact path 변수를 빼고 pending inbox batch를 처리한다. Batch mode는
@@ -75,28 +74,7 @@ order by received_at asc;
 ```
 
 event payload의 `artifact_manifest_url`, `artifact_checksum_sha256`, `published_at`이 Foundation Platform
-릴리스 기록과 맞는지 확인한다. `parcel_marker_anchor`나 `listing_marker_projection`을 직접 고치지 않는다.
-
-## 매물 마커 최신성 운영
-
-Gongzzang listing marker는 런타임 노출을 다음처럼 합성한다:
-
-```text
-visible markers = base tile + delta overlay - tombstone overlay - unauthorized records
-```
-
-Foundation Platform은 PNU anchor 원천 데이터를 소유한다. Gongzzang은 listing 의미,
-projection, delta log, tombstone log와 dirty tile 재생성 결정을 소유한다.
-
-`/internal/metrics`에서 볼 지표 (`services/gongzzang-api/src/routes/metrics.rs`):
-
-- `gongzzang_listing_marker_dirty_tiles_pending`
-- `gongzzang_listing_marker_dirty_tile_oldest_age_seconds`
-- `gongzzang_listing_marker_tombstones_active`
-- `gongzzang_listing_marker_deltas_active`
-
-tombstone이나 delta가 예상보다 늘면 `listing_marker_dirty_tile_queue`, `listing_marker_tombstone_log`,
-`listing_marker_delta_log`를 점검한다. listing 소유 위도·경도나 공개 `bbox` marker API를 추가해서 우회하지 않는다.
+릴리스 기록과 맞는지 확인한다. `parcel_marker_anchor`를 직접 고치지 않는다.
 
 ## 부하·장애 검증
 

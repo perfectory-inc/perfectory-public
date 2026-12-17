@@ -105,74 +105,7 @@ export type GeneratedPublicMapRoutePolicy = {
   };
 };
 
-export const GENERATED_PUBLIC_MAP_ROUTE_POLICIES: readonly GeneratedPublicMapRoutePolicy[] = [
-  {
-    kind: "prefix",
-    pathSource: "API.proxy.listingMarkerTilesPrefix",
-    exposure: {
-      class: "public_derived",
-      allowedDataClasses: ["derived_marker_tile"],
-      rawRecordAccess: "forbidden",
-      bulkExport: "forbidden",
-    },
-    rate: { keyPrefix: "public-map:listing-marker-tile", limit: 600, windowSec: 60 },
-  },
-  {
-    kind: "exact",
-    pathSource: "API.proxy.listingMarkerCounts",
-    exposure: {
-      class: "public_derived",
-      allowedDataClasses: ["aggregate_count"],
-      rawRecordAccess: "forbidden",
-      bulkExport: "forbidden",
-    },
-    rate: { keyPrefix: "public-map:listing-marker-count", limit: 120, windowSec: 60 },
-  },
-  {
-    kind: "exact",
-    pathSource: "API.proxy.listingMarkerFilters",
-    exposure: {
-      class: "public_derived",
-      allowedDataClasses: ["opaque_filter_hash"],
-      rawRecordAccess: "forbidden",
-      bulkExport: "forbidden",
-    },
-    rate: { keyPrefix: "public-map:listing-marker-filter", limit: 60, windowSec: 60 },
-  },
-  {
-    kind: "prefix",
-    pathSource: "LISTING_MARKER_MASK_PREFIX",
-    exposure: {
-      class: "public_derived",
-      allowedDataClasses: ["marker_id_mask"],
-      rawRecordAccess: "forbidden",
-      bulkExport: "forbidden",
-    },
-    rate: { keyPrefix: "public-map:listing-marker-mask", limit: 120, windowSec: 60 },
-  },
-  {
-    kind: "prefix",
-    pathSource: "API.proxy.listingMarkerTombstonesPrefix",
-    exposure: {
-      class: "public_derived",
-      allowedDataClasses: ["marker_id_mask"],
-      rawRecordAccess: "forbidden",
-      bulkExport: "forbidden",
-    },
-    rate: { keyPrefix: "public-map:listing-marker-tombstone", limit: 120, windowSec: 60 },
-  },
-  {
-    kind: "prefix",
-    pathSource: "API.proxy.listingMarkerDeltasPrefix",
-    exposure: {
-      class: "public_derived",
-      allowedDataClasses: ["derived_marker_tile"],
-      rawRecordAccess: "forbidden",
-      bulkExport: "forbidden",
-    },
-    rate: { keyPrefix: "public-map:listing-marker-delta", limit: 120, windowSec: 60 },
-  },
-];
+export const GENERATED_PUBLIC_MAP_ROUTE_POLICIES: readonly GeneratedPublicMapRoutePolicy[] = [];
 
 export type GeneratedApiProxyRoutePolicy = {
   readonly kind: "exact" | "prefix" | "template";
@@ -190,62 +123,6 @@ export type GeneratedApiProxyRoutePolicy = {
 };
 
 export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoutePolicy[] = [
-  {
-    kind: "template",
-    targetPath: "map/v1/marker-tiles/listing/:z/:x/:y_pbf",
-    methods: ["GET"],
-    exposureClass: "public_derived",
-    requiredRoles: [],
-  },
-  {
-    kind: "exact",
-    targetPath: "map/v1/marker-counts/listing",
-    methods: ["GET"],
-    exposureClass: "public_derived",
-    requiredRoles: [],
-  },
-  {
-    kind: "exact",
-    targetPath: "map/v1/marker-filters/listing",
-    methods: ["POST"],
-    exposureClass: "public_derived",
-    requiredRoles: [],
-  },
-  {
-    kind: "template",
-    targetPath: "map/v1/marker-masks/listing/:z/:x/:y",
-    methods: ["GET"],
-    exposureClass: "public_derived",
-    requiredRoles: [],
-  },
-  {
-    kind: "template",
-    targetPath: "map/v1/marker-tombstones/listing/:z/:x/:y",
-    methods: ["GET"],
-    exposureClass: "public_derived",
-    requiredRoles: [],
-  },
-  {
-    kind: "template",
-    targetPath: "map/v1/marker-deltas/listing/:z/:x/:y_pbf",
-    methods: ["GET"],
-    exposureClass: "public_derived",
-    requiredRoles: [],
-  },
-  {
-    kind: "exact",
-    targetPath: "listings",
-    methods: ["GET"],
-    exposureClass: "authenticated_user",
-    requiredRoles: [],
-    rate: {
-      keyPrefix: "api-proxy:authenticated-read",
-      keyStrategy: "session_sub",
-      limit: 240,
-      windowSec: 60,
-      problemType: "proxy/too-many-requests",
-    },
-  },
   {
     kind: "exact",
     targetPath: "listings",

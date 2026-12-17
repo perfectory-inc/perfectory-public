@@ -10,8 +10,8 @@ use thiserror::Error;
 
 /// Page size served when the caller states none.
 ///
-/// Same default as the Gongzzang listing search (`routes/listings/search.rs`), because a caller
-/// paging two collections on one screen should not have to remember two defaults.
+/// One default for every paged collection, because a caller paging two collections on one screen
+/// should not have to remember two defaults.
 pub const DEFAULT_PAGE_SIZE: u32 = 20;
 
 /// Largest page size a caller may ask for.

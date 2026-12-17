@@ -309,11 +309,6 @@
       "classification": "foundation_platform_read_model_import"
     },
     {
-      "path": "services/gongzzang-api/src/routes/listing_marker_tiles.rs",
-      "owner": "gongzzang",
-      "classification": "product_marker_serving"
-    },
-    {
       "path": "services/gongzzang-api/src/foundation_anchor_import.rs",
       "owner": "gongzzang",
       "classification": "foundation_platform_read_model_import_contract"

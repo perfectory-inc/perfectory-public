@@ -61,12 +61,8 @@ print_stderr = "deny"
 [workspace.dependencies]
 gongzzang-workspace-hack = { path = "crates/gongzzang-workspace-hack" }
 utoipa = { version = "5", features = ["axum_extras", "chrono", "uuid"] }
-indexmap = { version = "2", features = ["serde"] }
 async-trait = "0.1"
 aws-sdk-s3 = { version = "=1.157.0", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
-# Prometheus text through the exporter, as the platforms render theirs (root ADR-0410 R1).
-metrics = "0.24"
-metrics-exporter-prometheus = { version = "0.18", default-features = false }
 # Every program's command line (root ADR-0410 R1).
 clap = { version = "4.6", features = ["derive", "env"] }
 # SP-Obs T5: Sentry SDK — env-driven, silent disabled if no SENTRY_DSN

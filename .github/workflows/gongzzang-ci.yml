@@ -113,7 +113,7 @@ jobs:
     name: Policy gates (cargo-deny, repo guardrails, traffic/auth drift)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # The drift step regenerates the six committed policy artifacts from the single registry
+    # The drift step regenerates the five committed policy artifacts from the single registry
     # SSOT (docs/architecture/traffic-auth-policy-registry.v1.json) and fails if
     # any drifted. The generator shells out to Biome to format the .ts/.json
     # outputs, so pnpm install must run first.
@@ -177,7 +177,6 @@ jobs:
         run: |
           git diff --exit-code -- \
             services/gongzzang-api/src/traffic_auth_policy.rs \
-            services/gongzzang-api/src/listing_marker_policy.rs \
             apps/web/lib/api/api-proxy-client.generated.ts \
             apps/web/lib/policies/traffic-auth-policy.generated.ts \
             infrastructure/security/traffic-auth-edge-policy.generated.json \

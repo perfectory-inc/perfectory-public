@@ -53,9 +53,6 @@ async fn main() -> ExitCode {
         Ok(report) => {
             tracing::info!(
                 upserted_anchor_count = report.upserted_anchor_count,
-                refreshed_listing_projection_count = report.refreshed_listing_projection_count,
-                inserted_delta_count = report.inserted_delta_count,
-                inserted_dirty_tile_count = report.inserted_dirty_tile_count,
                 "foundation platform anchor import completed"
             );
             ExitCode::SUCCESS
@@ -108,9 +105,6 @@ async fn run_pending_inbox_batch(
     let event_ids = find_pending_anchor_import_event_ids(pool, batch_limit).await?;
     let mut report = FoundationPlatformAnchorImportReport {
         upserted_anchor_count: 0,
-        refreshed_listing_projection_count: 0,
-        inserted_delta_count: 0,
-        inserted_dirty_tile_count: 0,
     };
     let mut failed_count = 0_u64;
 
@@ -124,15 +118,6 @@ async fn run_pending_inbox_batch(
                 report.upserted_anchor_count = report
                     .upserted_anchor_count
                     .saturating_add(event_report.upserted_anchor_count);
-                report.refreshed_listing_projection_count = report
-                    .refreshed_listing_projection_count
-                    .saturating_add(event_report.refreshed_listing_projection_count);
-                report.inserted_delta_count = report
-                    .inserted_delta_count
-                    .saturating_add(event_report.inserted_delta_count);
-                report.inserted_dirty_tile_count = report
-                    .inserted_dirty_tile_count
-                    .saturating_add(event_report.inserted_dirty_tile_count);
             }
             Err(AnchorImporterError::InboxEventAlreadyLocked { .. }) => {
                 tracing::info!(

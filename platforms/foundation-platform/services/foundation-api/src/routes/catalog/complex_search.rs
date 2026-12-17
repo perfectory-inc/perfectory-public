@@ -26,7 +26,7 @@ use crate::state::AppState;
 
 /// Query parameters for `GET /catalog/v1/complexes`.
 ///
-/// Names follow the Gongzzang listing search (`routes/listings/search.rs`): `page` is zero-indexed,
+/// Names follow the repository's paged collections: `page` is zero-indexed,
 /// `size` defaults to 20 and is capped at 100, and a multi-valued filter arrives comma-separated.
 /// A second spelling of the same idea on a sibling collection is a thing callers get wrong.
 #[derive(Debug, Deserialize)]

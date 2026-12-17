@@ -25,5 +25,3 @@ TARGET_BASE_URL=https://<승인된-대상> \
 - `LOAD_ENVIRONMENT`는 `perf`(기본)·`staging`·`local`·`ci` 중 하나, `LOAD_PROFILE` 기본은 `smoke`.
 - 인증된 API 읽기 경로는 runner 환경에 `LOAD_AUTH_BEARER_TOKEN`을 설정한다. bearer 토큰을 workflow
   입력이나 커밋 파일에 넣지 않는다.
-- marker 실행은 perf 데이터셋의 알려진 fixture 해시를 `LOAD_FILTER_HASH`(필요하면 `LOAD_FILTER_HASH_MISS`)로
-  줄 수 있다. miss 경로는 기본적으로 같은 유효 해시를 쓰고 요청 타일만 바꾼다.

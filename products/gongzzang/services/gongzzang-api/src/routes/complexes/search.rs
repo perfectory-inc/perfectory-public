@@ -4,9 +4,9 @@
 //! 라우트 계약만 소유하고, 정본 표와 그 검색은 Foundation Platform Catalog 가 소유해요 —
 //! 여기서는 published contract (`listComplexes`) 로만 읽어요.
 //!
-//! 파라미터 이름(`page`/`size`/`sort`, comma-separated 목록)은 이 저장소의 매물 검색
-//! (`routes/listings/search.rs`) 관례를 그대로 따라요. 같은 화면에서 두 컬렉션을 넘기는 호출자가
-//! 두 벌의 이름을 기억해야 하는 것이 이름이 갈리는 진짜 비용이에요.
+//! 파라미터 이름(`page`/`size`/`sort`, comma-separated 목록)은 Foundation `listComplexes` 와 같아요.
+//! 같은 화면에서 두 컬렉션을 넘기는 호출자가 두 벌의 이름을 기억해야 하는 것이 이름이 갈리는 진짜
+//! 비용이에요.
 
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
@@ -22,12 +22,12 @@ use super::{
     ComplexesState,
 };
 
-/// 기본 쪽 크기. 매물 검색과 같은 값이에요.
+/// 기본 쪽 크기. Foundation 의 기본값과 같아요.
 const DEFAULT_PAGE_SIZE: u32 = 20;
 
 /// 최대 쪽 크기.
 ///
-/// 매물 검색(`routes/listings/search.rs`)과 같은 이 저장소의 관례예요. 이 방어가 막는 사고:
+/// 이 방어가 막는 사고:
 /// 로그인한 세션 하나가 `size=100000` 으로 정본 1,448행 전체를 한 요청에 끌어가고, 그 뒤에서
 /// Foundation 이 행마다 Gold 포인터를 한 번씩 더 읽는 것. Foundation 도 같은 상한을 자기 문에서
 /// 따로 거부하지만(`catalog_application::complex_search::MAX_PAGE_SIZE`), 브라우저가 두드리는

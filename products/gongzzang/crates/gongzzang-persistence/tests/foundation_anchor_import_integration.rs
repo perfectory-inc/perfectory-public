@@ -12,7 +12,7 @@ use gongzzang_persistence::foundation_anchor::{
     AnchorArtifactRow, FoundationPlatformAnchorImport, FoundationPlatformEventInboxInsert,
     FoundationPlatformEventInboxStatus,
 };
-use sqlx::{PgPool, Row};
+use sqlx::Row;
 use tokio::sync::{Mutex, MutexGuard};
 
 use common::{setup_test_pool, truncate_all};
@@ -28,35 +28,6 @@ async fn lock_foundation_anchor_import_tests() -> MutexGuard<'static, ()> {
 
 fn published_at() -> DateTime<Utc> {
     "2026-05-28T12:00:00Z".parse().unwrap()
-}
-
-async fn assert_anchor_reimport_behavior(
-    pool: &PgPool,
-    import: &FoundationPlatformAnchorImport,
-    listing_id: &str,
-) {
-    let repeat_report = gongzzang_persistence::foundation_anchor::import_anchor_rows(pool, import)
-        .await
-        .unwrap();
-    assert_eq!(repeat_report.inserted_delta_count, 0);
-    assert_eq!(repeat_report.inserted_dirty_tile_count, 0);
-
-    let mut changed_import = import.clone();
-    changed_import.rows[0].source_geometry_checksum_sha256 = "c".repeat(64);
-    let changed_report =
-        gongzzang_persistence::foundation_anchor::import_anchor_rows(pool, &changed_import)
-            .await
-            .unwrap();
-    assert_eq!(changed_report.inserted_delta_count, 1);
-    assert_eq!(changed_report.inserted_dirty_tile_count, 0);
-
-    let delta_count: i64 =
-        sqlx::query_scalar("select count(*) from listing_marker_delta_log where listing_id = $1")
-            .bind(listing_id)
-            .fetch_one(pool)
-            .await
-            .unwrap();
-    assert_eq!(delta_count, 2);
 }
 
 #[tokio::test]
@@ -359,50 +330,12 @@ async fn processing_inbox_event_can_be_reclaimed_for_retry_after_worker_exit() {
 }
 
 #[tokio::test]
-async fn anchor_import_upserts_long_algorithm_version_and_refreshes_listing_projection() {
+async fn anchor_import_upserts_long_algorithm_version() {
     let _guard = lock_foundation_anchor_import_tests().await;
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
 
     let pnu = "9999900101100090000";
-    sqlx::query(
-        r#"
-        insert into "user" (id, email, display_name, user_kind, created_at, updated_at, version)
-        values ('usr_01HXY3NK0Z9F6S1B2C3D4E5F6G', 'anchor-import@example.com',
-                'Anchor Import Owner', 'individual', now(), now(), 1)
-        "#,
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        r"
-        insert into listing (
-            id, owner_id, parcel_pnu, status, listing_type, transaction_type, price_krw, area_m2,
-            title, description, created_at, updated_at, version
-        )
-        values (
-            'lst_01HXY3NK0Z9F6S1B2C3D4E5F6G',
-            'usr_01HXY3NK0Z9F6S1B2C3D4E5F6G',
-            $1,
-            'active',
-            'factory',
-            'sale',
-            500000000,
-            330.58,
-            'Anchor imported listing',
-            'listing marker projection refresh test',
-            now(),
-            now(),
-            1
-        )
-        ",
-    )
-    .bind(pnu)
-    .execute(&pool)
-    .await
-    .unwrap();
-
     let import = FoundationPlatformAnchorImport {
         anchor_snapshot_id: "anchor-snapshot-20260528T120000Z".to_owned(),
         source_geometry_version: "silver.parcel_boundary@20260528".to_owned(),
@@ -420,22 +353,25 @@ async fn anchor_import_upserts_long_algorithm_version_and_refreshes_listing_proj
     let report = gongzzang_persistence::foundation_anchor::import_anchor_rows(&pool, &import)
         .await
         .unwrap();
-
     assert_eq!(report.upserted_anchor_count, 1);
-    assert_eq!(report.refreshed_listing_projection_count, 1);
-    assert_eq!(report.inserted_delta_count, 1);
-    assert_eq!(report.inserted_dirty_tile_count, 7);
+
+    let mut changed_import = import.clone();
+    changed_import.rows[0].source_geometry_checksum_sha256 = "c".repeat(64);
+    let changed_report =
+        gongzzang_persistence::foundation_anchor::import_anchor_rows(&pool, &changed_import)
+            .await
+            .unwrap();
+    assert_eq!(changed_report.upserted_anchor_count, 1);
 
     let row = sqlx::query(
         r"
         select
-            a.algorithm_version,
-            p.anchor_snapshot_id,
-            p.source_geometry_version,
-            p.source_geometry_checksum_sha256
-        from parcel_marker_anchor a
-        join listing_marker_projection p on p.pnu = a.pnu
-        where a.pnu = $1
+            algorithm_version,
+            anchor_snapshot_id,
+            source_geometry_version,
+            source_geometry_checksum_sha256
+        from parcel_marker_anchor
+        where pnu = $1
         ",
     )
     .bind(pnu)
@@ -457,8 +393,6 @@ async fn anchor_import_upserts_long_algorithm_version_and_refreshes_listing_proj
     );
     assert_eq!(
         row.get::<String, _>("source_geometry_checksum_sha256"),
-        "b".repeat(64)
+        "c".repeat(64)
     );
-
-    assert_anchor_reimport_behavior(&pool, &import, "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G").await;
 }

@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use listing_domain::repository::RepoError;
 use serde_json::Value;
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 
 use crate::error_map::map_sqlx_err;
 
@@ -97,12 +97,6 @@ pub struct FoundationPlatformAnchorImport {
 pub struct FoundationPlatformAnchorImportReport {
     /// Rows inserted or updated in `parcel_marker_anchor`.
     pub upserted_anchor_count: u64,
-    /// Listing marker projections refreshed from affected PNUs.
-    pub refreshed_listing_projection_count: u64,
-    /// Public listing delta rows created for refreshed projections.
-    pub inserted_delta_count: u64,
-    /// Dirty tile queue rows created for refreshed projections.
-    pub inserted_dirty_tile_count: u64,
 }
 
 /// Insert an inbound Foundation Platform event idempotently.
@@ -294,15 +288,11 @@ pub async fn mark_inbox_event_failed(
     )))
 }
 
-/// Upsert Foundation Platform anchor rows and refresh affected Gongzzang listing projections.
+/// Upsert Foundation Platform anchor rows.
 ///
 /// # Errors
 ///
 /// Returns [`RepoError::Database`] when validation or Postgres persistence fails.
-#[expect(
-    clippy::too_many_lines,
-    reason = "anchor import staging, anchor upsert, and projection refresh stay in one transaction"
-)]
 pub async fn import_anchor_rows(
     pool: &PgPool,
     import: &FoundationPlatformAnchorImport,
@@ -393,212 +383,8 @@ pub async fn import_anchor_rows(
     .await
     .map_err(map_sqlx_err)?;
 
-    sqlx::query(
-        r"
-        create temporary table foundation_anchor_projection_before on commit drop as
-        select p.*
-        from listing_marker_projection p
-        join foundation_anchor_import_stage s on s.pnu = p.pnu
-        ",
-    )
-    .execute(&mut *tx)
-    .await
-    .map_err(map_sqlx_err)?;
-
-    let projection_result = sqlx::query(
-        r"
-        -- One counter for every marker change (root ADR-0257); this import is one step of it.
-        with bumped as (
-            update listing_marker_state
-            set version = version + 1
-            where exists (
-                select 1
-                from listing l
-                join foundation_anchor_import_stage s on s.pnu = l.parcel_pnu
-                join parcel_marker_anchor a on a.pnu = l.parcel_pnu
-                where l.status = 'active'
-            )
-            returning version
-        )
-        insert into listing_marker_projection (
-            marker_id,
-            listing_id,
-            pnu,
-            anchor_point,
-            anchor_snapshot_id,
-            source_geometry_version,
-            source_geometry_checksum_sha256,
-            source_listing_version,
-            projection_version,
-            z14_tile_x,
-            z14_tile_y,
-            listing_status,
-            visibility_scope,
-            listing_type,
-            transaction_type,
-            price_krw,
-            area_m2,
-            rank_score,
-            listing_updated_at,
-            updated_at
-        )
-        select
-            'lm_' || l.id,
-            l.id,
-            l.parcel_pnu,
-            a.anchor_point,
-            a.anchor_snapshot_id,
-            a.source_geometry_version,
-            a.source_geometry_checksum_sha256,
-            l.version,
-            bumped.version,
-            least(16383, greatest(0, floor(((ST_X(a.anchor_point) + 180.0) / 360.0) * 16384.0)::integer)),
-            least(
-                16383,
-                greatest(
-                    0,
-                    floor((((1.0 - (ln(tan(radians(ST_Y(a.anchor_point))) + (1.0 / cos(radians(ST_Y(a.anchor_point))))) / pi())) / 2.0) * 16384.0)::integer)
-                )
-            ),
-            l.status,
-            case when l.status = 'active' then 'public' else 'owner_private' end,
-            l.listing_type,
-            l.transaction_type,
-            l.price_krw,
-            l.area_m2,
-            0,
-            l.updated_at,
-            now()
-        from listing l
-        join foundation_anchor_import_stage s on s.pnu = l.parcel_pnu
-        join parcel_marker_anchor a on a.pnu = l.parcel_pnu
-        cross join bumped
-        where l.status = 'active'
-        on conflict (listing_id) do update set
-            marker_id = excluded.marker_id,
-            pnu = excluded.pnu,
-            anchor_point = excluded.anchor_point,
-            anchor_snapshot_id = excluded.anchor_snapshot_id,
-            source_geometry_version = excluded.source_geometry_version,
-            source_geometry_checksum_sha256 = excluded.source_geometry_checksum_sha256,
-            source_listing_version = excluded.source_listing_version,
-            projection_version = excluded.projection_version,
-            z14_tile_x = excluded.z14_tile_x,
-            z14_tile_y = excluded.z14_tile_y,
-            listing_status = excluded.listing_status,
-            visibility_scope = excluded.visibility_scope,
-            listing_type = excluded.listing_type,
-            transaction_type = excluded.transaction_type,
-            price_krw = excluded.price_krw,
-            area_m2 = excluded.area_m2,
-            rank_score = excluded.rank_score,
-            listing_updated_at = excluded.listing_updated_at,
-            updated_at = now()
-        ",
-    )
-    .execute(&mut *tx)
-    .await
-    .map_err(map_sqlx_err)?;
-
-    let marker_change_result = sqlx::query(
-        r"
-        with changed as (
-            select
-                current_projection.marker_id,
-                current_projection.listing_id,
-                current_projection.pnu,
-                current_projection.z14_tile_x,
-                current_projection.z14_tile_y,
-                current_projection.projection_version,
-                current_projection.anchor_snapshot_id,
-                coalesce(previous_projection.listing_status = 'active' and previous_projection.visibility_scope = 'public', false) as old_public
-            from listing_marker_projection current_projection
-            join listing l on l.id = current_projection.listing_id
-            join foundation_anchor_import_stage stage on stage.pnu = l.parcel_pnu
-            left join foundation_anchor_projection_before previous_projection on previous_projection.listing_id = current_projection.listing_id
-            where l.status = 'active'
-              and (
-                  previous_projection.listing_id is null
-                  or previous_projection.anchor_point is null
-                  or previous_projection.pnu is distinct from current_projection.pnu
-                  or not ST_Equals(previous_projection.anchor_point, current_projection.anchor_point)
-                  or previous_projection.anchor_snapshot_id is distinct from current_projection.anchor_snapshot_id
-                  or previous_projection.source_geometry_version is distinct from current_projection.source_geometry_version
-                  or previous_projection.source_geometry_checksum_sha256 is distinct from current_projection.source_geometry_checksum_sha256
-                  or previous_projection.source_listing_version is distinct from current_projection.source_listing_version
-                  or previous_projection.z14_tile_x is distinct from current_projection.z14_tile_x
-                  or previous_projection.z14_tile_y is distinct from current_projection.z14_tile_y
-            )
-        ),
-        inserted_delta as (
-            insert into listing_marker_delta_log (
-                marker_id,
-                listing_id,
-                pnu,
-                z14_tile_x,
-                z14_tile_y,
-                projection_version,
-                anchor_snapshot_id,
-                change_kind
-            )
-            select
-                marker_id,
-                listing_id,
-                pnu,
-                z14_tile_x,
-                z14_tile_y,
-                projection_version,
-                anchor_snapshot_id,
-                case when old_public then 'updated_public' else 'became_public' end
-            from changed
-            on conflict do nothing
-            returning 1
-        ),
-        inserted_dirty_tile as (
-            insert into listing_marker_dirty_tile_queue (
-                tile_z,
-                tile_x,
-                tile_y,
-                reason,
-                priority
-            )
-            select
-                dirty_zoom.tile_z,
-                z14_tile_x / (1 << (14 - dirty_zoom.tile_z)),
-                z14_tile_y / (1 << (14 - dirty_zoom.tile_z)),
-                'delta',
-                100
-            from changed
-            cross join (values (0), (6), (10), (11), (12), (13), (14)) as dirty_zoom(tile_z)
-            on conflict do nothing
-            returning 1
-        )
-        select
-            (select count(*)::int8 from inserted_delta) as inserted_delta_count,
-            (select count(*)::int8 from inserted_dirty_tile) as inserted_dirty_tile_count
-        "
-    )
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(map_sqlx_err)?;
-
     tx.commit().await.map_err(map_sqlx_err)?;
-    let inserted_delta_count = u64::try_from(
-        marker_change_result
-            .try_get::<i64, _>("inserted_delta_count")
-            .map_err(map_sqlx_err)?,
-    )
-    .map_err(|_| RepoError::Database("marker delta count was negative".to_owned()))?;
-    let inserted_dirty_tile_count = u64::try_from(
-        marker_change_result
-            .try_get::<i64, _>("inserted_dirty_tile_count")
-            .map_err(map_sqlx_err)?,
-    )
-    .map_err(|_| RepoError::Database("dirty tile count was negative".to_owned()))?;
     Ok(FoundationPlatformAnchorImportReport {
         upserted_anchor_count: anchor_result.rows_affected(),
-        refreshed_listing_projection_count: projection_result.rows_affected(),
-        inserted_delta_count,
-        inserted_dirty_tile_count,
     })
 }

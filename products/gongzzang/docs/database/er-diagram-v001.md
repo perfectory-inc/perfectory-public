@@ -39,10 +39,6 @@ erDiagram
     listing ||--o{ bookmark_listing : bookmarked_by
     listing ||--o{ listing_review_queue : reviewed_by
     listing ||--o{ listing_report : reported_in
-    listing ||--|| listing_marker_projection : projects_to
-
-    parcel_marker_anchor ||--o{ listing_marker_projection : anchors
-    listing_marker_filter_registry ||--o{ listing_marker_projection : filters
 
     user {
         char_30 id PK
@@ -71,24 +67,11 @@ erDiagram
         char_30 listing_id FK
         text r2_key
     }
-    listing_marker_projection {
-        text marker_id UK
-        char_30 listing_id FK
-        char_19 pnu
-        geometry anchor_point
-        text anchor_snapshot_id
-        bigint source_listing_version
-    }
     parcel_marker_anchor {
         char_19 pnu PK
         geometry anchor_point
         text anchor_snapshot_id
         text source_geometry_checksum_sha256
-    }
-    listing_marker_filter_registry {
-        text filter_hash PK
-        jsonb spec
-        bigint request_count
     }
     bookmark_listing {
         char_30 user_id PK
@@ -165,8 +148,8 @@ erDiagram
 ## 서비스 간 참조
 
 `listing.parcel_pnu`는 Gongzzang 소유 `parcel` table의 foreign key가 아니다. 정본 필지 geometry와
-anchor lineage는 Foundation Platform이 소유한다. Gongzzang은 marker serving에 필요한
-`parcel_marker_anchor` read-model 복사본만 유지한다.
+anchor lineage는 Foundation Platform이 소유한다. Gongzzang은
+`parcel_marker_anchor` read-model 복사본만 유지한다(지금 읽는 경로는 없다).
 
 ## 갱신 순서
 

@@ -499,13 +499,6 @@ async fn db_check_constraints_match_shared_kernel_enums() {
         ("listing", "transaction_type", &transaction_types),
         ("listing", "status", &statuses),
         ("listing", "contact_visibility", &visibilities),
-        ("listing_marker_projection", "listing_type", &listing_types),
-        (
-            "listing_marker_projection",
-            "transaction_type",
-            &transaction_types,
-        ),
-        ("listing_marker_projection", "listing_status", &statuses),
     ] {
         assert_eq!(
             &check_values(&pool, table, column).await,

@@ -1,9 +1,5 @@
 use shared_kernel::admin_division::EupmyeondongCode;
-use shared_kernel::id::{Id, ListingMarker as ListingIdMarker};
 use shared_kernel::land_use_type::LandUseType;
-use shared_kernel::listing_type::ListingType;
-use shared_kernel::money::MoneyKrw;
-use shared_kernel::transaction_type::TransactionType;
 use shared_kernel::zoning::Zoning;
 
 use crate::entity::Listing;
@@ -57,35 +53,4 @@ pub struct ListingPhotoSummary {
     pub display_order: i32,
     /// MIME content type.
     pub content_type: String,
-}
-
-/// Listing card projection used by search and map-side list views.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ListingCardSummary {
-    /// Listing id.
-    pub id: Id<ListingIdMarker>,
-    /// Listing title.
-    pub title: String,
-    /// Listing type.
-    pub listing_type: ListingType,
-    /// Transaction type.
-    pub transaction_type: TransactionType,
-    /// Main price.
-    pub price: MoneyKrw,
-    /// Deposit for rent or jeonse listings.
-    pub deposit: Option<MoneyKrw>,
-    /// Monthly rent amount.
-    pub monthly_rent: Option<MoneyKrw>,
-    /// Area in square meters.
-    pub area_m2: f64,
-    /// Thumbnail URL when available.
-    pub thumbnail_url: Option<String>,
-    /// View count from the `listing_view_event` log.
-    pub view_count: i64,
-    /// Bookmark count from the bookmark relation.
-    pub bookmark_count: i64,
-    /// Whether the viewer bookmarked this listing.
-    pub is_bookmarked: bool,
-    /// Creation timestamp.
-    pub created_at: chrono::DateTime<chrono::Utc>,
 }
