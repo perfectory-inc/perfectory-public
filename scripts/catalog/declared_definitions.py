@@ -1102,7 +1102,7 @@ def show(root, rev, path):
             return dump(documents[path])
         (tree / ENDPOINTS).parent.mkdir(parents=True, exist_ok=True)
         (tree / ENDPOINTS).write_bytes(_git(root, "show", f"{rev}:{ENDPOINTS}"))
-        for optional in (AWS, CDN):
+        for optional in (AWS, CDN, FILTER_CATALOG):
             found = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{optional}"], capture_output=True, check=False)
             if found.returncode == 0:
                 (tree / optional).parent.mkdir(parents=True, exist_ok=True)
