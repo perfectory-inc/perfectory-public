@@ -355,7 +355,15 @@ fn the_review_handoff_answers_what_the_python_rules_answered() -> anyhow::Result
     assert!(!cases.is_empty());
     let mut wrong = Vec::new();
     for case in &cases {
-        let review: Vec<PlanReview> = serde_json::from_value(argument(case, 0, "review")?)?;
+        // The handoff reads `pair` items only; a test's other kinds carry just the fields it names.
+        let review = match argument(case, 0, "review")? {
+            Value::Array(items) => items
+                .into_iter()
+                .filter(|item| item["kind"] == "pair")
+                .map(serde_json::from_value)
+                .collect::<Result<Vec<PlanReview>, _>>()?,
+            other => bail!("review is not a list: {other}"),
+        };
         let rows: Vec<TableRow> = serde_json::from_value(argument(case, 1, "rows")?)?;
         let official_read = argument(case, 2, "official_read")?
             .as_bool()

@@ -260,7 +260,7 @@ pub fn review_handoff(
                     .unwrap_or_default(),
             })
             .collect();
-        let candidates_json = python_json(&serde_json::to_value(&candidates)?)?;
+        let candidates_json = python_json(&candidates)?;
         let evidence = LegalDongEvidence {
             name: name.clone(),
             level: level.clone(),
@@ -293,7 +293,7 @@ pub fn review_handoff(
             candidates_json,
             from_snapshot_id: None,
             to_snapshot_id: None,
-            evidence_json: Some(python_json(&serde_json::to_value(&evidence)?)?),
+            evidence_json: Some(python_json(&evidence)?),
         });
     }
     Ok(ReviewHandoff {

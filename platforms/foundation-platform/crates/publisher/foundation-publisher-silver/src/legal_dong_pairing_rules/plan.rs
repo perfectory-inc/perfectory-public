@@ -180,8 +180,8 @@ pub(super) fn change_row(
 }
 
 /// JSON as Python's `json.dumps(value, ensure_ascii=False, sort_keys=True)` writes it: `, ` and
-/// `: ` between items, non-ASCII as is. Keys are sorted by the caller's types (struct fields in
-/// order, `BTreeMap`).
+/// `: ` between items, non-ASCII as is, every object's keys sorted (through [`serde_json::Value`],
+/// whose maps are sorted here).
 pub(super) fn python_json(value: &impl Serialize) -> anyhow::Result<String> {
     struct PythonSeparators;
     impl serde_json::ser::Formatter for PythonSeparators {
@@ -212,14 +212,14 @@ pub(super) fn python_json(value: &impl Serialize) -> anyhow::Result<String> {
         }
     }
     let mut out = Vec::new();
-    value.serialize(&mut serde_json::Serializer::with_formatter(
+    serde_json::to_value(value)?.serialize(&mut serde_json::Serializer::with_formatter(
         &mut out,
         PythonSeparators,
     ))?;
     Ok(String::from_utf8(out)?)
 }
 
-/// The audit record of a supersession row; fields in key order.
+/// The audit record of a supersession row.
 #[derive(Serialize)]
 struct SupersessionDetail<'d> {
     evidence: &'d Against,
