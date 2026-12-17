@@ -122,3 +122,5 @@ CI의 시간 제한은 캐시가 없는 최초 네이티브 컴파일과 전체 
 2026-11-05: `scripts/guard/no-adhoc-cargo-lint.sh` → 지움. 같은 검사는 Semgrep 규칙 `tools/semgrep/rules/cargo-goes-through-xtask.yml`(고정 Opengrep 엔진, 가드 `scripts/guard/semgrep-rules.sh`)이 맡는다. 워크플로 `run:` 은 bash 로 읽어 주석·`echo`·파일 이름이 명령으로 읽히지 않는다. 결정은 그대로다.
 
 2026-11-23: 최적화 수준을 바꾼 외부 의존성은 `sha2`(opt-level 3, ADR-0206)와 `libduckdb-sys`(opt-level 1, [ADR-0610](./0610-foundation-test-builds-optimize-the-bundled-duckdb-at-level-one-and-its-stage-tests-keep-the-default-limit.md)) 둘이다. `DEBUG` 는 그대로라 `NDEBUG` 는 여전히 더해지지 않는다.
+
+2026-12-17: `libduckdb-sys` 하나만 `debug = false` 로 둔다. 그 build script 는 `DEBUG=false` 에서 `DEBUG` 대신 `NDEBUG` 를 정의하므로 시험 속 DuckDB 단언(`D_ASSERT`)이 꺼진다. 이유: Silver 단계 시험은 운영처럼 배포된 spatial 확장(NDEBUG 빌드)을 불러 쓰는데, DEBUG 코어의 할당 추적이 그 확장의 해제에서 `allocation_count >= size` 로 멈췄다(regulation_zone_stage 시험 2개, main ci-compiler-cache-fill, 2026-12-16). 배포된 확장은 NDEBUG 코어 기준이라 DEBUG 코어와 섞는 시험은 운영과 다른 조합을 시험한다. 이제 시험의 DuckDB 는 릴리스와 같은 빌드 방식이다. 위 "디버그 정보를 전부 끄는 대안"의 기각은 그대로다(다른 외부 의존성과 workspace 코드의 디버그 정보·Rust 단언은 바뀌지 않는다). 패키지 재정의라 `check` 와 `test` 가 같은 설정을 읽는다.
