@@ -147,8 +147,9 @@ async fn listing(State(pool): State<PgPool>, Path(listing_id): Path<Uuid>) -> Re
     }
 }
 
-/// The listing API's `OpenAPI` 3.1 document (`docs/openapi/listing.v1.json`). Its `Listing` schema is
-/// the contract with its `x-` keys and notes left out and its `$defs` lifted into the components
+/// The listing API's `OpenAPI` 3.1 document (`docs/openapi/listing.v1.json`).
+///
+/// Its `Listing` schema is the contract with its `x-` keys and notes left out and its `$defs` lifted into the components
 /// (root ADR-0658 §2): `OpenAPI` 3.1 schemas are JSON Schema 2020-12.
 ///
 /// # Errors

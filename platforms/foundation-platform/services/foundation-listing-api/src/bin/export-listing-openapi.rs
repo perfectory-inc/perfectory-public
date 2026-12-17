@@ -14,7 +14,7 @@ struct Cli {
 
 fn main() -> anyhow::Result<()> {
     let Cli { output } = Cli::parse();
-    let mut document = serde_json::to_string(&foundation_listing_api::openapi_document())?;
+    let mut document = serde_json::to_string(&foundation_listing_api::openapi_document()?)?;
     document.push('\n');
     std::fs::write(output, document)?;
     Ok(())

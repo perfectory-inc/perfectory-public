@@ -41,17 +41,33 @@ fn the_contracts_column_properties_are_the_stores_columns() -> Result<(), Box<dy
 fn no_property_holds_a_person() -> Result<(), Box<dyn Error>> {
     // Names and phones live in the members-and-customers domain (root ADR-0658 §6).
     const PERSON: [&str; 11] = [
-        "phone", "tel", "mobile", "email", "contact", "seller", "representative", "nickname",
-        "person", "author", "manager",
+        "phone",
+        "tel",
+        "mobile",
+        "email",
+        "contact",
+        "seller",
+        "representative",
+        "nickname",
+        "person",
+        "author",
+        "manager",
     ];
     let mut names = Vec::new();
     property_names(&schema()?, &mut names);
-    assert!(names.len() > 50, "the walk found {} properties", names.len());
+    assert!(
+        names.len() > 50,
+        "the walk found {} properties",
+        names.len()
+    );
     let people: Vec<&String> = names
         .iter()
         .filter(|name| name.split('_').any(|word| PERSON.contains(&word)))
         .collect();
-    assert!(people.is_empty(), "properties that hold a person: {people:?}");
+    assert!(
+        people.is_empty(),
+        "properties that hold a person: {people:?}"
+    );
     Ok(())
 }
 

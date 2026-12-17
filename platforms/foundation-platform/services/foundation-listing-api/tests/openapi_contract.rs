@@ -8,8 +8,9 @@ use std::error::Error;
 
 #[test]
 fn committed_listing_openapi_is_the_exact_generated_document() -> Result<(), Box<dyn Error>> {
-    let committed: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string("../../docs/openapi/listing.v1.json")?)?;
-    assert_eq!(committed, foundation_listing_api::openapi_document());
+    let committed: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        "../../docs/openapi/listing.v1.json",
+    )?)?;
+    assert_eq!(committed, foundation_listing_api::openapi_document()?);
     Ok(())
 }

@@ -2724,6 +2724,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "foundation-listing-api"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "clap",
+ "foundation-shared-kernel",
+ "foundation-workspace-hack",
+ "jsonschema",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
 name = "foundation-media-originals"
 version = "0.1.0"
 dependencies = [
