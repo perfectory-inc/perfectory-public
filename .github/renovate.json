@@ -8,7 +8,7 @@
     "Renovate fixes the advisories of direct dependencies only; a transitive one is fixed by the weekly lockfile maintenance (root ADR-0628). It has no PR limit of its own: the open draft minor PRs held the repository's limits every Monday, so it never opened (2026-12-01, seven transitive advisories). The dashboard's lock file maintenance checkbox runs it at once.",
     "The dependency dashboard is one issue listing pending, blocked and rate-limited updates, with the manual-run checkbox (root ADR-0568 8).",
     "OpenTofu providers and modules (platforms/foundation-platform/infra/*): the terraform manager moves the exact version in every stack and its .terraform.lock.hcl hashes in one branch per update kind, read from the OpenTofu registry the lock files name (root ADR-0627, 2026-12-16 addendum).",
-    "Python pins are the uv-compiled requirements.txt files (their header names the uv pip compile command): the pip-compile manager moves the direct pins of the requirements.in beside each and regenerates the hashed file, so security fixes reach them too."
+    "Python pins are the uv-compiled requirements.txt and requirements-<name>.txt files (their header names the uv pip compile command): the pip-compile manager moves the direct pins of the requirements(-<name>).in beside each and regenerates the hashed file, so security fixes reach them too. Renovate reads only options written --option=value (never -o or a separated value) and refuses an option it does not list, such as --python-platform (lib/modules/manager/pip-compile/common.ts)."
   ],
   "extends": ["config:recommended"],
   "timezone": "Asia/Seoul",
@@ -37,7 +37,7 @@
   },
   "enabledManagers": ["cargo", "npm", "github-actions", "custom.regex", "pip-compile", "terraform"],
   "pip-compile": {
-    "managerFilePatterns": ["/(^|/)requirements\\.txt$/"]
+    "managerFilePatterns": ["/(^|/)requirements(-[a-z0-9-]+)?\\.txt$/"]
   },
   "ignorePaths": [
     "**/node_modules/**",

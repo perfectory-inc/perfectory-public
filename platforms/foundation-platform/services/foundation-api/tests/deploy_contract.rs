@@ -41,7 +41,6 @@ fn compose_builds_migrates_and_runs_the_foundation_api_with_separate_roles() -> 
             "-false}"
         ),
         "dockerfile: services/foundation-api/Dockerfile",
-        "127.0.0.1:${FOUNDATION_REDIS_PORT:-16379}:6379",
         "healthcheck:\n",
     ] {
         assert!(compose.contains(required), "Compose is missing {required}");

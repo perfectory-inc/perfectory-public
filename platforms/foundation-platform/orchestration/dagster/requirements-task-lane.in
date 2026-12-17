@@ -5,6 +5,6 @@
 # worker's Python (Dockerfile.raon-batch, python 3.11), whose lock pins another urllib3. The versions are the AWS code
 # location's (requirements-aws.txt; orchestration/tests/test_task_lane.py holds every shared pin equal).
 # requirements-task-lane.txt is the lock with hashes, compiled from this file with the AWS lock as its constraint:
-#   uv pip compile requirements-task-lane.in -c requirements-aws.txt --universal --generate-hashes --python-version 3.11 -o requirements-task-lane.txt
+#   uv pip compile requirements-task-lane.in --constraint=requirements-aws.txt --universal --generate-hashes --python-version=3.11 --output-file=requirements-task-lane.txt
 boto3==1.44.10
 dagster-pipes==1.13.27

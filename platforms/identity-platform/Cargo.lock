@@ -2072,7 +2072,6 @@ dependencies = [
  "chrono",
  "identity-contracts",
  "identity-oidc-keys",
- "identity-shared-kernel",
  "identity-workspace-hack",
  "jsonwebtoken",
  "serde",

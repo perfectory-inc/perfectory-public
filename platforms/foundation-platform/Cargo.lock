@@ -1874,17 +1874,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "croner"
-version = "4.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4b5b023fc2978536bbb2a3b71237964fc4630bec1eb31077b4977127f4cdb9c0"
-dependencies = [
- "chrono",
- "derive_builder",
- "strum 0.27.2",
-]
-
-[[package]]
 name = "crossbeam-channel"
 version = "0.5.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2629,7 +2618,6 @@ dependencies = [
  "catalog-infrastructure",
  "chrono",
  "clap",
- "croner",
  "csv",
  "foundation-contracts",
  "foundation-disposable-database",
@@ -2638,14 +2626,12 @@ dependencies = [
  "foundation-normalization-infrastructure",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
- "futures-util",
  "jsonwebtoken 11.1.0",
  "lakehouse-application",
  "lakehouse-domain",
  "lakehouse-infrastructure",
  "metrics",
  "metrics-exporter-prometheus",
- "regex",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -2791,7 +2777,6 @@ dependencies = [
  "aws-sdk-s3",
  "aws-smithy-types",
  "catalog-application",
- "catalog-domain",
  "catalog-infrastructure",
  "chrono",
  "clap",
@@ -2818,13 +2803,10 @@ name = "foundation-outbox-publisher"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "apache-avro",
  "arrow-array 60.2.0",
  "arrow-schema 60.2.0",
  "async-trait",
- "aws-config",
  "base64 0.22.1",
- "bytes",
  "calamine",
  "catalog-application",
  "catalog-domain",
@@ -2835,9 +2817,7 @@ dependencies = [
  "collection-domain",
  "collection-infrastructure",
  "csv",
- "encoding_rs",
  "flate2",
- "foundation-contracts",
  "foundation-disposable-database",
  "foundation-listing-api",
  "foundation-media-originals",
@@ -2850,11 +2830,9 @@ dependencies = [
  "foundation-publisher-core",
  "foundation-publisher-silver",
  "foundation-publisher-tiles",
- "foundation-shapefile",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "futures-util",
- "http-body",
  "iceberg",
  "image",
  "lakehouse-application",
@@ -2866,7 +2844,6 @@ dependencies = [
  "outbound-http-infrastructure",
  "parquet 60.2.0",
  "proj4rs",
- "prost",
  "regex",
  "reqwest 0.12.28",
  "rustix",
@@ -3017,9 +2994,7 @@ dependencies = [
  "bytes",
  "chrono",
  "clap",
- "collection-application",
  "collection-domain",
- "collection-infrastructure",
  "duckdb",
  "encoding_rs",
  "fancy-regex",
@@ -3035,7 +3010,6 @@ dependencies = [
  "lakehouse-application",
  "lakehouse-domain",
  "lakehouse-infrastructure",
- "outbound-http-infrastructure",
  "parquet 60.2.0",
  "petgraph",
  "regex",

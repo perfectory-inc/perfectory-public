@@ -30,9 +30,7 @@ notification-domain = { path = "../notification-domain", version = "0.1.0" }
 sqlx = { workspace = true }
 chrono = { workspace = true }
 async-trait = { workspace = true }
-thiserror = { workspace = true }
 tracing = { workspace = true }
-geo-types = { workspace = true }
 serde_json = { workspace = true }
 bigdecimal = "0.4"
 gongzzang-workspace-hack.workspace = true

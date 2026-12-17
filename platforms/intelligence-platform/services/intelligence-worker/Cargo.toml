@@ -19,7 +19,6 @@ metrics.workspace = true
 intelligence-normalization-application = { path = "../../crates/normalization/intelligence-normalization-application" }
 intelligence-normalization-domain = { path = "../../crates/normalization/intelligence-normalization-domain" }
 intelligence-normalization-infrastructure = { path = "../../crates/normalization/intelligence-normalization-infrastructure" }
-serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

@@ -73,8 +73,6 @@ Cargo 워크스페이스 멤버의 정본은 [`Cargo.toml`](./Cargo.toml) `[work
 - `services/` — [`gongzzang-api`](./services/gongzzang-api/README.md)(HTTP API)·
   [`gongzzang-outbox-publisher`](./services/gongzzang-outbox-publisher/README.md)
 
-`crates/{api-types,data-clients,embedding}`는 README 만 있는 디렉터리로 워크스페이스 멤버가 아니다.
-
 pnpm 워크스페이스(정본 [`pnpm-workspace.yaml`](./pnpm-workspace.yaml)) — `apps/web`(Next.js 실제 구현;
 `apps/platform-web`은 README 뼈대), `packages/`(`api-types`·`map`·`ui`).
 
