@@ -47,6 +47,17 @@
   ],
   "customManagers": [
     {
+      "description": "OpenTofu provider pins in the version contract (the technology-version guard holds every stack's required_providers version to them); the terraform manager updates the stacks' copies and lock files, and both are terraform-provider updates, so they land in the same group branch.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^tools/technology-versions\\.contract\\.json$/"],
+      "matchStringsStrategy": "recursive",
+      "matchStrings": [
+        "\"opentofu_provider_pins\": \\{[^}]*\\}",
+        "\"(?<depName>[^\"]+)\": \"(?<currentValue>\\d[^\"]*)\""
+      ],
+      "datasourceTemplate": "terraform-provider"
+    },
+    {
       "description": "JS pins in the version contract; the npm manager updates the package.json copies in the same branch.",
       "customType": "regex",
       "managerFilePatterns": ["/^tools/technology-versions\\.contract\\.json$/"],
@@ -153,7 +164,7 @@
       "automerge": true
     },
     {
-      "matchManagers": ["terraform"],
+      "matchDatasources": ["terraform-provider"],
       "matchUpdateTypes": ["patch", "digest", "pin", "pinDigest"],
       "groupName": "opentofu provider patch updates",
       "automerge": true
@@ -189,7 +200,7 @@
       "draftPR": true
     },
     {
-      "matchManagers": ["terraform"],
+      "matchDatasources": ["terraform-provider"],
       "matchUpdateTypes": ["minor"],
       "groupName": "opentofu provider minor updates",
       "draftPR": true
