@@ -1069,7 +1069,6 @@ FOUNDATION_API_PASSWORD=${foundation_api_password}
 DAWNEER_SESSION_DATABASE_PASSWORD=${dawneer_session_password}
 FOUNDATION_DB_PORT=0
 FOUNDATION_API_PORT=${foundation_port}
-FOUNDATION_REDIS_PORT=0
 DATABASE_URL=postgres://foundation_api:${foundation_api_password}@postgres:5432/foundation
 IDENTITY_API_BASE_URL=http://127.0.0.1:${identity_relay_port}
 ZITADEL_ISSUER_URL=${issuer}

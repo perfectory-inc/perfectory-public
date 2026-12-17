@@ -34,5 +34,4 @@ last_reviewed: 2026-11-05
 
 ## 테스트 커버리지
 
-`tarpaulin.toml`(제품 루트)에 `cargo-tarpaulin` 설정이 있지만 CI 커버리지 게이트는 없어요
-(`gongzzang-ci.yml` 머리 주석).
+CI 커버리지 게이트는 없어요(`gongzzang-ci.yml` 머리 주석).

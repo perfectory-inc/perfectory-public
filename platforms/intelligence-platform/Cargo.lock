@@ -1360,7 +1360,6 @@ dependencies = [
  "serde",
  "serde_json",
  "subtle",
- "thiserror",
  "tokio",
  "tower",
  "tower-http",
@@ -1399,14 +1398,12 @@ dependencies = [
 name = "intelligence-normalization-domain"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "intelligence-contracts",
  "intelligence-workspace-hack",
  "serde",
  "serde_json",
  "sha2",
  "thiserror",
- "uuid",
 ]
 
 [[package]]
@@ -1446,7 +1443,6 @@ dependencies = [
  "knowledge-application",
  "knowledge-infrastructure",
  "metrics",
- "serde",
  "serde_json",
  "tokio",
  "tokio-util",

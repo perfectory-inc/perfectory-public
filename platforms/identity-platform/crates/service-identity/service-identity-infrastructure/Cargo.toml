@@ -16,7 +16,6 @@ async-trait = { workspace = true }
 authorization-domain = { workspace = true }
 chrono = { workspace = true }
 identity-contracts = { workspace = true }
-identity-shared-kernel = { workspace = true }
 jsonwebtoken = { workspace = true }
 serde = { workspace = true }
 service-identity-application = { workspace = true }

@@ -41,27 +41,9 @@ CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_API_TOKEN=... FOUNDATION_PLATFORM_R2_LAKEHO
 
 ## 기준 부하 명령
 
-API가 준비 상태를 보고한 뒤 읽기 경로 k6 smoke를 실행한다.
-
-```bash
-FOUNDATION_PLATFORM_API_URL=http://localhost:8080 \
-FOUNDATION_PLATFORM_LOAD_DURATION=5m \
-FOUNDATION_PLATFORM_LOAD_READ_RPS=20 \
-FOUNDATION_PLATFORM_LOAD_HEALTH_RPS=5 \
-k6 run --summary-export target/load/summary.json scripts/load/foundation-read-smoke.js
-```
-
- k6 실행은 `target/load` 아래에 JSON 증거를 쓴다.
-
-## 실행 없이 검증
-
-k6가 설치되지 않은 환경에서는 부하를 실행하지 않고 스크립트만 검증한다.
-
-```bash
-k6 inspect scripts/load/foundation-read-smoke.js
-```
-
-스크립트 구문과 시나리오 해석만 확인하며 용량을 주장할 수 있는 검사는 아니다.
+부하 시험은 AWS 서울에서 운영 점검 길로 돈다(root ADR-0649): perfectory-ops `prod-check` 를
+`check=load-test`, `args={"scenario": "<이름>"}` 로 부른다. 시나리오·SLO·비용 상한은
+`config/load-test.contract.json`, 스크립트는 `orchestration/load/read-paths.js` 다. 노트북에서는 부하를 내지 않는다.
 
 ## 초기 목표
 

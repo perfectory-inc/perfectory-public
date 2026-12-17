@@ -36,7 +36,7 @@ last_reviewed: 2026-11-05
 
 ## 설치
 
-영역의 `.mcp.json` 에는 아직 등록된 서버가 없다(`mcpServers` 가 비어 있다). 수동 설치:
+저장소에 등록된 MCP 서버는 없다. 수동 설치:
 ```bash
 git clone https://github.com/UrbanWatcherKr/korean-land-mcp .mcp-local/korean-land-mcp
 cd .mcp-local/korean-land-mcp
