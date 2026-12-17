@@ -768,6 +768,8 @@
           "**/Dockerfile*",
           "**/*.dockerignore",
           "**/*compose*.yml",
+          "platforms/foundation-platform/**",
+          "scripts/deploy/foundation-release-admission.py",
           "tools/build-coupling/compile-time-reads.txt"
         ]
       },
