@@ -821,6 +821,23 @@ third_party_actions contains action if {
 	not startswith(action, "github/")
 }
 
+# One pin per Action across every workflow: two SHAs of one Action is two versions of it drifting apart.
+action_pins contains [name, ref] if {
+	some [_, document] in workflows
+	some action in uses_of(document)
+	is_string(action)
+	not startswith(action, "./")
+	not startswith(action, "docker://")
+	[name, ref] := split(action, "@")
+}
+
+deny contains msg if {
+	some [name, _] in action_pins
+	refs := {pin[1] | some pin in action_pins; pin[0] == name}
+	count(refs) > 1
+	msg := sprintf("%s is pinned to more than one ref across workflows: %v", [name, refs])
+}
+
 selected_actions := {action | some action in data.context.selected_actions}
 
 deny contains msg if {

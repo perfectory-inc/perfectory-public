@@ -433,6 +433,10 @@ test_unlisted_third_party_action_is_refused if {
 	refused(one(with_job("test", "steps", [{"uses": "other/tool@3333333333333333333333333333333333333333"}])))
 }
 
+test_one_action_pinned_twice_is_refused if {
+	refused(one(with_job("test", "steps", [{"uses": "actions/checkout@5555555555555555555555555555555555555555"}])))
+}
+
 test_allowlisted_action_that_no_workflow_uses_is_refused if {
 	unused := object.union(ctx, {"selected_actions": array.concat(ctx.selected_actions, ["unused/tool@4444444444444444444444444444444444444444"])})
 	count(deny) > 0 with input as one(valid) with data.context as unused
