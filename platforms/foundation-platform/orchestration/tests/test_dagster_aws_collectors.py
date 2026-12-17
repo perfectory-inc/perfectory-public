@@ -134,7 +134,9 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
         graph = module.defs.get_repository_def().asset_graph
         canonical = dagster.AssetKey(["collect", "industrial_complex_canonical_load"])
         node = graph.get(canonical)
-        self.assertEqual({key.to_user_string() for key in node.parent_keys}, {"iceberg/gold/industrial_complex_profile"})
+        # Its table's current table is an input of its own (collect_lane.input_tables): versioned apart from the table.
+        self.assertEqual({key.to_user_string() for key in node.parent_keys},
+                         {"iceberg/gold/industrial_complex_profile", "iceberg/gold/industrial_complex_profile__current"})
         self.assertEqual(node.automation_condition.get_label(), "inputs_or_code_changed")
         self.assertIn(canonical, graph.get(dagster.AssetKey(["outbox", "catalog"])).parent_keys)
         # A Gold build starts on its Silver loads' tables.

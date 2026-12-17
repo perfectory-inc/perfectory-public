@@ -451,12 +451,12 @@ def table_owners(here, declaration):
 
 
 def input_tables(job_id, lane, declaration, job_list=None):
-    """The tables lane `job_id` reads as inputs: its select grants but those it reads only at a pinned snapshot
-    (contract `pinned_reads`: the snapshot an earlier step recorded, never the head, so the table's change is not
-    its input; W135, coordinator 2026-12-09), those only a check of it reads (check_reads) and the current tables the
-    contract artifact names (root ADR-0656: granted with the table they keep, whose change they are)."""
-    artifact = _read_graph(LAKEHOUSE_CONTRACTS / "industrial_complex_lakehouse_contracts.json")["contracts"].values()
-    skipped = {*lane.get("pinned_reads", {}), *(entry["current_table"] for entry in artifact if entry.get("current_table"))}
+    """The tables lane `job_id` reads as inputs: its select grants but those read only at a pinned snapshot (contract
+    `pinned_reads`, W135) with their current tables, and those only a check reads (check_reads). A current table (root
+    ADR-0656) is an input of its own, versioned apart from its table (its first build appends nothing to the table)."""
+    artifact = _read_graph(LAKEHOUSE_CONTRACTS / "industrial_complex_lakehouse_contracts.json")["contracts"]
+    pinned = set(lane.get("pinned_reads", {}))
+    skipped = {*pinned, *(artifact[t]["current_table"] for t in pinned if artifact.get(t, {}).get("current_table"))}
     return sorted(set(declaration["lanes"].get(job_id, {}).get("select", [])) - skipped - check_reads(job_id, job_list))
 
 
