@@ -580,3 +580,19 @@ Lakekeeper 에 있고, Bronze 원천 `vworldkr__real_estate_broker` 는 AWS 의 
 - 아래 단계 `real_estate_broker_lookup_load`(Silver → Postgres 가입 확인 명단, ADR-0550)는 옮기지 않는다. 이 적재도 derived 라
   11-27 부터 돌지 않았다. 옮기려면 AWS 레인과 함께 명단 표의 장부 이사(`config/table-moves.contract.json`)가 필요하고, 그 꼴은
   foundation-api 가 어느 장부를 읽는지(서비스 이전, W130)에 달렸다. 정리 장부에 적는다.
+
+## 2026-12-17 덧붙임: 코드만 바뀐 것으로는 전국 실행을 띄우지 않는다 (스레드 2, 사장 결정)
+
+사장 12-17: AWS 월 500달러 이하, 코드 변경 하나가 전국 실행을 띄우면 안 된다. 전국 실행은 비용 추정과 승인 뒤.
+12-09~16 자동 실행 1,692회·212 run-h 가운데 레인 코드 버전(위의 `lane_version`, 바이트 digest)이 바뀐 것만으로
+도는 재파생·재빌드가 있었고, 리팩터·clippy 고침도 그 버전을 바꾼다.
+
+- 적재 레인(`started_by: inputs`)의 실행은 선택한 표가 지금과 다른 코드 버전으로 정착했으면(`alerts.settled` 의
+  provenance) 명령을 띄우지 않고 보류한다(`definitions.held`): 물질화 없음, 확인은 판정 안 함(경보 없음), 실행 성공.
+  입력이 바뀐 실행도 보류한다 — 아니면 새 코드의 전국 재파생(`derivation_environment`)이 그 실행에서 돈다.
+- 사람이 띄우는 실행에 `perfectory-platform/approved-national`(사유)이 있으면 돈다. 선언된 rebuild 도 코드 버전을
+  바꾸므로 같은 승인으로 채운다.
+- 시도 하나 실행(`perfectory-platform/sido`)의 물질화는 정착이 아니다(`alerts.settled` 가 건너뜀): 시도 하나가 새
+  코드로 돌아도 표 전체가 새 코드로 정착한 것처럼 보이지 않는다.
+- `CODE_CHANGED` 는 그대로 요청한다: 그 실행이 보류로 끝나 짧고, 다음 단계에서 보류 자리가 시도 하나 탐침(결과가
+  같으면 새 버전만 기록)으로 바뀐다. 타일·에디션 레인의 코드 변경 재실행은 이 길을 안 거쳐 아직 남는다.

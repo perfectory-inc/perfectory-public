@@ -506,6 +506,27 @@ def data_version(instance, key, wrote, run_id):
     return DataVersion(run_id)
 
 
+# The owner's approval of a load's national run under a code version it has not settled (owner 2026-12-17: a code change
+# alone never starts a national run; it waits for a cost estimate and approval): its reason, a tag of the run a person
+# starts. Without it such a run is held (held).
+APPROVED_TAG = "perfectory-platform/approved-national"
+# A load's run that held instead of running its command (held): its outcome.
+HELD = "held"
+
+
+def held(lane, tags, versions):
+    """The code version a load's run is held at, None to run it: `versions` are (the code version, the code version of
+    what it last settled or None) of each asset the run selected, as collect_lane.derivation_environment takes them. A load whose
+    assets settled under another code version runs only with APPROVED_TAG: its run would re-derive or rebuild the whole
+    table under the new code (collect_lane.derivation_environment), a national run (owner 2026-12-17). One never settled, one
+    unchanged and a collector (its code starts nothing, start_condition) run."""
+    if not collect_lane.started_by_inputs(lane) or (tags.get(APPROVED_TAG) or "").strip():
+        return None
+    changed = sorted({now for now, before in versions if now is not None and before is not None and before != now})
+    return changed[0] if changed else None
+
+
+
 def settled_code_version(instance, key):
     """The code version of what asset `key` last settled (alerts.settled), None without it: a run that waited read
     nothing under its code version, so a Silver load re-derives at its next run that reads (derivation_environment)."""
@@ -763,6 +784,25 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         vendor = boto3.client("lambda", region_name=platform["region"])
         run_id = context.run.run_id
         launch = pipes_launcher(context, platform, key, done)
+        versions = [(collect_lane.asset_code_version(lane, each, cuts.get(each)), settled_code_version(context.instance, each))
+                    for each in keys if each in context.selected_asset_keys]
+        hold = held(lane, context.run.tags, versions)
+        if hold is not None:
+            # A load under a code version it has not settled waits for the owner's approved national run
+            # (held). It asks nothing, so it opens no Pipes session and materializes nothing: Dagster keeps
+            # the asset's code version unsynced, and what it last settled stays the run before.
+            # Not judged (alerts.NOT_JUDGED): a hold raises no alarm on each input change; the owner's list is the
+            # held lanes' runs.
+            text = f"held: code version {hold} not settled; a national run needs {APPROVED_TAG}"
+            why = {alerts.NOT_JUDGED: text, HELD: hold}
+            context.log.warning(f"{job_id}: {text}")
+            yield from in_selection(step_results(None, [
+                AssetCheckResult(check_name=READY, asset_key=key, passed=True, metadata=why),
+                AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
+                                 metadata=why),
+                *not_checked(why), *reached(None, why), *unstopped(True, why)], {}), context,
+                unjudged=text)
+            return
         try:
             # An attended plan run's limit of the files its task takes (task_lane.MAX_TASK_FILES_TAG), an attended
             # bake's reason for a full generation (collect_lane.FULL_BAKE_REASON_TAG), a Silver load's code version
@@ -771,10 +811,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             # line (collect_lane.engine_log_environment).
             extra = {**task_lane.plan_environment(lane, context.run.tags),
                      **collect_lane.attended_environment(lane, context.run.tags),
-                     **collect_lane.derivation_environment(lane, [
-                         (collect_lane.asset_code_version(lane, each, cuts.get(each)),
-                          settled_code_version(context.instance, each))
-                         for each in keys if each in context.selected_asset_keys]),
+                     **collect_lane.derivation_environment(lane, versions),
                      **collect_lane.engine_log_environment(),
                      **selected_tables_environment(lane, keys, context.selected_asset_keys),
                      # A lane by edition commits the editions Dagster recorded exported (edition_lane.py).
@@ -854,6 +891,10 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         facts = {name: result[name] for name in ("state_read", "state_written", "seconds") if result[name] is not None}
         facts.update(collect_lane.memory_facts(platform, lane, result["report"], context.log.warning, job_id))
         metadata = {"outcome": word, **facts}
+        sido = (context.run.tags.get(collect_lane.SIDO_TAG) or "").strip()
+        if sido:
+            # A run of one 시도 settles nothing for the whole table (alerts.settled passes over it).
+            metadata[collect_lane.SIDO_TAG] = sido
         wrote = word == collect_lane.MATERIALIZES
         if "files" in lane:
             # The plan's files that are no partition yet become partitions; the plan changed when one did.
