@@ -6,7 +6,7 @@
 //! place to show in the console. The importer appends each source's events with its cursor in the
 //! last batch, as it does the host's (audit_import.rs). The file names no other source: the
 //! database would refuse it anyway (`audit.source`), and the importer refuses it first; and no
-//! action the contract does not list.
+//! action, actor kind, result or applied-via kind the contract does not list.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -17,13 +17,10 @@ use serde::Deserialize;
 use serde_json::Value;
 use sqlx::PgConnection;
 
-use crate::audit_import::{append_all, pull_request_change, Imported};
+use crate::audit_import::{append_all, pull_request_change, Imported, Vocabulary};
 
 /// The sources a file may carry, in the order they are appended.
 pub(crate) const FILE_SOURCES: [&str; 3] = ["aws", "github", "deploy"];
-const ACTOR_KINDS: [&str; 4] = ["staff", "service", "system", "unlinked"];
-const RESULTS: [&str; 5] = ["requested", "succeeded", "failed", "refused", "expired"];
-const APPLIED_VIA: [&str; 5] = ["pull_request", "approval", "host_command", "deploy", "api"];
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,17 +57,25 @@ fn one_of(value: &str, allowed: &[&'static str], what: &str) -> anyhow::Result<&
         .with_context(|| format!("the events file names {what} {value:?}, which it may not"))
 }
 
+fn listed(value: String, listed: &BTreeSet<String>, what: &str) -> anyhow::Result<String> {
+    if listed.contains(&value) {
+        Ok(value)
+    } else {
+        bail!("the events file names {what} {value:?}, which config/audit-events.contract.json does not list")
+    }
+}
+
 /// Each source's events, in the file's order, and each source's cursor.
 pub(crate) type BySource = (
     BTreeMap<&'static str, Vec<Imported>>,
     BTreeMap<&'static str, String>,
 );
 
-pub(crate) fn imported(file: EventsFile, actions: &BTreeSet<String>) -> anyhow::Result<BySource> {
+pub(crate) fn imported(file: EventsFile, vocabulary: &Vocabulary) -> anyhow::Result<BySource> {
     let mut events: BTreeMap<&'static str, Vec<Imported>> = BTreeMap::new();
     for event in file.events {
         let source = one_of(&event.source, &FILE_SOURCES, "the source")?;
-        if !actions.contains(&event.action) {
+        if !vocabulary.actions.contains(&event.action) {
             bail!(
                 "{} names the action {:?}, which config/audit-events.contract.json does not list",
                 event.source_event_id,
@@ -82,20 +87,20 @@ pub(crate) fn imported(file: EventsFile, actions: &BTreeSet<String>) -> anyhow::
             source_event_id: event.source_event_id,
             occurred_at: event.occurred_at,
             action: event.action,
-            actor_kind: one_of(&event.actor_kind, &ACTOR_KINDS, "the actor kind")?,
+            actor_kind: listed(event.actor_kind, &vocabulary.actor_kinds, "the actor kind")?,
             actor_external: event.actor_external,
             object_type: event.object_type,
             object_id: event.object_id,
             after: event.after,
             applied_via: (
-                one_of(
-                    &event.applied_via_kind,
-                    &APPLIED_VIA,
+                listed(
+                    event.applied_via_kind,
+                    &vocabulary.applied_via_kinds,
                     "the applied-via kind",
                 )?,
                 event.applied_via_ref,
             ),
-            result: one_of(&event.result, &RESULTS, "the result")?,
+            result: listed(event.result, &vocabulary.results, "the result")?,
             error: event.error.map(|error| error.chars().take(1000).collect()),
             change_id: event.pull_request.map(pull_request_change),
         });
@@ -117,9 +122,9 @@ pub(crate) fn read(path: &Path) -> anyhow::Result<EventsFile> {
 pub(crate) async fn append_file(
     conn: &mut PgConnection,
     path: &Path,
-    actions: &BTreeSet<String>,
+    vocabulary: &Vocabulary,
 ) -> anyhow::Result<u64> {
-    let (mut events, cursors) = imported(read(path)?, actions)?;
+    let (mut events, cursors) = imported(read(path)?, vocabulary)?;
     let mut appended = 0;
     for source in FILE_SOURCES {
         let these = events.remove(source).unwrap_or_default();
@@ -136,22 +141,18 @@ pub(crate) async fn append_file(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::path::Path;
 
     use serde_json::json;
 
     use super::{imported, EventsFile};
-    use crate::audit_import::pull_request_change;
+    use crate::audit_import::{pull_request_change, vocabulary, Vocabulary};
 
-    fn actions() -> BTreeSet<String> {
-        [
-            "aws.change",
-            "github.pull_request_merged",
-            "deploy.succeeded",
-        ]
-        .iter()
-        .map(|action| (*action).to_owned())
-        .collect()
+    fn contract() -> Vocabulary {
+        vocabulary(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/audit-events.contract.json"),
+        )
+        .expect("the audit events contract")
     }
 
     fn event(source: &str, action: &str) -> serde_json::Value {
@@ -176,7 +177,7 @@ mod tests {
                 "events": [event("aws", "aws.change"), event("deploy", "deploy.succeeded")],
                 "cursors": {"aws": "2026-12-08T00:00:00Z"}
             })),
-            &actions(),
+            &contract(),
         )?;
         assert_eq!(events["aws"].len(), 1);
         assert_eq!(
@@ -189,17 +190,30 @@ mod tests {
     }
 
     #[test]
-    fn a_source_or_an_action_the_file_may_not_name_is_refused() {
+    fn a_word_the_contract_does_not_list_is_refused() {
         for (source, action) in [("dawneer", "aws.change"), ("aws", "aws.unlisted")] {
             let refused = imported(
                 file(json!({"events": [event(source, action)], "cursors": {}})),
-                &actions(),
+                &contract(),
             );
             assert!(refused.is_err(), "{source} {action}");
         }
+        for (field, value) in [
+            ("actor_kind", "robot"),
+            ("result", "maybe"),
+            ("applied_via_kind", "email"),
+        ] {
+            let mut unlisted = event("aws", "aws.change");
+            unlisted[field] = json!(value);
+            let refused = imported(
+                file(json!({"events": [unlisted], "cursors": {}})),
+                &contract(),
+            );
+            assert!(refused.is_err(), "{field} {value}");
+        }
         let cursor = imported(
             file(json!({"events": [], "cursors": {"host_command": "x"}})),
-            &actions(),
+            &contract(),
         );
         assert!(cursor.is_err());
     }

@@ -67,13 +67,13 @@ pub(crate) struct Imported {
     pub source_event_id: String,
     pub occurred_at: DateTime<Utc>,
     pub action: String,
-    pub actor_kind: &'static str,
+    pub actor_kind: String,
     pub actor_external: Option<String>,
     pub object_type: String,
     pub object_id: String,
     pub after: Option<Value>,
-    pub applied_via: (&'static str, String),
-    pub result: &'static str,
+    pub applied_via: (String, String),
+    pub result: String,
     pub error: Option<String>,
     pub change_id: Option<Uuid>,
 }
@@ -198,13 +198,13 @@ pub(crate) fn deploy_events(
                 source_event_id: id.clone(),
                 occurred_at: state.at,
                 action: action.to_owned(),
-                actor_kind: "system",
+                actor_kind: "system".to_owned(),
                 actor_external: None,
                 object_type: "commit".to_owned(),
                 object_id: state.sha.clone(),
                 after: None,
-                applied_via: ("deploy", state.sha.clone()),
-                result,
+                applied_via: ("deploy".to_owned(), state.sha.clone()),
+                result: result.to_owned(),
                 error: state
                     .reason
                     .clone()
@@ -218,13 +218,13 @@ pub(crate) fn deploy_events(
                         source_event_id: format!("{id}:pr:{number}"),
                         occurred_at: state.at,
                         action: action.to_owned(),
-                        actor_kind: "system",
+                        actor_kind: "system".to_owned(),
                         actor_external: None,
                         object_type: "pull_request".to_owned(),
                         object_id: number.to_string(),
                         after: Some(json!({ "commit": state.sha })),
-                        applied_via: ("deploy", state.sha.clone()),
-                        result,
+                        applied_via: ("deploy".to_owned(), state.sha.clone()),
+                        result: result.to_owned(),
                         error: None,
                         change_id: Some(pull_request_change(number)),
                     });
@@ -335,14 +335,14 @@ pub(crate) fn host_command_event(
         source_event_id: id.clone(),
         occurred_at: at,
         action,
-        actor_kind,
+        actor_kind: actor_kind.to_owned(),
         actor_external,
         object_type,
         object_id: object_id.chars().take(300).collect(),
         after: Some(json!({ "arguments": arguments })),
-        applied_via: ("host_command", id),
+        applied_via: ("host_command".to_owned(), id),
         // The journal holds the start as it was asked, before the script decided it may run.
-        result: "requested",
+        result: "requested".to_owned(),
         error: None,
         change_id: None,
     })
@@ -418,14 +418,14 @@ async fn append_batch(
         .bind(event.source)
         .bind(&event.source_event_id)
         .bind(&event.action)
-        .bind(event.actor_kind)
+        .bind(&event.actor_kind)
         .bind(&event.actor_external)
         .bind(&event.object_type)
         .bind(&event.object_id)
         .bind(&event.after)
-        .bind(event.applied_via.0)
+        .bind(&event.applied_via.0)
         .bind(&event.applied_via.1)
-        .bind(event.result)
+        .bind(&event.result)
         .bind(&event.error)
         .bind(event.change_id)
         .fetch_one(&mut *tx)
@@ -468,6 +468,9 @@ pub(crate) async fn append_all(
 #[derive(Deserialize)]
 struct Contract {
     actions: Vec<ContractAction>,
+    actor_kinds: BTreeSet<String>,
+    results: BTreeSet<String>,
+    applied_via_kinds: BTreeSet<String>,
 }
 
 #[derive(Deserialize)]
@@ -475,15 +478,29 @@ struct ContractAction {
     action: String,
 }
 
-pub(crate) fn listed_actions(path: &Path) -> anyhow::Result<BTreeSet<String>> {
+/// The words config/audit-events.contract.json allows in the chain; the migration's CHECKs spell the
+/// same lists (orchestration/tests/test_audit_events_contract.py).
+pub(crate) struct Vocabulary {
+    pub actions: BTreeSet<String>,
+    pub actor_kinds: BTreeSet<String>,
+    pub results: BTreeSet<String>,
+    pub applied_via_kinds: BTreeSet<String>,
+}
+
+pub(crate) fn vocabulary(path: &Path) -> anyhow::Result<Vocabulary> {
     let contract: Contract = serde_json::from_str(
         &std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?,
     )?;
-    Ok(contract
-        .actions
-        .into_iter()
-        .map(|entry| entry.action)
-        .collect())
+    Ok(Vocabulary {
+        actions: contract
+            .actions
+            .into_iter()
+            .map(|entry| entry.action)
+            .collect(),
+        actor_kinds: contract.actor_kinds,
+        results: contract.results,
+        applied_via_kinds: contract.applied_via_kinds,
+    })
 }
 
 /// A connection that writes as the importer, so the database refuses what the importer may not
@@ -517,12 +534,12 @@ pub async fn run() -> anyhow::Result<()> {
     let passwd =
         PathBuf::from(settings::one(PASSWD_ENV)?.unwrap_or_else(|| "/etc/passwd".to_owned()));
     let host = settings::one(HOST_ENV)?.unwrap_or_else(|| "ai-server".to_owned());
-    let actions = listed_actions(&contract)?;
+    let vocabulary = vocabulary(&contract)?;
 
     let mut conn = importer_connection().await?;
     if let Some(path) = settings::one(EVENTS_FILE_ENV)? {
         let appended =
-            crate::audit_import_file::append_file(&mut conn, Path::new(&path), &actions).await?;
+            crate::audit_import_file::append_file(&mut conn, Path::new(&path), &vocabulary).await?;
         return finish(&mut conn, appended).await;
     }
     let cursors: BTreeMap<String, (String, String)> = sqlx::query(
@@ -601,7 +618,7 @@ pub async fn run() -> anyhow::Result<()> {
                         &line.seqnum,
                         at,
                         message,
-                        &actions,
+                        &vocabulary.actions,
                         &uid_of,
                         &host,
                     )
@@ -623,13 +640,13 @@ pub async fn run() -> anyhow::Result<()> {
                 source_event_id: format!("import_gap:host_command:{}", Utc::now().timestamp()),
                 occurred_at: Utc::now(),
                 action: "audit.import_gap".to_owned(),
-                actor_kind: "system",
+                actor_kind: "system".to_owned(),
                 actor_external: None,
                 object_type: "audit_source".to_owned(),
                 object_id: "host_command".to_owned(),
                 after: Some(json!({ "cursor": previous })),
-                applied_via: ("api", "import-audit-events".to_owned()),
-                result: "failed",
+                applied_via: ("api".to_owned(), "import-audit-events".to_owned()),
+                result: "failed".to_owned(),
                 error: Some(error.to_string().chars().take(1000).collect()),
                 change_id: None,
             };

@@ -1036,15 +1036,15 @@ pub struct AuditEvent {
     pub occurred_at: chrono::DateTime<chrono::Utc>,
     /// When the chain took it; later than `occurred_at` for an imported event.
     pub recorded_at: chrono::DateTime<chrono::Utc>,
-    /// Where it came from: `dawneer`, `github`, `deploy`, `host_command`, ...
+    /// Where it came from: a source config/audit-events.contract.json `writers` names.
     pub source: String,
     /// The one action's id inside its source.
     pub source_event_id: String,
     /// `area.verb`, e.g. `operator_action.run_now`.
     pub action: String,
-    /// `create`, `modify`, `remove`, `execute` or `access`.
+    /// One of config/audit-events.contract.json `operations`.
     pub operation: String,
-    /// `staff`, `service`, `system` or `unlinked`.
+    /// One of config/audit-events.contract.json `actor_kinds`.
     pub actor_kind: String,
     /// The staff account, for a staff actor.
     pub actor_staff_id: Option<Uuid>,
@@ -1066,11 +1066,11 @@ pub struct AuditEvent {
     pub after: Option<serde_json::Value>,
     /// Why, as the person wrote it.
     pub reason: Option<String>,
-    /// How it was applied: `pull_request`, `approval`, `host_command`, `deploy` or `api`.
+    /// How it was applied: one of config/audit-events.contract.json `applied_via_kinds`.
     pub applied_via_kind: Option<String>,
     /// That way's number or id.
     pub applied_via_ref: Option<String>,
-    /// `requested`, `succeeded`, `failed`, `refused` or `expired`.
+    /// One of config/audit-events.contract.json `results`.
     pub result: String,
     /// Why it failed or was refused.
     pub error: Option<String>,
@@ -1126,9 +1126,9 @@ pub struct AuditAppend {
     pub source_event_id: String,
     /// `area.verb`.
     pub action: String,
-    /// `create`, `modify`, `remove`, `execute` or `access`.
+    /// One of config/audit-events.contract.json `operations`.
     pub operation: String,
-    /// `staff`, `service`, `system` or `unlinked`.
+    /// One of config/audit-events.contract.json `actor_kinds`.
     pub actor_kind: String,
     /// The staff account, for a staff actor.
     pub actor_staff_id: Option<Uuid>,

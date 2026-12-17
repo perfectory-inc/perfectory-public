@@ -220,18 +220,15 @@ export interface components {
              * @description When the chain took it; later than `occurred_at` for an imported event.
              */
             recorded_at: string;
-            /**
-             * @description Where it came from: `dawneer`, `audit`, `github`, `merge_queue`, `deploy`, `host_command`,
-             *     `repo_settings` or `identity`.
-             */
+            /** @description Where it came from: a source config/audit-events.contract.json `writers` names. */
             source: string;
             /** @description The one action's id inside its source. */
             source_event_id: string;
             /** @description `area.verb`, e.g. `operator_action.run_now`. */
             action: string;
-            /** @description `create`, `modify`, `remove`, `execute` or `access`. */
+            /** @description One of config/audit-events.contract.json `operations`. */
             operation: string;
-            /** @description `staff`, `service`, `system` or `unlinked`. */
+            /** @description One of config/audit-events.contract.json `actor_kinds`. */
             actor_kind: string;
             /** @description The staff account that acted, for a staff actor. */
             actor_staff_id?: string | null;
@@ -253,11 +250,11 @@ export interface components {
             after?: Record<string, never> | null;
             /** @description Why, as the person wrote it. */
             reason?: string | null;
-            /** @description How it was applied: `pull_request`, `approval`, `host_command`, `deploy` or `api`. */
+            /** @description How it was applied: one of config/audit-events.contract.json `applied_via_kinds`. */
             applied_via_kind?: string | null;
             /** @description That way's number or id. */
             applied_via_ref?: string | null;
-            /** @description `requested`, `succeeded`, `failed`, `refused` or `expired`. */
+            /** @description One of config/audit-events.contract.json `results`. */
             result: string;
             /** @description Why it failed or was refused. */
             error?: string | null;

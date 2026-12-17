@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import { actorText, appliedViaHref, auditQuery, changedKeys } from "./audit";
+import contract from "../../../../../platforms/foundation-platform/config/audit-events.contract.json";
+import { ACTOR_KIND_LABELS, RESULT_LABELS, SOURCE_LABELS, actorText, appliedViaHref, auditQuery, changedKeys } from "./audit";
+
+describe("labels", () => {
+  // The chain's words are the contract's; the screen only names them.
+  it("name every word the audit contract lists, and no other", () => {
+    expect(Object.keys(ACTOR_KIND_LABELS).sort()).toEqual([...contract.actor_kinds].sort());
+    expect(Object.keys(RESULT_LABELS).sort()).toEqual([...contract.results].sort());
+    expect(Object.keys(SOURCE_LABELS).sort()).toEqual([...new Set(contract.writers.map((writer) => writer.source))].sort());
+  });
+});
 
 describe("auditQuery", () => {
   it("leaves empty filters out and turns KST days into instants", () => {

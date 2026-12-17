@@ -52,6 +52,7 @@ export function auditQuery(filter: AuditFilter, extra: Record<string, string> = 
 export const SOURCE_LABELS: Record<string, string> = {
   dawneer: "더니어",
   audit: "감사 기록",
+  aws: "AWS 변경",
   github: "GitHub PR",
   merge_queue: "merge queue",
   deploy: "자동 배포",

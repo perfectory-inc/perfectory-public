@@ -169,7 +169,7 @@ fn the_auto_promotion_is_the_system_and_an_unlisted_action_keeps_nothing() {
     )
     .expect("a start");
     assert_eq!(
-        (auto.actor_kind, auto.actor_external.as_deref()),
+        (auto.actor_kind.as_str(), auto.actor_external.as_deref()),
         ("system", None)
     );
 
@@ -202,7 +202,7 @@ fn the_auto_promotion_is_the_system_and_an_unlisted_action_keeps_nothing() {
     );
     assert_eq!(gold.action, "host_command.rebuild");
     assert_eq!(
-        (gold.actor_kind, gold.actor_external.as_deref()),
+        (gold.actor_kind.as_str(), gold.actor_external.as_deref()),
         ("unlinked", None)
     );
 
