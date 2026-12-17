@@ -145,6 +145,7 @@
       "id": "gold_parcel_characteristics_versions_build",
       "dagster_group": "gold",
       "started_by": "inputs",
+      "commits": "as_it_goes",
       "description": "토지특성 kind Gold as a table of appended row versions (root ADR-0193, ADR-0564 §1·§2; the publisher's build-parcel-characteristics-versions through run-gold-versions; land_section_stage::LAND_CHARACTERISTICS): gold.parcel_characteristic, the one valid row of silver.land_characteristic (a PNU with two is refused), folded by the same section SQL the parcel profile composes (one copy, land_section_stage) and kept only on the served parcels that have the section, as the Spark kind build it replaces did. Computed by DuckDB inside the publisher and appended as the keys whose digest changed (a removal marker for a key that left), one commit a 시도. Built on AWS from its inputs' heads, never a shadow (the kind line's gold_table is this table): its first build holds every key, and the verdict is the count of each 시도 against the Spark Gold left in Basin (frozen since 2026-11-26). A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows or served parcels changed.",
       "pipeline_graph_edges": [
         "silver-land-characteristic-to-gold-parcel-characteristic",

@@ -3,10 +3,10 @@ use std::collections::BTreeSet;
 use serde_json::{json, Value};
 
 use super::{
-    after_change_set, change_set, complete, cover, edition_barrier, first_sido_held,
-    full_before_change_set, holds, pinned, prefixes, served, shard_children, shard_valid,
-    takeover_first, target, within, Bake, Change, ChangeSet, LaneState, Mode, Progress, Schemas,
-    Served, FIRST_SHARDS,
+    after_change_set, change_set, code_driven_full, complete, cover, edition_barrier,
+    first_sido_held, full_before_change_set, holds, pinned, prefixes, served, shard_children,
+    shard_valid, takeover_first, target, within, Bake, Change, ChangeSet, LaneState, Mode,
+    Progress, Schemas, Served, FIRST_SHARDS,
 };
 
 fn state() -> Value {
@@ -114,6 +114,24 @@ fn packs_of_another_format_are_switched_as_a_takeover_is() -> anyhow::Result<()>
     let reason = full_before_change_set(&served, None, "900", None).expect("full");
     assert!(reason.contains("pack format"), "{reason}");
     assert!(takeover_first(&served, None, &[])?.is_some());
+    Ok(())
+}
+
+/// Under a code version not settled, a full generation from the release waits for the owner; one
+/// from Gold (max patches, a pinned resume of Gold's) or a person's reason does not.
+#[test]
+fn only_a_full_generation_from_the_release_is_left_for_the_owner() -> anyhow::Result<()> {
+    let LaneState::Serves(plain) = served(&state())? else {
+        panic!("cut over")
+    };
+    assert!(!code_driven_full(&plain, None));
+    let mut switched = state();
+    switched["section_packs"]["format_switch"] = json!(true);
+    let LaneState::Serves(switched) = served(&switched)? else {
+        panic!("cut over")
+    };
+    assert!(code_driven_full(&switched, None));
+    assert!(!code_driven_full(&switched, Some("a person's reason")));
     Ok(())
 }
 

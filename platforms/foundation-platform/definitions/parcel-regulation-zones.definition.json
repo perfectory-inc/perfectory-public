@@ -7,6 +7,7 @@
       "id": "gold_parcel_regulation_zones_versions_build",
       "dagster_group": "gold",
       "started_by": "inputs",
+      "commits": "as_it_goes",
       "description": "규제 구역 kind Gold as a table of appended row versions (root ADR-0375, ADR-0564 §1·§2; the publisher's build-parcel-regulation-zones-versions through run-gold-versions; regulation_zone_stage::REGULATION_ZONES): gold.parcel_regulation_zone, for every served parcel the zones of silver.land_use_zone_area's current rows whose polygon covers at least 1% of it or 1,000 m² (never a shared edge), in the provider's words with each zone row's release date, the first 100 by layer and zone code and the count of all. The zones are cut into pieces of at most 256 vertices (ST_Subdivide, once a run) and each 시군구's parcels are intersected with the pieces whose box meets theirs (DuckDB spatial), one commit a 시도. It replaces the host Spark job gold_parcel_regulation_zones_rebuild (regulation_zones_silver_to_gold.py with zone_overlap.py), which never committed a national build. A change of the served edition or the code rebuilds every PNU; otherwise only the parcels whose polygon changed or that came or went, and those whose box meets the old or new box of a zone whose words, release or polygon changed. by_pnu_parcel_regulation_zones_bake bakes its commits.",
       "pipeline_graph_edges": [
         "silver-land-use-zone-area-to-gold-parcel-regulation-zone",

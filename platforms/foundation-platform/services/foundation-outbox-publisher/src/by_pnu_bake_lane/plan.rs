@@ -307,6 +307,15 @@ pub(super) fn full_before_change_set(
     None
 }
 
+/// Whether the full generation this run would bake comes from the release itself, not from Gold: a
+/// takeover (the lane bakes another table or pack format) or document schemas that break the base.
+/// A run under a code version its lane has not settled bakes only a takeover's first 시도 of it, and
+/// leaves the rest for the owner's approved national run (definitions.py held, owner 2026-12-17);
+/// an operator's own reason is a person asking.
+pub(super) fn code_driven_full(served: &Served, forced: Option<&str>) -> bool {
+    forced.is_none() && (served.takeover() || served.schemas == Schemas::Breaks)
+}
+
 /// The change set's counts: upserts, deletes and new keys.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Change {

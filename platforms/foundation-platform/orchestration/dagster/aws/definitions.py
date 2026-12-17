@@ -522,6 +522,14 @@ def first_build_environment(tags):
 
 # A load's run that held instead of running its command (held): its outcome.
 HELD = "held"
+# A Silver refresh loads a release no run loaded and nothing else (silver_refresh decide_run keys a run on the release's
+# objects alone): new code rebuilds nothing it holds, so a hold would only keep its next release out.
+NOT_REBUILT_BY_CODE = {"run-silver-refresh"}
+# A by-PNU bake patches only what Gold changed, whatever its code (by_pnu_bake_lane plan: no code-version reason for a
+# full generation): a held one runs, told the code version it has not settled (`<env_prefix>_CODE_FULL_HELD`), and
+# bakes a full generation the release itself asks for (a takeover, a pack format, schemas that break) only as far as a
+# takeover's first 시도; the rest waits for the approved national run (by_pnu_bake_lane plan::code_driven_full).
+REFUSES_CODE_FULL = {"run-by-pnu-bake"}
 
 
 def held(lane, tags, versions):
@@ -529,8 +537,10 @@ def held(lane, tags, versions):
     what it last settled or None) of each asset the run selected, as collect_lane.derivation_environment takes them. A load whose
     assets settled under another code version runs only with APPROVED_TAG: its run would re-derive or rebuild the whole
     table under the new code (collect_lane.derivation_environment), a national run (owner 2026-12-17). One never settled, one
-    unchanged and a collector (its code starts nothing, start_condition) run."""
-    if not collect_lane.started_by_inputs(lane) or (tags.get(APPROVED_TAG) or "").strip():
+    unchanged, a collector (its code starts nothing, start_condition) and a lane new code rebuilds nothing of
+    (NOT_REBUILT_BY_CODE) run."""
+    if (not collect_lane.started_by_inputs(lane) or lane["command"] in NOT_REBUILT_BY_CODE
+            or (tags.get(APPROVED_TAG) or "").strip()):
         return None
     changed = sorted({now for now, before in versions if now is not None and before is not None and before != now})
     return changed[0] if changed else None
@@ -538,7 +548,7 @@ def held(lane, tags, versions):
 
 
 # A probe (owner 2026-12-17): a held load that commits a 시도 at a time builds the contract's one 시도 (collect.probe)
-# under its new code instead of holding. Nothing appended (the build diffs against the head) is the same result: its
+# under its new code instead of holding. No key added, changed or removed (the build diffs against the head) is the same result: its
 # tables settle under the new code, and the code version the table was built under stays the lane's effective one
 # (EFFECTIVE), which its later runs give the build (code_environment), so the build sees no code change and stays
 # incremental. Rows appended are another result: that run is one 시도's (collect_lane.SIDO_TAG, settled by no one), and
@@ -827,7 +837,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                     for each in keys if each in context.selected_asset_keys]
         hold = held(lane, context.run.tags, versions)
         probe = probe_sido(job_id, lane, job_list, platform) if hold is not None else None
-        if hold is not None and probe is None:
+        refuses = hold is not None and lane["command"] in REFUSES_CODE_FULL
+        if hold is not None and probe is None and not refuses:
             # A load under a code version it has not settled waits for the owner's approved national run
             # (held). It asks nothing, so it opens no Pipes session and materializes nothing: Dagster keeps
             # the asset's code version unsynced, and what it last settled stays the run before.
@@ -859,6 +870,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                      **edition_lane.commit_environment(context.instance, job_id, lane,
                                                        export_version(job_id, lane, granted))}
             extra.update({f"{lane['env_prefix']}_PARTITIONS": probe} if probe is not None
+                         else {f"{lane['env_prefix']}_CODE_FULL_HELD": hold} if refuses
                          else code_environment(context.instance, key, versions))
             if "task" in lane:
                 # The lane's whole command runs in its own task (W135: the tile bakes' tools are only in the tiles
@@ -937,7 +949,11 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         sido = (context.run.tags.get(collect_lane.SIDO_TAG) or "").strip()
         if probe is not None:
             summary = result["report"].summary or {}
-            same = word != collect_lane.MATERIALIZES
+            # A 시도 built under new code that appends no row still commits its state (kind_versions_build state_owed),
+            # so its outcome is a change: the diff it reports says whether a key moved. No diff is no proof.
+            diff = summary.get("diff")
+            same = word != collect_lane.MATERIALIZES or (
+                isinstance(diff, dict) and not any(diff.get(each) for each in ("added", "changed", "removed")))
             metadata[PROBE] = f"{'same' if same else 'differs'} in 시도 {probe}"
             if same and summary.get("base_code_version"):
                 metadata[EFFECTIVE] = summary["base_code_version"]

@@ -102,6 +102,7 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
         work: PathBuf::from(lane_env("OUTPUT_DIR")?),
         state: PathBuf::from(lane_env("STATE_DIR")?),
         forced: settings::one(&format!("{PREFIX}_FORCE_FULL_REASON"))?,
+        code_full_held: settings::one(&format!("{PREFIX}_CODE_FULL_HELD"))?,
         prefixes: plan::prefixes(settings::one(&format!("{PREFIX}_PREFIXES"))?.as_deref())?,
         driver: (lane.env("OUTPUT_STORAGE_DRIVER"), STORAGE_DRIVER.into()),
         tokens: block_on(async { TokenHandover::open(&CatalogSettings::from_env()?).await })
@@ -135,6 +136,9 @@ struct Lane {
     /// What a cut run leaves to resume: kept as the lane's state object.
     state: PathBuf,
     forced: Option<String>,
+    /// The code version its lane has not settled ([`plan::code_driven_full`]), set by Dagster on a run
+    /// the owner has not approved.
+    code_full_held: Option<String>,
     /// An attended run's PNU prefixes: a full bake bakes their shards alone and publishes nothing.
     prefixes: Vec<String>,
     /// [`STORAGE_DRIVER`] under the lane's name for it, set on every step.
@@ -232,6 +236,17 @@ impl Lane {
                 "the takeover from {} bakes {first:?} alone first; its first_sido_held check judges it, and the run after it bakes the rest and publishes (W129)",
                 served.switched_from()
             ));
+        }
+        if let Some(code) = &self.code_full_held {
+            if first.is_none() && plan::code_driven_full(&served, self.forced.as_deref()) {
+                let why = format!(
+                    "a full generation from the release ({}) under code version {code}, which the lane has not settled, waits for the owner's approved national run",
+                    if served.takeover() { served.switched_from() } else { "document schemas".to_owned() }
+                );
+                self.log(&format!("waiting: {why}"));
+                pipes::not_ready(&why);
+                return Ok("waiting");
+            }
         }
         let prefixes = first.as_deref().unwrap_or(&self.prefixes);
         let full =

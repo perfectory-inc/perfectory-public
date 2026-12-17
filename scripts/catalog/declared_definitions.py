@@ -580,6 +580,9 @@ AWS_JOB_REQUIRED = ("id", "dagster_group", "description", "pipeline_graph_edges"
 # AWS lane of the same id states none (collect_lane.contract fills it in from the job list).
 STARTED_BY = ("inputs", "schedule")
 COMMITS_NOTHING = "nothing"
+# What an AWS-only job may say it commits: nothing (a read-only check), or as it goes (a kind build that commits a 시도 at
+# a time, which runs on Spot and probes one 시도 under new code; test_aws_run_capacity checks the saying against kinds.rs).
+AWS_COMMITS = (COMMITS_NOTHING, "as_it_goes")
 DAGSTER_GROUPS = ("gold", "silver", "collect", "operations")
 SYSTEMD = "platforms/foundation-platform/infra/systemd"
 
@@ -629,8 +632,8 @@ def aws_jobs_checked(root, documents, aws):
             raise DefinitionError(f"{job_id}: dagster_group must be one of {list(DAGSTER_GROUPS)}")
         if job["started_by"] not in STARTED_BY:
             raise DefinitionError(f"{job_id}: started_by must be one of {list(STARTED_BY)}")
-        if job.get("commits", COMMITS_NOTHING) != COMMITS_NOTHING:
-            raise DefinitionError(f"{job_id}: an AWS-only job's commits is {COMMITS_NOTHING!r} or absent")
+        if job.get("commits", COMMITS_NOTHING) not in AWS_COMMITS:
+            raise DefinitionError(f"{job_id}: an AWS-only job's commits is one of {list(AWS_COMMITS)} or absent")
         unknown = [edge for edge in job["pipeline_graph_edges"] if edge not in edges]
         if unknown:
             raise DefinitionError(f"{job_id}: pipeline-graph has no edge {unknown}")

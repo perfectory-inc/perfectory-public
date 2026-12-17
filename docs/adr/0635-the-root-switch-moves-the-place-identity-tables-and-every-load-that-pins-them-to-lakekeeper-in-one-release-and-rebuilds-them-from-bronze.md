@@ -605,3 +605,17 @@ Lakekeeper 에 있고, Bronze 원천 `vworldkr__real_estate_broker` 는 AWS 의 
   모양뿐이고 archive 가 R2 에 캐시돼 재굽기가 아니라 그대로.
 - 1월 목록: prod-check `code-changed-lanes`(SSO 없이) — Dagster 의 자기 CODE stale 또는 탐침 "differs" 인 레인마다 최근
   성공 실행 시간 × 크기 등급 × 계약 `checks.code_changed` 단가(Fargate ARM 온디맨드, 상한).
+- 나머지 레인(스레드 1, 같은 날 셋째 단계). 엔진마다 새 코드가 실제로 전국을 다시 만드는지를 코드로 확인하고 그만큼만 막는다.
+  - 탐침의 '같음'은 요약의 `diff`(added·changed·removed 가 모두 0)로 판정한다. 바뀐 행이 없어도 시도 상태 커밋이 하나
+    생겨 결과가 `changed` 로 나오기 때문이다. `diff` 가 없으면 '다름'이다.
+  - 시도마다 커밋하는 kind 일곱(용도지역·공시지가·토지특성·임야대장·소유권 변동·토지 권리·규제지역)은 AWS 전용 작업도
+    `commits: as_it_goes` 를 말할 수 있게 해 탐침과 Spot 을 탄다. `test_aws_run_capacity` 가 그 말을 kinds.rs 와 대조한다.
+  - Silver 갱신(`run-silver-refresh`)은 붙잡지 않는다. 새 릴리스만 적재하고(`decide_run`) 이미 적재한 것을 새 코드로
+    다시 만들지 않으므로, 보류는 다음 릴리스만 막는다. 1월 전국 실행도 이 레인에는 할 일이 없다.
+  - by-PNU 굽기는 붙잡지 않고 돈다. 코드 버전 때문에 전량을 굽는 이유가 없고, Gold 가 바뀐 만큼만 고친다. 다만 릴리스
+    자체가 부르는 전량(넘겨받기·팩 형식·깨지는 문서 스키마, `plan::code_driven_full`)은 넘겨받기의 첫 시도만 굽는다.
+    나머지는 `waiting` 으로 승인을 기다린다(`<env_prefix>_CODE_FULL_HELD`).
+  - 시도로 나눌 수 없는 레인(통째 커밋 gold, `silver_load_lane` 재파생)은 보류에 남는다. Dagster 공식 문서의 방식은
+    '전체를 다시 만들고 결과가 같으면 data_version 으로 아래 단계를 멈춘다'이고, 표본으로 같음을 증명하는 기능은 없다.
+    Datafold 도 표본 비교를 비용과 정밀도의 맞교환으로만 둔다. 그래서 표본 탐침은 '다름'만 증명한다. 레인별 1회 비용을
+    보고 1월 목록에서 정한다.
