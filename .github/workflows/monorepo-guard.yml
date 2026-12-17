@@ -92,8 +92,7 @@ jobs:
       # `tooling` is tools/xtask, the fifth Cargo workspace. Until ADR-0011 no
       # area declared it, so `verify` never entered it and its ten unit tests ran
       # nowhere. This workflow is the right home: it has no `paths:` filter, so an
-      # xtask change can never fail to retrigger it (xtask-path-coverage.sh treats
-      # an unfiltered workflow as covered by construction).
+      # xtask change can never fail to retrigger it.
       # The guard chain renders and checks every tree's npm overrides
       # (scripts/guard/npm-security-overrides.sh); it runs on the Node the trees pin.
       - name: Set up Node

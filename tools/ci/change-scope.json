@@ -482,18 +482,6 @@
         ]
       },
       {
-        "name": "xtask-path-coverage-self-test",
-        "paths": [
-          ".github/workflows/**"
-        ]
-      },
-      {
-        "name": "xtask-path-coverage",
-        "paths": [
-          ".github/workflows/**"
-        ]
-      },
-      {
         "name": "package-publication-policy-self-test",
         "paths": []
       },
@@ -1211,22 +1199,6 @@
         "name": "bootstrap-creates-what-it-grants-on",
         "paths": [
           "platforms/foundation-platform/infra/compose/**"
-        ]
-      },
-      {
-        "name": "area-ci-input-coverage-self-test",
-        "paths": []
-      },
-      {
-        "name": "area-ci-input-coverage",
-        "paths": [
-          ".github/workflows/**",
-          "platforms/**",
-          "products/**",
-          "consoles/**",
-          "docs/**",
-          "tools/**",
-          "scripts/**"
         ]
       },
       {

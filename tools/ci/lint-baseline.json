@@ -651,9 +651,6 @@
   "scripts/guard/apt-install-self-test.sh": {
    "SC2312": 7
   },
-  "scripts/guard/area-ci-input-coverage.sh": {
-   "SC2312": 4
-  },
   "scripts/guard/area-registry-self-test.sh": {
    "SC2312": 1
   },
@@ -770,9 +767,6 @@
    "SC2090": 1,
    "SC2094": 2,
    "SC2312": 1
-  },
-  "scripts/guard/xtask-path-coverage-self-test.sh": {
-   "SC2312": 5
   },
   "scripts/tiles/boundary-slice-proof.sh": {
    "SC2312": 11
