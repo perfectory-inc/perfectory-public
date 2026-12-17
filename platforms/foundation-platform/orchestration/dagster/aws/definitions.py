@@ -431,8 +431,8 @@ def step_retry_policy(platform):
 
 def lane_keys(job_id, lane, declaration):
     """The lane's assets: a collector's own key; a load's tables (its write grants in the Lakekeeper declaration); a lane
-    started by its inputs that reads the catalog and writes serving objects, no table (a by-PNU bake, the profile
-    export, W129), its own key; a tile lane, its four (tile_lane.py, root ADR-0618 §2); a lane cut into slices, one key
+    started by its inputs that writes no table of the catalog (a by-PNU bake and the profile export, which read it and
+    write serving objects, W129; the old Gongzzang's listing import, which writes the listing store), its own key; a tile lane, its four (tile_lane.py, root ADR-0618 §2); a lane cut into slices, one key
     a slice (collect_lane.slices)."""
     if "tiles" in lane:
         return tile_lane.keys(lane)
@@ -443,10 +443,7 @@ def lane_keys(job_id, lane, declaration):
     grants = declaration["lanes"].get(job_id, {})
     if grants.get("write"):
         return [table_key(table) for table in grants["write"]]
-    if grants.get("select"):
-        return [asset_key(job_id)]
-    raise ValueError(f"{job_id}: a load lane neither writes nor reads a table of the Lakekeeper catalog "
-                     "(lakekeeper-declaration)")
+    return [asset_key(job_id)]
 
 
 def slice_key(lane, cut):
