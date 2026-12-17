@@ -6,10 +6,10 @@ use chrono::NaiveDate;
 use serde_json::{json, Value};
 
 use super::{
-    accepted_object, accepted_prefix, bracketing, check_not_partial, endpoint_catalog,
-    held_reuploads, inventory_summary_csv, load_objects, names, propose, provider_edition,
-    select_inventory, snapshot_id, valid_from_utc, validate, with_accepted, Measured,
-    ACCEPTED_SCHEMA, CONTRACT_JSON,
+    accepted_object, accepted_prefix, bracketing, cadastral_sido, check_not_partial,
+    endpoint_catalog, held_reuploads, inventory_summary_csv, load_objects, names, propose,
+    provider_edition, select_inventory, snapshot_id, valid_from_utc, validate, with_accepted,
+    Measured, ACCEPTED_SCHEMA, CONTRACT_JSON,
 };
 
 fn object(edition: &str, region: &str) -> Value {
@@ -365,5 +365,20 @@ fn the_editions_that_bracket_a_change_are_extracted_wholly_before_and_wholly_aft
         (None, Some("209901".to_owned()))
     );
     assert!(bracketing(&contract, "2099-13-01").is_err());
+    Ok(())
+}
+
+#[test]
+fn the_cadastral_sido_are_the_served_editions_sido_objects() -> anyhow::Result<()> {
+    let objects = |codes: &[&str]| {
+        codes
+            .iter()
+            .map(|code| json!({"region_code": code, "granularity": if code.len() == 2 { "sido" } else { "sigungu" }}))
+            .collect::<Vec<_>>()
+    };
+    let contract = json!({"served_edition": "209906", "editions": {
+        "209906": {"objects": objects(&["99", "98", "99110", "97110"])},
+        "209910": {"objects": objects(&["96"])}}});
+    assert_eq!(cadastral_sido(&contract)?, ["98", "99"]);
     Ok(())
 }

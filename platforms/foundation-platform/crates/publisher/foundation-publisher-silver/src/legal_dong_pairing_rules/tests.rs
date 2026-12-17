@@ -608,3 +608,58 @@ fn only_leaf_codes_with_their_day_are_evidence_and_only_valid_pnus_are_lots() {
     assert_eq!(sets.len(), 1, "a 대장구분 0 is not a PNU");
     assert_eq!(sets["9711010100"].keys().collect::<Vec<_>>(), ["100010000"]);
 }
+
+#[test]
+fn the_runs_other_inputs_are_read_as_the_python_rules_read_them() -> anyhow::Result<()> {
+    let rows = super::snapshot_rows(&serde_json::json!([
+        {"region_cd": "9711010100", "status": "폐지", "abolished_date": "20990301", "created_date": null}
+    ]))?;
+    assert_eq!(rows[0].created_date, "");
+    assert!(super::snapshot_rows(&serde_json::json!([])).is_err());
+
+    let pnu = |code: &str| format!("{code}100010000");
+    let text = format!("{} {} 20990301\n\n", pnu("9711010100"), pnu("9711010300"));
+    assert_eq!(
+        super::official_links(&text)?,
+        [(pnu("9711010100"), pnu("9711010300"), "20990301".to_owned())]
+    );
+    let Err(refused) = super::official_links(&format!("{} 20990301", pnu("9711010100"))) else {
+        bail!("one PNU is not a link");
+    };
+    assert!(
+        refused.to_string().contains("official-links.txt:1:"),
+        "{refused}"
+    );
+
+    let export = serde_json::json!({
+        "schema_version": super::DECISION_EXPORT_SCHEMA, "decision_count": 1,
+        "decisions": [{"decision_id": 7, "decided_by": "steward-a", "note": "확인",
+                       "old_code": "9711010100", "new_code": "9711010300"}]});
+    let [(name, decision)] = &super::db_decisions(&export)?[..] else {
+        bail!("one decision");
+    };
+    assert_eq!(name, "db:7");
+    assert_eq!(
+        (
+            decision.steward.as_str(),
+            decision.reason.as_str(),
+            decision.approve.as_slice()
+        ),
+        (
+            "steward-a",
+            "확인",
+            &["9711010100=9711010300".to_owned()][..]
+        )
+    );
+    let mut torn = export;
+    torn["decision_count"] = 2.into();
+    assert!(super::db_decisions(&torn).is_err());
+
+    let now =
+        chrono::DateTime::parse_from_rfc3339("2099-01-02T03:04:05Z")?.with_timezone(&chrono::Utc);
+    assert_eq!(
+        super::pairing_run_id("bronze/record", now),
+        "code-go-kr-pairing:bronze/record:20990102T030405Z"
+    );
+    Ok(())
+}

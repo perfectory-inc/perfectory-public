@@ -94,6 +94,29 @@ pub fn snapshot_id(contract: &Value, name: &str) -> anyhow::Result<String> {
     Ok(format!("{prefix}{name}"))
 }
 
+/// The 시도 the served parcel set carries: its 시도 objects (`vworld_parcel_editions.cadastral_sido`).
+///
+/// # Errors
+/// The contract holds no served edition or it lists no objects.
+pub fn cadastral_sido(contract: &Value) -> anyhow::Result<Vec<String>> {
+    let served = text(contract, "served_edition");
+    let mut sido = edition(contract, served)?["objects"]
+        .as_array()
+        .with_context(|| format!("the served edition {served:?} lists no objects"))?
+        .iter()
+        .filter(|object| text(object, "granularity") == "sido")
+        .map(|object| {
+            text(object, "region_code")
+                .chars()
+                .take(2)
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>();
+    sido.sort();
+    sido.dedup();
+    Ok(sido)
+}
+
 /// (The latest edition wholly extracted before `effective`, the earliest wholly extracted after it).
 ///
 /// `effective` is a change's day (`YYYYMMDD` or `YYYY-MM-DD`; a code abolished that day stops on it).
