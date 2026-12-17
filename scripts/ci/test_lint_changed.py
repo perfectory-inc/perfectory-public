@@ -65,6 +65,12 @@ class Ratchet(unittest.TestCase):
     def test_squawk_reads_the_foundation_migrations_only(self):
         self.assertEqual(lint.MIGRATIONS, "platforms/foundation-platform/migrations/")
 
+    def test_squawk_holds_only_the_migrations_after_the_rule(self):
+        migration = "platforms/foundation-platform/migrations/{}_x.sql"
+        self.assertFalse(lint.held_to_expand_contract(migration.format(lint.SQUAWK_AFTER)))
+        self.assertTrue(lint.held_to_expand_contract(migration.format("20261119054702")))
+        self.assertFalse(lint.held_to_expand_contract("products/gongzzang/migrations/20991231000000_x.sql"))
+
 
 if __name__ == "__main__":
     unittest.main()

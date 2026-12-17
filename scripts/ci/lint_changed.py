@@ -24,7 +24,8 @@ drops, renames, retypes or newly requires something breaks the release that is r
 2026-10-14 #465 merged a drop migration; the deploy's migrate step failed after the API container was
 recreated and the API stayed down about 30 minutes. A contract step that may drop says so on the statement:
 `-- squawk-ignore <rule>` with the release whose code no longer reads it. Migrations are never edited after
-they merge, so a migration a change touches is a new one; the baseline holds the ones from before the rule.
+they merge, so the rule holds the migrations after the last one applied before it (SQUAWK_AFTER): the
+earlier ones keep their findings, and need no baseline entry.
 
 The tools are checksum-pinned (tools/shellcheck.env, tools/ruff.env, tools/squawk.env) and fetched by
 scripts/ci/fetch_pinned.py. ShellCheck publishes no per-architecture Windows asset, so on Windows
@@ -55,6 +56,8 @@ SHELL_SUFFIXES = (".sh",)
 PYTHON_SUFFIXES = (".py",)
 # The migrations the expand/contract rule covers: the foundation database's (the data host and AWS).
 MIGRATIONS = "platforms/foundation-platform/migrations/"
+# The version of the last migration from before the expand/contract rule (ADR-0616): squawk reads the later ones.
+SQUAWK_AFTER = "20261119054701"
 TOOLS = ("shellcheck", "ruff", "squawk")
 # A change to any of these can change the verdict on a file the change does not touch, so it
 # checks every file: the settings, the pins, the baseline and this checker.
@@ -216,6 +219,11 @@ def base_baseline() -> dict | None:
     return {tool: data.get(tool) for tool in TOOLS}
 
 
+def held_to_expand_contract(path: str) -> bool:
+    """A foundation migration newer than the rule (its file name starts with its 14-digit version)."""
+    return path.startswith(MIGRATIONS) and Path(path).name[:14] > SQUAWK_AFTER
+
+
 def gone(baseline: Findings, existing: dict[str, list[str]]) -> list[str]:
     """Baseline entries for files that are no longer tracked: an allowance nothing can use up."""
     return [f"{tool}: {path}" for tool in TOOLS for path in baseline.get(tool, {}) if path not in set(existing.get(tool, []))]
@@ -230,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
     changed = changed_paths() if arguments.command == "check" else None
     files = {"shellcheck": tracked(SHELL_SUFFIXES), "ruff": tracked(PYTHON_SUFFIXES),
-             "squawk": [path for path in tracked((".sql",)) if path.startswith(MIGRATIONS)]}
+             "squawk": [path for path in tracked((".sql",)) if held_to_expand_contract(path)]}
     every = {tool: list(paths) for tool, paths in files.items()}
     if changed is not None and changed & WHOLE_TREE_INPUTS:
         changed = None
