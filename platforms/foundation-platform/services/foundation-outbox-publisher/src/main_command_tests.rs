@@ -106,6 +106,15 @@ fn real_estate_broker_lookup_load_command_is_explicit() -> anyhow::Result<()> {
 }
 
 #[test]
+fn gongzzang_listing_import_command_is_explicit() -> anyhow::Result<()> {
+    assert_eq!(
+        parse_command(["foundation-outbox-publisher", "import-gongzzang-listings"])?,
+        Command::ImportGongzzangListings
+    );
+    Ok(())
+}
+
+#[test]
 fn audit_import_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command(["foundation-outbox-publisher", "import-audit-events"])?,

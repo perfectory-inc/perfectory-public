@@ -4,7 +4,8 @@
 //! validated with it, the `OpenAPI` document publishes it, and a listing is stored as its shape in the
 //! `attributes` object beside the few columns no field redesign touches (`COLUMNS`). A read joins the
 //! two back into the contract's shape in the database, so a new field reaches the API by the contract
-//! alone.
+//! alone. Postgres is the write record; every version goes out with its outbox event to the lakehouse,
+//! the history and analysis record (root ADR-0658 §1).
 
 use std::net::SocketAddr;
 
@@ -36,22 +37,53 @@ pub const COLUMNS: [&str; 7] = [
     "place_id",
 ];
 
-/// A published listing in the contract's shape: its columns over its `attributes`.
-const PUBLISHED: &str = "SELECT jsonb_build_object(
-        'listing_id', listing_id, 'status', status, 'version', version, 'published_at', published_at,
-        'updated_at', updated_at, 'primary_pnu', primary_pnu, 'place_id', place_id) || attributes
-    FROM listing.listing_current WHERE listing_id = $1 AND status = 'published'";
+/// A version in the contract's shape: its columns over its `attributes`.
+macro_rules! shaped {
+    () => {
+        "jsonb_build_object('listing_id', listing_id, 'status', status, 'version', version,
+            'published_at', published_at, 'updated_at', updated_at, 'primary_pnu', primary_pnu,
+            'place_id', place_id) || attributes"
+    };
+}
 
-/// A listing's next version: its columns from the document, the rest as `attributes`. Nothing is
-/// written unless the version is one past the listing's newest (the first is 1).
-const APPEND: &str = "INSERT INTO listing.listing_version
-        (listing_id, version, status, published_at, updated_at, primary_pnu, place_id, attributes)
-    SELECT (l->>'listing_id')::uuid, (l->>'version')::integer, l->>'status',
-        (l->>'published_at')::timestamptz, (l->>'updated_at')::timestamptz, l->>'primary_pnu',
-        l->>'place_id', l - $2::text[]
-    FROM (SELECT $1::jsonb AS l) AS input
-    WHERE (l->>'version')::integer = 1 + coalesce(
-        (SELECT max(version) FROM listing.listing_version WHERE listing_id = (l->>'listing_id')::uuid), 0)";
+/// What the public sees of a listing (root ADR-0658 §5): its newest published or closed version, when that
+/// one is published. A revision in draft or review never hides it; a close does.
+const PUBLISHED: &str = concat!(
+    "SELECT ",
+    shaped!(),
+    " FROM (SELECT DISTINCT ON (listing_id) * FROM listing.listing_version
+        WHERE listing_id = $1 AND status IN ('published', 'closed') ORDER BY listing_id, version DESC) AS shown
+    WHERE status = 'published'"
+);
+
+/// A listing's newest version, whatever its stage: the one its owner edits.
+const NEWEST: &str = concat!(
+    "SELECT ",
+    shaped!(),
+    " FROM listing.listing_current WHERE listing_id = $1"
+);
+
+/// The type of the event every version is written with (root ADR-0658 §4).
+pub const VERSION_APPENDED: &str = "listing.version.appended.v1";
+
+/// A listing's next version and its outbox event, in one statement: its columns from the document, the rest
+/// as `attributes`; the event carries the whole version to the lakehouse's history. Nothing is written
+/// unless the version is one past the listing's newest (the first is 1).
+const APPEND: &str = "WITH input AS (SELECT $1::jsonb AS l),
+    appended AS (
+        INSERT INTO listing.listing_version
+            (listing_id, version, status, published_at, updated_at, primary_pnu, place_id, contract, attributes)
+        SELECT (l->>'listing_id')::uuid, (l->>'version')::integer, l->>'status',
+            (l->>'published_at')::timestamptz, (l->>'updated_at')::timestamptz, l->>'primary_pnu',
+            l->>'place_id', $5, l - $2::text[]
+        FROM input
+        WHERE (l->>'version')::integer = 1 + coalesce(
+            (SELECT max(version) FROM listing.listing_version WHERE listing_id = (l->>'listing_id')::uuid), 0)
+        RETURNING listing_id, version, status, contract, recorded_at)
+    INSERT INTO catalog.outbox_event (event_id, type, payload, occurred_at)
+    SELECT $3, $4, jsonb_build_object('listing_id', listing_id, 'version', version, 'status', status,
+        'contract', contract, 'recorded_at', recorded_at, 'listing', (SELECT l FROM input)), recorded_at
+    FROM appended";
 
 /// The contract as JSON.
 ///
@@ -63,6 +95,8 @@ pub fn schema() -> anyhow::Result<Value> {
 
 /// The contract, compiled to check writes.
 pub struct Contract {
+    /// The contract's `$id`, which every version records.
+    pub id: String,
     validator: jsonschema::Validator,
 }
 
@@ -72,11 +106,16 @@ impl Contract {
     /// # Errors
     /// The contract is not JSON or not a schema.
     pub fn load() -> anyhow::Result<Self> {
+        let schema = schema()?;
+        let id = schema["$id"]
+            .as_str()
+            .context("config/listing.contract.json has no $id")?
+            .to_owned();
         let validator = jsonschema::options()
             .should_validate_formats(true)
-            .build(&schema()?)
+            .build(&schema)
             .map_err(|error| anyhow!("config/listing.contract.json is not a schema: {error}"))?;
-        Ok(Self { validator })
+        Ok(Self { id, validator })
     }
 
     /// Every way `listing` breaks the contract.
@@ -89,8 +128,8 @@ impl Contract {
     }
 }
 
-/// The published listing `listing_id` in the contract's shape, or `None` when there is no such
-/// listing or it is not published.
+/// What the public sees of `listing_id` in the contract's shape (`PUBLISHED`), or `None`: no such
+/// listing, or none of its versions is published, or it was closed.
 ///
 /// # Errors
 /// The store cannot be read.
@@ -101,7 +140,18 @@ pub async fn published(pool: &PgPool, listing_id: Uuid) -> anyhow::Result<Option
         .await?)
 }
 
-/// Appends `listing` as its listing's next version, after the contract checks it.
+/// The newest version of `listing_id` in the contract's shape, whatever its stage, or `None`.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn newest(pool: &PgPool, listing_id: Uuid) -> anyhow::Result<Option<Value>> {
+    Ok(sqlx::query_scalar(NEWEST)
+        .bind(listing_id)
+        .fetch_optional(pool)
+        .await?)
+}
+
+/// Appends `listing` as its listing's next version with its event, after the contract checks it.
 ///
 /// # Errors
 /// The listing breaks the contract, its version is not one past its listing's newest, or the store
@@ -114,6 +164,9 @@ pub async fn append(pool: &PgPool, contract: &Contract, listing: &Value) -> anyh
     let written = sqlx::query(APPEND)
         .bind(listing)
         .bind(COLUMNS.as_slice())
+        .bind(Uuid::now_v7())
+        .bind(VERSION_APPENDED)
+        .bind(&contract.id)
         .execute(pool)
         .await?
         .rows_affected();

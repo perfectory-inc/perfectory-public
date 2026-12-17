@@ -187,6 +187,7 @@ use foundation_publisher_tiles::tile_derivative_object_storage;
 mod audit_digest;
 mod audit_import;
 mod audit_import_file;
+mod gongzzang_listing_import;
 mod intelligence_documents_load;
 mod legal_dong_code_snapshot_load;
 mod legal_dong_pairing_load;
@@ -428,6 +429,9 @@ enum Command {
     LoadUnitOfficialPriceProjection,
     #[command(name = "load-real-estate-broker-lookup")]
     LoadRealEstateBrokerLookup,
+    /// One-off (root ADR-0658 §9): the old Gongzzang's published listings into the listing store.
+    #[command(name = "import-gongzzang-listings")]
+    ImportGongzzangListings,
     #[command(name = "import-audit-events")]
     ImportAuditEvents,
     #[command(name = "prepare-audit-digest")]
@@ -1056,6 +1060,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(unit_official_price_projection_load::run())
         }
         Command::LoadRealEstateBrokerLookup => Box::pin(real_estate_broker_lookup_load::run()),
+        Command::ImportGongzzangListings => Box::pin(gongzzang_listing_import::run()),
         Command::ImportAuditEvents => Box::pin(audit_import::run()),
         Command::PrepareAuditDigest => Box::pin(audit_digest::prepare()),
         Command::RecordAuditDigest => Box::pin(audit_digest::record()),

@@ -72,6 +72,8 @@ LANE_COMMANDS = {
     "load-industrial-complex-canonical": {f"{SERVICE}/industrial_complex_canonical_load.rs": {"connect"}},
     # The broker roster load reads its Silver through the catalog and writes the AWS ledger (root ADR-0550 addendum).
     "load-real-estate-broker-lookup": {f"{SERVICE}/real_estate_broker_lookup_load.rs": {"connect"}},
+    # The one-off listing import writes the listing store through the listing API's own append (root ADR-0658 §9).
+    "import-gongzzang-listings": {f"{SERVICE}/gongzzang_listing_import.rs": {"connect"}},
     # It reads the accepted editions, not the ledger (ADR-0148): no database work.
     "run-parcel-boundaries-silver": {},
     # It reads its inputs through the catalog and commits there (B4 of the Basin move): no database work.
