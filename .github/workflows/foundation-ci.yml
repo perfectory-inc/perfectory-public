@@ -901,7 +901,7 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: |
           if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "Boundary slice not selected for this event (inputs unaffected, or a pull request: the merge queue runs it); see the selector output above."
+            echo "Boundary slice not selected for this event (inputs unaffected, or a worker branch: the push to main runs it); see the selector output above."
             exit 0
           fi
           bash scripts/tiles/boundary-slice-proof.sh
@@ -951,9 +951,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/deploy/aws-images-build.py --raon --check-only --out "$RUNNER_TEMP/raon" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release"
 
-  # The AWS images as a check run (scripts/ci/foundation_ci_scope.py AWS_IMAGES_JOB): on a pull request that reaches
+  # The AWS images as a check run (scripts/ci/foundation_ci_scope.py AWS_IMAGES_JOB): on a push to main that reaches
   # what they are built from, the arm64 builds from main's BuildKit cache, read-only, and the same image checks with
-  # the same flags as main's release build; nothing is pushed, joined or signed. Never in the merge queue.
+  # the same flags as main's release build; nothing is pushed, joined or signed. A worker branch leaves it to main.
   aws-images:
     needs: [scope]
     if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'aws-images') }}

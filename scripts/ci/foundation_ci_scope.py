@@ -17,6 +17,8 @@ from pathlib import Path, PurePosixPath
 from typing import Iterable, Mapping
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "catalog"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import change_scope  # noqa: E402
 import declared_definitions  # noqa: E402
 
 
@@ -27,21 +29,14 @@ GATES = (
     "dagster-aws",
 )
 
-# Gates a pull request leaves to the merge queue (root ADR-0199). The boundary slice compiles the
-# publisher cold inside a container and took 15 of a pull request's 21 minutes on 2026-10-12; the
-# merge group, a push to main and a manual run still select it by path exactly as before, so
-# nothing reaches main without it. A pull request only waits less for its first verdict.
-# Root ADR-0580 (amended 2026-11-20): every gate is left to the merge queue, and so is the Postgres
-# integration job (PULL_REQUEST_LEAVES below). A pull request keeps what catches its own mistakes
-# cheaply: the Rust job (fmt, clippy, the unit tests of the crates it reaches), the Python and Node
-# suites, the supply-chain gates and the repository guards. Measured on 258 pull-request runs,
-# 2026-11-12..19: a run took 64.6 runner-minutes and 8.4 runner starts on average against a cap of
-# 20 concurrent jobs, and only 3 failures in those 8 days were a pull request's own mistake that
-# one of the jobs moved here was the first to catch (Spark 2, Postgres 1; the release dry run,
-# moved earlier, 1; the suites caught 8 and stay). Those now fail in the merge group instead and
-# drop the entry.
-# Jobs that are not path-selected gates and a pull request leaves to the merge queue all the same.
-PULL_REQUEST_LEAVES = ("postgres-integration",)
+# The jobs a presubmit run (a worker-branch push, read as a pull request) leaves to the push to main, which still
+# selects them by path, as do a manual run and the nightly one: tools/ci/change-scope.json `postsubmit` (root
+# ADR-0661 addendum 2026-12-18, owner: a worker branch runs the fast checks only). A presubmit keeps what catches its
+# own mistakes cheaply: the Rust job (fmt, clippy, the unit tests of the crates it reaches), the Python and Node
+# suites, the supply-chain gates and the guards (root ADR-0580: 258 pull-request runs, 2026-11-12..19, only 3 of
+# their failures were first caught by a job now listed there).
+WORKFLOW = "foundation-ci.yml"
+POSTSUBMIT = change_scope.postsubmit_jobs(change_scope.load_contract(), WORKFLOW)
 
 # Changes to dependency locks or the path-selection mechanism itself have an
 # unbounded blast radius. Running every gate is the safe default.
@@ -160,13 +155,12 @@ RELEASE_JOB = "release-image"
 RELEASE_WORKFLOW = "foundation-release-build.yml"
 RELEASE_EVENTS = frozenset({"workflow_dispatch"})
 # The AWS images as a check run (scripts/deploy/aws-images-build.py --check-only): the arm64 builds from main's cache
-# read-only and the same image checks, nothing pushed. On a pull request whose change reaches what those images are
-# built from (AWS_IMAGES_RULE), and by hand; never in the merge queue (coordinator 2026-12-02, owner's queue time,
-# root ADR-0580). 2026-12-02: release 092c53bf's maintenance check failed on main, where these checks ran alone, and
-# no release reached AWS until the fix. A change to the publisher's crates outside its service directory is still
-# checked by main's release build only.
+# read-only and the same image checks, nothing pushed. On a push to main whose change reaches what those images are
+# built from (AWS_IMAGES_RULE), and by hand; a presubmit leaves it to main (POSTSUBMIT). 2026-12-02: release
+# 092c53bf's maintenance check failed on main, where these checks ran alone, and no release reached AWS until the
+# fix. A change to the publisher's crates outside its service directory is still checked by main's release build only.
 AWS_IMAGES_JOB = "aws-images"
-AWS_IMAGES_EVENTS = frozenset({"pull_request", "workflow_dispatch"})
+AWS_IMAGES_EVENTS = frozenset({"pull_request", "push", "workflow_dispatch"})
 AWS_IMAGES_RULE = {
     "exact": [
         "scripts/deploy/aws-images-build.py",
@@ -318,7 +312,7 @@ def path_selected_gates(
     repository: Path | None = None,
     paths: Iterable[str] | None = None,
 ) -> set[str]:
-    """The gates the changed paths call for, before any is left to the merge queue."""
+    """The gates the changed paths call for, before a presubmit leaves any to the push to main."""
     validate_rules()
     if not comparable(event_name, base, head):
         return set(GATES)
@@ -327,8 +321,8 @@ def path_selected_gates(
 
 
 def deferred_gates(event_name: str, path_selected: set[str]) -> set[str]:
-    """The path-selected gates a pull request leaves to the merge queue (root ADR-0199, ADR-0580): all of them."""
-    return set(path_selected) if event_name == "pull_request" else set()
+    """The path-selected gates a presubmit run leaves to the push to main (POSTSUBMIT, root ADR-0661)."""
+    return set(path_selected) & POSTSUBMIT if event_name == "pull_request" else set()
 
 
 def selected_gates(
@@ -346,11 +340,11 @@ def selected_gates(
 
 
 def deferral_warning(gate: str) -> str:
-    """A workflow annotation, so the pull request page says the gate did not run here."""
+    """A workflow annotation, so the run's page says the job did not run here."""
     return (
-        f"::warning title={gate} deferred to the merge queue::This pull request changes inputs of "
-        f"{gate}, which pull requests leave to the merge queue (root ADR-0199, ADR-0580). It has not run on "
-        "this pull request; the merge group runs it before anything reaches main."
+        f"::warning title={gate} deferred to main push::This change reaches {gate}, which a worker branch "
+        "leaves to the push to main (tools/ci/change-scope.json postsubmit, root ADR-0661). It has not run here; "
+        "it runs on main after the push."
     )
 
 
@@ -379,9 +373,6 @@ def release_image_selected(event_name: str, paths: Iterable[str] | None) -> bool
     """Whether the change would get a release build on main (RELEASE_JOB); unknown paths: yes."""
     if event_name not in RELEASE_EVENTS:
         return False
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import change_scope
-
     run, _ = change_scope.decide(
         change_scope.load_contract(), RELEASE_WORKFLOW, event_name, None if paths is None else set(paths)
     )
@@ -409,17 +400,16 @@ def skipped_jobs(
     if not supply_chain_selected(paths, crates_kind != "some"):
         skipped.add(SUPPLY_CHAIN_JOB)
     if event_name == "pull_request":
-        skipped.update(PULL_REQUEST_LEAVES)
+        skipped.update(POSTSUBMIT)
     return sorted(skipped)
 
 
-def left_to_the_queue(*, paths: Iterable[str] | None, crates_answer: str, suites_answer: str) -> list[str]:
-    """The jobs of PULL_REQUEST_LEAVES this pull request would have run: what the merge group runs."""
-    in_queue = skipped_jobs(
-        selected=set(GATES), paths=paths, crates_answer=crates_answer, suites_answer=suites_answer,
-        event_name="merge_group",
+def left_to_main_push(*, paths: Iterable[str] | None, crates_answer: str, suites_answer: str) -> list[str]:
+    """The POSTSUBMIT jobs besides the gates this presubmit would have run: what the push to main runs."""
+    on_main = skipped_jobs(
+        selected=set(GATES), paths=paths, crates_answer=crates_answer, suites_answer=suites_answer, event_name="push",
     )
-    return [job for job in PULL_REQUEST_LEAVES if job not in in_queue]
+    return sorted(job for job in POSTSUBMIT - set(GATES) if job not in on_main)
 
 
 def _selector(command: str) -> str:
@@ -447,8 +437,8 @@ def skipped_jobs_main(args: argparse.Namespace) -> int:
             selected = selected_gates(event_name=args.event_name, base=args.base, head=args.head, paths=paths)
             by_path = path_selected_gates(event_name=args.event_name, base=args.base, head=args.head, paths=paths)
         except (OSError, subprocess.CalledProcessError) as error:
-            # Nothing is known about the change: every gate is taken as selected. A pull request
-            # still leaves them to the merge queue, as it leaves Postgres integration.
+            # Nothing is known about the change: every gate is taken as selected. A presubmit
+            # still leaves them to the push to main, as it leaves the other POSTSUBMIT jobs.
             print(f"foundation-ci-scope: git comparison unavailable, every gate is selected: {error}", file=sys.stderr)
             paths, by_path = None, set(GATES)
             selected = by_path - deferred_gates(args.event_name, by_path)
@@ -458,10 +448,10 @@ def skipped_jobs_main(args: argparse.Namespace) -> int:
             event_name=args.event_name,
         )
         if args.event_name == "pull_request":
-            # The gate jobs no longer start on a pull request, so their own warning (`--gate`) is
-            # never printed there: the scope job says what the merge group will run.
+            # The gate jobs do not start on a presubmit, so their own warning (`--gate`) is never
+            # printed there: the scope job says what the push to main will run.
             left = sorted(deferred_gates(args.event_name, by_path))
-            left += left_to_the_queue(paths=paths, crates_answer=crates_answer, suites_answer=suites_answer)
+            left += left_to_main_push(paths=paths, crates_answer=crates_answer, suites_answer=suites_answer)
             for job in left:
                 print(deferral_warning(job))
     print(json.dumps({"affected": args.affected, "skipped_jobs": skipped}, sort_keys=True))
@@ -487,11 +477,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--gate needs --github-env")
     if args.skipped_jobs and (not args.github_output or not args.affected):
         parser.error("--skipped-jobs needs --affected and --github-output")
-    import change_scope
-
-    args.event_name, args.base = change_scope.presubmit(
-        args.event_name, args.base, args.head, os.environ.get("GITHUB_REF", ""), args.repository
-    )
+    ref = os.environ.get("GITHUB_REF", "")
+    event, args.base = change_scope.presubmit(args.event_name, args.base, args.head, ref, args.repository)
+    # A push to main is the postsubmit (root ADR-0661): narrowed by path from the commit it moved main from, like a
+    # presubmit, but it stays a push, so it runs the POSTSUBMIT jobs its paths select instead of leaving them.
+    if not (args.event_name == "push" and ref == change_scope.MAIN_REF):
+        args.event_name = event
     return args
 
 
@@ -527,7 +518,7 @@ def main(argv: list[str] | None = None) -> int:
                 "gate": args.gate,
                 "selected": gate_selected,
                 "selected_gates": sorted(selected),
-                "deferred_to_merge_queue": sorted(deferred),
+                "deferred_to_main_push": sorted(deferred),
                 "fallback_reason": fallback_reason,
             },
             ensure_ascii=False,

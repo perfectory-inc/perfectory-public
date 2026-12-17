@@ -296,6 +296,29 @@
       ]
     }
   },
+  "postsubmit": {
+    "$comment": "What a push to a worker branch (w/**) leaves to the push to main: workflow -> the job ids that run only on a push to main, a manual run and the nightly one, or [\"*\"] for the whole workflow (its `push:` then names main only). A worker branch runs the fast checks: fmt, lint, the changed crates' unit tests, the guards (root ADR-0661 addendum 2026-12-18, 사장 12-18 CI 속도). The one list; scripts/ci/foundation_ci_scope.py reads it, and `check` keeps it true to the workflows.",
+    "foundation-ci.yml": [
+      "boundary-slice",
+      "compose-smoke",
+      "static-release-toolchain-windows",
+      "dagster-aws",
+      "postgres-integration",
+      "aws-images"
+    ],
+    "foundation-release-build.yml": [
+      "*"
+    ],
+    "gongzzang-db-migrations.yml": [
+      "*"
+    ],
+    "gongzzang-walking-skeleton.yml": [
+      "*"
+    ],
+    "gongzzang-sqlx-prepare.yml": [
+      "*"
+    ]
+  },
   "crates": {
     "$comment": "Which crates of a Cargo workspace a pull request verifies (root ADR-0269). `cargo xtask verify|integration <area> --affected` asks `change_scope.py crates --workspace <dir>`. A changed path selects the member whose directory holds it, then every member whose Rust sources name it (or a directory above it) in quotes, then every member that depends on those (nextest's rdeps()). A pull request and the merge queue narrow (root ADR-0313): a push to main the queue did not pass, the nightly run and a manual run verify every crate. A path matching `run_all` (from the repository root) or `run_all_in_workspace` (from the workspace directory), Rust outside every member, the selector or this file verifies every crate.",
     "run_all": [

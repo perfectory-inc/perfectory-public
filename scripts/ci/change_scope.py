@@ -93,6 +93,12 @@ def load_contract(root: Path = ROOT) -> dict:
     return expand_references(json.loads((root / CONTRACT).read_text(encoding="utf-8")))
 
 
+def postsubmit_jobs(contract: dict, workflow: str) -> frozenset[str]:
+    """The jobs of `workflow` a worker-branch push leaves to the push to main (`{"*"}`: the whole workflow); the
+    contract's `postsubmit` list (root ADR-0661 addendum 2026-12-18, owner: a worker branch runs the fast checks)."""
+    return frozenset(contract.get("postsubmit", {}).get(workflow, []))
+
+
 def expand_references(contract: dict) -> dict:
     """A `paths` item `@<name>` stands for every path of the workflow or guard `<name>`, so
     two entries that read the same tree write it once. One level: the named entry lists paths."""
@@ -285,6 +291,33 @@ def _triggers_pull_request(text: str) -> bool:
     return re.search(r"^  pull_request:\s*$", text, re.MULTILINE) is not None
 
 
+def _push_branches(text: str) -> list[str] | None:
+    """The branches a workflow's `push:` trigger names; None without one, `["**"]` when it names none (every branch)."""
+    on_block = text.split("\njobs:\n", 1)[0]
+    if not re.search(r"^  push:", on_block, re.MULTILINE):
+        return None
+    listed = re.search(r"^  push:\s*\n    branches: \[([^\]]*)\]", on_block, re.MULTILINE)
+    return [b.strip().strip("'\"") for b in listed.group(1).split(",") if b.strip()] if listed else ["**"]
+
+
+def check_postsubmit(workflow: str, text: str, jobs: frozenset[str]) -> list[str]:
+    """A workflow listed whole in `postsubmit` runs on a push to main only; any other that runs on push runs on a
+    worker branch too (its presubmit), and its listed jobs are jobs it has."""
+    branches = _push_branches(text)
+    if jobs == {"*"}:
+        if branches != ["main"]:
+            return [f"{workflow}: listed whole in postsubmit, so its `push:` runs on `branches: [main]` only"]
+        return []
+    errors = []
+    if branches is not None and not {"w/**", "**"} & set(branches):
+        errors.append(f"{workflow}: runs on push but not on `w/**`; a workflow only main runs is listed `[\"*\"]` in postsubmit")
+    have = _jobs(text)
+    for job in sorted(jobs):
+        if job not in have:
+            errors.append(f"{workflow}: postsubmit names `{job}`, which is no job of the workflow" + (" (`*` stands alone)" if job == "*" else ""))
+    return errors
+
+
 def check_workflow(workflow: str, text: str) -> list[str]:
     errors = []
     on_block = text.split("\njobs:\n", 1)[0]
@@ -357,6 +390,14 @@ def check(root: Path = ROOT, tracked: Iterable[str] | None = None) -> list[str]:
         for path in paths:
             if path not in tracked and path not in tracked_dirs:
                 errors.append(f"crates.reads.{member}: `{path}` names no file or directory of the checkout (stale)")
+    postsubmit = contract.get("postsubmit", {})
+    for workflow, jobs in sorted(postsubmit.items()):
+        if workflow.startswith("$"):
+            continue
+        if workflow not in scoped:
+            errors.append(f"{workflow}: listed in postsubmit but no scoped workflow")
+        if not isinstance(jobs, list) or not jobs or len(jobs) != len(set(jobs)):
+            errors.append(f"{workflow}: postsubmit lists a non-empty, duplicate-free list of job ids or [\"*\"]")
     for name in sorted(set(scoped) | set(unscoped)):
         if not (root / WORKFLOWS / name).is_file():
             errors.append(f"{name}: listed in {CONTRACT} but no such workflow")
@@ -378,6 +419,7 @@ def check(root: Path = ROOT, tracked: Iterable[str] | None = None) -> list[str]:
             continue
         text = (root / WORKFLOWS / workflow).read_text(encoding="utf-8")
         errors += check_workflow(workflow, text)
+        errors += check_postsubmit(workflow, text, postsubmit_jobs(contract, workflow))
         if XTASK_RUN.search(text):
             for required in XTASK_INPUTS:
                 if required not in globs:

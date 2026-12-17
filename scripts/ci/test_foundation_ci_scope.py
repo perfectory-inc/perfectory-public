@@ -97,7 +97,7 @@ class FoundationCiScopeTest(unittest.TestCase):
             set(scope.GATES),
         )
 
-    def test_a_pull_request_leaves_the_boundary_slice_to_the_merge_queue(self) -> None:
+    def test_a_presubmit_leaves_the_boundary_slice_to_main_push(self) -> None:
         boundary = ["scripts/tiles/boundary-slice-proof.sh"]
         for event_name in ("merge_group", "push"):
             with self.subTest(event_name=event_name):
@@ -109,23 +109,25 @@ class FoundationCiScopeTest(unittest.TestCase):
             "boundary-slice",
             scope.selected_gates(event_name="pull_request", base="a" * 40, head="b" * 40, paths=boundary),
         )
-        # Root ADR-0580 (amended): a pull request leaves every gate to the merge queue, even when a
-        # lock change selects them all; the merge group still runs them all.
+        # Root ADR-0661 addendum 2026-12-18: a presubmit leaves every gate to the push to main (all are in
+        # change-scope.json postsubmit), even when a lock change selects them all; a push to main runs them all.
         self.assertEqual(
             scope.selected_gates(event_name="pull_request", base="a" * 40, head="b" * 40, paths=["Cargo.lock"]),
             set(),
         )
         self.assertEqual(
-            scope.selected_gates(event_name="merge_group", base="a" * 40, head="b" * 40, paths=["Cargo.lock"]),
+            scope.selected_gates(event_name="push", base="a" * 40, head="b" * 40, paths=["Cargo.lock"]),
             set(scope.GATES),
         )
 
-    def test_a_pull_request_leaves_every_gate_to_the_merge_queue(self) -> None:
+    def test_a_presubmit_leaves_every_postsubmit_gate_to_main_push(self) -> None:
+        self.assertLessEqual(set(scope.GATES), scope.POSTSUBMIT)
         self.assertEqual(
             scope.deferred_gates("pull_request", {"boundary-slice", "dagster-aws"}),
             {"boundary-slice", "dagster-aws"},
         )
-        self.assertEqual(scope.deferred_gates("merge_group", set(scope.GATES)), set())
+        for event in ("push", "merge_group"):
+            self.assertEqual(scope.deferred_gates(event, set(scope.GATES)), set())
 
     def run_selector(self, event_name: str, paths: set[str]) -> tuple[str, str]:
         with tempfile.TemporaryDirectory() as temporary:
@@ -138,21 +140,21 @@ class FoundationCiScopeTest(unittest.TestCase):
                 ])
             return out.getvalue(), github_env.read_text(encoding="utf-8")
 
-    def test_a_deferred_slice_warns_on_the_pull_request_and_only_then(self) -> None:
+    def test_a_deferred_slice_warns_on_the_presubmit_and_only_then(self) -> None:
         boundary = {"scripts/tiles/boundary-slice-proof.sh"}
         out, env = self.run_selector("pull_request", boundary)
-        self.assertIn("::warning title=boundary-slice deferred to the merge queue::", out)
+        self.assertIn("::warning title=boundary-slice deferred to main push::", out)
         self.assertIn("FOUNDATION_CI_GATE_SELECTED=false", env)
-        self.assertIn('"deferred_to_merge_queue": ["boundary-slice"]', out)
+        self.assertIn('"deferred_to_main_push": ["boundary-slice"]', out)
 
-        out, env = self.run_selector("merge_group", boundary)
+        out, env = self.run_selector("push", boundary)
         self.assertNotIn("::warning", out)
         self.assertIn("FOUNDATION_CI_GATE_SELECTED=true", env)
 
         # Inputs unaffected: nothing was deferred, so there is nothing to warn about.
         out, env = self.run_selector("pull_request", {"products/gongzzang/README.md"})
         self.assertNotIn("::warning", out)
-        self.assertIn('"deferred_to_merge_queue": []', out)
+        self.assertIn('"deferred_to_main_push": []', out)
 
     def test_jobs_with_no_work_are_skipped_before_they_take_a_runner(self) -> None:
         """Root ADR-0324, from #907: one crate in foundation-outbox. The unselected gates, the
@@ -164,8 +166,8 @@ class FoundationCiScopeTest(unittest.TestCase):
             paths=[crate],
             crates_answer="some\t1 crate(s) changed\nchanged\tfoundation-outbox\naffected\tfoundation-outbox\n",
             suites_answer="some\tno suite reads it\n", event_name="pull_request")
-        # A pull request keeps the Rust job and leaves the rest to the merge queue (root ADR-0580):
-        # every gate, the Postgres integration job and the release dry run.
+        # A presubmit keeps the Rust job and leaves the postsubmit jobs to the push to main (root ADR-0661):
+        # every gate, the Postgres integration job and the AWS images; the release dry run is by hand only.
         self.assertEqual(
             skipped,
             ["aws-images", "boundary-slice", "compose-smoke", "dagster-aws",
@@ -173,18 +175,18 @@ class FoundationCiScopeTest(unittest.TestCase):
              "supply-chain"],
         )
         self.assertNotIn("rust-quality", skipped)
-        # The merge group runs what the same change reaches: the boundary slice and Postgres integration.
-        in_queue = scope.skipped_jobs(
-            selected=scope.selected_gates(event_name="merge_group", base="a" * 40, head="b" * 40, paths=[crate]),
+        # The push to main runs what the same change reaches: the boundary slice and Postgres integration.
+        on_main = scope.skipped_jobs(
+            selected=scope.selected_gates(event_name="push", base="a" * 40, head="b" * 40, paths=[crate]),
             paths=[crate],
             crates_answer="some\t1 crate(s) changed\nchanged\tfoundation-outbox\naffected\tfoundation-outbox\n",
-            suites_answer="some\tno suite reads it\n", event_name="merge_group",
+            suites_answer="some\tno suite reads it\n", event_name="push",
         )
-        self.assertNotIn("boundary-slice", in_queue)
-        self.assertNotIn("postgres-integration", in_queue)
-        # And the pull request is told which jobs it left there.
+        self.assertNotIn("boundary-slice", on_main)
+        self.assertNotIn("postgres-integration", on_main)
+        # And the presubmit is told which jobs it left there.
         self.assertEqual(
-            scope.left_to_the_queue(
+            scope.left_to_main_push(
                 paths=[crate],
                 crates_answer="some\t1 crate(s) changed\nchanged\tfoundation-outbox\naffected\tfoundation-outbox\n",
                 suites_answer="some\tno suite reads it\n",
@@ -192,17 +194,12 @@ class FoundationCiScopeTest(unittest.TestCase):
             ["postgres-integration"],
         )
         self.assertEqual(
-            scope.left_to_the_queue(paths=["platforms/foundation-platform/README.md"],
+            scope.left_to_main_push(paths=["platforms/foundation-platform/README.md"],
                                     crates_answer="some\t0 crate(s) changed\n", suites_answer="some\tnone\n"),
             [],
         )
-        queued = scope.skipped_jobs(
-            selected=selected, paths=[crate],
-            crates_answer="some\t1 crate(s) changed\nchanged\tfoundation-outbox\naffected\tfoundation-outbox\n",
-            suites_answer="some\tno suite reads it\n", event_name="merge_group",
-        )
-        # Root ADR-0580 revision 2026-11-25: the merge group no longer runs the release dry run.
-        self.assertIn("release-image", queued)
+        # Root ADR-0580 revision 2026-11-25: only a run by hand runs the release dry run.
+        self.assertIn("release-image", on_main)
         # A document: no crate, so neither Rust job runs.
         doc = scope.skipped_jobs(
             selected=set(), paths=["platforms/foundation-platform/README.md"],
@@ -237,14 +234,14 @@ class FoundationCiScopeTest(unittest.TestCase):
                     event_name="merge_group",
                 )
                 # The merge group runs no release dry run and no AWS images check run, whatever the crate answer
-                # (root ADR-0580 revision 2026-11-25; the AWS images' check run is a pull request's).
+                # (root ADR-0580 revision 2026-11-25; the AWS images' check run is main's).
                 self.assertEqual(skipped, [scope.AWS_IMAGES_JOB, scope.RELEASE_JOB])
-                # On a pull request the same answer still leaves Postgres integration to the queue; x/y.md reaches
-                # no AWS image.
+                # A presubmit with the same answer still leaves every postsubmit job, Postgres integration
+                # included, to the push to main.
                 self.assertEqual(
                     scope.skipped_jobs(selected=set(scope.GATES), paths=["x/y.md"], crates_answer=crates,
                                        suites_answer=suites, event_name="pull_request"),
-                    [scope.AWS_IMAGES_JOB, "postgres-integration", scope.RELEASE_JOB],
+                    sorted(scope.POSTSUBMIT | {scope.RELEASE_JOB}),
                 )
         # Unknown paths (no comparison): supply-chain runs.
         self.assertNotIn(
@@ -272,9 +269,9 @@ class FoundationCiScopeTest(unittest.TestCase):
                             "--github-output", str(output)])
             self.assertEqual(output.read_text(encoding="utf-8"), "skipped=[]\n")
 
-    def test_the_scope_job_tells_a_pull_request_what_it_left_to_the_merge_queue(self) -> None:
-        """Root ADR-0580: the gate jobs do not start on a pull request, so their own warning never
-        prints there. The scope job names every job the merge group will run for this change."""
+    def test_the_scope_job_tells_a_presubmit_what_it_left_to_main_push(self) -> None:
+        """Root ADR-0661: the gate jobs do not start on a presubmit, so their own warning never
+        prints there. The scope job names every job the push to main will run for this change."""
         crate = "platforms/foundation-platform/crates/foundation-outbox/src/lib.rs"
         answer = "some\t1 crate(s) changed\nchanged\tfoundation-outbox\naffected\tfoundation-outbox\n"
 
@@ -292,11 +289,11 @@ class FoundationCiScopeTest(unittest.TestCase):
         out, skipped = run("pull_request", {crate})
         for job in ("boundary-slice", "postgres-integration"):
             with self.subTest(job=job):
-                self.assertIn(f"::warning title={job} deferred to the merge queue::", out)
+                self.assertIn(f"::warning title={job} deferred to main push::", out)
                 self.assertIn(job, skipped)
         self.assertNotIn("rust-quality", skipped)
         self.assertNotIn("title=dagster-aws", out, "a gate the change does not reach is not announced")
-        # Root ADR-0580 revision 2026-11-25: the merge group runs no release dry run, so none is announced.
+        # Root ADR-0580 revision 2026-11-25: main runs no release dry run, so none is announced.
         self.assertNotIn("title=release-image", out)
 
         out, skipped = run("merge_group", {crate})
@@ -304,14 +301,47 @@ class FoundationCiScopeTest(unittest.TestCase):
         self.assertNotIn("boundary-slice", skipped)
         self.assertNotIn("postgres-integration", skipped)
 
-        # No comparison: every gate counts as selected, and a pull request still leaves them all.
+        # No comparison: every gate counts as selected, and a presubmit still leaves them all.
         out, skipped = run("pull_request", None, failing=True)
         for gate in scope.GATES:
             with self.subTest(gate=gate):
                 self.assertIn(gate, skipped)
-                self.assertIn(f"::warning title={gate} deferred to the merge queue::", out)
+                self.assertIn(f"::warning title={gate} deferred to main push::", out)
         out, skipped = run("merge_group", None, failing=True)
         self.assertEqual([gate for gate in scope.GATES if gate in skipped], [])
+
+    def test_a_main_push_runs_the_postsubmit_jobs_its_paths_select_and_a_worker_branch_skips_them(self) -> None:
+        """Root ADR-0661 addendum 2026-12-18. Before it, a push to main was read as a pull request like a worker
+        branch's, so with the merge queue gone the gates and Postgres integration ran on no push at all."""
+        crate = "platforms/foundation-platform/crates/foundation-outbox/src/lib.rs"
+        answer = "some\t1 crate(s) changed\nchanged\tfoundation-outbox\naffected\tfoundation-outbox\n"
+        merge_base = mock.Mock(stdout="c" * 40 + "\n")
+
+        def run(ref: str) -> tuple[str, list[str]]:
+            with tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary) / "out"
+                with mock.patch.dict("os.environ", {"GITHUB_REF": ref}), \
+                        mock.patch.object(scope.change_scope.subprocess, "run", return_value=merge_base), \
+                        mock.patch.object(scope, "git_changed_paths", return_value={crate}), \
+                        mock.patch.object(scope, "_selector", return_value=answer), \
+                        redirect_stdout(io.StringIO()) as out:
+                    scope.main(["--skipped-jobs", "--affected", "true", "--event-name", "push",
+                                "--base", "a" * 40, "--head", "b" * 40, "--github-output", str(output)])
+                return out.getvalue(), json.loads(output.read_text(encoding="utf-8").removeprefix("skipped="))
+
+        out, skipped = run("refs/heads/main")
+        self.assertNotIn("::warning", out)
+        for job in ("boundary-slice", "postgres-integration", "rust-quality"):
+            self.assertNotIn(job, skipped)
+        self.assertIn("dagster-aws", skipped, "a gate the change does not reach is still skipped on main")
+        self.assertIn(scope.AWS_IMAGES_JOB, skipped, "the change reaches no AWS image")
+
+        out, skipped = run("refs/heads/w/topic")
+        for job in scope.POSTSUBMIT:
+            with self.subTest(job=job):
+                self.assertIn(job, skipped)
+        self.assertNotIn("rust-quality", skipped)
+        self.assertIn("::warning title=postgres-integration deferred to main push::", out)
 
     def test_removing_a_required_route_is_detected(self) -> None:
         mutations = (
@@ -473,14 +503,16 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, work)
 
-    def test_the_aws_images_run_on_a_pull_request_that_reaches_them_and_never_in_the_queue(self) -> None:
+    def test_the_aws_images_run_on_a_main_push_that_reaches_them_and_never_on_a_presubmit(self) -> None:
         maintenance = "platforms/foundation-platform/orchestration/dagster/Dockerfile.maintenance"
         document = "platforms/foundation-platform/README.md"
-        self.assertTrue(scope.aws_images_selected("pull_request", [maintenance]))
-        self.assertTrue(scope.aws_images_selected("pull_request", ["scripts/deploy/aws-images-build.py"]))
+        self.assertTrue(scope.aws_images_selected("push", [maintenance]))
+        self.assertTrue(scope.aws_images_selected("push", ["scripts/deploy/aws-images-build.py"]))
         self.assertTrue(scope.aws_images_selected("workflow_dispatch", None))
-        self.assertFalse(scope.aws_images_selected("pull_request", [document]))
-        for event in ("merge_group", "push", "schedule"):
+        self.assertFalse(scope.aws_images_selected("push", [document]))
+        self.assertIn(scope.AWS_IMAGES_JOB, scope.skipped_jobs(
+            selected=set(), paths=[maintenance], crates_answer="", suites_answer="", event_name="pull_request"))
+        for event in ("merge_group", "schedule"):
             with self.subTest(event=event):
                 self.assertFalse(scope.aws_images_selected(event, [maintenance]))
 

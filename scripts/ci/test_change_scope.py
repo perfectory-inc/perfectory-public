@@ -421,6 +421,43 @@ class CheckTest(unittest.TestCase):
         self.assertRejected(fixture, "owned glob `gone/**` names no tracked file")
 
 
+class PostsubmitTest(unittest.TestCase):
+    """Root ADR-0661 addendum 2026-12-18: one list says which jobs only a push to main runs."""
+
+    def fixture(self, branches: str, jobs: list[str] | None) -> Fixture:
+        fixture = Fixture(self)
+        text = fixture.files[".github/workflows/example-ci.yml"]
+        fixture.workflow(text.replace("  merge_group:\n", f"  merge_group:\n  push:\n    branches: {branches}\n"))
+        if jobs is not None:
+            fixture.contract["postsubmit"] = {"$comment": "c", "example-ci.yml": jobs}
+        return fixture
+
+    def test_the_accessor_reads_the_list(self) -> None:
+        contract = {"postsubmit": {"a.yml": ["x", "y"]}}
+        self.assertEqual(cs.postsubmit_jobs(contract, "a.yml"), {"x", "y"})
+        self.assertEqual(cs.postsubmit_jobs(contract, "b.yml"), frozenset())
+        self.assertEqual(cs.postsubmit_jobs({}, "a.yml"), frozenset())
+
+    def test_listed_jobs_of_a_worker_branch_workflow_pass(self) -> None:
+        self.assertEqual(self.fixture('["w/**", main]', ["build"]).errors(), [])
+
+    def test_a_whole_workflow_runs_on_main_only(self) -> None:
+        self.assertEqual(self.fixture("[main]", ["*"]).errors(), [])
+        self.assertTrue(any("listed whole in postsubmit" in e for e in self.fixture('["w/**", main]', ["*"]).errors()))
+
+    def test_a_push_workflow_not_listed_whole_keeps_worker_branches(self) -> None:
+        errors = self.fixture("[main]", None).errors()
+        self.assertTrue(any("runs on push but not on `w/**`" in e for e in errors), errors)
+
+    def test_an_unknown_job_or_workflow_is_refused(self) -> None:
+        errors = self.fixture('["w/**", main]', ["gone", "*"]).errors()
+        self.assertTrue(any("names `gone`, which is no job" in e for e in errors), errors)
+        self.assertTrue(any("`*` stands alone" in e for e in errors), errors)
+        fixture = self.fixture('["w/**", main]', ["build"])
+        fixture.contract["postsubmit"]["guard.yml"] = ["guard"]
+        self.assertTrue(any("guard.yml: listed in postsubmit but no scoped workflow" in e for e in fixture.errors()))
+
+
 class ReadScanTest(unittest.TestCase):
     """A file an area's sources read outside the area must be an input (the #456 review)."""
 
