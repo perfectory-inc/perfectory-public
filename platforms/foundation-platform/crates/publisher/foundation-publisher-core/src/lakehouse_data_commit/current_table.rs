@@ -176,6 +176,7 @@ impl LakehouseDataCommitter {
         }
         keeper.compute(computed, &pins, &today).await?;
         let table = self.load(name).await?;
+        record_rows_head(name.as_str(), table.metadata());
         let transaction = Transaction::new(&table);
         transaction
             .update_table_properties()
@@ -232,6 +233,7 @@ impl LakehouseDataCommitter {
         let only = (rows_of(after) && !appended.is_empty()).then_some(appended);
         keeper.follow(parent, current, head, only).await?;
         let table = self.load(name).await?;
+        record_rows_head(name.as_str(), table.metadata());
         // A current table of no row may hold no snapshot: readers then read the rule (no pin).
         let left = table.metadata().current_snapshot_id();
         let transaction = Transaction::new(&table);
@@ -253,6 +255,31 @@ impl LakehouseDataCommitter {
 
 /// Whether a table holds the same rows at snapshot `from` as at its ancestor `to`: every snapshot
 /// after `to` up to `from` only rewrote files (`replace`, the compaction R2 and Spark run).
+/// Records for `name`'s Dagster materialization the newest snapshot that changed its rows, its
+/// data version on the table asset model (`commit_line::SNAPSHOT_ID`). The batch wrote through
+/// DuckDB, not the committer's append; a batch that found its answer held wrote nothing, so the
+/// head, and with it the version, stays. A compaction since (`replace`) changes no row and is
+/// passed over.
+fn record_rows_head(name: &str, metadata: &TableMetadata) {
+    let mut at = metadata.current_snapshot();
+    while let Some(snapshot) =
+        at.filter(|snapshot| snapshot.summary().operation == Operation::Replace)
+    {
+        at = snapshot
+            .parent_snapshot_id()
+            .and_then(|parent| metadata.snapshot_by_id(parent));
+    }
+    if let Some(head) = at {
+        crate::pipes::record(
+            name,
+            [(
+                super::commit_line::SNAPSHOT_ID.to_owned(),
+                serde_json::json!(head.snapshot_id().to_string()),
+            )],
+        );
+    }
+}
+
 fn same_rows(metadata: &TableMetadata, from: i64, to: i64) -> bool {
     let mut at = from;
     while at != to {
