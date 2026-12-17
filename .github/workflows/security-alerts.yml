@@ -43,6 +43,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
+            platforms/foundation-platform/orchestration/dags/redact.py
             scripts/ci/security_alerts.py
             scripts/ci/ci_alert.py
           sparse-checkout-cone-mode: false

@@ -27,7 +27,6 @@ When GitHub cannot be read the job fails without a count: no verdict, and the on
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import sys
@@ -35,10 +34,10 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-# The CI alarm's GitHub reader (a server error is asked again), beside this file.
-_spec = importlib.util.spec_from_file_location("ci_alert", Path(__file__).with_name("ci_alert.py"))
-ci_alert = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(ci_alert)
+# The CI alarm's GitHub reader (a server error is asked again), beside this file. A plain import, so
+# test_workflow_sparse_checkouts.py follows it to ci_alert.py and its redact.py.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ci_alert  # noqa: E402
 
 COUNT_TITLE = "security-alert-count"
 ITEM_TITLE = "security-alert"
