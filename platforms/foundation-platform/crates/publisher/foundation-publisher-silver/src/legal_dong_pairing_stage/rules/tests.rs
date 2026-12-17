@@ -1,0 +1,109 @@
+//! Each rule against the Python rules' recorded answers (`../golden/*.jsonl`, SSOT 25).
+
+use std::collections::BTreeSet;
+
+use anyhow::{bail, Context};
+use serde_json::Value;
+
+use super::sigungu_crosswalk;
+use crate::legal_dong_code_change_stage::read_pairs_in_force;
+
+/// The recorded cases of one function, one JSON object per line.
+fn cases(jsonl: &str) -> anyhow::Result<Vec<Value>> {
+    jsonl
+        .lines()
+        .map(|line| serde_json::from_str(line).context("a golden case is not JSON"))
+        .collect()
+}
+
+/// The recorder's typed forms as plain JSON: a tuple and a set are arrays (a set already sorted), a
+/// PNU kept as its code and lot is the one string.
+fn plain(value: &Value) -> Value {
+    match value {
+        Value::Object(map) if map.len() == 1 && map.contains_key("$pnu") => Value::String(
+            map["$pnu"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect(),
+        ),
+        Value::Object(map) => match (map.get("$tuple").or_else(|| map.get("$set")), map.len()) {
+            (Some(items), 1) => plain(items),
+            _ => Value::Object(
+                map.iter()
+                    .map(|(key, item)| (key.clone(), plain(item)))
+                    .collect(),
+            ),
+        },
+        Value::Array(items) => Value::Array(items.iter().map(plain).collect()),
+        other => other.clone(),
+    }
+}
+
+/// The positional arguments of a case.
+fn args(case: &Value) -> anyhow::Result<Vec<Value>> {
+    match plain(&case["args"]) {
+        Value::Array(items) => Ok(items),
+        other => bail!("case {} has no argument list: {other}", case["case"]),
+    }
+}
+
+/// A cell as the change table's text column holds it: absent and null are NULL.
+fn text(row: &Value, name: &str) -> Option<String> {
+    match row.get(name) {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) => Some(value.clone()),
+        Some(other) => Some(other.to_string()),
+    }
+}
+
+/// The change table rows of a case, as `code_changes` in a fresh connection.
+fn change_table(rows: &Value) -> anyhow::Result<duckdb::Connection> {
+    let connection = duckdb::Connection::open_in_memory()?;
+    connection.execute_batch(
+        "CREATE TABLE code_changes (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, \
+         level VARCHAR, effective_date VARCHAR, source VARCHAR)",
+    )?;
+    let mut insert = connection.prepare("INSERT INTO code_changes VALUES (?, ?, ?, ?, ?, ?)")?;
+    for row in rows.as_array().context("the change rows are not a list")? {
+        insert.execute(duckdb::params![
+            text(row, "kind"),
+            text(row, "old_code"),
+            text(row, "new_code"),
+            text(row, "level"),
+            text(row, "effective_date"),
+            text(row, "source"),
+        ])?;
+    }
+    drop(insert);
+    Ok(connection)
+}
+
+#[test]
+fn the_sigungu_crosswalk_answers_what_the_python_rules_answered() -> anyhow::Result<()> {
+    let cases = cases(include_str!("../golden/sigungu_crosswalk_view.jsonl"))?;
+    assert!(!cases.is_empty());
+    for case in &cases {
+        let [rows, cadastral] = &args(case)?[..] else {
+            bail!("case {} does not take (rows, cadastral)", case["case"]);
+        };
+        let connection = change_table(rows)?;
+        let pairs = read_pairs_in_force(&connection, "code_changes", "true")?;
+        let cadastral: BTreeSet<&str> = cadastral
+            .as_array()
+            .context("the cadastral 시도 are not a list")?
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        let (crosswalk, review) = sigungu_crosswalk(&pairs, &cadastral);
+        assert_eq!(
+            serde_json::json!([crosswalk, review]),
+            plain(&case["output"]),
+            "case {} ({})",
+            case["case"],
+            case["test"]
+        );
+    }
+    Ok(())
+}
