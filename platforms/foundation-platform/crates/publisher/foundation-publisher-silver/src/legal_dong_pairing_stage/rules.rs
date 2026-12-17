@@ -12,11 +12,13 @@ use serde::Serialize;
 use crate::legal_dong_code_change_stage::PairInForce;
 
 mod pair_changes;
+mod plan;
 pub use pair_changes::{
     code_level, pair_changes, Against, Contradicted, DecidedPair, Evidence, JibunEvidence, Land,
     OffWindowMove, OfficialLink, Pair, PairingInputs, PairingResult, ReviewItem,
     StewardContradiction, TableRow,
 };
+pub use plan::{plan_derivation, Plan, PlanCounts, PlanInputs, PlanReview, SupersededPair};
 
 /// A merged 시도 the crosswalk carries back: every 시군구 under `new_code` maps onto `old_codes`.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]

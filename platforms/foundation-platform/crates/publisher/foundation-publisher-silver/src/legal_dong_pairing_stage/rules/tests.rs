@@ -6,9 +6,10 @@ use anyhow::{bail, Context};
 use serde_json::Value;
 
 use super::{
-    pair_changes, sigungu_crosswalk, DecidedPair, Evidence, JibunEvidence, OfficialLink,
-    PairingInputs, TableRow,
+    pair_changes, plan_derivation, sigungu_crosswalk, DecidedPair, Evidence, JibunEvidence,
+    OfficialLink, PairingInputs, PlanInputs, TableRow,
 };
+use crate::legal_dong_code_change_stage::ChangeRow;
 use crate::{
     code_go_kr_legal_dong_contract::CONTRACT_JSON,
     legal_dong_code_change_stage::read_pairs_in_force,
@@ -26,6 +27,15 @@ fn cases(jsonl: &str) -> anyhow::Result<Vec<Value>> {
 /// PNU kept as its code and lot is the one string.
 fn plain(value: &Value) -> Value {
     match value {
+        Value::Object(map) if map.len() == 1 && map.contains_key("$datetime") => {
+            let text = map["$datetime"].as_str().unwrap_or_default();
+            chrono::DateTime::parse_from_rfc3339(text).map_or_else(
+                |_| Value::String(text.to_owned()),
+                |time| {
+                    serde_json::to_value(time.with_timezone(&chrono::Utc)).unwrap_or(Value::Null)
+                },
+            )
+        }
         Value::Object(map) if map.len() == 1 && map.contains_key("$pnu") => Value::String(
             map["$pnu"]
                 .as_array()
@@ -202,6 +212,86 @@ fn the_pairing_answers_what_the_python_rules_answered() -> anyhow::Result<()> {
                     .map_or(Value::Null, |key| expected[key.as_str()].clone()),
             ));
         }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {} cases differ:\n{}",
+        wrong.len(),
+        cases.len(),
+        wrong.join("\n")
+    );
+    Ok(())
+}
+
+/// The fields of `got` and `expected` that differ, with the first one's two values.
+fn difference(case: &Value, got: &Value, expected: &Value) -> Option<String> {
+    if got == expected {
+        return None;
+    }
+    let fields: Vec<&String> = expected
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(key, value)| got.get(key.as_str()) != Some(value))
+        .map(|(key, _)| key)
+        .collect();
+    Some(format!(
+        "{} ({}): {fields:?}\n  got      {}\n  expected {}",
+        case["case"],
+        case["test"],
+        fields
+            .first()
+            .map_or(Value::Null, |key| got[key.as_str()].clone()),
+        fields
+            .first()
+            .map_or(Value::Null, |key| expected[key.as_str()].clone()),
+    ))
+}
+
+#[test]
+fn the_plan_answers_what_the_python_rules_answered() -> anyhow::Result<()> {
+    let source_contract: Value = serde_json::from_str(CONTRACT_JSON)?;
+    let cases = cases(include_str!("../golden/plan_derivation.jsonl"))?;
+    assert!(!cases.is_empty());
+    let mut wrong = Vec::new();
+    for case in &cases {
+        let rows: Vec<TableRow> = serde_json::from_value(argument(case, 0, "rows")?)?;
+        let recorded: Vec<ChangeRow> = serde_json::from_value(argument(case, 1, "recorded")?)?;
+        let contract = match argument(case, 2, "contract")? {
+            given if given.get("$contract").is_some() => source_contract.clone(),
+            given => given,
+        };
+        let pairing = &contract["pairing"];
+        let cadastral: Vec<String> = serde_json::from_value(argument(case, 3, "cadastral")?)?;
+        let cadastral: BTreeSet<&str> = cadastral.iter().map(String::as_str).collect();
+        let run_id: String = serde_json::from_value(argument(case, 4, "derivation_run_id")?)?;
+        let now = serde_json::from_value(argument(case, 5, "now")?)?;
+        let jibun = evidence(&argument(case, 6, "jibun")?)?;
+        let official_links: Option<Vec<OfficialLink>> =
+            serde_json::from_value(argument(case, 7, "official_links")?)?;
+        let inputs = PlanInputs {
+            rows: &rows,
+            recorded: &recorded,
+            min_share: pairing["jibun_overlap_min_share"]
+                .as_f64()
+                .context("no min_share")?,
+            land_tolerance: (
+                pairing["land_match"]["area_relative_tolerance"]
+                    .as_f64()
+                    .context("no tolerance")?,
+                pairing["land_match"]["area_absolute_tolerance_m2"]
+                    .as_f64()
+                    .context("no tolerance")?,
+            ),
+            cadastral: &cadastral,
+            derivation_run_id: &run_id,
+            now,
+            jibun: &jibun,
+            official_links: official_links.as_deref(),
+        };
+        let connection = duckdb::Connection::open_in_memory()?;
+        let got = serde_json::to_value(plan_derivation(&connection, &inputs)?)?;
+        wrong.extend(difference(case, &got, &plain(&case["output"])));
     }
     assert!(
         wrong.is_empty(),

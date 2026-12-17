@@ -13,6 +13,8 @@ use anyhow::Context as _;
 use chrono::{Duration, NaiveDate};
 use serde::{Deserialize, Serialize};
 
+use crate::legal_dong_code_change_stage::STEWARD_SOURCE;
+
 /// A parcel as the 지번 step compares it across editions: (지목, area in m²).
 pub type Land = (String, f64);
 
@@ -26,7 +28,6 @@ const ABOLISHED: &str = "폐지";
 const DERIVED_SOURCES: [&str; 2] = ["derived:parcel-jibun:", "derived:code-go-kr:date+name:"];
 /// The sources the parcel lineage reads a 동 pair from (root ADR-0645 §3·§4).
 const LINEAGE_PAIR_SOURCES: [&str; 2] = ["official:", "derived:code-go-kr:"];
-const STEWARD_SOURCE: &str = "steward:";
 const OFFICIAL_HISTORY_MISSING: &str =
     "the official parcel-number history (필지고유번호변동연혁), not collected";
 

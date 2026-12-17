@@ -4,6 +4,11 @@
 //! table runs these texts, so the rule of which pairs are in force and which codes a renumbering
 //! translates is written once on this side.
 
+use std::collections::BTreeSet;
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+
 /// The version of the rows this module shapes (root ADR-0653).
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
@@ -79,6 +84,67 @@ pub fn code_current_compute() -> String {
         pair_rows_sql("{silver.legal_dong_code_change}", "code_current_pair_rows"),
         CODE_CURRENT_SQL.replace("{pairs}", "code_current_pair_rows")
     )
+}
+
+/// The kind of a row that records a pair.
+pub const PAIR: &str = "pair";
+/// The kind of a row that withdraws a recorded pair (root ADR-0329 §1).
+pub const SUPERSESSION: &str = "supersession";
+/// The source prefix of a person's pair: no supersession withdraws it.
+pub const STEWARD_SOURCE: &str = "steward:";
+
+/// A row of `silver.legal_dong_code_change` (root ADR-0145): blank codes and fields are null.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ChangeRow {
+    /// `kind|source|old|new`: a row is recorded once by it.
+    pub change_key: String,
+    /// [`PAIR`] or [`SUPERSESSION`].
+    pub kind: String,
+    /// The code before.
+    pub old_code: Option<String>,
+    /// The code after.
+    pub new_code: Option<String>,
+    /// The old code's level.
+    pub level: Option<String>,
+    /// The day the change took effect, `YYYYMMDD`.
+    pub effective_date: Option<String>,
+    /// Its evidence.
+    pub source: String,
+    /// Which rule recorded it.
+    pub rule_verdict: Option<String>,
+    /// What the rule saw.
+    pub detail: Option<String>,
+    /// The run that recorded it.
+    pub derivation_run_id: String,
+    /// When it was recorded.
+    pub recorded_at_utc: DateTime<Utc>,
+}
+
+/// Every (old, new) a supersession row of `rows` withdraws (`legal_dong_code_change_views.superseded_pairs`;
+/// [`PAIR_ROWS_SQL`] reads the same rule).
+#[must_use]
+pub fn withdrawn_pairs(rows: &[ChangeRow]) -> BTreeSet<(String, String)> {
+    rows.iter()
+        .filter(|row| row.kind == SUPERSESSION)
+        .filter_map(
+            |row| match (row.old_code.as_deref(), row.new_code.as_deref()) {
+                (Some(old), Some(new)) if !old.is_empty() && !new.is_empty() => {
+                    Some((old.to_owned(), new.to_owned()))
+                }
+                _ => None,
+            },
+        )
+        .collect()
+}
+
+/// Whether `row`'s pair is withdrawn: a steward's pair never is.
+#[must_use]
+pub fn is_withdrawn(row: &ChangeRow, withdrawn: &BTreeSet<(String, String)>) -> bool {
+    let pair = (
+        row.old_code.clone().unwrap_or_default(),
+        row.new_code.clone().unwrap_or_default(),
+    );
+    withdrawn.contains(&pair) && !row.source.starts_with(STEWARD_SOURCE)
 }
 
 /// One pair in force of the code change table: a row of `pair_rows`.
