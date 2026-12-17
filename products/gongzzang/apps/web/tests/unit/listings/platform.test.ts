@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { descriptionText } from "@/lib/listings/platform";
+import { descriptionText, storedPhoto } from "@/lib/listings/platform";
 
 describe("descriptionText", () => {
   it("joins a ProseMirror document's text, block by block", () => {
@@ -24,5 +24,17 @@ describe("descriptionText", () => {
   it("is empty for no document", () => {
     expect(descriptionText(null)).toBe("");
     expect(descriptionText({})).toBe("");
+  });
+});
+
+describe("storedPhoto", () => {
+  it("reads a shared media key as the stored file it names, and nothing else", () => {
+    const sha = "a".repeat(64);
+    expect(storedPhoto(`media/display/sha256/${sha}.jpg`)).toEqual({
+      sha256: sha,
+      media_format: "jpg",
+    });
+    expect(storedPhoto("sale-properties/photos/x.jpg")).toBeNull();
+    expect(storedPhoto("")).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import type { components } from "@/lib/api/foundation-listing.generated";
 import { env } from "@/lib/env";
+import type { StoredFile } from "@/lib/media/photo-src";
 
 // The platform's listings (root ADR-0658), typed from its OpenAPI document (pnpm api:generate).
 export type Listing = components["schemas"]["Listing"];
@@ -33,4 +34,13 @@ export function descriptionText(doc: unknown): string {
     .map(descriptionText)
     .filter((t) => t !== "")
     .join(inline ? "" : " ");
+}
+
+/**
+ * A listing photo's key (`<prefix>/display/sha256/<hex>.<ext>`, the shared media store the import writes
+ * to, root ADR-0634) as the stored file it names; `null` for a key of any other shape.
+ */
+export function storedPhoto(key: string): StoredFile | null {
+  const match = /\/display\/sha256\/([0-9a-f]{64})\.([a-z0-9]+)$/.exec(key);
+  return match ? { sha256: match[1] as string, media_format: match[2] as string } : null;
 }
