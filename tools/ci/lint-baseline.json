@@ -6,9 +6,6 @@
   "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_land.py": {
    "B905": 1
   },
-  "platforms/foundation-platform/infra/lakehouse/spark/jobs/platform_contracts.py": {
-   "B905": 1
-  },
   "platforms/foundation-platform/infra/lakehouse/spark/tests/test_apartment_price_contract.py": {
    "E402": 1
   },
@@ -23,9 +20,6 @@
   },
   "platforms/foundation-platform/infra/lakehouse/spark/tests/test_maintenance_regular_inspection_contract.py": {
    "E402": 1
-  },
-  "platforms/foundation-platform/infra/lakehouse/spark/tests/test_parcel_boundaries_layout_iceberg.py": {
-   "B905": 1
   },
   "platforms/foundation-platform/infra/lakehouse/spark/tests/test_parcel_edition_pairs.py": {
    "B023": 1

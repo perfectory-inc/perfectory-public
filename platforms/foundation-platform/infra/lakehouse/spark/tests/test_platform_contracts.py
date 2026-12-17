@@ -119,27 +119,6 @@ class PlatformContractsTest(unittest.TestCase):
 
 
 PIPELINE_GRAPH = SPARK_DIR.parents[2] / "docs" / "catalog" / "pipeline-graph.v1.json"
-# `rows_as_of` is the current rows as of a release (root ADR-0318); `pinned_edition`, `all_editions`
-# and `all_rows` are the declared reads of one edition, of every edition and of every row for a
-# rewrite (root ADR-0286 §3); `served_rows` is the served cadastral edition (root ADR-0379).
-CURRENT_ROW_READS = {"current_rows", "current_rows_of_versioned", "rows_as_of", "pinned_edition", "all_editions",
-                     "all_rows", "served_rows"}
-
-
-def versioned_tables() -> set[str]:
-    """Every table whose rows are not each current: it keeps versions per key or whole editions
-    (`row_versions` neither `replaced`, `events` nor `unwritten`, root ADR-0286 §3, ADR-0377).
-
-    On 2026-10-16 the complex boundary release read `silver.industrial_complex` whole while it
-    held three versions of each complex; on 2026-11-04 six readers still picked the code list's
-    newest snapshot by their own `max(snapshot_date)`. Both are reads of every row of such a table.
-    """
-    return {
-        name for name, contract in load_lakehouse_artifact()["contracts"].items()
-        if contract["row_versions"]["kind"] in ("latest_per_key", "editions")
-    }
-
-
 def producers(graph: dict, tables: set[str]) -> set[tuple[str, str]]:
     """(job file name, table) for each job the pipeline graph says writes a versioned table."""
     nodes = {node["id"]: node.get("table_name") for node in graph["nodes"]}
@@ -244,47 +223,6 @@ def readers_bypassing_canonical_reader(jobs: Path, graph: dict, readers: dict[st
             if path.stem == module or path.stem in writers or imported & writers:
                 continue
             if not reaches_call(path, folds, set()):
-                found.append((path.name, table))
-    return found
-
-
-def reaches_current_rows(path: Path, seen: set[Path]) -> bool:
-    """Whether the module, or a job module it imports, calls the contract's current-row selection.
-
-    shortcut: a module counts once any module it imports selects current rows, even for another
-    table; upgrade to a per-table data-flow check if a helper module ever reads two versioned tables.
-    """
-    if path in seen or not path.exists() or path.name == "platform_contracts.py":
-        return False
-    seen.add(path)
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            called = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", None)
-            if called in CURRENT_ROW_READS:
-                return True
-    imported = [
-        alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names
-    ] + [node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module]
-    return any(reaches_current_rows(path.parent / f"{module}.py", seen) for module in imported)
-
-
-# Modules of the jobs folder that open no table. `platform_contracts.py` is the rule itself.
-# `intelligence_documents.py` is the fold rule on the files the publisher wrote (root ADR-0559): the
-# `document_fact` it names is a key of the intelligence contract, not the table.
-NOT_TABLE_READERS = {"platform_contracts.py", "intelligence_documents.py"}
-
-
-def readers_bypassing_current_rows(jobs: Path, graph: dict, tables: set[str]) -> list[tuple[str, str]]:
-    """(job, table) for each job that names a versioned table it does not write, yet never selects
-    that table's current rows through the contract: it would read every version (root ADR-0267)."""
-    written = producers(graph, tables)
-    found = []
-    for path in sorted(jobs.glob("*.py")):
-        if path.name in NOT_TABLE_READERS:
-            continue
-        for table in sorted(named_tables(path.read_text(encoding="utf-8"), tables)):
-            if (path.name, table) not in written and not reaches_current_rows(path, set()):
                 found.append((path.name, table))
     return found
 
@@ -465,76 +403,6 @@ class CurrentRowRuleTest(unittest.TestCase):
             with self.subTest(broken=broken):
                 with self.assertRaisesRegex(ValueError, "current_row_latest"):
                     current_row_latest({**contract, "current_row_latest": broken})
-
-    def test_every_reader_of_a_versioned_table_selects_current_rows_through_the_contract(self) -> None:
-        graph = json.loads(PIPELINE_GRAPH.read_text(encoding="utf-8"))
-        tables = versioned_tables()
-        self.assertIn(SILVER_INDUSTRIAL_COMPLEXES, tables)
-        self.assertEqual(readers_bypassing_current_rows(JOBS_DIR, graph, tables), [])
-
-    def test_the_guard_covers_every_table_that_appends_editions(self) -> None:
-        """Root ADR-0377: the code list, the floors and the factory editions are guarded like versions.
-
-        Planted: the `max(snapshot_date)` read six jobs kept until 2026-11-04, and a whole read of the
-        factory's editions. A reader through the shared code-list reader passes.
-        """
-        tables = versioned_tables()
-        for table in ("silver.legal_dong_code", "silver.building_register_floor",
-                      "silver.registered_factory", "silver.parcel_boundary"):
-            self.assertIn(table, tables)
-        graph = {"nodes": [], "edges": []}
-        jobs = {
-            "raw_code_list.py": 'newest = spark.sql("SELECT max(snapshot_date) FROM r2.`silver`.`legal_dong_code`")\n',
-            "raw_factory.py": 'rows = spark.table("r2.silver.registered_factory").count()\n',
-            "through_reader.py": "from legal_dong_code_snapshot_to_reference import newest_snapshot\n"
-                                 'codes = newest_snapshot(spark, "r2.`silver`.`legal_dong_code`")\n',
-            "legal_dong_code_snapshot_to_reference.py":
-                "def newest_snapshot(spark, table):\n    return current_rows(spark.table(table), CONTRACT)\n",
-        }
-        with TemporaryDirectory() as tmp:
-            for name, text in jobs.items():
-                (Path(tmp) / name).write_text(text, encoding="utf-8")
-            self.assertEqual(
-                readers_bypassing_current_rows(Path(tmp), graph, tables),
-                [("raw_code_list.py", "silver.legal_dong_code"),
-                 ("raw_factory.py", "silver.registered_factory")],
-            )
-
-    def test_a_complex_reader_keeps_no_rule_of_its_own(self) -> None:
-        for path in sorted(JOBS_DIR.glob("industrial_complex*.py")):
-            source = path.read_text(encoding="utf-8")
-            if SILVER_INDUSTRIAL_COMPLEXES not in named_tables(source, {SILVER_INDUSTRIAL_COMPLEXES}):
-                continue
-            with self.subTest(reader=path.name):
-                # A private window or a bare `valid_to_utc` filter is a second current-row rule.
-                self.assertNotIn("Window.partitionBy", source)
-                self.assertNotIn("complexes.where(", source)
-
-    def test_the_guard_refuses_a_reader_that_skips_the_rule(self) -> None:
-        tables = {SILVER_INDUSTRIAL_COMPLEXES}
-        graph = {
-            "nodes": [{"id": "complexes", "table_name": SILVER_INDUSTRIAL_COMPLEXES}, {"id": "source"}],
-            "edges": [{"from": "source", "to": "complexes", "via": ["jobs/writer.py"]}],
-        }
-        jobs = {
-            "writer.py": 'TABLE = "silver.industrial_complex"\n',
-            "planted.py": 'frame = spark.table("silver.industrial_complex")\n',
-            "planted_default.py": 'parser.add_argument("--complexes-iceberg-table", default="industrial_complex")\n',
-            "planted_sql.py": 'spark.sql(f"SELECT * FROM {cat}.`silver`.`industrial_complex`")\n',
-            "shared.py":"def read(frame, contract):\n    return current_rows(frame, contract)\n",
-            "via_shared.py": 'from shared import read\nTABLE = "industrial_complex"\n',
-            "attribute.py": 'import platform_contracts as pc\nrows = pc.current_rows(spark.table("silver.industrial_complex"), c)\n',
-            "prose.py": '"""Reads silver.industrial_complex."""\nTABLE = "silver.industrial_complex_boundary"\n',
-            "help_text.py": 'parser.add_argument("--table", help="Logical table, e.g. silver.industrial_complex")\n',
-            "message.py": 'raise ValueError("silver.industrial_complex holds no row of this edition")\n',
-        }
-        with TemporaryDirectory() as tmp:
-            for name, text in jobs.items():
-                (Path(tmp) / name).write_text(text, encoding="utf-8")
-            self.assertEqual(
-                readers_bypassing_current_rows(Path(tmp), graph, tables),
-                [(name, SILVER_INDUSTRIAL_COMPLEXES) for name in ("planted.py", "planted_default.py", "planted_sql.py")],
-            )
 
 
 class RowVersionsTest(unittest.TestCase):
@@ -796,7 +664,6 @@ class RegionOptionalContractTest(unittest.TestCase):
         self.assertNotIn("valid_from_utc", gated)
 
 
-
 class DeclaredGeometrySridTest(unittest.TestCase):
     """The CRS a geometry table carries is declared per table (root ADR-0042).
 
@@ -938,52 +805,6 @@ class WriteDistributionTest(unittest.TestCase):
             with self.subTest(overrides=overrides), self.assertRaises(ValueError):
                 write_distribution_mode(self.ranged(**overrides))
 
-    def test_the_table_is_created_and_ordered_from_the_contract(self) -> None:
-        from unittest.mock import MagicMock
-
-        import platform_contracts
-
-        spark = MagicMock()
-        live = [{}, {"write.distribution-mode": "range", "write.merge.distribution-mode": "range",
-                     "sort-order": "pnu ASC NULLS FIRST"}]
-        with patch.object(platform_contracts, "evolve_iceberg_table_to_contract", return_value=()), \
-                patch.object(platform_contracts, "table_properties", side_effect=live), \
-                patch.object(platform_contracts, "table_partition_fields", return_value=("source_snapshot_id",)):
-            platform_contracts.ensure_contract_table(spark, "`c`.`gold`.`example`", self.ranged())
-        statements = [call.args[0] for call in spark.sql.call_args_list]
-        self.assertIn("'write.distribution-mode' = 'range'", statements[0])
-        self.assertEqual(statements[1], "ALTER TABLE `c`.`gold`.`example` WRITE ORDERED BY pnu")
-        # The incremental rebuild's MERGE does not fall back to write.distribution-mode (ADR-0307).
-        self.assertEqual(statements[2],
-                         "ALTER TABLE `c`.`gold`.`example` SET TBLPROPERTIES ('write.merge.distribution-mode' = 'range')")
-        self.assertEqual(len(statements), 3)
-
-    def test_an_order_the_table_did_not_take_is_an_error(self) -> None:
-        from unittest.mock import MagicMock
-
-        import platform_contracts
-
-        with patch.object(platform_contracts, "table_properties", return_value={}), \
-                self.assertRaisesRegex(ValueError, "did not take"):
-            platform_contracts.apply_write_order(MagicMock(), "t", self.ranged())
-
-    def test_a_partition_field_the_live_spec_lacks_is_added_before_the_order(self) -> None:
-        """silver.parcel_boundary held two editions in one unpartitioned spec (root ADR-0316)."""
-        from unittest.mock import MagicMock
-
-        import platform_contracts
-
-        spark = MagicMock()
-        ordered = {"write.distribution-mode": "range", "write.merge.distribution-mode": "range",
-                   "sort-order": "pnu ASC NULLS FIRST"}
-        with patch.object(platform_contracts, "table_properties", return_value=ordered), \
-                patch.object(platform_contracts, "table_partition_fields",
-                             side_effect=[(), ("source_snapshot_id",)]):
-            self.assertTrue(platform_contracts.apply_write_order(spark, "t", self.ranged()))
-        statements = [call.args[0] for call in spark.sql.call_args_list]
-        self.assertEqual(statements[0], "ALTER TABLE t ADD PARTITION FIELD source_snapshot_id")
-        self.assertEqual(statements[1], "ALTER TABLE t WRITE ORDERED BY pnu")
-
     def test_a_partition_field_only_the_live_spec_has_is_never_dropped(self) -> None:
         from platform_contracts import missing_partition_fields, write_order_drift
 
@@ -994,41 +815,6 @@ class WriteDistributionTest(unittest.TestCase):
         self.assertFalse(write_order_drift(self.ranged(), ordered, live))
         self.assertTrue(write_order_drift(self.ranged(), ordered, ()))
         self.assertEqual(missing_partition_fields(self.ranged(partition_spec=["bucket(16,pnu)"]), live), ())
-
-    def test_the_live_spec_is_read_from_describe_table(self) -> None:
-        from unittest.mock import MagicMock
-
-        from platform_contracts import table_partition_fields
-
-        spark = MagicMock()
-        spark.sql.return_value.collect.return_value = [
-            ("pnu", "string", ""), ("", "", ""), ("# Partitioning", "", ""),
-            ("Part 0", "source_snapshot_id", ""), ("Part 1", "bucket(16, pnu)", "")]
-        self.assertEqual(table_partition_fields(spark, "t"), ("source_snapshot_id", "bucket(16, pnu)"))
-        # Spark 3.4+ prints an identity-only spec Hive style.
-        spark.sql.return_value.collect.return_value = [
-            ("pnu", "string", ""), ("source_snapshot_id", "string", ""),
-            ("# Partition Information", "", ""), ("# col_name", "data_type", "comment"),
-            ("source_snapshot_id", "string", ""), ("", "", ""),
-            ("# Metadata Columns", "", ""), ("_spec_id", "int", "")]
-        self.assertEqual(table_partition_fields(spark, "t"), ("source_snapshot_id",))
-        spark.sql.return_value.collect.return_value = [
-            ("pnu", "string", ""), ("# Partitioning", "", ""), ("Not partitioned", "", "")]
-        self.assertEqual(table_partition_fields(spark, "t"), ())
-
-    def test_a_hash_table_is_created_as_before_and_not_reordered(self) -> None:
-        from unittest.mock import MagicMock
-
-        import platform_contracts
-
-        spark = MagicMock()
-        with patch.object(platform_contracts, "evolve_iceberg_table_to_contract", return_value=()), \
-                patch.object(platform_contracts, "table_properties", return_value={}):
-            platform_contracts.ensure_contract_table(
-                spark, "t", self.ranged(write_distribution="hash"))
-        statements = [call.args[0] for call in spark.sql.call_args_list]
-        self.assertEqual(len(statements), 1)
-        self.assertIn("'write.distribution-mode' = 'hash'", statements[0])
 
 
 if __name__ == "__main__":

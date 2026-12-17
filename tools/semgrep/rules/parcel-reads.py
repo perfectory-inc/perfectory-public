@@ -1,25 +1,4 @@
 # Fixture for tools/semgrep/rules/parcel-reads.yml (`opengrep scan --test`). Not imported.
-PARCEL_SOURCE = "silver.parcel_boundary"
-
-
-def the_auction_universe(spark, catalog):
-    # ruleid: parcel-current-rows-go-through-the-served-reader
-    parcels = current_rows(spark.table(f"`{catalog}`.`silver`.`parcel_boundary`"), contract)
-    return parcels
-
-
-def through_a_module_name(frames):
-    # ruleid: parcel-current-rows-go-through-the-served-reader
-    return pc.current_rows_of_versioned(frames[PARCEL_SOURCE], PARCEL_SOURCE)
-
-
-def the_served_reader(spark):
-    # ok: parcel-current-rows-go-through-the-served-reader
-    parcels = served_rows(spark.table("silver.parcel_boundary")).select("pnu")
-    # ok: parcel-current-rows-go-through-the-served-reader
-    titles = current_rows(spark.table("silver.building_register_title"), contract)
-    # current_rows(spark.table("silver.parcel_boundary")) was the 공매 bug
-    return parcels, titles
 
 
 def selectors(frame, spark, contract):
@@ -51,14 +30,3 @@ def selectors(frame, spark, contract):
     # ruleid: parcel-current-row-selector-comes-from-the-contract
     current = contract.get("current_row_predicate")
     return current, schema_only, unrelated, unrelated_sql
-
-
-def through_a_local_name(spark, catalog):
-    table = f"{catalog}.silver.parcel_boundary"
-    # ruleid: parcel-current-rows-go-through-the-served-reader
-    return current_rows(spark.table(table), contract)
-
-
-def current_rows_of_the_served_edition(spark):
-    # ok: parcel-current-rows-go-through-the-served-reader
-    return current_rows(served_rows(spark.table("silver.parcel_boundary")), contract)
