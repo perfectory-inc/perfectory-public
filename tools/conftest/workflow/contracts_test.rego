@@ -356,9 +356,9 @@ test_one_signing_job_only_in_the_release_build if {
 }
 
 test_the_release_s_named_jobs_sign_together if {
-	four := json.patch(release, [{"op": "replace", "path": "/jobs", "value": {"build": release.jobs.sign, "aws-images": release.jobs.sign, "aws-raon": release.jobs.sign, "aws-record": release.jobs.sign}}])
-	accepted(array.concat(one(valid), named("foundation-release-build.yml", four)))
-	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(four, [{"op": "add", "path": "/jobs/other", "value": release.jobs.sign}]))))
+	three := json.patch(release, [{"op": "replace", "path": "/jobs", "value": {"aws-images": release.jobs.sign, "aws-raon": release.jobs.sign, "aws-record": release.jobs.sign}}])
+	accepted(array.concat(one(valid), named("foundation-release-build.yml", three)))
+	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(three, [{"op": "add", "path": "/jobs/build", "value": release.jobs.sign}]))))
 }
 
 test_packages_write_without_signing_is_refused if {
