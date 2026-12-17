@@ -933,6 +933,7 @@ async fn run_by_sido(
             pins: pins.clone(),
             code_version: code.clone(),
             served_edition: Some(edition.clone()),
+            currents: currents.clone(),
             current_records,
             fingerprint,
             as_of: as_of.clone(),

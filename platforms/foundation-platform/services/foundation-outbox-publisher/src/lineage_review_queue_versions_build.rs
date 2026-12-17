@@ -296,7 +296,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let currents = match crate::gold_versions_commit::current_pins(&catalog, &pins).await? {
         Ok(currents) => currents,
         Err(why) => {
-            return crate::gold_versions_commit::held(&summary_path, JOB, TABLE.as_str(), &why)
+            return crate::gold_versions_support::held(&summary_path, JOB, TABLE.as_str(), &why)
         }
     };
     let code = crate::gold_versions_commit::code_version()?;

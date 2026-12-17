@@ -162,7 +162,8 @@ pub(super) async fn run(
     let properties = super::commit_properties(
         &commit,
         (fingerprint, current_records),
-        &built_from,
+        // A whole-table stage reads its inputs' current rows itself: no current table is pinned.
+        (&built_from, &std::collections::BTreeMap::new()),
         diff.keys(),
         None,
     )?;
