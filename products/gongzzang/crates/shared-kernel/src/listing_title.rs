@@ -1,7 +1,8 @@
 //! `ListingTitle` — 매물 제목 값 객체.
 //!
 //! Spec § 5.1 listing 테이블 `title varchar(200) not null`.
-//! 빈 문자열 거부 + ≤200자 (UTF-8 byte 기준).
+//! 빈 문자열 거부 + ≤[`ListingTitle::MAX_CHARS`]자. 글자(Unicode scalar) 수로 센다: `varchar(n)` 도,
+//! `OpenAPI` `maxLength` 도 글자 수다. 한도는 여기 하나이고 `OpenAPI` 를 거쳐 화면이 읽는다(SSOT 27).
 
 use std::fmt;
 use std::str::FromStr;
@@ -20,15 +21,21 @@ pub enum ListingTitleError {
     /// 빈 문자열 (또는 공백만).
     #[error("listing title cannot be empty")]
     Empty,
-    /// 200자 초과 (`varchar(200)` 매핑 한도).
-    #[error("listing title exceeds 200 chars (got {actual})")]
+    /// [`ListingTitle::MAX_CHARS`]자 초과 (`varchar(200)` 매핑 한도).
+    #[error(
+        "listing title exceeds {} chars (got {actual})",
+        ListingTitle::MAX_CHARS
+    )]
     TooLong {
-        /// 실제 byte 길이.
+        /// 실제 글자 수.
         actual: usize,
     },
 }
 
 impl ListingTitle {
+    /// 제목 최대 글자 수.
+    pub const MAX_CHARS: usize = 200;
+
     /// trim + 빈/길이 검증 후 생성.
     ///
     /// # Errors
@@ -38,10 +45,9 @@ impl ListingTitle {
         if trimmed.is_empty() {
             return Err(ListingTitleError::Empty);
         }
-        if trimmed.len() > 200 {
-            return Err(ListingTitleError::TooLong {
-                actual: trimmed.len(),
-            });
+        let actual = trimmed.chars().count();
+        if actual > Self::MAX_CHARS {
+            return Err(ListingTitleError::TooLong { actual });
         }
         Ok(Self(trimmed.to_owned()))
     }
@@ -98,25 +104,24 @@ mod tests {
     }
 
     #[test]
-    fn accepts_exactly_200_bytes() {
+    fn accepts_exactly_200_chars() {
         let s = "X".repeat(200);
         let t = ListingTitle::try_new(&s).expect("200 ok");
         assert_eq!(t.as_str().len(), 200);
     }
 
     #[test]
-    fn rejects_201_bytes() {
+    fn rejects_201_chars() {
         let s = "X".repeat(201);
         let err = ListingTitle::try_new(&s).unwrap_err();
         assert!(matches!(err, ListingTitleError::TooLong { actual: 201 }));
     }
 
     #[test]
-    fn rejects_201_byte_korean() {
-        // 67 한글 chars = 201 UTF-8 bytes.
-        let s = "가".repeat(67);
-        assert_eq!(s.len(), 201);
-        let err = ListingTitle::try_new(&s).unwrap_err();
+    fn counts_korean_by_chars_not_bytes() {
+        // 200 한글 = 600 UTF-8 bytes: the form counts 200 and lets it through, so must we.
+        ListingTitle::try_new(&"가".repeat(200)).expect("200 chars ok");
+        let err = ListingTitle::try_new(&"가".repeat(201)).unwrap_err();
         assert!(matches!(err, ListingTitleError::TooLong { actual: 201 }));
     }
 

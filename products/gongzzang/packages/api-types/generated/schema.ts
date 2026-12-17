@@ -17,6 +17,8 @@ export interface components {
          * @enum {string}
          */
         LandUseType: "전" | "답" | "과수원" | "목장용지" | "임야" | "광천지" | "염전" | "대" | "공장용지" | "학교용지" | "주차장" | "주유소용지" | "창고용지" | "도로" | "철도용지" | "제방" | "하천" | "구거" | "유지" | "양어장" | "수도용지" | "공원" | "체육용지" | "유원지" | "종교용지" | "사적지" | "묘지" | "잡종지";
+        /** @description 매물 설명. 글자 수로 센다. */
+        ListingDescription: string;
         /**
          * ListingFilter
          * @description 매물 목록·지도 마커·개수가 함께 쓰는 필터.
@@ -54,6 +56,8 @@ export interface components {
          * @enum {string}
          */
         ListingStatus: "draft" | "pending_review" | "active" | "sold" | "expired" | "rejected";
+        /** @description 매물 제목. 앞뒤 공백을 뺀 글자 수로 센다. */
+        ListingTitle: string;
         /**
          * @description 매물 유형 (6값).
          * @enum {string}

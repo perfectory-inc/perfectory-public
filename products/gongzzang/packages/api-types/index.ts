@@ -33,6 +33,10 @@ export const listingFilterSchema = openapi.components.schemas.ListingFilter;
 export const listingMarkerTileZoom = openapi.components.schemas.ListingMarkerTileZoom;
 export const listingMarkerExactZoom = openapi.components.schemas.ListingMarkerExactZoom;
 
+/** Listing title and description lengths in characters, as the API's value objects count them (SSOT item 27). */
+export const listingTitleSchema = openapi.components.schemas.ListingTitle;
+export const listingDescriptionSchema = openapi.components.schemas.ListingDescription;
+
 /** The generated value list a schema `$ref` names (`#/components/schemas/ListingType` → `listingTypeValues`). */
 export function valueListOf(reference: string): readonly string[] | undefined {
   const name = reference.split("/").pop() ?? "";

@@ -16,6 +16,8 @@
 
 import {
   contactVisibilityValues,
+  listingDescriptionSchema,
+  listingTitleSchema,
   listingTypeValues,
   transactionTypeValues,
 } from "@gongzzang/api-types";
@@ -46,9 +48,11 @@ const baseListingFields = z.object({
   area_m2: z.number().positive("listingForm.errors.areaMin"),
   title: z
     .string()
-    .min(1, "listingForm.errors.titleRequired")
-    .max(200, "listingForm.errors.titleMax"),
-  description: z.string().max(5000, "listingForm.errors.descriptionMax"),
+    .min(listingTitleSchema.minLength, "listingForm.errors.titleRequired")
+    .max(listingTitleSchema.maxLength, "listingForm.errors.titleMax"),
+  description: z
+    .string()
+    .max(listingDescriptionSchema.maxLength, "listingForm.errors.descriptionMax"),
   // 폼 default 는 react-hook-form 의 defaultValues 가 셋팅 — schema 의 default
   // 는 input/output type 불일치 (zod 4) 로 react-hook-form Resolver 와 충돌.
   contact_visibility: z.enum(CONTACT_VISIBILITIES),

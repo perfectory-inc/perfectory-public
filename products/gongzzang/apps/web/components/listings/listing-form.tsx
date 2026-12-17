@@ -11,6 +11,7 @@
  * PhotoUploader 는 SP4-iii-e R2 통합 후 (FU 56). 현재 폼은 매물 메타만 등록.
  */
 
+import { listingDescriptionSchema, listingTitleSchema } from "@gongzzang/api-types";
 import { Button, Input, Label } from "@gongzzang/ui";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
@@ -117,13 +118,19 @@ function PricingFields({
   );
 }
 
+/** The limits the length messages name, read from the API document like the schema's checks. */
+const LENGTH_LIMITS = {
+  titleMax: listingTitleSchema.maxLength,
+  descriptionMax: listingDescriptionSchema.maxLength,
+};
+
 function translateFormError(
-  translate: (key: string) => string,
+  translate: (key: string, values: typeof LENGTH_LIMITS) => string,
   message: string | undefined,
 ): string | undefined {
   if (!message) return undefined;
   try {
-    return translate(message);
+    return translate(message, LENGTH_LIMITS);
   } catch {
     return message;
   }
@@ -313,19 +320,19 @@ export function ListingForm(): React.ReactElement {
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="title">{t("labels.title")}</Label>
-        <Input id="title" maxLength={200} {...register("title")} />
+        <Label htmlFor="title">{t("labels.title", LENGTH_LIMITS)}</Label>
+        <Input id="title" maxLength={LENGTH_LIMITS.titleMax} {...register("title")} />
         {errors.title ? (
           <p className="text-sm text-red-600">{tErr(errors.title?.message)}</p>
         ) : null}
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="description">{t("labels.description")}</Label>
+        <Label htmlFor="description">{t("labels.description", LENGTH_LIMITS)}</Label>
         <textarea
           id="description"
           rows={6}
-          maxLength={5000}
+          maxLength={LENGTH_LIMITS.descriptionMax}
           className="flex w-full rounded-[var(--radius-md)] border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-3.5"
           {...register("description")}
         />

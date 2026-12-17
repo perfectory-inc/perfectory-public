@@ -1,7 +1,8 @@
 //! `Description` — 매물 설명 값 객체.
 //!
 //! Spec § 5.1 listing 테이블 `description text not null default ''`.
-//! 빈 *허용* (`default` 빈 문자열). 길이 ≤5000자 (application-level cap).
+//! 빈 *허용* (`default` 빈 문자열). 길이 ≤[`Description::MAX_CHARS`]자 (application-level cap), 글자 수로 센다.
+//! 한도는 여기 하나이고 `OpenAPI` 를 거쳐 화면이 읽는다(SSOT 27).
 //! `text` type은 `DB`-level 길이 제한 없지만 UI/응답 크기 보호 위해 cap.
 
 use std::fmt;
@@ -10,10 +11,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-/// `Description` 최대 길이 (UTF-8 byte).
-const MAX_DESCRIPTION_BYTES: usize = 5000;
-
-/// 매물 설명 (≤5000 bytes).
+/// 매물 설명 (≤5000자).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Description(String);
@@ -21,23 +19,27 @@ pub struct Description(String);
 /// `Description` 검증 에러.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum DescriptionError {
-    /// 5000자 초과.
-    #[error("description exceeds 5000 chars (got {actual})")]
+    /// [`Description::MAX_CHARS`]자 초과.
+    #[error("description exceeds {} chars (got {actual})", Description::MAX_CHARS)]
     TooLong {
-        /// 실제 byte 길이.
+        /// 실제 글자 수.
         actual: usize,
     },
 }
 
 impl Description {
+    /// 설명 최대 글자 수.
+    pub const MAX_CHARS: usize = 5000;
+
     /// 검증 후 `Description` 생성. trim은 *적용 안 함* (사용자 의도 보존).
     /// 빈 문자열 *허용* (`DB` `default`).
     ///
     /// # Errors
     /// 5000자 초과 → `TooLong`.
     pub fn try_new(s: &str) -> Result<Self, DescriptionError> {
-        if s.len() > MAX_DESCRIPTION_BYTES {
-            return Err(DescriptionError::TooLong { actual: s.len() });
+        let actual = s.chars().count();
+        if actual > Self::MAX_CHARS {
+            return Err(DescriptionError::TooLong { actual });
         }
         Ok(Self(s.to_owned()))
     }
@@ -113,16 +115,23 @@ mod tests {
     }
 
     #[test]
-    fn accepts_5000_bytes() {
+    fn accepts_5000_chars() {
         let s = "X".repeat(5000);
         let d = Description::try_new(&s).expect("5000 ok");
         assert_eq!(d.as_str().len(), 5000);
     }
 
     #[test]
-    fn rejects_5001_bytes() {
+    fn rejects_5001_chars() {
         let s = "X".repeat(5001);
         let err = Description::try_new(&s).unwrap_err();
+        assert!(matches!(err, DescriptionError::TooLong { actual: 5001 }));
+    }
+
+    #[test]
+    fn counts_korean_by_chars_not_bytes() {
+        Description::try_new(&"가".repeat(5000)).expect("5000 chars ok");
+        let err = Description::try_new(&"가".repeat(5001)).unwrap_err();
         assert!(matches!(err, DescriptionError::TooLong { actual: 5001 }));
     }
 

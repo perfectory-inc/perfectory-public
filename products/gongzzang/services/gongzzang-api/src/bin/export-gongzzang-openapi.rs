@@ -17,8 +17,10 @@ use listing_domain::repository::{
     LISTING_MARKER_TILE_MIN_ZOOM,
 };
 use shared_kernel::contact_visibility::ContactVisibility;
+use shared_kernel::description::Description;
 use shared_kernel::land_use_type::LandUseType;
 use shared_kernel::listing_status::ListingStatus;
+use shared_kernel::listing_title::ListingTitle;
 use shared_kernel::listing_type::ListingType;
 use shared_kernel::transaction_type::TransactionType;
 use utoipa::OpenApi;
@@ -83,6 +85,24 @@ fn document() -> Result<serde_json::Value, Box<dyn std::error::Error>> {
             "description": "매물 표지 타일이 매물마다 표지 하나를 싣는 줌(그 아래는 묶음).",
             "minimum": LISTING_MARKER_TILE_EXACT_MIN_ZOOM,
             "maximum": LISTING_MARKER_TILE_MAX_ZOOM,
+        }),
+    );
+    // SSOT 27: the form counts characters like the value objects do; `maxLength` is characters too.
+    schemas.insert(
+        "ListingTitle".to_owned(),
+        serde_json::json!({
+            "type": "string",
+            "description": "매물 제목. 앞뒤 공백을 뺀 글자 수로 센다.",
+            "minLength": 1,
+            "maxLength": ListingTitle::MAX_CHARS,
+        }),
+    );
+    schemas.insert(
+        "ListingDescription".to_owned(),
+        serde_json::json!({
+            "type": "string",
+            "description": "매물 설명. 글자 수로 센다.",
+            "maxLength": Description::MAX_CHARS,
         }),
     );
     Ok(document)
