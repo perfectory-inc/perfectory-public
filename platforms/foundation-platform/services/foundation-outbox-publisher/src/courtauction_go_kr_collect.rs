@@ -713,7 +713,6 @@ async fn run_cases(
 /// asks nothing.
 async fn run_reports(
     contract: &SourceContract,
-    asking: &Asking<'_>,
     deadline: Instant,
     storage: Option<MediaStore<'_>>,
 ) -> anyhow::Result<(reports::ReportsResult, Option<Stop>, JsonValue)> {
@@ -741,7 +740,7 @@ async fn run_reports(
         rate: outbound_http_infrastructure::ProviderRate::new("ca.kapanet.or.kr"),
         deadline,
     };
-    let (result, stop) = reports::collect_reports(&on, asking, deadline, &wanted, Utc::now).await?;
+    let (result, stop) = reports::collect_reports(&on, deadline, &wanted, Utc::now).await?;
     let mut report = json!(result);
     report["frontier"] = json!(wanted.len());
     println!("courtauction.go.kr appraisal reports: {report}");
@@ -1172,7 +1171,7 @@ pub async fn run() -> anyhow::Result<()> {
     let mut appraisal_reports = None;
     if config.appraisal_reports && details.is_some() {
         let (result, reports_stop, report) =
-            run_reports(&contract, &asking, reports_deadline, files).await?;
+            run_reports(&contract, reports_deadline, files).await?;
         stop = reports_stop.or(stop);
         appraisal_reports = Some((result, report));
     }

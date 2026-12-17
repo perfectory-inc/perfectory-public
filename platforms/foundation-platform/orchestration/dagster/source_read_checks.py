@@ -17,7 +17,6 @@ nights and, being off, was judged by nothing, and the site had dropped those nig
 by the time it ran again. Nothing here names a host, a unit or a file: the check moves with Dagster.
 """
 
-import datetime
 
 GROUP = "source_reads"
 KEY_PREFIX = "source_read"

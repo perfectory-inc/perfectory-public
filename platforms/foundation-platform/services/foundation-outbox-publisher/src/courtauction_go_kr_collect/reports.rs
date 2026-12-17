@@ -24,7 +24,7 @@ use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 use tokio::time::Instant;
 
-use super::{Asking, Search, Stop};
+use super::{Search, Stop};
 use crate::media_store::{spool_response, store_spooled_shown, MediaStore, Stored};
 
 /// The contract's `appraisal_reports`.
@@ -420,7 +420,6 @@ async fn fetch_one(
 /// Asks one report unless the run must stop, and waits the contract's step after a CAPTCHA.
 async fn read_one(
     asking: &ReportAsking<'_>,
-    run: &Asking<'_>,
     deadline: Instant,
     report: &WantedReport,
     now: &(dyn Fn() -> DateTime<Utc> + Sync),
@@ -483,7 +482,6 @@ async fn read_one(
 /// Asks `wanted` until `deadline`, `concurrency` at a time, and keeps the lines in the order asked.
 pub(crate) async fn collect_reports(
     asking: &ReportAsking<'_>,
-    run: &Asking<'_>,
     deadline: Instant,
     wanted: &[WantedReport],
     now: impl Fn() -> DateTime<Utc> + Sync,
@@ -491,7 +489,7 @@ pub(crate) async fn collect_reports(
     // Built here, run only as the stream polls them (as `detail::collect_details` notes).
     let reads: Vec<_> = wanted
         .iter()
-        .map(|report| read_one(asking, run, deadline, report, &now))
+        .map(|report| read_one(asking, deadline, report, &now))
         .collect();
     let mut answers = stream::iter(reads).buffered(asking.reports.concurrency.max(1));
     let mut result = ReportsResult::default();

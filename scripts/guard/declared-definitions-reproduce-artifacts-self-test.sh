@@ -79,7 +79,7 @@ elif edit == "foreign-check":
         {"asset": node, "check": "rows_valid_per_sido", "blocking": False}))
 elif edit == "hand-edit":
     path = root / "platforms/foundation-platform/orchestration/jobs.v1.json"
-    path.write_text(path.read_text(encoding="utf-8").replace('"jobs": []', '"jobs": [{"id": "written_by_hand"}]', 1), encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8").replace('"aws_jobs": [', '"aws_jobs": [{"id": "written_by_hand"},', 1), encoding="utf-8")
 elif edit == "tracked":
     subprocess.run(["git", "-C", str(root), "add", "-f", "platforms/foundation-platform/orchestration/jobs.v1.json"], check=True)
 PY
