@@ -99,7 +99,7 @@ fn change_table(rows: &Value) -> anyhow::Result<duckdb::Connection> {
 
 #[test]
 fn the_sigungu_crosswalk_answers_what_the_python_rules_answered() -> anyhow::Result<()> {
-    let cases = cases(include_str!("../golden/sigungu_crosswalk_view.jsonl"))?;
+    let cases = cases(include_str!("golden/sigungu_crosswalk_view.jsonl"))?;
     assert!(!cases.is_empty());
     for case in &cases {
         let [rows, cadastral] = &args(case)?[..] else {
@@ -154,7 +154,7 @@ fn evidence(value: &Value) -> anyhow::Result<Evidence> {
 fn the_pairing_answers_what_the_python_rules_answered() -> anyhow::Result<()> {
     let contract: Value = serde_json::from_str(CONTRACT_JSON)?;
     let pairing = &contract["pairing"];
-    let cases = cases(include_str!("../golden/pair_changes.jsonl"))?;
+    let cases = cases(include_str!("golden/pair_changes.jsonl"))?;
     assert!(!cases.is_empty());
     let mut wrong = Vec::new();
     for case in &cases {
@@ -252,7 +252,7 @@ fn difference(case: &Value, got: &Value, expected: &Value) -> Option<String> {
 #[test]
 fn the_plan_answers_what_the_python_rules_answered() -> anyhow::Result<()> {
     let source_contract: Value = serde_json::from_str(CONTRACT_JSON)?;
-    let cases = cases(include_str!("../golden/plan_derivation.jsonl"))?;
+    let cases = cases(include_str!("golden/plan_derivation.jsonl"))?;
     assert!(!cases.is_empty());
     let mut wrong = Vec::new();
     for case in &cases {
@@ -315,7 +315,7 @@ fn utc(value: &Value) -> Value {
 
 #[test]
 fn the_steward_fold_answers_what_the_python_rules_answered() -> anyhow::Result<()> {
-    let cases = cases(include_str!("../golden/fold_steward_decisions.jsonl"))?;
+    let cases = cases(include_str!("golden/fold_steward_decisions.jsonl"))?;
     assert!(!cases.is_empty());
     let mut wrong = Vec::new();
     for case in &cases {
@@ -351,7 +351,7 @@ fn the_steward_fold_answers_what_the_python_rules_answered() -> anyhow::Result<(
 
 #[test]
 fn the_review_handoff_answers_what_the_python_rules_answered() -> anyhow::Result<()> {
-    let cases = cases(include_str!("../golden/review_handoff.jsonl"))?;
+    let cases = cases(include_str!("golden/review_handoff.jsonl"))?;
     assert!(!cases.is_empty());
     let mut wrong = Vec::new();
     for case in &cases {
@@ -386,7 +386,7 @@ fn the_review_handoff_answers_what_the_python_rules_answered() -> anyhow::Result
 
 #[test]
 fn the_projection_answers_what_the_python_rules_answered() -> anyhow::Result<()> {
-    let cases = cases(include_str!("../golden/projection_document.jsonl"))?;
+    let cases = cases(include_str!("golden/projection_document.jsonl"))?;
     assert!(!cases.is_empty());
     let mut wrong = Vec::new();
     for case in &cases {

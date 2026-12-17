@@ -6,8 +6,8 @@
 //! read (the full-table snapshot, the changes already recorded, the official parcel-number links
 //! of the pairing window, the parcels of the editions that bracket a change) and stages the rows
 //! the rules decided to append to `silver.legal_dong_code_change`. It was the Spark session of
-//! that job. Which parcels are read is the request file's. The rules are moving into [`rules`],
-//! one at a time against the Python's recorded answers (SSOT 25).
+//! that job. Which parcels are read is the request file's. The rules are moving into
+//! [`crate::legal_dong_pairing_rules`], one at a time against the Python's recorded answers (SSOT 25).
 //!
 //! The file names are the Python module's constants of the same names.
 
@@ -699,8 +699,6 @@ pub fn stage_crosswalk(
         rows: count(stage, "crosswalk_build")?,
     })
 }
-
-pub mod rules;
 
 #[cfg(test)]
 mod tests;

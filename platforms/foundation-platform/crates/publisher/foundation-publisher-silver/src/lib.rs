@@ -175,6 +175,9 @@ pub mod land_ownership_stage;
 pub mod land_section_stage;
 /// The relation lines of the land movement history (root ADR-0645 §2).
 pub mod land_transfer_relation_stage;
+/// The 법정동 pairing rules, out of the stage so no lane's code version reaches them before a lane
+/// runs them (SSOT 25).
+pub mod legal_dong_pairing_rules;
 pub mod legal_dong_pairing_stage;
 pub mod parcel_boundaries_stage;
 /// The parcel nearby kind's Gold in `DuckDB` (root ADR-0465, ADR-0564 §9).

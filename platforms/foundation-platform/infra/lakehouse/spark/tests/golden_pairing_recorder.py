@@ -38,7 +38,7 @@ import legal_dong_code_change_pairs as pairs_job  # noqa: E402
 import legal_dong_code_change_views as views  # noqa: E402
 
 GOLDEN_DIR = (TESTS_DIR.parents[3] / "crates" / "publisher" / "foundation-publisher-silver" / "src"
-              / "legal_dong_pairing_stage" / "golden")
+              / "legal_dong_pairing_rules" / "golden")
 TEST_MODULES = ("test_code_go_kr_legal_dong", "test_legal_dong_steward_inbox", "test_parcel_edition_pairs",
                 "test_legal_dong_code_change_views", "test_lineage_review_queue")
 RECORDED = {
