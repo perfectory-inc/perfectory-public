@@ -51,7 +51,7 @@ def handoff_prefixes():
 def lanes():
     """The contract's lanes, each with its job's started_by (SSOT item 5: said by its definition only)."""
     listed = json.loads((PLATFORM / "orchestration" / "jobs.v1.json").read_text(encoding="utf-8"))
-    started = {job["id"]: job.get("started_by") for job in [*listed["jobs"], *listed.get("aws_jobs", [])]}
+    started = {job["id"]: job.get("started_by") for job in listed["aws_jobs"]}
     return {name: {**lane, **({"started_by": started[name]} if started.get(name) else {})}
             for name, lane in aws_stack.contract()["collect"]["lanes"].items()}
 
@@ -189,12 +189,9 @@ def followed_reads(lane: str) -> set[str]:
 
 class EachLaneHasItsOwnScope(unittest.TestCase):
     def test_every_lane_is_a_collector_or_a_load_of_the_job_list(self) -> None:
-        jobs = {job["id"]: job for job in json.loads((PLATFORM / "orchestration" / "jobs.v1.json").read_text(encoding="utf-8"))["jobs"]}
+        jobs = {job["id"]: job for job in json.loads((PLATFORM / "orchestration" / "jobs.v1.json").read_text(encoding="utf-8"))["aws_jobs"]}
         for name, lane in lanes().items():
             if lane["handover"] == "none":
-                # A source with no host copy (the RTMS lane): no job on the host list, or one switched off for the
-                # release before it moves to aws_jobs (W101c 2026-12-02).
-                self.assertFalse(jobs.get(name, {}).get("enabled"), name)
                 continue
             # A load (`started_by: inputs`, W109e) is a Silver or Gold job; every other lane collects.
             group = ("silver", "gold") if lane.get("started_by") == "inputs" else ("collect",)

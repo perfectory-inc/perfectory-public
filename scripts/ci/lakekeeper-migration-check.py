@@ -209,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
     platform = json.loads((args.root / PLATFORM).read_text(encoding="utf-8"))
     # What starts a lane is its job's started_by, said by its definition only (SSOT item 5): the generated job list's.
     listed = json.loads((args.root / JOBS).read_text(encoding="utf-8"))
-    started = {job["id"]: job.get("started_by") for job in [*listed["jobs"], *listed.get("aws_jobs", [])]}
+    started = {job["id"]: job.get("started_by") for job in listed.get("aws_jobs", [])}
     for job_id, lane in platform["collect"]["lanes"].items():
         if started.get(job_id) is not None:
             lane["started_by"] = started[job_id]

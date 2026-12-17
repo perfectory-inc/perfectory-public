@@ -37,7 +37,7 @@ def documents():
             {"id": "energy_bake", "pipeline_graph_edges": ["gold-energy-to-energy-packs"]},
             {"id": "permit_silver", "pipeline_graph_edges": ["bronze-permit-to-permit"]}]
     registry = {"subjects": [{"owner": {"lane": "parcel-energy"}, "consumers": [{"name": "web"}]}]}
-    return {dd.GRAPH: {"nodes": nodes, "edges": edges}, dd.JOBS: {"jobs": [], "aws_jobs": jobs}, dd.REGISTRY: registry}
+    return {dd.GRAPH: {"nodes": nodes, "edges": edges}, dd.JOBS: {"aws_jobs": jobs}, dd.REGISTRY: registry}
 
 
 LANES = {"lanes": [{"lane": "parcel", "serving_nodes": ["panel-packs"]},

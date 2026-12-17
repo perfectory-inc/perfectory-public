@@ -617,12 +617,12 @@ class WhatBronzeLacks(unittest.TestCase):
 class TheLaneAsDeclared(unittest.TestCase):
     def test_a_lane_is_told_the_disk_its_job_declares(self):
         # Root ADR-0622 2026-12-10 addendum: on the task's own disk the stage spills into what is free past it.
-        jobs = {"jobs": [], "aws_jobs": [{"id": "a", "disk_max": "8G"}, {"id": "b"}, {"id": "c", "disk_max": "512M"}]}
+        jobs = {"aws_jobs": [{"id": "a", "disk_max": "8G"}, {"id": "b"}, {"id": "c", "disk_max": "512M"}]}
         self.assertEqual(collect_lane.disk_environment("a", jobs), {collect_lane.DISK_MAX_ENV: str(8 << 30)})
         self.assertEqual(collect_lane.disk_environment("c", jobs), {collect_lane.DISK_MAX_ENV: str(512 << 20)})
         self.assertEqual(collect_lane.disk_environment("b", jobs), {})
         with self.assertRaises(ValueError):
-            collect_lane.disk_environment("a", {"jobs": [], "aws_jobs": [{"id": "a", "disk_max": "8 GB"}]})
+            collect_lane.disk_environment("a", {"aws_jobs": [{"id": "a", "disk_max": "8 GB"}]})
         # Every lane's job reads, and the one name is the stage's (duckdb_parquet_stage::DISK_MAX_ENV).
         for job_id in LANES:
             collect_lane.disk_environment(job_id)
@@ -1023,7 +1023,7 @@ class EveryJobRunsSomewhere(unittest.TestCase):
         self.assertEqual(collect_lane.runs_nowhere(), {})
 
     def test_a_job_without_a_lane_is_named_and_a_reasoned_pause_counts(self):
-        job_list = {"jobs": [], "aws_jobs": [{"id": job_id, "pipeline_graph_edges": []}
+        job_list = {"aws_jobs": [{"id": job_id, "pipeline_graph_edges": []}
                                              for job_id in ("laned", "lost", "held", "hushed")]}
         lanes = {"laned": {"handover": "none"},
                  "held": {"handover": "none", "paused": True, "paused_reason": "the Bronze epoch (root ADR-0626)"},
@@ -1045,7 +1045,7 @@ class ProducersByBronze(unittest.TestCase):
                  {"id": "source-v-to-silver-zoning", "from": "source-v", "to": "silver-zoning", "relation": "feeds",
                   "source_slugs": ["vworldkr__zoning"]}]
         graph = {"nodes": [{"id": "source-v", "type": "source_group"}], "edges": edges}
-        job_list = {"jobs": [], "aws_jobs": [{"id": job_id, "dagster_group": "collect", "pipeline_graph_edges": [edge]}
+        job_list = {"aws_jobs": [{"id": job_id, "dagster_group": "collect", "pipeline_graph_edges": [edge]}
                                              for job_id, edge in (("parcel_collect", edges[0]["id"]),
                                                                   ("sweep", edges[1]["id"]),
                                                                   ("parcels_load", edges[2]["id"]),
@@ -1070,7 +1070,7 @@ class LoadsAfterLoads(unittest.TestCase):
 
     @staticmethod
     def world(pinned=None):
-        job_list = {"jobs": [], "aws_jobs": [{"id": job_id, "dagster_group": "silver", "pipeline_graph_edges": []}
+        job_list = {"aws_jobs": [{"id": job_id, "dagster_group": "silver", "pipeline_graph_edges": []}
                                              for job_id in ("a_load", "b_load", "c_load")]}
         lanes = {job_id: {"handover": "none", "started_by": "inputs"} for job_id in ("a_load", "b_load", "c_load")}
         if pinned:

@@ -49,7 +49,7 @@ def documents(marked=True):
         {"id": "x_silver", "dagster_group": "silver", "description": "a load", "started_by": "inputs",
          "pipeline_graph_edges": [edges[0]["id"], edges[1]["id"]]},
     ]
-    return {declared.GRAPH: {"nodes": nodes, "edges": edges}, declared.JOBS: {"jobs": [], "aws_jobs": jobs},
+    return {declared.GRAPH: {"nodes": nodes, "edges": edges}, declared.JOBS: {"aws_jobs": jobs},
             declared.R2: {}}
 
 
@@ -233,7 +233,7 @@ class AnAwsOnlyJob(unittest.TestCase):
 
     def test_the_host_list_holds_none_of_them(self):
         docs = with_check()
-        self.assertNotIn("x_check", [job["id"] for job in docs[declared.JOBS]["jobs"]])
+        self.assertNotIn("jobs", docs[declared.JOBS])
         self.assertIn("x_check", [job["id"] for job in declared.all_jobs(docs)])
 
 
