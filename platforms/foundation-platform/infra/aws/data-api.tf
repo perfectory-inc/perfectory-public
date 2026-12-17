@@ -33,7 +33,9 @@ locals {
   # under the names the publisher reads (lakehouse_catalog CatalogSettings; collect_lane.catalog_client gives a lane the same).
   data_api_catalog = merge(
     { for field, name in { client_id = "CLIENT_ID", client_secret = "CLIENT_SECRET" } : "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_${name}" => "${local.lakekeeper_parameters}/principal/${local.data_api.catalog_principal}/${field}" },
-    { for field, name in { token_uri = "CLIENT_TOKEN_URI", scope = "CLIENT_SCOPE", catalog_uri = "URI", warehouse = "WAREHOUSE" } : "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_${name}" => "${local.lakekeeper_parameters}/catalog/${field}" },
+    # The names a lane's run gets (orchestration/dagster/aws/collect_lane.py catalog_client): the warehouse is
+    # LAKEHOUSE_WAREHOUSE, not under CATALOG_ (2026-12-17: the first init refused to start without it).
+    { for field, name in { token_uri = "CATALOG_CLIENT_TOKEN_URI", scope = "CATALOG_CLIENT_SCOPE", catalog_uri = "CATALOG_URI", warehouse = "WAREHOUSE" } : "FOUNDATION_PLATFORM_LAKEHOUSE_${name}" => "${local.lakekeeper_parameters}/catalog/${field}" },
   )
 }
 
