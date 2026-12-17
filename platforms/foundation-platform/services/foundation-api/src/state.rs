@@ -117,6 +117,11 @@ const IDENTITY_CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
 const RUNTIME_MANIFEST_PUBLICATION_ENV: &str = "FOUNDATION_TILE_RUNTIME_MANIFEST_V2_ENABLED";
 
 const DEFAULT_IDENTITY_AUTHORIZATION_TIMEOUT_MS: u64 = 2_000;
+// The defaults keep the rule validate_identity_authorization_budget checks for configured values.
+const _: () = assert!(
+    DEFAULT_IDENTITY_AUTHORIZATION_TIMEOUT_MS < TrafficConfig::DEFAULT.request_timeout_ms,
+    "the default identity authorization timeout must be shorter than the default request timeout"
+);
 const IDENTITY_NETWORK_BUDGET_SLICES: u32 = 5;
 
 fn identity_network_request_timeout(authorization_timeout: Duration) -> anyhow::Result<Duration> {

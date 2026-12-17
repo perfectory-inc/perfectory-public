@@ -1073,7 +1073,6 @@ DATABASE_URL=postgres://foundation_api:${foundation_api_password}@postgres:5432/
 IDENTITY_API_BASE_URL=http://127.0.0.1:${identity_relay_port}
 ZITADEL_ISSUER_URL=${issuer}
 FOUNDATION_PLATFORM_ZITADEL_AUDIENCE=${project_id}
-FOUNDATION_PLATFORM_IDENTITY_AUTHORIZATION_TIMEOUT_MS=2000
 FOUNDATION_RUNTIME_IMAGE=${foundation_runtime_image}
 RUST_LOG=warn
 EOF
