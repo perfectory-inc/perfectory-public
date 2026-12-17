@@ -1,4 +1,4 @@
-use super::{kind_versions_build::KIND_BUILDS, parse_command, Command};
+use super::{kind_versions_build::KIND_BUILDS, parse_command, Command, KindVersions, Table};
 
 #[test]
 fn parses_check_r2_runtime_target_command() {
@@ -19,14 +19,21 @@ fn parses_canonical_release_proof_command() {
     assert_eq!(command, Command::WriteCanonicalReleaseProof);
 }
 
-/// `describe-checks` answers for the lanes the driver builds: each is a command of this program.
+/// `describe-checks` answers for the lanes the driver builds: each is a command of this program, its
+/// name the registry's alone (SSOT item 35), and a name the registry lacks is clap's error.
 #[test]
-fn every_lane_the_driver_builds_is_a_command() {
+fn every_lane_the_driver_builds_is_a_command() -> anyhow::Result<()> {
     for kind in KIND_BUILDS {
+        assert_eq!(
+            parse_command(["foundation-outbox-publisher", kind.job])?,
+            Command::KindVersions(Table(KindVersions(kind.job))),
+        );
         assert!(
-            parse_command(["foundation-outbox-publisher", kind.job]).is_ok(),
-            "{} is no command",
+            crate::kind_versions_build::named(kind.job).is_some(),
+            "{}",
             kind.job
         );
     }
+    assert!(parse_command(["foundation-outbox-publisher", "build-nothing-versions"]).is_err());
+    Ok(())
 }

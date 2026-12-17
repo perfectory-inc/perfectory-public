@@ -101,6 +101,20 @@ impl Spelled for HubFamilyExport {
     }
 }
 
+/// A Gold of appended row versions the build registry holds, `build-<kind>-versions`, by its job
+/// (SSOT item 35: the name is the registry's alone).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KindVersions(pub &'static str);
+
+impl Spelled for KindVersions {
+    fn table() -> Vec<(String, Self)> {
+        crate::kind_versions_build::KIND_BUILDS
+            .iter()
+            .map(|kind| (kind.job.to_owned(), Self(kind.job)))
+            .collect()
+    }
+}
+
 /// The section pack commands (root ADR-0190). A contract that cannot be read names none, and the
 /// pack commands' own runs report it.
 impl Spelled for PackCommand {

@@ -26,7 +26,7 @@ use std::{env, fs, future::Future, path::Path, pin::Pin, sync::Arc};
 
 use anyhow::{bail, Context};
 use clap::{Parser as _, Subcommand};
-use command_line::{Cli, HubFamilyExport, Invocation, Table};
+use command_line::{Cli, HubFamilyExport, Invocation, KindVersions, Table};
 use foundation_outbox::{
     object_storage::{
         validate_r2_smoke_object_key, ObjectStorageSmokeReport, DEFAULT_R2_SMOKE_OBJECT_KEY,
@@ -459,68 +459,20 @@ enum Command {
     LoadIndustrialComplexSilver,
     #[command(name = "export-parcel-boundary-handoff")]
     ExportParcelBoundaryHandoff,
-    #[command(name = "build-parcel-boundary-served-versions")]
-    BuildParcelBoundaryServedVersions,
-    #[command(name = "build-parcel-nearby-versions")]
-    BuildParcelNearbyVersions,
-    #[command(name = "build-parcel-real-transaction-versions")]
-    BuildParcelRealTransactionVersions,
-    #[command(name = "build-parcel-register-masters-versions")]
-    BuildParcelRegisterMastersVersions,
-    #[command(name = "build-parcel-demolitions-versions")]
-    BuildParcelDemolitionsVersions,
-    #[command(name = "build-parcel-energy-versions")]
-    BuildParcelEnergyVersions,
-    #[command(name = "build-parcel-sub-parcels-versions")]
-    BuildParcelSubParcelsVersions,
-    #[command(name = "build-parcel-building-permits-versions")]
-    BuildParcelBuildingPermitsVersions,
+    /// `build-<kind>-versions` of a Gold the build registry holds, by its job: the name is said once,
+    /// in `kind_versions_build::KIND_BUILDS` (SSOT item 35).
+    #[command(flatten)]
+    KindVersions(Table<KindVersions>),
     #[command(name = "build-lineage-review-queue-versions")]
     BuildLineageReviewQueueVersions,
     #[command(name = "build-place-id-versions")]
     BuildPlaceIdVersions,
     #[command(name = "build-place-link-versions")]
     BuildPlaceLinkVersions,
-    #[command(name = "build-parcel-panel-versions")]
-    BuildParcelPanelVersions,
-    #[command(name = "build-building-profile-versions")]
-    BuildBuildingProfileVersions,
-    #[command(name = "build-parcel-ownership-versions")]
-    BuildParcelOwnershipVersions,
-    #[command(name = "build-parcel-zoning-versions")]
-    BuildParcelZoningVersions,
-    #[command(name = "build-parcel-price-versions")]
-    BuildParcelPriceVersions,
-    #[command(name = "build-parcel-characteristics-versions")]
-    BuildParcelCharacteristicsVersions,
-    #[command(name = "build-parcel-forest-ledger-versions")]
-    BuildParcelForestLedgerVersions,
-    #[command(name = "build-parcel-transfer-history-versions")]
-    BuildParcelTransferHistoryVersions,
-    #[command(name = "build-parcel-land-rights-versions")]
-    BuildParcelLandRightsVersions,
-    #[command(name = "build-parcel-regulation-zones-versions")]
-    BuildParcelRegulationZonesVersions,
-    #[command(name = "build-parcel-factories-versions")]
-    BuildParcelFactoriesVersions,
-    #[command(name = "build-complex-catalog-versions")]
-    BuildComplexCatalogVersions,
-    #[command(name = "build-administrative-boundary-versions")]
-    BuildAdministrativeBoundaryVersions,
-    #[command(name = "build-industrial-complex-boundary-versions")]
-    BuildIndustrialComplexBoundaryVersions,
-    #[command(name = "build-search-name-versions")]
-    BuildSearchNameVersions,
     #[command(name = "sync-search-names")]
     SyncSearchNames,
-    #[command(name = "build-parcel-public-auction-versions")]
-    BuildParcelPublicAuctionVersions,
-    #[command(name = "build-unit-price-versions")]
-    BuildUnitPriceVersions,
     #[command(name = "build-unit-official-price-versions")]
     BuildUnitOfficialPriceVersions,
-    #[command(name = "build-parcel-court-auction-versions")]
-    BuildParcelCourtAuctionVersions,
     #[command(name = "export-gold-versions-change-set")]
     ExportGoldVersionsChangeSet,
     #[command(name = "export-gold-takeover-sides")]
@@ -1081,93 +1033,18 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::LoadIndustrialComplexSilver => Box::pin(industrial_complex_silver_load::load()),
         Command::ExportParcelBoundaryHandoff => Box::pin(parcel_boundary_handoff_export::run()),
-        Command::BuildParcelBoundaryServedVersions => {
-            Box::pin(kind_versions_build::run(&kind_versions_build::BOUNDARY_SERVED_BUILD))
+        Command::KindVersions(Table(KindVersions(job))) => {
+            Box::pin(kind_versions_build::run_named(job))
         }
-        Command::BuildParcelNearbyVersions => Box::pin(kind_versions_build::run(
-            &kind_versions_build::NEARBY_BUILD,
-        )),
-        Command::BuildParcelRealTransactionVersions => Box::pin(kind_versions_build::run(
-            &kind_versions_build::REAL_TRANSACTION_BUILD,
-        )),
-        Command::BuildParcelRegisterMastersVersions => {
-            Box::pin(kind_versions_build::run(&kind_versions_build::REGISTER_MASTERS_BUILD))
-        }
-        Command::BuildParcelDemolitionsVersions => {
-            Box::pin(kind_versions_build::run(&kind_versions_build::DEMOLITIONS_BUILD))
-        }
-        Command::BuildParcelEnergyVersions => {
-            Box::pin(kind_versions_build::run(&kind_versions_build::ENERGY_BUILD))
-        }
-        Command::BuildParcelSubParcelsVersions => {
-            Box::pin(kind_versions_build::run(&kind_versions_build::SUB_PARCELS_BUILD))
-        }
-        Command::BuildParcelBuildingPermitsVersions => Box::pin(kind_versions_build::run(
-            &kind_versions_build::BUILDING_PERMITS_BUILD,
-        )),
         Command::BuildLineageReviewQueueVersions => {
             Box::pin(lineage_review_queue_versions_build::run())
         }
         Command::BuildPlaceIdVersions => Box::pin(place_id_versions_build::run()),
         Command::BuildPlaceLinkVersions => Box::pin(place_link_versions_build::run()),
-        Command::BuildParcelPanelVersions => Box::pin(kind_versions_build::run(
-            &kind_versions_build::PARCEL_PANEL_BUILD,
-        )),
-        Command::BuildBuildingProfileVersions => Box::pin(kind_versions_build::run(
-            &kind_versions_build::BUILDING_PROFILE_BUILD,
-        )),
-        Command::BuildParcelOwnershipVersions => {
-            Box::pin(kind_versions_build::run(&kind_versions_build::OWNERSHIP_BUILD))
-        }
-        Command::BuildParcelZoningVersions => {
-            Box::pin(kind_versions_build::run(&kind_versions_build::ZONING_BUILD))
-        }
-        Command::BuildParcelPriceVersions => {
-            Box::pin(kind_versions_build::run(&kind_versions_build::PRICE_BUILD))
-        }
-        Command::BuildParcelCharacteristicsVersions => {
-            Box::pin(kind_versions_build::run(&kind_versions_build::CHARACTERISTICS_BUILD))
-        }
-        Command::BuildParcelForestLedgerVersions => {
-            Box::pin(kind_versions_build::run(&kind_versions_build::FOREST_LEDGER_BUILD))
-        }
-        Command::BuildParcelTransferHistoryVersions => {
-            Box::pin(kind_versions_build::run(&kind_versions_build::TRANSFER_HISTORY_BUILD))
-        }
-        Command::BuildParcelLandRightsVersions => {
-            Box::pin(kind_versions_build::run(&kind_versions_build::LAND_RIGHTS_BUILD))
-        }
-        Command::BuildParcelRegulationZonesVersions => {
-            Box::pin(kind_versions_build::run(&kind_versions_build::REGULATION_ZONES_BUILD))
-        }
-        Command::BuildComplexCatalogVersions => {
-            Box::pin(kind_versions_build::run(&kind_versions_build::COMPLEX_CATALOG_BUILD))
-        }
-        Command::BuildAdministrativeBoundaryVersions => Box::pin(kind_versions_build::run(
-            &kind_versions_build::ADMINISTRATIVE_BOUNDARY_BUILD,
-        )),
-        Command::BuildIndustrialComplexBoundaryVersions => Box::pin(kind_versions_build::run(
-            &kind_versions_build::COMPLEX_BOUNDARY_BUILD,
-        )),
-        Command::BuildSearchNameVersions => Box::pin(kind_versions_build::run(
-            &kind_versions_build::SEARCH_NAME_BUILD,
-        )),
         Command::SyncSearchNames => Box::pin(search_name_index_sync::run()),
-        Command::BuildParcelFactoriesVersions => {
-            Box::pin(kind_versions_build::run(&kind_versions_build::FACTORIES_BUILD))
-        }
-        Command::BuildParcelPublicAuctionVersions => Box::pin(kind_versions_build::run(
-            &kind_versions_build::PUBLIC_AUCTION_BUILD,
-        )),
-        Command::BuildUnitPriceVersions => Box::pin(kind_versions_build::run(
-            &kind_versions_build::UNIT_PRICE_BUILD,
-        )),
         Command::BuildUnitOfficialPriceVersions => {
             Box::pin(unit_official_price_versions_build::run())
         }
-        Command::BuildParcelCourtAuctionVersions => Box::pin(kind_versions_build::run(
-            &kind_versions_build::COURT_AUCTION_BUILD,
-        )),
         Command::ExportGoldVersionsChangeSet => Box::pin(gold_versions_change_set::run()),
         Command::ExportGoldTakeoverSides => Box::pin(gold_takeover_sides::export()),
         Command::ShowGoldTakeoverSwitch => Box::pin(gold_takeover_sides::switch()),

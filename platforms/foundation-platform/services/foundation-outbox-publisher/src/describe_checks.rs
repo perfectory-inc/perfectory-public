@@ -13,14 +13,14 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::kind_versions_build::{self, KIND_BUILDS};
+use crate::kind_versions_build;
 
 /// The word that asks.
 pub(crate) const COMMAND: &str = "describe-checks";
 
 /// The asset and checks of a command that reports through this answer.
 fn described(command: &str) -> anyhow::Result<Option<Value>> {
-    let Some(kind) = KIND_BUILDS.iter().find(|kind| kind.job == command) else {
+    let Some(kind) = kind_versions_build::named(command) else {
         return Ok(None);
     };
     let checks: Vec<Value> = kind_versions_build::declared(kind)?
@@ -54,6 +54,7 @@ pub(crate) fn answer(commands: &[String], known: impl Fn(&str) -> bool) -> anyho
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kind_versions_build::KIND_BUILDS;
 
     fn asked(commands: &[&str]) -> anyhow::Result<Value> {
         let commands: Vec<String> = commands.iter().map(|word| (*word).to_owned()).collect();

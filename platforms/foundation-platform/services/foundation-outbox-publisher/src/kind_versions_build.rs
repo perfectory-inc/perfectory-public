@@ -190,6 +190,20 @@ impl KindBuild {
     }
 }
 
+/// The registry's build whose `job` is `job`.
+pub(crate) fn named(job: &str) -> Option<&'static KindBuild> {
+    KIND_BUILDS.iter().copied().find(|kind| kind.job == job)
+}
+
+/// The registry's build `job`, the command of that name.
+///
+/// # Errors
+/// The registry holds no such build, or the build fails.
+pub(crate) async fn run_named(job: &str) -> anyhow::Result<()> {
+    let kind = named(job).with_context(|| format!("the build registry holds no {job}"))?;
+    run(kind).await
+}
+
 /// Builds and appends `kind`'s changed keys.
 pub(crate) async fn run(kind: &KindBuild) -> anyhow::Result<()> {
     let built = match kind.partitioning {
