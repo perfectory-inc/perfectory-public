@@ -762,7 +762,7 @@ pub(crate) async fn call_gateway(
             break;
         }
         // The rate's own wait on the shared backoff (counted in its evidence as a failure): a collector
-        // waits only on its provider's rate (scripts/guard/collectors-wait-only-on-the-provider.py).
+        // waits only on its provider's rate (semgrep rule tools/semgrep/rules/collectors-wait-only-on-the-provider.yml).
         rate.wait_after_failure(&WINDOW, wait, tokio::time::Instant::now() + WINDOW.max)
             .await;
         answer = execute_paced(&ctx, rate, &attempt).await;

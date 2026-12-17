@@ -1,0 +1,47 @@
+# No collector waits a fixed time between provider requests (root ADR-0629).
+#
+# Prevents: on 2026-12-01 the Onbid catch-up on AWS took 6,212 s for 105 MB, and the scheduled daily
+# runs took 3 h 13 m to 3 h 28 m, because every call waited a fixed 500 ms (`request_spacing_ms`, a
+# guess from 2026-10-19 nobody measured): 5,733 calls spent at least 2,867 s waiting (W101c). The same
+# spacing made a run outlive its unit on 2026-10-26. Every collector now asks at its provider API's
+# adaptive rate (`outbound_http_infrastructure::ProviderRate`, the AWS SDK's adaptive retry mode) and
+# waits only when the provider's answers say so. The shared pace (crates/technical/foundation-provider-pace)
+# and the HTTP retry executor (crates/technical/outbound-http-infrastructure) live outside these paths.
+# Until 2026-12-17 this was scripts/guard/collectors-wait-only-on-the-provider.py.
+rules:
+  - id: collectors-wait-only-on-the-provider
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      A collector waits only on the provider's answers (outbound_http_infrastructure::ProviderRate,
+      root ADR-0629); a fixed sleep or spacing made the 2026-12-01 Onbid run take 6,212 s.
+    paths:
+      include:
+        - "/platforms/foundation-platform/services/foundation-outbox-publisher/src/*collect*"
+        - "/platforms/foundation-platform/services/foundation-outbox-publisher/src/*onbid*"
+        - "/platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/**"
+        - "/platforms/foundation-platform/crates/collection/*/src/**"
+      exclude:
+        - "tests.rs"
+        - "test.rs"
+        - "*_test.rs"
+        - "*_tests.rs"
+        - "tests/"
+    pattern-either:
+      - pattern: sleep(...)
+      - pattern: $PATH::sleep(...)
+      - pattern: sleep_until(...)
+      - pattern: $PATH::sleep_until(...)
+      - pattern: wait_before_request(...)
+      - pattern: $X.wait_before_request(...)
+      - pattern-regex: \bProviderRequestSpacing\b
+  - id: collector-contracts-name-no-request-spacing
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      A source contract names no request spacing: a collector waits only on the provider's answers
+      (root ADR-0629).
+    paths:
+      include:
+        - "/platforms/foundation-platform/infra/lakehouse/contracts/*.json"
+    pattern-regex: '"[A-Za-z0-9_]*[Ss][Pp][Aa][Cc][Ii][Nn][Gg][A-Za-z0-9_]*"\s*:'

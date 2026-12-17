@@ -1,0 +1,7 @@
+{
+  "source": "example",
+  // ruleid: collector-contracts-name-no-request-spacing
+  "request_spacing_ms": 500,
+  // ok: collector-contracts-name-no-request-spacing
+  "page_size": 100
+}
