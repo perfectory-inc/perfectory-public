@@ -972,3 +972,18 @@ fn a_family_run_takes_only_the_members_dagster_selected() {
         family.len()
     );
 }
+
+#[test]
+fn the_newest_held_month_is_also_an_edition_the_catalog_recorded() {
+    // SSOT 2, held edition: a table loaded in one run under no month-named identity still records
+    // the edition it loaded, so an older release is not loaded into it.
+    let none = BTreeSet::new();
+    let editions = BTreeSet::from(["202510".to_owned(), "202511".to_owned(), "77".to_owned()]);
+    assert_eq!(
+        newest_held("lane", None, &none, &editions).as_deref(),
+        Some("202511")
+    );
+    assert_eq!(newest_held("lane", None, &none, &none), None);
+    let snapshot_ids = BTreeSet::from(["8812734412".to_owned()]);
+    assert_eq!(newest_held("lane", None, &none, &snapshot_ids), None);
+}

@@ -257,19 +257,18 @@ async fn run_lane(
             .load_ingested_batch_objects(contract.table)
             .await?
             .unwrap_or_default();
+        let editions = catalog
+            .load_recorded_editions(contract.table)
+            .await?
+            .unwrap_or_default();
         // Older than the newest the table holds: never loaded, and nothing of it is read (a part lane's manifest);
         // the newest release always decides, so the run says why it loads nothing.
-        let newest_held = ingested
-            .iter()
-            .filter_map(|record| {
-                release::run_identity_month(lane.id(), record).or_else(|| {
-                    contract
-                        .handoff_prefix
-                        .as_deref()
-                        .and_then(|prefix| part_month(prefix, record))
-                })
-            })
-            .max();
+        let newest_held = newest_held(
+            lane.id(),
+            contract.handoff_prefix.as_deref(),
+            &ingested,
+            &editions,
+        );
         let last = std::ptr::eq(release, releases.last().unwrap_or(release));
         if !last && newest_held.is_some_and(|newest| release.vintage() < newest) {
             continue;
@@ -807,6 +806,29 @@ pub(super) fn validate_manifest(
 }
 
 /// The provider month of a recorded part key under `prefix`, from its ZIP's `OPN` date.
+/// The newest release month a table holds (`YYYYMM`): of its loads' identities (`ingested`: a run's,
+/// or a part's under `prefix`) and of the editions the catalog recorded of it (`editions`, the
+/// commit summaries and table properties `refuse_out_of_order` reads too). A lane that loaded its
+/// table in one run under no month-named identity still records the edition it loaded (SSOT 2, held
+/// edition: the energy hub lanes read None and loaded older releases into a newer table). An edition
+/// that is no month (a snapshot id) names no release.
+pub(super) fn newest_held(
+    lane: &str,
+    prefix: Option<&str>,
+    ingested: &BTreeSet<String>,
+    editions: &BTreeSet<String>,
+) -> Option<String> {
+    let is_month = |text: &String| text.len() == 6 && text.bytes().all(|b| b.is_ascii_digit());
+    ingested
+        .iter()
+        .filter_map(|record| {
+            release::run_identity_month(lane, record)
+                .or_else(|| prefix.and_then(|prefix| part_month(prefix, record)))
+        })
+        .chain(editions.iter().filter(|edition| is_month(edition)).cloned())
+        .max()
+}
+
 pub(super) fn part_month(prefix: &str, key: &str) -> Option<String> {
     let stem = key
         .strip_prefix(prefix)?
