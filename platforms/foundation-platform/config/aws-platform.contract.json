@@ -16,7 +16,7 @@
     "signer_workflow": ".github/workflows/foundation-release-build.yml",
     "source_ref": "refs/heads/main",
     "record_tag": "<commit>-aws-images",
-    "mirrors": ["postgres:17-alpine", "ghcr.io/zitadel/zitadel:v4.21.0", "ghcr.io/zitadel/zitadel-login:v4.21.0", "cloudflare/cloudflared:2026.10.7", "public.ecr.aws/aws-cli/aws-cli:2.34.39", "ghcr.io/opentofu/opentofu:1.13.11"],
+    "mirrors": ["postgres:17-alpine", "ghcr.io/zitadel/zitadel:v4.21.0", "ghcr.io/zitadel/zitadel-login:v4.21.0", "cloudflare/cloudflared:2026.10.7", "public.ecr.aws/aws-cli/aws-cli:2.34.39", "ghcr.io/opentofu/opentofu:1.13.11", "getmeili/meilisearch:v1.60.1"],
     "mirror_tag": "mirror-<repository>-<tag>",
     "reason": "Where the images AWS runs come from (root ADR-0619 §7, ADR-0620, ADR-0616 §2-4): the release package on GHCR, by digest. The release workflow's aws-images job writes one record per commit (aws-images.json: every image's digest), attests it with the images and publishes it under record_tag. An apply takes one commit: scripts/deploy/aws-release-images.py reads its record and verifies the record and every image it names against this repository, this workflow, this ref and that commit (gh attestation verify) before it writes a digest; infra/aws refuses an image outside this repository. mirrors: images of the version contract (tools/technology-versions.contract.json container_images) that AWS runs although we do not build them, psql's postgres; the same job copies each by its pinned digest into this repository (skopeo --all --preserve-digests, under mirror_tag), so a task pulls it from here by the same digest and never from Docker Hub (root ADR-0619 §7)."
   },
@@ -3377,16 +3377,16 @@
         "cpu": 512,
         "memory": 4096
       },
-      "capacity_provider": "FARGATE",
       "desired_count": 0,
       "api_port": 8080,
       "engine_port": 7700,
-      "log_prefix": "data-api"
+      "log_prefix": "data-api",
+      "index_sido": "28",
+      "index_sido_reason": "The 시도 the init container's index and copy hold (FOUNDATION_PLATFORM_SEARCH_INDEX_SIDO, comma-separated two-digit codes): 인천 alone for the December one-시도 verification (owner 2026-12-17); nationwide (every 시도) from 2027-01, an owner-approved change."
     },
     "desired_count_reason": "Owner 2026-12-17 (AWS under 500 USD a month; coordinator msg_9eddba484fe8 (4)): in December the task stays at 0 and is brought to 1 only for a one-시도 verification, then back to 0; from 2027-01 it is always on (1). One task of 0.5 vCPU and 4 GB on demand is about 25.5 USD a month (ADR-0655 decision 3: 0.5 x 0.04656 + 4 x 0.00511 USD an hour in Seoul, ARM).",
     "task": {
       "family": "perfectory-platform-data-api",
-      "role": "perfectory-platform-data-api",
       "execution_role": "perfectory-platform-data-api-execution",
       "security_group": "perfectory-platform-data-api",
       "log_group": "/perfectory-platform/data-api"
@@ -3404,6 +3404,8 @@
     "engine_key_secret": "perfectory-platform/data-api-engine-key",
     "tunnel": "perfectory-data-api",
     "tunnel_secret": "perfectory-platform/data-api-tunnel",
+    "hostname": "data-api.perfectory.io",
+    "hostname_reason": "The tunnel's hostname (infra/identity-edge data-api-edge.tf), on the platform's domain. Until the edge Worker with the key system stands in front of it (ADR-0655 decision 6), Cloudflare Access lets in staff alone (the console's policy), so nothing public is served before the key check exists.",
     "reason": "Root ADR-0655 decision 3 and ADR-0657 §3 (coordinator msg_9eddba484fe8, option A): the domain-1 data API is one always-on task of four containers: the index's init (the code location's foundation-outbox-publisher sync-search-names, once, on an empty index; the same subcommand the Dagster lane runs, so the index has one writer path), Meilisearch (engine_image, pinned and mirrored like every image AWS runs), foundation-data-api on api_port (loopback) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret). Meilisearch's master key is engine_key_secret, held by the init and the Dagster lane alone; the service gets the search-only key from the init. The task's catalog identity is catalog_principal: one Lakekeeper principal with select on the tables its contracts name (reads: {contract: [field paths]}), generated into the declaration's services (scripts/catalog/declared_definitions.py), never a hand grant; its client is injected by task.execution_role alone (infra/aws-lakekeeper parameters.tf) and the process keeps one Cognito token until shortly before it expires (lakehouse_rest_catalog TOKENS). Dagster runs reach Meilisearch at engine_host in the platform namespace (Cloud Map), the only inbound the task takes."
   },
   "trail": {
