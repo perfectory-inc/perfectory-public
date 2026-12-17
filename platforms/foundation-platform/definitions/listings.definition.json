@@ -5,7 +5,7 @@
   "aws_jobs": [
     {
       "id": "gongzzang_listing_import",
-      "dagster_group": "operations",
+      "dagster_group": "gold",
       "started_by": "inputs",
       "description": "One-off (root ADR-0658 §9; one-off: 옛 공짱 매물 이전 완료): read the old Gongzzang's published listings through its public API alone (config/gongzzang-listing-import.contract.json: the markers name the parcels, one request a parcel returns its listings), drop their personal fields where they are read, map them to config/listing.contract.json and append each changed one to the listing store (listing.listing_version) as its next version; then read each back through the listing API's own read (foundation-listing-api::published) and compare it field by field, failing on any difference (`changed` when it wrote, else `unchanged`). It has no inputs: it runs on its first evaluation and when its code changes.",
       "pipeline_graph_edges": []
