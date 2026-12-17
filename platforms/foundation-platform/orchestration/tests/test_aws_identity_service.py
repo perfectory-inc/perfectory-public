@@ -101,10 +101,11 @@ class IdentityOnAws(unittest.TestCase):
         self.assertEqual(sorted(rule["for_each"].removeprefix("${toset(").removesuffix(")}").strip("[]").replace('"', "").split(", ")),
                          ["tcp", "udp"])
         self.assertEqual((rule["security_group_id"], rule["from_port"], rule["to_port"]),
-                         ("${aws_security_group.identity.id}", 7844, 7844))
+                         ("${aws_security_group.identity.id}", "${local.tunnel_edge_port}", "${local.tunnel_edge_port}"))
+        self.assertEqual(body("local.tunnel_edge_port"), 7844)
         self.assertIn("aws_security_group.identity.id", text("aws_ecs_service.identity"))
         tunnel = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_egress_rule.")
-                  and "7844" in json.dumps(value)]
+                  and "local.tunnel_edge_port" in json.dumps(value)]
         # W130c: the staff task's, too, once it joins the console tunnel at the cutover (test_aws_staff_plane).
         # The data API task's, which runs its own tunnel (data-api.tf, root ADR-0657 §3).
         self.assertEqual(tunnel, ["aws_vpc_security_group_egress_rule.data_api_tunnel", "aws_vpc_security_group_egress_rule.identity_tunnel",
@@ -130,8 +131,8 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn("local.zitadel_environment", container("zitadel", "login"))
         self.assertIn("ZITADEL_PORT", json.dumps(body("local.zitadel_environment")))
         self.assertRegex(container("login", "cloudflared"), r'\{ name = "HOSTNAME", value = "::" \}')
-        self.assertIn('{ name = "TUNNEL_METRICS", value = local.identity_tunnel_metrics }', container("cloudflared", None))
-        self.assertRegex(body("local.identity_tunnel_metrics"), r"^127\.0\.0\.1:\d+$")
+        self.assertIn('{ name = "TUNNEL_METRICS", value = local.tunnel_metrics }', container("cloudflared", None))
+        self.assertRegex(body("local.tunnel_metrics"), r"^127\.0\.0\.1:\d+$")
 
     def test_every_container_of_the_service_has_a_health_check_and_the_tunnel_s_asks_the_edge_connection(self) -> None:
         # 2026-12-08: cloudflared had no health check, so the service stood 1/1 for hours while the tunnel could not
@@ -144,7 +145,7 @@ class IdentityOnAws(unittest.TestCase):
             end = definitions.index(f'"{names[index + 1]}"', start) if index + 1 < len(names) else len(definitions)
             self.assertIn("healthCheck", definitions[start:end], name)
         tunnel = definitions[definitions.index('"cloudflared"'):]
-        self.assertIn('command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.identity_tunnel_metrics, "ready"]', tunnel)
+        self.assertIn('command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"]', tunnel)
         self.assertIs(body("aws_ecs_service.identity")["wait_for_steady_state"], True)
 
     def test_identity_api_checks_the_configured_project_and_its_url_carries_no_password(self) -> None:

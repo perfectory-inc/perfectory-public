@@ -223,7 +223,7 @@ locals {
 
 resource "aws_iam_role" "one_off_execution" {
   for_each             = local.one_off_secrets
-  name                 = "perfectory-platform-database-${each.key}-execution"
+  name                 = "${local.project}-database-${each.key}-execution"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
 }
@@ -250,11 +250,11 @@ resource "aws_iam_role_policy" "one_off_execution" {
 }
 
 resource "aws_ecs_task_definition" "database_bootstrap" {
-  family                   = "perfectory-platform-database-bootstrap"
+  family                   = "${local.project}-database-bootstrap"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 256
-  memory                   = 512
+  cpu                      = local.contract.ecs.one_off_task_size.cpu
+  memory                   = local.contract.ecs.one_off_task_size.memory
   execution_role_arn       = aws_iam_role.one_off_execution["bootstrap"].arn
   runtime_platform {
     cpu_architecture        = "ARM64"
@@ -345,11 +345,11 @@ locals {
 }
 
 resource "aws_ecs_task_definition" "database_migrate" {
-  family                   = "perfectory-platform-database-migrate"
+  family                   = "${local.project}-database-migrate"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 256
-  memory                   = 512
+  cpu                      = local.contract.ecs.one_off_task_size.cpu
+  memory                   = local.contract.ecs.one_off_task_size.memory
   execution_role_arn       = aws_iam_role.one_off_execution["migrate"].arn
   runtime_platform {
     cpu_architecture        = "ARM64"

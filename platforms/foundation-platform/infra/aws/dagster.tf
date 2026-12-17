@@ -71,7 +71,7 @@ resource "aws_cloudwatch_log_group" "dagster" {
 
 # The service and its run tasks: nothing comes in; out to the internet over TLS and to the database.
 resource "aws_security_group" "tasks" {
-  name        = "perfectory-platform-tasks"
+  name        = "${local.project}-tasks"
   description = "Dagster service and run tasks: no inbound"
   vpc_id      = aws_vpc.platform.id
 }
@@ -93,7 +93,7 @@ resource "aws_vpc_security_group_egress_rule" "tasks_database" {
 }
 
 resource "aws_security_group" "database" {
-  name        = "perfectory-platform-database"
+  name        = "${local.project}-database"
   description = "Postgres: from the tasks only"
   vpc_id      = aws_vpc.platform.id
 }
@@ -251,7 +251,7 @@ data "aws_iam_policy_document" "ecs_tasks_assume" {
 # What ECS itself needs to start the task: write its logs and read the role's password it injects (only
 # the role's: orchestration/tests/test_aws_dagster_secrets.py holds every block but the one-off tasks' to that).
 resource "aws_iam_role" "dagster_execution" {
-  name                 = "perfectory-platform-dagster-execution"
+  name                 = "${local.project}-dagster-execution"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
 }
@@ -278,7 +278,7 @@ resource "aws_iam_role_policy" "dagster_execution" {
 # definitions, pass them a role under the run path and nothing else, read a failed run's last log lines, and
 # let an operator in by ECS Exec. It reads no job's secret, and no run carries its role.
 resource "aws_iam_role" "dagster" {
-  name                 = "perfectory-platform-dagster"
+  name                 = "${local.project}-dagster"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
 }
@@ -354,7 +354,7 @@ resource "aws_iam_role_policy" "dagster" {
 # role has no policy: a run whose lane names no role of its own reaches nothing. Fail closed, so no lane
 # has to remember to narrow its run. A lane's own role lives under the same path (collect.tf).
 resource "aws_iam_role" "run_default" {
-  name                 = "perfectory-platform-run-default"
+  name                 = "${local.project}-run-default"
   path                 = local.contract.ecs.run_role_path
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
@@ -363,7 +363,7 @@ resource "aws_iam_role" "run_default" {
 # What ECS needs to start a run task: write its log stream and inject the database role's password, which
 # the run's worker writes its events with. Nothing else, no registry: the images are public on GHCR.
 resource "aws_iam_role" "run_execution" {
-  name                 = "perfectory-platform-run-execution"
+  name                 = "${local.project}-run-execution"
   path                 = local.contract.ecs.run_role_path
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
@@ -476,7 +476,7 @@ locals {
 
 resource "aws_ecs_task_definition" "dagster" {
   for_each                 = local.dagster.services
-  family                   = "perfectory-platform-dagster-${each.key}"
+  family                   = "${local.project}-dagster-${each.key}"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = each.value.cpu
@@ -623,7 +623,7 @@ resource "aws_sns_topic_policy" "alarms" {
 # every one of that many one-minute periods (alarms.not_running), longer than a deploy's stop.
 resource "aws_cloudwatch_metric_alarm" "dagster_not_running" {
   for_each            = local.dagster.services
-  alarm_name          = "perfectory-platform-dagster-${each.key}-not-running"
+  alarm_name          = "${local.project}-dagster-${each.key}-not-running"
   alarm_description   = "The Dagster ${each.key} (service ${each.value.name}) has had no running task for ${local.contract.alarms.not_running.window_minutes} minutes."
   namespace           = "AWS/ECS"
   metric_name         = "CPUUtilization"
@@ -656,7 +656,7 @@ locals {
 # service that crosses sends its own contributor event, and the rule below names it in the channel.
 resource "aws_cloudwatch_metric_alarm" "near_limit" {
   for_each            = local.near_limit
-  alarm_name          = "perfectory-platform-services-${each.key}-near-limit"
+  alarm_name          = "${local.project}-services-${each.key}-near-limit"
   alarm_description   = "An ECS service has used over ${each.value.percent} % of its task's ${each.key} for 15 minutes (the contributor names it): measure it and raise its size in the contract."
   evaluation_periods  = 3
   threshold           = each.value.percent
@@ -703,7 +703,7 @@ resource "aws_cloudwatch_event_target" "near_limit_contributor" {
 # alarm fires when some failed in every 5 minutes of the contract's window (alarms.sensor_ticks_failing), longer than a
 # code server's restart in a deploy. The log line names the sensor.
 resource "aws_cloudwatch_log_metric_filter" "sensor_tick_failed" {
-  name           = "perfectory-platform-dagster-sensor-tick-failed"
+  name           = "${local.project}-dagster-sensor-tick-failed"
   log_group_name = aws_cloudwatch_log_group.dagster.name
   pattern        = "\"Sensor daemon caught an error for sensor\""
   metric_transformation {
@@ -715,7 +715,7 @@ resource "aws_cloudwatch_log_metric_filter" "sensor_tick_failed" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "sensor_ticks_failing" {
-  alarm_name          = "perfectory-platform-dagster-sensor-ticks-failing"
+  alarm_name          = "${local.project}-dagster-sensor-ticks-failing"
   alarm_description   = "A Dagster sensor's ticks have failed in every 5 minutes for ${local.contract.alarms.sensor_ticks_failing.window_minutes} minutes: a failing sensor sends nothing. The daemon's log (${aws_cloudwatch_log_group.dagster.name}, \"Sensor daemon caught an error for sensor\") names it."
   namespace           = local.contract.alarms.sensor_ticks_failing.namespace
   metric_name         = aws_cloudwatch_log_metric_filter.sensor_tick_failed.metric_transformation[0].name
@@ -733,7 +733,7 @@ resource "aws_cloudwatch_metric_alarm" "sensor_ticks_failing" {
 # is below that, so it fires only when the disk could not grow: at its ceiling, or within the six hours RDS
 # waits between two growths. A full disk stops Dagster and every collector at once.
 resource "aws_cloudwatch_metric_alarm" "database_storage_low" {
-  alarm_name          = "perfectory-platform-database-storage-low"
+  alarm_name          = "${local.project}-database-storage-low"
   alarm_description   = "The platform database has less than 1 GiB free and its disk did not grow."
   namespace           = "AWS/RDS"
   metric_name         = "FreeStorageSpace"
@@ -764,7 +764,7 @@ resource "aws_cloudwatch_metric_alarm" "database" {
       why       = "freeable memory is below ${local.contract.alarms.database.freeable_memory_floor_mb} MB"
     }
   }
-  alarm_name          = "perfectory-platform-database-${each.key}"
+  alarm_name          = "${local.project}-database-${each.key}"
   alarm_description   = "The platform database's ${each.value.why} (root ADR-0630 §4-§5)."
   namespace           = "AWS/RDS"
   metric_name         = each.value.metric

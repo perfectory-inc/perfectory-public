@@ -82,7 +82,7 @@ provider "aws" {
 
 # The platform stack's network and database, by the names it gives them (infra/aws).
 data "aws_vpc" "platform" {
-  tags = { Name = "perfectory-platform" }
+  tags = { Name = local.project }
 }
 
 # Its tasks sit in the platform's private subnets and go out through the platform's NAT instance (infra/aws nat.tf, W128 L3).

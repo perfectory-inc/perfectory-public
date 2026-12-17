@@ -102,7 +102,7 @@ resource "aws_secretsmanager_secret_policy" "access_client" {
 }
 
 resource "aws_security_group" "identity" {
-  name        = "perfectory-platform-identity"
+  name        = "${local.project}-identity"
   description = "The identity task: no inbound; out to the Cloudflare tunnel edge"
   vpc_id      = aws_vpc.platform.id
 }
@@ -115,8 +115,8 @@ resource "aws_vpc_security_group_egress_rule" "identity_tunnel" {
   for_each          = toset(["tcp", "udp"])
   security_group_id = aws_security_group.identity.id
   ip_protocol       = each.key
-  from_port         = 7844
-  to_port           = 7844
+  from_port         = local.tunnel_edge_port
+  to_port           = local.tunnel_edge_port
   cidr_ipv4         = "0.0.0.0/0"
 }
 
@@ -126,7 +126,7 @@ resource "aws_vpc_security_group_egress_rule" "identity_tunnel" {
 # by its own Zitadel. With the rule on the service's group only, that test could not reach SES (identity-config:10,
 # 2026-12-11: EMAIL-sl39s, a dial that timed out) while the service's mail went out: the two cannot drift now.
 resource "aws_security_group" "identity_mail" {
-  name        = "perfectory-platform-identity-mail"
+  name        = "${local.project}-identity-mail"
   description = "A task running Zitadel: out to the SES SMTP endpoint only"
   vpc_id      = aws_vpc.platform.id
 }
@@ -144,7 +144,7 @@ resource "aws_vpc_security_group_egress_rule" "identity_smtp" {
 }
 
 resource "aws_iam_role" "identity_config" {
-  name                 = "perfectory-platform-identity-config"
+  name                 = "${local.project}-identity-config"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
 
@@ -172,7 +172,7 @@ resource "aws_iam_role_policy" "identity_config" {
 }
 
 resource "aws_ecs_task_definition" "identity_config" {
-  family                   = "perfectory-platform-identity-config"
+  family                   = "${local.project}-identity-config"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = local.identity_service.size.cpu
@@ -196,7 +196,7 @@ resource "aws_ecs_task_definition" "identity_config" {
       environment      = local.zitadel_environment
       secrets          = local.zitadel_secrets
       linuxParameters  = { initProcessEnabled = true }
-      healthCheck      = { command = ["CMD", "/app/zitadel", "ready"], interval = 15, timeout = 5, retries = 4, startPeriod = 60 }
+      healthCheck      = merge(local.health_check, { command = ["CMD", "/app/zitadel", "ready"], startPeriod = 60 })
       logConfiguration = local.identity_logs
     },
     {

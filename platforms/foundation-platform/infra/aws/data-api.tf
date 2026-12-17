@@ -47,7 +47,7 @@ data "aws_secretsmanager_secret" "data_api_tunnel" {
 
 resource "aws_cloudwatch_log_group" "data_api" {
   name              = local.data_api.task.log_group
-  retention_in_days = 30
+  retention_in_days = local.contract.ecs.log_retention_days
 }
 
 # The engine's master key, in its source slot (contract data_api.engine_key_source; collect.tf): held by the init and
@@ -126,8 +126,8 @@ resource "aws_vpc_security_group_egress_rule" "data_api_tunnel" {
   for_each          = toset(["tcp", "udp"])
   security_group_id = aws_security_group.data_api.id
   ip_protocol       = each.key
-  from_port         = 7844
-  to_port           = 7844
+  from_port         = local.tunnel_edge_port
+  to_port           = local.tunnel_edge_port
   cidr_ipv4         = "0.0.0.0/0"
 }
 
@@ -207,7 +207,7 @@ resource "aws_ecs_task_definition" "data_api" {
       mountPoints = [{ sourceVolume = "serving", containerPath = local.data_api_serving, readOnly = true }]
       dependsOn   = [{ containerName = "init", condition = "SUCCESS" }]
       # The image has Python and no curl: the filter attributes, which read nothing but the contract.
-      healthCheck      = { command = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.data_api_service.api_port}/v1/queryables', timeout=4)"], interval = 15, timeout = 5, retries = 4, startPeriod = 15 }
+      healthCheck      = merge(local.health_check, { command = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.data_api_service.api_port}/v1/queryables', timeout=4)"], startPeriod = 15 })
       logConfiguration = local.data_api_logs
     },
     {
@@ -215,11 +215,11 @@ resource "aws_ecs_task_definition" "data_api" {
       image       = local.identity_images.cloudflared
       essential   = true
       command     = ["tunnel", "--no-autoupdate", "run"]
-      environment = [{ name = "TUNNEL_METRICS", value = local.identity_tunnel_metrics }]
+      environment = [{ name = "TUNNEL_METRICS", value = local.tunnel_metrics }]
       secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.data_api_tunnel.arn }]
       dependsOn   = [{ containerName = "api", condition = "HEALTHY" }]
       # Healthy only while the tunnel holds a connection to the edge, as the identity task's (identity.tf).
-      healthCheck      = { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.identity_tunnel_metrics, "ready"], interval = 15, timeout = 5, retries = 4, startPeriod = 30 }
+      healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
       logConfiguration = local.data_api_logs
     },
   ])

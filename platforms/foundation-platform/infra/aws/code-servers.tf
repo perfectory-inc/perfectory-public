@@ -58,7 +58,7 @@ resource "aws_vpc_security_group_egress_rule" "code_servers" {
 # What a code server does with AWS: its sensors publish metadata-only notifications to the alarm topic
 # (orchestration/dagster/aws/alerts.py). Nothing else; no run carries this role.
 resource "aws_iam_role" "code_server" {
-  name                 = "perfectory-platform-code-server"
+  name                 = "${local.project}-code-server"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
 }
@@ -94,7 +94,7 @@ resource "aws_iam_role_policy" "code_server" {
 # as the webserver and the daemon do) and the run-now requests reader's (the sensor operator_run_now, root ADR-0282
 # 2026-12-11 addendum), which no other task's execution role injects.
 resource "aws_iam_role" "code_server_execution" {
-  name                 = "perfectory-platform-code-server-execution"
+  name                 = "${local.project}-code-server-execution"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
 }
@@ -119,7 +119,7 @@ resource "aws_iam_role_policy" "code_server_execution" {
 
 resource "aws_ecs_task_definition" "code_server" {
   for_each                 = local.code_locations
-  family                   = "perfectory-platform-code-${each.key}"
+  family                   = "${local.project}-code-${each.key}"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = each.value.cpu
