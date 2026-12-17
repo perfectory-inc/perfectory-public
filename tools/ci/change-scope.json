@@ -803,15 +803,6 @@
         "budget_seconds": 10
       },
       {
-        "name": "no-committed-private-key-self-test",
-        "paths": []
-      },
-      {
-        "name": "no-committed-private-key",
-        "always": "Any tracked file can gain a private key body, with its PEM header assembled at run time where gitleaks' header rule cannot see it (W123); the scan is one `git grep` over the index.",
-        "budget_seconds": 10
-      },
-      {
         "name": "env-names-are-declared-self-test",
         "paths": []
       },

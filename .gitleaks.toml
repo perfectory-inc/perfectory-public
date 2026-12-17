@@ -36,6 +36,17 @@ id = "korean-data-go-kr-key"
 description = "data.go.kr serviceKey"
 regex = '''(?i)(serviceKey|odp[_-]?service[_-]?key).{0,5}['"]?[a-zA-Z0-9%+/=]{40,}['"]?'''
 
+[[rules]]
+id = "private-key-body-without-header"
+# Until 2026-12-02 five test files carried one RSA private key whose `-----BEGIN PRIVATE KEY-----` line
+# was assembled by `format!` at run time, so the default `private-key` rule, which looks for that header,
+# never saw it (W123, W124). This matches the base64 start of a DER private key: PKCS#8 RSA, PKCS#1 RSA,
+# PKCS#8 EC P-256, SEC1 EC, PKCS#8 Ed25519. A public key (`...AAOC...`) does not match. Tests generate
+# their key when they run. The five old copies stay in history, listed by fingerprint in .gitleaksignore.
+description = "A private key body committed without its PEM header"
+regex = '''MII[A-Za-z0-9+/]{3}IBADANBgkqhkiG9w0BAQEFAASC|MII[A-Za-z0-9+/]{3}IBAAKC[A-Za-z0-9+/]|MIG[A-Za-z0-9+/]AgEAMBMGByqGSM49AgEG|MHcCAQEEI[A-Za-z0-9+/]|MC4CAQAwBQYDK2Vw(?:BCIEI)'''
+keywords = ["MII", "MIG", "MHcCAQEEI", "MC4CAQAwBQYDK2Vw"]
+
 # Never add a repository-wide path, regex, or stopword allowlist. Every
 # exception below is rule-scoped and requires an anchored path plus exact value.
 

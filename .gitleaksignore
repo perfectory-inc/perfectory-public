@@ -1,0 +1,7 @@
+# The test RSA key five files carried until 2026-12-02 (W123): nothing trusts it, and it is gone from the tree.
+# Rule private-key-body-without-header (.gitleaks.toml); one fingerprint per historical copy.
+43a45d93302bd52872c84b85786cc53c67879ac3:products/gongzzang/crates/product-identity-infrastructure/src/verifier.rs:private-key-body-without-header:94
+569ec1513fa68116021f35a064ceba429a01628e:platforms/foundation-platform/services/foundation-api/src/identity_authorization_tests.rs:private-key-body-without-header:33
+569ec1513fa68116021f35a064ceba429a01628e:platforms/identity-platform/crates/service-identity/service-identity-infrastructure/src/zitadel_service_token_verifier.rs:private-key-body-without-header:208
+569ec1513fa68116021f35a064ceba429a01628e:platforms/identity-platform/crates/staff-identity/staff-identity-infrastructure/src/zitadel.rs:private-key-body-without-header:232
+569ec1513fa68116021f35a064ceba429a01628e:platforms/identity-platform/services/identity-api/tests/http_contract.rs:private-key-body-without-header:50
