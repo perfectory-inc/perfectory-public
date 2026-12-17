@@ -98,7 +98,7 @@ data "aws_iam_policy_document" "environment_trust" {
 resource "aws_iam_role" "plan" {
   name                 = local.ci.plan.role
   path                 = local.ci.path
-  description          = "Assumed by a pull request's workflow of ${local.repository.full_name}: reads what the AWS stacks manage, to plan them (root ADR-0627)."
+  description          = "Assumed by a worker branch's push of ${local.repository.full_name}: reads what the AWS stacks manage, to plan them (root ADR-0627, ADR-0661)."
   assume_role_policy   = data.aws_iam_policy_document.plan_trust.json
   max_session_duration = local.ci.plan.session_minutes * 60
   permissions_boundary = aws_iam_policy.ceiling.arn
