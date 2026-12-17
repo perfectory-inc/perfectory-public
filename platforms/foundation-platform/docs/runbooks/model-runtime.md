@@ -19,8 +19,8 @@ last_reviewed: 2026-11-11
 | Ollama + Qwen3.6-35B-A3B Q4 | `intelligence-model-runtime-ollama.service` | 127.0.0.1:11434 | 24G, batch(OOM 먼저) | 그것을 `Requires=` 하고 `memory_claim` 으로 이름 대는 작업이 도는 동안만(`StopWhenUnneeded=yes`, `[Install]` 없음) |
 | Strata + Qwen3.8-Flash-Next Q2_0 | (하드웨어 증설 뒤 첫날 PR) | 127.0.0.1:11437 | 증설 뒤 계산 | 같은 방식 |
 
-손으로 깔았던 `ollama.service`(0.0.0.0:11434, 상한 없음)는 배포의 `timers` 단계가 모델을 쥐고 있지 않을 때 끈다.
-쥐고 있으면 그 배포는 두고 다음 배포가 끈다. 유닛 파일은 그대로 두고 disabled 로만 만든다.
+손으로 깔았던 `ollama.service`(0.0.0.0:11434, 상한 없음)는 꺼서 disabled 로 두고, 유닛 파일은 그대로 둔다.
+그것을 끄던 배포의 `timers` 단계는 호스트 배포와 함께 은퇴했다(root ADR-0659).
 
 ## 부르는 작업이 지켜야 할 것
 
