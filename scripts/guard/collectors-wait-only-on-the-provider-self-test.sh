@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Proves collectors-wait-only-on-the-provider.sh refuses what it claims to (root ADR-0629): the fixed
 # 500 ms spacing that made the Onbid daily run take over three hours (a sleep in collector code, the
-# spacing type, a spacing key in a source contract), a listed file that holds none any more (the list
-# only shrinks) and a listed file without its reason; and that it passes a clean tree, a sleep in a
+# spacing type, a spacing key in a source contract); and that it passes a clean tree, a sleep in a
 # test file, a sleep in a comment and the shared limiter outside the collector paths.
 set -euo pipefail
 . "$(dirname "$0")/lib/fixture-repo.sh"
@@ -29,13 +28,12 @@ fail_showing() {
 publisher="platforms/foundation-platform/services/foundation-outbox-publisher/src"
 contracts="platforms/foundation-platform/infra/lakehouse/contracts"
 
-# A clean fixture tree in $1 with the baseline given as $2 (a JSON "files" array). The shared limiter
-# sleeps outside the collector paths (shared/), which the guard does not read.
+# A clean fixture tree in $1. The shared limiter sleeps outside the collector paths (shared/), which
+# the guard does not read.
 build() {
-  local repo="$1" files="${2:-[]}"
-  mkdir -p "$repo/tools/ci" "$repo/$publisher/onbid_collect" "$repo/$contracts" "$repo/shared"
+  local repo="$1"
+  mkdir -p "$repo/$publisher/onbid_collect" "$repo/$contracts" "$repo/shared"
   fixture_git "$repo" init -q --initial-branch=main
-  printf '{ "files": %s }\n' "$files" >"$repo/tools/ci/fixed-provider-spacing.baseline.json"
   printf 'async fn ask(rate: &ProviderRate) { rate.acquire().await; }\n' >"$repo/$publisher/onbid_collect.rs"
   printf '{"base_url": "https://example.invalid", "request_timeout_seconds": 60}\n' \
     >"$repo/$contracts/source.contract.json"
@@ -79,19 +77,5 @@ build "$contract"
 printf '{"base_url": "https://example.invalid", "request_spacing_ms": 500}\n' \
   >"$contract/$contracts/source.contract.json"
 expect_refused "$contract" "source.contract.json: the key request_spacing_ms" contract
-
-stale="$test_root/stale"
-build "$stale" "[{\"path\": \"$publisher/onbid_collect.rs\", \"reason\": \"r\", \"removed_by\": \"x\"}]"
-expect_refused "$stale" "holds no fixed wait any more" stale
-
-reasonless="$test_root/reasonless"
-build "$reasonless" "[{\"path\": \"$publisher/onbid_collect.rs\", \"reason\": \"\", \"removed_by\": \"\"}]"
-printf 'async fn ask() { tokio::time::sleep(spacing).await; }\n' >"$reasonless/$publisher/onbid_collect.rs"
-expect_refused "$reasonless" "names no reason or removed_by" reasonless
-
-listed="$test_root/listed"
-build "$listed" "[{\"path\": \"$publisher/onbid_collect.rs\", \"reason\": \"r\", \"removed_by\": \"x\"}]"
-printf 'async fn ask() { tokio::time::sleep(spacing).await; }\n' >"$listed/$publisher/onbid_collect.rs"
-check "$listed" listed || fail_showing listed "a listed file was refused"
 
 echo "OK collectors-wait-only-on-the-provider-self-test"

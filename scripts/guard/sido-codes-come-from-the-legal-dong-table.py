@@ -15,13 +15,11 @@ become the table it forbids):
   a Hangul string literal next to it (`"11": "서울"`, `"서울": "11"`);
 - a list named for 시도 (an identifier with `sido`) of eight or more distinct two-digit literals.
 
-`tools/ci/hardcoded-sido-codes.baseline.json` lists the files that still hold one, each with why and
-what removes it. It only shrinks: a listed file that no longer holds a table fails as stale.
+No file is excepted: the list of exceptions reached zero and was deleted (2026-12-17).
 """
 
 from __future__ import annotations
 
-import json
 import re
 import subprocess
 import sys
@@ -31,7 +29,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
 from redact import redact  # noqa: E402
 
-BASELINE = "tools/ci/hardcoded-sido-codes.baseline.json"
 SUFFIXES = (".py", ".rs", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".json", ".sql", ".sh", ".toml", ".yaml", ".yml")
 MIN_CODES = 8
 CODE_TO_WORD = re.compile(r"""["'](\d{2})["']\s*(?::|=>|,)\s*["']([가-힣]{2,12})["']""")
@@ -74,33 +71,20 @@ def main(argv: list[str]) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
     root = Path(argv[1] if len(argv) > 1 else Path(__file__).resolve().parents[2])
-    baseline_doc = json.loads((root / BASELINE).read_text(encoding="utf-8"))
-    allowed = {entry["path"]: entry for entry in baseline_doc["files"]}
     problems = []
-    for entry in allowed.values():
-        if not (str(entry.get("reason", "")).strip() and str(entry.get("removed_by", "")).strip()):
-            problems.append(f"{BASELINE}: {entry['path']} names no reason or removed_by")
-    holding = set()
     for path in tracked(root):
-        if path == BASELINE:
-            continue
         try:
             text = (root / path).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
         shapes = table_shapes(text)
-        if not shapes:
-            continue
-        holding.add(path)
-        if path not in allowed:
+        if shapes:
             problems.append(f"{path}: {', '.join(shapes)}; read 시도 codes from the 법정동 code table "
                             "(address_pnu.sido_prefixes, root ADR-0403)")
-    for path in sorted(set(allowed) - holding):
-        problems.append(f"{BASELINE}: {path} holds no 시도 table any more; remove it from the list")
     if problems:
         print("FAIL sido-codes-come-from-the-legal-dong-table:\n  " + "\n  ".join(problems), file=sys.stderr)
         return 1
-    print(f"OK sido-codes-come-from-the-legal-dong-table (baseline {len(allowed)})")
+    print("OK sido-codes-come-from-the-legal-dong-table")
     return 0
 
 

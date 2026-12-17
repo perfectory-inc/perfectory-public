@@ -1,4 +1,0 @@
-{
-  "$comment": "Shrink-only (scripts/guard/collectors-wait-only-on-the-provider.py, root ADR-0629). A file that stops waiting a fixed time between provider requests leaves this list; never add one.",
-  "files": []
-}

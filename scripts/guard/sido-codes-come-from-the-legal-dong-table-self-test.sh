@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Proves sido-codes-come-from-the-legal-dong-table.sh refuses what it claims to (root ADR-0403):
 # the hand-written prefix map that sent 광주·전남 to abolished codes, a code-to-word table either way
-# round, a list named for 시도, a listed file that holds no table any more (the list only shrinks),
-# and a listed file without its reason; and that it passes a clean tree and a shorter table.
+# round and a list named for 시도; and that it passes a clean tree and a shorter table.
 set -euo pipefail
 . "$(dirname "$0")/lib/fixture-repo.sh"
 
@@ -22,12 +21,11 @@ word_to_code() { local i out=""; for i in "${!words[@]}"; do out+="${out:+, }\"$
 code_to_word() { local i out=""; for i in "${!words[@]}"; do out+="${out:+, }\"9$((i + 1))\": \"${words[$i]}\""; done; printf '%s' "$out"; }
 code_list() { local i out=""; for i in "${!words[@]}"; do out+="${out:+, }\"9$((i + 1))\""; done; printf '%s' "$out"; }
 
-# A clean fixture tree in $1 with the baseline given as $2 (a JSON "files" array).
+# A clean fixture tree in $1.
 build() {
-  local repo="$1" files="${2:-[]}"
-  mkdir -p "$repo/tools/ci" "$repo/src"
+  local repo="$1"
+  mkdir -p "$repo/src"
   fixture_git "$repo" init -q --initial-branch=main
-  printf '{ "files": %s }\n' "$files" >"$repo/tools/ci/hardcoded-sido-codes.baseline.json"
   printf 'CODES = {"01": "가나", "02": "다라"}\n' >"$repo/src/short.py"
 }
 
@@ -64,19 +62,5 @@ list="$test_root/list"
 build "$list"
 printf 'export const SIDO_CODES = [%s] as const;\n' "$(code_list)" >"$list/src/sido.ts"
 expect_refused "$list" "src/sido.ts: a sido list of 8" list
-
-stale="$test_root/stale"
-build "$stale" '[{"path": "src/short.py", "reason": "r", "removed_by": "x"}]'
-expect_refused "$stale" "holds no 시도 table any more" stale
-
-reasonless="$test_root/reasonless"
-build "$reasonless" '[{"path": "src/sido.ts", "reason": "", "removed_by": ""}]'
-printf 'export const SIDO_CODES = [%s] as const;\n' "$(code_list)" >"$reasonless/src/sido.ts"
-expect_refused "$reasonless" "names no reason or removed_by" reasonless
-
-listed="$test_root/listed"
-build "$listed" '[{"path": "src/sido.ts", "reason": "r", "removed_by": "x"}]'
-printf 'export const SIDO_CODES = [%s] as const;\n' "$(code_list)" >"$listed/src/sido.ts"
-check "$listed" listed || fail "a listed file was refused: $(cat "$test_root/listed.out")"
 
 echo "OK sido-codes-come-from-the-legal-dong-table-self-test"

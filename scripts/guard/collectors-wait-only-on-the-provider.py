@@ -18,14 +18,12 @@ A file is refused when it holds either shape:
 
 The shared pace (`crates/technical/foundation-provider-pace`) and the HTTP retry executor
 (`crates/technical/outbound-http-infrastructure`) live
-outside these paths. `tools/ci/fixed-provider-spacing.baseline.json` lists the files that still hold
-one, each with why and what removes it. It only shrinks: a listed file that no longer holds one fails
-as stale.
+outside these paths. No file is excepted: the list of exceptions reached zero and was deleted
+(2026-12-17).
 """
 
 from __future__ import annotations
 
-import json
 import re
 import subprocess
 import sys
@@ -35,7 +33,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
 from redact import redact  # noqa: E402
 
-BASELINE = "tools/ci/fixed-provider-spacing.baseline.json"
 PUBLISHER = "platforms/foundation-platform/services/foundation-outbox-publisher/src"
 COLLECTION_PUBLISHER = "platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src"
 COLLECTION_CRATES = "platforms/foundation-platform/crates/collection"
@@ -92,31 +89,20 @@ def main(argv: list[str]) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
     root = Path(argv[1] if len(argv) > 1 else Path(__file__).resolve().parents[2])
-    baseline_doc = json.loads((root / BASELINE).read_text(encoding="utf-8"))
-    allowed = {entry["path"]: entry for entry in baseline_doc["files"]}
     problems = []
-    for entry in allowed.values():
-        if not (str(entry.get("reason", "")).strip() and str(entry.get("removed_by", "")).strip()):
-            problems.append(f"{BASELINE}: {entry['path']} names no reason or removed_by")
-    holding = set()
     for path in tracked(root):
         try:
             text = (root / path).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
         shapes = contract_shapes(text) if path.endswith(".json") else rust_shapes(text)
-        if not shapes:
-            continue
-        holding.add(path)
-        if path not in allowed:
+        if shapes:
             problems.append(f"{path}: {', '.join(shapes)}; a collector waits only on the provider's "
                             "answers (outbound_http_infrastructure::ProviderRate, root ADR-0629)")
-    for path in sorted(set(allowed) - holding):
-        problems.append(f"{BASELINE}: {path} holds no fixed wait any more; remove it from the list")
     if problems:
         print("FAIL collectors-wait-only-on-the-provider:\n  " + "\n  ".join(problems), file=sys.stderr)
         return 1
-    print(f"OK collectors-wait-only-on-the-provider (baseline {len(allowed)})")
+    print("OK collectors-wait-only-on-the-provider")
     return 0
 
 

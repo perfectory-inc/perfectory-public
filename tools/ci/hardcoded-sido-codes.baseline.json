@@ -1,4 +1,0 @@
-{
-  "$comment": "Shrink-only (scripts/guard/sido-codes-come-from-the-legal-dong-table.py, root ADR-0403). A file that stops holding a hand-written 시도 table leaves this list; never add one.",
-  "files": []
-}

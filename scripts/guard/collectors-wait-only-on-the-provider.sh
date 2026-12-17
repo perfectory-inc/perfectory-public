@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # No collector waits a fixed time between provider requests (root ADR-0629). The rule, the incident it
-# prevents and the shrink-only baseline live in the Python checker; this wrapper only finds Python.
+# prevents lives in the Python checker; this wrapper only finds Python.
 set -euo pipefail
 
 root="${1:-$(cd "$(dirname "$0")/../.." && pwd)}"
