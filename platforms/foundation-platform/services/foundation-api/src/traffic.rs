@@ -17,15 +17,18 @@ pub struct TrafficConfig {
 
 impl Default for TrafficConfig {
     fn default() -> Self {
-        Self {
-            request_timeout_ms: 3000,
-            max_concurrency: 128,
-            body_limit_bytes: 1_048_576,
-        }
+        Self::DEFAULT
     }
 }
 
 impl TrafficConfig {
+    /// The budget when the environment names none: the one place these values are written.
+    pub const DEFAULT: Self = Self {
+        request_timeout_ms: 3000,
+        max_concurrency: 128,
+        body_limit_bytes: 1_048_576,
+    };
+
     /// Reads the traffic budget from process environment variables.
     pub fn from_env() -> anyhow::Result<Self> {
         Self::from_vars(crate::environment::lookup)

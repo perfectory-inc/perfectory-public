@@ -4,9 +4,7 @@
   "status": "active",
   "owner": "foundation-platform",
   "http_traffic_budget": {
-    "request_timeout_ms": 3000,
-    "max_concurrency": 128,
-    "body_limit_bytes": 1048576,
+    "defaults": "TrafficConfig::DEFAULT in services/foundation-api/src/traffic.rs",
     "env": {
       "request_timeout_ms": "FOUNDATION_PLATFORM_HTTP_REQUEST_TIMEOUT_MS",
       "max_concurrency": "FOUNDATION_PLATFORM_HTTP_MAX_CONCURRENCY",
