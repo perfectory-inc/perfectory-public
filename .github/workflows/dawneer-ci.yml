@@ -3,9 +3,10 @@ on:
   # Required context must also be runnable for a history-free public root.
   workflow_dispatch:
   # A worker branch is the presubmit (owner 2026-12-17, the CI middle option): it narrows like a pull request,
-  # against where it left main (scripts/ci/change_scope.py presubmit). main itself is not checked again.
+  # against where it left main (scripts/ci/change_scope.py presubmit). A push to main is
+  # checked the same way against the commit it moved main from (owner 2026-12-17 B: no required checks).
   push:
-    branches: ["w/**"]
+    branches: ["w/**", main]
   pull_request:
     branches: [main]
   merge_group:
@@ -24,7 +25,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: dawneer-ci-${{ github.ref }}
+  group: dawneer-ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/w/') }}
 
 jobs:

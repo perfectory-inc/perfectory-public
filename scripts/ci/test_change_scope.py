@@ -289,10 +289,17 @@ class PresubmitTest(unittest.TestCase):
 
     def test_other_events_and_refs_are_as_given(self) -> None:
         root, _, head = self.repository()
-        for event, ref in (("push", "refs/heads/main"), ("schedule", "refs/heads/main"),
+        for event, ref in (("schedule", "refs/heads/main"),
                            ("pull_request", "refs/pull/1/merge"), ("merge_group", "refs/heads/w/x")):
             with self.subTest(event=event, ref=ref):
                 self.assertEqual(cs.presubmit(event, "b", head, ref, root), (event, "b"))
+
+    def test_a_main_push_is_a_pull_request_from_the_commit_it_moved_main_from(self) -> None:
+        # Owner 2026-12-17 B: no required checks; main is checked on each push, narrowed to that push.
+        root, fork, head = self.repository()
+        self.assertEqual(cs.presubmit("push", fork, head, "refs/heads/main", root), ("pull_request", fork))
+        self.assertEqual(cs.presubmit("push", "0" * 40, head, "refs/heads/main", root), ("push", ""))
+        self.assertEqual(cs.presubmit("push", "", head, "refs/heads/main", root), ("push", ""))
 
     def test_no_merge_base_runs_everything(self) -> None:
         root = Path(tempfile.mkdtemp())
