@@ -980,8 +980,13 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             context.log.info(f"{job_id}: files lacking past the bound; this step is not retried")
             collect_lane.no_run_retry(context)
 
+        heads = reported_heads(result["report"]) if asset_model(lane) == "table" else None
+
         def version(each):
-            return data_version(context.instance, each, wrote, run_id)
+            if heads is None or each.path[0] != "iceberg":
+                return data_version(context.instance, each, wrote, run_id)
+            # A table the run did not commit keeps its version, whatever else the run wrote.
+            return DataVersion(heads[each]) if each in heads else data_version(context.instance, each, False, run_id)
 
         finished = finished_keys(keys, context.selected_asset_keys, result["report"])
 
@@ -1273,6 +1278,41 @@ def release_sensor(loads, platform):
     return ask
 
 
+# How a lane's tables are versioned during the Dagster asset redesign (the contract's asset_model_reason).
+ASSET_MODELS = ("lane", "table")
+
+
+def asset_model(lane):
+    """The lane's `asset_model`; a lane of Bronze files (`files`) has no table to version."""
+    model = lane.get("asset_model", "lane")
+    if model not in ASSET_MODELS or (model == "table" and "files" in lane):
+        raise ValueError(f"asset_model {model!r} is none of {ASSET_MODELS} for a lane of tables")
+    return model
+
+
+# The materialization metadata entry the publisher records of each table a run committed: the newest snapshot that
+# changed its rows (foundation_publisher_core lakehouse_data_commit::commit_line::SNAPSHOT_ID).
+SNAPSHOT_ID = "snapshot_id"
+
+
+def reported_heads(report):
+    """{asset key: the snapshot the command recorded of it} of the tables the run changed: their data versions on the
+    table asset model (asset_model)."""
+    invocation = None if report is None else report.record
+    return {} if invocation is None else {
+        result.asset_key: str(result.metadata[SNAPSHOT_ID].value)
+        for result in invocation.get_results(implicit_materializations=False)
+        if isinstance(result, MaterializeResult) and SNAPSHOT_ID in (result.metadata or {})}
+
+
+def changed_in(event, run_id):
+    """Whether materialization `event` is of run `run_id` and that run changed the table: on the lane asset model the
+    run's id is its version, on the table model the run recorded the snapshot it committed (SNAPSHOT_ID)."""
+    materialization = event.asset_materialization if event else None
+    return materialization is not None and (
+        version_of(event) == run_id or (event.run_id == run_id and SNAPSHOT_ID in materialization.metadata))
+
+
 def row_accounts(instance, tables, run_id):
     """{table: what this run's commits of it said became of the rows they read}: the `row_account` the shared commit
     records on the table's materialization (foundation_publisher_core lakehouse_data_commit::row_account), {} for a
@@ -1280,8 +1320,7 @@ def row_accounts(instance, tables, run_id):
     found = {}
     for table in tables:
         event = instance.get_latest_materialization_event(table_key(table))
-        entry = (event.asset_materialization.metadata.get(ROW_ACCOUNT)
-                 if event and event.asset_materialization and version_of(event) == run_id else None)
+        entry = event.asset_materialization.metadata.get(ROW_ACCOUNT) if changed_in(event, run_id) else None
         found[table] = entry.value if entry is not None else {}
     return found
 
@@ -1311,12 +1350,12 @@ def contract_definitions(job_id, lane, platform, declaration):
 
         # A run that left its tables at their previous data version wrote nothing to judge: the checks are skipped, as
         # they were when such a run did not materialize (ADR-0616 §6, 2026-12-02 addendum). A load that wrote gives all
-        # its tables the run's id.
+        # its tables the run's id, or on the table asset model each one it committed its snapshot (changed_in).
         run_id = context.run.run_id
         # Such a run gives no result of them: Dagster records each as skipped (a check op that is no typed event
         # stream may omit a check; 1.13.27 compute.py logs it, AssetCheckExecutionResolvedStatus.SKIPPED), so a WARN is
         # always a finding, never "not run" (coordinator 2026-12-16, W144).
-        if not any(version_of(context.instance.get_latest_materialization_event(table_key(table))) == run_id
+        if not any(changed_in(context.instance.get_latest_materialization_event(table_key(table)), run_id)
                    for table in tables):
             context.log.info(f"{job_id}: no table changed in this run; its contract checks are skipped")
             return

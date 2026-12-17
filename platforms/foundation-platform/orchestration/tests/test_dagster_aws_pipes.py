@@ -88,7 +88,10 @@ else:
     lines.append(check(extras["done_check"], word in ("changed", "unchanged", "waiting", "skipped"), summary))
 if word in ("changed", "unchanged", "waiting", "skipped"):
     for key in context["asset_keys"]:
-        lines.append(message("report_asset_materialization", {"asset_key": key, "metadata": metadata(summary),
+        # What the publisher records of a table it committed (pipes::record): the snapshot that changed its rows.
+        snapshot = json.loads(os.environ.get("FAKE_SNAPSHOTS", "{}")).get(key)
+        recorded = {**summary, "snapshot_id": snapshot} if snapshot else summary
+        lines.append(message("report_asset_materialization", {"asset_key": key, "metadata": metadata(recorded),
                                                               "data_version": None}))
 lines.append(message("closed", {}))
 if word != "silent":
@@ -105,7 +108,7 @@ class UnderPipes(unittest.TestCase):
 
     JOB = "onbid_public_auction_collect"
 
-    def run_lane(self, word, exit_code=0, instance=None, store=None, step_retry=None, catalog=None):
+    def run_lane(self, word, exit_code=0, instance=None, store=None, step_retry=None, catalog=None, snapshots=None):
         import test_aws_collect_lane as plain
 
         module, collect_lane = collectors().load(step_retry=step_retry or collectors().ONE_ATTEMPT)
@@ -125,7 +128,8 @@ class UnderPipes(unittest.TestCase):
                             plain.Vendor(), log, launch,
                             program=[sys.executable, str(fake)], store_factory=lambda credentials: store)
 
-            env = {"FAKE_PREFIX": lane["env_prefix"], "FAKE_WORD": word, "FAKE_EXIT": str(exit_code)}
+            env = {"FAKE_PREFIX": lane["env_prefix"], "FAKE_WORD": word, "FAKE_EXIT": str(exit_code),
+                   "FAKE_SNAPSHOTS": json.dumps(snapshots or {})}
             with mock.patch.object(collect_lane, "collect", collect), \
                     fake_boto3(), mock.patch.dict(os.environ, env):
                 return dagster.materialize([asset], instance=instance, raise_on_error=False), store
@@ -281,3 +285,45 @@ class UnderPipes(unittest.TestCase):
         self.assertEqual({name: check.passed for name, check in self.checks(result).items()},
                          {"ready": True, "collected": True})
         self.assertIn(f"collect/{self.JOB}", self.materializations(result))
+
+
+@unittest.skipIf(dagster is None, "Dagster is not installed here")
+class TableAssetModel(unittest.TestCase):
+    """A lane on the table asset model (definitions.asset_model, owner 2026-12-17): each table is at the snapshot the
+    publisher recorded of it, and a table the run did not commit keeps its version."""
+
+    JOB = "legal_dong_code_current"
+    KEY = "iceberg/silver/legal_dong_code_current"
+    run_lane, versions = UnderPipes.run_lane, UnderPipes.versions
+
+    def run_table_lane(self, instance, snapshots=None):
+        import test_aws_collect_lane as plain
+
+        _, collect_lane = collectors().load()
+        name = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["name"]
+        client = {**{f"/{name}/principal/{self.JOB}/{field}": plain.CLIENT[field] for field in ("client_id", "client_secret")},
+                  **{f"/{name}/catalog/{field}": plain.CLIENT[field]
+                     for field in ("token_uri", "scope", "catalog_uri", "warehouse")}}
+        result, _ = self.run_lane("changed", instance=instance, catalog=client, snapshots=snapshots)
+        self.assertTrue(result.success)
+        return self.versions(result)[self.KEY]
+
+    def test_a_committed_table_is_at_its_snapshot_and_an_uncommitted_one_keeps_its_version(self):
+        instance = dagster.DagsterInstance.ephemeral()
+        self.assertEqual(self.run_table_lane(instance, {self.KEY: "101"}), "101", "its rows' snapshot, not the run's id")
+        self.assertEqual(self.run_table_lane(instance), "101", "a run that committed nothing of it starts nothing")
+        self.assertEqual(self.run_table_lane(instance, {self.KEY: "102"}), "102")
+
+
+@unittest.skipIf(dagster is None, "Dagster is not installed here")
+class AssetModelField(unittest.TestCase):
+    def test_a_lane_names_a_known_model_and_a_files_lane_none_but_lane(self):
+        module, collect_lane = collectors().load()
+        self.assertEqual(module.asset_model({}), "lane")
+        self.assertEqual(module.asset_model({"asset_model": "table"}), "table")
+        with self.assertRaises(ValueError):
+            module.asset_model({"asset_model": "tables"})
+        with self.assertRaises(ValueError):
+            module.asset_model({"asset_model": "table", "files": {}})
+        for lane in collect_lane.contract()["collect"]["lanes"].values():
+            module.asset_model(lane)
