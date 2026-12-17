@@ -108,6 +108,14 @@ class ACodeChange(unittest.TestCase):
             self.assertNotIn(partitions, envs[-1], "settled: no probe, no hold")
             self.assertEqual(envs[-1][collect_lane.CODE_VERSION_ENV], "built-under")
             self.assertEqual(labels(after)[module.EFFECTIVE], "built-under")
+        with mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "state-only-code"):
+            # The probe's 시도 appended nothing but its state commit: a change by its outcome, the same by its diff.
+            module, _ = base.load(hosted=set())
+            state_only, asset = lane_run(module, "changed", {"base_code_version": "built-under", "diff": {
+                "built": 7, "added": 0, "changed": 0, "removed": 0, "current_in_range": 7}})
+            self.assertEqual(labels(state_only)[module.PROBE], f"same in 시도 {sido}")
+            self.assertEqual(settled(asset), {state_only.run_id})
+            after, _ = lane_run(module, "unchanged")
         with mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "newer-code"):
             module, _ = base.load(hosted=set())
             differs, asset = lane_run(module, "changed")
