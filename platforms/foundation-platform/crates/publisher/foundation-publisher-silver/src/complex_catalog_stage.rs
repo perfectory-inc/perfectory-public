@@ -158,6 +158,7 @@ pub fn build(
     connection
         .execute_batch(
             &BUILD_SQL
+                .replace("@exists@", crate::legal_dong_code_snapshot_stage::EXISTS)
                 .replace("@iceberg_snapshot_id@", &iceberg_snapshot_id.to_string())
                 .replace("@published_at_utc@", published_at_utc),
         )

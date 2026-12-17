@@ -42,7 +42,7 @@ FROM (SELECT *, CASE WHEN coalesce(bjdong_now, '') <> '' THEN left(bjdong_now, 5
 CREATE OR REPLACE TEMP TABLE complex_sido_names AS
 SELECT left(code, 2) AS sido,
        arg_min(words[1], CASE WHEN substr(code, 3) = '00000000' THEN '0' ELSE '1' END || code) AS name
-FROM place_names WHERE status = '존재' AND len(words) > 0 GROUP BY 1;
+FROM place_names WHERE status = '@exists@' AND len(words) > 0 GROUP BY 1;
 
 CREATE OR REPLACE TABLE built AS
 SELECT *,

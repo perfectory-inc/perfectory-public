@@ -14,6 +14,7 @@ use chrono::{Duration, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use crate::legal_dong_code_change_stage::STEWARD_SOURCE;
+use crate::legal_dong_code_snapshot_stage::{ABOLISHED, EXISTS};
 
 /// A parcel as the 지번 step compares it across editions: (지목, area in m²).
 pub type Land = (String, f64);
@@ -22,8 +23,6 @@ pub type Land = (String, f64);
 const LEVELS: [&str; 4] = ["sido", "sigungu", "eupmyeondong", "ri"];
 /// The levels parcels are numbered under (`legal_dong_code_change_views.LEAF_LEVELS`).
 const LEAF_LEVELS: [&str; 2] = ["eupmyeondong", "ri"];
-const EXISTS: &str = "존재";
-const ABOLISHED: &str = "폐지";
 /// A pair from these sources is an inference: official evidence of the same change supersedes it.
 const DERIVED_SOURCES: [&str; 2] = ["derived:parcel-jibun:", "derived:code-go-kr:date+name:"];
 /// The sources the parcel lineage reads a 동 pair from (root ADR-0645 §3·§4).

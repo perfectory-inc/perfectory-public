@@ -77,7 +77,7 @@ CREATE OR REPLACE MACRO place_sido_aliases(name) AS
   ], lambda a: a IS NOT NULL));
 
 CREATE OR REPLACE TEMP TABLE place_current_sido AS
-SELECT DISTINCT left(code, 2) AS sido FROM place_names WHERE status = '존재';
+SELECT DISTINCT left(code, 2) AS sido FROM place_names WHERE status = '@exists@';
 
 CREATE OR REPLACE TEMP TABLE place_sido_names AS
 SELECT DISTINCT left(code, 2) AS sido, words[1] AS name FROM place_names WHERE len(words) > 0;
@@ -120,7 +120,7 @@ SELECT prefix, min(target) AS sido FROM place_sido_claims GROUP BY prefix HAVING
 -- current code its pairs lead to. A current name wins over a looser and a former one.
 CREATE OR REPLACE TEMP TABLE place_exact AS
 SELECT left(code, 2) AS sido, array_to_string(words[2:], ' ') AS place, code
-FROM place_names WHERE status = '존재' AND len(words) >= 2 AND regexp_full_match(code, '[0-9]{10}');
+FROM place_names WHERE status = '@exists@' AND len(words) >= 2 AND regexp_full_match(code, '[0-9]{10}');
 
 CREATE OR REPLACE TEMP TABLE place_loose AS
 SELECT DISTINCT sido, place_without_gu(place) AS place, code FROM place_exact
@@ -129,7 +129,7 @@ WHERE place_without_gu(place) <> place;
 CREATE OR REPLACE TEMP TABLE place_dong_successors AS
 WITH RECURSIVE reach(start, node, path) AS (
   SELECT DISTINCT code, code, [code] FROM place_names
-  WHERE status <> '존재' AND len(words) >= 2 AND regexp_full_match(code, '[0-9]{10}')
+  WHERE status <> '@exists@' AND len(words) >= 2 AND regexp_full_match(code, '[0-9]{10}')
   UNION ALL
   SELECT r.start, m.new_code, list_append(r.path, m.new_code)
   FROM reach r JOIN place_dong_moves m ON m.old_code = r.node
@@ -140,7 +140,7 @@ SELECT DISTINCT start AS code, node AS successor FROM reach WHERE node IN (SELEC
 CREATE OR REPLACE TEMP TABLE place_former AS
 SELECT DISTINCT left(s.successor, 2) AS sido, n.place, s.successor AS code
 FROM (SELECT code, array_to_string(words[2:], ' ') AS place FROM place_names
-      WHERE status <> '존재' AND len(words) >= 2 AND regexp_full_match(code, '[0-9]{10}')) f
+      WHERE status <> '@exists@' AND len(words) >= 2 AND regexp_full_match(code, '[0-9]{10}')) f
 JOIN place_dong_successors s ON s.code = f.code,
 LATERAL (SELECT unnest(list_distinct([f.place, place_without_gu(f.place)])) AS place) n;
 

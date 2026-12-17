@@ -27,6 +27,11 @@ use crate::duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage};
 pub const CODE_VERSION: &str = "2";
 
 pub(crate) const REFERENCE_SQL: &str = include_str!("place_identity_stage/reference.sql");
+
+/// [`REFERENCE_SQL`] with the status of a code in force in its place.
+fn reference() -> String {
+    REFERENCE_SQL.replace("@exists@", crate::legal_dong_code_snapshot_stage::EXISTS)
+}
 /// The macros that read an address (`address.sql`); [`offers`] runs them first.
 pub const ADDRESS_SQL: &str = include_str!("place_identity_stage/address.sql");
 const OFFERS_SQL: &str = include_str!("place_identity_stage/offers.sql");
@@ -176,9 +181,10 @@ pub(crate) fn reference_sql() -> anyhow::Result<String> {
         code_current_sql, pair_rows_sql, EVERY_RECORDED_DAY,
     };
     Ok(format!(
-        "{}\n{}\n{REFERENCE_SQL}",
+        "{}\n{}\n{}",
         pair_rows_sql("place_code_changes", "place_pair_rows"),
-        code_current_sql("place_pair_rows", EVERY_RECORDED_DAY)?
+        code_current_sql("place_pair_rows", EVERY_RECORDED_DAY)?,
+        reference()
     ))
 }
 
@@ -203,9 +209,10 @@ pub fn reference_from_current(
         .join(", ");
     connection
         .execute_batch(&format!(
-            "{}\n{}\nCREATE OR REPLACE TEMP TABLE code_current AS SELECT {columns} FROM {current};\n{REFERENCE_SQL}",
+            "{}\n{}\nCREATE OR REPLACE TEMP TABLE code_current AS SELECT {columns} FROM {current};\n{}",
             crate::duckdb_parquet_stage::PYTHON_VALUES_SQL,
             crate::legal_dong_code_change_stage::pair_rows_sql("place_code_changes", "place_pair_rows"),
+            reference(),
         ))
         .context("DuckDB failed to build the place-identity reference tables")
 }
