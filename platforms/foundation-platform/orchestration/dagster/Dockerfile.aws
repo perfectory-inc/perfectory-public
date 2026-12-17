@@ -23,6 +23,7 @@ COPY services /platform/services
 COPY infra/lakehouse/contracts /platform/infra/lakehouse/contracts
 COPY contracts/schema-registry /platform/contracts/schema-registry
 COPY config/aws-platform.contract.json /platform/config/aws-platform.contract.json
+COPY config/search-index.contract.json /platform/config/search-index.contract.json
 COPY orchestration/dags/job_code_version.py /platform/orchestration/dags/job_code_version.py
 COPY orchestration/dagster/aws/code_versions.py /platform/orchestration/dagster/aws/code_versions.py
 RUN python3 /platform/orchestration/dagster/aws/code_versions.py --write /code-versions.json
