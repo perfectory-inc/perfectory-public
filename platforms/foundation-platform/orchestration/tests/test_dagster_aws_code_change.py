@@ -19,7 +19,7 @@ class ACodeChange(unittest.TestCase):
         # Owner 2026-12-17: a code change alone never starts a national run. A load whose tables settled under another
         # code version asks nothing (no Pipes session, nothing materialized, no alarm) until a person's run carries
         # the approval; a run of one 시도 is no settled table.
-        module, collect_lane = base.load(hosted=set())
+        module, collect_lane = base.load()
         self.JOB = "industrial_land_sale_notice_silver"
         asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                      and definition.node_def.name == self.JOB)
@@ -57,7 +57,7 @@ class ACodeChange(unittest.TestCase):
     def test_a_held_gold_that_commits_by_sido_probes_one_sido_and_settles_only_when_nothing_moved(self):
         # Owner 2026-12-17: a code change builds one 시도 first; the same result settles with no national run and the
         # build keeps the version the table was built under; another result stays on the January list.
-        _, collect_lane = base.load(hosted=set())
+        _, collect_lane = base.load()
         platform = collect_lane.contract()
         job_id = next(name for name, lane in sorted(platform["collect"]["lanes"].items())
                       if lane["command"] == "run-gold-versions"
@@ -93,12 +93,12 @@ class ACodeChange(unittest.TestCase):
             [event, *_] = result.get_asset_materialization_events()
             return {name: value.value for name, value in event.materialization.metadata.items()}
 
-        module, _ = base.load(hosted=set())
+        module, _ = base.load()
         first, _ = lane_run(module, "changed")
         partitions = f"{platform['collect']['lanes'][job_id]['env_prefix']}_PARTITIONS"
         sido = platform["collect"]["probe"]["sido"]
         with mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "new-code"):
-            module, _ = base.load(hosted=set())
+            module, _ = base.load()
             probe, asset = lane_run(module, "unchanged", {"base_code_version": "built-under"})
             self.assertEqual(envs[-1][partitions], sido)
             self.assertEqual(labels(probe)[module.PROBE], f"same in 시도 {sido}")
@@ -110,14 +110,14 @@ class ACodeChange(unittest.TestCase):
             self.assertEqual(labels(after)[module.EFFECTIVE], "built-under")
         with mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "state-only-code"):
             # The probe's 시도 appended nothing but its state commit: a change by its outcome, the same by its diff.
-            module, _ = base.load(hosted=set())
+            module, _ = base.load()
             state_only, asset = lane_run(module, "changed", {"base_code_version": "built-under", "diff": {
                 "built": 7, "added": 0, "changed": 0, "removed": 0, "current_in_range": 7}})
             self.assertEqual(labels(state_only)[module.PROBE], f"same in 시도 {sido}")
             self.assertEqual(settled(asset), {state_only.run_id})
             after, _ = lane_run(module, "unchanged")
         with mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "newer-code"):
-            module, _ = base.load(hosted=set())
+            module, _ = base.load()
             differs, asset = lane_run(module, "changed")
             self.assertEqual(envs[-1][partitions], sido)
             self.assertEqual(labels(differs)[module.PROBE], f"differs in 시도 {sido}")

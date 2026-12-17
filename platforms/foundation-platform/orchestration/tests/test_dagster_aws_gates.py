@@ -236,7 +236,7 @@ class EveryCheckAnOpIsAskedForHasAResult(unittest.TestCase):
     def test_a_current_table_the_lane_writes_is_not_read_for_a_contract_it_does_not_have(self):
         # 2026-12-17: gold_search_name_versions_build loaded, then its contract step failed reading
         # gold.search_name__current.odcs.yaml: a current table (root ADR-0656) has no contract; its parent's is judged.
-        module, collect_lane = load(hosted=set())
+        module, collect_lane = load()
         platform, declaration = collect_lane.contract(), collect_lane.lakekeeper_declaration()
         lane = "gold_search_name_versions_build"
         self.assertIn("gold.search_name__current", declaration["lanes"][lane]["write"])

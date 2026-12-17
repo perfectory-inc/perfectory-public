@@ -396,7 +396,7 @@ class WhatARunReports(unittest.TestCase):
                           for each, record in written.items()})
 
     def test_only_an_approved_national_run_may_build_a_current_table_never_built(self):
-        module, lane = load(hosted=set())  # root ADR-0656 §8: a first build reads the parent's whole history
+        module, lane = load()  # root ADR-0656 §8: a first build reads the parent's whole history
         runs = ({}, {module.APPROVED_TAG: "  "}, {module.APPROVED_TAG: "x", lane.SIDO_TAG: "36"}, {module.APPROVED_TAG: "ok "})
         self.assertEqual([module.first_build_environment(tags) for tags in runs], [{}, {}, {}, {module.FIRST_BUILD_ENV: "ok"}])
 
@@ -802,9 +802,10 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         declared = {(key.asset_key.to_user_string(), key.name): graph.get_check_spec(key).blocking
                     for key in graph.asset_check_keys if key.name.startswith(contract_rules.PREFIX)}
         # The region rule joins once the 법정동 code tables it reads are on the catalog (the root switch, ADR-0635).
+        # A current table (<table>__current, root ADR-0656) has no data contract: its parent's rules are judged.
         region = collect_lane.region_rule_here(declaration)
         wanted = {(module.table_key(table).to_user_string(), check): True
-                  for grants in declaration["lanes"].values() for table in grants.get("write", [])
+                  for grants in declaration["lanes"].values() for table in grants.get("write", []) if table in rules
                   for check in rules[table] if region or check != contract_rules.REGION_CODES_PAIRED}
         self.assertTrue(wanted)
         self.assertEqual(declared, wanted)
