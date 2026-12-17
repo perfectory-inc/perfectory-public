@@ -107,6 +107,25 @@ class Fixture:
         return cs.decide(self.contract, "example-ci.yml", event, changed, root)[0]
 
 
+class ReferenceTest(unittest.TestCase):
+    def test_a_reference_stands_for_the_named_entrys_paths(self) -> None:
+        contract = {
+            "workflows": {"a.yml": {"paths": ["x/**", "y/**"]}, "b.yml": {"paths": ["@a.yml", "z/**", "x/**"]}},
+            "guards": {"run": [{"name": "g", "paths": ["@a.yml", "z/**"]}, {"name": "h", "always": "why"}]},
+        }
+        cs.expand_references(contract)
+        self.assertEqual(contract["workflows"]["b.yml"]["paths"], ["x/**", "y/**", "z/**"])
+        self.assertEqual(contract["guards"]["run"][0]["paths"], ["x/**", "y/**", "z/**"])  # from a.yml, then its own
+        self.assertNotIn("paths", contract["guards"]["run"][1])
+
+    def test_an_unknown_or_chained_reference_is_refused(self) -> None:
+        for paths in (["@nope"], ["@b.yml"]):
+            contract = {"workflows": {"a.yml": {"paths": ["x/**"]}, "b.yml": {"paths": ["@a.yml"]},
+                                      "d.yml": {"paths": paths}}}
+            with self.subTest(paths=paths), self.assertRaises(ValueError):
+                cs.expand_references(contract)
+
+
 class GlobTest(unittest.TestCase):
     def test_github_glob_forms(self) -> None:
         cases = {

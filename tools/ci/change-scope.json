@@ -1,5 +1,5 @@
 {
-  "$comment": "Which changed paths make each pull-request workflow do its work (root ADR-0202). The ONE place an area's inputs are written: workflows carry no `paths:` filter. A scoped workflow always starts and its required/* context always reports; its `scope` job runs scripts/ci/change_scope.py, and an untouched area finishes green in seconds. Implicit inputs, never listed here: the workflow file itself, every repository file the workflow names (scripts, contracts), and the selector and this file (those two run everything). Every repository file an area's sources name in quotes must be an input (checked). A pull request and the merge queue narrow (the queue against its base, root ADR-0313); a manual run and the nightly schedule, which every scoped workflow that the queue narrows keeps, run everything; a push to main the queue already passed on the same tree does nothing. `unscoped` workflows always run in full, each with the reason and the paths it owns; a changed path that no scoped input and no owner claims runs every scoped workflow.",
+  "$comment": "Which changed paths make each pull-request workflow do its work (root ADR-0202). The ONE place an area's inputs are written: workflows carry no `paths:` filter. A scoped workflow always starts and its required/* context always reports; its `scope` job runs scripts/ci/change_scope.py, and an untouched area finishes green in seconds. Implicit inputs, never listed here: the workflow file itself, every repository file the workflow names (scripts, contracts), and the selector and this file (those two run everything). Every repository file an area's sources name in quotes must be an input (checked). A pull request and the merge queue narrow (the queue against its base, root ADR-0313); a manual run and the nightly schedule, which every scoped workflow that the queue narrows keeps, run everything; a push to main the queue already passed on the same tree does nothing. `unscoped` workflows always run in full, each with the reason and the paths it owns; a changed path that no scoped input and no owner claims runs every scoped workflow. A `paths` item `@<name>` stands for every path of that workflow or guard (one level), so two entries that read the same tree write it once.",
   "workflows": {
     "dawneer-ci.yml": {
       "paths": [
@@ -58,21 +58,7 @@
     },
     "gongzzang-db-migrations.yml": {
       "paths": [
-        "products/gongzzang/**",
-        "tools/xtask/**",
-        "scripts/ci/apt-install.sh",
-        ".cargo/config.toml",
-        "rust-toolchain.toml",
-        "platforms/foundation-platform/config/r2-connections.contract.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/rt-molit-real-transaction.contract.json",
-        "platforms/foundation-platform/config/cdn-front-door.contract.json",
-        "platforms/foundation-platform/crates/foundation-contracts/src/building_panel.rs",
-        "platforms/foundation-platform/contracts/schema-registry/registry.json",
-        "platforms/foundation-platform/infra/lakehouse/contracts/vworld-land-use-zone-area-source-objects.json",
-        ".github/workflows/gongzzang-*.yml",
-        "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs",
-        "platforms/foundation-platform/docs/openapi/catalog.v1.json",
-        "platforms/foundation-platform/config/land-categories.contract.json"
+        "@gongzzang-ci.yml"
       ]
     },
     "gongzzang-frontend.yml": {
@@ -464,8 +450,7 @@
       {
         "name": "parcel-edition-promotion-is-readiness-gated-self-test",
         "paths": [
-          "platforms/foundation-platform/infra/lakehouse/spark/jobs/**",
-          "platforms/foundation-platform/infra/lakehouse/contracts/vworld-parcel-source-objects.json"
+          "@parcel-edition-promotion-is-readiness-gated"
         ]
       },
       {
@@ -875,19 +860,7 @@
       {
         "name": "declared-definitions-reproduce-artifacts-self-test",
         "paths": [
-          "platforms/foundation-platform/definitions/**",
-          "scripts/catalog/declared_definitions.py",
-          "scripts/catalog/definition.v1.schema.json",
-          "platforms/foundation-platform/orchestration/jobs.v1.json",
-          "platforms/foundation-platform/contracts/data/**",
-          "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json",
-          "platforms/foundation-platform/docs/catalog/public-source-endpoint-catalog.v1.json",
-          "platforms/foundation-platform/config/r2-connections.contract.json",
-          "platforms/foundation-platform/contracts/schema-registry/registry.json",
-          "tools/host-memory-budget.contract.json",
-          "scripts/catalog/render-pipeline-map.py",
-          "scripts/catalog/pipeline_graph.py",
-          "docs/data-pipeline-map.md"
+          "@declared-definitions-reproduce-artifacts"
         ]
       },
       {
@@ -945,12 +918,7 @@
       {
         "name": "onbid-field-coverage-self-test",
         "paths": [
-          "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-onbid.fields.json",
-          "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-onbid.contract.json",
-          "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-          "platforms/foundation-platform/contracts/schema-registry/**",
-          "platforms/foundation-platform/scripts/schema_registry.py",
-          "products/gongzzang/apps/web/components/panels/parcel/public-auction*.tsx"
+          "@onbid-field-coverage"
         ]
       },
       {
@@ -1061,8 +1029,7 @@
       {
         "name": "identity-endpoints-match-the-contract-self-test",
         "paths": [
-          "platforms/identity-platform/**",
-          "platforms/foundation-platform/scripts/deploy/**"
+          "@identity-endpoints-match-the-contract"
         ]
       },
       {

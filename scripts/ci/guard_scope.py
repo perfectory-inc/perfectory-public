@@ -120,8 +120,8 @@ def base_contract(root: Path, base: str, head: str) -> dict | None:
                               check=True, capture_output=True, text=True).stdout.strip()
         text = subprocess.run(["git", "-C", str(root), "show", f"{fork}:{cs.CONTRACT}"],
                               check=True, capture_output=True, text=True, encoding="utf-8").stdout
-        return json.loads(text)
-    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError):
+        return cs.expand_references(json.loads(text))
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError, ValueError):
         return None
 
 

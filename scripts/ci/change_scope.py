@@ -88,7 +88,25 @@ def glob_regex(glob: str) -> re.Pattern[str]:
 
 
 def load_contract(root: Path = ROOT) -> dict:
-    return json.loads((root / CONTRACT).read_text(encoding="utf-8"))
+    return expand_references(json.loads((root / CONTRACT).read_text(encoding="utf-8")))
+
+
+def expand_references(contract: dict) -> dict:
+    """A `paths` item `@<name>` stands for every path of the workflow or guard `<name>`, so
+    two entries that read the same tree write it once. One level: the named entry lists paths."""
+    entries = dict(contract.get("workflows", {}))
+    entries.update({g["name"]: g for g in contract.get("guards", {}).get("run", []) if "name" in g})
+    own = {name: list(entry.get("paths", [])) for name, entry in entries.items()}
+    for name, entry in entries.items():
+        paths = []
+        for item in own[name]:
+            target = [item] if not item.startswith("@") else own.get(item[1:])
+            if target is None or (item.startswith("@") and any(t.startswith("@") for t in target)):
+                raise ValueError(f"{CONTRACT}: {name} names `{item}`, which is no workflow or guard listing plain paths")
+            paths += [t for t in target if t not in paths]
+        if "paths" in entry:
+            entry["paths"] = paths
+    return contract
 
 
 def named_files(root: Path, text: str, working_directory: str) -> set[str]:
