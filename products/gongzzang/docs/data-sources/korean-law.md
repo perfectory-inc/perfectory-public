@@ -13,7 +13,7 @@ last_reviewed: 2026-10-28
 ## 1. 제품 경로 — 공식 API (아직 구현 없음)
 
 이 저장소에는 법제처 client 도, 법령 원문 표도, `KOREAN_LAW_API_KEY` 를 읽는 코드도 아직 없다. 아래는 도입할 때의
-설계 기준이며, 어댑터는 [crates/data-clients](../../crates/data-clients/README.md) 규칙대로 ADR 과 경계 갱신 뒤에
+설계 기준이며, 어댑터는 [경계 정본](../architecture/foundation-platform-boundary.v1.json)에 따라 ADR 과 경계 갱신 뒤에
 추가한다.
 
 - 운영 기관: 법제처, 공식 사이트 <https://open.law.go.kr>

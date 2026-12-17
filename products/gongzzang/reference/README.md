@@ -25,7 +25,7 @@ git clone https://github.com/chrisryugj/korean-law-mcp reference/korean-law-mcp
 - 법제처 API 호출 패턴 학습
 - 응답 파싱·에러 처리 reference
 - V-World 등 Catalog 원천은 Foundation Platform 소유다 — 학습만 하고 Gongzzang에 어댑터를 만들지 않는다
-  ([crates/data-clients/README.md](../crates/data-clients/README.md)).
+  ([경계 정본](../docs/architecture/foundation-platform-boundary.v1.json)).
 
 ## 금지
 
