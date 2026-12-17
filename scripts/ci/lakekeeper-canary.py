@@ -18,6 +18,8 @@ What it prints: names, container states and the probes' own result lines; never 
 from __future__ import annotations
 
 import argparse
+import base64
+import gzip
 import json
 import os
 import pathlib
@@ -355,7 +357,8 @@ def up(commit: str, run: str) -> int:
         "LAKEHOUSE_RECONCILE_CATALOG_URL": catalog_url(c),
         "LAKEHOUSE_RECONCILE_TOKEN_URI": f"{issuer_url(c)}/token",
         "LAKEHOUSE_RECONCILE_SCOPE": c["identity"]["scope"],
-        "LAKEHOUSE_RECONCILE_DECLARATION": json.dumps(declaration(c, run)),
+        # Gzipped and base64, as the apply hands it (infra/aws-lakekeeper reconciler.tf base64gzip).
+        "LAKEHOUSE_RECONCILE_DECLARATION": base64.b64encode(gzip.compress(json.dumps(declaration(c, run)).encode())).decode(),
         "LAKEHOUSE_RECONCILE_CLIENT_ID": client_id(operator),
         "LAKEHOUSE_RECONCILE_CLIENT_SECRET": s["clients"][operator],
         "LAKEHOUSE_RECONCILE_R2_CREDENTIAL": os.environ[R2_ENV],

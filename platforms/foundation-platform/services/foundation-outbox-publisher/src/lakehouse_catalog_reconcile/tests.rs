@@ -431,3 +431,31 @@ fn the_newest_dropped_table_of_each_name_is_the_one_brought_back() -> anyhow::Re
     );
     Ok(())
 }
+
+#[test]
+fn the_declaration_arrives_gzipped_and_base64() -> anyhow::Result<()> {
+    use base64::Engine as _;
+    use std::io::Write as _;
+    let text = json!({
+        "warehouse": {
+            "bucket": "synthetic-bucket", "region": "apac", "key_prefix": "tables",
+            "layout": {}, "delete_profile": {}, "namespaces": ["gold"]
+        },
+        "tables": [TABLE.to_string()],
+        "lanes": {LANE: {"write": [TABLE.to_string()]}},
+        "operator": OPERATOR,
+        "drift": "fail"
+    })
+    .to_string();
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gzip.write_all(text.as_bytes())?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(gzip.finish()?);
+    let declared = read_declaration(&encoded)?;
+    assert_eq!(declared.tables, vec![TABLE.to_string()]);
+    assert_eq!(declared.operator, OPERATOR);
+    assert!(
+        read_declaration(&text).is_err(),
+        "plain JSON is refused, not half-read"
+    );
+    Ok(())
+}

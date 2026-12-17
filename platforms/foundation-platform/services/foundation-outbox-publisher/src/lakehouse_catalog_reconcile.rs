@@ -720,10 +720,20 @@ impl Settings {
 const OK: &[StatusCode] = &[StatusCode::OK];
 const DONE: &[StatusCode] = &[StatusCode::OK, StatusCode::CREATED, StatusCode::NO_CONTENT];
 
+/// The declaration as the apply hands it: gzip, then base64 (infra/aws-lakekeeper reconciler.tf
+/// `base64gzip`), as its JSON outgrew ECS's 64 KiB container definition (2026-12-17: 79 004 bytes).
+fn read_declaration(encoded: &str) -> anyhow::Result<Declaration> {
+    use base64::Engine as _;
+    let gzipped = base64::engine::general_purpose::STANDARD
+        .decode(encoded.trim())
+        .with_context(|| format!("{DECLARATION_ENV} is not base64"))?;
+    serde_json::from_reader(flate2::read::GzDecoder::new(gzipped.as_slice()))
+        .with_context(|| format!("{DECLARATION_ENV} is not a gzipped declaration"))
+}
+
 pub(crate) async fn run() -> anyhow::Result<()> {
     let settings = Settings::from_env()?;
-    let declaration: Declaration = serde_json::from_str(&settings.declaration)
-        .with_context(|| format!("{DECLARATION_ENV} is not a declaration"))?;
+    let declaration = read_declaration(&settings.declaration)?;
     let contracts = validate(&declaration)?;
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(60))

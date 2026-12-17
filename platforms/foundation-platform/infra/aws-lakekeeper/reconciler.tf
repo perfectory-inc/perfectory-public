@@ -122,7 +122,8 @@ resource "aws_ecs_task_definition" "reconciler" {
       LAKEHOUSE_RECONCILE_CATALOG_URL = local.catalog_url
       LAKEHOUSE_RECONCILE_TOKEN_URI   = local.token_url
       LAKEHOUSE_RECONCILE_SCOPE       = local.catalog_scope
-      LAKEHOUSE_RECONCILE_DECLARATION = jsonencode(local.reconciler_declaration)
+      # Gzipped: the JSON alone outgrew ECS's 64 KiB container definition (2026-12-17, 79 004 bytes).
+      LAKEHOUSE_RECONCILE_DECLARATION = base64gzip(jsonencode(local.reconciler_declaration))
     } : { name = key, value = value }]
     secrets = [
       { name = "LAKEHOUSE_RECONCILE_CLIENT_ID", valueFrom = aws_ssm_parameter.client_id[local.operator].arn },
