@@ -7,7 +7,8 @@
 # What each family prevents:
 # - permissions: a public workflow's token writing to the repository. Every map is exactly
 #   `contents: read`; four reviewed jobs add one named write (root ADR-0269, ADR-0271, ADR-0276,
-#   ADR-0421), each only in its own file and on its own triggers. The AWS workflows (root ADR-0627)
+#   ADR-0421), each only in its own file and on its own triggers. One job writes contents: main-health.yml's
+#   `revert` (root ADR-0661 덧붙임 2026-12-18, main_revert_job below). The AWS workflows (root ADR-0627)
 #   take an OIDC token without signing, in their named jobs only: aws-plan.yml's plan job on a worker
 #   branch's push (root ADR-0661), aws-apply.yml's stack jobs after the release build.
 # - secrets/vars/OIDC: a public workflow reading a secret a fork pull request could exfiltrate. The
@@ -303,7 +304,21 @@ deny contains msg if {
 	some id, job in jobs(document)
 	permissions := job.permissions
 	not job_permissions_allowed(permissions, extra_writes(path, document))
+	not main_revert_job(path, document, id, permissions)
 	msg := sprintf("%s: job %s permissions must be contents: read plus only this file's reviewed write", [path, id])
+}
+
+# Root ADR-0661 덧붙임 2026-12-18 (owner): main-health.yml's `revert` job pushes a revert of the one commit
+# main_health.py is certain turned main red, then dispatches the red workflows on it. It is the repository's only job
+# whose token may write contents, so the security posture changes here: a GITHUB_TOKEN that can push to main (whose
+# ruleset requires no check, ADR-0661) runs in this one job, on main's own triggers (after the release build, the cron,
+# by hand; never a pull request), from main's code, and takes only actions: write besides (gh workflow run). What it
+# pushes is `git revert` of a commit already on main, which may not be a revert itself and is reverted once only
+# (scripts/ci/revert_culprit.py); the token cannot change workflow files (no `workflows` permission exists for it).
+main_revert_job(path, document, "revert", permissions) if {
+	file_name(path) == "main-health.yml"
+	after_release_trigger(document)
+	permissions == {"contents": "write", "actions": "write"}
 }
 
 job_permissions_allowed(permissions, extra) if {

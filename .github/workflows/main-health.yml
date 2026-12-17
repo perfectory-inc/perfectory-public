@@ -7,6 +7,8 @@ name: main-health
 # timeout-minutes is reported the same way: the host's deploy waits on a running check (W123, 2026-12-02).
 # When the verdict changes, the `alert` job tells Slack #alerts through the platform's alarm topic
 # (scripts/ci/ci_alert.py; AWS Chatbot, the route the AWS apply alarms take). It gates no pull request.
+# When the red jobs' culprit is one commit, certain, the `revert` job reverts it on main and runs the red workflows
+# on the revert (ADR-0661 덧붙임 2026-12-18); the alert then says so.
 on:
   # GitHub runs this repository's schedules about once a day, not on their cron (2026-12-03..04: 15 schedule runs in
   # 24 h, one per workflow; its docs: "The schedule event can be delayed ... some queued jobs may be dropped"). So this
@@ -31,6 +33,10 @@ jobs:
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      revert: ${{ steps.health.outputs.revert }}
+      revert_branch: ${{ steps.health.outputs.revert_branch }}
+      red_workflows: ${{ steps.health.outputs.red_workflows }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -44,9 +50,46 @@ jobs:
             .github/workflows
           sparse-checkout-cone-mode: false
       - name: Say whether main is red
+        id: health
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/main_health.py
+
+  # The one job that writes to the repository (ADR-0661 덧붙임 2026-12-18): it pushes a revert commit of the culprit
+  # main_health.py is certain of to main, and dispatches the red workflows on it, since a push made with the workflow
+  # token starts no push workflow. Every refusal (once only, a revert, a conflict, main refusing the push) is a warning.
+  revert:
+    name: Revert the culprit
+    needs: [watch]
+    if: ${{ always() && github.ref == 'refs/heads/main' && needs.watch.outputs.revert != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # pushes the revert to main
+      actions: write # runs the red workflows on it
+    outputs:
+      reverted: ${{ steps.revert.outputs.reverted }}
+      note: ${{ steps.revert.outputs.note }}
+    steps:
+      # Every commit, blobs on demand: the culprit is within a day of main, and the once-only check reads main's log
+      # since it.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Revert and push
+        id: revert
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVERT: ${{ needs.watch.outputs.revert }}
+          REVERT_BRANCH: ${{ needs.watch.outputs.revert_branch }}
+          RED_WORKFLOWS: ${{ needs.watch.outputs.red_workflows }}
+        run: |
+          gh auth setup-git
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 scripts/ci/revert_culprit.py --sha "$REVERT" --workflows "$RED_WORKFLOWS" --branch "$REVERT_BRANCH"
 
   # Once per change, not once per run: the same red findings ten minutes later are not news (W123).
   decide:
@@ -77,10 +120,10 @@ jobs:
 
   alert:
     name: Tell the alarm topic
-    needs: [decide]
+    needs: [decide, revert]
     # A status function, or GitHub adds success(), false once any earlier job failed: the red verdict the alarm
-    # is for, and run 47215116513's green-after-red (W123n), were skipped.
-    if: ${{ !cancelled() && needs.decide.outputs.changed == 'true' }}
+    # is for, and run 47215116513's green-after-red (W123n), were skipped. A revert is told even when the verdict is not new.
+    if: ${{ !cancelled() && (needs.decide.outputs.changed == 'true' || needs.revert.outputs.reverted != '') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: ci-alarm
@@ -108,6 +151,7 @@ jobs:
           role-session-name: main-health-${{ github.run_id }}
       - name: Publish
         env:
-          TITLE: ${{ needs.decide.outputs.title }}
+          TITLE: "${{ needs.decide.outputs.title || ':rewind: CI `main-health.yml`: 자동 되돌림' }}"
           DESCRIPTION: ${{ needs.decide.outputs.description }}
-        run: python3 scripts/ci/ci_alert.py publish --title "$TITLE" --description "$DESCRIPTION"
+          REVERTED: ${{ needs.revert.outputs.note }}
+        run: python3 scripts/ci/ci_alert.py publish --title "$TITLE" --description "$(printf '%s\n%s' "$DESCRIPTION" "$REVERTED")"

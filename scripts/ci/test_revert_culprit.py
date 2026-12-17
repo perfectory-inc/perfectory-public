@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""revert_culprit.py: a certain culprit is reverted on main once, and anything doubtful pushes nothing."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import revert_culprit  # noqa: E402
+
+SHA = "c" * 40
+REVERT = "d" * 40
+
+
+def answer(stdout: str = "", code: int = 0, stderr: str = "") -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess([], code, stdout, stderr)
+
+
+class Fake:
+    """Answers git and gh by their first words; records what ran."""
+
+    def __init__(self, *, on_main: bool = True, reverted_before: str = "", subject: str = "feat: b",
+                 conflict: bool = False, push_errors: tuple[str, ...] = (), dispatch_error: str = "") -> None:
+        self.on_main, self.reverted_before, self.subject, self.conflict = on_main, reverted_before, subject, conflict
+        self.push_errors, self.dispatch_error, self.ran = list(push_errors), dispatch_error, []
+
+    def __call__(self, args, **_kwargs):
+        self.ran.append(" ".join(args[:4]))
+        if args[:2] == ["git", "merge-base"]:
+            return answer(code=0 if self.on_main else 1)
+        if args[:3] == ["git", "log", "--format=%H"]:
+            return answer(self.reverted_before)
+        if args[:4] == ["git", "log", "-1", "--format=%s"]:
+            return answer(self.subject + "\n")
+        if args[:4] == ["git", "log", "-1", "--format=%B"]:
+            return answer(f'Revert "{self.subject}"\n\nThis reverts commit {SHA}.\n')
+        if args[:3] == ["git", "revert", "--no-edit"] and self.conflict:
+            return answer(code=1, stderr="CONFLICT (content)")
+        if args[:2] == ["git", "push"] and self.push_errors:
+            return answer(code=1, stderr=self.push_errors.pop(0))
+        if args[:2] == ["git", "rev-parse"]:
+            return answer(REVERT + "\n")
+        if args[:3] == ["gh", "workflow", "run"] and self.dispatch_error:
+            return answer(code=1, stderr=self.dispatch_error)
+        return answer()
+
+
+def main(fake: Fake, workflows: str = '["foundation-ci.yml", "docs.yml"]') -> tuple[str, str]:
+    output = Path(tempfile.mkdtemp()) / "output"
+    out = io.StringIO()
+    with mock.patch.object(revert_culprit.subprocess, "run", fake), \
+            mock.patch.dict(revert_culprit.os.environ, {"GITHUB_OUTPUT": str(output)}), contextlib.redirect_stdout(out):
+        code = revert_culprit.main(["--sha", SHA, "--workflows", workflows, "--branch", "w/t4-ssot5"])
+    assert code == 0
+    return output.read_text(encoding="utf-8"), out.getvalue()
+
+
+class RevertTest(unittest.TestCase):
+    def test_a_certain_culprit_is_reverted_pushed_and_its_red_workflows_run_on_main(self) -> None:
+        fake = Fake()
+        output, _ = main(fake)
+        self.assertEqual(output, f"reverted={REVERT}\nnote=자동 되돌림: {SHA[:10]} feat: b (작업 가지 w/t4-ssot5) → {REVERT[:10]}\n")
+        self.assertIn(f"git revert --no-edit {SHA}", fake.ran)
+        self.assertIn("git commit -q --amend", fake.ran)
+        self.assertIn("git push origin HEAD:main", fake.ran)
+        self.assertEqual([r for r in fake.ran if r.startswith("gh workflow run")],
+                         ["gh workflow run foundation-ci.yml", "gh workflow run docs.yml"])
+
+    def assert_nothing_pushed(self, fake: Fake, why: str) -> None:
+        output, out = main(fake)
+        self.assertEqual(output, "reverted=\nnote=\n")
+        self.assertNotIn("git push origin HEAD:main", fake.ran)
+        self.assertNotIn("gh workflow run", " ".join(fake.ran))
+        self.assertIn(why, out)
+
+    def test_a_commit_reverted_before_is_not_reverted_again(self) -> None:
+        self.assert_nothing_pushed(Fake(reverted_before="e" * 40 + "\n"), "once only")
+
+    def test_a_commit_not_on_main_is_not_reverted(self) -> None:
+        self.assert_nothing_pushed(Fake(on_main=False), "is not on main")
+
+    def test_a_revert_is_never_reverted(self) -> None:
+        self.assert_nothing_pushed(Fake(subject='Revert "feat: a"'), "a revert is never reverted")
+
+    def test_a_conflict_is_aborted_and_only_warned(self) -> None:
+        fake = Fake(conflict=True)
+        self.assert_nothing_pushed(fake, "fixes forward")
+        self.assertIn("git revert --abort", fake.ran)
+
+    def test_main_moving_first_is_rebased_and_pushed_once_more(self) -> None:
+        fake = Fake(push_errors=("! [rejected] HEAD -> main (fetch first)",))
+        output, _ = main(fake)
+        self.assertTrue(output.startswith(f"reverted={REVERT}\n"))
+        self.assertEqual(fake.ran.count("git push origin HEAD:main"), 2)
+        self.assertIn("git rebase -q origin/main", fake.ran)
+
+    def test_a_second_refusal_or_another_error_gives_up(self) -> None:
+        rejected = "! [rejected] HEAD -> main (fetch first)"
+        self.assert_nothing_pushed_after_push(Fake(push_errors=(rejected, rejected)), 2)
+        self.assert_nothing_pushed_after_push(Fake(push_errors=("refusing to allow a GitHub App to create or update workflow",)), 1)
+
+    def assert_nothing_pushed_after_push(self, fake: Fake, pushes: int) -> None:
+        output, out = main(fake)
+        self.assertEqual(output, "reverted=\nnote=\n")
+        self.assertEqual(fake.ran.count("git push origin HEAD:main"), pushes)
+        self.assertIn("nothing reverted", out)
+
+    def test_a_workflow_without_workflow_dispatch_is_warned_and_the_revert_stands(self) -> None:
+        output, out = main(Fake(dispatch_error="Workflow does not have 'workflow_dispatch' trigger"))
+        self.assertTrue(output.startswith(f"reverted={REVERT}\n"))
+        self.assertIn("was not run on the revert", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

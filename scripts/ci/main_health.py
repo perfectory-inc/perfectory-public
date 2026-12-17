@@ -34,7 +34,8 @@ push runs are checked, no required status check): the commits between the job's 
 its first failure there, each with the worker branch (`w/<topic>`) whose history has the same subject, and
 whether the change-scope selector would have run that workflow for it (`in_scope`). When exactly one
 suspect was in scope it is the `culprit`; when none was, the selection missed it or the cause is outside
-the tree. A revert is designed (t5-green-main.md) and not done: this only names.
+the tree. When the red jobs' culprits are one commit, each certain (`revert_target`), the workflow's `revert` job
+reverts it on main (scripts/ci/revert_culprit.py, ADR-0661 덧붙임 2026-12-18).
 """
 
 from __future__ import annotations
@@ -290,8 +291,8 @@ def blame(repo: str, job: str, streak: list[dict], branches: Callable[[], dict[s
     for commit in commits:
         subject = commit["commit"]["message"].splitlines()[0]
         changed = {f["filename"] for f in api(f"repos/{repo}/commits/{commit['sha']}").get("files", [])}
-        suspects.append({"sha": commit["sha"][:10], "subject": subject[:120], "branch": branches().get(subject),
-                         "in_scope": selector_answer(first["file"], changed, root)})
+        suspects.append({"sha": commit["sha"][:10], "full_sha": commit["sha"], "subject": subject[:120],
+                         "branch": branches().get(subject), "in_scope": selector_answer(first["file"], changed, root)})
     in_scope = [s for s in suspects if s["in_scope"]]
     found["suspects"] = suspects
     found["culprit"] = in_scope[0]["sha"] if len(in_scope) == 1 else (suspects[0]["sha"] if len(suspects) == 1 else None)
@@ -309,6 +310,40 @@ def blame_all(repo: str, found: dict[tuple[str, str], list[dict]]) -> dict[tuple
         except (GitHubUnreadable, KeyError) as error:
             print(f"::warning title=main-blame-unreadable::{annotate(f'{workflow} / {job}: {error}')}")
     return blamed
+
+
+def revert_target(blamed: dict[tuple[str, str], dict], stalled: dict[tuple[str, str], list[dict]]) -> dict | None:
+    """The suspect to revert, or None unless it is certain (owner 2026-12-18, ADR-0661 덧붙임): a red job's blame is
+    certain when exactly one suspect was in the selector's scope and every other was out of it (unknown scope is not
+    certain); a stalled or unblamed job says nothing; the certain jobs must all name the same commit; a revert is never
+    reverted."""
+    culprits: dict[str, dict] = {}
+    for key, answer in blamed.items():
+        suspects = answer.get("suspects") or []
+        in_scope = [s for s in suspects if s["in_scope"] is True]
+        if key in stalled or len(in_scope) != 1 or any(s["in_scope"] is None for s in suspects):
+            continue
+        culprits[in_scope[0]["full_sha"]] = in_scope[0]
+    if len(culprits) != 1:
+        return None
+    suspect = next(iter(culprits.values()))
+    return None if suspect["subject"].startswith('Revert "') else suspect
+
+
+def reverted_already(repo: str, sha: str) -> bool:
+    """Whether main's recent history holds the revert of `sha` (once only); unreadable counts as yes, so no revert."""
+    try:
+        commits = api(f"repos/{repo}/commits?sha=main&per_page=50")
+    except GitHubUnreadable:
+        return True
+    return any(f"This reverts commit {sha}" in c["commit"]["message"] for c in commits)
+
+
+def revert_outputs(target: dict | None, found: dict[tuple[str, str], list[dict]]) -> dict[str, str]:
+    """What the `revert` job reads: the full SHA (empty: no revert) and the red workflow files it runs again on main."""
+    files = sorted({o["file"] for streak in found.values() for o in streak if o.get("file")})
+    return {"revert": (target or {}).get("full_sha", ""), "revert_subject": (target or {}).get("subject", ""),
+            "revert_branch": (target or {}).get("branch") or "", "red_workflows": json.dumps(files)}
 
 
 def job_limit_minutes(path: str, root: Path = ROOT) -> int:
@@ -375,10 +410,19 @@ def main(argv: list[str] | None = None) -> int:
     blamed = blame_all(repo, found)
     for (workflow, job), answer in sorted(blamed.items()):
         print(f"main-health: BLAME {workflow} / {job}: {json.dumps(answer, ensure_ascii=False)}")
+    target = revert_target(blamed, stalled)
+    if target and reverted_already(repo, target["full_sha"]):
+        # Reverted by an earlier run, whose workflows have not turned main green yet: no second revert job.
+        target = None
+    outputs = revert_outputs(target, found)
+    print(f"main-health: REVERT {outputs['revert'] or 'none'} {outputs['revert_subject']}")
     if args.dry_run:
         return 0
     for line in verdict_lines(found, blamed):
         print(line)
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with open(output, "a", encoding="utf-8", newline="\n") as handle:
+            handle.writelines(f"{name}={value}\n" for name, value in outputs.items())
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8", newline="\n") as handle:

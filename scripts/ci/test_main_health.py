@@ -9,6 +9,7 @@ import io
 import pathlib
 import tempfile
 import unittest
+import unittest.mock
 
 spec = importlib.util.spec_from_file_location("main_health", pathlib.Path(__file__).with_name("main_health.py"))
 mh = importlib.util.module_from_spec(spec)
@@ -149,6 +150,7 @@ class BlameTest(unittest.TestCase):
     def test_the_one_suspect_in_scope_is_the_culprit_with_its_branch(self) -> None:
         got = self.blame([("a", "docs: a", ["docs/x.md"]), ("b", "feat: b", ["p/y.py"])], {"docs/x.md": False, "p/y.py": True})
         self.assertEqual(got["culprit"], "b" * 10)
+        self.assertEqual(got["suspects"][1]["full_sha"], "b" * 40)
         self.assertEqual(got["commits"], 2)
         self.assertEqual([s["branch"] for s in got["suspects"]], [None, "w/t4-ssot5"])
 
@@ -159,6 +161,52 @@ class BlameTest(unittest.TestCase):
     def test_a_failure_only_in_the_queue_or_without_a_commit_is_not_blamed(self) -> None:
         self.assertIsNone(mh.blame("o/r", "j", [seen(3, "fail", "pr-1")], dict))
         self.assertIsNone(mh.blame("o/r", "j", [seen(3, "stuck", "main")], dict))
+
+
+def suspect(sha: str, in_scope: bool | None, subject: str = "feat: b", branch: str | None = "w/t4-ssot5") -> dict:
+    return {"sha": sha * 10, "full_sha": sha * 40, "subject": subject, "branch": branch, "in_scope": in_scope}
+
+
+class RevertTargetTest(unittest.TestCase):
+    """Owner 2026-12-18 (ADR-0661 덧붙임): main reverts a culprit only when it is certain; anything else is told only."""
+
+    A = ("Foundation Platform CI", "Python suites")
+    B = ("Identity CI", "Rust quality")
+
+    def target(self, blamed: dict, stalled: dict | None = None) -> dict | None:
+        return mh.revert_target({k: {"suspects": v} for k, v in blamed.items()}, stalled or {})
+
+    def test_the_one_suspect_in_scope_with_the_rest_out_of_it_is_reverted(self) -> None:
+        got = self.target({self.A: [suspect("a", False), suspect("b", True)]})
+        self.assertEqual(got["full_sha"], "b" * 40)
+
+    def test_several_or_no_suspects_in_scope_or_an_unknown_scope_are_not_certain(self) -> None:
+        self.assertIsNone(self.target({self.A: [suspect("a", True), suspect("b", True)]}))
+        self.assertIsNone(self.target({self.A: [suspect("a", False)]}))
+        self.assertIsNone(self.target({self.A: [suspect("a", None)]}))  # one suspect, scope unknown
+        self.assertIsNone(self.target({self.A: [suspect("a", None), suspect("b", True)]}))
+        self.assertIsNone(mh.revert_target({self.A: {"range": "x...y", "commits": 25, "culprit": None}}, {}))
+
+    def test_a_revert_is_never_reverted(self) -> None:
+        self.assertIsNone(self.target({self.A: [suspect("b", True, subject='Revert "feat: b"')]}))
+
+    def test_jobs_naming_different_culprits_revert_none_and_agreeing_ones_revert_it(self) -> None:
+        self.assertIsNone(self.target({self.A: [suspect("a", True)], self.B: [suspect("b", True)]}))
+        self.assertEqual(self.target({self.A: [suspect("a", True)], self.B: [suspect("a", True)]})["full_sha"], "a" * 40)
+        # An uncertain job does not veto a certain one.
+        self.assertEqual(self.target({self.A: [suspect("a", True)], self.B: [suspect("a", True), suspect("b", True)]})["full_sha"], "a" * 40)
+
+    def test_a_stalled_job_says_nothing(self) -> None:
+        stalled = {self.B: [seen(1, "stuck", "main")]}
+        self.assertIsNone(self.target({self.B: [suspect("b", True)]}, stalled))
+        self.assertEqual(self.target({self.A: [suspect("a", True)], self.B: [suspect("b", True)]}, stalled)["full_sha"], "a" * 40)
+
+    def test_the_outputs_carry_the_full_sha_its_branch_and_the_red_workflow_files(self) -> None:
+        found = {self.A: [dict(seen(1, "fail", "main"), file="foundation-ci.yml")], self.B: [seen(2, "stuck", "main")]}
+        got = mh.revert_outputs(suspect("b", True), found)
+        self.assertEqual(got, {"revert": "b" * 40, "revert_subject": "feat: b", "revert_branch": "w/t4-ssot5",
+                               "red_workflows": '["foundation-ci.yml"]'})
+        self.assertEqual(mh.revert_outputs(None, found)["revert"], "")
 
 
 class MainTest(unittest.TestCase):
@@ -194,6 +242,23 @@ class MainTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("::error title=main-red-count::1", out)
         self.assertIn('"job": "Postgres integration tests"', out)
+
+    def test_red_writes_the_revert_outputs_for_the_revert_job(self) -> None:
+        output = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory())) / "output"
+        observed = {("Foundation Platform CI", "Python suites"): [dict(seen(1, "fail", "main"), file="foundation-ci.yml")]}
+        with unittest.mock.patch.dict(mh.os.environ, {"GITHUB_OUTPUT": str(output)}):
+            self.run_main(observed)
+        self.assertEqual(output.read_text(encoding="utf-8"),
+                         'revert=\nrevert_subject=\nrevert_branch=\nred_workflows=["foundation-ci.yml"]\n')
+
+    def test_a_culprit_already_reverted_on_main_or_unreadable_history_is_not_reverted_again(self) -> None:
+        sha = "c" * 40
+        history = [{"commit": {"message": f'Revert "x"\n\nThis reverts commit {sha}.'}}]
+        with unittest.mock.patch.object(mh, "api", return_value=history):
+            self.assertTrue(mh.reverted_already("o/r", sha))
+            self.assertFalse(mh.reverted_already("o/r", "d" * 40))
+        with unittest.mock.patch.object(mh, "api", side_effect=mh.GitHubUnreadable("403")):
+            self.assertTrue(mh.reverted_already("o/r", sha))
 
     def test_the_compiler_cache_fill_failing_on_main_is_a_warning_not_red(self) -> None:
         """Root ADR-0294 path B (W126e): the fill gates nothing; its failure is seen, and main stays green."""

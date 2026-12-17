@@ -102,7 +102,9 @@ jobs:
           python3 scripts/ci/actions_cache_budget.py check
       # Which failed runs the scheduled rerun-runner-failures workflow re-runs (root ADR-0421).
       - name: Main health tests
-        run: python3 scripts/ci/test_main_health.py -v
+        run: |
+          python3 scripts/ci/test_main_health.py -v
+          python3 scripts/ci/test_revert_culprit.py -v
       # The CI-health alert: once per verdict change, through the alarm topic (W123).
       - name: CI alert tests
         run: python3 scripts/ci/test_ci_alert.py -v

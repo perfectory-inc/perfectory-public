@@ -50,3 +50,13 @@ PR 이 없으니 aws-plan 의 plan 역할(읽기 전용)은 이 저장소의 `re
 `ci.plan.branch_ref`, `infra/aws-ci-root/roles.tf`). PR·머지 큐 조건은 뺐다. 새 노출이 아니다. 작업 가지에 push 할
 수 있는 사람은 main 에도 push 할 수 있고, main 의 apply 역할(plan 역할의 상위)이 몇 분 뒤 그 변경을 돌린다.
 fork 는 이 저장소의 가지를 push 하지 못한다. 신뢰는 ADR-0640 에 따라 SSO apply 로만 바뀐다.
+
+## 덧붙임 2026-12-18: 자동 되돌리기
+
+사장 승인(12-18). main push 검사가 빨갛고 `main_health.py` 의 범인 찾기가 커밋 하나를 확실히 특정하면, `main-health.yml` 의
+`revert` 잡이 그 커밋의 revert 커밋을 main 에 push 하고 Slack 알림에 되돌린 커밋과 작업 가지를 적는다(`scripts/ci/revert_culprit.py`).
+확실하다는 것은 빨간 잡마다 영향 범위 안의 후보가 정확히 하나이고 나머지는 범위 밖이며, 그런 잡들이 모두 같은 커밋을 가리킬 때다.
+멈춘 잡·범인 없는 잡은 판단에 넣지 않고, 후보 여럿·범위 모름·러너 오류·한도 오류·취소는 알림만 한다. revert 의 revert 는 하지 않고,
+같은 커밋은 한 번만 되돌리며(main 에 "This reverts commit <sha>" 가 있으면 멈춤), 충돌이나 push 거절은 경고만 남긴다.
+revert 는 워크플로 토큰으로 push 되어 push 워크플로를 시작하지 않으므로, 같은 잡이 빨간 워크플로를 main 에서 workflow_dispatch 로 다시 돌린다.
+저장소에 contents: write 를 쥔 잡은 이 하나뿐이다(워크플로 정책 `main_revert_job`). 되돌려진 가지의 스레드는 고쳐서 다시 올린다.

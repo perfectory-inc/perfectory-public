@@ -388,6 +388,20 @@ test_the_ci_health_alert_jobs_alone_take_the_alarm_role_s_token if {
 	refused(array.concat(one(valid), named("main-health.yml", object.union(json.patch(alert, [{"op": "move", "from": "/jobs/issue", "path": "/jobs/alert"}]), {"true": {"push": {"branches": ["main"]}}}))))
 }
 
+# Root ADR-0661 덧붙임 2026-12-18: main-health.yml's `revert` job alone writes contents (and dispatches workflows).
+test_only_main_health_s_revert_job_writes_contents if {
+	revert := json.patch(advisory, [
+		{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "write", "actions": "write"}},
+		{"op": "move", "from": "/jobs/issue", "path": "/jobs/revert"},
+	])
+	accepted(array.concat(one(valid), named("main-health.yml", after_release(revert))))
+	refused(array.concat(one(valid), named("main-health.yml", after_release(json.patch(revert, [{"op": "move", "from": "/jobs/revert", "path": "/jobs/watch"}])))))
+	refused(array.concat(one(valid), named("other.yml", after_release(revert))))
+	refused(array.concat(one(valid), named("main-health.yml", revert)))
+	refused(array.concat(one(valid), named("main-health.yml", object.union(after_release(revert), {"true": {"push": {"branches": ["main"]}}}))))
+	refused(array.concat(one(valid), named("main-health.yml", after_release(json.patch(revert, [{"op": "add", "path": "/jobs/revert/permissions/pull-requests", "value": "write"}])))))
+}
+
 # W123o: the hourly security alerts read code scanning and Dependabot alerts, and only there; their alert job alone takes
 # the alarm role's token.
 test_security_alerts_read_the_alerts_and_only_their_alert_job_takes_the_alarm_token if {
