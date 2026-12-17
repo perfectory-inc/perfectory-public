@@ -157,8 +157,7 @@ pub struct LakehouseTableContract {
     pub current_row_predicate: Option<&'static str>,
     /// How the rows pile up and which are current (root ADR-0286). Applied after
     /// `current_row_predicate`; readers take both through one helper, never by hand (root
-    /// ADR-0267): `platform_contracts.current_rows` in Spark, and this crate's `current_rows` and
-    /// `current_rows_sql_template` (root ADR-0564 §4).
+    /// ADR-0267): this crate's `current_rows` and `current_rows_sql_template` (root ADR-0564 §4).
     pub row_versions: LakehouseRowVersions,
     /// Stable column contract.
     pub columns: &'static [LakehouseColumn],
@@ -185,8 +184,8 @@ impl LakehouseTableContract {
     }
 
     /// The rows of the newest edition of an [`LakehouseRowVersions::Editions`] table, per `per`
-    /// group: the edition whose maxima of `newest_first`, compared in turn, are the greatest. The
-    /// Rust twin of `platform_contracts.newest_edition` (root ADR-0286 §3, ADR-0376 §1): a tie is
+    /// group: the edition whose maxima of `newest_first`, compared in turn, are the greatest (root
+    /// ADR-0286 §3, ADR-0376 §1): a tie is
     /// refused, and the order is never the edition id. Readers that pick an edition by their own
     /// rule read a second copy of the contract's meaning (the `max(snapshot_date)` of 2026-11-04).
     ///

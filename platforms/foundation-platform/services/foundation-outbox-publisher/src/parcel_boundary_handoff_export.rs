@@ -125,18 +125,37 @@ pub(crate) async fn export(request: Request) -> anyhow::Result<serde_json::Value
     }
     let table =
         foundation_publisher_core::lakehouse_catalog::contract_table(BOUNDARY_SERVED_BUILD.table)?;
-    let snapshot = match (&rehearsal, snapshot_asked) {
-        (Some(_), _) => None,
-        (None, Some(snapshot)) => Some(snapshot),
-        (None, None) => Some(
-            foundation_publisher_core::lakehouse_catalog::catalog_from_env()
-                .await?
+    let versions = contract(table.as_str())?;
+    // The snapshot handed off, and its current rows' current table there (root ADR-0656 §7): the
+    // served rows are read through it, never by the rule over the table's history.
+    let mut pinned = BTreeMap::new();
+    if rehearsal.is_none() {
+        let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+        let snapshot = match snapshot_asked {
+            Some(snapshot) => snapshot,
+            None => catalog
                 .load_input_pin(table)
                 .await?
                 .flatten()
                 .with_context(|| format!("{table} holds no snapshot to hand off"))?,
-        ),
-    };
+        };
+        let current = versions
+            .current_table()
+            .with_context(|| format!("{table} keeps no current table"))?;
+        let at = catalog
+            .load_current_pin(versions, snapshot)
+            .await?
+            .with_context(|| {
+                format!(
+                    "current-table-unbuilt {} (input {table} pin {snapshot}): its history is not read \
+                     in its place",
+                    current.table_name
+                )
+            })?;
+        pinned.insert(table.to_string(), snapshot);
+        pinned.insert(current.table_name.to_string(), at);
+    }
+    let snapshot = pinned.get(table.as_str()).copied();
     std::fs::create_dir_all(
         output
             .parent()
@@ -158,16 +177,11 @@ pub(crate) async fn export(request: Request) -> anyhow::Result<serde_json::Value
     let connection = stage.connection();
     let columns = COLUMNS.join(", ");
     // The served rows of one 시도, as a relation: the rehearsal's file, or the snapshot's current rows.
-    let pins = NearbyPins(
-        snapshot
-            .map(|snapshot| BTreeMap::from([(table.to_string(), snapshot)]))
-            .unwrap_or_default(),
-    );
+    let pins = NearbyPins(pinned);
     let source = Source::Pinned {
         catalog: LAKEHOUSE_CATALOG,
         pins: &pins,
     };
-    let versions = contract(table.as_str())?;
     let latest = versions
         .current_row_latest()
         .with_context(|| format!("{table} keeps no versions per key"))?;
@@ -185,9 +199,11 @@ pub(crate) async fn export(request: Request) -> anyhow::Result<serde_json::Value
                 );
                 format!("SELECT {columns} FROM read_parquet('{text}')")
             }
-            None => {
-                latest.current_rows_sql(&source.of(table.as_str())?, &COLUMNS, &sido_range(sido)?)
-            }
+            None => latest.current_rows_sql(
+                &source.current(table.as_str())?,
+                &COLUMNS,
+                &sido_range(sido)?,
+            ),
         })
     };
     // Every 시도 the served rows lie in, in PNU order.
@@ -211,7 +227,7 @@ pub(crate) async fn export(request: Request) -> anyhow::Result<serde_json::Value
         None => connection
             .prepare(&format!(
                 "SELECT DISTINCT substr(pnu, 1, 2) FROM ({}) ORDER BY 1",
-                latest.current_rows_sql(&source.of(table.as_str())?, &["pnu"], "TRUE")
+                latest.current_rows_sql(&source.current(table.as_str())?, &["pnu"], "TRUE")
             ))?
             .query_map([], |row| row.get::<_, String>(0))?
             .collect::<Result<_, _>>()?,

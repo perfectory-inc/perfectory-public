@@ -22,7 +22,7 @@ use super::{
 };
 use crate::{
     gold_versions_commit::{self as versions, Commit},
-    gold_versions_support::{contract, max_row_loss_fraction_of, write_summary},
+    gold_versions_support::{contract, held, max_row_loss_fraction_of, write_summary},
 };
 use foundation_shared_kernel::settings;
 
@@ -85,6 +85,12 @@ pub(super) async fn run(
         println!("gold-versions {table} nothing to do: its inputs and code are the base commit's");
         return Ok(());
     }
+    // A versioned input is read through its current table only (root ADR-0656 §7): one not standing
+    // at the input's pin holds the run before it reads anything.
+    let currents = match versions::current_pins(&catalog, &pins).await? {
+        Ok(currents) => currents,
+        Err(why) => return held(&summary_path, kind.job, table.as_str(), &why),
+    };
     let declared = declared(kind)?;
     let max_loss = max_row_loss_fraction_of(kind.replaced)?;
 
@@ -99,7 +105,10 @@ pub(super) async fn run(
     // The open checked the disk the job declares (root ADR-0622).
     let memory_limit = duck.memory_limit_bytes()?;
     let connection = duck.connection();
-    let built = stage.build(connection, &pins, &published_at_utc)?;
+    // The stage reads each current table under its own name (`whole_table_stage::current_input`); the
+    // build's identity (run id, tags, data version) stays the inputs' pins.
+    let reads = pins.clone().into_iter().chain(currents.clone()).collect();
+    let built = stage.build(connection, &reads, &published_at_utc)?;
     let version_seq = base.as_ref().map_or(1, |base| base.version_seq + 1);
     let commit = Commit {
         table,
@@ -162,8 +171,7 @@ pub(super) async fn run(
     let properties = super::commit_properties(
         &commit,
         (fingerprint, current_records),
-        // A whole-table stage reads its inputs' current rows itself: no current table is pinned.
-        (&built_from, &std::collections::BTreeMap::new()),
+        (&built_from, &currents),
         diff.keys(),
         None,
     )?;

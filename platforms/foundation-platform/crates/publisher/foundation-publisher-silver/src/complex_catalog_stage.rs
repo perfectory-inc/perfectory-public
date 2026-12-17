@@ -104,7 +104,9 @@ fn pinned(table: &str, snapshot: i64) -> anyhow::Result<String> {
 ///
 /// # Errors
 /// Returns an error when an input cannot be read.
-pub fn load(connection: &Connection, pins: &ComplexPins) -> anyhow::Result<()> {
+/// `silver_rows` is the reference the Silver is read through, its current table
+/// (`whole_table_stage::current_input`).
+pub fn load(connection: &Connection, pins: &ComplexPins, silver_rows: &str) -> anyhow::Result<()> {
     let silver = contract(SILVER.as_str())?;
     // The contract's one rendering of its current rows (root ADR-0564 §4): the newest per key, then
     // its predicate.
@@ -114,7 +116,7 @@ pub fn load(connection: &Connection, pins: &ComplexPins) -> anyhow::Result<()> {
         .replace(CURRENT_ROWS_COLUMNS, &SILVER_COLUMNS.join(", "))
         .replace(
             CURRENT_ROWS_SOURCE,
-            &with_contract_columns(connection, silver, &pinned(SILVER.as_str(), pins.silver)?)?,
+            &with_contract_columns(connection, silver, silver_rows)?,
         )
         .replace(CURRENT_ROWS_FILTER, "TRUE");
     let (changes, code_current, names) = (
@@ -225,11 +227,11 @@ impl WholeTableStage for CatalogStage {
     fn build(
         &self,
         connection: &Connection,
-        pins: &BTreeMap<String, i64>,
+        all: &BTreeMap<String, i64>,
         published_at_utc: &str,
     ) -> anyhow::Result<WholeBuilt> {
         let pin = |table: &str| {
-            pins.get(table)
+            all.get(table)
                 .copied()
                 .with_context(|| format!("{table} is not pinned: the build reads it"))
         };
@@ -239,7 +241,8 @@ impl WholeTableStage for CatalogStage {
             code_current: pin(CODE_CURRENT_TABLE.as_str())?,
             dong_names: pin(DONG_NAME_TABLE.as_str())?,
         };
-        load(connection, &pins)?;
+        let silver_rows = crate::whole_table_stage::current_input(SILVER.as_str(), all)?;
+        load(connection, &pins, &silver_rows)?;
         Ok(WholeBuilt {
             rows: build(connection, pins.silver, published_at_utc)?,
             source_snapshot_id: pins.silver.to_string(),
