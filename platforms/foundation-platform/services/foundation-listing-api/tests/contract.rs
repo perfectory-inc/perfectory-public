@@ -82,13 +82,15 @@ fn listing() -> Value {
         "place_id": null,
         "asset_type": "land",
         "transaction_method": "direct",
+        "deal_type": "sale",
         "sale_price_krw": 1_000_000_000,
         "assets": [{ "asset_type": "land", "is_primary": true, "order_number": 1, "pnu": "9999910100100010000" }]
     })
 }
 
 #[test]
-fn the_contract_takes_a_listing_and_refuses_a_person_or_a_bad_id() -> Result<(), Box<dyn Error>> {
+fn the_contract_takes_a_listing_and_refuses_a_person_a_bad_id_or_a_lease_without_rent(
+) -> Result<(), Box<dyn Error>> {
     let contract = Contract::load()?;
     assert_eq!(contract.violations(&listing()), Vec::<String>::new());
     let mut with_phone = listing();
@@ -97,5 +99,8 @@ fn the_contract_takes_a_listing_and_refuses_a_person_or_a_bad_id() -> Result<(),
     let mut bad_id = listing();
     bad_id["listing_id"] = json!("not-a-uuid");
     assert_eq!(contract.violations(&bad_id).len(), 1);
+    let mut lease_without_rent = listing();
+    lease_without_rent["deal_type"] = json!("lease");
+    assert!(!contract.violations(&lease_without_rent).is_empty());
     Ok(())
 }

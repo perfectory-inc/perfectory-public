@@ -6,7 +6,11 @@
   "description": "매물 하나의 게시된 판.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["listing_id", "status", "version", "updated_at", "asset_type", "transaction_method", "sale_price_krw", "assets"],
+  "required": ["listing_id", "status", "version", "updated_at", "asset_type", "transaction_method", "deal_type", "assets"],
+  "allOf": [
+    { "if": { "properties": { "deal_type": { "const": "sale" } } }, "then": { "required": ["sale_price_krw"] } },
+    { "if": { "properties": { "deal_type": { "const": "lease" } } }, "then": { "required": ["deposit_krw", "monthly_rent_krw"] } }
+  ],
   "properties": {
     "listing_id": { "description": "매물 id (UUID v7).", "type": "string", "format": "uuid", "x-listing": { "store": "column" } },
     "status": { "description": "생애 단계. 공개 읽기에는 published 만 나온다.", "enum": ["draft", "in_review", "published", "closed"], "x-listing": { "store": "column" } },
@@ -19,7 +23,10 @@
     "asset_type": { "description": "대표 자산의 종류.", "$ref": "#/$defs/AssetType" },
     "transaction_method": { "description": "직거래인가 중개인가.", "enum": ["direct", "brokerage"] },
     "listing_source": { "description": "누가 올렸나.", "enum": ["member", "admin", "crm", "import"] },
+    "deal_type": { "description": "거래 종류: sale 은 매매가, lease 는 보증금과 월세.", "enum": ["sale", "lease"] },
     "sale_price_krw": { "description": "매매가 (원).", "type": "integer", "minimum": 0 },
+    "deposit_krw": { "description": "보증금 (원).", "type": "integer", "minimum": 0 },
+    "monthly_rent_krw": { "description": "월세 (원).", "type": "integer", "minimum": 0 },
     "price_negotiable": { "description": "가격 협의 가능.", "type": "boolean" },
     "management_fee_krw": { "description": "관리비 (원/월).", "type": ["integer", "null"], "minimum": 0 },
     "occupancy_status": { "description": "지금 누가 쓰고 있나.", "enum": ["owner_occupied", "tenant_occupied", "vacant", null] },
@@ -154,6 +161,7 @@
         "floor_load_kg_m2": { "type": "number", "minimum": 0 },
         "elevator_count": { "type": "integer", "minimum": 0 },
         "has_freight_elevator": { "type": "boolean" },
+        "has_parking": { "type": "boolean" },
         "has_drive_in": { "type": "boolean" },
         "drive_in_structure": { "enum": ["ramp", "lift"] },
         "drive_in_vehicle_type": { "enum": ["ton_1", "ton_5", "ton_11", "ton_25"] },
