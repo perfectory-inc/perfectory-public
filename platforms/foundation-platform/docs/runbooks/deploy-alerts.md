@@ -8,7 +8,7 @@ last_reviewed: 2026-11-21
 # 배포 경보 — 드레인·배포·DAG 멈춤이 길 때
 
 [루트 ADR-0321 §5](../../../../docs/adr/0321-a-gold-commit-records-the-code-that-built-it.md) (ADR-0301 §3 의 구현).
-배포(scripts/deploy/foundation-deploy.sh(SSOT 19 에서 지움))는 단계마다 `/var/lib/perfectory/metrics/deploy.prom` 을 통째로 바꿔 쓴다.
+호스트 배포(지금은 지운 배포 스크립트)는 단계마다 `/var/lib/perfectory/metrics/deploy.prom` 을 통째로 바꿔 쓴다.
 `node-exporter`(textfile 수집기만, `compose.observability.yml`)가 그 파일을 Prometheus 에 내주고,
 `infra/observability/prometheus/foundation-api.rules.yml` 의 `FoundationDeploy*` 규칙이 Slack `#alerts` 로 보낸다.
 
@@ -28,7 +28,7 @@ last_reviewed: 2026-11-21
 release yet" 만 남겼고, 호스트는 약 11시간 a879a889 에 머물렀으며 병합된 PR 약 25개(보안 수정 포함)가 운영에
 닿지 않았다. 위 경보들은 배포가 **도는 동안**만 지표가 있어서 아무것도 울리지 않았다.
 
-자동 배포(scripts/deploy/foundation-autodeploy.sh(SSOT 19 에서 지움))는 이제 잠금을 잡은 틱마다
+호스트 자동 배포(지운 스크립트)는 이제 잠금을 잡은 틱마다
 `/var/lib/perfectory/metrics/autodeploy.prom` 을 통째로 바꿔 쓴다.
 
 | 경보 | 뜻 | 기준 |
@@ -90,7 +90,7 @@ GitHub Actions 가 판정하고, 판정이 바뀔 때만 플랫폼의 알람 토
 | 경보 | 뜻 | 할 일 |
 |---|---|---|
 | `FoundationUnitFailedLong` | 유닛이 6시간 넘게 실패해 왔다(사이사이 다시 돈 실패도 이어서 센다) | 경보의 주인이 `journalctl -u <유닛>` 으로 원인을 읽고, 경보의 런북대로 고친다. 더 안 쓰는 유닛이면 정의에서 지운다 |
-| `FoundationUnitFailedUnowned` | 실패한 유닛에 `X-Foundation-Owner=` 가 없다 | 릴리스가 지운 유닛(not-found)이면 다음 배포의 `timers` 단계가 `reset-failed` 한다. 아니면 유닛 파일에 주인(config/unit-owners.contract.json(SSOT 19 에서 지움))과 `Documentation=` 런북을 단다 |
+| `FoundationUnitFailedUnowned` | 실패한 유닛에 `X-Foundation-Owner=` 가 없다 | 릴리스가 지운 유닛(not-found)이면 다음 배포의 `timers` 단계가 `reset-failed` 한다. 아니면 유닛 파일에 주인과 `Documentation=` 런북을 단다 |
 | `FoundationUnitsUnread` | 목록 파일이 30분 넘게 그대로다 | `journalctl -u foundation-asset-reconcile.service` |
 
 배포는 선언되지 않은 실패만 치운다: 파일이 사라진 유닛, 그리고 작업 템플릿의 인스턴스 중 어떤 작업도 이름 대지 않는 것(운영자 리허설)이

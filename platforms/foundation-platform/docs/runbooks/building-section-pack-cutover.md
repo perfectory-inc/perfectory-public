@@ -293,7 +293,7 @@ sudo systemctl enable --now foundation-by-pnu-serving-monitor@building.timer
 
 ## 7. 예약 굽기와 묶음 (완료)
 
-예약 굽기(scripts/ops/by-pnu-serving-bake.sh(SSOT 19 에서 지움), 잡 `by_pnu_serving_bake`)는 건물 manifest 에
+예약 굽기(잡 `by_pnu_serving_bake`)는 건물 manifest 에
 `section_packs` 블록이 있으면 객체 대신 묶음을 굽고 발행한다. 블록이 없으면(전환 전) 지금처럼 객체를 굽는다.
 
 | 고르는 것 | 묶음 레인에서 |

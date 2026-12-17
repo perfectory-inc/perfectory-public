@@ -63,7 +63,7 @@ DAG 실행이 없는 작업만 고르고, `start` 가 실행 id `reconcile__<작
    조정기는 그 일정마다 한 번만 청한다(키=작업·일정). 그 작업 DAG 의 `reconcile__<job>__<key>` 실행이 무엇으로 끝났는지 본다:
    풀이 거절했으면 대기열로 넘어가 4번이 된다. 배포가 아직 `queue/starts/.seeded` 를 쓰지 않았으면 조정기는 일정을 판정하지 않는다.
 6. 단가 레인이 `waiting` 이면 정상이다: 건물 레인이 단가 Gold 와 같은 표제부·전유부 판의 건물 Gold 를 서빙할 때까지 기다린다
-   (scripts/ops/lane_follow_gate.py(SSOT 19 에서 지움)). 건물 레인이 그 판을 굽고 나면 조정기가 다음 주기에 시작한다.
+   (`services/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs`). 건물 레인이 그 판을 굽고 나면 조정기가 다음 주기에 시작한다.
 
 ## Docker 주소 풀 (`FoundationDockerAddressPoolNearlyFull`, `FoundationDockerNetworksUnread`)
 

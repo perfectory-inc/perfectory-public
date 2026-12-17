@@ -456,8 +456,7 @@ Spark는 작업별 컨테이너에서 실행하므로 `docker compose ... run --
 ## 배포 때 표를 계약에 맞추기
 
 [ADR-0124](../../../../docs/adr/0124-a-deploy-brings-every-lakehouse-table-to-its-contract.md).
-`foundation-release.sh migrate` 가 DB 마이그레이션 뒤에 `foundation-lakehouse-migrate` 서비스
-(scripts/ops/lakehouse-migrate.sh(SSOT 19 에서 지움) → `lakehouse_schema_migrate.py --mode apply`)를 돌린다.
+배포가 DB 마이그레이션 뒤에 `lakehouse_schema_migrate.py --mode apply` 를 돌린다.
 
 | 운영 표의 상태 | 배포가 하는 일 |
 |---|---|
@@ -500,7 +499,7 @@ Worker 를 따라 배포한다(루트 ADR-0175). 그 실패는 서버 배포의 
 
 ## 릴리스 인증 전환 (1회)
 
-[ADR-0134](../../../../docs/adr/0134-production-installs-only-canonical-main-and-keeps-artifacts-outside-the-release.md) 이전 운영 릴리스(비상 릴리스 — id 는 tools/release-retention.contract.json(SSOT 19 에서 지움) 의 `emergency_release` 한 곳에만 있다)는 tar 로 풀린 쓰기 가능 트리이고, 안에
+[ADR-0134](../../../../docs/adr/0134-production-installs-only-canonical-main-and-keeps-artifacts-outside-the-release.md) 이전 운영 릴리스(비상 릴리스 — id 는 `tools/release-retention.contract.json` 이 있던 때 `emergency_release` 한 곳에만 있었다)는 tar 로 풀린 쓰기 가능 트리이고, 안에
 `bin/foundation-outbox-publisher` 와 `.foundation-floor.env` 를 가진다. 인증은 이런 트리를 추가 파일·쓰기
 가능으로 거부하므로, 이 릴리스는 전환 뒤 `activate`·`rollback` 대상이 아니다. 지우지 않고 그대로 둔다(아래
 "비상 복귀"가 이 디렉터리를 쓴다). 전환은 이 ADR 이 들어간 병합 커밋 `<sha>` 를 새로 설치하는 것이다. 아래는
@@ -728,7 +727,7 @@ FLOOR(`foundation-building-register-floor.service`)는 최대 4시간 걸리므�
 | 남김 | 근거 |
 |---|---|
 | `current`·`previous` 가 가리키는 릴리스 | `rollback` 이 `previous` 를 쓴다. `previous` 링크가 없어도 `prune` 은 돈다 |
-| 비상 릴리스 | tools/release-retention.contract.json(SSOT 19 에서 지움) 의 `emergency_release`. 위 "비상 복귀"가 이 디렉터리를 쓴다 |
+| 비상 릴리스 | 계약 `emergency_release`(지움). 위 "비상 복귀"가 이 디렉터리를 쓴다 |
 | 설치 시각 기준 최신 `keep_newest` 개(기본 3) | 같은 계약 |
 | 실행 중인 프로세스·컨테이너가 참조하는 릴리스 | 지우지 않고 `prune refused <sha>: still referenced by …` 로 이름을 댄다(종료 코드 75) |
 

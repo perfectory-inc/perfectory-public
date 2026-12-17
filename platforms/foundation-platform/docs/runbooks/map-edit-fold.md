@@ -43,7 +43,7 @@ last_reviewed: 2026-12-09
    → `bake-lakehouse-tiles`(GDAL·tippecanoe 굽기, 관문, R2, 승격, 접기 기록).
 5. 성공·실패 모두 `#alerts` 에 한 줄, journal 에 한 줄.
 
-1·2 는 scripts/ops/map-edit-pending.sh(SSOT 19 에서 지움) 의 `map_edit_pending <unit>` 하나가 한다.
+1·2 는 접기 작업의 첫 걸음이 한다.
 
 ### 원천이 바뀐 편집은 적용하지 않는다 (루트 ADR-0621)
 

@@ -9,7 +9,7 @@ last_reviewed: 2026-11-24
 
 [루트 ADR-0480](../../../../docs/adr/0480-every-job-is-held-to-the-outcome-its-definition-expects-not-to-its-units-exit.md).
 유닛의 종료 상태가 아니라 **작업이 낸 결과**를 본다. 정의(`definitions/*.definition.json` 의 작업마다 `expected_outcome`,
-생성본 `orchestration/jobs.v1.json`)가 기대를 말하고, 스케줄러의 러너(scripts/ops/start-scheduled-job.sh(SSOT 19 에서 지움))가 말한 결과를
+생성본 `orchestration/jobs.v1.json`)가 기대를 말하고, 스케줄러의 러너가 말한 결과를
 모두 원장에 쌓고, 자산 조정기(5분)가 원장과 기대를 비교해 `job-outcomes.prom` 에 쓴다.
 
 | 기대 | 뜻 | 기한 |
@@ -76,5 +76,5 @@ python3 /opt/foundation-platform/current/orchestration/dagster/aws/job_code_vers
 ## 기대를 바꿀 때
 
 정의 파일만 고치고 `python3 scripts/catalog/declared_definitions.py generate` 로 생성본을 다시 만든다.
-orchestration/tests/test_job_outcomes.py(SSOT 19 에서 지움) 가 모든 작업의 선언, 주기보다 짧은 기한, 원천 카탈로그보다 이른 기한,
+가드가 모든 작업의 선언, 주기보다 짧은 기한, 원천 카탈로그보다 이른 기한,
 끝난 것을 내리는 제공자의 수집 작업에 `landed_within_hours` 가 없는 것을 거부한다.

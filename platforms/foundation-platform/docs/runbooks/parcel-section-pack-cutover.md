@@ -79,7 +79,7 @@ sudo -n $op parcel monitor-sample 1 --requested-at "$(date +%s)" --reason "<왜>
 ```
 
 묶음 전용 레인(`by_pnu_lanes`, 루트 ADR-0190·ADR-0193 §6)의 첫 전환은 위 단계를 한 번에 실행한다. 단계·
-멈춤 조건·Spark 대기의 정본은 scripts/ops/by-pnu-lane-cutover.sh(SSOT 19 에서 지움) 머리말이다.
+멈춤 조건의 정본은 발행기의 by-PNU 레인 코드(`services/foundation-outbox-publisher/src/by_pnu_bake_lane.rs`)다.
 
 **첫 발행은 사람이 시작하지 않는다(루트 ADR-0435).** `foundation-by-pnu-auto-promote.timer`(15분)가 cut-over 안 된
 레인을 하나씩 `cutover <세대> --auto` 로 시작한다. 러너의 단계가 자동 분석이고(마지막 `verify` 는 운영 호스트를 GET
@@ -101,10 +101,9 @@ sudo -n $op lanes cutover 1 --dry-run --requested-at "$(date +%s)" --reason "<�
 셸의 `sudo -n $op <lanes> cutover <세대> --requested-at ... --reason ...` 도 남아 있지만(사람이 터미널에서 10분 안),
 정상 경로는 자동 승격이다. 2026-11-06 의 비밀번호 실패·45분 Spark 대기·창 거부가 그 이유다.
 
-굽기(`bake`)가 하는 일은 scripts/ops/by-pnu-pack-bake.sh(SSOT 19 에서 지움) 머리말이 정본이다.
+굽기(`bake`)가 하는 일은 발행기의 by-PNU 레인 코드가 정본이다.
 
-- 샤드는 1..9 에서 시작해 수출기가 행 상한(900,000행)으로 거부한 샤드만 한 자리 긴 열 개로 나눈다(예약 굽기와 같은
-  scripts/ops/by-pnu-bake-shards.sh(SSOT 19 에서 지움)). 샤드를 손으로 고르지 않는다.
+- 샤드는 1..9 에서 시작해 수출기가 행 상한(900,000행)으로 거부한 샤드만 한 자리 긴 열 개로 나눈다(예약 굽기와 같다). 샤드를 손으로 고르지 않는다.
 - 첫 샤드의 Gold 스냅숏이 나머지를 고정한다. 굽는 동안 Gold 가 바뀌면 굽기가 멈추고 그 세대는 이어 구울 수 없다.
   그래서 `gold-rebuild` 가 끝난 뒤 시작하고, 둘은 서로 돌고 있으면 거부한다.
 - 동시 샤드 수와 시도 수는 `by-pnu-bake-shards.sh` 의 `BY_PNU_PACK_BAKE_WORKERS`·`BY_PNU_PACK_BAKE_ATTEMPTS` 다.

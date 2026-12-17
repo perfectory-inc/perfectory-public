@@ -116,8 +116,7 @@ Iceberg commit, R2 object write, PostGIS mirror write는 `foundation-platform`�
 
 현재 실행:
 
-- 정기 작업 `lakehouse_maintenance`(`orchestration/jobs.v1.json`)가
-  infra/lakehouse/spark/jobs/lakehouse_maintenance.py(SSOT 19 에서 지움) 로 Iceberg `rewrite_data_files`·`expire_snapshots`·
+- 정기 작업 `lakehouse_maintenance`(`orchestration/dagster/aws/maintenance.py`)가 Iceberg `rewrite_data_files`·`expire_snapshots`·
   `remove_orphan_files` 를 부른다.
 - 임계값과 보존 규칙은 `infra/lakehouse/contracts/lakehouse-maintenance.contract.json` 하나에 있다(root ADR-0238·0237).
 

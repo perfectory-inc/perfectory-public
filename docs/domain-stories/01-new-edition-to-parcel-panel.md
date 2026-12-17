@@ -31,7 +31,7 @@ last_reviewed: 2026-10-17
 12. 공짱 웹이 프로필 관문에 그 필지의 패널을 묻는다.
 13. 프로필 관문이 R2 의 묶음을 읽어 값을 돌려주고, 웹이 화면을 그린다.
 
-확인한 실물: `orchestration/jobs.v1.json`, `orchestration/job-dependencies.v1.json`, scripts/ops/start-scheduled-job.sh(SSOT 19 에서 지움), `infra/systemd/foundation-parcel-registry.service`, `infra/systemd/foundation-gold-panel-rebuild.service`
+확인한 실물: `orchestration/jobs.v1.json`, `orchestration/job-dependencies.v1.json`, `infra/systemd/foundation-parcel-registry.service`, `infra/systemd/foundation-gold-panel-rebuild.service`
 
 ### 1-바뀐 뒤. 새 판 → 필지 패널
 

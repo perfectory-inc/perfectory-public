@@ -7,6 +7,8 @@ last_reviewed: 2026-10-17
 
 # 이야기 2. 개발자가 고침을 병합해서 운영에서 돌기까지
 
+> 이 이야기는 지금은 없는 옛 단일 호스트의 배포 흐름이다. 운영은 AWS(Dagster OSS on ECS)에서 돈다.
+
 PR → CI → 머지 큐 → 자동 배포(사전 점검, 0~8단계) → 한 번 시작 작업 → DAG 재개.
 
 표기법과 읽는 법은 [도메인 스토리 안내](./README.md)에 있습니다. 결정은 [ADR-0270](../adr/0270-server-jobs-come-from-one-spec-and-run-through-one-runner.md)입니다.
@@ -32,7 +34,7 @@ PR → CI → 머지 큐 → 자동 배포(사전 점검, 0~8단계) → 한 번
 13. 배포가 DAG 를 소비자 먼저 다시 켠다 (7단계).
 14. 배포가 설정이 바뀐 DataHub 컨테이너를 따라 올린다 (8단계). — **🔴 사고: DataHub 상태가 배포 계정 홈 폴더에 있어 계약 밖**
 
-확인한 실물: scripts/deploy/foundation-autodeploy.sh(SSOT 19 에서 지움), scripts/deploy/foundation-deploy.sh(SSOT 19 에서 지움), scripts/deploy/deploy-start-once.sh(SSOT 19 에서 지움), scripts/deploy/foundation-release.sh(SSOT 19 에서 지움), `scripts/deploy/foundation-release-admission.py (루트)`
+확인한 실물: `scripts/deploy/foundation-release-admission.py (루트)`
 
 ### 2-바뀐 뒤. 병합 → 운영
 

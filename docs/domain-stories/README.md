@@ -43,8 +43,8 @@ last_reviewed: 2026-10-17
 
 | 이야기 | 대조한 실물 |
 |---|---|
-| 1 | `platforms/foundation-platform/orchestration/jobs.v1.json`, `job-dependencies.v1.json`(생산자 사슬), scripts/ops/start-scheduled-job.sh(SSOT 19 에서 지움), `infra/systemd/*.service` |
-| 2 | scripts/deploy/foundation-autodeploy.sh(SSOT 19 에서 지움), `foundation-deploy.sh`(사전 점검·0~8단계), `deploy-start-once.sh`, 루트 `scripts/deploy/foundation-release-admission.py`(빌드 잠금) |
+| 1 | `platforms/foundation-platform/orchestration/jobs.v1.json`, `job-dependencies.v1.json`(생산자 사슬), `infra/systemd/*.service` |
+| 2 | (옛 호스트 배포 스크립트, 지움) 루트 `scripts/deploy/foundation-release-admission.py`(빌드 잠금) |
 | 3 | `jobs.v1.json` 의 `legal_dong_code_changes`·`lineage_stewardship`, PR #658, PR #660, ADR-0263 |
 | 4 | `scripts/ops/notify-unit-failure.sh`, `start-scheduled-job.sh`, ADR-0208, ADR-0260 |
 

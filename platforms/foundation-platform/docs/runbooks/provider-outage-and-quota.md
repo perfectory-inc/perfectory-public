@@ -65,7 +65,7 @@ circuit breaker는 프로세스 로컬이다. 영속 DLQ/quarantine 테이블·p
 
 ## 계정 조치 (root ADR-0363)
 
-로그인하는 공급자(지금은 vworld.kr 하나, 목록은 config/provider-accounts.contract.json(SSOT 19 에서 지움))가 수집 계정을
+로그인하는 공급자(지금은 vworld.kr 하나)가 수집 계정을
 거부하면 `FoundationProviderAccountActionRequired` 알림이 공급자마다 하나 온다. 알림 문구가 할 일이다.
 
 | 신호 | 뜻 | 할 일 |
