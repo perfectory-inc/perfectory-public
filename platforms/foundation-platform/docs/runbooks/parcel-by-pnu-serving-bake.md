@@ -11,7 +11,7 @@ last_reviewed: 2026-11-11
 `catalog.gongzzang.app` 실서빙 → postgres 전 필드 대조 21검사 일치)에서 실측한 순서와 함정을
 그대로 적는다. 코드 정본은 세 곳이다:
 
-- Spark 잡: `infra/lakehouse/spark/jobs/parcel_panel_silver_to_gold.py`
+- Gold: AWS 판 표 `gold.parcel_profile`(`gold_parcel_panel_versions_build`)
 - 굽기·발행: `services/foundation-outbox-publisher` 의
   `export-parcel-by-pnu-serving` / `publish-parcel-by-pnu-serving-manifest`
 - 서빙 Worker: `services/foundation-by-pnu-gateway` 의 필지 레인(`wrangler.parcel.jsonc`, 루트 ADR-0160; 경로·캐시·CORS 의 정의는
@@ -30,44 +30,12 @@ last_reviewed: 2026-11-11
   유효 값은 `crates/lakehouse/lakehouse-infrastructure/src/lakehouse_config.rs` 가 정의).
 - 값은 절대 출력하지 않는다. 존재 여부(SET/MISSING)만 말한다.
 
-## 1. gold.parcel_panel 생성 (Spark)
+## 1. gold.parcel_panel 은 더 만들지 않는다
 
-리허설을 먼저 돌린다. `--validate-only` 는 표를 건드리지 않으므로 덮어쓰기 승인 플래그가
-필요 없다(시험 `infra/lakehouse/spark/tests/test_parcel_panel_validate_args.py` 가 고정).
-
-아래 `--region-prefix 11`은 서울 실증 범위다. 더 넓은 운영 표에 그대로 덮어쓰면 그 범위를
-잃을 수 있다. 운영 재생성 전에는 모든 입력의 수집 범위와 현재 필지 수를 독립적으로
-확인하고 `--expected-count`로 고정한다. 검증용 쓰기는 별도 `_smoke` 표를 사용한다.
-검증용 표에서 운영 표로 승격하는 기능은 현재 이 생산자에 없다.
-
-Iceberg 입력에는 `--source-snapshots-path`가 필수다. JSON 객체는 사용할 모든 Silver 표를
-키로, 실제 Iceberg 판 번호를 값으로 갖는다. 표 목록은 생산자의 `input_sources`에서 나온다.
-`--iceberg-snapshot-id`는 이 파일의 `silver.parcel_boundary` 값과 일치해야 한다.
-공통 판 해석기는 파일을 Spark 시작 전에 한 번만 읽고 모든 조회와 실행 요약에 사용한다
-([ADR-0130](../../../../docs/adr/0130-panel-input-snapshots-are-complete-and-bound-before-spark.md)).
-검증과 재생성에는 동일한 판 파일을 사용하며, 수집 범위·업무 시점의 적합성은 별도로 확인한다.
-기본 동작은 `silver.parcel_lineage`의 지번 변경 관계도 읽는다. 입력이 없다는 이유로
-`--no-carry-lineage`를 넣어 정상 운영 검증을 통과시킨 것으로 계산하지 않는다.
-
-```bash
-# 리허설 — 수치만 판정
-parcel_panel_silver_to_gold.py \
-  --input-mode iceberg --write-mode iceberg \
-  --region-prefix 11 \
-  --iceberg-snapshot-id <silver.parcel_boundary 현재 스냅숏> \
-  --source-snapshots-path <사용할 모든 입력 표의 판 번호 JSON> \
-  --validate-only --summary-output <검증 요약 경로>
-
-# 요약의 row_count·품질 지표 확인 후 실쓰기 (덮어쓰기는 명시 승인)
-#   같은 인자에서 --validate-only 제거, --allow-non-smoke-overwrite 추가
-```
-
-- 서울(20코어, `local[2]`·driver 6g): 검증·쓰기 각 10분대, 898,741행.
-- **단일 스냅숏 게이트**: 소스 7개 중 하나라도 스냅숏이 2개면 사유를 말하며 거부한다(설계).
-- 중복 PNU 거부가 뜨면 수치를 확인하고 `--allow-intra-snapshot-duplicates` 로 재실행한다
-  (드랍 수는 요약에 남는다).
-- `zoning_unresolved_skipped` 가 커 보여도 투영 로더와 같은 규칙이다 — 판정은 스팟 필지의
-  postgres 대조로 한다(6절).
+호스트 Spark 생산 잡(`parcel_panel_silver_to_gold.py`)은 2026-12-17 지웠다. 같은 칸은 AWS 의 판 표
+`gold.parcel_profile` 이 짓는다(Dagster 레인 `gold_parcel_panel_versions_build`, 발행기 안의 DuckDB,
+루트 ADR-0564). R2 에 남은 `gold.parcel_panel` 은 필지 레인의 첫 AWS 굽기(넘겨받기)가 한 번 읽고 함께 빠진다
+(루트 ADR-0564 §6-5).
 
 ## 2. R2 굽기 (Rust 익스포터)
 
@@ -212,7 +180,7 @@ land_right_total) × 3필지 = 21검사 전부 일치했다. 대조는 양쪽 �
 | 실행 계정·환경·시간 상한·메모리 상한·쓰기 경로 | `infra/systemd/foundation-by-pnu-serving-bake.service` |
 | 한 번의 실행 | `scripts/ops/by-pnu-serving-bake.sh all` — 필지 다음 건물, 차례로. 두 레인 모두 2026-10-09 부터 묶음으로 서빙한다(루트 ADR-0147) |
 | 할 일이 있는지 | `foundation-outbox-publisher show-<레인>-by-pnu-serving-state` (읽기 전용) |
-| 굽는 Gold 를 누가 만드는지 | 예약 작업 `gold_panel_rebuild` — Silver 입력이 바뀌면 굽기 전에 Gold 를 다시 만든다([gold-panel-rebuild.md](./gold-panel-rebuild.md), 루트 ADR-0139) |
+| 굽는 Gold 를 누가 만드는지 | AWS 레인 `gold_parcel_panel_versions_build` — Silver 입력이 바뀌면 굽기 전에 판 표를 다시 짓는다(루트 ADR-0564) |
 | 건물 레인이 묶음으로 서빙할 때 | 같은 실행이 객체 대신 항목별 묶음을 굽고 발행한다([building-section-pack-cutover.md](./building-section-pack-cutover.md) 7절, 루트 ADR-0147) |
 
 한 번의 실행은 이렇다.
