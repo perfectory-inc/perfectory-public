@@ -1898,7 +1898,6 @@
         ]
       },
       "silver_refresh_building_energy_monthly_electricity": {
-        "asset_model": "table",
         "role": "silver-building-energy-monthly-electricity",
         "command": "run-silver-refresh",
         "size": "xlarge",
@@ -2455,6 +2454,7 @@
       },
       "silver_refresh_real_estate_broker_member": {
         "$comment": "The broker Silver of the Basin move (root ADR-0635 addendum, W121g, coordinator 2026-12-10), as B1 moved the land lanes (W121d): one AWS lane a table, of the host job's id. The two tables read members of the same Bronze source, so each writes its handoffs under its own prefix (its source contract's handoff_prefix), one writer a prefix.",
+        "asset_model": "table",
         "role": "silver-real-estate-broker-member",
         "command": "run-silver-refresh",
         "editions": true,
