@@ -13,21 +13,27 @@ fn connection() -> anyhow::Result<Connection> {
     Ok(connection)
 }
 
+/// A computed centre against the drawn one, to a nanodegree (a centroid is not exact in floating point).
+fn near(found: (Option<f64>, Option<f64>), want: (f64, f64)) -> bool {
+    matches!(found, (Some(lon), Some(lat)) if (lon - want.0).abs() < 1e-9 && (lat - want.1).abs() < 1e-9)
+}
+
 fn load_local(connection: &Connection) -> anyhow::Result<()> {
-    // Squares in EPSG:4326 around made-up points, so a centre is the square's middle.
+    // Squares in EPSG:4326 around points in the reserved synthetic coordinates
+    // (scripts/guard/public-fixture-safety.py), so a centre is the square's middle.
     let square = |lon: f64, lat: f64| {
         format!(
             "ST_AsWKB(ST_GeomFromText('POLYGON(({a} {b}, {c} {b}, {c} {d}, {a} {d}, {a} {b}))'))",
-            a = lon - 0.01,
-            b = lat - 0.01,
-            c = lon + 0.01,
-            d = lat + 0.01
+            a = lon - 0.0001,
+            b = lat - 0.0001,
+            c = lon + 0.0001,
+            d = lat + 0.0001
         )
     };
     connection.execute_batch(&format!(
         "CREATE TABLE search_complexes (complex_id VARCHAR, name VARCHAR, sido_code VARCHAR,            sigungu_code VARCHAR);          INSERT INTO search_complexes VALUES ('c1', '가상국가산업단지', '99', '99999'),            ('c2', '나상농공단지', '99', '99999'), ('c3', '', '99', '99999');          CREATE TABLE search_complex_shapes (complex_id VARCHAR, geometry_wkb BLOB, geometry_srid INTEGER);          INSERT INTO search_complex_shapes VALUES ('c1', {}, 4326);          CREATE TABLE search_region_shapes (scope_kind VARCHAR, canonical_code VARCHAR,            geometry_wkb BLOB, geometry_srid INTEGER);          INSERT INTO search_region_shapes VALUES ('legal_dong', '9999910100', {}, 4326);          CREATE TABLE search_dongs (region_cd VARCHAR, full_name VARCHAR, status VARCHAR,            lowest_name VARCHAR);          INSERT INTO search_dongs VALUES ('9900000000', '가상도', '존재', '가상도'),            ('9999900000', '가상도 하나시', '존재', '하나시'),            ('9999910100', '가상도 하나시 둘동', '존재', '둘동'),            ('9999910121', '가상도 하나시 둘동 셋리', '존재', NULL),            ('9999910200', '가상도 하나시 옛동', '폐지', '옛동');          CREATE TABLE search_factories (pnu VARCHAR, factories_json VARCHAR, place_id VARCHAR);          INSERT INTO search_factories VALUES ('9999910100100010000',            '{{\"records\": [{{\"company_name\": \"가상공업\", \"complex_name\": \"가상국가산업단지\", \"products\": \"x\"}},              {{\"company_name\": \"가상공업 \", \"complex_name\": null, \"products\": \"y\"}},              {{\"company_name\": \"나상정밀\", \"complex_name\": null, \"products\": null}}]}}', 'P-1');",
-        square(127.0, 37.0),
-        square(126.5, 37.5),
+        square(127.1232, 36.1232),
+        square(127.1238, 36.1238),
     ))?;
     Ok(())
 }
@@ -83,7 +89,11 @@ fn every_source_gives_its_names() -> anyhow::Result<()> {
     );
     let c1 = &found[0];
     assert_eq!(c1.2, r#"["가상공단","가상산단"]"#);
-    assert_eq!((c1.4, c1.5), (Some(127.0), Some(37.0)));
+    assert!(
+        near((c1.4, c1.5), (127.1232, 36.1232)),
+        "{:?}",
+        (c1.4, c1.5)
+    );
     assert_eq!(found[1].2, "[]", "a 농공단지 is said by its own name");
     assert_eq!(found[2].3.as_deref(), Some("P-1"));
     let ri = &found[7];
@@ -91,10 +101,10 @@ fn every_source_gives_its_names() -> anyhow::Result<()> {
         ri.1, "셋리",
         "a 리 with no lowest name is named by the last word"
     );
-    assert_eq!(
-        (ri.4, ri.5),
-        (Some(126.5), Some(37.5)),
-        "a 리 takes its 읍면동's centre"
+    assert!(
+        near((ri.4, ri.5), (127.1238, 36.1238)),
+        "a 리 takes its 읍면동's centre: {:?}",
+        (ri.4, ri.5)
     );
     let chosung: String = connection.query_row(
         "SELECT chosung FROM built WHERE name_id = 'complex:c1'",

@@ -39,7 +39,7 @@ ADR-0478(로컬 모델 런타임)의 운영 절차다. 값(추출기 판·쪽 �
   `industrial_complex_edge_export` 를 시작시킨다(계보 순환이 단지의 코드를 바꿨을 때도 같다). 내보내기는 내용 해시가 바뀐 단지의
   프로필만 쓰고 목록 세대를 올린다. 저널: `/var/lib/foundation-platform/industrial-complex-edge/journal.log` 의
   `industrial-complex edge generation=… written=… unchanged=… document_facts_complexes=…`.
-- **이미지는 서버에서 짓지 않는다.** CI 의 릴리스 빌드가 `platforms/intelligence-platform/compose.document-jobs.yml` 로 짓고 서명한
+- **이미지는 서버에서 짓지 않는다.** CI 의 릴리스 빌드가 `platforms/compose.document-jobs.yml` 로 짓고 서명한
   릴리스에 담는다. 릴리스 승인이 compose 이름으로 태그한다(루트 ADR-0276 §13). 그 이미지가 없는 옛 릴리스로 되돌려도 승인된다.
 - **판은 이미지의 것이다.** 계획 단계는 이미지가 담은 계약(`/opt/intelligence/config/document-extraction.contract.json`)을 꺼내 읽는다.
   그래서 한 run 이 한 판으로 계획하고 다른 판으로 읽는 일이 없다. 판을 올리는 것은 전량 재처리이고 선언된 예외다(ADR-0477 §3).

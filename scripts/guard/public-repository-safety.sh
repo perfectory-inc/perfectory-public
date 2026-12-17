@@ -388,10 +388,11 @@ while IFS= read -r workflow; do
     || fail "$workflow must cancel superseded runs through top-level concurrency"
   grep -Eq '^  group:[[:space:]]*[^[:space:]]' "$workflow" \
     || fail "$workflow concurrency group is missing"
-  # A new push supersedes a pull request's run; a main push or a merge-queue run
-  # is never cancelled by the next one, or main goes unverified (root ADR-0202).
-  grep -Fxq "  cancel-in-progress: \${{ github.event_name == 'pull_request' }}" "$workflow" \
-    || fail "$workflow must set concurrency.cancel-in-progress to \${{ github.event_name == 'pull_request' }}"
+  # A new push supersedes a pull request's run, or a w/ branch's pre-check run (the CI middle option,
+  # 2e03fc2b3); a main push is never cancelled by the next one, or main goes unverified (root ADR-0202).
+  grep -Fxq -e "  cancel-in-progress: \${{ github.event_name == 'pull_request' }}" \
+    -e "  cancel-in-progress: \${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/w/') }}" "$workflow" \
+    || fail "$workflow must set concurrency.cancel-in-progress to \${{ github.event_name == 'pull_request' }} (or also cancel refs/heads/w/)"
 
   missing_timeouts="$(awk -v file="$workflow" '
     function flush_job() {

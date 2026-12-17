@@ -25,7 +25,20 @@ fn pnu(i: u32, j: u32) -> String {
     format!("99999101001{i}{j}000000")
 }
 
+/// The south-west corner of the drawing, the repository's reserved synthetic coordinates
+/// (scripts/guard/public-fixture-safety.py), and one drawing unit in degrees: the whole drawing is
+/// 45 by 50 units, inside the reserved 0.001 degree square. Membership is by share, so the scale
+/// does not change which zones a parcel lists.
+const ORIGIN: (f64, f64) = (127.123, 36.123);
+const UNIT: f64 = 0.000_02;
+
+/// A rectangle given in drawing units.
 fn square(west: f64, south: f64, east: f64, north: f64) -> String {
+    let (x, y) = (
+        |u: f64| u.mul_add(UNIT, ORIGIN.0),
+        |u: f64| u.mul_add(UNIT, ORIGIN.1),
+    );
+    let (west, south, east, north) = (x(west), y(south), x(east), y(north));
     format!(
         "POLYGON(({west} {south}, {east} {south}, {east} {north}, {west} {north}, {west} {south}))"
     )
@@ -46,15 +59,15 @@ fn load(connection: &Connection) -> anyhow::Result<()> {
     for i in 0..3 {
         for j in 0..3 {
             let (west, south) = (
-                f64::from(i).mul_add(0.001, 127.1),
-                f64::from(j).mul_add(0.001, 37.0),
+                f64::from(i).mul_add(10.0, 5.0),
+                f64::from(j).mul_add(10.0, 10.0),
             );
             connection.execute(
                 "INSERT INTO silver_parcel_boundary \
                  VALUES (?, ST_AsWKB(ST_GeomFromText(?)), ?, NULL)",
                 duckdb::params![
                     pnu(i, j),
-                    square(west, south, west + 0.001, south + 0.001),
+                    square(west, south, west + 10.0, south + 10.0),
                     EDITION
                 ],
             )?;
@@ -65,7 +78,7 @@ fn load(connection: &Connection) -> anyhow::Result<()> {
         "INSERT INTO silver_parcel_boundary VALUES (?, ST_AsWKB(ST_GeomFromText(?)), 'other', NULL)",
         duckdb::params![
             "9999910100190000000",
-            square(127.1, 37.0, 127.103, 37.003)
+            square(5.0, 10.0, 35.0, 40.0)
         ],
     )?;
     // A: the whole first column. B: shares the grid's eastern edge only. C: a quarter of the four
@@ -76,7 +89,7 @@ fn load(connection: &Connection) -> anyhow::Result<()> {
         "UQA100",
         "A",
         "N",
-        &square(127.0995, 36.999, 127.1005, 37.004),
+        &square(0.0, 0.0, 10.0, 50.0),
         RELEASE,
         None,
     )?;
@@ -85,7 +98,7 @@ fn load(connection: &Connection) -> anyhow::Result<()> {
         "UQA200",
         "B",
         "N",
-        &square(127.103, 37.0, 127.104, 37.003),
+        &square(35.0, 10.0, 45.0, 40.0),
         RELEASE,
         None,
     )?;
@@ -94,7 +107,7 @@ fn load(connection: &Connection) -> anyhow::Result<()> {
         "UQA300",
         "C",
         "Z",
-        &square(127.1015, 37.0015, 127.1025, 37.0025),
+        &square(20.0, 25.0, 30.0, 35.0),
         RELEASE,
         None,
     )?;
@@ -103,12 +116,12 @@ fn load(connection: &Connection) -> anyhow::Result<()> {
         "UQA300",
         "C",
         "Y",
-        &square(127.1015, 37.0015, 127.1016, 37.0016),
+        &square(20.0, 25.0, 21.0, 26.0),
         RELEASE,
         None,
     )?;
     let older = "vworldkr-land-use-zone:20991101";
-    let corner = square(127.102, 37.002, 127.103, 37.003);
+    let corner = square(25.0, 30.0, 35.0, 40.0);
     zone(connection, "UQA400", "D", "N", &corner, older, None)?;
     zone(
         connection,

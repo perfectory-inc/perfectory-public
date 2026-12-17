@@ -123,15 +123,17 @@ const PART_PIECES_SQL: &str = "CREATE OR REPLACE TABLE @into@ AS \
 
 /// The PNUs a partial run rebuilds for the zones: the parcels whose box meets the old or the new box
 /// of a zone whose words, release or polygons differ between the two reads (a new zone, a removed
-/// one, a changed one).
-const MOVED_ZONES_SQL: &str = "WITH moved AS ( \
-      (SELECT @zone_columns@ FROM rz_zones EXCEPT SELECT @zone_columns@ FROM rz_zones_old) \
+/// one, a changed one). `@changed@` is the zones' keys whose rows differ ([`crate::row_fold`]).
+const MOVED_ZONES_SQL: &str = "WITH changed AS (@changed@), moved AS ( \
+      SELECT z.xmin, z.ymin, z.xmax, z.ymax FROM rz_zones z JOIN changed USING (@zone_keys@) \
       UNION ALL \
-      (SELECT @zone_columns@ FROM rz_zones_old EXCEPT SELECT @zone_columns@ FROM rz_zones)) \
+      SELECT z.xmin, z.ymin, z.xmax, z.ymax FROM rz_zones_old z JOIN changed USING (@zone_keys@)) \
     SELECT p.pnu \
     FROM read_parquet('@dir@/rz_parcels/*/*.parquet', hive_partitioning = false) p \
     JOIN moved m ON ST_Intersects(ST_MakeEnvelope(p.xmin, p.ymin, p.xmax, p.ymax), \
                                   ST_MakeEnvelope(m.xmin, m.ymin, m.xmax, m.ymax))";
+/// A zone's key, which the two reads are folded by.
+const ZONE_KEYS: [&str; 2] = ["layer_code", "zone_feature_id"];
 /// What a zone row of [`ZONES`] is compared by.
 const ZONE_COLUMNS: &str = "layer_code, zone_feature_id, sigungu_code, layer_name, zone_code, \
     zone_name, release_date, checksums, xmin, ymin, xmax, ymax";
@@ -371,7 +373,13 @@ impl KindVersionsStage for RegulationZones {
     }
 
     fn changed_keys_sql(&self) -> Option<String> {
-        Some(fill(MOVED_ZONES_SQL, &[("zone_columns", ZONE_COLUMNS)]))
+        let side = |table: &str| format!("(SELECT {ZONE_COLUMNS} FROM {table})");
+        let changed =
+            crate::row_fold::changed_keys_sql(&ZONE_KEYS, &side("rz_zones"), &side("rz_zones_old"));
+        Some(fill(
+            MOVED_ZONES_SQL,
+            &[("changed", &changed), ("zone_keys", &ZONE_KEYS.join(", "))],
+        ))
     }
 
     fn create_built(&self, connection: &Connection) -> anyhow::Result<()> {

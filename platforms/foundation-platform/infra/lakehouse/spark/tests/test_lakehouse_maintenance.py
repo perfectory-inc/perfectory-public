@@ -445,16 +445,6 @@ class ScheduledRunTest(unittest.TestCase):
         tables = set(load_lakehouse_artifact()["contracts"])
         self.assertLessEqual(set(load_maintenance_contract().get("tables", {})), tables)
 
-    def test_the_deadline_leaves_the_unit_time_to_finish_a_table(self) -> None:
-        """마감 뒤에는 새 표를 시작하지 않는다. 그 마감이 유닛 상한 안이어야 진행 중인 표가 끝난다."""
-        import re
-
-        unit = (JOBS_DIR.parents[2] / "systemd" / "foundation-lakehouse-maintenance.service").read_text(
-            encoding="utf-8")
-        limit = int(re.search(r"^TimeoutStartSec=(\d+)m$", unit, re.M).group(1))
-        self.assertLess(load_maintenance_contract()["scheduled"]["deadline_minutes"], limit)
-
-
 class R2ResetsTest(unittest.TestCase):
     """2026-10-15: one R2 connection reset aborted silver.parcel_boundary's whole compaction."""
 

@@ -193,7 +193,7 @@ jobs:
       # Saved from main's runs only (root ADR-0269), and only when apt-install.sh downloaded a set the
       # restored cache did not hold.
       - name: Save apt package cache
-        if: ${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && (github.event_name == 'push' || github.event_name == 'schedule') }}
+        if: ${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/perfectory/apt

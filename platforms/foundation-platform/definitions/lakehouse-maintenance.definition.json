@@ -1,13 +1,5 @@
 {
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
-  "group": "lakehouse-maintenance",
-  "host_memory": {
-    "lakehouse_maintenance": [
-      {
-        "project": "foundation-platform-compute",
-        "service": "spark"
-      }
-    ]
-  }
+  "group": "lakehouse-maintenance"
 }

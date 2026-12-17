@@ -147,8 +147,14 @@ impl AppState {
             .context("the search engine's address is not usable")?;
         let parcels_path = dir.join(&contract.serving_files.parcels);
         let parcels = if parcels_path.exists() {
-            let config = duckdb::Config::default().access_mode(duckdb::AccessMode::ReadOnly)?;
-            let connection = duckdb::Connection::open_with_flags(&parcels_path, config)
+            // Read-only through DuckDB's ATTACH: the engine keeps its own memory and thread defaults,
+            // which only duckdb_parquet_stage::open_engine may change (tools/semgrep/rules/duckdb-settings.yml).
+            let connection = duckdb::Connection::open_in_memory()?;
+            connection
+                .execute_batch(&format!(
+                    "ATTACH '{}' AS registry (READ_ONLY); USE registry;",
+                    parcels_path.display().to_string().replace('\'', "''")
+                ))
                 .with_context(|| {
                     format!("failed to open the parcel copy {}", parcels_path.display())
                 })?;

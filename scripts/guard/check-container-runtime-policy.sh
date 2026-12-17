@@ -236,6 +236,9 @@ def looks_like_compose(text: str) -> bool:
 
 def is_dockerfile_path(relative: str) -> bool:
     name = pathlib.PurePosixPath(relative).name.lower()
+    # <Dockerfile>.dockerignore is BuildKit's ignore file for that one Dockerfile, not a Dockerfile.
+    if name.endswith(".dockerignore"):
+        return False
     return name.startswith("dockerfile") or name.startswith("containerfile") or name.endswith(".dockerfile")
 
 

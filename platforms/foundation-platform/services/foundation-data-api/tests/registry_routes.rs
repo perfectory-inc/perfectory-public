@@ -38,8 +38,8 @@ fn service() -> Result<(Router, tempfile::TempDir), Box<dyn Error>> {
            ('9999920000', '9999910000', 'current'), ('9999930000', NULL, 'split')) \
            AS t(code, current_code, status); \
          CREATE TABLE regions AS SELECT * FROM (VALUES \
-           ('9900000000', '가상도', '가상도', 37.5, 126.5), \
-           ('9999900000', '가상시', '가상도 가상시', 37.5, 126.5), \
+           ('9900000000', '가상도', '가상도', 36.1235, 127.1235), \
+           ('9999900000', '가상시', '가상도 가상시', 36.1235, 127.1235), \
            ('9999910000', '가동', '가상도 가상시 가동', NULL, NULL), \
            ('9999910001', '가리', '가상도 가상시 가동 가리', NULL, NULL)) \
            AS t(code, name, full_name, lat, lon);",
