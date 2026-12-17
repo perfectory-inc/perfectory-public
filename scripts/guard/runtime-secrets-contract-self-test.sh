@@ -50,6 +50,7 @@ expect_pass "the repository's own tree"
 
 # 2026-10-05: the unit loses the reader file its script needs. A planted operator run plays it: its script requires
 # the reader key and its needs leave the reader group out.
+# shellcheck disable=SC2016 # the planted script expands the name, not this one
 printf '#!/usr/bin/env bash\n: "${FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID:?}"\n' >"$area/scripts/ops/planted-reader.sh"
 python3 - "$area/config/runtime-secrets.contract.json" <<'PY'
 import json, sys
