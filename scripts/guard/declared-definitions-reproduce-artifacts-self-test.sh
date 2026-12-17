@@ -20,7 +20,7 @@ inputs=(
   "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
   "platforms/foundation-platform/config/aws-platform.contract.json"
   "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
-  "platforms/foundation-platform/config/filter-catalog.contract.json"
+  "platforms/foundation-platform/config/listing.contract.json"
   # Where a runtime spells a bucket (BUCKET_SPELLINGS, SSOT item 40).
   "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/lakehouse_registry.rs"
   "platforms/foundation-platform/config/lakekeeper-prod.contract.json"

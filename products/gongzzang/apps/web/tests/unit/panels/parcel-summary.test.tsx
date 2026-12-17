@@ -8,7 +8,7 @@ vi.mock("@/lib/panel/use-panel-stack", () => ({ usePanelStack: () => ({ push: vi
 
 const reads = vi.hoisted(() => ({
   buildings: { buildings: [] as unknown[], unlinked_units: [] as unknown[] },
-  listings: { listings: [] as unknown[], total: 0 },
+  listings: { listings: [] as unknown[], number_matched: 0, next: null },
   publicAuction: [] as unknown[],
   ownership: null as unknown,
   subParcels: null as unknown,
@@ -622,7 +622,7 @@ describe("parcel panel categories", () => {
   });
 
   it("adds 매물 with its count when the parcel has listings", async () => {
-    reads.listings = { listings: [], total: 3 };
+    reads.listings = { listings: [], number_matched: 3, next: null };
     try {
       renderPanel(parcel());
       const bar = await screen.findByRole("navigation", { name: "필지 정보 갈래" });
@@ -632,7 +632,7 @@ describe("parcel panel categories", () => {
           .map((b) => b.textContent),
       ).toEqual(["필지정보", "매물 3"]);
     } finally {
-      reads.listings = { listings: [], total: 0 };
+      reads.listings = { listings: [], number_matched: 0, next: null };
     }
   });
 

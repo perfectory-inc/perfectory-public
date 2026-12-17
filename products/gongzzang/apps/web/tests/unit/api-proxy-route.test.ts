@@ -183,7 +183,7 @@ describe("api proxy route", () => {
     checkRateMock.mockResolvedValueOnce({ allowed: false, remaining: 0 });
 
     const response = await GET(
-      new NextRequest("http://localhost:3000/api/proxy/listings", {
+      new NextRequest("http://localhost:3000/api/proxy/me/notifications", {
         headers: {
           cookie: "sid=sid_1",
           "x-forwarded-for": "2.2.2.2",
@@ -191,7 +191,7 @@ describe("api proxy route", () => {
       }),
       {
         params: Promise.resolve({
-          path: ["listings"],
+          path: ["me", "notifications"],
         }),
       },
     );
