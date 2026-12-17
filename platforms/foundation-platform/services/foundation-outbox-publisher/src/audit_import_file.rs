@@ -148,11 +148,10 @@ mod tests {
     use super::{imported, EventsFile};
     use crate::audit_import::{pull_request_change, vocabulary, Vocabulary};
 
+    // Read at run time from the package directory cargo runs tests in: no compile-time read.
     fn contract() -> Vocabulary {
-        vocabulary(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/audit-events.contract.json"),
-        )
-        .expect("the audit events contract")
+        vocabulary(Path::new("../../config/audit-events.contract.json"))
+            .expect("the audit events contract")
     }
 
     fn event(source: &str, action: &str) -> serde_json::Value {
