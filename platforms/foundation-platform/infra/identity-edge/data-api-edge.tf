@@ -1,0 +1,75 @@
+# The domain-1 data API's edge (root ADR-0655 decision 3, ADR-0657 §3; contract data_api): its tunnel, the tunnel's
+# routes to foundation-data-api on the task's loopback, the token in the task's secret, and its hostname behind
+# Access. The data API task (infra/aws data-api.tf) runs the connector, as the identity task runs its own.
+#
+# Until the edge Worker with the key system (ADR-0655 decision 6) stands in front of it, only staff reach the hostname:
+# the console's Access policy (console-edge.tf, whoever the Zitadel provider signs in), so nothing public is served
+# before the key check exists. The Worker joins as a service token on this application when it is built.
+
+locals {
+  data_api        = local.platform.data_api
+  data_api_origin = "http://127.0.0.1:${local.data_api.service.api_port}"
+  # The routes are the OpenAPI document's (one definition, generated from the service; root ADR-0655 decision 7): each
+  # path's first segment after /v1/ (places covers /v1/places/{place_id} and /v1/places:lookup). Every other path is 404.
+  data_api_routes = distinct([for path in keys(jsondecode(file("${path.module}/../../docs/openapi/data.v1.json")).paths) : regex("^/v1/([a-z]+)", path)[0]])
+  data_api_path   = "^/v1/(${join("|", local.data_api_routes)})([/:].*)?$"
+}
+
+resource "cloudflare_zero_trust_tunnel_cloudflared" "data_api" {
+  account_id = var.account_id
+  name       = local.data_api.tunnel
+  config_src = "cloudflare"
+}
+
+resource "cloudflare_zero_trust_tunnel_cloudflared_config" "data_api" {
+  account_id = var.account_id
+  tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.data_api.id
+  config = {
+    ingress = [
+      { hostname = local.data_api.hostname, path = local.data_api_path, service = local.data_api_origin },
+      { service = "http_status:404" },
+    ]
+  }
+}
+
+resource "cloudflare_zero_trust_access_application" "data_api" {
+  account_id                = var.account_id
+  name                      = local.data_api.tunnel
+  type                      = "self_hosted"
+  domain                    = local.data_api.hostname
+  destinations              = [{ type = "public", uri = local.data_api.hostname }]
+  session_duration          = "24h"
+  allowed_idps              = [cloudflare_zero_trust_access_identity_provider.console_zitadel.id]
+  auto_redirect_to_identity = true
+  app_launcher_visible      = false
+  policies                  = [{ id = cloudflare_zero_trust_access_policy.console.id, precedence = 1 }]
+}
+
+# Only once Access guards the hostname does the name resolve to the tunnel.
+resource "cloudflare_dns_record" "data_api" {
+  zone_id    = data.cloudflare_zone.issuer.zone_id
+  name       = local.data_api.hostname
+  type       = "CNAME"
+  content    = "${cloudflare_zero_trust_tunnel_cloudflared.data_api.id}.cfargotunnel.com"
+  proxied    = true
+  ttl        = 1
+  comment    = "Data API tunnel (root ADR-0655 decision 3)"
+  depends_on = [cloudflare_zero_trust_access_application.data_api]
+}
+
+data "cloudflare_zero_trust_tunnel_cloudflared_token" "data_api" {
+  account_id = var.account_id
+  tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.data_api.id
+}
+
+# This stack owns the secret and its value, write-only, as the identity tunnel's (main.tf).
+resource "aws_secretsmanager_secret" "data_api_tunnel" {
+  name        = local.data_api.tunnel_secret
+  description = "The data API task's Cloudflare tunnel token (${local.data_api.hostname}); written by infra/identity-edge only."
+}
+
+resource "aws_secretsmanager_secret_version" "data_api_tunnel" {
+  secret_id                = aws_secretsmanager_secret.data_api_tunnel.id
+  secret_string_wo         = data.cloudflare_zero_trust_tunnel_cloudflared_token.data_api.token
+  secret_string_wo_version = 1
+}
