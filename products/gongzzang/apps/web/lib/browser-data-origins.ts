@@ -19,13 +19,15 @@ export function browserDataOrigins() {
     parcels: new URL(env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL).origin,
     buildings: new URL(env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL).origin,
     unitPrices: new URL(env.NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL).origin,
+    // The listing list (root ADR-0658), from the API platform's edge.
+    platformApi: new URL(env.NEXT_PUBLIC_PLATFORM_API_BASE_URL).origin,
   };
 }
 
 /** Every data origin, for `connect-src`. */
 export function connectSrcDataOrigins(): string[] {
   const o = browserDataOrigins();
-  return [...o.tiles, o.mapEdits, o.parcels, o.buildings, o.unitPrices];
+  return [...o.tiles, o.mapEdits, o.parcels, o.buildings, o.unitPrices, o.platformApi];
 }
 
 /**

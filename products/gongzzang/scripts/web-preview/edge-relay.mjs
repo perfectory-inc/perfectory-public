@@ -14,6 +14,7 @@ export function edgesFrom(hosts) {
     buildings: hosts.public.building_by_pnu_gateway,
     "unit-prices": hosts.public["by_pnu_lanes.unit-price"],
     "map-edits": hosts.public.map_edit_gateway,
+    api: hosts.public.api_edge,
   };
 }
 

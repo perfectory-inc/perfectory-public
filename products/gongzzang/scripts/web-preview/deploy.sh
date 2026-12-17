@@ -61,6 +61,7 @@ vars=(
   "NEXT_PUBLIC_BUILDING_EDGE_BASE_URL=${origin}/edge/buildings"
   "NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL=${origin}/edge/unit-prices"
   "NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL=${origin}/edge/map-edits"
+  "NEXT_PUBLIC_PLATFORM_API_BASE_URL=${origin}/edge/api"
   # The preview's visitors are the team: every page view reports (root ADR-0255).
   "NEXT_PUBLIC_RUM_SAMPLE_RATE=1"
   "ZITADEL_ISSUER=https://identity.gongzzang-preview.invalid"
@@ -144,6 +145,7 @@ expect() {
 expect 200 "${origin}/listings"
 expect 200 "${origin}/catalog/v1/vector-tiles/runtime-manifest"
 expect 200 "${origin}/edge/map-edits/overlay/admin"
+expect 200 "${origin}/edge/api/v1/listings?limit=1"
 expect 404 "${origin}/profile"
 expect 404 "${origin}/api/proxy/listings"
 # The workers.dev name answers only CloudFront; a visitor there moves to the front door (edge-relay.mjs).

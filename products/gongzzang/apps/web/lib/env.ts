@@ -143,6 +143,8 @@ const PublicEnvSchema = z.object({
   // The edit store's public overlay of admin polygon edits not yet baked into the tiles (root
   // ADR-0112).
   NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL: platformServingUrl("map_edit_gateway"),
+  // The API platform's edge Worker (root ADR-0655 decision 6): the listings (root ADR-0658).
+  NEXT_PUBLIC_PLATFORM_API_BASE_URL: platformServingUrl("api_edge"),
   // The share of page views that send real-user timings (root ADR-0255).
   NEXT_PUBLIC_RUM_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0.1),
 });
@@ -177,6 +179,7 @@ const parsed = Schema.safeParse({
   NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: process.env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL,
   NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL: process.env.NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL,
   NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL: process.env.NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL,
+  NEXT_PUBLIC_PLATFORM_API_BASE_URL: process.env.NEXT_PUBLIC_PLATFORM_API_BASE_URL,
   NEXT_PUBLIC_RUM_SAMPLE_RATE: process.env.NEXT_PUBLIC_RUM_SAMPLE_RATE,
   ZITADEL_ISSUER: process.env.ZITADEL_ISSUER,
   ZITADEL_CLIENT_ID: process.env.ZITADEL_CLIENT_ID,

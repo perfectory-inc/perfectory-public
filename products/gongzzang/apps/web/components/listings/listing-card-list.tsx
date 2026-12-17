@@ -54,7 +54,7 @@ export function ListingCardList() {
   return (
     <div className="flex flex-col gap-4 p-5">
       {allListings.map((listing) => (
-        <ListingCard key={listing.id} data={listing} />
+        <ListingCard key={listing.listing_id} data={listing} />
       ))}
       <div ref={sentinelRef} className="h-8" />
       {query.isFetchingNextPage && (

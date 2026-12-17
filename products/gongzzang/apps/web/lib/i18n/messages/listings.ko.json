@@ -30,6 +30,20 @@
         "sale": "매매",
         "monthly_rent": "월세",
         "jeonse": "전세"
+      },
+      "Category": {
+        "factory": "공장",
+        "warehouse": "창고",
+        "land": "토지"
+      },
+      "AssetType": {
+        "building": "건물",
+        "land": "토지",
+        "unit": "호실"
+      },
+      "DealType": {
+        "sale": "매매",
+        "lease": "임대"
       }
     },
     "sort": {
@@ -43,7 +57,9 @@
       "viewCount": "조회",
       "viewCountWithCount": "조회 {count}",
       "bookmarkCount": "관심",
-      "favoritePlaceholder": "즐겨찾기"
+      "favoritePlaceholder": "즐겨찾기",
+      "leasePrice": "보증금 {deposit} · 월 {rent}",
+      "negotiable": "협의 가능"
     },
     "detailNotFound": {
       "title": "매물을 찾을 수 없어요",
