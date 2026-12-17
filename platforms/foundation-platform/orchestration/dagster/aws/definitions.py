@@ -538,7 +538,7 @@ def held(lane, tags, versions):
 
 
 # A probe (owner 2026-12-17): a held load that commits a 시도 at a time builds the contract's one 시도 (collect.probe)
-# under its new code instead of holding. Nothing appended (the build diffs against the head) is the same result: its
+# under its new code instead of holding. No key added, changed or removed (the build diffs against the head) is the same result: its
 # tables settle under the new code, and the code version the table was built under stays the lane's effective one
 # (EFFECTIVE), which its later runs give the build (code_environment), so the build sees no code change and stays
 # incremental. Rows appended are another result: that run is one 시도's (collect_lane.SIDO_TAG, settled by no one), and
@@ -937,7 +937,11 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         sido = (context.run.tags.get(collect_lane.SIDO_TAG) or "").strip()
         if probe is not None:
             summary = result["report"].summary or {}
-            same = word != collect_lane.MATERIALIZES
+            # A 시도 built under new code that appends no row still commits its state (kind_versions_build state_owed),
+            # so its outcome is a change: the diff it reports says whether a key moved. No diff is no proof.
+            diff = summary.get("diff")
+            same = word != collect_lane.MATERIALIZES or (
+                isinstance(diff, dict) and not any(diff.get(each) for each in ("added", "changed", "removed")))
             metadata[PROBE] = f"{'same' if same else 'differs'} in 시도 {probe}"
             if same and summary.get("base_code_version"):
                 metadata[EFFECTIVE] = summary["base_code_version"]
