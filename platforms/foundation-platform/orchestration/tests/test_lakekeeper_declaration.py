@@ -219,7 +219,7 @@ def with_check(**fields):
     """documents() with one AWS-only job, a read-only check of the switched attempt table (commits nothing)."""
     docs = documents()
     job = {"id": "x_check", "dagster_group": "operations", "description": "a check", "commits": "nothing",
-           "pipeline_graph_edges": ["source-x-to-silver-x-attempt", "silver-x-attempt-to-source-x"]}
+           "pipeline_graph_edges": ["source-x-to-silver-x-attempt", "silver-x-attempt-to-source-x"], "started_by": "inputs"}
     job.update(fields)
     docs[declared.JOBS]["aws_jobs"] = [job]
     return docs
@@ -250,7 +250,7 @@ class AnAwsOnlyJob(unittest.TestCase):
             declared.aws_jobs_checked(root, with_check(), AWS_ONLY)
             for fields in ({"schedule": "0 0 * * *"}, {"systemd_service": "foundation-x-check.service"},
                            {"commits": "at_end"}, {"pipeline_graph_edges": ["no-such-edge"]},
-                           {"dagster_group": "nightly"}):
+                           {"dagster_group": "nightly"}, {"started_by": "cron"}):
                 with self.assertRaises(declared.DefinitionError, msg=str(fields)):
                     declared.aws_jobs_checked(root, with_check(**fields), AWS_ONLY)
             handoff = copy.deepcopy(AWS_ONLY)

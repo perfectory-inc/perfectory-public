@@ -136,7 +136,8 @@ class RunCapacityTest(unittest.TestCase):
         # W128b with W123o (2026-12-04): the backfill spgrlvvq lost 13 files to two Spot reclaims of one file run.
         # W121g (2026-12-04): two land loads were cut about 50 minutes in. W136 (2026-12-11): 309.5 vCPU-hours of runs a
         # day on demand against 1.1 on Spot, every load on demand; one that commits as it goes now runs on Spot.
-        contract = aws_stack.contract()
+        # collect_lane.contract(): a lane's started_by is its job's (SSOT item 5), not written in the contract.
+        contract = collect_lane.contract()
         long = contract["ecs"]["long_run_capacity_provider_strategy"]
         self.assertEqual(long, [{"capacityProvider": "FARGATE", "weight": 1}])
         providers = body("aws_ecs_cluster_capacity_providers.platform")["capacity_providers"]
@@ -166,7 +167,7 @@ class RunCapacityTest(unittest.TestCase):
         # W136 with the coordinator (2026-12-11): a load is on Spot because its job says it commits as it goes, so the
         # saying is checked against what the command reads: a job that says so falsely cannot put its load on Spot,
         # where a reclaim would repeat it whole and spend its run's one retry.
-        contract, graph, units = aws_stack.contract(), json.loads(GRAPH.read_text(encoding="utf-8")), refresh_units()
+        contract, graph, units = collect_lane.contract(), json.loads(GRAPH.read_text(encoding="utf-8")), refresh_units()
         kinds = sido_commits()
         on_spot = 0
         for lane_id, lane in contract["collect"]["lanes"].items():

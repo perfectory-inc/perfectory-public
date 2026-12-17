@@ -1113,7 +1113,8 @@ class TheApplyGivesEveryVariable(unittest.TestCase):
             self.assertLessEqual(set(stack["variables"]), set(declared), f"{name}: the stack declares no {sorted(set(stack['variables']) - set(declared))}")
 
     def test_after_names_a_ci_stack_that_comes_earlier(self) -> None:
-        order = list(ci_stacks())
+        # The IAM stack (applied_by iam) is applied first, by aws-apply's ci job, before every ci stack (ci.iam reason).
+        order = [name for name, stack in ci()["stacks"].items() if stack["applied_by"] == "iam"] + list(ci_stacks())
         for name, stack in ci_stacks().items():
             if "after" in stack:
                 self.assertLess(order.index(stack["after"]), order.index(name), name)

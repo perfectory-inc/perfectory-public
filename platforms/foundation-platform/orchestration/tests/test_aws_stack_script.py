@@ -1042,7 +1042,16 @@ class TheEdgeStacks(unittest.TestCase):
         for name in self.contract["ci"]["cloudflare"]["stacks"]:
             self.assertIn(f"aws-stack.py apply {name} ", workflow)
             self.assertIn(f"aws-stack.py plan {name} ", workflow)
-        self.assertIn(f"role/perfectory-ci/{self.contract['ci']['cloudflare']['role']}", workflow)
+        # Each stack's job and the workers job (root ADR-0637 P4c) name the role from the contract by
+        # scripts/ci/aws-role.py (SSOT item 8) and assume that output.
+        jobs = len(self.contract["ci"]["cloudflare"]["stacks"]) + 1
+        self.assertEqual(workflow.count("run: python3 scripts/ci/aws-role.py cloudflare"), jobs)
+        self.assertEqual(workflow.count("role-to-assume: ${{ steps.aws.outputs.cloudflare }}"), jobs)
+        spec = importlib.util.spec_from_file_location("aws_role", ROOT / "scripts" / "ci" / "aws-role.py")
+        aws_role = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(aws_role)
+        named = dict(line.split("=", 1) for line in aws_role.outputs(self.contract, ["cloudflare"]))
+        self.assertTrue(named["cloudflare"].endswith(f"role/perfectory-ci/{self.contract['ci']['cloudflare']['role']}"), named)
         self.assertIn(f"environment: {self.contract['ci']['cloudflare']['environment']}", workflow)
         # The environment's secrets by their ADR-0247 names; the edge apply token reaches OpenTofu as CLOUDFLARE_API_TOKEN.
         for name, secret in {"CLOUDFLARE_API_TOKEN": "PERFECTORY_CI_EDGE_APPLY_TOKEN", "CLOUDFLARE_ACCOUNT_ID": "CLOUDFLARE_ACCOUNT_ID",

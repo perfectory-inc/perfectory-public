@@ -656,12 +656,13 @@ class TheCatalogKnowsTheReader(unittest.TestCase):
 
     def test_the_catalog_admits_the_checks_group(self):
         group = body("data.aws_security_group.platform_checks", LAKEKEEPER)
-        self.assertEqual((group["count"], group["name"]), ("${length(local.readers) > 0 ? 1 : 0}", "${local.platform.ci.check.task.security_group}"))
+        self.assertEqual((group["lifecycle"], group["name"]), ([{"enabled": "${length(local.readers) > 0}"}], "${local.platform.ci.check.task.security_group}"))
         self.assertEqual(body("aws_security_group.check", STACK)["name"], "${local.contract.ci.check.task.security_group}")
-        self.assertIn('{ for group in data.aws_security_group.platform_checks : "checks" => group.id }',
+        self.assertIn('length(local.readers) > 0 ? { checks = data.aws_security_group.platform_checks.id } : {}',
                       body("aws_vpc_security_group_ingress_rule.catalog", LAKEKEEPER)["for_each"])
         egress = body("aws_vpc_security_group_egress_rule.checks_to_catalog", LAKEKEEPER)
-        self.assertEqual((egress["from_port"], egress["referenced_security_group_id"]), ("${local.catalog.port}", "${aws_security_group.catalog.id}"))
+        self.assertEqual((egress["from_port"], egress["referenced_security_group_id"], egress["lifecycle"]),
+                         ("${local.catalog.port}", "${aws_security_group.catalog.id}", group["lifecycle"]))
 
 
 class TheLauncherFixesWhatRuns(unittest.TestCase):

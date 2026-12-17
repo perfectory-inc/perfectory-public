@@ -65,7 +65,8 @@ class TheLanes(unittest.TestCase):
             with self.subTest(table=table):
                 job = writers[table]
                 self.assertEqual(lanes[job["id"]]["handover"], "none")
-                self.assertEqual(lanes[job["id"]]["started_by"], "inputs")
+                # What starts it is its job's started_by (its definition, SSOT item 5); the lane states none.
+                self.assertEqual(job["started_by"], "inputs")
 
     def test_every_lane_contract_is_a_graph_edge_the_refresh_carries_out(self):
         graph = json.loads(GRAPH.read_text(encoding="utf-8"))
