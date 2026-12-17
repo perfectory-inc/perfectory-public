@@ -98,14 +98,15 @@ def commit_environment(instance, job_id, lane, version):
     return step_environment(lane, "commit", exported=json.dumps(exported(instance, job_id, version), sort_keys=True))
 
 
-def export_condition(code_changed):
+def export_condition():
     """A new partition exports (on_missing); a failed one again when its editions are listed again (the lane's inputs
     changed), never on a clock: a passing failure was retried in its run (step_failure), and one that would meet the
-    same stop must not run every quarter hour (W145); every one again when the exports' code version changes
-    (`code_changed`, definitions.CODE_CHANGED): a declared rebuild of the lane's table (export_version)."""
+    same stop must not run every quarter hour (W145). A change of the exports' code version (a declared rebuild of the
+    lane's table, export_version) exports nothing by itself: every edition again is a national run, which a person
+    starts with the owner's approval (owner 2026-12-17, definitions.APPROVED_TAG)."""
     retry = (AutomationCondition.execution_failed() & AutomationCondition.any_deps_updated()
              & ~AutomationCondition.in_progress()).with_label("failed_and_listed_again")
-    return (AutomationCondition.on_missing() | retry | code_changed).with_label("new_failed_listed_again_or_rebuilt")
+    return (AutomationCondition.on_missing() | retry).with_label("new_or_failed_listed_again")
 
 
 def export_version(tables, rebuilds):
@@ -115,17 +116,16 @@ def export_version(tables, rebuilds):
     return digest(["editions", *sorted(filter(None, (rebuilds.get(table) for table in tables)))])
 
 
-def definitions(job_id, lane, platform, job_list, deps, versions, conditions, launcher, retry_policy):
+def definitions(job_id, lane, platform, job_list, deps, versions, started, launcher, retry_policy):
     """The editions and exports assets of lane `job_id`, their automation sensor and their job. `deps` are the lane's
     inputs; `versions` (editions, exports) their code versions: the editions' is its tables' (a table made again lists
-    every edition again), the exports' export_version; `conditions` (started, code_changed): the editions' condition
-    (definitions.start_condition) and the code change a partition starts on (definitions.CODE_CHANGED);
+    every edition again), the exports' export_version; `started` the editions' condition
+    (definitions.start_condition);
     `launcher(context, key)` the Pipes launcher of a step (definitions.pipes_launcher), `retry_policy` every lane
     step's."""
     group = collect_lane.kind(job_id, lane, job_list)
     parts = partitions(job_id)
     owed_key, export_key = editions_key(job_id), exports_key(job_id)
-    started, code_changed = conditions
 
     def run(context, key, environment):
         import boto3
@@ -159,7 +159,7 @@ def definitions(job_id, lane, platform, job_list, deps, versions, conditions, la
                                  metadata={EDITIONS: owed, "added": added, "outcome": answer["outcome"]})
 
     @asset(key=export_key, group_name=group, partitions_def=parts, deps=[owed_key], code_version=versions[1],
-           retry_policy=retry_policy, automation_condition=export_condition(code_changed), kinds={"parquet"},
+           retry_policy=retry_policy, automation_condition=export_condition(), kinds={"parquet"},
            description=f"One edition of {job_id} exported to the work store, in its own task.")
     def exports(context):
         edition = context.partition_key

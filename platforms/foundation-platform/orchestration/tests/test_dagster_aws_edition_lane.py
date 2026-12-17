@@ -95,7 +95,9 @@ class ALaneByEdition(unittest.TestCase):
         self.assertEqual(self.edition_lane.commit_environment(instance, "silver_refresh_building_register_units",
                                                               other, version), {})
 
-    def test_a_rebuild_exports_every_edition_again_and_nothing_else_does(self):
+    def test_a_rebuild_moves_the_exports_version_and_exports_nothing_by_itself(self):
+        # Owner 2026-12-17: every edition again is a national run, which a person starts with the approval.
+        self.assertEqual(self.edition_lane.export_condition().get_label(), "new_or_failed_listed_again")
         tables = ["silver.land_use_plan"]
         before = self.edition_lane.export_version(tables, {})
         self.assertEqual(before, self.edition_lane.export_version(tables, {"silver.other": "r1"}))
@@ -114,7 +116,7 @@ class ALaneByEdition(unittest.TestCase):
 
         assets, _, _ = self.edition_lane.definitions(
             JOB_ID, self.lane, CONTRACT, None, [], (None, None),
-            (dagster.AutomationCondition.eager(), dagster.AutomationCondition.eager()), launcher, None)
+            dagster.AutomationCondition.eager(), launcher, None)
         if partition is not None:
             instance.add_dynamic_partitions(f"{JOB_ID}_editions", [partition])
 

@@ -1344,7 +1344,7 @@ def definitions():
             edition_assets, edition_sensor, edition_job = edition_lane.definitions(
                 job_id, lane, platform, job_list, lane_inputs(job_id, lane, platform, job_list, declaration)[0],
                 (lane_code_version(lane, tables), export_version(job_id, lane, declaration)),
-                (start_condition(lane), CODE_CHANGED),
+                start_condition(lane),
                 lambda context, key: pipes_launcher(context, platform, key, COLLECTED, checks=False),
                 step_retry_policy(platform))
             assets.extend(edition_assets)
