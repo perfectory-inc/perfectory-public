@@ -42,15 +42,13 @@ Airflow 가 일정·재시도·실행 이력·계보를 맡고, 작업 자체는
 ## 처음 설치
 
 ```bash
-# 1. 로그인 앱(staff-console-applications.v1.json 의 airflow)을 Zitadel 에 만든다
-cd ~/identity-platform/current && bash infra/zitadel/configure-zitadel.sh
-# 2. 비밀값과 스케줄러 SSH 열쇠를 만든다 (값은 출력되지 않는다)
+# 1. 비밀값과 스케줄러 SSH 열쇠를 만든다 (값은 출력되지 않는다)
 bash /opt/foundation-platform/current/scripts/deploy/airflow-runtime.sh init-secrets
-# 3. Airflow 를 띄운다 (API·풀·DAG 켜짐 상태·Zitadel 로그인까지 확인)
+# 2. Airflow 를 띄운다 (API·풀·DAG 켜짐 상태·Zitadel 로그인까지 확인)
 bash /opt/foundation-platform/current/scripts/deploy/airflow-runtime.sh up -d
-# 4. 서버 쪽 계정·열쇠·sudo 허용과 타이머를 맞춘다 (열쇠는 Airflow 망에서만 쓰인다)
+# 3. 서버 쪽 계정·열쇠·sudo 허용과 타이머를 맞춘다 (열쇠는 Airflow 망에서만 쓰인다)
 sudo -n /opt/perfectory-control/current/platforms/foundation-platform/scripts/deploy/foundation-release.sh timers ~/airflow-state/scheduler_ed25519.pub
-# 5. 직원 계정을 미리 등록한다
+# 4. 직원 계정을 미리 등록한다
 bash /opt/foundation-platform/current/scripts/deploy/airflow-runtime.sh provision admin@perfectory.io
 ```
 

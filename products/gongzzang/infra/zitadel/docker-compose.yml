@@ -1,5 +1,5 @@
-# Dev-only. 운영 신원의 Zitadel 은 platforms/identity-platform/infra/zitadel 이며, 이 파일은
-# 그쪽으로 옮긴 뒤 지운다(루트 ADR-0228 §4). 새 소비자를 여기에 붙이지 말 것.
+# Dev-only: 저장소의 하나뿐인 로컬 Zitadel. 운영 신원의 Zitadel 은 AWS 에서 돌고 그 설정은
+# platforms/foundation-platform/infra/identity-zitadel(OpenTofu, 루트 ADR-0644)이 맡는다.
 # Ports 18443 (zitadel), 15433 (postgres) 은 Windows Hyper-V exclusion 회피용.
 # Linux/macOS 사용자는 표준 8443/5433 으로 변경 가능 (단 .env.local + init-zitadel.sh
 # 의 ZITADEL_HOST 도 일관 변경 필요).

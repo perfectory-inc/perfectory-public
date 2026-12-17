@@ -992,19 +992,6 @@
         ]
       },
       {
-        "name": "identity-endpoints-match-the-contract-self-test",
-        "paths": [
-          "@identity-endpoints-match-the-contract"
-        ]
-      },
-      {
-        "name": "identity-endpoints-match-the-contract",
-        "paths": [
-          "platforms/identity-platform/**",
-          "platforms/foundation-platform/scripts/deploy/**"
-        ]
-      },
-      {
         "name": "document-contract-markers-self-test",
         "paths": []
       },

@@ -1,20 +1,6 @@
 {
   "schema_version": 1,
-  "purpose": "The identity runtime's decided endpoint constants live here once (root ADR-0080/0081). Compose files and deploy wrappers derive from this file; a repeated literal anywhere else is the defect the endpoint guard rejects.",
-  "issuer": {
-    "scheme": "http",
-    "host": "127.0.0.1",
-    "loopback_port": 18453,
-    "network_alias": "zitadel"
-  },
-  "identity_api": {
-    "scheme": "http",
-    "host": "127.0.0.1",
-    "loopback_port": 18082,
-    "container_port": 8080,
-    "network_alias": "identity-api"
-  },
-  "shared_network": "identity-shared",
+  "purpose": "The identity issuer's decided public endpoint lives here once. The AWS stacks read it (infra/aws identity.tf, infra/identity-edge); the data host's loopback issuer, identity-api port and shared network that once lived here retired with the host (root ADR-0659).",
   "public_issuer": {
     "$comment": "The issuer once identity runs as its own service on AWS (owner 2026-12-04: gongzzang members log in too; coordinator D1: the platform domain). Browsers and the relying parties reach it at this host through the identity task's Cloudflare tunnel (infra/identity-edge); the tunnel forwards to Zitadel's own port in the task. Zitadel's ExternalDomain, ExternalPort 443 and ExternalSecure true follow from it (Zitadel docs, custom domain). Its gRPC admin API is reached through SSM port forwarding, never the tunnel (cloudflared does not force HTTP/2 to the origin: Zitadel docs, Cloudflare tunnel).",
     "scheme": "https",
