@@ -31,10 +31,7 @@ ADR-0478(로컬 모델 런타임)의 운영 절차다. 값(추출기 판·쪽 �
   그래서 자기 풀 `gpu`(1칸, 루트 ADR-0605 전 이름 `documents`)에서 돌고, 계획·쌓기만 작은 Spark(`spark-small`)다. 메모리 예산은 두 풀이 동시에 찬 경우를 센다
   (`every-container-has-a-memory-cap.sh`: 61.34g / 62g).
 - **왜 사실 작업은 spark 풀이 아닌가(루트 ADR-0563).** 모델 런타임을 `Requires=` 하므로 그 run 동안 런타임이 뜨고, 첫 질문에서
-  모델이 메모리에 오른다. 그 메모리는 풀의 칸이 아니라 작업의 `memory_claim`(모델 유닛의 `MemoryMax`)이다: 시작할 때
-  `job_units.py pool-full` 이 호스트의 `MemAvailable` 에서 그만큼을 빼고도 `memory_claims.keep_available` 이 남는지 본다. 안 남으면
-  `foundation-job-outcome waiting the host has no memory for …` 로 끝나고 다음 주기(매시)가 다시 묻는다. spark 3칸을 다 쥐던
-  때는 풀이 빌 때만 시작할 수 있어 2026-11-13 에 24,600 초를 기다렸다. `documents` 1칸이라 텍스트 작업과는 번갈아 돈다(GPU 는 한 작업).
+  모델이 메모리에 오른다. 그 메모리는 모델 유닛의 `MemoryMax` 가 막는다(호스트 작업 목록의 풀·`memory_claim` 검사는 호스트 작업이 AWS 레인이 되며 지웠다).
 - **단지 패널까지.** 사실 작업이 접기에서 `gold.complex_document_facts` 를 바꾸면 `changed` 로 끝나고, 그것이
   `industrial_complex_edge_export` 를 시작시킨다(계보 순환이 단지의 코드를 바꿨을 때도 같다). 내보내기는 내용 해시가 바뀐 단지의
   프로필만 쓰고 목록 세대를 올린다. 저널: `/var/lib/foundation-platform/industrial-complex-edge/journal.log` 의

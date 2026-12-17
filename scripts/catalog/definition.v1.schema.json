@@ -44,7 +44,7 @@
       "additionalProperties": { "type": "object" }
     },
     "host_memory": {
-      "description": "Containers a job's runs take (tools/host-memory-budget.contract.json `scheduled_jobs.memory`), keyed by job id.",
+      "description": "Containers a job's runs take, keyed by job id.",
       "type": "object",
       "additionalProperties": { "type": "array" }
     },
