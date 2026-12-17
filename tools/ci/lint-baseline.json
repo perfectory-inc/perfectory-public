@@ -70,7 +70,7 @@
    "B905": 1
   },
   "platforms/foundation-platform/tests/release_admission/test_registered_runtime.py": {
-   "PLW1510": 8
+   "PLW1510": 4
   },
   "scripts/catalog/declared_definitions.py": {
    "B007": 1,
