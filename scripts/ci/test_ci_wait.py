@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""ci_wait.py: no answer is never a pass, and only a passed SHA lands."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import ci_wait  # noqa: E402
+
+SHA = "a" * 40
+
+
+def answer(stdout: str = "", code: int = 0, stderr: str = "") -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess([], code, stdout, stderr)
+
+
+class Fake:
+    """Answers each command by its first words; records what ran."""
+
+    def __init__(self, runs: str, branch: str = "w/t5-harness", push_error: str = "") -> None:
+        self.runs, self.branch, self.push_error, self.ran = runs, branch, push_error, []
+
+    def __call__(self, args, **_kwargs):
+        self.ran.append(" ".join(args[:4]))
+        if args[:3] == ["git", "branch", "--show-current"]:
+            return answer(self.branch + "\n")
+        if args[:2] == ["git", "rev-parse"]:
+            return answer(SHA + "\n")
+        if args[:3] == ["gh", "run", "list"]:
+            return answer(self.runs) if self.runs != "limit" else answer(code=1, stderr="HTTP 403: API rate limit exceeded")
+        if args[:3] == ["git", "push", "origin"] and self.push_error:
+            return answer(code=1, stderr=self.push_error)
+        return answer()
+
+
+def main(fake: Fake, *argv: str) -> int:
+    with mock.patch.object(ci_wait.subprocess, "run", fake), mock.patch.object(ci_wait.time, "sleep"), \
+            contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        return ci_wait.main(list(argv))
+
+
+def listed(*conclusions: str) -> str:
+    return "[" + ",".join(
+        f'{{"databaseId": {i}, "headSha": "{SHA}", "name": "w{i}", "status": "completed", "conclusion": "{c}"}}'
+        for i, c in enumerate(conclusions)) + "]"
+
+
+class CiWaitTest(unittest.TestCase):
+    def test_all_passed_lands(self) -> None:
+        fake = Fake(listed("success", "skipped"))
+        self.assertEqual(main(fake, "--land"), 0)
+        self.assertIn("git push origin HEAD:main", fake.ran)
+
+    def test_a_failed_run_stops_before_main(self) -> None:
+        fake = Fake(listed("success", "failure"))
+        self.assertEqual(main(fake, "--land"), 1)
+        self.assertNotIn("git push origin HEAD:main", fake.ran)
+
+    def test_no_run_or_the_rate_limit_is_no_answer(self) -> None:
+        for runs in ("[]", "limit"):
+            with self.subTest(runs=runs):
+                fake = Fake(runs)
+                self.assertEqual(main(fake, "--land"), 2)
+                self.assertNotIn("git push origin HEAD:main", fake.ran)
+
+    def test_only_a_worker_branch(self) -> None:
+        self.assertEqual(main(Fake(listed("success"), branch="main"), "--land"), 2)
+
+    def test_main_moving_three_times_stops(self) -> None:
+        fake = Fake(listed("success"), push_error="! [remote rejected] HEAD -> main (cannot lock ref)")
+        self.assertEqual(main(fake, "--land"), 2)
+        self.assertEqual(fake.ran.count("git push origin HEAD:main"), ci_wait.LAND_TRIES)
+
+
+if __name__ == "__main__":
+    unittest.main()

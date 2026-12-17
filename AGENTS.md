@@ -33,7 +33,7 @@
 ## 내보내기
 
 - 노트북에서는 cargo test와 여러 크레이트 빌드를 하지 않는다(RAM 20GB 공유). 크레이트 하나 clippy는 빈 RAM 4GB 이상일 때만.
-- `w/<작업>` 브랜치에 push하고 영향받는 검사가 통과하면 rebase해서 main에 push한다. `--no-verify`와 손 squash는 하지 않는다.
+- `w/<작업>` 브랜치에 push하고 영향받는 검사가 통과하면 rebase해서 main에 push한다. 이 일은 `python scripts/ci/ci_wait.py --push --land` 하나로 한다(배경 실행). CI 를 기다리는 손 루프는 짜지 않는다. 결과가 비었거나 한도 오류면 통과가 아니다. `--no-verify`와 손 squash는 하지 않는다.
 - 내 push 뒤 main의 ci-compiler-cache-fill이나 foundation-release-build가 빨갛게 되면 다음 일보다 먼저 고친다.
 - 커밋 제목과 ADR은 한글로 쓴다. ADR은 `.claude/skills/write-adr`를 따른다.
 

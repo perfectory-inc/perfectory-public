@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Wait for a worker branch's CI, then (optionally) land it on main: the one way every thread waits.
+
+  ci_wait.py [--push] [--land] [--branch w/<topic>] [--sha SHA]
+
+Owner 2026-12-17 (option B): main takes a rebased commit only after the same change passed its CI on the worker
+branch. Each thread wrote its own wait loop, and they failed the same ways: one polled every few seconds and
+spent the 5,000-an-hour API limit every thread shares; one read an empty run list (the limit was spent) as
+"nothing failed" and pushed to main unchecked (thread 5, 2026-12-17). So the rules live here:
+
+- `--push` pushes HEAD to the branch (`--force-with-lease`), then waits a minute for GitHub to start the runs;
+- the runs of exactly that SHA are watched one at a time, `gh run watch -i 60` (at most one API call a minute);
+- no run found, a GitHub error or the rate limit stops with exit 2: no answer is never a pass;
+- any run that did not succeed stops with exit 1 and names it;
+- `--land` then rebases onto origin/main and pushes HEAD to main, three tries when another thread moved main first.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import time
+
+INTERVAL_SECONDS = 60
+START_WAIT_SECONDS = 60
+LAND_TRIES = 3
+PASSING = frozenset({"success", "skipped", "neutral"})
+
+
+class NoAnswer(Exception):
+    """GitHub gave no verdict: an empty list, an error, the rate limit."""
+
+
+def run(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    out = subprocess.run(list(args), capture_output=True, text=True, encoding="utf-8", check=False)
+    if check and out.returncode != 0:
+        raise NoAnswer(f"{' '.join(args[:4])}: {(out.stderr or out.stdout).strip()[:400]}")
+    return out
+
+
+def runs_of(branch: str, sha: str) -> list[dict]:
+    listed = json.loads(run("gh", "run", "list", "--branch", branch, "--limit", "40",
+                            "--json", "databaseId,headSha,name,status,conclusion").stdout)
+    found = [r for r in listed if r["headSha"] == sha]
+    if not found:
+        raise NoAnswer(f"no CI run of {sha[:10]} on {branch}; a push starts them, so this is no answer, not a pass")
+    return found
+
+
+def verdict(runs: list[dict]) -> list[str]:
+    """The runs that did not pass, named; empty when all passed."""
+    return [f"{r['name']}: {r.get('conclusion') or r.get('status')}" for r in runs if r.get("conclusion") not in PASSING]
+
+
+def wait(branch: str, sha: str) -> list[dict]:
+    runs = runs_of(branch, sha)
+    for r in runs:
+        if r.get("status") != "completed":
+            # The exit status says only whether this run failed; the list below is read again either way.
+            run("gh", "run", "watch", str(r["databaseId"]), "-i", str(INTERVAL_SECONDS), check=False)
+    return runs_of(branch, sha)
+
+
+def land() -> str:
+    for _ in range(LAND_TRIES):
+        run("git", "fetch", "-q", "origin", "main")
+        run("git", "rebase", "origin/main")
+        pushed = run("git", "push", "origin", "HEAD:main", check=False)
+        if pushed.returncode == 0:
+            return run("git", "rev-parse", "HEAD").stdout.strip()
+        if "cannot lock ref" not in pushed.stderr and "rejected" not in pushed.stderr:
+            raise NoAnswer(f"git push origin HEAD:main: {pushed.stderr.strip()[:400]}")
+        time.sleep(5)
+    raise NoAnswer(f"main moved under {LAND_TRIES} pushes in a row; run again")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--branch", default=None, help="default: the checked-out branch")
+    parser.add_argument("--sha", default=None, help="default: HEAD")
+    parser.add_argument("--push", action="store_true", help="push HEAD to the branch first")
+    parser.add_argument("--land", action="store_true", help="rebase onto origin/main and push to main after a pass")
+    args = parser.parse_args(argv)
+    try:
+        branch = args.branch or run("git", "branch", "--show-current").stdout.strip()
+        if not branch.startswith("w/"):
+            raise NoAnswer(f"{branch or 'a detached HEAD'} is not a worker branch (w/<topic>)")
+        if args.push:
+            run("git", "push", "-q", f"--force-with-lease={branch}", "origin", f"HEAD:{branch}")
+            time.sleep(START_WAIT_SECONDS)
+        head = run("git", "rev-parse", "HEAD").stdout.strip()
+        sha = args.sha or head
+        if args.land and sha != head:
+            raise NoAnswer("--land pushes HEAD, so it waits for HEAD's runs; leave out --sha")
+        failed = verdict(runs := wait(branch, sha))
+        for r in runs:
+            print(f"ci-wait: {r['name']}: {r.get('conclusion')}")
+        if failed:
+            print("ci-wait: FAIL " + "; ".join(failed), file=sys.stderr)
+            return 1
+        if args.land:
+            print(f"ci-wait: landed {land()[:10]} on main")
+        return 0
+    except NoAnswer as error:
+        print(f"ci-wait: STOP {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
