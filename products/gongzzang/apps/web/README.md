@@ -26,5 +26,5 @@ Gongzzang 웹 클라이언트다.
 ## 경계
 
 - 업무 규칙은 Rust 도메인 크레이트와 API 서비스에 둔다.
-- 매물 표지는 공짱 매물 표지 PBF 타일(`lib/map/marker-tile-contract.ts`)로 그린다.
+- 매물 표지는 플랫폼 매물 목록의 GeoJSON(`/v1/listings?f=geojson&bbox=…&filter=…`, `lib/map/listing-points.ts`)으로 그린다: 목록과 같은 질의다.
 - PNU/필지 데이터 소유권은 `foundation-platform`에 둔다.

@@ -47,7 +47,6 @@ Foundation Platform PNU anchor snapshot/event
 - `crates/gongzzang-persistence/src/listing/marker_projection.rs`
 - `crates/gongzzang-persistence/src/listing/marker_tile.rs`
 - `services/gongzzang-api/src/listing_marker_serving`
-- `apps/web/lib/map/marker-tile-contract.ts`
 
 ## 3. Public Marker Contract
 

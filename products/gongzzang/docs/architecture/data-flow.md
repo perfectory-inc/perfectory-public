@@ -117,8 +117,6 @@ Important files:
 - `crates/gongzzang-persistence/src/listing/marker_*`
 - `services/gongzzang-api/src/listing_marker_serving`
 - `services/gongzzang-api/src/routes/listing_marker_*`
-- `apps/web/lib/map/marker-tile-contract.ts`
-- `apps/web/lib/map/marker-tile-style.ts`
 
 공개 마커 경로는 출시 요청 형식으로 `bbox`나 `bounds`를 사용하지 않는다.
 
