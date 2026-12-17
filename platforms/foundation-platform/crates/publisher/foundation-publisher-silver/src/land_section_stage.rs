@@ -593,12 +593,6 @@ impl KindVersionsStage for LandSection {
         inputs
     }
 
-    // The land use plan alone is 402,659,127 rows (2026-11-22): every row set keys its versions by
-    // the PNU, so each 시도 chooses its own current rows, as the profile does.
-    fn current_rows_per_region(&self) -> bool {
-        true
-    }
-
     fn changed_keys_sql(&self) -> Option<String> {
         self.reads_anchors.then(moved_anchor_keys)
     }

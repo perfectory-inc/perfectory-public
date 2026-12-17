@@ -70,8 +70,8 @@ use crate::{
         SERVED_EDITION_PROPERTY, SOURCE_SNAPSHOTS_PROPERTY, VERSION_SEQ_PROPERTY,
     },
     gold_versions_support::{
-        contract, judge, max_row_loss_fraction_of, served_edition, write_summary, Verdict,
-        REBUILD_CONTRACT,
+        base_pins, contract, held, judge, max_row_loss_fraction_of, served_edition, write_summary,
+        Verdict, REBUILD_CONTRACT,
     },
 };
 
@@ -283,7 +283,10 @@ async fn run_by_sido(
     if shadow.is_none() {
         pins.extend(host_pins(&catalog, kind.replaced).await?);
     }
-    let currents = versions::current_pins(&catalog, &pins).await?;
+    let currents = match versions::current_pins(&catalog, &pins).await? {
+        Ok(currents) => currents,
+        Err(why) => return held(&summary_path, kind.job, table.as_str(), &why),
+    };
     // What the driver holds only for a table committed whole: a check that judges every 시도
     // together, the batch a commit records, and an explanation judged over every 시도's diff (root
     // ADR-0615 §7).
@@ -359,6 +362,8 @@ async fn run_by_sido(
         served_edition: edition.clone(),
     };
     let wanted = versions::data_version(&built_from, as_of.as_deref());
+    // What every commit records it was built from, with the current tables read beside the inputs.
+    let built_with = (&built_from, &currents);
     let unchanged = if states.sidos.is_empty() {
         base.as_ref().is_some_and(|base| {
             moved.is_empty()
@@ -481,7 +486,7 @@ async fn run_by_sido(
             "CREATE OR REPLACE TABLE as_of AS SELECT CAST({micros} AS BIGINT) AS instant_us;"
         ))?;
     }
-    let new_pins = NearbyPins(pins.clone().into_iter().chain(currents).collect());
+    let new_pins = NearbyPins(pins.clone().into_iter().chain(currents.clone()).collect());
     let source = Source::Pinned {
         catalog: LAKEHOUSE_CATALOG,
         pins: &new_pins,
@@ -521,7 +526,7 @@ async fn run_by_sido(
     let mut targets_millis = 0_u64;
     if !every_pnu {
         let base = base.as_ref().context("a partial run has a base")?;
-        let old_pins = NearbyPins(base.pins.clone());
+        let old_pins = NearbyPins(base_pins(base, &currents));
         let old_edition = base
             .served_edition
             .clone()
@@ -884,7 +889,7 @@ async fn run_by_sido(
         let mut properties = commit_properties(
             &commit,
             (fingerprint, current_records),
-            &built_from,
+            built_with,
             sido_diff.keys(),
             as_of.as_deref(),
         )?;
@@ -985,7 +990,7 @@ async fn run_by_sido(
                 .as_ref()
                 .map_or(((0, 0), 0), |base| (base.fingerprint, base.current_records));
             let mut properties =
-                commit_properties(&commit, totals, &built_from, 0, as_of.as_deref())?;
+                commit_properties(&commit, totals, built_with, 0, as_of.as_deref())?;
             properties.insert(
                 versions::BUILD_SCOPE_PROPERTY.to_owned(),
                 versions::build_scope(false).to_owned(),
@@ -1092,7 +1097,7 @@ async fn run_by_sido(
     let mut properties = commit_properties(
         &commit,
         (fingerprint, current_records),
-        &built_from,
+        built_with,
         diff.keys(),
         None,
     )?;
@@ -1250,11 +1255,12 @@ fn target_parts(
 }
 
 /// The properties every commit of a kind's table records: its number, the table's current rows and
-/// fingerprint after it, what it was built from and the keys it changed.
+/// fingerprint after it, what it was built from (and the current tables it read beside its inputs)
+/// and the keys it changed.
 fn commit_properties(
     commit: &Commit<'_>,
     (fingerprint, current_records): ((u64, u128), u64),
-    from: &versions::BuiltFrom,
+    (from, currents): (&versions::BuiltFrom, &BTreeMap<String, i64>),
     keys_changed: u64,
     as_of: Option<&str>,
 ) -> anyhow::Result<std::collections::BTreeMap<String, String>> {
@@ -1274,6 +1280,10 @@ fn commit_properties(
         (
             SOURCE_SNAPSHOTS_PROPERTY.to_owned(),
             versions::pins_property(&from.pins)?,
+        ),
+        (
+            versions::CURRENT_SNAPSHOTS_PROPERTY.to_owned(),
+            versions::pins_property(currents)?,
         ),
         (KEYS_CHANGED_PROPERTY.to_owned(), keys_changed.to_string()),
         (CODE_VERSION_PROPERTY.to_owned(), from.code_version.clone()),

@@ -524,8 +524,9 @@ def first_build_environment(tags):
     return {FIRST_BUILD_ENV: reason} if reason and not one_sido else {}
 
 
-# A load's run that held instead of running its command (held): its outcome.
-HELD = "held"
+# A load's run that held instead of running its command (held), or whose versions build held for an input's current table
+# not built yet (collect_lane.HELD): its outcome.
+HELD = collect_lane.HELD
 
 
 def held(lane, tags, versions):
@@ -989,11 +990,20 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             return DataVersion(heads[each]) if each in heads else data_version(context.instance, each, False, run_id)
 
         finished = finished_keys(keys, context.selected_asset_keys, result["report"])
+        if word == HELD:
+            # An input's current table is not built yet (root ADR-0656 §8): shown as a hold, judged nothing and raising
+            # no alarm, until the owner's approved national run builds it; it settles nothing (alerts.settled).
+            text = (result["report"].summary or {}).get(collect_lane.CURRENT_TABLE_UNBUILT) or "current-table-unbuilt"
+            context.log.warning(f"{job_id}: held: {text}")
+            done_result = AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
+                                           metadata={**metadata, alerts.NOT_JUDGED: text, HELD: text})
+        else:
+            done_result = AssetCheckResult(check_name=done, asset_key=key, passed=word in source_read_checks.READ
+                                           or word in ("waiting", "skipped"), metadata=metadata)
 
         yield from in_selection(step_results(result["report"], [
             AssetCheckResult(check_name=READY, asset_key=key, passed=True),
-            AssetCheckResult(check_name=done, asset_key=key, passed=word in source_read_checks.READ
-                             or word in ("waiting", "skipped"), metadata=metadata),
+            done_result,
             *(MaterializeResult(asset_key=each, metadata=metadata, data_version=version(each)) for each in finished),
             *reached(set(finished), {"outcome": word}), *unstopped(True, {"outcome": word}),
             *unfetched, *summary_results(result["report"].summary),

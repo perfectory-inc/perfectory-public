@@ -319,7 +319,10 @@ async fn build() -> anyhow::Result<()> {
         String::new(),
     )
     .await?;
-    let currents = versions::current_pins(&catalog, &pins).await?;
+    let currents = match versions::current_pins(&catalog, &pins).await? {
+        Ok(currents) => currents,
+        Err(why) => return versions::held(&summary_path, JOB, LINK.as_str(), &why),
+    };
     let code = crate::gold_versions_commit::code_version()?;
     let methods = stage::place_methods()?;
     let label = format!("{}:{}", sido.as_deref().unwrap_or("all"), names.join(","));

@@ -10,7 +10,9 @@ use foundation_publisher_core::{
 };
 use foundation_publisher_silver::vworld_parcel_source_contract;
 
-use crate::gold_versions_commit::Renumbered;
+use std::collections::BTreeMap;
+
+use crate::gold_versions_commit::{Base, Renumbered};
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use serde_json::{json, Value};
 
@@ -162,6 +164,38 @@ pub(crate) fn served_edition() -> anyhow::Result<String> {
 }
 
 /// Writes the run's summary file, what the unit's script and the cut-over's gold step read.
+/// A run's outcome when an input's current table stands at no snapshot of its pin's rows: it waits
+/// for the owner's approved national run that builds it (root ADR-0656 §8), as a load Dagster holds
+/// for its new code (`definitions.HELD`).
+pub(crate) const HELD: &str = "held";
+/// The summary field that says which current tables a held run waits for.
+pub(crate) const CURRENT_TABLE_UNBUILT: &str = "current_table_unbuilt";
+
+/// Ends a run held by `gold_versions_commit::current_pins`: its line, and a summary of outcome
+/// [`HELD`] that says why ([`CURRENT_TABLE_UNBUILT`]). Nothing is read or committed.
+///
+/// # Errors
+/// The summary cannot be written.
+pub(crate) fn held(summary_path: &str, job: &str, table: &str, why: &str) -> anyhow::Result<()> {
+    println!("gold-versions {table} held: {why}");
+    write_summary(
+        summary_path,
+        &json!({"job": job, "engine": "duckdb", "table": table, "outcome": HELD, CURRENT_TABLE_UNBUILT: why}),
+    )
+}
+
+/// The pins a partial run reads its base side at (`spool_base`): an input that keeps a current table
+/// where the base read it (root ADR-0656 §7; `lost` built every key when a moved one's is gone),
+/// one that did not move where this run reads it (`currents`): its pin, so its rows, are the base's.
+pub(crate) fn base_pins(base: &Base, currents: &BTreeMap<String, i64>) -> BTreeMap<String, i64> {
+    currents
+        .clone()
+        .into_iter()
+        .chain(base.currents.clone())
+        .chain(base.pins.clone())
+        .collect()
+}
+
 pub(crate) fn write_summary(path: &str, summary: &Value) -> anyhow::Result<()> {
     std::fs::write(path, serde_json::to_vec_pretty(summary)?)
         .with_context(|| format!("cannot write {path}"))

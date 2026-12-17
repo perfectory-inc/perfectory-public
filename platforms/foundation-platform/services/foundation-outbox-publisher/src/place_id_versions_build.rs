@@ -203,7 +203,10 @@ async fn build() -> anyhow::Result<()> {
         served.clone(),
     )
     .await?;
-    let currents = versions::current_pins(&catalog, &pins).await?;
+    let currents = match versions::current_pins(&catalog, &pins).await? {
+        Ok(currents) => currents,
+        Err(why) => return versions::held(&summary_path, JOB, REGISTRY.as_str(), &why),
+    };
     let code = crate::gold_versions_commit::code_version()?;
     let mut tables = Vec::new();
     let mut created = Vec::new();

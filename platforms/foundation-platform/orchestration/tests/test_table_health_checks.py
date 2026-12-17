@@ -47,7 +47,7 @@ class TheTableChecks(unittest.TestCase):
     def setUp(self):
         self.job = load_quality_job()
 
-    def run_checks(self, rows, rules, previous=None, snapshot=7, changes=(), template=FLAT, account=None):
+    def run_checks(self, rows, rules, previous=None, snapshot=7, changes=(), template=FLAT, account=None, held=None):
         """One check_table_health run: `rows` (pnu, place_id, method_kind, source, row_state) as the table at
         `snapshot`, `previous` {check: (passed, metadata)} as Dagster's newest evaluations."""
         con = duckdb.connect()
@@ -63,15 +63,18 @@ class TheTableChecks(unittest.TestCase):
 
         def read(asked):
             answers = []
-            for table, sql, _snapshot, *part in asked:
-                # A query and the part its {current} keeps (the line's `filter`).
-                queries.append((table, sql + " " + ((part or [None])[0] or "")))
+            for table, sql, _snapshot in asked:
+                queries.append((table, sql))
                 if sql.startswith("DESCRIBE"):
                     answers.append({"table": table, "snapshot_id": snapshot, "rows": []})
                     continue
-                # The publisher's {current} with no current table standing: the rule over the table, its part
-                # inside (lakehouse_query.rs).
-                current = "(" + template.replace("{columns}", "*").replace("{filter}", (part or [None])[0] or "TRUE") + ")"
+                if held is not None and "{current}" in sql:
+                    # The publisher's answer when the table's current table is not built (lakehouse_query.rs).
+                    answers.append({"table": table, "snapshot_id": snapshot, "rows": [], "held": held})
+                    continue
+                # The publisher's {current}: the rule over the current table, which holds the table's current rows,
+                # as the rule over the table here.
+                current = "(" + template.replace("{columns}", "*").replace("{filter}", "TRUE") + ")"
                 result = con.execute(sql.replace("{current}", current).replace("{source}", "c" if table == CHANGES else "t"))
                 names = [item[0] for item in result.description]
                 answers.append({"table": table, "snapshot_id": snapshot,
@@ -198,21 +201,31 @@ class TheTableChecks(unittest.TestCase):
             (TABLE, "contract_key_unique"): (False, {**found["contract_key_unique"][2]})}, snapshot=9)
         self.assertEqual(restated["contract_key_unique"][:2], (False, "ERROR"))
 
-    def test_a_versioned_table_is_counted_in_buckets_of_its_keys_and_adds_up(self):
-        # 2026-12-16: one statement ranking every version of silver.building_register_unit_area spilled past the
-        # reader's 15.2 GiB temp ceiling. Every bucket holds all versions of its keys, so the counts are the table's.
+    def test_a_versioned_table_is_counted_over_its_current_rows_in_one_statement(self):
+        # Root ADR-0656 §7: a versioned table is read through its current table, never ranked over its history in
+        # buckets (#2511, which a 15.2 GiB spill of silver.building_register_unit_area made, 2026-12-16, is gone).
         rows = [(f"99999{i:014d}", "v2", "official", "land", "current") for i in range(200)]
         rows += [(f"99999{i:014d}", "v1", "official", "land", "current") for i in range(200)]
         rows += [("9999900000000000007", "v2", "inferred", "land", "current")]
         found, queries = self.run_checks(rows, [KEYED, ROWS, PLACED], template=RANKED)
         counted = [sql for _, sql in queries if not sql.startswith(("DESCRIBE", "SELECT DISTINCT"))]
-        self.assertEqual(len(counted), 3 * self.job.BUCKETS)
-        self.assertTrue(all("hash(pnu) %" in sql for sql in counted))
+        self.assertEqual(len(counted), 3)
+        self.assertTrue(all("{current}" in sql and "hash(" not in sql for sql in counted))
         passed, _, metadata = found["contract_key_unique"]
         self.assertFalse(passed, "the newest version of one key is tied")
         self.assertEqual((metadata["duplicated_keys"], metadata["duplicated_rows"]), (1, 2))
         self.assertIn("9999900000000000007", metadata["sample"])
         self.assertEqual(json.loads(found["contract_rows_by_sido"][2]["rows_by_group"]), {"99": 201})
+
+    def test_a_table_whose_current_table_is_not_built_is_held_not_failed(self):
+        # Root ADR-0656 §8: until the owner's approved national run builds it, a check judges nothing and raises no
+        # alarm (alerts.NOT_JUDGED), as a load Dagster holds.
+        why = "current-table-unbuilt silver.example__current (table silver.example snapshot 7)"
+        found, _ = self.run_checks([], [KEYED, ROWS], template=RANKED, held=why)
+        for check in ("contract_key_unique", "contract_rows_by_sido"):
+            passed, severity, metadata = found[check]
+            self.assertEqual((passed, severity), (False, "WARN"))
+            self.assertEqual((metadata["not run"], metadata["held"]), (why, why))
 
     def test_more_inferred_places_of_a_source_fail(self):
         official = [(f"99999{i:014d}", f"p{i}", "official", "land", "current") for i in range(1000)]

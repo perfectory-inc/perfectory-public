@@ -150,6 +150,8 @@ last_reviewed: 2026-11-07
 | 열쇠 오프사이트 보관(Zitadel masterkey·백업 키) | 사장 "나중에"(10-12) | 실사용자 오픈 전, 직원 추가, 서버 이전 | 결정 기록 없음 |
 | 크기 상한 건물 묶음(256 KiB 넘는 동 분할) | Workers Paid 라 실트래픽 근거를 기다림(10-06) | 큰 동에서 p95/p99 문제가 보일 때 | 결정 기록 없음 |
 | 비밀 스캔 Gitleaks → Betterleaks 교체(교체는 확정) | Gitleaks 는 기능 완료·보안 패치만, 작성자가 Betterleaks(MIT)로 옮김. 그러나 v2 는 설정·플래그가 호환되지 않고 v2.0.0 이 2026-12-15 에 나옴(코디네이터 12-18) | v2.0.x 에 1주 넘게 새 패치가 없을 때, 늦어도 2027-01 첫 주. 한 번에: allowlist 7개 → prefilter/filter, .gitleaksignore 지문 5개를 비밀 SHA-256 으로 재계산, staged 는 `git diff --cached` 를 `stdin --git-diff` 로, `-v`(검증 = 제공자로 전송) 금지, `--config`·`--ignore-file` 명시, JSON 리포트 소비자 확인, technology-versions 핀, lefthook·CI 둘 다, 공짱 문서 언급은 스레드 4 에 | upstream docs/v2_migration.md |
+| Silver 적재 자동 시작(store head 관찰) | 12월은 자동 실행 추가 금지(코디네이터 12-18) | 2027-01 | 코디네이터 12-18 |
+| 동반 표 첫 빌드 뒤 Gold 다시 시작(커밋 없는 승인 실행·판 그대로) | 보류된 Gold 는 부모 표 판이 바뀔 때만 다시 시작 — 동반 표를 계약에서 생성한 자산으로(표 단위 자산과 함께) | 2027-01 승인 전국 실행 전 | ADR-0656 결과 "1월 순서" |
 | SSOT 29 나머지: 실거래 데이터셋 slug·(thing_code, deal_type) 맵을 rtms 계약 하나로 | (a) gold SQL 의 `industrial_trade` 를 계약 `group`(공장창고)으로 바꾸면 레인 63개 버전이 움직여 12월 보류·재계산에 걸린다. (b) 수집의 operation→slug 맵(`operation_dataset_slug.rs`)을 계약에서 읽으면 레인 버전은 그대로지만 실동작이 바뀐다: 계약은 `getRTMSDataSvcRHTrade2`, 코드 맵·엔드포인트 카탈로그는 `getRTMSDataSvcRHTrade` 라 연립 매매 Bronze 키가 지금 `operation=` 조각을 달고 있을 수 있다(코디네이터 12-18) | 2027-01 gold 재계산과 한 번에. (b) 는 먼저 SSO 로 실제 Bronze 키를 보고 어느 쪽이 원천 이름인지 정한 뒤, 옛 키는 append-only 로 그대로 둔다. TS 부분은 스레드 4 | orca-coord ssot-program.md 29 |
 
 ### 8. 하이엔드 정리 (사장 지시 2026-11-04)

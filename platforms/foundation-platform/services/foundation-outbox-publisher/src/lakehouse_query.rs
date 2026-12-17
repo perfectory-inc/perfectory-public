@@ -9,9 +9,11 @@
 //!
 //! stdin: one JSON object per line, `{"table": "<namespace>.<name>", "sql": "... {source} | {table}
 //! ...", "snapshot_id": <optional>}`.
-//! `{current}` is the table's current rows at that snapshot (root ADR-0656): its current table at the
-//! snapshot whose rows are the table's there, when one stands there, else its contract's rule over
-//! `{source}`; the table itself when it keeps no versions per key.
+//! `{current}` is the table's current rows at that snapshot (root ADR-0656 §7): its current table at
+//! the snapshot whose rows are the table's there; the table itself when it keeps no versions per key.
+//! A versioned table's history is never ranked in its place (fail-closed, coordinator 2026-12-18):
+//! when its current table stands at no such snapshot the answer says `"held"` (why) and no rows,
+//! and the SQL is not run.
 //! Answers, in the file `--answers` names (`answers_file`; stdout is the process's log): one JSON
 //! object per query, in the order asked: `{"table", "snapshot_id", "rows": [{...}]}`;
 //! `"absent": true` and no rows when the catalog has no such table (the SQL is not run); `snapshot_id`
@@ -43,11 +45,6 @@ struct Query {
     sql: String,
     #[serde(default)]
     snapshot_id: Option<i64>,
-    /// A condition on the table's rows that `{current}` keeps (a part of the key, so it keeps the
-    /// same keys before the rule and after it): inside the rule over `{source}`, which then ranks
-    /// only those rows.
-    #[serde(default)]
-    filter: Option<String>,
 }
 
 #[derive(Debug, Default, Eq, PartialEq, Serialize)]
@@ -59,6 +56,9 @@ struct Answer {
     rows: Vec<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
+    /// Why `{current}` was not read: the table's current table is not built (root ADR-0656 §8).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    held: Option<String>,
 }
 
 fn query(line: &str) -> anyhow::Result<Option<Query>> {
@@ -91,39 +91,42 @@ fn query(line: &str) -> anyhow::Result<Option<Query>> {
 }
 
 /// The SQL `DuckDB` runs: `{source}` is the table at `snapshot`, `{table}` the table as it is, and
-/// `{current}` its current rows: the current table at `current` (its snapshot that stands at
-/// `snapshot`), else the contract's rule over `{source}`.
+/// `{current}` its current rows: the contract's rule over its current table at `current` (its
+/// snapshot that stands at `snapshot`; the rule keeps every row of it), over the table itself when
+/// it has no snapshot yet (no row), and the table when it keeps no versions per key.
 fn statement(query: &Query, snapshot: Option<i64>, current: Option<i64>) -> anyhow::Result<String> {
     let at = source(&query.table, snapshot)?;
-    let filter = query.filter.as_deref().unwrap_or("TRUE");
     let current_rows = if query.sql.contains(CURRENT) {
         let contract =
             lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(&query.table);
-        match (
-            contract.and_then(lakehouse_domain::LakehouseTableContract::current_table),
-            current,
-        ) {
-            (Some(kept), Some(pin)) => format!(
-                "(SELECT * FROM {} WHERE {filter})",
-                foundation_publisher_silver::duckdb_parquet_stage::table_at(
-                    kept.table_name.as_str(),
-                    // The snapshot the current table's last follow left, read this run a moment
-                    // before.
-                    lakehouse_infrastructure::SnapshotPin::head(pin),
-                )?
-            ),
-            _ => match contract
-                .and_then(lakehouse_domain::LakehouseTableContract::current_rows_sql_template)
-            {
-                Some(template) => format!(
+        match contract.and_then(|contract| {
+            contract
+                .current_table()
+                .zip(contract.current_rows_sql_template())
+        }) {
+            None => format!("(SELECT * FROM {at})"),
+            Some((kept, template)) => {
+                let read = match (snapshot, current) {
+                    (_, Some(pin)) => foundation_publisher_silver::duckdb_parquet_stage::table_at(
+                        kept.table_name.as_str(),
+                        // The snapshot the current table's last follow left, read this run a
+                        // moment before.
+                        lakehouse_infrastructure::SnapshotPin::head(pin),
+                    )?,
+                    (None, None) => at.clone(),
+                    (Some(snapshot), None) => bail!(
+                        "{}",
+                        unbuilt(kept.table_name.as_str(), &query.table, snapshot)
+                    ),
+                };
+                format!(
                     "({})",
                     template
                         .replace("{columns}", "*")
-                        .replace("{filter}", filter)
-                        .replace(SOURCE, &at)
-                ),
-                None => format!("(SELECT * FROM {at} WHERE {filter})"),
-            },
+                        .replace("{filter}", "TRUE")
+                        .replace(SOURCE, &read)
+                )
+            }
         }
     } else {
         String::new()
@@ -133,6 +136,12 @@ fn statement(query: &Query, snapshot: Option<i64>, current: Option<i64>) -> anyh
         .replace(CURRENT, &current_rows)
         .replace(SOURCE, &at)
         .replace(TABLE, &source(&query.table, None)?))
+}
+
+/// Why `{current}` of `table` at `snapshot` is not read: its current table `kept` stands there at
+/// no snapshot.
+fn unbuilt(kept: &str, table: &str, snapshot: i64) -> String {
+    format!("current-table-unbuilt {kept} (table {table} snapshot {snapshot})")
 }
 
 pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
@@ -171,12 +180,18 @@ pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
             answer.snapshot_id,
             lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(&asked.table),
         ) {
-            match reader.current_pin(contract, snapshot).await {
-                Ok(pin) => current = pin,
-                Err(error) => answer.error = Some(format!("{error:#}")),
+            match (
+                reader.current_pin(contract, snapshot).await,
+                contract.current_table(),
+            ) {
+                (Ok(None), Some(kept)) => {
+                    answer.held = Some(unbuilt(kept.table_name.as_str(), &asked.table, snapshot));
+                }
+                (Ok(pin), _) => current = pin,
+                (Err(error), _) => answer.error = Some(format!("{error:#}")),
             }
         }
-        if !answer.absent && answer.error.is_none() {
+        if !answer.absent && answer.error.is_none() && answer.held.is_none() {
             match statement(&asked, answer.snapshot_id, current)
                 .and_then(|sql| reader.json_rows(&sql))
             {
@@ -201,7 +216,6 @@ mod tests {
                 table: "silver.parcels".to_owned(),
                 sql: "SELECT count(*) AS n FROM {source}".to_owned(),
                 snapshot_id: None,
-                filter: None,
             })
         );
         assert_eq!(query("  ")?, None);
@@ -225,7 +239,6 @@ mod tests {
             table: "silver.parcels".to_owned(),
             sql: "DESCRIBE SELECT * FROM {source}".to_owned(),
             snapshot_id: None,
-            filter: None,
         };
         assert_eq!(
             statement(&asked, Some(42), None)?,
@@ -243,6 +256,31 @@ mod tests {
             statement(&schema, Some(42), None)?,
             "DESCRIBE lakehouse.silver.parcels",
             "the table's current schema, whatever snapshot is answered"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_versioned_table_is_read_through_its_current_table_and_never_its_history(
+    ) -> anyhow::Result<()> {
+        let asked = Query {
+            table: "silver.land_use_plan".to_owned(),
+            sql: "SELECT count(*) AS n FROM {current}".to_owned(),
+            snapshot_id: None,
+        };
+        let read = statement(&asked, Some(42), Some(7))?;
+        assert!(
+            read.contains("silver.land_use_plan__current AT (VERSION => 7)")
+                && !read.contains("silver.land_use_plan AT"),
+            "{read}"
+        );
+        let refused = statement(&asked, Some(42), None)
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default();
+        assert!(
+            refused.starts_with("current-table-unbuilt silver.land_use_plan__current"),
+            "{refused}"
         );
         Ok(())
     }

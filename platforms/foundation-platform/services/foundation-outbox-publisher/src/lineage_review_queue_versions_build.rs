@@ -293,7 +293,12 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         println!("gold-versions {TABLE} waiting: {LINEAGE_SOURCE} does not exist yet");
         return Ok(());
     };
-    let currents = crate::gold_versions_commit::current_pins(&catalog, &pins).await?;
+    let currents = match crate::gold_versions_commit::current_pins(&catalog, &pins).await? {
+        Ok(currents) => currents,
+        Err(why) => {
+            return crate::gold_versions_commit::held(&summary_path, JOB, TABLE.as_str(), &why)
+        }
+    };
     let code = crate::gold_versions_commit::code_version()?;
     let work = Path::new(&summary_path)
         .parent()

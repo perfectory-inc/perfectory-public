@@ -282,31 +282,34 @@ impl Source<'_> {
     }
 
     /// The reference `DuckDB` reads `table` through for its current rows: its current table at the
-    /// snapshot the run pinned beside the table's (root ADR-0656: under the current table's name,
-    /// where it stood at the table's pin), else the table at its pin ([`Self::of`]).
+    /// snapshot the run pinned beside the table's (root ADR-0656 §7: under the current table's
+    /// name, where it stood at the table's pin), else the table at its pin ([`Self::of`]) when it
+    /// keeps no versions per key.
     ///
     /// The contract's rule over either is the table's current rows: a current table holds one row
     /// per key (every row tied newest, where the rule keeps ties) and no removal, so the rule keeps
-    /// all of it. Readers call the rule as they did and read the current table whenever it stands,
-    /// the history only when it does not (its first build pending, or a follow it missed).
+    /// all of it. A versioned table is never read by its rule over its history (fail-closed,
+    /// coordinator 2026-12-18): the run pinned its current table, or it was held before it read
+    /// (`gold_versions_commit::current_pins`).
     ///
     /// # Errors
-    /// As [`Self::of`].
+    /// As [`Self::of`], and refuses a versioned table whose current table the run did not pin.
     pub fn current(&self, table: &str) -> anyhow::Result<String> {
         if let Self::Pinned { catalog, pins } = self {
             let current =
                 lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(table)
                     .and_then(LakehouseTableContract::current_table);
-            if let Some((name, snapshot)) = current.and_then(|current| {
+            if let Some(current) = current {
                 let name = current.table_name.as_str();
-                pins.0.get(name).map(|snapshot| (name, *snapshot))
-            }) {
+                let snapshot = pins.0.get(name).with_context(|| {
+                    format!("current-table-unbuilt {name}: the run pinned no snapshot of it, and {table}'s history is not read in its place")
+                })?;
                 return crate::duckdb_parquet_stage::table_at_in(
                     catalog,
                     name,
                     // The snapshot the current table's last follow left, resolved by this run a
                     // moment before (`IcebergRestCatalog::load_current_pin`).
-                    lakehouse_infrastructure::SnapshotPin::head(snapshot),
+                    lakehouse_infrastructure::SnapshotPin::head(*snapshot),
                 );
             }
         }

@@ -86,8 +86,12 @@ fn outcome_word(summary: &Value) -> anyhow::Result<&'static str> {
     {
         "committed" => Ok("changed"),
         "unchanged" => Ok("unchanged"),
+        // An input's current table is not built yet (root ADR-0656 §8): Dagster shows it as a hold.
+        "held" => Ok("held"),
         other => {
-            anyhow::bail!("the build's summary says {other:?}: neither committed nor unchanged")
+            anyhow::bail!(
+                "the build's summary says {other:?}: neither committed, unchanged nor held"
+            )
         }
     }
 }

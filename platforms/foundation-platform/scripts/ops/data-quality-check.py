@@ -53,7 +53,6 @@ contracts with machine rules, contracts checked (their table present) and checks
 
 import hashlib
 import json
-import re
 import os
 import pathlib
 import subprocess
@@ -184,16 +183,15 @@ def run_publisher(lines, arguments):
 
 
 def lakehouse(queries, run=run_publisher):
-    """One answer per query, in order: {table, snapshot_id, rows, absent?, error?}. `queries` are
+    """One answer per query, in order: {table, snapshot_id, rows, absent?, error?, held?}. `queries` are
     (table, sql reading `{source}`, snapshot id or None). `run(lines, arguments)` runs the publisher's
     `lakehouse-query` with `arguments`: `--answers` names the file it answers in (answers_file.rs), read here alone.
     Its stdout and stderr are its log (its tracing, DuckDB's Metrics lines) and go to this job's log as they are
     (2026-12-16: five lanes' contract steps took a Metrics line for an answer)."""
     if not queries:
         return []
-    lines = [json.dumps({"table": table, "sql": sql, **({"snapshot_id": snapshot} if snapshot else {}),
-                         **({"filter": rest[0]} if rest and rest[0] else {})})
-             for table, sql, snapshot, *rest in queries]
+    lines = [json.dumps({"table": table, "sql": sql, **({"snapshot_id": snapshot} if snapshot else {})})
+             for table, sql, snapshot in queries]
     with tempfile.TemporaryDirectory(prefix="lakehouse-query-") as scratch:
         path = pathlib.Path(scratch) / "answers.jsonl"
         internal_http.retry_run(lambda: run(lines, ["--answers", str(path)]), describe="lakehouse-query")
@@ -462,67 +460,17 @@ HEALTH_GATES = {KEY_UNIQUE: table_health.KEY, ROWS_BY_SIDO: table_health.ROWS, R
 CURRENT_ROWS = "currentRowsSql"
 
 
-def current_rows_of(contract, part=None):
-    """The FROM item of the table's current rows: the publisher's `{current}` (its current table, or its contract's one
-    SQL rule over `{source}`, root ADR-0564 §4, ADR-0656), whose part the query line carries (its `filter`, `current_filter`); the
-    table itself when it keeps no versions per key, `part` (a SQL condition on the source rows) keeping one bucket."""
-    template = next((item["value"] for item in contract.get("customProperties") or []
-                     if item["property"] == CURRENT_ROWS), None)
-    if template is None:
-        return "{source}" if part is None else f"(SELECT * FROM {{source}} WHERE {part})"
-    # The publisher's {current} (lakehouse_query.rs, root ADR-0656): the table's current table where it stands at the
-    # snapshot counted, its contract's rule over {source} otherwise.
-    return "{current}"
-
-
-# The current-row key in the contract's rule: rank() OVER (PARTITION BY <key> ORDER BY …).
-RANK_KEY = re.compile(r"rank\(\) OVER \(PARTITION BY (.+?) ORDER BY ")
-# The buckets of a table check: the rule ranks every held version of every key in one statement, which spilled past the
-# reader's temp ceiling (silver.building_register_unit_area contract_key_unique, 15.2 GiB, 2026-12-16). Each bucket
-# holds every version of its keys, so its current rows are the table's; the counts add up.
-BUCKETS = 16
-
-
-def buckets(contract, check, spec):
-    """The source-row conditions that split one table check into buckets, or [None] when it cannot be split: by a hash
-    of the rank key, and for the key check of its columns that the checked key also holds (a duplicated key stays in
-    one bucket)."""
-    template = next((item["value"] for item in contract.get("customProperties") or []
-                     if item["property"] == CURRENT_ROWS), None)
-    found = RANK_KEY.search(template or "")
-    if found is None:
-        return [None]
-    columns = [column.strip() for column in found.group(1).split(",")]
-    if check == KEY_UNIQUE:
-        columns = [column for column in columns if column.strip('"') in spec["properties"]]
-    if not columns:
-        return [None]
-    hashed = f"hash({', '.join(columns)}) % {BUCKETS}"
-    return [f"{hashed} = {bucket}" for bucket in range(BUCKETS)]
-
-
-def combined(check, answers):
-    """One answer's rows from the answers of a check's buckets."""
-    rows = [row for answer in answers for row in answer["rows"]]
-    if len(answers) == 1:
-        return rows
-    if check == KEY_UNIQUE:
-        sample = [key for row in rows for key in json.loads(row["sample"] or "[]")][:table_health.SAMPLE]
-        return [{"keys": sum(int(row["keys"]) for row in rows), "rows": sum(int(row["rows"]) for row in rows),
-                 "sample": json.dumps(sample, ensure_ascii=False)}]
-    fields = ["n"] if check == ROWS_BY_SIDO else ["n", "resolved", "estimated"]
-    groups = {}
-    for row in rows:
-        total = groups.setdefault(row["grp"], dict.fromkeys(fields, 0))
-        for field in fields:
-            total[field] += int(row[field])
-    return [{"grp": group, **total} for group, total in groups.items()]
-
-
-def current_filter(contract, part):
-    """The part a query line carries for its `{current}` (`current_rows_of`): None where the FROM item holds it."""
+def current_rows_of(contract):
+    """The FROM item of the table's current rows: the publisher's `{current}` (its current table, root ADR-0656 §7: never
+    its history ranked in its place), or the table itself when it keeps no versions per key."""
     ruled = any(item["property"] == CURRENT_ROWS for item in contract.get("customProperties") or [])
-    return part if ruled else None
+    return "{current}" if ruled else "{source}"
+
+
+# A check whose table's current table is not built yet (the answer's `held`, root ADR-0656 §8): judged nothing, as a load
+# Dagster holds (definitions.HELD); alerts.NOT_JUDGED in its metadata raises no alarm.
+NOT_JUDGED = "not run"
+HELD = "held"
 
 
 def health_sql(check, spec, current):
@@ -589,8 +537,7 @@ def check_table_health(paths, totals, read=lakehouse, latest=last_evaluations, p
                 outcome(totals, passed, severity == "ERROR", f"{contract['id']} {check} (unchanged since snapshot {snapshot})")
                 continue
             counted.append((contract, physical, snapshot, check, spec, fingerprint, previous, severity,
-                            [(health_sql(check, spec, current_rows_of(contract, part)), current_filter(contract, part))
-                             for part in buckets(contract, check, spec)]))
+                            health_sql(check, spec, current_rows_of(contract))))
     renumbered, renumbering = {}, "read"
     if any(item[3] == ROWS_BY_SIDO for item in counted):
         (changes,) = read([(CODE_CHANGE_TABLE, table_health.MOVES_SQL, None)])
@@ -600,14 +547,17 @@ def check_table_health(paths, totals, read=lakehouse, latest=last_evaluations, p
             renumbered = table_health.moves(changes["rows"])
     for start in range(0, len(counted), REGION_TABLES_PER_RUN):
         batch = counted[start:start + REGION_TABLES_PER_RUN]
-        answers = iter(read([(physical, sql, snapshot, part)
-                             for _, physical, snapshot, *_, sqls in batch for sql, part in sqls]))
-        for contract, physical, snapshot, check, spec, fingerprint, previous, severity, sqls in batch:
-            parts = [next(answers) for _ in sqls]
-            failed = next((answer for answer in parts if answer.get("error")), None)
-            if failed is not None:
-                raise RuntimeError(f"{physical} could not be counted for {check}: {failed['error']}")
-            passed, findings = health_verdict(check, combined(check, parts), previous, renumbered,
+        answers = read([(physical, sql, snapshot) for _, physical, snapshot, *_, sql in batch])
+        for (contract, physical, snapshot, check, spec, fingerprint, previous, severity, _), answer in zip(
+                batch, answers, strict=True):
+            if answer.get("error"):
+                raise RuntimeError(f"{physical} could not be counted for {check}: {answer['error']}")
+            if answer.get(HELD):
+                publish(physical, check, False, "WARN", {"contract": contract["id"], NOT_JUDGED: answer[HELD],
+                                                         HELD: answer[HELD]})
+                totals["checks"].append(f"{contract['id']} {check} held: {answer[HELD]}")
+                continue
+            passed, findings = health_verdict(check, answer["rows"], previous, renumbered,
                                               accounts(physical) if accounts else None, spec.get("property"))
             if check == ROWS_BY_SIDO:
                 findings["renumbering"] = renumbering

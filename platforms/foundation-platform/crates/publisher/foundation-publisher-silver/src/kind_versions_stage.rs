@@ -350,18 +350,6 @@ pub trait KindVersionsStage: Sync {
         let _ = (connection, source, suffix);
         Ok(BTreeMap::new())
     }
-    /// Whether a row set's current rows are chosen per 시도.
-    ///
-    /// They are chosen in each 시도's [`load_region`] rather than over
-    /// the nation in [`spool`]: the spool then copies every version of the rows, with the columns
-    /// the contract's rule ranks by, and the rule (its one rendering, root ADR-0564 §4) runs on one
-    /// 시도 at a time. It holds only for a Silver whose key names the row set's parcel column, so
-    /// that every version of a key lies in one 시도; [`spool`] refuses any other. A stage whose
-    /// inputs are hundreds of millions of rows answers `true` (the parcel panel: 402,659,127 land
-    /// use rows, 2026-11-22), so no read sorts the nation's rows at once.
-    fn current_rows_per_region(&self) -> bool {
-        false
-    }
     /// Whether the kind's documents depend on the instant they are built as of, not only on its
     /// inputs: an auction serves the rounds still open then (root ADR-0287 §7), so a round leaves its
     /// document when it closes with no input moving. The build then stamps `published_at_utc` with
@@ -562,16 +550,6 @@ pub fn spool_by_sido(
         .with_context(|| format!("spooling {name} by the 시도 of its PNU"))
 }
 
-/// The spool query of a row set whose current rows a 시도's load chooses
-/// ([`KindVersionsStage::current_rows_per_region`]): the served PNU, the set's columns, and every
-/// column the contract's rule reads (key, order, removal) as `rule_<n>`, of every version.
-const REGIONAL_SPOOL_QUERY: &str = "SELECT @pnu@ AS pnu, @kept@, @rule@ \
-    FROM (SELECT * FROM @read@) m @join@ @joins@ WHERE @column@ IS NOT NULL";
-/// A 시도 of that spool as the relation the contract's rule reads: the rule's columns under their
-/// own names, the served PNU and the set's columns apart from them (`foundation_served_pnu`,
-/// `foundation_kept_<n>`), so a set column named like a key column does not shadow it.
-const REGIONAL_LOAD_SOURCE: &str =
-    "(SELECT pnu AS foundation_served_pnu, @kept@, @rule@ FROM @part@)";
 /// Reads every input of `stage` at `source` once, for the served `edition`, into `dir`.
 ///
 /// It writes the served
@@ -688,11 +666,7 @@ fn spool_in_any_order(
     read_millis.extend(stage.prepare(connection, source, suffix)?);
     for set in stage.row_sets() {
         let at = Instant::now();
-        if stage.current_rows_per_region() && !set.prepared {
-            spool_regional_row_set(connection, source, &set, suffix, &dir_text)?;
-        } else {
-            spool_row_set(connection, source, &set, suffix, &dir_text)?;
-        }
+        spool_row_set(connection, source, &set, suffix, &dir_text)?;
         if !set.prepared {
             read_millis.insert(set.source.to_owned(), elapsed(at));
         }
@@ -811,11 +785,7 @@ pub fn spool_base(
     crate::duckdb_parquet_stage::in_any_order(connection, || {
         for set in sets.iter().filter(|set| moved.contains(set.source)) {
             let at = Instant::now();
-            if stage.current_rows_per_region() {
-                spool_regional_row_set(connection, source, set, BASE_SUFFIX, &dir_text)?;
-            } else {
-                spool_row_set(connection, source, set, BASE_SUFFIX, &dir_text)?;
-            }
+            spool_row_set(connection, source, set, BASE_SUFFIX, &dir_text)?;
             base.read_millis.insert(set.source.to_owned(), elapsed(at));
             base.compared.push(set.name.to_owned());
         }
@@ -1202,106 +1172,6 @@ fn spool_row_set(
     Ok(())
 }
 
-/// The rule of a row set whose current rows a 시도's load chooses, and the columns it reads in the
-/// order the spool carries them (`rule_<n>`): the key, then the order, then the removal column.
-///
-/// # Errors
-/// Refuses a source with no newest-per-key rule, one that also selects by a predicate, and one
-/// whose key does not name the row set's parcel column: its versions could lie in two 시도.
-fn regional_rule(
-    set: &RowSet,
-) -> anyhow::Result<(
-    lakehouse_domain::LakehouseCurrentRowLatest,
-    Vec<&'static str>,
-)> {
-    let contract = contract(set.source)?;
-    ensure!(
-        contract.current_row_predicate.is_none(),
-        "{} selects its current rows by a predicate too; this reader applies only the newest-per-key rule",
-        set.source
-    );
-    let latest = contract
-        .current_row_latest()
-        .with_context(|| format!("{} keeps no versions per key", set.source))?;
-    ensure!(
-        latest.key.contains(&set.pnu),
-        "{}'s key {:?} does not name {}: its versions could lie in two 시도, so its current rows \
-         cannot be chosen per 시도",
-        set.source,
-        latest.key,
-        set.pnu
-    );
-    let mut rule: Vec<&'static str> = Vec::new();
-    for column in latest
-        .key
-        .iter()
-        .chain(latest.newest_first)
-        .copied()
-        .chain(latest.removal_column)
-    {
-        if !rule.contains(&column) {
-            rule.push(column);
-        }
-    }
-    Ok((latest, rule))
-}
-
-/// Spools every version of `set`'s rows, re-keyed to the served code, with the columns its rule
-/// reads ([`REGIONAL_SPOOL_QUERY`]); [`load_region`] chooses the current ones per 시도.
-fn spool_regional_row_set(
-    connection: &Connection,
-    source: &Source<'_>,
-    set: &RowSet,
-    suffix: &str,
-    dir_text: &str,
-) -> anyhow::Result<()> {
-    let (_, rule) = regional_rule(set)?;
-    let contract = contract(set.source)?;
-    // A column the table gained after the pinned snapshot reads as NULL there.
-    let read = with_contract_columns(connection, contract, &source.current(set.source)?)?;
-    let at_suffix = |text: &str| fill(text, &[("suffix", suffix)]);
-    let kept = set
-        .columns
-        .iter()
-        .map(|(expression, column)| format!("{} AS {column}", at_suffix(expression.as_str())))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let rule = rule
-        .iter()
-        .enumerate()
-        .map(|(index, column)| format!("m.{column} AS rule_{index}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let joins = set
-        .joins
-        .iter()
-        .map(|join| at_suffix(join.as_str()))
-        .collect::<Vec<_>>()
-        .join(" ");
-    let column = format!("m.{}", set.pnu);
-    let query = fill(
-        REGIONAL_SPOOL_QUERY,
-        &[
-            ("pnu", &served_pnu(&column, "r")),
-            ("kept", &kept),
-            ("rule", &rule),
-            ("read", &read),
-            ("join", &renumbering_join(&column, "r", suffix)),
-            ("joins", &joins),
-            ("column", &column),
-        ],
-    );
-    connection.execute_batch(&fill(
-        SPOOL_SQL,
-        &[
-            ("query", &query),
-            ("dir", dir_text),
-            ("name", &format!("{}{suffix}", set.name)),
-        ],
-    ))?;
-    Ok(())
-}
-
 /// Loads `sido` of what [`spool`] left in `dir` under `suffix`.
 ///
 /// It leaves `served<suffix>(pnu)` and each row
@@ -1354,9 +1224,6 @@ pub fn load_region(
                 .join(", ")
         );
         let loaded = match part(&name) {
-            Some(_) if stage.current_rows_per_region() && !set.prepared => {
-                load_current_by_part(connection, &set, dir, suffix, sido)?
-            }
             Some(read) => {
                 connection.execute_batch(&format!(
                     "CREATE OR REPLACE TABLE {name} AS SELECT {distinct}{columns} FROM {read} \
@@ -1427,9 +1294,6 @@ pub fn ensure_no_commit_tables(connection: &Connection) -> anyhow::Result<()> {
     Ok(())
 }
 
-mod regional;
-use regional::load_current_by_part;
-
 #[cfg(test)]
 mod test_reads;
 #[cfg(test)]
@@ -1442,10 +1306,5 @@ mod commit_table_tests;
 #[cfg(test)]
 mod input_pnus_tests;
 
-/// The current-row rule a row set's spool is read and checked by, on synthetic rows: an editions
-/// table refuses two editions tied on its order, per group; a newest-per-key table refuses a key
-/// read twice.
-#[cfg(test)]
-mod regional_tests;
 #[cfg(test)]
 mod rule_tests;

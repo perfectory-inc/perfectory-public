@@ -33,7 +33,6 @@ OWN_SPLIT = re.compile(r"PARTITION_BY|\bversions::diff\(|\bversions::stage\(")
 # path, the one diff of a table no PNU keys (ADR-0615, revision 2026-11-26).
 SHARED = {
     "crates/publisher/foundation-publisher-silver/src/kind_versions_stage.rs",
-    "crates/publisher/foundation-publisher-silver/src/kind_versions_stage/regional.rs",
     "services/foundation-outbox-publisher/src/kind_versions_build.rs",
     "services/foundation-outbox-publisher/src/kind_versions_build/whole.rs",
 }
@@ -42,8 +41,8 @@ SHARED = {
 DECLARED = {
     "crates/publisher/foundation-publisher-silver/src/current_rows_follow.rs":
         "not a lane's spool: the one follower that keeps every versioned table's current table at its head "
-        "(root ADR-0656, SSOT item 2); its first build splits the parent's head by key part, as "
-        "kind_versions_stage::regional does, and it commits through the lane's own commit",
+        "(root ADR-0656, SSOT item 2); its first build splits the parent's head by key part, and "
+        "it commits through the lane's own commit",
     "crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage.rs":
         "not a lane's spool: the one staged-file writer (copy_parts) writes a bucketed table's files, one "
         "set per Iceberg bucket, in one COPY for the commit; it splits no lane's read",

@@ -20,9 +20,8 @@
 //! runs without it (`--no-carry-lineage`) and `lineage_json` and `attached_via_json` are null on
 //! every row. Reading it is a decision of its own, measured on this engine.
 //!
-//! Every row set keys its versions by the PNU, so its current rows are chosen per 시도
-//! ([`KindVersionsStage::current_rows_per_region`]): the land use plan alone is 402,659,127 rows
-//! (2026-11-22). The documents are written as `DuckDB` writes JSON; the takeover verdict compares
+//! Every row set reads its Silver's current table (root ADR-0656 §7), not its history: the land use
+//! plan alone keeps 402,659,127 row versions (2026-11-22). The documents are written as `DuckDB` writes JSON; the takeover verdict compares
 //! them with Spark's as values (root ADR-0564 Revision 2026-11-22 (둘째)), not as bytes.
 
 use std::collections::BTreeMap;
@@ -205,10 +204,6 @@ impl KindVersionsStage for ParcelPanel {
             LEGAL_DONG_SOURCE.as_str(),
             BRIDGE_SOURCE.as_str(),
         ]
-    }
-
-    fn current_rows_per_region(&self) -> bool {
-        true
     }
 
     fn changed_keys_sql(&self) -> Option<String> {

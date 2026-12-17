@@ -369,6 +369,20 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
                 cursor = self.tick(repository, cursor)
         self.assertEqual(self.texts(), [])
 
+    def test_a_run_that_waited_or_was_held_settles_nothing(self):
+        # A versions build held for an input's current table not built yet (root ADR-0656 §8) read nothing under its
+        # code version, as one that waited: the owner's approval gate (definitions.held) still sees the code unsettled.
+        from types import SimpleNamespace
+
+        def record(outcome):
+            return SimpleNamespace(asset_materialization=SimpleNamespace(
+                metadata={"outcome": SimpleNamespace(value=outcome)}))
+
+        newest_first = [record(self.alerts.collect_lane.HELD), record(self.alerts.collect_lane.WAITING), record("changed")]
+        instance = SimpleNamespace(fetch_materializations=lambda key, limit, cursor: SimpleNamespace(
+            records=newest_first, has_more=False, cursor=None))
+        self.assertIs(self.alerts.settled(instance, "x_load"), newest_first[2])
+
     def test_a_load_that_keeps_waiting_for_a_day_is_behind_until_a_run_settles_it(self):
         from dagster import DataVersion, Definitions, MaterializeResult, asset
         from dagster._core.test_utils import freeze_time

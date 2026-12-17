@@ -32,6 +32,9 @@ pub(crate) use foundation_publisher_core::partition_states::{
 pub(crate) const CURRENT_RECORDS_PROPERTY: &str = "foundation.current-records";
 /// The input pins, as `gold_rebuild.pins_property_value` writes them.
 pub(crate) const SOURCE_SNAPSHOTS_PROPERTY: &str = "foundation.source-iceberg-snapshots";
+/// The current tables the build read beside its inputs ([`current_pins`]), as [`pins_property`]
+/// writes them: a partial run reads its base side there (root ADR-0656 §7).
+pub(crate) const CURRENT_SNAPSHOTS_PROPERTY: &str = "foundation.current-snapshots";
 /// The producer's code version (`gold_code_version.PROPERTY`).
 pub(crate) const CODE_VERSION_PROPERTY: &str = "foundation.build-source-sha256";
 /// Where a lane's run gives its code version (root ADR-0653; `collect_lane.CODE_VERSION_ENV`).
@@ -90,6 +93,9 @@ pub(crate) struct Base {
     pub version_seq: i64,
     /// The input pins it records.
     pub pins: BTreeMap<String, i64>,
+    /// The current tables it read beside them ([`CURRENT_SNAPSHOTS_PROPERTY`]); none recorded
+    /// before root ADR-0656 §7 read them only.
+    pub currents: BTreeMap<String, i64>,
     /// Its code version.
     pub code_version: String,
     /// The served parcel edition it was built from, if it records one.
@@ -140,6 +146,9 @@ pub(crate) fn base(history: &[IcebergSnapshotSummary]) -> anyhow::Result<Option<
                 .parse()
                 .context("foundation.version-seq is not a number")?,
             pins: snapshot.source_snapshots(),
+            currents: summary
+                .get(CURRENT_SNAPSHOTS_PROPERTY)
+                .map_or_else(|| Ok(BTreeMap::new()), |text| parse_pins(text))?,
             code_version: required(CODE_VERSION_PROPERTY)?.clone(),
             served_edition: summary.get(SERVED_EDITION_PROPERTY).cloned(),
             current_records: required(CURRENT_RECORDS_PROPERTY)?.parse()?,
@@ -207,6 +216,15 @@ pub(crate) fn pins_property(pins: &BTreeMap<String, i64>) -> anyhow::Result<Stri
             .map(|(table, snapshot)| (table.clone(), snapshot.to_string()))
             .collect::<BTreeMap<_, _>>(),
     )?)
+}
+
+/// [`pins_property`]'s text read back.
+fn parse_pins(text: &str) -> anyhow::Result<BTreeMap<String, i64>> {
+    serde_json::from_str::<BTreeMap<String, String>>(text)
+        .with_context(|| format!("{text:?} is not a pins property"))?
+        .into_iter()
+        .map(|(table, snapshot)| Ok((table, snapshot.parse()?)))
+        .collect()
 }
 
 /// What one commit appends: the diff of `built` against the head's current rows.
@@ -1360,19 +1378,24 @@ pub(crate) async fn planned_inputs(
     })
 }
 
-/// The current tables a run reads beside its inputs (root ADR-0656): for each pinned input that
+/// The current tables a run reads beside its inputs (root ADR-0656 §7): for each pinned input that
 /// keeps one, the snapshot of its current table that holds the input's current rows at its pin
 /// (`IcebergRestCatalog::load_current_pin`), under the current table's name. They are no pins of
 /// the build (the current table's rows are its input's at that pin): the run's `NearbyPins` carry
-/// them, and an input without one is read by its rule over its history.
+/// them, and its commit records them apart ([`CURRENT_SNAPSHOTS_PROPERTY`]).
+///
+/// `Ok(Err(why))` when an input's current table stands at none: the run reads no history in its
+/// place (fail-closed, coordinator 2026-12-18) and is held (`gold_versions_support::held`) until the owner's approved
+/// national run builds it (§8).
 ///
 /// # Errors
 /// The catalog does not answer.
 pub(crate) async fn current_pins(
     catalog: &IcebergRestCatalog,
     pins: &BTreeMap<String, i64>,
-) -> anyhow::Result<BTreeMap<String, i64>> {
+) -> anyhow::Result<Result<BTreeMap<String, i64>, String>> {
     let mut currents = BTreeMap::new();
+    let mut unbuilt = Vec::new();
     for (input, pin) in pins {
         let Some(contract) =
             lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(input)
@@ -1386,12 +1409,14 @@ pub(crate) async fn current_pins(
             Some(snapshot) => {
                 currents.insert(current.table_name.to_string(), snapshot);
             }
-            None => println!(
-                "current-table-behind input={input} pin={pin}: its rule is read over its history"
-            ),
+            None => unbuilt.push(format!("{} (input {input} pin {pin})", current.table_name)),
         }
     }
-    Ok(currents)
+    if unbuilt.is_empty() {
+        Ok(Ok(currents))
+    } else {
+        Ok(Err(format!("current-table-unbuilt {}", unbuilt.join(", "))))
+    }
 }
 
 /// The inputs whose pin moved from `base`'s, and every input `base` does not pin.
@@ -1403,7 +1428,9 @@ pub(crate) fn moved(base: &Base, pins: &BTreeMap<String, i64>) -> BTreeSet<Strin
 }
 
 /// The `moved` inputs whose `base` pin their table no longer holds (`held`: the snapshots each
-/// input's metadata holds), with that pin.
+/// table's metadata holds), with that pin. An input that keeps a current table (`currents`: input to
+/// its current table's name) is read at the base through the current table the base read (root
+/// ADR-0656 §7), so it is lost too when the base records none or that table no longer holds it.
 ///
 /// A partial run reads each moved input again at its base pin, to find the keys it changes. A pin
 /// the table expired before the maintenance job kept it under the input tag cannot be read, so the
@@ -1413,13 +1440,21 @@ pub(crate) fn moved(base: &Base, pins: &BTreeMap<String, i64>) -> BTreeSet<Strin
 pub(crate) fn lost(
     base: &Base,
     moved: &BTreeSet<String>,
+    currents: &BTreeMap<String, String>,
     held: &BTreeMap<String, BTreeSet<i64>>,
 ) -> BTreeMap<String, i64> {
+    let holds =
+        |table: &str, snapshot: i64| held.get(table).is_some_and(|ids| ids.contains(&snapshot));
     moved
         .iter()
         .filter_map(|input| {
             let pin = *base.pins.get(input)?;
-            let kept = held.get(input).is_some_and(|ids| ids.contains(&pin));
+            let current_kept = currents.get(input).is_none_or(|current| {
+                base.currents
+                    .get(current)
+                    .is_some_and(|snapshot| holds(current.as_str(), *snapshot))
+            });
+            let kept = holds(input.as_str(), pin) && current_kept;
             (!kept).then(|| (input.clone(), pin))
         })
         .collect()
@@ -1434,17 +1469,30 @@ pub(crate) async fn lost_pins(
     base: &Base,
     moved: &BTreeSet<String>,
 ) -> anyhow::Result<BTreeMap<String, i64>> {
+    let currents: BTreeMap<String, String> = moved
+        .iter()
+        .filter_map(|input| {
+            let current =
+                lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(input)?
+                    .current_table()?;
+            Some((input.clone(), current.table_name.to_string()))
+        })
+        .collect();
     let mut held = BTreeMap::new();
-    for input in moved.iter().filter(|input| base.pins.contains_key(*input)) {
+    for table in moved
+        .iter()
+        .filter(|input| base.pins.contains_key(*input))
+        .chain(currents.values())
+    {
         let refs = catalog
             .load_snapshot_refs(
-                foundation_publisher_core::lakehouse_catalog::contract_table(input)?,
+                foundation_publisher_core::lakehouse_catalog::contract_table(table)?,
             )
             .await?
-            .with_context(|| format!("{input} does not exist"))?;
-        held.insert(input.clone(), refs.snapshot_ids.into_iter().collect());
+            .with_context(|| format!("{table} does not exist"))?;
+        held.insert(table.clone(), refs.snapshot_ids.into_iter().collect());
     }
-    Ok(lost(base, moved, &held))
+    Ok(lost(base, moved, &currents, &held))
 }
 
 #[cfg(test)]
