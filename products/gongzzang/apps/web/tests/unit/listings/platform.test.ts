@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { descriptionText, storedPhoto } from "@/lib/listings/platform";
+import { descriptionText } from "@/lib/listings/platform";
+import { storedPhoto } from "@/lib/media/photo-src";
 
 describe("descriptionText", () => {
   it("joins a ProseMirror document's text, block by block", () => {

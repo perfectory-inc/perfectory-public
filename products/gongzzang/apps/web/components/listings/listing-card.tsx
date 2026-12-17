@@ -4,7 +4,8 @@ import { useTranslations } from "next-intl";
 import { PhotoTile } from "@/components/media/photo-grid";
 import { parcelMediaStore } from "@/lib/api/public-auction";
 import { formatPriceKrw } from "@/lib/listings/format";
-import { descriptionText, type Listing, storedPhoto } from "@/lib/listings/platform";
+import { descriptionText, type Listing } from "@/lib/listings/platform";
+import { storedPhoto } from "@/lib/media/photo-src";
 
 /*
  * ListingCard uses the Gongzzang cream-card surface for scannable listing results: the platform's listing (root

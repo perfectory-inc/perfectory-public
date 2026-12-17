@@ -39,6 +39,15 @@ function root(store: PublicStore): string {
   return `${store.base.replace(/\/$/, "")}/${store.prefix.replace(/^\/|\/$/g, "")}`;
 }
 
+/**
+ * A listing photo's key (`<prefix>/display/sha256/<hex>.<ext>`, the shared media store the import writes
+ * to, root ADR-0634) as the stored file it names; `null` for a key of any other shape.
+ */
+export function storedPhoto(key: string): StoredFile | null {
+  const match = /\/display\/sha256\/([0-9a-f]{64})\.([a-z0-9]+)$/.exec(key);
+  return match ? { sha256: match[1] as string, media_format: match[2] as string } : null;
+}
+
 /** The URL of a stored file itself (a photo's original, a map, a PDF). */
 export function mediaFileSrc(store: MediaStore, file: StoredFile): string {
   if ("file" in store) return store.file(file);
