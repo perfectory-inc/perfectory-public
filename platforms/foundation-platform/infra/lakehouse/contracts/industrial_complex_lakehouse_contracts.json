@@ -10579,7 +10579,7 @@
       "current_rows_sql": null,
       "row_versions": {
         "kind": "events",
-        "canonical_reader": "vworld_parcel_number_change_history.official_links"
+        "canonical_reader": "legal_dong_pairing_stage.export_official_links"
       },
       "columns": [
         {
@@ -16097,7 +16097,7 @@
       "current_rows_sql": null,
       "row_versions": {
         "kind": "events",
-        "canonical_reader": "parcel_registry_frames.registry_through"
+        "canonical_reader": "parcel_registry_stage.snapshot_ids_through"
       },
       "columns": [
         {

@@ -12,6 +12,8 @@ from unittest.mock import patch
 
 SPARK_DIR = Path(__file__).resolve().parents[1]
 JOBS_DIR = SPARK_DIR / "jobs"
+# The folds ported from Spark jobs to Rust silver stages (root ADR-0490).
+STAGES_DIR = SPARK_DIR.parents[2] / "crates" / "publisher" / "foundation-publisher-silver" / "src"
 sys.path.insert(0, str(JOBS_DIR))
 
 from platform_contracts import (  # noqa: E402
@@ -230,6 +232,10 @@ def readers_bypassing_canonical_reader(jobs: Path, graph: dict, readers: dict[st
         source = path.read_text(encoding="utf-8")
         for table in sorted(named_tables(source, set(readers))):
             module = readers[table].split(".")[0]
+            if not (jobs / f"{module}.py").exists():
+                # The fold is a Rust silver stage's (STAGES_DIR): no Spark job can go through it.
+                found.append((path.name, table))
+                continue
             folds = {node.name for node in ast.parse((jobs / f"{module}.py").read_text(encoding="utf-8")).body
                      if isinstance(node, ast.FunctionDef) and not node.name.startswith("_")}
             writers = {Path(name).stem for name, written_table in written if written_table == table}
@@ -539,15 +545,20 @@ class RowVersionsTest(unittest.TestCase):
             with self.subTest(table=name):
                 row_versions(contract)
 
-    def test_a_canonical_reader_is_a_function_of_a_job_module(self) -> None:
+    def test_a_canonical_reader_is_a_function_of_a_job_or_stage_module(self) -> None:
         for name, contract in load_lakehouse_artifact()["contracts"].items():
             reader = row_versions(contract).get("canonical_reader")
             if reader is None:
                 continue
             with self.subTest(table=name):
                 module, function = reader.split(".")
-                tree = ast.parse((JOBS_DIR / f"{module}.py").read_text(encoding="utf-8"))
-                self.assertIn(function, {node.name for node in tree.body if isinstance(node, ast.FunctionDef)})
+                job = JOBS_DIR / f"{module}.py"
+                if job.exists():
+                    tree = ast.parse(job.read_text(encoding="utf-8"))
+                    self.assertIn(function, {node.name for node in tree.body if isinstance(node, ast.FunctionDef)})
+                else:
+                    stage = (STAGES_DIR / f"{module}.rs").read_text(encoding="utf-8")
+                    self.assertRegex(stage, rf"\bpub fn {function}\(")
 
     def test_a_contract_without_row_versions_or_naming_a_foreign_column_is_refused(self) -> None:
         contract = dict(load_lakehouse_contract("silver.registered_factory"))

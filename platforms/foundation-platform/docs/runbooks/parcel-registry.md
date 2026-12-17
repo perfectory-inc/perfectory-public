@@ -33,7 +33,7 @@ AWS 레인의 Dagster 실행 기록과 `/perfectory-platform/dagster` 로그에�
 ## 후보 판의 한 걸음 (root ADR-0490 §4a)
 
 등록부는 판마다 쌓는다. 행마다 `to_snapshot_id`(그 행을 등록한 판)가 있고, 읽는 쪽은 모두 "판 X 까지"로 접는다
-(`parcel_registry_frames.registry_through`; 표 계약의 `row_versions.canonical_reader` 라 다른 방식으로 접는 잡은 시험이 거부한다).
+(`parcel_registry_stage.snapshot_ids_through`; 표 계약의 `row_versions.canonical_reader` 라 다른 방식으로 접는 잡은 시험이 거부한다).
 
 - 매 실행 2b 단계가 판정 보고서(`/var/lib/foundation-platform/parcel-editions/readiness.json`)에서 후보 판을 읽는다
   (`vworld_parcel_editions.py candidate`: 서빙판보다 새로, source·silver 를 통과하고 rehearsal 만 남은 가장 새 판).

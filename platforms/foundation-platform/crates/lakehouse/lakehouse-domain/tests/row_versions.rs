@@ -210,7 +210,7 @@ fn a_load_of_the_parcel_number_history_that_appends_a_few_rows_hides_none_of_the
     assert!(matches!(
         HISTORY.row_versions,
         LakehouseRowVersions::Events {
-            canonical_reader: Some("vworld_parcel_number_change_history.official_links")
+            canonical_reader: Some("legal_dong_pairing_stage.export_official_links")
         }
     ));
 }

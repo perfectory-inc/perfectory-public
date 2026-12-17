@@ -190,7 +190,7 @@ pub fn export_changes(
 ///
 /// The distinct links of every row of the history not quarantined, of every date (root ADR-0150
 /// 2026-12-09 addendum: no floor):
-/// the fold of `vworld_parcel_number_change_history.official_links`, the table's one reader. The
+/// the table's one reader (its contract's `canonical_reader`). The
 /// table is events (root ADR-0318 §8): a load appends only the events it does not hold, so no
 /// file is the whole history and none is picked.
 ///

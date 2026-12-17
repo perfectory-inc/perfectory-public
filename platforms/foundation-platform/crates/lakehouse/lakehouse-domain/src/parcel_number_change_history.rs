@@ -108,7 +108,7 @@ pub const SILVER_PARCEL_NUMBER_CHANGE_HISTORY: LakehouseTableContract = Lakehous
     // 파일이 붙인 행은 그 달에 새로 생긴 몇 건뿐이다: "시도마다 가장 새 판"으로 읽으면 그 몇 건만 남는다
     // (2026-11-15 적재 뒤 7개 시도, 짝 맞추기 창의 연결 3,702 건 중 1,669 건이 가려졌다). 모든 행이 현재다.
     row_versions: LakehouseRowVersions::Events {
-        canonical_reader: Some("vworld_parcel_number_change_history.official_links"),
+        canonical_reader: Some("legal_dong_pairing_stage.export_official_links"),
     },
     columns: SILVER_PARCEL_NUMBER_CHANGE_HISTORY_COLUMNS,
     partition_spec: &[],
