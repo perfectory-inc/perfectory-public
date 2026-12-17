@@ -215,13 +215,13 @@ def presubmit(event: str, base: str, head: str, ref: str, root: Path = ROOT) -> 
 
 def scope_env(root: Path = ROOT) -> tuple[str, str, str]:
     """(event, base, head) of this run: CHANGE_SCOPE_EVENT, CHANGE_SCOPE_BASE and CHANGE_SCOPE_HEAD read through
-    `presubmit`. Every selector reads its comparison here."""
+    `presubmit`. Every selector reads its comparison here. A new branch's push names no `before` (all zeros): no base."""
     head = os.environ.get("CHANGE_SCOPE_HEAD", "")
     event, base = presubmit(
         os.environ.get("CHANGE_SCOPE_EVENT", ""), os.environ.get("CHANGE_SCOPE_BASE", ""), head,
         os.environ.get("GITHUB_REF", ""), root,
     )
-    return event, base, head
+    return event, "" if set(base) == {"0"} else base, head
 
 
 def git_changed_paths(root: Path, base: str, head: str) -> set[str] | None:
