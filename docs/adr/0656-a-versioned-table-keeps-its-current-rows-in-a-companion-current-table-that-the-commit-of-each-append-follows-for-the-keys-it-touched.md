@@ -21,6 +21,7 @@
 5. **계산 원천.** 다른 표에서 계산하는 현재 표(`COMPUTED_CURRENT_TABLES`: 표 계약·입력·배치 이름·결과 표)도 같은 길이다. 배치는 그 뜻을 가진 단계가 SQL 로 쓰고(첫째: `silver.legal_dong_code_current` = SSOT 항목 1 의 `code_current_compute`), 입력은 머리 스냅숏으로 고정(`{<입력>}`)하며 `{today}` 는 실행일 KST. 입력의 커밋과 입력을 쓰는 레인의 실행이 입력 머리나 날이 움직였을 때만(`foundation.computed-from`) 행을 통째로 바꾸고 같은 대조를 한다. 그래프에서 입력을 쓰는 레인이 이 표를 먹이므로 쓰기 권한은 생성기가 준다.
 6. **단계.** 그림자 → 전환. 그림자 동안(`silver.land_use_plan` 하나) 따라가기 실패는 경고였다. **전환(2026-12-17, W148):** 모든 `LatestPerKey` 표(142개)가 동반 표를 두고(목록은 계약에서 생성, 손으로 세우는 것 없음), 따라가기 실패는 실행의 오류다. 따라간 동반 표는 속성 `foundation.current-snapshot` 에 자기 스냅숏을 남긴다.
 7. **읽는 이.** 규칙은 현재 행 위에서 멱등이므로 읽는 이는 규칙을 그대로 부르고 *관계만* 바꾼다: 동반 표가 읽는 핀에 서 있으면(`IcebergRestCatalog::load_current_pin` — `current-of-snapshot` 이 핀과 같은 행, 사이가 합치기뿐) 동반 표의 `current-snapshot`, 아니면 이력 위의 규칙. Gold 빌드는 `Source::current`(동반 핀은 `NearbyPins` 로만 넘기고 빌드의 정체성 — pins·data_version·run_id — 에는 넣지 않는다), SQL 검사는 `lakehouse-query` 의 `{current}`(줄의 `filter` 가 버킷을 동반 표와 규칙 양쪽에 같게 건다). 옛 핀(비교의 바닥 쪽)은 이력 위의 규칙이다. 그래서 #2503(시군구 분할)·#2511(16 버킷)은 되돌림 길을 지키므로 남는다.
+8. **첫 빌드는 승인된 전국 실행에서만(2026-12-17, 스레드 4).** 한 번도 지어지지 않은 동반 표(`current-of-snapshot` 없음)의 첫 빌드는 부모 이력 전체를 읽는 전국 실행이다. 사장 결정(12-17: 전국 첫 채움은 비용 추정과 승인 뒤, 1월)에 따라 커밋 길은 그 표를 건너뛰고 `current-table-unbuilt` 한 줄만 남긴다(치명 아님, 읽는 이는 §7 대로 이력 위 규칙). 첫 빌드는 Dagster 의 승인 태그 `perfectory-platform/approved-national` 을 단 전국 실행(한 시도 태그 없음)에서만 돈다: 그 이유가 `FOUNDATION_PLATFORM_CURRENT_TABLE_FIRST_BUILD` 로 발행기에 간다(`definitions.first_build_environment`). 시간 창·표 목록 손 설정 없음. 계산 현재 표(§5)는 작아서 관문 밖이다.
 
 ## 결과
 

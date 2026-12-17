@@ -158,8 +158,9 @@ pub fn data_head(history: &[IcebergSnapshotSummary]) -> Option<&IcebergSnapshotS
         .or_else(|| history.last())
 }
 
-/// Whether snapshots `a` and `b` of `history` (a `main` lineage, newest first) hold the same rows:
-/// the same snapshot, or one an ancestor of the other with only compactions
+/// Whether snapshots `a` and `b` of `history` (a `main` lineage, newest first) hold the same rows.
+///
+/// They do when they are the same snapshot, or one an ancestor of the other with only compactions
 /// ([`COMPACTION_OPERATION`]) committed after it up to the other. A snapshot outside `history` holds
 /// no rows it can vouch for.
 #[must_use]

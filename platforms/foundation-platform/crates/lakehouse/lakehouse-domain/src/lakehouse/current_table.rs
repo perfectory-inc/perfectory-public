@@ -15,19 +15,22 @@ use crate::TableName;
 /// The companion role of a current table: `<table>__current`.
 pub const CURRENT_TABLE_SUFFIX: &str = "__current";
 
-/// The property of a current table that names the snapshot of its parent its rows stand at
-/// (root ADR-0656): the commit that follows the parent sets it, and a reader pins the current table
+/// The property of a current table that names the snapshot of its parent its rows stand at.
+///
+/// Root ADR-0656: the commit that follows the parent sets it, and a reader pins the current table
 /// only where it stands at the snapshot the reader pins the parent to.
 pub const CURRENT_OF_PROPERTY: &str = "foundation.current-of-snapshot";
 
-/// The property of a current table that names its own snapshot the follow left (root ADR-0656),
-/// set with [`CURRENT_OF_PROPERTY`] in one commit: a reader pins exactly that snapshot, so a
+/// The property of a current table that names its own snapshot the follow left.
+///
+/// Root ADR-0656: set with [`CURRENT_OF_PROPERTY`] in one commit: a reader pins exactly that snapshot, so a
 /// follow that has written its rows and not yet marked them is never read as the older parent's.
 pub const CURRENT_SNAPSHOT_PROPERTY: &str = "foundation.current-snapshot";
 
-/// The current tables kept: one per versioned table (every
-/// [`LakehouseRowVersions::LatestPerKey`](super::LakehouseRowVersions::LatestPerKey) contract), its
-/// parent's contract under the companion name. Generated from the contracts, never listed: a table
+/// The current tables kept: one per versioned table.
+///
+/// Every [`LakehouseRowVersions::LatestPerKey`](super::LakehouseRowVersions::LatestPerKey) contract
+/// keeps one, its parent's contract under the companion name. Generated from the contracts, never listed: a table
 /// that starts keeping versions per key keeps a current table from the same deploy.
 #[must_use]
 pub fn current_tables() -> &'static [LakehouseTableContract] {

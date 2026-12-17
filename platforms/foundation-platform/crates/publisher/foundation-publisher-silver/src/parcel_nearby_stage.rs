@@ -301,13 +301,13 @@ impl Source<'_> {
                 let name = current.table_name.as_str();
                 pins.0.get(name).map(|snapshot| (name, *snapshot))
             }) {
-                return Ok(crate::duckdb_parquet_stage::table_at_in(
+                return crate::duckdb_parquet_stage::table_at_in(
                     catalog,
                     name,
                     // The snapshot the current table's last follow left, resolved by this run a
                     // moment before (`IcebergRestCatalog::load_current_pin`).
                     lakehouse_infrastructure::SnapshotPin::head(snapshot),
-                )?);
+                );
             }
         }
         self.of(table)

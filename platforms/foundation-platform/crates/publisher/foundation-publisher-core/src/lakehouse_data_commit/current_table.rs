@@ -46,6 +46,12 @@ pub trait CurrentRows: Send + Sync {
     ) -> anyhow::Result<()>;
 }
 
+/// The owner's approval of a national run (Dagster's `perfectory-platform/approved-national` tag,
+/// passed as its reason): a current table never built is built only in a run that carries it (root
+/// ADR-0656 §8; owner 2026-12-17: national first fills wait for a cost estimate and approval).
+pub const FIRST_BUILD_ENV: &str =
+    foundation_shared_kernel::settings::names::CURRENT_TABLE_FIRST_BUILD;
+
 /// The property of a computed current table that names the input heads and the day its rows were
 /// computed from (root ADR-0656): a run with the same ones computes nothing.
 pub const COMPUTED_FROM_PROPERTY: &str = "foundation.computed-from";
@@ -178,9 +184,13 @@ impl LakehouseDataCommitter {
     }
 
     /// Brings `current` to `parent`'s snapshot `head` ([`CurrentRows::follow`]), then marks it with
-    /// `head` ([`CURRENT_OF_PROPERTY`]). Nothing when it stands at rows `head` holds unchanged; only
-    /// the keys of `appended` when it stands at `after`'s rows (the snapshot `head` was appended
-    /// on); every key otherwise. The reconciler makes the table from its contract.
+    /// `head` ([`CURRENT_OF_PROPERTY`]).
+    ///
+    /// Nothing when it stands at rows `head` holds unchanged; only the keys of `appended` when it
+    /// stands at `after`'s rows (the snapshot `head` was appended on); every key otherwise. A table
+    /// never built is built only in a run the owner approved ([`FIRST_BUILD_ENV`], root ADR-0656
+    /// §8): its first build reads the parent's whole history, a national run. The reconciler makes
+    /// the table from its contract.
     pub(super) async fn follow(
         &self,
         keeper: &dyn CurrentRows,
@@ -197,6 +207,16 @@ impl LakehouseDataCommitter {
             .properties()
             .get(CURRENT_OF_PROPERTY)
             .and_then(|value| value.parse::<i64>().ok());
+        if stands_at.is_none()
+            && foundation_shared_kernel::settings::one(FIRST_BUILD_ENV)?.is_none()
+        {
+            // Readers read the rule over the history until it is built (`load_current_pin`).
+            println!(
+                "current-table-unbuilt table={name} parent={} head={head} (a first build needs {FIRST_BUILD_ENV})",
+                parent.table_name
+            );
+            return Ok(());
+        }
         let history = self.load(parent.table_name).await?;
         let rows_of = |at: Option<i64>| {
             at.zip(stands_at)

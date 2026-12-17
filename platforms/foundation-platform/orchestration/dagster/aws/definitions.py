@@ -510,6 +510,19 @@ def data_version(instance, key, wrote, run_id):
 # alone never starts a national run; it waits for a cost estimate and approval): its reason, a tag of the run a person
 # starts. Without it such a run is held (held).
 APPROVED_TAG = "perfectory-platform/approved-national"
+# The same approval lets a run build a current table never built (root ADR-0656 §8): its first build reads the parent's
+# whole history, a national run. The publisher's committer reads it (lakehouse_data_commit::FIRST_BUILD_ENV).
+FIRST_BUILD_ENV = collect_lane.env_name("CURRENT_TABLE_FIRST_BUILD")
+
+
+def first_build_environment(tags):
+    """The approval's reason as FIRST_BUILD_ENV for a national run that carries APPROVED_TAG; nothing for a run of one
+    시도 (collect_lane.SIDO_TAG), which builds no national table, or one without the approval."""
+    reason = (tags.get(APPROVED_TAG) or "").strip()
+    one_sido = (tags.get(collect_lane.SIDO_TAG) or "").strip()
+    return {FIRST_BUILD_ENV: reason} if reason and not one_sido else {}
+
+
 # A load's run that held instead of running its command (held): its outcome.
 HELD = "held"
 
@@ -811,6 +824,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             # line (collect_lane.engine_log_environment).
             extra = {**task_lane.plan_environment(lane, context.run.tags),
                      **collect_lane.attended_environment(lane, context.run.tags),
+                     **first_build_environment(context.run.tags),
                      **collect_lane.derivation_environment(lane, versions),
                      **collect_lane.engine_log_environment(),
                      **selected_tables_environment(lane, keys, context.selected_asset_keys),
