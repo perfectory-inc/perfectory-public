@@ -37,6 +37,12 @@ export const listingMarkerExactZoom = openapi.components.schemas.ListingMarkerEx
 export const listingTitleSchema = openapi.components.schemas.ListingTitle;
 export const listingDescriptionSchema = openapi.components.schemas.ListingDescription;
 
+/** Which amounts each transaction type takes (`true` = required, `false` = must be empty), from the domain's rule (SSOT item 33). */
+export const transactionTypeRequiredAmounts: Record<
+  TransactionType,
+  { deposit_krw: boolean; monthly_rent_krw: boolean }
+> = openapi.components.schemas.TransactionType["x-required-amounts"];
+
 /** The generated value list a schema `$ref` names (`#/components/schemas/ListingType` → `listingTypeValues`). */
 export function valueListOf(reference: string): readonly string[] | undefined {
   const name = reference.split("/").pop() ?? "";

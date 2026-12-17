@@ -1,7 +1,8 @@
 const TRILLION = 1_000_000_000_000n;
 const HUNDRED_MILLION = 100_000_000n;
 const TEN_THOUSAND = 10_000n;
-const PYEONG_PER_M2 = 0.3025; // 1 평 = 3.305 m² → 1 m² ≈ 0.3025 평
+// 1평 = 400/121 ㎡ (3.305785…), 그 역수. 근삿값을 따로 적지 않는다 (SSOT 33).
+const PYEONG_PER_M2 = 121 / 400;
 
 // 한국 도메인 단위 표기 SSOT (한국 시장 한정 표준 — 영어 locale 추가 시 별도
 // formatter 또는 locale switch 필요). 사용자 노출 단위는 본 const 외 다른 곳

@@ -61,7 +61,8 @@ export function formatBytes(bytes: number): string {
 
 /** Square meters, with the 평 figure people in this trade think in. */
 export function formatArea(squareMeters: number): string {
-  const pyeong = Math.round(squareMeters / 3.305785);
+  // 1평 = 400/121 ㎡ (3.305785…), the legal definition; no rounded copy (SSOT 33).
+  const pyeong = Math.round((squareMeters * 121) / 400);
   return `${squareMeters.toLocaleString("ko-KR")}㎡ (${pyeong.toLocaleString("ko-KR")}평)`;
 }
 

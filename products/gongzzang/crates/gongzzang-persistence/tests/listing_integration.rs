@@ -515,6 +515,49 @@ async fn db_check_constraints_match_shared_kernel_enums() {
     }
 }
 
+/// SSOT 33: the amount CHECK accepts exactly what `TransactionType::requires_*` says. The applied
+/// CHECK expression is evaluated against each case, so a migration that drifts fails here.
+#[tokio::test]
+async fn db_amount_check_matches_transaction_type_rule() {
+    let pool = setup_test_pool().await;
+    let definition: String = sqlx::query_scalar(
+        "select pg_get_constraintdef(oid) from pg_constraint \
+         where conname = 'listing_transaction_fields_chk'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let expression = definition
+        .strip_prefix("CHECK ")
+        .expect("a CHECK constraint");
+    let query = format!(
+        "select {expression} from (select $1::varchar as transaction_type, \
+         $2::bigint as deposit_krw, $3::bigint as monthly_rent_krw) as listing"
+    );
+    for kind in TransactionType::ALL {
+        for (deposit, rent) in [
+            (None, None),
+            (Some(1_i64), None),
+            (None, Some(1_i64)),
+            (Some(1), Some(1)),
+        ] {
+            let accepted: bool = sqlx::query_scalar(&query)
+                .bind(kind.as_str())
+                .bind(deposit)
+                .bind(rent)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            let expected = deposit.is_some() == kind.requires_deposit()
+                && rent.is_some() == kind.requires_monthly_rent();
+            assert_eq!(
+                accepted, expected,
+                "{kind} deposit={deposit:?} monthly_rent={rent:?}"
+            );
+        }
+    }
+}
+
 /// Root ADR-0223: a parcel copy on a listing names the Foundation contract and snapshot it
 /// came from, and the database refuses a copy that does not.
 #[tokio::test]

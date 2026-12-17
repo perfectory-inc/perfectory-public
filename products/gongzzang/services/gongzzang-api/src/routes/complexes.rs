@@ -168,7 +168,7 @@ pub struct ComplexCatalogRecord {
     pub official_complex_code: String,
     /// 산업단지명.
     pub name: String,
-    /// 단지 종류 wire 값 (`national` / `general` / `agricultural` / `urban_high_tech`).
+    /// 단지 종류 wire 값. 값 목록은 Catalog 계약의 `IndustrialComplexKindValue` 가 정본이에요.
     pub kind: String,
     /// 조성 단계 wire 값. `unknown` 은 "원천이 이 계약이 모르는 값을 적었다", 부재는 "원천이
     /// 아무것도 적지 않았다" — 서로 다른 답이에요.
@@ -189,7 +189,7 @@ pub struct ComplexCatalogRecord {
     pub completion_date: Option<String>,
     /// 조성진행률. 정확한 십진 문자열이고 `"0.00"` 은 실제 답이에요 (착공 전).
     pub development_progress_percent: Option<String>,
-    /// 분양 상태 wire 값 (`planned` / `in_progress` / `completed`).
+    /// 분양 상태 wire 값. 값 목록은 Catalog 계약의 `IndustrialComplexLotSalesStatusValue` 가 정본이에요.
     pub lot_sales_status: Option<String>,
     /// 사업기간 원문.
     pub business_period_raw: Option<String>,

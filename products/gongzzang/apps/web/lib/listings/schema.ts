@@ -4,14 +4,8 @@
  * Server-side 도메인이 SSOT. 본 schema 는 form UX assist (즉각 피드백) — 통과해도
  * server 가 거부할 수 있음 (도메인 invariant 우선). 차이 발견 시 backend 가 진실.
  *
- * Cross-field invariant `V003_01`:
- * - sale: deposit/monthly_rent 모두 null
- * - jeonse: deposit Some, monthly_rent null
- * - monthly_rent: deposit + monthly_rent 모두 Some
- *
- * 도메인 backend `crates/listing-domain/src/entity.rs` 의
- * `try_new_draft` / `update_editable_fields` 와 동기화 필요. 값 목록은
- * `@gongzzang/api-types` 가 Rust `OpenAPI` 에서 생성해요.
+ * 값 목록, 길이 제한, 거래 유형별 금액 규칙(`V003_01`)은 `@gongzzang/api-types` 가
+ * Rust `OpenAPI` 에서 생성해요.
  */
 
 import {
@@ -19,6 +13,7 @@ import {
   listingDescriptionSchema,
   listingTitleSchema,
   listingTypeValues,
+  transactionTypeRequiredAmounts,
   transactionTypeValues,
 } from "@gongzzang/api-types";
 import { z } from "zod";
@@ -59,59 +54,23 @@ const baseListingFields = z.object({
 });
 
 /**
- * Cross-field invariant — 거래 유형 별 deposit/monthly_rent 필요 여부.
- * domain `crates/shared-kernel/src/transaction_type.rs` 와 동기.
+ * Cross-field invariant — 거래 유형 별 deposit/monthly_rent 필요 여부. 규칙은 도메인
+ * `TransactionType::requires_*` 가 정본이고 OpenAPI 로 받아요 (SSOT 33).
  */
 function refineTransactionFields(
   data: z.infer<typeof baseListingFields>,
   ctx: z.RefinementCtx,
 ): void {
-  const { transaction_type, deposit_krw, monthly_rent_krw } = data;
-  if (transaction_type === "sale") {
-    if (deposit_krw !== null) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["deposit_krw"],
-        message: "listingForm.errors.saleDepositForbidden",
-      });
-    }
-    if (monthly_rent_krw !== null) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["monthly_rent_krw"],
-        message: "listingForm.errors.saleMonthlyRentForbidden",
-      });
-    }
-  } else if (transaction_type === "jeonse") {
-    if (deposit_krw === null) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["deposit_krw"],
-        message: "listingForm.errors.jeonseDepositRequired",
-      });
-    }
-    if (monthly_rent_krw !== null) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["monthly_rent_krw"],
-        message: "listingForm.errors.jeonseMonthlyRentForbidden",
-      });
-    }
-  } else if (transaction_type === "monthly_rent") {
-    if (deposit_krw === null) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["deposit_krw"],
-        message: "listingForm.errors.monthlyRentDepositRequired",
-      });
-    }
-    if (monthly_rent_krw === null) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["monthly_rent_krw"],
-        message: "listingForm.errors.monthlyRentMonthlyRequired",
-      });
-    }
+  const required = transactionTypeRequiredAmounts[data.transaction_type];
+  for (const field of ["deposit_krw", "monthly_rent_krw"] as const) {
+    if ((data[field] !== null) === required[field]) continue;
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [field],
+      message: required[field]
+        ? "listingForm.errors.amountRequired"
+        : "listingForm.errors.amountForbidden",
+    });
   }
 }
 

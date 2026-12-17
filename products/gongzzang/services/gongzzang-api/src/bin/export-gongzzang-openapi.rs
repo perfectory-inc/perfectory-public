@@ -105,6 +105,21 @@ fn document() -> Result<serde_json::Value, Box<dyn std::error::Error>> {
             "maxLength": Description::MAX_CHARS,
         }),
     );
+    // SSOT 33: the amounts each transaction type takes; the form checks the domain's rule, not a copy.
+    let amounts: serde_json::Map<String, serde_json::Value> = TransactionType::ALL
+        .into_iter()
+        .map(|kind| {
+            let required = serde_json::json!({
+                "deposit_krw": kind.requires_deposit(),
+                "monthly_rent_krw": kind.requires_monthly_rent(),
+            });
+            (kind.as_str().to_owned(), required)
+        })
+        .collect();
+    schemas
+        .get_mut("TransactionType")
+        .ok_or("the derived document has no TransactionType schema")?["x-required-amounts"] =
+        serde_json::Value::Object(amounts);
     Ok(document)
 }
 

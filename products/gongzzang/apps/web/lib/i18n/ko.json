@@ -81,12 +81,8 @@
       "titleRequired": "제목을 입력해 주세요",
       "titleMax": "제목은 {titleMax}자 이하여야 해요",
       "descriptionMax": "설명은 {descriptionMax}자 이하여야 해요",
-      "saleDepositForbidden": "매매 거래는 보증금이 없어야 해요",
-      "saleMonthlyRentForbidden": "매매 거래는 월세가 없어야 해요",
-      "jeonseDepositRequired": "전세는 보증금이 필요해요",
-      "jeonseMonthlyRentForbidden": "전세는 월세가 없어야 해요",
-      "monthlyRentDepositRequired": "월세는 보증금이 필요해요",
-      "monthlyRentMonthlyRequired": "월세는 월세 금액이 필요해요"
+      "amountRequired": "이 거래 유형은 이 금액이 필요해요",
+      "amountForbidden": "이 거래 유형은 이 금액이 없어야 해요"
     },
     "labels": {
       "pnu": "PNU (필지 번호, 19자리)",
