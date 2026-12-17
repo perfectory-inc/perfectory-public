@@ -83,8 +83,7 @@ fn an_empty_table_replays_every_release_and_a_held_one_takes_only_the_later_ones
         releases
             .iter()
             .filter(|release| {
-                decide_run(Lane::named("building-register-titles"), release, ingested)
-                    == Decision::ExportAndLoad
+                decide_run(Lane::Titles, release, ingested) == Decision::ExportAndLoad
             })
             .map(Release::vintage)
             .collect::<Vec<_>>()
@@ -94,15 +93,13 @@ fn an_empty_table_replays_every_release_and_a_held_one_takes_only_the_later_ones
         vintages,
         "an empty table replays all, in order"
     );
-    let held =
-        BTreeSet::from([releases[0].run_identity(Lane::named("building-register-titles").id())]);
+    let held = BTreeSet::from([releases[0].run_identity(Lane::Titles.id())]);
     assert_eq!(
         loads(&held),
         ["209907", "209908"],
         "a table holding 209906 takes the later ones"
     );
-    let newest =
-        BTreeSet::from([releases[2].run_identity(Lane::named("building-register-titles").id())]);
+    let newest = BTreeSet::from([releases[2].run_identity(Lane::Titles.id())]);
     assert!(
         loads(&newest).is_empty(),
         "nothing older than the newest held is loaded"
@@ -239,7 +236,7 @@ fn every_object_of_an_object_lane_is_a_release_in_publication_order() -> anyhow:
 
 #[test]
 fn an_object_lane_compares_only_the_buckets_its_release_holds() -> anyhow::Result<()> {
-    let contract = Lane::named("building-energy-monthly-electricity").contract()?;
+    let contract = Lane::EnergyElectricity.contract()?;
     assert!(contract.releases_each_object && contract.compare_release_buckets_only);
     assert_eq!(contract.compare_bucket_prefix_length, 6);
     // Without the release scope every month the object lacks would read as removed.
@@ -249,16 +246,8 @@ fn an_object_lane_compares_only_the_buckets_its_release_holds() -> anyhow::Resul
         unscoped,
         crate::building_energy_monthly_silver_export::ELECTRICITY_CONTRACT_JSON
     );
-    assert!(LaneContract::parse(
-        Lane::named("building-energy-monthly-electricity"),
-        &unscoped
-    )
-    .is_err());
-    assert!(
-        !Lane::named("building-register-master")
-            .contract()?
-            .releases_each_object
-    );
+    assert!(LaneContract::parse(Lane::EnergyElectricity, &unscoped).is_err());
+    assert!(!Lane::RegisterMaster.contract()?.releases_each_object);
     Ok(())
 }
 
@@ -300,7 +289,7 @@ fn a_file_outside_its_ledger_month_or_source_is_refused() -> anyhow::Result<()> 
 fn the_run_identity_names_the_lane_month_and_exact_bytes() -> anyhow::Result<()> {
     let title = roles(&[("title", TITLE)]);
     let release = release::select(&title, &[object(TITLE, "20990720", None)?])?;
-    let identity = release.run_identity(Lane::named("building-register-titles").id());
+    let identity = release.run_identity(Lane::Titles.id());
     assert!(identity.starts_with("silver-refresh-building-register-titles-209907-"));
     assert!(
         !identity.contains([',', '@']),
@@ -308,24 +297,23 @@ fn the_run_identity_names_the_lane_month_and_exact_bytes() -> anyhow::Result<()>
     );
     assert_eq!(
         identity,
-        release.run_identity(Lane::named("building-register-titles").id()),
+        release.run_identity(Lane::Titles.id()),
         "a re-run is the same load"
     );
     assert_eq!(
-        release::run_identity_month(Lane::named("building-register-titles").id(), &identity)
-            .as_deref(),
+        release::run_identity_month(Lane::Titles.id(), &identity).as_deref(),
         Some("209907")
     );
     let mut recollected = object(TITLE, "20990720", None)?;
     recollected.checksum_sha256 = "b".repeat(64);
     let other = release::select(&title, &[recollected])?;
     assert_ne!(
-        other.run_identity(Lane::named("building-register-titles").id()),
+        other.run_identity(Lane::Titles.id()),
         identity,
         "other bytes are another release"
     );
     assert_eq!(
-        release::run_identity_month(Lane::named("building-register-units").id(), &identity),
+        release::run_identity_month(Lane::Units.id(), &identity),
         None
     );
     Ok(())
@@ -348,7 +336,6 @@ fn every_lane_is_one_the_duckdb_release_path_takes() -> anyhow::Result<()> {
 
 #[test]
 fn every_lane_parses_by_its_instance_name_and_its_contract_is_valid() -> anyhow::Result<()> {
-    assert_eq!(super::lane::hand_lane_error(), None);
     for lane in Lane::all() {
         assert_eq!(Lane::parse(lane.id())?, lane);
         let contract = lane.contract()?;
@@ -417,10 +404,10 @@ fn a_family_lane_line_is_not_the_run_outcome() {
 
 #[test]
 fn the_lane_contracts_say_how_each_lane_runs() -> anyhow::Result<()> {
-    let units = Lane::named("building-register-units").contract()?;
+    let units = Lane::Units.contract()?;
     assert_eq!(units.kind, ExportKind::Unit);
     assert_eq!(units.roles, unit_roles());
-    let price = Lane::named("building-register-apartment-price").contract()?;
+    let price = Lane::ApartmentPrice.contract()?;
     assert!(!price.kind.loads_as_one_run());
     // Root ADR-0317 §5.3: the prices compare by unit and reference date into their table, which has
     // the versions shape under the entity's name (root ADR-0626 rule 7).
@@ -448,17 +435,17 @@ fn a_contract_that_would_misload_its_lane_is_refused() -> anyhow::Result<()> {
     let refused: Vec<(Lane, Box<dyn FnOnce(&mut serde_json::Value)>)> = vec![
         // another lane's table
         (
-            Lane::named("building-register-titles"),
+            Lane::Titles,
             Box::new(|v| v["silver_refresh"]["table"] = "silver.building_register_unit".into()),
         ),
         // a role the export does not read
         (
-            Lane::named("building-register-titles"),
+            Lane::Titles,
             Box::new(|v| v["silver_refresh"]["roles"] = serde_json::json!({"unit": TITLE})),
         ),
         // the write mode and input batches the lanes named until every lane compared (2026-12)
         (
-            Lane::named("building-register-titles"),
+            Lane::Titles,
             Box::new(|v| {
                 v["silver_refresh"]["load"] =
                     serde_json::json!({"write_mode": "overwrite", "input_file_batch_size": 0});
@@ -466,7 +453,7 @@ fn a_contract_that_would_misload_its_lane_is_refused() -> anyhow::Result<()> {
         ),
         // the Spark block the lanes carried before their load left Spark (root ADR-0599)
         (
-            Lane::named("building-register-titles"),
+            Lane::Titles,
             Box::new(|v| {
                 v["silver_refresh"]["spark"] =
                     serde_json::json!({"master": "local[8,8]", "driver_memory": "16g"});
@@ -474,7 +461,7 @@ fn a_contract_that_would_misload_its_lane_is_refused() -> anyhow::Result<()> {
         ),
         // a measured Spark step no run reads any more
         (
-            Lane::named("building-register-apartment-price"),
+            Lane::ApartmentPrice,
             Box::new(|v| {
                 v["silver_refresh"]["run_budget"] =
                     serde_json::json!({"step_seconds_max": 2774, "measured": "2026-10-20"});
@@ -482,7 +469,7 @@ fn a_contract_that_would_misload_its_lane_is_refused() -> anyhow::Result<()> {
         ),
         // an export the refresh cannot run
         (
-            Lane::named("building-register-titles"),
+            Lane::Titles,
             Box::new(|v| {
                 v["silver_refresh"]["export"] =
                     "export-building-register-floor-silver-handoff".into()
@@ -490,20 +477,20 @@ fn a_contract_that_would_misload_its_lane_is_refused() -> anyhow::Result<()> {
         ),
         // a hand-picked release back in the contract, in the block or beside it
         (
-            Lane::named("building-register-titles"),
+            Lane::Titles,
             Box::new(|v| v["silver_refresh"]["selected_vintage"] = "209907".into()),
         ),
         (
-            Lane::named("building-register-titles"),
+            Lane::Titles,
             Box::new(|v| v["selected_vintage"] = "209907".into()),
         ),
         (
-            Lane::named("building-register-apartment-price"),
+            Lane::ApartmentPrice,
             Box::new(|v| v["objects"] = serde_json::json!([])),
         ),
         // a part lane without its handoff prefix
         (
-            Lane::named("building-register-apartment-price"),
+            Lane::ApartmentPrice,
             Box::new(|v| v["handoff_prefix"] = serde_json::Value::Null),
         ),
     ];
@@ -512,10 +499,7 @@ fn a_contract_that_would_misload_its_lane_is_refused() -> anyhow::Result<()> {
         assert!(LaneContract::parse(lane, &text).is_err(), "accepted {text}");
     }
     // The unedited contracts parse, so each refusal above is its planted break.
-    for lane in [
-        Lane::named("building-register-titles"),
-        Lane::named("building-register-apartment-price"),
-    ] {
+    for lane in [Lane::Titles, Lane::ApartmentPrice] {
         LaneContract::parse(lane, &planted(lane, |_| {})?)?;
     }
     Ok(())
@@ -570,15 +554,15 @@ fn title_release(day: &str) -> anyhow::Result<Release> {
 #[test]
 fn a_release_the_table_already_records_is_unchanged() -> anyhow::Result<()> {
     let release = title_release("20990720")?;
-    let identity = release.run_identity(Lane::named("building-register-titles").id());
+    let identity = release.run_identity(Lane::Titles.id());
     let ingested: BTreeSet<String> =
         [identity.clone(), "remote-manual-load-20990101".to_owned()].into();
     assert_eq!(
-        decide_run(Lane::named("building-register-titles"), &release, &ingested),
+        decide_run(Lane::Titles, &release, &ingested),
         Decision::Unchanged("already_loaded")
     );
     assert_eq!(
-        outcome_line(Lane::named("building-register-titles"), &release.vintage(), &Decision::Unchanged("already_loaded"), &identity, None),
+        outcome_line(Lane::Titles, &release.vintage(), &Decision::Unchanged("already_loaded"), &identity, None),
         format!("silver-refresh-outcome lane=building-register-titles outcome=unchanged reason=already_loaded release=209907 identity={identity} rows=0")
     );
     Ok(())
@@ -588,17 +572,15 @@ fn a_release_the_table_already_records_is_unchanged() -> anyhow::Result<()> {
 fn a_newer_release_in_the_table_is_never_replaced_by_an_older_one() -> anyhow::Result<()> {
     let newer = title_release("20990820")?;
     let older = title_release("20990720")?;
-    let ingested: BTreeSet<String> =
-        [newer.run_identity(Lane::named("building-register-titles").id())].into();
+    let ingested: BTreeSet<String> = [newer.run_identity(Lane::Titles.id())].into();
     assert_eq!(
-        decide_run(Lane::named("building-register-titles"), &older, &ingested),
+        decide_run(Lane::Titles, &older, &ingested),
         Decision::Unchanged("newer_release_loaded")
     );
     // Another lane's identity is not this lane's release.
-    let other: BTreeSet<String> =
-        [newer.run_identity(Lane::named("building-register-units").id())].into();
+    let other: BTreeSet<String> = [newer.run_identity(Lane::Units.id())].into();
     assert_eq!(
-        decide_run(Lane::named("building-register-titles"), &older, &other),
+        decide_run(Lane::Titles, &older, &other),
         Decision::ExportAndLoad
     );
     Ok(())
@@ -608,23 +590,16 @@ fn a_newer_release_in_the_table_is_never_replaced_by_an_older_one() -> anyhow::R
 fn a_release_the_table_lacks_is_exported_and_loaded() -> anyhow::Result<()> {
     let older = title_release("20990620")?;
     let release = title_release("20990720")?;
-    let ingested: BTreeSet<String> =
-        [older.run_identity(Lane::named("building-register-titles").id())].into();
-    let decision = decide_run(Lane::named("building-register-titles"), &release, &ingested);
+    let ingested: BTreeSet<String> = [older.run_identity(Lane::Titles.id())].into();
+    let decision = decide_run(Lane::Titles, &release, &ingested);
     assert_eq!(decision, Decision::ExportAndLoad);
-    let line = outcome_line(
-        Lane::named("building-register-titles"),
-        &release.vintage(),
-        &decision,
-        "x",
-        Some(7),
-    );
+    let line = outcome_line(Lane::Titles, &release.vintage(), &decision, "x", Some(7));
     assert!(line.starts_with("silver-refresh-outcome "));
     assert!(line
         .contains(" outcome=changed reason=exported_and_loaded release=209907 identity=x rows=7"));
     // A plan's line is never read as a run's: another prefix, and no `changed`.
     let plan = as_plan(&outcome_line(
-        Lane::named("building-register-titles"),
+        Lane::Titles,
         &release.vintage(),
         &decision,
         "x",
@@ -756,7 +731,7 @@ fn env_map(env: Vec<(String, String)>) -> BTreeMap<String, String> {
 
 #[test]
 fn the_unit_export_reads_exactly_the_release_the_ledger_picked() -> anyhow::Result<()> {
-    let contract = Lane::named("building-register-units").contract()?;
+    let contract = Lane::Units.contract()?;
     let release = release::select(
         &unit_roles(),
         &[
@@ -789,7 +764,7 @@ fn the_unit_export_reads_exactly_the_release_the_ledger_picked() -> anyhow::Resu
 #[test]
 fn the_floor_export_reads_the_floor_and_title_the_ledger_picked() -> anyhow::Result<()> {
     const FLOOR: &str = "hubgokr__building_register_floor_overview";
-    let contract = Lane::named("building-register-floor").contract()?;
+    let contract = Lane::Floors.contract()?;
     assert_eq!(contract.kind, ExportKind::Floor);
     assert!(contract.kind.loads_as_one_run());
     assert_eq!(contract.table, "silver.building_register_floor");
@@ -828,7 +803,7 @@ fn the_floor_export_reads_the_floor_and_title_the_ledger_picked() -> anyhow::Res
 /// no step of theirs is the 7,246s one-run load of 2026-10-20.
 #[test]
 fn the_unit_areas_load_part_by_part() -> anyhow::Result<()> {
-    let contract = Lane::named("building-register-unit-areas").contract()?;
+    let contract = Lane::UnitAreas.contract()?;
     assert_eq!(contract.kind, ExportKind::UnitArea);
     assert!(!contract.kind.loads_as_one_run());
     assert_eq!(
@@ -893,9 +868,9 @@ fn a_unit_area_contract_that_loads_the_release_whole_is_refused() -> anyhow::Res
         }),
     ];
     for edit in refused {
-        let text = planted(Lane::named("building-register-unit-areas"), edit)?;
+        let text = planted(Lane::UnitAreas, edit)?;
         assert!(
-            LaneContract::parse(Lane::named("building-register-unit-areas"), &text).is_err(),
+            LaneContract::parse(Lane::UnitAreas, &text).is_err(),
             "accepted {text}"
         );
     }
@@ -904,7 +879,7 @@ fn a_unit_area_contract_that_loads_the_release_whole_is_refused() -> anyhow::Res
 
 #[test]
 fn the_hub_export_gets_the_ledger_size_and_the_contract_prefix() -> anyhow::Result<()> {
-    let contract = Lane::named("building-register-apartment-price").contract()?;
+    let contract = Lane::ApartmentPrice.contract()?;
     let release = price_release("20990720")?;
     let env = env_map(execute::export_environment(
         &contract,

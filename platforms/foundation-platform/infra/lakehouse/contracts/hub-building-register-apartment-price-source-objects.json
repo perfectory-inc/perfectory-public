@@ -31,7 +31,6 @@
   "max_row_bytes": 1048576,
   "silver_refresh": {
     "$comment": "AWS 레인 silver_refresh_building_register_apartment_price 의 실행 값(root ADR-0169 §3). 판은 장부가 정한다. 원천은 판마다 전국 전체 이력을 다시 내므로, compare 가 표의 현재 행과 (mgmt_key, base_date) 마다 비교해 새 키·바뀐 키의 행과 사라진 키의 삭제 표시만 한 커밋으로 쌓는다(root ADR-0317 §2·§5.3, ADR-0275). 판마다 바뀌는 vintage·적재 열은 content_columns 에 넣지 않는다(ADR-0317 §4). Lakekeeper 에서 이 표는 버전 표의 모양을 그 이름으로 가진다(root ADR-0626 규칙 7: 이름에 versions 를 쓰지 않는다).",
-    "lane": "building-register-apartment-price",
     "table": "silver.building_register_apartment_price",
     "roles": {"source": "hubgokr__building_register_apartment_price"},
     "export": "export-building-register-apartment-price-silver-handoff",

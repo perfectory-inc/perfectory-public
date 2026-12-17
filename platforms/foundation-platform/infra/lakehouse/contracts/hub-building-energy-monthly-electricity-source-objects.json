@@ -61,7 +61,6 @@
   "max_row_bytes": 1048576,
   "silver_refresh": {
     "$comment": "AWS 레인 silver_refresh_building_energy_monthly_electricity 의 실행 값(root ADR-0169 §3, ADR-0396). 객체 하나가 판 하나다(release_unit object). 부분은 판의 load branch 에 쌓고, compare 가 그 판이 가진 사용 월 묶음(키 앞 여섯 자리)만 main 의 현재 행과 지번마다 비교해 바뀐 지번의 행과 그 달에서 사라진 지번의 삭제 표시만 changes branch 에 커밋하고(bucket_scope release: 다른 달은 읽지도 지우지도 않는다), 다 되면 main 으로 한 번에 발행한다(ADR-0318).",
-    "lane": "building-energy-monthly-electricity",
     "table": "silver.building_energy_monthly_electricity",
     "roles": {
       "source": "hubgokr__building_energy_monthly_electricity"

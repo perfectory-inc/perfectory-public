@@ -41,7 +41,6 @@
   "max_row_bytes": 1048576,
   "silver_refresh": {
     "$comment": "AWS 레인 silver_refresh_building_permit_basis_outline 의 실행 값(root ADR-0169 §3, ADR-0356). 판은 장부가 정한다. 부분은 판의 load branch 에 쌓고 main 에 발행하지 않는다. compare 가 main 의 현재 행과 mgmt_key 마다 비교해 바뀐 허가의 행과 사라진 허가의 삭제 표시만 changes branch 에 키 앞 두 자리 묶음마다 커밋하고(실측 세 묶음: 10·11·12), 다 되면 main 으로 한 번에 발행한다(ADR-0318). 판마다 바뀌는 vintage·적재 열은 content_columns 에 넣지 않는다.",
-    "lane": "building-permit-basis-outline",
     "table": "silver.building_permit_basis_outline",
     "roles": {
       "source": "hubgokr__building_permit_basis_outline"

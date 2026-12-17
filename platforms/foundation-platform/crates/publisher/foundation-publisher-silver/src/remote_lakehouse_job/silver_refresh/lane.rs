@@ -1,8 +1,8 @@
 //! The lanes a Silver refresh knows, and what each lane's contract says about running it.
 //!
-//! The list of lanes is the hand lanes' contract files and the HUB family files: a hand lane is a
-//! contract named in `HAND_FILES` (its export's environment is code); a family lane is an entry of
-//! a family file, with nothing in code (root ADR-0551). Everything else a lane runs with (its Silver table, the Bronze sources that make one release, the export
+//! The list of lanes is this enum and the HUB family files: a hand lane needs its export's
+//! environment, which is code; a family lane is an entry of a family file, with nothing in code
+//! (root ADR-0551). Everything else a lane runs with (its Silver table, the Bronze sources that make one release, the export
 //! command, the columns its compare reads) is the `silver_refresh` block of the lane's source
 //! contract, compiled in from the same release (root ADR-0169 §2–3). A VWorld land lane's block
 //! also holds the rule that reads its region and vintage from a ZIP member name and how many
@@ -14,160 +14,53 @@ use serde::Deserialize;
 
 use super::land::{Completeness, LandRule};
 
-/// The hand lanes' source contracts, by name. A lane is its contract: its id is the contract's
-/// `silver_refresh.lane` and its table the contract's `silver_refresh.table`; nothing in code names
-/// either. A new hand lane is a line here (its export's environment is code).
-const HAND_FILES: &[(&str, &str)] = &[
-    (
-        "hub-building-register-title-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/hub-building-register-title-source-objects.json"),
-    ),
-    (
-        "hub-building-register-unit-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/hub-building-register-unit-source-objects.json"),
-    ),
-    (
-        "hub-building-register-unit-area-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/hub-building-register-unit-area-source-objects.json"),
-    ),
-    (
-        "hub-building-register-floor-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/hub-building-register-floor-source-objects.json"),
-    ),
-    (
-        "hub-building-register-apartment-price-source-objects.json",
-        crate::building_register_apartment_price_silver_export::CONTRACT_JSON,
-    ),
-    (
-        "hub-building-register-exclusive-unit-source-objects.json",
-        crate::building_register_exclusive_unit_silver_export::CONTRACT_JSON,
-    ),
-    (
-        "hub-building-permit-basis-outline-source-objects.json",
-        crate::building_permit_basis_outline_silver_export::CONTRACT_JSON,
-    ),
-    (
-        "hub-building-register-master-source-objects.json",
-        crate::building_register_master_silver_export::CONTRACT_JSON,
-    ),
-    (
-        "hub-building-permit-demolition-loss-source-objects.json",
-        crate::building_permit_demolition_loss_silver_export::CONTRACT_JSON,
-    ),
-    (
-        "hub-building-energy-monthly-electricity-source-objects.json",
-        crate::building_energy_monthly_silver_export::ELECTRICITY_CONTRACT_JSON,
-    ),
-    (
-        "hub-building-energy-monthly-gas-source-objects.json",
-        crate::building_energy_monthly_silver_export::GAS_CONTRACT_JSON,
-    ),
-    (
-        "hub-building-register-sub-parcel-source-objects.json",
-        crate::building_register_sub_parcel_silver_export::CONTRACT_JSON,
-    ),
-    (
-        "hub-building-permit-parking-source-objects.json",
-        crate::building_permit_parking_silver_export::CONTRACT_JSON,
-    ),
-    (
-        "hub-building-permit-annex-parking-source-objects.json",
-        crate::building_permit_annex_parking_silver_export::CONTRACT_JSON,
-    ),
-    (
-        "hub-building-permit-building-outline-source-objects.json",
-        crate::building_permit_building_outline_silver_export::CONTRACT_JSON,
-    ),
-    (
-        "hub-building-permit-major-repair-source-objects.json",
-        crate::building_permit_major_repair_silver_export::CONTRACT_JSON,
-    ),
-    (
-        "hub-building-permit-structure-ledger-source-objects.json",
-        crate::building_permit_structure_ledger_silver_export::CONTRACT_JSON,
-    ),
-    (
-        "hub-building-permit-floor-overview-source-objects.json",
-        crate::building_permit_floor_overview_silver_export::CONTRACT_JSON,
-    ),
-    (
-        "hub-building-permit-temporary-building-source-objects.json",
-        crate::building_permit_temporary_building_silver_export::CONTRACT_JSON,
-    ),
-    (
-        "hub-building-permit-site-location-source-objects.json",
-        crate::building_permit_site_location_silver_export::CONTRACT_JSON,
-    ),
-    (
-        "hub-housing-permit-basis-outline-source-objects.json",
-        crate::housing_permit_basis_outline_silver_export::CONTRACT_JSON,
-    ),
-    (
-        "hub-building-maintenance-regular-inspection-history-source-objects.json",
-        crate::building_maintenance_regular_inspection_history_silver_export::CONTRACT_JSON,
-    ),
-    (
-        "vworld-land-characteristic-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-characteristic-source-objects.json"),
-    ),
-    (
-        "vworld-land-forest-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-forest-source-objects.json"),
-    ),
-    (
-        "vworld-land-individual-price-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-individual-price-source-objects.json"),
-    ),
-    (
-        "vworld-land-ownership-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-ownership-source-objects.json"),
-    ),
-    (
-        "vworld-land-right-registration-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-right-registration-source-objects.json"),
-    ),
-    (
-        "vworld-land-transfer-history-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-transfer-history-source-objects.json"),
-    ),
-    (
-        "vworld-land-use-plan-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-use-plan-source-objects.json"),
-    ),
-    (
-        "vworld-land-use-zone-area-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-use-zone-area-source-objects.json"),
-    ),
-    (
-        "vworld-land-use-zone-code-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-use-zone-code-source-objects.json"),
-    ),
-    (
-        "vworld-real-estate-broker-office-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-real-estate-broker-office-source-objects.json"),
-    ),
-    (
-        "vworld-real-estate-broker-member-source-objects.json",
-        include_str!("../../../../../../infra/lakehouse/contracts/vworld-real-estate-broker-member-source-objects.json"),
-    ),
-];
-
 /// One Silver table the refresh keeps current from its Bronze sources: hub.go.kr registers and
 /// VWorld land datasets.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::remote_lakehouse_job) enum Lane {
     /// A HUB family lane: one entry of a family file (root ADR-0551).
     Family(FamilyLane),
-    /// A hand lane: one of `HAND_FILES`.
-    Hand(HandLane),
+    Titles,
+    Units,
+    UnitAreas,
+    Floors,
+    ApartmentPrice,
+    ExclusiveUnit,
+    PermitBasisOutline,
+    RegisterMaster,
+    PermitDemolitionLoss,
+    EnergyElectricity,
+    EnergyGas,
+    RegisterSubParcel,
+    PermitParking,
+    PermitAnnexParking,
+    PermitBuildingOutline,
+    PermitMajorRepair,
+    PermitStructureLedger,
+    PermitFloorOverview,
+    PermitTemporaryBuilding,
+    PermitSiteLocation,
+    HousingPermitBasisOutline,
+    MaintenanceRegularInspection,
+    LandCharacteristic,
+    LandForestLedger,
+    LandIndividualPrice,
+    LandOwnership,
+    LandRightRegistration,
+    LandTransferHistory,
+    LandUsePlan,
+    LandUseZoneArea,
+    LandUseZoneCode,
+    RealEstateBrokerOffice,
+    RealEstateBrokerMember,
 }
 
 impl Lane {
     /// Every lane: the hand lanes, then the family's.
     pub(in crate::remote_lakehouse_job) fn all() -> Vec<Self> {
-        hand_lanes()
+        Self::HAND
             .iter()
-            .map(|lane| Self::Hand(*lane))
+            .copied()
             .chain(
                 lakehouse_domain::hub_family_lanes()
                     .iter()
@@ -176,19 +69,85 @@ impl Lane {
             .collect()
     }
 
+    /// The lanes written as code. A slice, so a new one is a line and not a count.
+    const HAND: &'static [Self] = &[
+        Self::Titles,
+        Self::Units,
+        Self::UnitAreas,
+        Self::Floors,
+        Self::ApartmentPrice,
+        Self::ExclusiveUnit,
+        Self::PermitBasisOutline,
+        Self::RegisterMaster,
+        Self::PermitDemolitionLoss,
+        Self::EnergyElectricity,
+        Self::EnergyGas,
+        Self::RegisterSubParcel,
+        Self::PermitParking,
+        Self::PermitAnnexParking,
+        Self::PermitBuildingOutline,
+        Self::PermitMajorRepair,
+        Self::PermitStructureLedger,
+        Self::PermitFloorOverview,
+        Self::PermitTemporaryBuilding,
+        Self::PermitSiteLocation,
+        Self::HousingPermitBasisOutline,
+        Self::MaintenanceRegularInspection,
+        Self::LandCharacteristic,
+        Self::LandForestLedger,
+        Self::LandIndividualPrice,
+        Self::LandOwnership,
+        Self::LandRightRegistration,
+        Self::LandTransferHistory,
+        Self::LandUsePlan,
+        Self::LandUseZoneArea,
+        Self::LandUseZoneCode,
+        Self::RealEstateBrokerOffice,
+        Self::RealEstateBrokerMember,
+    ];
+
     /// The lane's name in `LANE` (the AWS lane passes it): hyphens, the spelling its contract and
     /// evidence use.
     pub(in crate::remote_lakehouse_job) const fn id(self) -> &'static str {
         match self {
             Self::Family(lane) => lane.0.id,
-            Self::Hand(lane) => lane.id,
+            Self::Titles => "building-register-titles",
+            Self::Units => "building-register-units",
+            Self::UnitAreas => "building-register-unit-areas",
+            Self::Floors => "building-register-floor",
+            Self::ApartmentPrice => "building-register-apartment-price",
+            Self::ExclusiveUnit => "building-register-exclusive-unit",
+            Self::PermitBasisOutline => "building-permit-basis-outline",
+            Self::RegisterMaster => "building-register-master",
+            Self::PermitDemolitionLoss => "building-permit-demolition-loss",
+            Self::EnergyElectricity => "building-energy-monthly-electricity",
+            Self::EnergyGas => "building-energy-monthly-gas",
+            Self::RegisterSubParcel => "building-register-sub-parcel",
+            Self::PermitParking => "building-permit-parking",
+            Self::PermitAnnexParking => "building-permit-annex-parking",
+            Self::PermitBuildingOutline => "building-permit-building-outline",
+            Self::PermitMajorRepair => "building-permit-major-repair",
+            Self::PermitStructureLedger => "building-permit-structure-ledger",
+            Self::PermitFloorOverview => "building-permit-floor-overview",
+            Self::PermitTemporaryBuilding => "building-permit-temporary-building",
+            Self::PermitSiteLocation => "building-permit-site-location",
+            Self::HousingPermitBasisOutline => "housing-permit-basis-outline",
+            Self::MaintenanceRegularInspection => "building-maintenance-regular-inspection-history",
+            Self::LandCharacteristic => "land-characteristic",
+            Self::LandForestLedger => "land-forest-ledger",
+            Self::LandIndividualPrice => "land-individual-price",
+            Self::LandOwnership => "land-ownership",
+            Self::LandRightRegistration => "land-right-registration",
+            Self::LandTransferHistory => "land-transfer-history",
+            Self::LandUsePlan => "land-use-plan",
+            Self::LandUseZoneArea => "land-use-zone-area",
+            Self::LandUseZoneCode => "land-use-zone-code",
+            Self::RealEstateBrokerOffice => "real-estate-broker-office",
+            Self::RealEstateBrokerMember => "real-estate-broker-member",
         }
     }
 
     pub(in crate::remote_lakehouse_job) fn parse(raw: &str) -> anyhow::Result<Self> {
-        if let Some(error) = hand_lane_error() {
-            bail!("{error}");
-        }
         let all = Self::all();
         all.iter()
             .copied()
@@ -204,12 +163,16 @@ impl Lane {
             })
     }
 
-    /// The Silver table this lane writes, the one its contract must name: a family lane's is
-    /// `silver.<id>`, a hand lane's is its contract's.
+    /// The Silver table this lane writes, the one its contract must name: `silver.<id>`, but the
+    /// titles lane's table took its singular final name in the root switch (root ADR-0635,
+    /// ADR-0626 §5) while the lane, its unit and its job keep their id.
     pub(in crate::remote_lakehouse_job) fn table(self) -> String {
         match self {
-            Self::Family(lane) => format!("silver.{}", lane.0.id.replace('-', "_")),
-            Self::Hand(lane) => lane.table.to_owned(),
+            // The final names the naming registry gave them on the move (root ADR-0635, S and B2).
+            Self::Titles => "silver.building_register_title".to_owned(),
+            Self::Units => "silver.building_register_unit".to_owned(),
+            Self::UnitAreas => "silver.building_register_unit_area".to_owned(),
+            _ => format!("silver.{}", self.id().replace('-', "_")),
         }
     }
 
@@ -218,15 +181,139 @@ impl Lane {
     ) -> (&'static str, &'static str) {
         match self {
             Self::Family(lane) => (lane.0.family_file, lane.0.source_document),
-            Self::Hand(lane) => (lane.file, lane.text),
+            Self::Titles => (
+                "hub-building-register-title-source-objects.json",
+                include_str!("../../../../../../infra/lakehouse/contracts/hub-building-register-title-source-objects.json"),
+            ),
+            Self::Units => (
+                "hub-building-register-unit-source-objects.json",
+                include_str!("../../../../../../infra/lakehouse/contracts/hub-building-register-unit-source-objects.json"),
+            ),
+            Self::UnitAreas => (
+                "hub-building-register-unit-area-source-objects.json",
+                include_str!("../../../../../../infra/lakehouse/contracts/hub-building-register-unit-area-source-objects.json"),
+            ),
+            Self::Floors => (
+                "hub-building-register-floor-source-objects.json",
+                include_str!("../../../../../../infra/lakehouse/contracts/hub-building-register-floor-source-objects.json"),
+            ),
+            Self::ApartmentPrice => (
+                "hub-building-register-apartment-price-source-objects.json",
+                crate::building_register_apartment_price_silver_export::CONTRACT_JSON,
+            ),
+            Self::ExclusiveUnit => (
+                "hub-building-register-exclusive-unit-source-objects.json",
+                crate::building_register_exclusive_unit_silver_export::CONTRACT_JSON,
+            ),
+            Self::PermitBasisOutline => (
+                "hub-building-permit-basis-outline-source-objects.json",
+                crate::building_permit_basis_outline_silver_export::CONTRACT_JSON,
+            ),
+            Self::RegisterMaster => (
+                "hub-building-register-master-source-objects.json",
+                crate::building_register_master_silver_export::CONTRACT_JSON,
+            ),
+            Self::PermitDemolitionLoss => (
+                "hub-building-permit-demolition-loss-source-objects.json",
+                crate::building_permit_demolition_loss_silver_export::CONTRACT_JSON,
+            ),
+            Self::EnergyElectricity => (
+                "hub-building-energy-monthly-electricity-source-objects.json",
+                crate::building_energy_monthly_silver_export::ELECTRICITY_CONTRACT_JSON,
+            ),
+            Self::EnergyGas => (
+                "hub-building-energy-monthly-gas-source-objects.json",
+                crate::building_energy_monthly_silver_export::GAS_CONTRACT_JSON,
+            ),
+            Self::RegisterSubParcel => (
+                "hub-building-register-sub-parcel-source-objects.json",
+                crate::building_register_sub_parcel_silver_export::CONTRACT_JSON,
+            ),
+            Self::PermitParking => (
+                "hub-building-permit-parking-source-objects.json",
+                crate::building_permit_parking_silver_export::CONTRACT_JSON,
+            ),
+            Self::PermitAnnexParking => (
+                "hub-building-permit-annex-parking-source-objects.json",
+                crate::building_permit_annex_parking_silver_export::CONTRACT_JSON,
+            ),
+            Self::PermitBuildingOutline => (
+                "hub-building-permit-building-outline-source-objects.json",
+                crate::building_permit_building_outline_silver_export::CONTRACT_JSON,
+            ),
+            Self::PermitMajorRepair => (
+                "hub-building-permit-major-repair-source-objects.json",
+                crate::building_permit_major_repair_silver_export::CONTRACT_JSON,
+            ),
+            Self::PermitStructureLedger => (
+                "hub-building-permit-structure-ledger-source-objects.json",
+                crate::building_permit_structure_ledger_silver_export::CONTRACT_JSON,
+            ),
+            Self::PermitFloorOverview => (
+                "hub-building-permit-floor-overview-source-objects.json",
+                crate::building_permit_floor_overview_silver_export::CONTRACT_JSON,
+            ),
+            Self::PermitTemporaryBuilding => (
+                "hub-building-permit-temporary-building-source-objects.json",
+                crate::building_permit_temporary_building_silver_export::CONTRACT_JSON,
+            ),
+            Self::PermitSiteLocation => (
+                "hub-building-permit-site-location-source-objects.json",
+                crate::building_permit_site_location_silver_export::CONTRACT_JSON,
+            ),
+            Self::HousingPermitBasisOutline => (
+                "hub-housing-permit-basis-outline-source-objects.json",
+                crate::housing_permit_basis_outline_silver_export::CONTRACT_JSON,
+            ),
+            Self::MaintenanceRegularInspection => (
+                "hub-building-maintenance-regular-inspection-history-source-objects.json",
+                crate::building_maintenance_regular_inspection_history_silver_export::CONTRACT_JSON,
+            ),
+            Self::LandCharacteristic => (
+                "vworld-land-characteristic-source-objects.json",
+                include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-characteristic-source-objects.json"),
+            ),
+            Self::LandForestLedger => (
+                "vworld-land-forest-source-objects.json",
+                include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-forest-source-objects.json"),
+            ),
+            Self::LandIndividualPrice => (
+                "vworld-land-individual-price-source-objects.json",
+                include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-individual-price-source-objects.json"),
+            ),
+            Self::LandOwnership => (
+                "vworld-land-ownership-source-objects.json",
+                include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-ownership-source-objects.json"),
+            ),
+            Self::LandRightRegistration => (
+                "vworld-land-right-registration-source-objects.json",
+                include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-right-registration-source-objects.json"),
+            ),
+            Self::LandTransferHistory => (
+                "vworld-land-transfer-history-source-objects.json",
+                include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-transfer-history-source-objects.json"),
+            ),
+            Self::LandUsePlan => (
+                "vworld-land-use-plan-source-objects.json",
+                include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-use-plan-source-objects.json"),
+            ),
+            Self::LandUseZoneArea => (
+                "vworld-land-use-zone-area-source-objects.json",
+                include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-use-zone-area-source-objects.json"),
+            ),
+            Self::LandUseZoneCode => (
+                "vworld-land-use-zone-code-source-objects.json",
+                include_str!("../../../../../../infra/lakehouse/contracts/vworld-land-use-zone-code-source-objects.json"),
+            ),
+            Self::RealEstateBrokerOffice => (
+                "vworld-real-estate-broker-office-source-objects.json",
+                include_str!("../../../../../../infra/lakehouse/contracts/vworld-real-estate-broker-office-source-objects.json"),
+            ),
+            Self::RealEstateBrokerMember => (
+                "vworld-real-estate-broker-member-source-objects.json",
+                include_str!("../../../../../../infra/lakehouse/contracts/vworld-real-estate-broker-member-source-objects.json"),
+            ),
         }
-    }
-
-    /// The lane `id` names, for tests that pick one.
-    #[cfg(test)]
-    #[allow(clippy::expect_used)]
-    pub(in crate::remote_lakehouse_job) fn named(id: &str) -> Self {
-        Self::parse(id).expect("a known lane")
     }
 
     pub(in crate::remote_lakehouse_job) fn contract(self) -> anyhow::Result<LaneContract> {
@@ -248,64 +335,6 @@ impl PartialEq for FamilyLane {
 }
 
 impl Eq for FamilyLane {}
-
-/// A hand lane: its contract and the two values the lane list reads from it.
-#[derive(Clone, Copy, Debug)]
-pub(in crate::remote_lakehouse_job) struct HandLane {
-    id: &'static str,
-    table: &'static str,
-    file: &'static str,
-    text: &'static str,
-}
-
-impl PartialEq for HandLane {
-    fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
-    }
-}
-
-impl Eq for HandLane {}
-
-/// The hand lanes, read once from their compiled-in contracts; empty when a contract names no
-/// lane (`hand_lane_error` says why, `Lane::parse` reports it and the contract tests refuse it).
-fn hand_lanes() -> &'static [HandLane] {
-    derived_hand_lanes().as_ref().map_or(&[], Vec::as_slice)
-}
-
-/// Why the hand lanes could not be read from their contracts, or `None`.
-pub(in crate::remote_lakehouse_job) fn hand_lane_error() -> Option<&'static str> {
-    derived_hand_lanes().as_ref().err().map(String::as_str)
-}
-
-fn derived_hand_lanes() -> &'static Result<Vec<HandLane>, String> {
-    #[derive(Deserialize)]
-    struct Named<'a> {
-        #[serde(borrow)]
-        silver_refresh: NamedBlock<'a>,
-    }
-    #[derive(Deserialize)]
-    struct NamedBlock<'a> {
-        lane: &'a str,
-        table: &'a str,
-    }
-    static LANES: std::sync::OnceLock<Result<Vec<HandLane>, String>> = std::sync::OnceLock::new();
-    LANES.get_or_init(|| {
-        HAND_FILES
-            .iter()
-            .map(|&(file, text)| {
-                let named: Named<'static> = serde_json::from_str(text).map_err(|error| {
-                    format!("infra/lakehouse/contracts/{file} names no silver_refresh lane and table: {error}")
-                })?;
-                Ok(HandLane {
-                    id: named.silver_refresh.lane,
-                    table: named.silver_refresh.table,
-                    file,
-                    text,
-                })
-            })
-            .collect()
-    })
-}
 
 /// How the lane's export hands rows to the load, which decides the load identity.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -449,9 +478,6 @@ struct Document {
 struct Block {
     #[serde(rename = "$comment", default)]
     _comment: Option<String>,
-    /// A hand lane's id (`hand_lanes` reads it); a family lane's document has none.
-    #[serde(default)]
-    lane: Option<String>,
     table: String,
     /// Hub lanes: role name to Bronze source slug.
     #[serde(default)]
@@ -587,12 +613,6 @@ impl LaneContract {
         );
         let block = document.silver_refresh;
         let kind = ExportKind::parse(&block.export)?;
-        ensure!(
-            block.lane.as_deref().is_none_or(|named| named == lane.id()),
-            "silver_refresh.lane is {:?} but this is lane {}",
-            block.lane,
-            lane.id()
-        );
         ensure!(
             block.table == lane.table(),
             "silver_refresh.table is {} but lane {} writes {}",
