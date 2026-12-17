@@ -295,7 +295,7 @@ fn level_index(code: &str) -> usize {
         .unwrap_or(LEVELS.len())
 }
 
-fn is_leaf(code: &str) -> bool {
+pub(super) fn is_leaf(code: &str) -> bool {
     LEAF_LEVELS.contains(&code_level(code))
 }
 

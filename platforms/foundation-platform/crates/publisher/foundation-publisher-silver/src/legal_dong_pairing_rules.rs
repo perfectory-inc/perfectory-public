@@ -11,9 +11,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::legal_dong_code_change_stage::PairInForce;
 
+mod evidence;
 mod pair_changes;
 mod plan;
 mod steward;
+pub use evidence::{edition_evidence, evidence_codes, land_sets, Parcel};
 pub use pair_changes::{
     code_level, pair_changes, Against, Contradicted, DecidedPair, Evidence, JibunEvidence, Land,
     OffWindowMove, OfficialLink, Pair, PairingInputs, PairingResult, ReviewItem,

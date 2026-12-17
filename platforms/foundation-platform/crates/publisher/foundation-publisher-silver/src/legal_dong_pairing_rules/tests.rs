@@ -424,3 +424,187 @@ fn the_projection_answers_what_the_python_rules_answered() -> anyhow::Result<()>
     );
     Ok(())
 }
+
+/// Two renames months apart: 갑동 → 새갑동 in 97 in spring, 병동 → 새병동 in 98 in autumn; the
+/// names differ, so only 지번 settles them (`test_parcel_edition_pairs.two_changes`).
+fn two_changes() -> Vec<TableRow> {
+    let row = |code: &str, status: &str, created: &str, abolished: &str| TableRow {
+        region_cd: code.to_owned(),
+        status: status.to_owned(),
+        created_date: created.to_owned(),
+        abolished_date: abolished.to_owned(),
+        full_name: format!("합성 {code}"),
+        parent_cd: String::new(),
+    };
+    vec![
+        row("9700000000", "존재", "20000101", ""),
+        row("9711000000", "존재", "20000101", ""),
+        row("9711010100", "폐지", "", "20990301"),
+        row("9711010300", "존재", "20990301", ""),
+        row("9800000000", "존재", "20000101", ""),
+        row("9811000000", "존재", "20000101", ""),
+        row("9811010100", "폐지", "", "20990901"),
+        row("9811010300", "존재", "20990901", ""),
+    ]
+}
+
+/// The editions a test's contract holds, each extracted on the tenth of its month.
+fn edition_contract(names: &[&str]) -> Value {
+    let editions: serde_json::Map<String, Value> = names
+        .iter()
+        .map(|name| {
+            let day = format!("{}-{}-10", &name[..4], &name[4..]);
+            (
+                (*name).to_owned(),
+                serde_json::json!({"extracted_on": {"earliest": day, "latest": day}}),
+            )
+        })
+        .collect();
+    serde_json::json!({"snapshot_id_prefix": "vworldkr__parcel-", "editions": editions})
+}
+
+/// Where each edition saw the parcels: 갑동's lots 1–20 move in spring, 병동's 101–120 in autumn.
+fn edition_parcels(name: &str) -> Vec<super::Parcel> {
+    fn lots(code: &str, from: u32) -> impl Iterator<Item = super::Parcel> + '_ {
+        (from..from + 20).map(move |main| (format!("{code}1{main:04}0000"), "대".to_owned(), 100.0))
+    }
+    let (gap, byeong) = match name {
+        "209902" => ("9711010100", "9811010100"),
+        "209906" => ("9711010300", "9811010100"),
+        _ => ("9711010300", "9811010300"),
+    };
+    lots(gap, 1).chain(lots(byeong, 101)).collect()
+}
+
+/// A parcel table holding the `loaded` editions: the lots of `name` it is asked for, `None` when
+/// it lacks the edition.
+fn table_holding(
+    loaded: &[&str],
+    name: &str,
+    codes: &BTreeSet<String>,
+    lots: Option<&BTreeSet<String>>,
+) -> Option<Vec<super::Parcel>> {
+    loaded.contains(&name).then(|| {
+        edition_parcels(name)
+            .into_iter()
+            .filter(|(pnu, _, _)| {
+                codes.contains(&pnu[..10]) && lots.is_none_or(|lots| lots.contains(&pnu[10..]))
+            })
+            .collect()
+    })
+}
+
+type Labels = BTreeMap<String, String>;
+
+/// ({code: its edition pair}, {code: what it waits for}).
+fn editions_of(evidence: &Evidence) -> anyhow::Result<(Labels, Labels)> {
+    let Evidence::Editions { by_code, awaiting } = evidence else {
+        bail!("edition evidence is per code");
+    };
+    let labels = by_code
+        .iter()
+        .map(|(code, jibun)| (code.clone(), jibun.label.clone()))
+        .collect();
+    Ok((labels, awaiting.clone()))
+}
+
+#[test]
+fn two_changes_are_paired_across_their_own_edition_pairs() -> anyhow::Result<()> {
+    let rows = two_changes();
+    let editions = ["209902", "209906", "209910"];
+    let jibun = super::edition_evidence(&rows, &edition_contract(&editions), |n, c, l| {
+        Ok(table_holding(&editions, n, c, l))
+    })?;
+    let (labels, awaiting) = editions_of(&jibun)?;
+    assert!(awaiting.is_empty(), "{awaiting:?}");
+    assert_eq!(
+        labels["9711010100"],
+        "vworldkr__parcel-209902->vworldkr__parcel-209906"
+    );
+    assert_eq!(
+        labels["9811010100"],
+        "vworldkr__parcel-209906->vworldkr__parcel-209910"
+    );
+    let pairing = &serde_json::from_str::<Value>(CONTRACT_JSON)?["pairing"];
+    let result = pair_changes(
+        &rows,
+        PairingInputs {
+            decided: &[],
+            jibun: &jibun,
+            official_links: None,
+            min_share: pairing["jibun_overlap_min_share"]
+                .as_f64()
+                .context("no min_share")?,
+            land_tolerance: (
+                pairing["land_match"]["area_relative_tolerance"]
+                    .as_f64()
+                    .context("no tolerance")?,
+                pairing["land_match"]["area_absolute_tolerance_m2"]
+                    .as_f64()
+                    .context("no tolerance")?,
+            ),
+        },
+    )?;
+    let got: BTreeMap<&str, &str> = result
+        .pairs
+        .iter()
+        .map(|pair| (pair.old_code.as_str(), pair.new_code.as_str()))
+        .collect();
+    assert_eq!(got["9711010100"], "9711010300");
+    assert_eq!(got["9811010100"], "9811010300");
+    assert!(result.review.is_empty(), "{:?}", result.review);
+    Ok(())
+}
+
+#[test]
+fn a_change_whose_edition_is_missing_waits_and_names_it() -> anyhow::Result<()> {
+    let rows = two_changes();
+    // The contract lacks the edition after autumn.
+    let held = ["209902", "209906"];
+    let (labels, awaiting) = editions_of(&super::edition_evidence(
+        &rows,
+        &edition_contract(&held),
+        |n, c, l| Ok(table_holding(&held, n, c, l)),
+    )?)?;
+    assert!(labels.contains_key("9711010100"));
+    assert_eq!(
+        awaiting["9811010100"],
+        "needs a parcel edition extracted after 20990901; the source contract holds none"
+    );
+    // 심은 누락: the contract knows the autumn edition but the parcel table has not loaded it.
+    let (_, awaiting) = editions_of(&super::edition_evidence(
+        &rows,
+        &edition_contract(&["209902", "209906", "209910"]),
+        |n, c, l| Ok(table_holding(&held, n, c, l)),
+    )?)?;
+    assert_eq!(
+        awaiting["9811010100"],
+        "needs parcel edition 209910 (vworldkr__parcel-209910), which is not loaded into the parcel table"
+    );
+    Ok(())
+}
+
+#[test]
+fn only_leaf_codes_with_their_day_are_evidence_and_only_valid_pnus_are_lots() {
+    let mut rows = two_changes();
+    rows.push(TableRow {
+        region_cd: "9812010100".to_owned(),
+        status: "폐지".to_owned(),
+        ..TableRow::default()
+    });
+    let (before, after) = super::evidence_codes(&rows);
+    assert_eq!(
+        before.into_iter().collect::<Vec<_>>(),
+        ["9711010100", "9811010100"]
+    );
+    assert_eq!(
+        after.into_iter().collect::<Vec<_>>(),
+        ["9711010300", "9811010300"]
+    );
+    // The same lot under 대장구분 1 and under 0, which no PNU carries.
+    let parcels =
+        ["1", "0"].map(|kind| (format!("9711010100{kind}00010000"), "대".to_owned(), 1.0));
+    let sets = super::land_sets(&parcels, None);
+    assert_eq!(sets.len(), 1, "a 대장구분 0 is not a PNU");
+    assert_eq!(sets["9711010100"].keys().collect::<Vec<_>>(), ["100010000"]);
+}

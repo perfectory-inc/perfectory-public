@@ -94,6 +94,46 @@ pub fn snapshot_id(contract: &Value, name: &str) -> anyhow::Result<String> {
     Ok(format!("{prefix}{name}"))
 }
 
+/// (The latest edition wholly extracted before `effective`, the earliest wholly extracted after it).
+///
+/// `effective` is a change's day (`YYYYMMDD` or `YYYY-MM-DD`; a code abolished that day stops on it).
+/// An edition extracted on the day itself, or across it, could hold either side and is neither.
+/// `None` where the contract holds no such edition yet (`vworld_parcel_editions.bracketing`).
+///
+/// # Errors
+/// The day or an edition's `extracted_on` is not a date.
+pub fn bracketing(
+    contract: &Value,
+    effective: &str,
+) -> anyhow::Result<(Option<String>, Option<String>)> {
+    let day = if effective.contains('-') {
+        effective.to_owned()
+    } else {
+        let digits = effective.get(..8).unwrap_or(effective);
+        format!(
+            "{}-{}-{}",
+            digits.get(..4).unwrap_or_default(),
+            digits.get(4..6).unwrap_or_default(),
+            digits.get(6..).unwrap_or_default()
+        )
+    };
+    let parse = |value: &str, what: &str| {
+        NaiveDate::parse_from_str(value, "%Y-%m-%d")
+            .with_context(|| format!("{what} is not a YYYY-MM-DD date: {value:?}"))
+    };
+    let day = parse(&day, "change date")?;
+    let (mut before, mut after) = (None, None);
+    for name in names(contract)? {
+        let extracted = &edition(contract, &name)?["extracted_on"];
+        if parse(text(extracted, "latest"), &name)? < day {
+            before = Some(name);
+        } else if after.is_none() && parse(text(extracted, "earliest"), &name)? > day {
+            after = Some(name);
+        }
+    }
+    Ok((before, after))
+}
+
 /// The instant edition `name` is valid from.
 ///
 /// The first of its month, UTC (`vworld_parcel_editions.valid_from_utc`).

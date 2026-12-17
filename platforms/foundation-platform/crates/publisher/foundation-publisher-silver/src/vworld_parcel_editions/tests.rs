@@ -6,9 +6,10 @@ use chrono::NaiveDate;
 use serde_json::{json, Value};
 
 use super::{
-    accepted_object, accepted_prefix, check_not_partial, endpoint_catalog, held_reuploads,
-    inventory_summary_csv, load_objects, names, propose, provider_edition, select_inventory,
-    snapshot_id, valid_from_utc, validate, with_accepted, Measured, ACCEPTED_SCHEMA, CONTRACT_JSON,
+    accepted_object, accepted_prefix, bracketing, check_not_partial, endpoint_catalog,
+    held_reuploads, inventory_summary_csv, load_objects, names, propose, provider_edition,
+    select_inventory, snapshot_id, valid_from_utc, validate, with_accepted, Measured,
+    ACCEPTED_SCHEMA, CONTRACT_JSON,
 };
 
 fn object(edition: &str, region: &str) -> Value {
@@ -336,5 +337,33 @@ fn an_editions_lineage_and_objects_are_the_python_readers() -> anyhow::Result<()
     assert!(objects
         .iter()
         .all(|object| object["granularity"] == contract["load_granularity"]));
+    Ok(())
+}
+
+#[test]
+fn the_editions_that_bracket_a_change_are_extracted_wholly_before_and_wholly_after_it(
+) -> anyhow::Result<()> {
+    let extracted = |earliest: &str, latest: &str| json!({"extracted_on": {"earliest": earliest, "latest": latest}});
+    let contract = json!({"editions": {
+        "209901": extracted("2099-01-05", "2099-01-07"),
+        "209903": extracted("2099-03-08", "2099-03-09"),
+        "209905": extracted("2099-05-01", "2099-05-02"),
+    }});
+    let both = |before: &str, after: &str| (Some(before.to_owned()), Some(after.to_owned()));
+    assert_eq!(bracketing(&contract, "20990301")?, both("209901", "209903"));
+    // Extracted on the day itself, the edition is neither side.
+    assert_eq!(
+        bracketing(&contract, "2099-03-08")?,
+        both("209901", "209905")
+    );
+    assert_eq!(
+        bracketing(&contract, "2099-06-01")?,
+        (Some("209905".to_owned()), None)
+    );
+    assert_eq!(
+        bracketing(&contract, "2098-12-31")?,
+        (None, Some("209901".to_owned()))
+    );
+    assert!(bracketing(&contract, "2099-13-01").is_err());
     Ok(())
 }
