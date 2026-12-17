@@ -43,6 +43,9 @@ artifact, where a worker reads them with gh.
   names to values, `stats`: 1-5 of Average, Sum, SampleCount, Minimum, Maximum and pNN, `minutes` 1-1440, `period` in
   seconds, a whole number of minutes, the whole window by default), by this file's own GetMetricData query; the reader
   policy reads every metric, and a metric holds numbers, never a line.
+- asset-checks (SSOT 2, 2026-12-18): the newest evaluations of one check of one declared table's Dagster asset (`table`,
+  `check`, `limit` 1-20), each with its run, status, time, verdict and metadata (contract_key_unique's sample of
+  duplicated keys, say), by this file's one query text: it changes nothing.
 - lake-snapshot: one declared table's metadata from the Lakekeeper catalog (`table`, one of the generated declaration's,
   `limit` 1-100 snapshots, `property`: only the snapshots whose summary has it), read as the check task's reader
   principal (contract checks.catalog_principal), which selects every declared table and writes none: the table's
@@ -289,6 +292,38 @@ def dagster_runs(args, context):
     for run in runs_of(context, run_filter, limit):
         yield {"run": run["runId"], "job": run["jobName"], "status": run["status"], "started": run["startTime"],
                "ended": run["endTime"], "tags": {tag["key"]: tag["value"] for tag in run["tags"]}}
+
+
+CHECKS_QUERY = """query Checks($key: AssetKeyInput!, $check: String!, $limit: Int!) {
+  assetCheckExecutions(assetKey: $key, checkName: $check, limit: $limit) {
+    runId status timestamp
+    evaluation { success metadataEntries { label
+      ... on TextMetadataEntry { text } ... on IntMetadataEntry { intValue }
+      ... on FloatMetadataEntry { floatValue } ... on JsonMetadataEntry { jsonString } } }
+  }
+}"""
+
+
+def asset_checks(args, context):
+    table = args.get("table")
+    if table not in collect_lane.lakekeeper_declaration()["tables"]:
+        raise Refused("table is one of the catalog's declared tables (config/lakekeeper-declaration.v1.json)")
+    check = named(args, "check")
+    if check is None:
+        raise Refused("check names one of the table's asset checks")
+    limit = bounded(args, "limit", 1, 20, 5)
+    data = graphql(context, CHECKS_QUERY, {"key": {"path": ["iceberg", *table.split(".", 1)]}, "check": check,
+                                           "limit": limit})
+    executions = data.get("assetCheckExecutions")
+    if executions is None:
+        raise Unfinished(f"the Dagster webserver answered no executions: {data.get('errors')}")
+    for execution in executions:
+        evaluation = execution.get("evaluation") or {}
+        yield {"run": execution["runId"], "status": execution["status"], "at": execution["timestamp"],
+               "passed": evaluation.get("success"),
+               "metadata": {entry["label"]: next((entry[field] for field in ("text", "intValue", "floatValue",
+                                                                             "jsonString") if field in entry), None)
+                            for entry in evaluation.get("metadataEntries") or []}}
 
 
 def graphql(context, query, variables, url=None):
@@ -758,6 +793,7 @@ CHECKS = {
     "launch-run": (launch_run, ("lane", "sido", "reason", "approved")),
     "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
     "metric-stats": (metric_stats, ("namespace", "metric", "dimensions", "stats", "minutes", "period")),
+    "asset-checks": (asset_checks, ("table", "check", "limit")),
     "lake-snapshot": (lake_snapshot, ("table", "limit", "property")),
     "r2-list": (r2_list, ("prefix", "depth", "limit")),
     "load-test": (load_test, ("scenario", "instance", "instances", "start_at", "run")),

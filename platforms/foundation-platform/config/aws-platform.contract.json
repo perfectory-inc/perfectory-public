@@ -3316,6 +3316,7 @@
       "launch-run": { "cpu": 256, "memory": 512 },
       "logs-query": { "cpu": 256, "memory": 512 },
       "metric-stats": { "cpu": 256, "memory": 512 },
+      "asset-checks": { "cpu": 256, "memory": 512 },
       "lake-snapshot": { "cpu": 256, "memory": 512 },
       "r2-list": { "cpu": 256, "memory": 512 },
       "load-test": { "cpu": 4096, "memory": 8192 }
