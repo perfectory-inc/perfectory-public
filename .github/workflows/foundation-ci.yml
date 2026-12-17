@@ -215,7 +215,12 @@ jobs:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
           CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
-        run: cargo xtask verify foundation --part cargo --affected
+        # Then the compiler cache's hit rate for this job: sccache-setup.sh prints its stats before the build, which say
+        # nothing (CI speed, owner 2026-12-18).
+        # The trap keeps the verify line itself one exact line (deploy_contract.rs counts it) and the step's exit code.
+        run: |
+          trap 'if [ "${RUSTC_WRAPPER:-}" = sccache ]; then sccache --show-stats; fi' EXIT
+          cargo xtask verify foundation --part cargo --affected
       # Saved from main's runs only (root ADR-0269), and only when apt-install.sh downloaded a set the
       # restored cache did not hold.
       - name: Save apt package cache
