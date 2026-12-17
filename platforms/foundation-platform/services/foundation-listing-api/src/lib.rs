@@ -9,6 +9,7 @@
 //! sees the write at once; the list reads the lakehouse's copy (`copy`).
 
 mod copy;
+pub mod filter;
 
 use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 
@@ -202,6 +203,8 @@ pub struct AppState {
     pub pool: PgPool,
     /// The copy the list reads; `None` answers the list `503`.
     pub copy: Option<Arc<ListingCopy>>,
+    /// What the list's filter may name (the contract's filters).
+    pub queryables: Arc<filter::Queryables>,
 }
 
 /// The routes.
@@ -209,6 +212,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/v1/listings", get(listings))
+        .route("/v1/listings/queryables", get(queryables))
         .route("/v1/listings/{listing_id}", get(listing))
         .with_state(state)
 }
@@ -223,6 +227,11 @@ pub struct ListParams {
     pub limit: Option<u32>,
     /// The `next` of the page before.
     pub after: Option<Uuid>,
+    /// A CQL2-JSON filter over the queryables ([`filter`]).
+    pub filter: Option<String>,
+    /// The filter's language: `cql2-json`, the only one.
+    #[serde(rename = "filter-lang")]
+    pub filter_lang: Option<String>,
 }
 
 /// `GET /v1/listings`: the published listings, newest id first, in pages (root ADR-0658 §1, slice 5).
@@ -231,11 +240,25 @@ async fn listings(State(state): State<AppState>, Query(params): Query<ListParams
     if !(1..=LIMIT.0).contains(&limit) {
         return (StatusCode::BAD_REQUEST, "limit is 1 to 100").into_response();
     }
+    let lang = params.filter_lang.as_deref();
+    let filter = match params
+        .filter
+        .as_deref()
+        .map(|text| filter::Filter::parse(lang, text, &state.queryables))
+        .transpose()
+    {
+        Ok(filter) => filter,
+        Err(why) => return (StatusCode::BAD_REQUEST, why).into_response(),
+    };
     let Some(copy) = state.copy else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     match copy
-        .page(params.after.map(|id| id.to_string()), limit)
+        .page(
+            params.after.map(|id| id.to_string()).as_deref(),
+            limit,
+            filter.as_ref(),
+        )
         .await
     {
         Ok(Page {
@@ -256,6 +279,15 @@ async fn listings(State(state): State<AppState>, Query(params): Query<ListParams
             StatusCode::SERVICE_UNAVAILABLE.into_response()
         }
     }
+}
+
+/// `GET /v1/listings/queryables`: what the list's filter may name (OGC API Features Part 3).
+async fn queryables(State(state): State<AppState>) -> Response {
+    (
+        [(axum::http::header::CONTENT_TYPE, "application/schema+json")],
+        Json(state.queryables.document.clone()),
+    )
+        .into_response()
 }
 
 /// `GET /v1/listings/{listing_id}`: a published listing, `404` for any other (root ADR-0658 §5, §8).
@@ -295,7 +327,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
             "required": ["listings", "number_matched", "next"],
             "properties": {
                 "listings": { "type": "array", "items": { "$ref": "#/components/schemas/Listing" } },
-                "number_matched": { "type": "integer", "description": "게시된 매물의 수." },
+                "number_matched": { "type": "integer", "description": "필터가 남긴 게시된 매물의 수." },
                 "next": {
                     "type": ["string", "null"],
                     "format": "uuid",
@@ -311,7 +343,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
             "/v1/listings": {
                 "get": {
                     "operationId": "listings",
-                    "summary": "게시된 매물, id 가 새것부터 쪽마다.",
+                    "summary": "게시된 매물, 필터가 남긴 것을 id 가 새것부터 쪽마다.",
                     "parameters": [
                         {
                             "name": "limit",
@@ -323,6 +355,17 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                             "in": "query",
                             "description": "앞 쪽의 next.",
                             "schema": { "type": "string", "format": "uuid" }
+                        },
+                        {
+                            "name": "filter",
+                            "in": "query",
+                            "description": "CQL2-JSON 필터: and·or·not, = <> < <= > >=, in, isNull. 속성은 /v1/listings/queryables 의 것만.",
+                            "schema": { "type": "string" }
+                        },
+                        {
+                            "name": "filter-lang",
+                            "in": "query",
+                            "schema": { "type": "string", "enum": [filter::FILTER_LANG], "default": filter::FILTER_LANG }
                         }
                     ],
                     "responses": {
@@ -330,8 +373,20 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                             "description": "한 쪽.",
                             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ListingPage" } } }
                         },
-                        "400": { "description": "limit 이 1~100 밖이다." },
+                        "400": { "description": "limit 이 1~100 밖이거나, 필터를 읽을 수 없거나 queryables 밖의 속성을 말한다." },
                         "503": { "description": "레이크하우스 사본을 읽지 못했다." }
+                    }
+                }
+            },
+            "/v1/listings/queryables": {
+                "get": {
+                    "operationId": "listingQueryables",
+                    "summary": "목록 필터가 말할 수 있는 속성 (OGC API Features Part 3 queryables).",
+                    "responses": {
+                        "200": {
+                            "description": "속성마다 하나씩, JSON Schema 객체.",
+                            "content": { "application/schema+json": { "schema": { "type": "object" } } }
+                        }
                     }
                 }
             },
@@ -417,6 +472,15 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "the listing API listens");
     // shortcut: no graceful shutdown (a stop drops reads in flight), until the service is deployed.
-    axum::serve(listener, router(AppState { pool, copy })).await?;
+    let queryables = Arc::new(filter::Queryables::from_contract(&schema()?)?);
+    axum::serve(
+        listener,
+        router(AppState {
+            pool,
+            copy,
+            queryables,
+        }),
+    )
+    .await?;
     Ok(())
 }

@@ -1,20 +1,20 @@
 //! The lakehouse copy the list reads (root ADR-0658 §1: lists and counts read the lakehouse, slice 5).
 //!
-//! The public rows of `silver.listing_version` ([`crate::shown`] over the table at its head), held in a
-//! `DuckDB` stage the service opens with its own catalog principal. A list asks the catalog for the
+//! The public rows of `silver.listing_version` ([`crate::shown`] over the table at its head), read
+//! through a `DuckDB` stage the service opens with its own catalog principal and held as documents,
+//! newest id first, for the filter to judge. A list asks the catalog for the
 //! table's head at most once every [`CHECKED_FOR`] and builds the copy again when it moved, so a
 //! version the load lane appended is listed within that much of its commit.
 
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
 use anyhow::Context;
 use foundation_publisher_core::lakehouse_catalog::catalog_from_env;
 use foundation_publisher_silver::{
-    duckdb::params,
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
     place_identity_stage::head,
 };
@@ -25,11 +25,13 @@ use serde_json::Value;
 /// How long a head the catalog answered is trusted: a list sees the lane's commit within this.
 const CHECKED_FOR: Duration = Duration::from_secs(30);
 
+use crate::filter::Filter;
+
 /// One page of the public listings, newest id first.
 pub struct Page {
     /// The listings, each its version's whole document.
     pub listings: Vec<Value>,
-    /// How many public listings there are.
+    /// How many public listings the filter keeps.
     pub number_matched: u64,
 }
 
@@ -45,7 +47,7 @@ pub struct ListingCopy {
 struct Held {
     snapshot: Option<i64>,
     checked: Option<Instant>,
-    stage: Option<Arc<Mutex<DuckDbParquetStage>>>,
+    listings: Arc<[Value]>,
 }
 
 impl ListingCopy {
@@ -62,100 +64,84 @@ impl ListingCopy {
         })
     }
 
-    /// The public listings after `after` (an id), at most `limit` of them.
+    /// The public listings `filter` keeps after `after` (an id), at most `limit` of them.
     ///
     /// # Errors
     /// The catalog or the table cannot be read.
-    pub async fn page(&self, after: Option<String>, limit: u32) -> anyhow::Result<Page> {
-        let Some(stage) = self.fresh().await? else {
-            return Ok(Page {
-                listings: Vec::new(),
-                number_matched: 0,
-            });
-        };
-        tokio::task::spawn_blocking(move || -> anyhow::Result<Page> {
-            let (number_matched, rows) = read(
-                &*stage
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("the listing copy's lock is poisoned"))?,
-                after.as_deref(),
-                limit,
-            )?;
-            Ok(Page {
-                listings: rows
-                    .iter()
-                    .map(|json| serde_json::from_str(json))
-                    .collect::<Result<_, _>>()?,
-                number_matched,
-            })
+    pub async fn page(
+        &self,
+        after: Option<&str>,
+        limit: u32,
+        filter: Option<&Filter>,
+    ) -> anyhow::Result<Page> {
+        let listings = self.fresh().await?;
+        // shortcut: the filter judges every public listing in memory, until there are too many for
+        // that (then the same filter is served as SQL and tiles; root ADR-0658 slice 5).
+        let kept: Vec<&Value> = listings
+            .iter()
+            .filter(|listing| filter.is_none_or(|filter| filter.keeps(listing)))
+            .collect();
+        Ok(Page {
+            number_matched: kept.len() as u64,
+            listings: kept
+                .into_iter()
+                .filter(|listing| {
+                    after.is_none_or(|after| listing["listing_id"].as_str() < Some(after))
+                })
+                .take(limit as usize)
+                .cloned()
+                .collect(),
         })
-        .await?
     }
 
-    /// The copy at the table's head, built again when the head moved; `None` while the table has no
+    /// The listings at the table's head, read again when the head moved; none while the table has no
     /// snapshot.
-    async fn fresh(&self) -> anyhow::Result<Option<Arc<Mutex<DuckDbParquetStage>>>> {
+    async fn fresh(&self) -> anyhow::Result<Arc<[Value]>> {
         let mut held = self.held.lock().await;
         if held.checked.is_some_and(|at| at.elapsed() < CHECKED_FOR) {
-            return Ok(held.stage.clone());
+            return Ok(Arc::clone(&held.listings));
         }
         let table = SILVER_LISTING_VERSION.table_name;
         let snapshot = head(&self.catalog, table).await?;
-        if snapshot != held.snapshot || held.stage.is_none() {
-            held.stage = match snapshot {
-                None => None,
+        if snapshot != held.snapshot {
+            held.listings = match snapshot {
+                None => Arc::default(),
                 Some(id) => {
                     let (read, work) = (Arc::clone(&self.read), self.work.clone());
-                    let stage =
-                        tokio::task::spawn_blocking(move || build(&read, &work, id)).await??;
-                    Some(Arc::new(Mutex::new(stage)))
+                    tokio::task::spawn_blocking(move || build(&read, &work, id)).await??
                 }
             };
             held.snapshot = snapshot;
         }
         held.checked = Some(Instant::now());
-        Ok(held.stage.clone())
+        Ok(Arc::clone(&held.listings))
     }
 }
 
-/// How many rows `shown` holds, and its rows after `after`, at most `limit`.
-fn read(
-    stage: &DuckDbParquetStage,
-    after: Option<&str>,
-    limit: u32,
-) -> anyhow::Result<(u64, Vec<String>)> {
-    let connection = stage.connection();
-    let number_matched =
-        connection.query_row("SELECT count(*) FROM shown", [], |row| row.get(0))?;
-    let mut statement = connection.prepare(
-        "SELECT listing_json FROM shown WHERE ?1 IS NULL OR listing_id < ?1 \
-         ORDER BY listing_id DESC LIMIT ?2",
-    )?;
-    let rows = statement
-        .query_map(params![after, limit], |row| row.get(0))?
-        .collect::<Result<_, _>>()?;
-    Ok((number_matched, rows))
-}
-
-/// A stage holding `shown`: the public rows of the table at `snapshot`.
+/// The public listings of the table at `snapshot`, newest id first.
 fn build(
     read: &LakehouseRead,
     work: &std::path::Path,
     snapshot: i64,
-) -> anyhow::Result<DuckDbParquetStage> {
+) -> anyhow::Result<Arc<[Value]>> {
     let stage = DuckDbParquetStage::open_reading_lakehouse(work, read)?;
     let versions = table_at(
         SILVER_LISTING_VERSION.table_name.as_str(),
         SnapshotPin::head(snapshot),
     )?;
-    stage
-        .connection()
-        .execute_batch(&format!(
-            "CREATE TABLE shown AS SELECT listing_id, listing_json FROM ({})",
+    let connection = stage.connection();
+    let mut statement = connection
+        .prepare(&format!(
+            "SELECT listing_json FROM ({}) ORDER BY CAST(listing_id AS VARCHAR) DESC",
             crate::shown(&versions, "")
         ))
         .context("the listing copy did not build")?;
-    Ok(stage)
+    let rows: Vec<String> = statement
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    rows.iter()
+        .map(|json| serde_json::from_str(json).context("a listing_json is not JSON"))
+        .collect()
 }
 
 #[cfg(test)]

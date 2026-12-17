@@ -107,6 +107,16 @@
 
 **옛 공짱 가져오기(조각 1, 일회성).** 옛 운영 계정의 설정과 배포는 건드리지 않는다. 그 공개 API 만 읽는다(지도 표지 → 필지마다 매물 목록). 개인정보 필드는 읽은 자리에서 버리고, 공식 사실의 복사본도 버린다. 무엇을 버리고 무엇의 이름을 바꾸는지는 `config/gongzzang-listing-import.contract.json` 하나에 있다. 계약이 거절하는 필드가 하나라도 있으면 실행이 실패한다. 쓴 뒤에는 공개 읽기로 다시 읽어 필드마다 견준다. AWS 레인 `gongzzang_listing_import` 가 돌린다. 입력이 없는 레인이라 처음 한 번과 코드가 바뀔 때만 돈다. 출시 때 데이터 이전에도 쓰고, 이전이 끝나면 지운다(`one-off: 옛 공짱 매물 이전 완료`).
 
+**조각 5 설계(2026-12-18, 코디네이터 결정 A).** 목록·지도·개수는 같은 질의 하나를 쓴다(OGC API Features 식).
+
+- `GET /v1/listings?filter=…&filter-lang=cql2-json&bbox=…&limit&after`. `f=geojson` 이면 같은 결과를 FeatureCollection 으로 준다(지물 id = listing_id, 위치 = 대표 장소 필지의 중심점, 속성 = 매물 문서). `number_matched` 는 걸러진 건수다. `GET /v1/listings/queryables` 는 거를 수 있는 속성의 JSON Schema 다(OGC API Features Part 3).
+- 필터는 계약 속성의 `x-listing.filter`(`op`: `in` | `range` | `eq`, 슬라이더는 `slider`)에서만 나온다. queryables 와 카탈로그 `listings` 칸이 그 생성물이다. 그 밖의 속성은 400 이다.
+- CQL2 는 JSON 인코딩, Basic CQL2 와 `in`(and·or·not, 비교 6개, `isNull`, `in`)만 받는다. 판정은 목록 사본의 공개 문서 위에서 서비스가 직접 한다. 오픈소스 해석기를 쓰지 않는 이유: `cql2` 크레이트는 `serde_json` 의 `preserve_order` 를 켜서 작업공간 전체(workspace-hack)의 JSON 키 순서를 바꾸고, `ogc-cql2` 는 GEOS·PROJ C 라이브러리를 요구한다.
+- 위치는 place_id 로만 잇는다(§3). 사본을 지을 때 장소 등록부의 현재 번호로 `gold.parcel_boundary_served` 의 중심점을 읽는다(둘 다 동반 표로, ADR-0656 §7). 위치가 없는 매물은 `bbox` 에 걸리지 않고, GeoJSON 의 geometry 가 null 이다.
+- 건수가 늘면 같은 필터로 타일을 낸다. 서버 쪽만 바뀌고 질의 계약은 그대로다.
+- 장소 쪽 필터(지역·지목·면적·용도지역·공시지가)는 1영역 `places` 칸이 정본이고 `gold.place_filter_attributes` 에 place_id 로 조인한다. 그 표가 서면 붙인다.
+- 공짱 웹의 필터 바·목록·지도가 이 질의로 옮겨 가는 변경에서, 옛 서버의 매물 필터·지도 표시 타일·마커 필터 등록부(마이그레이션 포함)를 지우고 카탈로그 `listings` 칸을 계약 생성물로 바꾼다.
+
 ## 결과
 
 - 필드가 바뀌어도 고치는 곳은 계약 하나다. API 스키마·필터·검증이 따라가고, 저장소 열은 바뀌지 않는다.

@@ -11,8 +11,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 게시된 매물, id 가 새것부터 쪽마다. */
+        /** 게시된 매물, 필터가 남긴 것을 id 가 새것부터 쪽마다. */
         get: operations["listings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/listings/queryables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 목록 필터가 말할 수 있는 속성 (OGC API Features Part 3 queryables). */
+        get: operations["listingQueryables"];
         put?: never;
         post?: never;
         delete?: never;
@@ -279,7 +296,7 @@ export interface components {
         } & (unknown & unknown);
         ListingPage: {
             listings: components["schemas"]["Listing"][];
-            /** @description 게시된 매물의 수. */
+            /** @description 필터가 남긴 게시된 매물의 수. */
             number_matched: number;
             /**
              * Format: uuid
@@ -302,6 +319,9 @@ export interface operations {
                 limit?: number;
                 /** @description 앞 쪽의 next. */
                 after?: string;
+                /** @description CQL2-JSON 필터: and·or·not, = <> < <= > >=, in, isNull. 속성은 /v1/listings/queryables 의 것만. */
+                filter?: string;
+                "filter-lang"?: "cql2-json";
             };
             header?: never;
             path?: never;
@@ -318,7 +338,7 @@ export interface operations {
                     "application/json": components["schemas"]["ListingPage"];
                 };
             };
-            /** @description limit 이 1~100 밖이다. */
+            /** @description limit 이 1~100 밖이거나, 필터를 읽을 수 없거나 queryables 밖의 속성을 말한다. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -331,6 +351,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listingQueryables: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 속성마다 하나씩, JSON Schema 객체. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/schema+json": Record<string, never>;
+                };
             };
         };
     };
