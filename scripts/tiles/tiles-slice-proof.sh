@@ -13,9 +13,9 @@ COMPOSE_FILE_RELATIVE="scripts/tiles/compose.yaml"
 HTTP_EVIDENCE_HELPER="$SCRIPT_DIR/http-evidence.sh"
 source "$HTTP_EVIDENCE_HELPER"
 
-RUST_IMAGE="rust:1.99.1-bookworm@sha256:665b6e0a9290a7298236c08c6e4f1e754e3f0d9b70421c434daa3dfba888d63e"
+source "$REPO_ROOT/tools/container-images.env"
 # The toolchain is the image tag (rust:<version>-bookworm), so it is never spelled twice.
-RUST_TOOLCHAIN="${RUST_IMAGE#rust:}"
+RUST_TOOLCHAIN="${RUST_TOOLCHAIN_IMAGE#rust:}"
 RUST_TOOLCHAIN="${RUST_TOOLCHAIN%%-*}"
 
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$-${RANDOM}"
@@ -601,7 +601,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --network "$COMPOSE_NETWORK" \
   --env CARGO_TERM_COLOR=always \
   --env RUSTUP_TOOLCHAIN="${RUST_TOOLCHAIN}-x86_64-unknown-linux-gnu" \
   --env "FOUNDATION_MIGRATOR_DATABASE_URL=postgres://postgres:${TILES_SLICE_POSTGRES_PASSWORD}@postgis:5432/tiles_slice_proof" \
-  "$RUST_IMAGE" cargo run --locked --quiet -p foundation-api --bin foundation-migrate
+  "$RUST_TOOLCHAIN_IMAGE" cargo run --locked --quiet -p foundation-api --bin foundation-migrate
 for _ in 1 2; do
   compose exec -T postgis psql -X -h 127.0.0.1 -U postgres -d tiles_slice_proof \
     -v ON_ERROR_STOP=1 -q -f - < "$SCRIPT_DIR/fixture.sql"
@@ -655,13 +655,13 @@ done
 MSYS_NO_PATHCONV=1 docker run --rm \
   --env RUSTUP_TOOLCHAIN="${RUST_TOOLCHAIN}-x86_64-unknown-linux-gnu" \
   --volume "$REPO_HOST_PATH:/workspace" --workdir /workspace \
-  "$RUST_IMAGE" rustc --edition=2021 -D warnings scripts/tiles/mvt_assert.rs \
+  "$RUST_TOOLCHAIN_IMAGE" rustc --edition=2021 -D warnings scripts/tiles/mvt_assert.rs \
   -o "/workspace/$DECODER_RELATIVE"
 
 mvt_assert() {
   MSYS_NO_PATHCONV=1 docker run --rm \
     --volume "$REPO_HOST_PATH:/workspace" --workdir /workspace \
-    "$RUST_IMAGE" "/workspace/$DECODER_RELATIVE" "$@"
+    "$RUST_TOOLCHAIN_IMAGE" "/workspace/$DECODER_RELATIVE" "$@"
 }
 
 fetch_tile() {

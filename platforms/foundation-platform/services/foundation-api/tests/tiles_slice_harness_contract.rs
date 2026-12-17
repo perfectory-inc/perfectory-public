@@ -9,8 +9,6 @@ use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const POSTGIS_IMAGE: &str = "postgis/postgis:17-3.5-alpine@sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f";
-const RUST_IMAGE: &str =
-    "rust:1.99.1-bookworm@sha256:665b6e0a9290a7298236c08c6e4f1e754e3f0d9b70421c434daa3dfba888d63e";
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -234,8 +232,8 @@ fn proof_script_locks_toolchain_feature_checks_and_r2_write_safety() {
             "< \"$REPO_ROOT/platforms/foundation-platform/infra/db/seeds/local_vector_tile_runtime_manifest_v2.sql\"",
             "MSYS_NO_PATHCONV=1 docker compose",
             "MSYS_NO_PATHCONV=1 docker run",
-            RUST_IMAGE,
-            "RUST_TOOLCHAIN=\"${RUST_IMAGE#rust:}\"",
+            "source \"$REPO_ROOT/tools/container-images.env\"",
+            "RUST_TOOLCHAIN=\"${RUST_TOOLCHAIN_IMAGE#rust:}\"",
             "RUSTUP_TOOLCHAIN=\"${RUST_TOOLCHAIN}-x86_64-unknown-linux-gnu\"",
             "PERFECTORY_PMTILES_IMAGE",
             "--entrypoint martin-cp",
@@ -882,6 +880,18 @@ fn r2_preflight_fails_closed_without_bucket_ssot_and_for_protected_bucket() {
         &isolated_helper,
     )
     .expect("copy the proof script's HTTP evidence helper");
+    let isolated_images = isolated_root.join("tools/container-images.env");
+    fs::create_dir_all(
+        isolated_images
+            .parent()
+            .expect("isolated image env must have a parent"),
+    )
+    .expect("create isolated tools directory");
+    fs::copy(
+        repo_root().join("tools/container-images.env"),
+        &isolated_images,
+    )
+    .expect("copy the proof script's image pins");
 
     let missing = r2_validation_output(&isolated_script, "perfectory-tiles-slice-proof-test");
     let missing_text = output_text(&missing);

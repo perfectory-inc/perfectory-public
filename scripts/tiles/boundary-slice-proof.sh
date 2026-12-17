@@ -25,7 +25,7 @@ IFS=$'\n\t'
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
-RUST_IMAGE="rust:1.99.1-bookworm@sha256:665b6e0a9290a7298236c08c6e4f1e754e3f0d9b70421c434daa3dfba888d63e"
+source "$REPO_ROOT/tools/container-images.env"
 POSTGIS_IMAGE="postgis/postgis:17-3.5-alpine@sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f"
 
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$-${RANDOM}"
@@ -93,8 +93,8 @@ mkdir -p "$RUN_DIR"
 # once, never a download. CARGO_INCREMENTAL=0 is what every CI build uses (scripts/ci/rust-setup.sh),
 # set for every cargo container alike so the later `cargo run`s reuse the first build.
 RUST_CHANNEL="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)"[[:space:]]*$/\1/p' "$REPO_ROOT/rust-toolchain.toml")"
-[[ -n "$RUST_CHANNEL" && "$RUST_IMAGE" == "rust:${RUST_CHANNEL}-"* ]] ||
-  fail "RUST_IMAGE ($RUST_IMAGE) is not the channel rust-toolchain.toml pins (${RUST_CHANNEL:-none})"
+[[ -n "$RUST_CHANNEL" && "$RUST_TOOLCHAIN_IMAGE" == "rust:${RUST_CHANNEL}-"* ]] ||
+  fail "RUST_TOOLCHAIN_IMAGE ($RUST_TOOLCHAIN_IMAGE) is not the channel rust-toolchain.toml pins (${RUST_CHANNEL:-none})"
 RUST_ENV_FILE="$RUN_DIR/rust-container.env"
 printf '%s\n' "RUSTUP_TOOLCHAIN=$RUST_CHANNEL" RUSTUP_AUTO_INSTALL=0 CARGO_INCREMENTAL=0 > "$RUST_ENV_FILE"
 # The shared compiler cache on R2 (root ADR-0294), when the job set it up: scripts/ci/sccache-setup.sh
@@ -133,7 +133,7 @@ build_binaries() {
     -v perfectory-target-foundation-platform:/work/platforms/foundation-platform/target \
     -w /work/platforms/foundation-platform \
     -e SQLX_OFFLINE=true \
-    "$RUST_IMAGE" bash -euo pipefail -c '
+    "$RUST_TOOLCHAIN_IMAGE" bash -euo pipefail -c '
       export DEBIAN_FRONTEND=noninteractive
       apt-get update -qq >/dev/null 2>&1
       apt-get install -y --no-install-recommends cmake libclang-dev >/dev/null 2>&1
@@ -156,7 +156,7 @@ build_binaries() {
 # The compiler cache's one writer (root ADR-0294 path B, .github/workflows/ci-compiler-cache-fill.yml) runs this build
 # alone after a push to main, with the same image, environment and flags, so the merge queue's slice reads its objects.
 if [[ "${BOUNDARY_SLICE_BUILD_ONLY:-}" == 1 ]]; then
-  bash "$REPO_ROOT/scripts/ci/docker-pull.sh" "$RUST_IMAGE"
+  bash "$REPO_ROOT/scripts/ci/docker-pull.sh" "$RUST_TOOLCHAIN_IMAGE"
   build_binaries
   exit 0
 fi
@@ -171,7 +171,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-bash "$REPO_ROOT/scripts/ci/docker-pull.sh" "$POSTGIS_IMAGE" "$RUST_IMAGE" "$PERFECTORY_MARTIN_IMAGE" "$PERFECTORY_PMTILES_IMAGE"
+bash "$REPO_ROOT/scripts/ci/docker-pull.sh" "$POSTGIS_IMAGE" "$RUST_TOOLCHAIN_IMAGE" "$PERFECTORY_MARTIN_IMAGE" "$PERFECTORY_PMTILES_IMAGE"
 docker network create "$NET" >/dev/null
 docker run --pull=never -d --name "$DB" --network "$NET" \
   -e POSTGRES_USER=postgres \
@@ -217,7 +217,7 @@ run_publisher() {
     env_values+=("$2")
     shift 2
   done
-  [[ "${1:-}" == "$RUST_IMAGE" ]] && shift
+  [[ "${1:-}" == "$RUST_TOOLCHAIN_IMAGE" ]] && shift
   docker run --pull=never --rm --network "$NET" \
     -e FOUNDATION_PLATFORM_RUNTIME_ENV=ci \
     --env-file "$RUST_ENV_HOST_FILE" \
@@ -226,14 +226,14 @@ run_publisher() {
     -v perfectory-rustup:/usr/local/rustup \
     -v perfectory-target-foundation-platform:/work/platforms/foundation-platform/target \
     -w /work/platforms/foundation-platform \
-    "$RUST_IMAGE" env "${env_values[@]}" "$@"
+    "$RUST_TOOLCHAIN_IMAGE" env "${env_values[@]}" "$@"
 }
 
 # Builds the decoder once and asserts one tile with it.
 assert_tile() {
   local tile_relative="$1"
   shift
-  docker run --pull=never --rm -v "$REPO_HOST_PATH:/work" -w /work "$RUST_IMAGE" \
+  docker run --pull=never --rm -v "$REPO_HOST_PATH:/work" -w /work "$RUST_TOOLCHAIN_IMAGE" \
     "/work/$DECODER_RELATIVE" assert "/work/$tile_relative" \
     --content-encoding identity "$@"
 }
@@ -266,7 +266,7 @@ dump_complex_identities() {
 dump_batch() {
   local output="$1"
   shift
-  docker run --pull=never --rm -v "$REPO_HOST_PATH:/work" -w /work "$RUST_IMAGE" \
+  docker run --pull=never --rm -v "$REPO_HOST_PATH:/work" -w /work "$RUST_TOOLCHAIN_IMAGE" \
     "/work/$DECODER_RELATIVE" dump "$@" \
     --content-encoding identity "${COMPLEX_IDENTITY[@]}" >> "$output"
   printf '\n' >> "$output"
@@ -294,7 +294,7 @@ docker run --pull=never --rm --network "$NET" \
   -w /work/platforms/foundation-platform \
   -e SQLX_OFFLINE=true \
   -e FOUNDATION_MIGRATOR_DATABASE_URL="postgres://postgres:$DB_PASSWORD@$DB:5432/tiles_slice_proof" \
-  "$RUST_IMAGE" cargo run --locked --quiet -p foundation-api --bin foundation-migrate
+  "$RUST_TOOLCHAIN_IMAGE" cargo run --locked --quiet -p foundation-api --bin foundation-migrate
 
 # The production command has no local-storage mode, because an operator accidentally selecting it
 # would turn a production publication into a proof. Its destructive guard experiments instead run
@@ -409,7 +409,7 @@ grep -q '"admin"' <<<"$martin_catalog"
 grep -q '"complex"' <<<"$martin_catalog"
 
 DECODER_RELATIVE="$RUN_RELATIVE/mvt-assert"
-docker run --pull=never --rm --env-file "$RUST_ENV_HOST_FILE" -v "$REPO_HOST_PATH:/work" -w /work "$RUST_IMAGE" \
+docker run --pull=never --rm --env-file "$RUST_ENV_HOST_FILE" -v "$REPO_HOST_PATH:/work" -w /work "$RUST_TOOLCHAIN_IMAGE" \
   rustc --edition=2021 -D warnings scripts/tiles/mvt_assert.rs \
   -o "/work/$DECODER_RELATIVE"
 
