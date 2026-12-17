@@ -22,7 +22,9 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PLATFORM / "orchestration" / "tests"))
 sys.path.insert(0, str(PLATFORM / "orchestration" / "dagster" / "aws"))
 
-CONTRACT = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
+import collect_lane  # noqa: E402
+
+CONTRACT = collect_lane.contract()
 JOB_ID = "parcel_tile_bake"
 
 

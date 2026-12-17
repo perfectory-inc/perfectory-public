@@ -28,7 +28,7 @@ import collect_lane  # noqa: E402
 import task_lane  # noqa: E402
 import aws_stack  # noqa: E402
 
-CONTRACT = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
+CONTRACT = collect_lane.contract()
 # The one step off Graviton (coordinator 2026-12-03): the RAON K agent ships for amd64 alone.
 EXCEPTIONS = {"vworld_dataset_sweep": "X86_64"}
 SWEEP = CONTRACT["collect"]["lanes"]["vworld_dataset_sweep"]

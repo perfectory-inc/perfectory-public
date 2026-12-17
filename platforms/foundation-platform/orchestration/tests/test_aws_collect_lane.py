@@ -646,6 +646,20 @@ class TheLaneAsDeclared(unittest.TestCase):
                 short[job_id] = (lane["size"], disk, int(declared))
         self.assertEqual(short, {})
 
+    def test_a_lanes_env_prefix_is_its_commands_and_said_once(self):
+        """SSOT item 35: the prefix is the command's, in collect.command_env_prefixes; no lane states it, none is left
+        over, and a lane whose command has none is refused."""
+        raw = json.loads(collect_lane.CONTRACT.read_text(encoding="utf-8"))["collect"]
+        prefixes = raw["command_env_prefixes"]
+        self.assertEqual([job_id for job_id, lane in raw["lanes"].items() if "env_prefix" in lane], [])
+        self.assertEqual(set(prefixes), {lane["command"] for lane in raw["lanes"].values()})
+        for lane in LANES.values():
+            self.assertEqual(lane["env_prefix"], prefixes[lane["command"]])
+        with mock.patch.object(collect_lane.json, "loads", return_value={
+                "collect": {"command_env_prefixes": {}, "lanes": {"x": {"command": "run-nothing"}}}}), \
+                self.assertRaises(KeyError):
+            collect_lane.contract({"aws_jobs": []})
+
     def test_a_paused_lane_runs_nowhere_and_says_why(self):
         """Root ADR-0626 §8 N2: the Bronze epoch pauses onbid's handoff lane while its host job stays off."""
         for job_id, lane in LANES.items():

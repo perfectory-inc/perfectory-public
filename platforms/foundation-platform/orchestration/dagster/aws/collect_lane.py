@@ -156,12 +156,17 @@ LEDGER_EXPORTS = "control/evidence/ledger_move/"
 
 def contract(job_list=None):
     """The platform contract, each lane's `started_by` its job's (SSOT item 5: what starts a job is said once, by its
-    definition, and the lane of the same id states none)."""
+    definition, and the lane of the same id states none) and its `env_prefix` its command's (SSOT item 35,
+    collect.command_env_prefixes: a lane whose command has none is refused)."""
     platform = json.loads(CONTRACT.read_text(encoding="utf-8"))
     started = {entry["id"]: entry.get("started_by") for entry in all_jobs(job_list)}
+    prefixes = platform["collect"]["command_env_prefixes"]
     for job_id, lane in platform["collect"]["lanes"].items():
         if started.get(job_id) is not None:
             lane["started_by"] = started[job_id]
+        if lane["command"] not in prefixes:
+            raise KeyError(f"lane {job_id}: command {lane['command']} has no collect.command_env_prefixes entry")
+        lane["env_prefix"] = prefixes[lane["command"]]
     return platform
 
 
