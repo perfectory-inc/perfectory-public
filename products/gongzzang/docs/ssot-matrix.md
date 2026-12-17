@@ -23,8 +23,7 @@ last_reviewed: 2026-11-05
 | **API 계약** | Rust 코드 + utoipa (`services/gongzzang-api/src/bin/export-gongzzang-openapi.rs`) | `services/gongzzang-api/openapi.json`, TS 타입 (`packages/api-types/generated/`) | 재생성-diff CI 미도입 |
 | **DB 스키마** | `migrations/*.sql` (`YYYYMMDDHHMMSS_<snake_case>.sql`) | Rust 타입 | `gongzzang-sqlx-prepare.yml` (`cargo sqlx prepare --workspace --check`) + repo-guard `migration-version-prefixes` |
 | **Gongzzang DB migration smoke** | 루트 `.github/workflows/gongzzang-db-migrations.yml` + `tests/migrations/test_v001_full.sh` | disposable PostGIS verification output | 그 워크플로 자체 |
-| **인프라 설정** | Pulumi TypeScript 코드 ([infrastructure/README.md](../infrastructure/README.md)) | AWS 콘솔 (수동 변경 금지) | 자동 drift 검사 없음 (`pulumi refresh` CI 없음) |
-| **시크릿** | 운영: AWS 관리 secret·Pulumi state (`infrastructure-v2/index.ts`) | `.env.example`은 placeholder만 | gitleaks (pre-commit + 루트 `secret-scan.yml`) |
+| **시크릿** | 운영: AWS 관리 secret | `.env.example`은 placeholder만 | gitleaks (pre-commit + 루트 `secret-scan.yml`) |
 | **도메인 용어** | [glossary.md](./glossary.md) | 모든 코드/UI/문서 사용 | 자동 검사 없음 |
 | **도구 버전** | 루트 `tools/technology-versions.contract.json` (`rust-toolchain.toml`·`package.json#packageManager`가 그 값을 따른다) | CI/Docker가 *읽기*만 | 루트 `technology-version-consistency` 가드 |
 | **의존성 버전** | `Cargo.lock` + `pnpm-lock.yaml` | 보조 환경이 *그대로* 사용 | CI `pnpm install --frozen-lockfile` |
@@ -86,7 +85,6 @@ packages/                    ← TS 라이브러리 (ui, api-types 생성물)
 |---|------|---------|------|
 | 1 | 생성 아티팩트 수동 편집 (traffic/auth policy 산출물) | gongzzang-ci `Traffic/auth policy drift` job — 재생성 후 `git diff --exit-code` (OpenAPI 재생성-diff 는 미도입) | CI |
 | 2 | 수동 작성 TS 타입 (백엔드 응답용) | 생성물만 커밋 (`packages/api-types`); 검사 도구는 **미도입** — 수동 준수 | (수동) |
-| 3 | AWS 콘솔 수동 변경 | **미도입** — Pulumi drift 검사 CI 없음 | (수동) |
 | 4 | DB 스키마 수동 변경 | sqlx migrate + prepare 검사 (루트 `gongzzang-db-migrations.yml`·`gongzzang-sqlx-prepare.yml`) | CI |
 | 5 | 시크릿 git 커밋 | gitleaks (루트 `lefthook.yml` + `secret-scan.yml`) | pre-commit + CI |
 | 6 | 코드 스타일 위반 | rustfmt + Biome (루트 lefthook), CI `cargo xtask verify gongzzang`·`gongzzang-frontend.yml` | pre-commit + CI |
@@ -135,7 +133,6 @@ schema token(`allowed_legacy_schema_tokens`)은 경계 계약에 기록만 되�
 |---------|------|------|
 | **거대 단일 SSOT 파일** | 한 파일에 스키마 전체 | 폴더로 분해 |
 | **TS 타입 수동 + Rust 변경 따라가기** | 손으로 쓴 응답 타입 | OpenAPI 자동 생성 |
-| **AWS 콘솔에서 *살짝* 수정** | "한 번만 빠르게" | Pulumi 코드만 |
 | **두 곳에 같은 도메인 용어** | "매물" vs "물건", "Property" vs "Listing" | glossary |
 | **README에 정보 vs 코드 주석에 정보** | 코드 변경 후 README 까먹음 | 코드가 SSOT, README는 *링크만* |
 | **시크릿을 두 곳에** | `.env`와 비밀 관리자에 둘 다 | 운영 비밀 관리자 한 곳만 |

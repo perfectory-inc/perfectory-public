@@ -84,7 +84,7 @@ SLO/Error-Budget (트래픽 생긴 뒤 실측해서 정의 — 미리 대시보�
 
 ### A-6. SSOT — 한 정보 = 한 곳
 
-사본은 사본임을 명시. 인프라=Pulumi만, TS타입=OpenAPI 자동만, DB스키마=마이그레이션만,
+사본은 사본임을 명시. TS타입=OpenAPI 자동만, DB스키마=마이그레이션만,
 도메인 용어=[glossary.md](./glossary.md)만. 생성물엔 "수정금지+재생성 명령" 마커 + 드리프트 가드.
 상세: [ssot-matrix.md](./ssot-matrix.md).
 

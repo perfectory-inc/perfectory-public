@@ -25,7 +25,6 @@
 | 임베딩 | **Gemini Embedding 2 + pgvector** (Phase 3+) | → [docs/adr/0011-embedding-gemini-pgvector.md](./docs/adr/0011-embedding-gemini-pgvector.md) |
 | 모노레포 | **Cargo workspace + pnpm + Turborepo** | → [docs/adr/0002-monorepo-cargo-pnpm-turbo.md](./docs/adr/0002-monorepo-cargo-pnpm-turbo.md) |
 | 코드 스타일 | **Biome v2.4** (단독, 보안은 Semgrep+Snyk+gitleaks) | (작성 예정) |
-| IaC | **Pulumi (TypeScript)** | → [docs/adr/0009-iac-pulumi.md](./docs/adr/0009-iac-pulumi.md) |
 | 관측성 | **Grafana + Prometheus + Loki + Tempo + Sentry + OTel** | → [docs/adr/0008-observability-grafana-otel-sentry.md](./docs/adr/0008-observability-grafana-otel-sentry.md) |
 | 본인인증 | **NICE 평가정보** (도입 시점은 sub-project 3) | → [docs/data-sources/nice-identity.md](./docs/data-sources/nice-identity.md) |
 
@@ -92,7 +91,7 @@ gongzzang/
 │   ├── map/                    네이버 지도 + Canvas 마커
 │   └── tsconfig/               공유 TS 설정
 │
-├── infrastructure/             Pulumi TypeScript (sub-project 8)
+├── infrastructure/             로컬 Docker·엣지 정책 생성물
 ├── tools/                      빌드 스크립트, 코드젠
 └── db/migration/               sqlx migrate / Flyway
 ```
@@ -120,7 +119,6 @@ crates/gongzzang-persistence → crates/{*-domain, shared-kernel, api-types} (po
 | 비즈니스 규칙 | `crates/*-domain` Rust 코드 | 테스트, 문서 |
 | API 계약 | Rust + utoipa | `openapi.json` (자동), TS 타입 (자동) |
 | DB 스키마 | `db/migration/V*.sql` | Rust 타입 (sqlx 자동) |
-| 인프라 | Pulumi TS 코드 | AWS 콘솔 (수동 변경 금지) |
 | 도메인 용어 | `docs/glossary.md` | 모든 코드/UI/문서 |
 
 상세: → [docs/ssot-matrix.md](./docs/ssot-matrix.md) (작성 예정)

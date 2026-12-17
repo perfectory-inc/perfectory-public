@@ -63,7 +63,7 @@ last_reviewed: 2026-07-29
 | [0006](./0006-api-rest-openapi.md) | API — REST + OpenAPI (utoipa) | Accepted |
 | [0007](./0007-cache-moka-valkey.md) | 캐시 — moka L1 + Valkey L2 | Accepted |
 | [0008](./0008-observability-grafana-otel-sentry.md) | 관측성 — Grafana + OTel + Sentry | Accepted |
-| [0009](./0009-iac-pulumi.md) | IaC — Pulumi (TypeScript) | Accepted |
+| [0009](./0009-iac-pulumi.md) | IaC — Pulumi (TypeScript) | Superseded by [ADR-0660](../../../../docs/adr/0660-gongzzang-pulumi-programs-are-removed.md) |
 | [0010](./0010-scope-information-platform-option-a.md) | 범위 — 산업용 부동산 정보 플랫폼 (옵션 A) | Accepted |
 | [0011](./0011-embedding-gemini-pgvector.md) | 임베딩 — Gemini + pgvector (Phase 3+) | Accepted |
 | [0012](./0012-pipeline-visualization-react-flow.md) | 파이프라인 시각화 — React Flow (xyflow) | Accepted |

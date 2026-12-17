@@ -91,7 +91,6 @@ pub struct AwsWafManifest {
     pub schema_version: &'static str,
     pub source_projection: &'static str,
     pub source_registry: &'static str,
-    pub managed_by: &'static str,
     pub scope_options: Vec<&'static str>,
     pub rate_based_rules: Vec<AwsWafRateRule>,
     pub blocked_query_shape_rules: Vec<BlockedQueryShapeRule>,

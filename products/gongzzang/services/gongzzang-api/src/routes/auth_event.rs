@@ -5,7 +5,7 @@
 //! 본 endpoint 는 *frontend BFF (Next.js)* 만 호출. 외부 노출 시 임의 `AuthEvent` inject
 //! 로 `audit_log` 오염 가능. 이를 차단하기 위해 *constant-time* `X-Internal-Auth` 헤더
 //! 검증 — secret 일치 안 하면 401. secret 은 Rust API + Next 양쪽이 *같은* `INTERNAL_AUTH_SECRET`
-//! 환경변수 공유 (production 은 Pulumi secret).
+//! 환경변수 공유 (production 은 AWS 관리 secret).
 //!
 //! 추가 layer (선택, 후속 작업): network ACL 로 ingress 차단 (SP6-iam-infra) — defence in depth.
 

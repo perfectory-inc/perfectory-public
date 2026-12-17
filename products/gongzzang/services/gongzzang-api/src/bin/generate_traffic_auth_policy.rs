@@ -840,7 +840,6 @@ fn render_aws_waf_manifest_json(registry: &Registry) -> Result<String, String> {
         schema_version: "gongzzang.aws_wafv2_edge_policy_manifest.v1",
         source_projection: "infrastructure/security/traffic-auth-edge-policy.generated.json",
         source_registry: "docs/architecture/traffic-auth-policy-registry.v1.json",
-        managed_by: "pulumi",
         scope_options: vec!["CLOUDFRONT", "REGIONAL"],
         rate_based_rules,
         blocked_query_shape_rules,

@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Date | 2026-05-01 |
-| Status | Accepted |
+| Status | Superseded by [ADR-0660](../../../../docs/adr/0660-gongzzang-pulumi-programs-are-removed.md) |
 | Decision owner | Gongzzang |
 
 ## 배경

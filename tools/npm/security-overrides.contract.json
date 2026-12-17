@@ -42,16 +42,6 @@
     },
     {
       "kind": "security",
-      "package": "cross-spawn",
-      "version": "7.1.0",
-      "advisories": [
-        "GHSA-ghv9-86vm-4v8m"
-      ],
-      "reason": "Command injection on Windows when spawning batch files, 7.0.0 up to 7.1.0; 7.1.0 is the first fixed release on the 7 line.",
-      "date": "2026-12-01"
-    },
-    {
-      "kind": "security",
       "package": "esbuild",
       "version": "0.28.1",
       "from": "0.0.0",
@@ -73,16 +63,6 @@
       ],
       "reason": "AbortSignal cancellation bypass, 9.0.0 up to 14.0.2, and `ignore` patterns without the braceExpandMax limit, 13.0.5 up to 14.0.6; the fixes exist only on the 14 line. Only gongzzang resolves glob (13.0.6, through cacache, rimraf and @npmcli/map-workspaces, which call glob() and globSync() only), so the floor lifts the 13 line and moves together with minimatch 11.",
       "date": "2026-12-01"
-    },
-    {
-      "kind": "security",
-      "package": "http-cache-semantics",
-      "version": "4.3.0",
-      "advisories": [
-        "GHSA-ch52-4w7c-c8xp"
-      ],
-      "reason": "max-stale handling could serve one user's cached response to another; 4.3.0 (2026-10-04) is the first release past the affected range. Reached only through the Pulumi deploy tooling (make-fetch-happen).",
-      "date": "2026-10-17"
     },
     {
       "kind": "security",
@@ -166,16 +146,6 @@
     },
     {
       "kind": "security",
-      "package": "pacote",
-      "version": "21.5.1",
-      "advisories": [
-        "GHSA-w4pp-8pjf-rmxw"
-      ],
-      "reason": "Package fetch advisory on the 21.x line.",
-      "date": "2026-08-30"
-    },
-    {
-      "kind": "security",
       "package": "postcss",
       "version": "8.5.23",
       "advisories": [
@@ -220,27 +190,6 @@
       ],
       "reason": "Source map parsing advisory on the 1.x line pulled by postcss.",
       "date": "2026-10-06"
-    },
-    {
-      "kind": "security",
-      "package": "tar",
-      "version": "7.5.24",
-      "advisories": [
-        "GHSA-ph3c-p786-j4rp"
-      ],
-      "reason": "Non-finite PAX size accepted below 7.5.24. Only gongzzang resolves tar, through its Pulumi infrastructure (@pulumi/pulumi -> @npmcli/arborist -> pacote and @npmcli/run-script -> node-gyp). The other tar advisories are fixed only on the 8 line, a new promise and web-stream API that pacote 22.0.2, the newest release, does not take (it still declares ^7.4.3), so forcing 8 would break pacote; they close when pacote moves to tar 8.",
-      "date": "2026-12-17"
-    },
-    {
-      "kind": "security",
-      "package": "undici",
-      "version": "6.29.1",
-      "advisories": [
-        "GHSA-4qv8-2p9j-2685",
-        "GHSA-xjj6-f33q-929c"
-      ],
-      "reason": "The 6.x line pulled transitively by turbo; 6.29.1 is the first 6.x release fixing GHSA-4qv8-2p9j-2685 and GHSA-xjj6-f33q-929c.",
-      "date": "2026-10-24"
     },
     {
       "kind": "security",

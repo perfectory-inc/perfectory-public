@@ -104,3 +104,5 @@ Zitadel E2E 가 이 인스턴스 하나에 기대고 있다. identity-platform �
 - AWS 운영 공짱(배포·설정)은 이 결정의 어떤 단계에서도 건드리지 않는다. 이 결정은 저장소 안의 파일만 다룬다.
 
 2026-10-28: 구현 점검 — Proposed 유지. §4.1(이 ADR)만 끝났다. `products/gongzzang/infra/zitadel/`이 아직 있고 §4.2–4.5(identity-platform 로컬 진입점, 소비자 이전, 옛 폴더 삭제와 가드, `infrastructure-v2/` 처분)는 없다. §6·§7은 사장 결정 대기.
+
+2026-12-17: §7 사장 결정 — 지운다. `infrastructure-v2/` 와 `infrastructure/` 의 Pulumi 프로그램을 지웠다([ADR-0660](./0660-gongzzang-pulumi-programs-are-removed.md)). `infrastructure/` 에는 로컬 Docker 와 엣지 정책 생성물만 남는다.

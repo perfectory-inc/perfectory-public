@@ -21,8 +21,7 @@ gongzzang/
 ├── services/gongzzang-outbox-publisher 이벤트 발행
 ├── crates/*-domain           제품 도메인
 ├── packages/                 웹 공유 패키지
-├── infrastructure/           Pulumi(레거시 WAF)·로컬 Docker
-├── infrastructure-v2/        그린필드 플랫폼 Pulumi
+├── infrastructure/           로컬 Docker·엣지 정책 생성물
 └── docs/                     제품 문서 SSOT
 ```
 
@@ -77,12 +76,12 @@ Cargo 워크스페이스 멤버의 정본은 [`Cargo.toml`](./Cargo.toml) `[work
 `crates/{api-types,data-clients,embedding}`는 README 만 있는 디렉터리로 워크스페이스 멤버가 아니다.
 
 pnpm 워크스페이스(정본 [`pnpm-workspace.yaml`](./pnpm-workspace.yaml)) — `apps/web`(Next.js 실제 구현;
-`apps/platform-web`은 README 뼈대), `packages/`(`api-types`·`map`·`ui`), `infrastructure`(Pulumi).
+`apps/platform-web`은 README 뼈대), `packages/`(`api-types`·`map`·`ui`).
 
 ## 기술 구성 (요약)
 
 Rust + Axum + SQLx · Next.js + React + TypeScript · PostgreSQL + PostGIS · Zitadel(OIDC) · Valkey ·
-Biome · Turborepo · Pulumi. 버전·전체 목록과 정본 지도는 [TECH.md](./TECH.md)가 정본이다.
+Biome · Turborepo. 버전·전체 목록과 정본 지도는 [TECH.md](./TECH.md)가 정본이다.
 
 ## 진입점 (라우팅)
 
