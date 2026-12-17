@@ -86,6 +86,12 @@ $header
     steps:
       - run: echo synthetic
 EOF2
+plant job-container-by-tag <<EOF2
+$header
+    container: ubuntu:latest
+    steps:
+      - run: echo synthetic
+EOF2
 
 expect accept clean
 expect refuse checkout-persists-credentials artipacked
@@ -94,4 +100,5 @@ expect refuse first-party-action-by-tag unpinned-uses
 expect refuse third-party-action-by-tag unpinned-uses
 expect refuse docker-action-by-tag unpinned-images
 expect refuse service-image-by-tag unpinned-images
+expect refuse job-container-by-tag unpinned-images
 echo "OK zizmor-workflows-self-test"

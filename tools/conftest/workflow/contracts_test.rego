@@ -512,3 +512,106 @@ test_a_ci_health_alert_job_that_needs_another_runs_whatever_its_ancestors if {
 }
 
 with_jobs(jobs) := json.patch(advisory, [{"op": "replace", "path": "/jobs", "value": jobs}])
+
+# A scoped workflow (root ADR-0202, ADR-0324): the terminal step carries the scope answer exactly when a `scope` job
+# exists, and the terminal job is skipped only when the area is untouched.
+scoped_workflow := json.patch(valid, [
+	{"op": "add", "path": "/jobs/scope", "value": {"name": "Change scope", "runs-on": "ubuntu-24.04", "steps": [{"run": "echo"}]}},
+	{"op": "replace", "path": "/jobs/required/needs", "value": ["scope", "build", "test"]},
+	{"op": "add", "path": "/jobs/required/steps/1/env/REQUIRED_RESULT_SCOPE", "value": "${{ needs.scope.result }}"},
+	{"op": "add", "path": "/jobs/required/steps/1/env/CHANGE_SCOPE_RUN", "value": "${{ needs.scope.outputs.affected }}"},
+	{"op": "replace", "path": "/jobs/required/if", "value": scoped_terminal_if},
+])
+
+test_scoped_workflow_is_accepted if accepted(one(scoped_workflow))
+
+test_scoped_terminal_skipped_on_a_failed_scope_is_refused if {
+	weaker := "${{ always() && needs.scope.outputs.affected == 'true' }}"
+	refused(one(json.patch(scoped_workflow, [{"op": "replace", "path": "/jobs/required/if", "value": weaker}])))
+}
+
+test_scope_job_skip_list_is_accepted if {
+	accepted(one(json.patch(scoped_workflow, [{"op": "add", "path": "/jobs/required/steps/1/env/CHANGE_SCOPE_SKIPPED", "value": "${{ needs.scope.outputs.skipped }}"}])))
+}
+
+test_skip_list_without_scope_job_is_refused if {
+	refused(one(json.patch(valid, [{"op": "add", "path": "/jobs/required/steps/1/env/CHANGE_SCOPE_SKIPPED", "value": "${{ needs.scope.outputs.skipped }}"}])))
+}
+
+test_forged_skip_list_is_refused if {
+	refused(one(json.patch(scoped_workflow, [{"op": "add", "path": "/jobs/required/steps/1/env/CHANGE_SCOPE_SKIPPED", "value": "[]"}])))
+}
+
+test_scoped_terminal_without_scope_answer_is_refused if {
+	refused(one(json.patch(scoped_workflow, [{"op": "remove", "path": "/jobs/required/steps/1/env/CHANGE_SCOPE_RUN"}])))
+}
+
+test_forged_scope_answer_is_refused if {
+	refused(one(json.patch(scoped_workflow, [{"op": "replace", "path": "/jobs/required/steps/1/env/CHANGE_SCOPE_RUN", "value": "false"}])))
+}
+
+test_terminal_extra_command_is_refused if {
+	refused(one(json.patch(valid, [{"op": "replace", "path": "/jobs/required/steps/1/run", "value": "bash scripts/ci/require-successful-needs.sh; echo done"}])))
+}
+
+test_terminal_missing_working_directory_is_refused if {
+	refused(one(json.patch(valid, [{"op": "remove", "path": "/jobs/required/steps/1/working-directory"}])))
+}
+
+test_step_continue_on_error_is_refused if {
+	refused(one(with_job("test", "steps", [{"continue-on-error": true, "run": "echo"}])))
+}
+
+test_pull_request_types_filter_is_refused if {
+	refused(one(object.union(valid, {"true": {"pull_request": {"branches": ["main"], "types": ["opened"]}, "merge_group": null}})))
+}
+
+# The Foundation scope-gate condition is admitted only on the shared setup steps; on any other step it is a silent skip.
+test_gate_condition_only_on_the_shared_setup_steps if {
+	accepted(one(with_job("test", "steps", [{"name": "Set up Rust", "if": foundation_gate_if, "run": "echo"}])))
+	refused(one(with_job("test", "steps", [{"name": "Tool", "if": foundation_gate_if, "run": "echo"}])))
+}
+
+# The workspace build is saved only from main (root ADR-0201).
+test_the_pnpm_store_is_saved_only_from_main if {
+	accepted(one(with_job("test", "steps", [{"name": "Save pnpm store", "if": main_only_if, "run": "echo"}])))
+	refused(one(with_job("test", "steps", [{"name": "Save pnpm store", "if": "always()", "run": "echo"}])))
+	refused(one(with_job("test", "steps", [{"name": "Tool", "if": main_only_if, "run": "echo"}])))
+}
+
+# A report workflow (root ADR-0203) with another trigger is back under the pull request and merge queue rule.
+test_scheduled_report_with_a_push_trigger_is_refused if {
+	report := {
+		"true": {"schedule": [{"cron": "0 0 * * *"}], "workflow_dispatch": null, "push": {"branches": ["main"]}},
+		"permissions": {"contents": "read"},
+		"jobs": {"report": {"name": "Report", "runs-on": "ubuntu-24.04", "steps": [{"run": "echo"}]}},
+	}
+	refused(array.concat(one(valid), named("report.yml", report)))
+}
+
+test_a_schedule_only_required_context_is_named_as_the_reason if {
+	report := {
+		"true": {"schedule": [{"cron": "0 0 * * *"}], "workflow_dispatch": null},
+		"permissions": {"contents": "read"},
+		"jobs": {"report": {"name": "required/report", "runs-on": "ubuntu-24.04", "steps": [{"run": "echo"}]}},
+	}
+	denials := deny with input as array.concat(one(valid), named("report.yml", report)) with data.context as ctx
+	some msg in denials
+	contains(msg, "gates no pull request must not define a required")
+}
+
+# Root ADR-0276 §3, §9: the release build's signing job.
+test_the_release_build_signing_job_refuses_each_widening if {
+	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(release, [{"op": "add", "path": "/true/pull_request", "value": {"branches": ["main"]}}]))))
+	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(release, [{"op": "add", "path": "/permissions/id-token", "value": "write"}]))))
+	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(release, [{"op": "replace", "path": "/jobs/sign/permissions/contents", "value": "write"}]))))
+	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(release, [{"op": "replace", "path": "/jobs/sign/name", "value": "required/release"}]))))
+}
+
+# Root ADR-0269, ADR-0421: actions: write stays job-level, beside contents: read, in schedule-only files.
+test_actions_write_refuses_each_widening if {
+	pruner := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "actions": "write"}}])
+	refused(array.concat(one(valid), named("rerun-runner-failures.yml", json.patch(pruner, [{"op": "add", "path": "/true/push", "value": {"branches": ["main"]}}]))))
+	refused(array.concat(one(valid), named("ci-cache-budget.yml", json.patch(pruner, [{"op": "add", "path": "/permissions/actions", "value": "write"}]))))
+	refused(array.concat(one(valid), named("ci-cache-budget.yml", json.patch(pruner, [{"op": "replace", "path": "/jobs/issue/permissions/contents", "value": "write"}]))))
+}
