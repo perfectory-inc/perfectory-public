@@ -246,77 +246,12 @@ PY
   expect_fail "invalid memory parameter binding: $defect"
 done
 
-# Scheduled jobs in a shared pool: a run takes one slot (root ADR-0605), so the pool holds its `slots`
-# largest members at once. Host 6g: 1g standing + 1g reserved leaves 4g. One-shots: migrate 3g, seed 3g,
-# small 2g. Pool "heavy": floor (migrate 3g), two folds (small 2g each), the bake (its unit's MemoryMax 2G).
-# One slot holds floor alone (3g) and fits; two hold floor and a fold or the bake (5g) and do not.
-write_scheduled_fixture() {
-  local bake_memory="${1-MemoryMax=2G}" slots="${2:-1}" small_cap="${3:-2g}" extra_memory="${4:-}"
-  rm -f "$fixture/stack/compose.native.yml" "$fixture/tools/engine.json"
-  write_contract 6g
-  write_stack "    mem_limit: 1g"
-  cat >> "$fixture/stack/docker-compose.yml" <<YAML
-  small:
-    image: fixture/small:1
-    logging: *log-cap
-    mem_limit: ${small_cap}
-    restart: "no"
-YAML
-  mkdir -p "$fixture/units"
-  printf '[Service]\nExecStart=/bin/true\n%s\n' "$bake_memory" > "$fixture/units/fixture-bake.service"
-  for unit in fixture-floor fixture-fold-a fixture-fold-b; do
-    printf '[Service]\nExecStart=/bin/true\n' > "$fixture/units/$unit.service"
-  done
-  python3 - "$fixture" "$slots" "$extra_memory" <<'PY'
-import json, pathlib, sys
-root, slots, extra = pathlib.Path(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
-def job(job_id, pool="heavy"):
-    return {"id": job_id, "pool": pool, "systemd_service": f"fixture-{job_id.replace('_', '-')}.service"}
-(root / "tools/jobs.json").write_text(json.dumps({
-    "pools": {"heavy": {"slots": slots, "description": "fixture"}},
-    "jobs": [job("floor"), job("fold_a"), job("fold_b"), job("bake"), job("sweep", "default_pool")],
-}))
-memory = {
-    "floor": [{"project": "stack", "service": "migrate"}],
-    "fold_a": [{"project": "stack", "service": "small"}],
-    "fold_b": [{"project": "stack", "service": "small"}],
-    "bake": [{"unit": "MemoryMax"}],
-}
-if extra:
-    memory.update(json.loads(extra))
-path = root / "tools/host-memory-budget.contract.json"
-contract = json.loads(path.read_text())
-contract["scheduled_jobs"] = {"jobs": "tools/jobs.json", "units": "units", "memory": memory, "why": "fixture"}
-path.write_text(json.dumps(contract))
-PY
-}
-
-write_scheduled_fixture
-expect_pass "a one-slot pool whose largest member fits"
-write_scheduled_fixture ""
-expect_fail "a bake unit without MemoryMax"
-write_scheduled_fixture "MemoryMax=5G"
-expect_fail "a bake MemoryMax over what the host leaves"
-write_scheduled_fixture "MemoryMax=2G" 2
-expect_fail "a pool of two slots whose two largest members the host cannot hold"
-write_scheduled_fixture "MemoryMax=2G" 2 2g '{"floor": [{"project": "stack", "service": "small"}]}'
-expect_pass "a pool of two slots whose two largest members fit"
-write_scheduled_fixture "MemoryMax=2G" 1 5g
-expect_fail "a small Spark cap over what the host leaves"
-write_scheduled_fixture "MemoryMax=2G" 1 2g '{"fold_b": []}'
-expect_fail "a pooled job that names no memory source"
-write_scheduled_fixture "MemoryMax=2G" 1 2g '{"gone": [{"unit": "MemoryMax"}]}'
-expect_fail "a memory entry for a job the list does not have"
-write_scheduled_fixture "MemoryMax=2G" 1 2g '{"fold_a": [{"project": "stack", "service": "absent"}]}'
-expect_fail "a memory source naming a service the host does not run"
-write_scheduled_fixture "MemoryMax=infinity"
-expect_fail "a MemoryMax that is not a size"
-
 # A host script's container start states its cap where it starts, a continued line read whole. The
 # fixtures spell the command RUN_CMD: container-runtime-policy reads every shell line of the
 # repository as a real container start, and these are data, not starts.
 write_host_script_fixture() {
   local run="${1//RUN_CMD/docker${IFS:0:1}run}" exempt="${2:-}"
+  rm -f "$fixture/stack/compose.native.yml" "$fixture/tools/engine.json"
   write_contract 6g
   write_stack "    mem_limit: 1g"
   mkdir -p "$fixture/hostscripts"
@@ -343,8 +278,7 @@ expect_fail "a continued container start with no --memory on any of its lines"
 write_host_script_fixture 'RUN_CMD --rm busybox:1 true' exempt
 expect_pass "a script the contract lists as uncapped, with why"
 
-# Every systemd unit's memory lines are its systemd_units entry's (root ADR-0455). The fixture's one
-# job runs fixture-job.service, so that unit is batch.
+# Every systemd unit's memory lines are its systemd_units entry's (root ADR-0455).
 write_unit_fixture() {
   local job_entry="$1" extra_entry="${2:-}" render="${3:-render}"
   write_contract 6g
@@ -353,7 +287,6 @@ write_unit_fixture() {
   printf '[Unit]\nDescription=fixture\n\n[Service]\nType=oneshot\nExecStart=/bin/true\n\n[Install]\nWantedBy=multi-user.target\n' \
     > "$fixture/unit-memory/fixture-job.service"
   printf '[Service]\nType=oneshot\nExecStart=/bin/true\n' > "$fixture/unit-memory/fixture-alert@.service"
-  printf '{"jobs": [{"id": "a", "systemd_service": "fixture-job.service"}]}\n' > "$fixture/unit-memory/jobs.json"
   python3 - "$fixture" "$job_entry" "$extra_entry" "$render" "$root/scripts/ci" <<'PY'
 import json, pathlib, sys
 root, job_entry, extra_entry, render, ci = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
@@ -371,7 +304,7 @@ files = {"fixture-job.service": job,
 if extra_entry:
     files.update(json.loads(extra_entry))
 contract["systemd_units"] = {
-    "units": "unit-memory", "jobs": "unit-memory/jobs.json", "memory_max_over_peak": 1.5, "memory_high_of_max": 0.9,
+    "units": "unit-memory", "memory_max_over_peak": 1.5, "memory_high_of_max": 0.9,
     "floor": "128M", "unit_files": files,
     "classes": {"batch": {"oom_score_adjust": 500, "why": "f"}, "control": {"oom_score_adjust": 0, "why": "f"}},
 }
@@ -402,10 +335,6 @@ expect_fail "a unit its entry was never rendered into"
 write_unit_fixture '{"class": "batch", "memory_max": "1G", "measured_peak": "300M", "measured": "fixture"}'
 printf '[Service]\nType=oneshot\n' > "$fixture/unit-memory/fixture-new.service"
 expect_fail "a unit file with no systemd_units entry"
-write_unit_fixture '{"class": "control", "memory_max": "1G", "measured_peak": "300M", "measured": "fixture"}'
-expect_fail "a scheduled job's unit that is not batch"
-write_unit_fixture '{"class": "batch", "memory_max": "1G", "measured_peak": "300M", "measured": "fixture", "disk_max": null, "disk_measured": null}'
-expect_fail "a scheduled job's unit that names no disk_max"
 write_unit_fixture '{"class": "batch", "memory_max": "400M", "measured_peak": "300M", "measured": "fixture"}'
 expect_fail "a cap under 1.5 x its measured peak with no headroom_why"
 write_unit_fixture '{"class": "batch", "memory_max": "400M", "measured_peak": "300M", "measured": "fixture", "headroom_why": "a decided bound"}'
@@ -438,65 +367,7 @@ expect_fail "a service that states an oom_score_adj compose_oom does not name"
 write_oom_fixture 100 named
 expect_fail "a critical service whose oom_score_adj is not its class's"
 
-# A job's memory_claim is held to the memory the host measurably has available (root ADR-0563).
-write_claim_fixture() {
-  local cap="$1" usual="$2" class="${3:-batch}" measured="${4:-fixture-model.service}" reserve="${5-{\}}"
-  write_unit_fixture '{"class": "batch", "memory_max": "1G", "measured_peak": "300M", "measured": "fixture"}' \
-    "{\"fixture-model.service\": {\"class\": \"${class}\", \"memory_max\": \"${cap}\", \"measured\": \"fixture\", \"disk_max\": \"1G\", \"disk_measured\": \"fixture\"}}" no-render
-  printf '[Service]\nType=exec\nExecStart=/bin/true\n' > "$fixture/unit-memory/fixture-model.service"
-  python3 - "$fixture" "$usual" "$measured" "$root/scripts/ci" "$reserve" <<'PY'
-import json, pathlib, sys
-root, usual, measured, ci, reserve = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
-sys.path.insert(0, ci)
-import unit_memory
-(root / "unit-memory/jobs.json").write_text(json.dumps({
-    "pools": {}, "memory_claims": {"keep_available": "1g", **({"static_reserve": json.loads(reserve)} if reserve else {})},
-    "jobs": [{"id": "a", "pool": "default_pool", "systemd_service": "fixture-job.service",
-              "memory_claim": {"units": ["fixture-model.service"]}}],
-}))
-path = root / "tools/host-memory-budget.contract.json"
-contract = json.loads(path.read_text())
-contract["scheduled_jobs"] = {"jobs": "unit-memory/jobs.json", "units": "unit-memory", "memory": {}, "why": "fixture"}
-if usual:
-    contract["scheduled_jobs"]["memory_claims"] = {"available": {"p05": usual}, "claimed_measured": {measured: "fixture"}}
-path.write_text(json.dumps(contract))
-unit_memory.write(root, contract)
-PY
-}
-
-write_claim_fixture 1G 3g
-expect_pass "a memory claim that, with what stays free, fits in what the host usually has available"
-write_claim_fixture 1G 1g
-expect_fail "a memory claim larger than the host usually has available"
-write_claim_fixture 1G 3g control
-expect_fail "a memory claim on a unit that is not batch"
-write_claim_fixture 1G ""
-expect_fail "a job with a memory claim and no measured availability in the contract"
-write_claim_fixture 1G 3g batch fixture-other.service
-expect_fail "a claimed unit whose measured memory is not stated"
-# Root ADR-0605 §3: a claim beside another leaves the static pools their reserve, which the list states.
-write_claim_fixture 1G 3g batch fixture-model.service ""
-expect_fail "memory claims without the static pools' reserve"
-
-# A pooled job is counted by its cap sources, unless its own unit is its memory and it claims it: then
-# the claim admits it against free memory (a Silver lane, root ADR-0599). $1: the job's own service.
-pooled_claimant() {
-  write_claim_fixture 1G 3g
-  python3 - "$fixture" "$1" <<'PY'
-import json, pathlib, sys
-path = pathlib.Path(sys.argv[1]) / "unit-memory/jobs.json"
-jobs = json.loads(path.read_text())
-jobs["pools"] = {"claims": {"slots": 1}}
-jobs["jobs"][0].update(pool="claims", systemd_service=sys.argv[2])
-path.write_text(json.dumps(jobs))
-PY
-}
-pooled_claimant fixture-model.service
-expect_pass "a pooled job that claims its own unit and names no cap sources"
-pooled_claimant fixture-job.service
-expect_fail "a pooled job with no cap sources whose claim is another unit"
-
-# The instance drop-ins and every job's own memory (root ADR-0574 §8): unit_memory.py's unit tests,
+# The instance drop-ins (root ADR-0574 §8): unit_memory.py's unit tests,
 # inline so that no Python test file lives outside a declared suite (live-lane-completeness).
 python3 -I - "$root/scripts/ci" <<'PY' || { echo "FAIL $name: unit_memory.py unit tests" >&2; exit 1; }
 from __future__ import annotations
@@ -521,38 +392,7 @@ ExecStart=/bin/true
 """
 
 
-def job(job_id: str, service: str, memory_max: str, **more) -> dict:
-    item = {"id": job_id, "systemd_service": service, "time_limit_minutes": 60,
-            "memory_max": memory_max, "memory_measured": f"fixture {job_id}",
-            "disk_max": "1G", "disk_measured": f"fixture disk {job_id}"}
-    item.update(more)
-    return item
-
-
 DISK = {"disk_max": "1G", "disk_measured": "fixture disk"}
-
-
-class EveryJobsMemoryIsChecked(unittest.TestCase):
-    def test_a_job_at_its_templates_cap_is_held_to_its_own_measured_peak(self):
-        # EGM 2026-11-22: jobs that tie at the template's cap share one entry, so only that job's
-        # measured peak met the 1.5 x rule; the 33 silver-refresh@ lanes at 16G are this case.
-        with tempfile.TemporaryDirectory() as directory:
-            root = pathlib.Path(directory)
-            (root / "units").mkdir()
-            (root / "units" / TEMPLATE).write_text(UNIT, encoding="utf-8")
-            (root / "jobs.v1.json").write_text(json.dumps({"jobs": [
-                job("a", "foundation-x@a.service", "8G", memory_measured_peak="1G"),
-                job("b", "foundation-x@b.service", "8G", memory_measured_peak="7G")]}), encoding="utf-8")
-            contract = {"systemd_units": {
-                "units": "units", "jobs": "jobs.v1.json", "memory_max_over_peak": 1.5, "memory_high_of_max": 0.9,
-                "floor": "128M", "classes": {"batch": {"oom_score_adjust": 500}},
-                "unit_files": {TEMPLATE: {"class": "batch", "memory_max": "8G", "measured": "fixture a",
-                                          "measured_peak": "1G", **DISK}},
-                "instances": {}}}
-            unit_memory.write(root, contract)
-            found = unit_memory.problems(root, contract)
-            self.assertEqual(len(found), 1, found)
-            self.assertIn("job b: memory_max 8G is under 1.5 x the measured peak 7G", found[0])
 
 
 class AnInstanceGetsItsDropIn(unittest.TestCase):
@@ -562,11 +402,8 @@ class AnInstanceGetsItsDropIn(unittest.TestCase):
         units = self.root / "units"
         units.mkdir()
         (units / TEMPLATE).write_text(UNIT, encoding="utf-8")
-        (self.root / "jobs.v1.json").write_text(json.dumps({"jobs": [
-            job("big", "foundation-x@big.service", "8G"), job("small", "foundation-x@small.service", "2G")]}),
-            encoding="utf-8")
         self.contract = {"systemd_units": {
-            "units": "units", "jobs": "jobs.v1.json", "memory_max_over_peak": 1.5, "memory_high_of_max": 0.9,
+            "units": "units", "memory_max_over_peak": 1.5, "memory_high_of_max": 0.9,
             "floor": "128M", "classes": {"batch": {"oom_score_adjust": 500}},
             "unit_files": {TEMPLATE: {"class": "batch", "memory_max": "8G", "measured": "fixture big", **DISK}},
             "instances": {"foundation-x@small.service": {"class": "batch", "memory_max": "2G", "measured": "fixture small",

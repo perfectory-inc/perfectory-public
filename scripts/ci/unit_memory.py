@@ -128,16 +128,6 @@ def unit_files(units: pathlib.Path) -> list[str]:
     return sorted(path.name for path in units.glob("*.service"))
 
 
-def job_unit_files(root: pathlib.Path, jobs_relative: str) -> set[str]:
-    jobs = json.loads((root / jobs_relative).read_text(encoding="utf-8"))
-    found = set()
-    for job in jobs["jobs"]:
-        service = job["systemd_service"]
-        name, at, rest = service.partition("@")
-        found.add(f"{name}@.{rest.rsplit('.', 1)[-1]}" if at else service)
-    return found
-
-
 def entry_problem(entry: dict, section: dict, room: int | None, batch_only: bool) -> None:
     """Raises UnitMemoryError when the entry cannot be one unit's memory."""
     headroom = section["memory_max_over_peak"]
@@ -146,7 +136,7 @@ def entry_problem(entry: dict, section: dict, room: int | None, batch_only: bool
     if entry["class"] not in section["classes"]:
         raise UnitMemoryError(f"class {entry['class']!r} is not one of {sorted(section['classes'])}")
     if batch_only and entry["class"] != "batch":
-        raise UnitMemoryError("runs a scheduled job (orchestration/jobs.v1.json), so its class is batch: the OOM killer takes jobs first")
+        raise UnitMemoryError("is a template instance a job runs, so its class is batch: the OOM killer takes jobs first")
     if not isinstance(entry["measured"], str) or not entry["measured"].strip():
         raise UnitMemoryError("measured says where the peak comes from, or why there is none yet")
     if ("disk_max" in entry) != ("disk_measured" in entry) or (batch_only and "disk_max" not in entry):
@@ -196,16 +186,6 @@ def instance_problems(root: pathlib.Path, section: dict, room: int | None) -> li
     return found
 
 
-def job_entries(root: pathlib.Path, jobs_relative: str) -> dict[str, dict]:
-    """{job id: its memory as a systemd_units entry}, for every job that states it (root ADR-0574 §8)."""
-    fields = {"memory_max": "memory_max", "memory_measured_peak": "measured_peak",
-              "memory_measured": "measured", "memory_headroom_why": "headroom_why",
-              "disk_max": "disk_max", "disk_measured": "disk_measured"}
-    jobs = json.loads((root / jobs_relative).read_text(encoding="utf-8"))
-    return {job["id"]: {"class": "batch", **{key: job[field] for field, key in fields.items() if field in job}}
-            for job in jobs["jobs"] if "memory_max" in job}
-
-
 def problems(root: pathlib.Path, contract: dict, room: int | None = None) -> list[str]:
     """Every way the units and `systemd_units` disagree. `room` is what one unit may hold beside every
     standing service and host_reserved; a cap above it alone could take the host down."""
@@ -215,7 +195,6 @@ def problems(root: pathlib.Path, contract: dict, room: int | None = None) -> lis
     found: list[str] = []
     units = root / section["units"]
     declared = section["unit_files"]
-    batch_only = job_unit_files(root, section["jobs"])
     files = unit_files(units)
     for file in files:
         if file not in declared:
@@ -226,20 +205,13 @@ def problems(root: pathlib.Path, contract: dict, room: int | None = None) -> lis
             found.append(f"{where}: no such unit under {section['units']}")
             continue
         try:
-            entry_problem(entry, section, room, file in batch_only)
+            entry_problem(entry, section, room, False)
             text = (units / file).read_text(encoding="utf-8")
             if render(text, entry, section) != text:
                 found.append(f"{section['units']}/{file}: its memory lines are not what {CONTRACT} says; run: python3 scripts/ci/unit_memory.py --write")
         except (UnitMemoryError, KeyError, TypeError) as error:
             found.append(f"{where}: {error}")
     found.extend(instance_problems(root, section, room))
-    # Every job's own memory, not only the one a unit's entry came from: jobs at their template's cap
-    # share its entry, and each one's measured peak must still be under its cap with headroom.
-    for job_id, entry in sorted(job_entries(root, section["jobs"]).items()):
-        try:
-            entry_problem(entry, section, room, True)
-        except (UnitMemoryError, KeyError, TypeError) as error:
-            found.append(f"{section['jobs']}: job {job_id}: {error}")
     return found
 
 

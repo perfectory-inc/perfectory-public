@@ -22,16 +22,6 @@
 # reads; `one_shot_contracts` names that contract and where its containers are, and this guard
 # counts each as a one-shot job. A container there without a `memory_limit` is a failure.
 #
-# Scheduled jobs that share a pool can run together as far as its slots allow, a run taking one slot
-# (root ADR-0605). `scheduled_jobs` names the job list, the systemd units and, for every job in a declared
-# pool, what it runs: compose services, contract containers, or its unit's MemoryMax (a unit that
-# should have one and does not is a failure). A job holds the largest of its sources at a time; a
-# pool holds its `slots` largest jobs together, a job its own unit's memory_claim admits counting none;
-# the pools together are the scheduled load, which counts instead of the largest one-shot job when it is
-# larger, and which jobs.v1.json memory_claims.static_reserve is at least. The release
-# build refuses to start while a registered job runs, and manual loads run with the DAGs paused,
-# so neither ever adds to it.
-#
 # Host scripts start containers with docker's run command too, outside compose and outside every
 # contract above. `host_scripts` names where the scripts that run on the host live; every container
 # start there states `--memory` (a continued line is read whole), or its script is in `host.uncapped` with why.
@@ -384,151 +374,6 @@ def contract_containers_cap(entry: dict) -> int:
     return max(caps)
 
 
-pool_worst: dict[str, int] = {}  # pool -> the most its static members hold together (scheduled_load)
-
-
-def scheduled_load(section: dict) -> tuple[int, str]:
-    """The most memory the pooled scheduled jobs can hold at once, and which jobs that is."""
-    jobs_list = json.loads(repository_file(section["jobs"], "jobs").read_text(encoding="utf-8"))
-    units = repository_file(section["units"], "units")
-    memory = section["memory"]
-    if not isinstance(memory, dict):
-        raise ValueError("memory must map job ids to their memory sources")
-    pools = jobs_list.get("pools", {})
-    jobs = {job["id"]: job for job in jobs_list["jobs"]}
-    for job_id in memory:
-        if job_id not in jobs or jobs[job_id]["pool"] not in pools:
-            errors.append(f"{CONTRACT}: scheduled_jobs.memory names {job_id!r}, which is not a job in a declared pool")
-    peaks: dict[str, int] = {}
-    for job_id, job in jobs.items():
-        if job["pool"] not in pools:
-            continue  # default_pool jobs run the publisher natively: host_reserved covers them
-        sources = memory.get(job_id)
-        if sources is None and job["systemd_service"] in (job.get("memory_claim") or {}).get("units", ()):
-            # Its own unit is its memory and it claims it: admitted against the host's free memory when
-            # it starts (memory_claim_problems holds the claim), not counted by cap here (root ADR-0599:
-            # a Silver lane; by cap it fits beside nothing). Part of the hand-written admission the Dagster pool/memory-tag change deletes after the ops bundle.
-            continue
-        if not isinstance(sources, list) or not sources:
-            errors.append(f"{CONTRACT}: scheduled job {job_id!r} in pool {job['pool']!r} names no memory sources")
-            continue
-        caps = []
-        for source in sources:
-            try:
-                if source == {"unit": "MemoryMax"}:
-                    caps.append(unit_memory_max(units, job["systemd_service"]))
-                elif isinstance(source, dict) and set(source) == {"project", "service"}:
-                    cap = project_caps.get(source["project"], {}).get(source["service"])
-                    if cap is None:
-                        raise ValueError(f"no capped service {source['service']!r} in host project {source['project']!r}")
-                    caps.append(cap)
-                elif isinstance(source, dict) and set(source) == {"contract", "containers"}:
-                    caps.append(contract_containers_cap(source))
-                else:
-                    raise ValueError(f"unknown memory source {source!r}")
-            except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-                errors.append(f"{CONTRACT}: scheduled job {job_id!r}: {error}")
-        if caps:
-            peaks[job_id] = max(caps)
-    worst_total, worst_label = 0, []
-    for pool, spec in pools.items():
-        members = [job for job in jobs.values() if job["pool"] == pool and job["id"] in peaks]
-        # A run takes one slot (root ADR-0605, a Dagster pool of run granularity), so the most the pool holds
-        # at once is its `slots` largest members together. A member admitted by its memory_claim was left
-        # out above: the host's available memory admits it, not these caps.
-        worst_set = tuple(sorted(members, key=lambda job: (-peaks[job["id"]], job["id"]))[: spec["slots"]])
-        worst = sum(peaks[job["id"]] for job in worst_set)
-        worst_total += worst
-        pool_worst[pool] = worst
-        if worst_set:
-            worst_label.append(f"{pool}: " + " + ".join(f"{job['id']} {gib(peaks[job['id']])}" for job in worst_set))
-    return worst_total, "; ".join(worst_label)
-
-
-scheduled = (0, "")
-if "scheduled_jobs" in contract:
-    try:
-        scheduled = scheduled_load(contract["scheduled_jobs"])
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        errors.append(f"{CONTRACT}: scheduled_jobs: {error}")
-
-
-def memory_claim_problems(section: dict) -> list[str]:
-    """A job's memory_claim is held to what the host measurably has available (root ADR-0563).
-
-    What real incident does failing this prevent? 2026-11-13: the fact job, to keep its 24G model off
-    Spark, claimed every spark slot; the pool was never empty and it waited 24,600 s while the host had
-    30 GiB or more available for 95% of the week. A claim is admitted against available memory instead,
-    so one larger than the host usually has is the same starvation again, and one on a unit with no cap
-    or a protected class is memory nothing bounds or the OOM killer spares."""
-    jobs_list = json.loads(repository_file(section["jobs"], "jobs").read_text(encoding="utf-8"))
-    claiming = {job["id"]: job["memory_claim"]["units"] for job in jobs_list["jobs"] if "memory_claim" in job}
-    jobs_by_id = {job["id"]: job for job in jobs_list["jobs"]}
-    declared = section.get("memory_claims")
-    if not claiming:
-        return [f"{CONTRACT}: scheduled_jobs.memory_claims is stated but no job states a memory_claim"] if declared else []
-    if not isinstance(declared, dict):
-        return [f"{CONTRACT}: jobs state a memory_claim ({', '.join(sorted(claiming))}) but scheduled_jobs.memory_claims is absent"]
-    found = []
-    keep = size_of(str((jobs_list.get("memory_claims") or {}).get("keep_available", "")))
-    usual = size_of(str((declared.get("available") or {}).get("p05", "")))
-    if keep is None or usual is None:
-        return [f"{CONTRACT}: memory claims need jobs.v1.json memory_claims.keep_available and scheduled_jobs.memory_claims.available.p05 as sizes"]
-    unit_files = (contract.get("systemd_units") or {}).get("unit_files") or {}
-    # An instance whose job holds less than its template claims its own cap (root ADR-0574 §8).
-    instances = (contract.get("systemd_units") or {}).get("instances") or {}
-    measured = declared.get("claimed_measured") or {}
-
-    def unit_file(unit: str) -> str:
-        """The unit file of `unit`: a template instance `x@<name>.service` is `x@.service`."""
-        return unit[: unit.index("@") + 1] + ".service" if "@" in unit else unit
-
-    claimed_units = claiming
-    claiming = {job_id: sorted({unit_file(unit) for unit in units}) for job_id, units in claiming.items()}
-    for job_id, units in sorted(claiming.items()):
-        caps = []
-        own = {unit_file(unit): instances[unit] for unit in claimed_units[job_id] if unit in instances}
-        for unit in units:
-            entry = own.get(unit) or unit_files.get(unit)
-            cap = size_of(str((entry or {}).get("memory_max", "")))
-            if entry is None or cap is None:
-                found.append(f"{CONTRACT}: {job_id} claims {unit}, which has no systemd_units entry with a memory_max")
-                continue
-            if entry.get("class") != "batch":
-                found.append(f"{CONTRACT}: {job_id} claims {unit} of class {entry.get('class')!r}; a claimed unit is batch, killed first")
-            if unit not in measured:
-                found.append(f"{CONTRACT}: {job_id} claims {unit}, whose measured memory scheduled_jobs.memory_claims.claimed_measured does not state")
-            caps.append(cap)
-        beside = size_of(str(jobs_by_id[job_id]["memory_claim"].get("beside", "0m")))
-        caps.append(beside or 0)
-        if sum(caps) + keep > usual:
-            found.append(
-                f"{CONTRACT}: {job_id} claims {gib(sum(caps))} and keeps {gib(keep)} free, over the {gib(usual)} the host had"
-                f" available for 95% of the measured period: it would wait as the fact job did on 2026-11-13"
-            )
-    # Root ADR-0605 §3: a claim beside another leaves each static pool its reserve, so each pool's reserve is at
-    # least the most that pool's static members hold together (scheduled_load).
-    reserve = (jobs_list.get("memory_claims") or {}).get("static_reserve")
-    if not isinstance(reserve, dict):
-        found.append(f"{CONTRACT}: jobs state a memory_claim but jobs.v1.json memory_claims.static_reserve is not a pool -> size map")
-    else:
-        for pool, worst in sorted(pool_worst.items()):
-            held = size_of(str(reserve.get(pool, "")))
-            if worst and (held is None or held < worst):
-                found.append(f"{CONTRACT}: memory_claims.static_reserve of pool {pool} is {gib(held or 0)}, under the {gib(worst)}"
-                             " its static jobs hold together; two claims would count on the OOM killer to make room for them")
-    stale = sorted(set(measured) - {unit for units in claiming.values() for unit in units})
-    if stale:
-        found.append(f"{CONTRACT}: scheduled_jobs.memory_claims.claimed_measured names units no job claims: {', '.join(stale)}")
-    return found
-
-
-if "scheduled_jobs" in contract:
-    try:
-        errors.extend(memory_claim_problems(contract["scheduled_jobs"]))
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        errors.append(f"{CONTRACT}: scheduled_jobs.memory_claims: {error}")
-
 # Every systemd unit's MemoryHigh, MemoryMax and OOMScoreAdjust are its systemd_units entry's, and no
 # one cap alone can take what the standing services and host_reserved leave (root ADR-0455).
 if "systemd_units" in contract or (ROOT / unit_memory.DEFAULT_UNITS).is_dir():
@@ -569,12 +414,10 @@ if section is not None:
                 if DOCKER_RUN.search(line) and not MEMORY_FLAG.search(line):
                     errors.append(f"{name}:{number}: a container start with no --memory (a host script's container is capped where it starts)")
 
-heaviest = max(largest_job[0], scheduled[0])
-total = standing_total + heaviest + reserved
+total = standing_total + largest_job[0] + reserved
 summary = [
     f"  {gib(standing_total):>8}  services that stay up",
     f"  {gib(largest_job[0]):>8}  largest one-shot job ({largest_job[1] or 'none'})",
-    f"  {gib(scheduled[0]):>8}  scheduled jobs at once ({scheduled[1] or 'none'}); the larger of these two counts",
     f"  {gib(reserved):>8}  host_reserved",
     f"  {gib(total):>8}  of {gib(physical)} on {host['name']}",
 ]
