@@ -66,6 +66,13 @@ if [[ "${1:-}" == sarif ]]; then
   exit 0
 fi
 
+# A push to a worker branch is judged as the pull request it stands for, against where it left main
+# (change_scope.presubmit): a new branch's push names no `before` (all zeros), which no fetch can find.
+scope="$(python3 -c '
+import sys; sys.path.insert(0, "scripts/ci"); import change_scope
+event, base, _ = change_scope.scope_env(); print(f"{event}\t{base}")')"
+IFS=$'\t' read -r CHANGE_SCOPE_EVENT CHANGE_SCOPE_BASE <<<"$scope"
+
 case "${CHANGE_SCOPE_EVENT:-}" in
   pull_request | merge_group | push) ;;
   *) exec cargo xtask ci osv-gate --report-path "$REPORT" ;;
