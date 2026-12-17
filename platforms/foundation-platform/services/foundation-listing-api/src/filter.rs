@@ -309,6 +309,7 @@ mod tests {
                 "deposit_krw",
                 "monthly_rent_krw",
                 "price_negotiable",
+                "primary_pnu",
                 "sale_price_krw"
             ]
         );
@@ -354,7 +355,7 @@ mod tests {
     fn a_filter_names_only_queryables_in_the_one_language() -> anyhow::Result<()> {
         let queryables = queryables()?;
         let on = |text: &str| Filter::parse(None, text, &queryables);
-        assert!(on(r#"{"op":"=","args":[{"property":"primary_pnu"},"x"]}"#).is_err());
+        assert!(on(r#"{"op":"=","args":[{"property":"place_id"},"x"]}"#).is_err());
         assert!(on(r#"{"op":"like","args":[{"property":"deal_type"},"s%"]}"#).is_err());
         assert!(on(r#"{"op":"=","args":[{"property":"deal_type"},["sale"]]}"#).is_err());
         assert!(on("deal_type = 'sale'").is_err());
