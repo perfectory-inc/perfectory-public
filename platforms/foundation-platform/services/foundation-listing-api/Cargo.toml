@@ -15,6 +15,7 @@ anyhow = { workspace = true }
 axum = { workspace = true }
 clap = { workspace = true }
 jsonschema = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
@@ -22,5 +23,9 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 uuid = { workspace = true }
 
+foundation-publisher-core = { workspace = true }
+foundation-publisher-silver = { workspace = true }
 foundation-shared-kernel = { workspace = true }
+lakehouse-domain = { workspace = true }
+lakehouse-infrastructure = { workspace = true }
 foundation-workspace-hack.workspace = true

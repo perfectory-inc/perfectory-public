@@ -5,19 +5,23 @@
 //! `attributes` object beside the few columns no field redesign touches (`COLUMNS`). A read joins the
 //! two back into the contract's shape in the database, so a new field reaches the API by the contract
 //! alone. Postgres is the write record; every version goes out with its outbox event to the lakehouse,
-//! the history and analysis record (root ADR-0658 §1).
+//! the history and analysis record (root ADR-0658 §1). A listing is read from Postgres, so its writer
+//! sees the write at once; the list reads the lakehouse's copy (`copy`).
 
-use std::net::SocketAddr;
+mod copy;
+
+use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 
 use anyhow::{anyhow, bail, Context};
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::get,
     Json, Router,
 };
 use foundation_shared_kernel::settings::non_blank;
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use uuid::Uuid;
@@ -46,15 +50,21 @@ macro_rules! shaped {
     };
 }
 
-/// What the public sees of a listing (root ADR-0658 §5): its newest published or closed version, when that
-/// one is published. A revision in draft or review never hides it; a close does.
-const PUBLISHED: &str = concat!(
-    "SELECT ",
-    shaped!(),
-    " FROM (SELECT DISTINCT ON (listing_id) * FROM listing.listing_version
-        WHERE listing_id = $1 AND status IN ('published', 'closed') ORDER BY listing_id, version DESC) AS shown
-    WHERE status = 'published'"
-);
+pub use copy::{ListingCopy, Page};
+
+/// What the public sees of the listings in `versions` (root ADR-0658 §4).
+///
+/// Each one's newest published or closed version, when that one is published, narrowed by `and`
+/// (` AND …` or empty). A revision in draft or review never hides it; a close does. The one statement of the rule: the store's read of one
+/// listing and the lakehouse copy the list reads both run it (Postgres and `DuckDB` read it alike).
+#[must_use]
+pub fn shown(versions: &str, and: &str) -> String {
+    format!(
+        "SELECT * FROM (SELECT DISTINCT ON (listing_id) * FROM {versions} \
+         WHERE status IN ('published', 'closed'){and} ORDER BY listing_id, version DESC) AS newest \
+         WHERE status = 'published'"
+    )
+}
 
 /// A listing's newest version, whatever its stage: the one its owner edits.
 const NEWEST: &str = concat!(
@@ -128,13 +138,18 @@ impl Contract {
     }
 }
 
-/// What the public sees of `listing_id` in the contract's shape (`PUBLISHED`), or `None`: no such
+/// What the public sees of `listing_id` in the contract's shape ([`shown`]), or `None`: no such
 /// listing, or none of its versions is published, or it was closed.
 ///
 /// # Errors
 /// The store cannot be read.
 pub async fn published(pool: &PgPool, listing_id: Uuid) -> anyhow::Result<Option<Value>> {
-    Ok(sqlx::query_scalar(PUBLISHED)
+    let query = format!(
+        "SELECT {} FROM ({}) AS shown",
+        shaped!(),
+        shown("listing.listing_version", " AND listing_id = $1")
+    );
+    Ok(sqlx::query_scalar(&query)
         .bind(listing_id)
         .fetch_optional(pool)
         .await?)
@@ -180,17 +195,72 @@ pub async fn append(pool: &PgPool, contract: &Contract, listing: &Value) -> anyh
     Ok(())
 }
 
+/// What every request reads: the store, and the lakehouse copy when the service has a catalog.
+#[derive(Clone)]
+pub struct AppState {
+    /// The listing store.
+    pub pool: PgPool,
+    /// The copy the list reads; `None` answers the list `503`.
+    pub copy: Option<Arc<ListingCopy>>,
+}
+
 /// The routes.
-pub fn router(pool: PgPool) -> Router {
+pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
+        .route("/v1/listings", get(listings))
         .route("/v1/listings/{listing_id}", get(listing))
-        .with_state(pool)
+        .with_state(state)
+}
+
+/// The most listings one page holds, and how many a page holds unasked.
+const LIMIT: (u32, u32) = (100, 20);
+
+/// `GET /v1/listings`'s query.
+#[derive(Debug, Deserialize)]
+pub struct ListParams {
+    /// The page's size, 1 to 100.
+    pub limit: Option<u32>,
+    /// The `next` of the page before.
+    pub after: Option<Uuid>,
+}
+
+/// `GET /v1/listings`: the published listings, newest id first, in pages (root ADR-0658 §1, slice 5).
+async fn listings(State(state): State<AppState>, Query(params): Query<ListParams>) -> Response {
+    let limit = params.limit.unwrap_or(LIMIT.1);
+    if !(1..=LIMIT.0).contains(&limit) {
+        return (StatusCode::BAD_REQUEST, "limit is 1 to 100").into_response();
+    }
+    let Some(copy) = state.copy else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    match copy
+        .page(params.after.map(|id| id.to_string()), limit)
+        .await
+    {
+        Ok(Page {
+            listings,
+            number_matched,
+        }) => {
+            let next = (listings.len() == limit as usize)
+                .then(|| listings.last().map(|last| last["listing_id"].clone()))
+                .flatten();
+            Json(json!({ "listings": listings, "number_matched": number_matched, "next": next }))
+                .into_response()
+        }
+        Err(error) => {
+            tracing::error!(
+                error = format!("{error:#}"),
+                "the listing copy did not answer"
+            );
+            StatusCode::SERVICE_UNAVAILABLE.into_response()
+        }
+    }
 }
 
 /// `GET /v1/listings/{listing_id}`: a published listing, `404` for any other (root ADR-0658 §5, §8).
-async fn listing(State(pool): State<PgPool>, Path(listing_id): Path<Uuid>) -> Response {
-    match published(&pool, listing_id).await {
+async fn listing(State(state): State<AppState>, Path(listing_id): Path<Uuid>) -> Response {
+    match published(&state.pool, listing_id).await {
         Ok(Some(listing)) => Json(listing).into_response(),
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(error) => {
@@ -218,10 +288,53 @@ pub fn openapi_document() -> anyhow::Result<Value> {
     listing.remove("$schema");
     listing.remove("$id");
     schemas.insert("Listing".to_owned(), Value::Object(listing));
+    schemas.insert(
+        "ListingPage".to_owned(),
+        json!({
+            "type": "object",
+            "required": ["listings", "number_matched", "next"],
+            "properties": {
+                "listings": { "type": "array", "items": { "$ref": "#/components/schemas/Listing" } },
+                "number_matched": { "type": "integer", "description": "게시된 매물의 수." },
+                "next": {
+                    "type": ["string", "null"],
+                    "format": "uuid",
+                    "description": "다음 쪽의 after. 마지막 쪽이면 null."
+                }
+            }
+        }),
+    );
     let mut document = json!({
         "openapi": "3.1.0",
         "info": { "title": "Perfectory listing API", "version": "1" },
         "paths": {
+            "/v1/listings": {
+                "get": {
+                    "operationId": "listings",
+                    "summary": "게시된 매물, id 가 새것부터 쪽마다.",
+                    "parameters": [
+                        {
+                            "name": "limit",
+                            "in": "query",
+                            "schema": { "type": "integer", "minimum": 1, "maximum": LIMIT.0, "default": LIMIT.1 }
+                        },
+                        {
+                            "name": "after",
+                            "in": "query",
+                            "description": "앞 쪽의 next.",
+                            "schema": { "type": "string", "format": "uuid" }
+                        }
+                    ],
+                    "responses": {
+                        "200": {
+                            "description": "한 쪽.",
+                            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ListingPage" } } }
+                        },
+                        "400": { "description": "limit 이 1~100 밖이다." },
+                        "503": { "description": "레이크하우스 사본을 읽지 못했다." }
+                    }
+                }
+            },
             "/v1/listings/{listing_id}": {
                 "get": {
                     "operationId": "listing",
@@ -272,6 +385,10 @@ pub struct ListingApiSettings {
     /// The `foundation` database, whose `listing` schema is the store.
     #[arg(long = "database-url", env = "FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL", value_parser = non_blank)]
     pub database_url: String,
+    /// Where the lakehouse copy is staged. The catalog is the service principal's
+    /// (`FOUNDATION_PLATFORM_LAKEHOUSE_*`); without one the list answers `503`.
+    #[arg(long = "copy-dir", env = "FOUNDATION_PLATFORM_LISTING_API_COPY_DIR", value_parser = non_blank, default_value = "/tmp/listing-copy")]
+    pub copy_dir: String,
 }
 
 /// Serves until the process is stopped.
@@ -287,9 +404,19 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
         .listen
         .parse()
         .with_context(|| format!("{} is not an address to listen on", settings.listen))?;
+    let copy = match ListingCopy::from_env(PathBuf::from(&settings.copy_dir)).await {
+        Ok(copy) => Some(Arc::new(copy)),
+        Err(error) => {
+            tracing::warn!(
+                error = format!("{error:#}"),
+                "no lakehouse catalog: the list is not answered"
+            );
+            None
+        }
+    };
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "the listing API listens");
     // shortcut: no graceful shutdown (a stop drops reads in flight), until the service is deployed.
-    axum::serve(listener, router(pool)).await?;
+    axum::serve(listener, router(AppState { pool, copy })).await?;
     Ok(())
 }
