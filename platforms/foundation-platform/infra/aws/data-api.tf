@@ -43,20 +43,16 @@ resource "aws_cloudwatch_log_group" "data_api" {
   retention_in_days = 30
 }
 
-# The engine's master key: held by the init and the Dagster lane alone (the service gets the search-only key from the
-# init). The engine's data is rebuilt at every start, so a new version only needs the task to start again.
-resource "aws_secretsmanager_secret" "data_api_engine_key" {
-  name        = local.data_api.engine_key_secret
-  description = "Meilisearch's master key for the data API task (contract data_api.engine_key_secret)."
-}
-
+# The engine's master key, in its source slot (contract data_api.engine_key_source; collect.tf): held by the init and
+# the Dagster lane alone (the service gets the search-only key from the init). The engine's data is rebuilt at every
+# start, so a new version only needs the task to start again.
 ephemeral "aws_secretsmanager_random_password" "data_api_engine_key" {
   password_length     = 32
   exclude_punctuation = true
 }
 
 resource "aws_secretsmanager_secret_version" "data_api_engine_key" {
-  secret_id                = aws_secretsmanager_secret.data_api_engine_key.id
+  secret_id                = aws_secretsmanager_secret.source[local.data_api.engine_key_source].id
   secret_string_wo         = ephemeral.aws_secretsmanager_random_password.data_api_engine_key.random_password
   secret_string_wo_version = 1
 }
@@ -80,7 +76,7 @@ data "aws_iam_policy_document" "data_api_execution" {
   statement {
     sid       = "InjectItsSecrets"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.data_api_engine_key.arn, "${local.data_api_secret_arn}:${local.data_api.tunnel_secret}-*"]
+    resources = [aws_secretsmanager_secret.source[local.data_api.engine_key_source].arn, "${local.data_api_secret_arn}:${local.data_api.tunnel_secret}-*"]
   }
   statement {
     sid       = "InjectItsCatalogClient"
@@ -167,7 +163,7 @@ resource "aws_ecs_task_definition" "data_api" {
         { name = "MEILI_DB_PATH", value = "/meili_data/data.ms" },
         { name = "MEILI_NO_ANALYTICS", value = "true" },
       ]
-      secrets = [{ name = "MEILI_MASTER_KEY", valueFrom = aws_secretsmanager_secret.data_api_engine_key.arn }]
+      secrets = [{ name = "MEILI_MASTER_KEY", valueFrom = aws_secretsmanager_secret.source[local.data_api.engine_key_source].arn }]
       # GET /health is the one route the master key does not guard (Meilisearch docs, Master key); the image has curl.
       healthCheck      = { command = ["CMD", "curl", "-fsS", "${local.data_api_engine_url}/health"], interval = 10, timeout = 5, retries = 6, startPeriod = 20 }
       logConfiguration = local.data_api_logs
@@ -184,7 +180,7 @@ resource "aws_ecs_task_definition" "data_api" {
         { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_SIDO", value = local.data_api_service.index_sido },
       ]
       secrets = concat(
-        [{ name = "FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY", valueFrom = aws_secretsmanager_secret.data_api_engine_key.arn }],
+        [{ name = "FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY", valueFrom = aws_secretsmanager_secret.source[local.data_api.engine_key_source].arn }],
         [for name, parameter in local.data_api_catalog : { name = name, valueFrom = parameter }],
       )
       mountPoints      = [{ sourceVolume = "serving", containerPath = local.data_api_serving }]

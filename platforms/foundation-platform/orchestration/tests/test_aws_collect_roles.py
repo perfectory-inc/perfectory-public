@@ -284,7 +284,9 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
         staff = {name for name, slot in declared.items() if slot == aws_stack.contract()["staff"]["map_edit_write_slot"]}
         # W139b: a Worker's load-test token is the load task's (contract checks.load.load_tokens), no lane's.
         load = set(aws_stack.contract()["checks"]["load"].get("load_tokens", {}).values())
-        named = {name for lane in lanes().values() for name in lane["secrets"]} | observed | staff | load
+        # The data API task's engine key (contract data_api.engine_key_source): its init writes the index.
+        data_api = {aws_stack.contract()["data_api"]["engine_key_source"]}
+        named = {name for lane in lanes().values() for name in lane["secrets"]} | observed | staff | load | data_api
         self.assertEqual(named, set(declared), "a key no lane reads, or a lane reading an undeclared key")
 
 
