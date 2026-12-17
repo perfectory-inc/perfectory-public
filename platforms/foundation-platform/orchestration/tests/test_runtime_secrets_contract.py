@@ -186,6 +186,8 @@ class PlantedDefects(unittest.TestCase):
 
     def test_the_parcel_publication_file_lives_in_the_contract(self):
         """The manual parcel load's file was the one host file outside the contract (root ADR-0247)."""
+        runbook = self.area / "docs/runbooks/vworld-parcel-editions.md"
+        runbook.write_text(runbook.read_text(encoding="utf-8") + "\n/etc/foundation-platform/parcel-publication.env\n", encoding="utf-8")
         contract = self.contract()
         contract["groups"] = [g for g in contract["groups"] if g["name"] != "parcel-publication"]
         self.write_contract(contract)
