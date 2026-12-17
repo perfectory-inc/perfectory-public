@@ -16,6 +16,7 @@ case its writer needs:
 | release | every `silver_refresh` lane (`*-source-objects.json`) | be one append of the whole release by the publisher's DuckDB load, compared against an empty main when the table has no snapshot (root ADR-0599) |
 | batch | a job that writes through `append_batch_once` on main | commit the batch once; the same batch again writes nothing |
 | own | `OWN_WRITERS`: a writer of its own, with the test that loads its empty table | (that test) |
+| computed | a computed current table (lakehouse-domain `COMPUTED_CURRENT_TABLES`, root ADR-0656) | be the keeper's replacement of every row into the empty table the catalog declares |
 | none | no job writes the table yet | nothing to load |
 
 A table that fits no case fails the case table, so a lane cannot land without its first load here.
@@ -40,6 +41,8 @@ CONTRACTS = SPARK_DIR.parent / "contracts"
 LAKEHOUSE_CONTRACTS = CONTRACTS / "industrial_complex_lakehouse_contracts.json"
 PIPELINE_GRAPH = AREA / "docs" / "catalog" / "pipeline-graph.v1.json"
 JOBS = "platforms/foundation-platform/infra/lakehouse/spark/jobs/"
+CURRENT_TABLES = AREA / "crates/lakehouse/lakehouse-domain/src/lakehouse/current_table.rs"
+KEEPER = AREA / "crates/publisher/foundation-publisher-silver/src/current_rows_follow.rs"
 
 # The call that makes a job's write one of the shared cases; the first that matches wins.
 # The Spark object writer (append_source_object) has no Silver lane since the 실거래가 load left Spark (host retirement
@@ -189,7 +192,16 @@ def silver_refresh_lanes(contracts_dir=CONTRACTS):
     return lanes
 
 
-def first_load_cases(contracts, graph, refresh_lanes, read_job, own=OWN_WRITERS):
+def computed_current_tables():
+    """The computed current tables, read from the one list of them (`COMPUTED_CURRENT_TABLES`)."""
+    import re
+
+    source = CURRENT_TABLES.read_text(encoding="utf-8")
+    listed = source[source.index("pub const COMPUTED_CURRENT_TABLES"):]
+    return {f"silver.{name.lower()}" for name in re.findall(r"contract: &SILVER_(\w+)", listed[:listed.index("];")])}
+
+
+def first_load_cases(contracts, graph, refresh_lanes, read_job, own=OWN_WRITERS, computed=frozenset()):
     """{table: case} for every Silver table, or ValueError naming the tables that fit no case."""
     declared = {name for name in contracts if name.startswith("silver.")}
     nodes = {node["table_name"]: node["id"] for node in graph["nodes"] if node["type"] == "silver_table"}
@@ -205,6 +217,8 @@ def first_load_cases(contracts, graph, refresh_lanes, read_job, own=OWN_WRITERS)
             cases[table] = "release"
         elif table in own:
             cases[table] = "own"
+        elif table in computed:
+            cases[table] = "computed"
         elif shared := next((case for case, call in SHARED_WRITERS if any(call in s for s in sources)), None):
             cases[table] = shared
         elif not any(edge["to"] == nodes[table] and edge.get("via") for edge in graph["edges"]):
@@ -220,7 +234,7 @@ def first_load_cases(contracts, graph, refresh_lanes, read_job, own=OWN_WRITERS)
 def the_cases():
     return first_load_cases(json.loads(LAKEHOUSE_CONTRACTS.read_text(encoding="utf-8"))["contracts"],
                             json.loads(PIPELINE_GRAPH.read_text(encoding="utf-8")), silver_refresh_lanes(),
-                            lambda job: (REPOSITORY / job).read_text(encoding="utf-8"))
+                            lambda job: (REPOSITORY / job).read_text(encoding="utf-8"), computed=computed_current_tables())
 
 
 class FirstLoadCaseTableTest(unittest.TestCase):
@@ -242,6 +256,17 @@ class FirstLoadCaseTableTest(unittest.TestCase):
         self.assertIn("committer.create_table_if_absent(table_contract)", release)
         self.assertIn('None => format!("(SELECT * FROM {copied} WHERE false)")', release)
         self.assertIn(".append_at_head_recording(", release)
+
+    def test_a_computed_current_table_s_first_build_replaces_every_row_of_the_empty_table(self):
+        """silver.legal_dong_code_current has no snapshot until its first computation (2026-12-17). The catalog
+        declares the table, so it is there and empty; the keeper compares its answer with what the table holds
+        (nothing) and replaces every row, the same replacement that keeps it afterwards."""
+        self.assertIn("silver.legal_dong_code_current", computed_current_tables())
+        keeper = KEEPER.read_text(encoding="utf-8")
+        compute = keeper[keeper.index("\nfn compute("):]
+        compute = compute[:compute.index("\n}\n")]
+        self.assertIn('let held = digest(connection, &target, &columns)?;', compute)
+        self.assertIn('replace(connection, &target, "", &columns)', compute)
 
     def test_each_own_writer_names_a_runtime_test_that_exists(self):
         import ast
