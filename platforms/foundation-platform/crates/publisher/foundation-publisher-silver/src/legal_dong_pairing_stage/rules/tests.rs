@@ -1,12 +1,18 @@
 //! Each rule against the Python rules' recorded answers (`../golden/*.jsonl`, SSOT 25).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, Context};
 use serde_json::Value;
 
-use super::sigungu_crosswalk;
-use crate::legal_dong_code_change_stage::read_pairs_in_force;
+use super::{
+    pair_changes, sigungu_crosswalk, DecidedPair, Evidence, JibunEvidence, OfficialLink,
+    PairingInputs, TableRow,
+};
+use crate::{
+    code_go_kr_legal_dong_contract::CONTRACT_JSON,
+    legal_dong_code_change_stage::read_pairs_in_force,
+};
 
 /// The recorded cases of one function, one JSON object per line.
 fn cases(jsonl: &str) -> anyhow::Result<Vec<Value>> {
@@ -105,5 +111,104 @@ fn the_sigungu_crosswalk_answers_what_the_python_rules_answered() -> anyhow::Res
             case["test"]
         );
     }
+    Ok(())
+}
+
+/// An argument given by position or by name; `Value::Null` when neither.
+fn argument(case: &Value, position: usize, name: &str) -> anyhow::Result<Value> {
+    let positional = args(case)?;
+    Ok(positional
+        .get(position)
+        .cloned()
+        .or_else(|| case["kwargs"].get(name).map(plain))
+        .unwrap_or(Value::Null))
+}
+
+/// The 지번 evidence as the recorder names its type.
+fn evidence(value: &Value) -> anyhow::Result<Evidence> {
+    Ok(match value.get("$type").and_then(Value::as_str) {
+        None if value.is_null() => Evidence::Off,
+        Some("JibunEvidence") => Evidence::Jibun(serde_json::from_value(value.clone())?),
+        Some("EditionEvidence") => Evidence::Editions {
+            by_code: serde_json::from_value::<BTreeMap<String, JibunEvidence>>(
+                value["by_code"].clone(),
+            )?,
+            awaiting: serde_json::from_value(value["awaiting"].clone())?,
+        },
+        other => bail!("no evidence of type {other:?}"),
+    })
+}
+
+#[test]
+fn the_pairing_answers_what_the_python_rules_answered() -> anyhow::Result<()> {
+    let contract: Value = serde_json::from_str(CONTRACT_JSON)?;
+    let pairing = &contract["pairing"];
+    let cases = cases(include_str!("../golden/pair_changes.jsonl"))?;
+    assert!(!cases.is_empty());
+    let mut wrong = Vec::new();
+    for case in &cases {
+        let rows: Vec<TableRow> = serde_json::from_value(argument(case, 0, "rows")?)?;
+        let decided: Vec<DecidedPair> = match argument(case, 1, "decided")? {
+            Value::Null => Vec::new(),
+            decided => serde_json::from_value(decided)?,
+        };
+        let jibun = evidence(&argument(case, 2, "jibun")?)?;
+        let official_links: Option<Vec<OfficialLink>> =
+            serde_json::from_value(argument(case, 3, "official_links")?)?;
+        let min_share = argument(case, 4, "min_share")?
+            .as_f64()
+            .or_else(|| pairing["jibun_overlap_min_share"].as_f64())
+            .context("no min_share")?;
+        let land_tolerance: (f64, f64) = match argument(case, 5, "land_tolerance")? {
+            Value::Null => (
+                pairing["land_match"]["area_relative_tolerance"]
+                    .as_f64()
+                    .context("no tolerance")?,
+                pairing["land_match"]["area_absolute_tolerance_m2"]
+                    .as_f64()
+                    .context("no tolerance")?,
+            ),
+            given => serde_json::from_value(given)?,
+        };
+        let inputs = PairingInputs {
+            decided: &decided,
+            jibun: &jibun,
+            official_links: official_links.as_deref(),
+            min_share,
+            land_tolerance,
+        };
+        let mut expected = plain(&case["output"]);
+        if let Some(fields) = expected.as_object_mut() {
+            fields.remove("$type");
+        }
+        let got = serde_json::to_value(pair_changes(&rows, inputs)?)?;
+        if got != expected {
+            let fields: Vec<&String> = expected
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(key, value)| got.get(key.as_str()) != Some(value))
+                .map(|(key, _)| key)
+                .collect();
+            wrong.push(format!(
+                "{} ({}): {fields:?}\n  got      {}\n  expected {}",
+                case["case"],
+                case["test"],
+                fields
+                    .first()
+                    .map_or(Value::Null, |key| got[key.as_str()].clone()),
+                fields
+                    .first()
+                    .map_or(Value::Null, |key| expected[key.as_str()].clone()),
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {} cases differ:\n{}",
+        wrong.len(),
+        cases.len(),
+        wrong.join("\n")
+    );
     Ok(())
 }
