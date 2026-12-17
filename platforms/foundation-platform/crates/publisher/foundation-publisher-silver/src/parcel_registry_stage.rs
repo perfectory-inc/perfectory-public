@@ -27,6 +27,7 @@ use lakehouse_domain::{LakehouseTableContract, SILVER_LAND_FOREST_LEDGER};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::lineage_carry::GRADES;
 use crate::{
     data_go_kr_file_data_stage::{column_names, count, epoch, literal},
     duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage},
@@ -58,16 +59,6 @@ const LINEAGE_COLUMNS: &str =
                                derived_at_utc, from_snapshot_id, to_snapshot_id";
 const REGISTRY_ROW: &str = "parcel_id, pnu, status, valid_from, valid_to, redirect_to";
 const STEWARD: &str = "steward";
-/// `parcel_lineage.GRADES`, strongest first.
-const GRADES: [&str; 7] = [
-    "official",
-    "inferred",
-    "code_derived",
-    "evidence_strong",
-    "evidence_weak",
-    "needs_review",
-    "pending",
-];
 
 /// The part of `step.sql` named `name`.
 fn step(name: &str) -> anyhow::Result<&'static str> {
@@ -80,12 +71,18 @@ fn step(name: &str) -> anyhow::Result<&'static str> {
         .map_or(rest, |(body, _)| body))
 }
 
-// `{to_date}` is a placeholder of the SQL text, not a format argument.
+// `{to_date}` and `{grades}` are placeholders of the SQL text, not format arguments.
 #[allow(clippy::literal_string_with_formatting_args)]
 fn run_step(stage: &DuckDbParquetStage, name: &str, to_date: &str) -> anyhow::Result<()> {
+    // The grades as a DuckDB list, strongest first: `step.sql` ranks a grade by its place in it (SSOT 28).
+    let grades = format!("['{}']", GRADES.join("', '"));
     stage
         .connection()
-        .execute_batch(&step(name)?.replace("{to_date}", to_date))
+        .execute_batch(
+            &step(name)?
+                .replace("{to_date}", to_date)
+                .replace("{grades}", &grades),
+        )
         .with_context(|| format!("DuckDB failed the registry's {name} step"))
 }
 

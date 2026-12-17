@@ -93,6 +93,7 @@ export const REASON_LABEL: Record<S["LineageReasonCode"], string> = {
 
 const GRADE_LABEL: Record<string, string> = {
   official: "공식",
+  inferred: "추정",
   code_derived: "코드 도출",
   evidence_strong: "강한 근거",
   evidence_weak: "약한 근거",

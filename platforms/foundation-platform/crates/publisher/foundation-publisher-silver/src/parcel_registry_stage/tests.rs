@@ -576,6 +576,26 @@ fn two_identity_claims_on_one_successor_are_a_conflict() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A grade ranks by its place in `lineage_carry::GRADES` (SSOT 28): `inferred` outranks
+/// `code_derived`, so the inferred split is the successor's best link and nothing carries. Ranked
+/// as one, the tie went to the code change by relation and it carried.
+#[test]
+fn an_inferred_link_outranks_a_code_derived_one() -> anyhow::Result<()> {
+    let (_directory, stage) = stage()?;
+    stage.connection().execute_batch(
+        "INSERT INTO lineage_pair VALUES
+           ('9999910100100010000', '9999920100100010000', 'code_change', 'code_derived', 't', NULL, NULL, 'a', 'b'),
+           ('9999910100100020000', '9999920100100010000', 'split', 'inferred', 't', NULL, NULL, 'a', 'b')",
+    )?;
+    carry(&stage, "2099-09-01")?;
+    let carried: i64 =
+        stage
+            .connection()
+            .query_row("SELECT count(*) FROM registry_carry", [], |row| row.get(0))?;
+    assert_eq!(carried, 0);
+    Ok(())
+}
+
 #[test]
 fn a_parcel_without_an_id_is_refused() -> anyhow::Result<()> {
     let answers = answers()?;
