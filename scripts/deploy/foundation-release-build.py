@@ -49,7 +49,7 @@ SCHEMA = "foundation-platform.release_manifest.v1"
 # Outside the platform tree: the Dawneer console's (root ADR-0434) with its source, the intelligence
 # document jobs' (root ADR-0477 §6) in platforms/, beside both platforms it reads, and the verification
 # image host crate tests run in (root ADR-0601) at the repository root, beside the toolchain pin it copies.
-COMPOSE_FILES = ("docker-compose.yml", "compose.recovery.yml", "compose.lakehouse.yml",
+COMPOSE_FILES = ("docker-compose.yml", "compose.lakehouse.yml",
                  "../../consoles/dawneer/compose.yml", "../compose.document-jobs.yml",
                  "../../compose.verify-image.yml")
 

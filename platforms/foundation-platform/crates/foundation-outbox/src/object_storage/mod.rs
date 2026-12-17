@@ -26,10 +26,10 @@ pub use logging::LoggingObjectStorage;
 pub use r2::{
     r2_bytes_written, validate_r2_smoke_object_key, ConditionalWrite, KeyNamespaceSettings,
     LakehouseBucket, LakehouseReaderKeys, LakehouseReaderSettings, LakehouseWriterKeys,
-    LakehouseWriterSettings, PostgresRecoveryReaderSettings, R2KeyNamespace,
-    R2MultipartUploadReport, R2MultipartUploadWriter, R2ObjectStorage, R2ObjectStorageConfig,
-    R2ReadRequestMetrics, R2SeekableObjectReader, DEFAULT_R2_SMOKE_OBJECT_KEY,
-    RUNTIME_ENVIRONMENT_ENV, STAGING_KEY_PREFIX, STAGING_MULTIPART_THRESHOLD_ENV,
+    LakehouseWriterSettings, R2KeyNamespace, R2MultipartUploadReport, R2MultipartUploadWriter,
+    R2ObjectStorage, R2ObjectStorageConfig, R2ReadRequestMetrics, R2SeekableObjectReader,
+    DEFAULT_R2_SMOKE_OBJECT_KEY, RUNTIME_ENVIRONMENT_ENV, STAGING_KEY_PREFIX,
+    STAGING_MULTIPART_THRESHOLD_ENV,
 };
 pub use r2::{
     work_store_credentials, WorkStoreCredentials, WorkStoreSettings, WORK_BUCKET_ENV,

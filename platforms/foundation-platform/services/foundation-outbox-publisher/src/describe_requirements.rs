@@ -39,9 +39,8 @@ fn described(command: &str) -> Option<clap::Command> {
 fn declared() -> clap::Command {
     type Augment = fn(clap::Command) -> clap::Command;
     use foundation_publisher_collection as collection;
-    let libraries: [Augment; 30] = [
+    let libraries: [Augment; 29] = [
         crate::parcel_registry_load::settings,
-        foundation_outbox::object_storage::PostgresRecoveryReaderSettings::augment_args,
         lakehouse_infrastructure::CatalogClientSettings::augment_args,
         lakehouse_infrastructure::AllowedTablesSetting::augment_args,
         foundation_outbox::object_storage::LakehouseReaderSettings::augment_args,

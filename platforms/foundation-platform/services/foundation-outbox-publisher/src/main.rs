@@ -278,8 +278,6 @@ enum Command {
     PlanSilverLoadObjects,
     #[command(name = "list-lakehouse-objects")]
     ListLakehouseObjects,
-    #[command(name = "list-recovery-objects")]
-    ListRecoveryObjects,
     #[command(name = "media-index-delta")]
     MediaIndexDelta,
     #[command(name = "merge-pmtiles-archives")]
@@ -864,7 +862,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CollectJusoElectronicMap => Box::pin(juso_electronic_map_collect::run()),
         Command::PlanSilverLoadObjects => Box::pin(silver_load_objects::run()),
         Command::ListLakehouseObjects => Box::pin(lakehouse_object_listing::run()),
-        Command::ListRecoveryObjects => Box::pin(lakehouse_object_listing::run_recovery()),
         Command::MediaIndexDelta => Box::pin(media_index_delta::run()),
         Command::MergePmtilesArchives => Box::pin(async { merge_pmtiles_archives() }),
         Command::CollectIndustrialComplexAddressSource => {

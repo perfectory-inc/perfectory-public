@@ -71,8 +71,8 @@ TOKEN_NAME = re.compile(r"^foundation-platform-[a-z0-9]+(?:-[a-z0-9]+)*-(?:reade
 TOKEN_VALUES = {"api_token": ("TOKEN",), "r2_access_key": ("ACCESS_KEY_ID", "SECRET_ACCESS_KEY")}
 # A name in our namespace shaped like a credential; `credentials` requires it to be derived.
 CREDENTIAL = re.compile(r"(?<![A-Za-z0-9_])FOUNDATION_PLATFORM_[A-Z0-9_]*?_(?:TOKEN|ACCESS_KEY_ID|SECRET_ACCESS_KEY)(?![A-Za-z0-9_])")
-# Accepted ADRs are immutable (root ADR-0002), so they keep the names of their day.
-HISTORY = ("docs/adr/",)
+# Accepted ADRs are immutable (root ADR-0002), so they keep the names of their day: the root's and every area's.
+HISTORY = re.compile(r"(?:^|/)docs/adr/")
 
 
 class ContractError(ValueError):
@@ -476,7 +476,7 @@ def credentials(repo: Path, area: Path = AREA) -> list[str]:
     findings = []
     for relative in sorted(filter(None, tracked.decode("utf-8").split("\0"))):
         path = repo / relative
-        if relative.startswith(HISTORY) or not path.is_file() or path.resolve() == own:
+        if HISTORY.search(relative) or not path.is_file() or path.resolve() == own:
             continue
         try:
             text = path.read_text(encoding="utf-8")

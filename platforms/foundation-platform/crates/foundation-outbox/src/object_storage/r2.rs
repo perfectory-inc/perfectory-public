@@ -13,7 +13,7 @@ mod written;
 pub use conditional::ConditionalWrite;
 pub use lakehouse_settings::{
     KeyNamespaceSettings, LakehouseBucket, LakehouseReaderKeys, LakehouseReaderSettings,
-    LakehouseWriterKeys, LakehouseWriterSettings, PostgresRecoveryReaderSettings,
+    LakehouseWriterKeys, LakehouseWriterSettings,
 };
 pub use namespace::{
     R2KeyNamespace, RUNTIME_ENVIRONMENT_ENV, STAGING_KEY_PREFIX, STAGING_MULTIPART_THRESHOLD_ENV,
@@ -248,18 +248,6 @@ impl R2ObjectStorageConfig {
     /// Returns `PublishError` naming a setting that is missing or unusable.
     pub fn lakehouse_reader_from_env() -> Result<Self, PublishError> {
         Self::lakehouse_reader(
-            &settings::from_env().map_err(|error| lakehouse_settings::refused(&error))?,
-        )
-    }
-
-    /// The database recovery bucket's configuration with its read-only key pair, from the environment
-    /// ([`PostgresRecoveryReaderSettings`]).
-    ///
-    /// # Errors
-    ///
-    /// Returns `PublishError` naming a setting that is missing or unusable.
-    pub fn postgres_recovery_reader_from_env() -> Result<Self, PublishError> {
-        Self::postgres_recovery_reader(
             &settings::from_env().map_err(|error| lakehouse_settings::refused(&error))?,
         )
     }

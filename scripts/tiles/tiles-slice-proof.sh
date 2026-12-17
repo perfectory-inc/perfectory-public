@@ -235,15 +235,12 @@ validate_r2_key() {
 
 repository_protected_bucket_names() {
   local registry="$REPO_ROOT/platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/lakehouse_registry.rs"
-  local recovery_env="$REPO_ROOT/platforms/foundation-platform/.env.example"
-  local registry_names recovery_name
-  [[ -f "$registry" && -f "$recovery_env" ]] || return 1
+  local registry_names
+  [[ -f "$registry" ]] || return 1
 
   registry_names="$(sed -n 's/.*=> "\([^"]*-prod\)".*/\1/p' "$registry")" || return 1
-  recovery_name="$(sed -n 's/^FOUNDATION_PLATFORM_R2_POSTGRES_RECOVERY_BUCKET=\([^#[:space:]]*\).*/\1/p' "$recovery_env")" \
-    || return 1
-  [[ -n "$registry_names" && -n "$recovery_name" ]] || return 1
-  printf '%s\n%s\n' "$registry_names" "$recovery_name"
+  [[ -n "$registry_names" ]] || return 1
+  printf '%s\n' "$registry_names"
 }
 
 validate_r2_test_bucket() {

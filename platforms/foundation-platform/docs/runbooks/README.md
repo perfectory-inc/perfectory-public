@@ -75,7 +75,7 @@ last_reviewed: 2026-07-29
 ### 릴리스·운영·관측
 
 - [Canonical 릴리스 증명 — Silver·Gold·타일 manifest 계보 대조](./canonical-release-proof.md)
-- [저비용 운영 강화 — 부하 기준·백업·복구·알림](./foundation-platform-low-cost-production-hardening.md)
+- [저비용 운영 강화 — 부하 기준·릴리스·알림](./foundation-platform-low-cost-production-hardening.md)
 - [SLO·알림 정책](./slo-alert-policy.md)
 - [모양 원장 버킷 — 사람이 하는 일 없음](./shape-ledger-bucket.md)
 

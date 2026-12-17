@@ -135,40 +135,6 @@ pub struct LakehouseReaderSettings {
     pub keys: LakehouseReaderKeys,
 }
 
-/// The database recovery bucket's read-only settings, the variables
-/// `/etc/foundation-platform/recovery.env` carries (scripts/recovery/identity-backup-lib.sh).
-#[derive(clap::Args, Clone)]
-pub struct PostgresRecoveryReaderSettings {
-    #[arg(
-        long = "r2-postgres-recovery-endpoint-host",
-        env = "FOUNDATION_PLATFORM_R2_POSTGRES_RECOVERY_ENDPOINT_HOST",
-        value_parser = non_blank
-    )]
-    recovery_endpoint_host: String,
-    #[arg(
-        long = "r2-postgres-recovery-bucket",
-        env = "FOUNDATION_PLATFORM_R2_POSTGRES_RECOVERY_BUCKET",
-        value_parser = non_blank
-    )]
-    recovery_bucket: String,
-    #[arg(
-        long = "postgres-recovery-reader-access-key-id",
-        env = "FOUNDATION_PLATFORM_POSTGRES_RECOVERY_READER_ACCESS_KEY_ID",
-        value_parser = non_blank,
-        hide_env_values = true
-    )]
-    recovery_access_key_id: String,
-    #[arg(
-        long = "postgres-recovery-reader-secret-access-key",
-        env = "FOUNDATION_PLATFORM_POSTGRES_RECOVERY_READER_SECRET_ACCESS_KEY",
-        value_parser = non_blank,
-        hide_env_values = true
-    )]
-    recovery_secret_access_key: String,
-    #[command(flatten)]
-    namespace: KeyNamespaceSettings,
-}
-
 /// A settings refusal in the journal's words: what is wrong and the names, never a value.
 pub(super) fn refused(error: &clap::Error) -> PublishError {
     PublishError::Infrastructure(format!(
@@ -208,25 +174,6 @@ impl R2ObjectStorageConfig {
                 keys.credential_process.as_deref(),
             ],
         )
-    }
-
-    /// The database recovery bucket's configuration with its read-only key pair.
-    ///
-    /// # Errors
-    /// Returns `PublishError` when the staging multipart threshold is not usable.
-    pub fn postgres_recovery_reader(
-        settings: &PostgresRecoveryReaderSettings,
-    ) -> Result<Self, PublishError> {
-        Ok(Self {
-            bucket_name: settings.recovery_bucket.clone(),
-            endpoint: format!("https://{}", settings.recovery_endpoint_host),
-            region: "auto".to_owned(),
-            access_key_id: settings.recovery_access_key_id.clone(),
-            secret_access_key: settings.recovery_secret_access_key.clone(),
-            session_token: None,
-            credential_process: None,
-            namespace: settings.namespace.namespace()?,
-        })
     }
 }
 

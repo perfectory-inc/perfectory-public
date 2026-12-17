@@ -105,7 +105,7 @@ class PlantedDefects(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix="runtime-secrets-")
         self.addCleanup(self.temp.cleanup)
         self.area = pathlib.Path(self.temp.name)
-        for relative in ("config", "infra/systemd", "scripts/ops", "scripts/recovery", "scripts/deploy", "docs/runbooks"):
+        for relative in ("config", "infra/systemd", "scripts/ops", "scripts/deploy", "docs/runbooks"):
             shutil.copytree(AREA / relative, self.area / relative)
         self.assertEqual(runtime_secrets.check(self.area), [], "the copy starts clean")
 

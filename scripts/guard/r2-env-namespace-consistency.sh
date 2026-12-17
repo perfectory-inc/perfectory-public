@@ -23,8 +23,6 @@ canonical_keys=(
   FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET
   FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_REGION
   FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_PREFIX
-  FOUNDATION_PLATFORM_R2_POSTGRES_RECOVERY_BUCKET
-  FOUNDATION_PLATFORM_R2_POSTGRES_RECOVERY_ENDPOINT_HOST
   FOUNDATION_PLATFORM_R2_SHAPE_LEDGER_BUCKET
   FOUNDATION_PLATFORM_R2_SHAPE_LEDGER_PUBLIC_BASE_URL
 )
@@ -91,7 +89,6 @@ fi
 local_env="platforms/foundation-platform/.env.local"
 legacy_local_keys=(
   R2_ACCOUNT_ID R2_BUCKET_NAME R2_ENDPOINT R2_REGION R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_PUBLIC_BASE_URL
-  FOUNDATION_RECOVERY_R2_BUCKET FOUNDATION_RECOVERY_R2_ENDPOINT_HOST FOUNDATION_RECOVERY_R2_ACCESS_KEY_ID FOUNDATION_RECOVERY_R2_SECRET_ACCESS_KEY
   FOUNDATION_TILE_DERIVATIVE_R2_ACCOUNT_ID FOUNDATION_TILE_DERIVATIVE_R2_ENDPOINT FOUNDATION_TILE_DERIVATIVE_R2_BUCKET FOUNDATION_TILE_DERIVATIVE_R2_REGION FOUNDATION_TILE_DERIVATIVE_R2_PREFIX
   FOUNDATION_TILE_DERIVATIVE_R2_WRITE_ACCESS_KEY_ID FOUNDATION_TILE_DERIVATIVE_R2_WRITE_SECRET_ACCESS_KEY
   FOUNDATION_TILE_DERIVATIVE_R2_READ_ACCESS_KEY_ID FOUNDATION_TILE_DERIVATIVE_R2_READ_SECRET_ACCESS_KEY
@@ -121,8 +118,6 @@ legacy_patterns=(
   '\$\{(R2_ACCOUNT_ID|R2_BUCKET_NAME|R2_ENDPOINT|R2_REGION|R2_ACCESS_KEY_ID|R2_SECRET_ACCESS_KEY|R2_PUBLIC_BASE_URL)\?'
   '\$\{ENV:(R2_ACCOUNT_ID|R2_BUCKET_NAME|R2_ENDPOINT|R2_REGION|R2_ACCESS_KEY_ID|R2_SECRET_ACCESS_KEY|R2_PUBLIC_BASE_URL)\}'
   '(std::env::var|required_env|optional_env|value_from_file|value_from_dotenv_or_env)[^\n]*(R2_ACCOUNT_ID|R2_BUCKET_NAME|R2_ENDPOINT|R2_REGION|R2_ACCESS_KEY_ID|R2_SECRET_ACCESS_KEY|R2_PUBLIC_BASE_URL)'
-  '(^|[^[:alnum:]_])FOUNDATION_RECOVERY_R2_[A-Z0-9_]+[[:space:]]*='
-  '\$\{FOUNDATION_RECOVERY_R2_[A-Z0-9_]+\?'
   '(^|[^[:alnum:]_])FOUNDATION_TILE_DERIVATIVE_R2_[A-Z0-9_]+[[:space:]]*='
   '\$\{FOUNDATION_TILE_DERIVATIVE_R2_[A-Z0-9_]+\?'
 )
@@ -227,9 +222,11 @@ has_allowed_prefix() {
 }
 
 # `|| true`: an empty result is a legitimate state and `set -euo pipefail` would
-# otherwise abort with no verdict, which is worse than either answer.
+# otherwise abort with no verdict, which is worse than either answer. ADRs are immutable history and
+# keep the names of what they decided, retired ones included, so they are not read.
 discovered_names="$(
   git grep -oh -E 'FOUNDATION_PLATFORM_R2_[A-Z0-9_]+' -- \
+    ':!*docs/adr/*' \
     ':!scripts/guard/r2-env-namespace-consistency.sh' \
     ':!scripts/guard/r2-env-namespace-consistency-self-test.sh' \
     2>/dev/null | sort -u || true

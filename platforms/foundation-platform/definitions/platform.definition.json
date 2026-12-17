@@ -247,19 +247,6 @@
             "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_PREFIX": "gold/vector-tiles/releases"
           }
         },
-        "postgres_recovery": {
-          "required_env": [
-            "FOUNDATION_PLATFORM_R2_POSTGRES_RECOVERY_BUCKET",
-            "FOUNDATION_PLATFORM_R2_POSTGRES_RECOVERY_ENDPOINT_HOST",
-            "FOUNDATION_PLATFORM_POSTGRES_RECOVERY_WRITER_ACCESS_KEY_ID",
-            "FOUNDATION_PLATFORM_POSTGRES_RECOVERY_WRITER_SECRET_ACCESS_KEY",
-            "FOUNDATION_PLATFORM_POSTGRES_RECOVERY_READER_ACCESS_KEY_ID",
-            "FOUNDATION_PLATFORM_POSTGRES_RECOVERY_READER_SECRET_ACCESS_KEY"
-          ],
-          "expected_values": {
-            "FOUNDATION_PLATFORM_R2_POSTGRES_RECOVERY_BUCKET": "foundation-platform-postgres-recovery-prod"
-          }
-        },
         "shape_ledger": {
           "required_env": [
             "FOUNDATION_PLATFORM_R2_SHAPE_LEDGER_BUCKET",
@@ -819,10 +806,6 @@
           "control": {
             "oom_score_adjust": 0,
             "why": "Deploys, alerts, probes and checks: small, and the host's way to report and recover, so neither preferred nor protected."
-          },
-          "recovery": {
-            "oom_score_adjust": -500,
-            "why": "The database backups: 2026-11-08 the OOM killer ended a backup's connection (W36). Protected below the databases themselves (compose oom_score_adj), above everything else."
           }
         },
         "unit_files": {
@@ -901,8 +884,7 @@
         },
         {
           "files": [
-            "platforms/foundation-platform/docker-compose.yml",
-            "platforms/foundation-platform/compose.recovery.yml"
+            "platforms/foundation-platform/docker-compose.yml"
           ],
           "why": "Ran on ai-server until the host's data plane was retired (root ADR-0659; thread 1 turned it off 2026-12-17). Kept only as a local or CI stack until it is deleted; it still states caps."
         },

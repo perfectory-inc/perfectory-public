@@ -116,28 +116,6 @@
   "platforms/foundation-platform/scripts/ops/postgres-production-shape.sh": {
    "SC2312": 1
   },
-  "platforms/foundation-platform/scripts/recovery/identity-backup-lib.sh": {
-   "SC2034": 1,
-   "SC2148": 1,
-   "SC2312": 4
-  },
-  "platforms/foundation-platform/scripts/recovery/identity-restore-drill.sh": {
-   "SC2154": 1,
-   "SC2312": 3
-  },
-  "platforms/foundation-platform/scripts/recovery/run-identity-backup.sh": {
-   "SC2154": 1,
-   "SC2312": 2
-  },
-  "platforms/foundation-platform/scripts/recovery/run-postgres-backup.sh": {
-   "SC2209": 1,
-   "SC2312": 2
-  },
-  "platforms/foundation-platform/scripts/recovery/run-postgres-restore-drill.sh": {
-   "SC2034": 3,
-   "SC2154": 1,
-   "SC2312": 6
-  },
   "platforms/foundation-platform/scripts/smoke/identity-foundation-signed-oidc.sh": {
    "SC2312": 5
   },

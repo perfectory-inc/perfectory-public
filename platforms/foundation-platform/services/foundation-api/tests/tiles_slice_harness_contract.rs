@@ -328,7 +328,6 @@ fn proof_script_locks_toolchain_feature_checks_and_r2_write_safety() {
             "repository protected bucket SSOT is empty",
             "\"$bucket\" != *--*",
             "lakehouse_registry.rs",
-            "FOUNDATION_PLATFORM_R2_POSTGRES_RECOVERY_BUCKET",
             "must contain tiles-slice-proof",
             "tiles-slice-proof/",
             "source \"$HTTP_EVIDENCE_HELPER\"",

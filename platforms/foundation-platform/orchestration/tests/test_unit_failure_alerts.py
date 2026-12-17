@@ -95,9 +95,9 @@ class NotifyUnitFailure(unittest.TestCase):
 
     def test_the_notice_names_the_units_owner(self):
         # Root ADR-0445: 2026-11-01..07 nine failures were posted with nobody named, and sat for days.
-        fragment = self.dir / "foundation-identity-restore-drill.service"
+        fragment = self.dir / "foundation-intelligence-document-text.service"
         fragment.write_text("[Unit]\nX-Foundation-Owner=platform\n", encoding="utf-8")
-        [call] = self.run_script("foundation-identity-restore-drill.service", STUB_FragmentPath=str(fragment))
+        [call] = self.run_script("foundation-intelligence-document-text.service", STUB_FragmentPath=str(fragment))
         self.assertIn("주인: platform", json.loads(call[call.index("-d") + 1])["text"])
 
     def test_a_post_to_alertmanager_waits_out_its_restart(self):
@@ -108,10 +108,10 @@ class NotifyUnitFailure(unittest.TestCase):
         self.assertGreaterEqual(int(call[call.index("--retry") + 1]) * int(call[call.index("--retry-delay") + 1]), 30)
 
     def test_a_unit_without_onsuccess_posts_to_slack_as_before(self):
-        calls = self.run_script("foundation-database-backup.service")
+        calls = self.run_script("foundation-host-retention.service")
         [call] = calls
         self.assertEqual(call[-1], "https://slack.com/api/chat.postMessage")
-        self.assertIn("foundation-database-backup.service", json.loads(call[call.index("-d") + 1])["text"])
+        self.assertIn("foundation-host-retention.service", json.loads(call[call.index("-d") + 1])["text"])
 
 
 class TheMonitorIsOneAlertPerLane(unittest.TestCase):

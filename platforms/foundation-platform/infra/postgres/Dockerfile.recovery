@@ -1,8 +1,0 @@
-FROM postgis/postgis:17-3.5-alpine@sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f
-
-RUN apk add --no-cache pgbackrest=2.58.0-r0
-
-COPY --chmod=0755 infra/postgres/recovery-entrypoint.sh /usr/local/bin/foundation-postgres-recovery-entrypoint
-
-ENTRYPOINT ["/usr/local/bin/foundation-postgres-recovery-entrypoint"]
-CMD ["postgres"]

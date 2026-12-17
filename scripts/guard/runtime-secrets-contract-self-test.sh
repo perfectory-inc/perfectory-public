@@ -16,7 +16,7 @@ fresh() {
   mkdir -p "$area/scripts" "$area/infra" "$area/docs"
   cp -R "$root/platforms/foundation-platform/config" "$area/config"
   cp -R "$root/platforms/foundation-platform/infra/systemd" "$area/infra/systemd"
-  cp -R "$root/platforms/foundation-platform/scripts/ops" "$root/platforms/foundation-platform/scripts/recovery" \
+  cp -R "$root/platforms/foundation-platform/scripts/ops" \
     "$root/platforms/foundation-platform/scripts/deploy" "$area/scripts/"
   cp -R "$root/platforms/foundation-platform/docs/runbooks" "$area/docs/runbooks"
   # runtime_secrets.py imports the shared redaction (orchestration/redaction/redact.py, W130).
