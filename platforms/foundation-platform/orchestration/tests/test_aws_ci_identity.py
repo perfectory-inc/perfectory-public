@@ -27,7 +27,7 @@ infra/aws-ci, infra/aws-ci-root and the stacks the contract's `ci.stacks` names,
   states, never this stack's, never the state bucket's settings and never the CI identity; neither it nor a
   bounded role may open a resource to another principal; no stack makes a user or a key;
 - the contract lists every variable a ci stack declares without a default (the apply gives each one listed);
-- the workflows assume the contract's roles: the plan role in aws-plan.yml's plan job on a pull request, the apply
+- the workflows assume the contract's roles: the plan role in aws-plan.yml's plan job on a worker branch, the apply
   role in aws-apply.yml's jobs, one per stack CI applies (and one that plans the CI identity), each in the
   contract's environment, its own concurrency group, and a timeout below the apply role's session;
 - the Lakekeeper canary (root ADR-0633): its job plans prod with the apply role, and only when prod changes reads its
@@ -504,7 +504,7 @@ class EachRoleTrustsOneSubject(unittest.TestCase):
         return found
 
     def trust(self, document: str) -> list[str]:
-        """The subjects a role trusts exactly; a pattern is the plan role's alone (test_the_merge_queue_...)."""
+        """The subjects a role trusts exactly; a pattern is the plan role's alone (test_a_worker_branch_...)."""
         found = EachRoleTrustsOneSubject.subjects(self, document)
         if document != "data.aws_iam_policy_document.plan_trust":
             self.assertEqual(set(found), {"StringEquals"}, f"{document} trusts a pattern")
@@ -514,22 +514,21 @@ class EachRoleTrustsOneSubject(unittest.TestCase):
         self.assertEqual(resolve(body("local.subject", ROOT_STACK), ROOT_STACK), "repo:perfectory-inc@306911903/perfectory-public@1309434805")
         self.assertEqual(resolve(body("local.subject", ROOT_STACK), ROOT_STACK), subject())
 
-    def test_the_plan_role_trusts_a_pull_request_and_the_self_check_in_main_s_apply_environment(self) -> None:
+    def test_the_plan_role_trusts_the_self_check_in_main_s_apply_environment(self) -> None:
         # After an apply of infra/aws-ci, a job of main's apply environment plans every stack as the plan role (root
         # ADR-0640 D4). Never the IAM pipeline's environment: its job runs no third-party provider, and the plans of every
         # stack do (the 2026-12-05 review of the second pull request).
         values = self.trust("data.aws_iam_policy_document.plan_trust")
-        self.assertEqual(values, [f"{subject()}:pull_request", f"{subject()}:environment:{ci()['environment']}"])
+        self.assertEqual(values, [f"{subject()}:environment:{ci()['environment']}"])
         self.assertNotIn(f"{subject()}:environment:{ci()['iam']['environment']}", values)
 
-    def test_the_merge_queue_runs_the_plan_with_the_plan_role_by_its_own_branches_only(self) -> None:
-        # W136, 2026-12-15: a pull request's plan is made against the main it was opened on, so two changes that each
-        # fit broke main's apply together; the queue plans the pull request on the main it merges into.
+    def test_a_worker_branch_runs_the_plan_with_the_plan_role_by_its_own_branches_only(self) -> None:
+        # Root ADR-0661: main takes direct pushes and no pull request runs, so a worker branch's push is the plan.
         patterns = self.subjects("data.aws_iam_policy_document.plan_trust")["StringLike"]
-        self.assertEqual(patterns, [f"{subject()}:ref:refs/heads/gh-readonly-queue/main/*"])
+        self.assertEqual(patterns, [f"{subject()}:ref:refs/heads/w/*"])
         [pattern] = patterns
         self.assertEqual((pattern.count("*"), pattern.count("?")), (1, 0))
-        self.assertTrue(pattern.endswith("/*"), "the wildcard reaches only the queue's own branch names")
+        self.assertTrue(pattern.endswith("/w/*"), "the wildcard reaches only the worker branches")
 
     def test_the_apply_role_trusts_main_s_environment_only(self) -> None:
         self.assertEqual(self.trust("data.aws_iam_policy_document.apply_trust"), [f"{subject()}:environment:{ci()['environment']}"])

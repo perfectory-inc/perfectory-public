@@ -6,7 +6,7 @@
     aws-stack.py apply <stack> [--commit <sha>|newest] [--runtime-commit <sha>] [--summary <file.md>]
     aws-stack.py newest [--ref <ref>]
     aws-stack.py target [--ref <ref>] --workflow <path>
-    aws-stack.py pull-request [--ref <ref>]
+    aws-stack.py presubmit [--ref <ref>]
     aws-stack.py notify <stack> --commit <sha> --run <url>
 
 <stack> is a name of config/aws-platform.contract.json `ci.stacks`, or of `ci.cloudflare.stacks` (the edge stacks, root
@@ -45,9 +45,9 @@ running) is not <ref>'s: every job checks out the release, so main's workflow wo
 and contracts (2026-12-02 03:13Z: release 9ceef878 under the workflow of e5ddb8ab, which asked its scripts for a flag
 and a contract key they did not have yet). The workflow is in the release's change scope, so the commit that changed
 it has a release of its own, and that one applies.
-`pull-request` (the aws-plan workflow): on a pull request and in the merge queue, plan every stack of `ci.stacks`
-without the lock, with the newest release's images, and validate the edge stacks; a pull request keeps one comment
-with the plans' names. On any other event (the nightly run), where no plan role is given, validate every stack
+`presubmit` (the aws-plan workflow): on a push to a worker branch (refs/heads/w/*, root ADR-0661), plan every stack
+of `ci.stacks` without the lock, with the newest release's images, and validate the edge stacks; the plans' names go
+to the job's summary. On any other event (the nightly run), where no plan role is given, validate every stack
 without credentials.
 `notify` (the aws-apply workflow, when a job fails): one custom notification to the platform's alarm topic, which
 AWS Chatbot carries to Slack. It names the stack, the commit and the run, nothing else (the topic's rule,
@@ -824,11 +824,7 @@ def snapshot(c: dict, stack: dict, commit: str | None, work: list[str]) -> None:
     print(f"aws-stack: snapshot {made} of {instance} is available, before {', '.join(work)}", flush=True)
 
 
-# --- the pull request and the alarm -----------------------------------------------------------------------
-
-MARKER = "<!-- aws-plan -->"
-# The workflow token's author: only its own comment is edited, never one someone else wrote with the marker.
-BOT = "github-actions[bot]"
+# --- the presubmit plan and the alarm ---------------------------------------------------------------------
 
 
 def plan_every_stack(commit: str) -> tuple[str, bool]:
@@ -892,38 +888,25 @@ def gh(*args: str, payload: dict | None = None) -> str:
     return result.stdout
 
 
-def keep_the_comment(body: str) -> None:
-    """One comment on the pull request, the newest plan's, the workflow's own: edited in place on every run."""
-    event = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
-    number, repository = event["pull_request"]["number"], os.environ["GITHUB_REPOSITORY"]
-    found = gh(f"repos/{repository}/issues/{number}/comments", "--paginate",
-               "--jq", f'.[] | select(.user.login == "{BOT}" and (.body | startswith("{MARKER}"))) | .id').split()
-    text = {"body": f"{MARKER}\n### AWS plan (root ADR-0627)\n\n{body}"}
-    if found:
-        gh(f"repos/{repository}/issues/comments/{found[0]}", "--method", "PATCH", payload=text)
-    else:
-        gh(f"repos/{repository}/issues/{number}/comments", "--method", "POST", payload=text)
+# A worker branch: what the plan role trusts (contract ci.plan.branch_ref) and what change_scope.py calls a presubmit.
+WORKER_BRANCH = "refs/heads/w/"
 
 
-PLANNED_EVENTS = ("pull_request", "merge_group")
-
-
-def pull_request(ref: str) -> int:
-    """A pull request's plan, and the merge queue's of the same change on the main it merges into (W136, 2026-12-15: a
-    pull request's plan is made on the main it was opened on, so #2368 and #2381 each held the CI apply role's policy
-    under its limit and together broke main's apply for three days). Only the pull request keeps a comment."""
+def presubmit(ref: str) -> int:
+    """A worker branch's plan, before it goes to main (root ADR-0661: main takes direct pushes, so the branch's push is
+    where a change is planned). The plan is made with main's newest release, so rebase onto main first: a plan made on
+    an older main misses what main changed since (W136, 2026-12-15: #2368 and #2381 each fit the CI apply role's policy
+    in their own plan and broke main's apply together)."""
     event = os.environ.get("GITHUB_EVENT_NAME", "")
-    if event not in PLANNED_EVENTS:
+    if event != "push" or not os.environ.get("GITHUB_REF", "").startswith(WORKER_BRANCH):
         print(f"aws-stack: {event or 'a run outside GitHub'} gets no plan role; validating every stack", flush=True)
         return 0 if validate_every_stack() else 1
     if not os.environ.get("AWS_ACCESS_KEY_ID"):
-        raise fail("no plan role: a fork's pull request is not planned; a maintainer reopens it from a branch of this repository")
+        raise fail("no plan role: the plan role trusts this repository's worker branches (refs/heads/w/*) only")
     body, ok = plan_every_stack(newest(ref))
-    # The edge stacks are not planned on a pull request: their plan needs the edge tokens, which only main's
+    # The edge stacks are not planned on a worker branch: their plan needs the edge tokens, which only main's
     # environment holds (root ADR-0637); they are validated, and the daily plan tells their drift.
     ok = validate_every_stack(edge_only=True) and ok
-    if event == "pull_request":
-        keep_the_comment(body)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
             handle.write(body + "\n")
@@ -1058,11 +1041,11 @@ def main(argv: list[str] | None = None) -> int:
     chosen = sub.add_parser("target")
     chosen.add_argument("--ref", default="HEAD", help="the commit whose workflow is running")
     chosen.add_argument("--workflow", required=True, help="the running workflow's path")
-    pr = sub.add_parser("pull-request")
-    pr.add_argument("--ref", default="origin/main")
+    branch = sub.add_parser("presubmit")
+    branch.add_argument("--ref", default="origin/main")
     check = sub.add_parser("check-plans", help="plan every AWS stack without the lock (the self-check after an apply of infra/aws-ci)")
     check.add_argument("--commit", required=True, help="the release whose images the stacks run (40 hex), or `newest`: "
-                       "the newest release of HEAD, as a pull request's plan has")
+                       "the newest release of HEAD, as a worker branch's plan has")
     check.add_argument("--summary", help="append the plans' names to this Markdown file")
     back = sub.add_parser("rollback", help="apply a stack as it was before its last change (root ADR-0640 D4)")
     back.add_argument("stack")
@@ -1081,8 +1064,8 @@ def main(argv: list[str] | None = None) -> int:
         if commit:
             print(commit)
         return 0
-    if arguments.command == "pull-request":
-        return pull_request(arguments.ref)
+    if arguments.command == "presubmit":
+        return presubmit(arguments.ref)
     if arguments.command == "check-plans":
         body, ok = plan_every_stack(newest("HEAD") if arguments.commit == "newest" else arguments.commit)
         if arguments.summary:

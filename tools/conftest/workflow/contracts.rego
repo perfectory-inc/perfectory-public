@@ -8,8 +8,8 @@
 # - permissions: a public workflow's token writing to the repository. Every map is exactly
 #   `contents: read`; four reviewed jobs add one named write (root ADR-0269, ADR-0271, ADR-0276,
 #   ADR-0421), each only in its own file and on its own triggers. The AWS workflows (root ADR-0627)
-#   take an OIDC token without signing, in their named jobs only: aws-plan.yml's plan job (with the
-#   pull request's one comment) on a pull request, aws-apply.yml's stack jobs after the release build.
+#   take an OIDC token without signing, in their named jobs only: aws-plan.yml's plan job on a worker
+#   branch's push (root ADR-0661), aws-apply.yml's stack jobs after the release build.
 # - secrets/vars/OIDC: a public workflow reading a secret a fork pull request could exfiltrate. The
 #   exceptions are the R2 compiler cache's names in its three workflows (root ADR-0294) and the edge environment's.
 # - triggers and the terminal job: a required check that never starts in the merge queue (root
@@ -79,7 +79,7 @@ conditional_steps := {
 	["Save apt package cache", apt_cache_save_if],
 	# Root ADR-0627: the plan role only on a pull request from a branch of this repository and in the merge queue (its
 	# 2026-12-15 addendum, W136); the alarm when an AWS job failed.
-	["Assume the plan role", "${{ github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}"],
+	["Assume the plan role", "${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/w/') }}"],
 	["Tell the alarm channel the apply failed", "${{ failure() }}"],
 	# Root ADR-0633: the Lakekeeper canary reads its secret and runs only when prod's plan changes its inputs
 	# (terraform_data.canary_inputs, the 2026-12-03 addendum); the apply role again, for the alarm, when it failed (the
@@ -245,9 +245,9 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 	# token (aws_oidc_jobs), on their schedule or by hand.
 	file_name(path) == "read-only-access.yml"
 	schedule_only(document)
-} else := {"id-token", "pull-requests"} if {
+} else := {"id-token"} if {
 	file_name(path) == "aws-plan.yml"
-	"pull_request" in trigger_names(document)
+	"push" in trigger_names(document)
 } else := {"id-token"} if {
 	file_name(path) == "aws-apply.yml"
 	deploy_trigger(document)

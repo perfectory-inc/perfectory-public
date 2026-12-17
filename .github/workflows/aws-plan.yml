@@ -1,16 +1,19 @@
 name: aws-plan
-# Root ADR-0627 §5: a pull request that reaches an AWS stack's inputs (tools/ci/change-scope.json) plans every
-# stack of the platform account with the plan role, reading the states without their lock, and keeps one
-# comment on the pull request with the plans' resource addresses, actions and attribute names, never a value
-# (§6). Each plan is validated as the apply would meet it (W131): every policy document it renders held under its
+# Root ADR-0627 §5: a worker branch's push (refs/heads/w/*; root ADR-0661: main takes direct pushes, no pull request)
+# that reaches an AWS stack's inputs (tools/ci/change-scope.json) plans every stack of the platform account with the
+# plan role, reading the states without their lock, and writes the plans' resource addresses, actions and attribute
+# names, never a value (§6), to the job's summary. Each plan is validated as the apply would meet it (W131): every policy document it renders held under its
 # size limit and checked by IAM's own validator (Access Analyzer ValidatePolicy, ERROR findings), the same step every
 # apply's plan runs (scripts/deploy/aws-stack.py oversized, invalid); the reconciler's checks of the generated
-# declaration run in Rust CI (foundation-outbox-publisher's test). The plan role trusts a pull request's run and the merge queue's, and the workflow asks for it
-# only on a pull request from a branch of this repository and in the merge queue, which plans the pull request on the main it merges into (W136,
-# 2026-12-15: #2368 and #2381 each fit the CI apply role's policy in their own plan and broke main's apply together); the nightly full run gets no role
-# and validates every stack.
+# declaration run in Rust CI (foundation-outbox-publisher's test). The plan role trusts a worker branch's push
+# (contract ci.plan.branch_ref), and the workflow asks for it only there; rebase onto main before pushing, so the plan
+# is made on the main the change lands on (W136, 2026-12-15: #2368 and #2381 each fit the CI apply role's policy in
+# their own plan and broke main's apply together). The nightly full run gets no role and validates every stack.
 # main applies after the release build (aws-apply.yml).
 on:
+  push:
+    branches: ["w/**"]
+  # Every workflow runs on these (root ADR-0155); here they only validate: the plan role is a worker branch's.
   pull_request:
     branches: [main]
   merge_group:
@@ -21,8 +24,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/w/') }}
 
 jobs:
   scope:
@@ -44,8 +47,8 @@ jobs:
         id: select
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.after || github.sha }}
         run: python3 scripts/ci/change_scope.py select --workflow aws-plan.yml
 
   plan:
@@ -54,11 +57,10 @@ jobs:
     name: Plan and validate the AWS stacks
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    # The plan role's token (id-token) and the pull request's one comment (pull-requests), root ADR-0627 §5.
+    # The plan role's token (id-token), root ADR-0627 §5.
     permissions:
       contents: read
       id-token: write
-      pull-requests: write
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -74,17 +76,17 @@ jobs:
         id: aws
         run: python3 scripts/ci/aws-role.py plan
       - name: Assume the plan role
-        if: ${{ github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/w/') }}
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: ${{ steps.aws.outputs.plan }}
           aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: aws-plan-${{ github.run_id }}
           role-duration-seconds: 3600
-      - name: Plan every stack, or validate where there is neither a pull request nor the merge queue
+      - name: Plan every stack on a worker branch, or validate on any other event
         env:
           GH_TOKEN: ${{ github.token }}
-        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py pull-request --ref origin/main
+        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py presubmit --ref origin/main
 
   required:
     name: required/aws
