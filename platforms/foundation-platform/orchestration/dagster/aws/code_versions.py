@@ -49,6 +49,8 @@ CONTRACT = "config/aws-platform.contract.json"
 MAIN = "services/foundation-outbox-publisher/src/main.rs"
 ENTRY_CRATE = "services/foundation-outbox-publisher"
 KIND_REGISTRY = "services/foundation-outbox-publisher/src/kind_versions_build/kinds.rs"
+# The registry's parent module, whose use lines name its stages (kinds.rs has `use super::*`).
+KIND_REGISTRY_PARENT = ("kind_versions_build",)
 # Where the release image bakes every lane's version (the image carries no Rust sources to compute it from).
 BAKED = HERE / "code-versions.json"
 SELECTOR = "BUILD"
@@ -292,8 +294,13 @@ def _definitions(platform: pathlib.Path) -> dict[str, tuple]:
 
 
 def _defining_module(platform: pathlib.Path, name: str) -> tuple | None:
-    """The (crate, module) whose file defines the const or static `name` (its last path segment)."""
-    return _definitions(platform).get(name.split("::")[-1])
+    """The (crate, module) whose file defines the const or static `name`: the one the registry's use lines import it
+    from, since a bare name may be defined twice (FACTORIES is factory_kind_stage's stage and search_name_stage's table
+    name); else the first module that defines its last path segment."""
+    head, *rest = name.split("::")
+    imported = _aliases(platform, ENTRY_CRATE, KIND_REGISTRY_PARENT).get(head)
+    found = _targets(platform, ENTRY_CRATE, KIND_REGISTRY_PARENT, "::".join(imported + rest)) if imported else set()
+    return next(iter(found)) if len(found) == 1 else _definitions(platform).get(name.split("::")[-1])
 
 
 def _with_stages(platform: pathlib.Path, modules: set[tuple]) -> set[tuple]:
