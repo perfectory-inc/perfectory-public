@@ -21,6 +21,8 @@ inputs=(
   "platforms/foundation-platform/infra/lakehouse/contracts/data-go-kr-onbid.contract.json"
   "platforms/foundation-platform/infra/lakehouse/contracts/courtauction-go-kr.contract.json"
   "platforms/foundation-platform/config/aws-platform.contract.json"
+  "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
+  "platforms/foundation-platform/config/filter-catalog.contract.json"
 )
 test_root="$(mktemp -d)"
 # Git Bash on Windows: one spelling of the path that bash and Python both read the same way.

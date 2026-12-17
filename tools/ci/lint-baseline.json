@@ -175,9 +175,6 @@
   "platforms/foundation-platform/orchestration/tests/test_by_pnu_serving_monitor.py": {
    "PLW1510": 1
   },
-  "platforms/foundation-platform/orchestration/tests/test_complex_boundary_release.py": {
-   "PLW1510": 1
-  },
   "platforms/foundation-platform/orchestration/tests/test_cutover_approval.py": {
    "F401": 1
   },
@@ -212,9 +209,6 @@
   },
   "platforms/foundation-platform/orchestration/tests/test_job_units.py": {
    "PLW1510": 6
-  },
-  "platforms/foundation-platform/orchestration/tests/test_lakehouse_maintenance_script.py": {
-   "PLW1510": 2
   },
   "platforms/foundation-platform/orchestration/tests/test_measure_building_section_packs.py": {
    "PLW1510": 2

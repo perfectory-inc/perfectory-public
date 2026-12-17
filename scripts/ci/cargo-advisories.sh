@@ -66,8 +66,9 @@ check() {
   done
   rm -f -- "$log"
   if [ "$every" -eq 1 ]; then
-    local id stale=()
-    while read -r id; do stale+=("$id"); done < <(stale "${#dirs[@]}" "$unused")
+    local id ids stale=()
+    ids="$(stale "${#dirs[@]}" "$unused")"
+    while read -r id; do [ -z "$id" ] || stale+=("$id"); done <<<"$ids"
     if [ "${#stale[@]}" -gt 0 ]; then
       refused=1
       echo "STALE deny.toml ignores no workspace encounters: ${stale[*]}" >&2
