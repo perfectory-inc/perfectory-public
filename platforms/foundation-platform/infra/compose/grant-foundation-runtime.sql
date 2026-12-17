@@ -68,3 +68,9 @@ GRANT EXECUTE ON FUNCTION
     TO foundation_api, foundation_audit_importer;
 -- The hourly digest (root ADR-0569 §4, ADR-0584 §2) is made and witnessed by the importer role only.
 GRANT EXECUTE ON FUNCTION audit.make_digest(), audit.witness_digest(bigint, jsonb) TO foundation_audit_importer;
+
+-- The listings (root ADR-0658): a version is never rewritten or removed, so the runtime role may read and
+-- append only. The listing service gets a role of its own on this schema alone when it is deployed.
+GRANT USAGE ON SCHEMA listing TO foundation_api;
+GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_api;
+GRANT SELECT ON TABLE listing.listing_current TO foundation_api;
