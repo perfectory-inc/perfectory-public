@@ -2,7 +2,7 @@
 status: current
 owner: foundation-platform
 doc_type: README
-last_reviewed: 2026-07-29
+last_reviewed: 2026-12-18
 ---
 
 # Foundation 운영 런북
@@ -15,7 +15,6 @@ last_reviewed: 2026-07-29
 - [공공데이터 Bronze 수집](./public-data-bronze-lane-orchestration.md)
 - [R2·lakehouse 실시간 검증](./r2-lakehouse-live-verification.md)
 - [lakehouse 장애 대응](./lakehouse-incident-response.md)
-- [예약 작업 운영 (Airflow) — 설치·작업 옮기기·확인](./production-orchestrator-cutover.md)
 - [필지 by-PNU R2 서빙 굽기·발행](./parcel-by-pnu-serving-bake.md)
 - [자산 조정기 — 잃어버린 이벤트로 멈춘 자산 다시 시작하기](./asset-reconcile.md)
 - [작업 결과 — 유닛이 성공했는데 일을 안 한 작업·주간 합성 화면](./job-outcomes.md)
@@ -39,7 +38,7 @@ last_reviewed: 2026-07-29
 - [필지 ID 원장 첫 등록 — 예약 작업](./parcel-registry.md)
 - [데이터 흐름 지도 — 호스트 시절의 자격 파일과 알림은 은퇴했다](./operations-map.md)
 - [ai-server 메모리 예산 — 인텔리전스 유닛의 상한](./host-memory-budget.md)
-- [Worker 자동 배포 — 토큰 한 번 두기·켜고 끄기·확인](./worker-autodeploy.md)
+- [Worker 배포 — 릴리스마다 GitHub Actions 가 올린다](./worker-autodeploy.md)
 - [엣지 스택 — Cloudflare·서울 앞문을 CI 가 코드로 맞춘다](./edge-settings.md)
 - [AWS 플랫폼 계정의 바탕 — 예산·상태 버킷·망을 노트북에서 적용한다](./aws-platform.md)
 - [Lakekeeper — 레이크하우스 카탈로그의 dev 리그와 운영(prod)을 한 스택에서 적용한다](./lakekeeper.md)
@@ -65,8 +64,6 @@ last_reviewed: 2026-07-29
 
 ### 타일·서빙
 
-- [건물 by-PNU 묶음 파일 전환](./building-section-pack-cutover.md)
-- [필지 by-PNU 묶음 파일 전환](./parcel-section-pack-cutover.md)
 - [필지 타일 전국 굽기](./parcel-tile-bake.md)
 - [객체 저장소 우선 타일(PMTiles·Martin) 증명과 정적 릴리스](./tiles-object-storage-first-slice.md)
 
@@ -75,6 +72,11 @@ last_reviewed: 2026-07-29
 - [Canonical 릴리스 증명 — Silver·Gold·타일 manifest 계보 대조](./canonical-release-proof.md)
 - [저비용 운영 강화 — R2 잠금·부하 기준·실패 알림](./foundation-platform-low-cost-production-hardening.md)
 - [SLO·알림 정책](./slo-alert-policy.md)
+
+### 은퇴·끝난 절차 (다른 문서가 가리키는 자리)
+
+- [예약 작업 운영 (Airflow)](./production-orchestrator-cutover.md), [레이크하우스 계산 엔진 (호스트 Spark)](./lakehouse-compute-engines.md)
+- [건물](./building-section-pack-cutover.md)·[필지](./parcel-section-pack-cutover.md) by-PNU 묶음 파일 전환
 - [모양 원장 버킷 — 사람이 하는 일 없음](./shape-ledger-bucket.md)
 
 전체 목록은 [문서 색인 생성 안내](../../../../docs/README.md)에서 확인한다.
