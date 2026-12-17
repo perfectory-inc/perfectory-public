@@ -387,9 +387,11 @@ pub type PolygonCounts = BTreeMap<String, (u64, u64)>;
 ///
 /// The 지목 is what the 연속지적도 writes after the lot number (`123-4대`). The area is the
 /// boundary's on the WGS84 ellipsoid (`ST_Area_Spheroid`, `GeographicLib`); both editions are
-/// measured the same way. A boundary that is not a polygon cannot be the same land: it is skipped and
-/// counted in `counts`, and an edition whose share skipped is past `bound` refuses the run, since then
-/// the column, not a few rows, is wrong.
+/// measured the same way, read as (longitude, latitude): `DuckDB` 2.0 refuses the spheroid until
+/// `geometry_always_xy` is set, and the test's known square checks the order. A boundary that is
+/// not a polygon cannot be the same land: it is skipped and counted in `counts`, and an edition
+/// whose share skipped is past `bound` refuses the run, since then the column, not a few rows, is
+/// wrong.
 ///
 /// # Errors
 /// The contract holds no such edition, the share skipped is past `bound`, or `DuckDB` fails.
@@ -419,6 +421,7 @@ pub fn read_edition_parcels(
     if codes.is_empty() || lots.is_some_and(BTreeSet::is_empty) {
         return Ok(Some(Vec::new()));
     }
+    connection.execute_batch("SET geometry_always_xy = true")?;
     for (table, values) in [("pair_codes", Some(codes)), ("pair_lots", lots)] {
         connection.execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE {table} (value VARCHAR NOT NULL)"
@@ -440,7 +443,7 @@ pub fn read_edition_parcels(
            AND substr(pnu, 1, 10) IN (SELECT value FROM pair_codes){lot_filter}) \
          SELECT pnu, regexp_extract(coalesce(jibun, ''), '([가-힣]+)\\s*$', 1), \
            CASE WHEN ST_GeometryType(boundary)::VARCHAR IN ('POLYGON', 'MULTIPOLYGON') \
-             THEN ST_Area_Spheroid(ST_FlipCoordinates(boundary)) END \
+             THEN ST_Area_Spheroid(boundary) END \
          FROM read"
     ))?;
     let read = statement
