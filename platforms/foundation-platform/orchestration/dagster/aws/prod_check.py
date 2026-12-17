@@ -24,6 +24,8 @@ artifact, where a worker reads them with gh.
   No arguments.
 - dagster-runs: the newest runs from the Dagster webserver's GraphQL (`limit` 1-100, `job`, `lane`, `statuses`,
   `hours` 1-720), with this file's one query text, which holds no mutation: it changes nothing.
+- code-changed-lanes: the lanes Dagster holds stale for their own new code version, each with a national run's price
+  estimated from its newest successful run (the owner's January list, 2026-12-17); no arguments.
 - logs-query: the newest lines of one of the reader's log groups (contract reader.log_groups, by exact name) that
   contain a text (`log_group`, `contains`, `stream`: a text the line's stream name contains, `minutes` 1-1440,
   `limit` 1-1000), by this file's own Logs Insights query: a caller's query could reshape a secret past redact
@@ -261,19 +263,69 @@ def dagster_runs(args, context):
         run_filter["tags"] = [{"key": LANE_TAG, "value": args["lane"]}]
     if statuses:
         run_filter["statuses"] = statuses
-    body = json.dumps({"query": RUNS_QUERY, "variables": {"filter": run_filter, "limit": limit}}).encode()
-    request = urllib.request.Request(webserver(context), data=body, headers={"Content-Type": "application/json"})
+    for run in runs_of(context, run_filter, limit):
+        yield {"run": run["runId"], "job": run["jobName"], "status": run["status"], "started": run["startTime"],
+               "ended": run["endTime"], "tags": {tag["key"]: tag["value"] for tag in run["tags"]}}
+
+
+def graphql(context, query, variables, url=None):
+    """The webserver's answer's `data` to one of this file's queries (none holds a mutation)."""
+    body = json.dumps({"query": query, "variables": variables}).encode()
+    request = urllib.request.Request(url or webserver(context), data=body, headers={"Content-Type": "application/json"})
     try:
         with context.urlopen(request, timeout=60) as response:
             answer = json.loads(response.read())
     except OSError as error:
         raise Unfinished(f"the Dagster webserver did not answer: {error}") from None
-    runs = (answer.get("data") or {}).get("runsOrError") or {}
+    return answer.get("data") or {"errors": answer.get("errors")}
+
+
+def runs_of(context, run_filter, limit, url=None):
+    data = graphql(context, RUNS_QUERY, {"filter": run_filter, "limit": limit}, url)
+    runs = data.get("runsOrError") or {}
     if runs.get("__typename") != "Runs":
-        raise Unfinished(f"the Dagster webserver answered {runs.get('__typename')}: {runs.get('message') or answer.get('errors')}")
-    for run in runs["results"]:
-        yield {"run": run["runId"], "job": run["jobName"], "status": run["status"], "started": run["startTime"],
-               "ended": run["endTime"], "tags": {tag["key"]: tag["value"] for tag in run["tags"]}}
+        raise Unfinished(f"the Dagster webserver answered {runs.get('__typename')}: {runs.get('message') or data.get('errors')}")
+    return runs["results"]
+
+
+# The assets with their own stale causes (Dagster's: CODE is "has a new code version" against the latest materialization).
+STALE_QUERY = """query Stale {
+  assetNodes { assetKey { path } jobNames staleCauses { key { path } category dependency { path } } }
+}"""
+
+
+def code_changed_lanes(args, context):
+    """The January list (owner 2026-12-17): each lane whose assets Dagster holds stale for their own new code version
+    (definitions.held keeps such a load from running without the owner's approval), with the price of a national run
+    estimated from its newest successful run: its hours at its size class (contract collect.size_classes) at the
+    contract's on-demand Fargate price (checks.code_changed). A run of one 시도 that took the new code hides its lane
+    here (Dagster counts it as the latest materialization; definitions.settled_code_version does not)."""
+    price, lanes = context.contract["checks"]["code_changed"], context.contract["collect"]["lanes"]
+    url = webserver(context)
+    nodes = (graphql(context, STALE_QUERY, {}, url).get("assetNodes")) or []
+    changed = {}
+    for node in nodes:
+        path = node["assetKey"]["path"]
+        if not any(cause["category"] == "CODE" and cause["dependency"] is None and cause["key"]["path"] == path
+                   for cause in node.get("staleCauses") or []):
+            continue
+        for job in node.get("jobNames") or []:
+            lane = job.removesuffix("_job")
+            if job.endswith("_job") and lane in lanes:
+                changed.setdefault(lane, []).append("/".join(path))
+    total, unpriced = 0.0, []
+    for lane_id, assets in sorted(changed.items()):
+        size = context.contract["collect"]["size_classes"][lanes[lane_id]["size"]]
+        newest = runs_of(context, {"tags": [{"key": LANE_TAG, "value": lane_id}], "statuses": ["SUCCESS"]}, 1, url)
+        hours = (newest[0]["endTime"] - newest[0]["startTime"]) / 3600 if newest and newest[0]["endTime"] else None
+        usd = None if hours is None else round(hours * (size["cpu"] / 1024 * price["vcpu_hour_usd"]
+                                                         + size["memory"] / 1024 * price["gb_hour_usd"]), 2)
+        total += usd or 0.0
+        if usd is None:
+            unpriced.append(lane_id)
+        yield {"lane": lane_id, "assets": sorted(set(assets)), "last_run_hours": None if hours is None else round(hours, 2),
+               "cpu": size["cpu"], "memory": size["memory"], "usd_estimate": usd}
+    yield {"lanes": len(changed), "total_usd_estimate": round(total, 2), "unpriced": unpriced}
 
 
 def logs_query_text(contains, stream, limit):
@@ -578,6 +630,7 @@ CHECKS = {
     "rightsizing": (rightsizing, ()),
     "cost": (cost, ()),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
+    "code-changed-lanes": (code_changed_lanes, ()),
     "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
     "metric-stats": (metric_stats, ("namespace", "metric", "dimensions", "stats", "minutes", "period")),
     "lake-snapshot": (lake_snapshot, ("table", "limit", "property")),

@@ -3341,11 +3341,17 @@
     "reason": "Root ADR-0648 decision 6 (coordinator 2026-12-10): what a read-only reader of the platform may read, defined once as one customer managed policy (infra/aws check.tf), which every reader's role attaches and none copies: the check task's role (ci.check.task.role) now, the Dawneer server's role later. Explicit allows only, never ReadOnlyAccess (no state, no secret value, no object): the events and Logs Insights queries of the platform's log groups named in log_groups, each by its exact name (Dagster's runs and services, the Lakekeeper catalog's; not the identity service's, whose lines may name a person), the ECS control plane's descriptions and lists, the CloudWatch alarms and metrics, and Cost Explorer's costs. Its catalog half is infra/aws-lakekeeper's readers: one Lakekeeper principal per reader, each with select on every declared table (reconciler.tf), its client read by that reader's role alone (parameters.tf); the check task's is checks.catalog_principal. An R2 read-only vend alias joins it with the checks that read rows."
   },
   "checks": {
+    "code_changed": {
+      "vcpu_hour_usd": 0.03725,
+      "gb_hour_usd": 0.00409,
+      "reason": "Owner 2026-12-17: a code change alone starts no national run; the owner approves each with a cost estimate first. The check code-changed-lanes (orchestration/dagster/aws/prod_check.py) lists the lanes Dagster holds stale for their own code version and prices a national run of each from its newest successful run at these Fargate ARM on-demand prices in ap-northeast-2 (https://aws.amazon.com/fargate/pricing/; the ones ecs.run_capacity_reason measured with): an upper bound, as a load that commits as it goes runs on Spot."
+    },
     "names": {
       "aws-describe": { "cpu": 256, "memory": 512 },
       "rightsizing": { "cpu": 256, "memory": 512 },
       "cost": { "cpu": 256, "memory": 512 },
       "dagster-runs": { "cpu": 256, "memory": 512 },
+      "code-changed-lanes": { "cpu": 256, "memory": 512 },
       "logs-query": { "cpu": 256, "memory": 512 },
       "metric-stats": { "cpu": 256, "memory": 512 },
       "lake-snapshot": { "cpu": 256, "memory": 512 },

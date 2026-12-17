@@ -314,6 +314,39 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertTrue(prod_check.RUNS_QUERY.startswith("query "))
         self.assertNotRegex(prod_check.RUNS_QUERY.lower(), r"mutation|subscription")
 
+    def test_code_changed_lanes_lists_each_lane_stale_for_its_own_code_with_a_national_run_s_price(self):
+        # Owner 2026-12-17: the January list, each lane a code change holds, priced from its newest successful run.
+        lanes = CONTRACT["collect"]["lanes"]
+        lane = next(name for name, entry in sorted(lanes.items()) if "size" in entry)
+        size = CONTRACT["collect"]["size_classes"][lanes[lane]["size"]]
+        sent = []
+
+        def urlopen(request, timeout):
+            payload = json.loads(request.data)
+            sent.append(payload)
+            if payload["query"] == prod_check.STALE_QUERY:
+                own = {"key": {"path": ["iceberg", "t"]}, "category": "CODE", "dependency": None}
+                upstream = {"key": {"path": ["iceberg", "u"]}, "category": "CODE", "dependency": {"path": ["x"]}}
+                return Answer(json.dumps({"data": {"assetNodes": [
+                    {"assetKey": {"path": ["iceberg", "t"]}, "jobNames": [f"{lane}_job"], "staleCauses": [own]},
+                    {"assetKey": {"path": ["iceberg", "u"]}, "jobNames": [f"{lane}_job"], "staleCauses": [upstream]},
+                    {"assetKey": {"path": ["other"]}, "jobNames": ["no_lane_job"], "staleCauses": [own]}]}}).encode())
+            return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": [{
+                "runId": "r", "jobName": f"{lane}_job", "status": "SUCCESS", "startTime": 0.0, "endTime": 7200.0,
+                "tags": []}]}}}).encode())
+
+        code, lines = run(["code-changed-lanes", "{}"], clients={"ecs": Ecs()}, urlopen=urlopen)
+        self.assertEqual(code, 0)
+        price = CHECKS["code_changed"]
+        usd = round(2 * (size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]), 2)
+        self.assertEqual(lines[0], {"lane": lane, "assets": ["iceberg/t"], "last_run_hours": 2.0, "cpu": size["cpu"],
+                                    "memory": size["memory"], "usd_estimate": usd})
+        self.assertEqual(lines[1], {"lanes": 1, "total_usd_estimate": usd, "unpriced": []})
+        self.assertEqual(sent[1]["variables"]["filter"],
+                         {"tags": [{"key": "perfectory-platform/lane", "value": lane}], "statuses": ["SUCCESS"]})
+        self.assertTrue(prod_check.STALE_QUERY.startswith("query "))
+        self.assertNotRegex(prod_check.STALE_QUERY.lower(), r"mutation|subscription")
+
     def test_a_check_that_cannot_finish_says_so_and_fails(self):
         code, lines = run(["dagster-runs", "{}"], clients={"ecs": Ecs(webserver=False)})
         self.assertEqual(code, prod_check.FAILED)
