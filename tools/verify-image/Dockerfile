@@ -90,9 +90,8 @@ WORKDIR /
 #
 # sccache comes the same way: the version and SHA-256 CI's scripts/ci/sccache-setup.sh fetches live
 # only in tools/sccache.env. The image carries the binary and a cache directory; it does not set
-# RUSTC_WRAPPER, so cargo-verify.sh builds as before and a host test run opts in with
-# `-e RUSTC_WRAPPER=sccache -e CARGO_INCREMENTAL=0 -v "${scratch}/sccache:/sccache"` (runbook:
-# host-crate-tests.md).
+# RUSTC_WRAPPER, so cargo-verify.sh builds as before and a test run opts in with
+# `-e RUSTC_WRAPPER=sccache -e CARGO_INCREMENTAL=0 -v "${scratch}/sccache:/sccache"`.
 ENV PERFECTORY_PINNED_CACHE=/opt/perfectory-pinned
 COPY tools/actionlint.env tools/sccache.env tools/pinned-artifacts.json /warm/tools/
 COPY scripts/ci/actionlint.sh scripts/ci/fetch_pinned.py /warm/scripts/ci/

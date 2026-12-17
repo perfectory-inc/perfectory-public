@@ -29,7 +29,7 @@ last_reviewed: 2026-07-29
 - [고시 첨부 텍스트·사실 — intelligence 이미지·gpu 풀·켜기](./intelligence-documents.md)
 - [법원경매정보 (courtauction.go.kr) — 정직한 수집·멈춤·적재](./court-auction.md)
 - [중개사 가입 확인 명부 — 바뀐 사무소만 싣는 적재와 VWorld 실시간 대체](./real-estate-broker-lookup.md)
-- [감사 기록 — 해시 사슬 한 표, 배포·호스트 명령 가져오기, 더니어 화면](./audit-log.md)
+- [감사 기록 — 해시 사슬 한 표, CloudTrail·GitHub 가져오기와 Rekor 증인(AWS), 더니어 화면](./audit-log.md)
 - [온비드 공매 (data.go.kr) — 수집·적재](./data-go-kr-onbid.md)
 - [산업입지정보시스템(ILIS) 산업단지 고시 첨부 — 수집·적재](./industrial-complex-notice.md)
 - [산업용지 분양·처분·공급 공고(ILIS·한국산업단지공단·LH) — 수집·적재](./industrial-land-sale-notice.md)
@@ -37,14 +37,12 @@ last_reviewed: 2026-07-29
 - [Silver 레인 새로 고침 — 건축HUB 레인의 감독 실행](./silver-refresh.md)
 - [건축물대장 층별 정보(FLOOR) 주기 — 이력 검사·내보내기·DuckDB 적재](./building-register-floor-cycle.md)
 - [필지 ID 원장 첫 등록 — 예약 작업](./parcel-registry.md)
-- [데이터 흐름 지도 — 읽기 전용 자격 파일·Slack 알림·확인](./operations-map.md)
-- [ai-server 메모리 예산 — 컨테이너 상한과 실측](./host-memory-budget.md)
-- [호스트 디스크 배치 — OS 는 시스템 디스크, Docker·containerd 는 데이터 디스크](./host-layout.md)
+- [데이터 흐름 지도 — 호스트 시절의 자격 파일과 알림은 은퇴했다](./operations-map.md)
+- [ai-server 메모리 예산 — 인텔리전스 유닛의 상한](./host-memory-budget.md)
 - [Worker 자동 배포 — 토큰 한 번 두기·켜고 끄기·확인](./worker-autodeploy.md)
 - [엣지 스택 — Cloudflare·서울 앞문을 CI 가 코드로 맞춘다](./edge-settings.md)
 - [AWS 플랫폼 계정의 바탕 — 예산·상태 버킷·망을 노트북에서 적용한다](./aws-platform.md)
 - [Lakekeeper — 레이크하우스 카탈로그의 dev 리그와 운영(prod)을 한 스택에서 적용한다](./lakekeeper.md)
-- [호스트 크레이트 시험 — 하나뿐인 시험 이미지·공유 컴파일 캐시](./host-crate-tests.md)
 
 ## 주제별 런북
 
@@ -75,7 +73,7 @@ last_reviewed: 2026-07-29
 ### 릴리스·운영·관측
 
 - [Canonical 릴리스 증명 — Silver·Gold·타일 manifest 계보 대조](./canonical-release-proof.md)
-- [저비용 운영 강화 — 부하 기준·릴리스·알림](./foundation-platform-low-cost-production-hardening.md)
+- [저비용 운영 강화 — R2 잠금·부하 기준·실패 알림](./foundation-platform-low-cost-production-hardening.md)
 - [SLO·알림 정책](./slo-alert-policy.md)
 - [모양 원장 버킷 — 사람이 하는 일 없음](./shape-ledger-bucket.md)
 
