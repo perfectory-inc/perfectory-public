@@ -3,7 +3,6 @@
 # No live GitHub or network operation is performed.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-control_root="$(pwd -P)"
 
 validator="scripts/github/validate-public-repository-identity.sh"
 ci_gate="scripts/guard/repository-identity-ci.sh"
@@ -13,11 +12,6 @@ for required_file in "$validator" "$ci_gate"; do
     exit 1
   fi
 done
-prepare_checker="scripts/guard/check-repository-identity-prepare.py"
-if [ ! -f "$prepare_checker" ]; then
-  echo "FAIL repository-identity-policy-self-test: missing $prepare_checker" >&2
-  exit 1
-fi
 
 test_root="$(mktemp -d)"
 cleanup() {
@@ -161,140 +155,5 @@ if [ "$cwd_status" -eq 0 ] \
   printf '%s\n' "$cwd_output" >&2
   exit 1
 fi
-
-exploit_root="$test_root/hidden-identity-root"
-destination="$test_root/hidden-identity-public.git"
-mkdir -p \
-  "$exploit_root/scripts/github" \
-  "$exploit_root/tools/github" \
-  "$exploit_root/LICENSES" \
-  "$exploit_root/products/gongzzang/apps/web/public/fonts"
-cp -- \
-  "$control_root/scripts/github/prepare-public-root.sh" \
-  "$control_root/scripts/github/build-public-root.sh" \
-  "$control_root/scripts/github/safe-git-transport.sh" \
-  "$control_root/scripts/github/github-policy-json.py" \
-  "$control_root/scripts/github/validate-legal-publication.sh" \
-  "$control_root/scripts/github/validate-public-repository-identity.sh" \
-  "$exploit_root/scripts/github/"
-sed '/^source_index_flags=/,/^fi$/d' \
-  "$exploit_root/scripts/github/prepare-public-root.sh" \
-  >"$exploit_root/scripts/github/prepare-public-root.mutant.sh"
-mv -- "$exploit_root/scripts/github/prepare-public-root.mutant.sh" \
-  "$exploit_root/scripts/github/prepare-public-root.sh"
-cp -- \
-  "$control_root/.gitattributes" \
-  "$control_root/LICENSE" \
-  "$control_root/REUSE.toml" \
-  "$control_root/THIRD_PARTY_NOTICES.md" \
-  "$exploit_root/"
-cp -- \
-  "$control_root/LICENSES/LicenseRef-Proprietary.txt" \
-  "$control_root/LICENSES/Apache-2.0.txt" \
-  "$control_root/LICENSES/OFL-1.1.txt" \
-  "$exploit_root/LICENSES/"
-cp -- \
-  "$control_root/tools/github/third-party-artifact-policy.json" \
-  "$exploit_root/tools/github/third-party-artifact-policy.json"
-cp -- \
-  "$control_root/products/gongzzang/apps/web/public/fonts/LICENSE-PRETENDARD.txt" \
-  "$control_root/products/gongzzang/apps/web/public/fonts/pretendard-v1.3.9.sha256" \
-  "$control_root/products/gongzzang/apps/web/public/fonts/pretendardvariable-dynamic-subset.css" \
-  "$exploit_root/products/gongzzang/apps/web/public/fonts/"
-cp -- "$control_root/tools/github/public-root-identity.json" \
-  "$exploit_root/tools/github/public-root-identity.json"
-cat >"$exploit_root/tools/github/legal-identity.json" <<'JSON'
-{
-  "copyright_holder": "Perfectory",
-  "first_party_ownership_or_assignment_confirmed": true
-}
-JSON
-cat >"$exploit_root/tools/github/repository-identity.json" <<'JSON'
-{
-  "hostname": "github.com",
-  "full_name": "perfectory-inc/perfectory-public",
-  "repository_id": 0,
-  "repository_node_id": "UNSET_AFTER_REPOSITORY_CREATION",
-  "owner": {
-    "login": "perfectory-inc",
-    "id": 306911903,
-    "node_id": "O_kgDOEksanw"
-  }
-}
-JSON
-safe_git="$exploit_root/scripts/github/safe-git-transport.sh"
-bash "$safe_git" --no-repository \
-  init -q --initial-branch=main "$exploit_root"
-bash "$safe_git" --repository "$exploit_root" add -- .
-GIT_AUTHOR_NAME=Identity-Test \
-GIT_AUTHOR_EMAIL=identity-test@perfectory.invalid \
-GIT_COMMITTER_NAME=Identity-Test \
-GIT_COMMITTER_EMAIL=identity-test@perfectory.invalid \
-GIT_AUTHOR_DATE='@1784764800 +0000' \
-GIT_COMMITTER_DATE='@1784764800 +0000' \
-  bash "$safe_git" --trusted-commit-identity \
-    --repository "$exploit_root" commit -qm "test: unset repository identity"
-source_commit="$(
-  bash "$safe_git" --repository "$exploit_root" rev-parse HEAD
-)"
-bash "$safe_git" --repository "$exploit_root" update-index \
-  --skip-worktree -- tools/github/repository-identity.json
-cat >"$exploit_root/tools/github/repository-identity.json" <<'JSON'
-{
-  "hostname": "github.com",
-  "full_name": "perfectory-inc/perfectory-public",
-  "repository_id": 123456789,
-  "repository_node_id": "R_kgDOIdentityFixture",
-  "owner": {
-    "login": "perfectory-inc",
-    "id": 306911903,
-    "node_id": "O_kgDOEksanw"
-  }
-}
-JSON
-if [ -n "$(
-  bash "$safe_git" --repository "$exploit_root" \
-    status --porcelain=v1 --untracked-files=all
-)" ]; then
-  echo "FAIL repository-identity-policy-self-test: hidden identity fixture is not clean" >&2
-  exit 1
-fi
-set +e
-prepare_output="$(
-  bash "$exploit_root/scripts/github/prepare-public-root.sh" \
-    "$exploit_root" "$source_commit" "$destination" 2>&1
-)"
-prepare_status=$?
-set -e
-if [ "$prepare_status" -eq 0 ] \
-  || ! grep -q 'immutable identity is unset' <<<"$prepare_output" \
-  || grep -q 'OK workflow-policy' <<<"$prepare_output" \
-  || [ ! -d "$destination" ]; then
-  echo "FAIL repository-identity-policy-self-test: cloned unset identity bypassed strict validation" >&2
-  printf '%s\n' "$prepare_output" >&2
-  exit 1
-fi
-
-python3 "$prepare_checker" scripts/github/prepare-public-root.sh
-wiring_root="$test_root/wiring-mutants"
-mkdir -p "$wiring_root"
-sed '/^  bash scripts\/github\/validate-public-repository-identity\.sh$/d' \
-  scripts/github/prepare-public-root.sh >"$wiring_root/removed.sh"
-sed 's#^  bash scripts/github/validate-public-repository-identity.sh$#  bash scripts/github/validate-public-repository-identity.sh --allow-unset#' \
-  scripts/github/prepare-public-root.sh >"$wiring_root/allowed.sh"
-awk '
-  $0 == "  bash scripts/github/validate-public-repository-identity.sh" { next }
-  { print }
-  $0 == "  bash scripts/guard/monorepo-guard.sh" {
-    print "  bash scripts/github/validate-public-repository-identity.sh"
-  }
-' scripts/github/prepare-public-root.sh >"$wiring_root/reordered.sh"
-for mutation in removed allowed reordered; do
-  if python3 "$prepare_checker" "$wiring_root/$mutation.sh" \
-    >/dev/null 2>&1; then
-    echo "FAIL repository-identity-policy-self-test: checker accepted $mutation clone gate" >&2
-    exit 1
-  fi
-done
 
 echo "OK repository-identity-policy-self-test"

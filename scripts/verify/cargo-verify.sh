@@ -6,8 +6,7 @@
 # Usage: scripts/verify/cargo-verify.sh <area-dir>
 #   e.g. scripts/verify/cargo-verify.sh platforms/identity-platform
 # Caches: normal development runs use named volumes (cargo registry shared,
-# target per area, plus a dedicated xtask target). Publication audits set
-# PERFECTORY_CLEAN_VERIFY=1 to use only fresh anonymous build-state volumes.
+# target per area, plus a dedicated xtask target).
 set -euo pipefail
 AREA="${1:?area dir required, e.g. products/gongzzang}"
 shift || true
@@ -99,12 +98,6 @@ fi
 # xtask runs from /work (repo root) so it reads the root .cargo/config.toml alias
 # and resolves area paths itself; it accepts the dir form ("$AREA") too.
 # MSYS_NO_PATHCONV: stop Git Bash rewriting /work/... args into C:/Program Files/Git/...
-clean_verify="${PERFECTORY_CLEAN_VERIFY:-0}"
-if [ "$clean_verify" != 0 ] && [ "$clean_verify" != 1 ]; then
-  echo "FAIL cargo-verify: PERFECTORY_CLEAN_VERIFY must be 0 or 1" >&2
-  exit 2
-fi
-
 # Docker Desktop creates volume mountpoints before applying the `/work` bind. A
 # history-free public clone has no ignored `target/` folders, so create only
 # these disposable, ignored mountpoints on the host first.
@@ -115,30 +108,6 @@ for mountpoint in "$REPO/$AREA/target" "$REPO/tools/xtask/target"; do
   fi
   mkdir -p -- "$mountpoint"
 done
-
-if [ "$clean_verify" -eq 1 ] \
-  && [ "${PERFECTORY_CARGO_VERIFY_TEST_DOUBLE:-0}" != 1 ]; then
-  # Build a tree from the tracked worktree through a disposable index.  A
-  # normal `git status`/`git diff --binary` walks the Windows bind-mounted
-  # worktree and can block on huge ignored build trees; `git add -u` visits only
-  # paths already in the index and gives us the same exact content/mode
-  # invariant without touching the read-only source metadata.
-  snapshot_worktree_tree() {
-    local check_index="$1"
-    cp "$SOURCE_GIT_INDEX" "$check_index"
-    GIT_INDEX_FILE="$check_index" \
-    GIT_OBJECT_DIRECTORY="$VERIFY_OBJECT_DIR" \
-    GIT_ALTERNATE_OBJECT_DIRECTORIES="$SOURCE_GIT_OBJECTS" \
-      git -C "$REPO" add -u -- . >/dev/null
-    GIT_INDEX_FILE="$check_index" \
-    GIT_OBJECT_DIRECTORY="$VERIFY_OBJECT_DIR" \
-    GIT_ALTERNATE_OBJECT_DIRECTORIES="$SOURCE_GIT_OBJECTS" \
-      git -C "$REPO" write-tree
-  }
-  BEFORE_CHECK_INDEX="$SAFE_GIT_ROOT/check-before-index"
-  source_index_hash_before="$(sha256sum "$SOURCE_GIT_INDEX" | awk '{print $1}')"
-  source_worktree_tree_before="$(snapshot_worktree_tree "$BEFORE_CHECK_INDEX")"
-fi
 
 # Build the verification image before the run. It layers every area's apt dependencies and the fmt
 # and clippy components onto the pinned toolchain, which is what removes the last step that needed
@@ -194,66 +163,26 @@ if [ -n "${CARGO_BUILD_JOBS:-}" ]; then
   docker_args+=( -e "CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS" )
 fi
 
-if [ "$clean_verify" -eq 1 ]; then
-  # Cargo's build state is fresh and deleted automatically with --rm. The
-  # source bind stays writable only because Docker Desktop cannot layer target
-  # volumes under a read-only parent; the post-run Git integrity check below
-  # makes tracked source mutation fail closed.
+# Named caches are an intentional performance optimization for ordinary
+# local/CI verification.
+# No rustup volume. It used to cache components added at run time, and mounting it over
+# /usr/local/rustup hid the toolchain the verification image carries — including the fmt and clippy
+# components baked in there. The image is the one source of the toolchain now.
+docker_args+=(
+  -v "$REPO:/work"
+  -v perfectory-cargo-registry:/usr/local/cargo/registry
+  -v "perfectory-target-$SLUG:/work/$AREA/target"
+)
+if [ "$AREA" != "tools/xtask" ]; then
+  docker_args+=(-v perfectory-target-xtask:/work/tools/xtask/target)
+fi
+if [ "$AREA" = "platforms/foundation-platform" ]; then
   docker_args+=(
-    --mount "type=bind,source=$REPO,target=/work"
-    --mount "type=volume,target=/usr/local/cargo/registry,volume-nocopy"
-    --mount "type=volume,target=/work/$AREA/target,volume-nocopy"
+    -v perfectory-node-foundation-profile-gateway:/work/platforms/foundation-platform/services/foundation-profile-gateway/node_modules
   )
-  # tools/xtask became an area in its own right (ADR-0011). When it IS the area
-  # the line above already mounts that path, and repeating it makes Docker reject
-  # the run with a duplicate mount point.
-  if [ "$AREA" != "tools/xtask" ]; then
-    docker_args+=(--mount "type=volume,target=/work/tools/xtask/target,volume-nocopy")
-  fi
-  if [ "$AREA" = "platforms/foundation-platform" ]; then
-    docker_args+=(
-      --mount "type=volume,target=/work/platforms/foundation-platform/services/foundation-profile-gateway/node_modules,volume-nocopy"
-    )
-  fi
-else
-  # Named caches are an intentional performance optimization for ordinary
-  # local/CI verification; they are never used by the publication audit.
-  # No rustup volume. It used to cache components added at run time, and mounting it over
-  # /usr/local/rustup hid the toolchain the verification image carries — including the fmt and clippy
-  # components baked in there. The image is the one source of the toolchain now.
-  docker_args+=(
-    -v "$REPO:/work"
-    -v perfectory-cargo-registry:/usr/local/cargo/registry
-    -v "perfectory-target-$SLUG:/work/$AREA/target"
-  )
-  if [ "$AREA" != "tools/xtask" ]; then
-    docker_args+=(-v perfectory-target-xtask:/work/tools/xtask/target)
-  fi
-  if [ "$AREA" = "platforms/foundation-platform" ]; then
-    docker_args+=(
-      -v perfectory-node-foundation-profile-gateway:/work/platforms/foundation-platform/services/foundation-profile-gateway/node_modules
-    )
-  fi
 fi
 
 MSYS_NO_PATHCONV=1 docker "${docker_args[@]}" \
   "$VERIFY_IMAGE" bash -ceu '
     cargo xtask verify "$PERFECTORY_VERIFY_AREA"
   '
-
-if [ "$clean_verify" -eq 1 ] \
-  && [ "${PERFECTORY_CARGO_VERIFY_TEST_DOUBLE:-0}" != 1 ]; then
-  # Docker Desktop cannot reliably layer writable target volumes under a
-  # read-only parent bind on a normal public clone. The source bind is
-  # therefore writable for this disposable run; enforce the invariant at the
-  # boundary so tracked source edits are still a hard failure.
-  AFTER_CHECK_INDEX="$SAFE_GIT_ROOT/check-after-index"
-  source_index_hash_after="$(sha256sum "$SOURCE_GIT_INDEX" | awk '{print $1}')"
-  source_worktree_tree_after="$(snapshot_worktree_tree "$AFTER_CHECK_INDEX")"
-  if [ "$source_index_hash_before" != "$source_index_hash_after" ] \
-    || [ "$source_worktree_tree_before" != "$source_worktree_tree_after" ]; then
-    echo "FAIL cargo-verify: verification mutated the source worktree" >&2
-    GIT_INDEX_FILE="$AFTER_CHECK_INDEX" git -C "$REPO" diff --name-status >&2 || true
-    exit 1
-  fi
-fi

@@ -1224,20 +1224,6 @@
         ]
       },
       {
-        "name": "publication-authority-self-test",
-        "paths": [
-          "scripts/github/**",
-          "tools/github/**"
-        ]
-      },
-      {
-        "name": "cargo-verify-isolation-self-test",
-        "paths": [
-          "scripts/verify/**",
-          "tools/container-images.env"
-        ]
-      },
-      {
         "name": "public-tree-snapshot-self-test",
         "paths": [
           "scripts/ci/**",
@@ -1250,12 +1236,6 @@
           "THIRD_PARTY_NOTICES.md",
           "CONTRIBUTING.md",
           "tools/container-images.env"
-        ]
-      },
-      {
-        "name": "frontend-test-isolation-self-test",
-        "paths": [
-          "scripts/verify/**"
         ]
       },
       {
@@ -1273,27 +1253,8 @@
       },
       {
         "name": "public-github-policy",
-        "always": "Pins the GitHub desired state and the publication machinery, which names every area's verification.",
+        "always": "Pins the GitHub desired state against the scripts that apply it and every workflow file.",
         "budget_seconds": 10
-      },
-      {
-        "name": "public-root-builder",
-        "paths": [
-          "scripts/github/**",
-          "tools/github/**"
-        ]
-      },
-      {
-        "name": "public-root-publisher-self-test",
-        "paths": [
-          "scripts/github/**"
-        ]
-      },
-      {
-        "name": "import-private-feature-diff-self-test",
-        "paths": [
-          "scripts/github/**"
-        ]
       }
     ]
   }

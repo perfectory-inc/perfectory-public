@@ -3,7 +3,6 @@
 # the exact tree that contains it. This test performs no network operations.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-control_root="$(pwd -P)"
 
 validator="scripts/github/validate-legal-publication.sh"
 if [ ! -f "$validator" ]; then
@@ -13,11 +12,6 @@ fi
 ci_gate="scripts/guard/legal-publication-ci.sh"
 if [ ! -f "$ci_gate" ]; then
   echo "FAIL legal-publication-self-test: missing $ci_gate" >&2
-  exit 1
-fi
-prepare_checker="scripts/guard/check-legal-publication-prepare.py"
-if [ ! -f "$prepare_checker" ]; then
-  echo "FAIL legal-publication-self-test: missing $prepare_checker" >&2
   exit 1
 fi
 
@@ -155,128 +149,6 @@ if bash "$validator" --unknown >/dev/null 2>&1 \
   echo "FAIL legal-publication-self-test: wrapper accepted an unsupported argument" >&2
   exit 1
 fi
-
-exercise_hidden_index_flag() {
-  local flag="$1"
-  local expected_defense="${2:-early}"
-  local label="${flag#--}-$expected_defense"
-  local exploit_root="$test_root/$label-root"
-  local destination="$test_root/$label-public.git"
-  local safe_git source_commit prepare_output prepare_status
-
-  make_legal_root "$exploit_root" "Hidden Index Example" false
-  cp -- \
-    "$control_root/scripts/github/prepare-public-root.sh" \
-    "$control_root/scripts/github/build-public-root.sh" \
-    "$control_root/scripts/github/safe-git-transport.sh" \
-    "$control_root/scripts/github/validate-public-repository-identity.sh" \
-    "$exploit_root/scripts/github/"
-  safe_git="$exploit_root/scripts/github/safe-git-transport.sh"
-  if [ "$expected_defense" = clone ]; then
-    sed '/^source_index_flags=/,/^fi$/d' \
-      "$exploit_root/scripts/github/prepare-public-root.sh" \
-      >"$exploit_root/scripts/github/prepare-public-root.mutant.sh"
-    mv -- "$exploit_root/scripts/github/prepare-public-root.mutant.sh" \
-      "$exploit_root/scripts/github/prepare-public-root.sh"
-  elif [ "$expected_defense" != early ]; then
-    echo "FAIL legal-publication-self-test: invalid expected defense" >&2
-    exit 1
-  fi
-  cp -- "$control_root/tools/github/public-root-identity.json" \
-    "$exploit_root/tools/github/public-root-identity.json"
-  cat >"$exploit_root/tools/github/repository-identity.json" <<'JSON'
-{
-  "hostname": "github.com",
-  "full_name": "perfectory-inc/perfectory-public",
-  "repository_id": 123456789,
-  "repository_node_id": "R_kgDOLegalFixture",
-  "owner": {
-    "login": "perfectory-inc",
-    "id": 306911903,
-    "node_id": "O_kgDOEksanw"
-  }
-}
-JSON
-  bash "$safe_git" --no-repository \
-    init -q --initial-branch=main "$exploit_root"
-  bash "$safe_git" --repository "$exploit_root" add -- .
-  GIT_AUTHOR_NAME=Legal-Test \
-  GIT_AUTHOR_EMAIL=legal-test@perfectory.invalid \
-  GIT_COMMITTER_NAME=Legal-Test \
-  GIT_COMMITTER_EMAIL=legal-test@perfectory.invalid \
-  GIT_AUTHOR_DATE='@1784764800 +0000' \
-  GIT_COMMITTER_DATE='@1784764800 +0000' \
-    bash "$safe_git" --trusted-commit-identity \
-      --repository "$exploit_root" commit -qm "test: provisional legal tree"
-  source_commit="$(
-    bash "$safe_git" --repository "$exploit_root" rev-parse HEAD
-  )"
-  bash "$safe_git" --repository "$exploit_root" update-index "$flag" -- \
-    tools/github/legal-identity.json
-  cat >"$exploit_root/tools/github/legal-identity.json" <<'JSON'
-{
-  "copyright_holder": "Hidden Index Example",
-  "first_party_ownership_or_assignment_confirmed": true
-}
-JSON
-  if [ -n "$(
-    bash "$safe_git" --repository "$exploit_root" \
-      status --porcelain=v1 --untracked-files=all
-  )" ]; then
-    echo "FAIL legal-publication-self-test: $label fixture is not status-clean" >&2
-    exit 1
-  fi
-
-  set +e
-  prepare_output="$(
-    bash "$exploit_root/scripts/github/prepare-public-root.sh" \
-      "$exploit_root" "$source_commit" "$destination" 2>&1
-  )"
-  prepare_status=$?
-  set -e
-  if [ "$expected_defense" = early ]; then
-    if [ "$prepare_status" -eq 0 ] \
-      || ! grep -q 'source index contains skip-worktree or assume-unchanged entries' <<<"$prepare_output" \
-      || [ -e "$destination" ]; then
-      echo "FAIL legal-publication-self-test: $label concealed a false committed attestation" >&2
-      printf '%s\n' "$prepare_output" >&2
-      exit 1
-    fi
-  elif [ "$prepare_status" -eq 0 ] \
-    || ! grep -q 'publication denied' <<<"$prepare_output" \
-    || grep -q 'OK workflow-policy' <<<"$prepare_output" \
-    || [ ! -d "$destination" ]; then
-    echo "FAIL legal-publication-self-test: cloned false commit bypassed authoritative strict validation" >&2
-    printf '%s\n' "$prepare_output" >&2
-    exit 1
-  fi
-}
-
-exercise_hidden_index_flag --skip-worktree early
-exercise_hidden_index_flag --assume-unchanged early
-exercise_hidden_index_flag --skip-worktree clone
-
-python3 "$prepare_checker" scripts/github/prepare-public-root.sh
-wiring_root="$test_root/wiring-mutants"
-mkdir -p "$wiring_root"
-sed '/^  bash scripts\/github\/validate-legal-publication\.sh$/d' \
-  scripts/github/prepare-public-root.sh >"$wiring_root/removed.sh"
-sed 's#^  bash scripts/github/validate-legal-publication.sh$#  bash scripts/github/validate-legal-publication.sh --allow-unconfirmed#' \
-  scripts/github/prepare-public-root.sh >"$wiring_root/allowed.sh"
-awk '
-  $0 == "  bash scripts/github/validate-legal-publication.sh" { next }
-  { print }
-  $0 == "  bash scripts/guard/monorepo-guard.sh" {
-    print "  bash scripts/github/validate-legal-publication.sh"
-  }
-' scripts/github/prepare-public-root.sh >"$wiring_root/reordered.sh"
-for mutation in removed allowed reordered; do
-  if python3 "$prepare_checker" "$wiring_root/$mutation.sh" \
-    >/dev/null 2>&1; then
-    echo "FAIL legal-publication-self-test: checker accepted $mutation clone gate" >&2
-    exit 1
-  fi
-done
 
 fake_cwd="$test_root/fake-cwd"
 make_legal_root "$fake_cwd" "CWD Impostor" true

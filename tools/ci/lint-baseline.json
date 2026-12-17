@@ -554,17 +554,7 @@
    "SC2154": 2
   },
   "scripts/github/configure-public-repository.sh": {
-   "SC2312": 12
-  },
-  "scripts/github/import-private-feature-diff.sh": {
-   "SC2016": 1,
    "SC2312": 4
-  },
-  "scripts/github/prepare-public-root.sh": {
-   "SC2016": 1
-  },
-  "scripts/github/publish-public-root.sh": {
-   "SC2312": 3
   },
   "scripts/github/safe-git-transport.sh": {
    "SC2312": 1
@@ -580,9 +570,6 @@
   },
   "scripts/guard/assert-runtime-migrations-self-test.sh": {
    "SC2086": 1
-  },
-  "scripts/guard/cargo-verify-isolation-self-test.sh": {
-   "SC2312": 8
   },
   "scripts/guard/check-workflow-policy.sh": {
    "SC2312": 4
@@ -616,9 +603,6 @@
   "scripts/guard/identity-endpoints-match-the-contract.sh": {
    "SC2034": 1
   },
-  "scripts/guard/legal-publication-self-test.sh": {
-   "SC2312": 1
-  },
   "scripts/guard/lib/fixture-repo.sh": {
    "SC2034": 1
   },
@@ -642,17 +626,8 @@
    "SC2254": 1,
    "SC2312": 4
   },
-  "scripts/guard/public-root-builder.sh": {
-   "SC2312": 1
-  },
-  "scripts/guard/public-root-publisher-self-test.sh": {
-   "SC2016": 8
-  },
   "scripts/guard/public-tree-snapshot-self-test.sh": {
    "SC2312": 4
-  },
-  "scripts/guard/publication-authority-self-test.sh": {
-   "SC2312": 3
   },
   "scripts/guard/release-push-self-test.sh": {
    "SC2312": 2
@@ -660,9 +635,6 @@
   "scripts/guard/repository-identity-capture-self-test.sh": {
    "SC2119": 3,
    "SC2120": 1
-  },
-  "scripts/guard/repository-identity-policy-self-test.sh": {
-   "SC2312": 1
   },
   "scripts/guard/rust-ci-setup-self-test.sh": {
    "SC2016": 1,

@@ -16,7 +16,7 @@ jobs:
       # ok: workflows-run-cargo-through-xtask
       - run: cargo xtask verify --area identity
       # ok: workflows-run-cargo-through-xtask
-      - run: bash scripts/guard/cargo-verify-isolation-self-test.sh
+      - run: bash scripts/verify/cargo-verify.sh platforms/identity-platform
       # ok: workflows-run-cargo-through-xtask
       - run: |
           # A raw `cargo test` here once skipped live_provisioning; the lane runs it now.

@@ -8,7 +8,7 @@
 # private copy of the same three target names beside the lane (ADR-0011).
 #
 # The rules read commands, not text: a comment explaining the drift, an `echo`, or a file name like
-# cargo-verify-isolation-self-test.sh is not a command.
+# scripts/verify/cargo-verify.sh is not a command.
 rules:
   - id: workflows-run-cargo-through-xtask
     languages: [yaml]
