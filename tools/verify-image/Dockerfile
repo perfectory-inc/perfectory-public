@@ -16,7 +16,7 @@
 # exists to stop. Every other Dockerfile here does the same.
 #
 # That makes this the second copy of a value `tools/container-images.env` also holds, so
-# `technology-version-consistency` asserts the two are equal. This image layers onto the harness's
+# scripts/catalog/sync-technology-versions.py writes it from there. This image layers onto the harness's
 # toolchain; a drift between them would verify against something other than what CI runs.
 FROM node:24.20.0-bookworm@sha256:be23f54a88d34e8824c741b19b91064094f92c1c97b194144bfc8b50d67258e2 AS node-tools
 
@@ -41,7 +41,7 @@ RUN pnpm install --frozen-lockfile --store-dir /pnpm/store \
 FROM rust:1.99.1-bookworm@sha256:665b6e0a9290a7298236c08c6e4f1e754e3f0d9b70421c434daa3dfba888d63e
 
 # The union of `Area::apt_deps` in tools/xtask/src/main.rs, the list CI installs through
-# scripts/ci/apt-install.sh. `technology-version-consistency` fails when the two sets differ: the
+# scripts/ci/apt-install.sh. scripts/catalog/sync-technology-versions.py fails when the two sets differ: the
 # host's hand-built test image of 2026-11-21 carried its own list (clang added, python3-pytest
 # missing) and so tested in an environment CI never ran.
 #

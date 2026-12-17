@@ -1,6 +1,6 @@
 # The canary's dev probes' third-party clients (probe.py), installed by hash into the probe container's scratch volume.
 # DuckDB is the engine the release's extension files are built for: infra/lakehouse/contracts/duckdb-extensions.contract.json
-# duckdb_version, which scripts/guard/technology-version-consistency.sh holds this pin to.
+# duckdb_version, which scripts/catalog/sync-technology-versions.py writes here.
 pyiceberg[pyarrow]==0.12.0
 duckdb==2.0.0
 boto3==1.44.12

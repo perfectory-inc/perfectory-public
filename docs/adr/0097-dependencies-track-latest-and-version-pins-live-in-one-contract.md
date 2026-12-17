@@ -49,3 +49,15 @@ Worker 가 그것을 읽으며, OSV 스캐너 핀은 `tools/osv-scanner.env` 한
 - 첫 적용 파도: ① 이 ADR 과 함께 계약 파일·가드 전환 ② JS 패치·마이너 일괄 ③ vite 8·
   vitest 5 등 메이저 개별 ④ TypeScript 7·pnpm 12·Node LTS·Rust 부채(jsonwebtoken 10 등)·
   인프라(Postgres 18, Spark/Iceberg)는 각자 검증과 함께 후속 파도로 진행한다.
+
+## 덧붙임 — 2026-12-18, 사본은 계약에서 쓴다(SSOT 26)
+
+판의 사본(`.nvmrc`, 워크플로 `node-version`·pnpm 판, package.json 정확 핀, `rust-toolchain.toml`, 워크스페이스 루트
+`rust-version`, Dockerfile `FROM rust:` 태그, `cargo_version_requirements`, `requirements*.in`, OpenTofu provider 판,
+검증 이미지의 `FROM`)은 각 도구가 제 파일에서 읽으니 남는다. 그 사본을 찾아 다르면 실패하던 가드
+(`scripts/guard/technology-version-consistency.sh` 365줄, 자체시험 209줄)는 지우고, `scripts/catalog/sync-technology-versions.py`
+가 계약에서 사본을 쓴다. `scripts/ci/verify_change.py generated` 가 돌려 손으로 고친 사본은 "다시 생성됨" 으로
+실패하고, 고치는 법은 계약을 바꾸고 그 스크립트를 돌리는 것 하나다. 가드는 경로가 걸릴 때만 돌았고(Cargo.toml·
+`requirements*.in`·`.tf` 는 경로 목록에 없었다) 이제는 docs 워크플로가 모든 변경에 돈다. 다시 쓸 수 없는 것(규범 밖
+DB·캐시 이미지, 영역 toolchain 파일, 멤버 크레이트의 리터럴 `rust-version`, `==` 아닌 요구, 계약에 없는 provider 판,
+검증 이미지의 apt 꾸러미가 xtask `apt_deps` 와 다름)은 같은 스크립트가 거부한다. 결정은 그대로다.

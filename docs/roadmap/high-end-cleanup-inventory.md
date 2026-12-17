@@ -454,7 +454,7 @@ foundation-outbox/src/kafka_broadcaster.rs(옵션, `kafka_broadcaster::from_env`
 
 | id | 가드(경로) | LOC(자기 시험) | 검사 | 사고 명시 | 대체 | 병렬 | 크기 |
 |---|---|---|---|---|---|---|---|
-| G002 | technology-version-consistency<br>scripts/guard/technology-version-consistency.sh | 227 (137) | compose/runtime/JS/Rust 고정값이 tools/technology-versions.contract.json과 일치하는지 검사 | 아니오 (드리프트; ADR-0097) | `technology-versions.contract.json`(또는 Renovate 그룹)에서 고정값 생성 | 예 | M |
+| G002 **끝남(사본은 scripts/catalog/sync-technology-versions.py 가 계약에서 씀 — SSOT 26, 2026-12-18)** | technology-version-consistency<br>scripts/guard/technology-version-consistency.sh | 227 (137) | compose/runtime/JS/Rust 고정값이 tools/technology-versions.contract.json과 일치하는지 검사 | 아니오 (드리프트; ADR-0097) | `technology-versions.contract.json`(또는 Renovate 그룹)에서 고정값 생성 | 예 | M |
 | G003 | static-release-toolchain-ssot<br>scripts/guard/static-release-toolchain-ssot.sh (+1 files) | 121 (114) | static-release 도구 버전/다이제스트가 JSON 계약 밖에서 재기술되지 않는지 검사 | 아니오 | 계약이 SSOT; 계약 밖 다이제스트는 잔여 Semgrep pattern-regex | 예 | M |
 | G004 | foundation-kafka-contract<br>scripts/guard/foundation-kafka-contract.sh | 105 (0) | Kafka 레인 타깃 이름이 xtask/`live.rs`·테스트·CI cleanup 전체에서 일치하는지 검사 | 아니오 | 레인 소속을 테스트 이름/속성 + nextest filterset `test(/^live_kafka/)`에서 도출 | 예 | M |
 | G005 | backend-profile-consistency<br>scripts/guard/backend-profile-consistency.sh | 108 (49) | env/프로필 조합이 dev 템플릿·CI·런타임 정책 전체에서 동일한지 검사 | 아니오 | 프로필 파일 하나를 `.env` 템플릿과 CI env로 렌더링 | 예 | M |

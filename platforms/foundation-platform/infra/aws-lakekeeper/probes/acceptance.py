@@ -64,7 +64,7 @@ EXTENSIONS_CONTRACT = "/opt/foundation-platform/current/infra/lakehouse/contract
 TABLE_CONTRACTS = "/opt/foundation-platform/current/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
 LAKEKEEPER_CONTRACT = "/opt/foundation-platform/current/config/lakekeeper-prod.contract.json"
 # The DuckDB wheel, by hash (requirements-acceptance.in, compiled by uv; its version is duckdb-extensions.contract.json
-# duckdb_version, which scripts/guard/technology-version-consistency.sh holds it to). It has no dependency.
+# duckdb_version, which scripts/catalog/sync-technology-versions.py writes there). It has no dependency.
 REQUIREMENTS = "/opt/foundation-platform/current/infra/aws-lakekeeper/probes/requirements-acceptance.txt"
 
 

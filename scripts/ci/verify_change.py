@@ -34,6 +34,7 @@ PYTHON = sys.executable or "python3"
 # Every generator of a committed file, and the uncommitted declared artifacts they read (root ADR-0418).
 GENERATORS = (
     ["bash", "scripts/ci/generate-declared.sh"],
+    [PYTHON, "scripts/catalog/sync-technology-versions.py"],
     [PYTHON, "scripts/catalog/render-public-data-catalog.py"],
     [PYTHON, "scripts/catalog/render-pipeline-map.py"],
     [PYTHON, "scripts/catalog/render-showing-inventory.py"],

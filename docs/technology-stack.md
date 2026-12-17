@@ -163,12 +163,11 @@ SSOT로 사용한다. 이 표는 기술 현황을, 로드맵은 실제 다음 �
 
 ## 5. 기계적 가드·변경 절차
 
-- `scripts/guard/technology-version-consistency.sh`가 tracked Compose/Dockerfile/package
-  정의의 canonical DB/cache/frontend runtime 버전을 검사한다.
-- 같은 guard가 `tools/technology-versions.contract.json`의 `rust_toolchain` 하나를 읽어
-  `rust-toolchain.toml`, 모든 Cargo.toml `rust-version`, Docker builder의 `rust:` 태그를 검사한다.
-- 같은 guard가 `cargo_version_requirements`(여러 Cargo 워크스페이스가 함께 쓰는 크레이트, 예: `utoipa`)를 읽어
-  모든 Cargo.toml의 리터럴 요구 버전이 그 값과 같은지 검사한다(루트 ADR-0256).
+- `scripts/catalog/sync-technology-versions.py`가 `tools/technology-versions.contract.json`에서 판의 사본을 모두 쓴다: `.nvmrc`·워크플로
+  `node-version`·pnpm 판, package.json 정확 핀, `rust-toolchain.toml`·워크스페이스 루트 `rust-version`·Docker
+  builder의 `rust:` 태그, `cargo_version_requirements`(루트 ADR-0256), `requirements*.in`, OpenTofu provider 판.
+  `scripts/ci/verify_change.py generated`가 돌려 사본이 바뀌면 실패한다. 고칠 수 없는 것(규범 밖 DB/cache 이미지,
+  영역 toolchain 파일, 멤버 크레이트의 리터럴 `rust-version`)은 거부한다.
 - Biome `noRestrictedImports`([`tools/biome/one-library-per-role.jsonc`](../tools/biome/one-library-per-role.jsonc))가
   canonical 유틸리티 라이브러리 옆에 같은 역할의 두 번째 라이브러리를 import 하는 것을 거부한다.
   gongzzang은 `pnpm biome check .`(frontend CI), 더니어 화면과 Foundation 게이트웨이는 각 패키지의
@@ -176,7 +175,7 @@ SSOT로 사용한다. 이 표는 기술 현황을, 로드맵은 실제 다음 �
   문단처럼 이력을 적을 수 있다. 손으로 쓴 `debounce`를 라이브러리 것으로 바꾸라는 쪽은 기계가
   판정할 수 없어 리뷰 규칙으로 남는다 — **새 유틸리티가 필요하면 직접 구현하기 전에 es-toolkit에
   있는지 먼저 본다.**
-- `technology-version-consistency` guard와 self-test는 `scripts/guard/monorepo-guard.sh`를 통해 기존 CI 검증 SSOT에 포함된다.
+- 그 작성기와 시험은 docs 워크플로(`required/docs`)가 모든 변경에 돌린다.
 - 새 버전 도입은 이 문서 갱신 → ADR/마이그레이션 → local/CI/staging 검증 → production rollout
   순서로 한다. Compose에 임의의 두 번째 버전을 추가하지 않는다.
 - Foundation의 환경/bucket policy는

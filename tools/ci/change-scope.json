@@ -359,20 +359,6 @@
         "budget_seconds": 10
       },
       {
-        "name": "technology-version-consistency",
-        "paths": [
-          "tools/technology-versions.contract.json",
-          "tools/container-images.env",
-          "tools/verify-image/**",
-          "**/.nvmrc",
-          "**/package.json",
-          ".github/workflows/**",
-          "**/*compose*.yml",
-          "**/*compose*.yaml",
-          "**/Dockerfile*"
-        ]
-      },
-      {
         "name": "static-release-toolchain-ssot-self-test",
         "paths": [
           "scripts/tiles/**",
@@ -427,12 +413,6 @@
           ".github/**",
           "tools/**",
           "docs/**"
-        ]
-      },
-      {
-        "name": "technology-version-consistency-self-test",
-        "paths": [
-          "tools/technology-versions.contract.json"
         ]
       },
       {

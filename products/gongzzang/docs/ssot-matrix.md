@@ -25,7 +25,7 @@ last_reviewed: 2026-11-05
 | **Gongzzang DB migration smoke** | 루트 `.github/workflows/gongzzang-db-migrations.yml` + `tests/migrations/test_v001_full.sh` | disposable PostGIS verification output | 그 워크플로 자체 |
 | **시크릿** | 운영: AWS 관리 secret | `.env.example`은 placeholder만 | gitleaks (pre-commit + 루트 `secret-scan.yml`) |
 | **도메인 용어** | [glossary.md](./glossary.md) | 모든 코드/UI/문서 사용 | 자동 검사 없음 |
-| **도구 버전** | 루트 `tools/technology-versions.contract.json` (`rust-toolchain.toml`·`package.json#packageManager`가 그 값을 따른다) | CI/Docker가 *읽기*만 | 루트 `technology-version-consistency` 가드 |
+| **도구 버전** | 루트 `tools/technology-versions.contract.json` (`rust-toolchain.toml`·`package.json#packageManager`가 그 값을 따른다) | CI/Docker가 *읽기*만 | 루트 `scripts/catalog/sync-technology-versions.py`(사본을 계약에서 씀) |
 | **의존성 버전** | `Cargo.lock` + `pnpm-lock.yaml` | 보조 환경이 *그대로* 사용 | CI `pnpm install --frozen-lockfile` |
 | **시간** | DB는 UTC `timestamptz` | 응답/UI에서만 KST 변환 | 컬럼 타입 |
 | **좌표** | DB는 EPSG:4326 | — | `geometry(Point, 4326)` 컬럼 타입 + `ST_SRID` CHECK (마이그레이션) |

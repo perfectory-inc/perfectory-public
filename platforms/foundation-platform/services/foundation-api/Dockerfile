@@ -8,8 +8,8 @@ FROM scratch AS sccache
 
 FROM rust:1.99.1-bookworm@sha256:665b6e0a9290a7298236c08c6e4f1e754e3f0d9b70421c434daa3dfba888d63e AS builder
 WORKDIR /workspace
-# Toolchain pin is the base image tag (the rust: tag, enforced by
-# scripts/guard/technology-version-consistency.sh); the root rust-toolchain.toml is
+# Toolchain pin is the base image tag (the rust: tag, written by
+# scripts/catalog/sync-technology-versions.py); the root rust-toolchain.toml is
 # outside this build context, so cargo uses the image default (tools/technology-versions.contract.json rust_toolchain).
 COPY Cargo.toml Cargo.lock /workspace/
 COPY crates /workspace/crates

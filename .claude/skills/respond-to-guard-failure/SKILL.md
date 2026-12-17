@@ -25,20 +25,16 @@ that fail most often.
   `defaults.run.working-directory: <area>`, then delete the subdir copy.
   (Note: agents must not edit `.github/` workflows without explicit approval.)
 
-### 2. technology-version-consistency (Rust toolchain part)
+### 2. Version pins (`scripts/catalog/sync-technology-versions.py`, in `verify_change.py generated`)
 
-- Failing means: root `rust-toolchain.toml`, a workspace-root Cargo.toml
-  `rust-version`, or a Dockerfile `FROM rust:` tag differs from `rust_toolchain`
-  in `tools/technology-versions.contract.json`; a member crate states its own
-  `rust-version` instead of `rust-version.workspace = true`; or an area-local
-  `rust-toolchain`/`rust-toolchain.toml` exists (rustup prefers the closest
-  file — it would silently shadow the root SSOT).
-- Fix: delete area-local toolchain files; make members inherit. A deliberate
-  toolchain bump changes `rust_toolchain` in the contract, then the copies the
-  guard names (rust-toolchain.toml, workspace roots, Dockerfiles), in ONE commit.
-- Also: a Cargo.toml requires a crate listed in `cargo_version_requirements`
-  (e.g. `utoipa`) at another version. Fix: use the contract's value; a bump
-  changes the contract and every workspace root in ONE commit (root ADR-0256).
+- It writes every copy of a pin in `tools/technology-versions.contract.json` (`.nvmrc`, workflow
+  `node-version`, package.json exact pins, `rust-toolchain.toml`, workspace-root `rust-version`, Dockerfile
+  `FROM rust:` tags, `cargo_version_requirements`, `requirements*.in`, OpenTofu provider versions). "regenerated,
+  commit it" means a copy was edited by hand: change the contract instead, run the script, commit both.
+- It refuses what no rewrite fixes: an area-local `rust-toolchain`/`rust-toolchain.toml` (rustup prefers the
+  closest file and would shadow the root pin), a member crate stating its own `rust-version` instead of
+  `rust-version.workspace = true`, a database or cache image off the runtime matrix, a requirement that is not
+  `==`, an OpenTofu provider with an exact version the contract does not list. Fix the file, not the script.
 
 ### 3. migration-naming
 

@@ -34,7 +34,6 @@ REFERENCE = re.compile(
 # Guard self-tests build fixture repositories with invented images and digests on purpose.
 FIXTURE_FILES = {
     "scripts/guard/container-runtime-policy-self-test.sh",
-    "scripts/guard/technology-version-consistency-self-test.sh",
     "scripts/guard/container-images-match-the-contract-self-test.sh",
 }
 SKIPPED_SUFFIXES = (".lock", "pnpm-lock.yaml", ".png", ".jpg", ".pmtiles")

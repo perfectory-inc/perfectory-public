@@ -2,7 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
     "Dependency updates arrive as pull requests from the hosted Renovate app (root ADR-0271).",
-    "Version pins live in tools/technology-versions.contract.json (root ADR-0097): the custom managers below update the contract in the same branch as every file that copies a pin, so the version guards see one value.",
+    "Version pins live in tools/technology-versions.contract.json (root ADR-0097): the custom managers below update the contract in the same branch as every file that copies a pin, so scripts/catalog/sync-technology-versions.py finds every copy already current.",
     "Patch and digest updates and lockfile maintenance open ready pull requests that Renovate merges once their CI is green; minor and major (non-security) updates open as drafts for a person to review.",
     "A branch is rebased only when it conflicts (rebaseWhen conflicted). main has no merge queue and no required checks before launch (root ADR-0661): the default rebased every automerge branch each time main moved, a CI run each time (100 runs in an hour on 2026-12-17). An update that breaks main together with another is caught after the push by main's checks and its culprit alert (ADR-0661).",
     "Security (vulnerability) updates automerge once CI is green, even a major: the vulnerability risk outweighs the regression risk and CI is the gate (ADR-0302 amends ADR-0097 for security only).",
@@ -44,12 +44,11 @@
   "ignorePaths": [
     "**/node_modules/**",
     "scripts/guard/container-runtime-policy-self-test.sh",
-    "scripts/guard/technology-version-consistency-self-test.sh",
     "scripts/guard/container-images-match-the-contract-self-test.sh"
   ],
   "customManagers": [
     {
-      "description": "OpenTofu provider pins in the version contract (the technology-version guard holds every stack's required_providers version to them); the terraform manager updates the stacks' copies and lock files, and both are terraform-provider updates, so they land in the same group branch.",
+      "description": "OpenTofu provider pins in the version contract (scripts/catalog/sync-technology-versions.py writes every stack's required_providers version from them); the terraform manager updates the stacks' copies and lock files, and both are terraform-provider updates, so they land in the same group branch.",
       "customType": "regex",
       "managerFilePatterns": ["/^tools/technology-versions\\.contract\\.json$/"],
       "matchStringsStrategy": "recursive",
