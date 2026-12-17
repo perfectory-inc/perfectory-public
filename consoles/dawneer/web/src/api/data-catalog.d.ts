@@ -4,40 +4,6 @@
  */
 
 export interface paths {
-    "/data-catalog/v1/by-pnu-cutovers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** The newest approved by-PNU cut-overs, their state and every event the host recorded. */
-        get: operations["readByPnuCutovers"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/data-catalog/v1/dataset-snapshots": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** A dataset's Iceberg snapshots, newest first, with the run that made each and what read it. */
-        get: operations["listDatasetSnapshots"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/data-catalog/v1/entity": {
         parameters: {
             query?: never;
@@ -55,73 +21,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/data-catalog/v1/parcel-editions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Every cadastral edition, whether it is all there, and who served which edition when. */
-        get: operations["readParcelEditions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/data-catalog/v1/quality-checks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Every data contract's checks and the latest result of each, as Dagster holds them. */
-        get: operations["listDataQualityChecks"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/data-catalog/v1/scheduled-jobs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Every scheduled job, its next start and its latest run. */
-        get: operations["listScheduledJobs"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/data-catalog/v1/scheduled-jobs/{job_id}/operator-actions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["recordOperatorAction"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/data-catalog/v1/search": {
         parameters: {
             query?: never;
@@ -133,6 +32,38 @@ export interface paths {
         get: operations["searchDataCatalog"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data-catalog/v1/lanes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["awsLanes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data-catalog/v1/lanes/{lane_id}/run-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["runLaneNow"];
         delete?: never;
         options?: never;
         head?: never;
@@ -199,70 +130,6 @@ export interface components {
             /** @description Safe client-facing diagnostic. */
             error: string;
         };
-        /** @description A by-PNU cut-over an operator approved and what the host did with it (root ADR-0433). */
-        ByPnuCutoverApproval: {
-            /** @description The staff member who approved. */
-            actor: string;
-            /** @description Oldest first. */
-            events: components["schemas"]["ByPnuCutoverEvent"][];
-            /** @description When it stops being startable. */
-            expires_at: string;
-            /**
-             * Format: int32
-             * @description The pack generation.
-             */
-            generation: number;
-            /** @description The approval's id: the ledger row's. */
-            id: string;
-            /** @description `lanes`, a lane or `lane,lane,...`. */
-            lanes: string;
-            /** @description Why. */
-            reason: string;
-            /** @description When it was approved. */
-            requested_at: string;
-            /**
-             * @description Its state now: `pending` (the host has not answered yet), or its last event's state, with a
-             *     `finished` one told apart as `passed` or `failed`.
-             */
-            state: string;
-        };
-        /**
-         * @description One event of an approved by-PNU cut-over, as the host appended it to the approval's progress
-         *     (`scripts/ops/release-progress.py`, root ADR-0433 §6).
-         */
-        ByPnuCutoverEvent: {
-            /** @description When the host wrote it, UTC. */
-            at: string;
-            /** @description A `step`'s lane. */
-            lane?: string | null;
-            /** @description A `step`'s or a `finished`'s outcome: `passed`, `failed` or `not-declared`. */
-            outcome?: string | null;
-            /** @description Why, as the host said it. */
-            reason?: string | null;
-            /**
-             * Format: int64
-             * @description A `step`'s duration in seconds.
-             */
-            seconds?: number | null;
-            /** @description A `scheduled`'s start, when the operator window opens, UTC. */
-            start_at?: string | null;
-            /** @description `scheduled`, `refused`, `cancelled`, `started`, `step` or `finished`. */
-            state: string;
-            /**
-             * @description A `step`'s name: history, preview, gold, parity, bake, equality, latency, publish or
-             *     monitor-sample.
-             */
-            step?: string | null;
-            /** @description A `started`'s systemd unit. */
-            unit?: string | null;
-        };
-        /** @description The newest approved by-PNU cut-overs, newest first, as the host's files say (root ADR-0433 §6). */
-        ByPnuCutovers: {
-            /** @description Newest first, at most twenty. */
-            approvals: components["schemas"]["ByPnuCutoverApproval"][];
-            /** @description Why they could not be read, when they could not. */
-            error?: string | null;
-        };
         /** @description One entity as a list, a search result or a graph node shows it. */
         DataCatalogEntity: {
             /** @description What it is, in the words its owner wrote. */
@@ -321,123 +188,6 @@ export interface components {
              */
             total: number;
         };
-        /** @description One data contract and the latest result of each of its checks. */
-        DataContractQuality: {
-            /** @description The Dagster asset key of the contract's table (`iceberg/gold/unit_price`). */
-            asset_key: string;
-            /** @description Its checks. */
-            checks: components["schemas"]["DataQualityCheck"][];
-            /** @description The contract's id (the dataset it promises). */
-            contract_id: string;
-        };
-        /** @description One check a data contract defines and its latest result. */
-        DataQualityCheck: {
-            /**
-             * @description The check's Dagster asset check name (for example `contract_columns_present` or
-             *     `contract_allowed_values_kind`), unique within its contract.
-             */
-            check_name: string;
-            /**
-             * Format: date-time
-             * @description When that result was reported.
-             */
-            checked_at?: string | null;
-            /**
-             * @description Its severity (`WARN` while the contract only reports, `ERROR` once enforced), then what the
-             *     job reported with it (counts, missing columns), as it wrote them.
-             */
-            details: components["schemas"]["DataQualityDetail"][];
-            /** @description The column it checks, for a column check. */
-            field?: string | null;
-            /** @description Its kind: `contract_columns_present` or `contract_allowed_values`. */
-            kind: string;
-            /** @description Its latest result. */
-            result: components["schemas"]["DataQualityResult"];
-        };
-        /** @description One key and value the quality job reported with a result. */
-        DataQualityDetail: {
-            /** @description The key, as the job wrote it. */
-            key: string;
-            /** @description The value, as the job wrote it. */
-            value: string;
-        };
-        /**
-         * @description The latest result of a data-quality check.
-         * @enum {string}
-         */
-        DataQualityResult: "success" | "failure" | "error" | "not_run";
-        /** @description Every data contract's checks, with their latest results (root ADR-0609 §2). */
-        DataQualityStatus: {
-            /** @description The contracts, by id. */
-            contracts: components["schemas"]["DataContractQuality"][];
-            /**
-             * Format: date-time
-             * @description When Foundation read this.
-             */
-            read_at: string;
-        };
-        /** @description One `main` snapshot of an Iceberg table. */
-        DatasetSnapshot: {
-            /**
-             * Format: int64
-             * @description Rows it added.
-             */
-            added_records?: number | null;
-            /**
-             * Format: date-time
-             * @description When it was committed.
-             */
-            committed_at?: string | null;
-            /** @description The source objects the commit recorded as loaded (`foundation.ingest-batch-objects`). */
-            ingested_objects: string[];
-            /** @description The scheduled job whose run was going when it was committed. */
-            job_id?: string | null;
-            /** @description Iceberg's word for the commit (`append`, `overwrite`, ...). */
-            operation?: string | null;
-            /** @description The snapshots of other tables built from it. */
-            read_by: components["schemas"]["DatasetSnapshotLink"][];
-            /** @description The input snapshots it was built from (`foundation.source-iceberg-snapshots`). */
-            read_from: components["schemas"]["DatasetSnapshotLink"][];
-            /** @description That run's id in its orchestrator (`ScheduledJobRun.run_urn`). */
-            run_urn?: string | null;
-            /** @description The snapshot's id, as text (it does not fit a JSON number). */
-            snapshot_id: string;
-            /**
-             * Format: int64
-             * @description Rows the table held after it.
-             */
-            total_records?: number | null;
-        };
-        /** @description One table snapshot another snapshot read or was read by. */
-        DatasetSnapshotLink: {
-            /**
-             * Format: date-time
-             * @description When it was committed, when the table's metadata still holds it.
-             */
-            committed_at?: string | null;
-            /** @description The table's pipeline-graph node, when a scheduled job reads or writes it. */
-            node_id?: string | null;
-            /** @description The snapshot's id, as text (it does not fit a JSON number). */
-            snapshot_id: string;
-            /** @description The table, `namespace.table`. */
-            table: string;
-        };
-        /** @description A dataset's Iceberg snapshots, newest first. */
-        DatasetSnapshots: {
-            /** @description Why the snapshots could not be read, when they could not. */
-            error?: string | null;
-            /** @description The pipeline-graph node asked about. */
-            node_id: string;
-            /** @description Its `main` snapshots the metadata still holds, newest first. */
-            snapshots: components["schemas"]["DatasetSnapshot"][];
-            /** @description Its Iceberg table, when it is one. */
-            table?: string | null;
-        };
-        /**
-         * @description What a failed run's log says broke it.
-         * @enum {string}
-         */
-        FailureCause: "out_of_memory" | "timed_out" | "source_missing" | "other";
         /** @description Opaque internal-error body returned by Foundation API handlers. */
         InternalApiErrorResponse: {
             /**
@@ -447,414 +197,6 @@ export interface components {
             correlation_id: string;
             /** @description Stable opaque diagnostic. */
             error: string;
-        };
-        /** @description Where staff open the scheduler's and the data catalog's own screens, when configured. */
-        OperationsLinks: {
-            /** @description The data catalog's (`DataHub`'s) web address. */
-            catalog_url?: string | null;
-            /** @description Dagster's web address, where the runs of a job Dagster decides are opened (root ADR-0565 §8). */
-            dagster_url?: string | null;
-            /** @description The scheduler's (Airflow's) web address. */
-            scheduler_url?: string | null;
-        };
-        /** @description The ledger's record of an operator request. */
-        OperatorActionRecorded: {
-            /** @description What was asked. */
-            action: string;
-            /** @description The staff member who asked. */
-            actor: string;
-            /** @description Whether a pause also drops the pending runs. */
-            drop_pending: boolean;
-            /** @description A `promote_edition`'s edition, `YYYYMM`. */
-            edition?: string | null;
-            /**
-             * Format: date-time
-             * @description When a `run_now` stops being consumable or a `set_window` ends; absent for the other actions.
-             */
-            expires_at?: string | null;
-            /**
-             * Format: int32
-             * @description An `approve_cutover`'s pack generation.
-             */
-            generation?: number | null;
-            /** @description The request's id; a `run_now` is consumed by it. */
-            id: string;
-            /** @description The job's id. */
-            job_id: string;
-            /** @description An `approve_cutover`'s lanes or a `force_full`'s lane. */
-            lanes?: string | null;
-            /**
-             * Format: date-time
-             * @description When it was asked.
-             */
-            requested_at: string;
-            /** @description A `set_window`'s end, `HH:MM` KST. */
-            window_end?: string | null;
-            /** @description A `set_window`'s start, `HH:MM` KST. */
-            window_start?: string | null;
-        };
-        /** @description An operator switch of one scheduled job (root ADR-0282): `pause`, `resume`, `run_now` or `stop`. */
-        OperatorActionRequest: {
-            /**
-             * @description `pause` (no new run until resumed), `resume`, `run_now` (once, through the same queue as a
-             *     scheduled start; expires in 10 minutes if not started) or `stop` (end the run in progress).
-             */
-            action: string;
-            /** @description A pause only: also drop the pending runs. */
-            drop_pending?: boolean;
-            /**
-             * @description A `promote_edition` of `parcel_edition_readiness` only: the cadastral edition to serve,
-             *     `YYYYMM` (root ADR-0381). The readiness check grants it only for a ready edition.
-             */
-            edition?: string | null;
-            /**
-             * Format: int32
-             * @description An `approve_cutover` only: the pack generation, 1 to 9999.
-             */
-            generation?: number | null;
-            /**
-             * @description An `approve_cutover` of `by_pnu_lane_cutover`: the lanes to cut over (`lanes` for every lane
-             *     not cut over yet, one lane, or `lane,lane,...` in order); a `force_full` of a by-PNU bake
-             *     job: the one lane its next run re-bases with a full bake (root ADR-0433).
-             */
-            lanes?: string | null;
-            /** @description Why, in one line of 1 to 300 characters; kept in the append-only ledger. */
-            reason: string;
-            /**
-             * @description A `set_window` only: the window's end, `HH:MM` KST (across midnight when it comes first; the
-             *     whole day when it equals the start).
-             */
-            window_end?: string | null;
-            /**
-             * Format: int64
-             * @description A `set_window` only: how many hours the override lasts, 1 to 168; then the contract's window
-             *     is back.
-             */
-            window_hours?: number | null;
-            /** @description A `set_window` only: the window's start, `HH:MM` KST. */
-            window_start?: string | null;
-        };
-        /** @description One entry of the source contract's append-only promotions ledger. */
-        ParcelEditionPromotion: {
-            /** @description Who asked. */
-            by: string;
-            /** @description The edition served from then. */
-            edition: string;
-            /** @description The edition served before, none for the first. */
-            from_edition?: string | null;
-            /**
-             * Format: date-time
-             * @description When it was promoted.
-             */
-            promoted_at_utc: string;
-            readiness?: null | components["schemas"]["ParcelEditionPromotionReadiness"];
-            /** @description Why. */
-            reason: string;
-        };
-        /** @description The readiness a promotion rested on. */
-        ParcelEditionPromotionReadiness: {
-            /**
-             * Format: date-time
-             * @description When the report it rested on was made.
-             */
-            checked_at_utc: string;
-        };
-        /** @description How the readiness check answered one promotion asked in the console (root ADR-0381). */
-        ParcelEditionPromotionRequest: {
-            /** @description When the readiness check answered it. */
-            answered_at: string;
-            /** @description The staff member who asked. */
-            by?: string | null;
-            /** @description For a granted request, the promoted source contract on the host, for the reviewed change. */
-            contract?: string | null;
-            /** @description The edition asked for, `YYYYMM`. */
-            edition?: string | null;
-            /** @description `granted`, `expired`, or `refused: <why>`. */
-            outcome: string;
-            /** @description Why. */
-            reason?: string | null;
-            /** @description The request's id in the operator action ledger. */
-            request: string;
-            /** @description When it was asked. */
-            requested_at?: string | null;
-        };
-        /** @description One cadastral edition the source contract holds and whether it is all there. */
-        ParcelEditionReadiness: {
-            /** @description `YYYYMM`. */
-            edition: string;
-            /** @description The first stage that did not pass. */
-            first_failing_stage?: string | null;
-            /** @description `YYYY-MM`, the provider's base month. */
-            provider_base_month: string;
-            /** @description Whether every stage passed. */
-            ready: boolean;
-            /** @description Whether it is the served edition. */
-            served: boolean;
-            /** @description Each stage. */
-            stages: components["schemas"]["ParcelEditionStages"];
-        };
-        /** @description One readiness stage of a cadastral edition (root ADR-0291 §2, ADR-0379). */
-        ParcelEditionStage: {
-            /** @description What was measured, or why it did not pass. */
-            detail: string;
-            /** @description Whether the stage passed. */
-            passed: boolean;
-        };
-        /** @description The three stages, in the order they are judged. */
-        ParcelEditionStages: {
-            /** @description The rehearsal Gold and its bake passed. */
-            rehearsal: components["schemas"]["ParcelEditionStage"];
-            /** @description `silver.parcel_boundary` holds the edition, within the row-loss bound of the served one. */
-            silver: components["schemas"]["ParcelEditionStage"];
-            /** @description Every object measured and none re-uploaded by the provider since. */
-            source: components["schemas"]["ParcelEditionStage"];
-        };
-        /**
-         * @description Every cadastral edition's readiness and the promotions ledger, as the host last measured them
-         *     (`scripts/ops/parcel-edition-readiness.sh`, root ADR-0379).
-         */
-        ParcelEditions: {
-            /**
-             * Format: date-time
-             * @description When the host last measured them.
-             */
-            checked_at_utc?: string | null;
-            /** @description Oldest first. */
-            editions: components["schemas"]["ParcelEditionReadiness"][];
-            /** @description Why the report could not be read, when it could not. */
-            error?: string | null;
-            /** @description The promotions asked in the console and how each was answered, oldest first. */
-            promotion_requests?: components["schemas"]["ParcelEditionPromotionRequest"][];
-            /** @description Oldest first; the last is the served edition. */
-            promotions: components["schemas"]["ParcelEditionPromotion"][];
-            /** @description The served edition. */
-            served_edition?: string | null;
-        };
-        /**
-         * @description One dataset a scheduled job reads or writes: an endpoint of a pipeline-graph edge the job
-         *     carries out.
-         */
-        ScheduledJobDataset: {
-            /** @description Its entity in the data catalog (`GET /data-catalog/v1/entity?urn=`). */
-            catalog_urn: string;
-            /** @description The dataset as the scheduler and the data catalog name it (`<platform>://<name>`). */
-            dataset: string;
-            /**
-             * @description The node's kind there (for example `source_group`, `silver_table`, `gold_table`,
-             *     `serving_surface`), as the pipeline graph names it.
-             */
-            kind: string;
-            /** @description Its node in the pipeline graph (`GET /catalog/v1/pipeline-graph`). */
-            node_id: string;
-            /** @description For a serving surface, what kind (for example `tiles` or `r2_baked_documents`). */
-            surface_kind?: string | null;
-            /** @description The node's title there, in Korean. */
-            title: string;
-        };
-        /** @description Something about a scheduled job a person should look at (root ADR-0195). */
-        ScheduledJobProblem: {
-            cause?: null | components["schemas"]["FailureCause"];
-            /** @description The line of the log that says it, with credentials masked. */
-            cause_line?: string | null;
-            /** @enum {string} */
-            kind: "failed";
-            /** @description The failed run's id in its orchestrator (`run_urn`), once its log was read. */
-            scheduler_run_id?: string | null;
-        } | {
-            /** @enum {string} */
-            kind: "blocked";
-            /** @description The jobs it waits on that failed or are blocked, in job-list order. */
-            upstream_job_ids: string[];
-        } | {
-            /**
-             * Format: date-time
-             * @description The scheduled start a success is missing for.
-             */
-            due_at: string;
-            /** @enum {string} */
-            kind: "late";
-            /**
-             * Format: date-time
-             * @description When it last succeeded, among its recent runs.
-             */
-            last_success_at?: string | null;
-        } | {
-            /** @enum {string} */
-            kind: "slow";
-            /** @description Whether it is still running. */
-            running: boolean;
-            /**
-             * Format: int64
-             * @description How long it took, or has run so far.
-             */
-            seconds: number;
-            /**
-             * Format: int64
-             * @description How long it usually takes (`typical_duration_seconds`).
-             */
-            typical_seconds: number;
-        } | {
-            /** @enum {string} */
-            kind: "volume";
-            /** @description The table's pipeline-graph node. */
-            node_id: string;
-            /**
-             * Format: int64
-             * @description Rows the latest run added to it.
-             */
-            rows: number;
-            /**
-             * Format: int64
-             * @description The median of what the recent runs before it added.
-             */
-            typical_rows: number;
-        } | {
-            /** @enum {string} */
-            kind: "waiting";
-            /** @description What it waits for, as its run said; absent when the log could not be read. */
-            reason?: string | null;
-            /** @description That run's id in its orchestrator (`run_urn`), once its log was read. */
-            scheduler_run_id?: string | null;
-        };
-        /**
-         * @description One run of a scheduled job: a run of its Dagster job, or of its Airflow DAG while Airflow still
-         *     runs it.
-         */
-        ScheduledJobRun: {
-            /**
-             * Format: date-time
-             * @description When its work ended: the Dagster run's end, or its Airflow run task's; absent while the run
-             *     is not finished.
-             */
-            finished_at?: string | null;
-            /**
-             * @description The orchestrator's own word for the result, once the run finished: the Dagster run's status
-             *     and the outcome it said (`SUCCESS unchanged`), or the Airflow run task's state.
-             */
-            native_result?: string | null;
-            /** @description How it stands. */
-            outcome: components["schemas"]["ScheduledJobRunOutcome"];
-            /**
-             * Format: date-time
-             * @description When the run was queued: the Dagster run's creation, or the Airflow DAG run's start. The job
-             *     waited from here for a slot of its pool until `started_at`; absent when not recorded.
-             */
-            queued_at?: string | null;
-            /**
-             * Format: int64
-             * @description Rows the run added to the Iceberg tables it writes: the `added-records` of the `main`
-             *     snapshots committed to them while it ran. Absent while it runs, for a job that writes no
-             *     Iceberg table, and when the lakehouse catalog could not be read.
-             */
-            rows_written?: number | null;
-            /** @description The run's id in its orchestrator: the Dagster run id, or the Airflow DAG run id. */
-            run_urn: string;
-            /**
-             * Format: date-time
-             * @description When the job's own work started, after any wait for a pool slot: the Dagster run's start, or
-             *     its Airflow run task's. Absent while the run still waits. How long a run took, and whether it
-             *     is slow, count from here.
-             */
-            started_at?: string | null;
-        };
-        /**
-         * @description How a scheduled job's run stands, as the orchestrator that ran it holds it (root ADR-0609 §1):
-         *     queued or started and not yet finished, or finished with a result.
-         * @enum {string}
-         */
-        ScheduledJobRunOutcome: "running" | "succeeded" | "failed" | "skipped" | "up_for_retry" | "unknown";
-        /**
-         * @description What starts a scheduled job (the job list's `started_by`, root ADR-0171).
-         * @enum {string}
-         */
-        ScheduledJobStart: "schedule" | "inputs";
-        /** @description One scheduled job: what the job list says about it and its latest run. */
-        ScheduledJobStatus: {
-            /**
-             * @description The orchestrator's job that holds its runs, once one ran: its Dagster job
-             *     (`foundation_job__<id>`), or its Airflow DAG.
-             */
-            catalog_job_urn?: string | null;
-            /** @description The scheduler's name for the job (its Airflow DAG). */
-            dag_id: string;
-            /** @description Which orchestrator runs it: where its runs and their logs are opened. */
-            decided_by: components["schemas"]["ScheduledJobScheduler"];
-            /** @description What the job does, as the job list says. */
-            description: string;
-            /** @description Why it is off and what turns it on, for a job that is off. */
-            disabled_reason?: string | null;
-            /** @description Whether the scheduler runs it. */
-            enabled: boolean;
-            /** @description The job's id in the job list (`orchestration/jobs.v1.json`). */
-            job_id: string;
-            last_run?: null | components["schemas"]["ScheduledJobRun"];
-            /**
-             * Format: date-time
-             * @description The next time its schedule starts it; absent for a job that is off.
-             */
-            next_run_at?: string | null;
-            /**
-             * @description The pipeline-graph edges it carries out, as the job list names them; empty for a job that
-             *     only checks the data-contract tables.
-             */
-            pipeline_graph_edges: string[];
-            /** @description What about it a person should look at, worst first; empty when it is fine (root ADR-0195). */
-            problems?: components["schemas"]["ScheduledJobProblem"][];
-            /** @description The datasets it reads. */
-            reads: components["schemas"]["ScheduledJobDataset"][];
-            /** @description Its recent runs, newest first, at most ten; `last_run` is the first. */
-            recent_runs: components["schemas"]["ScheduledJobRun"][];
-            /** @description When it runs: the job list's cron schedule, in UTC. */
-            schedule: string;
-            /** @description What starts it. */
-            started_by: components["schemas"]["ScheduledJobStart"];
-            /**
-             * Format: int32
-             * @description How many succeeded runs `typical_duration_seconds` is the median of; 0 when it is absent.
-             */
-            typical_duration_runs: number;
-            /**
-             * Format: int64
-             * @description How long the job usually takes, in whole seconds: the median of `finished_at - started_at`
-             *     over the succeeded runs among `recent_runs`. Absent when none of those runs succeeded with
-             *     both times recorded.
-             */
-            typical_duration_seconds?: number | null;
-            /**
-             * @description The other jobs that write one of the datasets it reads, in job-list order: the jobs it waits
-             *     on (root ADR-0171, ADR-0188).
-             */
-            upstream_job_ids: string[];
-            /** @description The datasets it writes. */
-            writes: components["schemas"]["ScheduledJobDataset"][];
-        };
-        /** @description Every scheduled job and its latest run. */
-        ScheduledJobsStatus: {
-            /** @description Every job in the job list, in its order. */
-            jobs: components["schemas"]["ScheduledJobStatus"][];
-            /**
-             * @description Why the tables' snapshots could not be read, when the lakehouse catalog did not answer or
-             *     is not configured: no run then has `rows_written` and no job a volume problem.
-             */
-            lakehouse_error?: string | null;
-            /** @description Where the scheduler's and the catalog's own screens are. */
-            links?: components["schemas"]["OperationsLinks"];
-            /**
-             * Format: date-time
-             * @description When Foundation read this.
-             */
-            read_at: string;
-            /**
-             * @description Why some jobs' runs could not be read, naming the orchestrator that did not answer (Dagster,
-             *     or Airflow for the jobs it still runs). The jobs are still listed, and then a job's missing
-             *     run does not mean it never ran.
-             */
-            run_history_error?: string | null;
-            /**
-             * @description Why failed runs' logs could not be read, when an orchestrator did not answer or is not
-             *     configured: a failed problem then has no cause.
-             */
-            scheduler_error?: string | null;
         };
         /**
          * @description One change in the audit chain (root ADR-0569 §2). Names and mail are not here: the console adds
@@ -991,11 +333,52 @@ export interface components {
             latest_digest?: null | components["schemas"]["AuditDigestView"];
         };
         /**
-         * @description Which orchestrator runs a scheduled job (the job list's `dagster_stage`, root ADR-0565,
-         *     ADR-0609 §1): where its runs and their logs are read and opened.
-         * @enum {string}
+         * @description One lane of the AWS code location (root ADR-0623), as `orchestration/jobs.v1.json` `aws_jobs` declares it.
+         *
+         *     Its runs and their state are Dagster's (its own screen), never a list of this API's.
          */
-        ScheduledJobScheduler: "airflow" | "dagster";
+        AwsLane: {
+            /** @description The lane's id; its Dagster job is `<lane_id>_job`. */
+            lane_id: string;
+            /** @description What it does. */
+            description: string;
+            /** @description The pipeline-graph edges it carries out. */
+            pipeline_graph_edges: string[];
+        };
+        /** @description Every declared lane, in the list's order. */
+        AwsLanes: {
+            /** @description The lanes. */
+            lanes: components["schemas"]["AwsLane"][];
+        };
+        /**
+         * @description A request to run one lane once now (root ADR-0282 2026-12-11 addendum).
+         *
+         *     The ledger row is the request, which the AWS code location's sensor `operator_run_now` starts once, if it is not
+         *     past its expiry.
+         */
+        RunNowRequest: {
+            /** @description Why, in one line of 1 to 300 characters; kept in the append-only ledger. */
+            reason: string;
+        };
+        /** @description The ledger's record of a run-now request. */
+        RunNowRecorded: {
+            /** @description The request's id: the run's `foundation/operator_request` tag. */
+            id: string;
+            /** @description The lane asked to run. */
+            lane_id: string;
+            /** @description The staff member who asked. */
+            actor: string;
+            /**
+             * Format: date-time
+             * @description When it was asked.
+             */
+            requested_at: string;
+            /**
+             * Format: date-time
+             * @description When the request stops being started.
+             */
+            expires_at: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -1005,84 +388,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    readByPnuCutovers: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ByPnuCutovers"];
-                };
-            };
-            /** @description No staff identity */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not read the data catalog */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    listDatasetSnapshots: {
-        parameters: {
-            query: {
-                /** @description The dataset's pipeline-graph node, as a scheduled job's `reads` or `writes` names it. */
-                node_id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DatasetSnapshots"];
-                };
-            };
-            /** @description No staff identity */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not read the data catalog */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The job list could not be read */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InternalApiErrorResponse"];
-                };
-            };
-        };
-    };
     getDataCatalogEntity: {
         parameters: {
             query: {
@@ -1133,191 +438,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-        };
-    };
-    readParcelEditions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ParcelEditions"];
-                };
-            };
-            /** @description No staff identity */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not read the data catalog */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    listDataQualityChecks: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DataQualityStatus"];
-                };
-            };
-            /** @description No staff identity */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not read the data catalog */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Dagster is not configured or not reachable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-        };
-    };
-    listScheduledJobs: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ScheduledJobsStatus"];
-                };
-            };
-            /** @description No staff identity */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not read the data catalog */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The job list could not be read */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InternalApiErrorResponse"];
-                };
-            };
-        };
-    };
-    recordOperatorAction: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The job's id in orchestration/jobs.v1.json, or by_pnu_lane_cutover for a cut-over approval (root ADR-0433) */
-                job_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OperatorActionRequest"];
-            };
-        };
-        responses: {
-            /** @description Recorded in the append-only ledger */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OperatorActionRecorded"];
-                };
-            };
-            /** @description Staff identity credential is missing or invalid */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not operate scheduled jobs */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such job in the job list */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Unknown action, a reason that is not one line of 1 to 300 characters, drop_pending on anything but a pause, a window that is not two HH:MM times lasting 1 to 168 hours on a set_window, an edition that is not YYYYMM on a promote_edition of parcel_edition_readiness, or an approve_cutover (of by_pnu_lane_cutover: lanes and a generation 1 to 9999) or force_full (of a by-PNU bake job: one lane) that breaks its rules */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description The ledger could not be written; nothing was recorded */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InternalApiErrorResponse"];
                 };
             };
         };
@@ -1376,6 +496,117 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    awsLanes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every AWS lane the job list declares */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AwsLanes"];
+                };
+            };
+            /** @description Staff identity credential is missing or invalid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Principal may not read metadata */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The job list could not be read */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InternalApiErrorResponse"];
+                };
+            };
+        };
+    };
+    runLaneNow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The lane's id in the AWS lanes of orchestration/jobs.v1.json */
+                lane_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunNowRequest"];
+            };
+        };
+        responses: {
+            /** @description Recorded in the append-only ledger */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunNowRecorded"];
+                };
+            };
+            /** @description Staff identity credential is missing or invalid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Principal may not operate lanes */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such lane in the job list */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description A reason that is not one line of 1 to 300 characters */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description The ledger could not be written; nothing was recorded */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InternalApiErrorResponse"];
                 };
             };
         };

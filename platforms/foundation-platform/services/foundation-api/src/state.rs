@@ -5,21 +5,14 @@ use std::time::Duration;
 
 use catalog_application::verify_real_estate_broker::{BrokerRegister, VerifyRealEstateBroker};
 use catalog_application::{
-    ports::{JobSwitchBoard, MapEditStore, RuntimeManifestPublicationCapability},
+    ports::{MapEditStore, RuntimeManifestPublicationCapability},
     AppendMapEdit, ArchiveIndustrialComplex, RecordOperatorAction, RegisterIndustrialComplex,
     RuntimeManifestReleases, UpdateIndustrialComplex,
 };
 use catalog_infrastructure::{
-    FileJobSwitchBoard, PgAuditEventStore, PgCatalogRepository, PgCatalogUnitOfWork,
-    PgOperatorActionLedger, PgRealEstateBrokerRoster, UnconfiguredJobSwitchBoard,
+    PgAuditEventStore, PgCatalogRepository, PgCatalogUnitOfWork, PgOperatorActionLedger,
+    PgRealEstateBrokerRoster,
 };
-
-use crate::ledger_switch_board::LedgerJobSwitchBoard;
-
-/// Where the host's operator switches live inside the container (root ADR-0282 §3).
-const JOB_SWITCHES_DIR_ENV: &str = foundation_shared_kernel::settings::names::JOB_SWITCHES_DIR;
-/// `true` on AWS: the ledger's run-now rows are the requests the AWS Dagster's sensor starts.
-const RUN_NOW_BY_LEDGER_ENV: &str = foundation_shared_kernel::settings::names::RUN_NOW_BY_LEDGER;
 use foundation_normalization_application::{
     ApplyNormalizationProposal, NormalizationUnitOfWork, ReviewNormalizationProposal,
     RollbackNormalizationApplication, SubmitNormalizationProposal,
@@ -352,7 +345,7 @@ pub struct AppState {
     pub rollback_normalization_application: RollbackNormalizationApplication,
     /// Review items, claims, decisions and approvals of parcel lineage (root ADR-0115).
     pub lineage_stewardship: Arc<dyn LineageStewardshipStore>,
-    /// Operator switches of scheduled jobs, into the append-only ledger (root ADR-0282).
+    /// Run-now requests of the AWS lanes, into the append-only ledger (root ADR-0282).
     pub record_operator_action: RecordOperatorAction,
     /// The audit chain of every change to the platform (root ADR-0569).
     pub audit_events: Arc<dyn catalog_application::ports::AuditEventStore>,
@@ -772,9 +765,8 @@ impl AppState {
     pub fn with_operator_action_ledger(
         mut self,
         ledger: Arc<dyn catalog_application::ports::OperatorActionLedger>,
-        switches: Arc<dyn JobSwitchBoard>,
     ) -> Self {
-        self.record_operator_action = RecordOperatorAction::new(ledger, switches);
+        self.record_operator_action = RecordOperatorAction::new(ledger);
         self
     }
 
@@ -887,23 +879,10 @@ impl AppState {
         let rollback_normalization_application =
             RollbackNormalizationApplication::new(normalization_uow);
         let lineage_stewardship = Arc::new(PgLineageStewardshipStore::new(pool.clone()));
-        // The host's switch directory where the host runs the jobs; on AWS the ledger itself, whose
-        // run-now rows the AWS Dagster's sensor reads (root ADR-0282 2026-12-11 addendum). Fail
-        // closed like the map edit store: with neither, a request is refused before the ledger
-        // records it (root ADR-0282 §3).
-        let given =
-            |name: &str| crate::environment::lookup(name).filter(|value| !value.trim().is_empty());
-        let switches: Arc<dyn JobSwitchBoard> = match given(JOB_SWITCHES_DIR_ENV) {
-            Some(dir) => Arc::new(FileJobSwitchBoard::new(dir.into())),
-            None if given(RUN_NOW_BY_LEDGER_ENV).as_deref() == Some("true") => {
-                Arc::new(LedgerJobSwitchBoard)
-            }
-            None => Arc::new(UnconfiguredJobSwitchBoard),
-        };
-        let record_operator_action = RecordOperatorAction::new(
-            Arc::new(PgOperatorActionLedger::new(pool.clone())),
-            switches,
-        );
+        // The ledger row is the request: the AWS Dagster's sensor `operator_run_now` starts it (root
+        // ADR-0282 2026-12-11 addendum).
+        let record_operator_action =
+            RecordOperatorAction::new(Arc::new(PgOperatorActionLedger::new(pool.clone())));
         let verify_real_estate_broker = VerifyRealEstateBroker::new(
             Arc::new(PgRealEstateBrokerRoster::new(pool.clone())),
             None,

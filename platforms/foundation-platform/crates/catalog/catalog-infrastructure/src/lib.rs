@@ -3,7 +3,6 @@
 
 pub mod audit_events;
 pub mod industrial_complex_transaction;
-pub mod job_switch_board;
 pub mod operator_action_ledger;
 pub mod real_estate_broker_roster;
 mod row_map;
@@ -15,7 +14,6 @@ pub use industrial_complex_transaction::{
     IndustrialComplexMutationReceipt, IndustrialComplexSnapshot,
     PgIndustrialComplexTransactionParticipant,
 };
-pub use job_switch_board::{FileJobSwitchBoard, UnconfiguredJobSwitchBoard};
 pub use operator_action_ledger::PgOperatorActionLedger;
 pub use real_estate_broker_roster::PgRealEstateBrokerRoster;
 pub use sqlx_repository::PgCatalogRepository;

@@ -26,25 +26,10 @@ type DataCatalogSchemas = DataCatalogComponents["schemas"];
 export type CatalogEntity = DataCatalogSchemas["DataCatalogEntity"];
 export type CatalogSearchPage = DataCatalogSchemas["DataCatalogSearchPage"];
 export type CatalogNeighbourhood = DataCatalogSchemas["DataCatalogNeighbourhood"];
-export type ScheduledJobsStatus = DataCatalogSchemas["ScheduledJobsStatus"];
-export type ScheduledJobStatus = DataCatalogSchemas["ScheduledJobStatus"];
-export type OperatorActionRequest = DataCatalogSchemas["OperatorActionRequest"];
-export type OperatorActionRecorded = DataCatalogSchemas["OperatorActionRecorded"];
-export type ScheduledJobRunOutcome = DataCatalogSchemas["ScheduledJobRunOutcome"];
-export type ScheduledJobRun = DataCatalogSchemas["ScheduledJobRun"];
-export type ScheduledJobDataset = DataCatalogSchemas["ScheduledJobDataset"];
-export type ScheduledJobProblem = DataCatalogSchemas["ScheduledJobProblem"];
-export type FailureCause = DataCatalogSchemas["FailureCause"];
-export type OperationsLinks = DataCatalogSchemas["OperationsLinks"];
-export type DatasetSnapshots = DataCatalogSchemas["DatasetSnapshots"];
-export type DatasetSnapshot = DataCatalogSchemas["DatasetSnapshot"];
-export type DataQualityStatus = DataCatalogSchemas["DataQualityStatus"];
-export type DataContractQuality = DataCatalogSchemas["DataContractQuality"];
-export type DataQualityResult = DataCatalogSchemas["DataQualityResult"];
-export type ParcelEditions = DataCatalogSchemas["ParcelEditions"];
-export type ByPnuCutovers = DataCatalogSchemas["ByPnuCutovers"];
-export type ByPnuCutoverApproval = DataCatalogSchemas["ByPnuCutoverApproval"];
-export type ParcelEditionReadiness = DataCatalogSchemas["ParcelEditionReadiness"];
+export type AwsLane = DataCatalogSchemas["AwsLane"];
+export type AwsLanes = DataCatalogSchemas["AwsLanes"];
+export type RunNowRequest = DataCatalogSchemas["RunNowRequest"];
+export type RunNowRecorded = DataCatalogSchemas["RunNowRecorded"];
 export type AuditEvent = DataCatalogSchemas["AuditEventView"];
 export type AuditEventPage = DataCatalogSchemas["AuditEventPage"];
 export type AuditImportStatus = DataCatalogSchemas["AuditImportStatusPage"];
@@ -239,33 +224,14 @@ export class DawneerClient {
     return this.call(`entity?${new URLSearchParams({ urn }).toString()}`, {}, "data-catalog");
   }
 
-  /** Every scheduled job with its next start and latest run (root ADR-0165). */
-  scheduledJobs(): Promise<ScheduledJobsStatus> {
-    return this.call("scheduled-jobs", {}, "data-catalog");
+  /** Every AWS lane the job list declares; their runs are Dagster's own screen. */
+  lanes(): Promise<AwsLanes> {
+    return this.call("lanes", {}, "data-catalog");
   }
 
-  /** Pauses, resumes, runs once now or stops one scheduled job; recorded with who and why (root ADR-0282). */
-  recordOperatorAction(jobId: string, request: OperatorActionRequest): Promise<OperatorActionRecorded> {
-    return this.call(
-      `scheduled-jobs/${encodeURIComponent(jobId)}/operator-actions`,
-      { method: "POST", body: JSON.stringify(request) },
-      "data-catalog",
-    );
-  }
-
-  /** A dataset's Iceberg snapshots with the run that made each and what read it (root ADR-0195). */
-  datasetSnapshots(nodeId: string): Promise<DatasetSnapshots> {
-    return this.call(`dataset-snapshots?${new URLSearchParams({ node_id: nodeId }).toString()}`, {}, "data-catalog");
-  }
-
-  /** Every cadastral edition's readiness and the promotions ledger (root ADR-0379). */
-  parcelEditions(): Promise<ParcelEditions> {
-    return this.call("parcel-editions", {}, "data-catalog");
-  }
-
-  /** The by-PNU cut-overs operators approved and what the host did with each (root ADR-0433). */
-  byPnuCutovers(): Promise<ByPnuCutovers> {
-    return this.call("by-pnu-cutovers", {}, "data-catalog");
+  /** Runs one lane once now; recorded with who and why (root ADR-0282). */
+  runLaneNow(laneId: string, request: RunNowRequest): Promise<RunNowRecorded> {
+    return this.call(`lanes/${encodeURIComponent(laneId)}/run-now`, { method: "POST", body: JSON.stringify(request) }, "data-catalog");
   }
 
   /** One page of the audit chain, newest first (root ADR-0569 §7); `query` is `auditQuery`'s. */
@@ -287,11 +253,6 @@ export class DawneerClient {
     if (response.status === 401) throw new NotSignedIn();
     if (!response.ok) throw new ApiError(response.status, await readError(response));
     return response.blob();
-  }
-
-  /** Every data contract with its checks' latest results (root ADR-0165). */
-  qualityChecks(): Promise<DataQualityStatus> {
-    return this.call("quality-checks", {}, "data-catalog");
   }
 
   /** The pipeline graph with Foundation's live check of collection, loads and delivery. */

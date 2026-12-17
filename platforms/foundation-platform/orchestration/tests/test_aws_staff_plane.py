@@ -113,5 +113,4 @@ class TheConsoleCutover(unittest.TestCase):
 
     def test_a_run_now_is_its_ledger_row_and_the_task_reaches_no_part_of_dagster(self) -> None:
         # Root ADR-0282 2026-12-11 addendum: the code location's sensor operator_run_now starts it.
-        self.assertIn('{ name = "FOUNDATION_PLATFORM_RUN_NOW_BY_LEDGER", value = "true" }', container("api"))
         self.assertNotIn("DAGSTER", container("api"))

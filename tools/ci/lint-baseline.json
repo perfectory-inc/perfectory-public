@@ -325,7 +325,7 @@
    "SC2312": 6
   },
   "scripts/guard/parcel-edition-promotion-is-readiness-gated-self-test.sh": {
-   "SC2312": 5
+   "SC2312": 1
   },
   "scripts/guard/prometheus-rules-pass-their-tests-self-test.sh": {
    "SC2312": 1

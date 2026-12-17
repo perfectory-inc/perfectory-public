@@ -33,7 +33,7 @@ pub mod map_edit;
 /// Manufacturer metadata assigned to parcels.
 pub mod manufacturer;
 
-/// Operator switches of scheduled jobs and the rules a request meets (root ADR-0282).
+/// An operator's run_now of an AWS lane and the rule its reason meets (root ADR-0282).
 pub mod operator_action;
 
 /// Request identity for keyed Catalog publication mutations.

@@ -7,7 +7,7 @@
       "id": "serving-operator-actions",
       "type": "serving_group",
       "title": "운영자 스위치 원장",
-      "description": "작업마다 운영자가 낸 멈춤·재개·한 번 돌리기·중지를 누가·왜와 함께 덧붙이기만 하는 원장이다(root ADR-0282). foundation-api 가 직원 신원으로 쓰고, 한 번 돌리기의 소비만 한 번 채운다.",
+      "description": "AWS 레인마다 운영자가 낸 지금 한 번 돌리기를 누가·왜와 함께 덧붙이기만 하는 원장이다(root ADR-0282). foundation-api 가 직원 신원으로 쓰고, AWS Dagster 의 센서 operator_run_now 가 읽어 한 번 시작한다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [

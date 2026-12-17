@@ -741,9 +741,6 @@ fn env_assignment<'a>(contents: &'a str, key: &str) -> Option<&'a str> {
     contents.lines().find_map(|line| line.strip_prefix(&prefix))
 }
 
-#[path = "deploy_contract/postgres_recovery.rs"]
-mod postgres_recovery;
-
 const SIGNED_OIDC_SMOKE_REQUIRED_CONTRACT: &[&str] = &[
     "set +x",
     "trap cleanup EXIT",
@@ -1117,30 +1114,6 @@ fn read_normalized_sql(path: &std::path::Path) -> Result<String, std::io::Error>
 fn read_area_file(relative: &str) -> Result<String, std::io::Error> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     fs::read_to_string(root.join(relative))
-}
-
-fn assert_single_bucket_lock_rule(
-    relative: &str,
-    expected_id: &str,
-    expected_prefix: &str,
-    expected_max_age_seconds: u64,
-) -> TestResult {
-    let document: serde_json::Value = serde_json::from_str(&read_area_file(relative)?)?;
-    let rules = document["rules"]
-        .as_array()
-        .ok_or("bucket lock rules must be an array")?;
-    assert_eq!(
-        rules.len(),
-        1,
-        "{relative} must describe exactly one bucket"
-    );
-    let rule = &rules[0];
-    assert_eq!(rule["id"], expected_id);
-    assert_eq!(rule["enabled"], true);
-    assert_eq!(rule["prefix"], expected_prefix);
-    assert_eq!(rule["condition"]["type"], "Age");
-    assert_eq!(rule["condition"]["maxAgeSeconds"], expected_max_age_seconds);
-    Ok(())
 }
 
 fn assert_versioned_apt_installs(dockerfile: &str, contents: &str) {

@@ -3,8 +3,7 @@
 //! `VWorld` credential read only through [`lookup`], so [`NAMES`] and the naming contract's `VWorld`
 //! credential names are what the server reads; the builders' tests inject maps instead.
 //!
-//! Two handlers still read by hand until they are converted: the alert links (`alerts.rs`) and the
-//! operations view (`operations.rs`).
+//! One handler still reads by hand until it is converted: the lanes list (`lanes.rs`).
 
 use std::sync::OnceLock;
 
@@ -12,12 +11,8 @@ use std::sync::OnceLock;
 /// environment name, besides the `VWorld` credential names the naming contract decides ([`declared`]).
 pub const NAMES: &[&str] = &[
     "DATABASE_URL",
-    foundation_shared_kernel::settings::names::AIRFLOW_API_PASSWORD,
-    foundation_shared_kernel::settings::names::AIRFLOW_API_URL,
-    foundation_shared_kernel::settings::names::AIRFLOW_API_USERNAME,
     foundation_shared_kernel::settings::names::API_BIND_ADDR,
     foundation_shared_kernel::settings::names::CORS_ALLOWED_ORIGINS,
-    foundation_shared_kernel::settings::names::DAGSTER_API_URL,
     foundation_shared_kernel::settings::names::DB_ACQUIRE_TIMEOUT_MS,
     foundation_shared_kernel::settings::names::DB_IDLE_TIMEOUT_SECONDS,
     foundation_shared_kernel::settings::names::DB_MARKER_TILE_REFERENCE_ENABLED,
@@ -29,14 +24,10 @@ pub const NAMES: &[&str] = &[
     foundation_shared_kernel::settings::names::HTTP_MAX_CONCURRENCY,
     foundation_shared_kernel::settings::names::HTTP_REQUEST_TIMEOUT_MS,
     foundation_shared_kernel::settings::names::IDENTITY_AUTHORIZATION_TIMEOUT_MS,
-    foundation_shared_kernel::settings::names::JOB_SWITCHES_DIR,
     foundation_shared_kernel::settings::names::MAP_EDIT_GATEWAY_BASE_URL,
     foundation_shared_kernel::settings::names::MAP_EDIT_WRITE_TOKEN,
-    foundation_shared_kernel::settings::names::PARCEL_EDITIONS_PATH,
     foundation_shared_kernel::settings::names::PIPELINE_GRAPH_REGISTRY_PATH,
-    foundation_shared_kernel::settings::names::RELEASE_PROGRESS_DIR,
     foundation_shared_kernel::settings::names::RUNTIME_ENV,
-    foundation_shared_kernel::settings::names::RUN_NOW_BY_LEDGER,
     foundation_shared_kernel::settings::names::SOURCE_ENDPOINT_CATALOG_PATH,
     foundation_shared_kernel::settings::names::ZITADEL_AUDIENCE,
     "FOUNDATION_TILE_RUNTIME_MANIFEST_V2_ENABLED",

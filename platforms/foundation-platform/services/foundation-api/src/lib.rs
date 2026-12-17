@@ -12,7 +12,6 @@ mod environment;
 mod identity_authorization;
 mod identity_http_client;
 mod identity_token_verifier;
-mod ledger_switch_board;
 mod map_edit_http_store;
 mod routes;
 mod state;

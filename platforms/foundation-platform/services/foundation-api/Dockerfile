@@ -41,13 +41,10 @@ COPY --from=builder /workspace/target/release/foundation-migrate /usr/local/bin/
 # until the registry was carried here and named by its environment variable (2026-09-30).
 COPY docs/catalog/pipeline-graph.v1.json /usr/local/share/foundation-platform/pipeline-graph.v1.json
 ENV FOUNDATION_PLATFORM_PIPELINE_GRAPH_REGISTRY_PATH=/usr/local/share/foundation-platform/pipeline-graph.v1.json
-# GET /data-catalog/v1/scheduled-jobs lists the jobs of this job list (root ADR-0165), carried the
-# same way and for the same reason.
+# GET /data-catalog/v1/lanes lists the AWS lanes of this job list, and a run-now names one of
+# them, carried the same way and for the same reason.
 COPY orchestration/jobs.v1.json /usr/local/share/foundation-platform/jobs.v1.json
 ENV FOUNDATION_PLATFORM_SCHEDULED_JOBS_PATH=/usr/local/share/foundation-platform/jobs.v1.json
-# And what each job reads, writes and waits on, as job_specs.py renders it (root ADR-0188).
-COPY orchestration/job-dependencies.v1.json /usr/local/share/foundation-platform/job-dependencies.v1.json
-ENV FOUNDATION_PLATFORM_JOB_DEPENDENCIES_PATH=/usr/local/share/foundation-platform/job-dependencies.v1.json
 # /metrics names each source's expected cadence from the endpoint catalog (root ADR-0443).
 COPY docs/catalog/public-source-endpoint-catalog.v1.json /usr/local/share/foundation-platform/public-source-endpoint-catalog.v1.json
 ENV FOUNDATION_PLATFORM_SOURCE_ENDPOINT_CATALOG_PATH=/usr/local/share/foundation-platform/public-source-endpoint-catalog.v1.json

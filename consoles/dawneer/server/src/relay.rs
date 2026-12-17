@@ -11,11 +11,11 @@ enum Segment {
     Literal(&'static str),
     Uuid,
     OneOf(&'static [&'static str]),
-    /// A scheduled job's id: `[a-z][a-z0-9_]*`, as orchestration/jobs.v1.json names it.
-    JobId,
+    /// An AWS lane's id: `[a-z][a-z0-9_]*`, as orchestration/jobs.v1.json names it.
+    LaneId,
 }
 
-use Segment::{JobId, Literal, OneOf, Uuid};
+use Segment::{LaneId, Literal, OneOf, Uuid};
 
 /// The relayed Foundation routes: the steward API (root ADR-0115) and read-only status views.
 const ROUTES: &[(Method, &[Segment])] = &[
@@ -67,28 +67,16 @@ fn is_uuid(value: &str) -> bool {
 
 /// The data catalog routes (root ADR-0119): the browser asks `/api/data-catalog/<path>` and only
 /// these are relayed to `<foundation>/data-catalog/v1/<path>`: reads, and the one write an operator
-/// makes, switching a scheduled job (root ADR-0282), which Foundation authorizes per job.
+/// makes, running one AWS lane once now (root ADR-0282), which Foundation authorizes per lane.
 const DATA_CATALOG_ROUTES: &[(Method, &[Segment])] = &[
     (Method::GET, &[Literal("search")]),
     (Method::GET, &[Literal("entity")]),
-    // How the scheduled jobs ran and what the contracts' checks found (root ADR-0165).
-    (Method::GET, &[Literal("scheduled-jobs")]),
-    (Method::GET, &[Literal("quality-checks")]),
-    // A dataset's Iceberg snapshots and what read them (root ADR-0195).
-    (Method::GET, &[Literal("dataset-snapshots")]),
-    // Every cadastral edition's readiness and who served which (root ADR-0379).
-    (Method::GET, &[Literal("parcel-editions")]),
-    // The by-PNU cut-overs operators approved and what the host did with each (root ADR-0433).
-    // Approving goes through `operator-actions` above, never through this read.
-    (Method::GET, &[Literal("by-pnu-cutovers")]),
-    // Pause, resume, run once now or stop one scheduled job (root ADR-0282).
+    // The AWS lanes the job list declares; their runs are Dagster's own screen.
+    (Method::GET, &[Literal("lanes")]),
+    // Run one lane once now (root ADR-0282 2026-12-11 addendum).
     (
         Method::POST,
-        &[
-            Literal("scheduled-jobs"),
-            JobId,
-            Literal("operator-actions"),
-        ],
+        &[Literal("lanes"), LaneId, Literal("run-now")],
     ),
     // The audit chain: read by account, object and time, exported, and its importers (root
     // ADR-0569 §7). Read only: the chain is written by the actions it records.
@@ -112,7 +100,7 @@ pub fn data_catalog_allowed(method: &Method, path: &str) -> bool {
     matches(DATA_CATALOG_ROUTES, method, path)
 }
 
-fn is_job_id(value: &str) -> bool {
+fn is_lane_id(value: &str) -> bool {
     let mut bytes = value.bytes();
     bytes.next().is_some_and(|first| first.is_ascii_lowercase())
         && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
@@ -129,7 +117,7 @@ fn matches(routes: &[(Method, &[Segment])], method: &Method, path: &str) -> bool
                 .all(|(segment, part)| match segment {
                     Literal(literal) => literal == part,
                     Uuid => is_uuid(part),
-                    JobId => is_job_id(part),
+                    LaneId => is_lane_id(part),
                     OneOf(options) => options.contains(part),
                 })
     })
@@ -200,28 +188,25 @@ mod tests {
     }
 
     #[test]
-    fn an_operator_switches_one_listed_kind_of_job_id_and_nothing_else() {
-        // Root ADR-0282: the one data catalog write; Foundation decides who may, per job.
+    fn an_operator_runs_one_listed_kind_of_lane_id_and_nothing_else() {
+        // Root ADR-0282: the one data catalog write; Foundation decides who may, per lane.
         assert!(data_catalog_allowed(
             &Method::POST,
-            "scheduled-jobs/shape_ledger_check/operator-actions"
+            "lanes/admin_boundary_release/run-now"
         ));
         for path in [
-            "scheduled-jobs/Shape/operator-actions",
-            "scheduled-jobs/../operator-actions",
-            "scheduled-jobs/shape-ledger/operator-actions",
-            "scheduled-jobs//operator-actions",
-            "scheduled-jobs/1job/operator-actions",
-            "scheduled-jobs/shape_ledger_check/operator-actions/x",
-            "scheduled-jobs/shape_ledger_check",
+            "lanes/Admin/run-now",
+            "lanes/../run-now",
+            "lanes/admin-boundary/run-now",
+            "lanes//run-now",
+            "lanes/1lane/run-now",
+            "lanes/admin_boundary_release/run-now/x",
+            "lanes/admin_boundary_release",
         ] {
             assert!(!data_catalog_allowed(&Method::POST, path), "{path}");
         }
         assert!(
-            !data_catalog_allowed(
-                &Method::GET,
-                "scheduled-jobs/shape_ledger_check/operator-actions"
-            ),
+            !data_catalog_allowed(&Method::GET, "lanes/admin_boundary_release/run-now"),
             "only the write is listed"
         );
     }
@@ -230,27 +215,15 @@ mod tests {
     fn the_data_catalog_reads_are_read_only() {
         assert!(data_catalog_allowed(&Method::GET, "search"));
         assert!(data_catalog_allowed(&Method::GET, "entity"));
-        assert!(data_catalog_allowed(&Method::GET, "scheduled-jobs"));
-        assert!(data_catalog_allowed(&Method::GET, "quality-checks"));
-        assert!(data_catalog_allowed(&Method::GET, "dataset-snapshots"));
-        assert!(data_catalog_allowed(&Method::GET, "parcel-editions"));
-        assert!(data_catalog_allowed(&Method::GET, "by-pnu-cutovers"));
-        assert!(
-            !data_catalog_allowed(&Method::POST, "by-pnu-cutovers"),
-            "a cut-over is approved through operator-actions"
-        );
-        assert!(
-            !data_catalog_allowed(&Method::POST, "parcel-editions"),
-            "the served edition moves through a reviewed promotion, never from the console"
-        );
-        assert!(
-            !data_catalog_allowed(&Method::GET, "dataset-snapshots/x"),
-            "one segment only"
-        );
+        assert!(data_catalog_allowed(&Method::GET, "lanes"));
         assert!(!data_catalog_allowed(&Method::POST, "search"), "read-only");
         assert!(
-            !data_catalog_allowed(&Method::POST, "scheduled-jobs"),
-            "reading runs never starts one"
+            !data_catalog_allowed(&Method::POST, "lanes"),
+            "reading the lanes never starts one"
+        );
+        assert!(
+            !data_catalog_allowed(&Method::GET, "scheduled-jobs"),
+            "the host's scheduled jobs are retired"
         );
         assert!(
             !data_catalog_allowed(&Method::GET, "graphql"),

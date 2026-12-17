@@ -328,7 +328,7 @@ const STAFF_LINEAGE_ADJUDICATE: IdentityRoutePolicy = IdentityRoutePolicy {
     resource: "foundation.lineage",
     action: "adjudicate",
 };
-/// Switching a scheduled job: pause, resume, run once now, stop (root ADR-0282).
+/// Running an AWS lane once now (root ADR-0282 2026-12-11 addendum).
 const STAFF_JOBS_OPERATE: IdentityRoutePolicy = IdentityRoutePolicy {
     required_principal_kind: RequiredPrincipalKind::Staff,
     resource: "foundation.operations",
@@ -610,8 +610,6 @@ async fn metrics(State(state): State<Arc<AppState>>) -> ([(HeaderName, &'static 
     );
     // The API's own HTTP metrics, from its recorder (state.rs ApiHttpMetrics).
     body.push_str(&state.http_metrics_text());
-    // The operations map's problems, for Alertmanager to tell Slack (root ADR-0195).
-    body.push_str(&data_catalog::scheduled_job_problem_metrics().await);
     // Each source's bounds from its provider's release schedule, for the ingestion rules (root ADR-0443).
     body.push_str(&source_cadence::source_cadence_metrics());
     ([(header::CONTENT_TYPE, PROMETHEUS_TEXT_CONTENT_TYPE)], body)

@@ -10,7 +10,7 @@ const SESSION: SessionInfo = {
 	csrf: "csrf-value",
 };
 const ID = "00000000-0000-5000-8000-000000000001";
-const JOB = "shape_ledger_check";
+const LANE = "admin_boundary_release";
 
 type Route = { method: string; api: string; path: string };
 const key = (r: Route) => `${r.method} ${r.api} ${r.path}`;
@@ -27,12 +27,8 @@ const CALLS: Record<string, (client: DawneerClient) => Promise<unknown>> = {
 	listComplexes: (c) => c.listComplexes({}),
 	searchCatalog: (c) => c.searchCatalog("x"),
 	catalogEntity: (c) => c.catalogEntity("urn:li:dataset:synthetic"),
-	scheduledJobs: (c) => c.scheduledJobs(),
-	recordOperatorAction: (c) => c.recordOperatorAction(JOB, {} as never),
-	datasetSnapshots: (c) => c.datasetSnapshots("synthetic"),
-	parcelEditions: (c) => c.parcelEditions(),
-	byPnuCutovers: (c) => c.byPnuCutovers(),
-	qualityChecks: (c) => c.qualityChecks(),
+	lanes: (c) => c.lanes(),
+	runLaneNow: (c) => c.runLaneNow(LANE, {} as never),
 	pipelineGraph: (c) => c.pipelineGraph(),
 	getComplex: (c) => c.getComplex(ID),
 	rule: (c) => c.rule(ID, {} as never),

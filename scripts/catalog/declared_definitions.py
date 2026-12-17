@@ -42,7 +42,6 @@ GRAPH = "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json"
 R2 = "platforms/foundation-platform/config/r2-connections.contract.json"
 MEMORY = "tools/host-memory-budget.contract.json"
 REGISTRY = "platforms/foundation-platform/contracts/schema-registry/registry.json"
-DEPENDENCIES = "platforms/foundation-platform/orchestration/job-dependencies.v1.json"
 MAP = "docs/data-pipeline-map.md"
 ENDPOINTS = "platforms/foundation-platform/docs/catalog/public-source-endpoint-catalog.v1.json"
 EXAMPLE = "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.example.json"
@@ -80,7 +79,7 @@ LANE_INDEX_SCHEMA = "foundation-platform.by_pnu_lane_index.v1"
 # keyed by `key`, or an object keyed by name) and the definition section that holds its items.
 SLOTS = {
     # Every job is an AWS lane's (root ADR-0623 note 2026-12-02; SSOT 19, 2026-12-16: the host's list was deleted with
-    # the host). The artifact's `jobs` stays an empty list for foundation-api's scheduled-jobs screen.
+    # the host). The artifact's `jobs` stays an empty list until its last readers take `aws_jobs` (platform jobs_means).
     "aws_jobs": (JOBS, ("aws_jobs",), "list", "id", "aws_jobs"),
     "nodes": (GRAPH, ("nodes",), "list", "id", "assets"),
     "edges": (GRAPH, ("edges",), "list", "id", "dependencies"),
@@ -94,7 +93,7 @@ READ_IN_PLACE = ("asset_checks",)
 SOURCE_ARTIFACTS = tuple(dict.fromkeys(slot[0] for slot in SLOTS.values()))
 # Artifacts that were generated before this ADR: rendered from the generated sources by their own
 # renderers, never a second implementation, and held to the committed bytes.
-DERIVED_ARTIFACTS = (EXAMPLE, DEPENDENCIES, MAP, LANE_INDEX, LAKEKEEPER, JOB_TABLES, PLATFORM_HOSTS, LISTING_FILTERS)
+DERIVED_ARTIFACTS = (EXAMPLE, MAP, LANE_INDEX, LAKEKEEPER, JOB_TABLES, PLATFORM_HOSTS, LISTING_FILTERS)
 # Artifacts no definition section fills: the platform definition holds them whole. The naming registry
 # is the one home of every kind of data name (root ADR-0626 §1).
 PLATFORM_ARTIFACTS = (NAMING, MEMORY)
@@ -748,18 +747,6 @@ def load_module(name, path, search):
         sys.path.remove(str(search))
 
 
-DEPENDENCIES_SCHEMA = "foundation-platform.orchestration_job_dependencies.v1"
-
-
-def dependency_document(documents):
-    """What each listed job reads, writes and waits on, as foundation-api's scheduled-jobs screen reads it (root
-    ADR-0188), one entry a job of the artifact's `jobs`: none since the host was retired (SSOT 19)."""
-    return {"schema_version": DEPENDENCIES_SCHEMA,
-            "generated_by": "scripts/catalog/declared_definitions.py (root ADR-0418); never edited, never committed",
-            "run_task_id": "run",
-            "jobs": [{"id": job["id"]} for job in documents[JOBS]["jobs"]]}
-
-
 def derived(root, documents, renderers_root=None):
     """The artifacts generated before root ADR-0415, from the generated sources, by their own renderers
     (those under `renderers_root`; the tree's own when None)."""
@@ -770,7 +757,6 @@ def derived(root, documents, renderers_root=None):
     return {
         # The API example is the graph itself (render-pipeline-map.py `EXAMPLE`).
         EXAMPLE: dump(documents[GRAPH]),
-        DEPENDENCIES: dump(dependency_document(documents)),
         MAP: pipeline_map.render(documents[GRAPH], read_json(root / ENDPOINTS)),
         LANE_INDEX: dump(lane_index(documents)),
         LAKEKEEPER: dump(lakekeeper_declaration(documents, read_json(root / AWS) if (root / AWS).is_file() else {})),

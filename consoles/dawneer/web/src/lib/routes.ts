@@ -1,20 +1,14 @@
 // The console's menus and where each address goes (root ADR-0114, ADR-0188).
 
-/** The tabs under the 데이터 흐름 graph: everything the old 운영 현황 and 데이터 카탈로그 pages showed. */
+/** The tabs under the 데이터 흐름 graph. A lane's runs and checks are Dagster's own screen. */
 export const FLOW_TABS = [
-  { id: "timeline", label: "실행 타임라인" },
-  { id: "jobs", label: "작업 목록" },
-  { id: "quality", label: "품질 검사" },
   { id: "freshness", label: "수집·적재 기록" },
   { id: "catalog", label: "데이터 찾기" },
-  { id: "editions", label: "지적 판" },
-  { id: "cutovers", label: "cut-over 승인" },
 ] as const;
 export type FlowTab = (typeof FLOW_TABS)[number]["id"];
 
-/** What a link into the flow screen opens: a dataset's panel (`?node=`) or a job's (`?job=`). The Slack notice
- * of a problem links here (`services/foundation-api/src/routes/data_catalog/alerts.rs`). */
-export type FlowFocus = { kind: "dataset" | "job"; id: string };
+/** What a link into the flow screen opens: a dataset's panel (`?node=`) or a lane's (`?lane=`). */
+export type FlowFocus = { kind: "dataset" | "lane"; id: string };
 
 export type Route =
   | { page: "review-list" }
@@ -42,7 +36,7 @@ export function resolveRoute(path: string): Route {
   if (itemId) return { page: "review-item", itemId };
   const flow = target.match(/^\/flow(?:\/([a-z]+))?$/);
   if (flow) {
-    const tab = FLOW_TABS.find((candidate) => candidate.id === flow[1])?.id ?? "timeline";
+    const tab = FLOW_TABS.find((candidate) => candidate.id === flow[1])?.id ?? "freshness";
     return { page: "flow", tab, focus: flowFocus(new URLSearchParams(query)) };
   }
   if (target === "/tiles") return { page: "tiles" };
@@ -70,8 +64,8 @@ function safeDecode(segment: string): string | null {
 function flowFocus(params: URLSearchParams): FlowFocus | null {
   const node = params.get("node");
   if (node) return { kind: "dataset", id: node };
-  const job = params.get("job");
-  return job ? { kind: "job", id: job } : null;
+  const lane = params.get("lane");
+  return lane ? { kind: "lane", id: lane } : null;
 }
 
 /** The console's menus; each is a platform's own screen composed here (root ADR-0114). */

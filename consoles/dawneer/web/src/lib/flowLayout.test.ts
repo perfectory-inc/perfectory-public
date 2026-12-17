@@ -22,12 +22,12 @@ const view: FlowView = {
     node("alone", "serve"),
   ],
   edges: [
-    { id: "a", from: "source", to: "silver", jobs: [] },
-    { id: "b", from: "silver", to: "gold", jobs: [] },
-    { id: "c", from: "gold", to: "tiles", jobs: [] },
-    { id: "d", from: "gold", to: "decisions", jobs: [] },
-    { id: "e", from: "decisions", to: "silver", jobs: [] },
-    { id: "f", from: "reference", to: "reference-change", jobs: [] },
+    { id: "a", from: "source", to: "silver", lanes: [] },
+    { id: "b", from: "silver", to: "gold", lanes: [] },
+    { id: "c", from: "gold", to: "tiles", lanes: [] },
+    { id: "d", from: "gold", to: "decisions", lanes: [] },
+    { id: "e", from: "decisions", to: "silver", lanes: [] },
+    { id: "f", from: "reference", to: "reference-change", lanes: [] },
   ],
 };
 

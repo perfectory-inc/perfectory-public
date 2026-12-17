@@ -1,13 +1,12 @@
 //! Staff routes that read the data catalog (root ADR-0117, ADR-0119, ADR-0609).
 //!
 //! No fact lives in a catalog store of its own (root ADR-0609 §1): a dataset is a node of the
-//! pipeline graph, its columns are its Iceberg table's current schema, its runs are the
-//! orchestrator's and its quality results are Dagster's asset check evaluations. Every route is
-//! staff-only and authorized by the Identity Platform as `foundation.metadata:read`. Foundation
-//! asks fixed questions and returns its own types, so the console depends on none of those stores.
+//! pipeline graph, its columns are its Iceberg table's current schema, and a lane's runs and
+//! their checks are Dagster's own screen. Every route is staff-only and authorized by the Identity
+//! Platform. Foundation asks fixed questions and returns its own types, so the console depends on
+//! none of those stores.
 
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::sync::Arc;
 
 use axum::{
     routing::{get, post},
@@ -15,15 +14,8 @@ use axum::{
 };
 use foundation_contracts::data_catalog::{
     AuditDigestView, AuditEventPage, AuditEventView, AuditImportSource, AuditImportStatusPage,
-    ByPnuCutoverApproval, ByPnuCutoverEvent, ByPnuCutovers, DataCatalogEntity,
-    DataCatalogEntityKind, DataCatalogField, DataCatalogNeighbourhood, DataCatalogSearchPage,
-    DataContractQuality, DataQualityCheck, DataQualityDetail, DataQualityResult, DataQualityStatus,
-    DatasetSnapshot, DatasetSnapshotLink, DatasetSnapshots, FailureCause, OperationsLinks,
-    OperatorActionRecorded, OperatorActionRequest, ParcelEditionPromotion,
-    ParcelEditionPromotionReadiness, ParcelEditionPromotionRequest, ParcelEditionReadiness,
-    ParcelEditionStage, ParcelEditionStages, ParcelEditions, ScheduledJobDataset,
-    ScheduledJobProblem, ScheduledJobRun, ScheduledJobRunOutcome, ScheduledJobStart,
-    ScheduledJobStatus, ScheduledJobsStatus,
+    AwsLane, AwsLanes, DataCatalogEntity, DataCatalogEntityKind, DataCatalogField,
+    DataCatalogNeighbourhood, DataCatalogSearchPage, RunNowRecorded, RunNowRequest,
 };
 use foundation_contracts::error::{ApiErrorResponse, InternalApiErrorResponse};
 use lakehouse_infrastructure::{IcebergRestCatalog, LakehouseCatalogConfig};
@@ -52,35 +44,22 @@ fn metadata_catalog() -> Result<IcebergRestCatalog, String> {
     IcebergRestCatalog::new(config).map_err(|error| error.to_string())
 }
 
-mod alerts;
 mod audit;
-mod by_pnu_cutovers;
 mod entities;
-mod facts;
-mod health;
-mod operations;
-mod operator_actions;
-mod parcel_editions;
-mod snapshots;
-
-pub(super) use alerts::problem_metrics as scheduled_job_problem_metrics;
+mod lanes;
 
 #[derive(OpenApi)]
 #[openapi(
     info(
         title = "Foundation Platform staff data catalog API",
         version = "1.0.0",
-        description = "Find data and read its description, columns and one step of lineage either way (root ADR-0117, ADR-0119); see how the scheduled jobs ran and what the data contracts' checks found (root ADR-0165); and how the live hostnames are reached from Korea and how long pull request CI takes (root ADR-0209); and whether each cadastral edition is all there and who served which (root ADR-0379)."
+        description = "Find data and read its description, columns and one step of lineage either way (root ADR-0117, ADR-0119); list the AWS lanes and run one once now (root ADR-0282); read the audit chain (root ADR-0569)."
     ),
     paths(
         entities::search,
         entities::entity,
-        operations::scheduled_jobs,
-        operations::quality_checks,
-        operator_actions::record_operator_action,
-        snapshots::dataset_snapshots,
-        parcel_editions::parcel_editions,
-        by_pnu_cutovers::by_pnu_cutovers,
+        lanes::lanes,
+        lanes::run_now,
         audit::audit_events,
         audit::export_audit_events,
         audit::audit_import_status
@@ -91,40 +70,15 @@ pub(super) use alerts::problem_metrics as scheduled_job_problem_metrics;
         DataCatalogField,
         DataCatalogNeighbourhood,
         DataCatalogSearchPage,
-        ScheduledJobsStatus,
-        ScheduledJobStatus,
-        ScheduledJobRun,
-        ScheduledJobRunOutcome,
-        ScheduledJobStart,
-        ScheduledJobDataset,
-        ScheduledJobProblem,
-        OperatorActionRequest,
-        OperatorActionRecorded,
+        AwsLanes,
+        AwsLane,
+        RunNowRequest,
+        RunNowRecorded,
         AuditEventPage,
         AuditEventView,
         AuditImportStatusPage,
         AuditImportSource,
         AuditDigestView,
-        FailureCause,
-        OperationsLinks,
-        DatasetSnapshots,
-        DatasetSnapshot,
-        DatasetSnapshotLink,
-        DataQualityStatus,
-        DataContractQuality,
-        DataQualityCheck,
-        DataQualityResult,
-        DataQualityDetail,
-        ParcelEditions,
-        ByPnuCutovers,
-        ByPnuCutoverApproval,
-        ByPnuCutoverEvent,
-        ParcelEditionReadiness,
-        ParcelEditionStages,
-        ParcelEditionStage,
-        ParcelEditionPromotion,
-        ParcelEditionPromotionReadiness,
-        ParcelEditionPromotionRequest,
         ApiErrorResponse,
         InternalApiErrorResponse,
     )),
@@ -170,32 +124,16 @@ pub(super) fn routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
             super::protected_route(get(entities::entity), state, read, None),
         )
         .route(
-            "/data-catalog/v1/scheduled-jobs",
-            super::protected_route(get(operations::scheduled_jobs), state, read, None),
+            "/data-catalog/v1/lanes",
+            super::protected_route(get(lanes::lanes), state, read, None),
         )
         .route(
-            "/data-catalog/v1/quality-checks",
-            super::protected_route(get(operations::quality_checks), state, read, None),
-        )
-        .route(
-            "/data-catalog/v1/dataset-snapshots",
-            super::protected_route(get(snapshots::dataset_snapshots), state, read, None),
-        )
-        .route(
-            "/data-catalog/v1/parcel-editions",
-            super::protected_route(get(parcel_editions::parcel_editions), state, read, None),
-        )
-        .route(
-            "/data-catalog/v1/by-pnu-cutovers",
-            super::protected_route(get(by_pnu_cutovers::by_pnu_cutovers), state, read, None),
-        )
-        .route(
-            "/data-catalog/v1/scheduled-jobs/{job_id}/operator-actions",
+            "/data-catalog/v1/lanes/{lane_id}/run-now",
             super::protected_route(
-                post(operator_actions::record_operator_action),
+                post(lanes::run_now),
                 state,
                 super::STAFF_JOBS_OPERATE,
-                Some("job_id"),
+                Some("lane_id"),
             ),
         )
         // The audit chain (root ADR-0569 §7).
@@ -226,84 +164,4 @@ pub(super) fn routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
                 None,
             ),
         )
-}
-
-fn http() -> &'static reqwest::Client {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .timeout(Duration::from_secs(10))
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new())
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    /// Every GraphQL document this module and its submodules send, read from their source so a
-    /// new one is checked without being listed: each `const ...: &str = "query...";`. Cargo runs
-    /// a test in its package directory.
-    fn graphql_documents() -> std::io::Result<Vec<(String, String)>> {
-        let routes = std::path::Path::new("src/routes");
-        let mut files = vec![routes.join("data_catalog.rs")];
-        // A module's own folder (`operations/`, `facts/`) holds documents too.
-        let mut folders = vec![routes.join("data_catalog")];
-        while let Some(folder) = folders.pop() {
-            for entry in std::fs::read_dir(folder)? {
-                let path = entry?.path();
-                if path.is_dir() {
-                    folders.push(path);
-                } else {
-                    files.push(path);
-                }
-            }
-        }
-        let mut found = Vec::new();
-        for file in files {
-            let source = std::fs::read_to_string(&file)?.replace("\r\n", "\n");
-            for chunk in source.split("\nconst ").skip(1) {
-                let Some((name, rest)) = chunk.split_once(": &str = \"") else {
-                    continue;
-                };
-                let Some((body, _)) = rest.split_once("\";\n") else {
-                    continue;
-                };
-                if body.starts_with("query") || body.starts_with("fragment") {
-                    found.push((name.to_owned(), body.replace("\\\"", "\"")));
-                }
-            }
-        }
-        Ok(found)
-    }
-
-    #[test]
-    fn every_graphql_document_closes_what_it_opens() -> std::io::Result<()> {
-        // 2026-10-09 to 10-12 the flows query lacked one `}`: DataHub refused it, and every job
-        // read as "runs could not be read" in production while the fake catalog never parsed it.
-        let documents = graphql_documents()?;
-        assert!(documents.len() >= 2, "found only {documents:?}");
-        for (name, body) in documents {
-            let mut open = Vec::new();
-            for character in body.chars() {
-                match character {
-                    '{' | '(' | '[' => open.push(character),
-                    '}' | ')' | ']' => {
-                        let expected = match character {
-                            '}' => '{',
-                            ')' => '(',
-                            _ => '[',
-                        };
-                        assert_eq!(
-                            open.pop(),
-                            Some(expected),
-                            "{name} closes {character} it never opened"
-                        );
-                    }
-                    _ => {}
-                }
-            }
-            assert!(open.is_empty(), "{name} leaves {open:?} open");
-        }
-        Ok(())
-    }
 }

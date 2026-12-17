@@ -6,29 +6,28 @@ describe("routes", () => {
   it("sends the old 운영 현황 and 데이터 카탈로그 addresses to the 데이터 흐름 screen", () => {
     expect(movedTo("/operations")).toBe("/flow");
     expect(movedTo("/catalog")).toBe("/flow/catalog");
-    expect(resolveRoute("/operations")).toEqual({ page: "flow", tab: "timeline", focus: null });
+    expect(resolveRoute("/operations")).toEqual({ page: "flow", tab: "freshness", focus: null });
     expect(resolveRoute("/catalog")).toEqual({ page: "flow", tab: "catalog", focus: null });
     expect(movedTo("/flow")).toBeNull();
   });
 
-  it("keeps every capability of the two old pages reachable from the flow screen", () => {
-    // 운영 현황: running now and the job list, quality checks, collection freshness;
-    // 데이터 카탈로그: search and an entity's detail and lineage (opened from a search result).
-    expect(FLOW_TABS.map((tab) => tab.id)).toEqual(["timeline", "jobs", "quality", "freshness", "catalog", "editions", "cutovers"]);
+  it("keeps collection freshness and the catalog search reachable from the flow screen", () => {
+    // A lane's runs and checks are Dagster's own screen; the catalog search opens an entity's detail and lineage.
+    expect(FLOW_TABS.map((tab) => tab.id)).toEqual(["freshness", "catalog"]);
     for (const tab of FLOW_TABS) expect(resolveRoute(`/flow/${tab.id}`)).toEqual({ page: "flow", tab: tab.id, focus: null });
-    expect(resolveRoute("/flow/unknown")).toEqual({ page: "flow", tab: "timeline", focus: null });
+    expect(resolveRoute("/flow/unknown")).toEqual({ page: "flow", tab: "freshness", focus: null });
   });
 
-  it("opens the panel a problem's Slack notice links to", () => {
+  it("opens the panel a link names", () => {
     expect(resolveRoute("/flow?node=silver-synthetic-table")).toEqual({
       page: "flow",
-      tab: "timeline",
+      tab: "freshness",
       focus: { kind: "dataset", id: "silver-synthetic-table" },
     });
-    expect(resolveRoute("/flow/jobs?job=gold_synthetic")).toEqual({
+    expect(resolveRoute("/flow/catalog?lane=gold_synthetic")).toEqual({
       page: "flow",
-      tab: "jobs",
-      focus: { kind: "job", id: "gold_synthetic" },
+      tab: "catalog",
+      focus: { kind: "lane", id: "gold_synthetic" },
     });
     expect(resolveRoute("/flow?node=a%20b")).toMatchObject({ focus: { kind: "dataset", id: "a b" } });
     expect(resolveRoute("/operations?node=x")).toMatchObject({ page: "flow", focus: { kind: "dataset", id: "x" } });

@@ -4,32 +4,12 @@
 		{
 			"method": "GET",
 			"api": "data-catalog",
-			"path": "by-pnu-cutovers"
-		},
-		{
-			"method": "GET",
-			"api": "data-catalog",
-			"path": "dataset-snapshots"
-		},
-		{
-			"method": "GET",
-			"api": "data-catalog",
 			"path": "entity"
 		},
 		{
 			"method": "GET",
 			"api": "data-catalog",
-			"path": "parcel-editions"
-		},
-		{
-			"method": "GET",
-			"api": "data-catalog",
-			"path": "quality-checks"
-		},
-		{
-			"method": "GET",
-			"api": "data-catalog",
-			"path": "scheduled-jobs"
+			"path": "lanes"
 		},
 		{
 			"method": "GET",
@@ -69,7 +49,7 @@
 		{
 			"method": "POST",
 			"api": "data-catalog",
-			"path": "scheduled-jobs/shape_ledger_check/operator-actions"
+			"path": "lanes/admin_boundary_release/run-now"
 		},
 		{
 			"method": "POST",

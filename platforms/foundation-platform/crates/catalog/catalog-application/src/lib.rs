@@ -33,7 +33,7 @@ pub mod ports;
 /// Use case for promoting a validated static build to the active serving source.
 pub mod promote_tile_layer_static;
 
-/// Recording an operator switch of a scheduled job (root ADR-0282).
+/// Recording an operator's run_now of an AWS lane (root ADR-0282).
 pub mod record_operator_action;
 
 /// Use case for registering an industrial complex.

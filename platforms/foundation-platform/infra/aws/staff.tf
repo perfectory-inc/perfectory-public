@@ -195,8 +195,8 @@ resource "aws_ecs_task_definition" "staff" {
     },
     {
       # The host's foundation-api settings (docker-compose.yml), on the task's loopback: only the console calls it. Its
-      # password reaches sqlx as PGPASSWORD (the URL names none). With no switch directory a run-now is its ledger row,
-      # which the code location's sensor operator_run_now starts; every other switch is refused before the ledger.
+      # password reaches sqlx as PGPASSWORD (the URL names none). A run-now is its ledger row,
+      # which the code location's sensor operator_run_now starts.
       name      = "api"
       image     = var.runtime_image
       essential = true
@@ -211,8 +211,6 @@ resource "aws_ecs_task_definition" "staff" {
         ], local.staff_cutover ? [
         # The map-edit gateway, with this caller's own token (contract staff.map_edit_write_slot).
         { name = "FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL", value = local.staff_map_edit_url },
-        # A run-now is its ledger row; the code location's sensor operator_run_now starts it (root ADR-0282 2026-12-11).
-        { name = "FOUNDATION_PLATFORM_RUN_NOW_BY_LEDGER", value = "true" },
       ] : [])
       secrets = concat([
         { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_staff.arn}:password::" },

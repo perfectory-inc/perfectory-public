@@ -1479,7 +1479,6 @@ dependencies = [
  "foundation-workspace-hack",
  "serde_json",
  "sqlx",
- "tempfile",
  "tokio",
  "uuid",
 ]

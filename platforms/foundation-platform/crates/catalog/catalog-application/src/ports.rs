@@ -987,36 +987,23 @@ pub trait ServedReleases: Send + Sync {
         -> Result<Option<VectorTileReleaseId>, CatalogError>;
 }
 
-/// One operator request as the ledger records it (root ADR-0282 §2).
+/// One `run_now` request as the ledger records it (root ADR-0282 §2, 2026-12-11 addendum).
+///
+/// The AWS Dagster's `operator_run_now` sensor reads the new rows and starts the lane's job once each.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OperatorActionRecord {
-    /// The request's id; a `run_now` is consumed by it.
+    /// The request's id; the sensor's run is keyed by it.
     pub id: uuid::Uuid,
-    /// The job's id in `orchestration/jobs.v1.json`.
-    pub job_id: String,
-    /// What was asked.
-    pub action: catalog_domain::operator_action::OperatorAction,
-    /// Whether a pause also drops the pending runs.
-    pub drop_pending: bool,
+    /// The lane's id in the AWS lanes of `orchestration/jobs.v1.json`.
+    pub lane_id: String,
     /// The authorized staff member.
     pub actor: StaffId,
     /// Why, in one line.
     pub reason: String,
     /// When it was asked.
     pub requested_at: chrono::DateTime<chrono::Utc>,
-    /// When a `run_now` stops being consumable or a `set_window` ends; none for the other actions.
-    pub expires_at: Option<chrono::DateTime<chrono::Utc>>,
-    /// A `set_window`'s start, `HH:MM` KST.
-    pub window_start: Option<String>,
-    /// A `set_window`'s end, `HH:MM` KST.
-    pub window_end: Option<String>,
-    /// A `promote_edition`'s edition, `YYYYMM` (root ADR-0381).
-    pub edition: Option<String>,
-    /// An `approve_cutover`'s lanes (`lanes`, a lane or lane,lane,...) or a `force_full`'s one
-    /// lane (root ADR-0433).
-    pub lanes: Option<String>,
-    /// An `approve_cutover`'s pack generation (root ADR-0433).
-    pub generation: Option<i32>,
+    /// When it stops being consumable.
+    pub expires_at: chrono::DateTime<chrono::Utc>,
 }
 
 /// Why the operator action ledger did not record a request.
@@ -1036,21 +1023,6 @@ pub trait OperatorActionLedger: Send + Sync {
     ///
     /// Returns [`OperatorActionLedgerError`] when the ledger cannot be written.
     async fn record(&self, record: &OperatorActionRecord) -> Result<(), OperatorActionLedgerError>;
-
-    /// Records, after the request was committed, whether its switch was written (root ADR-0569
-    /// §3): the switch file lives outside the ledger's transaction, so its outcome is a second
-    /// audit row. `failure` is why it was not written; none when it was.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`OperatorActionLedgerError`] when the audit row cannot be written.
-    async fn record_switch(
-        &self,
-        _record: &OperatorActionRecord,
-        _failure: Option<&str>,
-    ) -> Result<(), OperatorActionLedgerError> {
-        Ok(())
-    }
 }
 
 /// One row of the audit record `audit.event` as the console reads it (root ADR-0569 §2).
@@ -1278,35 +1250,4 @@ pub trait AuditEventStore: Send + Sync {
     ///
     /// Returns [`AuditStoreError`] when the chain cannot be read.
     async fn latest_digest(&self) -> Result<Option<AuditDigest>, AuditStoreError>;
-}
-
-/// Why the switch board did not take a request.
-#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
-pub enum JobSwitchBoardError {
-    /// The switch board is not configured or cannot be written.
-    #[error("the job switch board is unavailable: {0}")]
-    Unavailable(String),
-}
-
-/// Where an operator's switches go (root ADR-0282 §3): files the host's runner reads, or the AWS
-/// Dagster that runs the lanes (root ADR-0565 §4, ADR-0616).
-#[async_trait]
-pub trait JobSwitchBoard: Send + Sync {
-    /// Whether `action` can be switched now; asked before the ledger records anything, so an
-    /// action this board does not carry is refused unrecorded.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`JobSwitchBoardError`] when it cannot.
-    async fn ready(
-        &self,
-        action: catalog_domain::operator_action::OperatorAction,
-    ) -> Result<(), JobSwitchBoardError>;
-
-    /// Switches what a recorded request asks.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`JobSwitchBoardError`] when the switch cannot be written.
-    async fn apply(&self, record: &OperatorActionRecord) -> Result<(), JobSwitchBoardError>;
 }
