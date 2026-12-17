@@ -26,9 +26,10 @@ locals {
   )
 }
 
-# The tunnel's secret, which infra/identity-edge makes: ECS injects a Secrets Manager secret by its ARN only.
-data "aws_secretsmanager_secret" "listing_api_tunnel" {
-  name = local.listing_api.tunnel_secret
+# The tunnel's secret, which infra/identity-edge makes, by name (as identity_smtp_secret): this stack never reads it, so
+# its plan does not wait on that stack's apply (aws-apply 2026-12-17: the plan role met the name before the secret).
+locals {
+  listing_api_tunnel_secret = "arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret:${local.listing_api.tunnel_secret}"
 }
 
 resource "aws_cloudwatch_log_group" "listing_api" {
@@ -53,7 +54,7 @@ data "aws_iam_policy_document" "listing_api_execution" {
   statement {
     sid       = "InjectItsSecrets"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.foundation_listing.arn, data.aws_secretsmanager_secret.listing_api_tunnel.arn]
+    resources = [aws_secretsmanager_secret.foundation_listing.arn, "${local.listing_api_tunnel_secret}-*"]
   }
   statement {
     sid       = "InjectItsCatalogClient"
@@ -122,7 +123,7 @@ resource "aws_ecs_task_definition" "listing_api" {
       essential   = true
       command     = ["tunnel", "--no-autoupdate", "run"]
       environment = [{ name = "TUNNEL_METRICS", value = local.identity_tunnel_metrics }]
-      secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.listing_api_tunnel.arn }]
+      secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = local.listing_api_tunnel_secret }]
       dependsOn   = [{ containerName = "api", condition = "HEALTHY" }]
       # Healthy only while the tunnel holds a connection to the edge, as the identity task's (identity.tf).
       healthCheck      = { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.identity_tunnel_metrics, "ready"], interval = 15, timeout = 5, retries = 4, startPeriod = 30 }
