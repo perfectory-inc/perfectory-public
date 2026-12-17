@@ -1,66 +1,9 @@
-# AGENTS.md
+# AGENTS.md — foundation-platform
 
-Foundation Platform에서 일하는 AI 에이전트의 공용 진입점이다.
-
-2026-07-02 갱신: Gongzzang ADR-0048과 이 영역 ADR-0021에 따라 이 저장소는
-`foundation-platform` data responsibilities. Staff identity and authorization responsibilities are
-`identity-platform` responsibilities and must not be
-expanded as generic foundation data concerns.
-
-## 현재 저장소 간 경계
-
-플랫폼 이름·레이크하우스 이름·Catalog 소유권·직원 Identity·정규화 거버넌스를 바꾸기 전에 다음을 읽는다.
-
-- [ADR 0021 - Adopt Horizontal Platform Redefinition](./docs/adr/0021-adopt-horizontal-platform-redefinition.md)
-- [Gongzzang ADR 0048 - Horizontal Platform Redefinition](../../products/gongzzang/docs/adr/0048-horizontal-platform-redefinition.md)
-
-마커·지도·Catalog 앵커·Gongzzang 연동 코드를 바꾸기 전에 다음을 읽는다.
-
-- [ADR 0008 - PNU Anchor PBF Marker Tile Contract](./docs/adr/0008-pnu-anchor-pbf-marker-tile-contract.md)
-- [Gongzzang ADR 0037 - PNU Anchor PBF Marker Tiles](../../products/gongzzang/docs/adr/0037-pnu-anchor-pbf-marker-tiles.md)
-- [GZ-ADR-0038 - Listing Marker Serving Index and Filter Mask](../../products/gongzzang/docs/adr/0038-listing-marker-serving-index-filter-mask.md)
-
-규칙:
-
-- foundation-platform owns parcel geometry, parcel marker anchors, and public/reference spatial layers.
-- Gongzzang owns listing semantics and Gongzzang-owned listing PBF marker tiles.
-- foundation-platform must not own Gongzzang listing price, status, exposure rules, search filters, or
-  detail payloads.
-- foundation-platform anchor registry work must not be used as a reason to move product listing semantics
-  into foundation-platform.
-- Gongzzang listing marker runtime has a locally verified implementation slice; run the current
-  verification SSOT (`cargo xtask verify foundation` and `cargo xtask verify gongzzang`) before
-  making any fresh completion claim.
-- Operational capabilities (local prelaunch evidence, bounded live data-collection proofs, Bronze
-  raw preservation, Silver/Gold quality, PostGIS/anchor/PBF rebuild, regional load, national
-  collection scope/manifest/plan/ledger) are invoked through the
-  the Rust outbox-publisher subcommands, not PowerShell. None of these proofs amount to
-  AWS/deployed cutover completion or full national rollout; `national_rollout_allowed` stays
-  `false` until explicit operator approval.
-- **Bronze collection pipeline design SSOT:** a collector is a Dagster asset on AWS (root ADR-0616,
-  ADR-0623): a provider file is a partition and a retry is the run's retry policy; raw bytes in R2
-  Bronze, the Bronze ledger stays SSOT. The `JobBus` and the Kafka `raw_written` fan-out of
-  [ADR 0013](./docs/adr/0013-adopt-collection-event-fabric.md) are deleted (root ADR-0636 §5); a new
-  claim queue is refused by `tools/semgrep/rules/no-second-job-queue.yml`.
-- Do not implement Gongzzang listing runtime behavior from foundation-platform.
-
-## 일반 규칙
-
-- Keep docs and source files below 1500 lines.
-- Do not hardcode secrets or API keys.
-- Do not use direct cross-service database access for product semantics.
-- Keep infrastructure changes in code; do not rely on manual console changes.
-- Do not claim completion without fresh verification evidence.
-
-## 빌드 SSOT — Cargo(Bazel 폐기)
-
-결정: [ADR 0012](./docs/adr/0012-adopt-cross-repo-bazel-reconciliation.md) → Gongzzang ADR-0044
-(2026-06-21 되돌림). Bazel 전환은 **폐기**했고 이 저장소의 빌드·테스트·lint·릴리스 산출물 SSOT는
-**Cargo로 고정**한다. ADR 0010/0011과 이전 Bazel 레지스트리·정책은 대체된 역사 기록이므로 구현하지 않는다.
-
-- Build / test / lint / release evidence: **`cargo` only.** There are no Bazel files, targets, or registries.
-- Partial builds (the original reason Bazel was considered) are native: `cargo build|test|check -p <crate>`.
-- Standard partial verify: `SQLX_OFFLINE=true cargo test -p <crate>` / `cargo clippy -p <crate>`.
-- Do NOT reintroduce Bazel, `MODULE.bazel`/`BUILD.bazel`, verification/projection/ratchet registries,
-  generated-BUILD-fragment systems, or selector layers — these were deleted as ceremony (ADR-0044
-  product-first). Verification logic goes in Rust or standard tools (cargo-deny, gitleaks), not new meta-machinery.
+- 이 영역은 필지 도형, 마커 앵커, 공공·참조 공간 레이어를 가진다. 공짱 매물의 가격, 상태, 노출, 필터는 가지지 않는다.
+- 수집기는 AWS의 Dagster 자산이다. 상태, 재시도, 파티션, 백필은 Dagster 몫이고 우리 코드에 만들지 않는다.
+- 계산은 발행기 안의 DuckDB가 한다. Spark·Airflow·Trino는 퇴역 중이니 새로 붙이지 않는다.
+- PNU가 들어오는 원천은 모두 장소 해석기를 지나고 법정동 코드 변경을 따라간다(루트 ADR-0646). 해석기를 건너뛰는 길을 만들지 않는다.
+- 처리는 바뀐 것만 다시 한다. 전량은 계약에 이유와 잰 비용을 적은 예외다(루트 ADR-0314).
+- 메모리는 공통 부품 안에서 시군구 하나나 한 번의 처리 단위로 묶는다. 레인마다 자기 루프를 만들지 않는다.
+- Dagster 일은 `dagster:dagster-expert` 스킬부터 본다. Dagster+ MCP는 인증하지 않는다(OSS만 쓴다).

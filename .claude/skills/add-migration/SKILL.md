@@ -23,7 +23,7 @@ Each area owns one `migrations/` directory:
 
 gongzzang detail SSOT: `products/gongzzang/migrations/README.md`.
 gongzzang rule: DB schema changes need user approval BEFORE creating the
-migration (gongzzang AGENTS.md §6).
+migration.
 
 ## Command
 
