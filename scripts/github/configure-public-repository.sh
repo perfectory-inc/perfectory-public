@@ -25,7 +25,6 @@ tag_firewall="$policy_dir/tag-firewall.json"
 # The deployment environments (root ADR-0627): each one's settings and deployment branch policies.
 environments_policy="$policy_dir/environments.json"
 api_version="2026-03-10"
-actions_app_id=15368
 
 if [ "$target" != "$expected_target" ]; then
   echo "FAIL public-repository-config: refusing unexpected target '$target'" >&2

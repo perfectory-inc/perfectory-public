@@ -232,7 +232,7 @@
    "SC2154": 2
   },
   "scripts/github/configure-public-repository.sh": {
-   "SC2312": 4
+   "SC2312": 3
   },
   "scripts/github/safe-git-transport.sh": {
    "SC2312": 1
@@ -244,7 +244,7 @@
    "SC2312": 1
   },
   "scripts/guard/check-workflow-policy.sh": {
-   "SC2312": 4
+   "SC2312": 3
   },
   "scripts/guard/container-images-match-the-contract-self-test.sh": {
    "SC2312": 2
