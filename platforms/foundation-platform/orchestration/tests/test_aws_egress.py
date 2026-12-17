@@ -115,7 +115,9 @@ class NoTaskHoldsAPublicAddress(unittest.TestCase):
                 [network] = service["network_configuration"]
                 self.assertIs(network["assign_public_ip"], False, f"{directory.name}: {name}")
                 self.assertIn(network["subnets"], ("${[for subnet in aws_subnet.private : subnet.id]}", "${local.subnets}",
-                                                   "${local.dagster_processes[each.key].subnets}"), name)
+                                                   "${local.dagster_processes[each.key].subnets}",
+                                                   # The data API: one task, in the NAT's zone (W136).
+                                                   "${local.egress_subnets}"), name)
 
     def test_the_runs_go_out_in_the_nat_s_zone_and_the_webserver_in_every_zone(self) -> None:
         # W136 (2026-12-11): every run sat in the daemon's zone, 2c, and the NAT in 2a; 2,438 GB crossed zones on 12-10.

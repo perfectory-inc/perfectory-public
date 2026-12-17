@@ -40,11 +40,14 @@ COPY orchestration/dagster/requirements-aws.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt \
     && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin dagster \
-    && mkdir -p /opt/dagster/home \
-    && chown dagster:dagster /opt/dagster/home
+    && mkdir -p /opt/dagster/home /srv/data-api \
+    && chown dagster:dagster /opt/dagster/home /srv/data-api
+# The data API task's shared volume (infra/aws data-api.tf): declared here so ECS gives the task's volume this owner.
+VOLUME ["/srv/data-api"]
 
 COPY --from=foundation-outbox-publisher:local /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-outbox-publisher /opt/foundation-platform/release/foundation-outbox-publisher
+COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-data-api /opt/foundation-platform/release/foundation-data-api
 COPY --from=foundation-engine-extensions:local / /opt/foundation-platform/release/duckdb-extensions/
 COPY --from=foundation-cosign:local --chmod=0755 /cosign /usr/local/bin/cosign
 # The load test's k6 (root ADR-0649), the version contract's image: a static binary the load task runs

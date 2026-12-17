@@ -36,6 +36,8 @@ locals {
       { for name in keys(local.maintenance_principals) : local.user_id[name] => { write = local.declared.tables } },
       # A reader selects every declared table and writes none (root ADR-0648 decision 6; identity.tf readers).
       { for name in keys(local.readers) : local.user_id[name] => { select = local.declared.tables } },
+      # A service selects only the tables its contracts name (identity.tf services).
+      { for name, grants in local.services : local.user_id[name] => grants },
     )
     operator = local.user_id[local.operator]
     drift    = local.reconciler.drift

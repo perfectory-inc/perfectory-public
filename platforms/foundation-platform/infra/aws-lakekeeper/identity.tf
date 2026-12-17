@@ -37,7 +37,20 @@ locals {
     scopes               = [local.env.identity.scope]
     access_token_minutes = local.env.identity.lane_access_token_minutes
   } }
-  principals = merge(local.env.identity.principals, local.lane_principals, local.maintenance_principals, local.reader_principals)
+  # The platform's always-on services that read the catalog (root ADR-0657 §3): the declaration's services, each
+  # `select` on the tables its contracts name alone (scripts/catalog/declared_definitions.py service_grants;
+  # reconciler.tf). {principal: the execution role that injects its client} (parameters.tf): a service the
+  # declaration names with no role here fails the plan, so no principal is made that nothing can use.
+  services = try(local.declared.services, {})
+  service_execution_roles = {
+    (local.platform.data_api.catalog_principal) = local.platform.data_api.task.execution_role
+  }
+  service_principals = { for name in keys(local.services) : name => {
+    declared             = true
+    scopes               = [local.env.identity.scope]
+    access_token_minutes = local.env.identity.lane_access_token_minutes
+  } }
+  principals = merge(local.env.identity.principals, local.lane_principals, local.maintenance_principals, local.reader_principals, local.service_principals)
   # A lane's run role name, the same text as infra/aws collect.tf's (IAM's 64 cap, incident: B2 plan).
   project          = local.platform.tags.project
   collect          = local.platform.collect

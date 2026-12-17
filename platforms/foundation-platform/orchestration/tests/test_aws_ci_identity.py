@@ -1418,12 +1418,12 @@ class TheEdgeRoles(unittest.TestCase):
         self.assertEqual(statements["TellTheAlarmTopic"]["actions"], ["sns:Publish"])
         self.assertEqual((statements["ValidateThePlansPolicies"]["actions"], statements["ValidateThePlansPolicies"]["resources"]),
                          (["access-analyzer:ValidatePolicy"], ["*"]))
-        # W130: each tunnel's token (the identity task's, the console tunnel the staff task joins), one secret by name
-        # each, written and never read back.
+        # W130: each tunnel's token (the identity task's, the console tunnel the staff task joins, the data API task's),
+        # one secret by name each, written and never read back.
         secret = statements["KeepTheTunnelSecrets"]
         self.assertEqual(secret["resources"],
                          [f"arn:aws:secretsmanager:${{local.region}}:${{local.account}}:secret:${{local.contract.{plane}.tunnel_secret}}-*"
-                          for plane in ("identity", "staff")])
+                          for plane in ("identity", "staff", "data_api")])
         self.assertNotIn("secretsmanager:GetSecretValue", secret["actions"])
         self.assertTrue(all(action.startswith("secretsmanager:") and "*" not in action for action in secret["actions"]))
         # W135: the source slots the Workers deploy mints, made and put, never read back (the ceiling's NoWorkloadData).

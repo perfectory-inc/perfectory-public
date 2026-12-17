@@ -1,0 +1,251 @@
+# The domain-1 data API (root ADR-0655 decision 3, ADR-0657 §3; contract data_api): one always-on task of four
+# containers, after the identity service's shape (identity.tf):
+#   init         the release's code-location image, `foundation-outbox-publisher sync-search-names` once: builds the
+#                index on the empty engine and leaves the search-only key and the DuckDB copy (registry, regions) on the
+#                shared volume (config/search-index.contract.json serving_files). The same subcommand the Dagster lane
+#                runs, so the index has one writer path. Reads the catalog as the data API's own principal (select on
+#                the tables its contracts name; infra/aws-lakekeeper identity.tf services).
+#   meilisearch  the engine (engine_image, mirrored by digest); its data is rebuilt by the init at every start.
+#   api          foundation-data-api on the loopback (api_port), once the init succeeded.
+#   cloudflared  the tunnel infra/identity-edge makes (data-api-edge.tf), healthy only while connected.
+# Dagster runs reach the engine at engine_host in the platform namespace (Cloud Map), the only inbound the task takes.
+# The count is the contract's (desired_count: 0 in December, owner 2026-12-17).
+
+locals {
+  data_api         = local.contract.data_api
+  data_api_service = local.data_api.service
+  data_api_engine  = "${local.contract.images.repository}@${local.versions.container_images[local.data_api.engine_image]}"
+  # The shared volume: the code-location image makes the directory its user owns and declares it a VOLUME
+  # (orchestration/dagster/Dockerfile.aws), so ECS copies that owner into the task's volume.
+  data_api_serving    = "/srv/data-api"
+  data_api_engine_url = "http://127.0.0.1:${local.data_api_service.engine_port}"
+  data_api_logs = {
+    logDriver = "awslogs"
+    options = {
+      awslogs-group         = aws_cloudwatch_log_group.data_api.name
+      awslogs-region        = local.contract.region
+      awslogs-stream-prefix = local.data_api_service.log_prefix
+    }
+  }
+  # The data API principal's catalog client (infra/aws-lakekeeper parameters.tf), injected by the execution role alone
+  # under the names the publisher reads (lakehouse_catalog CatalogSettings; collect_lane.catalog_client gives a lane the same).
+  data_api_catalog = merge(
+    { for field, name in { client_id = "CLIENT_ID", client_secret = "CLIENT_SECRET" } : "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_${name}" => "${local.lakekeeper_parameters}/principal/${local.data_api.catalog_principal}/${field}" },
+    { for field, name in { token_uri = "CLIENT_TOKEN_URI", scope = "CLIENT_SCOPE", catalog_uri = "URI", warehouse = "WAREHOUSE" } : "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_${name}" => "${local.lakekeeper_parameters}/catalog/${field}" },
+  )
+  # The tunnel's secret by name (ECS takes a secret's name in its own Region): infra/identity-edge makes it, so this
+  # plan waits on no lookup.
+  data_api_secret_arn = "arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret"
+}
+
+resource "aws_cloudwatch_log_group" "data_api" {
+  name              = local.data_api.task.log_group
+  retention_in_days = 30
+}
+
+# The engine's master key: held by the init and the Dagster lane alone (the service gets the search-only key from the
+# init). The engine's data is rebuilt at every start, so a new version only needs the task to start again.
+resource "aws_secretsmanager_secret" "data_api_engine_key" {
+  name        = local.data_api.engine_key_secret
+  description = "Meilisearch's master key for the data API task (contract data_api.engine_key_secret)."
+}
+
+ephemeral "aws_secretsmanager_random_password" "data_api_engine_key" {
+  password_length     = 32
+  exclude_punctuation = true
+}
+
+resource "aws_secretsmanager_secret_version" "data_api_engine_key" {
+  secret_id                = aws_secretsmanager_secret.data_api_engine_key.id
+  secret_string_wo         = ephemeral.aws_secretsmanager_random_password.data_api_engine_key.random_password
+  secret_string_wo_version = 1
+}
+
+# Execution: pull, write its log, inject the engine key, the tunnel token and its catalog client. The task has no role
+# of its own: none of its containers calls AWS.
+resource "aws_iam_role" "data_api_execution" {
+  name                 = local.contract.data_api.task.execution_role
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+resource "aws_iam_role_policy_attachment" "data_api_execution" {
+  role       = aws_iam_role.data_api_execution.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+}
+
+# The client secret is decrypted through SSM by the key's policy for this role alone (infra/aws-lakekeeper
+# parameters.tf secret_readers), so no kms grant is here.
+data "aws_iam_policy_document" "data_api_execution" {
+  statement {
+    sid       = "InjectItsSecrets"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [aws_secretsmanager_secret.data_api_engine_key.arn, "${local.data_api_secret_arn}:${local.data_api.tunnel_secret}-*"]
+  }
+  statement {
+    sid       = "InjectItsCatalogClient"
+    actions   = ["ssm:GetParameters"]
+    resources = values(local.data_api_catalog)
+  }
+}
+
+resource "aws_iam_role_policy" "data_api_execution" {
+  name   = "data-api-execution"
+  role   = aws_iam_role.data_api_execution.id
+  policy = data.aws_iam_policy_document.data_api_execution.json
+}
+
+# The engine's port from the platform's tasks (the Dagster lane's runs) alone; out, cloudflared's edge port (QUIC on
+# UDP, HTTP/2 on TCP). The task is in the tasks' group too, which gives it HTTPS out and the catalog's port.
+resource "aws_security_group" "data_api" {
+  name        = local.data_api.task.security_group
+  description = "Data API task: the search engine port from the platform tasks only"
+  vpc_id      = aws_vpc.platform.id
+}
+
+resource "aws_vpc_security_group_ingress_rule" "data_api_engine" {
+  security_group_id            = aws_security_group.data_api.id
+  ip_protocol                  = "tcp"
+  from_port                    = local.data_api_service.engine_port
+  to_port                      = local.data_api_service.engine_port
+  referenced_security_group_id = aws_security_group.tasks.id
+}
+
+resource "aws_vpc_security_group_egress_rule" "tasks_to_data_api_engine" {
+  security_group_id            = aws_security_group.tasks.id
+  ip_protocol                  = "tcp"
+  from_port                    = local.data_api_service.engine_port
+  to_port                      = local.data_api_service.engine_port
+  referenced_security_group_id = aws_security_group.data_api.id
+}
+
+resource "aws_vpc_security_group_egress_rule" "data_api_tunnel" {
+  for_each          = toset(["tcp", "udp"])
+  security_group_id = aws_security_group.data_api.id
+  ip_protocol       = each.key
+  from_port         = 7844
+  to_port           = 7844
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+resource "aws_service_discovery_service" "data_api_engine" {
+  name = local.data_api.engine_host
+  dns_config {
+    namespace_id   = aws_service_discovery_private_dns_namespace.platform.id
+    routing_policy = "MULTIVALUE"
+    dns_records {
+      type = "A"
+      ttl  = 10
+    }
+  }
+  # No health_check_custom_config, as the code locations' (code-servers.tf).
+}
+
+resource "aws_ecs_task_definition" "data_api" {
+  family                   = local.data_api.task.family
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = local.data_api_service.size.cpu
+  memory                   = local.data_api_service.size.memory
+  execution_role_arn       = aws_iam_role.data_api_execution.arn
+  runtime_platform {
+    cpu_architecture        = "ARM64"
+    operating_system_family = "LINUX"
+  }
+  volume {
+    name = "serving"
+  }
+  container_definitions = jsonencode([
+    {
+      name      = "meilisearch"
+      image     = local.data_api_engine
+      essential = true
+      # Every interface: the Dagster lane's runs reach it by Cloud Map; its security group admits only them.
+      environment = [
+        { name = "MEILI_ENV", value = "production" },
+        { name = "MEILI_HTTP_ADDR", value = "0.0.0.0:${local.data_api_service.engine_port}" },
+        { name = "MEILI_DB_PATH", value = "/meili_data/data.ms" },
+        { name = "MEILI_NO_ANALYTICS", value = "true" },
+      ]
+      secrets = [{ name = "MEILI_MASTER_KEY", valueFrom = aws_secretsmanager_secret.data_api_engine_key.arn }]
+      # GET /health is the one route the master key does not guard (Meilisearch docs, Master key); the image has curl.
+      healthCheck      = { command = ["CMD", "curl", "-fsS", "${local.data_api_engine_url}/health"], interval = 10, timeout = 5, retries = 6, startPeriod = 20 }
+      logConfiguration = local.data_api_logs
+    },
+    {
+      name      = "init"
+      image     = var.dagster_image
+      essential = false
+      command   = ["foundation-outbox-publisher", "sync-search-names"]
+      environment = [
+        { name = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER", value = "iceberg_rest" },
+        { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_URL", value = local.data_api_engine_url },
+        { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_SERVING_DIR", value = local.data_api_serving },
+        { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_SIDO", value = local.data_api_service.index_sido },
+      ]
+      secrets = concat(
+        [{ name = "FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY", valueFrom = aws_secretsmanager_secret.data_api_engine_key.arn }],
+        [for name, parameter in local.data_api_catalog : { name = name, valueFrom = parameter }],
+      )
+      mountPoints      = [{ sourceVolume = "serving", containerPath = local.data_api_serving }]
+      dependsOn        = [{ containerName = "meilisearch", condition = "HEALTHY" }]
+      logConfiguration = local.data_api_logs
+    },
+    {
+      name      = "api"
+      image     = var.dagster_image
+      essential = true
+      command   = ["foundation-data-api"]
+      environment = [
+        { name = "FOUNDATION_PLATFORM_DATA_API_LISTEN", value = "127.0.0.1:${local.data_api_service.api_port}" },
+        { name = "FOUNDATION_PLATFORM_DATA_API_SEARCH_URL", value = local.data_api_engine_url },
+        { name = "FOUNDATION_PLATFORM_DATA_API_SERVING_DIR", value = local.data_api_serving },
+      ]
+      mountPoints = [{ sourceVolume = "serving", containerPath = local.data_api_serving, readOnly = true }]
+      dependsOn   = [{ containerName = "init", condition = "SUCCESS" }]
+      # The image has Python and no curl: the filter attributes, which read nothing but the contract.
+      healthCheck      = { command = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.data_api_service.api_port}/v1/queryables', timeout=4)"], interval = 15, timeout = 5, retries = 4, startPeriod = 15 }
+      logConfiguration = local.data_api_logs
+    },
+    {
+      name        = "cloudflared"
+      image       = local.identity_images.cloudflared
+      essential   = true
+      command     = ["tunnel", "--no-autoupdate", "run"]
+      environment = [{ name = "TUNNEL_METRICS", value = local.identity_tunnel_metrics }]
+      secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = local.data_api.tunnel_secret }]
+      dependsOn   = [{ containerName = "api", condition = "HEALTHY" }]
+      # Healthy only while the tunnel holds a connection to the edge, as the identity task's (identity.tf).
+      healthCheck      = { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.identity_tunnel_metrics, "ready"], interval = 15, timeout = 5, retries = 4, startPeriod = 30 }
+      logConfiguration = local.data_api_logs
+    },
+  ])
+}
+
+resource "aws_ecs_service" "data_api" {
+  name             = local.data_api_service.name
+  cluster          = aws_ecs_cluster.platform.id
+  task_definition  = aws_ecs_task_definition.data_api.arn
+  desired_count    = local.data_api_service.desired_count
+  launch_type      = "FARGATE"
+  platform_version = "LATEST"
+  propagate_tags   = "SERVICE"
+  # One task, and a new one replaces it: the engine and the copy are rebuilt at start, so two never need to overlap.
+  deployment_minimum_healthy_percent = 0
+  deployment_maximum_percent         = 100
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+  # The NAT's zone, as the one-off tasks (network.egress): no traffic crosses zones.
+  network_configuration {
+    subnets          = local.egress_subnets
+    security_groups  = [aws_security_group.tasks.id, aws_security_group.data_api.id]
+    assign_public_ip = false
+  }
+  service_registries {
+    registry_arn = aws_service_discovery_service.data_api_engine.arn
+  }
+  wait_for_steady_state = true
+  depends_on            = [aws_iam_role_policy.data_api_execution, aws_secretsmanager_secret_version.data_api_engine_key]
+}

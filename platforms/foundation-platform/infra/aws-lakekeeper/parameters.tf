@@ -34,6 +34,8 @@ locals {
     { operator = { role = "/${aws_iam_role.reconciler_execution.name}", principals = [local.operator] } },
     # The platform's readers (identity.tf), each its own client alone; the roles are the platform stack's, named here.
     { for name, role in local.readers : "reader-${name}" => { role = "/${role}", principals = [name] } },
+    # The services (identity.tf): the execution role that injects the client into the task, its own alone.
+    { for name in keys(local.services) : "service-${name}" => { role = "/${local.service_execution_roles[name]}", principals = [name] } },
   )
   via_ssm = "ssm.${local.region}.amazonaws.com"
 }
