@@ -87,6 +87,9 @@ LANE_COMMANDS = {
     "run-gold-versions": {},
     # A by-PNU bake reads its Gold through the catalog and writes serving objects (root ADR-0635, B5): no database work.
     "run-by-pnu-bake": {},
+    # The search name index sync reads gold.search_name through the catalog and writes Meilisearch (ADR-0657 §2): no
+    # database work.
+    "sync-search-names": {},
     # The industrial-complex profile export reads its Gold through the catalog and writes serving objects (W129).
     "export-industrial-complex-gold-profiles": {},
     # A tile step (root ADR-0618 §2, W135): a prefix's bake and the merge read the active release, the release writes
