@@ -62,10 +62,10 @@ impl FilterPredicate {
     }
 
     /// Binds the parameters, after whatever `query` already bound.
-    pub(super) fn bind<'q>(
+    pub(super) fn bind(
         self,
-        query: Query<'q, Postgres, PgArguments>,
-    ) -> Query<'q, Postgres, PgArguments> {
+        query: Query<'_, Postgres, PgArguments>,
+    ) -> Query<'_, Postgres, PgArguments> {
         self.binds
             .into_iter()
             .fold(query, |query, bind| match bind {

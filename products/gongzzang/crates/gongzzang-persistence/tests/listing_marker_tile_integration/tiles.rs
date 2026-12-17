@@ -64,7 +64,7 @@ async fn listing_marker_tile_applies_normalized_filter_spec() {
             14,
             SYNTHETIC_Z14_X,
             SYNTHETIC_Z14_Y,
-            (warehouse_only),
+            warehouse_only,
         ))
         .await
         .unwrap();

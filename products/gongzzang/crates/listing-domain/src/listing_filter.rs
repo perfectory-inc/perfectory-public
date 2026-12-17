@@ -286,7 +286,7 @@ impl FilterValue {
         clippy::cast_precision_loss,
         reason = "range bounds are compared as numbers"
     )]
-    fn as_f64(&self) -> Option<f64> {
+    const fn as_f64(&self) -> Option<f64> {
         match self {
             Self::Number(value) => Some(*value),
             Self::Integer(value) => Some(*value as f64),
