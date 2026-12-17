@@ -86,10 +86,6 @@ fn a_lane_with_a_host_is_its_hosts_block_with_the_kind_in_its_paths() -> anyhow:
             ("/request_path/capabilities", "capabilities"),
             ("/object_key/manifest_object", "manifest_object"),
             ("/section_packs/root", "pack_root"),
-            (
-                "/section_packs/scheduled_bake/capability",
-                "scheduled_bake_capability",
-            ),
         ] {
             assert_eq!(lane.pointer(pointer), Some(&vector[expected]), "{pointer}");
         }

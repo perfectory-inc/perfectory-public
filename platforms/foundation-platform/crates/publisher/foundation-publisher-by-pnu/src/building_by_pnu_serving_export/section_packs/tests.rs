@@ -53,8 +53,8 @@ struct Lane {
     store: ByPnuServingStore,
     gateway: MockServer,
     work: PathBuf,
-    /// The installed release's job list the first pack publish reads.
-    jobs: PathBuf,
+    /// The installed release whose job list and AWS contract the first pack publish reads.
+    release: PathBuf,
 }
 
 impl Drop for Lane {
@@ -120,20 +120,31 @@ fn changed_row() -> anyhow::Result<JsonMap<String, JsonValue>> {
     Ok(row)
 }
 
-/// A job list whose scheduled bake declares (or not) that it bakes pack patches.
-fn write_jobs(path: &Path, declares: bool) -> anyhow::Result<()> {
-    let wanted = &LANE.section_packs()?.scheduled_bake;
-    let capabilities: Vec<&str> = if declares {
-        vec![wanted.capability.as_str()]
-    } else {
-        Vec::new()
-    };
-    std::fs::write(
-        path,
-        serde_json::to_vec(&json!({
-            "jobs": [{"id": wanted.job, "capabilities": capabilities}],
-        }))?,
-    )?;
+/// An installed release whose AWS lane bakes `lane` by its inputs, paused (or not).
+pub(super) fn write_installed_release(
+    root: &Path,
+    lane: ByPnuLane,
+    paused: bool,
+) -> anyhow::Result<()> {
+    let job = "by_pnu_synthetic_bake";
+    for (file, document) in [
+        (
+            "config/aws-platform.contract.json",
+            json!({"collect": {"lanes": {job: {
+                "command": "run-by-pnu-bake",
+                "environment": {"LANE": lane.name()},
+                "paused": paused,
+            }}}}),
+        ),
+        (
+            "orchestration/jobs.v1.json",
+            json!({"aws_jobs": [{"id": job, "started_by": "inputs"}]}),
+        ),
+    ] {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().context("a file under the release")?)?;
+        std::fs::write(path, serde_json::to_vec(&document)?)?;
+    }
     Ok(())
 }
 
@@ -223,14 +234,14 @@ impl Lane {
             .await?;
         let gateway = MockServer::start().await;
         serve_capabilities(&gateway, &[1, 2, 3]).await;
-        let jobs = work.join("jobs.v1.json");
-        write_jobs(&jobs, true)?;
+        let release = work.join("release");
+        write_installed_release(&release, LANE, false)?;
         Ok(Self {
             root,
             store,
             gateway,
             work,
-            jobs,
+            release,
         })
     }
 
@@ -441,7 +452,7 @@ impl Lane {
             summary_dir: summaries,
             expected_gold_snapshot: snapshot.to_owned(),
             gold_record_count: Some(gold_rows),
-            installed_jobs: self.jobs.clone(),
+            installed_release: self.release.clone(),
             equality_evidence: evidence.as_ref().map(|(equality, _)| equality.clone()),
             latency_evidence: evidence.map(|(_, latency)| latency),
             change_set,
@@ -628,8 +639,8 @@ async fn the_building_lane_cuts_over_to_packs_and_patches_them() -> anyhow::Resu
         .await
         .is_err());
     let fast = lane.latency(&equality, gate::PRODUCTION_ENVIRONMENT, 10.0)?;
-    // The installed scheduled bake still bakes objects only (runbook 7절).
-    write_jobs(&lane.jobs, false)?;
+    // The installed release's bake of this lane is paused (runbook 7절).
+    write_installed_release(&lane.release, LANE, true)?;
     let refused = lane
         .publish(
             summaries.clone(),
@@ -639,12 +650,9 @@ async fn the_building_lane_cuts_over_to_packs_and_patches_them() -> anyhow::Resu
         )
         .await
         .err()
-        .context("a first pack publish over an object-only scheduled bake was accepted")?;
-    assert!(
-        format!("{refused:#}").contains("does not declare"),
-        "{refused:#}"
-    );
-    write_jobs(&lane.jobs, true)?;
+        .context("a first pack publish over a paused bake was accepted")?;
+    assert!(format!("{refused:#}").contains("is paused"), "{refused:#}");
+    write_installed_release(&lane.release, LANE, false)?;
     serve_capabilities(&lane.gateway, &[1, 2]).await;
     assert!(lane
         .publish(

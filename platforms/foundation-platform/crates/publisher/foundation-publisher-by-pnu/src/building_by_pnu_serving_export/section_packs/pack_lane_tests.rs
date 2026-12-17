@@ -326,21 +326,15 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
         })))
         .mount(&gateway)
         .await;
-    let jobs = dirs.work.join("jobs.v1.json");
-    let wanted = &lane.section_packs()?.scheduled_bake;
-    std::fs::write(
-        &jobs,
-        serde_json::to_vec(
-            &json!({"jobs": [{"id": wanted.job, "capabilities": [wanted.capability]}]}),
-        )?,
-    )?;
+    let release = dirs.work.join("release");
+    super::tests::write_installed_release(&release, lane, false)?;
     let publish_config = |latency: PathBuf| PublishConfig {
         lane,
         output: output.clone(),
         summary_dir: Some(summaries.clone()),
         expected_gold_snapshot: SNAPSHOT.to_owned(),
         gold_record_count: Some(3),
-        installed_jobs: jobs.clone(),
+        installed_release: release.clone(),
         equality_evidence: Some(equality_config.evidence_path.clone()),
         latency_evidence: Some(latency),
         change_set: None,

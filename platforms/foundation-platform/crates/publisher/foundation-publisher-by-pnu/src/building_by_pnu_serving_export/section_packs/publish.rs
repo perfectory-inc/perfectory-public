@@ -46,9 +46,8 @@ use foundation_shared_kernel::settings;
 
 /// Packs re-read per section before a publish.
 const SAMPLES_PER_SECTION: usize = 16;
-/// Where the host keeps the installed release's job list (`orchestration/dags/job_specs.py`
-/// `RELEASE_PREFIX`).
-const INSTALLED_JOBS: &str = "/opt/foundation-platform/current/orchestration/jobs.v1.json";
+/// The installed release the AWS run task carries (`orchestration/dagster/Dockerfile.aws`).
+const INSTALLED_RELEASE: &str = "/opt/foundation-platform/current";
 
 #[derive(Clone, Debug)]
 pub struct PublishConfig {
@@ -59,8 +58,9 @@ pub struct PublishConfig {
     pub expected_gold_snapshot: String,
     /// The Gold snapshot's row count as the catalog records it (cross-checked against a stated one).
     pub gold_record_count: Option<u64>,
-    /// The installed release's `orchestration/jobs.v1.json`, read by the first pack publish.
-    pub installed_jobs: PathBuf,
+    /// The installed release's platform tree, whose job list and AWS contract the first pack
+    /// publish reads.
+    pub installed_release: PathBuf,
     pub equality_evidence: Option<PathBuf>,
     pub latency_evidence: Option<PathBuf>,
     pub change_set: Option<ChangeSetPaths>,
@@ -104,8 +104,8 @@ impl PublishConfig {
             summary_dir: env("PACK_SUMMARY_DIR")?.map(PathBuf::from),
             expected_gold_snapshot: required("EXPECTED_GOLD_ICEBERG_SNAPSHOT_ID")?,
             gold_record_count: None,
-            installed_jobs: PathBuf::from(
-                env("INSTALLED_JOBS_PATH")?.unwrap_or_else(|| INSTALLED_JOBS.to_owned()),
+            installed_release: PathBuf::from(
+                env("INSTALLED_RELEASE_PATH")?.unwrap_or_else(|| INSTALLED_RELEASE.to_owned()),
             ),
             equality_evidence: env("PACK_EQUALITY_EVIDENCE_PATH")?.map(PathBuf::from),
             latency_evidence: env("PACK_LATENCY_EVIDENCE_PATH")?.map(PathBuf::from),
@@ -504,7 +504,7 @@ async fn base(
                 by_section.values().all(|(g, _)| *g == generation),
                 "the first pack publish is one generation of every section"
             );
-            require_scheduled_pack_bake(config.lane, &config.installed_jobs)?;
+            require_scheduled_pack_bake(config.lane, &config.installed_release)?;
             let cutover = cutover_gate(config, generation, snapshot, expected)?;
             let mut state = SectionPacksState {
                 schema_version: policy.manifest_section_packs_schema_version,
@@ -713,48 +713,54 @@ pub(super) async fn write_parts_indexes(
     Ok(named)
 }
 
-/// The first pack publish only over an installed scheduled bake that patches packs (runbook 7절):
-/// the job list of the installed release must declare the contract's capability on the contract's
-/// job. Otherwise the object bake would go on publishing objects and the packs, which the lane
-/// then serves, would stop taking daily changes.
+/// The first pack publish only over a lane whose bake runs by itself (runbook 7절): in the installed
+/// release, the AWS lane that bakes this one (`run-by-pnu-bake` with its `LANE`) is not paused and
+/// its job is started by its inputs or its schedule, read where SSOT item 5 says them once (the
+/// job's `started_by`, the lane's `paused`). Otherwise the packs the lane then serves would stop
+/// taking daily changes.
 ///
 /// # Errors
-/// Refuses an unreadable job list, a missing job and a job that does not declare the capability.
-pub fn require_scheduled_pack_bake(lane: ByPnuLane, jobs_path: &Path) -> anyhow::Result<()> {
-    let wanted = &lane.section_packs()?.scheduled_bake;
-    let jobs: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(jobs_path).with_context(|| {
-            format!(
-                "failed to read the installed job list {}",
-                jobs_path.display()
-            )
-        })?)
-        .with_context(|| format!("{} is not JSON", jobs_path.display()))?;
-    let job = jobs
-        .get("jobs")
-        .and_then(serde_json::Value::as_array)
-        .and_then(|jobs| {
-            jobs.iter().find(|job| {
-                job.get("id").and_then(serde_json::Value::as_str) == Some(wanted.job.as_str())
+/// Refuses an unreadable release, a lane no AWS lane bakes, a paused bake and a bake no inputs or
+/// schedule start.
+pub fn require_scheduled_pack_bake(lane: ByPnuLane, release: &Path) -> anyhow::Result<()> {
+    let read = |file: &str| -> anyhow::Result<serde_json::Value> {
+        let path = release.join(file);
+        let bytes =
+            std::fs::read(&path).with_context(|| format!("failed to read {}", path.display()))?;
+        serde_json::from_slice(&bytes).with_context(|| format!("{} is not JSON", path.display()))
+    };
+    let contract = read("config/aws-platform.contract.json")?;
+    let jobs = read("orchestration/jobs.v1.json")?;
+    let (job, bake) = contract
+        .pointer("/collect/lanes")
+        .and_then(serde_json::Value::as_object)
+        .and_then(|lanes| {
+            lanes.iter().find(|(_, bake)| {
+                bake["command"] == "run-by-pnu-bake" && bake["environment"]["LANE"] == lane.name()
             })
         })
-        .with_context(|| format!("{} lists no job {}", jobs_path.display(), wanted.job))?;
-    let declares = job
-        .get("capabilities")
-        .and_then(serde_json::Value::as_array)
-        .is_some_and(|capabilities| {
-            capabilities
-                .iter()
-                .any(|capability| capability.as_str() == Some(wanted.capability.as_str()))
-        });
+        .with_context(|| format!("no AWS lane of {} bakes {}", release.display(), lane.name()))?;
     ensure!(
-        declares,
-        "the installed scheduled bake {} ({}) does not declare {}: it still bakes objects, and \
-         packs published now would stop taking daily changes. Install a release whose bake \
-         patches packs before the first pack publish (runbook 7절)",
-        wanted.job,
-        jobs_path.display(),
-        wanted.capability
+        bake["paused"] != true,
+        "the bake {job} of {} is paused ({}): packs published now would stop taking daily changes",
+        lane.name(),
+        bake["paused_reason"]
+    );
+    let started_by = jobs["aws_jobs"]
+        .as_array()
+        .and_then(|jobs| jobs.iter().find(|entry| entry["id"] == job.as_str()))
+        .and_then(|entry| entry["started_by"].as_str())
+        .with_context(|| {
+            format!(
+                "the job list of {} declares no job {job}",
+                release.display()
+            )
+        })?;
+    ensure!(
+        matches!(started_by, "inputs" | "schedule"),
+        "the bake {job} of {} is started by {started_by}, not by its inputs or a schedule: packs \
+         published now would stop taking daily changes",
+        lane.name()
     );
     Ok(())
 }

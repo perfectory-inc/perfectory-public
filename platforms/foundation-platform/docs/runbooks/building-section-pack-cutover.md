@@ -50,7 +50,7 @@ last_reviewed: 2026-10-05
 | `…_TARGET_PATCH`, `…_PNU_ALLOWLIST_PATH`, `…_DELETE_LIST_PATH` | 굽기(패치) | 변경 집합 |
 | `…_PACK_SUMMARY_DIR`, `…_EXPECTED_GOLD_ICEBERG_SNAPSHOT_ID` | 관문 (가)·발행 | 굽기 요약 모음(반영만 하는 발행에는 없음), 스냅숏 |
 | `…_PACK_EXPECTED_DOCUMENT_COUNT` | 관문 (가)·발행 | 선택. 적으면 카탈로그가 기록한 Gold 행 수와 같아야 한다. 기준은 언제나 카탈로그다 |
-| `…_INSTALLED_JOBS_PATH` | 첫 발행 | 설치된 릴리스의 `orchestration/jobs.v1.json`. 없으면 `/opt/foundation-platform/current/` 의 것 |
+| `…_INSTALLED_RELEASE_PATH` | 첫 발행 | 설치된 릴리스의 플랫폼 트리. 그 `orchestration/jobs.v1.json` 의 `started_by` 와 `config/aws-platform.contract.json` 의 굽기 레인 `paused` 를 읽는다(SSOT 5). 없으면 `/opt/foundation-platform/current` |
 | `…_PACK_EQUALITY_EVIDENCE_PATH`, `…_PACK_LATENCY_EVIDENCE_PATH` | 관문·첫 발행 | 증거 파일. 관문 (나)는 (가)의 증거에서 표본을 읽는다 |
 | `…_PACK_PREVIEW_BASE_URL`, `…_PACK_LIVE_BASE_URL` | 관문 (나) | 미리보기, 비교할 객체 경로(기본은 미리보기 자신의 객체 경로 — 계약 `cutover_gate.comparison_reason`) |
 | `…_PACK_PROBE_CONCURRENCY` | 관문 (나) | 선택. 동시에 읽는 PNU 수. 없으면 계약의 `probe_concurrency` |
@@ -248,8 +248,8 @@ sudo systemd-run --wait --collect --pipe -p User=foundation-platform \
 - 항목마다 목록 = 요약의 묶음, 문서 수 = Gold 행 수(카탈로그가 기록한 수), 표본 묶음의 sha256·머리가 요약과 같음.
 - 세대가 그 항목에 묶음이 있는 모든 세대 중 가장 큼.
 - 게이트웨이가 `section_packs` 를 읽는다고 답함.
-- 설치된 릴리스의 예약 굽기 잡(`by_pnu_serving_bake`)이 계약의 능력(`building_section_pack_patches`)을
-  선언함(7절). 선언하지 않으면 그 릴리스의 예약 굽기는 계속 객체를 굽고, 묶음은 매일 변경을 받지 못한다.
+- 설치된 릴리스에서 이 레인을 굽는 AWS 레인(`run-by-pnu-bake`, `LANE`)이 멈춰 있지 않고(`paused`), 그 잡을 입력이나
+  예약이 시작함(`started_by`, SSOT 5). 아니면 묶음은 매일 변경을 받지 못한다.
 - 두 증거가 이 세대·이 Gold 스냅숏·말한 Gold 행 수의 것이고 통과(수치로 다시 판정), 두 증거의 표본 sha256 이 같음.
 
 발행은 v2 필드를 그대로 두고 `section_packs` 만 더한다. 이전 manifest 는 이력에 남는다.
@@ -308,8 +308,8 @@ sudo systemctl enable --now foundation-by-pnu-serving-monitor@building.timer
 - 묶음 실행의 작업 파일은 `runs/<스냅숏>-packs-…/` 와 `in-progress-packs.json` 이다. 굽기 요약은 실행 디렉터리의
   `summaries/` 에 따로 둔다(발행이 그 디렉터리의 `*.json` 을 모두 읽는다).
 - 패치 대상에 다른 스냅숏의 묶음이 이미 있으면 굽기가 첫 쓰기 전에 거부하고, 다음 실행은 그 위 번호에서 시작한다.
-- 잡 항목은 이것을 `capabilities: ["building_section_pack_patches"]` 로 선언한다. 5절의 첫 발행은 설치된
-  릴리스의 잡이 이것을 선언하지 않으면 거부한다. 그래서 **5절의 전환은 이 능력이 있는 릴리스를 설치한 뒤에만 된다.**
+- AWS 굽기(`run-by-pnu-bake`)는 언제나 묶음을 굽는다. 5절의 첫 발행은 그 레인이 멈춰 있거나 스스로 돌지 않으면
+  거부한다.
 - 객체 발행(전량·패치·반영)은 `section_packs` 블록을 그대로 옮기고, 바꾸거나 떼면 거부된다. 블록을 떼는 것은
   되돌리기(6절)뿐이다.
 

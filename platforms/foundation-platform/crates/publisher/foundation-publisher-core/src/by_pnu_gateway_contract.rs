@@ -251,10 +251,6 @@ pub fn kind_lane_gold_table(
     }
 }
 
-/// The job capability every kind lane's scheduled bake shares: the bake reads the lanes from the
-/// contract, so one capability covers every line added to it.
-pub const KIND_LANE_BAKE_CAPABILITY: &str = "by_pnu_kind_section_pack_patches";
-
 /// A lane entry as the pack-only machinery reads it. An entry without a `host` is written whole
 /// (root ADR-0190). An entry with one (a kind line, root ADR-0193 §4) is its host's gateway block
 /// with `{kind}/` inserted before the `by-pnu` segment of its request path and object keys and
@@ -375,9 +371,6 @@ pub fn resolve_lane_entry(
         packs.insert("sections".to_owned(), json!(["documents"]));
         packs.insert("anchor_section".to_owned(), json!("documents"));
         packs.remove("sections_reason");
-        if let Some(Value::Object(bake)) = packs.get_mut("scheduled_bake") {
-            bake.insert("capability".to_owned(), json!(KIND_LANE_BAKE_CAPABILITY));
-        }
     }
     for (field, value) in fields {
         if !["host", "kind", "section", "columns"].contains(&field.as_str()) {
@@ -732,9 +725,6 @@ pub struct LaneSectionPacks {
     pub canary: Option<CanaryPolicy>,
     /// The scheduled check of the live hostname after the cut-over.
     pub monitor: Option<MonitorPolicy>,
-    /// The scheduled job that keeps the packs current, and the capability its job entry must
-    /// declare before the first pack publish (root ADR-0147, runbook 7절).
-    pub scheduled_bake: ScheduledPackBake,
 }
 
 /// The parcel lane's index section: each served PNU's `{place_id, place_unit}` (root ADR-0646 §6.2).
@@ -784,13 +774,6 @@ pub struct PreviewWorker {
     /// Its hostname: a pack-only lane's probe reads its baseline lane's preview there.
     #[serde(default)]
     pub public_hostname: Option<String>,
-}
-
-/// The job (`orchestration/jobs.v1.json`) that bakes a lane's daily changes as pack patches.
-#[derive(Debug, Deserialize)]
-pub struct ScheduledPackBake {
-    pub job: String,
-    pub capability: String,
 }
 
 /// The pack format and the cut-over gate shared by every lane (root ADR-0147 §2, §6).
@@ -1262,8 +1245,6 @@ fn check_section_packs(contract: &R2ConnectionContract) -> Result<(), String> {
                 .iter()
                 .any(|index| index != PLACES_SECTION || !seen.contains(index.as_str()))
             || lane.root.ends_with('/')
-            || lane.scheduled_bake.job.is_empty()
-            || lane.scheduled_bake.capability.is_empty()
         {
             return Err(format!(
                 "section_packs under {} must name distinct lowercase sections including its anchor",
