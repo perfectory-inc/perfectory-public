@@ -79,6 +79,7 @@ fn each_part_builds_the_documents_one_build_of_everything_makes() -> anyhow::Res
     connection.execute_batch(&format!(
         "CREATE TABLE {CODE_CHANGES} AS SELECT * FROM code_changes; \
          CREATE TABLE {CODE_NAMES} AS SELECT * FROM code_names; \
+         CREATE TABLE {CODE_CURRENT} AS SELECT * FROM code_current_read; \
          CREATE TABLE {DEALS_READ} AS SELECT * FROM deals_raw; \
          CREATE TABLE {LINEAGE_READ} AS SELECT * FROM lineage; \
          CREATE TABLE served AS SELECT pnu FROM parcels; \

@@ -66,6 +66,8 @@ fn setup(connection: &Connection) -> anyhow::Result<()> {
          INSERT INTO silver_parcel_boundary VALUES ('{PNU}', NULL, '{EDITION}', NULL); \
          CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
            new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
+         CREATE OR REPLACE TABLE silver_legal_dong_code_current (code VARCHAR, level VARCHAR, \
+           current_code VARCHAR, status VARCHAR, hops INTEGER, last_hop_effective VARCHAR); \
          CREATE OR REPLACE TABLE silver_parcel_lineage (predecessor_pnu VARCHAR, successor_pnu VARCHAR, \
            relation VARCHAR, grade VARCHAR, evidence_kind VARCHAR, evidence_ref VARCHAR, \
            from_snapshot_id VARCHAR, to_snapshot_id VARCHAR, rules_version VARCHAR, \

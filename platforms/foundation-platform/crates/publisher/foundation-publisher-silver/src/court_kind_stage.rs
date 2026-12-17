@@ -652,6 +652,7 @@ impl KindVersionsStage for CourtAuctionKind {
             ITEM_SOURCE.as_str(),
             SALE_RESULT_SOURCE.as_str(),
             CODE_CHANGE_SOURCE.as_str(),
+            placement::CODE_CURRENT_SOURCE.as_str(),
             PHOTO_SOURCE.as_str(),
             CODE_SOURCE.as_str(),
         ];
@@ -727,7 +728,10 @@ impl KindVersionsStage for CourtAuctionKind {
              UNION ALL BY NAME \
                SELECT *, 'sale' AS _kind, CAST(NULL AS VARCHAR) AS source_code_pnu_raw FROM sale_rows;"
         ))?;
-        placement::crosswalk(connection)?;
+        placement::crosswalk(
+            connection,
+            &source.of(placement::CODE_CURRENT_SOURCE.as_str())?,
+        )?;
         placement::locate(connection, "auction_rows", "pnu", "source_code_pnu_raw")?;
         let at = Instant::now();
         connection.execute_batch(&format!(

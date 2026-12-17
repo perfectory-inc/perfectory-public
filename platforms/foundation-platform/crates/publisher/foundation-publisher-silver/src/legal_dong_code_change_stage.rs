@@ -28,8 +28,9 @@ pub const CODE_CURRENT_SQL: &str = include_str!("legal_dong_code_change_stage/co
 ///
 /// # Errors
 /// `today` is not a `YYYYMMDD` day.
+#[cfg(test)]
 #[allow(clippy::literal_string_with_formatting_args)] // `{pairs}` and `{today}` are the SQL's placeholders.
-pub fn code_current_sql(pairs: &str, today: &str) -> anyhow::Result<String> {
+pub(crate) fn code_current_sql(pairs: &str, today: &str) -> anyhow::Result<String> {
     anyhow::ensure!(
         today.len() == 8 && today.bytes().all(|byte| byte.is_ascii_digit()),
         "{today:?} is not a YYYYMMDD day"
@@ -39,12 +40,26 @@ pub fn code_current_sql(pairs: &str, today: &str) -> anyhow::Result<String> {
         .replace("{today}", today))
 }
 
-/// A day after every recorded one: as of it, every pair in force is applied.
-///
-/// What the readers that still run [`CODE_CURRENT_SQL`] themselves resolve as of (`place_identity_stage`'s
-/// crosswalk), the rule they applied before it; they read `silver.legal_dong_code_current`, resolved as of
-/// the run's day, once its current-rows build lands (SSOT item 1).
-pub const EVERY_RECORDED_DAY: &str = "99991231";
+/// A day after every recorded one: the fixtures resolve as of it, so every synthetic pair applies.
+#[cfg(test)]
+pub(crate) const EVERY_RECORDED_DAY: &str = "99991231";
+
+/// The fixtures' `silver.legal_dong_code_current`: the pairs in force of `changes` resolved as of
+/// [`EVERY_RECORDED_DAY`], left as the table `into`.
+#[cfg(test)]
+pub(crate) fn fixture_code_current(
+    connection: &duckdb::Connection,
+    changes: &str,
+    into: &str,
+) -> anyhow::Result<()> {
+    connection.execute_batch(&format!(
+        "{}\n{}\n{}\nCREATE OR REPLACE TABLE {into} AS SELECT * FROM code_current;",
+        crate::duckdb_parquet_stage::PYTHON_VALUES_SQL,
+        pair_rows_sql(changes, "fixture_pair_rows"),
+        code_current_sql("fixture_pair_rows", EVERY_RECORDED_DAY)?
+    ))?;
+    Ok(())
+}
 
 /// The name the current-rows Component's contract gives this compute (`compute: legal_dong_code_current`).
 pub const CODE_CURRENT_COMPUTE: &str = "legal_dong_code_current";

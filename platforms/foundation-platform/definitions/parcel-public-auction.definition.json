@@ -56,6 +56,7 @@
         "silver-parcel-lineage-to-gold-parcel-public-auction",
         "silver-parcel-lineage-run-to-gold-parcel-public-auction",
         "silver-legal-dong-code-change-to-gold-parcel-public-auction",
+        "silver-legal-dong-code-current-to-gold-parcel-public-auction",
         "gold-place-id-bridge-to-gold-parcel-public-auction"
       ],
       "enabled": false,
@@ -278,6 +279,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_kind_stage.rs"
       ],
       "description": "위치 PNU 의 코드를 현재 코드로, 서빙판이 옛 코드를 쥔 필지는 옛 형태로 찾는다(루트 ADR-0329 §3, ADR-0482 §1)."
+    },
+    {
+      "from": "silver-legal-dong-code-current",
+      "to": "gold-parcel-public-auction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_kind_stage.rs"
+      ],
+      "description": "옛 법정동 코드를 오늘 시행 중인 코드에 잇는 해석(SSOT 항목 1)을 이 표에서 핀으로 읽는다: 레인이 변경 표의 짝을 스스로 풀지 않는다(변경 표는 주소의 옛 이름 읽기에만 쓴다). 둘 이상으로 갈라지거나 도는 코드는 넘기지 않는다."
     },
     {
       "from": "gold-place-id-bridge",

@@ -43,6 +43,8 @@ fn staged_items(
     stage.connection().execute_batch(&format!(
         "CREATE TABLE code_changes (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, level VARCHAR, \
            effective_date VARCHAR, source VARCHAR); \
+         CREATE TABLE code_current_read (code VARCHAR, level VARCHAR, current_code VARCHAR, status VARCHAR, \
+           hops INTEGER, last_hop_effective VARCHAR); \
          CREATE TABLE code_names AS SELECT * FROM (VALUES ('9900000000', '합성도', '존재'), \
            ('9999900000', '{SIGUNGU_NAME}', '존재'), ('{DONG}', '{DONG_NAME}', '존재')) AS t(region_cd, full_name, status);"
     ))?;

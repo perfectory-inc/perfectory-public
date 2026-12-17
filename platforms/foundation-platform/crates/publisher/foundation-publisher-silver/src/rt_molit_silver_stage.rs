@@ -28,7 +28,9 @@ use serde_json::{json, Value};
 use crate::duckdb_parquet_stage::{table_at, DuckDbParquetStage};
 
 mod api_pages;
-use crate::place_identity_stage::{CODE_CHANGE_TABLE, DONG_NAME_TABLE, PARCEL_TABLE};
+use crate::place_identity_stage::{
+    CODE_CHANGE_TABLE, CODE_CURRENT_TABLE, DONG_NAME_TABLE, PARCEL_TABLE,
+};
 use crate::real_transaction_placement_stage as placement;
 use crate::silver_changes;
 pub use api_pages::{ApiFieldMap, API_SOURCE_PREFIX};
@@ -355,6 +357,8 @@ const ADDED_COLUMNS: [&str; 6] = [
 pub struct Pins {
     /// `silver.legal_dong_code_change`.
     pub code_changes: i64,
+    /// `silver.legal_dong_code_current`.
+    pub code_current: i64,
     /// `silver.legal_dong_code`.
     pub dong_names: i64,
     /// `silver.parcel_boundary`.
@@ -363,8 +367,8 @@ pub struct Pins {
     pub served_snapshot_id: String,
 }
 
-/// Reads the code changes and the newest 법정동 snapshot at `pins`, and builds the tables the
-/// placement reads: `crosswalk`, `ambiguous`, `served_forms` and `address_codes`.
+/// Reads the code changes, their resolution and the newest 법정동 snapshot at `pins`, and builds
+/// the tables the placement reads: `crosswalk`, `ambiguous`, `served_forms` and `address_codes`.
 ///
 /// # Errors
 /// Returns a `DuckDB` failure.
@@ -376,7 +380,8 @@ pub fn load_reference(stage: &DuckDbParquetStage, pins: &Pins) -> anyhow::Result
                SELECT kind, old_code, new_code, level, effective_date, source FROM {changes};
              CREATE OR REPLACE TABLE code_names AS
                SELECT region_cd, full_name, status FROM {names}
-               WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names});",
+               WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names});
+             CREATE OR REPLACE TABLE code_current_read AS SELECT * FROM {current};",
             changes = table_at(
                 CODE_CHANGE_TABLE.as_str(),
                 lakehouse_infrastructure::SnapshotPin::head(pins.code_changes)
@@ -385,19 +390,27 @@ pub fn load_reference(stage: &DuckDbParquetStage, pins: &Pins) -> anyhow::Result
                 DONG_NAME_TABLE.as_str(),
                 lakehouse_infrastructure::SnapshotPin::head(pins.dong_names)
             )?,
+            current = table_at(
+                CODE_CURRENT_TABLE.as_str(),
+                lakehouse_infrastructure::SnapshotPin::head(pins.code_current)
+            )?,
         ))
         .context("DuckDB failed to read the 법정동 code tables")?;
     reference_from_loaded(stage)
 }
 
-/// [`load_reference`] over `code_changes` and `code_names` already on the stage.
+/// [`load_reference`] over `code_changes`, `code_names` and `code_current_read` already on the stage.
 ///
 /// # Errors
 /// Returns a `DuckDB` failure.
 pub fn reference_from_loaded(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
     let connection = stage.connection();
-    let (remap, ambiguous) =
-        placement::crosswalk_tables_from(connection, "code_changes", "code_names")?;
+    let (remap, ambiguous) = placement::crosswalk_tables_from(
+        connection,
+        "code_changes",
+        "code_names",
+        "code_current_read",
+    )?;
     placement::address_code_table_from(connection, "code_names", &remap, &ambiguous)?;
     Ok(())
 }

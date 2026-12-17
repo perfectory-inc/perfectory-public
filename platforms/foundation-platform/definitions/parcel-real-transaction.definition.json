@@ -52,6 +52,7 @@
         "silver-parcel-lineage-to-gold-parcel-real-transaction",
         "silver-parcel-lineage-run-to-gold-parcel-real-transaction",
         "silver-legal-dong-code-change-to-gold-parcel-real-transaction",
+        "silver-legal-dong-code-current-to-gold-parcel-real-transaction",
         "silver-legal-dong-code-to-gold-parcel-real-transaction",
         "gold-place-id-bridge-to-gold-parcel-real-transaction"
       ],
@@ -265,6 +266,17 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "description": "an address's code carried to the current one (the crosswalk), and 시군구 a pair links built together"
+    },
+    {
+      "from": "silver-legal-dong-code-current",
+      "to": "gold-parcel-real-transaction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "description": "옛 법정동 코드를 오늘 시행 중인 코드에 잇는 해석(SSOT 항목 1)을 이 표에서 핀으로 읽는다: 레인이 변경 표의 짝을 스스로 풀지 않는다(변경 표는 주소의 옛 이름 읽기에만 쓴다). 둘 이상으로 갈라지거나 도는 코드는 넘기지 않는다."
     },
     {
       "from": "silver-legal-dong-code",

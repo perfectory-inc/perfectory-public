@@ -629,6 +629,7 @@ impl KindVersionsStage for PublicAuctionKind {
             PARCEL_SOURCE.as_str(),
             ITEM_SOURCE.as_str(),
             CODE_CHANGE_SOURCE.as_str(),
+            placement::CODE_CURRENT_SOURCE.as_str(),
             DETAIL_SOURCE.as_str(),
             BID_INFO_SOURCE.as_str(),
             RESULT_SOURCE.as_str(),
@@ -691,7 +692,10 @@ impl KindVersionsStage for PublicAuctionKind {
             "CREATE OR REPLACE TEMP TABLE open_rounds AS SELECT * FROM item_versions_current \
              WHERE bid_ends_at IS NOT NULL AND epoch_us(bid_ends_at) > (SELECT instant_us FROM as_of);",
         )?;
-        placement::crosswalk(connection)?;
+        placement::crosswalk(
+            connection,
+            &source.of(placement::CODE_CURRENT_SOURCE.as_str())?,
+        )?;
         placement::locate(connection, "open_rounds", "pnu", "ltno_pnu_raw")?;
         let at = Instant::now();
         connection.execute_batch(&format!(

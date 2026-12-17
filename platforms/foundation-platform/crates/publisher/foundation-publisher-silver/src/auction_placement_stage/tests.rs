@@ -6,6 +6,7 @@
 use duckdb::Connection;
 
 use super::*;
+use crate::legal_dong_code_change_stage::fixture_code_current;
 
 const OWN: &str = "9999910100100010000";
 const SUCCESSOR: &str = "9999910100100020000";
@@ -54,7 +55,8 @@ fn placed(connection: &Connection) -> anyhow::Result<Vec<(String, String, Option
 }
 
 fn run(connection: &Connection) -> anyhow::Result<Placed> {
-    crosswalk(connection)?;
+    fixture_code_current(connection, "code_changes", "code_current_read")?;
+    crosswalk(connection, "code_current_read")?;
     locate(connection, "rounds", "pnu", "ltno_pnu_raw")?;
     connection.execute_batch(
         "CREATE OR REPLACE TEMP TABLE carry_sources AS SELECT DISTINCT source_pnu AS pnu FROM located \
@@ -111,7 +113,8 @@ fn every_row_is_served_where_onbid_places_it() -> anyhow::Result<()> {
 fn a_located_pnu_is_carried_to_the_current_code_and_prose_is_never_a_pnu() -> anyhow::Result<()> {
     let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     setup(&connection)?;
-    crosswalk(&connection)?;
+    fixture_code_current(&connection, "code_changes", "code_current_read")?;
+    crosswalk(&connection, "code_current_read")?;
     locate(&connection, "rounds", "pnu", "ltno_pnu_raw")?;
     let located: Vec<(String, Option<String>)> = connection
         .prepare("SELECT round_key, source_pnu FROM located WHERE round_key IN ('old-code', 'unplaced') ORDER BY 1")?

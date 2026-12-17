@@ -40,6 +40,7 @@ fn entry(slug: &str, entry: serde_json::Value) -> FileEntry {
 fn pins() -> PlacePins {
     PlacePins {
         code_changes: 0,
+        code_current: 0,
         dong_names: 0,
         parcels: 0,
         titles: 0,

@@ -129,6 +129,7 @@ customProperties:
       - "silver.land_ownership"
       - "silver.legal_dong_code"
       - "silver.legal_dong_code_change"
+      - "silver.legal_dong_code_current"
       - "silver.parcel_boundary"
       - "silver.parcel_lineage"
       - "silver.parcel_lineage_run"

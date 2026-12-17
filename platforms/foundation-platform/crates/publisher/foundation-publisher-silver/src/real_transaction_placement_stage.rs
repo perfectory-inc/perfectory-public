@@ -35,6 +35,9 @@ pub const PARCEL_SOURCE: lakehouse_domain::TableName =
 /// The code change table the crosswalk is read from.
 pub const CODE_CHANGE_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
+/// Each code's resolution the crosswalk is read from (SSOT item 1).
+pub const CODE_CURRENT_SOURCE: lakehouse_domain::TableName =
+    crate::place_identity_stage::CODE_CURRENT_TABLE;
 /// The code snapshots an address is looked up in.
 pub const LEGAL_DONG_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
@@ -520,20 +523,22 @@ fn has_table(connection: &duckdb::Connection, name: &str) -> anyhow::Result<bool
 }
 
 /// The code crosswalk as tables (`crosswalk`, `ambiguous`, `served_forms`): the one place-identity
-/// resolver's (`place_identity_stage::reference_from_loaded`, root ADR-0288 §1), read back for the
-/// address codes from the code change table `changes` and the code snapshot `names`, for a
+/// resolver's (`place_identity_stage::reference_from_current`, root ADR-0288 §1), read back for the
+/// address codes from the code change table `changes`, the code snapshot `names` and the codes'
+/// resolution `current` (`silver.legal_dong_code_current`'s columns), for a
 /// caller whose connection holds another `code_changes` (the shared versions build keeps its own,
 /// of the pairs in force only).
 pub(crate) fn crosswalk_tables_from(
     connection: &duckdb::Connection,
     changes: &str,
     names: &str,
+    current: &str,
 ) -> anyhow::Result<(BTreeMap<String, String>, BTreeSet<String>)> {
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE place_code_changes AS SELECT * FROM {changes};
          CREATE OR REPLACE TEMP TABLE place_dong_names AS SELECT * FROM {names};"
     ))?;
-    crate::place_identity_stage::reference_from_loaded(connection)?;
+    crate::place_identity_stage::reference_from_current(connection, current)?;
     connection.execute_batch(
         "CREATE OR REPLACE TABLE crosswalk AS SELECT old_code, current_code FROM place_remap;
          CREATE OR REPLACE TABLE ambiguous AS SELECT code AS amb_code FROM place_ambiguous;
@@ -652,7 +657,8 @@ CREATE OR REPLACE TABLE inferred (row_id VARCHAR, pnu VARCHAR, pnu_group VARCHAR
 /// Places every deal and leaves `placed`.
 ///
 /// The caller has loaded `deals_raw` (the Silver's current rows, the job's `DEAL_COLUMNS`),
-/// `code_changes`, `code_names` (the newest code snapshot), `parcels` (`pnu`), `land` (`pnu`,
+/// `code_changes`, `code_names` (the newest code snapshot), `code_current_read` (the codes'
+/// resolution), `parcels` (`pnu`), `land` (`pnu`,
 /// `land_category`, `area_m2`, `zone_name_1`), `titles` (the main buildings' `pnu`, `approval_year`,
 /// `floor_area_m2`), `ownership` (`pnu`, `ownership_changed_on`, `ownership_change_reason`) and, to follow
 /// the lineage, `lineage` (`predecessor_pnu`, `successor_pnu`, `relation`, `grade`, `evidence_kind`,
@@ -664,10 +670,18 @@ pub fn place(
     connection: &duckdb::Connection,
     inference: &Value,
 ) -> anyhow::Result<PlacementCounts> {
-    place_from(connection, inference, "code_changes", "code_names")
+    place_from(
+        connection,
+        inference,
+        "code_changes",
+        "code_names",
+        "code_current_read",
+    )
 }
 
-/// [`place`] with the code change table and the code snapshot under the names given: the shared
+/// [`place`] with the code tables under the names given.
+///
+/// The code change table, the code snapshot and the codes' resolution: the shared
 /// versions build keeps a `code_changes` of its own on the connection (the pairs in force only).
 ///
 /// # Errors
@@ -677,8 +691,10 @@ pub fn place_from(
     inference: &Value,
     code_changes: &str,
     code_names: &str,
+    code_current: &str,
 ) -> anyhow::Result<PlacementCounts> {
-    let (remap, ambiguous) = crosswalk_tables_from(connection, code_changes, code_names)?;
+    let (remap, ambiguous) =
+        crosswalk_tables_from(connection, code_changes, code_names, code_current)?;
     address_code_table_from(connection, code_names, &remap, &ambiguous)?;
     for register in REGISTERS {
         connection.execute_batch(&REGISTERS_SQL.replace("@table@", register))?;
@@ -874,27 +890,6 @@ fn current_rows_into(
     for column in extra {
         connection.execute_batch(&format!("ALTER TABLE {target} DROP COLUMN {column}"))?;
     }
-    Ok(())
-}
-
-/// Leaves the code tables `place` reads whole, at the pins of `source`: `code_changes` and
-/// `code_names` (the newest code snapshot).
-///
-/// # Errors
-/// A pin missing or a SQL error.
-pub fn reference_tables(
-    connection: &duckdb::Connection,
-    source: &Source<'_>,
-) -> anyhow::Result<()> {
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE code_changes AS
-           SELECT kind, old_code, new_code, level, effective_date, source FROM {changes};
-         CREATE OR REPLACE TABLE code_names AS
-           SELECT region_cd, full_name, status FROM {names}
-           WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names});",
-        changes = source.of(CODE_CHANGE_SOURCE.as_str())?,
-        names = source.of(LEGAL_DONG_SOURCE.as_str())?,
-    ))?;
     Ok(())
 }
 

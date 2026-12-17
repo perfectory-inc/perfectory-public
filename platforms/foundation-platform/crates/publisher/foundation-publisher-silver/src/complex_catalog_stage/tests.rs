@@ -47,7 +47,11 @@ fn load_local(connection: &Connection, complexes: &[Complex<'_>]) -> anyhow::Res
            ('9800000000', '옛가상도', '폐지'), ('9811000000', '새가상도 둘시', '존재'), \
            ('9899910100', '새가상도 셋시 넷동', '존재');"
     ))?;
-    Ok(())
+    crate::legal_dong_code_change_stage::fixture_code_current(
+        connection,
+        "place_code_changes",
+        "complex_code_current",
+    )
 }
 
 type Region = (Option<String>, Option<String>, Option<String>);

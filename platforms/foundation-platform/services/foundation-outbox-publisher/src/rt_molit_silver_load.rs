@@ -37,7 +37,7 @@ use foundation_publisher_core::{
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     onbid_silver_stage::plan_dirs,
-    place_identity_stage::{CODE_CHANGE_TABLE, DONG_NAME_TABLE, PARCEL_TABLE},
+    place_identity_stage::{CODE_CHANGE_TABLE, CODE_CURRENT_TABLE, DONG_NAME_TABLE, PARCEL_TABLE},
     process_memory,
     rt_molit_silver_stage::{
         link_bound_breached, load_reference, month_changes, place_export, planned_objects,
@@ -246,6 +246,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
         // pairs in force, a PNU only when it is a parcel of the served edition. Read once a run.
         let pins = Pins {
             code_changes: pinned(&run.catalog, CODE_CHANGE_TABLE).await?,
+            code_current: pinned(&run.catalog, CODE_CURRENT_TABLE).await?,
             dong_names: pinned(&run.catalog, DONG_NAME_TABLE).await?,
             parcels: pinned(&run.catalog, PARCEL_TABLE).await?,
             served_snapshot_id: served_snapshot_id()?,

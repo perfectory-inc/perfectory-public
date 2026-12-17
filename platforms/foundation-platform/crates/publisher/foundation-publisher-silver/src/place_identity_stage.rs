@@ -24,7 +24,7 @@ use crate::duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage};
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "1";
+pub const CODE_VERSION: &str = "2";
 
 pub(crate) const REFERENCE_SQL: &str = include_str!("place_identity_stage/reference.sql");
 /// The macros that read an address (`address.sql`); [`offers`] runs them first.
@@ -35,6 +35,10 @@ const PLACE_SQL: &str = include_str!("place_identity_stage/place.sql");
 /// The legal-dong code change record.
 pub const CODE_CHANGE_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
+/// Each superseded code resolved to the code in force, the one resolution the crosswalk is read from
+/// (SSOT item 1).
+pub const CODE_CURRENT_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_LEGAL_DONG_CODE_CURRENT.table_name;
 /// The 법정동 code list, one snapshot per release.
 pub const DONG_NAME_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
@@ -51,6 +55,8 @@ pub const TITLE_TABLE: lakehouse_domain::TableName =
 pub struct PlacePins {
     /// `silver.legal_dong_code_change`.
     pub code_changes: i64,
+    /// `silver.legal_dong_code_current`.
+    pub code_current: i64,
     /// `silver.legal_dong_code`.
     pub dong_names: i64,
     /// `silver.parcel_boundary`.
@@ -77,6 +83,7 @@ impl PlacePins {
             dong_names: pinned(catalog, DONG_NAME_TABLE).await?,
             parcels: pinned(catalog, PARCEL_TABLE).await?,
             titles: pinned(catalog, TITLE_TABLE).await?,
+            code_current: pinned(catalog, CODE_CURRENT_TABLE).await?,
             served_snapshot_id,
         })
     }
@@ -135,8 +142,8 @@ fn source(table: &str, snapshot: i64) -> anyhow::Result<String> {
     )
 }
 
-/// Reads the code changes and the newest 법정동 snapshot at `pins`, and builds the crosswalk and the
-/// address readings (`reference.sql`). Needs `python_values.sql` on the stage.
+/// Reads the code changes, their resolution and the newest 법정동 snapshot at `pins`, and builds the
+/// crosswalk and the address readings ([`reference_from_current`]).
 ///
 /// # Errors
 /// Returns a `DuckDB` failure.
@@ -150,16 +157,20 @@ pub fn load_reference(stage: &DuckDbParquetStage, pins: &PlacePins) -> anyhow::R
              SELECT kind, old_code, new_code, level, effective_date, source FROM {changes};\n\
              CREATE OR REPLACE TEMP TABLE place_dong_names AS \
              SELECT region_cd, full_name, status FROM {names} \
-             WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names});\n{}",
-            reference_sql()?
+             WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names});"
         ))
-        .context("DuckDB failed to read the place-identity reference tables")
+        .context("DuckDB failed to read the place-identity reference tables")?;
+    reference_from_current(
+        stage.connection(),
+        &source(CODE_CURRENT_TABLE.as_str(), pins.code_current)?,
+    )
 }
 
-/// What the resolver runs over `place_code_changes` and `place_dong_names`: the pairs in force by the
-/// shared rule (`pair_rows.sql` leaving `place_pair_rows`), each code resolved by the one resolution
-/// (`code_current.sql` as of [`EVERY_RECORDED_DAY`](crate::legal_dong_code_change_stage::EVERY_RECORDED_DAY)),
-/// then [`REFERENCE_SQL`].
+/// The fixtures' stand-in for [`reference_from_current`]: the pairs over `place_code_changes`, each code
+/// resolved as `silver.legal_dong_code_current` resolves it (`code_current.sql`, here as of
+/// [`EVERY_RECORDED_DAY`](crate::legal_dong_code_change_stage::EVERY_RECORDED_DAY)), then
+/// [`REFERENCE_SQL`].
+#[cfg(test)]
 pub(crate) fn reference_sql() -> anyhow::Result<String> {
     use crate::legal_dong_code_change_stage::{
         code_current_sql, pair_rows_sql, EVERY_RECORDED_DAY,
@@ -171,10 +182,12 @@ pub(crate) fn reference_sql() -> anyhow::Result<String> {
     ))
 }
 
-/// [`reference_from_loaded`] over the code-current read model (SSOT item 1).
+/// Builds the crosswalk and the address readings (`reference.sql`) over the codes' resolution.
 ///
-/// It reads each code's resolution from `current` (a relation of `silver.legal_dong_code_current`'s
-/// columns, resolved as of its run's day) instead of walking the pairs itself.
+/// It reads `place_code_changes` and `place_dong_names`, which the caller loaded at its own pins,
+/// and `current`: a relation of `silver.legal_dong_code_current`'s columns, each code's resolution
+/// as of its run's day, the one resolution every reader reads (SSOT item 1). Adds
+/// `python_values.sql`.
 ///
 /// # Errors
 /// Returns a `DuckDB` failure.
@@ -193,23 +206,6 @@ pub fn reference_from_current(
             "{}\n{}\nCREATE OR REPLACE TEMP TABLE code_current AS SELECT {columns} FROM {current};\n{REFERENCE_SQL}",
             crate::duckdb_parquet_stage::PYTHON_VALUES_SQL,
             crate::legal_dong_code_change_stage::pair_rows_sql("place_code_changes", "place_pair_rows"),
-        ))
-        .context("DuckDB failed to build the place-identity reference tables")
-}
-
-/// Builds the crosswalk and the address readings (`reference.sql`) from tables already loaded.
-///
-/// The caller loaded `place_code_changes` and `place_dong_names` at its own pins (the 실거래 placement
-/// reads its inputs once, root ADR-0564 §3); this adds `python_values.sql`.
-///
-/// # Errors
-/// Returns a `DuckDB` failure.
-pub fn reference_from_loaded(connection: &duckdb::Connection) -> anyhow::Result<()> {
-    connection
-        .execute_batch(&format!(
-            "{}\n{}",
-            crate::duckdb_parquet_stage::PYTHON_VALUES_SQL,
-            reference_sql()?
         ))
         .context("DuckDB failed to build the place-identity reference tables")
 }

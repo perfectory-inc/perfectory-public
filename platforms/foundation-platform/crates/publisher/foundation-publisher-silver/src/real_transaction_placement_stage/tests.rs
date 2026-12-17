@@ -156,6 +156,11 @@ pub fn inputs(
             "SELECT * FROM ownership"
         ),
     ))?;
+    crate::legal_dong_code_change_stage::fixture_code_current(
+        &connection,
+        "code_changes",
+        "code_current_read",
+    )?;
     Ok(connection)
 }
 

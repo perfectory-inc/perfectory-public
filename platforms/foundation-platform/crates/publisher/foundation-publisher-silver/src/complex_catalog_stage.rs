@@ -16,7 +16,9 @@ use lakehouse_domain::{
 };
 
 use crate::duckdb_parquet_stage::{table_at, with_contract_columns};
-use crate::place_identity_stage::{reference_from_loaded, CODE_CHANGE_TABLE, DONG_NAME_TABLE};
+use crate::place_identity_stage::{
+    reference_from_current, CODE_CHANGE_TABLE, CODE_CURRENT_TABLE, DONG_NAME_TABLE,
+};
 use crate::whole_table_stage::{WholeBuilt, WholeTableStage};
 
 /// The table the catalog is built from.
@@ -25,9 +27,10 @@ pub const SILVER: lakehouse_domain::TableName =
 /// The table the catalog replaces while its readers move (root ADR-0564 §6).
 pub const REPLACED: lakehouse_domain::TableName = lakehouse_domain::GOLD_COMPLEX_CATALOG.table_name;
 /// What a build reads, each at its pin.
-pub const INPUTS: [&str; 3] = [
+pub const INPUTS: [&str; 4] = [
     SILVER.as_str(),
     CODE_CHANGE_TABLE.as_str(),
+    CODE_CURRENT_TABLE.as_str(),
     DONG_NAME_TABLE.as_str(),
 ];
 const BUILD_SQL: &str = include_str!("complex_catalog_stage/build.sql");
@@ -71,6 +74,8 @@ pub struct ComplexPins {
     pub silver: i64,
     /// `silver.legal_dong_code_change`.
     pub code_changes: i64,
+    /// `silver.legal_dong_code_current`.
+    pub code_current: i64,
     /// `silver.legal_dong_code`.
     pub dong_names: i64,
 }
@@ -112,8 +117,9 @@ pub fn load(connection: &Connection, pins: &ComplexPins) -> anyhow::Result<()> {
             &with_contract_columns(connection, silver, &pinned(SILVER.as_str(), pins.silver)?)?,
         )
         .replace(CURRENT_ROWS_FILTER, "TRUE");
-    let (changes, names) = (
+    let (changes, code_current, names) = (
         pinned(CODE_CHANGE_TABLE.as_str(), pins.code_changes)?,
+        pinned(CODE_CURRENT_TABLE.as_str(), pins.code_current)?,
         pinned(DONG_NAME_TABLE.as_str(), pins.dong_names)?,
     );
     connection
@@ -121,6 +127,7 @@ pub fn load(connection: &Connection, pins: &ComplexPins) -> anyhow::Result<()> {
             "CREATE OR REPLACE TEMP TABLE complex_current AS {current};\n\
              CREATE OR REPLACE TEMP TABLE place_code_changes AS \
              SELECT kind, old_code, new_code, level, effective_date, source FROM {changes};\n\
+             CREATE OR REPLACE TEMP TABLE complex_code_current AS SELECT * FROM {code_current};\n\
              CREATE OR REPLACE TEMP TABLE place_dong_names AS \
              SELECT region_cd, full_name, status FROM {names} \
              WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names});"
@@ -147,7 +154,7 @@ pub fn build(
             .all(|byte| byte.is_ascii_digit() || b"-:TZ".contains(&byte)),
         "{published_at_utc:?} is not an instant"
     );
-    reference_from_loaded(connection)?;
+    reference_from_current(connection, "complex_code_current")?;
     connection
         .execute_batch(
             &BUILD_SQL
@@ -228,6 +235,7 @@ impl WholeTableStage for CatalogStage {
         let pins = ComplexPins {
             silver: pin(SILVER.as_str())?,
             code_changes: pin(CODE_CHANGE_TABLE.as_str())?,
+            code_current: pin(CODE_CURRENT_TABLE.as_str())?,
             dong_names: pin(DONG_NAME_TABLE.as_str())?,
         };
         load(connection, &pins)?;

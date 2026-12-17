@@ -64,6 +64,8 @@ const MONTHS: &str = "rt_months";
 /// shared build keeps a `code_changes` of its own (the pairs in force only).
 const CODE_CHANGES: &str = "rt_code_changes";
 const CODE_NAMES: &str = "rt_code_names";
+/// The codes' resolution (`silver.legal_dong_code_current`), whole, as the placement reads it.
+const CODE_CURRENT: &str = "rt_code_current";
 /// `(node, part)`: the other 시군구 (`part`) that read a row of `node`.
 const READERS: &str = "rt_part_readers";
 
@@ -179,11 +181,12 @@ const DEALS_READ: &str = "rt_deals_all";
 const LINEAGE_READ: &str = "rt_lineage_all";
 
 impl RealTransactionKind {
-    /// What the placement derives from the code tables ([`CODE_CHANGES`], [`CODE_NAMES`]): the
+    /// What the placement derives from the code tables ([`CODE_CHANGES`], [`CODE_NAMES`],
+    /// [`CODE_CURRENT`]): the
     /// crosswalk, the codes that split, the served forms and the address codes.
     fn reference(connection: &Connection) -> anyhow::Result<()> {
         let (remap, ambiguous) =
-            placement::crosswalk_tables_from(connection, CODE_CHANGES, CODE_NAMES)?;
+            placement::crosswalk_tables_from(connection, CODE_CHANGES, CODE_NAMES, CODE_CURRENT)?;
         placement::address_code_table_from(connection, CODE_NAMES, &remap, &ambiguous)?;
         Ok(())
     }
@@ -301,15 +304,18 @@ impl KindVersionsStage for RealTransactionKind {
             placement::LINEAGE_SOURCE.as_str(),
             placement::LINEAGE_RUN_SOURCE.as_str(),
             placement::CODE_CHANGE_SOURCE.as_str(),
+            placement::CODE_CURRENT_SOURCE.as_str(),
             placement::LEGAL_DONG_SOURCE.as_str(),
             BRIDGE_SOURCE.as_str(),
         ]
     }
 
-    /// The code change table and the code snapshot: a new pair or name may move any deal.
+    /// The code change table, its resolution and the code snapshot: a new pair, resolution or name
+    /// may move any deal.
     fn whole_table_inputs(&self) -> Vec<&'static str> {
         vec![
             placement::CODE_CHANGE_SOURCE.as_str(),
+            placement::CODE_CURRENT_SOURCE.as_str(),
             placement::LEGAL_DONG_SOURCE.as_str(),
         ]
     }
@@ -347,9 +353,11 @@ impl KindVersionsStage for RealTransactionKind {
                SELECT kind, old_code, new_code, level, effective_date, source FROM {changes}; \
              CREATE OR REPLACE TABLE {CODE_NAMES} AS \
                SELECT region_cd, full_name, status FROM {names} \
-               WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names});",
+               WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names}); \
+             CREATE OR REPLACE TABLE {CODE_CURRENT} AS SELECT * FROM {current};",
             changes = source.of(placement::CODE_CHANGE_SOURCE.as_str())?,
             names = source.of(placement::LEGAL_DONG_SOURCE.as_str())?,
+            current = source.of(placement::CODE_CURRENT_SOURCE.as_str())?,
         ))?;
         Self::reference(connection)?;
         read_millis.insert(placement::LEGAL_DONG_SOURCE.to_string(), elapsed(at));
@@ -501,7 +509,13 @@ impl KindVersionsStage for RealTransactionKind {
             .join("\n");
         connection.execute_batch(&tables)?;
         let inference = &rt_contract()?["place_inference"];
-        placement::place_from(connection, inference, CODE_CHANGES, CODE_NAMES)?;
+        placement::place_from(
+            connection,
+            inference,
+            CODE_CHANGES,
+            CODE_NAMES,
+            CODE_CURRENT,
+        )?;
         let as_of = build_month();
         gold::gold_rows(connection, as_of, &Self::coverage(connection, as_of)?)?;
         // Only the part's documents: a deal it was shown may belong to a linked part, which builds it.

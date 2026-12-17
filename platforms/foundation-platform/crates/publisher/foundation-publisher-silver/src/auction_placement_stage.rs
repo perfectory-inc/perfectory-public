@@ -36,6 +36,10 @@ pub const CODE_VERSION: &str = "1";
 pub const LOCATED_PNU: &str = "\
 CASE WHEN cw.current_code IS NOT NULL THEN cw.current_code || substr(lp.located, 11, 9) ELSE lp.located END";
 
+/// Each code's resolution the crosswalk is read from (SSOT item 1).
+pub const CODE_CURRENT_SOURCE: lakehouse_domain::TableName =
+    crate::place_identity_stage::CODE_CURRENT_TABLE;
+
 /// The lineage grades a merge link must not have to be followed (`onbid.NOT_IN_EFFECT`).
 pub const NOT_IN_EFFECT: [&str; 2] = crate::lineage_carry::NOT_IN_EFFECT;
 /// The path of a row served under an earlier form of its code (`SERVED_EDITION_GRADE`).
@@ -137,20 +141,20 @@ fn plain(name: &str) -> bool {
 /// Leaves `crosswalk(old_code, current_code)` and `served_forms(_code10, _form10, _rank)`.
 ///
 /// They come from `code_changes` (the code change table's `kind, old_code, new_code, level,
-/// effective_date, source` at the run's pin): the one place-identity resolver's pairs in force
-/// (`place_identity_stage`, root ADR-0288 §1, ADR-0329), which `place_identity_resolver.crosswalk_of`
-/// and `served_forms` read in Spark. No 법정동 name is read: an auction row names its code, not its
+/// effective_date, source` at the run's pin) and `current` (its resolution, `silver.legal_dong_code_current`
+/// at the run's pin): the one place-identity resolver's (`place_identity_stage`, root ADR-0288 §1,
+/// ADR-0329, SSOT item 1), which `place_identity_resolver.crosswalk_of` and `served_forms` read in Spark. No 법정동 name is read: an auction row names its code, not its
 /// address.
 ///
 /// # Errors
 /// Returns a `DuckDB` failure.
-pub fn crosswalk(connection: &Connection) -> anyhow::Result<()> {
+pub fn crosswalk(connection: &Connection, current: &str) -> anyhow::Result<()> {
     connection.execute_batch(
         "CREATE OR REPLACE TEMP TABLE place_code_changes AS SELECT * FROM code_changes; \
          CREATE OR REPLACE TEMP TABLE place_dong_names \
            (region_cd VARCHAR, full_name VARCHAR, status VARCHAR);",
     )?;
-    crate::place_identity_stage::reference_from_loaded(connection)?;
+    crate::place_identity_stage::reference_from_current(connection, current)?;
     connection.execute_batch(
         "CREATE OR REPLACE TEMP TABLE crosswalk AS SELECT old_code, current_code FROM place_remap; \
          CREATE OR REPLACE TEMP TABLE served_forms AS \
