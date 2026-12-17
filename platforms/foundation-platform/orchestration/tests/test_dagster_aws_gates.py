@@ -233,6 +233,22 @@ class EveryCheckAnOpIsAskedForHasAResult(unittest.TestCase):
             self.assertEqual(evaluation.severity, dagster.AssetCheckSeverity.ERROR, key)
 
 
+    def test_a_current_table_the_lane_writes_is_not_read_for_a_contract_it_does_not_have(self):
+        # 2026-12-17: gold_search_name_versions_build loaded, then its contract step failed reading
+        # gold.search_name__current.odcs.yaml: a current table (root ADR-0656) has no contract; its parent's is judged.
+        module, collect_lane = load(hosted=set())
+        platform, declaration = collect_lane.contract(), collect_lane.lakekeeper_declaration()
+        lane = "gold_search_name_versions_build"
+        self.assertIn("gold.search_name__current", declaration["lanes"][lane]["write"])
+        check = module.contract_definitions(lane, platform["collect"]["lanes"][lane], platform, declaration)
+        asked = []
+        with mock.patch.object(module, "version_of", return_value=mock.ANY), \
+                mock.patch.object(collect_lane, "contract_checks",
+                                  side_effect=lambda job_id, tables, *rest, **named: asked.append(tables) or []), \
+                mock.patch.object(module, "latest_evaluations", return_value=lambda wanted: {}):
+            self.evaluations(module, check, succeeds=False)
+        self.assertEqual(asked, [["gold.search_name"]])
+
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
 class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
     """W134 2026-12-10 (W129 found it): every run of lineage_stewardship failed after its work with "did not yield or
