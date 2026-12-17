@@ -42,6 +42,7 @@ def main() -> None:
             key = {"producer": "to", "consumer": "from"}[connected]
             return next(n for n in graph["nodes"]
                         if n["type"] in {"silver_table", "gold_table"} and n["status"] != "contract_only"
+                        and n.get("unscheduled") != "replaced"
                         and any(e[key] == n["id"] for e in graph["edges"]))
 
         def sever(graph: dict, node: dict, key: str) -> None:
