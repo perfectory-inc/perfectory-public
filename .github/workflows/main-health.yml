@@ -38,6 +38,8 @@ jobs:
           sparse-checkout: |
             platforms/foundation-platform/orchestration/redaction/redact.py
             scripts/ci/main_health.py
+            scripts/ci/change_scope.py
+            scripts/catalog/declared_definitions.py
             tools/ci/change-scope.json
             .github/workflows
           sparse-checkout-cone-mode: false
