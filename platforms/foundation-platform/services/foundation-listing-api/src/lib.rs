@@ -254,7 +254,7 @@ fn bbox(text: &str) -> Result<[f64; 4], &'static str> {
     }
 }
 
-/// A page as a GeoJSON feature collection: each listing a feature at its point (none when it has
+/// A page as a `GeoJSON` feature collection: each listing a feature at its point (none when it has
 /// none), its document the feature's properties.
 fn feature_collection(listings: &[Arc<Listed>], number_matched: u64, next: &Value) -> Value {
     let features: Vec<Value> = listings
@@ -382,26 +382,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
     listing.remove("$schema");
     listing.remove("$id");
     schemas.insert("Listing".to_owned(), Value::Object(listing));
-    schemas.insert(
-        "ListingFeatureCollection".to_owned(),
-        json!({"type": "object", "description": "지도용: 매물마다 대표 장소 필지의 중심점에 놓인 지물 하나.", "required": ["type", "features", "numberMatched", "numberReturned", "next"], "properties": {"type": {"const": "FeatureCollection"}, "features": {"type": "array", "items": {"type": "object", "required": ["type", "id", "geometry", "properties"], "properties": {"type": {"const": "Feature"}, "id": {"type": "string", "format": "uuid"}, "geometry": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["type", "coordinates"], "properties": {"type": {"const": "Point"}, "coordinates": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "[경도, 위도] (EPSG:4326)."}}}], "description": "장소가 아직 해석되지 않았거나 필지 경계가 없으면 null."}, "properties": {"$ref": "#/components/schemas/Listing"}}}}, "numberMatched": {"type": "integer", "description": "필터와 상자가 남긴 게시된 매물의 수."}, "numberReturned": {"type": "integer"}, "next": {"type": ["string", "null"], "format": "uuid", "description": "다음 쪽의 after. 마지막 쪽이면 null."}}}),
-    );
-    schemas.insert(
-        "ListingPage".to_owned(),
-        json!({
-            "type": "object",
-            "required": ["listings", "number_matched", "next"],
-            "properties": {
-                "listings": { "type": "array", "items": { "$ref": "#/components/schemas/Listing" } },
-                "number_matched": { "type": "integer", "description": "필터가 남긴 게시된 매물의 수." },
-                "next": {
-                    "type": ["string", "null"],
-                    "format": "uuid",
-                    "description": "다음 쪽의 after. 마지막 쪽이면 null."
-                }
-            }
-        }),
-    );
+    page_schemas(&mut schemas);
     let mut document = json!({
         "openapi": "3.1.0",
         "info": { "title": "Perfectory listing API", "version": "1" },
@@ -487,6 +468,30 @@ pub fn openapi_document() -> anyhow::Result<Value> {
     Ok(document)
 }
 
+/// The two shapes of a page: the list (`ListingPage`) and the map (`ListingFeatureCollection`).
+fn page_schemas(schemas: &mut Map<String, Value>) {
+    schemas.insert(
+        "ListingFeatureCollection".to_owned(),
+        json!({"type": "object", "description": "지도용: 매물마다 대표 장소 필지의 중심점에 놓인 지물 하나.", "required": ["type", "features", "numberMatched", "numberReturned", "next"], "properties": {"type": {"const": "FeatureCollection"}, "features": {"type": "array", "items": {"type": "object", "required": ["type", "id", "geometry", "properties"], "properties": {"type": {"const": "Feature"}, "id": {"type": "string", "format": "uuid"}, "geometry": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["type", "coordinates"], "properties": {"type": {"const": "Point"}, "coordinates": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "[경도, 위도] (EPSG:4326)."}}}], "description": "장소가 아직 해석되지 않았거나 필지 경계가 없으면 null."}, "properties": {"$ref": "#/components/schemas/Listing"}}}}, "numberMatched": {"type": "integer", "description": "필터와 상자가 남긴 게시된 매물의 수."}, "numberReturned": {"type": "integer"}, "next": {"type": ["string", "null"], "format": "uuid", "description": "다음 쪽의 after. 마지막 쪽이면 null."}}}),
+    );
+    schemas.insert(
+        "ListingPage".to_owned(),
+        json!({
+            "type": "object",
+            "required": ["listings", "number_matched", "next"],
+            "properties": {
+                "listings": { "type": "array", "items": { "$ref": "#/components/schemas/Listing" } },
+                "number_matched": { "type": "integer", "description": "필터가 남긴 게시된 매물의 수." },
+                "next": {
+                    "type": ["string", "null"],
+                    "format": "uuid",
+                    "description": "다음 쪽의 after. 마지막 쪽이면 null."
+                }
+            }
+        }),
+    );
+}
+
 /// Leaves out the contract's `x-` keys and notes and points its `$defs` references at the components.
 fn publish(value: &mut Value) {
     match value {
@@ -567,11 +572,11 @@ mod tests {
     #[test]
     fn a_box_is_four_numbers_west_to_east_south_to_north() {
         assert_eq!(
-            bbox("126.9,37.4,127.1,37.6"),
-            Ok([126.9, 37.4, 127.1, 37.6])
+            bbox("127.1231,36.1231,127.1239,36.1239"),
+            Ok([127.1231, 36.1231, 127.1239, 36.1239])
         );
-        assert!(bbox("127.1,37.4,126.9,37.6").is_err());
-        assert!(bbox("126.9,37.4,127.1").is_err());
+        assert!(bbox("127.1239,36.1231,127.1231,36.1239").is_err());
+        assert!(bbox("127.1231,36.1231,127.1239").is_err());
         assert!(bbox("a,b,c,d").is_err());
     }
 
@@ -580,7 +585,7 @@ mod tests {
         let listings = [
             Arc::new(Listed {
                 document: json!({"listing_id": "a"}),
-                point: Some([127.0, 37.5]),
+                point: Some([127.1235, 36.1235]),
             }),
             Arc::new(Listed {
                 document: json!({"listing_id": "b"}),
@@ -593,7 +598,7 @@ mod tests {
         assert_eq!(collection["features"][0]["id"], "a");
         assert_eq!(
             collection["features"][0]["geometry"],
-            json!({"type": "Point", "coordinates": [127.0, 37.5]})
+            json!({"type": "Point", "coordinates": [127.1235, 36.1235]})
         );
         assert_eq!(collection["features"][1]["geometry"], Value::Null);
         assert_eq!(collection["features"][1]["properties"]["listing_id"], "b");

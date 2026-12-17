@@ -97,11 +97,11 @@ pub enum Comparison {
 #[derive(Debug, PartialEq)]
 pub enum Filter {
     /// Every one holds.
-    And(Vec<Filter>),
+    And(Vec<Self>),
     /// One holds.
-    Or(Vec<Filter>),
+    Or(Vec<Self>),
     /// It does not hold.
-    Not(Box<Filter>),
+    Not(Box<Self>),
     /// The property compared with a value.
     Compare(Comparison, String, Value),
     /// The property is one of the values.

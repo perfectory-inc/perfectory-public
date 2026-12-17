@@ -217,20 +217,19 @@ fn build(
     let rows: Vec<(String, Option<String>)> = statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    let located = match (heads.registry, heads.boundaries) {
-        (Some(registry), Some(boundaries)) => points(
+    let located = if let (Some(registry), Some(boundaries)) = (heads.registry, heads.boundaries) {
+        points(
             connection,
             (places.registry, registry),
             (places.boundaries_current, boundaries),
             rows.iter().filter_map(|(_, place)| place.as_deref()),
-        )?,
-        _ => {
-            tracing::warn!(
-                "current-table-unbuilt {} or no place registry snapshot: no listing has a point",
-                places.boundaries.table_name
-            );
-            BTreeMap::new()
-        }
+        )?
+    } else {
+        tracing::warn!(
+            "current-table-unbuilt {} or no place registry snapshot: no listing has a point",
+            places.boundaries.table_name
+        );
+        BTreeMap::new()
     };
     rows.into_iter()
         .map(|(json, place)| {
@@ -252,7 +251,8 @@ fn points<'a>(
 ) -> anyhow::Result<BTreeMap<String, [f64; 2]>> {
     connection.execute_batch("CREATE OR REPLACE TEMP TABLE wanted (place_id VARCHAR)")?;
     let mut insert = connection.prepare("INSERT INTO wanted VALUES (?)")?;
-    for place in places.collect::<BTreeSet<_>>() {
+    // A place twice is harmless: the join below is DISTINCT.
+    for place in places {
         insert.execute([place])?;
     }
     let registry = table_at(registry.as_str(), SnapshotPin::head(registry_head))?;
