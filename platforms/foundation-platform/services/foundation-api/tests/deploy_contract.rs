@@ -57,33 +57,19 @@ fn compose_builds_migrates_and_runs_the_foundation_api_with_separate_roles() -> 
 }
 
 #[test]
-fn runtime_services_restart_and_batch_jobs_remain_one_shot() -> TestResult {
+fn the_api_service_restarts_unless_stopped() -> TestResult {
     let compose = read_area_file("docker-compose.yml")?;
-    let lakehouse = read_area_file("compose.lakehouse.yml")?;
-
-    for (service, document, restart) in [
-        ("foundation-api", compose.as_str(), "unless-stopped"),
-        ("trino", lakehouse.as_str(), "unless-stopped"),
-        ("spark", lakehouse.as_str(), "\"no\""),
-        ("lakehouse-control", lakehouse.as_str(), "\"no\""),
-    ] {
-        let header = format!("  {service}:");
-        let service_contract = document
-            .lines()
-            .skip_while(|line| *line != header)
-            .skip(1)
-            .take_while(|line| !line.starts_with("  ") || line.starts_with("    "))
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(
-            service_contract.contains(&format!("restart: {restart}")),
-            "{service} must preserve its declared runtime lifecycle"
-        );
-        if service == "spark" {
-            assert!(service_contract.contains("command: [\"spark-submit\", \"--version\"]"));
-            assert!(!service_contract.contains("infinity"));
-        }
-    }
+    let service_contract = compose
+        .lines()
+        .skip_while(|line| *line != "  foundation-api:")
+        .skip(1)
+        .take_while(|line| !line.starts_with("  ") || line.starts_with("    "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        service_contract.contains("restart: unless-stopped"),
+        "foundation-api must preserve its declared runtime lifecycle"
+    );
     Ok(())
 }
 
@@ -180,10 +166,8 @@ fn all_docker_and_compose_images_are_immutable_and_helpers_are_non_root() -> Tes
     }
 
     let compose = read_area_file("docker-compose.yml")?;
-    let lakehouse_compose = read_area_file("compose.lakehouse.yml")?;
-    for image in [compose.as_str(), lakehouse_compose.as_str()]
-        .into_iter()
-        .flat_map(str::lines)
+    for image in compose
+        .lines()
         .map(str::trim)
         .filter_map(|line| line.strip_prefix("image: "))
     {
@@ -214,14 +198,6 @@ fn all_docker_and_compose_images_are_immutable_and_helpers_are_non_root() -> Tes
     assert!(lakehouse_control.contains("USER 10001:10001"));
     assert!(lakehouse_control.contains("COPY config /src/config"));
     assert!(!compose.contains("chown -R"));
-    assert!(!lakehouse_compose.contains("chown -R"));
-    let lakehouse_user_contract = [
-        "user: \"$",
-        "{FOUNDATION_PLATFORM_LAKEHOUSE_UID:-185}:$",
-        "{FOUNDATION_PLATFORM_LAKEHOUSE_GID:-185}\"",
-    ]
-    .concat();
-    assert!(lakehouse_compose.contains(&lakehouse_user_contract));
 
     let smoke = read_area_file("scripts/compose-smoke.sh")?;
     for service in [
@@ -235,77 +211,6 @@ fn all_docker_and_compose_images_are_immutable_and_helpers_are_non_root() -> Tes
             "Compose smoke does not prove non-root execution for {service}"
         );
     }
-    Ok(())
-}
-
-#[test]
-fn lakehouse_compose_is_an_independent_compute_boundary() -> TestResult {
-    let compose = read_area_file("docker-compose.yml")?;
-    let lakehouse_compose = read_area_file("compose.lakehouse.yml")?;
-
-    assert!(compose.contains("include:\n  - path: compose.lakehouse.yml"));
-    for service in [
-        "trino",
-        "lakehouse-target-init",
-        "spark",
-        "lakehouse-control",
-    ] {
-        let service_key = format!("  {service}:\n");
-        assert!(
-            !compose.contains(&service_key),
-            "{service} is duplicated in the default Compose file"
-        );
-        assert!(
-            lakehouse_compose.contains(&service_key),
-            "{service} is missing from the lakehouse Compose boundary"
-        );
-    }
-    for unrelated_secret in [
-        "FOUNDATION_ADMIN_PASSWORD",
-        "FOUNDATION_MIGRATOR_PASSWORD",
-        "FOUNDATION_API_PASSWORD",
-    ] {
-        assert!(
-            !lakehouse_compose.contains(unrelated_secret),
-            "lakehouse Compose requires unrelated runtime secret {unrelated_secret}"
-        );
-    }
-
-    Ok(())
-}
-
-#[test]
-fn lakehouse_runtime_user_contract_has_one_ssot() -> TestResult {
-    let contract_files = [
-        "compose.lakehouse.yml",
-        ".env.example",
-        ".env.local.example",
-        "docs/runbooks/lakehouse-compute-engines.md",
-    ];
-
-    for path in contract_files {
-        let contents = read_area_file(path)?;
-        assert!(
-            contents.contains("FOUNDATION_PLATFORM_LAKEHOUSE_UID"),
-            "{path} does not use the lakehouse UID contract"
-        );
-        assert!(
-            contents.contains("FOUNDATION_PLATFORM_LAKEHOUSE_GID"),
-            "{path} does not use the lakehouse GID contract"
-        );
-        for legacy in [
-            "FOUNDATION_PLATFORM_HOST_UID",
-            "FOUNDATION_PLATFORM_HOST_GID",
-            "FOUNDATION_PLATFORM_SPARK_UID",
-            "FOUNDATION_PLATFORM_SPARK_GID",
-        ] {
-            assert!(
-                !contents.contains(legacy),
-                "{path} retains split lakehouse ownership variable {legacy}"
-            );
-        }
-    }
-
     Ok(())
 }
 

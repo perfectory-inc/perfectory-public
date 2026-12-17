@@ -890,12 +890,6 @@
         },
         {
           "files": [
-            "platforms/foundation-platform/compose.lakehouse.yml"
-          ],
-          "why": "Ran on ai-server until the host's data plane was retired (root ADR-0659; thread 1 turned it off 2026-12-17). Kept only as a local or CI stack until it is deleted; it still states caps."
-        },
-        {
-          "files": [
             "platforms/identity-platform/docker-compose.yml"
           ],
           "why": "Ran on ai-server until the host's data plane was retired (root ADR-0659; thread 1 turned it off 2026-12-17). Kept only as a local or CI stack until it is deleted; it still states caps."

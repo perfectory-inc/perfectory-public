@@ -172,7 +172,7 @@ LAKEHOUSE_HANDOFF_SOURCE=r2 setsid nohup /opt/foundation-platform/current/script
 | --- | --- | --- |
 | 변환 (동시 8) | 255 객체, 38 분 (2026-08-31) | 256 객체, 약 40 분 — 망 속도가 묶는다 |
 | 적재 (`DRIVER_MEM=16g`, `local[8]`, 묶음 16) | 39,861,511 행, 16 묶음, 19 분 (2026-08-28) | 약 3,990만 행, 16 묶음, 약 20 분 + 유지보수(합치기) |
-| 메모리 | 드라이버 16g (`compose.lakehouse.yml` 의 spark 상한이 이에 맞춰져 있다). Spark 기본 1g 는 OOM 이고 표만 생긴 채 0 행이 된다 | 같음. 16g 아래로 내리지 않는다 |
+| 메모리 | 드라이버 16g (호스트 spark 컨테이너의 상한이 이에 맞춰져 있었다). Spark 기본 1g 는 OOM 이고 표만 생긴 채 0 행이 된다 | 같음. 16g 아래로 내리지 않는다 |
 
 적재는 Airflow 밖에서 도는 16g Spark 다. spark 풀 전체를 잡는 작업(`building_register_floor`, `lineage_stewardship`,
 `gold_panel_rebuild`)이 도는 동안에는 시작하지 않는다. Airflow 화면에서 그 셋이 끝난 것을 보고 시작한다. 매시

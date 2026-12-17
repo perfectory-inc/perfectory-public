@@ -756,7 +756,7 @@ def main() -> int:
                           "foundation-tippecanoe:local": f"oci-layout://{work / 'tippecanoe-arm64.oci'}@{tippecanoe['oci_manifest']}"})
         # Its own BuildKit cache in the release package: the Iceberg jars' layers are keyed by their checksums, so a
         # release that built them once takes them from there, not from Maven Central (which refused the runners on
-        # 2026-11-19, scripts/ci/spark-packages.sh).
+        # 2026-11-19).
         if "maintenance" not in reused:
             images["maintenance-arm64"], measured["maintenance-arm64"] = build.build_image(
                 release, "maintenance-arm64", MAINTENANCE_DOCKERFILE, ".", {}, work, blobs, repository, cache_read_only,

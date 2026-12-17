@@ -77,8 +77,6 @@ conditional_steps := {
 	["Save pinned release binaries", cache_writer_if],
 	["Restore apt package cache", foundation_gate_if],
 	["Save apt package cache", apt_cache_save_if],
-	["Restore Spark packages", foundation_gate_if],
-	["Save Spark packages", spark_packages_save_if],
 	# Root ADR-0627: the plan role only on a pull request from a branch of this repository and in the merge queue (its
 	# 2026-12-15 addendum, W136); the alarm when an AWS job failed.
 	["Assume the plan role", "${{ github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}"],
@@ -99,9 +97,6 @@ conditional_steps := {
 
 # scripts/ci/apt-install.sh asks for a save only when it downloaded a set the restored cache lacked.
 apt_cache_save_if := sprintf("${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && %s }}", [cache_writer_if])
-
-# scripts/ci/spark-packages.sh asks for a save only when it resolved from the network.
-spark_packages_save_if := sprintf("${{ always() && env.PERFECTORY_SPARK_PACKAGES_SAVE != '' && %s }}", [cache_writer_if])
 
 # --- the parsed workflows -----------------------------------------------------------------------
 

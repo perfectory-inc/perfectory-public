@@ -10,20 +10,13 @@ last_reviewed: 2026-11-04
 ## 목적
 
 `foundation-platform` 의 Netflix-style lakehouse compute layer 를 로컬에서 opt-in 으로 검증한다.
-기본 개발 환경은 `postgres`, `valkey` 만 실행하고, Trino/Spark 는 필요할 때 profile 로 켠다.
+기본 개발 환경은 `postgres`, `valkey` 만 실행한다. 호스트의 Trino·Spark compose(`lakehouse-query`·`lakehouse-batch`)는 호스트와 함께
+은퇴했다(루트 ADR-0659).
 
 ```text
-Trino = Iceberg SQL query smoke
 Spark = Bronze -> Silver -> Gold batch/write PoC
 Rust foundation-platform = control-plane, API, promotion, rollback
 ```
-
-## Profiles
-
-| Profile | Service | 목적 |
-|---|---|---|
-| `lakehouse-query` | `trino` | R2 Data Catalog / Iceberg table SQL 조회 |
-| `lakehouse-batch` | `spark` | Spark batch job PoC 실행 환경 |
 
 ## 실행 위치 원칙
 
@@ -40,9 +33,7 @@ Spark/Trino 는 `foundation-platform` 제품 요청 경로가 아니라 교체 �
 - compute runtime: Spark/Trino container, 언제든 교체 가능
 
 따라서 내부 Linux 서버에서 돌릴 때도 canonical 데이터를 서버 디스크에 두지 않는다. 서버 디스크는 Docker
-image/cache 와 `target/lakehouse` smoke output 정도만 맡는다. Trino port 는 기본적으로
-`127.0.0.1:${FOUNDATION_PLATFORM_TRINO_PORT:-18081}` 에만 bind 한다. 다른 PC 에서 접속해야 하면 포트를 LAN 에
-그냥 열지 말고 SSH tunnel 또는 인증이 붙은 reverse proxy 를 사용한다.
+image/cache 와 `target/lakehouse` smoke output 정도만 맡는다.
 
 ## 예약 FLOOR 실행의 호스트 준비
 
@@ -127,87 +118,7 @@ bundle을 `etc/ssl/certs/ca-certificates.crt`에 제공한다. 경로명은 최�
 검증한 소스·Cargo 프로필·바이너리 hash와 최종 image ID를 함께 기록한다. 런타임 정의와 기본
 Cargo release 빌드 경로는 기존 Dockerfile 하나가 계속 소유한다.
 
-## Trino Catalog 설정
-
-실제 catalog 파일에는 R2 key/token 이 들어가므로 git 에 커밋하지 않는다.
-
-Trino 는 `${FOUNDATION_PLATFORM_TRINO_CATALOG_DIR}/r2.properties` **파일 하나**를 읽기 전용으로
-mount 한다([ADR-0134](../../../../docs/adr/0134-production-installs-only-canonical-main-and-keeps-artifacts-outside-the-release.md) §4). compose 는 긴 문법 bind 에 `create_host_path: false` 를 두므로 파일이
-없으면 Linux Docker engine 이 `bind source path does not exist` 로 컨테이너를 만들지 않는다. 예전 짧은
-문법은 없는 경로를 빈 디렉터리로 만들어 Trino 가 `r2` 없이 떴다. 변수의 기본값은 개발용
-`./infra/lakehouse/trino/catalog` 이다. 운영 릴리스는 읽기 전용이고 추가 파일을 가질 수 없으므로
-운영에서는 반드시 릴리스 밖 디렉터리를 지정한다(예: `/var/lib/foundation-platform/trino/catalog`,
-디렉터리 `0700`, 파일 `0644` — 파일 하나만 mount 하므로 Trino UID 가 디렉터리를 읽을 필요가 없다).
-
-```bash
-export FOUNDATION_PLATFORM_TRINO_CATALOG_DIR=/var/lib/foundation-platform/trino/catalog   # 개발은 생략
-install -d -m 0700 "${FOUNDATION_PLATFORM_TRINO_CATALOG_DIR}"
-cp infra/lakehouse/trino/templates/r2-iceberg.properties.template \
-   "${FOUNDATION_PLATFORM_TRINO_CATALOG_DIR}/r2.properties"
-chmod 0644 "${FOUNDATION_PLATFORM_TRINO_CATALOG_DIR}/r2.properties"
-```
-
-그 다음 그 파일의 placeholder 를 실제 값으로 바꾼다.
-
-**이 파일은 Trino 가 떠 있는 동안에도 지우지 않는다.** Trino 는 시작할 때만 catalog 파일을 읽으므로, 지운 뒤에도
-돌던 Trino 는 `r2` 를 계속 보여 준다. 그러다 컨테이너를 다시 만들면 `r2` 가 사라진다(2026-10-01 메모리 상한을
-걸려고 다시 만들었을 때 실제로 일어났다). 지금은 다시 만들 때 파일이 없으면 기동 자체가 실패한다.
-Trino 는 읽기만 하므로 R2 reader 키를 넣는다.
-
-필수 값:
-
-```text
-FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI
-FOUNDATION_PLATFORM_LAKEHOUSE_WAREHOUSE
-FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_WRITER_TOKEN
-FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT
-FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID
-FOUNDATION_PLATFORM_LAKEHOUSE_READER_SECRET_ACCESS_KEY
-```
-
-## Trino 실행
-
-같은 `FOUNDATION_PLATFORM_TRINO_CATALOG_DIR` 를 export 한 shell 에서 띄운다. 파일이 없으면 여기서 실패한다.
-
-```bash
-docker compose -f compose.lakehouse.yml --profile lakehouse-query up -d trino
-docker compose -f compose.lakehouse.yml --profile lakehouse-query ps
-```
-
-Trino 는 기본적으로 `127.0.0.1:18081` 에만 노출된다.
-
-```bash
-docker exec -it foundation-platform-trino trino
-```
-
-예시 query:
-
-```sql
-SHOW CATALOGS;
-SHOW SCHEMAS FROM r2;
-SHOW TABLES FROM r2.silver;
-SELECT * FROM r2.silver.industrial_complex LIMIT 10;
-```
-
 ## Spark 실행
-
-Spark profile 은 container 를 오래 띄워 두는 batch job shell 로 시작한다.
-
-```bash
-docker compose -f compose.lakehouse.yml --profile lakehouse-batch run --rm spark spark-submit --version
-```
-
-Spark container 는 repo 전체를 mount 하지 않는다. 컨테이너가 보는 것은 lakehouse Spark job, lakehouse
-contract, `target/lakehouse` output 뿐이다. `.env.local`, `.git`, source tree 전체를 compute container 에
-넣지 않는다.
-
-Linux bind mount 는 host directory 가 root 소유로 자동 생성될 수 있다. `lakehouse-batch` profile 은
-`lakehouse-target-init` 을 먼저 실행해 `target/lakehouse` 를 Spark container uid/gid
-(`FOUNDATION_PLATFORM_LAKEHOUSE_UID`, `FOUNDATION_PLATFORM_LAKEHOUSE_GID`, 기본 `185:185`) 로 맞춘 뒤 Spark 를 시작한다.
-호스트의 등록 작업은 이것을 의존 컨테이너로 띄우지 않고 `scripts/ops/admitted-writer-runtime.sh` 의
-`lakehouse_spark_run` 으로 검사와 작업을 각각 `run --rm --no-deps` 일회성 컨테이너로 실행한다. 고정 이름
-검사 컨테이너를 두 작업이 함께 만들다 by-PNU bake 가 실패했다(2026-10-29,
-`tools/semgrep/rules/batch-containers.yml`).
 
 산업단지 Bronze -> Silver 변환은 Spark 를 떠났다(2026-11-22, root ADR-0559). 작업 `silver_industrial_complexes`
 (AWS 레인 `silver_industrial_complexes`, `run-industrial-complex-silver`)가 입력마다 가장 새 Bronze 객체를 고르고, 주소 해석과 내보내기를 거쳐
@@ -437,15 +348,6 @@ Spark Iceberg runtime 은 `spark-submit --packages` 로 driver 시작 전에 주
 `FOUNDATION_PLATFORM_LAKEHOUSE_OAUTH2_SERVER_URI` 가 없으면 job 은 catalog URI 뒤에 `/v1/oauth/tokens` 를
 붙여 Iceberg REST OAuth2 endpoint 를 명시한다.
 
-Spark container 를 띄우고 batch shell 로 들어가려면:
-
-```bash
-docker compose -f compose.lakehouse.yml --profile lakehouse-batch run --rm spark bash
-```
-
-Spark는 작업별 컨테이너에서 실행하므로 `docker compose ... run --rm`으로
-들어갈 수 있다.
-
 초기에는 Spark 를 product API path 에 넣지 않는다. Spark 는 다음 작업만 맡는다.
 
 - Bronze raw object read
@@ -619,30 +521,7 @@ sudo /opt/perfectory-control/current/platforms/foundation-platform/scripts/deplo
 `FOUNDATION_PLATFORM_LAKEHOUSE_CONTROL_IMAGE` 는 `build.json` 의 `publisher_image` 와 같아야 한다. 다른 digest 는
 `floor-config` 가 거부하고, 실행 때도 `admitted-writer-runtime.sh` 가 다시 거부한다.
 
-### 6. Trino catalog — 옮기지 말고 복사
-
-지금 Trino 는 `~perfectory/foundation-platform-compute` 에서 compose 프로젝트 `foundation-platform-compute` 로
-돌고, 그 사본의 compose 는 짧은 bind 문법이다. 원본을 **옮기면**(mv) 그 사본으로 다시 띄우는 순간 빈 디렉터리가
-생겨 2026-10-01 처럼 `r2` 가 사라진다. 원본은 그대로 두고 **복사**한다.
-
-```bash
-sudo install -d -o root -g root -m 0700 /var/lib/foundation-platform/trino/catalog
-sudo cp ~perfectory/foundation-platform-compute/infra/lakehouse/trino/catalog/r2.properties \
-  /var/lib/foundation-platform/trino/catalog/r2.properties
-sudo chmod 0644 /var/lib/foundation-platform/trino/catalog/r2.properties
-# 같은 프로젝트 이름이므로 기존 컨테이너(foundation-platform-trino, 127.0.0.1:18081)를 교체한다. 다른
-# 프로젝트 이름으로 띄우면 컨테이너 이름과 18081 이 충돌한다.
-FOUNDATION_PLATFORM_TRINO_CATALOG_DIR=/var/lib/foundation-platform/trino/catalog \
-  docker compose -p foundation-platform-compute --project-directory /opt/foundation-platform/current \
-  -f /opt/foundation-platform/current/compose.lakehouse.yml --profile lakehouse-query up -d --force-recreate trino
-until docker exec foundation-platform-trino trino --execute 'SELECT 1' >/dev/null 2>&1; do sleep 2; done
-docker exec foundation-platform-trino trino --execute 'SHOW CATALOGS' | tr -d '"' | grep -qx r2 && echo 'r2 catalog ok'
-```
-
-`r2 catalog ok` 가 나오지 않으면 같은 명령의 `--project-directory`/`-f` 를 `~perfectory/foundation-platform-compute`
-로 바꿔 예전 사본으로 되돌린다(원본 파일이 그대로 있으므로 그대로 뜬다).
-
-### 7. 활성화
+### 6. 활성화
 
 ```bash
 sudo /opt/perfectory-control/current/platforms/foundation-platform/scripts/deploy/foundation-release.sh activate $sha
@@ -661,7 +540,7 @@ systemctl cat foundation-map-edit-fold@complex.service | grep 'admission.py veri
 `activate`·`install` 은 전환이 끝난 뒤 `prune` 을 돌린다(아래 "릴리스 보존"). 출력 마지막 줄이 `prune-ok`·`prune-skipped` 가 아니면
 `RELEASE PRUNE FAILED` 가 함께 나오고 journal 에도 남는다 — 활성화는 그대로 유효하다. 원인을 고친 뒤 `prune` 만 다시 돌린다.
 
-### 8. 옛 sudo 줄 삭제 (마지막)
+### 7. 옛 sudo 줄 삭제 (마지막)
 
 새 경로로 7단계까지 끝난 뒤에만 한다.
 
@@ -763,21 +642,16 @@ sudo chmod -R u+w "/opt/foundation-platform/artifacts/${sha:?}" && sudo rm -rf "
 ## 안전 규칙
 
 - `gongzzang` 과 `Dawneer` 는 Trino/Spark 에 직접 붙지 않는다.
-- Trino 는 운영 SQL/검증 도구이지 product request path 가 아니다.
 - Spark 는 batch compute 이며 foundation-platform 의 ownership/promotion 판단을 대체하지 않는다.
-- Trino catalog `*.properties` 는 secret 파일이므로 커밋하지 않고, 운영에서는 릴리스 밖에 둔다.
 - 실제 table 생성과 write 는 ADR 0007 의 consumer boundary 를 지킨다.
 
 ## 다음 단계
 
-1. R2 Data Catalog credential 로 Trino catalog smoke 를 통과시킨다.
-2. `silver.industrial_complex` 를 Trino 에서 조회한다.
-3. Spark 로 Bronze sample 을 Silver Iceberg smoke table 로 쓰는 PoC 를 통과시킨다.
-4. 정비는 정기 작업 `lakehouse_maintenance`(`lakehouse_maintenance.py`, root ADR-0238)가 한다.
+1. Spark 로 Bronze sample 을 Silver Iceberg smoke table 로 쓰는 PoC 를 통과시킨다.
+2. 정비는 정기 작업 `lakehouse_maintenance`(`lakehouse_maintenance.py`, root ADR-0238)가 한다.
 
 ## 참고
 
 - [ADR 0007 - Netflix-style Lakehouse Compute Architecture](../adr/0007-netflix-style-lakehouse-compute-architecture.md)
 - [Cloudflare R2 Data Catalog config examples](https://developers.cloudflare.com/r2/data-catalog/config-examples/)
-- [Trino Iceberg connector](https://trino.io/docs/current/connector/iceberg.html)
 - [Apache Iceberg Spark Getting Started](https://iceberg.apache.org/docs/latest/spark-getting-started/)

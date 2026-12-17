@@ -109,8 +109,7 @@ sudo /opt/perfectory-control/current/platforms/foundation-platform/scripts/deplo
 - `/var/lib/foundation-platform/lakehouse`
 - `/var/lib/foundation-platform/remote-lakehouse`
 
-두 디렉터리는 설정된 레이크하우스 runtime UID/GID(기본 `185:185`)가 소유하고
-`compose.lakehouse.yml`이 마운트한다. 릴리스는 `/opt/foundation-platform/releases/<git-sha>/target`
+두 디렉터리는 레이크하우스 runtime UID/GID(`185:185`)가 소유한다. 릴리스는 `/opt/foundation-platform/releases/<git-sha>/target`
 아래에 변경 가능한 Spark·레이크하우스 출력을 절대 쓰지 않는다.
 
 롤백은 어느 릴리스도 변경하지 않고 심볼릭 링크만 전환한다. 전환 후 영향을 받는 서비스를 재시작하고

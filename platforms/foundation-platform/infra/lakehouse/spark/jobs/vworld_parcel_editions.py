@@ -67,7 +67,7 @@ LEDGER_ENV = "VWORLD_PARCEL_PROMOTIONS_LEDGER"
 
 def host_ledger_path(contract: Mapping[str, Any]) -> Path | None:
     """The first of `$VWORLD_PARCEL_PROMOTIONS_LEDGER`, the contract's host path and its path inside the
-    Spark containers (compose.lakehouse.yml mounts it read-only) whose directory exists. A file not
+    host's Spark containers (mounted read-only) whose directory exists. A file not
     made yet is no promotion yet; a directory that is absent is not the host."""
 
     if os.environ.get(LEDGER_ENV):

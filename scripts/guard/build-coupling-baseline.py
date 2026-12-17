@@ -12,7 +12,8 @@ compiled the crate from the checkout, where the file exists, so nothing failed b
 build-coupling-baseline.sh counts these reads; this is the same inventory, followed into the images.
 For every tracked Dockerfile that runs `cargo build` or `cargo chef cook`:
 
-- its build context is the one a tracked compose file builds it with (`build: context/dockerfile`);
+- its build context is the one a tracked compose file builds it with (`build: context/dockerfile`), or the
+  one the release builds its own images with (scripts/deploy/foundation-release-admission.py RELEASE_IMAGES);
 - the crates compiled are the `-p` packages and every workspace path dependency they reach through
   normal and build dependencies, with Cargo's feature unification (a dev-dependency's feature,
   such as `test-fixtures`, is not on in a release build);
@@ -461,11 +462,29 @@ def compose_contexts(root: Path, tracked: list[str]) -> dict[str, set[str]]:
     return found
 
 
+RELEASE_ADMISSION = "scripts/deploy/foundation-release-admission.py"
+RELEASE_PLATFORM = PurePosixPath("platforms/foundation-platform")
+
+
+def release_contexts(root: Path, tracked: set[str]) -> dict[str, set[str]]:
+    """Dockerfile -> context of the release's own images (RELEASE_IMAGES, platform-relative), as repository paths."""
+    if RELEASE_ADMISSION not in tracked:
+        return {}
+    text = (root / RELEASE_ADMISSION).read_text(encoding="utf-8")
+    block = re.search(r"^RELEASE_IMAGES = \((.*?)^\)", text, re.M | re.S)
+    found: dict[str, set[str]] = {}
+    for dockerfile, context in re.findall(r'\(\s*"[^"]+",\s*"([^"]+)",\s*"([^"]+)"\s*\)', block.group(1) if block else ""):
+        found.setdefault(norm(RELEASE_PLATFORM / dockerfile), set()).add(norm(RELEASE_PLATFORM / context))
+    return found
+
+
 def check(root: Path) -> list[str]:
     tracked_list = git_files(root)
     tracked = set(tracked_list)
     tracked_dirs = {str(parent) for path in tracked_list for parent in PurePosixPath(path).parents if str(parent) != "."}
     contexts = compose_contexts(root, tracked_list)
+    for dockerfile, found in release_contexts(root, tracked).items():
+        contexts.setdefault(dockerfile, set()).update(found)
     walked: dict[tuple[str, frozenset[str]], dict] = {}
     errors = []
     for dockerfile in sorted(p for p in tracked_list if PurePosixPath(p).name.startswith("Dockerfile")):
