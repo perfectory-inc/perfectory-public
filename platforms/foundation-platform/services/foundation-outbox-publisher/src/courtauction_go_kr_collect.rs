@@ -10,8 +10,7 @@
 //!   renews the blocked session and asks again, with no bound on how many times. A failure that is
 //!   not a block is asked again the contract's number of times, then its page is recorded as
 //!   failed in the manifest and the pass is incomplete; nothing is dropped silently;
-//! - no hours of its own: an operator may narrow the hours for a bounded time (root ADR-0282,
-//!   `switches/<job>.window`, read before every page);
+//! - no hours of its own: it asks at any hour;
 //! - the run's time budget (`collection.session.run_time_budget_seconds`) is the only thing that
 //!   ends the asking early; the pages it left are asked again by the next run. A run that got no
 //!   answer at all fails, which is what the readiness report and the unit's failure alert read.
@@ -33,7 +32,7 @@ use std::{
 };
 
 use anyhow::{bail, Context};
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use collection_application::ports::BronzeIngestUnitOfWork;
 use collection_application::{
     ask, AskCounts, AskRules, AskTally, Asked, CourtAuctionSessions, PaceGate, SessionRecord,
@@ -69,18 +68,6 @@ const PROVIDER: &str = "courtauction.go.kr";
 const PREFIX: &str = "FOUNDATION_PLATFORM_COURT_AUCTION";
 const MANIFEST_SCHEMA: &str = "foundation-platform.courtauction_go_kr_collect.v2";
 const KST_HOURS: i64 = 9;
-/// This collection's job in orchestration/jobs.v1.json: its window override is `<switches>/<id>.window`.
-const JOB_ID: &str = "court_auction_collect";
-/// Where foundation-api writes the operators' switches (root ADR-0282 §3).
-const SWITCHES_DIR_ENV: &str = "FOUNDATION_JOB_SWITCHES_DIR";
-const SWITCHES_DIR: &str = "/var/lib/foundation-jobs/switches";
-
-/// Hours an operator narrowed the asking to (KST, root ADR-0282).
-#[derive(Clone, Debug, Deserialize)]
-pub(crate) struct Window {
-    pub(crate) start: String,
-    pub(crate) end: String,
-}
 
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct Search {
@@ -228,67 +215,11 @@ pub(crate) fn session_pool(
     .map_err(|error| anyhow::anyhow!("courtauction.go.kr session pool: {error}"))
 }
 
-fn clock(text: &str) -> anyhow::Result<NaiveTime> {
-    NaiveTime::parse_from_str(text, "%H:%M").with_context(|| format!("{text:?} is not HH:MM"))
-}
-
-/// Whether `at` falls inside `window` (KST, start inclusive, end exclusive; across midnight when the
-/// end comes first; the whole day when the two are equal).
-pub(crate) fn in_window(window: &Window, at: DateTime<Utc>) -> anyhow::Result<bool> {
-    let local = (at + chrono::Duration::hours(KST_HOURS)).time();
-    let (start, end) = (clock(&window.start)?, clock(&window.end)?);
-    Ok(if start == end {
-        true
-    } else if start < end {
-        start <= local && local < end
-    } else {
-        local >= start || local < end
-    })
-}
-
-/// The hours an operator narrowed this job to at `at` (`<switches>/<job>.window`, root ADR-0282),
-/// while its `until` lies ahead, with who set it and why. A switch that cannot be read is not one:
-/// the job asks at any hour.
-pub(crate) fn operator_window(switches: &Path, at: DateTime<Utc>) -> Option<(Window, String)> {
-    let text = std::fs::read_to_string(switches.join(format!("{JOB_ID}.window"))).ok()?;
-    let field = |name: &str| {
-        text.lines()
-            .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
-            .map(str::to_owned)
-    };
-    let (start, end, until) = (field("start")?, field("end")?, field("until")?);
-    let ahead = DateTime::parse_from_rfc3339(&until).is_ok_and(|until| until > at);
-    // HH:MM exactly, as the ledger keeps it: chrono's %H alone also reads `9:00`.
-    let strict = |text: &str| text.len() == 5 && clock(text).is_ok();
-    (ahead && strict(&start) && strict(&end)).then(|| {
-        let who = field("actor").unwrap_or_default();
-        let why = field("reason").unwrap_or_default();
-        (
-            Window { start, end },
-            format!("until {until}, set by {who}: {why}"),
-        )
-    })
-}
-
-/// Whether the job may ask at `at`: always, unless an operator's window is set and `at` is outside it.
-pub(crate) fn may_ask(switches: &Path, at: DateTime<Utc>) -> anyhow::Result<bool> {
-    operator_window(switches, at).map_or(Ok(true), |(window, _)| in_window(&window, at))
-}
-
-fn switches_dir() -> PathBuf {
-    settings::one(SWITCHES_DIR_ENV)
-        .ok()
-        .flatten()
-        .map_or_else(|| PathBuf::from(SWITCHES_DIR), PathBuf::from)
-}
-
 /// Why a run ended before every page was read, if it did.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub(crate) enum Stop {
     /// The run's time budget ran out; the next run asks again.
     TimeBudget,
-    /// An operator's window ended (root ADR-0282).
-    WindowEnded,
 }
 
 /// A page that failed past its retries, kept so nothing is dropped silently (root ADR-0289 §3).
@@ -315,7 +246,6 @@ pub(crate) struct Asking<'a> {
     pub(crate) rules: AskRules,
     pub(crate) tally: AskTally,
     pub(crate) deadline: Instant,
-    pub(crate) switches: PathBuf,
 }
 
 impl<'a> Asking<'a> {
@@ -323,7 +253,6 @@ impl<'a> Asking<'a> {
         contract: &SourceContract,
         sessions: &'a dyn CourtAuctionSessions,
         deadline: Instant,
-        switches: PathBuf,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             sessions,
@@ -340,7 +269,6 @@ impl<'a> Asking<'a> {
             rules: ask_rules(contract),
             tally: AskTally::default(),
             deadline,
-            switches,
         })
     }
 }
@@ -396,9 +324,6 @@ async fn page(
     now: &(dyn Fn() -> DateTime<Utc> + Sync),
 ) -> anyhow::Result<Paged> {
     let at = now();
-    if !may_ask(&asking.switches, at)? {
-        return Ok(Paged::Stopped(Stop::WindowEnded));
-    }
     let gate = asking
         .gates
         .get(&search.pace_group)
@@ -959,23 +884,10 @@ pub async fn run() -> anyhow::Result<()> {
     }
     std::fs::create_dir_all(&config.output_dir)?;
     let started = Utc::now();
-    let switches = switches_dir();
-    match operator_window(&switches, started) {
-        Some((window, by)) => println!(
-            "courtauction.go.kr: the operator's window {}-{} KST ({by})",
-            window.start, window.end
-        ),
-        None => println!("courtauction.go.kr: no operator window; asking at any hour"),
-    }
-    if !may_ask(&switches, started)? {
-        println!("courtauction.go.kr: outside the operator's window; nothing asked");
-        foundation_publisher_core::pipes::outcome("unchanged", None);
-        return Ok(());
-    }
     let pool = session_pool(&contract, &config.base_uri)?;
     let deadline =
         Instant::now() + Duration::from_secs(contract.collection.session.run_time_budget_seconds);
-    let asking = Asking::new(&contract, &pool, deadline, switches)?;
+    let asking = Asking::new(&contract, &pool, deadline)?;
     let uow;
     let storage;
     // Fetched files (appraisal reports, sale specifications) are sent from disk through this port.
@@ -1073,11 +985,8 @@ pub async fn run() -> anyhow::Result<()> {
         notices_report = json!(result);
         court_codes.clone_from(&result.court_codes);
         println!("courtauction.go.kr sale notices: {notices_report}");
-        // The phase's own deadline ends only the phase; an operator's window that ended ends the run.
+        // The phase's own deadline ends only the phase.
         let complete = notices_stop.is_none();
-        if matches!(notices_stop, Some(Stop::WindowEnded)) {
-            stop = notices_stop;
-        }
         if !result.lines.is_empty() {
             let mut entry = persist(
                 &contract.sale_notices.as_search(),
@@ -1122,9 +1031,6 @@ pub async fn run() -> anyhow::Result<()> {
         dividends_report = json!(result);
         println!("courtauction.go.kr dividend notices: {dividends_report}");
         let complete = dividends_stop.is_none();
-        if matches!(dividends_stop, Some(Stop::WindowEnded)) {
-            stop = dividends_stop;
-        }
         if !result.lines.is_empty() {
             let mut entry = persist(
                 &contract.dividend_notices.as_search(),
@@ -1241,19 +1147,17 @@ pub async fn run() -> anyhow::Result<()> {
         details = Some((total, report));
     }
     // The 물건상세 phase ends at its own deadline (TimeBudget), which still leaves the specifications
-    // and the case documents theirs; an operator's window that ended does not.
+    // and the case documents theirs.
     let mut sale_specifications = None;
-    if matches!(stop, None | Some(Stop::TimeBudget)) {
-        if let Some((total, _)) = details.as_mut() {
-            let offered = std::mem::take(&mut total.specs);
-            let (result, specs_stop, report) =
-                run_specs(&contract, &asking, specs_deadline, offered, files).await?;
-            stop = specs_stop.or(stop);
-            sale_specifications = Some((result, report));
-        }
+    if let Some((total, _)) = details.as_mut() {
+        let offered = std::mem::take(&mut total.specs);
+        let (result, specs_stop, report) =
+            run_specs(&contract, &asking, specs_deadline, offered, files).await?;
+        stop = specs_stop.or(stop);
+        sale_specifications = Some((result, report));
     }
     let mut case_documents = None;
-    if matches!(stop, None | Some(Stop::TimeBudget)) && details.is_some() {
+    if details.is_some() {
         let (result, cases_stop, report) = run_cases(
             &contract,
             &asking,
@@ -1266,10 +1170,7 @@ pub async fn run() -> anyhow::Result<()> {
         case_documents = Some((result, report));
     }
     let mut appraisal_reports = None;
-    if config.appraisal_reports
-        && matches!(stop, None | Some(Stop::TimeBudget))
-        && details.is_some()
-    {
+    if config.appraisal_reports && details.is_some() {
         let (result, reports_stop, report) =
             run_reports(&contract, &asking, reports_deadline, files).await?;
         stop = reports_stop.or(stop);

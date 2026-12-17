@@ -18,7 +18,7 @@ use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 use tokio::time::Instant;
 
-use super::{may_ask, Asking, Search, SourceContract, Stop};
+use super::{Asking, Search, SourceContract, Stop};
 
 /// The contract's `sale_notices`.
 #[derive(Clone, Debug, Deserialize)]
@@ -143,9 +143,6 @@ pub(super) async fn send(
     now: &(dyn Fn() -> DateTime<Utc> + Sync),
 ) -> anyhow::Result<Sent> {
     let at = now();
-    if !may_ask(&on.asking.switches, at)? {
-        return Ok(Sent::Stopped(Stop::WindowEnded));
-    }
     let request = SiteRequest {
         method: SiteMethod::Post,
         path: path.to_owned(),

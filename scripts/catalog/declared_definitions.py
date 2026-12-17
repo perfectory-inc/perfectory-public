@@ -79,7 +79,7 @@ LANE_INDEX_SCHEMA = "foundation-platform.by_pnu_lane_index.v1"
 # keyed by `key`, or an object keyed by name) and the definition section that holds its items.
 SLOTS = {
     # Every job is an AWS lane's (root ADR-0623 note 2026-12-02; SSOT 19, 2026-12-16: the host's list was deleted with
-    # the host). The artifact's `jobs` stays an empty list until its last readers take `aws_jobs` (platform jobs_means).
+    # the host).
     "aws_jobs": (JOBS, ("aws_jobs",), "list", "id", "aws_jobs"),
     "nodes": (GRAPH, ("nodes",), "list", "id", "assets"),
     "edges": (GRAPH, ("edges",), "list", "id", "dependencies"),
@@ -554,8 +554,8 @@ def aws_jobs_checked(root, documents, aws):
     graph lacks, or no lane of its own; and a lane with no job (SSOT 19: every lane's job is in a definition's
     aws_jobs, the host's list was deleted with the host)."""
     edges = {edge["id"] for edge in documents[GRAPH]["edges"]}
-    if documents[JOBS].get("jobs"):
-        raise DefinitionError(f"{JOBS}: jobs is empty since the host was retired (SSOT 19); a job is a definition's aws_jobs")
+    if "jobs" in documents[JOBS]:
+        raise DefinitionError(f"{JOBS}: no jobs list since the host was retired (SSOT 19); a job is a definition's aws_jobs")
     lanes = (aws.get("collect") or {}).get("lanes") or {}
     listed = documents[JOBS].get("aws_jobs", [])
     for job in listed:

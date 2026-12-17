@@ -8,13 +8,8 @@ missing declaration). Here that bound is a freshness check, nothing home-made:
 
 - one external asset per such job, `source_read/<job id>`: "this collector read its source to the end";
 - the op that runs the job logs a materialization of it when the run ended `changed` or `unchanged`
-  (run_jobs.py): a board with nothing new was still read, a run that failed, waited or was skipped was not;
-- `build_last_update_freshness_checks` (dagster 1.13, docs "Data freshness checks", external assets)
-  fails the check, severity ERROR, once the newest of those is older than the bound;
-- a schedule evaluates every check twice an hour. Dagster's freshness sensor does not evaluate a
-  check again after it failed (`build_sensor_for_freshness_checks`: "we will not execute if the
-  freshness check has been executed before and the previous result was a failure"), so a second lost
-  night would add nothing to the first; the docs' own external-asset example uses a schedule.
+  (aws/definitions.py): a board with nothing new was still read, a run that failed, waited or was skipped was not;
+- aws/definitions.py gives each asset a `FreshnessPolicy` at the bound, which the daemon evaluates.
 
 The check is there whether or not the job is enabled and reads Dagster's event log, which switching a
 job off and on does not reset: 2026-10-21..11-05 the court auction collector was switched off for 16
@@ -26,15 +21,14 @@ import datetime
 
 GROUP = "source_reads"
 KEY_PREFIX = "source_read"
-CHECK_JOB = "foundation_source_read_freshness"
-EVERY = "5,35 * * * *"
 # The outcomes of a run that read its source to the end (job_outcomes.DONE).
 READ = ("changed", "unchanged")
 
 
 def bounds(jobs):
-    """job id -> the hours within which it must have read its source, for every job that declares them."""
-    return {job["id"]: hours for job in jobs["jobs"]
+    """job id -> the hours within which it must have read its source, for every job (an `aws_jobs` entry)
+    that declares them."""
+    return {job["id"]: hours for job in jobs
             if (hours := (job.get("expected_outcome") or {}).get("landed_within_hours"))}
 
 
@@ -63,25 +57,3 @@ def read(job_id, outcome):
         return None
     return AssetMaterialization(read_key(job_id), metadata={"outcome": outcome, "job": job_id})
 
-
-def checks(jobs):
-    """Dagster's last-update freshness check of each collector's read, at its declared bound."""
-    from dagster import AssetCheckSeverity, build_last_update_freshness_checks
-
-    found = []
-    for job_id, hours in sorted(bounds(jobs).items()):
-        found.extend(build_last_update_freshness_checks(
-            assets=[read_key(job_id)], lower_bound_delta=datetime.timedelta(hours=hours),
-            severity=AssetCheckSeverity.ERROR))
-    return found
-
-
-def schedule(freshness_checks):
-    """(job, schedule) evaluating every freshness check twice an hour; (None, None) when there is none."""
-    from dagster import AssetSelection, DefaultScheduleStatus, ScheduleDefinition, define_asset_job
-
-    if not freshness_checks:
-        return None, None
-    job = define_asset_job(CHECK_JOB, selection=AssetSelection.checks(*freshness_checks),
-                           description="Evaluates the source read freshness checks (root ADR-0614).")
-    return job, ScheduleDefinition(job=job, cron_schedule=EVERY, default_status=DefaultScheduleStatus.RUNNING)

@@ -24,7 +24,7 @@ use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 use tokio::time::Instant;
 
-use super::{may_ask, Asking, Search, Stop};
+use super::{Asking, Search, Stop};
 use crate::media_store::{spool_response, store_spooled_shown, MediaStore, Stored};
 
 /// The contract's `appraisal_reports`.
@@ -433,9 +433,6 @@ async fn read_one(
         return Ok(Fetched::Stopped(Stop::TimeBudget));
     }
     let at = now();
-    if !may_ask(&run.switches, at)? {
-        return Ok(Fetched::Stopped(Stop::WindowEnded));
-    }
     let (outcome, stored, facts) = fetch_one(asking, report).await?;
     if outcome == Outcome::Captcha {
         let in_a_row = asking.captchas_in_a_row.fetch_add(1, Ordering::SeqCst) + 1;

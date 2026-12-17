@@ -1,6 +1,5 @@
 use std::{
     collections::BTreeMap,
-    path::PathBuf,
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,
@@ -19,9 +18,8 @@ use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
 
 use super::{
-    appraisal_reports_on, asked_condition, collect, in_window, may_ask, night_summary, objects_of,
-    operator_window, reach::reach, session_pool, source_contract, Asking, FailedPage, Search,
-    SourceContract, Stop, Window,
+    appraisal_reports_on, asked_condition, collect, night_summary, objects_of, reach::reach,
+    session_pool, source_contract, Asking, FailedPage, Search, SourceContract, Stop,
 };
 use crate::bronze_line_objects::{JsonLinesWriter, LineObject};
 
@@ -110,12 +108,7 @@ fn asking<'a>(
     sessions: &'a dyn CourtAuctionSessions,
     budget: Duration,
 ) -> anyhow::Result<Asking<'a>> {
-    let mut asking = Asking::new(
-        contract,
-        sessions,
-        Instant::now() + budget,
-        PathBuf::from("/nonexistent-switches"),
-    )?;
+    let mut asking = Asking::new(contract, sessions, Instant::now() + budget)?;
     asking.rules.block_waits = vec![Duration::from_millis(1)];
     asking.rules.failure_wait = Duration::from_millis(1);
     Ok(asking)
@@ -344,50 +337,6 @@ async fn every_item_search_page_of_a_run_asks_the_same_date_range() -> anyhow::R
         item_pages += 1;
     }
     assert!(item_pages > 0);
-    Ok(())
-}
-
-#[test]
-fn without_an_operators_window_the_job_asks_at_any_hour_and_with_one_only_inside_it(
-) -> anyhow::Result<()> {
-    // Root ADR-0289 §5: no quiet hours of our own; root ADR-0282: an operator may narrow them.
-    let dir = tempfile::tempdir()?;
-    let noon_kst = at("2099-01-01T03:00:00Z");
-    assert!(operator_window(dir.path(), noon_kst).is_none());
-    assert!(may_ask(dir.path(), noon_kst)? && may_ask(dir.path(), night())?);
-    std::fs::write(
-        dir.path().join("court_auction_collect.window"),
-        "start=09:00\nend=18:00\nuntil=2099-01-01T06:00:00+00:00\nrequest=x\nactor=staff-a\nreason=day once\n",
-    )?;
-    let (window, by) = operator_window(dir.path(), noon_kst)
-        .ok_or_else(|| anyhow::anyhow!("the window is read"))?;
-    assert_eq!(
-        (window.start.as_str(), window.end.as_str()),
-        ("09:00", "18:00")
-    );
-    assert!(by.contains("staff-a: day once"));
-    assert!(may_ask(dir.path(), noon_kst)?);
-    assert!(
-        !may_ask(dir.path(), at("2098-12-31T23:00:00Z"))?,
-        "08:00 KST, before the window opens"
-    );
-    assert!(
-        operator_window(dir.path(), at("2099-01-01T06:00:00Z")).is_none(),
-        "an ended window is not one"
-    );
-    std::fs::write(
-        dir.path().join("court_auction_collect.window"),
-        "start=9:00\nend=18:00\nuntil=2099-01-02T00:00:00+00:00\n",
-    )?;
-    assert!(
-        operator_window(dir.path(), noon_kst).is_none(),
-        "an unreadable window is not one"
-    );
-    let whole_day = Window {
-        start: "00:00".to_owned(),
-        end: "00:00".to_owned(),
-    };
-    assert!(in_window(&whole_day, noon_kst)? && in_window(&whole_day, night())?);
     Ok(())
 }
 

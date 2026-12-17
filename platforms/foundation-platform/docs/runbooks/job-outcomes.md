@@ -63,15 +63,8 @@ grep -E 'foundation_job_outcome_(met|expected)_seconds' /var/lib/foundation-jobs
 
 ## 실패한 작업이 혼자 다시 돌았을 때
 
-실패한 run 의 원장 줄은 그 작업의 코드 버전을 싣는다(루트 ADR-0499). 그 작업이 닿는 파일을 바꾼 릴리스가 배포되면, 조정기가 다음 틱에
-한 번 시작한다. 조정기 저널에 `failed under other code <job>: failed at … under …, this release has …; started once for it` 가 남는다.
-같은 코드로 또 실패하면 다음 릴리스까지 다시 시작하지 않는다.
-
-```sh
-# 작업이 닿는 파일과 지금 버전 (읽기만)
-python3 /opt/foundation-platform/current/orchestration/dagster/aws/job_code_version.py <job id> --files
-python3 /opt/foundation-platform/current/orchestration/dagster/aws/job_code_version.py <job id>
-```
+AWS 레인의 코드 버전은 그 레인 자산의 Dagster `code_version` 이다(`collect_lane.code_version`, 루트 ADR-0499·0635).
+레인이 닿는 파일을 바꾼 릴리스가 배포되면 `code_version_changed` 가 레인을 한 번 시작한다. 버전은 Dagster 웹 화면의 자산 페이지에서 본다.
 
 ## 기대를 바꿀 때
 

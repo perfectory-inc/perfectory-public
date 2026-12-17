@@ -31,7 +31,7 @@ use serde_json::{json, Value as JsonValue};
 use sha2::{Digest as _, Sha256};
 use tokio::time::Instant;
 
-use super::{may_ask, Asking, Collection, Search, SourceContract, Stop, KST_HOURS};
+use super::{Asking, Collection, Search, SourceContract, Stop, KST_HOURS};
 use crate::bronze_line_objects::JsonLinesWriter;
 use crate::media_store::{store_bytes, Stored};
 
@@ -560,9 +560,6 @@ async fn send(
     now: &(dyn Fn() -> DateTime<Utc> + Sync),
 ) -> anyhow::Result<Sent> {
     let at = now();
-    if !may_ask(&asking.switches, at)? {
-        return Ok(Sent::Stopped(Stop::WindowEnded));
-    }
     let body = request_body(detail, &wanted.key);
     let request = SiteRequest {
         method: SiteMethod::Post,

@@ -13,7 +13,7 @@ use collection_application::{ask, Asked, SiteMethod, SiteRequest};
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 
-use super::{may_ask, Asking, Search, SourceContract, Stop};
+use super::{Asking, Search, SourceContract, Stop};
 
 /// One code group the run asks: `system[-owner]-group` on the site's side.
 #[derive(Clone, Debug, Deserialize)]
@@ -106,9 +106,6 @@ pub(crate) async fn collect_codes(
 ) -> anyhow::Result<(CodesResult, Option<Stop>)> {
     let codes = &contract.common_codes;
     let at = now();
-    if !may_ask(&asking.switches, at)? {
-        return Ok((CodesResult::default(), Some(Stop::WindowEnded)));
-    }
     let gate = asking
         .gates
         .get(&codes.pace_group)

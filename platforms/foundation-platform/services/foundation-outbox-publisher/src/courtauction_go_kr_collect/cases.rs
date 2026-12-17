@@ -22,7 +22,7 @@ use sha2::{Digest as _, Sha256};
 use tokio::time::Instant;
 
 use super::detail::{run_day, LastRead, Wanted};
-use super::{may_ask, Asking, Search, SourceContract, Stop};
+use super::{Asking, Search, SourceContract, Stop};
 
 /// One of a case's documents (`case_documents.documents[]`).
 #[derive(Clone, Debug, Deserialize)]
@@ -307,9 +307,6 @@ async fn read_one(
     now: &(dyn Fn() -> DateTime<Utc> + Sync),
 ) -> anyhow::Result<Sent> {
     let at = now();
-    if !may_ask(&on.asking.switches, at)? {
-        return Ok(Sent::Stopped(Stop::WindowEnded));
-    }
     let body = request_body(on.documents, document, &case.key, round.as_deref());
     let request = SiteRequest {
         method: SiteMethod::Post,

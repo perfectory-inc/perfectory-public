@@ -26,7 +26,7 @@ use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 use tokio::time::Instant;
 
-use super::{may_ask, Asking, Search, Stop};
+use super::{Asking, Search, Stop};
 use crate::media_store::{spool_response, store_spooled_document, MediaStore, Stored};
 
 /// When the screen opens a specification: `date_field` less `days_before`, for one bid kind.
@@ -550,9 +550,6 @@ async fn read_one(
         return Ok(Fetched::Stopped(Stop::TimeBudget));
     }
     let at = now();
-    if !may_ask(&run.switches, at)? {
-        return Ok(Fetched::Stopped(Stop::WindowEnded));
-    }
     let Some((outcome, stored, facts)) = fetch_one(on, run, deadline, spec).await? else {
         return Ok(Fetched::Stopped(Stop::TimeBudget));
     };
