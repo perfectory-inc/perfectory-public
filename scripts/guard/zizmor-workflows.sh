@@ -13,9 +13,14 @@
 set -euo pipefail
 root="${1:-$(cd "$(dirname "$0")/../.." && pwd -P)}"
 workflows="${2:-$root/.github/workflows}"
+inputs=("$workflows")
+# The repository's composite Actions (.github/actions/<name>/action.yml) run inside those workflows' jobs.
+if [ -z "${2:-}" ] && [ -d "$root/.github/actions" ]; then
+  inputs+=("$root/.github/actions")
+fi
 cd "$root"
 if ! bash scripts/ci/zizmor.sh --offline --persona pedantic --min-severity medium \
-  --config "$root/.github/zizmor.yml" --format plain "$workflows"; then
+  --config "$root/.github/zizmor.yml" --format plain "${inputs[@]}"; then
   echo "FAIL zizmor-workflows: zizmor reported the findings above" >&2
   exit 1
 fi

@@ -95,17 +95,13 @@ jobs:
           key: apt-packages-v1-${{ runner.os }}-${{ github.job }}
           restore-keys: apt-packages-v1-${{ runner.os }}-${{ github.job }}-
       - name: Set up Rust
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        run: bash scripts/ci/rust-setup.sh
-      - name: Rust cache
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4  # v2.9.1 (SHA pin, ADR 0028)
+        uses: ./.github/actions/rust-setup
         with:
           workspaces: |
             platforms/intelligence-platform
             tools/xtask
           shared-key: intelligence-dependencies
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save: main
       # Single verification SSOT (ADR-0004): xtask owns fmt+clippy+test with the one
       # flag policy and the native deps (python3 for the jobs' tests). Runs from the
       # repo root (this job defaults to the area). The default suite is backend-free;

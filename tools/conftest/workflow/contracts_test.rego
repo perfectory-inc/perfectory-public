@@ -73,7 +73,7 @@ test_echo_fallback_is_refused if {
 test_true_fallback_is_refused if refused(one(with_job("test", "steps", [{"run": "cargo check --workspace || true"}])))
 
 test_fallback_named_in_a_shell_comment_is_accepted if {
-	accepted(one(with_job("test", "steps", [{"run": "# `|| true` would hide a real failure\ncargo check || exit 1"}])))
+	accepted(rust_job([rust_setup_step, {"run": "# `|| true` would hide a real failure\ncargo check || exit 1"}]))
 }
 
 test_bare_apt_get_is_refused if {
@@ -152,7 +152,7 @@ test_playwright_install_deps_dry_run_is_accepted if {
 	accepted(one(with_job("test", "steps", [{"run": "pnpm exec playwright install-deps --dry-run chromium"}])))
 }
 
-test_strict_or_is_accepted if accepted(one(with_job("test", "steps", [{"run": "cargo check --workspace || exit 1"}])))
+test_strict_or_is_accepted if accepted(rust_job([rust_setup_step, {"run": "cargo check --workspace || exit 1"}]))
 
 test_secret_reference_is_refused if {
 	refused(one(with_job("test", "steps", [{"run": "echo ${{ secrets.TOKEN }}"}])))
@@ -441,6 +441,46 @@ test_codeql_runs_on_main_and_takes_only_security_events if {
 
 test_local_action_is_refused if {
 	refused(one(with_job("test", "steps", [{"uses": "./.github/actions/setup"}])))
+}
+
+# Root ADR-0155 덧붙임 2026-12-18: a local Action is one of the repository's composite Actions, and the Actions it uses
+# are held to the same pins and list as a workflow's.
+composite(steps) := {"name": "Setup", "description": "synthetic", "runs": {"using": "composite", "steps": steps}}
+
+with_action(name, action, document) := array.concat(one(document), [{"path": concat("", [".github/actions/", name, "/action.yml"]), "contents": action}])
+
+test_a_composite_action_of_the_repository_is_admitted if {
+	accepted(with_action("setup", composite([{"run": "echo", "shell": "bash"}]), with_job("test", "steps", [{"uses": "./.github/actions/setup"}])))
+	refused(with_action("other", composite([{"run": "echo", "shell": "bash"}]), with_job("test", "steps", [{"uses": "./.github/actions/setup"}])))
+	refused(with_action("setup", {"name": "Setup", "runs": {"using": "node24", "main": "index.js"}}, with_job("test", "steps", [{"uses": "./.github/actions/setup"}])))
+}
+
+test_a_composite_action_s_actions_are_held_to_the_list_and_one_pin if {
+	refused(with_action("setup", composite([{"uses": "other/tool@3333333333333333333333333333333333333333"}]), with_job("test", "steps", [{"uses": "./.github/actions/setup"}])))
+	refused(with_action("setup", composite([{"uses": "example/tool@2222222222222222222222222222222222222222"}]), with_job("test", "steps", [{"uses": "./.github/actions/setup"}])))
+	accepted(with_action("setup", composite([{"uses": "example/tool@1111111111111111111111111111111111111111"}]), with_job("test", "steps", [{"uses": "./.github/actions/setup"}])))
+}
+
+# Root ADR-0155: cargo runs only after the one Rust setup, which installs and caches Rust for the whole job.
+rust_setup_step := {"name": "Set up Rust", "uses": "./.github/actions/rust-setup", "with": {"workspaces": "tools/xtask", "save": "main"}}
+
+rust_job(steps) := with_action("rust-setup", composite([{"run": "bash scripts/ci/rust-setup.sh", "shell": "bash"}]), with_job("test", "steps", steps))
+
+test_cargo_runs_only_after_the_rust_setup if {
+	accepted(rust_job([rust_setup_step, {"run": "cargo xtask verify"}]))
+	refused(rust_job([{"run": "cargo xtask verify"}, rust_setup_step]))
+	refused(rust_job([{"run": "cargo xtask verify"}]))
+	refused(rust_job([rust_setup_step, rust_setup_step, {"run": "cargo deny check"}]))
+	accepted(rust_job([{"run": "echo cargo-free"}]))
+}
+
+test_rust_is_installed_and_cached_only_by_the_setup if {
+	refused(rust_job([rust_setup_step, {"run": "rustup toolchain install nightly"}]))
+	refused(rust_job([rust_setup_step, {"run": "bash scripts/ci/rust-setup.sh"}]))
+	refused(rust_job([rust_setup_step, {"uses": "dtolnay/rust-toolchain@1111111111111111111111111111111111111111"}]))
+	refused(rust_job([rust_setup_step, {"uses": "Swatinem/rust-cache@1111111111111111111111111111111111111111"}]))
+	refused(rust_job([json.patch(rust_setup_step, [{"op": "replace", "path": "/with/save", "value": "always"}])]))
+	accepted(rust_job([json.patch(rust_setup_step, [{"op": "replace", "path": "/with/save", "value": "never"}])]))
 }
 
 test_unlisted_third_party_action_is_refused if {

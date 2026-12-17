@@ -106,3 +106,20 @@ GitHub Actions 캐시는 이 저장소에서 10GB·7일(`tools/github/actions-ca
 개정 각주(2026-10-28, 경로 이동): 본문이 가리키는 경로 중 지금 없는 것과 그 행방.
 
 - `scripts/ci/install-cargo-deny.sh` → `cargo xtask ci install-cargo-deny`(`tools/xtask/src/ci.rs`, #798)
+
+## 덧붙임 — 2026-12-18, 설정과 캐시는 로컬 복합 액션 하나(SSOT 26)
+
+기각했던 대안 "로컬 composite action" 을 받아들인다. 기각 이유였던 "저장소 정책이 로컬 액션을 허용하지 않는다" 는
+GitHub 의 제약이 아니라 우리 정책(`tools/conftest/workflow`)의 선택이었다: 저장소 Actions 설정 "선택한 액션만" 에서도
+같은 저장소의 액션은 허용된다. 그 정책 때문에 같은 두 단계("Set up Rust" + "Rust cache")를 잡 17개에 적고,
+139줄 awk 가드(`scripts/guard/rust-ci-setup.sh`)와 189줄 자체시험이 전부 한 글자도 다르지 않은지 봤다.
+
+- `.github/actions/rust-setup/action.yml` 하나가 `bash scripts/ci/rust-setup.sh` 와 `Swatinem/rust-cache` 를 차례로
+  돈다. 잡은 `workspaces`·`shared-key`·`save`(`main` 이면 main 푸시만 저장, `never` 면 읽기만)·`cache`(관문이
+  아무 크레이트도 고르지 않으면 `false`)만 고른다. 순서·저장 조건은 액션 안에 한 번 있다.
+- 워크플로 정책(Rego)이 남는 규칙을 맡는다: cargo·rustup·cargo-deny 를 부르는 단계 앞에 그 액션이 한 번 있어야
+  하고, 워크플로가 툴체인을 따로 깔거나(`rustup toolchain …`, `dtolnay/rust-toolchain`) `Swatinem/rust-cache`·
+  `rust-setup.sh` 를 직접 쓰면 거부한다. 로컬 액션은 `.github/actions/<이름>` 에 실제로 있는 복합 액션만 받고,
+  그 안에서 쓰는 외부 액션도 워크플로의 것과 같은 허용 목록·한 핀 규칙을 받는다(zizmor 도 그 디렉터리를 본다).
+- 가드와 자체시험, change-scope 항목 둘, lint 기준선 항목을 지운다. 스크립트로만 cargo 에 닿는 잡은 전과 같이
+  xtask 가 설정의 표지를 보고 거부한다.

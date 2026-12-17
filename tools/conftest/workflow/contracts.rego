@@ -16,7 +16,11 @@
 # - triggers and the terminal job: a required check that never starts in the merge queue (root
 #   ADR-0155), or a gate that reports green without its jobs (identity-ci once named one test inside
 #   one lane target, so `live_provisioning` never ran — root ADR-0011).
-# - the Action allowlist: a third-party Action outside the audited list (tools/github/selected-actions.json).
+# - the Action allowlist: a third-party Action outside the audited list (tools/github/selected-actions.json), in a
+#   workflow or in one of this repository's own composite Actions (.github/actions/<name>/action.yml), the only local
+#   Actions a workflow may use (root ADR-0155 덧붙임 2026-12-18).
+# - the Rust setup: a job that runs cargo without ./.github/actions/rust-setup first, or installs or caches Rust
+#   another way (root ADR-0155).
 #   No ruleset requires a check before launch (root ADR-0661), so no context is matched against one.
 #
 # `data.context`: `area_dirs` (tools/areas.contract.json) and `selected_actions` (the audited third-party Actions).
@@ -67,7 +71,6 @@ conditional_steps := {
 	["Check ADR names, headings and numbers", "${{ !cancelled() }}"],
 	["Publish document reports to the job summary", "${{ !cancelled() }}"],
 	["Set up Rust", foundation_gate_if],
-	["Rust cache", foundation_gate_if],
 	["Set up pnpm", foundation_gate_if],
 	["Set up Node", foundation_gate_if],
 	["Locate pnpm store", foundation_gate_if],
@@ -104,7 +107,24 @@ apt_cache_save_if := sprintf("${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '
 workflows contains [path, document] if {
 	some entry in input
 	path := entry.path
+	not local_action_path(path)
 	document := entry.contents
+}
+
+# This repository's composite Actions: .github/actions/<name>/action.yml, used as ./.github/actions/<name>.
+local_actions contains [path, document] if {
+	some entry in input
+	path := entry.path
+	local_action_path(path)
+	document := entry.contents
+}
+
+local_action_path(path) if regex.match(`(^|/)\.github/actions/[a-z0-9-]+/action\.yml$`, replace(path, "\\", "/"))
+
+local_action_names contains name if {
+	some [path, _] in local_actions
+	parts := split(replace(path, "\\", "/"), "/")
+	name := parts[count(parts) - 2]
 }
 
 file_name(path) := name if {
@@ -804,7 +824,13 @@ uses_of(document) := {action |
 	some _, job in jobs(document)
 	some step in steps(job)
 	action := step.uses
+} | {action |
+	some step in object.get(object.get(document, "runs", {}), "steps", [])
+	action := step.uses
 }
+
+# Workflows and this repository's composite Actions: an Action a composite uses is held to the same pins and list.
+action_documents := workflows | local_actions
 
 deny contains msg if {
 	some [path, document] in workflows
@@ -821,16 +847,29 @@ deny contains msg if {
 }
 
 deny contains msg if {
-	some [path, document] in workflows
+	some [path, document] in action_documents
 	some action in uses_of(document)
+	is_string(action)
 	startswith(action, "./")
-	msg := sprintf("%s: local Actions are not admitted by the audited allowlist (%s)", [path, action])
+	not local_action_used(action)
+	msg := sprintf("%s: a local Action is one of .github/actions/<name> (%v), not %s", [path, local_action_names, action])
+}
+
+local_action_used(action) if {
+	some name in local_action_names
+	action == concat("", ["./.github/actions/", name])
+}
+
+deny contains msg if {
+	some [path, document] in local_actions
+	object.get(object.get(document, "runs", {}), "using", "") != "composite"
+	msg := sprintf("%s: a local Action is a composite Action", [path])
 }
 
 # Pinning every Action and docker:// image is zizmor's `unpinned-uses`; a docker:// action is not an
 # allowlisted Action, and GitHub-owned Actions are admitted by the repository's Actions policy.
 third_party_actions contains action if {
-	some [_, document] in workflows
+	some [_, document] in action_documents
 	some action in uses_of(document)
 	is_string(action)
 	action != ""
@@ -842,7 +881,7 @@ third_party_actions contains action if {
 
 # One pin per Action across every workflow: two SHAs of one Action is two versions of it drifting apart.
 action_pins contains [name, ref] if {
-	some [_, document] in workflows
+	some [_, document] in action_documents
 	some action in uses_of(document)
 	is_string(action)
 	not startswith(action, "./")
@@ -870,3 +909,61 @@ deny contains msg if {
 	count(unused) > 0
 	msg := sprintf("tools/github/selected-actions.json admits Actions no workflow uses: %v", [unused])
 }
+
+# --- the Rust setup (root ADR-0155) ------------------------------------------------------------
+
+rust_setup := "./.github/actions/rust-setup"
+
+# A run line that calls cargo, rustup or cargo-deny (not a path or a word that merely contains them).
+runs_rust(step) if regex.match(`(^|[^A-Za-z0-9_./-])(cargo|rustup)(\s|$|-deny)`, object.get(step, "run", ""))
+
+installs_rust(step) if regex.match(`rustup\s+(toolchain|default|install|override)`, object.get(step, "run", ""))
+
+installs_rust(step) if startswith(object.get(step, "uses", ""), "dtolnay/rust-toolchain")
+
+# The toolchain and the dependency cache come only from the action, which a job takes once, before its first cargo step:
+# the cache key hashes what the setup exports, and only main writes the cache.
+deny contains msg if {
+	some [path, document] in workflows
+	some id, job in jobs(document)
+	some index, step in steps(job)
+	runs_rust(step)
+	setups := [at | some at, each in steps(job); object.get(each, "uses", "") == rust_setup]
+	not before(setups, index)
+	msg := sprintf("%s: job %s: step %d runs cargo before %s", [path, id, index, rust_setup])
+}
+
+before(setups, index) if {
+	some at in setups
+	at < index
+}
+
+deny contains msg if {
+	some [path, document] in workflows
+	some id, job in jobs(document)
+	count([step | some step in steps(job); object.get(step, "uses", "") == rust_setup]) > 1
+	msg := sprintf("%s: job %s: takes %s more than once", [path, id, rust_setup])
+}
+
+deny contains msg if {
+	some [path, document] in workflows
+	some id, job in jobs(document)
+	some step in steps(job)
+	object.get(step, "uses", "") == rust_setup
+	not object.get(object.get(step, "with", {}), "save", "") in {"main", "never"}
+	msg := sprintf("%s: job %s: %s saves on main or never (save: main | never)", [path, id, rust_setup])
+}
+
+deny contains msg if {
+	some [path, document] in workflows
+	some id, job in jobs(document)
+	some step in steps(job)
+	rust_outside_the_action(step)
+	msg := sprintf("%s: job %s: installs or caches Rust outside %s", [path, id, rust_setup])
+}
+
+rust_outside_the_action(step) if installs_rust(step)
+
+rust_outside_the_action(step) if startswith(object.get(step, "uses", ""), "Swatinem/rust-cache@")
+
+rust_outside_the_action(step) if contains(object.get(step, "run", ""), "rust-setup.sh")

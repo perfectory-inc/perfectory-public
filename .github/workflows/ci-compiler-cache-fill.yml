@@ -92,19 +92,15 @@ jobs:
           path: ~/.cache/perfectory/apt
           key: apt-packages-v1-${{ runner.os }}-rust-quality
           restore-keys: apt-packages-v1-${{ runner.os }}-rust-quality-
-      - name: Set up Rust
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        run: bash scripts/ci/rust-setup.sh
       # The Rust job's dependency cache, read only: the job's own runs save it.
-      - name: Rust cache
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4  # v2.9.1 (SHA pin, ADR 0028)
+      - name: Set up Rust
+        uses: ./.github/actions/rust-setup
         with:
           workspaces: |
             platforms/foundation-platform
             tools/xtask
           shared-key: rust-quality-dependencies
-          save-if: false
+          save: never
       - name: Set up sccache
         working-directory: ${{ github.workspace }}
         shell: bash

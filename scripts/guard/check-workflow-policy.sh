@@ -2,7 +2,8 @@
 # Repository contracts for the GitHub Actions workflows (root ADR-0422): actionlint checks the YAML
 # and the Actions schema, then the Rego policies in tools/conftest/workflow judge every workflow as
 # Conftest's YAML parser reads it — permission shapes, triggers, the terminal required/* job, area
-# working directories and third-party Actions against the audited allowlist. General Actions security is zizmor's (scripts/guard/zizmor-workflows.sh).
+# working directories, the one Rust setup (.github/actions/rust-setup) and third-party Actions against the audited
+# allowlist, in the workflows and in the repository's composite Actions. General Actions security is zizmor's (scripts/guard/zizmor-workflows.sh).
 set -euo pipefail
 
 workflow_dir="${1:-.github/workflows}"
@@ -54,6 +55,11 @@ if [ "${#workflows[@]}" -eq 0 ]; then
   echo "FAIL workflow-policy: no workflow files found in $workflow_dir" >&2
   exit 1
 fi
+# This repository's composite Actions beside the workflows (.github/actions/<name>/action.yml): the policy admits a
+# local Action only when it is one of these, and holds the Actions they use to the same pins and list.
+for action in "$(dirname "$workflow_dir")"/actions/*/action.yml; do
+  workflows+=("$(native "$(realpath "$action")")")
+done
 
 # Conftest loads a data file by its extension, so the context is a `.json` file.
 context_dir="$(mktemp -d)"

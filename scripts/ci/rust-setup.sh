@@ -9,10 +9,10 @@
 # directly did not, and on 2026-10-06 two of the latter failed whole pull
 # requests with "curl failed [16] Error in the HTTP2 framing layer".
 #
-# The cache step that follows this one (Swatinem/rust-cache) hashes CARGO_* and
-# RUST* into its key, so these values must be exported before it runs.
-# scripts/guard/rust-ci-setup.sh enforces the order and that no Rust job
-# installs a toolchain any other way.
+# It runs only as the first step of .github/actions/rust-setup, whose next step
+# (Swatinem/rust-cache) hashes CARGO_* and RUST* into its key, so these values
+# are exported before it. tools/conftest/workflow refuses a job that runs cargo
+# without that action first or installs a toolchain any other way.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -44,7 +44,7 @@ settings=(
   "CARGO_TERM_COLOR=always"
   # The nextest profile every workspace's .config/nextest.toml defines for CI (root ADR-0269).
   "NEXTEST_PROFILE=ci"
-  # The marker xtask checks before it runs in CI (scripts/guard/rust-ci-setup.sh).
+  # The marker xtask checks before it runs in CI (a job that reaches cargo only through a script).
   "PERFECTORY_RUST_SETUP=$channel"
 )
 for setting in "${settings[@]}"; do

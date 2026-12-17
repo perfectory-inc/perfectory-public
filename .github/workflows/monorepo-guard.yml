@@ -62,15 +62,11 @@ jobs:
           path: ~/.cache/perfectory/pinned
           key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/pinned-artifacts.json', 'tools/*.env', 'platforms/foundation-platform/config/static-release-toolchain.contract.json', 'platforms/foundation-platform/infra/lakehouse/contracts/duckdb-extensions.contract.json') }}
       - name: Set up Rust
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        run: bash scripts/ci/rust-setup.sh
-      - name: Rust cache
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4  # v2.9.1 (SHA pin, ADR 0028)
+        uses: ./.github/actions/rust-setup
         with:
           workspaces: |
             tools/xtask
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save: main
       # `verify` runs the repository guard first and then the area's own
       # fmt/clippy/test, so this one command replaces the previous bare
       # `bash scripts/guard/monorepo-guard.sh` rather than running beside it —

@@ -168,8 +168,6 @@ scripts/guard/roadmap-owns-recorded-debt-self-test.sh,125,true,test-fixture,xtas
 scripts/guard/roadmap-owns-recorded-debt.sh,12,true,ci,xtask,Guard run by monorepo-guard.sh via CI (tools/ci/change-scope.json)
 scripts/guard/runtime-secrets-contract-self-test.sh,70,true,test-fixture,xtask,Guard self-test; run by monorepo-guard.sh via CI
 scripts/guard/runtime-secrets-contract.sh,20,false,ci,keep,Guard run by monorepo-guard.sh via CI (tools/ci/change-scope.json)
-scripts/guard/rust-ci-setup-self-test.sh,182,true,test-fixture,xtask,Guard self-test; run by monorepo-guard.sh via CI
-scripts/guard/rust-ci-setup.sh,138,true,ci,xtask,Guard run by monorepo-guard.sh via CI (tools/ci/change-scope.json)
 scripts/guard/safe-git-transport-self-test.sh,211,true,test-fixture,xtask,Guard self-test; run by monorepo-guard.sh via CI
 scripts/guard/semgrep-rules-self-test.sh,22,true,test-fixture,xtask,Guard self-test; run by monorepo-guard.sh via CI
 scripts/guard/semgrep-rules.sh,20,true,ci,xtask,Guard run by monorepo-guard.sh via CI (tools/ci/change-scope.json)

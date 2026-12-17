@@ -143,11 +143,7 @@ jobs:
           restore-keys: apt-packages-v1-${{ runner.os }}-${{ github.job }}-
 
       - name: Set up Rust
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        run: bash scripts/ci/rust-setup.sh
-      - name: Rust cache
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4  # v2.9.1 (SHA pin, ADR 0028)
+        uses: ./.github/actions/rust-setup
         with:
           workspaces: |
             platforms/foundation-platform
@@ -155,7 +151,7 @@ jobs:
           # The entries saved before ADR-0210 hold no dependency builds (the stash took
           # them) and a key is never overwritten, so this cache starts under a new name.
           shared-key: rust-quality-dependencies
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save: main
       # sccache shares the compiler cache on R2 (root ADR-0294). Its own step after rust-setup and the
       # rust-cache key read, so rust-setup stays a non-fetcher and sccache's env does not change the
       # cache key. Only jobs that run this step reach the pinned downloader; this job restores the
@@ -302,15 +298,11 @@ jobs:
           restore-keys: apt-packages-v1-${{ runner.os }}-${{ github.job }}-
 
       - name: Set up Rust
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        run: bash scripts/ci/rust-setup.sh
-      - name: Rust cache
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4  # v2.9.1 (SHA pin, ADR 0028)
+        uses: ./.github/actions/rust-setup
         with:
           workspaces: |
             tools/xtask
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save: main
 
       # Root ADR-0269: a pull request that reaches no suite skips them, and then nothing creates a
       # pnpm store, so setup-node's post step would fail to save one ("Path Validation Error", #683).
@@ -452,12 +444,7 @@ jobs:
 
       - name: Set up Rust
         if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        run: bash scripts/ci/rust-setup.sh
-      - name: Rust cache
-        if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4  # v2.9.1 (SHA pin, ADR 0028)
+        uses: ./.github/actions/rust-setup
         with:
           workspaces: |
             platforms/foundation-platform
@@ -465,7 +452,7 @@ jobs:
           # Saves nothing (root ADR-0269): this gate runs only when its toolchain inputs change, and
           # its 1.5 GB Windows entry, refreshed by every main build that selected it, pushed the
           # Linux dependency caches the merge queue reads out of the 10 GB limit.
-          save-if: false
+          save: never
 
       - name: Verify exact static-release executable toolchain
         working-directory: ${{ github.workspace }}
@@ -509,18 +496,14 @@ jobs:
           restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Set up Rust
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        run: bash scripts/ci/rust-setup.sh
-      - name: Rust cache
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4  # v2.9.1 (SHA pin, ADR 0028)
+        uses: ./.github/actions/rust-setup
         with:
           # Reads the dependency cache rust-quality saves (root ADR-0269).
           workspaces: |
             platforms/foundation-platform
             tools/xtask
           shared-key: rust-quality-dependencies
-          save-if: false
+          save: never
       - name: Install cargo-deny
         working-directory: ${{ github.workspace }}
         run: cargo xtask ci install-cargo-deny
@@ -607,10 +590,6 @@ jobs:
           POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: echo "DATABASE_URL=postgres://foundation_platform:foundation_platform_dev_2026@localhost:${POSTGRES_PORT}/foundation_platform" >> "$GITHUB_ENV"
 
-      - name: Set up Rust
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        run: bash scripts/ci/rust-setup.sh
       # Root ADR-0313: a change that reaches no crate needs no database, no apt and no compile. On
       # #870 (one ADR) this job spent 4m07s on apt-get and 18 s on a migration build for 0 tests.
       - name: Select crates
@@ -629,9 +608,8 @@ jobs:
           else
             echo "FOUNDATION_CI_GATE_SELECTED=false" >>"$GITHUB_ENV"
           fi
-      - name: Rust cache
-        if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4  # v2.9.1 (SHA pin, ADR 0028)
+      - name: Set up Rust
+        uses: ./.github/actions/rust-setup
         with:
           workspaces: |
             platforms/foundation-platform
@@ -640,7 +618,9 @@ jobs:
           # the workspace-hack both jobs build the same dependency features, and a second 2–3.4 GB
           # entry pushed that cache out of the 10 GB limit, so merge-queue runs rebuilt every crate.
           shared-key: rust-quality-dependencies
-          save-if: false
+          save: never
+          # Root ADR-0313: a change that reaches no crate restores no dependency cache.
+          cache: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
 
       # scripts/ci/apt-install.sh keeps the .deb files it had to download here; a hit installs this
       # job's packages with no network (the 2026-11-11 Ubuntu mirror outage).

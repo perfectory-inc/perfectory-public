@@ -1,0 +1,36 @@
+# The one Rust setup of every CI job that runs cargo (root ADR-0155, its 2026-12-18 addendum): the toolchain the
+# root rust-toolchain.toml pins with the registry settings scripts/ci/rust-setup.sh exports, then the dependency
+# cache, whose key hashes those settings. A job takes both or neither, in this order, so no workflow can leave
+# either out; tools/conftest/workflow refuses a job that runs cargo without this action before it.
+name: Rust setup
+description: Installs the pinned Rust toolchain and restores the job's dependency cache; only main writes it.
+inputs:
+  workspaces:
+    description: The cache's workspaces (Swatinem/rust-cache `workspaces`).
+    required: true
+  shared-key:
+    description: A cache key shared by jobs that build the same dependencies; empty keys the cache by job.
+    required: false
+    default: ""
+  save:
+    description: "`main`: a push to main saves the cache. `never`: the job only reads what another saved."
+    required: true
+  cache:
+    description: "`false` skips the cache (a job whose gate selected nothing); the toolchain is set up either way."
+    required: false
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: Set up Rust
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: bash scripts/ci/rust-setup.sh
+    - name: Rust cache
+      if: ${{ inputs.cache != 'false' }}
+      uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1 (SHA pin, ADR 0028)
+      with:
+        workspaces: ${{ inputs.workspaces }}
+        shared-key: ${{ inputs.shared-key }}
+        # Only main writes the shared caches; a pull request, the merge queue and a w/ branch read them.
+        save-if: ${{ inputs.save == 'main' && github.ref == 'refs/heads/main' }}

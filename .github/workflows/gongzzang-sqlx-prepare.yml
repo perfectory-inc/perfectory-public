@@ -96,11 +96,7 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
 
       - name: Set up Rust
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        run: bash scripts/ci/rust-setup.sh
-      - name: Rust cache
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4  # v2.9.1 (SHA pin, ADR 0028)
+        uses: ./.github/actions/rust-setup
         with:
           # Reads the dependency cache gongzzang's `rust` job saves (root ADR-0269); its own 315 MB
           # entry was a second copy of those builds. sqlx-cli itself is cached alone, below.
@@ -108,7 +104,7 @@ jobs:
             products/gongzzang
             tools/xtask
           shared-key: gongzzang-dependencies
-          save-if: false
+          save: never
       # sqlx publishes no release binaries, so the pinned fetcher (ADR-0197) has nothing to verify.
       # On a miss cargo builds it from crates.io (every crate checked against the index checksum,
       # dependencies pinned by --locked); only the two executables are kept, keyed by the version.

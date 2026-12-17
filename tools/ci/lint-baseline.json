@@ -265,10 +265,6 @@
    "SC2119": 3,
    "SC2120": 1
   },
-  "scripts/guard/rust-ci-setup-self-test.sh": {
-   "SC2016": 1,
-   "SC2312": 4
-  },
   "scripts/guard/static-release-toolchain-ssot-self-test.sh": {
    "SC2016": 3
   },

@@ -574,7 +574,7 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
         section = self._job_section(gate)
         gate_if = "        if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}\n"
         for mutated in (
-            section.replace("      - name: Rust cache\n", "      - name: Restore anything\n", 1),
+            section.replace("      - name: Set up Rust\n", "      - name: Restore anything\n", 1),
             section.replace(f"      - name: Set up Rust\n{gate_if}", "      - name: Set up Rust\n        if: always()\n", 1),
         ):
             self.assertNotEqual(section, mutated)
@@ -599,13 +599,13 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
         for step in steps[selector + 1 :]:
             if not step.strip():
                 continue
-            # The shared Rust setup and its cache (root ADR-0155), and the apt package cache,
+            # The shared Rust setup with its cache (root ADR-0155), and the apt package cache,
             # carry the gate as a step condition instead: a cache is an action, so it cannot open
             # with a shell guard, and an unselected run must neither restore nor save it.
             if "FOUNDATION_CI_GATE_SELECTED == 'true'" in step:
                 self.assertRegex(
                     step,
-                    r"(?m)^      - name: (Set up Rust|Rust cache|Restore apt package cache)\n"
+                    r"(?m)^      - name: (Set up Rust|Restore apt package cache)\n"
                     r"        if: \$\{\{ env\.FOUNDATION_CI_GATE_SELECTED == 'true' \}\}\n",
                     "only the shared Rust setup and the caches may skip by step condition",
                 )

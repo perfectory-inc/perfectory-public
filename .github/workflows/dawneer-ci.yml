@@ -77,17 +77,13 @@ jobs:
           key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}
           restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Set up Rust
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        run: bash scripts/ci/rust-setup.sh
-      - name: Rust cache
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4  # v2.9.1 (SHA pin, ADR 0028)
+        uses: ./.github/actions/rust-setup
         with:
           workspaces: |
             consoles/dawneer
             tools/xtask
           shared-key: dawneer-dependencies
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save: main
       # Single verification SSOT (ADR-0004): xtask owns fmt+clippy+test with the one
       # flag policy. The sign-in suite brings its own fake issuer and Foundation.
       - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093  # v6.0.8 (SHA pin, ADR 0028)

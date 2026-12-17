@@ -327,6 +327,7 @@
       ".cargo/config.toml",
       "tools/xtask/**",
       ".github/workflows/**",
+      ".github/actions/**",
       "tools/cargo-nextest.env",
       "tools/pinned-artifacts.json",
       "scripts/ci/rust-setup.sh",
@@ -578,6 +579,7 @@
         "name": "workflow-policy-self-test",
         "paths": [
           ".github/workflows/**",
+          ".github/actions/**",
           "tools/github/**",
           "tools/conftest/workflow/**",
           "tools/conftest.env"
@@ -609,6 +611,7 @@
         "name": "zizmor-workflows",
         "paths": [
           ".github/workflows/**",
+          ".github/actions/**",
           ".github/zizmor.yml",
           "tools/zizmor.env"
         ]
@@ -625,23 +628,9 @@
         ]
       },
       {
-        "name": "rust-ci-setup-self-test",
-        "paths": [
-          "scripts/ci/**",
-          "rust-toolchain.toml"
-        ]
-      },
-      {
         "name": "apt-install-self-test",
         "paths": [
           "scripts/ci/apt-install.sh"
-        ]
-      },
-      {
-        "name": "rust-ci-setup",
-        "paths": [
-          ".github/workflows/**",
-          "rust-toolchain.toml"
         ]
       },
       {
