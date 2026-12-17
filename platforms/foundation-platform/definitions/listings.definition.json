@@ -26,13 +26,6 @@
       "evidence_refs": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/listing_version_load.rs"
       ],
-      "table_name": "silver.listing_version",
-      "runtime_bindings": [
-        {
-          "kind": "lakehouse_contract",
-          "value": "silver.listing_version"
-        }
-      ],
       "catalog": "lakekeeper"
     },
     {
