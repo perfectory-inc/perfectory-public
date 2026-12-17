@@ -8,9 +8,10 @@
    regenerate. The files are now rewritten in place: commit them. All of them run every time (about seven
    seconds), so no list maps a changed path to its generators.
 2. lint: scripts/ci/lint_changed.py over the changed shell and Python files, as CI runs it.
-3. clippy: the crates the branch changes, one `cargo clippy -p` at a time, with xtask's flags. The crates
-   come from the one change scope (scripts/ci/change_scope.py crates, which xtask asks in CI). CI also lints
-   their dependents; a laptop lints only what changed (owner 2026-12-17: one crate at a time, with 4 GB free).
+3. clippy: the crate the branch changes, one `cargo clippy -p`, with xtask's flags. The crate comes from the
+   one change scope (scripts/ci/change_scope.py crates, which xtask asks in CI). A laptop lints one crate, with
+   4 GB free (owner 2026-12-17); when the branch changes more than one, it lints none and the worker branch's
+   CI lints them all, with their dependents.
 4. tests: a changed test file, and the test_<name>.py of a changed <name>.py or .sh, beside it or in a tests/
    directory above it. CI's suite job runs every test the change scope says the change reaches (165 modules for
    one line of foundation-data-api, 2026-12-17: 13 minutes, and Linux-only); the presubmit push runs those.
@@ -127,15 +128,18 @@ def changed_crates(workspace: str, env: dict[str, str]) -> list[str]:
     return [line.split("\t", 1)[1] for line in out.splitlines() if line.startswith("changed\t")]
 
 
-def clippy(workspace: str, env: dict[str, str]) -> bool:
-    ok = True
-    for crate in changed_crates(workspace, env):
+def clippy(crates: list[tuple[str, str]]) -> bool:
+    """Lint the one changed crate; more than one is the worker branch CI's (owner 2026-12-17: one crate a laptop)."""
+    if len(crates) > 1:
+        print(f"verify-change: {len(crates)} crates changed; a laptop lints one, so the w/ push CI lints them")
+        return True
+    for workspace, crate in crates:
         free = free_bytes()
-        if free is not None and free < CLIPPY_FREE_BYTES and not os.environ.get("CI"):
+        if free is not None and free < CLIPPY_FREE_BYTES:
             print(f"verify-change: {free >> 20} MiB free, under 4 GiB: clippy of {crate} left to CI")
-            continue
-        ok &= run(["cargo", CLIPPY[0], "-p", crate, *CLIPPY[1:]], cwd=ROOT / workspace)
-    return ok
+            return True
+        return run(["cargo", CLIPPY[0], "-p", crate, *CLIPPY[1:]], cwd=ROOT / workspace)
+    return True
 
 
 def main(argv: list[str]) -> int:
@@ -149,8 +153,7 @@ def main(argv: list[str]) -> int:
     print(f"verify-change: {len(changed)} files changed since {base[:10]}")
     env = {**os.environ, "CHANGE_SCOPE_EVENT": "pull_request", "CHANGE_SCOPE_BASE": base, "CHANGE_SCOPE_HEAD": "HEAD"}
     results = {"generated": generated(), "lint": run([PYTHON, "scripts/ci/lint_changed.py", "check"], env)}
-    for workspace in workspaces(changed):
-        results[f"clippy {workspace}"] = clippy(workspace, env)
+    results["clippy"] = clippy([(w, c) for w in workspaces(changed) for c in changed_crates(w, env)])
     tests = named_tests(changed)
     if tests:
         results["tests"] = run([PYTHON, "-m", "pytest", "-q", "-p", "no:cacheprovider", *tests])

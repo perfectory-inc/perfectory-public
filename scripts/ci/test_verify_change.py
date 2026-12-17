@@ -4,6 +4,7 @@
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -38,6 +39,18 @@ class FromChangedPaths(unittest.TestCase):
                    "area/orchestration/dagster/lane.py", "area/x.md"]
         self.assertEqual(verify_change.named_tests(changed, self.root),
                          ["area/orchestration/tests/test_lane.py", "scripts/ci/test_some_tool.py"])
+
+
+class Clippy(unittest.TestCase):
+    def test_more_than_one_changed_crate_is_left_to_ci_and_one_is_linted(self):
+        calls = []
+        with mock.patch.object(verify_change, "run", lambda cmd, **kw: calls.append(cmd) or True), \
+                mock.patch.object(verify_change, "free_bytes", lambda: None):
+            self.assertTrue(verify_change.clippy([("area", "a"), ("other", "b")]))
+            self.assertEqual(calls, [])
+            self.assertTrue(verify_change.clippy([("area", "a")]))
+        self.assertEqual(calls[0][:3], ["cargo", verify_change.CLIPPY[0], "-p"])
+        self.assertEqual(calls[0][3], "a")
 
 
 if __name__ == "__main__":

@@ -22,6 +22,11 @@ import json
 import subprocess
 import sys
 import time
+from pathlib import Path
+
+# The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/redaction"))
+from redact import redact  # noqa: E402
 
 INTERVAL_SECONDS = 60
 START_WAIT_SECONDS = 60
@@ -36,7 +41,7 @@ class NoAnswer(Exception):
 def run(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     out = subprocess.run(list(args), capture_output=True, text=True, encoding="utf-8", check=False)
     if check and out.returncode != 0:
-        raise NoAnswer(f"{' '.join(args[:4])}: {(out.stderr or out.stdout).strip()[:400]}")
+        raise NoAnswer(f"{' '.join(args[:4])}: {redact(out.stderr or out.stdout).strip()[:400]}")
     return out
 
 
@@ -71,7 +76,7 @@ def land() -> str:
         if pushed.returncode == 0:
             return run("git", "rev-parse", "HEAD").stdout.strip()
         if "cannot lock ref" not in pushed.stderr and "rejected" not in pushed.stderr:
-            raise NoAnswer(f"git push origin HEAD:main: {pushed.stderr.strip()[:400]}")
+            raise NoAnswer(f"git push origin HEAD:main: {redact(pushed.stderr).strip()[:400]}")
         time.sleep(5)
     raise NoAnswer(f"main moved under {LAND_TRIES} pushes in a row; run again")
 
