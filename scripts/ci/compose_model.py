@@ -68,7 +68,7 @@ def model(files: list[pathlib.Path], profiles: list[str] | None = None) -> dict:
         command += ["--file", str(path)]
     for profile in profiles or []:
         command += ["--profile", profile]
-    completed = subprocess.run([*command, *CONFIG], capture_output=True, text=True, timeout=120)
+    completed = subprocess.run([*command, *CONFIG], capture_output=True, text=True, timeout=120, check=False)
     if completed.returncode != 0:
         raise ComposeError(f"compose config refused it: {_last_line(completed)}")
     return json.loads(completed.stdout)
@@ -77,7 +77,7 @@ def model(files: list[pathlib.Path], profiles: list[str] | None = None) -> dict:
 def raw(path: pathlib.Path) -> dict:
     """One file as YAML, parsed by the pinned Conftest (no Compose semantics applied)."""
     completed = subprocess.run([str(conftest_binary()), "parse", str(path)],
-                               capture_output=True, text=True, timeout=60)
+                               capture_output=True, text=True, timeout=60, check=False)
     if completed.returncode != 0:
         raise ComposeError(f"cannot parse it as YAML: {_last_line(completed)}")
     return json.loads(completed.stdout)
@@ -96,7 +96,7 @@ def judge(policy: pathlib.Path, namespace: str, target: pathlib.Path, data: dict
         with handle:
             json.dump(data, handle)
         command += ["--data", handle.name]
-    completed = subprocess.run([*command, str(target)], capture_output=True, text=True, timeout=60)
+    completed = subprocess.run([*command, str(target)], capture_output=True, text=True, timeout=60, check=False)
     try:
         results = json.loads(completed.stdout)
     except json.JSONDecodeError as error:

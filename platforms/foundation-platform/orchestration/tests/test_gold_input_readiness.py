@@ -78,10 +78,10 @@ class GoldInputReadiness(unittest.TestCase):
         environment = {key: value for key, value in os.environ.items()
                        if not key.startswith("FOUNDATION_PLATFORM_LAKEHOUSE_")}
         result = subprocess.run([sys.executable, "-I", "-B", str(SCRIPT), "gold.parcel_nearby_facility"],
-                                capture_output=True, text=True, env=environment, timeout=60)
+                                capture_output=True, text=True, env=environment, timeout=60, check=False)
         self.assertEqual(result.returncode, 65, result.stderr)
         self.assertIn("cannot tell", result.stderr)
-        result = subprocess.run([sys.executable, "-I", "-B", str(SCRIPT)], capture_output=True, text=True, timeout=60)
+        result = subprocess.run([sys.executable, "-I", "-B", str(SCRIPT)], capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(result.returncode, 64)
 
 

@@ -30,7 +30,7 @@ def main() -> None:
 
         def check(label: str, diagnostic: str | None = None) -> None:
             result = subprocess.run([sys.executable, str(ROOT / "scripts/catalog/pipeline_graph.py"), str(root)],
-                                    capture_output=True, text=True, encoding="utf-8")
+                                    capture_output=True, text=True, encoding="utf-8", check=False)
             if diagnostic is None:
                 assert result.returncode == 0, result.stdout + result.stderr
                 print(result.stdout.strip())

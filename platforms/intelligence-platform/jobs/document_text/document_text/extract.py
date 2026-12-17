@@ -166,7 +166,7 @@ def extract(path: Path, media_format: str, settings: dict) -> Result:
                 for number, text in zip(thin, ocr_texts, strict=True):
                     texts[number - 1] = text
                     methods[number - 1] = "ocr"
-            pages = assemble(list(zip(methods, texts)))
+            pages = assemble(list(zip(methods, texts, strict=False)))
             result = Result("", pages, len(thin))
             result.outcome = classify(len(pages), len(thin), result.char_count)
             return result

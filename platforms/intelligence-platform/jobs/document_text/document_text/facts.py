@@ -286,40 +286,46 @@ def land_use_facts(pages: list[Page]) -> tuple[list[Fact], list[int]]:
         if found is None:
             unsolved.append(table.total.line.page.page_number)
             continue
-        j, k, items = found
-        total_m2 = to_number(table.total.cells[j])
-
-        def fact(row: Row, category: str | None, parent: str | None) -> None:
-            if not row.tokens:
-                return  # a row whose name is on another line: it closes the sum but shows nothing
-            value = {
-                "category": category,
-                "label": " ".join(row.own_tokens if parent else row.tokens),
-                "parent": parent,
-                "area_m2": to_number(row.cells[j]),
-                "ratio_pct": to_number(row.cells[k]) if k is not None and row.cells[k] is not None else None,
-                "table_total_m2": total_m2,
-                "column": j,
-                "columns": width,
-            }
-            made = quoted(row.line, "land_use_area", value, "table_total")
-            if made:
-                facts.append(made)
-
-        def emit(level: list[Item], parent: str | None) -> None:
-            for i, kids in level:
-                row = rows[i]
-                if row.cells[j] is None:
-                    continue  # a '-' row says nothing to show
-                name = category_of(row.label) if row.label not in ("소계", "계") else group_name(table, row, [rows[c] for c in flatten(kids)])
-                if row.label not in ("소계", "계") and parent:
-                    name = category_of("".join(row.own_tokens))
-                fact(row, name, parent)
-                emit(kids, name or parent)
-
-        fact(table.total, "합계", None)
-        emit(items, None)
+        facts.extend(closed_table_facts(table, rows, width, *found))
     return facts, sorted(set(unsolved))
+
+
+def closed_table_facts(table: Table, rows: list[Row], width: int, j: int, k: int | None, items: list[Item]) -> list[Fact]:
+    """The facts of one table whose rows close on its total in column j (k: its ratio column, if any)."""
+    facts: list[Fact] = []
+    total_m2 = to_number(table.total.cells[j])
+
+    def fact(row: Row, category: str | None, parent: str | None) -> None:
+        if not row.tokens:
+            return  # a row whose name is on another line: it closes the sum but shows nothing
+        value = {
+            "category": category,
+            "label": " ".join(row.own_tokens if parent else row.tokens),
+            "parent": parent,
+            "area_m2": to_number(row.cells[j]),
+            "ratio_pct": to_number(row.cells[k]) if k is not None and row.cells[k] is not None else None,
+            "table_total_m2": total_m2,
+            "column": j,
+            "columns": width,
+        }
+        made = quoted(row.line, "land_use_area", value, "table_total")
+        if made:
+            facts.append(made)
+
+    def emit(level: list[Item], parent: str | None) -> None:
+        for i, kids in level:
+            row = rows[i]
+            if row.cells[j] is None:
+                continue  # a '-' row says nothing to show
+            name = category_of(row.label) if row.label not in ("소계", "계") else group_name(table, row, [rows[c] for c in flatten(kids)])
+            if row.label not in ("소계", "계") and parent:
+                name = category_of("".join(row.own_tokens))
+            fact(row, name, parent)
+            emit(kids, name or parent)
+
+    fact(table.total, "합계", None)
+    emit(items, None)
+    return facts
 
 
 def ratio_holds(row: Row, j: int, k: int, target: str) -> bool:
@@ -337,7 +343,7 @@ def land_use_pages_unread(pages: list[Page], tables: list[Table]) -> list[int]:
         lines = lines_of(page)
         if page.page_number in with_table:
             continue
-        if any("토지이용계획" in l.text.replace(" ", "") for l in lines) and sum(1 for l in lines if "용지" in l.text and re.search(r"\d,\d{3}", l.text)) >= 2:
+        if any("토지이용계획" in line.text.replace(" ", "") for line in lines) and sum(1 for line in lines if "용지" in line.text and re.search(r"\d,\d{3}", line.text)) >= 2:
             out.append(page.page_number)
     return out
 
@@ -410,7 +416,7 @@ def excluded_lines(lines: list[Line]) -> set[int]:
 
 def invited_industry_facts(page: Page, ksic: dict[str, tuple[str, str]], seen: set[str]) -> list[Fact]:
     lines = lines_of(page)
-    if not any("유치업종" in l.text.replace(" ", "") or "유치시설" in l.text.replace(" ", "") for l in lines):
+    if not any("유치업종" in line.text.replace(" ", "") or "유치시설" in line.text.replace(" ", "") for line in lines):
         return []
     facts: list[Fact] = []
     excluded = excluded_lines(lines)
@@ -450,7 +456,7 @@ LOT_ROW = re.compile(
 
 def parcel_lot_facts(page: Page) -> list[Fact]:
     lines = lines_of(page)
-    if not any(k in l.text.replace(" ", "") for l in lines for k in ("토지조서", "편입면적", "편입면", "지번")):
+    if not any(k in line.text.replace(" ", "") for line in lines for k in ("토지조서", "편입면적", "편입면", "지번")):
         return []
     candidates = []
     for line in lines:

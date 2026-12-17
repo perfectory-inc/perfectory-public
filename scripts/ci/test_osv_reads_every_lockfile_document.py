@@ -39,7 +39,7 @@ def main() -> int:
         work = Path(scratch)
         binary = work / ("osv-scanner.exe" if os.name == "nt" else "osv-scanner")
         fetched = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "ci" / "fetch_pinned.py"), "tool", "osv-scanner", "--output", str(binary)]
+            [sys.executable, str(ROOT / "scripts" / "ci" / "fetch_pinned.py"), "tool", "osv-scanner", "--output", str(binary)], check=False
         )
         if fetched.returncode != 0:
             print("FAIL osv-reads-every-document: the pinned scanner could not be fetched")
@@ -50,7 +50,7 @@ def main() -> int:
         shutil.copyfile(FIXTURE, lockfile)
         report = work / "report.json"
         scan = subprocess.run(
-            [str(binary), "scan", "--format", "json", "--verbosity", "error", "--output-file", str(report), "-L", str(lockfile)]
+            [str(binary), "scan", "--format", "json", "--verbosity", "error", "--output-file", str(report), "-L", str(lockfile)], check=False
         )
         found = set()
         if report.exists():

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import io
-import json
 import pathlib
 import sys
 import tarfile
@@ -13,7 +12,7 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "scripts" / "tiles"))
 
-import static_release_toolchain_contract as subject
+import static_release_toolchain_contract as subject  # noqa: E402
 
 
 FIXTURE_TOOLS = frozenset({"demo"})

@@ -55,14 +55,8 @@ def render(endpoint_doc: dict[str, Any], lane_doc: dict[str, Any]) -> str:
         if lane["status"] == "enabled" and lane["include_by_default"]
         for source_lane in lane["source_acquisition_lanes"]
     }
-    lane_by_source = {
-        source_lane: lane
-        for lane in lanes
-        for source_lane in lane["source_acquisition_lanes"]
-    }
 
     provider_counts = Counter(endpoint["provider"] for endpoint in endpoints)
-    lane_counts = Counter(endpoint["source_acquisition_lane"] for endpoint in endpoints)
     group_counts = Counter(endpoint["group"] for endpoint in endpoints)
     allowed_count = sum(endpoint["national_collection_allowed"] for endpoint in endpoints)
     unique_dataset_count = len(

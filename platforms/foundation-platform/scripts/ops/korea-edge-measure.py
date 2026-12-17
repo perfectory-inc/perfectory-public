@@ -98,7 +98,7 @@ def curl(url: str, connect_to: str | None) -> dict:
                "-H", "Accept-Encoding: br, gzip", "--max-time", "60", url]
     if connect_to:
         command[1:1] = ["--connect-to", connect_to]
-    result = subprocess.run(command, capture_output=True)
+    result = subprocess.run(command, capture_output=True, check=False)
     if result.returncode != 0:
         return {"status": 0, "error": result.stderr.decode(errors="replace").strip()[-300:]}
     output = result.stdout

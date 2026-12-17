@@ -173,7 +173,7 @@ class ParcelBoundaryEqualityTest(unittest.TestCase):
     def test_the_ranges_cover_every_pnu_and_a_region_reads_only_itself(self):
         national = equality.ranges(None)
         self.assertEqual(national[0][0], "00")
-        self.assertTrue(all(a[1] == b[0] for a, b in zip(national, national[1:])))
+        self.assertTrue(all(a[1] == b[0] for a, b in zip(national, national[1:], strict=False)))
         self.assertTrue("9" * 19 < national[-1][1])
         self.assertEqual(equality.ranges("9999911"), [("9999911", "9999912")])
         code, report = run(sides(), extra=["--region", "9999911"])

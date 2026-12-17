@@ -63,7 +63,7 @@ def main() -> None:
         # Two incremental merges, as gold_incremental.merge_sql writes them. The second deletes and
         # updates rows the first wrote (a delete file on a file a merge added) and deletes again in
         # a file that already carries deletes.
-        for generation, source in (
+        for _generation, source in (
             ("first", [*[(pnu(m), f"first-{m}", m, False) for m in (2, 3, 25, 44)],
                        *[(pnu(m), None, None, True) for m in (5, 30, 59)],
                        *[(pnu(m), f"first-{m}", m, False) for m in (70, 71, 72, 73)]]),

@@ -208,8 +208,8 @@ class FactRunTest(unittest.TestCase):
             self.write(root, pages)
             with unittest.mock.patch.dict("os.environ", env or {}, clear=True):
                 fact_run.main(["--pages", str(root), "--out", str(root / "out")])
-            facts = [json.loads(l) for l in (root / "out" / "document_fact.jsonl").read_text(encoding="utf-8").splitlines()]
-            outcomes = [json.loads(l) for l in (root / "out" / "document_fact_outcome.jsonl").read_text(encoding="utf-8").splitlines()]
+            facts = [json.loads(line) for line in (root / "out" / "document_fact.jsonl").read_text(encoding="utf-8").splitlines()]
+            outcomes = [json.loads(line) for line in (root / "out" / "document_fact_outcome.jsonl").read_text(encoding="utf-8").splitlines()]
             return facts, outcomes, json.loads((root / "out" / "summary.json").read_text(encoding="utf-8"))
 
     def test_rule_facts_are_written_with_the_contract_columns(self) -> None:
@@ -250,7 +250,7 @@ class FactRunTest(unittest.TestCase):
                     unittest.mock.patch.object(fact_run.Port, "from_env", return_value=fact_run.Port("http://127.0.0.1:9", "/v1/chat/completions", "m", None, None, 600)), \
                     unittest.mock.patch.object(fact_run, "land_use_by_model", side_effect=model):
                 fact_run.main(["--pages", str(root), "--out", str(root / "out")])
-            outcomes = [json.loads(l)["sha256"] for l in (root / "out" / "document_fact_outcome.jsonl").read_text(encoding="utf-8").splitlines()]
+            outcomes = [json.loads(line)["sha256"] for line in (root / "out" / "document_fact_outcome.jsonl").read_text(encoding="utf-8").splitlines()]
             summary = json.loads((root / "out" / "summary.json").read_text(encoding="utf-8"))
         self.assertEqual(len(written_when_asked), 1)
         self.assertIn(closes, written_when_asked[0])

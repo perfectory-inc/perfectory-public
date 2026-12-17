@@ -63,9 +63,9 @@ ENGLISH_PROSE_WORDS = {
     "keeps", "require", "requires", "required", "return", "returns", "read", "write", "writes",
     "select", "selects", "contains", "include", "includes", "remain", "remains", "does", "not",
     "is", "are", "was", "were", "be", "being", "has", "have", "will", "would", "because",
-    "so", "than", "then", "also", "only", "same", "different", "each", "their", "its",
+    "so", "than", "then", "also", "same", "different", "their", "its",
     "product", "products", "service", "services", "consume", "consumes", "published", "owner",
-    "data", "contract", "write", "writes", "read", "reads", "state", "source", "system",
+    "data", "contract", "reads", "state", "source", "system",
 }
 INTENTIONAL_DUPLICATE_REASONS = {
     "agents.md": "루트 규칙을 영역별로 상속하는 에이전트 라우터",
@@ -293,7 +293,7 @@ def english_sentence_violations(rows: list[dict[str, object]]) -> list[tuple[Pat
         in_frontmatter = text.splitlines()[:1] == ["---"]
         paragraph: list[tuple[int, str]] = []
 
-        def flush_paragraph() -> None:
+        def flush_paragraph(paragraph: list[tuple[int, str]], path: Path) -> None:
             if not paragraph:
                 return
             number, raw = paragraph[0]
@@ -330,16 +330,16 @@ def english_sentence_violations(rows: list[dict[str, object]]) -> list[tuple[Pat
                     in_frontmatter = False
                 continue
             if stripped.startswith(("```", "~~~")):
-                flush_paragraph()
+                flush_paragraph(paragraph, path)
                 paragraph.clear()
                 in_fence = not in_fence
                 continue
             if in_fence or not stripped or stripped.startswith(("|", ">", "#")):
-                flush_paragraph()
+                flush_paragraph(paragraph, path)
                 paragraph.clear()
                 continue
             paragraph.append((number, stripped))
-        flush_paragraph()
+        flush_paragraph(paragraph, path)
     return violations
 
 

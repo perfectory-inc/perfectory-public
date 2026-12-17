@@ -159,7 +159,7 @@ class ContractTest(unittest.TestCase):
             (root / "done.txt").write_text(SHA_A + "\n", encoding="utf-8")
             with mock.patch("sys.stdout"):
                 self.assertEqual(main(["--index", str(root / "index.jsonl"), "--done", str(root / "done.txt"), "--media", tmp, "--out", str(root / "out"), *events(root)]), 0)
-            outcomes = [json.loads(l) for l in (root / "out" / "document_text_outcome.jsonl").read_text(encoding="utf-8").splitlines()]
+            outcomes = [json.loads(line) for line in (root / "out" / "document_text_outcome.jsonl").read_text(encoding="utf-8").splitlines()]
             self.assertEqual([(o["sha256"], o["outcome"]) for o in outcomes], [(SHA_B, "unsupported_format")])
             self.assertEqual(json.loads((root / "out" / "summary.json").read_text(encoding="utf-8"))["by_format"]["zip"]["documents"], 1)
 
@@ -186,7 +186,7 @@ class ContractTest(unittest.TestCase):
             )
             with mock.patch("document_text.run.WORKER", dies), mock.patch("sys.stdout"), mock.patch("sys.stderr"):
                 self.assertEqual(main(["--index", str(root / "index.jsonl"), "--media", tmp, "--out", str(root / "out"), *events(root)]), 0)
-            outcomes = [json.loads(l) for l in (root / "out" / "document_text_outcome.jsonl").read_text(encoding="utf-8").splitlines()]
+            outcomes = [json.loads(line) for line in (root / "out" / "document_text_outcome.jsonl").read_text(encoding="utf-8").splitlines()]
             self.assertEqual([(o["sha256"], o["outcome"]) for o in outcomes], [(SHA_A, "failed"), (SHA_B, "failed")])
             self.assertTrue(all(o["error"].startswith("worker exit 137") for o in outcomes))
 
@@ -220,7 +220,7 @@ class ContractTest(unittest.TestCase):
             )
             with mock.patch("document_text.run.WORKER", killed), mock.patch("sys.stdout"), mock.patch("sys.stderr"):
                 rc = main(["--index", str(root / "index.jsonl"), "--media", tmp, "--out", str(root / "out"), "--memory-events", str(events)])
-            outcomes = [json.loads(l) for l in (root / "out" / "document_text_outcome.jsonl").read_text(encoding="utf-8").splitlines()]
+            outcomes = [json.loads(line) for line in (root / "out" / "document_text_outcome.jsonl").read_text(encoding="utf-8").splitlines()]
             summary = json.loads((root / "out" / "summary.json").read_text(encoding="utf-8"))
         # Only the first document ran while the counter rose; the second's failure is its own.
         self.assertEqual([o["error"].startswith(MEMORY_KILL_MARK) for o in outcomes], [True, False])

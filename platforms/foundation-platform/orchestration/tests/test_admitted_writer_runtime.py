@@ -39,7 +39,7 @@ class TheRunsRelease(unittest.TestCase):
     def run_writer(self, **env):
         clean = {key: value for key, value in os.environ.items() if key != "FOUNDATION_RUN_RELEASE"}
         return subprocess.run(["bash", str(self.writer)], env={**clean, **env}, capture_output=True, text=True,
-                              timeout=30)
+                              timeout=30, check=False)
 
     def test_a_writer_of_a_release_current_has_moved_on_from_is_refused(self):
         result = self.run_writer()
@@ -77,7 +77,7 @@ class TheRunsRelease(unittest.TestCase):
             f'ln -sfn releases/{NEW} "{base}/current"\n'  # the deploy switches while the run goes on
             'bash "$(dirname "${BASH_SOURCE[0]}")/writer.sh" && echo child-admitted\n')
         result = subprocess.run(["bash", str(ops / "parent.sh")], capture_output=True, text=True, timeout=30,
-                                env={key: value for key, value in os.environ.items() if key != "FOUNDATION_RUN_RELEASE"})
+                                env={key: value for key, value in os.environ.items() if key != "FOUNDATION_RUN_RELEASE"}, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("child-admitted", result.stdout)
 

@@ -95,8 +95,12 @@ def inventory(documents: dict) -> list[dict]:
         for gold in [x for x in reached if index[x]["type"] == "gold_table"]:
             reached |= walk(gold, True)
         surfaces = sorted(x for x in reached if index[x]["type"] == "serving_surface" and x != PANEL)
-        shown = lambda s: PANEL in out.get(s, []) or lanes.get(s) in web
-        live = lambda s: s in on
+        def shown(s: str) -> bool:
+            return PANEL in out.get(s, []) or lanes.get(s) in web
+
+        def live(s: str) -> bool:
+            return s in on
+
         verdict = ("화면" if any(shown(s) and live(s) for s in surfaces) else
                    "길 있음·꺼짐" if any(shown(s) for s in surfaces) else
                    "서빙만" if any(live(s) for s in surfaces) else

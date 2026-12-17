@@ -44,7 +44,7 @@ def extract_isolated(source: Path, media_format: str, settings: dict, scratch: P
     out.unlink(missing_ok=True)
     try:
         done = subprocess.run([*WORKER, str(source), media_format, str(config), str(out)], stdin=subprocess.DEVNULL,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=settings["run_time_budget_seconds"])
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=settings["run_time_budget_seconds"], check=False)
     except subprocess.TimeoutExpired as error:
         return Result("failed", error=f"timeout after {error.timeout}s: worker")
     if done.returncode != 0 or not out.exists():

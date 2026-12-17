@@ -67,7 +67,7 @@ def main() -> None:
 
         def check(label: str, diagnostic: str | None = None) -> None:
             result = subprocess.run([sys.executable, str(ROOT / "scripts/catalog/pipeline_graph.py"), str(root)],
-                                    capture_output=True, text=True, encoding="utf-8")
+                                    capture_output=True, text=True, encoding="utf-8", check=False)
             if diagnostic is None:
                 assert result.returncode == 0, result.stdout + result.stderr
                 print(result.stdout.strip())
@@ -195,7 +195,7 @@ def main() -> None:
         renderer = ROOT / "scripts/catalog/render-pipeline-map.py"
         def render_check(*args: str) -> subprocess.CompletedProcess:
             return subprocess.run([sys.executable, str(renderer), "--root", str(root), *args],
-                                  capture_output=True, text=True, encoding="utf-8")
+                                  capture_output=True, text=True, encoding="utf-8", check=False)
         result = render_check()
         assert result.returncode == 0, result.stderr
         assert render_check("--check").returncode == 0

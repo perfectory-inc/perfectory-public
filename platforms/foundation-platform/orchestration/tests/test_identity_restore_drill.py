@@ -109,7 +109,7 @@ class IdentityRestoreDrill(unittest.TestCase):
     def drill(self):
         (self.root / "state.json").write_text(json.dumps(self.state))
         return subprocess.run([shutil.which("bash") or "bash", str(SCRIPT)], env=self.env,
-                              capture_output=True, text=True, timeout=300)
+                              capture_output=True, text=True, timeout=300, check=False)
 
     def test_an_empty_key_set_and_a_working_login_pass(self):
         # 2026-10-25 and 11-01: the restored login worked, production itself held no signing key.

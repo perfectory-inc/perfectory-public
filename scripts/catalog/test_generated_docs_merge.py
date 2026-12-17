@@ -103,7 +103,7 @@ def run_command(repo: Path, command: str) -> subprocess.CompletedProcess:
     if argv and argv[0] in {"python", "python3"}:
         argv[0] = sys.executable
     return subprocess.run(
-        argv, cwd=repo, env=CLEAN_ENV, capture_output=True, text=True, encoding="utf-8"
+        argv, cwd=repo, env=CLEAN_ENV, capture_output=True, text=True, encoding="utf-8", check=False
     )
 
 

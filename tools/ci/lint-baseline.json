@@ -1,8 +1,5 @@
 {
  "ruff": {
-  "platforms/foundation-platform/crates/publisher/foundation-publisher-core/tests/fixtures/merge_on_read/generate.py": {
-   "B007": 1
-  },
   "platforms/foundation-platform/infra/datahub/seed_declared_lineage.py": {
    "B023": 12
   },
@@ -139,9 +136,6 @@
   "platforms/foundation-platform/orchestration/dagster/place_identity_checks.py": {
    "F541": 1
   },
-  "platforms/foundation-platform/orchestration/tests/test_admitted_writer_runtime.py": {
-   "PLW1510": 2
-  },
   "platforms/foundation-platform/orchestration/tests/test_airflow_readiness.py": {
    "PLW1510": 1
   },
@@ -181,9 +175,6 @@
   "platforms/foundation-platform/orchestration/tests/test_foundation_autodeploy.py": {
    "F401": 1
   },
-  "platforms/foundation-platform/orchestration/tests/test_gold_input_readiness.py": {
-   "PLW1510": 2
-  },
   "platforms/foundation-platform/orchestration/tests/test_gold_panel_rebuild.py": {
    "PLW1510": 3
   },
@@ -199,9 +190,6 @@
   "platforms/foundation-platform/orchestration/tests/test_host_docker_layout.py": {
    "PLW1510": 2
   },
-  "platforms/foundation-platform/orchestration/tests/test_identity_restore_drill.py": {
-   "PLW1510": 1
-  },
   "platforms/foundation-platform/orchestration/tests/test_job_specs.py": {
    "B023": 2,
    "E731": 2,
@@ -213,9 +201,6 @@
   "platforms/foundation-platform/orchestration/tests/test_measure_building_section_packs.py": {
    "PLW1510": 2
   },
-  "platforms/foundation-platform/orchestration/tests/test_parcel_boundary_equality.py": {
-   "B905": 1
-  },
   "platforms/foundation-platform/orchestration/tests/test_parcel_edition_readiness_script.py": {
    "PLW1510": 1
   },
@@ -223,9 +208,6 @@
    "PLW1510": 1
   },
   "platforms/foundation-platform/orchestration/tests/test_pinned_cleanup.py": {
-   "PLW1510": 1
-  },
-  "platforms/foundation-platform/orchestration/tests/test_postgres_restore_drill.py": {
    "PLW1510": 1
   },
   "platforms/foundation-platform/orchestration/tests/test_provider_alert.py": {
@@ -265,9 +247,6 @@
   "platforms/foundation-platform/scripts/ops/job_outcomes.py": {
    "B905": 1
   },
-  "platforms/foundation-platform/scripts/ops/korea-edge-measure.py": {
-   "PLW1510": 1
-  },
   "platforms/foundation-platform/scripts/ops/readiness_report.py": {
    "PLW1510": 1
   },
@@ -277,61 +256,13 @@
   "platforms/foundation-platform/tests/release_admission/test_registered_runtime.py": {
    "PLW1510": 9
   },
-  "platforms/foundation-platform/tests/static_release_toolchain/test_static_release_toolchain_contract.py": {
-   "E402": 1,
-   "F401": 1
-  },
-  "platforms/intelligence-platform/jobs/document_text/document_text/extract.py": {
-   "B905": 1
-  },
-  "platforms/intelligence-platform/jobs/document_text/document_text/fact_run.py": {
-   "F401": 1
-  },
-  "platforms/intelligence-platform/jobs/document_text/document_text/facts.py": {
-   "B023": 11,
-   "E741": 4
-  },
-  "platforms/intelligence-platform/jobs/document_text/document_text/run.py": {
-   "PLW1510": 1
-  },
-  "platforms/intelligence-platform/jobs/document_text/tests/test_document_fact.py": {
-   "E741": 3
-  },
-  "platforms/intelligence-platform/jobs/document_text/tests/test_document_text.py": {
-   "E741": 3
-  },
-  "scripts/catalog/audit-documentation.py": {
-   "B023": 4,
-   "B033": 5
-  },
   "scripts/catalog/declared_definitions.py": {
    "B007": 1,
    "B905": 1,
    "PLW1510": 1
   },
-  "scripts/catalog/render-foundation-baseline.py": {
-   "F401": 1
-  },
-  "scripts/catalog/render-public-data-catalog.py": {
-   "F841": 2
-  },
-  "scripts/catalog/render-showing-inventory.py": {
-   "E731": 2
-  },
-  "scripts/catalog/test_generated_docs_merge.py": {
-   "PLW1510": 1
-  },
-  "scripts/catalog/test_pipeline_graph.py": {
-   "PLW1510": 2
-  },
-  "scripts/catalog/test_pipeline_graph_connectivity.py": {
-   "PLW1510": 1
-  },
   "scripts/ci/cancel_superseded_queue_runs.py": {
    "PLW1510": 1
-  },
-  "scripts/ci/compose_model.py": {
-   "PLW1510": 3
   },
   "scripts/ci/foundation_postgres_production_shape.py": {
    "B905": 1
@@ -342,18 +273,8 @@
   "scripts/ci/test_foundation_spark_shards.py": {
    "B023": 1
   },
-  "scripts/ci/test_osv_reads_every_lockfile_document.py": {
-   "PLW1510": 2
-  },
   "scripts/github/merge_queue_enqueue.py": {
    "PLW1510": 1
-  },
-  "tools/semgrep/rules/parcel-reads.py": {
-   "F821": 18
-  },
-  "tools/semgrep/rules/r2-read-paths.py": {
-   "F401": 4,
-   "F821": 6
   }
  },
  "shellcheck": {

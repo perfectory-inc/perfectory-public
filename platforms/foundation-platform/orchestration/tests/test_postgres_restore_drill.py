@@ -89,7 +89,7 @@ class PostgresRestoreDrill(unittest.TestCase):
     def drill(self):
         (self.root / "state.json").write_text(json.dumps(self.state))
         run = subprocess.run([shutil.which("bash") or "bash", str(SCRIPT)], env=self.env,
-                             capture_output=True, text=True, timeout=120)
+                             capture_output=True, text=True, timeout=120, check=False)
         calls = [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
         return run, calls
 
