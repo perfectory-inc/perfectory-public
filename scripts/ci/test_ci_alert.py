@@ -89,6 +89,14 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(got["changed"], "true")
         self.assertIn("- new: b", got["text"])
 
+    def test_new_blame_on_the_same_finding_is_not_news(self) -> None:
+        plain = '{"workflow": "w", "job": "j"}'
+        blamed = '{"workflow": "w", "job": "j", "blame": {"culprit": "abc"}}'
+        self.assertEqual(self.decide(frozenset({blamed}), frozenset({plain}))["changed"], "false")
+        got = self.decide(frozenset({blamed}), frozenset())
+        self.assertEqual(got["changed"], "true")
+        self.assertIn('"culprit": "abc"', got["text"])
+
     def test_red_to_green_says_so(self) -> None:
         got = self.decide(frozenset(), frozenset({"a"}))
         self.assertEqual(got["changed"], "true")

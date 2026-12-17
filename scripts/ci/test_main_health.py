@@ -122,6 +122,45 @@ class StuckTest(unittest.TestCase):
         self.assertEqual(self.stuck([self.job(11)], path=".github/workflows/report.yml"), {})
 
 
+class BlameTest(unittest.TestCase):
+    """The commits between a job's last success on main and its first failure there, each with its worker branch."""
+
+    def blame(self, commits: list[tuple[str, str, list[str]]], in_scope: dict[str, bool]) -> dict | None:
+        def api(path: str):
+            if "/runs?branch=main&status=success" in path:
+                return {"workflow_runs": [{"id": 5, "event": "push", "head_branch": "main", "head_sha": "g" * 40}]}
+            if path.endswith("/runs/5/jobs?per_page=100"):
+                return {"jobs": [{"name": "Python suites", "conclusion": "success"}]}
+            if "/compare/" in path:
+                self.assertIn(f"/compare/{'g' * 40}...{'r' * 40}", path)
+                return {"commits": [{"sha": sha * 40, "commit": {"message": f"{subject}\n\nbody"}} for sha, subject, _ in commits]}
+            sha = path.rsplit("/", 1)[1][0]
+            return {"files": [{"filename": f} for f in next(c[2] for c in commits if c[0] == sha)]}
+
+        streak = [dict(seen(3, "fail", "main"), sha="r" * 40, workflow_id=9, file="foundation-ci.yml")]
+        saved = (mh.api, mh.selector_answer)
+        mh.api = api
+        mh.selector_answer = lambda _file, changed, root=None: next(in_scope[f] for f in changed)
+        try:
+            return mh.blame("o/r", "Python suites", streak, lambda: {"feat: b": "w/t4-ssot5"})
+        finally:
+            mh.api, mh.selector_answer = saved
+
+    def test_the_one_suspect_in_scope_is_the_culprit_with_its_branch(self) -> None:
+        got = self.blame([("a", "docs: a", ["docs/x.md"]), ("b", "feat: b", ["p/y.py"])], {"docs/x.md": False, "p/y.py": True})
+        self.assertEqual(got["culprit"], "b" * 10)
+        self.assertEqual(got["commits"], 2)
+        self.assertEqual([s["branch"] for s in got["suspects"]], [None, "w/t4-ssot5"])
+
+    def test_no_suspect_in_scope_names_no_culprit(self) -> None:
+        got = self.blame([("a", "docs: a", ["docs/x.md"]), ("b", "docs: b", ["docs/y.md"])], {"docs/x.md": False, "docs/y.md": False})
+        self.assertIsNone(got["culprit"])
+
+    def test_a_failure_only_in_the_queue_or_without_a_commit_is_not_blamed(self) -> None:
+        self.assertIsNone(mh.blame("o/r", "j", [seen(3, "fail", "pr-1")], dict))
+        self.assertIsNone(mh.blame("o/r", "j", [seen(3, "stuck", "main")], dict))
+
+
 class MainTest(unittest.TestCase):
     """The run's conclusion is the verdict: red fails it, green passes, unreadable fails without one."""
 

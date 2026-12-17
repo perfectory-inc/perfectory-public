@@ -122,12 +122,29 @@ def heard(jobs: list[dict]) -> bool:
     return alert is None or alert["conclusion"] == "success"
 
 
+def identity(item: str) -> str:
+    """What makes a finding the same finding: a JSON finding's `blame` (main_health.py's suspects, read again
+    each run) is news about it, not a new finding."""
+    try:
+        value = json.loads(item)
+    except ValueError:
+        return item
+    if not isinstance(value, dict) or "blame" not in value:
+        return item
+    return json.dumps({k: v for k, v in value.items() if k != "blame"}, ensure_ascii=False)
+
+
+def identities(items: frozenset[str] | None) -> frozenset[str] | None:
+    return None if items is None else frozenset(map(identity, items))
+
+
 def message(workflow: str, before: frozenset[str] | None, now: frozenset[str], run_url: str) -> tuple[str, str]:
     if not now:
         return (f":white_check_mark: CI `{workflow}`: green again",
                 f"Every finding of the last red verdict cleared. {run_url}")
-    added = sorted(now - (before or frozenset()))
-    cleared = sorted((before or frozenset()) - now)
+    seen = identities(before) or frozenset()
+    added = sorted(item for item in now if identity(item) not in seen)
+    cleared = sorted(seen - identities(now))
     lines = [f"{len(now)} finding(s) on main. {run_url}"]
     lines += [f"- new: {item}" for item in added[:10]]
     lines += [f"- cleared: {item}" for item in cleared[:10]]
@@ -139,7 +156,7 @@ def decide(args: argparse.Namespace) -> int:
     current_run = int(os.environ["GITHUB_RUN_ID"])
     now = job_verdict(repo, current_run, args.job, args.count_title, args.item_title)
     before = previous_verdict(repo, args.workflow, args.job, args.count_title, args.item_title, current_run)
-    changed = now is not None and now != before and not (before is None and not now)
+    changed = now is not None and identities(now) != identities(before) and not (before is None and not now)
     run_url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/actions/runs/{current_run}"
     title, description = message(args.workflow, before, now, run_url) if changed and now is not None else ("", "")
     print(f"ci-alert: {args.workflow} now={sorted(now) if now is not None else 'no verdict'} "

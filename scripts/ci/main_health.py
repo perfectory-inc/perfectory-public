@@ -28,11 +28,19 @@ and one `main-red` annotation per job, when some are. When the verdict changes, 
 `alert` job tells Slack #alerts through the platform's alarm topic (scripts/ci/ci_alert.py, W123; until
 2026-12-04 the data host's service checks relayed it). Until 2026-11-21 this kept a GitHub issue open; issues are
 off in this repository, so from 11-14 the red nightly jobs reached no one.
+
+Each red job that failed on main itself also carries its `blame` (owner 2026-12-17, option B: main's own
+push runs are checked, no required status check): the commits between the job's last success on main and
+its first failure there, each with the worker branch (`w/<topic>`) whose history has the same subject, and
+whether the change-scope selector would have run that workflow for it (`in_scope`). When exactly one
+suspect was in scope it is the `culprit`; when none was, the selection missed it or the cause is outside
+the tree. A revert is designed (t5-green-main.md) and not done: this only names.
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -40,6 +48,7 @@ import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
+from typing import Callable
 
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/redaction"))
@@ -69,6 +78,11 @@ FAILURE_PAGES = 5
 # one workflow ran in any 3 hours measured (37 on 2026-11-11 21-24Z).
 SUCCESS_LOOKBACK = 40
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
+# A range longer than this is named by its size only: the selector's answer per commit costs one API call each.
+MAX_SUSPECTS = 20
+# Blame costs API calls; the first few red jobs say who broke main, the rest are usually the same break.
+BLAMED_JOBS = 3
+WORKER_BRANCHES = "w/"
 
 
 class GitHubUnreadable(Exception):
@@ -119,16 +133,20 @@ def annotate(message: str) -> str:
     return message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
-def verdict_lines(found: dict[tuple[str, str], list[dict]]) -> list[str]:
-    """The workflow commands that carry a red verdict: the count, then each job (JSON messages)."""
+def verdict_lines(found: dict[tuple[str, str], list[dict]], blamed: dict[tuple[str, str], dict] | None = None) -> list[str]:
+    """The workflow commands that carry a red verdict: the count, then each job (JSON messages). A job's
+    `blame` rides in its message; scripts/ci/ci_alert.py does not count it as a change of the verdict."""
     lines = [f"::error title={COUNT_TITLE}::{len(found)}"]
     for workflow, job in sorted(found)[:RED_ANNOTATIONS]:
-        message = json.dumps({"workflow": workflow, "job": job}, ensure_ascii=False)
+        item = {"workflow": workflow, "job": job}
+        if (blamed or {}).get((workflow, job)):
+            item["blame"] = blamed[(workflow, job)]
+        message = json.dumps(item, ensure_ascii=False)
         lines.append(f"::error title={JOB_TITLE}::{annotate(message)}")
     return lines
 
 
-def render(found: dict[tuple[str, str], list[dict]]) -> str:
+def render(found: dict[tuple[str, str], list[dict]], blamed: dict[tuple[str, str], dict] | None = None) -> str:
     lines = [
         "main 에서 다음 작업이 실패하고 있어요(루트 ADR-0554). 같은 작업이 다시 통과하면 이 실행이 초록으로 돌아와요.",
         "`(멈춤: …)` 은 제 워크플로의 가장 긴 timeout-minutes 를 넘겨 진행 중인 작업이에요. 다시 돌리거나 취소해요.",
@@ -139,6 +157,12 @@ def render(found: dict[tuple[str, str], list[dict]]) -> str:
     for (workflow, job), streak in sorted(found.items()):
         evidence = ", ".join(f"[{o['source']}]({o['url']})" for o in streak[-4:])
         lines.append(f"| {workflow} | {job} | {evidence} |")
+    for (workflow, job), blame in sorted((blamed or {}).items()):
+        lines += ["", f"**{workflow} / {job}** 범인 후보 {blame['commits']}개 ({blame['range']})"
+                  + (f", 범인: `{blame['culprit']}`" if blame.get("culprit") else "")]
+        for suspect in blame.get("suspects", []):
+            scope = {True: "영향 범위 안", False: "영향 범위 밖", None: "범위 모름"}[suspect["in_scope"]]
+            lines.append(f"- `{suspect['sha']}` {suspect['subject']} — {suspect['branch'] or '가지 모름'}, {scope}")
     lines += [
         "",
         "고치는 PR 에 `hotfix:main-red` 라벨을 붙이고 `python3 scripts/github/merge_queue_enqueue.py <PR>` 로 큐 앞에 세워요(ADR-0553).",
@@ -201,7 +225,7 @@ def observe(repo: str, now: datetime, bounded: bool, gating: frozenset[str]) -> 
             workflow_ids[run["name"]] = run["workflow_id"]
             failures.setdefault((run["name"], job), []).append(
                 {"at": run["updated_at"], "outcome": "fail", "source": source(run), "url": run["html_url"],
-                 "file": PurePosixPath(run["path"]).name}
+                 "file": PurePosixPath(run["path"]).name, "sha": run.get("head_sha"), "workflow_id": run["workflow_id"]}
             )
     for (workflow, job), observations in failures.items():
         oldest = min(o["at"] for o in observations)
@@ -217,6 +241,74 @@ def observe(repo: str, now: datetime, bounded: bool, gating: frozenset[str]) -> 
                 if run["updated_at"] > latest:
                     break  # a success after every failure: nothing older changes the answer
     return failures
+
+
+def selector_answer(file: str, changed: set[str], root: Path = ROOT) -> bool | None:
+    """Whether the change-scope selector runs `file` for a change of `changed`; None when the selector is not in
+    this checkout. An unscoped workflow runs for every change."""
+    try:
+        import change_scope as cs  # noqa: PLC0415 (absent from a sparse checkout)
+        contract = cs.load_contract(root)
+    except (ImportError, OSError, ValueError):
+        return None
+    if file in contract.get("unscoped", {}):
+        return True
+    if file not in contract.get("workflows", {}):
+        return None
+    return cs.decide(contract, file, "pull_request", changed, root)[0]
+
+
+def branch_subjects(repo: str) -> dict[str, str]:
+    """First line of each commit message -> the worker branch whose last 30 commits carry it. A worker rebases and
+    pushes its branch, then the same commits to main, so the subject is what the two share, not the SHA."""
+    found: dict[str, str] = {}
+    for ref in api(f"repos/{repo}/git/matching-refs/heads/{WORKER_BRANCHES}"):
+        branch = ref["ref"].removeprefix("refs/heads/")
+        for commit in api(f"repos/{repo}/commits?sha={branch}&per_page=30"):
+            found.setdefault(commit["commit"]["message"].splitlines()[0], branch)
+    return found
+
+
+def blame(repo: str, job: str, streak: list[dict], branches: Callable[[], dict[str, str]], root: Path = ROOT) -> dict | None:
+    """The commits between `job`'s last success on main and its first failure there, or None when there is no
+    failure on main or no earlier success to measure from."""
+    first = next((o for o in sorted(streak, key=lambda o: o["at"]) if o["source"] == "main" and o.get("sha")), None)
+    if first is None:
+        return None
+    runs = api(f"repos/{repo}/actions/workflows/{first['workflow_id']}/runs?branch=main&status=success"
+               f"&per_page=30&created=*..{first['at']}")["workflow_runs"]
+    green = next((run["head_sha"] for run in runs if source(run) == "main" and any(
+        j["name"] == job and j.get("conclusion") == "success"
+        for j in api(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"])), None)
+    if green is None:
+        return None
+    commits = api(f"repos/{repo}/compare/{green}...{first['sha']}")["commits"]
+    found = {"range": f"{green[:10]}...{first['sha'][:10]}", "commits": len(commits), "culprit": None}
+    if len(commits) > MAX_SUSPECTS:
+        return found
+    suspects = []
+    for commit in commits:
+        subject = commit["commit"]["message"].splitlines()[0]
+        changed = {f["filename"] for f in api(f"repos/{repo}/commits/{commit['sha']}").get("files", [])}
+        suspects.append({"sha": commit["sha"][:10], "subject": subject[:120], "branch": branches().get(subject),
+                         "in_scope": selector_answer(first["file"], changed, root)})
+    in_scope = [s for s in suspects if s["in_scope"]]
+    found["suspects"] = suspects
+    found["culprit"] = in_scope[0]["sha"] if len(in_scope) == 1 else (suspects[0]["sha"] if len(suspects) == 1 else None)
+    return found
+
+
+def blame_all(repo: str, found: dict[tuple[str, str], list[dict]]) -> dict[tuple[str, str], dict]:
+    """Blame for the first BLAMED_JOBS red jobs; GitHub unreadable leaves a job unblamed, never the verdict unsaid."""
+    blamed: dict[tuple[str, str], dict] = {}
+    branches = functools.cache(lambda: branch_subjects(repo))
+    for (workflow, job), streak in sorted(found.items())[:BLAMED_JOBS]:
+        try:
+            if (answer := blame(repo, job, streak, branches)) is not None:
+                blamed[(workflow, job)] = answer
+        except (GitHubUnreadable, KeyError) as error:
+            print(f"::warning title=main-blame-unreadable::{annotate(f'{workflow} / {job}: {error}')}")
+    return blamed
 
 
 def job_limit_minutes(path: str, root: Path = ROOT) -> int:
@@ -278,14 +370,19 @@ def main(argv: list[str] | None = None) -> int:
     for (workflow, job), streak in sorted(found.items()):
         print(f"main-health: RED {workflow} / {job}: {', '.join(o['source'] for o in streak)}")
     print(f"main-health: {len(found)} red job(s) as of {now.strftime(STAMP)}")
-    if args.dry_run or args.as_of or not found:
+    if args.as_of or not found:
         return 0
-    for line in verdict_lines(found):
+    blamed = blame_all(repo, found)
+    for (workflow, job), answer in sorted(blamed.items()):
+        print(f"main-health: BLAME {workflow} / {job}: {json.dumps(answer, ensure_ascii=False)}")
+    if args.dry_run:
+        return 0
+    for line in verdict_lines(found, blamed):
         print(line)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8", newline="\n") as handle:
-            handle.write(render(found))
+            handle.write(render(found, blamed))
     return 1
 
 if __name__ == "__main__":
