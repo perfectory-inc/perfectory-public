@@ -40,10 +40,7 @@ concurrency:
     granularity: run
     default_limit: 1
   runs:
-    # 0 until 2027-01-01 (owner 2026-12-17: AWS under 500 USD a month, December's data refresh paused; Dagster's own
-    # pause of the queue: a queued run stays queued). The next push restores 20 once every schedule and sensor is
-    # stopped (C:/Users/admin/orca-coord/paused-2026-12.txt lists them).
-    max_concurrent_runs: 0
+    max_concurrent_runs: 20
 
 # Every run is an ECS task of its own (root ADR-0616 §2-1). Its task definition is this one, not a copy of
 # the service's (dagster-aws 0.29.27: a `task_definition` mapping registers a definition from it): the
