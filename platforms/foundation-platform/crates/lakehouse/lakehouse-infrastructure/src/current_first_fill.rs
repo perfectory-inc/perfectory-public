@@ -8,8 +8,7 @@
 
 use lakehouse_domain::LakehouseError;
 
-const MAINTENANCE_CONTRACT: &str =
-    include_str!("../../../../infra/lakehouse/contracts/lakehouse-maintenance.contract.json");
+use crate::snapshot_pin::MAINTENANCE_CONTRACT;
 
 /// The contract's `current_table_first_fill.max_history_rows`.
 ///
