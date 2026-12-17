@@ -9,9 +9,9 @@ instead of storing its own copy:
 - `leaf_pairs`: the 동·리 pairs the parcel lineage carries lots across
   (`parcel_lineage.dong_pairing_from_changes`);
 - `renumbered_into`: which code a parcel attribute keyed under one side of a renumbering is
-  served under (`parcel_panel_silver_to_gold.read_inputs`).
+  served under.
 - `region_pairs`: which 시도 codes a reorganization joins, for the section coverage bound
-  (`section_coverage.py`, root ADR-0272).
+  (root ADR-0272).
 
 Plain Python over plain rows, so the test lane without PySpark exercises every view. A row is a
 mapping with at least `kind`, `old_code`, `new_code`, `level`, `effective_date` and `source`, as the

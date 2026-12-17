@@ -53,12 +53,11 @@
       "id": "gold-building-panel",
       "type": "gold_table",
       "title": "건물·층·호 by-PNU 제공용 패널",
-      "description": "ADR-0100의 독립 R2 서빙 문서 원천이다. 미연결 호도 명시하며 운영 적재 여부는 실행 증거로 판단한다.",
+      "description": "ADR-0100의 독립 R2 서빙 문서 원천이다. 미연결 호도 명시하며 운영 적재 여부는 실행 증거로 판단한다. 생산자 없음: 호스트 Spark 생산 잡은 2026-12-17 지웠고(루트 ADR-0559 §5), 같은 칸은 AWS 판 표 gold.building_profile 이 짓는다. 표는 R2 에 남아 있다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/building_panel_silver_to_gold.py"
+        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
       ]
     },
     {
@@ -78,12 +77,11 @@
       "id": "gold-parcel-panel",
       "type": "gold_table",
       "title": "필지 by-PNU 제공용 패널",
-      "description": "루트 ADR-0096 R2 미리굽기 레인의 원천 표. 저장소에 변환 실행 경로가 있다(parcel_panel_silver_to_gold.py). 운영 적재는 아직 없다.",
+      "description": "루트 ADR-0096 R2 미리굽기 레인의 원천 표. 생산자 없음: 호스트 Spark 생산 잡은 2026-12-17 지웠고(루트 ADR-0559 §5), 같은 칸은 AWS 판 표 gold.parcel_profile 이 짓는다. 표는 R2 에 남아 있다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_panel_silver_to_gold.py"
+        "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"
       ]
     },
     {
@@ -101,51 +99,6 @@
     }
   ],
   "dependencies": [
-    {
-      "from": "silver-building-register-title",
-      "to": "gold-building-panel",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/building_panel_silver_to_gold.py"
-      ]
-    },
-    {
-      "from": "silver-building-register-floor",
-      "to": "gold-building-panel",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/building_panel_silver_to_gold.py"
-      ]
-    },
-    {
-      "from": "silver-building-register-unit",
-      "to": "gold-building-panel",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/building_panel_silver_to_gold.py"
-      ]
-    },
-    {
-      "from": "silver-building-register-unit-area",
-      "to": "gold-building-panel",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/building_panel_silver_to_gold.py"
-      ]
-    },
-    {
-      "from": "silver-unit-official-price",
-      "to": "gold-building-panel",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/building_panel_silver_to_gold.py"
-      ]
-    },
     {
       "from": "silver-parcel-boundary",
       "to": "gold-building-profile",
@@ -225,110 +178,6 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
       ],
       "description": "건물 레인의 AWS 굽기(by_pnu_building_bake, run-by-pnu-bake)가 이 표의 현재 행을 PNU 묶음으로 굽는다(W129). 첫 실행은 호스트가 gold.building_panel 에서 구운 묶음을 넘겨받는 전량 굽기다."
-    },
-    {
-      "from": "silver-parcel-boundary",
-      "to": "gold-parcel-panel",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_panel_silver_to_gold.py"
-      ]
-    },
-    {
-      "from": "silver-land-use-plan",
-      "to": "gold-parcel-panel",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_panel_silver_to_gold.py"
-      ]
-    },
-    {
-      "from": "silver-land-use-zone-code",
-      "to": "gold-parcel-panel",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_panel_silver_to_gold.py"
-      ]
-    },
-    {
-      "from": "silver-land-individual-price",
-      "to": "gold-parcel-panel",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_panel_silver_to_gold.py"
-      ]
-    },
-    {
-      "from": "silver-land-characteristic",
-      "to": "gold-parcel-panel",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_panel_silver_to_gold.py"
-      ]
-    },
-    {
-      "from": "silver-land-forest-ledger",
-      "to": "gold-parcel-panel",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_panel_silver_to_gold.py"
-      ]
-    },
-    {
-      "from": "silver-land-transfer-history",
-      "to": "gold-parcel-panel",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_panel_silver_to_gold.py"
-      ]
-    },
-    {
-      "from": "silver-land-right-registration",
-      "to": "gold-parcel-panel",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_panel_silver_to_gold.py"
-      ]
-    },
-    {
-      "from": "silver-legal-dong-code-change",
-      "to": "gold-parcel-panel",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_panel_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/legal_dong_code_change_views.py"
-      ],
-      "description": "Silver 레인이 제 판의 코드로, 지도가 served 필지판의 코드로 PNU 를 쓰므로 1:1 로 번호만 바뀐 동·리는 served 판의 코드로 읽는다(2026-10-16: 시도 12 의 대지권이 202606 판의 29·46 과 맞지 않아 빠졌다). 분할·통합은 필지 계보(ADR-0113)의 몫이다."
-    },
-    {
-      "from": "silver-legal-dong-code",
-      "to": "gold-parcel-panel",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_panel_silver_to_gold.py"
-      ],
-      "description": "필지 문서의 legal_dong: PNU 앞 10자리 법정동 코드의 이름(full_name)과 최하위 이름(lowest_name)을 가장 새 스냅숏의 존재 코드에서 원천이 쓴 그대로 붙인다. 화면이 코드를 보여 주지 않게 한다."
-    },
-    {
-      "from": "silver-parcel-lineage",
-      "to": "gold-parcel-panel",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_panel_silver_to_gold.py",
-        "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_attribute_carry.py"
-      ],
-      "description": "지도 PNU 에 값이 없으면 계보의 효력 연결을 따라 옛 번호의 값을 붙이고, 붙은 경로를 attached_via_json 에 남긴다(루트 ADR-0113 6항). 합병은 건너지 않는다."
     },
     {
       "from": "silver-parcel-registry",

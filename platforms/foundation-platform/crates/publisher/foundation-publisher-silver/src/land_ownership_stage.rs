@@ -1,4 +1,5 @@
-//! The twin of `land_ownership_silver_to_gold.py`.
+//! The land ownership Gold, once the host Spark job `land_ownership_silver_to_gold.py` (deleted
+//! 2026-12-17).
 //!
 //! Root ADR-0361, ADR-0564 §6.
 //!

@@ -1,34 +1,16 @@
 {
  "ruff": {
-  "platforms/foundation-platform/infra/lakehouse/spark/jobs/building_panel_silver_to_gold.py": {
-   "F401": 3
-  },
   "platforms/foundation-platform/infra/lakehouse/spark/jobs/code_go_kr_legal_dong.py": {
    "B905": 1
-  },
-  "platforms/foundation-platform/infra/lakehouse/spark/jobs/gold_code_version.py": {
-   "B007": 1
   },
   "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_land.py": {
    "B905": 1
   },
-  "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_panel_silver_to_gold.py": {
-   "F401": 1
-  },
   "platforms/foundation-platform/infra/lakehouse/spark/jobs/platform_contracts.py": {
    "B905": 1
   },
-  "platforms/foundation-platform/infra/lakehouse/spark/jobs/regulation_zones_silver_to_gold.py": {
-   "B905": 1
-  },
-  "platforms/foundation-platform/infra/lakehouse/spark/jobs/zone_overlap.py": {
-   "B905": 4
-  },
   "platforms/foundation-platform/infra/lakehouse/spark/tests/test_apartment_price_contract.py": {
    "E402": 1
-  },
-  "platforms/foundation-platform/infra/lakehouse/spark/tests/test_changelog_spark.py": {
-   "E731": 2
   },
   "platforms/foundation-platform/infra/lakehouse/spark/tests/test_current_rows_sql.py": {
    "B905": 1
@@ -39,27 +21,14 @@
   "platforms/foundation-platform/infra/lakehouse/spark/tests/test_housing_permit_basis_outline_contract.py": {
    "E402": 1
   },
-  "platforms/foundation-platform/infra/lakehouse/spark/tests/test_lakehouse_ingest.py": {
-   "B905": 1
-  },
   "platforms/foundation-platform/infra/lakehouse/spark/tests/test_maintenance_regular_inspection_contract.py": {
    "E402": 1
-  },
-  "platforms/foundation-platform/infra/lakehouse/spark/tests/test_panel_snapshot_pins.py": {
-   "B023": 2
   },
   "platforms/foundation-platform/infra/lakehouse/spark/tests/test_parcel_boundaries_layout_iceberg.py": {
    "B905": 1
   },
   "platforms/foundation-platform/infra/lakehouse/spark/tests/test_parcel_edition_pairs.py": {
    "B023": 1
-  },
-  "platforms/foundation-platform/infra/lakehouse/spark/tests/test_parcel_lineage_section_spark.py": {
-   "B905": 3,
-   "E741": 1
-  },
-  "platforms/foundation-platform/infra/lakehouse/spark/tests/test_parcel_panel_served_edition_spark.py": {
-   "B007": 1
   },
   "platforms/foundation-platform/infra/lakehouse/spark/tests/test_permit_annex_parking_contract.py": {
    "E402": 1
@@ -96,9 +65,6 @@
   },
   "platforms/foundation-platform/infra/lakehouse/spark/tests/test_register_sub_parcel_contract.py": {
    "E402": 1
-  },
-  "platforms/foundation-platform/infra/lakehouse/spark/tests/test_unit_price_panel_iceberg.py": {
-   "F841": 1
   },
   "platforms/foundation-platform/orchestration/tests/test_by_pnu_edge_probe.py": {
    "F541": 1

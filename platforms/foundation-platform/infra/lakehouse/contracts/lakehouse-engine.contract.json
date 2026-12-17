@@ -89,7 +89,11 @@
         }
       },
       "building_panel_silver_to_gold": {
-        "wave": 2
+        "moved": {
+          "pull_request": 2272,
+          "rows": null,
+          "fingerprint": null
+        }
       },
       "building_permit_silver_to_gold": {
         "moved": {
@@ -155,7 +159,11 @@
         }
       },
       "gold_rebuild": {
-        "wave": 2
+        "moved": {
+          "pull_request": null,
+          "rows": null,
+          "fingerprint": null
+        }
       },
       "industrial_complex_bronze_to_silver": {
         "moved": {
@@ -179,7 +187,11 @@
         }
       },
       "land_ownership_silver_to_gold": {
-        "wave": 2
+        "moved": {
+          "pull_request": 1606,
+          "rows": null,
+          "fingerprint": null
+        }
       },
       "legal_dong_code_change_pairs": {
         "moved": {
@@ -231,7 +243,11 @@
         }
       },
       "parcel_panel_silver_to_gold": {
-        "wave": 2
+        "moved": {
+          "pull_request": 1612,
+          "rows": null,
+          "fingerprint": null
+        }
       },
       "parcel_registry_to_silver": {
         "moved": {
@@ -269,7 +285,11 @@
         }
       },
       "regulation_zones_silver_to_gold": {
-        "wave": 2
+        "moved": {
+          "pull_request": null,
+          "rows": null,
+          "fingerprint": null
+        }
       },
       "rt_molit_real_transaction": {
         "moved": {
@@ -286,7 +306,11 @@
         }
       },
       "unit_price_panel_silver_to_gold": {
-        "wave": 2
+        "moved": {
+          "pull_request": 1626,
+          "rows": null,
+          "fingerprint": null
+        }
       }
     }
   }

@@ -67,8 +67,7 @@ def retention(maintenance):
 
 
 def r2_reads(engine):
-    """The catalog's R2 read settings every lakehouse job's Spark has (root ADR-0102; lakehouse_engine's catalog settings,
-    which a test holds equal): drop a pooled connection before R2 does, and read a broken request again with backoff."""
+    """The catalog's R2 read settings of the maintenance's Spark (root ADR-0102, the engine contract's r2_read): drop a pooled connection before R2 does, and read a broken request again with backoff."""
     read = engine["r2_read"]
     return {
         "http-client.type": "apache",

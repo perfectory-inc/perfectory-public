@@ -181,7 +181,7 @@
       "major": 1,
       "owner": {
         "lane": "unit-price",
-        "producer": "infra/lakehouse/spark/jobs/unit_price_panel_silver_to_gold.py"
+        "producer": "crates/publisher/foundation-publisher-silver/src/unit_price_stage.rs"
       },
       "revision": {
         "major": 1,

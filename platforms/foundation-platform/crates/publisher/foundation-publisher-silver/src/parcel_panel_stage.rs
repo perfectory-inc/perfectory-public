@@ -1,4 +1,5 @@
-//! The twin of `parcel_panel_silver_to_gold.py` as the scheduled rebuild runs it.
+//! The parcel panel's Gold, once the host Spark job `parcel_panel_silver_to_gold.py` (deleted
+//! 2026-12-17).
 //!
 //! One row per PNU of the served parcel edition, each section a JSON column shaped like the response
 //! DTO the parcel document carries (`parcel_by_pnu_serving_export::parcel_document`). The sections:

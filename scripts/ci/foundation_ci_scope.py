@@ -258,8 +258,8 @@ REQUIRED_WITNESSES = {
         "file runner": "scripts/verify/foundation-spark-runtime-files.sh",
         "image": "platforms/foundation-platform/compose.lakehouse.yml",
         "engine versions": "platforms/foundation-platform/infra/lakehouse/contracts/lakehouse-engine.contract.json",
-        "Iceberg commit test": "platforms/foundation-platform/infra/lakehouse/spark/tests/test_gold_rebuild_iceberg.py",
-        "job": "platforms/foundation-platform/infra/lakehouse/spark/jobs/gold_rebuild.py",
+        "Iceberg commit test": "platforms/foundation-platform/infra/lakehouse/spark/tests/test_maintenance_input_pins_iceberg.py",
+        "job": "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_lineage.py",
     },
     "static-release-toolchain-windows": {
         "tool contract": "platforms/foundation-platform/config/static-release-toolchain.contract.json",

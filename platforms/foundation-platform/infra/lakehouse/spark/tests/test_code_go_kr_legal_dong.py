@@ -24,7 +24,6 @@ sys.path.insert(0, str(SPARK_DIR / "jobs"))
 
 import acceptance_gates  # noqa: E402
 import code_go_kr_legal_dong as cg  # noqa: E402
-import lakehouse_ingest  # noqa: E402
 import legal_dong_code_change_pairs as pairs_job  # noqa: E402
 import legal_dong_code_change_views as views  # noqa: E402
 import vworld_parcel_editions as editions  # noqa: E402
@@ -1237,8 +1236,8 @@ class StewardOnlyRerunTest(unittest.TestCase):
             # As `append-legal-dong-code-changes` appends: a load unit the registry holds is refused, never skipped.
             units = sorted({r["derivation_run_id"] for r in batch})
             if batch:
-                self.assertTrue(lakehouse_ingest.decide_whether_to_append({unit: 1 for unit in registry}, units),
-                                f"the load unit {units} collided with an earlier run's: its rows would be dropped")
+                self.assertFalse(registry.intersection(units),
+                                 f"the load unit {units} collided with an earlier run's: its rows would be dropped")
             registry.update(units)
             held.extend(batch)
 

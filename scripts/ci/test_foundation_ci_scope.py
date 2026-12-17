@@ -55,8 +55,8 @@ class FoundationCiScopeTest(unittest.TestCase):
                 "scripts/verify/foundation-spark-runtime.sh",
                 "platforms/foundation-platform/compose.lakehouse.yml",
                 "platforms/foundation-platform/infra/lakehouse/contracts/lakehouse-engine.contract.json",
-                "platforms/foundation-platform/infra/lakehouse/spark/tests/test_gold_rebuild_iceberg.py",
-                "platforms/foundation-platform/infra/lakehouse/spark/jobs/gold_rebuild.py",
+                "platforms/foundation-platform/infra/lakehouse/spark/tests/test_maintenance_input_pins_iceberg.py",
+                "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_lineage.py",
             ),
             "static-release-toolchain-windows": (
                 "platforms/foundation-platform/config/static-release-toolchain.contract.json",
@@ -132,7 +132,7 @@ class FoundationCiScopeTest(unittest.TestCase):
     def test_a_pull_request_runs_the_spark_runtime_tests_a_path_of_their_own_reaches(self) -> None:
         """Root ADR-0580 revision 2026-12-03: S #1854 first failed a Spark test in the merge group (an hour
         and a queue cycle). Its own inputs run it on the pull request; a run-all path alone does not."""
-        spark = "platforms/foundation-platform/infra/lakehouse/spark/jobs/gold_rebuild.py"
+        spark = "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_lineage.py"
 
         def on_pull_request(paths: list[str]) -> set[str]:
             return scope.selected_gates(event_name="pull_request", base="a" * 40, head="b" * 40, paths=paths)
@@ -452,7 +452,7 @@ class FoundationCiScopeTest(unittest.TestCase):
             base = commit(".github/workflows/foundation-ci.yml", "main moves a workflow")
             git("checkout", "-q", "-b", "change", fork)
             crate = "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/lib.rs"
-            spark = "platforms/foundation-platform/infra/lakehouse/spark/jobs/gold_rebuild.py"
+            spark = "platforms/foundation-platform/infra/lakehouse/spark/jobs/parcel_lineage.py"
             head = commit(crate, "a publisher crate")
 
             self.assertEqual(scope.git_changed_paths(repository, base, head), {crate})

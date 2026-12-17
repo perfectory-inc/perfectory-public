@@ -1,4 +1,5 @@
-//! The twin of `building_panel_silver_to_gold.py` (root ADR-0100, ADR-0646 PR 4a).
+//! The building panel's Gold, once the host Spark job `building_panel_silver_to_gold.py` (deleted
+//! 2026-12-17) (root ADR-0100, ADR-0646 PR 4a).
 //!
 //! The shared Gold versions driver builds it as the building profile, `gold.building_profile`
 //! (owner 2026-12-10: the profile, not the panel).

@@ -252,7 +252,6 @@
       ],
       "implementation": {
         "evaluatedBy": [
-          "platforms/foundation-platform/infra/lakehouse/spark/jobs/gold_rebuild.py",
           "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_support.rs"
         ],
         "tables": [
@@ -346,7 +345,6 @@
       ],
       "implementation": {
         "evaluatedBy": [
-          "platforms/foundation-platform/infra/lakehouse/spark/jobs/gold_rebuild.py",
           "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_price_stage.rs"
         ],
         "tables": [
@@ -370,7 +368,7 @@
       "engine": "foundation",
       "dimension": "coverage",
       "severity": "error",
-      "description": "Every table that carries served sections (the host panel of a by-PNU kind line, and each kind's table): per section and per 시도 (the PNU's first two digits), and over the whole table, a panel's share of PNUs whose section is non-empty, or a kind table's count of them, may fall by at most this share of what the served snapshot has. A 시도 whose served count is below min_region_pnus is judged only inside the whole table; 시도 codes a pair in silver.legal_dong_code_change joins are compared as one region. The Spark producers (section_coverage.py, its numbers passed by the planner) and the publisher's versions commits (gold_versions_commit) refuse a build past it before it writes. The auctions' tables are not listed: their documents are the placed Silver current set as of the build, so a round that closed leaves by rule, and they are held to that set itself (kind_versions_stage input_pnus_check, root ADR-0272 addendum).",
+      "description": "Every table that carries served sections (the host panel of a by-PNU kind line, and each kind's table): per section and per 시도 (the PNU's first two digits), and over the whole table, a panel's share of PNUs whose section is non-empty, or a kind table's count of them, may fall by at most this share of what the served snapshot has. A 시도 whose served count is below min_region_pnus is judged only inside the whole table; 시도 codes a pair in silver.legal_dong_code_change joins are compared as one region. The publisher's versions commits (gold_versions_commit) refuse a build past it before it writes. The auctions' tables are not listed: their documents are the placed Silver current set as of the build, so a round that closed leaves by rule, and they are held to that set itself (kind_versions_stage input_pnus_check, root ADR-0272 addendum).",
       "businessImpact": "A build that lost a region of a section (every parcel still has its row, so the row bound sees nothing) is refused, and the served Gold stays.",
       "authoritativeDefinitions": [
         {
@@ -380,7 +378,6 @@
       ],
       "implementation": {
         "evaluatedBy": [
-          "platforms/foundation-platform/infra/lakehouse/spark/jobs/gold_rebuild.py",
           "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_commit.rs"
         ],
         "tables": [

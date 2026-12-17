@@ -19,8 +19,7 @@ computed from the tree the way Pants infers a target's dependencies, so nothing 
 - the local modules a reached Python file imports, beside it;
 - for a template unit's instance (`foundation-gold-versions@<lane>`, whose script takes the lane as
   its argument): the contracts (under infra/lakehouse/contracts and config) that hold the instance as
-  a key or a value, and the producer the Gold rebuild contract gives a Gold of that unit
-  (gold_rebuild.load_contract, as gold-panel-rebuild.sh picks it), followed as code;
+  a key or a value;
 - for a workspace binary a reached file names (`foundation-outbox-publisher`), its crate's manifest,
   build script and sources, and those of every workspace crate it depends on by path.
 
@@ -33,9 +32,9 @@ reached only from the job's own unit.
 from __future__ import annotations
 
 import ast
+import fnmatch
 import functools
 import hashlib
-import importlib.util
 import json
 import os
 import pathlib
@@ -54,7 +53,6 @@ BINARY_LIKE = re.compile(r"\bfoundation-[a-z0-9-]+\b")
 SKIPPED_DIRS = {".git", "node_modules", "target", ".terraform", "__pycache__", "docs", "tests", "test"}
 # Where a template instance's own settings live: contracts, never the scheduler's job list or graph.
 INSTANCE_CONTRACTS = ("infra/lakehouse/contracts", "config")
-SPARK_JOBS = "infra/lakehouse/spark/jobs"
 # The files whose names in code are followed; every other reached file is a leaf.
 CODE = (".service", ".sh", ".py")
 SERVICE = re.compile(r"(foundation-[a-z0-9-]+)(?:@([^.]+))?\.service")
@@ -202,25 +200,6 @@ def _contract_strings(platform: pathlib.Path) -> dict[str, frozenset]:
     return found
 
 
-@functools.cache
-def _gold_producers(platform: pathlib.Path) -> dict[str, frozenset]:
-    """Unit -> the producer scripts the Gold rebuild contract gives its Gold tables."""
-    jobs_dir = platform / SPARK_JOBS
-    if str(jobs_dir) not in sys.path:
-        sys.path.insert(0, str(jobs_dir))
-    try:
-        import gold_rebuild  # noqa: PLC0415 - only for a template instance, and only on a release tree
-
-        tables = gold_rebuild.load_contract()["tables"]
-    except (ImportError, OSError, ValueError, KeyError):
-        return {}
-    found: dict[str, set] = {}
-    for entry in tables.values():
-        if isinstance(entry, dict) and entry.get("unit") and entry.get("producer"):
-            found.setdefault(entry["unit"], set()).add(f"{SPARK_JOBS}/{entry['producer']}.py")
-    return {unit: frozenset(scripts) for unit, scripts in found.items()}
-
-
 def instances(job: dict) -> list[str]:
     """The template instances of `job`'s services (`lane` of `foundation-x@lane.service`)."""
     return [match.group(2) for service in filter(None, (job.get("systemd_service"), job.get("check_service")))
@@ -282,7 +261,6 @@ def files(job: dict, platform: pathlib.Path = PLATFORM) -> list[str]:
     seen, crates, todo = set(), set(), list(unit_files(job, platform))
     for instance in instances(job):
         todo += [path for path, strings in _contract_strings(platform).items() if instance in strings]
-        todo += sorted(_gold_producers(platform).get(instance, ()))
     while todo:
         source = todo.pop()
         if source in seen:
@@ -315,13 +293,29 @@ def _version_of(relatives: list[str], platform: pathlib.Path, digest_of=None) ->
 REBUILD_CONTRACT = "infra/lakehouse/contracts/gold-panel-rebuild.contract.json"
 
 
-@functools.cache
-def _without_row_neutral(platform: pathlib.Path):
-    """gold_code_version.without_row_neutral, loaded from its file beside the Spark jobs (stdlib only)."""
-    spec = importlib.util.spec_from_file_location("gold_code_version", platform / SPARK_JOBS / "gold_code_version.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.without_row_neutral
+def without_row_neutral(document, rule: dict, name: str):
+    """`document` (the contract `name`) without its row-neutral fields, and without a mapping they
+    alone filled, so moving a block out whole is no change either."""
+    fields = set(rule.get("fields", {}).get(name, {}))
+    keys = list(rule.get("keys", {}))
+
+    def strip(node, path: str):
+        if isinstance(node, list):
+            return [strip(item, f"{path}[]") for item in node]
+        if not isinstance(node, dict):
+            return node
+        kept = {}
+        for key, value in node.items():
+            at = f"{path}.{key}" if path else key
+            if at in fields or (isinstance(value, str) and any(fnmatch.fnmatchcase(key, k) for k in keys)):
+                continue
+            inner = strip(value, at)
+            if inner == {} and value != {}:
+                continue
+            kept[key] = inner
+        return kept
+
+    return strip(document, "")
 
 
 @functools.cache
@@ -337,7 +331,7 @@ def _lane_digest(platform: pathlib.Path, relative: str, without: str | None = No
     except (OSError, UnicodeDecodeError, ValueError):
         return _digest(platform, relative)
     rule = (rebuild.get("code_version") or {}).get("row_neutral") or {}
-    kept = _without_row_neutral(platform)(document, rule, pathlib.PurePosixPath(relative).name)
+    kept = without_row_neutral(document, rule, pathlib.PurePosixPath(relative).name)
     if without is not None and isinstance(kept, dict):
         kept = {name: value for name, value in kept.items() if name != without}
     canonical = json.dumps(kept, sort_keys=True, separators=(",", ":"), ensure_ascii=False)

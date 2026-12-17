@@ -1,4 +1,5 @@
-//! The twin of `unit_price_panel_silver_to_gold.py` (root ADR-0204).
+//! The unit prices' Gold, once the host Spark job `unit_price_panel_silver_to_gold.py` (deleted
+//! 2026-12-17) (root ADR-0204).
 //!
 //! It stands on the shared Gold versions driver (`kind_versions_build`, root ADR-0615 §7).
 //!

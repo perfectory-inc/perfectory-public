@@ -108,18 +108,12 @@ class ARunStartsTheSparkTaskThroughPipes(unittest.TestCase):
         skipping = dict(CONTRACT, tables={"silver.synthetic": {"skip": ["compaction"], "reason": "synthetic"}})
         self.assertEqual(maintenance.plan(["silver.synthetic"], skipping)["skip"]["silver.synthetic"], ["compaction"])
 
-    def test_the_catalogs_r2_reads_are_every_lakehouse_jobs(self):
-        sys.path.insert(0, str(PLATFORM / "infra" / "lakehouse" / "spark" / "jobs"))
-        import lakehouse_engine
-
-        engine = lakehouse_engine.catalog_settings("lk", {
-            lakehouse_engine.CATALOG_URI_ENV: "https://catalog.invalid/catalog",
-            lakehouse_engine.CATALOG_WAREHOUSE_ENV: "synthetic",
-            lakehouse_engine.CATALOG_TOKEN_ENV: "not-a-real-token",
-        }.get)
-        for key, value in maintenance.plan(TABLES, CONTRACT)["catalog"].items():
-            self.assertEqual(engine[f"spark.sql.catalog.lk.{key}"], value, key)
-        failures = lakehouse_engine.r2_read_policy()["task_max_failures"]
+    def test_the_catalogs_r2_reads_and_task_retries_are_the_engine_contracts(self):
+        read = json.loads(maintenance.ENGINE_CONTRACT.read_text(encoding="utf-8"))["r2_read"]
+        catalog = maintenance.plan(TABLES, CONTRACT)["catalog"]
+        self.assertEqual(catalog["s3.retry.num-retries"], str(read["num_retries"]))
+        self.assertEqual(catalog["http-client.apache.connection-time-to-live-ms"], str(read["connection_ttl_ms"]))
+        failures = read["task_max_failures"]
         self.assertTrue(CONTRACT["aws"]["spark"]["master"].endswith(f",{failures}]"), "plain local[N] retries no task")
 
     def test_the_task_is_the_contracts_family_in_the_runs_network_at_the_contracts_size(self):
