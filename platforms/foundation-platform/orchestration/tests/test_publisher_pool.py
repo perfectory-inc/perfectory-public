@@ -74,6 +74,9 @@ LANE_COMMANDS = {
     "load-real-estate-broker-lookup": {f"{SERVICE}/real_estate_broker_lookup_load.rs": {"connect"}},
     # The one-off listing import writes the listing store through the listing API's own append (root ADR-0658 §9).
     "import-gongzzang-listings": {f"{SERVICE}/gongzzang_listing_import.rs": {"connect"}},
+    # The listing versions' Silver load reads the store's outbox events, one query, and commits to the catalog
+    # (root ADR-0658 slice 2).
+    "run-listing-version-load": {f"{SERVICE}/listing_version_load.rs": {"connect"}},
     # It reads the accepted editions, not the ledger (ADR-0148): no database work.
     "run-parcel-boundaries-silver": {},
     # It reads its inputs through the catalog and commits there (B4 of the Basin move): no database work.
