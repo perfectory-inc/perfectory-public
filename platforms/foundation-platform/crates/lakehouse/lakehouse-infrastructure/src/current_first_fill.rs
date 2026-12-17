@@ -1,10 +1,9 @@
-//! When a versioned table's current table that was never built may be built without the owner's
-//! approval (root ADR-0656 §7, coordinator 2026-12-18).
+//! When an unbuilt current table may be built without approval (root ADR-0656 §7).
 //!
-//! Its writer builds it before it reads its rows, so the writer reads only the current table, from its
-//! first run on; the build ranks the whole history, so a history over the lakehouse maintenance
-//! contract's `current_table_first_fill.max_history_rows` waits for the owner's approved national run
-//! (§8).
+//! Coordinator 2026-12-18. Its writer builds it before it reads its rows, so the writer reads only
+//! the current table, from its first run on; the build ranks the whole history, so a history over
+//! the lakehouse maintenance contract's `current_table_first_fill.max_history_rows` waits for the
+//! owner's approved national run (§8).
 
 use lakehouse_domain::LakehouseError;
 
