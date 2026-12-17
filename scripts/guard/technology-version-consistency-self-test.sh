@@ -102,6 +102,27 @@ rm "$fixture/products/gongzzang/Dockerfile"
 git -C "$fixture" add -A
 bash "$checker" "$fixture" >/dev/null
 
+aws_provider_pin="$(python3 - "$root/tools/technology-versions.contract.json" <<'PY' | tr -d '\r'
+import json
+import sys
+
+print(json.load(open(sys.argv[1], encoding="utf-8"))["opentofu_provider_pins"]["hashicorp/aws"])
+PY
+)"
+mkdir -p "$fixture/infra/stack" "$fixture/infra/stack/module"
+provider() { printf 'terraform {\n  required_providers {\n    p = {\n      source  = "%s"\n      version = "%s"\n    }\n  }\n}\n' "$1" "$2" >"$3"; }
+provider hashicorp/aws "$aws_provider_pin" "$fixture/infra/stack/main.tf"
+provider hashicorp/aws ">= 6.0" "$fixture/infra/stack/module/provider.tf"
+git -C "$fixture" add -A
+bash "$checker" "$fixture" >/dev/null
+provider hashicorp/aws 0.0.1 "$fixture/infra/stack/main.tf"
+expect_refused "an OpenTofu provider version off the contract"
+provider fixture/unlisted 1.0.0 "$fixture/infra/stack/main.tf"
+expect_refused "an OpenTofu provider the contract does not list"
+rm -r "$fixture/infra/stack"
+git -C "$fixture" add -A
+
+
 sed -i 's/postgres:17/postgres:16/' "$fixture/platforms/foundation-platform/docker-compose.yml"
 git -C "$fixture" add .
 if bash "$checker" "$fixture" >/dev/null 2>&1; then

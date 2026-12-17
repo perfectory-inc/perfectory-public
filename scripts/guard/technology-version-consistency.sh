@@ -332,6 +332,33 @@ while IFS= read -r line; do
   fi
 done < <(git grep -n -i -E '^[[:space:]]*duckdb[[:space:]]*(==|>=|<=|~=|!=|$)' -- ':(glob)**/requirements*.in' | tr -d '\r' || true)
 
+# OpenTofu providers (opentofu_provider_pins): each stack's `required_providers` writes the provider's
+# version, and seven stacks wrote hashicorp/aws 6.72.0 with nothing holding them together. Every exact
+# version must equal the contract, and a provider with an exact version must be in it. A range (a
+# vendored module's `>= 6.0`) states what the module works with; the root stack's pin decides.
+python3 - "$version_pins_contract" <<'PY' || fail=1
+import json
+import re
+import subprocess
+import sys
+
+pins = json.load(open(sys.argv[1], encoding="utf-8")).get("opentofu_provider_pins", {})
+entry = re.compile(r'source\s*=\s*"(?P<source>[^"]+)"\s*\n\s*version\s*=\s*"(?P<version>[^"]+)"')
+files = subprocess.run(["git", "ls-files", "-z", "--", "*.tf"], check=True, capture_output=True).stdout
+bad = False
+for path in (item.decode() for item in files.split(b"\0") if item):
+    text = open(path, encoding="utf-8").read()
+    for match in entry.finditer(text):
+        source, version = match["source"], match["version"]
+        if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+            continue
+        if pins.get(source) != version:
+            print(f"FAIL technology-version: {path}: {source} {version}, tools/technology-versions.contract.json "
+                  f"opentofu_provider_pins says {pins.get(source, 'nothing')}", file=sys.stderr)
+            bad = True
+sys.exit(1 if bad else 0)
+PY
+
 if [ "$fail" -eq 0 ]; then
   echo 'OK technology-version-consistency'
 fi
