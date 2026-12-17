@@ -54,7 +54,9 @@ data "aws_iam_policy_document" "listing_api_execution" {
   statement {
     sid       = "InjectItsSecrets"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.foundation_listing.arn, "${local.listing_api_tunnel_secret}-*"]
+    # The tunnel's secret as the task names it (its ARN without the random suffix) and as its full ARN: ECS asked for
+    # the first and was refused while only the second was allowed (prod-check aws-describe 2026-12-17: AccessDenied).
+    resources = [aws_secretsmanager_secret.foundation_listing.arn, local.listing_api_tunnel_secret, "${local.listing_api_tunnel_secret}-*"]
   }
   statement {
     sid       = "InjectItsCatalogClient"
