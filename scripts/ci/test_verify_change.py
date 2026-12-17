@@ -30,6 +30,9 @@ class FromChangedPaths(unittest.TestCase):
         changed = ["area/crates/a/src/lib.rs", "docs/x.md"]
         self.assertEqual(verify_change.workspaces(changed, self.root), ["area"])
 
+    def test_a_document_in_a_workspace_selects_no_workspace(self):
+        self.assertEqual(verify_change.workspaces(["area/AGENTS.md", "area/crates/a/README.md"], self.root), [])
+
     def test_a_file_selects_its_named_test_beside_it_or_in_tests_above_and_a_test_selects_itself(self):
         changed = ["scripts/ci/some-tool.py", "scripts/ci/untested.py", "scripts/ci/test_some_tool.py",
                    "area/orchestration/dagster/lane.py", "area/x.md"]
