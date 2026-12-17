@@ -31,6 +31,7 @@
       "title": "호 공시가격 by-PNU 패널",
       "description": "PNU의 건물마다 그 건물이 싣는 호들의 공시가격 이력(루트 ADR-0190, ADR-0204). 건물에 연결되지 않은 호는 nil UUID 행에 모인다. 건물 패널과 떨어져 있어 가격 판은 건물 행을 건드리지 않는다. 생산자 없음: 호스트 Spark 생산 잡은 2026-12-17 지웠고(루트 ADR-0559 §5), 같은 칸은 AWS 판 표 gold.unit_official_price 이 짓는다. 표는 R2 에 남아 있다.",
       "status": "implemented",
+      "unscheduled": "replaced",
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/infra/lakehouse/contracts/industrial_complex_lakehouse_contracts.json"

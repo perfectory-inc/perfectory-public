@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "루트 ADR-0096 R2 미리굽기 레인의 원천 표. 저장소에 변환 실행 경로가 있다(parcel_panel_silver_to_gold.py). 운영 적재는 아직 없다."
+  purpose: "루트 ADR-0096 R2 미리굽기 레인의 원천 표. 생산자 없음: 호스트 Spark 생산 잡은 2026-12-17 지웠고(루트 ADR-0559 §5), 같은 칸은 AWS 판 표 gold.parcel_profile 이 짓는다. 표는 R2 에 남아 있다."
 team:
   name: "foundation-platform"
 servers:
@@ -138,15 +138,4 @@ customProperties:
       - "pnu"
   - property: "upstreamDatasets"
     value:
-      - "silver.land_characteristic"
-      - "silver.land_forest_ledger"
-      - "silver.land_individual_price"
-      - "silver.land_right_registration"
-      - "silver.land_transfer_history"
-      - "silver.land_use_plan"
-      - "silver.land_use_zone_code"
-      - "silver.legal_dong_code"
-      - "silver.legal_dong_code_change"
-      - "silver.parcel_boundary"
-      - "silver.parcel_lineage"
       - "silver.parcel_registry"

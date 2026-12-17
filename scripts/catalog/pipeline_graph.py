@@ -30,6 +30,10 @@ RESOLVER_VIA = {
 # and keeps none.
 PLACE_LINK_TABLE = "gold.place_link"
 PLACE_LINK_VIA = "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
+# Root ADR-0564 §6-5: a lane's first AWS bake takes over the packs its replaced Gold served by reading that Gold once;
+# the one edge a replaced table keeps until then, and it leaves with the table.
+TAKEOVER_VIA = ("platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/"
+                "building_by_pnu_serving_export/section_packs/takeover.rs")
 # ADR-0483 (ADR-0288 §5): the stable place id is the join key of every parcel source. A PNU-keyed Gold
 # that a resolver-placed Silver feeds carries `place_id`, read from the place-id bridge by a feeds edge.
 # 2026-11-11 (read-only): no Gold carried one, so a join across a 법정동 code change fell back to the PNU.
@@ -309,15 +313,17 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
                 problems.append(f"edge source selector: {edge['id']}")
         elif selected is not None:
             problems.append(f"endpoint selector outside source data edge: {edge['id']}")
-        if edge.get("status") == "implemented" and any(by_id[edge[key]]["status"] in {"contract_only", "collected_only"}
-                                                        or by_id[edge[key]].get("unscheduled") == "replaced" for key in ("from", "to")):
+        takeover = edge.get("via") == [TAKEOVER_VIA] and by_id[edge["from"]].get("unscheduled") == "replaced"
+        if edge.get("status") == "implemented" and not takeover and any(
+                by_id[edge[key]]["status"] in {"contract_only", "collected_only"}
+                or by_id[edge[key]].get("unscheduled") == "replaced" for key in ("from", "to")):
             problems.append(f"invented lane for unconnected dataset: {edge['id']}")
     # Connectivity, after dbt_project_evaluator's Root Models / Unused Sources: a lakehouse
     # dataset must be produced and consumed, an active source must be consumed. contract_only
     # is one sanctioned island; its required description states why no lane exists. A table its
     # lane's `_versions` table took over (a Gold that says `unscheduled: replaced`, root ADR-0564 §6-4) is the other:
-    # its producer was deleted with the takeover, nothing reads it, and it stays until the runbook
-    # drops it.
+    # its producer was deleted, nothing reads it but its lane's takeover (TAKEOVER_VIA), and it stays until the
+    # runbook drops it.
     produced = {e["to"] for e in edges}
     consumed = {e["from"] for e in edges}
     for node in nodes:

@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from pipeline_graph import reconcile_inputs, CONTRACTS, ENDPOINTS, FOUNDATION, GRAPH, ROOT, load_json, migration_tables
+from pipeline_graph import reconcile_inputs, TAKEOVER_VIA, CONTRACTS, ENDPOINTS, FOUNDATION, GRAPH, ROOT, load_json, migration_tables
 
 
 def write_json(path: Path, value: dict) -> None:
@@ -108,6 +108,10 @@ def main() -> None:
             ("invented contract-only lane", "invented lane", lambda g: next(n for n in g["nodes"] if n["id"] == g["edges"][0]["to"]).update(status="contract_only")),
             # Root ADR-0564 §6-4: a table its lane took over has no producer and no reader left.
             ("a lane into a replaced table", "invented lane", lambda g: next(n for n in g["nodes"] if n["id"] == g["edges"][0]["to"]).update(unscheduled="replaced")),
+            # §6-5: only the takeover's read may leave a replaced table; any other reader is invented.
+            ("a replaced table's reader that is no takeover", "invented lane", lambda g: next(
+                n for n in g["nodes"] if n["id"] == next(e for e in g["edges"] if e.get("via") == [TAKEOVER_VIA])["from"]
+            ).update(unscheduled="replaced") or next(e for e in g["edges"] if e.get("via") == [TAKEOVER_VIA]).update(via=["elsewhere.rs"])),
             ("duplicate node ID", "node IDs", lambda g: g["nodes"].append(deepcopy(g["nodes"][0]))),
             ("old schema", "schema_version", lambda g: g.update(schema_version="foundation-platform.pipeline_graph.v1")),
         ]
