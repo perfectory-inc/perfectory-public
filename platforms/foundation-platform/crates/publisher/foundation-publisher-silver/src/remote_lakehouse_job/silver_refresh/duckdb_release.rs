@@ -446,6 +446,13 @@ pub async fn append_release(
         .await?
         .unwrap_or_default();
     let shape = committer.table_shape(table).await?;
+    // Read before the stage opens: a DuckDB connection is not held across an await.
+    let head_rows = match head {
+        Some(head) => {
+            Some(crate::silver_load_pass::rows_at_head(catalog, table_contract, head).await?)
+        }
+        None => None,
+    };
 
     let root = &target.root;
     let (stages, copies) = (root.join("stage"), root.join("release-copy"));
@@ -480,12 +487,8 @@ pub async fn append_release(
         "the release copy of {table} changed after it was made"
     );
 
-    let main = match head {
-        Some(head) => with_contract_columns(
-            stage.connection(),
-            table_contract,
-            &crate::silver_load_pass::rows_at_head(catalog, table_contract, head).await?,
-        )?,
+    let main = match &head_rows {
+        Some(rows) => with_contract_columns(stage.connection(), table_contract, rows)?,
         // A table with no snapshot holds no row: every key of the release is new.
         None => format!("(SELECT * FROM {copied} WHERE false)"),
     };
