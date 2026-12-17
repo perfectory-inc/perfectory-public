@@ -499,7 +499,7 @@ Worker 를 따라 배포한다(루트 ADR-0175). 그 실패는 서버 배포의 
 
 ## 릴리스 인증 전환 (1회)
 
-[ADR-0134](../../../../docs/adr/0134-production-installs-only-canonical-main-and-keeps-artifacts-outside-the-release.md) 이전 운영 릴리스(비상 릴리스 — id 는 `tools/release-retention.contract.json` 이 있던 때 `emergency_release` 한 곳에만 있었다)는 tar 로 풀린 쓰기 가능 트리이고, 안에
+[ADR-0134](../../../../docs/adr/0134-production-installs-only-canonical-main-and-keeps-artifacts-outside-the-release.md) 이전 운영 릴리스(비상 릴리스 — id 는 옛 릴리스 보존 계약이 있던 때 `emergency_release` 한 곳에만 있었다)는 tar 로 풀린 쓰기 가능 트리이고, 안에
 `bin/foundation-outbox-publisher` 와 `.foundation-floor.env` 를 가진다. 인증은 이런 트리를 추가 파일·쓰기
 가능으로 거부하므로, 이 릴리스는 전환 뒤 `activate`·`rollback` 대상이 아니다. 지우지 않고 그대로 둔다(아래
 "비상 복귀"가 이 디렉터리를 쓴다). 전환은 이 ADR 이 들어간 병합 커밋 `<sha>` 를 새로 설치하는 것이다. 아래는

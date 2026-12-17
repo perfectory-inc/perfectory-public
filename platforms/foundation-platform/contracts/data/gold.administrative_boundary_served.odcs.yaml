@@ -97,6 +97,4 @@ customProperties:
     value:
       - "administrative_unit_id"
   - property: "upstreamDatasets"
-    value:
-      - "silver.administrative_boundary"
-      - "silver.map_edit_ledger"
+    value: []

@@ -90,5 +90,4 @@ customProperties:
     value:
       - "pnu"
   - property: "upstreamDatasets"
-    value:
-      - "silver.parcel_boundary"
+    value: []

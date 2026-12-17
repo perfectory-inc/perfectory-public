@@ -132,7 +132,6 @@ customProperties:
       - "tile_key"
       - "zone_id"
   - property: "upstreamDatasets"
-    value:
-      - "silver.land_use_zone_area"
+    value: []
   - property: "currentRowsSql"
     value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY tile_key, zone_id ORDER BY ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"
