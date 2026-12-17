@@ -283,9 +283,7 @@
   },
   "scripts/guard/workflow-policy-self-test.sh": {
    "SC2089": 1,
-   "SC2090": 1,
-   "SC2094": 2,
-   "SC2312": 1
+   "SC2090": 1
   },
   "scripts/tiles/boundary-slice-proof.sh": {
    "SC2312": 11

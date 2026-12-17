@@ -106,6 +106,9 @@ jobs:
       # The CI-health alert: once per verdict change, through the alarm topic (W123).
       - name: CI alert tests
         run: python3 scripts/ci/test_ci_alert.py -v
+      # The one CI wait and land helper every thread pushes through (AGENTS.md).
+      - name: CI wait tests
+        run: python3 scripts/ci/test_ci_wait.py -v
       # The daily repository drift and Renovate pulse check of dependency-advisories (root ADR-0570).
       - name: Repository drift tests
         run: python3 scripts/ci/test_repository_drift.py -v
