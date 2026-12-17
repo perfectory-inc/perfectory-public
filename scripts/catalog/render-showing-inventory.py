@@ -51,7 +51,7 @@ def tier(table: str) -> int:
 
 
 def inventory(documents: dict) -> list[dict]:
-    graph, jobs = documents[dd.GRAPH], documents[dd.JOBS]["jobs"]
+    graph = documents[dd.GRAPH]
     index = {n["id"]: n for n in graph["nodes"]}
     out: dict[str, list[str]] = {}
     for e in graph["edges"]:
@@ -60,14 +60,12 @@ def inventory(documents: dict) -> list[dict]:
     lanes = {node: lane["lane"] for lane in dd.lane_index(documents)["lanes"] for node in lane["serving_nodes"]}
     web = {(s.get("owner") or {}).get("lane") for s in documents[dd.REGISTRY]["subjects"]
            if any(c["name"] == "web" for c in s.get("consumers", []))}
-    # A job is on where it runs: here (enabled), or as its lane on AWS, where a handed-off job is off here
-    # (config/aws-platform.contract.json collect.lanes, job_specs.on_aws; W109e moved a component's load there).
+    # A job is on when its AWS lane is (config/aws-platform.contract.json collect.lanes; SSOT 19 retired the host).
     # A paused lane runs nowhere: declared, its output not yet first published (W143 2026-12-16).
     aws = dd.read_json(ROOT / dd.AWS) if (ROOT / dd.AWS).is_file() else {}
     aws_lanes = {k for k, v in ((aws.get("collect") or {}).get("lanes") or {}).items() if not v.get("paused")}
-    # An AWS-only job (`aws_jobs`, root ADR-0623 note 2026-12-02) runs only there, so it is on.
-    on = {e.split("-to-", 1)[1] for j in [*jobs, *documents[dd.JOBS].get("aws_jobs", [])]
-          if j.get("enabled") or j["id"] in aws_lanes for e in j.get("pipeline_graph_edges", [])}
+    on = {e.split("-to-", 1)[1] for j in dd.all_jobs(documents) if j["id"] in aws_lanes
+          for e in j.get("pipeline_graph_edges", [])}
     # A Silver with no path whose every loading job is off holds no rows yet: the step it waits for is
     # its loader's first run, not a Gold (2026-11-09: 19 such tables read as 없음 beside contract-only ones).
     loaded = {e.split("-to-", 1)[1] for j in dd.all_jobs(documents) for e in j.get("pipeline_graph_edges", [])}

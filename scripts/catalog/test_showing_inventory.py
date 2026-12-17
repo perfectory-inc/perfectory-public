@@ -25,7 +25,7 @@ def edge(a, b, relation="feeds"):
     return {"from": a, "to": b, "relation": relation, "status": "implemented"}
 
 
-def documents(enabled):
+def documents():
     nodes = [node("edition", "silver_table"), node("factory", "silver_table"), node("energy", "silver_table"),
              node("permit", "silver_table"), node("bronze-permit", "bronze_source"),
              node("gold-panel", "gold_table"), node("gold-energy", "gold_table"),
@@ -33,11 +33,11 @@ def documents(enabled):
              node(inv.PANEL, "serving_surface")]
     edges = [edge("edition", "gold-panel"), edge("gold-panel", "panel-packs"), edge("panel-packs", inv.PANEL, "serves"),
              edge("gold-panel", "gold-energy"), edge("energy", "gold-energy"), edge("gold-energy", "energy-packs")]
-    jobs = [{"id": "panel_bake", "enabled": True, "pipeline_graph_edges": ["gold-panel-to-panel-packs"]},
-            {"id": "energy_bake", "enabled": enabled, "pipeline_graph_edges": ["gold-energy-to-energy-packs"]},
-            {"id": "permit_silver", "enabled": enabled, "pipeline_graph_edges": ["bronze-permit-to-permit"]}]
+    jobs = [{"id": "panel_bake", "pipeline_graph_edges": ["gold-panel-to-panel-packs"]},
+            {"id": "energy_bake", "pipeline_graph_edges": ["gold-energy-to-energy-packs"]},
+            {"id": "permit_silver", "pipeline_graph_edges": ["bronze-permit-to-permit"]}]
     registry = {"subjects": [{"owner": {"lane": "parcel-energy"}, "consumers": [{"name": "web"}]}]}
-    return {dd.GRAPH: {"nodes": nodes, "edges": edges}, dd.JOBS: {"jobs": jobs}, dd.REGISTRY: registry}
+    return {dd.GRAPH: {"nodes": nodes, "edges": edges}, dd.JOBS: {"jobs": [], "aws_jobs": jobs}, dd.REGISTRY: registry}
 
 
 LANES = {"lanes": [{"lane": "parcel", "serving_nodes": ["panel-packs"]},
@@ -46,8 +46,11 @@ LANES = {"lanes": [{"lane": "parcel", "serving_nodes": ["panel-packs"]},
 
 class ShowingInventoryTest(unittest.TestCase):
     def rows(self, enabled):
-        with mock.patch.object(dd, "lane_index", return_value=LANES):
-            return {r["table"]: r for r in inv.inventory(documents(enabled))}
+        aws = {"collect": {"lanes": {"panel_bake": {}, "energy_bake": {"paused": not enabled},
+                                     "permit_silver": {"paused": not enabled}}}}
+        with mock.patch.object(dd, "lane_index", return_value=LANES), \
+                mock.patch.object(dd, "read_json", return_value=aws):
+            return {r["table"]: r for r in inv.inventory(documents())}
 
     def test_a_silver_is_not_credited_with_a_lane_behind_a_second_gold(self):
         self.assertEqual(self.rows(False)["silver.edition"]["lanes"], ["parcel"])
@@ -59,10 +62,10 @@ class ShowingInventoryTest(unittest.TestCase):
 
     def test_an_aws_lane_is_on_only_once_it_is_unpaused(self):
         def rows(lane):
-            aws = {"collect": {"lanes": {"energy_bake": lane}}}
+            aws = {"collect": {"lanes": {"panel_bake": {}, "energy_bake": lane}}}
             with mock.patch.object(dd, "lane_index", return_value=LANES), \
                     mock.patch.object(dd, "read_json", return_value=aws):
-                return {r["table"]: r for r in inv.inventory(documents(False))}
+                return {r["table"]: r for r in inv.inventory(documents())}
         self.assertEqual(rows({"paused": True})["silver.energy"]["verdict"], "길 있음·꺼짐")
         self.assertEqual(rows({})["silver.energy"]["verdict"], "화면")
 
