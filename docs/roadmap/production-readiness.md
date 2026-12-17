@@ -446,6 +446,7 @@ Bronze 키는 2026-11-28 전에 쓰였고 `bronze/` 의 30일 잠금이 마지�
 - [ ] 운영 Lakekeeper 를 출시 크기로: `platforms/foundation-platform/config/lakekeeper-prod.contract.json` 의 `at_launch`
   (Lakekeeper·OpenFGA 작업 둘씩, 제 RDS Multi-AZ; 지금은 하나씩·Single-AZ, 사장 2026-11-27·12-02)
 - [ ] 수집 원본·ledger·outbox·quarantine의 보존 기간과 삭제 승인 절차 확정
+- [ ] 쓰는 시험의 격리: 시험 Lakekeeper 웨어하우스와 시험 레인 역할·권한을 운영과 따로 둔다. 그때까지 시험은 쓰기 없는 것(정의 적재·조건 평가·데이터 버전 계산)만 CI·로컬에서 하고, 쓰기 확인은 운영 한 시도(인천)에서 그림자 검사와 함께 한다. 코드 위치만 더한 절반 격리는 두지 않는다(코디네이터 2026-12-18).
 
 ## 우선순위 1 — 실제 파이프라인 완성
 
