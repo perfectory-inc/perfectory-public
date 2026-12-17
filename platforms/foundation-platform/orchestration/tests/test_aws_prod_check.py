@@ -50,8 +50,8 @@ class Paginator:
 
 
 class Ecs:
-    def __init__(self, services=(), webserver=True):
-        self.services, self.webserver = list(services), webserver
+    def __init__(self, services=(), webserver=True, stopped=()):
+        self.services, self.webserver, self.stopped = list(services), webserver, list(stopped)
 
     def get_paginator(self, name):
         assert name == "list_services"
@@ -61,6 +61,8 @@ class Ecs:
         return {"services": [service for service in self.services if f"arn:service/{service['serviceName']}" in services]}
 
     def list_tasks(self, cluster, serviceName, desiredStatus):
+        if desiredStatus == "STOPPED":
+            return {"taskArns": [f"arn:stopped/{n}" for n, _ in enumerate(self.stopped)]}
         return {"taskArns": ["arn:task/1"] if self.webserver else []}
 
     def describe_task_definition(self, taskDefinition):
@@ -68,6 +70,8 @@ class Ecs:
         return {"taskDefinition": {"family": family, "revision": int(revision), "cpu": "1024", "memory": "2048"}}
 
     def describe_tasks(self, cluster, tasks):
+        if tasks and tasks[0].startswith("arn:stopped/"):
+            return {"tasks": self.stopped[:len(tasks)]}
         return {"tasks": [{"attachments": [{"details": [{"name": "subnetId", "value": "s"}, {"name": "privateIPv4Address", "value": "192.0.2.9"}]}]}]}
 
 
@@ -223,6 +227,20 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertNotIn("someone@example.com", json.dumps(lines))
         self.assertEqual(ce.asked[1], ("get_anomaly_monitors", {"NextPageToken": "p"}))
         self.assertEqual(lines[-1], {"check": "aws-describe", "ok": True, "rows": 4})
+
+    def test_aws_describe_says_why_a_service_is_short(self):
+        service = {"serviceName": "perfectory-platform-listing-api", "desiredCount": 1, "runningCount": 0, "pendingCount": 0,
+                   "taskDefinition": "arn:aws:ecs:r:a:task-definition/perfectory-platform-listing-api:1",
+                   "deployments": [{"rolloutState": "FAILED"}], "events": [{"message": "deployment failed"}]}
+        stopped = [{"stoppedReason": "Essential container in task exited", "stopCode": "EssentialContainerExited",
+                    "containers": [{"name": "api", "exitCode": 1, "reason": None}, {"name": "cloudflared"}]}]
+        ce = Ce([{"AnomalyMonitors": []}], [{"AnomalySubscriptions": []}])
+        code, lines = run(["aws-describe", "{}"], clients={"ecs": Ecs([service], stopped=stopped), "cloudwatch": Cloudwatch(), "ce": ce})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[1], {"service": "perfectory-platform-listing-api", "events": ["deployment failed"]})
+        self.assertEqual(lines[2], {"service": "perfectory-platform-listing-api", "stopped": "Essential container in task exited",
+                                    "stop_code": "EssentialContainerExited",
+                                    "containers": [{"name": "api", "exit": 1, "reason": None}, {"name": "cloudflared", "exit": None, "reason": None}]})
 
     def test_cost_prints_30_days_by_service_then_the_month_to_date_and_its_forecast(self):
         ce = Ce()

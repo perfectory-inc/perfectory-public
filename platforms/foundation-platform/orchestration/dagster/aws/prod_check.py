@@ -12,7 +12,8 @@ The private repository's collect run reads these lines (its role reads this grou
 artifact, where a worker reads them with gh.
 
 - aws-describe: the platform cluster's services (desired, running and pending counts, rollout states, task
-  definition), the CloudWatch alarms in ALARM and Cost Anomaly Detection's monitors and subscriptions (a subscriber
+  definition), and for a service short of its desired count or with a failed rollout its newest events and why its
+  newest stopped tasks stopped (each container's exit code and reason), the CloudWatch alarms in ALARM and Cost Anomaly Detection's monitors and subscriptions (a subscriber
   by its kind alone). No arguments.
 - cost: Cost Explorer's unblended cost of the account in USD (W136, the owner asks for it often): the last 30 days by
   service, largest first, then their total; this month to date; Cost Explorer's forecast for the rest of the month and
@@ -139,14 +140,28 @@ def named(args, key):
     return value
 
 
+def troubled(ecs, cluster, service):
+    """Why a service is short (aws-apply 2026-12-17: a first rollout that failed said only "No rollback candidate"): its
+    newest events, then its newest stopped tasks' reasons, ECS's own words."""
+    name = service["serviceName"]
+    yield {"service": name, "events": [event["message"] for event in service.get("events", [])[:5]]}
+    stopped = ecs.list_tasks(cluster=cluster, serviceName=name, desiredStatus="STOPPED")["taskArns"][:3]
+    for task in ecs.describe_tasks(cluster=cluster, tasks=stopped)["tasks"] if stopped else []:
+        yield {"service": name, "stopped": task.get("stoppedReason"), "stop_code": task.get("stopCode"),
+               "containers": [{"name": c["name"], "exit": c.get("exitCode"), "reason": c.get("reason")} for c in task.get("containers", [])]}
+
+
 def aws_describe(args, context):
     ecs, cluster = context.client("ecs"), context.env["CHECK_CLUSTER"]
     services = [arn for page in ecs.get_paginator("list_services").paginate(cluster=cluster) for arn in page["serviceArns"]]
     for start in range(0, len(services), 10):
         for service in ecs.describe_services(cluster=cluster, services=services[start:start + 10])["services"]:
+            rollouts = [deployment.get("rolloutState") for deployment in service.get("deployments", [])]
             yield {"service": service["serviceName"], "desired": service["desiredCount"], "running": service["runningCount"],
                    "pending": service["pendingCount"], "task_definition": service["taskDefinition"].rsplit("/", 1)[-1],
-                   "rollouts": [deployment.get("rolloutState") for deployment in service.get("deployments", [])]}
+                   "rollouts": rollouts}
+            if service["runningCount"] < service["desiredCount"] or "FAILED" in rollouts:
+                yield from troubled(ecs, cluster, service)
     for page in context.client("cloudwatch").get_paginator("describe_alarms").paginate(StateValue="ALARM"):
         for alarm in page.get("MetricAlarms", []) + page.get("CompositeAlarms", []):
             yield {"alarm": alarm["AlarmName"], "since": str(alarm["StateUpdatedTimestamp"]), "reason": alarm.get("StateReason")}
