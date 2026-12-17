@@ -343,7 +343,14 @@ async fn load_from(work: &Path, export: &Path, live: bool) -> anyhow::Result<u64
     let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
     let read = LakehouseRead::from_env()?;
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(work, &read)?);
-    let mut pass = TablePass::open(&catalog, &stage, &SILVER_INDUSTRIAL_COMPLEXES, true).await?;
+    let mut pass = TablePass::open(
+        &catalog,
+        committer.as_ref(),
+        &stage,
+        &SILVER_INDUSTRIAL_COMPLEXES,
+        true,
+    )
+    .await?;
     let head = pass.head();
     let staged = {
         let stage = locked(&stage)?;

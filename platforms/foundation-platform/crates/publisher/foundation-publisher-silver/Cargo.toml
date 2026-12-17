@@ -63,3 +63,5 @@ lakehouse-domain = { workspace = true, features = ["fixtures"] }
 # The stage's test commits into a real Iceberg table on local files (root ADR-0560 §8).
 iceberg = { workspace = true }
 shapefile = { workspace = true }
+# A writer's read of its table at its head is tested against a served catalog (root ADR-0656 §7).
+wiremock = { workspace = true }

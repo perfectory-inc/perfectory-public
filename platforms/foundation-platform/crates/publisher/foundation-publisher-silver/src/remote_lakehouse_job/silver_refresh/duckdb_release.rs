@@ -430,6 +430,11 @@ pub async fn append_release(
         held.len(),
         release.objects.len()
     );
+    if table_contract.current_table().is_some() {
+        // Built here when it never was and its history is small (root ADR-0656 §7): the compare
+        // then reads it from its first run on, and never the history.
+        committer.follow_current_of(table_contract).await?;
+    }
     let head = catalog
         .load_main_snapshot_history(table)
         .await?
@@ -479,10 +484,7 @@ pub async fn append_release(
         Some(head) => with_contract_columns(
             stage.connection(),
             table_contract,
-            &crate::duckdb_parquet_stage::table_at(
-                table.as_str(),
-                lakehouse_infrastructure::SnapshotPin::head(head),
-            )?,
+            &crate::silver_load_pass::rows_at_head(catalog, table_contract, head).await?,
         )?,
         // A table with no snapshot holds no row: every key of the release is new.
         None => format!("(SELECT * FROM {copied} WHERE false)"),
@@ -512,10 +514,19 @@ pub async fn append_release(
         .edition_column
         .map(|column| release_edition(&stage, table_contract, &copied, column))
         .transpose()?;
+    // Over every row `main` holds, not only its current ones: a removal marker loaded later than
+    // this run would outrank the release's rows of its key.
+    let history = match head {
+        Some(head) => crate::duckdb_parquet_stage::table_at(
+            table.as_str(),
+            lakehouse_infrastructure::SnapshotPin::head(head),
+        )?,
+        None => main.clone(),
+    };
     refuse_out_of_order(
         &stage,
         table_contract,
-        &main,
+        &history,
         rule.edition_column.zip(edition.as_deref()),
         &recorded,
         run_at,

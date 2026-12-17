@@ -162,7 +162,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     for region in owed(&source, &held)? {
         let pass_started = Instant::now();
         let valid_from = valid_from_utc(&region.edition)?;
-        let mut pass = TablePass::open(&catalog, &stage, table_contract, false).await?;
+        let mut pass =
+            TablePass::open(&catalog, Some(&committer), &stage, table_contract, false).await?;
         // Owned keys and lineages: a stream of closures over borrowed keys is not `Send` for every
         // lifetime the boxed command future needs.
         let objects = region

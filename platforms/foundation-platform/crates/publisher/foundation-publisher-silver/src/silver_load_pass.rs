@@ -11,12 +11,45 @@
 //! through instead ([`PassRows::open_read`]): the head is the same snapshot for the whole pass, so
 //! each compare reads only what it filters, as the load did before the pass.
 
-use foundation_publisher_core::lakehouse_data_commit::{StagedFile, TableShape};
+use foundation_publisher_core::lakehouse_data_commit::{
+    CurrentTableUnbuilt, StagedFile, TableShape,
+};
 use lakehouse_domain::LakehouseTableContract;
+use lakehouse_infrastructure::{IcebergRestCatalog, SnapshotPin};
 
 use crate::duckdb_parquet_stage::{
-    create_contract_table, with_contract_columns, DuckDbParquetStage, STAGED_FILE_BYTES,
+    create_contract_table, table_at, with_contract_columns, DuckDbParquetStage, STAGED_FILE_BYTES,
 };
+
+/// `contract`'s rows at its snapshot `head` as a writer compares with them (root ADR-0656 §7).
+///
+/// A pass or a release compare reads its current table's where it keeps one, never the rule over
+/// its history; the table's own otherwise. A pinned relation (`duckdb_parquet_stage::table_at`).
+///
+/// The writer brings the current table to the head first (`LakehouseDataCommitter::follow_current_of`),
+/// which builds one never built when its history is small, so from its first run on it reads only the
+/// current table.
+///
+/// # Errors
+/// `CurrentTableUnbuilt` when the current table stands at no snapshot of `head`'s rows (a history
+/// over the first-fill ceiling, held for the owner's approved run); the catalog cannot be read.
+pub async fn rows_at_head(
+    catalog: &IcebergRestCatalog,
+    contract: &LakehouseTableContract,
+    head: i64,
+) -> anyhow::Result<String> {
+    let table = contract.table_name;
+    let Some(current) = contract.current_table() else {
+        return table_at(table.as_str(), SnapshotPin::head(head));
+    };
+    let name = current.table_name;
+    let pin = catalog.load_current_pin(contract, head).await?.ok_or_else(|| {
+        CurrentTableUnbuilt(format!(
+            "{name} stands at no snapshot of {table}'s head {head}, and its history is not read in its place"
+        ))
+    })?;
+    table_at(name.as_str(), SnapshotPin::head(pin))
+}
 
 /// The stage tables of one table's pass: its head's rows, the rows the pass adds, and the relation
 /// of both an object is compared with.

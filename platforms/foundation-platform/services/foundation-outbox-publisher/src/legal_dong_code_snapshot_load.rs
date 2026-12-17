@@ -166,7 +166,8 @@ async fn load_table(input: &Path, day: &str, source_record_id: &str) -> anyhow::
         &LakehouseRead::from_env()?,
     )?);
     // The pass of one file: the previous count is read at the head the commit is made on.
-    let mut pass = TablePass::open(&catalog, &stage, table_contract, false).await?;
+    let mut pass =
+        TablePass::open(&catalog, Some(&committer), &stage, table_contract, false).await?;
     let (previous, by_status, held) = {
         let stage = &*locked(&stage)?;
         let previous =

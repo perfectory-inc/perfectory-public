@@ -220,8 +220,14 @@ impl Run {
                     .create_table_if_absent(table_contract)
                     .await?;
                 absent.insert(
-                    TablePass::open(&self.catalog, stage, table_contract, keep != Keep::Every)
-                        .await?,
+                    TablePass::open(
+                        &self.catalog,
+                        Some(&self.committer),
+                        stage,
+                        table_contract,
+                        keep != Keep::Every,
+                    )
+                    .await?,
                 )
             }
         })

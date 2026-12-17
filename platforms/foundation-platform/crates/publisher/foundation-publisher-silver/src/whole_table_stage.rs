@@ -28,9 +28,10 @@ pub struct WholeBuilt {
     pub source_snapshot_id: String,
 }
 
-/// The reference a whole-table stage reads `table`'s current rows through (root ADR-0656 §7): its
-/// current table at the snapshot `pins` holds under the current table's name, or `table` at its pin
-/// when it keeps no versions per key. A versioned table's history is never read in its place.
+/// The reference a whole-table stage reads `table`'s current rows through (root ADR-0656 §7).
+///
+/// Its current table at the snapshot `pins` holds under the current table's name, or `table` at its
+/// pin when it keeps no versions per key. A versioned table's history is never read in its place.
 ///
 /// # Errors
 /// Returns an error when `table` or its current table is not pinned.

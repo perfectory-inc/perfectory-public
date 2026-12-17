@@ -52,6 +52,21 @@ pub trait CurrentRows: Send + Sync {
 pub const FIRST_BUILD_ENV: &str =
     foundation_shared_kernel::settings::names::CURRENT_TABLE_FIRST_BUILD;
 
+/// A versioned table's current table stands at no snapshot of the rows a run reads (ADR-0656 §7).
+///
+/// Its history is never read in its place, so the run is held until the table is built
+/// ([`FIRST_BUILD_ENV`] past the first-fill ceiling). The text says which and why.
+#[derive(Debug)]
+pub struct CurrentTableUnbuilt(pub String);
+
+impl std::fmt::Display for CurrentTableUnbuilt {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "current-table-unbuilt {}", self.0)
+    }
+}
+
+impl std::error::Error for CurrentTableUnbuilt {}
+
 /// The property of a computed current table that names the input heads and the day its rows were
 /// computed from (root ADR-0656): a run with the same ones computes nothing.
 pub const COMPUTED_FROM_PROPERTY: &str = "foundation.computed-from";
@@ -193,9 +208,10 @@ impl LakehouseDataCommitter {
     ///
     /// Nothing when it stands at rows `head` holds unchanged; only the keys of `appended` when it
     /// stands at `after`'s rows (the snapshot `head` was appended on); every key otherwise. A table
-    /// never built is built only in a run the owner approved ([`FIRST_BUILD_ENV`], root ADR-0656
-    /// §8): its first build reads the parent's whole history, a national run. The reconciler makes
-    /// the table from its contract.
+    /// never built is built when the parent's history at `head` holds at most the maintenance
+    /// contract's `current_table_first_fill.max_history_rows`, a larger one only in a run the owner
+    /// approved ([`FIRST_BUILD_ENV`], root ADR-0656 §7-8): its first build ranks the whole history.
+    /// The reconciler makes the table from its contract.
     pub(super) async fn follow(
         &self,
         keeper: &dyn CurrentRows,
@@ -212,17 +228,30 @@ impl LakehouseDataCommitter {
             .properties()
             .get(CURRENT_OF_PROPERTY)
             .and_then(|value| value.parse::<i64>().ok());
-        if stands_at.is_none()
-            && foundation_shared_kernel::settings::one(FIRST_BUILD_ENV)?.is_none()
-        {
-            // Readers read the rule over the history until it is built (`load_current_pin`).
-            println!(
-                "current-table-unbuilt table={name} parent={} head={head} (a first build needs {FIRST_BUILD_ENV})",
-                parent.table_name
-            );
-            return Ok(());
-        }
         let history = self.load(parent.table_name).await?;
+        if stands_at.is_none() {
+            let rows = history
+                .metadata()
+                .snapshot_by_id(head)
+                .and_then(|snapshot| {
+                    snapshot
+                        .summary()
+                        .additional_properties
+                        .get("total-records")
+                })
+                .and_then(|rows| rows.parse::<u64>().ok());
+            let approved = foundation_shared_kernel::settings::one(FIRST_BUILD_ENV)?.is_some();
+            if !lakehouse_infrastructure::may_first_fill(rows, approved)? {
+                // Its readers and writer are held until it is built (`load_current_pin`).
+                println!(
+                    "current-table-unbuilt table={name} parent={} head={head} history_rows={} (over {} rows a first build needs {FIRST_BUILD_ENV})",
+                    parent.table_name,
+                    rows.map_or_else(|| "unrecorded".to_owned(), |rows| rows.to_string()),
+                    lakehouse_infrastructure::first_fill_max_history_rows()?,
+                );
+                return Ok(());
+            }
+        }
         let rows_of = |at: Option<i64>| {
             at.zip(stands_at)
                 .is_some_and(|(from, to)| same_rows(history.metadata(), from, to))
