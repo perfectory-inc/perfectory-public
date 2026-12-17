@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -277,6 +279,12 @@ class PresubmitTest(unittest.TestCase):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
         self.assertEqual(cs.presubmit("push", "b", "abc", "refs/heads/w/x", root), ("push", ""))
+
+    def test_a_new_branch_s_push_off_the_worker_prefix_has_no_base(self) -> None:
+        # Its `before` is all zeros, which no git command reads (lint's baseline, the fixture-version guard).
+        with mock.patch.dict(os.environ, {"CHANGE_SCOPE_EVENT": "push", "CHANGE_SCOPE_BASE": "0" * 40,
+                                          "CHANGE_SCOPE_HEAD": "abc", "GITHUB_REF": "refs/heads/renovate/x"}):
+            self.assertEqual(cs.scope_env(), ("push", "", "abc"))
 
 
 class CheckTest(unittest.TestCase):

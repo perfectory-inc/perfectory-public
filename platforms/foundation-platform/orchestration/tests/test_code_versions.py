@@ -1,7 +1,6 @@
 """Each lane's code version from the Rust it runs (root ADR-0653, orchestration/dagster/aws/code_versions.py)."""
 
 import json
-import os
 import pathlib
 import subprocess
 import sys
@@ -127,8 +126,11 @@ class AFixtureOutputMovesItsVersion(unittest.TestCase):
     its entry modules' fixtures/ directories) and no version fails, naming the declarations to raise."""
 
     def test_no_lane_s_fixtures_moved_since_the_base_under_one_version(self):
-        # CI gives the change's base (CHANGE_SCOPE_BASE, fetch-depth 0); here, the merge base with origin/main.
-        base = os.environ.get("CHANGE_SCOPE_BASE") or subprocess.run(
+        # CI gives the change's base as every selector reads it (change_scope.scope_env: a worker branch's merge base
+        # with main, none for a new branch's push); here, the merge base with origin/main.
+        sys.path.insert(0, str(PLATFORM.parents[1] / "scripts" / "ci"))
+        import change_scope
+        base = change_scope.scope_env()[1] or subprocess.run(
             ["git", "merge-base", "HEAD", "origin/main"], cwd=PLATFORM, capture_output=True, text=True,
             check=False).stdout.strip()
         if not base:

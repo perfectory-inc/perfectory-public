@@ -49,6 +49,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/dags"))
 from redact import redact  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from change_scope import scope_env  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = ROOT / "tools" / "ci" / "lint-baseline.json"
 FETCHER = ROOT / "scripts" / "ci" / "fetch_pinned.py"
@@ -83,10 +86,8 @@ def tracked(suffixes: tuple[str, ...]) -> list[str]:
 
 def changed_paths() -> set[str] | None:
     """The paths this change touches, or None when there is no comparison (then: every file)."""
-    if os.environ.get("CHANGE_SCOPE_EVENT", "") not in ("pull_request", "merge_group"):
-        return None
-    base, head = os.environ.get("CHANGE_SCOPE_BASE", ""), os.environ.get("CHANGE_SCOPE_HEAD", "")
-    if not base or not head:
+    event, base, head = scope_env()
+    if event not in ("pull_request", "merge_group") or not base or not head:
         return None
     try:
         return set(filter(None, git("diff", "--name-only", "-z", "--no-renames", f"{base}...{head}").split("\0")))
@@ -205,7 +206,7 @@ def load_baseline(text: str | None = None) -> Findings:
 def base_baseline() -> dict | None:
     """The baseline at the change's base; None when there is no base, or the base has no baseline
     (the change that introduces it). A base that cannot be read is an error, never "no baseline"."""
-    base = os.environ.get("CHANGE_SCOPE_BASE", "")
+    _, base, _ = scope_env()
     if not base:
         return None
     path = BASELINE.relative_to(ROOT).as_posix()
