@@ -2,7 +2,7 @@
 
 코드와 도구가 알려 주지 못하고, 어기면 사고가 나는 것만 여기 적는다.
 나머지 규칙은 검사가 막는다: push 전 `python scripts/ci/verify_change.py`, 그리고 CI. 막히면 그 메시지가 정본이다.
-일하는 법은 `.claude/skills`, 결정과 이유는 `docs/adr/` 색인의 Accepted, 할 일은 `docs/roadmap/production-readiness.md`.
+일하는 법은 `.claude/skills`, 결정과 이유는 `python3 scripts/catalog/render-adr-index.py --effective`(대체·기각된 ADR 은 빠진 목록), 할 일은 `docs/roadmap/production-readiness.md`.
 영역 안에서는 그 영역의 AGENTS.md가 더해진다.
 
 ## 돈과 운영 (되돌릴 수 없다)

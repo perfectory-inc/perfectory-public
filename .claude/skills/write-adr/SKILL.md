@@ -12,7 +12,9 @@ description: Use when recording a new architecture decision (ADR) anywhere in th
   (check with `ls docs/adr/`). Filename: `NNNN-<kebab-case-title>.md`.
 - Do NOT edit `docs/adr/README.md`: the index is the directory (root ADR-0176).
   The first heading must be `# ADR NNNN: <title>` with the filename's number.
-  `python3 scripts/catalog/render-adr-index.py` prints the titled list;
+  `python3 scripts/catalog/render-adr-index.py` prints the titled list with
+  each status (`--effective`: only ADRs whose status does not start with
+  Superseded or Rejected);
   `--check` (pre-push and CI) refuses a bad name, a mismatched heading, or a
   number two files share — if a parallel PR took your number first, renumber.
 - Area `docs/adr/` sequences are FROZEN at their last numbers

@@ -40,7 +40,22 @@ class AdrIndexCheckTests(unittest.TestCase):
             }
         )
         self.assertEqual(problems, [])
-        self.assertEqual([(n, t) for n, t, _ in entries], [("0001", "첫 결정"), ("0002", "두 번째 결정")])
+        self.assertEqual([(n, t, s) for n, t, _, s in entries], [("0001", "첫 결정", "Accepted"), ("0002", "두 번째 결정", "current")])
+
+    def test_effective_leaves_out_superseded_and_rejected(self) -> None:
+        entries, _ = self.check(
+            {
+                "0001-first.md": GOOD.replace("Accepted", "Superseded by ADR-0003"),
+                "0002-second.md": GOOD.replace("0001", "0002").replace("Accepted", "Rejected"),
+                "0003-third.md": GOOD.replace("0001", "0003").replace("Accepted", "Accepted; §2 superseded in part by ADR-0004"),
+                "0004-fourth.md": GOOD.replace("0001", "0004"),
+            }
+        )
+        rendered = MODULE.render(entries, effective=True)
+        self.assertNotIn("ADR-0001", rendered)
+        self.assertNotIn("ADR-0002", rendered)
+        self.assertIn("ADR-0003", rendered)
+        self.assertIn("ADR-0004", rendered)
 
     def test_two_files_with_one_number_are_refused(self) -> None:
         # The collision two parallel PRs produce when both take the next free number.
