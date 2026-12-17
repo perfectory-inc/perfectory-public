@@ -8,8 +8,9 @@ use serde_json::{json, Value};
 
 use super::{
     export_changes, export_official_links, export_parcels, export_snapshot, newest_snapshot,
-    stage_append, stage_crosswalk, stage_unit, AppendUnit, APPEND_FILE, CHANGE_TABLE,
-    CROSSWALK_TABLE, LINKS_FILE, PARCELS_FILE, RECORDED_FILE, REQUESTS_FILE, SNAPSHOT_FILE,
+    read_edition_parcels, stage_append, stage_crosswalk, stage_unit, AppendUnit, PolygonCounts,
+    APPEND_FILE, CHANGE_TABLE, CROSSWALK_TABLE, LINKS_FILE, PARCELS_FILE, POLYGON_GATE,
+    RECORDED_FILE, REQUESTS_FILE, SNAPSHOT_FILE,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
@@ -289,5 +290,70 @@ fn a_projection_is_one_build_whose_id_is_its_content() -> anyhow::Result<()> {
         stage_crosswalk(&stage, contract, &other)?.build_id,
         build.build_id
     );
+    Ok(())
+}
+
+/// A synthetic square boundary of 0.0001° a side at (`lon`, `lat`), as WKB SQL.
+fn square(lon: f64, lat: f64) -> String {
+    let (e, n) = (lon + 0.0001, lat + 0.0001);
+    format!("ST_AsWKB(ST_GeomFromText('POLYGON(({lon} {lat}, {e} {lat}, {e} {n}, {lon} {n}, {lon} {lat}))'))")
+}
+
+#[test]
+fn an_editions_parcels_are_read_with_their_land_and_a_point_is_skipped_and_counted(
+) -> anyhow::Result<()> {
+    use foundation_publisher_core::acceptance_gates::{Bound, Operator};
+
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    stage.connection().execute_batch(&format!(
+        "INSTALL spatial; LOAD spatial;
+         CREATE TABLE parcels AS SELECT * FROM (VALUES
+           ('9999910100100010000', '1대', {a}, 'synthetic__parcel-209906'),
+           ('9999910100100020000', '2전', ST_AsWKB(ST_Point(127, 37)), 'synthetic__parcel-209906'),
+           ('9999910200100010000', '1답', {a}, 'synthetic__parcel-209906')
+         ) t(pnu, jibun, geometry_wkb, source_snapshot_id);",
+        a = square(127.0, 37.0)
+    ))?;
+    let contract = json!({"snapshot_id_prefix": "synthetic__parcel-",
+                          "editions": {"209906": {}, "209910": {}}});
+    let codes = ["9999910100".to_owned()].into();
+    let lenient = Bound {
+        operator: Operator::LessOrEqualTo,
+        value: 0.5,
+    };
+    let mut counts = PolygonCounts::new();
+    let read = |bound, counts: &mut PolygonCounts, edition: &str, lots| {
+        read_edition_parcels(
+            &stage, "parcels", &contract, bound, counts, edition, &codes, lots,
+        )
+    };
+    let parcels = read(lenient, &mut counts, "209906", None)?.context("loaded")?;
+    let [(pnu, jimok, area)] = parcels.as_slice() else {
+        anyhow::bail!("one polygon under the code, not {parcels:?}");
+    };
+    assert_eq!(
+        (pnu.as_str(), jimok.as_str()),
+        ("9999910100100010000", "대")
+    );
+    // The square on a plane at its latitude (the Python rules' measure) is about 98.75 m².
+    assert!((area - 98.75).abs() / 98.75 < 0.01, "area {area}");
+    assert_eq!(counts["209906"], (2, 1));
+    let lots = ["100020000".to_owned()].into();
+    assert_eq!(
+        read(lenient, &mut counts, "209906", Some(&lots))?,
+        Some(Vec::new())
+    );
+    // An edition the table has not loaded is not "no parcels".
+    assert_eq!(read(lenient, &mut counts, "209910", None)?, None);
+    // Past the bound, the column is wrong: the run is refused.
+    let strict = Bound {
+        operator: Operator::LessOrEqualTo,
+        value: 0.1,
+    };
+    let Err(refused) = read(strict, &mut counts, "209906", None) else {
+        anyhow::bail!("past the bound, the read is refused");
+    };
+    assert!(refused.to_string().contains(POLYGON_GATE), "{refused}");
     Ok(())
 }

@@ -12,7 +12,7 @@
 //! The file names are the Python module's constants of the same names.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs::File,
     io::{BufWriter, Write as _},
     path::Path,
@@ -24,6 +24,8 @@ use lakehouse_domain::LakehouseTableContract;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
+
+use foundation_publisher_core::acceptance_gates::Bound;
 
 use crate::{
     data_go_kr_file_data_stage::{column_names, count, literal},
@@ -354,6 +356,105 @@ pub fn export_parcels(
     std::fs::write(&path, serde_json::to_vec(&answers)?)
         .with_context(|| format!("cannot write {}", path.display()))?;
     Ok(answers)
+}
+
+/// The acceptance gate on an edition's boundaries that are not polygons.
+pub const POLYGON_GATE: &str = "legal_dong_pairing_land_polygons";
+
+/// The rows read and skipped (a boundary that is not a polygon) of each edition read: the measure of
+/// [`POLYGON_GATE`].
+pub type PolygonCounts = BTreeMap<String, (u64, u64)>;
+
+/// One edition's parcels as [`crate::legal_dong_pairing_rules::edition_evidence`] asks for them.
+///
+/// Read from the parcel table `source`: `None` when it holds no row of the edition (an edition not
+/// loaded is not "no parcels"), else (PNU, 지목, area m²) of the rows with a boundary under `codes`
+/// (and with a 지번 in `lots`, when given).
+///
+/// The 지목 is what the 연속지적도 writes after the lot number (`123-4대`). The area is the
+/// boundary's on the WGS84 ellipsoid (`ST_Area_Spheroid`, `GeographicLib`); both editions are
+/// measured the same way. A boundary that is not a polygon cannot be the same land: it is skipped and
+/// counted in `counts`, and an edition whose share skipped is past `bound` refuses the run, since then
+/// the column, not a few rows, is wrong.
+///
+/// # Errors
+/// The contract holds no such edition, the share skipped is past `bound`, or `DuckDB` fails.
+#[allow(clippy::too_many_arguments)] // shortcut: one read's inputs; a struct when a second caller appears
+pub fn read_edition_parcels(
+    stage: &DuckDbParquetStage,
+    source: &str,
+    contract: &Value,
+    bound: Bound,
+    counts: &mut PolygonCounts,
+    edition: &str,
+    codes: &BTreeSet<String>,
+    lots: Option<&BTreeSet<String>>,
+) -> anyhow::Result<Option<Vec<(String, String, f64)>>> {
+    let snapshot = literal(&crate::vworld_parcel_editions::snapshot_id(
+        contract, edition,
+    )?);
+    let connection = stage.connection();
+    if !connection
+        .prepare(&format!(
+            "SELECT 1 FROM {source} WHERE source_snapshot_id = {snapshot} LIMIT 1"
+        ))?
+        .exists([])?
+    {
+        return Ok(None);
+    }
+    if codes.is_empty() || lots.is_some_and(BTreeSet::is_empty) {
+        return Ok(Some(Vec::new()));
+    }
+    for (table, values) in [("pair_codes", Some(codes)), ("pair_lots", lots)] {
+        connection.execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE {table} (value VARCHAR NOT NULL)"
+        ))?;
+        let mut appender = connection.appender(table)?;
+        for value in values.into_iter().flatten() {
+            appender.append_row([value])?;
+        }
+        appender.flush()?;
+    }
+    let lot_filter = if lots.is_some() {
+        " AND is_pnu(pnu) AND substr(pnu, 11, 9) IN (SELECT value FROM pair_lots)"
+    } else {
+        ""
+    };
+    let mut statement = connection.prepare(&format!(
+        "WITH read AS (SELECT pnu, jibun, ST_GeomFromWKB(geometry_wkb) AS boundary FROM {source} \
+           WHERE source_snapshot_id = {snapshot} AND geometry_wkb IS NOT NULL \
+           AND substr(pnu, 1, 10) IN (SELECT value FROM pair_codes){lot_filter}) \
+         SELECT pnu, regexp_extract(coalesce(jibun, ''), '([가-힣]+)\\s*$', 1), \
+           CASE WHEN ST_GeometryType(boundary)::VARCHAR IN ('POLYGON', 'MULTIPOLYGON') \
+             THEN ST_Area_Spheroid(ST_FlipCoordinates(boundary)) END \
+         FROM read"
+    ))?;
+    let read = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<f64>>(2)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let kept: Vec<_> = read
+        .iter()
+        .filter_map(|(pnu, jimok, area)| area.map(|area| (pnu.clone(), jimok.clone(), area)))
+        .collect();
+    let skipped = read.len() - kept.len();
+    let counted = counts.entry(edition.to_owned()).or_default();
+    counted.0 += read.len() as u64;
+    counted.1 += skipped as u64;
+    #[allow(clippy::cast_precision_loss)] // a share of row counts
+    let share = skipped as f64 / read.len().max(1) as f64;
+    ensure!(
+        skipped == 0 || bound.admits(share),
+        "{edition}: {skipped} of {} parcel boundaries read are not polygons; the acceptance gate \
+         {POLYGON_GATE} admits {bound}",
+        read.len()
+    );
+    Ok(Some(kept))
 }
 
 /// The 지번 (ledger kind, 본번, 부번: the PNU's last nine digits) of an exported parcel row, when
