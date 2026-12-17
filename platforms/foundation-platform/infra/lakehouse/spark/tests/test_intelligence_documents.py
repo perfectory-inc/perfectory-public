@@ -34,6 +34,7 @@ def fact(code="999990", notice=99001, kind="land_use_area", index=0, sha=SHA, pa
 
 
 GATE = [("invited_industry", "rule", "text_layer"), ("land_use_area", "rule", "text_layer")]
+KINDS = d.panel_kinds(d.load_extraction(EXTRACTION_PATH))
 
 
 class ComplexFactsTest(unittest.TestCase):
@@ -56,7 +57,7 @@ class ComplexFactsTest(unittest.TestCase):
         rows = [fact(notice=99001, index=0, sha="b" * 64), fact(notice=99002, index=1, notice_date=date(2099, 6, 1)),
                 fact(notice=99002, index=0, notice_date=date(2099, 6, 1)),
                 fact(notice=99001, kind="invited_industry", sha="b" * 64, value={"ksic_division": "24"})]
-        document = d.complex_facts(rows, GATE)["999990"]
+        document = d.complex_facts(rows, GATE, KINDS)["999990"]
         land = document["kinds"]["land_use_area"]
         self.assertEqual((land["source"]["notice_sequence"], land["source"]["notice_date"]), (99002, "2099-06-01"))
         self.assertEqual([f["value"]["label"] for f in land["facts"]], ["용지0", "용지1"])
@@ -66,11 +67,11 @@ class ComplexFactsTest(unittest.TestCase):
 
     def test_what_the_gate_does_not_admit_and_the_lots_are_not_shown(self) -> None:
         rows = [fact(page_method="ocr"), fact(method="local_llm"), fact(kind="parcel_lot"), fact(page_method=None)]
-        self.assertEqual(d.complex_facts(rows, [*GATE, ("parcel_lot", "rule", "text_layer")]), {})
+        self.assertEqual(d.complex_facts(rows, [*GATE, ("parcel_lot", "rule", "text_layer")], KINDS), {})
 
     def test_a_complex_in_scope_without_admitted_facts_gets_an_empty_row(self) -> None:
         extraction = d.load_extraction(EXTRACTION_PATH)
-        documents = d.complex_facts([fact()], GATE)
+        documents = d.complex_facts([fact()], GATE, KINDS)
         rows = d.complex_fact_rows(documents, ["999991", "999990", "999990"], extraction, GATE, "20991231T000000Z",
                                    datetime(2099, 12, 31))
         self.assertEqual([(r[0], r[2]) for r in rows], [("999990", 1), ("999991", 0)])

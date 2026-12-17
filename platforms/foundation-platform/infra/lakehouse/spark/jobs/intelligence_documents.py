@@ -28,9 +28,6 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 COMPLEX_FACTS_SCHEMA = "complex-document-facts.v1"
-# The kinds a complex's panel states. A parcel_lot row is one 토지조서 lot: which parcels the
-# complex holds is foundation's place_id resolver's to decide (ADR-0477 §2), not a panel line.
-PANEL_KINDS = ("land_use_area", "invited_industry", "sale_price")
 SUMMARY_PREFIX = "intelligence-documents-summary-json "
 GATE_FILE = "gate.json"
 FOLD_ROWS_FILE = "fold-rows.jsonl"
@@ -43,6 +40,14 @@ FOLD_COLUMNS = ("official_complex_code", "document_facts_json", "fact_count", "f
 
 def load_extraction(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def panel_kinds(extraction: Mapping[str, Any]) -> frozenset[str]:
+    """The fact kinds a complex's panel states (the contract's document_fact.panel_kinds, SSOT item 32)."""
+    kinds = extraction["document_fact"]["panel_kinds"]
+    if not kinds or not all(isinstance(kind, str) and kind for kind in kinds):
+        raise ValueError("document_fact.panel_kinds must name the panel's fact kinds")
+    return frozenset(kinds)
 
 
 def summary_line(summary: Mapping[str, Any]) -> None:
@@ -65,7 +70,8 @@ def newest_first(row: Mapping[str, Any]) -> tuple:
             row.get("file_sequence") or 0, row["sha256"])
 
 
-def complex_facts(rows: Iterable[Mapping[str, Any]], gate: Iterable[tuple[str, str, str]]) -> dict[str, dict[str, Any]]:
+def complex_facts(rows: Iterable[Mapping[str, Any]], gate: Iterable[tuple[str, str, str]],
+                  kinds: frozenset[str]) -> dict[str, dict[str, Any]]:
     """{official_complex_code: document} from fact rows joined to their attachment, notice and page.
 
     Per kind one source: the newest notice's attachment that states the kind, with all its admitted
@@ -74,7 +80,7 @@ def complex_facts(rows: Iterable[Mapping[str, Any]], gate: Iterable[tuple[str, s
     allowed = set(gate)
     by_kind: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
     for row in rows:
-        if row["fact_kind"] in PANEL_KINDS and (row["fact_kind"], row["method"], row["page_method"]) in allowed:
+        if row["fact_kind"] in kinds and (row["fact_kind"], row["method"], row["page_method"]) in allowed:
             by_kind.setdefault((row["official_complex_code"], row["fact_kind"]), []).append(row)
     documents: dict[str, dict[str, Any]] = {}
     for (code, kind), found in sorted(by_kind.items()):
@@ -126,7 +132,7 @@ def fold_rows(directory: Path, extraction: Mapping[str, Any], now: datetime) -> 
         row["notice_date"] = date.fromisoformat(row["notice_date"]) if row["notice_date"] else None
         rows.append(row)
     codes = [code for code in (directory / FOLD_CODES_FILE).read_text(encoding="utf-8").splitlines() if code]
-    documents = complex_facts(rows, gate)
+    documents = complex_facts(rows, gate, panel_kinds(extraction))
     folded = complex_fact_rows(documents, codes, extraction, gate, "", now)
     with (directory / FOLD_APPEND_FILE).open("w", encoding="utf-8") as handle:
         for row in folded:

@@ -53,8 +53,6 @@ pub const DETAIL_TABLE: lakehouse_domain::TableName =
 /// The facts a complex's panel may state, one row per complex and fold.
 pub const COMPLEX_FACTS: lakehouse_domain::TableName =
     lakehouse_domain::GOLD_COMPLEX_DOCUMENT_FACTS.table_name;
-/// The kinds a complex's panel states (`intelligence_documents.PANEL_KINDS`).
-pub const PANEL_KINDS: [&str; 3] = ["land_use_area", "invited_industry", "sale_price"];
 
 /// The plan files a run reads.
 pub const INDEX_FILE: &str = "index.jsonl";
@@ -558,7 +556,13 @@ pub fn export_fold_inputs(
         contracts;
     let [held, attachments, facts, details, pages] = relations;
     let version = text(extraction, &["document_fact", "extractor_version"])?;
-    let kinds = in_list(&PANEL_KINDS.map(str::to_owned));
+    // The kinds a complex's panel states, the contract's alone (SSOT item 32).
+    let panel_kinds = texts(extraction, &["document_fact", "panel_kinds"])?;
+    ensure!(
+        !panel_kinds.is_empty(),
+        "the extraction contract's document_fact.panel_kinds names no kind"
+    );
+    let kinds = in_list(&panel_kinds);
     let quoted_facts: Vec<String> = fact_contract
         .columns
         .iter()

@@ -66,6 +66,8 @@
     "$comment": "사실 run 의 값. 입력은 text_extractor_version 의 document_text_page 이고, 이 판의 결과가 없거나 그 결과가 현재 텍스트 결과보다 옛 run 인 해시만 읽는다(루트 ADR-0593 §3). 모델은 MODEL_RUNTIME_*(config/model-runtime.contract.json 의 serving)로만 부른다. model_pages_per_run 은 run 하나가 모델에 묻는 쪽의 상한이다(표본 97 문서에서 규칙이 못 닫은 토지이용계획 쪽은 26). vision_model 은 OCR 쪽의 값을 쪽 그림으로 다시 읽는 모델이고(루트 ADR-0477 §5) 그림은 PDF 바이트에서 그리므로 vision_formats 의 형식만 확인된다 — 인쇄된 HWP 의 OCR 값은 확인되지 않은 채 버려지고 dropped 에 센다.",
     "extractor_version": "document-fact.v1",
     "text_extractor_version": "document-text.v1",
+    "panel_kinds": ["land_use_area", "invited_industry", "sale_price"],
+    "panel_kinds_reason": "SSOT item 32: the fact kinds a complex's panel states, said once. The fold reads them here, its Rust export (foundation intelligence_documents_stage::export_fold_inputs) and its Python rule (intelligence_documents.py complex_facts) both. A parcel_lot row is one 토지조서 lot: which parcels the complex holds is foundation's place_id resolver's to decide (ADR-0477 §2), not a panel line.",
     "ksic_divisions": "config/ksic-divisions.json",
     "per_run_limit": 2000,
     "run_time_budget_seconds": 3300,
