@@ -107,3 +107,14 @@ R2 Bronze 표본은 로그인이 아니라 `.env.local` 의 만료 없는 R2 읽
 > 가장 작은 ARM(arm1.small, 서울 빌드 분당 0.00385 USD), 잡마다 새 컨테이너, VPC·특권 모드 없음, 동시 2개, 대기 5분 뒤 버림이다. 서울에는 Lambda 컴퓨트가 없다. 월 예산 경보 10 USD(`infra/aws` main.tf)를 따로 둔다.
 > GitHub 연결은 CodeConnections(AWS Connector for GitHub 앱)라 저장된 토큰이 없다. 처음 한 번 조직 소유자가 콘솔에서 대기 중인 연결을 끝내고 앱을 perfectory-ops 에만 설치한다.
 > 사장은 이것을 개발 기간용으로 본다(계약 `removable: true`). 지울 때는 check-runner.tf·예산·가드 문장을 지우고 prod-check 를 호스트 러너로 돌린다. 한 주 뒤 실제 비용을 보고한다.
+
+> 2026-12-18 덧붙임 (코디네이터 결정): 점검 `launch-run` 을 더한다. 승인된 Dagster 실행 하나를 사장 SSO 없이 띄운다. 이 날 스레드 셋이 실행 하나씩을 띄우려고 SSO 를 기다렸다.
+> 길은 이 ADR 의 것 그대로다. perfectory-ops 의 prod-check(`-f check=launch-run -f args='{"lane": …, "sido": "36", "reason": …}'`)가 실행기를 띄우고, 점검 작업이 이미 닿는 Dagster 웹서버의 GraphQL 로 `launchRun` 한 번을 보낸다.
+> 그래서 perfectory-ops 가 맡는 역할(`infra/aws-ci` check.tf, 고정 층 `aws-ci-root`)도 작업 역할도 바뀌지 않는다. 계약 `checks.names` 에 이름 하나가 늘 뿐이고, 실행기의 Choice 는 platform 층(CI 적용)이 다시 만든다.
+> 이로써 점검은 더는 모두 읽기만 하는 것이 아니다. `launch-run` 하나가 쓰기이고, 쓰는 것은 실행 하나를 띄우는 것뿐이다. 다른 점검의 GraphQL 은 그대로 질의뿐이다.
+> 막는 것은 입력 검사다(`prod_check.py` launch_run). 12월 규칙(사장 2026-12-17: 사람이 띄우는 AWS 실행은 시도 하나)에 맞춘다.
+> - 레인은 계약 `checks.launch.lanes` 의 것뿐이다. 명령이 실행 꼬리표의 시도(`collect_lane.SIDO_TAG` → `<env_prefix>_SIDO`)로 좁혀지는 레인만 싣는다: 법정동 짝짓기(lineage_stewardship), 장소 연결(gold_place_link_versions_build), 검색 색인(search_name_index_sync). 다른 레인은 꼬리표를 무시하고 전국을 돈다. 시험(test_aws_prod_check)이 실린 레인마다 그 명령의 설정 읽기를 확인한다.
+> - 시도는 두 자리 하나다. 없거나 여럿이면 거절한다.
+> - 사유는 한 줄이며 실행 꼬리표(`perfectory-platform/operator-reason`)로 남는다. `approved: true` 이면 같은 사유로 승인 꼬리표(`collect_lane.APPROVED_TAG`)를 붙인다. 그러면 새 코드 판 때문에 멈춘 레인도 그 시도만 돈다. 시도 하나의 실행은 전국 표를 만들지 않는다(definitions.first_build_environment).
+> - 같은 잡의 실행이 이미 대기·진행 중이면 거절한다.
+> 한계는 결정 문단의 한계와 같다. perfectory-ops 의 main 에 쓸 수 있는 사람은 목록의 레인을 시도 하나로 띄울 수 있다. 그 실행의 승인은 사람(사장·코디네이터)이 하고, 기술로 막는 것은 위의 범위다. 1월에 전국 실행을 열 때 이 목록과 시도 검사를 다시 본다.

@@ -5,7 +5,7 @@ read-only check of production runs as the check task, which only the launcher st
   at the check's size, in the private subnets with the check's security group and no public IP; the task's entry point
   is the runner, and every declared check is one of the runner's and the other way round;
 - the runner refuses a name or an argument it does not take, prints one redacted JSON line per row and a verdict, and
-  sends the webserver one GraphQL text, a query;
+  sends the webserver queries, and one mutation alone: launch-run's launch of a listed lane's run for one 시도;
 - the reader policy only reads, and the check task's role holds it and, of its own, only its catalog client; the role
   CI's private repository assumes holds exactly what its fixed layer's guard leaves it;
 - load-test (root ADR-0649) runs one execution segment of a declared scenario with k6 and prints its summary, and the
@@ -331,6 +331,88 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         # The one text it sends is a query: it holds no mutation and no subscription.
         self.assertTrue(prod_check.RUNS_QUERY.startswith("query "))
         self.assertNotRegex(prod_check.RUNS_QUERY.lower(), r"mutation|subscription")
+
+    def launch(self, args, going=(), holders=1, answer=None):
+        sent = []
+
+        def urlopen(request, timeout):
+            payload = json.loads(request.data)
+            sent.append(payload)
+            if payload["query"] == prod_check.RUNS_QUERY:
+                return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": list(going)}}}).encode())
+            if payload["query"] == prod_check.JOBS_QUERY:
+                nodes = [{"name": "__repository__", "location": {"name": f"location-{n}"},
+                          "jobs": [{"name": "lineage_stewardship_job"}, {"name": "other_job"}]} for n in range(holders)]
+                return Answer(json.dumps({"data": {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": nodes}}}).encode())
+            return Answer(json.dumps({"data": {"launchRun": answer or {"__typename": "LaunchRunSuccess", "run": {
+                "runId": "r9", "jobName": "lineage_stewardship_job", "status": "QUEUED"}}}}).encode())
+
+        code, lines = run(["launch-run", json.dumps(args)], clients={"ecs": Ecs()}, urlopen=urlopen)
+        return code, lines, sent
+
+    def test_launch_run_launches_a_listed_lane_for_one_sido_with_its_reason(self):
+        code, lines, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "pairing shadow", "approved": True})
+        self.assertEqual(code, 0)
+        runs, jobs, launch = sent
+        self.assertEqual(runs["variables"]["filter"], {"pipelineName": "lineage_stewardship_job", "statuses": prod_check.GOING})
+        self.assertEqual(jobs["query"], prod_check.JOBS_QUERY)
+        self.assertEqual(launch["query"], prod_check.LAUNCH_MUTATION)
+        self.assertEqual(launch["variables"], {"params": {
+            "selector": {"repositoryLocationName": "location-0", "repositoryName": "__repository__", "jobName": "lineage_stewardship_job"},
+            "runConfigData": {},
+            "executionMetadata": {"tags": [{"key": "perfectory-platform/approved-national", "value": "pairing shadow"},
+                                           {"key": "perfectory-platform/operator-reason", "value": "pairing shadow"},
+                                           {"key": "perfectory-platform/sido", "value": "36"}]}}})
+        self.assertEqual(lines[0]["run"], "r9")
+        self.assertEqual(lines[-1], {"check": "launch-run", "ok": True, "rows": 1})
+        # Without approved the run carries no approval: a lane Dagster holds stays held.
+        _, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "pairing shadow"})
+        self.assertNotIn("perfectory-platform/approved-national",
+                         [tag["key"] for tag in sent[-1]["variables"]["params"]["executionMetadata"]["tags"]])
+        # Every text but the launch is a query.
+        for text in (prod_check.RUNS_QUERY, prod_check.JOBS_QUERY, prod_check.STALE_QUERY):
+            self.assertNotRegex(text.lower(), r"mutation|subscription")
+        self.assertEqual(prod_check.LAUNCH_MUTATION.lower().count("mutation"), 1)
+
+    def test_launch_run_refuses_a_national_run_an_unlisted_lane_and_a_second_run(self):
+        for args in ({"lane": "lineage_stewardship", "reason": "x"},
+                     {"lane": "lineage_stewardship", "sido": "", "reason": "x"},
+                     {"lane": "lineage_stewardship", "sido": "1", "reason": "x"},
+                     {"lane": "lineage_stewardship", "sido": "11,26", "reason": "x"},
+                     {"lane": "lineage_stewardship", "sido": 36, "reason": "x"},
+                     {"lane": "lineage_derive", "sido": "36", "reason": "x"},
+                     {"lane": "gold_parcel_price_versions_build", "sido": "36", "reason": "x"},
+                     {"lane": "lineage_stewardship", "sido": "36", "reason": " "},
+                     {"lane": "lineage_stewardship", "sido": "36", "reason": "a\nb"},
+                     {"lane": "lineage_stewardship", "sido": "36", "reason": "x", "approved": "yes"},
+                     {"lane": "lineage_stewardship", "sido": "36", "reason": "x", "tags": {}}):
+            code, lines, sent = self.launch(args)
+            self.assertEqual(code, prod_check.REFUSED, args)
+            self.assertIn("refused", lines[-1], args)
+            self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent], args)
+        code, lines, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x"},
+                                        going=[{"runId": "r1", "jobName": "lineage_stewardship_job", "status": "STARTED",
+                                                "startTime": 1.0, "endTime": None, "tags": []}])
+        self.assertEqual(code, prod_check.REFUSED)
+        self.assertIn("r1", lines[-1]["refused"])
+        self.assertEqual(len(sent), 1)
+        # A job no repository or two hold, and a launch Dagster turns down, are unfinished.
+        self.assertEqual(self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x"}, holders=2)[0], prod_check.FAILED)
+        code, lines, _ = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x"},
+                                     answer={"__typename": "PythonError", "message": "boom"})
+        self.assertEqual(code, prod_check.FAILED)
+        self.assertIn("PythonError boom", lines[-1]["unfinished"])
+
+    def test_each_launchable_lane_s_command_narrows_to_the_sido_its_tag_names(self):
+        sources = [path.read_text(encoding="utf-8") for path in
+                   (PLATFORM / "services" / "foundation-outbox-publisher" / "src").rglob("*.rs")]
+        lanes = CONTRACT["collect"]["lanes"]
+        prefixes = CONTRACT["collect"]["command_env_prefixes"]
+        for lane in CHECKS["launch"]["lanes"]:
+            prefix = prefixes[lanes[lane]["command"]]
+            # The setting as one literal, or as the file's PREFIX const and `{PREFIX}_SIDO`.
+            self.assertTrue(any(f'"{prefix}_SIDO"' in text or (f'PREFIX: &str = "{prefix}";' in text and '"{PREFIX}_SIDO"' in text)
+                                for text in sources), lane)
 
     def test_code_changed_lanes_lists_each_lane_stale_for_its_own_code_with_a_national_run_s_price(self):
         # Owner 2026-12-17: the January list, each lane a code change holds, priced from its newest successful run.

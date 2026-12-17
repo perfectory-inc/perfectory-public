@@ -25,6 +25,12 @@ artifact, where a worker reads them with gh.
   No arguments.
 - dagster-runs: the newest runs from the Dagster webserver's GraphQL (`limit` 1-100, `job`, `lane`, `statuses`,
   `hours` 1-720), with this file's one query text, which holds no mutation: it changes nothing.
+- launch-run (coordinator 2026-12-18): launches one Dagster run of a lane the contract lets a person start for one 시도
+  (checks.launch.lanes: each lane's command narrows to the 시도 its run tag names, collect_lane.SIDO_TAG), with `lane`,
+  `sido` (two digits), `reason` and `approved` (true lets a lane Dagster holds for its new code run that 시도,
+  collect_lane.APPROVED_TAG); the run carries the reason (OPERATOR_REASON_TAG). It refuses a lane outside the
+  list, a run without a 시도, and a lane that already has a run queued or going. It is the one check that changes
+  anything, and its one mutation (LAUNCH_MUTATION) is a launch: no national run (owner 2026-12-17), no other write.
 - code-changed-lanes: the lanes Dagster holds stale for their own new code version, each with a national run's price
   estimated from its newest successful run (the owner's January list, 2026-12-17); no arguments.
 - logs-query: the newest lines of one of the reader's log groups (contract reader.log_groups, by exact name) that
@@ -88,7 +94,7 @@ LITERAL = re.compile(r'^[^"\\\r\n]{1,200}$')
 # Dagster 1.13's DagsterRunStatus.
 STATUSES = ("QUEUED", "NOT_STARTED", "MANAGED", "STARTING", "STARTED", "SUCCESS", "FAILURE", "CANCELING", "CANCELED")
 LANE_TAG = "perfectory-platform/lane"
-# The one GraphQL text this file sends: a query, never a mutation.
+# The runs query, which every check but launch-run sends: a query, never a mutation.
 RUNS_QUERY = """query Runs($filter: RunsFilter, $limit: Int) {
   runsOrError(filter: $filter, limit: $limit) {
     __typename
@@ -284,7 +290,7 @@ def dagster_runs(args, context):
 
 
 def graphql(context, query, variables, url=None):
-    """The webserver's answer's `data` to one of this file's queries (none holds a mutation)."""
+    """The webserver's answer's `data` to one of this file's texts (LAUNCH_MUTATION, launch-run's, is the one mutation)."""
     body = json.dumps({"query": query, "variables": variables}).encode()
     request = urllib.request.Request(url or webserver(context), data=body, headers={"Content-Type": "application/json"})
     try:
@@ -347,6 +353,74 @@ def code_changed_lanes(args, context):
         yield {"lane": lane_id, "assets": sorted(set(assets)), "last_run_hours": None if hours is None else round(hours, 2),
                "cpu": size["cpu"], "memory": size["memory"], "usd_estimate": usd}
     yield {"lanes": len(changed), "total_usd_estimate": round(total, 2), "unpriced": unpriced}
+
+
+# The code location and repository that hold each job (launchRun's selector names them).
+JOBS_QUERY = """query Jobs {
+  repositoriesOrError {
+    __typename
+    ... on RepositoryConnection { nodes { name location { name } jobs { name } } }
+    ... on PythonError { message }
+  }
+}"""
+# The one mutation this file sends (launch-run): the run of one job with the given tags, nothing else.
+LAUNCH_MUTATION = """mutation Launch($params: ExecutionParams!) {
+  launchRun(executionParams: $params) {
+    __typename
+    ... on LaunchRunSuccess { run { runId jobName status } }
+    ... on RunConfigValidationInvalid { errors { message } }
+    ... on PipelineNotFoundError { message }
+    ... on RunConflict { message }
+    ... on UnauthorizedError { message }
+    ... on InvalidSubsetError { message }
+    ... on PresetNotFoundError { message }
+    ... on ConflictingExecutionParamsError { message }
+    ... on PythonError { message }
+  }
+}"""
+SIDO = re.compile(r"^[0-9]{2}$")
+# Why a person launched the run (launch-run's `reason`), on the run.
+OPERATOR_REASON_TAG = "perfectory-platform/operator-reason"
+GOING = ["QUEUED", "NOT_STARTED", "STARTING", "STARTED"]
+
+
+def launch_run(args, context):
+    lane = args.get("lane")
+    if lane not in context.contract["checks"]["launch"]["lanes"]:
+        raise Refused(f"lane is one of {context.contract['checks']['launch']['lanes']} (contract checks.launch.lanes)")
+    if not isinstance(args.get("sido"), str) or not SIDO.match(args["sido"]):
+        raise Refused("sido is one 시도's two digits: a run of the whole country is not launched here (owner 2026-12-17)")
+    reason = args.get("reason")
+    if not isinstance(reason, str) or not LITERAL.match(reason) or not reason.strip():
+        raise Refused("reason is why the run is launched, one line of 1-200 characters")
+    approved = args.get("approved", False)
+    if not isinstance(approved, bool):
+        raise Refused("approved is true or false")
+    job = f"{lane}_job"
+    url = webserver(context)
+    going = runs_of(context, {"pipelineName": job, "statuses": GOING}, 1, url)
+    if going:
+        raise Refused(f"{job} already has run {going[0]['runId']} {going[0]['status']}")
+    data = graphql(context, JOBS_QUERY, {}, url)
+    repositories = (data.get("repositoriesOrError") or {}).get("nodes")
+    if repositories is None:
+        raise Unfinished(f"the Dagster webserver did not list its repositories: {data}")
+    holding = [repo for repo in repositories if any(found["name"] == job for found in repo["jobs"])]
+    if len(holding) != 1:
+        raise Unfinished(f"{len(holding)} repositories hold {job}, not one")
+    tags = {collect_lane.SIDO_TAG: args["sido"], OPERATOR_REASON_TAG: reason.strip()}
+    if approved:
+        tags[collect_lane.APPROVED_TAG] = reason.strip()
+    params = {"selector": {"repositoryLocationName": holding[0]["location"]["name"], "repositoryName": holding[0]["name"],
+                           "jobName": job},
+              "runConfigData": {},
+              "executionMetadata": {"tags": [{"key": key, "value": value} for key, value in sorted(tags.items())]}}
+    launched = graphql(context, LAUNCH_MUTATION, {"params": params}, url).get("launchRun") or {}
+    if launched.get("__typename") != "LaunchRunSuccess":
+        raise Unfinished(f"Dagster did not launch {job}: {launched.get('__typename')} "
+                         f"{launched.get('message') or launched.get('errors')}")
+    run = launched["run"]
+    yield {"run": run["runId"], "job": run["jobName"], "status": run["status"], "tags": tags}
 
 
 def logs_query_text(contains, stream, limit):
@@ -652,6 +726,7 @@ CHECKS = {
     "cost": (cost, ()),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "code-changed-lanes": (code_changed_lanes, ()),
+    "launch-run": (launch_run, ("lane", "sido", "reason", "approved")),
     "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
     "metric-stats": (metric_stats, ("namespace", "metric", "dimensions", "stats", "minutes", "period")),
     "lake-snapshot": (lake_snapshot, ("table", "limit", "property")),
