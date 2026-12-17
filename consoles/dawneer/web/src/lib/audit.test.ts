@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import contract from "../../../../../platforms/foundation-platform/config/audit-events.contract.json";
 import { ACTOR_KIND_LABELS, RESULT_LABELS, SOURCE_LABELS, actorText, appliedViaHref, auditQuery, changedKeys } from "./audit";
+
+interface AuditContract {
+  actor_kinds: string[];
+  results: string[];
+  writers: { source: string }[];
+}
+// Read at test time: the console image builds from web/ alone, so tsc must not resolve this file.
+const AUDIT_CONTRACT = "../../../../../platforms/foundation-platform/config/audit-events.contract.json";
 
 describe("labels", () => {
   // The chain's words are the contract's; the screen only names them.
-  it("name every word the audit contract lists, and no other", () => {
+  it("name every word the audit contract lists, and no other", async () => {
+    const contract = ((await import(/* @vite-ignore */ new URL(AUDIT_CONTRACT, import.meta.url).href)) as { default: AuditContract }).default;
     expect(Object.keys(ACTOR_KIND_LABELS).sort()).toEqual([...contract.actor_kinds].sort());
     expect(Object.keys(RESULT_LABELS).sort()).toEqual([...contract.results].sort());
     expect(Object.keys(SOURCE_LABELS).sort()).toEqual([...new Set(contract.writers.map((writer) => writer.source))].sort());
