@@ -10,17 +10,28 @@
 //! passes unseen. A listing the store holds unchanged is not written again; a changed one is its next
 //! version. Its result is the run's outcome (`changed` when it wrote a version, else `unchanged`) with the
 //! counts as its summary; a listing the store serves otherwise than it was written fails the run.
+//!
+//! Its photos are the old site's public files (the declaration's `photos`): each is fetched and stored once in the
+//! shared content-addressed media store (root ADR-0634, `media_store::store_bytes`), and the listing names the stored
+//! key in its place. A photo the old site no longer serves, or that is no image, is left out and counted.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use anyhow::{bail, Context};
+use anyhow::{bail, ensure, Context};
 use chrono::DateTime;
 use foundation_listing_api::{append, newest, published, Contract};
-use foundation_shared_kernel::settings;
+use foundation_outbox::ObjectStorageService;
+use foundation_shared_kernel::{
+    content_addressed_key, settings, MediaFormat, ObjectKeyPrefix, Sha256Hex,
+};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
+
+use crate::bronze_object_storage::live_write_bronze_object_storage_from_env;
+use crate::industrial_complex_notice_collect::media_prefix;
+use crate::media_store::{store_bytes, Stored, StoredMedia};
 
 const IMPORT: &str = include_str!("../../../config/gongzzang-listing-import.contract.json");
 
@@ -40,6 +51,84 @@ struct Import {
     renamed: BTreeMap<String, String>,
     lowercased: BTreeSet<String>,
     verbatim: BTreeSet<String>,
+    photos: Photos,
+}
+
+/// Where the old photos are served and where they are stored (the declaration's `photos`).
+#[derive(Debug, Deserialize)]
+struct Photos {
+    base_url: String,
+    object_prefix_from: String,
+    max_file_bytes: u64,
+}
+
+impl Photos {
+    /// The old photo `key`'s public address: a plain relative object path, so no key reaches past `base_url`.
+    fn url(&self, key: &str) -> anyhow::Result<String> {
+        ensure!(
+            !key.is_empty()
+                && !key.starts_with('/')
+                && !key.contains("..")
+                && key
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"/-_.".contains(&b)),
+            "an old photo key is not a plain object path: {key}"
+        );
+        Ok(format!("{}{key}", self.base_url))
+    }
+}
+
+/// The media store's key of a stored photo.
+fn stored_key(prefix: &ObjectKeyPrefix, media: &StoredMedia) -> anyhow::Result<String> {
+    let format = MediaFormat::from_extension(&media.media_format)
+        .with_context(|| format!("the store named no format for {}", media.media_format))?;
+    let hash = Sha256Hex::parse(&media.sha256).context("the store named no sha256")?;
+    Ok(content_addressed_key(prefix, &hash, format)
+        .context("the stored photo has no valid key")?
+        .as_str()
+        .to_owned())
+}
+
+/// `listing`'s old photo keys replaced, in order, by the media store's keys of the same files; a photo the old site
+/// no longer serves (4xx), over the cap or no image is left out and counted in `missing`.
+async fn carry_photos(
+    http: &reqwest::Client,
+    photos: &Photos,
+    prefix: &ObjectKeyPrefix,
+    storage: &dyn ObjectStorageService,
+    listing: &mut Value,
+    missing: &mut u64,
+) -> anyhow::Result<()> {
+    let Some(old) = listing.get("photos").and_then(Value::as_array).cloned() else {
+        return Ok(());
+    };
+    let mut keys = Vec::with_capacity(old.len());
+    for key in old.iter().filter_map(Value::as_str) {
+        let url = photos.url(key)?;
+        let response = http
+            .get(&url)
+            .send()
+            .await
+            .with_context(|| format!("GET {url}"))?;
+        if response.status().is_client_error() {
+            *missing += 1;
+            continue;
+        }
+        let bytes = response
+            .error_for_status()
+            .with_context(|| format!("GET {url}"))?
+            .bytes()
+            .await
+            .with_context(|| format!("GET {url} broke off"))?;
+        match store_bytes(&bytes, prefix, storage, photos.max_file_bytes).await? {
+            Stored::New(media) | Stored::Deduplicated(media) => {
+                keys.push(stored_key(prefix, &media)?)
+            }
+            Stored::Oversize | Stored::UnknownFormat | Stored::Gone => *missing += 1,
+        }
+    }
+    listing["photos"] = json!(keys);
+    Ok(())
 }
 
 impl Import {
@@ -207,6 +296,10 @@ pub async fn run() -> anyhow::Result<()> {
         .timeout(Duration::from_secs(import.request_timeout_seconds))
         .build()
         .context("failed to build the listing import's HTTP client")?;
+    let storage = live_write_bronze_object_storage_from_env()
+        .await
+        .context("failed to configure the media store for the listing import")?;
+    let prefix = media_prefix(&import.photos.object_prefix_from)?;
     let markers = get(
         &http,
         &format!("{}{}", import.base_url, import.markers_path),
@@ -219,7 +312,8 @@ pub async fn run() -> anyhow::Result<()> {
         .filter(|marker| marker["type"] == import.marker_type.as_str())
         .filter_map(|marker| marker["details"]["pnu"].as_str().map(str::to_owned))
         .collect();
-    let (mut read, mut skipped, mut written, mut unchanged) = (0_u64, 0_u64, 0_u64, 0_u64);
+    let (mut read, mut skipped, mut written, mut unchanged, mut photos_missing) =
+        (0_u64, 0_u64, 0_u64, 0_u64, 0_u64);
     let mut differing: BTreeMap<String, u64> = BTreeMap::new();
     for pnu in &parcels {
         let path = import.listings_at_parcel_path.replace("{pnu}", pnu);
@@ -234,6 +328,16 @@ pub async fn run() -> anyhow::Result<()> {
             };
             let id: Uuid = serde_json::from_value(listing["listing_id"].clone())
                 .context("an old listing's id is not a UUID")?;
+            carry_photos(
+                &http,
+                &import.photos,
+                &prefix,
+                storage.as_ref(),
+                &mut listing,
+                &mut photos_missing,
+            )
+            .await
+            .with_context(|| format!("listing {id}'s photos"))?;
             let current = newest(&pool, id).await?;
             if current
                 .as_ref()
@@ -261,7 +365,8 @@ pub async fn run() -> anyhow::Result<()> {
     }
     let summary = json!({
         "parcels": parcels.len(), "read": read, "not_published": skipped,
-        "written": written, "unchanged": unchanged, "differing_fields": differing,
+        "written": written, "unchanged": unchanged, "photos_missing": photos_missing,
+        "differing_fields": differing,
     });
     if !differing.is_empty() {
         bail!("the listing API serves listings otherwise than they were written: {summary}");
@@ -341,6 +446,48 @@ mod tests {
         let mut pending = old();
         pending.insert("reviewStatus".to_owned(), json!("PENDING"));
         assert!(Import::declared()?.to_contract(pending).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn an_old_photo_key_is_a_path_under_the_old_site_and_nothing_else() -> anyhow::Result<()> {
+        let photos = Import::declared()?.photos;
+        let url = photos.url("media/images/019f88dd-8846-7286-91b2-d38a0a0ad788.jpg")?;
+        assert_eq!(
+            url,
+            format!(
+                "{}media/images/019f88dd-8846-7286-91b2-d38a0a0ad788.jpg",
+                photos.base_url
+            )
+        );
+        for bad in [
+            "",
+            "/etc/x.jpg",
+            "a/../b.jpg",
+            "a.jpg?x=1",
+            "//evil.example/a.jpg",
+            "a b.jpg",
+        ] {
+            assert!(photos.url(bad).is_err(), "{bad} passed");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_stored_photo_is_named_by_its_content_key() -> anyhow::Result<()> {
+        let prefix = media_prefix(&Import::declared()?.photos.object_prefix_from)?;
+        let hash = "ab".repeat(32);
+        let media = StoredMedia {
+            sha256: hash.clone(),
+            media_format: "jpg".to_owned(),
+            size_bytes: 1,
+            longest_px: None,
+            source: None,
+        };
+        assert_eq!(
+            stored_key(&prefix, &media)?,
+            format!("{}/display/sha256/{hash}.jpg", prefix.as_str())
+        );
         Ok(())
     }
 

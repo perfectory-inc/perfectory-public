@@ -1623,7 +1623,7 @@
         "read_prefixes": []
       },
       "gongzzang_listing_import": {
-        "$comment": "One-off (root ADR-0658 §9; one-off: 옛 공짱 매물 이전 완료): the old Gongzzang's published listings, read through its public API alone (owner 2026-12-17: read-only, the old account's settings and deployments untouched, no personal data; config/gongzzang-listing-import.contract.json), mapped to the listing contract and appended to the listing store (schema listing of this ledger), each then read back through the listing API's own read and compared field by field. Started by its inputs, of which it has none: it runs on its first evaluation and again when its code changes, so the old API is read once a release that changes it (about 100 parcel requests), never on a beat. Its state is the store: a listing it holds unchanged is not written again. small: about 110 listings of a few KB each.",
+        "$comment": "One-off (root ADR-0658 §9; one-off: 옛 공짱 매물 이전 완료): the old Gongzzang's published listings, read through its public API alone (owner 2026-12-17: read-only, the old account's settings and deployments untouched, no personal data; config/gongzzang-listing-import.contract.json), mapped to the listing contract and appended to the listing store (schema listing of this ledger), each then read back through the listing API's own read and compared field by field. Started by its inputs, of which it has none: it runs on its first evaluation and again when its code changes, so the old API is read once a release that changes it (about 100 parcel requests), never on a beat. Its state is the store: a listing it holds unchanged is not written again. Its photos go to the shared media store (write_prefixes; the import's photos): each old file stored once by its content. small: about 110 listings of a few KB each and their few hundred photos.",
         "role": "import-gongzzang-listings",
         "command": "import-gongzzang-listings",
         "env_prefix": "FOUNDATION_PLATFORM_GONGZZANG_LISTING_IMPORT",
@@ -1633,7 +1633,7 @@
         "secrets": [],
         "environment": {},
         "work_dirs": [],
-        "write_prefixes": [],
+        "write_prefixes": ["media/display/", "media/received/"],
         "read_prefixes": []
       },
       "listing_version_silver_load": {

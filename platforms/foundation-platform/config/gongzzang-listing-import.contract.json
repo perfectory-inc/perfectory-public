@@ -75,5 +75,11 @@
     "vehicle_access_types",
     "warehouse_purposes"
   ],
-  "verbatim": ["descriptionJson"]
+  "verbatim": ["descriptionJson"],
+  "photos": {
+    "base_url": "https://static.gongzzang.com/",
+    "object_prefix_from": "data-go-kr-onbid.contract.json#/media/object_prefix",
+    "max_file_bytes": 52428800,
+    "reason": "The old listings name their photos by the old site's object key (sale-properties/photos/<id>.jpg, media/images/<id>.jpg); the old web app serves them from base_url (read 2026-12-17 in its public bundle; two keys fetched, 200 image/jpeg, 72 KB and 575 KB). Each is fetched once a run and stored in the one content-addressed media store (object_prefix_from, the store the parcel edge serves; root ADR-0634: the original only, display sizes at the edge), and the listing names the stored key (photos: object keys, config/listing.contract.json). A key that is not a plain relative path is refused; a photo the old site no longer serves, over max_file_bytes (the court-auction photos' cap) or no image is left out and counted (photos_missing)."
+  }
 }
