@@ -77,9 +77,6 @@
    "B905": 1,
    "PLW1510": 1
   },
-  "scripts/ci/cancel_superseded_queue_runs.py": {
-   "PLW1510": 1
-  },
   "scripts/ci/foundation_postgres_production_shape.py": {
    "B905": 1
   },
@@ -88,9 +85,6 @@
   },
   "scripts/ci/test_foundation_spark_shards.py": {
    "B023": 1
-  },
-  "scripts/github/merge_queue_enqueue.py": {
-   "PLW1510": 1
   }
  },
  "shellcheck": {

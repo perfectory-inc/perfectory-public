@@ -71,7 +71,7 @@ class RenderTest(unittest.TestCase):
     def test_the_summary_names_each_job_and_its_runs(self) -> None:
         body = mh.render({("Foundation Platform CI", "Rust quality"): [seen(4, "fail", "pr-1"), seen(5, "fail", "pr-2")]})
         self.assertIn("| Foundation Platform CI | Rust quality | [pr-1](https://example.invalid/4), [pr-2](https://example.invalid/5) |", body)
-        self.assertIn("hotfix:main-red", body)
+        self.assertIn("ADR-0661", body)
 
     def test_the_verdict_is_a_count_and_one_json_annotation_per_job(self) -> None:
         found = {("CI", f"job {n:02d}%"): [seen(1, "fail", "main")] for n in range(12)}

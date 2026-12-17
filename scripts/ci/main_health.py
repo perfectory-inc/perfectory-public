@@ -165,7 +165,7 @@ def render(found: dict[tuple[str, str], list[dict]], blamed: dict[tuple[str, str
             lines.append(f"- `{suspect['sha']}` {suspect['subject']} — {suspect['branch'] or '가지 모름'}, {scope}")
     lines += [
         "",
-        "고치는 PR 에 `hotfix:main-red` 라벨을 붙이고 `python3 scripts/github/merge_queue_enqueue.py <PR>` 로 큐 앞에 세워요(ADR-0553).",
+        "빨강을 낸 커밋의 작업이 그날 고쳐 main 에 push 해요(ADR-0661).",
     ]
     return "\n".join(lines) + "\n"
 
