@@ -3,7 +3,7 @@
 // No exports. T6 imports it from app/listings/page.tsx for registration.
 
 import { LISTING_ID_PATTERN } from "@/lib/identity/patterns";
-import { fetchListingDetail, type ListingDetail } from "@/lib/listings/api";
+import { fetchListing, type Listing } from "@/lib/listings/platform";
 import { defineKind, defineView } from "@/lib/panel/registry";
 import { ListingEmptyCard, ListingErrorCard, ListingLoadingSkeleton } from "./skeletons";
 import { ListingSummaryCard } from "./summary";
@@ -12,9 +12,9 @@ defineKind({
   kind: "listing",
   idPattern: LISTING_ID_PATTERN,
   views: {
-    summary: defineView<"listing", ListingDetail>({
+    summary: defineView<"listing", Listing | null>({
       component: ListingSummaryCard,
-      fetcher: (id, signal) => fetchListingDetail(id, signal),
+      fetcher: fetchListing,
       staleTime: 60_000,
       links: [],
     }),

@@ -20,6 +20,18 @@ export async function fetchListingPage(
   return (await response.json()) as ListingPage;
 }
 
+/** One published listing; a listing that is not published (or never was) is `null`, the panel's "not found". */
+export async function fetchListing(id: string, signal?: AbortSignal): Promise<Listing | null> {
+  const base = env.NEXT_PUBLIC_PLATFORM_API_BASE_URL.replace(/\/$/, "");
+  const response = await fetch(`${base}/v1/listings/${encodeURIComponent(id)}`, {
+    signal,
+    headers: { accept: "application/json" },
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`listing read failed: ${response.status}`);
+  return (await response.json()) as Listing;
+}
+
 type ProseNode = { text?: unknown; content?: unknown };
 
 /** The description's text (a ProseMirror document), its blocks joined by spaces: the card's one line. */

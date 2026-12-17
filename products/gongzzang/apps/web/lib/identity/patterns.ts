@@ -1,5 +1,7 @@
 export const PNU_PATTERN = /^\d{19}$/;
-export const LISTING_ID_PATTERN = /^lst_[0-9A-HJKMNP-TV-Z]{26}$/;
+/** The platform's listing id (root ADR-0658): a lowercase hyphenated UUIDv7, the panel's `listing:` entry. */
+export const LISTING_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 /**
  * The lakehouse identity of an industrial complex, as a lowercase hyphenated UUIDv5.
  *

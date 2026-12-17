@@ -14,7 +14,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { plantAuthenticatedSession } from "./auth";
 
 const TEST_PNU = "9999900501107370000"; // 19-digit fixture
-const TEST_LISTING_ID = "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G";
+const TEST_LISTING_ID = "0193b1e2-7c4a-7d3e-8f21-9a0b1c2d3e4f";
 
 async function expectPanelParam(page: Page, expected: string | null) {
   await expect.poll(() => new URL(page.url()).searchParams.get("p")).toBe(expected);

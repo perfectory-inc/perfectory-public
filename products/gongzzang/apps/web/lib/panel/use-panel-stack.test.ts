@@ -15,7 +15,7 @@ vi.mock("next/navigation", () => ({
 
 import { usePanelStack } from "./use-panel-stack";
 
-const TEST_LISTING_ID = "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G";
+const TEST_LISTING_ID = "0193b1e2-7c4a-7d3e-8f21-9a0b1c2d3e4f";
 
 beforeEach(() => {
   mockPush.mockClear();

@@ -17,11 +17,11 @@ describe("g1Codec", () => {
       v: 1,
       entries: [
         { kind: "parcel", id: "9999900501107370000", view: "summary" },
-        { kind: "listing", id: "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G", view: "summary" },
+        { kind: "listing", id: "0193b1e2-7c4a-7d3e-8f21-9a0b1c2d3e4f", view: "summary" },
       ],
     };
     expect(g1Codec.serialize(stack)).toBe(
-      "parcel:9999900501107370000.summary>listing:lst_01HXY3NK0Z9F6S1B2C3D4E5F6G.summary",
+      "parcel:9999900501107370000.summary>listing:0193b1e2-7c4a-7d3e-8f21-9a0b1c2d3e4f.summary",
     );
   });
 
@@ -30,7 +30,8 @@ describe("g1Codec", () => {
   });
 
   it("round-trips a 2-entry stack", () => {
-    const s = "parcel:9999900501107370000.summary>listing:lst_01HXY3NK0Z9F6S1B2C3D4E5F6G.summary";
+    const s =
+      "parcel:9999900501107370000.summary>listing:0193b1e2-7c4a-7d3e-8f21-9a0b1c2d3e4f.summary";
     const parsed = g1Codec.deserialize(s);
     expect(parsed.ok).toBe(true);
     if (parsed.ok) expect(g1Codec.serialize(parsed.value)).toBe(s);

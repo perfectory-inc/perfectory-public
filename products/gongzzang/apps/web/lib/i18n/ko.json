@@ -946,9 +946,7 @@
         "loadFailed": "매물 정보를 불러오지 못했어요"
       },
       "summary": {
-        "area": "면적",
         "price": "가격",
-        "photoUnavailable": "사진을 불러오지 못했어요",
         "viewOriginal": "원본 보기"
       }
     }

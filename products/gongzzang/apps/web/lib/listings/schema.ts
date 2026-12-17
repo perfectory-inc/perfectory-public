@@ -17,7 +17,6 @@ import {
   transactionTypeValues,
 } from "@gongzzang/api-types";
 import { z } from "zod";
-import { LISTING_ID_PATTERN } from "@/lib/identity/patterns";
 
 export const LISTING_TYPES = listingTypeValues;
 
@@ -79,7 +78,8 @@ export const createListingSchema = baseListingFields.superRefine(refineTransacti
 export type CreateListingFormValues = z.infer<typeof createListingSchema>;
 
 export const CreateListingResponseSchema = z.object({
-  id: z.string().regex(LISTING_ID_PATTERN),
+  // shortcut: the old Gongzzang listing id, until root ADR-0658 slice 6 moves listing writes to the platform.
+  id: z.string().regex(/^lst_[0-9A-HJKMNP-TV-Z]{26}$/),
   version: z.number().int().positive(),
 });
 
