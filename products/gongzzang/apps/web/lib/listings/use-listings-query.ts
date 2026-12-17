@@ -1,15 +1,15 @@
 "use client";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { toCql2 } from "@/lib/listings/filters";
 import { fetchListingPage } from "@/lib/listings/platform";
+import { useListingsStore } from "@/stores/listings";
 
-/**
- * The published listings from the platform (root ADR-0658), a page at a time. The filter bar and the parcel narrowing
- * join when the platform's list takes filters (ADR-0658 slice 5, CQL2).
- */
+/** The published listings the filter bar keeps, from the platform (root ADR-0658), a page at a time. */
 export function useListingsQuery() {
+  const filters = useListingsStore((state) => state.filters);
   return useInfiniteQuery({
-    queryKey: ["platform-listings"],
-    queryFn: ({ pageParam, signal }) => fetchListingPage(pageParam, signal),
+    queryKey: ["platform-listings", toCql2(filters) ?? ""],
+    queryFn: ({ pageParam, signal }) => fetchListingPage(filters, pageParam, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next ?? undefined,
   });

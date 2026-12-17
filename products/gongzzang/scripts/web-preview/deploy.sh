@@ -76,9 +76,14 @@ vars=(
 echo "== build (${NODE_VERIFY_IMAGE}, @opennextjs/cloudflare ${OPENNEXT_VERSION})"
 printf '%s\n' "${vars[@]}" >"$work/build.env"
 git -C "$repo" archive --format=tar -o "$work/src.tar" "$commit" products/gongzzang platforms/foundation-platform/config
-mkdir -p "$work/generated/products/gongzzang/apps/web/lib"
+mkdir -p "$work/generated/products/gongzzang/apps/web/lib/listings"
 cp "$hosts_json" "$work/generated/products/gongzzang/apps/web/lib/platform-hosts.json"
-tar -rf "$work/src.tar" -C "$work/generated" products/gongzzang/apps/web/lib/platform-hosts.json
+# The listing filters the filter bar draws, generated from the listing contract (ADR-0658 slice 5).
+python3 "$repo/scripts/catalog/declared_definitions.py" show --root "$repo" --rev "$commit" \
+  --path products/gongzzang/apps/web/lib/listings/listing-filters.json \
+  >"$work/generated/products/gongzzang/apps/web/lib/listings/listing-filters.json"
+tar -rf "$work/src.tar" -C "$work/generated" products/gongzzang/apps/web/lib/platform-hosts.json \
+  products/gongzzang/apps/web/lib/listings/listing-filters.json
 docker run -i --rm --env-file "$work/build.env" "$NODE_VERIFY_IMAGE" bash -c "
     set -euo pipefail
     mkdir /src && tar -xf - -C /src

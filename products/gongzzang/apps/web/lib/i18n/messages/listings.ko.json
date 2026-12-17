@@ -7,30 +7,18 @@
       "placeholder": "지역명을 검색해 주세요"
     },
     "filter": {
-      "types": "매물 종류",
-      "transactions": "거래 방식",
-      "area_m2": "면적 (m²)",
-      "price_krw": "가격 (원)",
-      "land_use_type": "지목",
+      "category": "매물 분류",
+      "asset_type": "자산 종류",
+      "deal_type": "거래 종류",
+      "sale_price_krw": "매매가",
+      "deposit_krw": "보증금",
+      "monthly_rent_krw": "월세",
+      "price_negotiable": "가격 협의",
       "any": "전체",
-      "sort": "정렬",
       "minValueAria": "최소값",
       "maxValueAria": "최대값"
     },
     "values": {
-      "ListingType": {
-        "factory": "공장",
-        "warehouse": "창고",
-        "office": "사무실",
-        "knowledge_industry_center": "지식산업센터",
-        "industrial_land": "토지",
-        "logistics_center": "물류센터"
-      },
-      "TransactionType": {
-        "sale": "매매",
-        "monthly_rent": "월세",
-        "jeonse": "전세"
-      },
       "Category": {
         "factory": "공장",
         "warehouse": "창고",
@@ -44,14 +32,11 @@
       "DealType": {
         "sale": "매매",
         "lease": "임대"
+      },
+      "PriceNegotiable": {
+        "true": "협의 가능",
+        "false": "협의 불가"
       }
-    },
-    "sort": {
-      "created_at_desc": "최신순",
-      "price_asc": "가격 낮은 순",
-      "price_desc": "가격 높은 순",
-      "area_asc": "면적 좁은 순",
-      "area_desc": "면적 넓은 순"
     },
     "card": {
       "viewCount": "조회",

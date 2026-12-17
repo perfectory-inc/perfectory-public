@@ -73,7 +73,7 @@ export function ParcelSummaryCard({ entry, data }: { entry: Entry; data: ParcelD
     "parcel" | "listings" | "publicAuction" | "courtAuction" | "realTransaction"
   >("parcel");
   const listings = useQuery(parcelListingsQuery(entry.id));
-  const listingCount = listings.data?.total ?? 0;
+  const listingCount = listings.data?.number_matched ?? 0;
   const publicAuction = useQuery(parcelPublicAuctionQuery(entry.id));
   const publicAuctionCount = publicAuction.data?.length ?? 0;
   // A parcel the 실거래 lane has no document for has no 실거래 category (root ADR-0350 §5).

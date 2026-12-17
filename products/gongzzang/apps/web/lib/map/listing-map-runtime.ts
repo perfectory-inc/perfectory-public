@@ -12,6 +12,12 @@ import {
   startFoundationVectorManifestPolling,
 } from "@/lib/map/foundation-vector-source-refresh";
 import {
+  LISTING_POINT_LAYER,
+  LISTING_POINT_LAYER_ID,
+  LISTING_POINT_SOURCE,
+  LISTING_POINT_SOURCE_ID,
+} from "@/lib/map/listing-points";
+import {
   applyMapEditOverlay,
   fetchMapEditOverlay,
   MAP_EDIT_OVERLAY_UNITS,
@@ -19,15 +25,6 @@ import {
   mapEditOverlayFillLayerId,
   registerMapEditOverlayLayers,
 } from "@/lib/map/map-edit-overlay";
-import {
-  ALL_ACTIVE_MARKER_FILTER_HASH,
-  LISTING_MARKER_ID_PROPERTY,
-} from "@/lib/map/marker-tile-contract";
-import {
-  buildListingMarkerSourceRegistrations,
-  LISTING_MARKER_DELTA_TILE_CIRCLE_LAYER_ID,
-  LISTING_MARKER_TILE_CIRCLE_LAYER_ID,
-} from "@/lib/map/marker-tile-style";
 import {
   fetchVectorTileRuntimeManifest,
   type VectorTileRuntimeManifest,
@@ -79,7 +76,7 @@ export async function setupMapboxRuntime(
   // The runtime manifest (v2) is the one answer to what the map draws (root ADR-0225).
   const runtimeManifest = await loadFoundationPlatformVectorTileRuntimeManifest();
   setupPolygonLayers(mb, onParcelClick, runtimeManifest, onComplexClick);
-  await setupListingMarkerTileLayers(mb, onListingClick);
+  setupListingPointLayer(mb, onListingClick);
   if (isCancelled()) return;
   for (const unit of MAP_EDIT_OVERLAY_UNITS) {
     const stopMapEditOverlay = startMapEditOverlay(mb, unit);
@@ -377,53 +374,26 @@ function aMoreSpecificLayerOwnsTheClick(mb: MapboxGLLike, point: unknown): boole
   }
 }
 
-async function setupListingMarkerTileLayers(
+function setupListingPointLayer(
   mb: MapboxGLLike,
   onListingClick: (listingId: string) => void,
-): Promise<void> {
+): void {
   if (typeof mb.addSource !== "function" || typeof mb.addLayer !== "function") {
-    console.warn(
-      "[ListingMap] mapbox addSource/addLayer unavailable; listing marker setup skipped",
-    );
+    console.warn("[ListingMap] mapbox addSource/addLayer unavailable; listing points skipped");
     return;
   }
-
   try {
-    // The server state arrives later and is applied by retargetListingMarkerSources.
-    const registrations = buildListingMarkerSourceRegistrations({
-      filterHash: ALL_ACTIVE_MARKER_FILTER_HASH,
-      projectionVersion: undefined,
+    // The listing map fills the source (components/listings/listing-map.tsx).
+    if (!mb.getSource?.(LISTING_POINT_SOURCE_ID))
+      mb.addSource(LISTING_POINT_SOURCE_ID, LISTING_POINT_SOURCE);
+    if (!mb.getLayer?.(LISTING_POINT_LAYER_ID)) mb.addLayer(LISTING_POINT_LAYER);
+    mb.on?.("click", LISTING_POINT_LAYER_ID, (e: unknown) => {
+      const listingId = (e as { features?: Array<{ properties?: Record<string, unknown> }> })
+        .features?.[0]?.properties?.listing_id;
+      if (typeof listingId === "string" && listingId.length > 0) onListingClick(listingId);
     });
-
-    for (const markerRegistration of registrations) {
-      if (!mb.getSource?.(markerRegistration.sourceId)) {
-        mb.addSource(markerRegistration.sourceId, markerRegistration.source);
-      }
-      for (const layer of markerRegistration.layers) {
-        if (!mb.getLayer?.(layer.id)) {
-          mb.addLayer(layer);
-        }
-      }
-    }
-    if (typeof mb.on === "function") {
-      const onListingMarkerClick = (e: unknown) => {
-        const evt = e as {
-          features?: Array<{ properties?: Record<string, unknown> }>;
-        };
-        const props = evt.features?.[0]?.properties;
-        const listingId = props?.detail_ref ?? props?.[LISTING_MARKER_ID_PROPERTY];
-        if (typeof listingId === "string" && listingId.length > 0) {
-          onListingClick(listingId);
-        }
-      };
-      mb.on("click", LISTING_MARKER_TILE_CIRCLE_LAYER_ID, onListingMarkerClick);
-      mb.on("click", LISTING_MARKER_DELTA_TILE_CIRCLE_LAYER_ID, onListingMarkerClick);
-    }
   } catch (err) {
-    logMapLayerFailure("listing-markers", err, {
-      kind: "core",
-      source: "listing",
-    });
+    logMapLayerFailure("listing-points", err, { kind: "core", source: "listing" });
   }
 }
 

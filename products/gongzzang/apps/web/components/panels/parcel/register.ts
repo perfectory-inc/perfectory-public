@@ -6,7 +6,7 @@ import { type BuildingsResponse, fetchBuildings } from "@/lib/api/buildings";
 import { type FloorsResponse, fetchFloors } from "@/lib/api/floors";
 import { fetchParcel, type ParcelDocument } from "@/lib/api/parcels";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
-import type { ListingsResponse } from "@/lib/listings/api";
+import type { ListingPage } from "@/lib/listings/platform";
 import { defineKind, defineView } from "@/lib/panel/registry";
 import { ParcelBuildingsCard } from "./buildings";
 import { ParcelFloorsCard } from "./floors";
@@ -39,7 +39,7 @@ defineKind({
       staleTime: 5 * 60_000,
       links: [],
     }),
-    listings: defineView<"parcel", ListingsResponse>({
+    listings: defineView<"parcel", ListingPage>({
       component: ParcelListingsCard,
       fetcher: (id, signal) => fetchParcelListings(id, signal),
       staleTime: 60_000,

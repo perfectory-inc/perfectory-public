@@ -16,9 +16,9 @@ import {
 } from "@/lib/map/foundation-vector-layer-registry";
 import { registerComplexClick, setupPolygonLayers } from "@/lib/map/listing-map-runtime";
 import {
-  LISTING_MARKER_TILE_CIRCLE_LAYER_ID,
+  LISTING_POINT_LAYER_ID,
   PARCEL_ANCHOR_MARKER_TILE_CIRCLE_LAYER_ID,
-} from "@/lib/map/marker-tile-style";
+} from "@/lib/map/listing-points";
 import {
   parseVectorTileRuntimeManifest,
   type VectorTileRuntimeManifest,
@@ -224,7 +224,7 @@ describe("Foundation vector fill layers", () => {
     for (const above of [
       foundationVectorFillLayerId("parcels"),
       PARCEL_ANCHOR_MARKER_TILE_CIRCLE_LAYER_ID,
-      LISTING_MARKER_TILE_CIRCLE_LAYER_ID,
+      LISTING_POINT_LAYER_ID,
     ]) {
       const mb = fakeMapbox([above]);
       registerFoundationVectorRuntimeUnit(
@@ -515,7 +515,7 @@ describe("industrial-complex boundary click", () => {
 
   it("yields the click to a listing marker drawn at the same point", () => {
     const opened: string[] = [];
-    const mb = clickableMapbox({ hitLayerIds: [LISTING_MARKER_TILE_CIRCLE_LAYER_ID] });
+    const mb = clickableMapbox({ hitLayerIds: [LISTING_POINT_LAYER_ID] });
     registerComplexClick(mb, (id) => opened.push(id));
 
     mb.handlers.get("complex-fill")?.({
@@ -574,22 +574,21 @@ describe("zoom bands (root ADR-0489)", () => {
     { tile_min_zoom: 6, tile_max_zoom: 16, render_min_zoom: 9, render_max_zoom: 22 },
   ];
 
-  it.each(windows)(
-    "draws every zoom of $tile_min_zoom..$tile_max_zoom from exactly one band",
-    (layer) => {
-      const bands = foundationVectorZoomBands(layer);
-      for (let zoom = layer.render_min_zoom; zoom < layer.render_max_zoom; zoom += 0.5) {
-        const drawing = bands.filter((b) => b.renderMinZoom <= zoom && zoom < b.renderMaxZoom);
-        expect(drawing).toHaveLength(1);
-        const [band] = drawing;
-        // The tile the band asks for at this zoom, and the coarsest ancestor it may stand in with.
-        const wanted = Math.min(Math.floor(zoom), band?.tileMaxZoom ?? 0);
-        expect(wanted - (band?.tileMinZoom ?? 0)).toBeLessThan(FOUNDATION_VECTOR_ZOOM_BAND_LEVELS);
-      }
-      expect(bands.at(-1)?.cell).toBeNull();
-      expect(bands.at(-1)?.tileMaxZoom).toBe(layer.tile_max_zoom);
-    },
-  );
+  it.each(
+    windows,
+  )("draws every zoom of $tile_min_zoom..$tile_max_zoom from exactly one band", (layer) => {
+    const bands = foundationVectorZoomBands(layer);
+    for (let zoom = layer.render_min_zoom; zoom < layer.render_max_zoom; zoom += 0.5) {
+      const drawing = bands.filter((b) => b.renderMinZoom <= zoom && zoom < b.renderMaxZoom);
+      expect(drawing).toHaveLength(1);
+      const [band] = drawing;
+      // The tile the band asks for at this zoom, and the coarsest ancestor it may stand in with.
+      const wanted = Math.min(Math.floor(zoom), band?.tileMaxZoom ?? 0);
+      expect(wanted - (band?.tileMinZoom ?? 0)).toBeLessThan(FOUNDATION_VECTOR_ZOOM_BAND_LEVELS);
+    }
+    expect(bands.at(-1)?.cell).toBeNull();
+    expect(bands.at(-1)?.tileMaxZoom).toBe(layer.tile_max_zoom);
+  });
 
   it("keeps a three-zoom unit in one source", () => {
     expect(

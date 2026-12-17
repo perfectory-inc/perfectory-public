@@ -1,40 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { fetchListingFeatures } from "@/lib/listings/platform";
 import { foundationVectorFillLayerId } from "@/lib/map/foundation-vector-fill-layers";
 import { type MapboxGLLike, setupMapboxRuntime } from "@/lib/map/listing-map-runtime";
-import { buildListingMarkerLayerFilter } from "@/lib/map/listing-marker-filter";
-import {
-  buildListingMarkerServerKey,
-  type ListingMarkerServerState,
-  loadListingMarkerServerState,
-} from "@/lib/map/listing-marker-server-state";
-import {
-  ALL_ACTIVE_MARKER_FILTER_HASH,
-  createListingMarkerOverlayState,
-} from "@/lib/map/marker-tile-contract";
-import {
-  LISTING_MARKER_DELTA_TILE_CIRCLE_LAYER_ID,
-  LISTING_MARKER_TILE_CIRCLE_LAYER_ID,
-  retargetListingMarkerSources,
-} from "@/lib/map/marker-tile-style";
+import { LISTING_POINT_SOURCE_ID } from "@/lib/map/listing-points";
 import { loadNaverMaps } from "@/lib/naver-maps";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { useListingsStore } from "@/stores/listings";
 import { ZoningLayerToggle } from "./zoning-layer-toggle";
-
-function initialMarkerServerState(): ListingMarkerServerState {
-  return {
-    filterHash: ALL_ACTIVE_MARKER_FILTER_HASH,
-    totalCount: undefined,
-    projectionVersion: undefined,
-    anchorSnapshotId: undefined,
-    requestKey: buildListingMarkerServerKey({
-      filterHash: ALL_ACTIVE_MARKER_FILTER_HASH,
-      projectionVersion: undefined,
-      anchorSnapshotId: undefined,
-    }),
-  };
-}
 
 function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
@@ -44,11 +17,8 @@ export function ListingMap() {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<naver.maps.Map | null>(null);
   const [mapboxInstance, setMapboxInstance] = useState<MapboxGLLike | null>(null);
-  const [markerServerState, setMarkerServerState] =
-    useState<ListingMarkerServerState>(initialMarkerServerState);
-  const [markerOverlayState, setMarkerOverlayState] = useState(() =>
-    createListingMarkerOverlayState({ baseVersion: null }),
-  );
+  // The map's box `[west, south, east, north]`, set each time the map comes to rest.
+  const [box, setBox] = useState<[number, number, number, number] | null>(null);
   const filters = useListingsStore((state) => state.filters);
   const { push: pushPanel } = usePanelStack();
   // The map-construction effect must not depend on pushPanel's identity: pushing a panel
@@ -60,56 +30,26 @@ export function ListingMap() {
     pushPanelRef.current = pushPanel;
   }, [pushPanel]);
 
+  // The listings the filter bar keeps, in the box: the list's own question, as GeoJSON.
   useEffect(() => {
-    const mb = mapboxInstance;
-    if (!mb?.setFilter) return;
-    const layerFilter = buildListingMarkerLayerFilter(filters, markerOverlayState.tombstoneIds);
-    if (mb.getLayer?.(LISTING_MARKER_TILE_CIRCLE_LAYER_ID)) {
-      mb.setFilter(LISTING_MARKER_TILE_CIRCLE_LAYER_ID, layerFilter);
-    }
-    if (mb.getLayer?.(LISTING_MARKER_DELTA_TILE_CIRCLE_LAYER_ID)) {
-      mb.setFilter(LISTING_MARKER_DELTA_TILE_CIRCLE_LAYER_ID, layerFilter);
-    }
-  }, [filters, markerOverlayState.tombstoneIds, mapboxInstance]);
-
-  // Keyed on the primitives so an unchanged version does not reload every visible tile.
-  const { filterHash, projectionVersion } = markerServerState;
-  useEffect(() => {
-    if (!mapboxInstance) return;
-    try {
-      retargetListingMarkerSources(mapboxInstance, { filterHash, projectionVersion });
-    } catch (err) {
-      console.warn(
-        "[ListingMap] listing marker sources not retargeted",
-        err instanceof Error ? err.message : String(err),
-      );
-    }
-  }, [mapboxInstance, filterHash, projectionVersion]);
-
-  useEffect(() => {
+    if (!mapboxInstance || !box) return;
     const controller = new AbortController();
-
-    loadListingMarkerServerState(filters, controller.signal)
-      .then((next) => {
-        setMarkerServerState(next);
-        setMarkerOverlayState(
-          createListingMarkerOverlayState({
-            baseVersion: next.projectionVersion ?? null,
-          }),
-        );
+    fetchListingFeatures(filters, box, controller.signal)
+      .then((points) => {
+        const source = mapboxInstance.getSource?.(LISTING_POINT_SOURCE_ID) as
+          | { setData?: (data: unknown) => void }
+          | undefined;
+        source?.setData?.(points);
       })
       .catch((err: unknown) => {
         if (isAbortError(err)) return;
         console.warn(
-          "[ListingMap] listing marker server state unavailable",
+          "[ListingMap] listing points unavailable",
           err instanceof Error ? err.message : String(err),
         );
       });
-
-    return () => {
-      controller.abort();
-    };
-  }, [filters]);
+    return () => controller.abort();
+  }, [mapboxInstance, filters, box]);
 
   useEffect(() => {
     let cancelled = false;
@@ -130,6 +70,14 @@ export function ListingMap() {
         disableKineticPan: false,
       } as naver.maps.MapOptions);
       mapRef.current = map;
+      const readBox = () => {
+        const bounds = map.getBounds();
+        const [min, max] = [bounds.getMin(), bounds.getMax()];
+        setBox([min.x, min.y, max.x, max.y]);
+      };
+      const idle = naverNs.maps.Event.addListener(map, "idle", readBox);
+      cleanups.push(() => naverNs.maps.Event.removeListener(idle));
+      readBox();
 
       if (process.env.NODE_ENV !== "production") {
         (window as unknown as Record<string, unknown>).__listingMap = map;

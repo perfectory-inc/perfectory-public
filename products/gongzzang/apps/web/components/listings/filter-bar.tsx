@@ -1,5 +1,4 @@
 "use client";
-import { cardSearchSortValues } from "@gongzzang/api-types";
 import {
   MultiSelect,
   RangeSlider,
@@ -18,23 +17,22 @@ import {
   rangeFromPositions,
   sliderValue,
 } from "@/lib/listings/filter-panel";
-import type { ListingFilters, ListingFiltersPatch, SortKey } from "@/lib/listings/filters";
+import type { ListingFilters, ListingFiltersPatch, RangeValue } from "@/lib/listings/filters";
 import { formatAreaM2, formatPriceKrw } from "@/lib/listings/format";
 import { useListingsStore } from "@/stores/listings";
 
-const SORTS = cardSearchSortValues;
 const CONTROLS = filterControls();
 const ANY = "__any__";
 
-/** How a slider unit the catalog names reads on screen. */
+/** How a slider unit the contract names reads on screen. */
 const UNIT_FORMATS: Record<string, (value: number) => string> = {
   krw: formatPriceKrw,
   m2: formatAreaM2,
 };
 
 /**
- * 상단 필터 막대. 필터는 카탈로그(플랫폼 platforms/foundation-platform/config/filter-catalog.contract.json 의 listings)가 그린다: 필터를 하나 더하면
- * 카탈로그 항목 하나뿐이고 이 파일은 바뀌지 않는다. 정렬만 목록의 것이다.
+ * 상단 필터 막대. 필터는 매물 계약(platforms/foundation-platform/config/listing.contract.json 의 x-listing.filter)이 그린다:
+ * 필터를 하나 더하면 계약 속성 하나뿐이고 이 파일은 바뀌지 않는다. 목록은 id 가 새것부터다(정렬 없음).
  */
 export function FilterBar() {
   const t = useTranslations("listings");
@@ -60,21 +58,6 @@ export function FilterBar() {
       {CONTROLS.map((control) =>
         renderControl(control, filters, patch, { label, valueLabel, field, t }),
       )}
-      <div className="ml-auto flex items-center gap-3">
-        <span className={labelClass}>{t("filter.sort")}</span>
-        <Select value={filters.sort} onValueChange={(v) => patch({ sort: v as SortKey })}>
-          <SelectTrigger className="h-9 w-44" aria-label={t("filter.sort")}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {SORTS.map((s) => (
-              <SelectItem key={s} value={s}>
-                {t(`sort.${s}`)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
     </div>
   );
 }
@@ -93,7 +76,7 @@ function renderControl(
   { label, valueLabel, field, t }: Render,
 ): ReactNode {
   const current = filters as Record<string, unknown>;
-  const set = (name: string, value: unknown) => patch({ [name]: value } as ListingFiltersPatch);
+  const set = (name: string, value: ListingFiltersPatch[string]) => patch({ [name]: value });
   switch (control.kind) {
     case "in":
       return field(
@@ -101,8 +84,8 @@ function renderControl(
         label(control.name, control.description),
         <MultiSelect
           options={control.values.map((v) => ({
-            value: v,
-            label: valueLabel(control.valueSchema, v),
+            value: String(v),
+            label: valueLabel(control.valueSchema, String(v)),
           }))}
           value={(current[control.name] as string[] | undefined) ?? []}
           onValueChange={(v) => set(control.name, v)}
@@ -110,12 +93,15 @@ function renderControl(
       );
     case "eq": {
       const text = label(control.name, control.description);
+      const value = current[control.name];
       return field(
         control.name,
         text,
         <Select
-          value={(current[control.name] as string | undefined) ?? ANY}
-          onValueChange={(v) => set(control.name, v === ANY ? undefined : v)}
+          value={value === undefined ? ANY : String(value)}
+          onValueChange={(v) =>
+            set(control.name, v === ANY ? undefined : control.values.find((c) => String(c) === v))
+          }
         >
           <SelectTrigger className="h-9 w-36" aria-label={text}>
             <SelectValue />
@@ -123,8 +109,8 @@ function renderControl(
           <SelectContent>
             <SelectItem value={ANY}>{t("filter.any")}</SelectItem>
             {control.values.map((v) => (
-              <SelectItem key={v} value={v}>
-                {valueLabel(control.valueSchema, v)}
+              <SelectItem key={String(v)} value={String(v)}>
+                {valueLabel(control.valueSchema, String(v))}
               </SelectItem>
             ))}
           </SelectContent>
@@ -135,22 +121,22 @@ function renderControl(
       const { slider, integer } = control;
       const format =
         (slider.unit && UNIT_FORMATS[slider.unit]) || ((v: number) => v.toLocaleString("ko-KR"));
+      const [low, high] = (current[control.name] as RangeValue | undefined) ?? [
+        undefined,
+        undefined,
+      ];
       return field(
-        control.column,
-        label(control.column, control.description),
+        control.name,
+        label(control.name, control.description),
         <div className="w-44">
           <RangeSlider
             min={0}
             max={slider.steps}
             step={1}
-            value={positionsFromRange(slider, [
-              current[control.min] as number | undefined,
-              current[control.max] as number | undefined,
-            ])}
-            onValueChange={(positions) => {
-              const [low, high] = rangeFromPositions(slider, positions, integer);
-              patch({ [control.min]: low, [control.max]: high } as ListingFiltersPatch);
-            }}
+            value={positionsFromRange(slider, [low, high])}
+            onValueChange={(positions) =>
+              set(control.name, rangeFromPositions(slider, positions, integer))
+            }
             minAriaLabel={t("filter.minValueAria")}
             maxAriaLabel={t("filter.maxValueAria")}
             formatValue={(position) =>

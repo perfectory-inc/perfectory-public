@@ -1,6 +1,6 @@
-import { listingFilterSchema, valueListOf } from "@gongzzang/api-types";
+import catalog from "./listing-filters.json";
 
-/** The slider the catalog names on the gte half of a gte/lte pair. */
+/** The slider a range filter names in the listing contract. */
 export type SliderSpec = {
   scale: "linear" | "log";
   min: number;
@@ -9,96 +9,59 @@ export type SliderSpec = {
   unit?: string;
 };
 
-type FilterRule = {
-  op: "in" | "gte" | "lte" | "prefix" | "eq";
-  column: string;
+/** One filter of the listing contract (its properties with `x-listing.filter`), as declared_definitions.py writes it. */
+export type ListingFilterSpec = {
+  name: string;
+  op: "in" | "range" | "eq";
+  type: string;
+  description: string;
+  values?: readonly (string | boolean)[];
   slider?: SliderSpec;
 };
 
-type CatalogProperty = {
-  type?: string;
-  description?: string;
-  items?: { $ref?: string };
-  allOf?: { $ref?: string }[];
-  "x-filter": FilterRule;
-};
+/** The listing filters, in the contract's order: the ones the platform's list takes in a CQL2 filter (root ADR-0658). */
+export const LISTING_FILTERS = catalog.filters as readonly ListingFilterSpec[];
 
-/** One control of the filter panel, read from the catalog (SSOT item 4). */
+/** One control of the filter bar, read from the contract (SSOT item 4). */
 export type FilterControl =
   | {
-      kind: "in";
+      kind: "in" | "eq";
       name: string;
-      values: readonly string[];
+      values: readonly (string | boolean)[];
       valueSchema: string;
-      description?: string;
+      description: string;
     }
-  | {
-      kind: "eq";
-      name: string;
-      values: readonly string[];
-      valueSchema: string;
-      description?: string;
-    }
-  | {
-      kind: "range";
-      column: string;
-      min: string;
-      max: string;
-      slider: SliderSpec;
-      integer: boolean;
-      description?: string;
-    };
+  | { kind: "range"; name: string; slider: SliderSpec; integer: boolean; description: string };
 
-const schemaName = (reference: string) => reference.slice(reference.lastIndexOf("/") + 1);
+/** `deal_type` → `DealType`: the message group of a filter's value labels (`listings.values.DealType.sale`). */
+const schemaName = (name: string) =>
+  name.replace(/(^|_)([a-z])/g, (_, _sep: string, letter: string) => letter.toUpperCase());
 
 /**
- * The panel's controls in the catalog's order (`x-order`): `in` → chips over the value list, a gte/lte pair on one
- * column → one slider, `eq` → one select. `prefix` (the region code) has no control until the
- * data API serves region names (root ADR-0655 E7).
+ * The bar's controls in the contract's order: `in` → chips over the values, `range` → one slider, `eq` over values →
+ * one select. An `eq` with no value list (the parcel's PNU) has no control: the parcel panel sets it.
  */
 export function filterControls(
-  schema: { properties: object; "x-order"?: readonly string[] } = listingFilterSchema,
+  filters: readonly ListingFilterSpec[] = LISTING_FILTERS,
 ): FilterControl[] {
-  const byName = schema.properties as Record<string, CatalogProperty>;
-  const order = schema["x-order"] ?? Object.keys(byName);
-  const properties = order.map((name) => [name, byName[name] as CatalogProperty] as const);
-  return properties.flatMap(([name, property]) => controlFor(name, property, properties) ?? []);
-}
-
-/** The control one catalog property draws; `undefined` for an lte half, a prefix, or no values. */
-function controlFor(
-  name: string,
-  property: CatalogProperty,
-  properties: readonly (readonly [string, CatalogProperty])[],
-): FilterControl | undefined {
-  const rule = property["x-filter"];
-  const reference = property.items?.$ref ?? property.allOf?.[0]?.$ref;
-  if ((rule.op === "in" || rule.op === "eq") && reference) {
-    const values = valueListOf(reference);
-    return values
-      ? {
-          kind: rule.op,
+  return filters.flatMap((filter): FilterControl[] => {
+    const { name, op, description } = filter;
+    if (op === "range" && filter.slider)
+      return [
+        {
+          kind: "range",
           name,
-          values,
-          valueSchema: schemaName(reference),
-          description: property.description,
-        }
-      : undefined;
-  }
-  if (rule.op !== "gte" || !rule.slider) return undefined;
-  const upper = properties.find(
-    ([, other]) => other["x-filter"].op === "lte" && other["x-filter"].column === rule.column,
-  );
-  if (!upper) throw new Error(`${name}: a slider needs the lte filter on ${rule.column}`);
-  return {
-    kind: "range",
-    column: rule.column,
-    min: name,
-    max: upper[0],
-    slider: rule.slider,
-    integer: property.type === "integer",
-    description: property.description,
-  };
+          slider: filter.slider,
+          integer: filter.type === "integer",
+          description,
+        },
+      ];
+    if (op !== "range" && filter.values)
+      return [
+        { kind: op, name, values: filter.values, valueSchema: schemaName(name), description },
+      ];
+    return [];
+  });
 }
 
 /** Two significant digits: slider stops read as round numbers; the server filters what is sent. */

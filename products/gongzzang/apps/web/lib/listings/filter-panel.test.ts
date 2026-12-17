@@ -13,32 +13,19 @@ const price: SliderSpec = { scale: "log", min: 10_000_000, max: 100_000_000_000,
 const area: SliderSpec = { scale: "linear", min: 0, max: 10_000, steps: 100 };
 
 describe("filterControls", () => {
-  it("draws the catalog: chips for in, one slider per gte/lte pair, a select for eq, nothing for prefix", () => {
+  it("draws the contract: chips for in, a slider for range, a select for eq over values, nothing for a bare eq", () => {
     const controls = filterControls();
-    expect(
-      controls.map((c) => (c.kind === "range" ? `range:${c.column}` : `${c.kind}:${c.name}`)),
-    ).toEqual([
-      "in:types",
-      "in:transactions",
-      "range:area_m2",
-      "range:price_krw",
-      "eq:land_use_type",
+    expect(controls.map((c) => `${c.kind}:${c.name}`)).toEqual([
+      "in:category",
+      "in:asset_type",
+      "in:deal_type",
+      "range:sale_price_krw",
+      "range:deposit_krw",
+      "range:monthly_rent_krw",
+      "eq:price_negotiable",
     ]);
-    const priceControl = controls.find((c) => c.kind === "range" && c.column === "price_krw");
-    expect(priceControl).toMatchObject({
-      min: "min_price_krw",
-      max: "max_price_krw",
-      integer: true,
-    });
-  });
-
-  it("refuses a slider whose pair has no lte half", () => {
-    const schema = {
-      properties: {
-        min_x: { type: "number", "x-filter": { op: "gte", column: "x", slider: area } },
-      },
-    };
-    expect(() => filterControls(schema)).toThrow(/lte/);
+    expect(controls.find((c) => c.name === "deal_type")).toMatchObject({ valueSchema: "DealType" });
+    expect(controls.find((c) => c.name === "sale_price_krw")).toMatchObject({ integer: true });
   });
 });
 

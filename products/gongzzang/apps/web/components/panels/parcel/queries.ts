@@ -14,8 +14,7 @@ import { fetchRealTransaction } from "@/lib/api/real-transaction";
 import { fetchRegisterMasters } from "@/lib/api/register-masters";
 import { fetchRegulationZones } from "@/lib/api/regulation-zones";
 import { fetchSubParcels } from "@/lib/api/sub-parcels";
-import { fetchListings } from "@/lib/listings/api";
-import { DEFAULT_LISTING_FILTERS } from "@/lib/listings/filters";
+import { fetchListingPage } from "@/lib/listings/platform";
 
 export const parcelBuildingsQuery = (pnu: string) => ({
   queryKey: ["panel", "parcel", "buildings", pnu] as const,
@@ -112,12 +111,7 @@ export const parcelRealTransactionQuery = (pnu: string) => ({
   staleTime: 60 * 60_000,
 });
 
+/** The published listings whose representative asset is on the parcel `pnu` (the list's primary_pnu filter). */
 export function fetchParcelListings(pnu: string, signal?: AbortSignal) {
-  return fetchListings(
-    {
-      filters: DEFAULT_LISTING_FILTERS,
-      pnu,
-    },
-    signal,
-  );
+  return fetchListingPage({ primary_pnu: pnu }, undefined, signal);
 }

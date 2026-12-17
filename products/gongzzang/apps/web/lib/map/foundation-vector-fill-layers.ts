@@ -4,10 +4,9 @@ import {
   FOUNDATION_VECTOR_LAYER_REGISTRY,
 } from "@/lib/map/foundation-vector-layer-registry";
 import {
-  LISTING_MARKER_DELTA_TILE_CIRCLE_LAYER_ID,
-  LISTING_MARKER_TILE_CIRCLE_LAYER_ID,
+  LISTING_POINT_LAYER_ID,
   PARCEL_ANCHOR_MARKER_TILE_CIRCLE_LAYER_ID,
-} from "@/lib/map/marker-tile-style";
+} from "@/lib/map/listing-points";
 import type { VectorTileRuntimeManifest, VectorTileSource } from "@/lib/map/vector-tile-manifest";
 import { zoningColorExpression, zoningLayerFilter } from "@/lib/map/zoning-families";
 
@@ -170,8 +169,7 @@ export function foundationVectorUnitLayerIds(
  */
 export const COMPLEX_CLICK_YIELDS_TO_LAYER_IDS: readonly string[] = [
   PARCEL_ANCHOR_MARKER_TILE_CIRCLE_LAYER_ID,
-  LISTING_MARKER_TILE_CIRCLE_LAYER_ID,
-  LISTING_MARKER_DELTA_TILE_CIRCLE_LAYER_ID,
+  LISTING_POINT_LAYER_ID,
 ];
 
 /** The units whose polygons, in every zoom band, own a click that also lands on `complex`. */
@@ -202,8 +200,7 @@ export const FOUNDATION_VECTOR_FILL_STYLES: Record<string, FoundationVectorFillS
       foundationVectorFillLayerId("parcels"),
       foundationVectorFillLayerId("admin"),
       PARCEL_ANCHOR_MARKER_TILE_CIRCLE_LAYER_ID,
-      LISTING_MARKER_TILE_CIRCLE_LAYER_ID,
-      LISTING_MARKER_DELTA_TILE_CIRCLE_LAYER_ID,
+      LISTING_POINT_LAYER_ID,
     ],
   },
   // Regulation zones sit above the base fills (`complex`, registered before them) and under the
@@ -218,8 +215,7 @@ export const FOUNDATION_VECTOR_FILL_STYLES: Record<string, FoundationVectorFillS
       foundationVectorFillLayerId("parcels"),
       foundationVectorFillLayerId("admin"),
       PARCEL_ANCHOR_MARKER_TILE_CIRCLE_LAYER_ID,
-      LISTING_MARKER_TILE_CIRCLE_LAYER_ID,
-      LISTING_MARKER_DELTA_TILE_CIRCLE_LAYER_ID,
+      LISTING_POINT_LAYER_ID,
     ],
   },
 };
