@@ -4,7 +4,8 @@
 //! through a `DuckDB` stage the service opens with its own catalog principal and held as documents,
 //! newest id first, for the filter to judge, each with its place's point: its `place_id`'s current
 //! code in the place registry and the centre of that parcel's boundary (the contract's
-//! `x-listing.place_registry` and `place_boundaries`, at their heads). A list asks the catalog for
+//! `x-listing.place_registry` at its head and `place_boundaries` through its current table at its
+//! head, root ADR-0656 §7). A list asks the catalog for
 //! the three heads at most once every [`CHECKED_FOR`] and builds the copy again when one moved, so
 //! a version the load lane appended is listed within that much of its commit.
 
@@ -22,7 +23,7 @@ use foundation_publisher_silver::{
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
     place_identity_stage::head,
 };
-use lakehouse_domain::{TableName, SILVER_LISTING_VERSION};
+use lakehouse_domain::{LakehouseTableContract, TableName, SILVER_LISTING_VERSION};
 use lakehouse_infrastructure::{IcebergRestCatalog, SnapshotPin};
 use serde_json::Value;
 
@@ -52,10 +53,12 @@ pub struct Page {
 #[derive(Clone, Copy)]
 struct Places {
     registry: TableName,
-    boundaries: TableName,
+    /// A versioned table: read through its current table.
+    boundaries: &'static LakehouseTableContract,
+    boundaries_current: TableName,
 }
 
-/// The heads a copy was built at.
+/// The heads a copy was built at (the boundaries': its current table's snapshot at the parent's head).
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Heads {
     listings: Option<i64>,
@@ -93,10 +96,20 @@ impl ListingCopy {
                 .with_context(|| format!("config/listing.contract.json has no x-listing.{field}"))
                 .and_then(contract_table)
         };
+        let boundaries = table("place_boundaries")?;
+        let boundaries = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(
+            boundaries.as_str(),
+        )
+        .with_context(|| format!("{boundaries} has no contract"))?;
+        let boundaries_current = boundaries
+            .current_table()
+            .with_context(|| format!("{} keeps no current table", boundaries.table_name))?
+            .table_name;
         Ok(Self {
             places: Places {
                 registry: table("place_registry")?,
-                boundaries: table("place_boundaries")?,
+                boundaries,
+                boundaries_current,
             },
             catalog: catalog_from_env().await?,
             read: Arc::new(LakehouseRead::from_env()?),
@@ -150,7 +163,14 @@ impl ListingCopy {
         let heads = Heads {
             listings: head(&self.catalog, SILVER_LISTING_VERSION.table_name).await?,
             registry: head(&self.catalog, self.places.registry).await?,
-            boundaries: head(&self.catalog, self.places.boundaries).await?,
+            boundaries: match head(&self.catalog, self.places.boundaries.table_name).await? {
+                Some(pin) => {
+                    self.catalog
+                        .load_current_pin(self.places.boundaries, pin)
+                        .await?
+                }
+                None => None,
+            },
         };
         if held.heads != Some(heads) {
             held.listings = if heads.listings.is_some() {
@@ -201,11 +221,14 @@ fn build(
         (Some(registry), Some(boundaries)) => points(
             connection,
             (places.registry, registry),
-            (places.boundaries, boundaries),
+            (places.boundaries_current, boundaries),
             rows.iter().filter_map(|(_, place)| place.as_deref()),
         )?,
         _ => {
-            tracing::warn!("the place registry or the parcel boundaries have no snapshot: no listing has a point");
+            tracing::warn!(
+                "current-table-unbuilt {} or no place registry snapshot: no listing has a point",
+                places.boundaries.table_name
+            );
             BTreeMap::new()
         }
     };
