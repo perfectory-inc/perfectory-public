@@ -76,9 +76,12 @@ def generated() -> bool:
 
 
 def workspaces(changed: list[str], root: Path = ROOT) -> list[str]:
-    """The Cargo workspaces (a Cargo.toml with [workspace]) holding a changed path, nearest first."""
+    """The Cargo workspaces (a Cargo.toml with [workspace]) holding a changed path, nearest first. A document (an
+    area's AGENTS.md, a README) compiles into nothing, so it selects no Rust check."""
     found: set[str] = set()
     for path in changed:
+        if path.endswith(".md"):
+            continue
         for parent in PurePosixPath(path).parents:
             manifest = root / parent / "Cargo.toml"
             if manifest.is_file() and "[workspace]" in manifest.read_text(encoding="utf-8"):
