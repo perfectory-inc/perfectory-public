@@ -50,17 +50,16 @@ jobs:
           restore-keys: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Check internal links
         run: bash scripts/ci/lychee-docs.sh
-      - name: Check generated public-data catalog
+      - name: Check every generated file
         if: ${{ !cancelled() }}
-        run: python3 scripts/catalog/render-public-data-catalog.py --check
-      - name: Check generated pipeline map and API example
-        if: ${{ !cancelled() }}
-        run: python3 scripts/catalog/render-pipeline-map.py --check
-      - name: Check the roadmap's showing inventory
-        # Which collected Silver reaches the gongzzang screen, from the definitions (production-readiness §10).
-        run: |
-          python3 scripts/catalog/render-showing-inventory.py --check
-          python3 scripts/catalog/render-showing-inventory.py --summary >> "$GITHUB_STEP_SUMMARY"
+        # Every generator writes its files and a changed one fails: the one list a laptop and the pre-push hook run
+        # too (verify_change.py GENERATORS). The ODCS contracts are rendered from the Rust lakehouse contracts and
+        # the pipeline graph (root ADR-0123), the showing inventory from the definitions (production-readiness §10).
+        run: python3 scripts/ci/verify_change.py generated
+      - name: Test the presubmit command
+        run: python3 -m unittest scripts/ci/test_verify_change.py -v
+      - name: Summarize the roadmap's showing inventory
+        run: python3 scripts/catalog/render-showing-inventory.py --summary >> "$GITHUB_STEP_SUMMARY"
       - name: Test showing inventory renderer
         run: python3 -m unittest scripts/catalog/test_showing_inventory.py -v
       - name: Check documents
@@ -104,9 +103,5 @@ jobs:
         # The generator reported a flattering zero four separate ways before these cases pinned it.
         # A stale-file check alone would keep confirming whatever wrong number it last wrote.
         run: python3 -m unittest scripts/catalog/test_foundation_baseline.py -v
-      - name: Check generated data contracts
-        # ODCS contracts are rendered from the Rust lakehouse contracts and the pipeline graph
-        # (root ADR-0123); a hand edit or a source changed without re-rendering fails here.
-        run: python3 scripts/catalog/render-data-contracts.py --check
       - name: Test data contract renderer
         run: python3 -m unittest scripts/catalog/test_render_data_contracts.py -v
