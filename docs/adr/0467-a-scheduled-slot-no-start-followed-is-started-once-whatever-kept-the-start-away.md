@@ -1,6 +1,6 @@
 # ADR 0467: 시작이 따르지 않은 일정은 한 번 시작된다 — 무엇이 시작을 막았든
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-11-09
 - Builds on: [ADR-0462](./0462-a-start-its-pool-refused-waits-in-a-queue-that-ages-it-and-a-claim-holds-the-pool-only-for-a-spark-step.md)
   (풀이 거절한 시작의 대기열), ADR-0333 §7(수준 기반 조정자), ADR-0138(`takes_turns`), ADR-0282 §3(멈춤), ADR-0239(`enabled_since`)

@@ -1,6 +1,6 @@
 # ADR 0308: 배포는 릴리스가 붙잡는 작업만 멈추고, 입력이 그대로인 단계는 건너뛴다
 
-- Status: Accepted (2026-10-28, 사장 승인)
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted (2026-10-28, 사장 승인)
 - Date: 2026-10-28
 - Builds on: [ADR-0270](./0270-server-jobs-come-from-one-spec-and-run-through-one-runner.md) §3(배포는 돌던 작업을 기다리지 않는다, D1·D2·D5),
   [ADR-0276](./0276-ci-builds-and-signs-each-release-and-the-server-only-verifies-and-runs-it.md) §13(서버는 레지스트리에서 받는다),

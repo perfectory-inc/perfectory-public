@@ -1,6 +1,6 @@
 # ADR 0241: 호스트는 OS 를 시스템 디스크에, Docker 와 containerd 를 데이터 디스크에 둔다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-10-14
 
 ## Context

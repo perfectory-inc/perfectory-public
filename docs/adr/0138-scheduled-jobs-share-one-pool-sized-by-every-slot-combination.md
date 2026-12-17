@@ -1,6 +1,6 @@
 # ADR 0138: 예약 작업은 한 풀을 슬롯으로 나눠 쓰고, 메모리 예산은 슬롯이 허락하는 모든 조합을 센다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-10-03
 - Amends: [ADR-0122](./0122-airflow-starts-each-jobs-systemd-unit-and-waits-systemd-runs-it.md) §5 (`spark` 풀 1슬롯),
   [ADR-0118](./0118-scheduled-data-work-runs-in-airflow-and-reports-lineage.md) §6의 예산 계산(상주 + 가장 큰 일회성 + 예약분)

@@ -1,6 +1,6 @@
 # ADR 0504: 쿼리 하나가 Trino 를 컨테이너 상한 밖으로 밀지 못하고, Trino 는 릴리스를 따라간다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-11-11
 - Builds on: [ADR-0118](./0118-scheduled-data-work-runs-in-airflow-and-reports-lineage.md) §6(모든 컨테이너에 상한),
   [ADR-0343](./0343-an-always-on-service-holds-only-what-it-is-using.md) §2(상한과 질의 한도는 측정으로 정한다 — 이 ADR 이 새 측정으로 바꾼다),

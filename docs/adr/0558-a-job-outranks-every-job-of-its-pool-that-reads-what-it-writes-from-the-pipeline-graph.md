@@ -1,6 +1,6 @@
 # ADR 0558: 작업은 같은 풀에서 자기 출력을 읽는 모든 작업보다 앞선다 — 순서는 파이프라인 그래프에서 계산한다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-11-12
 - Amends: [ADR-0138](./0138-scheduled-jobs-share-one-pool-sized-by-every-slot-combination.md) §2 의 "무게: FLOOR·계보 10, 접기 5, 굽기 1" 한 줄(손으로 적는 절대 무게 → 단계 + 계산). 나머지는 그대로다.
 - Builds on: [ADR-0138](./0138-scheduled-jobs-share-one-pool-sized-by-every-slot-combination.md)(한 풀과 `priority_weight`),

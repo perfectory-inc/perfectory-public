@@ -1,6 +1,6 @@
 # ADR 0555: 호스트 설정은 병합 전에 호스트 모양의 루트에 적용해 보고, 배포가 연달아 두 번 실패하면 호출한다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-11-12
 - Builds on: [ADR-0270](./0270-server-jobs-come-from-one-spec-and-run-through-one-runner.md)(작업 상태 디렉터리는 생성된 tmpfiles 한 파일),
   [ADR-0345](./0345-the-release-image-is-built-before-merge-and-a-host-behind-main-alerts-with-its-reason.md)(자동 배포가 틱마다 지표를 남긴다),

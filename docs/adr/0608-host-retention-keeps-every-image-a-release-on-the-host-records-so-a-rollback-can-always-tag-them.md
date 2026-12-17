@@ -1,6 +1,6 @@
 # ADR 0608: host retention 은 호스트에 남은 릴리스가 적은 이미지를 모두 남긴다 — rollback 이 언제든 태그할 수 있게
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-11-23
 - Amends: [ADR-0198](./0198-server-scratch-journal-and-unused-images-age-out-by-themselves.md) §3(릴리스 소유 조건)
 - Related: [ADR-0607](./0607-the-raon-image-the-host-builds-stays-until-its-inputs-change-and-a-raon-run-takes-thirteen-files.md)(같은 §3 의

@@ -1,6 +1,6 @@
 # ADR 0417: Dagster 는 작업을 강제 명령으로 그 systemd 유닛으로 돌리고, 스트리밍된 저널을 Pipes 세션으로 읽는다
 
-- Status: Accepted (2026-11-05, 소유자 지시 "근본 구조전환까지 전부 알아서 빠르게 진행해")
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted (2026-11-05, 소유자 지시 "근본 구조전환까지 전부 알아서 빠르게 진행해")
 - Date: 2026-11-05
 - Builds on: [ADR-0122](./0122-airflow-starts-each-jobs-systemd-unit-and-waits-systemd-runs-it.md)(스케줄러는 유닛을 시작하고 systemd 가 돌린다, SSH 강제 명령),
   [ADR-0270](./0270-server-jobs-come-from-one-spec-and-run-through-one-runner.md)(실행은 systemd 소유),

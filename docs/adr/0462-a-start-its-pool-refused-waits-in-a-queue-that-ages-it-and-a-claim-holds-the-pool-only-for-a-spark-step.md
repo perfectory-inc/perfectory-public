@@ -1,6 +1,6 @@
 # ADR 0462: 풀이 거절한 시작은 나이를 먹는 대기열에서 기다리고, claim 은 Spark 단계 동안만 풀을 잡는다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-11-09
 - Amends: [ADR-0435](./0435-a-by-pnu-lane-publishes-itself-through-automated-analysis-and-capacity-and-priority-not-the-clock-decide-when-work-starts.md)
   §2(막힌 시작은 `waiting` 으로 끝나고 아무것도 남지 않았다), §4(cut-over 러너는 run 동안 풀을 claim 한다)

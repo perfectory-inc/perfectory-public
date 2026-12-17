@@ -1,6 +1,6 @@
 # ADR 0080: 발급자는 모든 루프백에서 응답한다 — 신원 운영 기동은 루프백 issuer 로 시작한다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-09-04
 
 ## Context

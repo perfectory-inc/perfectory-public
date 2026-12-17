@@ -1,6 +1,6 @@
 # ADR 0445: 실패한 호스트 유닛은 주인과 런북을 이름 대고, 실패한 채 남은 유닛은 주인을 부른다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-11-07
 - Builds on: [ADR-0385](./0385-the-host-says-when-its-disk-memory-or-a-cap-runs-out-and-each-rule-is-tested-by-promtool.md)(규칙은 promtool 로 시험),
   [ADR-0333](./0333-gold-tables-and-serving-lanes-are-partitioned-assets-materialized-by-upstream-partition-changes.md)(자산 조정기, 5분마다 호스트 사실을 textfile 로),

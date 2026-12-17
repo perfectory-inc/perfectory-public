@@ -7,6 +7,8 @@ last_reviewed: 2026-10-02
 
 # ADR 0129: 작업용 Spark는 종료되고 메모리 예산은 실제 실행 형태를 센다
 
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: front matter `status: accepted`
+
 - Builds on: [ADR-0118](./0118-scheduled-data-work-runs-in-airflow-and-reports-lineage.md),
   [ADR-0122](./0122-airflow-starts-each-jobs-systemd-unit-and-waits-systemd-runs-it.md),
   [ADR-0127](./0127-floor-duckdb-staging-preserves-normalization-and-native-resource-contracts.md)

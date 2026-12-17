@@ -1,6 +1,6 @@
 # ADR 0598: 운영 Postgres 는 데이터 디렉터리와 WAL 을 시스템 SSD 에, 대용량 표공간은 데이터 디스크에 둔다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-11-21
 - Amends: [ADR-0241](./0241-the-host-keeps-the-os-on-its-system-disk-and-docker-on-its-data-disk.md)(데이터와 함께 자라는 것은 데이터 디스크로; 운영 Postgres `pgdata` 볼륨도 그때 Docker 와 함께 옮겨졌다)
 - Builds on: ADR-0082(대용량 투영은 데이터 볼륨 밖의 표공간), [ADR-0597](./0597-a-deploy-is-done-when-every-step-passed-and-a-failed-one-is-finished-from-the-step-that-failed.md)(배포 실패의 원인 측정)

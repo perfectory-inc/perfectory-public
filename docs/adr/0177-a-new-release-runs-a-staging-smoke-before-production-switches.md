@@ -1,6 +1,6 @@
 # ADR 0177: 새 릴리스는 운영 전환 전에 같은 서버에서 이름으로 격리된 스테이징 스모크를 통과해야 한다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-10-10
 - Amends: [ADR-0159](./0159-the-host-deploys-main-by-itself-once-its-checks-pass.md)(배포 순서에 단계 3b 추가),
   FP-ADR-0029(런타임 환경 분리)의 `staging` 버킷 `foundation-platform-lakehouse-staging` — 스테이징은 운영 버킷을

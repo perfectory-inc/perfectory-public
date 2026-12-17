@@ -1,6 +1,6 @@
 # ADR 0625: ai-server 는 수집과 그에 필요한 것만 돌린다 — 호스트 범위 스위치 하나(host_scope)가 정하고, 작업의 부류는 파이프라인 그래프에서 계산한다
 
-- Status: Accepted (사장 결정 2026-11-27 "AI 빼고 전부 AWS, ai-server 는 AI 전용", 코디네이터가 분류와 방식을 승인)
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted (사장 결정 2026-11-27 "AI 빼고 전부 AWS, ai-server 는 AI 전용", 코디네이터가 분류와 방식을 승인)
 - Date: 2026-11-27
 - 다루는 것: ai-server 에서 어떤 예약 작업·호스트 타이머·서비스가 도는가. AWS 쪽 레인은 [ADR-0616](./0616-data-jobs-run-as-dagster-assets-on-aws-ecs-and-the-host-job-layer-is-not-ported.md)·[ADR-0623](./0623-an-aws-job-starts-by-condition-reaches-the-lakehouse-through-short-credentials-vended-per-lane-and-has-no-time-number-of-its-own.md) 그대로다.
 

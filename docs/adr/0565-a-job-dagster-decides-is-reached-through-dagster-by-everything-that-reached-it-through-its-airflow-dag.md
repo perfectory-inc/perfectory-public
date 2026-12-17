@@ -1,6 +1,6 @@
 # ADR 0565: Dagster 가 결정하는 작업은 Airflow DAG 로 닿던 모든 것이 Dagster 로 닿는다 — 경로마다 장치 하나, 단계는 그것이 다 선 뒤에 연다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-11-14
 - Builds on: [ADR-0431](./0431-scheduled-jobs-move-from-airflow-to-dagster-one-family-at-a-time-after-a-dual-run-in-which-both-decide.md)
   (§1 의 단계 표, §3 결정 규칙, §5 "단계는 조각마다 구현된다", 2026-11-09 각주가 남긴 목록),

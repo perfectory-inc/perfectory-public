@@ -1,6 +1,6 @@
 # ADR 0607: 호스트가 지은 RAON 이미지는 입력이 바뀔 때까지 남고, RAON 한 실행은 13 파일을 받는다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-11-23
 - Amends: [ADR-0198](./0198-server-scratch-journal-and-unused-images-age-out-by-themselves.md) §3(지우는 이미지의 조건),
   [ADR-0514](./0514-the-raon-lane-takes-a-capped-count-of-the-newest-files-every-day-and-a-listed-file-not-in-bronze-pages.md)(한

@@ -1,6 +1,6 @@
 # ADR 0343: 상시 서비스는 쓰는 만큼만 잡고, 배치만 쓰는 서비스는 쓸 때만 뜬다
 
-- Status: Accepted (1·2·6항. 3·4·5항은 실행 때 사장 확인)
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted (1·2·6항. 3·4·5항은 실행 때 사장 확인)
 - Date: 2026-10-29
 - Builds on: [ADR-0118](./0118-scheduled-data-work-runs-in-airflow-and-reports-lineage.md) §6(모든 컨테이너에 상한),
   [ADR-0138](./0138-scheduled-jobs-share-one-pool-sized-by-every-slot-combination.md)(풀·슬롯 메모리 셈),

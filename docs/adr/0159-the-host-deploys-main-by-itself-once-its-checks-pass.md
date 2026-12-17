@@ -1,6 +1,6 @@
 # ADR 0159: 서버는 검사를 통과한 main 을 스스로 받아 배포한다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-10-07
 - Builds on: [ADR-0134](./0134-production-installs-only-canonical-main-and-keeps-artifacts-outside-the-release.md)(릴리스 인증),
   [ADR-0136](./0136-release-admission-reads-the-public-repository-identity-without-a-github-login.md)(공개 저장소 익명 읽기),

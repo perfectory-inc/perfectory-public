@@ -1,6 +1,6 @@
 # ADR 0235: 허가된 운영자 스크립트가 꺼진 예약 작업의 감독 첫 실행도 시작한다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-10-14
 - Builds on: [ADR-0178](./0178-the-granted-operator-script-also-drives-the-silver-refresh-lanes.md)(Silver 레인의
   `silver start`), [ADR-0122](./0122-airflow-starts-each-jobs-systemd-unit-and-waits-systemd-runs-it.md) §4(작업은 꺼진 채 등록되고 감독 실행 뒤 켠다)

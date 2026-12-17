@@ -1,6 +1,6 @@
 # ADR 0122: Airflow 는 예약 작업의 systemd 유닛을 시작시키고 기다릴 뿐, 실행은 지금처럼 systemd 가 한다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-10-01
 - Builds on: [ADR-0118](./0118-scheduled-data-work-runs-in-airflow-and-reports-lineage.md)(예약 작업은 Airflow),
   [ADR-0086](./0086-the-pipeline-graph-names-every-dataset-once.md)(데이터 지도),

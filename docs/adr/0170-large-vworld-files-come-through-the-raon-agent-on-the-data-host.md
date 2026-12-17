@@ -1,6 +1,6 @@
 # ADR 0170: VWorld 대용량 파일은 데이터 호스트의 RAON 에이전트로 받는다
 
-- Status: Accepted — §9 와 "첫 감독 실행" 절은 [ADR-0514](./0514-the-raon-lane-takes-a-capped-count-of-the-newest-files-every-day-and-a-listed-file-not-in-bronze-pages.md) 가 대체
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted — §9 와 "첫 감독 실행" 절은 [ADR-0514](./0514-the-raon-lane-takes-a-capped-count-of-the-newest-files-every-day-and-a-listed-file-not-in-bronze-pages.md) 가 대체
 - Date: 2026-10-09
 - Amends: [ADR-0168](./0168-the-daily-sweep-collects-the-vworld-land-datasets-within-a-byte-budget.md) §6(매일 훑기의
   레인)과 Consequences("선택 묶음은 이 레인에서 보류되고 수동 수집 몫")

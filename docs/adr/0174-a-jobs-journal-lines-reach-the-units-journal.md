@@ -1,6 +1,6 @@
 # ADR 0174: 작업의 기록 줄과 실패한 실행 로그의 끝은 유닛 저널에 간다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-10-10
 - Builds on: [ADR-0122](./0122-airflow-starts-each-jobs-systemd-unit-and-waits-systemd-runs-it.md)(작업 = systemd
   유닛, Airflow 는 그 실행의 저널을 받아 본다), [ADR-0171](./0171-scheduled-jobs-are-chained-by-the-data-their-runs-changed.md)

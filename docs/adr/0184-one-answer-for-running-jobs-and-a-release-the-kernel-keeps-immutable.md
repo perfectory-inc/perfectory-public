@@ -1,6 +1,6 @@
 # ADR 0184: "어떤 작업이 등록됐나"·"돌고 있나"는 한 곳이 답하고, 설치된 릴리스는 커널이 불변으로 지킨다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-10-11
 - Amends: [ADR-0137](./0137-the-release-build-is-sized-from-a-measurement-and-runs-alone.md)(빌드는 혼자 돈다),
   [ADR-0134](./0134-production-installs-only-canonical-main-and-keeps-artifacts-outside-the-release.md)(설치된 릴리스는 불변),

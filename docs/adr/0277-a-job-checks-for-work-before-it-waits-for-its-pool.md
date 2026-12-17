@@ -1,6 +1,6 @@
 # ADR 0277: 작업은 풀을 기다리기 전에 할 일이 있는지 묻는다 — Silver 갱신 레인의 칸 없는 확인
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-10-18
 - Amends: [ADR-0122](./0122-airflow-starts-each-jobs-systemd-unit-and-waits-systemd-runs-it.md) §2 (호스트 명령의 문법에
   `<job> check` 를 더한다), [ADR-0171](./0171-scheduled-jobs-are-chained-by-the-data-their-runs-changed.md) (DAG 의 task 에 `check` 를 더한다)

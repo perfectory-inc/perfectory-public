@@ -1,6 +1,6 @@
 # ADR 0337: 배포는 DAG 가 멈춰 있는 동안 입력이 바뀐 작업을, 다시 켠 뒤 시작시킨다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-10-29
 - Amends: [ADR-0179](./0179-a-deploy-unpauses-readers-first-and-a-triggered-run-is-not-deferred.md)(받는 작업 먼저 켜기),
   [ADR-0173](./0173-a-failed-post-deploy-run-does-not-pause-the-schedule.md)(배포 뒤 DAG 재개)

@@ -1,6 +1,6 @@
 # ADR 0455: 한 작업이 호스트를 쓰러뜨리지 못한다 — 모든 유닛이 메모리를 선언하고, OOM 은 배치를 먼저 죽인다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-11-09
 - Amends: ADR-0118 §6(모든 컨테이너는 메모리 상한을 말한다) — 상한을 systemd 유닛까지 넓힌다. ADR-0138(공유 풀의 슬롯 조합 합)의
   계산은 그대로다.

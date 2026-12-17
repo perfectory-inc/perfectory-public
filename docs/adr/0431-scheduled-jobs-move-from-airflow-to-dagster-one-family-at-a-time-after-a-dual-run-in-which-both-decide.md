@@ -1,6 +1,6 @@
 # ADR 0431: 예약 작업은 한 가족씩 Airflow 에서 Dagster 로 옮긴다 — 둘이 함께 결정하고 하나만 실행하는 이중 실행을 거친 뒤
 
-- Status: Accepted (2026-11-06, 소유자 지시 "근본 구조전환까지 전부 알아서 빠르게 진행해")
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted (2026-11-06, 소유자 지시 "근본 구조전환까지 전부 알아서 빠르게 진행해")
 - Date: 2026-11-06
 - Builds on: [ADR-0333](./0333-gold-tables-and-serving-lanes-are-partitioned-assets-materialized-by-upstream-partition-changes.md)(엔진은 Dagster, 0단계 airlift observe #946),
   ADR-0432(발행 검사, #1067), ADR-0417(강제 명령으로 systemd 유닛을 돌리는 Pipes, #1070),

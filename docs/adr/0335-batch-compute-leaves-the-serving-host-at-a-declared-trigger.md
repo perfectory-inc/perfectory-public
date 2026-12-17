@@ -1,6 +1,6 @@
 # ADR 0335: 배치 계산은 정해진 방아쇠에서 서빙 호스트를 떠나고, 그 전에는 작업 종류별 격리 경계를 계약에 적는다
 
-- Status: Proposed
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Proposed
 - Date: 2026-10-29
 - Builds on: [ADR-0118](./0118-scheduled-data-work-runs-in-airflow-and-reports-lineage.md)(호스트 메모리 예산), [ADR-0138](./0138-scheduled-jobs-share-one-pool-sized-by-every-slot-combination.md)(한 풀·슬롯·모든 조합 메모리), [ADR-0270](./0270-server-jobs-come-from-one-spec-and-run-through-one-runner.md)(한 spec·한 실행기), [ADR-0333](./0333-gold-tables-and-serving-lanes-are-partitioned-assets-materialized-by-upstream-partition-changes.md)(자산·파티션)
 - 관련 사건: 2026-10-28 — `foundation-gold-panel-rebuild` 가 160분 상한에 두 번 걸려 끝났고(18:03, 20:45 UTC; 두 번째 실행 18:05→20:45) unit_price 가 잘렸다(#923). 같은 날 `foundation-by-pnu-serving-bake` 는 00:42→15:19(14시간 37분) 돌다 신호로 끝났다. 2026-10-18 일회성 측정 Spark 작업이 `/data` 를 포화시켜 층 레인이 1분→14분이 됐다. 10-02 배포 tar 가 루트 디스크를 두 번 0 으로 만들었다.

@@ -1,6 +1,6 @@
 # ADR 0198: 서버의 임시 작업·저널·쓰지 않는 이미지는 스스로 사라진다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-10-13
 
 ## Context

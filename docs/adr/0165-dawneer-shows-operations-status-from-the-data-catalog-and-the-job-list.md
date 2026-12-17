@@ -1,6 +1,6 @@
 # ADR 0165: 더니어 운영 현황은 데이터 카탈로그의 실행·품질 기록과 작업 목록을 읽어 보인다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-10-09
 - Builds on: [ADR-0117](./0117-metadata-has-one-contract-per-dataset-and-one-place-to-look.md)(사람이 보는 곳은 데이터 카탈로그),
   [ADR-0118](./0118-scheduled-data-work-runs-in-airflow-and-reports-lineage.md)(실행마다 OpenLineage),

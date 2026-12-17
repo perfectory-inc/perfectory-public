@@ -1,6 +1,6 @@
 # ADR 0583: 작업은 묶음 넷(Gold → Silver → 수집 → 운영)으로 Dagster 로 옮긴다 — 묶음마다 스위치 하나, 작업별 이중 실행 문턱은 첫 묶음과 함께 지운다
 
-- Status: Accepted
+- Status: Superseded by [ADR-0659](./0659-decisions-voided-by-the-host-retirement-and-the-removal-of-airflow-datahub-kafka-and-trino.md)(2026-12-17 호스트 은퇴); 이전 상태: Accepted
 - Date: 2026-11-19
 - Supersedes: [ADR-0458](./0458-a-job-moves-from-airflow-to-dagster-on-agreeing-decisions-of-every-kind-it-makes-not-on-calendar-days.md)
   전체(작업마다의 문턱), [ADR-0431](./0431-scheduled-jobs-move-from-airflow-to-dagster-one-family-at-a-time-after-a-dual-run-in-which-both-decide.md)
