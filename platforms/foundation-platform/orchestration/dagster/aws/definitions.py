@@ -1308,9 +1308,10 @@ def reported_heads(report):
 def changed_in(event, run_id):
     """Whether materialization `event` is of run `run_id` and that run changed the table: on the lane asset model the
     run's id is its version, on the table model the run recorded the snapshot it committed (SNAPSHOT_ID)."""
+    if version_of(event) == run_id:
+        return True
     materialization = event.asset_materialization if event else None
-    return materialization is not None and (
-        version_of(event) == run_id or (event.run_id == run_id and SNAPSHOT_ID in materialization.metadata))
+    return materialization is not None and event.run_id == run_id and SNAPSHOT_ID in materialization.metadata
 
 
 def row_accounts(instance, tables, run_id):
@@ -1320,7 +1321,8 @@ def row_accounts(instance, tables, run_id):
     found = {}
     for table in tables:
         event = instance.get_latest_materialization_event(table_key(table))
-        entry = event.asset_materialization.metadata.get(ROW_ACCOUNT) if changed_in(event, run_id) else None
+        entry = (event.asset_materialization.metadata.get(ROW_ACCOUNT)
+                 if event and event.asset_materialization and changed_in(event, run_id) else None)
         found[table] = entry.value if entry is not None else {}
     return found
 
