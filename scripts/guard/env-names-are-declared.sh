@@ -9,4 +9,6 @@
 # file: renaming one meant finding every copy, and a missed one fails only at run time.
 set -euo pipefail
 root="${1:-$(cd "$(dirname "$0")/../.." && pwd -P)}"
-python3 "$(cd "$(dirname "$0")" && pwd)/env-names-are-declared.py" "$root"
+here="$(dirname "$0")"
+here="$(cd "$here" && pwd)"
+python3 "$here/env-names-are-declared.py" "$root"

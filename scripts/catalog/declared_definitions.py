@@ -954,7 +954,6 @@ def family_definitions(contracts):
         files.append(f"{FAMILY_CONTRACTS}/{path.name}")
         for lane, entry in sorted(family["lanes"].items()):
             snake = lane.replace("-", "_")
-            table = f"silver.{snake}"
             edges.append(f"source-building-hub-bulk-to-silver-{lane}")
             edges.append(f"silver-legal-dong-code-change-to-silver-{lane}")
             edges.extend(f"{crosswalk_input}-to-silver-{lane}" for crosswalk_input in CROSSWALK_INPUTS)
