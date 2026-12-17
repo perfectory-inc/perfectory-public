@@ -5,11 +5,6 @@
   "dumps": {
     "identity-ledger": {
       "decision": "owner D2 2026-12-08: a fresh Zitadel v4 on AWS, the identity ledger moved by dump and restore (root ADR-0644 2026-12-09 addendum)",
-      "database": {
-        "compose_project": "identity-platform-runtime",
-        "compose_service": "identity-db",
-        "name": null
-      },
       "schema": "identity",
       "tables": [
         "staff",
@@ -31,11 +26,6 @@
     },
     "audit-ledger": {
       "decision": "W136 and W130 2026-12-08: audit.* moves in W130's P3 window by dump and restore; W136 2026-12-10: the chain crosses clusters in epochs, the restore calls audit.record_move last (root ADR-0584)",
-      "database": {
-        "compose_project": "foundation-platform-runtime",
-        "compose_service": "postgres",
-        "name": "foundation"
-      },
       "schema": "audit",
       "tables": [
         "event",
