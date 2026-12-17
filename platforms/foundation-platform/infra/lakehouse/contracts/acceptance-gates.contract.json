@@ -762,7 +762,7 @@
             "measure": "the keys two or more current rows share",
             "mustBeLessOrEqualTo": 0,
             "unit": "keys",
-            "reason": "A reader that needs one row per key cannot choose between two (platform_contracts.current_rows_sql keeps ties for a check to count): any shared key is a defect of the load. ERROR since 2026-12-16 where the previous verdict was clean (first verdicts after #2426: 15 of 24 tables judged clean; 9 land and unit price tables failed on commit runs that changed nothing, which #2458 skips), WARN for keys a table already shared."
+            "reason": "A reader that needs one row per key cannot choose between two (the contract's current_rows_sql keeps ties for a check to count): any shared key is a defect of the load. ERROR since 2026-12-16 where the previous verdict was clean (first verdicts after #2426: 15 of 24 tables judged clean; 9 land and unit price tables failed on commit runs that changed nothing, which #2458 skips), WARN for keys a table already shared."
           }
         }
       }

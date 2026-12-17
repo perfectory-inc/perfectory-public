@@ -16,7 +16,7 @@ use lakehouse_domain::{
     CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE,
 };
 
-use crate::duckdb_parquet_stage::{table_at, with_contract_columns};
+use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::whole_table_stage::{WholeBuilt, WholeTableStage};
 
 /// The version of the rows this module shapes (root ADR-0653).
@@ -106,23 +106,14 @@ fn current_query(table: &str, source: &str, columns: &[&str]) -> anyhow::Result<
         .with_context(|| format!("{table} names no current rows"))
 }
 
-/// Reads every input at `pins` into the tables [`build`] reads.
+/// Reads every input at `pins` into the tables [`build`] reads: a versioned one through its current
+/// table (`whole_table_stage::current_input`).
 ///
 /// # Errors
 /// Returns an error when an input is not pinned or cannot be read.
 pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Result<()> {
     for (table, into, columns) in READS {
-        let pin = pins
-            .get(table)
-            .copied()
-            .with_context(|| format!("{table} is not pinned: the build reads it"))?;
-        let pinned = table_at(
-            table,
-            lakehouse_infrastructure::SnapshotPin::tagged(
-                pin,
-                lakehouse_infrastructure::reader_tag!("foundation-gold-input-"),
-            ),
-        )?;
+        let pinned = crate::whole_table_stage::current_input(table, pins)?;
         let source = with_contract_columns(connection, contract(table)?, &pinned)?;
         connection
             .execute_batch(&format!(

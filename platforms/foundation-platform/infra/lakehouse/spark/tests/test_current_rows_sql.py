@@ -31,6 +31,12 @@ def contracts() -> list[dict]:
     return list(platform_contracts.load_lakehouse_artifact()["contracts"].values())
 
 
+def render(contract: dict, source: str, columns: list[str], row_filter: str = "TRUE") -> str:
+    """The artifact's text with its three slots filled, as each reader fills it."""
+    return (contract["current_rows_sql"].replace("{columns}", ", ".join(columns)).replace("{source}", source)
+            .replace("{filter}", row_filter))
+
+
 def run(contract: dict, rows: list[dict]) -> list[dict]:
     columns = sorted({name for row in rows for name in row})
     connection = sqlite3.connect(":memory:")
@@ -38,7 +44,7 @@ def run(contract: dict, rows: list[dict]) -> list[dict]:
         connection.execute(f"CREATE TABLE versions ({', '.join(columns)})")
         connection.executemany(f"INSERT INTO versions VALUES ({', '.join('?' for _ in columns)})",
                                [[row.get(name) for name in columns] for row in rows])
-        sql = platform_contracts.current_rows_sql(contract, "versions", columns)
+        sql = render(contract, "versions", columns)
         return [dict(zip(columns, found)) for found in connection.execute(sql).fetchall()]
     finally:
         connection.close()
@@ -64,11 +70,11 @@ class CurrentRowsSqlTest(unittest.TestCase):
             with self.subTest(contract["table_name"]):
                 if latest is None:
                     self.assertIsNone(contract["current_rows_sql"])
-                    with self.assertRaisesRegex(ValueError, "keeps no versions"):
-                        platform_contracts.current_rows_sql(contract, "t", ["a"])
                     continue
                 versioned += 1
-                sql = platform_contracts.current_rows_sql(contract, "t", list(latest.key), "a = 1")
+                for slot in ("{columns}", "{source}", "{filter}"):
+                    self.assertEqual(contract["current_rows_sql"].count(slot), 1, slot)
+                sql = render(contract, "t", list(latest.key), "a = 1")
                 self.assertIn(f"PARTITION BY {', '.join(latest.key)} ORDER BY "
                               + ", ".join(f"{column} DESC NULLS LAST" for column in latest.newest_first), sql)
                 self.assertIn("FROM t WHERE a = 1", sql)
@@ -85,18 +91,6 @@ class CurrentRowsSqlTest(unittest.TestCase):
         contract = platform_contracts.load_lakehouse_contract("gold.complex_document_facts")
         tied = [{"official_complex_code": "99999", "run_id": "run-2"}] * 2
         self.assertEqual(len(run(contract, tied)), 2)
-
-    def test_a_projection_that_is_not_column_names_is_refused(self):
-        contract = platform_contracts.load_lakehouse_contract("gold.complex_document_facts")
-        for columns in ([], ["run_id; DROP TABLE t"], ["*"]):
-            with self.assertRaisesRegex(ValueError, "column names"):
-                platform_contracts.current_rows_sql(contract, "t", columns)
-
-    def test_a_contract_whose_text_lost_a_slot_is_refused(self):
-        contract = dict(platform_contracts.load_lakehouse_contract("gold.complex_document_facts"))
-        contract["current_rows_sql"] = contract["current_rows_sql"].replace("{filter}", "TRUE")
-        with self.assertRaisesRegex(ValueError, "three slots"):
-            platform_contracts.current_rows_sql(contract, "t", ["run_id"])
 
 
 if __name__ == "__main__":

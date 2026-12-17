@@ -28,12 +28,28 @@ pub struct WholeBuilt {
     pub source_snapshot_id: String,
 }
 
+/// The reference a whole-table stage reads `table`'s current rows through (root ADR-0656 §7): its
+/// current table at the snapshot `pins` holds under the current table's name, or `table` at its pin
+/// when it keeps no versions per key. A versioned table's history is never read in its place.
+///
+/// # Errors
+/// Returns an error when `table` or its current table is not pinned.
+pub fn current_input(table: &str, pins: &BTreeMap<String, i64>) -> anyhow::Result<String> {
+    crate::parcel_nearby_stage::Source::Pinned {
+        catalog: crate::duckdb_parquet_stage::LAKEHOUSE_CATALOG,
+        pins: &crate::parcel_nearby_stage::NearbyPins(pins.clone()),
+    }
+    .current(table)
+}
+
 /// A whole-table lane's stage.
 pub trait WholeTableStage {
     /// Every input, each read at its pin.
     fn inputs(&self) -> Vec<&'static str>;
     /// Reads every input at `pins` and leaves `built`: the whole table in the versions table's content
-    /// columns, every row stamped `published_at_utc`.
+    /// columns, every row stamped `published_at_utc`. `pins` also holds, under its own name, the
+    /// snapshot of each versioned input's current table, which the stage reads that input through
+    /// ([`current_input`]).
     ///
     /// # Errors
     /// Returns an error when an input is not pinned or cannot be read, or a row breaks the stage's

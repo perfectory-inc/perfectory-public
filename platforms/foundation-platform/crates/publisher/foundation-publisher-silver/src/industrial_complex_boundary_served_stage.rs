@@ -91,10 +91,8 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
         .replace(CURRENT_ROWS_COLUMNS, "complex_id, official_complex_code")
         .replace(
             CURRENT_ROWS_SOURCE,
-            &table_at(
-                COMPLEXES.as_str(),
-                lakehouse_infrastructure::SnapshotPin::head(pin(COMPLEXES.as_str())?),
-            )?,
+            // Through its current table (root ADR-0656 §7), never its history.
+            &crate::whole_table_stage::current_input(COMPLEXES.as_str(), pins)?,
         )
         .replace(CURRENT_ROWS_FILTER, "TRUE");
     connection
