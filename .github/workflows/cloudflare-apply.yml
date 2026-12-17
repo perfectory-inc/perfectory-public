@@ -271,7 +271,8 @@ jobs:
   # Root ADR-0637 (W123 P4c): the six Workers of config/worker-deploys.contract.json, from the release's checkout,
   # each when its inputs changed since the commit its production version was uploaded from (full history, so that
   # commit is known). Wrangler is each gateway's lockfile's, run by pnpm (no wrangler-action); the smoke's edge probe
-  # reads the gate samples the host's serving monitors copy to R2, with the vendor's read-only alias for it. A release
+  # reads the lanes' gate samples under control/by-pnu-gate-sample/ with the vendor's read-only alias for it (the host's
+  # serving monitors wrote them until 2026-12-17; edge-probe.yml reads the same between deploys). A release
   # or a dispatch deploys; the daily run does not, and a failed Worker is tried again by the next release.
   workers:
     needs: [target]
