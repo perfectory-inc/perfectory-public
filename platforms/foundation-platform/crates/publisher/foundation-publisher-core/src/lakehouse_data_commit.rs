@@ -27,7 +27,7 @@ pub mod row_account;
 
 use column_type::iceberg_type;
 pub use current_table::{
-    register_current_rows, CurrentRows, COMPUTED_FROM_PROPERTY, CURRENT_OF_PROPERTY,
+    register_current_rows, Computed, CurrentRows, COMPUTED_FROM_PROPERTY, CURRENT_OF_PROPERTY,
 };
 pub use row_account::{Reason, RowAccount, Unit, Unkept};
 

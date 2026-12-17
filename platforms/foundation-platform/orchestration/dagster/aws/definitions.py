@@ -251,9 +251,13 @@ def start_condition(lane, key=None, table=None):
     starts them all), or, while its latest run failed, the same tick (failed_again, each table, `key` or `table`); its
     own code version change starts it beside that, once no run of it is in progress (CODE_CHANGED). A collector's
     trigger is its source's beat instead: at the beat, kept until it is handled, only when no run of the lane is in
-    progress; its code version starts nothing, since each source is collected once a day (owner 2026-11-26)."""
+    progress; its code version starts nothing, since each source is collected once a day (owner 2026-11-26). A load
+    that also has a beat (a computed current table, whose answer moves with the day: root ADR-0656) starts at it too."""
     if collect_lane.started_by_inputs(lane):
         trigger = INPUTS_CHANGED if key is None else (INPUTS_CHANGED | waiting(key))
+        if "beat" in lane:
+            cron, timezone = collect_lane.beat(lane)
+            trigger = trigger | AutomationCondition.cron_tick_passed(cron, cron_timezone=timezone).with_label("beat")
         if (key or table) is not None:
             trigger = trigger | failed_again(key or table)
         started = (inputs_changed(trigger) | CODE_CHANGED).with_label("inputs_or_code_changed")

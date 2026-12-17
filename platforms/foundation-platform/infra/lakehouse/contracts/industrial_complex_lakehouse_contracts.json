@@ -10568,6 +10568,15 @@
       ],
       "load": {
         "unit": "derived"
+      },
+      "computed": {
+        "inputs": [
+          "silver.legal_dong_code_change"
+        ],
+        "day": {
+          "cron": "0 0 * * *",
+          "timezone": "Asia/Seoul"
+        }
       }
     },
     "silver.parcel_number_change_history": {

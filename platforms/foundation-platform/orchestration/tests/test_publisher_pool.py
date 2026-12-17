@@ -85,6 +85,8 @@ LANE_COMMANDS = {
     "run-map-edit-fold": {f"{SERVICE}/map_edit_handoff_export.rs": {"connect"}},
     # A Gold of row versions reads its inputs through the catalog and commits there (root ADR-0635, B5): no database work.
     "run-gold-versions": {},
+    # A computed current table from its inputs at their heads (root ADR-0656): the catalog only, no database.
+    "run-computed-current-table": {},
     # A by-PNU bake reads its Gold through the catalog and writes serving objects (root ADR-0635, B5): no database work.
     "run-by-pnu-bake": {},
     # The search name index sync reads gold.search_name through the catalog and writes Meilisearch (ADR-0657 §2): no

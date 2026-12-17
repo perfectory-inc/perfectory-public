@@ -54,8 +54,8 @@ pub fn current_tables() -> &'static [LakehouseTableContract] {
 ///
 /// Root ADR-0656, the interface agreed with SSOT item 1: a `DuckDB` batch the publisher holds by name, which reads each input at the head it is
 /// pinned to (`{<input>}`) and the run's day (`{today}`, KST `YYYYMMDD`), and leaves its rows in
-/// `result`. The commit of an input and the run of the lane that writes it replace its rows when an
-/// input head or the day moved.
+/// `result`. Its own lane (`run-computed-current-table`) replaces its rows when an input head or
+/// the day moved; no other writer computes it.
 #[derive(Clone, Copy, Debug)]
 pub struct ComputedCurrentTable {
     /// The table.
@@ -68,13 +68,21 @@ pub struct ComputedCurrentTable {
     pub result: &'static str,
 }
 
-/// The computed current tables.
+/// The computed current tables. Each is its own Dagster asset, its lane's one table (owner
+/// 2026-12-17): it starts when an input moves and when the day moves ([`COMPUTED_DAY_CRON`]).
 pub const COMPUTED_CURRENT_TABLES: &[ComputedCurrentTable] = &[ComputedCurrentTable {
     contract: &SILVER_LEGAL_DONG_CODE_CURRENT,
     inputs: &[crate::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name],
     compute: "legal_dong_code_current",
     result: "code_current",
 }];
+
+/// When `{today}` moves: midnight in Korea (KST, UTC+9, no daylight saving).
+///
+/// The contract artifact exports it with the table, and its lane's beat points there.
+pub const COMPUTED_DAY_CRON: &str = "0 0 * * *";
+/// The time zone of [`COMPUTED_DAY_CRON`].
+pub const COMPUTED_DAY_TIMEZONE: &str = "Asia/Seoul";
 
 /// `parent`'s contract under `name`: the same columns, rule and layout.
 const fn current_of(parent: &LakehouseTableContract, name: TableName) -> LakehouseTableContract {
@@ -85,12 +93,12 @@ const fn current_of(parent: &LakehouseTableContract, name: TableName) -> Lakehou
 }
 
 impl LakehouseTableContract {
-    /// The computed current tables that read this table.
-    pub fn computed_current_tables(&self) -> impl Iterator<Item = &'static ComputedCurrentTable> {
-        let name = self.table_name;
+    /// This table's computation, when it is a computed current table.
+    #[must_use]
+    pub fn computed_current_table(&self) -> Option<&'static ComputedCurrentTable> {
         COMPUTED_CURRENT_TABLES
             .iter()
-            .filter(move |computed| computed.inputs.contains(&name))
+            .find(|computed| computed.contract.table_name == self.table_name)
     }
 
     /// The contract of this table's current table, when it keeps one ([`current_tables`]).

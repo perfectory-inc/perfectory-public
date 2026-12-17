@@ -78,7 +78,7 @@
       "id": "silver-legal-dong-code-current",
       "type": "silver_table",
       "title": "법정동 코드 오늘 해석",
-      "description": "코드 변경 표가 옮기는 코드마다 오늘 효력 있는 코드(사슬 끝까지, 갈라짐·순환은 표시)를 한 번 계산해 둔 표다(SSOT 항목 1). 변경 표의 머리와 실행일(KST)에서 계산하는 현재 표이고(루트 ADR-0656), 변경 표를 쓰는 짝짓기 레인이 커밋과 실행마다 머리나 날이 움직였을 때만 행을 바꾼다.",
+      "description": "코드 변경 표가 옮기는 코드마다 오늘 효력 있는 코드(사슬 끝까지, 갈라짐·순환은 표시)를 한 번 계산해 둔 표다(SSOT 항목 1). 변경 표의 머리와 실행일(KST)에서 계산하는 현재 표이고(루트 ADR-0656), 자기 레인(legal_dong_code_current, 자기 Dagster 자산)이 변경 표의 데이터 판이 움직이거나 한국 자정이 되면 돌고, 머리나 날이 움직였을 때만 행을 바꾼다(사장 12-17).",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -193,9 +193,9 @@
       "status": "implemented",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/current_rows_follow.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_stewardship_lane.rs"
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/computed_current_lane.rs"
       ],
-      "description": "변경 표의 커밋과 짝짓기 실행마다, 머리나 실행일이 움직였으면 오늘 해석을 다시 계산해 행을 바꾼다(루트 ADR-0656)."
+      "description": "자기 레인이 돌 때마다, 변경 표의 머리나 실행일(KST)이 움직였으면 오늘 해석을 다시 계산해 행을 바꾼다(루트 ADR-0656)."
     },
     {
       "from": "source-mois-standard-code",
@@ -552,12 +552,24 @@
         "silver-legal-dong-code-to-silver-legal-dong-code-change",
         "silver-parcel-boundary-to-silver-legal-dong-code-change",
         "silver-parcel-number-change-history-to-silver-legal-dong-code-change",
-        "silver-legal-dong-code-change-to-silver-sigungu-crosswalk",
-        "silver-legal-dong-code-change-to-silver-legal-dong-code-current"
+        "silver-legal-dong-code-change-to-silver-sigungu-crosswalk"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "An operation, not a data producer: `unchanged` is its normal outcome. That it keeps finishing is the done bound."
+      }
+    },
+    {
+      "id": "legal_dong_code_current",
+      "dagster_group": "silver",
+      "started_by": "inputs",
+      "description": "The codes' resolution as of today, silver.legal_dong_code_current (SSOT item 1, root ADR-0656), as its own asset (owner 2026-12-17, the per-table Dagster redesign's step 가): the publisher's run-computed-current-table computes it again, one DuckDB batch over the change table at its head and the day (KST), when either moved since its rows, and does nothing otherwise. It starts when the change table's data version moves and at midnight KST (its lane's beat), since a change whose day arrives moves the answer with no new row.",
+      "pipeline_graph_edges": [
+        "silver-legal-dong-code-change-to-silver-legal-dong-code-current"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when the change table moves or a change's day arrives: `unchanged` is its normal daily outcome. That it is not behind its input is the asset reconciler's lag (root ADR-0333)."
       }
     }
   ]

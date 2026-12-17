@@ -63,6 +63,7 @@ mod canonical_release_proof;
 mod code_go_kr_legal_dong_collect;
 mod command_line;
 mod complex_catalog_current;
+mod computed_current_lane;
 #[cfg(unix)]
 mod courtauction_go_kr_collect;
 mod courtauction_silver_load;
@@ -636,6 +637,9 @@ enum Command {
     RunComplexBoundaryRelease,
     #[command(name = "run-lineage-stewardship")]
     RunLineageStewardship,
+    /// A computed current table as its own AWS lane (root ADR-0656, owner 2026-12-17).
+    #[command(name = "run-computed-current-table")]
+    RunComputedCurrentTable,
     /// A Gold of appended row versions as an AWS lane: the `build-*-versions` command its lane
     /// names (root ADR-0635 addendum, B5).
     #[command(name = "run-gold-versions")]
@@ -1243,6 +1247,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunAdministrativeBoundary => Box::pin(administrative_boundary_load::run()),
         Command::RunComplexBoundaryRelease => Box::pin(industrial_complex_boundary_load::run()),
         Command::RunLineageStewardship => Box::pin(lineage_stewardship_lane::run_lane()),
+        Command::RunComputedCurrentTable => Box::pin(computed_current_lane::run_lane()),
         Command::RunGoldVersions => Box::pin(async { gold_versions_lane::run_lane() }),
         Command::RunByPnuBake => Box::pin(async { by_pnu_bake_lane::run_lane() }),
         Command::RunCourtAuctionSilver => Box::pin(courtauction_silver_load::run_lane()),

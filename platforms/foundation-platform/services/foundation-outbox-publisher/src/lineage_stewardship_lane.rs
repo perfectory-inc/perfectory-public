@@ -194,16 +194,6 @@ async fn pairing(work: &Path) -> anyhow::Result<()> {
     rules.run(&outputs)?;
     let crosswalk =
         write_crosswalk(&catalog, &out, &read_json(&out.join("projection.json"))?).await?;
-    // The tables computed from the change table follow its head and the day, appended or not
-    // (root ADR-0656): the append's own process brought them along when it committed.
-    if let Some(changes) = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(
-        "silver.legal_dong_code_change",
-    ) {
-        LakehouseDataCommitter::from_env()
-            .await?
-            .follow_current_of(changes)
-            .await?;
-    }
     let pairs = read_json(&out.join("pairs-summary.json"))?;
     // The database decisions the run recorded are done; the review list is what the steward reads.
     let steward_fold = read_json(&out.join("steward-fold.json"))?;

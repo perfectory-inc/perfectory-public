@@ -56,6 +56,17 @@ pub const FIRST_BUILD_ENV: &str =
 /// computed from (root ADR-0656): a run with the same ones computes nothing.
 pub const COMPUTED_FROM_PROPERTY: &str = "foundation.computed-from";
 
+/// What [`LakehouseDataCommitter::compute_current`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Computed {
+    /// The input holds no snapshot yet: nothing to compute from.
+    WaitingFor(lakehouse_domain::TableName),
+    /// The rows stand at the inputs' heads and today already.
+    Unchanged,
+    /// The rows were computed again.
+    Changed,
+}
+
 static CURRENT_ROWS: std::sync::OnceLock<Arc<dyn CurrentRows>> = std::sync::OnceLock::new();
 
 /// The process's [`CurrentRows`], once registered.
@@ -70,8 +81,8 @@ pub fn register_current_rows(keeper: Arc<dyn CurrentRows>) {
 
 impl LakehouseDataCommitter {
     /// After an append of `files` to `contract`'s table made `head` on `after`: brings along its
-    /// current table and the computed tables that read it, when the process registered a
-    /// [`CurrentRows`].
+    /// current table, when the process registered a [`CurrentRows`]. A computed table that reads
+    /// it is its own lane's ([`Self::compute_current`]).
     pub(super) async fn follow_append(
         &self,
         contract: &LakehouseTableContract,
@@ -87,12 +98,11 @@ impl LakehouseDataCommitter {
             .await
     }
 
-    /// Brings `contract`'s current table to its table's head and recomputes the computed tables that
-    /// read it, when they stand behind: a run that committed nothing (a lane whose source has no new
-    /// release, a day that moved) still builds them.
+    /// Brings `contract`'s current table to its table's head when it stands behind: a run that
+    /// committed nothing (a lane whose source has no new release) still builds it.
     ///
     /// # Errors
-    /// When the current table cannot follow or a computed table cannot be computed again.
+    /// When the current table cannot follow.
     pub async fn follow_current_of(&self, contract: &LakehouseTableContract) -> anyhow::Result<()> {
         self.follow_all(contract, None, None, &[]).await
     }
@@ -133,31 +143,25 @@ impl LakehouseDataCommitter {
                 )
             })?;
         }
-        for computed in contract.computed_current_tables() {
-            self.compute_from(keeper.as_ref(), computed)
-                .await
-                .with_context(|| {
-                    format!("{} was not computed again", computed.contract.table_name)
-                })?;
-        }
         Ok(())
     }
 
     /// Recomputes `computed` ([`CurrentRows::compute`]) when an input head or the run's day moved
-    /// since its rows ([`COMPUTED_FROM_PROPERTY`]), then marks it.
-    async fn compute_from(
+    /// since its rows ([`COMPUTED_FROM_PROPERTY`]), then marks it: the one writer of a computed
+    /// current table, its own lane's command (owner 2026-12-17).
+    ///
+    /// # Errors
+    /// When an input cannot be read, or the table cannot be computed or marked.
+    pub async fn compute_current(
         &self,
         keeper: &dyn CurrentRows,
         computed: &ComputedCurrentTable,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Computed> {
         let mut pins = Vec::with_capacity(computed.inputs.len());
         for input in computed.inputs {
-            let head = self
-                .load(*input)
-                .await?
-                .metadata()
-                .current_snapshot_id()
-                .with_context(|| format!("{input} holds no snapshot to compute from"))?;
+            let Some(head) = self.load(*input).await?.metadata().current_snapshot_id() else {
+                return Ok(Computed::WaitingFor(*input));
+            };
             pins.push((input.to_string(), head));
         }
         // The run's day in Korea (UTC+9), as the batches compare dates.
@@ -168,7 +172,7 @@ impl LakehouseDataCommitter {
         let name = computed.contract.table_name;
         let table = self.load(name).await?;
         if table.metadata().properties().get(COMPUTED_FROM_PROPERTY) == Some(&mark) {
-            return Ok(());
+            return Ok(Computed::Unchanged);
         }
         keeper.compute(computed, &pins, &today).await?;
         let table = self.load(name).await?;
@@ -180,7 +184,7 @@ impl LakehouseDataCommitter {
             .commit(self.catalog.as_ref())
             .await
             .with_context(|| format!("failed to mark {name} with what it was computed from"))?;
-        Ok(())
+        Ok(Computed::Changed)
     }
 
     /// Brings `current` to `parent`'s snapshot `head` ([`CurrentRows::follow`]), then marks it with

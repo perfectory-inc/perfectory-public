@@ -5,10 +5,10 @@ use std::{collections::BTreeMap, error::Error, path::Path};
 use lakehouse_domain::{
     bronze_industrial_complexes_raw_jsonl_columns, industrial_complex_lakehouse_contracts,
     LakehouseEditionRead, LakehouseLoadUnit, LakehouseRowKey, LakehouseRowVersions,
-    LakehouseTableContract, BRONZE_INDUSTRIAL_COMPLEXES_RAW_JSONL,
-    INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES, INDUSTRIAL_COMPLEX_KIND_WIRE_VALUES,
-    INDUSTRIAL_COMPLEX_LOT_SALES_STATUS_WIRE_VALUES, INDUSTRIAL_COMPLEX_SILVER_JOB_DERIVED_COLUMNS,
-    INDUSTRIAL_COMPLEX_STATUS_WIRE_VALUES,
+    LakehouseTableContract, BRONZE_INDUSTRIAL_COMPLEXES_RAW_JSONL, COMPUTED_DAY_CRON,
+    COMPUTED_DAY_TIMEZONE, INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES,
+    INDUSTRIAL_COMPLEX_KIND_WIRE_VALUES, INDUSTRIAL_COMPLEX_LOT_SALES_STATUS_WIRE_VALUES,
+    INDUSTRIAL_COMPLEX_SILVER_JOB_DERIVED_COLUMNS, INDUSTRIAL_COMPLEX_STATUS_WIRE_VALUES,
 };
 use serde_json::Value;
 
@@ -178,6 +178,14 @@ fn contract_json(contract: &LakehouseTableContract) -> Value {
     // The table that keeps its current rows (root ADR-0656), named only where one is kept.
     if let Some(current) = contract.current_table() {
         value["current_table"] = Value::String(current.table_name.as_str().to_owned());
+    }
+    // A computed current table: what it reads and when its day moves, its lane's beat (root
+    // ADR-0656, owner 2026-12-17).
+    if let Some(computed) = contract.computed_current_table() {
+        value["computed"] = serde_json::json!({
+            "inputs": computed.inputs.iter().map(|input| input.as_str()).collect::<Vec<_>>(),
+            "day": {"cron": COMPUTED_DAY_CRON, "timezone": COMPUTED_DAY_TIMEZONE}
+        });
     }
     value
 }

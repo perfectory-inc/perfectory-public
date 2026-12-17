@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "코드 변경 표가 옮기는 코드마다 오늘 효력 있는 코드(사슬 끝까지, 갈라짐·순환은 표시)를 한 번 계산해 둔 표다(SSOT 항목 1). 변경 표의 머리와 실행일(KST)에서 계산하는 현재 표이고(루트 ADR-0656), 변경 표를 쓰는 짝짓기 레인이 커밋과 실행마다 머리나 날이 움직였을 때만 행을 바꾼다."
+  purpose: "코드 변경 표가 옮기는 코드마다 오늘 효력 있는 코드(사슬 끝까지, 갈라짐·순환은 표시)를 한 번 계산해 둔 표다(SSOT 항목 1). 변경 표의 머리와 실행일(KST)에서 계산하는 현재 표이고(루트 ADR-0656), 자기 레인(legal_dong_code_current, 자기 Dagster 자산)이 변경 표의 데이터 판이 움직이거나 한국 자정이 되면 돌고, 머리나 날이 움직였을 때만 행을 바꾼다(사장 12-17)."
 team:
   name: "foundation-platform"
 servers:

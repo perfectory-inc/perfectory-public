@@ -722,6 +722,10 @@ fn the_ledger_move_and_the_sale_notice_lane_commands_are_explicit() -> anyhow::R
             Command::RunComplexBoundaryRelease,
         ),
         ("run-lineage-stewardship", Command::RunLineageStewardship),
+        (
+            "run-computed-current-table",
+            Command::RunComputedCurrentTable,
+        ),
         ("run-gold-versions", Command::RunGoldVersions),
         ("run-by-pnu-bake", Command::RunByPnuBake),
         ("run-court-auction-silver", Command::RunCourtAuctionSilver),
