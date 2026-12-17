@@ -35,7 +35,7 @@ SELECT region_cd AS code, full_name,
             WHEN substr(region_cd, 9) = '00' THEN 'legal_dong'
             ELSE 'ri' END AS level
 FROM search_dongs
-WHERE status = '존재' AND regexp_full_match(coalesce(region_cd, ''), '[0-9]{10}');
+WHERE status = '@exists@' AND regexp_full_match(coalesce(region_cd, ''), '[0-9]{10}');
 
 -- A complex is also asked for by the words people say for it: its name with 산업단지 said as 공단 or
 -- 산단 (남동국가산업단지 → 남동공단, 남동산단).

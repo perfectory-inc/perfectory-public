@@ -24,6 +24,7 @@ use lakehouse_domain::LakehouseTableContract;
 
 use crate::duckdb_parquet_stage::{create_contract_table, DuckDbParquetStage};
 pub use crate::legal_dong_code_change_stage::PairInForce;
+use crate::legal_dong_code_snapshot_stage::EXISTS;
 
 /// The table the lane appends to.
 pub const TABLE: lakehouse_domain::TableName =
@@ -36,8 +37,6 @@ pub const SNAPSHOT_PREFIX: &str = "vworldkr__boundary_emd-30603-";
 pub const ROUND_ROWS: &str = "ab_round";
 /// The levels parcels are numbered under (the 읍면동 in a city, the 리 in the country).
 pub const LEAF_LEVELS: [&str; 2] = ["eupmyeondong", "ri"];
-/// The code list status of a code in force.
-const EXISTS: &str = "존재";
 const SCOPE_KIND: &str = "legal_dong";
 const SEED_PREFIX: &str = "scope:legal-dong:";
 const GEOMETRY_SRID: i32 = 4326;

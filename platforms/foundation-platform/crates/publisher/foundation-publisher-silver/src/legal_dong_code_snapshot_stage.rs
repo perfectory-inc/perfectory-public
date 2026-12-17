@@ -28,8 +28,13 @@ use crate::{
 /// The table this load appends to.
 pub const TABLE: lakehouse_domain::TableName =
     lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
-/// The `status` of a code in force, as the snapshot table writes it (`code_go_kr_legal_dong.EXISTS`).
+/// The `status` of a code in force, as the snapshot table writes it.
+///
+/// The contract's `full_table.status_words` value for 현존 ([`FullTableContract::compiled`] refuses
+/// another). Every stage and SQL that asks whether a code is in force reads this one (SSOT item 30).
 pub const EXISTS: &str = "존재";
+/// The `status` of an abolished code, the contract's `full_table.status_words` value for 폐지.
+pub const ABOLISHED: &str = "폐지";
 /// The Bronze source of the collector's full-table objects.
 pub const CODE_GO_KR_TABLE_SOURCE: &str = "codegokr__legal_dong_code";
 /// The Bronze prefix of the collector's full-table objects. The shrink bound compares a
@@ -370,12 +375,19 @@ impl FullTableContract {
             headers.len() == FULL_TABLE_FIELDS,
             "the contract's full_table.headers must name {FULL_TABLE_FIELDS} columns"
         );
+        let status_words = spec["status_words"]
+            .as_object()
+            .context("the contract has no full_table.status_words")?
+            .clone();
+        let mut written: Vec<_> = status_words.values().filter_map(Value::as_str).collect();
+        written.sort_unstable();
+        ensure!(
+            written == [EXISTS, ABOLISHED],
+            "the contract's full_table.status_words must write {EXISTS} and {ABOLISHED}, the words the stages read"
+        );
         Ok(Self {
             headers,
-            status_words: spec["status_words"]
-                .as_object()
-                .context("the contract has no full_table.status_words")?
-                .clone(),
+            status_words,
             empty_text: spec["empty_result"]["text"]
                 .as_str()
                 .context("the contract has no full_table.empty_result.text")?

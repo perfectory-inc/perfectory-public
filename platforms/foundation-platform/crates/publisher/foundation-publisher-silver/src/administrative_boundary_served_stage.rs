@@ -15,6 +15,7 @@ use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableCon
 
 use crate::duckdb_parquet_stage::{table_at, with_contract_columns};
 use crate::kind_versions_stage::ResultCheck;
+use crate::legal_dong_code_snapshot_stage::EXISTS;
 use crate::map_edit_fold_stage::{self, LEDGER_TABLE};
 use crate::whole_table_stage::{WholeBuilt, WholeTableStage};
 
@@ -37,8 +38,6 @@ pub const INPUTS: [&str; 3] = [
     LEDGER_TABLE.as_str(),
     CODE_LIST_TABLE.as_str(),
 ];
-/// A code the official list holds in force (`map_matching_gate.EXISTS`).
-const EXISTS: &str = "존재";
 /// The tile properties besides the id; an upsert carries each.
 pub const TILE_PROPERTIES: [&str; 3] = ["scope_kind", "canonical_code", "display_name"];
 const BUILD_SQL: &str = include_str!("administrative_boundary_served_stage/build.sql");
