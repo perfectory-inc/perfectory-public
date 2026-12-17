@@ -44,8 +44,6 @@ last_reviewed: 2026-07-29
 - [엣지 스택 — Cloudflare·서울 앞문을 CI 가 코드로 맞춘다](./edge-settings.md)
 - [AWS 플랫폼 계정의 바탕 — 예산·상태 버킷·망을 노트북에서 적용한다](./aws-platform.md)
 - [Lakekeeper — 레이크하우스 카탈로그의 dev 리그와 운영(prod)을 한 스택에서 적용한다](./lakekeeper.md)
-- [배포 경보 — 드레인·배포·DAG 멈춤이 길 때](./deploy-alerts.md)
-- [호스트 자원 경보 — 디스크·메모리·OOM·상한](./host-resources.md)
 - [호스트 크레이트 시험 — 하나뿐인 시험 이미지·공유 컴파일 캐시](./host-crate-tests.md)
 
 ## 주제별 런북

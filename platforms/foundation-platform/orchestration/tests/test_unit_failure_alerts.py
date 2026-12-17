@@ -12,7 +12,6 @@ import datetime
 import json
 import os
 import pathlib
-import re
 import shutil
 import subprocess
 import sys
@@ -115,28 +114,10 @@ class NotifyUnitFailure(unittest.TestCase):
         self.assertIn("foundation-database-backup.service", json.loads(call[call.index("-d") + 1])["text"])
 
 
-class TheReportersPostWhereComposePublishesAlertmanager(unittest.TestCase):
-    # The host scripts run without the compose env file, so their default port must be the one
-    # compose.observability.yml publishes by default; 11-08's refusals were not a wrong port, and this
-    # keeps it so.
-    def test_the_default_port_is_the_published_one(self):
-        compose = (AREA / "compose.observability.yml").read_text(encoding="utf-8")
-        [published] = re.findall(r'"127\.0\.0\.1:\$\{FOUNDATION_ALERTMANAGER_PORT:-(\d+)\}:9093"', compose)
-        script = SCRIPT.read_text(encoding="utf-8")
-        self.assertIn(f"http://127.0.0.1:${{FOUNDATION_ALERTMANAGER_PORT:-{published}}}/api/v2/alerts", script)
-
-
 class TheMonitorIsOneAlertPerLane(unittest.TestCase):
     def test_a_success_reaches_the_script_as_a_recovery(self):
         recovered = (AREA / "infra/systemd/foundation-unit-recovered@.service").read_text(encoding="utf-8")
         self.assertIn("scripts/ops/notify-unit-failure.sh --recovered %i", recovered)
-
-    def test_alertmanager_groups_unit_failures_by_unit(self):
-        routes = (AREA / "infra/observability/alertmanager/alertmanager.yml").read_text(encoding="utf-8")
-        route = re.search(r'- service = "unit-failure"\n(?:\s{6}.*\n)+', routes)
-        self.assertIsNotNone(route, "Alertmanager has no route for unit failures")
-        self.assertIn("- unit", route.group(0))
-        self.assertIn("repeat_interval: 24h", route.group(0))
 
 
 if __name__ == "__main__":

@@ -22,7 +22,6 @@ x-log-cap: &log-cap
 
 include:
   - path: compose.lakehouse.yml
-  - path: compose.observability.yml
 
 services:
   postgres:

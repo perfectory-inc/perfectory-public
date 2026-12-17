@@ -15,7 +15,6 @@ retired. The listing is now JSON Lines read as it comes, and the index delta is 
 import hashlib
 import json
 import pathlib
-import re
 import sys
 import tempfile
 import tracemalloc
@@ -180,13 +179,6 @@ class Wiring(unittest.TestCase):
         text = (PLATFORM / "scripts/ops/media_reconcile.py").read_text(encoding="utf-8")
         self.assertNotIn("docker", text)
         self.assertNotIn("trino --", text)
-
-    def test_each_alert_reads_a_gauge_it_writes(self):
-        written = set(re.findall(r'\("([a-z_]+)", "', (PLATFORM / "scripts/ops/media_reconcile.py").read_text(encoding="utf-8")))
-        rules = (PLATFORM / "infra/observability/prometheus/foundation-api.rules.yml").read_text(encoding="utf-8")
-        read = set(re.findall(r"foundation_media_reconcile_([a-z_]+)", rules))
-        self.assertEqual(read, {"missing_objects", "orphan_objects", "timestamp_seconds"})
-        self.assertLessEqual(read, written)
 
 
 if __name__ == "__main__":

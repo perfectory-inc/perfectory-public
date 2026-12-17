@@ -1459,7 +1459,6 @@
       "lakehouse-lineage-event",
       "r2-inventory-audit",
       "lakehouse-slo-policy",
-      "grafana-lakehouse-dashboard",
       "outbox-catalog-event-fanout",
       "event-fabric-registry",
       "future-event-fabric-consumers",

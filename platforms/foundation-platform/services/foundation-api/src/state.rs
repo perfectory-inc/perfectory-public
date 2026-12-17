@@ -464,8 +464,7 @@ const HTTP_REQUESTS: &str = "foundation_api_http_requests_total";
 const HTTP_DURATION: &str = "foundation_api_http_request_duration_seconds";
 const HTTP_TIMEOUTS: &str = "foundation_api_http_request_timeout_total";
 const HTTP_OVERLOAD: &str = "foundation_api_http_overload_rejected_total";
-/// The buckets the alert rules read (`infra/observability/prometheus/foundation-api.rules.yml`); the
-/// exporter adds `+Inf`.
+/// The duration histogram's buckets; the exporter adds `+Inf`.
 const HTTP_DURATION_BUCKETS: [f64; 8] = [0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0];
 
 impl Default for ApiHttpMetrics {

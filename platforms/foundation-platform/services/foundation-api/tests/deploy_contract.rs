@@ -182,16 +182,11 @@ fn all_docker_and_compose_images_are_immutable_and_helpers_are_non_root() -> Tes
 
     let compose = read_area_file("docker-compose.yml")?;
     let lakehouse_compose = read_area_file("compose.lakehouse.yml")?;
-    let observability_compose = read_area_file("compose.observability.yml")?;
-    for image in [
-        compose.as_str(),
-        lakehouse_compose.as_str(),
-        observability_compose.as_str(),
-    ]
-    .into_iter()
-    .flat_map(str::lines)
-    .map(str::trim)
-    .filter_map(|line| line.strip_prefix("image: "))
+    for image in [compose.as_str(), lakehouse_compose.as_str()]
+        .into_iter()
+        .flat_map(str::lines)
+        .map(str::trim)
+        .filter_map(|line| line.strip_prefix("image: "))
     {
         assert!(
             image.ends_with(":local") || image.contains("@sha256:"),
@@ -239,71 +234,6 @@ fn all_docker_and_compose_images_are_immutable_and_helpers_are_non_root() -> Tes
         assert!(
             smoke.contains(format!("run_uid_probe {service}").as_str()),
             "Compose smoke does not prove non-root execution for {service}"
-        );
-    }
-    Ok(())
-}
-
-#[test]
-fn observability_compose_scrapes_routes_and_persists_foundation_alerts() -> TestResult {
-    let root = read_area_file("docker-compose.yml")?;
-    assert!(root.contains("- path: compose.observability.yml"));
-
-    let compose = read_area_file("compose.observability.yml")?;
-    for required in [
-        "prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996",
-        "prom/alertmanager:v0.28.1@sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba",
-        "127.0.0.1:${FOUNDATION_PROMETHEUS_PORT:-19090}:9090",
-        "127.0.0.1:${FOUNDATION_ALERTMANAGER_PORT:-19093}:9093",
-        "read_only: true",
-        "no-new-privileges:true",
-        "prometheus_data:/prometheus",
-        "alertmanager_data:/alertmanager",
-    ] {
-        assert!(
-            compose.contains(required),
-            "observability Compose is missing {required}"
-        );
-    }
-
-    // The host's foundation-api is retired (W130e); its scrape and rules left with it (W136).
-    let prometheus = read_area_file("infra/observability/prometheus/prometheus.yml")?;
-    assert!(!prometheus.contains("foundation-api:8080"));
-    assert!(prometheus.contains("alertmanager:9093"));
-    assert!(prometheus.contains("foundation-api.rules.yml"));
-
-    let alertmanager = read_area_file("infra/observability/alertmanager/alertmanager.yml")?;
-    assert!(alertmanager.contains("receiver: prelaunch-audit"));
-
-    let rules = read_area_file("infra/observability/prometheus/foundation-api.rules.yml")?;
-    assert!(!rules.contains("foundation_api_up"));
-
-    // The operations map's problems reach Slack through this Alertmanager (root ADR-0208): the
-    // rule holds a series through a restart, and a blocked job is quiet while the failure it waits
-    // on is announced. They are tickets, so they arrive batched per rule (root ADR-0591; the routes
-    // themselves are proven by the guard alertmanager-routes-pass-their-tests).
-    for required in [
-        "alert: FoundationScheduledJobProblem",
-        "expr: max without (summary, link) (foundation_scheduled_job_problem) == 1",
-        "keep_firing_for:",
-        "service: data-flow",
-        "alert: FoundationScheduledJobsUnreadable",
-    ] {
-        assert!(
-            rules.contains(required),
-            "alert rules are missing {required}"
-        );
-    }
-    for required in [
-        "- severity = \"ticket\"",
-        "receiver: slack-ticket",
-        "inhibit_rules:",
-        "- kind = \"failed\"",
-        "- kind = \"blocked\"",
-    ] {
-        assert!(
-            alertmanager.contains(required),
-            "Alertmanager is missing {required}"
         );
     }
     Ok(())

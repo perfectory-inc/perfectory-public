@@ -96,7 +96,6 @@ RULES = {
     "compose-smoke": {
         "exact": [
             "platforms/foundation-platform/compose.lakehouse.yml",
-            "platforms/foundation-platform/compose.observability.yml",
             "platforms/foundation-platform/.dockerignore",
             "platforms/foundation-platform/docker-compose.yml",
             "platforms/foundation-platform/scripts/compose-smoke.sh",
