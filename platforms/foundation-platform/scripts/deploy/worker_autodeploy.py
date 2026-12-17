@@ -39,6 +39,10 @@ import tempfile
 import time
 from typing import Any
 
+# The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "orchestration" / "redaction"))
+from redact import redact  # noqa: E402
+
 PLATFORM = "platforms/foundation-platform"
 VERSION_ID = re.compile(r"Version ID:\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
 # Cloudflare's answer for a script the account does not have (2026-10-12, the unit-price Worker).
@@ -740,7 +744,7 @@ def run_probe(tree: pathlib.Path) -> int:
             probed += 1
             result = command([sys.executable, "-I", str(tree / PLATFORM / "scripts/ops/by-pnu-edge-probe.py"),
                               "--base-url", f"https://{target.hostname}", lane], check=False, env=env)
-            print((result.stdout + result.stderr).strip(), flush=True)
+            print(redact(result.stdout + result.stderr).strip(), flush=True)
             if result.returncode != 0:
                 failed.append(f"{lane} on {target.hostname}")
     for finding in failed:
