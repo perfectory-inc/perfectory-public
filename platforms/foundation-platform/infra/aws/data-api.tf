@@ -35,9 +35,12 @@ locals {
     { for field, name in { client_id = "CLIENT_ID", client_secret = "CLIENT_SECRET" } : "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_${name}" => "${local.lakekeeper_parameters}/principal/${local.data_api.catalog_principal}/${field}" },
     { for field, name in { token_uri = "CLIENT_TOKEN_URI", scope = "CLIENT_SCOPE", catalog_uri = "URI", warehouse = "WAREHOUSE" } : "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_${name}" => "${local.lakekeeper_parameters}/catalog/${field}" },
   )
-  # The tunnel's secret by name (ECS takes a secret's name in its own Region): infra/identity-edge makes it, so this
-  # plan waits on no lookup.
-  data_api_secret_arn = "arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret"
+}
+
+# The tunnel's secret, which infra/identity-edge makes (data-api-edge.tf): ECS injects a Secrets Manager secret by its
+# ARN only (a bare name is read as an SSM parameter; 2026-12-17 the first task failed so), as identity.tf's.
+data "aws_secretsmanager_secret" "data_api_tunnel" {
+  name = local.data_api.tunnel_secret
 }
 
 resource "aws_cloudwatch_log_group" "data_api" {
@@ -78,7 +81,7 @@ data "aws_iam_policy_document" "data_api_execution" {
   statement {
     sid       = "InjectItsSecrets"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.source[local.data_api.engine_key_source].arn, "${local.data_api_secret_arn}:${local.data_api.tunnel_secret}-*"]
+    resources = [aws_secretsmanager_secret.source[local.data_api.engine_key_source].arn, data.aws_secretsmanager_secret.data_api_tunnel.arn]
   }
   statement {
     sid       = "InjectItsCatalogClient"
@@ -211,7 +214,7 @@ resource "aws_ecs_task_definition" "data_api" {
       essential   = true
       command     = ["tunnel", "--no-autoupdate", "run"]
       environment = [{ name = "TUNNEL_METRICS", value = local.identity_tunnel_metrics }]
-      secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = local.data_api.tunnel_secret }]
+      secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.data_api_tunnel.arn }]
       dependsOn   = [{ containerName = "api", condition = "HEALTHY" }]
       # Healthy only while the tunnel holds a connection to the edge, as the identity task's (identity.tf).
       healthCheck      = { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.identity_tunnel_metrics, "ready"], interval = 15, timeout = 5, retries = 4, startPeriod = 30 }
