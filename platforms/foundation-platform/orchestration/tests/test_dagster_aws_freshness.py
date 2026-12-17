@@ -9,12 +9,15 @@ is not installed.
 """
 
 import datetime
+import json
 import pathlib
 import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import test_dagster_aws_collectors as collectors  # noqa: E402
+
+PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 
 dagster = collectors.dagster
 
@@ -50,6 +53,28 @@ class EveryLaneIsHeldToItsCadence(unittest.TestCase):
                     elif "slices" not in lane and "tiles" not in lane:
                         self.assertEqual((policy.deadline_cron, policy.timezone), collect_lane.beat(lane))
         self.assertTrue(windows, "some load states the window its outcome changes in, so the window is read")
+
+
+    def test_every_served_output_is_an_asset_of_the_lane_that_writes_it(self):
+        # Owner 2026-12-16 (W136): a served output is declared by its producer, so one no lane writes is no asset.
+        module, collect_lane = collectors.load(hosted=set())
+        graph = module.defs.get_repository_def().asset_graph
+        served = 0
+        for job_id, lane in collect_lane.lanes_here().items():
+            if "tiles" in lane or not collect_lane.started_by_inputs(lane):
+                continue
+            for prefix in lane.get("write_prefixes", []):
+                key = module.served_key(prefix)
+                if not prefix.startswith("serving/") or not graph.has(key):
+                    continue
+                served += 1
+                with self.subTest(job_id=job_id, prefix=prefix):
+                    self.assertEqual(graph.get(key).assets_def.node_def.name, job_id)
+        self.assertTrue(served, "the by-PNU bakes and the profile export write served outputs")
+        # A paused lane (not here) still declares its served outputs, as an asset no run makes.
+        lanes = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))["collect"]["lanes"]
+        self.assertTrue(all(key.path[0] != "serving" or graph.get(key).assets_def.node_def.name in lanes
+                            for key in graph.materializable_asset_keys))
 
 
 if __name__ == "__main__":
