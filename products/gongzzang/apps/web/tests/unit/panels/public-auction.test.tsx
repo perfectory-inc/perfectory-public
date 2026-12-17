@@ -83,9 +83,7 @@ describe("public auction gallery", () => {
 
     // Appraisals are links: titled one keeps its title, the untitled one uses the fallback label.
     const titled = screen.getByRole("link", { name: "감정평가서 1" });
-    expect(titled.getAttribute("href")).toBe(
-      `${CATALOG}/media/display/sha256/${sha("b")}.pdf`,
-    );
+    expect(titled.getAttribute("href")).toBe(`${CATALOG}/media/display/sha256/${sha("b")}.pdf`);
     expect(titled.getAttribute("target")).toBe("_blank");
     expect(screen.getByRole("link", { name: "감정평가서" }).getAttribute("href")).toBe(
       `${CATALOG}/media/display/sha256/${sha("d")}.pdf`,

@@ -5,7 +5,12 @@
 -- it before registering, so the table no longer spells the filter's keys. A filter's hash is
 -- `lst_filter_v2_` over the catalog object. The registry is a hash -> filter cache the web fills
 -- again on its next request, so the earlier `lst_filter_v1_` rows go: before launch there is one
--- hash scheme, not two side by side.
+-- hash scheme, not two side by side. The old CHECKs go first: the kept row's
+-- new `{}` spec breaks the old shape check.
+
+alter table listing_marker_filter_registry
+    drop constraint listing_marker_filter_registry_hash_chk,
+    drop constraint listing_marker_filter_registry_spec_shape_chk;
 
 delete from listing_marker_filter_registry
 where filter_hash <> 'all-active-v1';
@@ -13,10 +18,6 @@ where filter_hash <> 'all-active-v1';
 update listing_marker_filter_registry
 set spec = '{}'::jsonb
 where filter_hash = 'all-active-v1';
-
-alter table listing_marker_filter_registry
-    drop constraint listing_marker_filter_registry_hash_chk,
-    drop constraint listing_marker_filter_registry_spec_shape_chk;
 
 alter table listing_marker_filter_registry
     add constraint listing_marker_filter_registry_hash_chk

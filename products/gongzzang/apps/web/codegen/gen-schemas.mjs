@@ -41,24 +41,28 @@ function zodOf(node, path, reads, indent) {
       return "z.boolean()";
     case "array":
       return `z.array(${zodOf(node.items, `${path}[]`, reads, indent)})`;
-    case "object": {
-      const inner = `${indent}  `;
-      const members = [];
-      for (const [name, member] of Object.entries(node.properties ?? {})) {
-        const at = path === "" ? name : `${path}.${name}`;
-        const reached = (read) =>
-          read === at || read.startsWith(`${at}.`) || read.startsWith(`${at}[]`);
-        if (!reads.some(reached)) continue;
-        const required = (node.required ?? []).includes(name);
-        const nullable = types(member).includes("null");
-        const suffix = !required ? ".nullish()" : nullable ? ".nullable()" : "";
-        members.push(`${inner}${name}: ${zodOf(member, at, reads, inner)}${suffix},`);
-      }
-      return `z.object({\n${members.join("\n")}\n${indent}})`;
-    }
+    case "object":
+      return objectOf(node, path, reads, indent);
     default:
       throw new Error(`${path || "<root>"}: type ${kind} is outside what the generator writes`);
   }
+}
+
+/// The zod object of `node` at `path`: the members `reads` reaches, each nullish unless required.
+function objectOf(node, path, reads, indent) {
+  const inner = `${indent}  `;
+  const members = [];
+  for (const [name, member] of Object.entries(node.properties ?? {})) {
+    const at = path === "" ? name : `${path}.${name}`;
+    const reached = (read) =>
+      read === at || read.startsWith(`${at}.`) || read.startsWith(`${at}[]`);
+    if (!reads.some(reached)) continue;
+    const required = (node.required ?? []).includes(name);
+    const nullable = types(member).includes("null");
+    const suffix = !required ? ".nullish()" : nullable ? ".nullable()" : "";
+    members.push(`${inner}${name}: ${zodOf(member, at, reads, inner)}${suffix},`);
+  }
+  return `z.object({\n${members.join("\n")}\n${indent}})`;
 }
 
 /// Every generated file: its path from the repository root and its text.
@@ -97,6 +101,6 @@ export function generate(repository = REPOSITORY) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const file of generate()) {
     writeFileSync(resolve(REPOSITORY, file.path), file.text);
-    console.log(`wrote ${file.path}`);
+    process.stdout.write(`wrote ${file.path}\n`);
   }
 }

@@ -21,7 +21,9 @@ test("an edge path goes to its edge with the query, and without the browser's Or
         "if-none-match": '"v1"',
         accept: "application/json",
       },
-    }), EDGES);
+    }),
+    EDGES,
+  );
   assert.ok(upstream instanceof Request);
   assert.equal(
     upstream.url,
@@ -54,7 +56,9 @@ test("anything else is not relayed", () => {
 
 test("only reads are relayed", () => {
   const answer = relayRequest(
-    new Request(`${ORIGIN}/edge/map-edits/overlay/admin`, { method: "POST" }), EDGES);
+    new Request(`${ORIGIN}/edge/map-edits/overlay/admin`, { method: "POST" }),
+    EDGES,
+  );
   assert.equal(answer.status, 405);
 });
 
@@ -100,10 +104,16 @@ test("a request that did not come through the front door moves to the same path 
   const read = frontDoorRedirect(new Request(`${ORIGIN}/listings?p=parcel:x.summary`), FRONT_DOOR);
   assert.equal(read.status, 301);
   assert.equal(read.headers.get("location"), `https://${FRONT_DOOR}/listings?p=parcel:x.summary`);
-  const beacon = frontDoorRedirect(new Request(`${ORIGIN}/edge/map-edits/rum`, { method: "POST" }), FRONT_DOOR);
+  const beacon = frontDoorRedirect(
+    new Request(`${ORIGIN}/edge/map-edits/rum`, { method: "POST" }),
+    FRONT_DOOR,
+  );
   assert.equal(beacon.status, 308);
   assert.equal(
-    frontDoorRedirect(new Request(`${ORIGIN}/listings`, { headers: { "x-amz-cf-id": "abc==" } }), FRONT_DOOR),
+    frontDoorRedirect(
+      new Request(`${ORIGIN}/listings`, { headers: { "x-amz-cf-id": "abc==" } }),
+      FRONT_DOOR,
+    ),
     null,
   );
 });

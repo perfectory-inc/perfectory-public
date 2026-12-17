@@ -64,9 +64,11 @@ describe("real-user beacon", () => {
 
     const sent = beacons();
     expect(sent).toHaveLength(2);
-    expect(sent.every(({ url }) => url === `https://${platformHosts.public.map_edit_gateway}${rum.path}`)).toBe(
-      true,
-    );
+    expect(
+      sent.every(
+        ({ url }) => url === `https://${platformHosts.public.map_edit_gateway}${rum.path}`,
+      ),
+    ).toBe(true);
     const entries = sent.flatMap(({ body }) => {
       expect(Object.keys(body).sort()).toEqual(["m", "v"]);
       expect(body.m.length).toBeLessThanOrEqual(rum.max_metrics);

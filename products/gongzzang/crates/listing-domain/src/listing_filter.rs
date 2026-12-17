@@ -184,7 +184,11 @@ impl Entry {
         let column = filter
             .get("column")
             .and_then(Value::as_str)
-            .filter(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
+            .filter(|c| {
+                c.starts_with(|f: char| f.is_ascii_lowercase())
+                    && c.bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            })
             .ok_or_else(|| malformed(format!("{name}: column must be a lowercase identifier")))?;
         let kind = match schema.get("type").and_then(Value::as_str) {
             Some("array") => {
